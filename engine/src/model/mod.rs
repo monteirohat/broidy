@@ -1,0 +1,20 @@
+//! The design as it's drawn and kept: objects, each an outline with a
+//! thread and the way it's sewn, on a cloth, in a hoop.
+//!
+//! Nothing here makes stitches. That's [`crate::plan`], which reads a
+//! [`Design`] and never changes it.
+
+mod color;
+mod design;
+mod fabric;
+mod image;
+mod stitch;
+
+pub use color::Color;
+pub use design::{Design, DesignError, FILE_VERSION, Hoop, Lock, LockStyle, Object, ObjectId, Settings};
+pub use fabric::{Fabric, FabricPreset};
+pub use image::{Image, ImageId};
+pub use stitch::{
+    AppliqueStitch, BlanketStitch, ContourStitch, CrossStitch, FillStitch, FillUnderlay, FlashRows, PhotoStitch,
+    PhotoStyle, ReefLine, RunStitch, SatinColumn, SatinStitch, SatinStyle, SatinUnderlay, Stitch, defaults,
+};

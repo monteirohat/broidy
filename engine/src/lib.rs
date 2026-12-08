@@ -1,0 +1,54 @@
+//! Broidy's embroidery engine: shapes in, stitches and machine files out.
+//!
+//! The engine has no window and draws nothing. An app hands it a
+//! [`model::Design`] and gets back a [`plan::StitchPlan`] (to show, to
+//! check, to simulate) and the bytes of a machine file.
+//!
+//! ```
+//! use broidy_engine::formats::{self, Format};
+//! use broidy_engine::geom::{Path, Rect, pt};
+//! use broidy_engine::model::{Color, Design, FillStitch, Object, Stitch};
+//! use broidy_engine::{checks, plan};
+//!
+//! let mut design = Design::new("patch");
+//! design.add(Object::new(
+//!     Path::rect(Rect::new(pt(-20.0, -10.0), pt(20.0, 10.0))),
+//!     Stitch::Fill(FillStitch::default()),
+//!     Color::rgb(200, 30, 40),
+//! ));
+//! let stitches = plan::plan(&design);
+//! assert!(checks::check(&design, &stitches).is_empty());
+//! let file = formats::write(&stitches, Format::Pes, design.settings.lock);
+//! assert!(file.starts_with(b"#PES0001"));
+//! ```
+//!
+//! # Layers
+//!
+//! Each module stands on the ones before it and knows nothing of the
+//! ones after:
+//!
+//! | module      | what it is                                                        |
+//! |-------------|-------------------------------------------------------------------|
+//! | [`geom`]    | points, transforms, paths, polylines, areas and their booleans     |
+//! | [`raster`]  | image files read into pixels, and a picture's tones and subject    |
+//! | [`model`]   | the design as it's drawn and kept: objects, threads, cloth, hoop   |
+//! | [`stitch`]  | one generator for each kind of stitch: outlines to needle points   |
+//! | [`plan`]    | the whole design in sewing order: joins, travel, cuts, threads     |
+//! | [`formats`] | the command stream and the machine files written from and read to it |
+//! | [`checks`]  | what's likely to go wrong when a plan is sewn                      |
+//! | [`io`]      | machine files opened as designs, and SVG pictures                  |
+//!
+//! # Units
+//!
+//! Everything is millimetres, as `f64`, x to the right and y down, from
+//! the middle of the hoop. Only [`formats`] knows a machine's tenth of a
+//! millimetre, and rounds to it last of all.
+
+pub mod checks;
+pub mod formats;
+pub mod geom;
+pub mod io;
+pub mod model;
+pub mod plan;
+pub mod raster;
+pub mod stitch;

@@ -1,0 +1,15 @@
+//! Geometry: points, transforms, straight and curved lines, areas.
+//!
+//! Everything is in millimetres, x to the right and y down. Nothing here
+//! knows about thread: this is the layer the rest of the engine stands on.
+
+mod area;
+mod path;
+mod point;
+pub mod polyline;
+mod transform;
+
+pub use area::{Area, FillRule, Polygon};
+pub use path::{FLATTEN_TOLERANCE, Flat, Path, PathError, Segment, Subpath, flatten_cubic, flatten_quad};
+pub use point::{Point, distance_to_segment, pt, segment_intersection};
+pub use transform::{Rect, Transform};

@@ -1,0 +1,99 @@
+//! The stitch generators: an outline and its settings in, needle points
+//! out.
+//!
+//! Each generator is a plain function of geometry and numbers. None of
+//! them knows about objects, thread colors or the order things are sewn
+//! in: [`crate::plan`] calls them and joins what they return.
+
+pub mod applique;
+pub mod blanket;
+pub mod contour;
+pub mod cross;
+pub mod fill;
+pub mod photo;
+pub mod running;
+pub mod satin;
+
+use crate::geom::Point;
+
+/// What a stretch of stitches is for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Layer {
+    /// Sewn first, to hold the cloth and lift what's sewn on top.
+    Underlay,
+    /// What's meant to be seen.
+    Top,
+    /// Thread carried from one place to the next, where it won't show.
+    Travel,
+}
+
+/// The ways a piece can be sewn other than as it's written.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Ends {
+    /// Only as written, first point to last.
+    Fixed,
+    /// From either end: backwards is the same points in reverse.
+    Reversible,
+    /// A closed loop: it can be started at any of its points (it's
+    /// written with its first point repeated at the end).
+    Ring,
+    /// From either end, but backwards isn't simply the reverse (a satin
+    /// with underlay): these are its points when begun from the far end.
+    Flipped(Vec<Point>),
+}
+
+/// One unbroken length of thread: needle points, in the order they're
+/// sewn.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Piece {
+    pub points: Vec<Point>,
+    /// How many of the leading points are underlay (all of them, for a
+    /// piece that is nothing else).
+    pub underlay: usize,
+    pub ends: Ends,
+}
+
+impl Piece {
+    pub fn top(points: Vec<Point>, ends: Ends) -> Piece {
+        Piece {
+            points,
+            underlay: 0,
+            ends,
+        }
+    }
+
+    pub fn underlay(points: Vec<Point>, ends: Ends) -> Piece {
+        Piece {
+            underlay: points.len(),
+            points,
+            ends,
+        }
+    }
+
+    pub fn start(&self) -> Option<Point> {
+        self.points.first().copied()
+    }
+
+    pub fn end(&self) -> Option<Point> {
+        self.points.last().copied()
+    }
+}
+
+/// Pieces that may be sewn in any order among themselves. An object's
+/// groups are sewn in the order given: underlay before what it lies
+/// under.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Group {
+    pub pieces: Vec<Piece>,
+    /// The machine pauses before this group (an appliqué's steps).
+    pub stop_before: bool,
+}
+
+impl Group {
+    pub fn of(pieces: Vec<Piece>) -> Group {
+        Group {
+            pieces,
+            stop_before: false,
+        }
+    }
+}

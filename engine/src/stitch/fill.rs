@@ -1,0 +1,444 @@
+//! The fill stitch (tatami): rows of stitches side by side, covering an
+//! area.
+//!
+//! The area is turned so its rows lie level, cut by a level line at
+//! every row, and the cuts are gathered into sections: runs of rows that
+//! can be sewn back and forth without leaving the cloth they cover. A
+//! shape with a notch or a hole comes out as several sections; joining
+//! them is the planner's work.
+
+use crate::geom::{Area, Point, Rect, Transform, pt};
+
+/// How an area is filled. Millimetres and radians.
+#[derive(Clone, Debug, PartialEq)]
+pub struct FillParams {
+    /// The direction of the rows: 0 is level, positive turns clockwise
+    /// on screen.
+    pub angle: f64,
+    /// Between rows.
+    pub spacing: f64,
+    /// The longest stitch along a row.
+    pub length: f64,
+    /// How far each end of a row is carried past the outline.
+    pub pull: f64,
+    /// How far inside the outline the rows stop (for underlay).
+    pub inset: f64,
+    /// After how many rows the needle points line up again.
+    pub stagger: u32,
+}
+
+impl Default for FillParams {
+    fn default() -> Self {
+        FillParams {
+            angle: 0.0,
+            spacing: 0.25,
+            length: 3.0,
+            pull: 0.0,
+            inset: 0.0,
+            stagger: 4,
+        }
+    }
+}
+
+/// A stretch of a row narrower than this isn't sewn: there's no room
+/// for a stitch in it.
+const SLIVER: f64 = 0.3;
+/// How many rows an area may be cut into before it's refused: a guard
+/// against a spacing of nearly nothing over a large area.
+const MAX_ROWS: f64 = 200_000.0;
+
+/// One row's stretch inside the area.
+#[derive(Clone, Copy, Debug)]
+struct Span {
+    /// As the outline cuts it.
+    x0: f64,
+    x1: f64,
+    /// As it's sewn, with the pull.
+    sew0: f64,
+    sew1: f64,
+}
+
+struct Section {
+    /// The row each span is on, and the span, in order.
+    rows: Vec<(usize, Span)>,
+}
+
+/// The fill's stitches, as sections: each a single length of thread that
+/// can be sewn from either end.
+pub fn fill(area: &Area, p: &FillParams) -> Vec<Vec<Point>> {
+    if p.spacing <= 0.0 || p.length <= 0.0 {
+        return Vec::new();
+    }
+    let turn = Transform::rotate(-p.angle);
+    let back = Transform::rotate(p.angle);
+    let level = if p.inset > 0.0 {
+        area.offset(-p.inset)
+    } else {
+        area.clone()
+    }
+    .transformed(turn);
+    let bounds = level.bounds();
+    if bounds.is_empty() || bounds.height() / p.spacing > MAX_ROWS {
+        return Vec::new();
+    }
+    let sections = sections(&level, bounds, p);
+    sections
+        .iter()
+        .map(|s| sew(s, bounds, p).into_iter().map(|q| back.apply(q)).collect())
+        .collect()
+}
+
+/// The height of row `k`: rows are counted from the area's own top, so
+/// an area that's moved is sewn the same.
+fn row_y(bounds: Rect, k: usize, spacing: f64) -> f64 {
+    bounds.min.y + (k as f64 + 0.5) * spacing
+}
+
+fn sections(level: &Area, bounds: Rect, p: &FillParams) -> Vec<Section> {
+    let rows = (bounds.height() / p.spacing).ceil() as usize;
+    let mut done: Vec<Section> = Vec::new();
+    // Sections whose last row is the one just above.
+    let mut open: Vec<Section> = Vec::new();
+    for k in 0..rows {
+        let spans = spans(level, row_y(bounds, k, p.spacing), p.pull);
+        let last = |s: &Section| s.rows[s.rows.len() - 1].1;
+        let overlap = |a: &Span, b: &Span| a.x0 < b.x1 && b.x0 < a.x1;
+        // A span carries a section on only where the two are each
+        // other's one neighbour: where the area forks or two arms meet,
+        // new sections start.
+        let mut carried: Vec<Option<usize>> = vec![None; spans.len()];
+        for (i, span) in spans.iter().enumerate() {
+            let above: Vec<usize> = (0..open.len()).filter(|&j| overlap(&last(&open[j]), span)).collect();
+            if let [j] = above[..]
+                && spans.iter().filter(|s| overlap(&last(&open[j]), s)).count() == 1
+            {
+                carried[i] = Some(j);
+            }
+        }
+        let mut next: Vec<Section> = Vec::new();
+        let mut slots: Vec<Option<Section>> = open.into_iter().map(Some).collect();
+        for (i, span) in spans.iter().enumerate() {
+            let mut section = carried[i]
+                .and_then(|j| slots[j].take())
+                .unwrap_or(Section { rows: Vec::new() });
+            section.rows.push((k, *span));
+            next.push(section);
+        }
+        done.extend(slots.into_iter().flatten());
+        open = next;
+    }
+    done.extend(open);
+    // In the order they're met going down, then across.
+    done.sort_by(|a, b| {
+        (a.rows[0].0, a.rows[0].1.x0)
+            .partial_cmp(&(b.rows[0].0, b.rows[0].1.x0))
+            .unwrap()
+    });
+    done
+}
+
+fn spans(level: &Area, y: f64, pull: f64) -> Vec<Span> {
+    let cut: Vec<(f64, f64)> = level.spans_at(y).into_iter().filter(|(a, b)| b - a >= SLIVER).collect();
+    (0..cut.len())
+        .map(|i| {
+            let (x0, x1) = cut[i];
+            // Pull carries a row past the outline, but not across a slit
+            // into the row beyond it: at most halfway.
+            let room_before = if i > 0 {
+                (x0 - cut[i - 1].1) / 2.0
+            } else {
+                f64::INFINITY
+            };
+            let room_after = if i + 1 < cut.len() {
+                (cut[i + 1].0 - x1) / 2.0
+            } else {
+                f64::INFINITY
+            };
+            Span {
+                x0,
+                x1,
+                sew0: x0 - pull.min(room_before),
+                sew1: x1 + pull.min(room_after),
+            }
+        })
+        .collect()
+}
+
+/// A section's needle points, in the level frame: back and forth, row
+/// after row.
+fn sew(section: &Section, bounds: Rect, p: &FillParams) -> Vec<Point> {
+    let stagger = p.stagger.max(1) as usize;
+    // A needle point this close to a row's end would make a stitch too
+    // short to lie flat: the row's end takes its place.
+    let margin = p.length / 4.0;
+    let mut out: Vec<Point> = Vec::new();
+    for (i, &(k, span)) in section.rows.iter().enumerate() {
+        let y = row_y(bounds, k, p.spacing);
+        let forward = i % 2 == 0;
+        let (from, to) = if forward {
+            (span.sew0, span.sew1)
+        } else {
+            (span.sew1, span.sew0)
+        };
+        if let Some(&prev) = out.last() {
+            // To this row's start. Where the outline slants or steps,
+            // that's some way off: go along this row's own line, which
+            // its stitches will cover, not straight across open cloth.
+            let foot = pt(prev.x.clamp(span.sew0, span.sew1), y);
+            push_stitches(&mut out, foot, p.length);
+            push_stitches(&mut out, pt(from, y), p.length);
+        } else {
+            out.push(pt(from, y));
+        }
+        // Needle points on a grid that shifts from row to row, so they
+        // never line up into ridges: the same grid whichever way the
+        // row is sewn.
+        let offset = (k % stagger) as f64 / stagger as f64 * p.length;
+        let grid = |m: f64| bounds.min.x + offset + m * p.length;
+        let (lo, hi) = (span.sew0 + margin, span.sew1 - margin);
+        let first = ((lo - bounds.min.x - offset) / p.length).ceil();
+        let mut xs: Vec<f64> = Vec::new();
+        let mut m = first;
+        while grid(m) <= hi {
+            xs.push(grid(m));
+            m += 1.0;
+        }
+        if !forward {
+            xs.reverse();
+        }
+        for x in xs {
+            // (The first can be up to a margin further than a stitch
+            // from the row's start: it's then sewn in two.)
+            push_stitches(&mut out, pt(x, y), p.length);
+        }
+        push_stitches(&mut out, pt(to, y), p.length);
+    }
+    out.dedup_by(|b, a| a.distance(*b) < 1e-9);
+    out
+}
+
+/// Goes on to `to` in stitches no longer than `max`.
+fn push_stitches(out: &mut Vec<Point>, to: Point, max: f64) {
+    let Some(&from) = out.last() else {
+        out.push(to);
+        return;
+    };
+    let d = from.distance(to);
+    if d < 1e-9 {
+        return;
+    }
+    let parts = (d / max - 1e-9).ceil().max(1.0) as usize;
+    for j in 1..=parts {
+        out.push(from.lerp(to, j as f64 / parts as f64));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::geom::{FillRule, Path};
+
+    fn rect(w: f64, h: f64) -> Area {
+        Area::rect(Rect::new(pt(0.0, 0.0), pt(w, h)))
+    }
+
+    fn longest(points: &[Point]) -> f64 {
+        points.windows(2).map(|w| w[0].distance(w[1])).fold(0.0, f64::max)
+    }
+
+    #[test]
+    fn a_rectangle_is_one_section_of_level_rows() {
+        let p = FillParams {
+            spacing: 0.5,
+            length: 3.0,
+            ..FillParams::default()
+        };
+        let s = fill(&rect(20.0, 10.0), &p);
+        assert_eq!(s.len(), 1);
+        let pts = &s[0];
+        // Twenty rows, the first half a spacing down.
+        let mut ys: Vec<f64> = pts.iter().map(|q| q.y).collect();
+        ys.dedup_by(|a, b| (*a - *b).abs() < 1e-9);
+        assert_eq!(ys.len(), 20);
+        assert!((ys[0] - 0.25).abs() < 1e-9 && (ys[19] - 9.75).abs() < 1e-9);
+        // Edge to edge, and no stitch over the length.
+        assert!(pts.iter().all(|q| q.x >= -1e-9 && q.x <= 20.0 + 1e-9));
+        assert!(pts.iter().any(|q| q.x.abs() < 1e-9) && pts.iter().any(|q| (q.x - 20.0).abs() < 1e-9));
+        assert!(longest(pts) <= 3.0 + 1e-9);
+        // Back and forth: the first row ends at the right, the second at the left.
+        let row = |y: f64| -> Vec<f64> { pts.iter().filter(|q| (q.y - y).abs() < 1e-9).map(|q| q.x).collect() };
+        assert!(row(0.25).first() < row(0.25).last());
+        assert!(row(0.75).first() > row(0.75).last());
+    }
+
+    #[test]
+    fn needle_points_shift_from_row_to_row() {
+        let p = FillParams {
+            spacing: 0.5,
+            length: 4.0,
+            stagger: 4,
+            ..FillParams::default()
+        };
+        let pts = fill(&rect(40.0, 4.0), &p).remove(0);
+        let inner = |y: f64| -> Vec<f64> {
+            let mut xs: Vec<f64> = pts
+                .iter()
+                .filter(|q| (q.y - y).abs() < 1e-9 && q.x > 1.5 && q.x < 38.5)
+                .map(|q| q.x)
+                .collect();
+            xs.sort_by(f64::total_cmp);
+            xs
+        };
+        // Row 0 on the 4 mm grid, row 1 a quarter of a stitch along, row 4 back on it.
+        assert!((inner(0.25)[0] - 4.0).abs() < 1e-9);
+        assert!((inner(0.75)[0] - 5.0).abs() < 1e-9);
+        assert_eq!(inner(0.25), inner(2.25));
+    }
+
+    #[test]
+    fn no_stitch_is_over_the_length_whatever_the_pull() {
+        for pull in [0.0, 0.2, 0.7, 1.4] {
+            let pts = fill(
+                &rect(20.0, 6.0),
+                &FillParams {
+                    pull,
+                    ..FillParams::default()
+                },
+            )
+            .remove(0);
+            assert!(longest(&pts) <= 3.0 + 1e-9, "pull {pull}: {}", longest(&pts));
+        }
+    }
+
+    #[test]
+    fn rows_turn_with_the_angle() {
+        let p = FillParams {
+            angle: std::f64::consts::FRAC_PI_2,
+            spacing: 0.5,
+            ..FillParams::default()
+        };
+        let pts = fill(&rect(10.0, 20.0), &p).remove(0);
+        // Rows run up and down: twenty of them, half a millimetre apart in x.
+        let mut xs: Vec<f64> = pts.iter().map(|q| (q.x * 1000.0).round() / 1000.0).collect();
+        xs.sort_by(f64::total_cmp);
+        xs.dedup();
+        assert_eq!(xs.len(), 20);
+        assert!(pts.iter().all(|q| q.y >= -1e-6 && q.y <= 20.0 + 1e-6));
+    }
+
+    #[test]
+    fn pull_carries_rows_past_the_outline_and_inset_holds_them_in() {
+        let pulled = fill(
+            &rect(10.0, 5.0),
+            &FillParams {
+                pull: 0.3,
+                ..FillParams::default()
+            },
+        )
+        .remove(0);
+        let reach = |pts: &[Point]| {
+            pts.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), q| {
+                (lo.min(q.x), hi.max(q.x))
+            })
+        };
+        let (lo, hi) = reach(&pulled);
+        assert!((lo + 0.3).abs() < 1e-9 && (hi - 10.3).abs() < 1e-9);
+        let inset = fill(
+            &rect(10.0, 5.0),
+            &FillParams {
+                inset: 0.4,
+                ..FillParams::default()
+            },
+        )
+        .remove(0);
+        let (lo, hi) = reach(&inset);
+        assert!((lo - 0.4).abs() < 0.01 && (hi - 9.6).abs() < 0.01, "{lo} {hi}");
+        assert!(inset.iter().all(|q| q.y > 0.39 && q.y < 4.61));
+    }
+
+    #[test]
+    fn a_hole_splits_the_area_into_sections() {
+        let ring = |r: Rect| vec![r.min, pt(r.max.x, r.min.y), r.max, pt(r.min.x, r.max.y)];
+        let holed = Area::from_rings(
+            &[
+                ring(Rect::new(pt(0.0, 0.0), pt(20.0, 20.0))),
+                ring(Rect::new(pt(8.0, 8.0), pt(12.0, 12.0))),
+            ],
+            FillRule::EvenOdd,
+        );
+        let s = fill(
+            &holed,
+            &FillParams {
+                spacing: 0.5,
+                ..FillParams::default()
+            },
+        );
+        // Above the hole, either side of it, below it.
+        assert_eq!(s.len(), 4);
+        // No needle point in the hole.
+        for q in s.iter().flatten() {
+            assert!(!(q.x > 8.01 && q.x < 11.99 && q.y > 8.01 && q.y < 11.99), "{q:?}");
+        }
+        // Every row of the square is sewn: 40 rows, 8 of them twice (once each side).
+        let rows: usize = s
+            .iter()
+            .map(|sec| {
+                let mut ys: Vec<f64> = sec.iter().map(|q| q.y).collect();
+                ys.dedup_by(|a, b| (*a - *b).abs() < 1e-9);
+                ys.len()
+            })
+            .sum();
+        assert_eq!(rows, 48);
+    }
+
+    #[test]
+    fn no_stitch_strays_far_outside_a_slanted_shape() {
+        // A lean parallelogram: each row starts well along from the last.
+        let area = Area::from_rings(
+            &[vec![pt(0.0, 0.0), pt(10.0, 0.0), pt(40.0, 10.0), pt(30.0, 10.0)]],
+            FillRule::NonZero,
+        );
+        let s = fill(
+            &area,
+            &FillParams {
+                spacing: 0.5,
+                ..FillParams::default()
+            },
+        );
+        assert_eq!(s.len(), 1);
+        assert!(longest(&s[0]) <= 3.0 + 1e-9);
+        let grown = area.offset(0.6);
+        for w in s[0].windows(2) {
+            assert!(grown.contains(w[0].midpoint(w[1])), "{w:?}");
+        }
+    }
+
+    #[test]
+    fn a_circle_is_covered_and_nothing_else() {
+        let area = Area::from_path(&Path::circle(pt(0.0, 0.0), 10.0), FillRule::NonZero, 0.02);
+        let s = fill(&area, &FillParams::default());
+        assert_eq!(s.len(), 1);
+        assert!(s[0].iter().all(|q| q.length() < 10.01));
+        // 80 rows at a quarter of a millimetre.
+        let mut ys: Vec<f64> = s[0].iter().map(|q| q.y).collect();
+        ys.dedup_by(|a, b| (*a - *b).abs() < 1e-9);
+        assert!((79..=80).contains(&ys.len()), "{}", ys.len());
+    }
+
+    #[test]
+    fn nothing_to_sew_is_nothing_sewn() {
+        assert!(fill(&Area::empty(), &FillParams::default()).is_empty());
+        assert!(
+            fill(
+                &rect(10.0, 10.0),
+                &FillParams {
+                    spacing: 0.0,
+                    ..FillParams::default()
+                }
+            )
+            .is_empty()
+        );
+        // Too thin for a stitch.
+        assert!(fill(&rect(0.2, 10.0), &FillParams::default()).is_empty());
+    }
+}

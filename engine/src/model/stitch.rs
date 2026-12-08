@@ -1,0 +1,490 @@
+//! How an object is sewn: the kind of stitch and its settings.
+//!
+//! A setting left as `None` follows the design's cloth (see
+//! [`crate::model::Fabric`]), so changing the cloth changes every object
+//! that hasn't been told otherwise.
+
+use super::color::Color;
+use super::image::ImageId;
+use serde::{Deserialize, Serialize};
+
+fn is_false(v: &bool) -> bool {
+    !*v
+}
+
+fn one() -> u32 {
+    1
+}
+
+fn is_one(v: &u32) -> bool {
+    *v == 1
+}
+
+/// The kind of stitch an object is sewn with, and that kind's settings.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Stitch {
+    /// A line of stitches along the path.
+    Run(RunStitch),
+    /// A column of stitches side to side across the path.
+    Satin(SatinStitch),
+    /// Rows of stitches covering what the path encloses.
+    Fill(FillStitch),
+    /// Rings of running stitch following the outline inward.
+    Contour(ContourStitch),
+    /// A line along the path with a prong off it at every step.
+    Blanket(BlanketStitch),
+    /// A grid of crosses over what the path encloses.
+    Cross(CrossStitch),
+    /// Cloth sewn on: a placement line, a tack-down and a satin cover,
+    /// with a stop of the machine between them.
+    Applique(AppliqueStitch),
+    /// A photograph sewn from its light and dark, in one thread: the
+    /// path is the picture's frame.
+    Photo(PhotoStitch),
+    /// The needle goes down at every point of the path, and nowhere else.
+    Manual,
+}
+
+impl Stitch {
+    /// The kind's name, as it's kept in a file.
+    pub fn kind(&self) -> &'static str {
+        match self {
+            Stitch::Run(_) => "run",
+            Stitch::Satin(_) => "satin",
+            Stitch::Fill(_) => "fill",
+            Stitch::Contour(_) => "contour",
+            Stitch::Blanket(_) => "blanket",
+            Stitch::Cross(_) => "cross",
+            Stitch::Applique(_) => "applique",
+            Stitch::Photo(_) => "photo",
+            Stitch::Manual => "manual",
+        }
+    }
+
+    /// Whether this kind sews the area a path encloses (the others sew
+    /// along the path itself).
+    pub fn covers_area(&self) -> bool {
+        match self {
+            Stitch::Fill(_) | Stitch::Contour(_) | Stitch::Cross(_) | Stitch::Applique(_) => true,
+            Stitch::Satin(s) => s.column == SatinColumn::Rails,
+            Stitch::Run(_) | Stitch::Blanket(_) | Stitch::Photo(_) | Stitch::Manual => false,
+        }
+    }
+}
+
+/// A running stitch.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct RunStitch {
+    /// The stitch length, mm. None: the cloth's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub length: Option<f64>,
+    /// How many times the whole line is sewn: there, back, there again.
+    /// An odd number ends at the far end.
+    #[serde(default = "one", skip_serializing_if = "is_one")]
+    pub passes: u32,
+    /// How many times each stitch is sewn before the next (a bean
+    /// stitch: 3 goes forward, back and forward). Even numbers are
+    /// rounded up to the next odd one.
+    #[serde(default = "one", skip_serializing_if = "is_one")]
+    pub bean: u32,
+}
+
+impl Default for RunStitch {
+    fn default() -> Self {
+        RunStitch {
+            length: None,
+            passes: 1,
+            bean: 1,
+        }
+    }
+}
+
+/// What a satin's path means.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SatinColumn {
+    /// The path is the column's middle line, and `width` its width.
+    #[default]
+    Centerline,
+    /// The path's first two subpaths are the column's two sides.
+    Rails,
+}
+
+/// The pattern a satin's top stitches make.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SatinStyle {
+    /// Close stitches side to side: a solid, glossy column.
+    #[default]
+    Satin,
+    /// The same path three times as open: the zigzag shows as a zigzag.
+    Zigzag,
+}
+
+/// Which underlay goes under a satin.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SatinUnderlay {
+    /// A running stitch down the middle.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub center: bool,
+    /// A running stitch just inside each edge.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub edge: bool,
+    /// An open zigzag from edge to edge.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub zigzag: bool,
+}
+
+impl SatinUnderlay {
+    pub const NONE: SatinUnderlay = SatinUnderlay {
+        center: false,
+        edge: false,
+        zigzag: false,
+    };
+}
+
+/// A satin column.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SatinStitch {
+    #[serde(default)]
+    pub column: SatinColumn,
+    /// The column's width, mm, when the path is its middle line.
+    pub width: f64,
+    /// Between stitches along the column, mm. None: the cloth's,
+    /// opened a little for a narrow column and closed for a wide one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spacing: Option<f64>,
+    #[serde(default)]
+    pub style: SatinStyle,
+    /// None: chosen by the column's width.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub underlay: Option<SatinUnderlay>,
+    /// How far each end of a stitch is carried past the rail, mm. None:
+    /// the cloth's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pull: Option<f64>,
+    /// A stitch longer than this, mm, is sewn in parts. None: 7 mm, the
+    /// most most machines and cloths take; 0: never split.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub split: Option<f64>,
+    /// Where the column bends tightly, shorten some of the stitches on
+    /// the inside of the bend so they don't pile up. None: yes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub short_stitches: Option<bool>,
+}
+
+impl SatinStitch {
+    /// A satin of `width` mm along the path.
+    pub fn of_width(width: f64) -> SatinStitch {
+        SatinStitch {
+            column: SatinColumn::Centerline,
+            width,
+            spacing: None,
+            style: SatinStyle::Satin,
+            underlay: None,
+            pull: None,
+            split: None,
+            short_stitches: None,
+        }
+    }
+
+    /// A satin between the path's first two subpaths.
+    pub fn between_rails() -> SatinStitch {
+        SatinStitch {
+            column: SatinColumn::Rails,
+            ..SatinStitch::of_width(0.0)
+        }
+    }
+}
+
+/// Which underlay goes under a fill.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FillUnderlay {
+    /// A running stitch just inside the outline.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub edge: bool,
+    /// Open rows square to the fill's own.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub rows: bool,
+}
+
+impl FillUnderlay {
+    pub const NONE: FillUnderlay = FillUnderlay {
+        edge: false,
+        rows: false,
+    };
+}
+
+/// A fill in rows (tatami).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct FillStitch {
+    /// The direction of the rows, degrees clockwise from level.
+    #[serde(default)]
+    pub angle: f64,
+    /// Between rows, mm. None: the cloth's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spacing: Option<f64>,
+    /// The longest stitch along a row, mm. None: the cloth's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub length: Option<f64>,
+    /// None: the cloth's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub underlay: Option<FillUnderlay>,
+    /// How far each end of a row is carried past the outline, mm. None:
+    /// the cloth's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pull: Option<f64>,
+    /// After how many rows the needle points line up again. None: 4.
+    /// Higher spreads them more evenly; 1 lines them all up, in ribs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stagger: Option<u32>,
+}
+
+/// Rings of running stitch following the outline inward.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct ContourStitch {
+    /// Between rings, mm. None: 0.45.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spacing: Option<f64>,
+    /// The stitch length, mm. None: the cloth's running stitch.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub length: Option<f64>,
+}
+
+/// A blanket stitch (an E stitch): for the edge of an appliqué or a patch.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct BlanketStitch {
+    /// Between prongs, mm. None: 2.5.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spacing: Option<f64>,
+    /// How long the prongs are, mm. None: 2.5.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub width: Option<f64>,
+    /// Prongs on the other side of the line. (A closed path's point
+    /// inward unless this is set.)
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub flip: bool,
+}
+
+/// A grid of crosses.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct CrossStitch {
+    /// The side of each cross, mm. None: 2.5.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cell: Option<f64>,
+}
+
+/// An appliqué.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct AppliqueStitch {
+    /// The width of the satin that covers the cloth's edge, mm. None: 3.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub width: Option<f64>,
+    /// Between the cover's stitches, mm. None: the cloth's satin spacing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spacing: Option<f64>,
+}
+
+/// A photograph sewn from its light and dark, in one thread.
+///
+/// The object's path is the picture's frame: four corners from the
+/// picture's top left, clockwise, however it's been moved, turned,
+/// stretched or flipped since. A path made some other shape has the
+/// picture upright over the whole of it and sews what's inside.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PhotoStitch {
+    /// Which of the design's pictures.
+    pub image: ImageId,
+    /// The way it's sewn.
+    #[serde(flatten)]
+    pub style: PhotoStyle,
+    /// −100 to 100: flatter, or starker, than the photo's own light and
+    /// dark (which are stretched to the whole range first).
+    #[serde(default)]
+    pub contrast: f64,
+    /// Sewn on dark cloth in a light thread: the thread is the photo's
+    /// light, where on light cloth it's its dark.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub dark_cloth: bool,
+    /// Some: the photo's background is left bare, its subject sewn alone
+    /// (what's see-through in it or, when nothing is, the plain surround
+    /// its edges are in). The number is how unlike its edges the photo
+    /// can be and still be background, 0 to 1: more takes more away.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub background: Option<f64>,
+}
+
+impl PhotoStitch {
+    /// The thread a photo is sewn in until it's given another: a dark
+    /// one, or on dark cloth a light one.
+    pub const DARK_THREAD: Color = Color::rgb(0x1d, 0x22, 0x38);
+    pub const LIGHT_THREAD: Color = Color::rgb(0xf0, 0xf0, 0xf0);
+    /// How much of the photo is taken for background when that's first
+    /// asked (see [`PhotoStitch::background`]).
+    pub const BACKGROUND_TOLERANCE: f64 = 0.3;
+
+    /// A photo of the picture `image`, as one first comes in: Flash rows.
+    pub fn of(image: ImageId) -> PhotoStitch {
+        PhotoStitch {
+            image,
+            style: PhotoStyle::Flash(FlashRows::default()),
+            contrast: 0.0,
+            dark_cloth: false,
+            background: None,
+        }
+    }
+}
+
+/// The ways a photo is sewn.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "style", rename_all = "snake_case")]
+pub enum PhotoStyle {
+    /// Parallel rows across the picture, wide where it's dark.
+    Flash(FlashRows),
+    /// One line of running stitch wandering over the picture, its loops
+    /// close where it's dark.
+    Reef(ReefLine),
+}
+
+/// Flash: where the photo is dark a row is a satin as wide as the rows
+/// are apart, so the rows close up into solid thread; as it lightens the
+/// satin narrows, then opens into a looser and looser zigzag, and where
+/// the photo is lightest it's a running stitch. Lengths are mm.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct FlashRows {
+    /// Which way the rows run, degrees (0 = across, 90 = up and down),
+    /// from the frame's top edge.
+    pub angle: f64,
+    /// How far apart the rows are: closer shows more of the photo, in
+    /// more stitches.
+    pub spacing: f64,
+    /// A zigzag's stitches, one side to the next along the row: a
+    /// satin's spacing.
+    pub density: f64,
+    /// A running stitch's length, where the photo is light.
+    pub run: f64,
+    /// A zigzag is never narrower than this: where the photo is lighter
+    /// than that sews, its stitches are further apart instead.
+    pub min_width: f64,
+    /// How much cloth a thread hides, across it.
+    pub thread_width: f64,
+    /// How thread on cloth darkens with coverage: 1 covers in proportion
+    /// to the photo's (gamma-encoded) darkness, 2.2 in proportion to the
+    /// light it should reflect. More sews midtones heavier.
+    pub gamma: f64,
+}
+
+impl Default for FlashRows {
+    fn default() -> Self {
+        FlashRows {
+            angle: 0.0,
+            spacing: 1.6,
+            density: 0.45,
+            run: 2.5,
+            min_width: 0.5,
+            thread_width: 0.35,
+            gamma: 1.0,
+        }
+    }
+}
+
+/// Reef: one thread wandering over the picture like coral, in a running
+/// stitch that never crosses itself and ends where it began. Lengths are
+/// mm.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ReefLine {
+    /// How far apart the line's loops lie where the photo is darkest.
+    pub spacing: f64,
+    /// And where it's lightest.
+    pub open: f64,
+    /// The longest stitch (they're shorter where the loops are close).
+    pub stitch: f64,
+    /// How much what's darker or lighter than its surroundings is made
+    /// more so, 0 (as the photo) to 2: features stand out of their
+    /// shading.
+    pub detail: f64,
+    /// How the line goes: 0 in short twigs branching every way
+    /// ([`ReefLine::CORAL`]), towards 1 in long winding passages
+    /// ([`ReefLine::MAZE`]).
+    pub winding: f64,
+    /// Which of the many lines that would do: the same number, the same
+    /// line.
+    pub seed: u64,
+}
+
+impl ReefLine {
+    pub const CORAL: f64 = 0.0;
+    pub const MAZE: f64 = 0.9;
+}
+
+impl Default for ReefLine {
+    fn default() -> Self {
+        ReefLine {
+            spacing: 0.8,
+            open: 10.0,
+            stitch: 2.0,
+            detail: 1.0,
+            winding: ReefLine::CORAL,
+            seed: 1,
+        }
+    }
+}
+
+/// The settings that don't depend on the cloth, mm.
+pub mod defaults {
+    pub const SATIN_SPLIT: f64 = 7.0;
+    pub const FILL_STAGGER: u32 = 4;
+    pub const CONTOUR_SPACING: f64 = 0.45;
+    pub const BLANKET_SPACING: f64 = 2.5;
+    pub const BLANKET_WIDTH: f64 = 2.5;
+    pub const CROSS_CELL: f64 = 2.5;
+    pub const APPLIQUE_WIDTH: f64 = 3.0;
+    /// How far inside an edge its underlay runs.
+    pub const UNDERLAY_INSET: f64 = 0.4;
+    /// The stitch length of underlay and of thread carried out of sight.
+    pub const UNDERLAY_LENGTH: f64 = 2.5;
+    /// The closest two rows or stitches may be asked to be.
+    pub const MIN_SPACING: f64 = 0.1;
+    /// The shortest stitch length that may be asked for.
+    pub const MIN_LENGTH: f64 = 0.4;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unset_settings_stay_out_of_the_file() {
+        let s = Stitch::Run(RunStitch::default());
+        assert_eq!(serde_json::to_string(&s).unwrap(), r#"{"kind":"run"}"#);
+        let s = Stitch::Satin(SatinStitch::of_width(3.0));
+        assert_eq!(
+            serde_json::to_string(&s).unwrap(),
+            r#"{"kind":"satin","column":"centerline","width":3.0,"style":"satin"}"#
+        );
+        assert_eq!(serde_json::to_string(&Stitch::Manual).unwrap(), r#"{"kind":"manual"}"#);
+    }
+
+    #[test]
+    fn reads_back_what_it_wrote() {
+        let fill = Stitch::Fill(FillStitch {
+            angle: 45.0,
+            spacing: Some(0.3),
+            underlay: Some(FillUnderlay {
+                edge: true,
+                rows: false,
+            }),
+            ..FillStitch::default()
+        });
+        let json = serde_json::to_string(&fill).unwrap();
+        assert_eq!(serde_json::from_str::<Stitch>(&json).unwrap(), fill);
+        // A file may leave out everything but the kind.
+        assert_eq!(
+            serde_json::from_str::<Stitch>(r#"{"kind":"fill"}"#).unwrap(),
+            Stitch::Fill(FillStitch::default())
+        );
+    }
+}
