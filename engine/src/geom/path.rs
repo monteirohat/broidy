@@ -36,6 +36,57 @@ impl Segment {
     }
 }
 
+impl Segment {
+    /// The point `t` of the way along the segment (0 to 1), which starts
+    /// at `from`.
+    pub fn at(&self, from: Point, t: f64) -> Point {
+        match *self {
+            Segment::Line(p) => from.lerp(p, t),
+            Segment::Quad(c, p) => from.lerp(c, t).lerp(c.lerp(p, t), t),
+            Segment::Cubic(c1, c2, p) => blossom(from, c1, c2, p, [t, t, t]),
+        }
+    }
+
+    /// The stretch of the segment from `t0` to `t1` of the way along
+    /// it: where that starts, and the segment from there.
+    pub fn between(&self, from: Point, t0: f64, t1: f64) -> (Point, Segment) {
+        if t0 <= 0.0 && t1 >= 1.0 {
+            return (from, *self);
+        }
+        // (Its own ends are kept to the last bit, not worked out again.)
+        let start = if t0 <= 0.0 { from } else { self.at(from, t0) };
+        let end = if t1 >= 1.0 { self.end() } else { self.at(from, t1) };
+        let part = match *self {
+            Segment::Line(_) => Segment::Line(end),
+            Segment::Quad(c, p) => Segment::Quad(from.lerp(c, t0).lerp(c.lerp(p, t0), t1), end),
+            Segment::Cubic(c1, c2, p) => Segment::Cubic(
+                blossom(from, c1, c2, p, [t0, t0, t1]),
+                blossom(from, c1, c2, p, [t0, t1, t1]),
+                end,
+            ),
+        };
+        (start, part)
+    }
+
+    /// No shorter than the segment is: the length of the lines through
+    /// its control points.
+    fn reach(&self, from: Point) -> f64 {
+        match *self {
+            Segment::Line(p) => from.distance(p),
+            Segment::Quad(c, p) => from.distance(c) + c.distance(p),
+            Segment::Cubic(c1, c2, p) => from.distance(c1) + c1.distance(c2) + c2.distance(p),
+        }
+    }
+}
+
+/// A cubic curve's point for three parameters, one used at each step of
+/// working it out: all three the same, a point of the curve; mixed, the
+/// control points of a stretch of it.
+fn blossom(p0: Point, c1: Point, c2: Point, p1: Point, t: [f64; 3]) -> Point {
+    let (a, b, c) = (p0.lerp(c1, t[0]), c1.lerp(c2, t[0]), c2.lerp(p1, t[0]));
+    a.lerp(b, t[1]).lerp(b.lerp(c, t[1]), t[2])
+}
+
 /// One stroke of the pen: a start and the segments from it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Subpath {
@@ -168,6 +219,101 @@ impl Subpath {
             segments: line,
             closed: false,
         })
+    }
+}
+
+impl Subpath {
+    /// What's left of the subpath with every part of it where `gone`
+    /// holds taken away: so many open lines, their curves as they were
+    /// (none, with all of it gone). A closed one cut once is one line,
+    /// from one side of the cut round to the other. None, where nothing
+    /// of it is gone.
+    ///
+    /// The subpath is looked at every `step` along it, so a part that's
+    /// gone for less than that may be missed.
+    pub fn without(&self, gone: impl Fn(Point) -> bool, step: f64) -> Option<Vec<Subpath>> {
+        let mut segments = self.segments.clone();
+        if self.closed && self.end().distance(self.start) > 1e-9 {
+            segments.push(Segment::Line(self.start));
+        }
+        let mut pieces: Vec<Subpath> = Vec::new();
+        // The piece that reaches the end of the last segment looked at.
+        let mut open: Option<Subpath> = None;
+        let mut touched = false;
+        // Whether the first piece starts where the subpath does.
+        let mut leads = false;
+        let mut from = self.start;
+        for (i, segment) in segments.iter().enumerate() {
+            let n = (segment.reach(from) / step.max(1e-6)).ceil().clamp(1.0, 4096.0) as usize;
+            // The stretches of it that stay, as how far along it.
+            let mut kept: Vec<(f64, f64)> = Vec::new();
+            let mut was = gone(from);
+            let mut since = 0.0;
+            for k in 1..=n {
+                let t = k as f64 / n as f64;
+                let is = gone(segment.at(from, t));
+                if is != was {
+                    // Where between the two it changes.
+                    let (mut lo, mut hi) = ((k - 1) as f64 / n as f64, t);
+                    for _ in 0..24 {
+                        let mid = (lo + hi) / 2.0;
+                        if gone(segment.at(from, mid)) == was {
+                            lo = mid;
+                        } else {
+                            hi = mid;
+                        }
+                    }
+                    let edge = (lo + hi) / 2.0;
+                    if was {
+                        since = edge;
+                    } else {
+                        kept.push((since, edge));
+                    }
+                    was = is;
+                }
+            }
+            if !was {
+                kept.push((since, 1.0));
+            }
+            touched |= kept != [(0.0, 1.0)];
+            if i == 0 {
+                leads = kept.first().is_some_and(|k| k.0 <= 0.0);
+            }
+            if kept.first().is_none_or(|k| k.0 > 0.0) {
+                pieces.extend(open.take());
+            }
+            for (t0, t1) in kept {
+                let (start, part) = segment.between(from, t0, t1);
+                match &mut open {
+                    Some(piece) if t0 <= 0.0 => piece.segments.push(part),
+                    _ => {
+                        pieces.extend(open.take());
+                        open = Some(Subpath {
+                            start,
+                            segments: vec![part],
+                            closed: false,
+                        });
+                    }
+                }
+                if t1 < 1.0 {
+                    pieces.extend(open.take());
+                }
+            }
+            from = segment.end();
+        }
+        if !touched {
+            return None;
+        }
+        if let Some(mut last) = open.take() {
+            // Round a closed one, its last piece runs on into its first.
+            if self.closed && leads && !pieces.is_empty() {
+                last.segments.append(&mut pieces[0].segments);
+                pieces[0] = last;
+            } else {
+                pieces.push(last);
+            }
+        }
+        Some(pieces)
     }
 }
 

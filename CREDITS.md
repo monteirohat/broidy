@@ -46,6 +46,36 @@ was taken or learned from it, and under what license.
   `engine/src/threads.rs`). That table is Respira's, used under the
   Apache License 2.0: <https://www.apache.org/licenses/LICENSE-2.0>.
 
+### libembroidery
+
+<https://github.com/Embroidermodder/libembroidery>, zlib License, Copyright (c) 2018 Embroidermodder and Josh Varga.
+
+- The thread charts of Isacord Polyester, Sulky Rayon and Robison-Anton
+  Rayon: each thread's color, number and name
+  (`engine/src/threads/chart_data.rs`), taken from its `thread-color.c`
+  by `tools/thread-charts.py`.
+
+> This software is provided 'as-is', without any express or implied warranty. In
+> no event will the authors be held liable for any damages arising from the use of
+> this software.
+>
+> Permission is granted to anyone to use this software for any purpose, including
+> commercial applications, and to alter it and redistribute it freely, subject to
+> the following restrictions:
+>
+> 1. The origin of this software must not be misrepresented; you must not claim
+>    that you wrote the original software. If you use this software in a product,
+>    an acknowledgment in the product documentation would be appreciated but is
+>    not required.
+>
+> 2. Altered source versions must be plainly marked as such, and must not be
+>    misrepresented as being the original software.
+>
+> 3. This notice may not be removed or altered from any source distribution.
+
+The colors of a chart are approximations for the screen of its maker's
+threads, for matching a design to them; the makers' names are theirs.
+
 ## Published methods
 
 - **Chordal axis transform** (L. Prasad, 1997): how the strokes of a

@@ -412,8 +412,10 @@ pub fn satin_rails(object: &Object, s: &SatinStitch) -> Result<Vec<Rails>, Strin
             let [a, b, ..] = &flat[..] else {
                 return Err("A satin between rails needs two lines: its two sides.".into());
             };
+            // (Any lines after the two sides are rungs across them.)
+            let rungs: Vec<Vec<Point>> = flat[2..].iter().map(|f| f.points.clone()).collect();
             Rails::from_pair(&a.points, &b.points, a.closed && b.closed)
-                .map(|r| vec![r])
+                .map(|r| vec![r.with_rungs(&rungs)])
                 .ok_or_else(|| "A satin between rails needs two lines: its two sides.".into())
         }
         SatinColumn::Auto => auto_rails(&object.area()),

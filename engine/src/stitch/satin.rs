@@ -5,7 +5,7 @@
 //! asked for, is sewn first and along the same column.
 
 use crate::geom::polyline::{self, Measured};
-use crate::geom::{Point, distance_to_segment};
+use crate::geom::{Point, distance_to_segment, segment_intersection};
 use crate::model::defaults::{UNDERLAY_INSET, UNDERLAY_LENGTH};
 use crate::model::{SatinStyle, SatinUnderlay};
 
@@ -100,6 +100,44 @@ impl Rails {
             closed,
             sync: Vec::new(),
         })
+    }
+
+    /// The same column with `rungs` laid across it: where a rung crosses
+    /// the two rails, those two places face each other, and a stitch
+    /// there lies along the rung. A rung that misses a rail says
+    /// nothing, and neither does one that crosses the rungs before it.
+    pub fn with_rungs(mut self, rungs: &[Vec<Point>]) -> Rails {
+        // How far along a rail the rung first crosses it.
+        let crossing = |rail: &[Point], rung: &[Point]| -> Option<f64> {
+            let mut along = 0.0;
+            let mut first: Option<f64> = None;
+            for side in rail.windows(2) {
+                let length = side[0].distance(side[1]);
+                for step in rung.windows(2) {
+                    if let Some((t, _)) = segment_intersection(side[0], side[1], step[0], step[1]) {
+                        let here = along + t * length;
+                        first = Some(first.map_or(here, |f| f.min(here)));
+                    }
+                }
+                along += length;
+            }
+            first
+        };
+        let mut facing: Vec<(f64, f64)> = rungs
+            .iter()
+            .filter_map(|rung| Some((crossing(&self.a, rung)?, crossing(&self.b, rung)?)))
+            .collect();
+        facing.sort_by(|p, q| p.0.total_cmp(&q.0));
+        let mut sync: Vec<(f64, f64)> = Vec::with_capacity(facing.len());
+        for (a, b) in facing {
+            if sync.last().is_none_or(|last| a > last.0 && b > last.1) {
+                sync.push((a, b));
+            }
+        }
+        if !sync.is_empty() {
+            self.sync = sync;
+        }
+        self
     }
 
     /// The column's width, averaged along it.
@@ -634,6 +672,28 @@ mod tests {
         let s = satin(&r, &SatinParams::default(), false);
         assert!(s.points.iter().all(|p| distance_to_rails(&r, *p) < 1e-9));
         assert!((r.mean_width() - 3.5).abs() < 0.05);
+    }
+
+    #[test]
+    fn a_rung_says_which_places_face_each_other() {
+        let sides = || Rails::from_pair(&[pt(0.0, 0.0), pt(20.0, 0.0)], &[pt(0.0, 4.0), pt(20.0, 4.0)], false).unwrap();
+        // A slanted rung: the stitch there slants with it.
+        let slanted = vec![pt(5.0, -1.0), pt(15.0, 5.0)];
+        let r = sides().with_rungs(std::slice::from_ref(&slanted));
+        assert_eq!(r.sync.len(), 1);
+        assert!((r.sync[0].0 - 20.0 / 3.0).abs() < 1e-9 && (r.sync[0].1 - 40.0 / 3.0).abs() < 1e-9);
+        let column = Column::new(&r);
+        let there = column.at(column.stations[1].0);
+        assert!(there.a.distance(pt(20.0 / 3.0, 0.0)) < 1e-9 && there.b.distance(pt(40.0 / 3.0, 4.0)) < 1e-9);
+        // One that misses a side says nothing, nor one that crosses the
+        // rung before it.
+        let short = vec![pt(2.0, -1.0), pt(2.0, 2.0)];
+        let crossed = vec![pt(12.0, -1.0), pt(8.0, 5.0)];
+        let upright = vec![pt(18.0, -1.0), pt(18.0, 5.0)];
+        let r = sides().with_rungs(&[upright, short, crossed, slanted]);
+        assert_eq!(r.sync.len(), 2);
+        assert!((r.sync[1].0 - 18.0).abs() < 1e-9 && (r.sync[1].1 - 18.0).abs() < 1e-9);
+        assert!(sides().with_rungs(&[]).sync.is_empty());
     }
 
     #[test]

@@ -1,0 +1,403 @@
+//! The pen: a line drawn by hand, made into what an object is drawn by.
+//!
+//! A hand's line comes as the places the pen passed, unevenly spaced and
+//! with the hand's tremor in them. It's spaced evenly and smoothed
+//! ([`smoothed`]) before it's a line to sew along ([`line()`]), the outline
+//! of an area ([`outline`]), or a satin column that's wider where the
+//! pen pressed harder ([`column()`]).
+
+use super::color::Color;
+use super::design::Object;
+use super::stitch::{SatinColumn, SatinStitch, Stitch};
+use crate::geom::{Area, FillRule, Path, Point, polyline};
+
+/// One place of the pen's path.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PenPoint {
+    /// Where, mm.
+    pub at: Point,
+    /// How hard the pen pressed, 0 to 1: 1, of what can't tell (a mouse).
+    pub pressure: f64,
+}
+
+impl PenPoint {
+    pub fn new(at: Point, pressure: f64) -> PenPoint {
+        PenPoint { at, pressure }
+    }
+}
+
+/// How far apart the pen's path is spaced before it's smoothed, mm.
+const STEP: f64 = 0.5;
+/// How many times over it's smoothed.
+const PASSES: usize = 3;
+/// A line that ends this near where it began goes round an area as it
+/// is, mm: its last point isn't a corner of its own.
+const CLOSES: f64 = 0.5;
+/// How far a manual stitch may cut a corner of the pen's path, mm.
+const MANUAL_TOLERANCE: f64 = 0.15;
+/// How narrow the lightest touch makes a satin that follows the pen's
+/// pressure, as a share of its full width.
+pub const LIGHTEST: f64 = 0.3;
+/// The narrowest and the widest such a satin gets, mm: narrower isn't
+/// sewn as a column, and wider is further than a stitch safely reaches.
+pub const WIDTHS: (f64, f64) = (1.0, 12.0);
+/// It has a rung this many points of its path apart (2 mm).
+const RUNG_EVERY: usize = 4;
+/// How far past the column's sides a rung reaches, mm.
+const RUNG_PAST: f64 = 0.1;
+
+/// The pen's path evenly spaced, with the hand's tremor taken out. Its
+/// ends stay where the pen went down and came up. Nothing, of a tap (a
+/// path with no length).
+pub fn smoothed(pen: &[PenPoint]) -> Vec<PenPoint> {
+    let pen: Vec<PenPoint> = pen
+        .iter()
+        .copied()
+        .filter(|q| q.at.is_finite() && q.pressure.is_finite())
+        .collect();
+    let mut line = spaced(&pen, STEP);
+    if line.len() < 3 {
+        return line;
+    }
+    for _ in 0..PASSES {
+        let before = line.clone();
+        for i in 1..line.len() - 1 {
+            let (a, b, c) = (before[i - 1], before[i], before[i + 1]);
+            line[i] = PenPoint {
+                at: (a.at + b.at * 2.0 + c.at) * 0.25,
+                pressure: (a.pressure + b.pressure * 2.0 + c.pressure) * 0.25,
+            };
+        }
+    }
+    line
+}
+
+/// `pen` at places `step` apart along it, and its last place.
+fn spaced(pen: &[PenPoint], step: f64) -> Vec<PenPoint> {
+    let (Some(&first), Some(&last)) = (pen.first(), pen.last()) else {
+        return Vec::new();
+    };
+    if pen.windows(2).map(|w| w[0].at.distance(w[1].at)).sum::<f64>() < 1e-6 {
+        return Vec::new();
+    }
+    let mut out = vec![first];
+    // How far along the stretch the next place is due.
+    let mut due = step;
+    for w in pen.windows(2) {
+        let (a, b) = (w[0], w[1]);
+        let length = a.at.distance(b.at);
+        if length < 1e-9 {
+            continue;
+        }
+        while due <= length {
+            let t = due / length;
+            out.push(PenPoint {
+                at: a.at.lerp(b.at, t),
+                pressure: a.pressure + (b.pressure - a.pressure) * t,
+            });
+            due += step;
+        }
+        due -= length;
+    }
+    match out.last() {
+        // The end, and not a place a hair short of it.
+        Some(q) if out.len() > 1 && q.at.distance(last.at) < step * 0.5 => {
+            let n = out.len();
+            out[n - 1] = last;
+        }
+        _ => out.push(last),
+    }
+    out
+}
+
+/// The line the pen drew, smoothed: what a running stitch, a blanket
+/// stitch or a satin of one width is sewn along. None, of a tap.
+pub fn line(pen: &[PenPoint]) -> Option<Path> {
+    let places: Vec<Point> = smoothed(pen).iter().map(|q| q.at).collect();
+    (places.len() >= 2).then(|| Path::polyline(&places, false))
+}
+
+/// What the pen went round, smoothed: the outline of an area, closed
+/// straight back to where the pen went down. None, where it went round
+/// nothing.
+pub fn outline(pen: &[PenPoint]) -> Option<Path> {
+    let mut ring: Vec<Point> = smoothed(pen).iter().map(|q| q.at).collect();
+    if ring.len() > 3 && ring[0].distance(ring[ring.len() - 1]) < CLOSES {
+        ring.pop();
+    }
+    if ring.len() < 3 || Area::from_rings(std::slice::from_ref(&ring), FillRule::NonZero).is_empty() {
+        return None;
+    }
+    Some(Path::polyline(&ring, true))
+}
+
+/// A satin column along the pen's line, `width` mm wide where the pen
+/// pressed hardest and narrower with a lighter touch (down to
+/// [`LIGHTEST`] of it): the column's two sides, then a rung across them
+/// every so far, where the stitch goes straight across as the pen was
+/// held. Sewn with [`SatinColumn::Rails`]. None, of a tap.
+pub fn column(pen: &[PenPoint], width: f64) -> Option<Path> {
+    let line = smoothed(pen);
+    let places: Vec<Point> = line.iter().map(|q| q.at).collect();
+    let widths: Vec<f64> = line
+        .iter()
+        .map(|q| (width * (LIGHTEST + (1.0 - LIGHTEST) * q.pressure.clamp(0.0, 1.0))).clamp(WIDTHS.0, WIDTHS.1))
+        .collect();
+    let (a, b) = sides(&places, &widths)?;
+    let mut path = Path::polyline(&a, false);
+    path.subpaths.extend(Path::polyline(&b, false).subpaths);
+    for i in (RUNG_EVERY..a.len().saturating_sub(1)).step_by(RUNG_EVERY) {
+        let across = b[i] - a[i];
+        if across.length() > 1e-6 {
+            let past = across.normalized() * RUNG_PAST;
+            path.subpaths.extend(Path::line(a[i] - past, b[i] + past).subpaths);
+        }
+    }
+    Some(path)
+}
+
+/// The two sides of a column along `line` that's `widths[i]` wide at
+/// `line[i]`, a point of each for every point of the line.
+fn sides(line: &[Point], widths: &[f64]) -> Option<(Vec<Point>, Vec<Point>)> {
+    let n = line.len();
+    if n < 2 || widths.len() != n {
+        return None;
+    }
+    let toward = |i: usize, j: usize| (line[j] - line[i]).normalized();
+    let (mut a, mut b) = (Vec::with_capacity(n), Vec::with_capacity(n));
+    for i in 0..n {
+        let before = if i > 0 { toward(i - 1, i) } else { toward(0, 1) };
+        let after = if i + 1 < n {
+            toward(i, i + 1)
+        } else {
+            toward(n - 2, n - 1)
+        };
+        let mean = before + after;
+        let along = if mean.length() < 1e-9 { after } else { mean.normalized() };
+        // Wider at a bend, so the column keeps its width round it, but
+        // not so wide that a sharp turn throws a spike.
+        let miter = (1.0 / along.dot(after).abs().max(0.5)).min(2.0);
+        let out = along.perp() * (widths[i] * 0.5 * miter);
+        a.push(line[i] + out);
+        b.push(line[i] - out);
+    }
+    Some((a, b))
+}
+
+impl Object {
+    /// What the pen drew, sewn as `stitch`: an area's outline, of a
+    /// stitch that covers an area, and otherwise the line itself (for
+    /// manual stitches, its corners: the needle goes down at each).
+    /// None, of a tap, or of an area that goes round nothing.
+    pub fn drawn(pen: &[PenPoint], stitch: Stitch, thread: Color) -> Option<Object> {
+        let path = if stitch.covers_area() {
+            outline(pen)?
+        } else if stitch == Stitch::Manual {
+            let places: Vec<Point> = smoothed(pen).iter().map(|q| q.at).collect();
+            let corners = polyline::simplify(&places, MANUAL_TOLERANCE);
+            if corners.len() < 2 {
+                return None;
+            }
+            Path::polyline(&corners, false)
+        } else {
+            line(pen)?
+        };
+        Some(Object::new(path, stitch, thread))
+    }
+
+    /// What the pen drew as a satin that's wider where it pressed
+    /// harder (see [`column()`]): `satin`'s width is its width at the
+    /// hardest, and its other settings are kept. None, of a tap.
+    pub fn pressed(pen: &[PenPoint], satin: SatinStitch, thread: Color) -> Option<Object> {
+        let path = column(pen, satin.width)?;
+        let satin = SatinStitch {
+            column: SatinColumn::Rails,
+            ..satin
+        };
+        Some(Object::new(path, Stitch::Satin(satin), thread))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::geom::pt;
+    use crate::model::{FillStitch, RunStitch};
+
+    const NAVY: Color = Color::rgb(0x1d, 0x2f, 0x5f);
+
+    /// A wavy line `length` mm long, in `n` places.
+    fn wave(n: usize, length: f64, pressure: impl Fn(f64) -> f64) -> Vec<PenPoint> {
+        (0..n)
+            .map(|i| {
+                let t = i as f64 / (n - 1) as f64;
+                PenPoint::new(pt(t * length, 5.0 * (t * 6.0).sin()), pressure(t))
+            })
+            .collect()
+    }
+
+    /// Round a circle `across` mm wide, back to where it began.
+    fn round(across: f64) -> Vec<PenPoint> {
+        (0..=360)
+            .map(|i| PenPoint::new(Point::from_angle((i as f64).to_radians()) * (across / 2.0), 1.0))
+            .collect()
+    }
+
+    fn points(path: &Path, k: usize) -> Vec<Point> {
+        path.flatten(0.01)[k].points.clone()
+    }
+
+    #[test]
+    fn a_line_is_spaced_evenly_between_where_the_pen_went_down_and_came_up() {
+        let pen = wave(400, 60.0, |_| 1.0);
+        let line = smoothed(&pen);
+        assert_eq!((line[0], line[line.len() - 1]), (pen[0], pen[399]));
+        let steps: Vec<f64> = line.windows(2).map(|w| w[0].at.distance(w[1].at)).collect();
+        assert!(
+            steps[..steps.len() - 1].iter().all(|d| (0.4..=0.55).contains(d)),
+            "{steps:?}"
+        );
+        // The same line, as a path.
+        let path = super::line(&pen).unwrap();
+        assert_eq!(path.subpaths.len(), 1);
+        assert!(!path.subpaths[0].closed);
+        assert_eq!(points(&path, 0).len(), line.len());
+    }
+
+    #[test]
+    fn a_shaky_hand_is_steadied() {
+        // A straight line with a tremor of a fifth of a millimetre.
+        let shaky: Vec<PenPoint> = (0..=300)
+            .map(|i| PenPoint::new(pt(i as f64 * 0.1, if i % 2 == 0 { 0.2 } else { -0.2 }), 1.0))
+            .collect();
+        let line = smoothed(&shaky);
+        let off = line[2..line.len() - 2].iter().map(|q| q.at.y.abs()).fold(0.0, f64::max);
+        assert!(off < 0.05, "{off} mm off the line");
+        // A corner the hand meant is still there, a little rounder.
+        let corner: Vec<PenPoint> = (0..=100)
+            .map(|i| {
+                PenPoint::new(
+                    if i <= 50 {
+                        pt(i as f64 * 0.4, 0.0)
+                    } else {
+                        pt(20.0, (i - 50) as f64 * 0.4)
+                    },
+                    1.0,
+                )
+            })
+            .collect();
+        let nearest = smoothed(&corner)
+            .iter()
+            .map(|q| q.at.distance(pt(20.0, 0.0)))
+            .fold(f64::MAX, f64::min);
+        assert!(nearest < 0.5, "{nearest} mm inside the corner");
+    }
+
+    #[test]
+    fn a_tap_draws_nothing() {
+        let still = [PenPoint::new(pt(3.0, 4.0), 1.0); 5];
+        for pen in [&still[..], &[]] {
+            assert!(smoothed(pen).is_empty());
+            assert!(line(pen).is_none() && outline(pen).is_none() && column(pen, 4.0).is_none());
+            for stitch in [
+                Stitch::Run(RunStitch::default()),
+                Stitch::Fill(FillStitch::default()),
+                Stitch::Manual,
+            ] {
+                assert!(Object::drawn(pen, stitch, NAVY).is_none());
+            }
+            assert!(Object::pressed(pen, SatinStitch::of_width(4.0), NAVY).is_none());
+        }
+        // A place that isn't one is left out.
+        let mut pen = wave(50, 20.0, |_| 1.0);
+        pen.insert(10, PenPoint::new(pt(f64::NAN, 0.0), 1.0));
+        assert!(smoothed(&pen).iter().all(|q| q.at.is_finite()));
+    }
+
+    #[test]
+    fn what_the_pen_went_round_is_an_area() {
+        let path = outline(&round(30.0)).unwrap();
+        assert!(path.subpaths[0].closed);
+        // (Its last place, back on the first, isn't a corner of its own.)
+        let ring = points(&path, 0);
+        assert!(ring[0].distance(ring[ring.len() - 1]) > 0.3);
+        let area = Area::from_path(&path, FillRule::NonZero, 0.01).area();
+        assert!((area - 15.0 * 15.0 * std::f64::consts::PI).abs() < 5.0, "{area}");
+        // A fill is drawn as the area, a running stitch as the line.
+        let fill = Object::drawn(&round(30.0), Stitch::Fill(FillStitch::default()), NAVY).unwrap();
+        assert!(fill.path.subpaths[0].closed && fill.thread == NAVY);
+        let run = Object::drawn(&round(30.0), Stitch::Run(RunStitch::default()), NAVY).unwrap();
+        assert!(!run.path.subpaths[0].closed);
+        // A line straight there and back goes round nothing.
+        let flat: Vec<PenPoint> = (0..=40)
+            .map(|i| PenPoint::new(pt((20 - (i - 20i32).abs()) as f64, 0.0), 1.0))
+            .collect();
+        assert!(outline(&flat).is_none());
+    }
+
+    #[test]
+    fn manual_stitches_go_down_at_the_corners_of_the_line() {
+        let corner: Vec<PenPoint> = (0..=100)
+            .map(|i| {
+                PenPoint::new(
+                    if i <= 50 {
+                        pt(i as f64 * 0.4, 0.0)
+                    } else {
+                        pt(20.0, (i - 50) as f64 * 0.4)
+                    },
+                    1.0,
+                )
+            })
+            .collect();
+        let manual = Object::drawn(&corner, Stitch::Manual, NAVY).unwrap();
+        let places = points(&manual.path, 0);
+        assert!((3..=8).contains(&places.len()), "{} places", places.len());
+        assert_eq!((places[0], places[places.len() - 1]), (pt(0.0, 0.0), pt(20.0, 20.0)));
+    }
+
+    #[test]
+    fn a_lighter_touch_draws_a_narrower_column() {
+        // Pressed hard for the first half, lightly for the second.
+        let pen = wave(400, 60.0, |t| if t < 0.5 { 1.0 } else { 0.1 });
+        let path = column(&pen, 4.0).unwrap();
+        let (a, b) = (points(&path, 0), points(&path, 1));
+        assert_eq!(a.len(), b.len());
+        let wide = |from: f64, to: f64| {
+            let across: Vec<f64> = (0..a.len())
+                .filter(|&i| a[i].x >= from && a[i].x <= to)
+                .map(|i| a[i].distance(b[i]))
+                .collect();
+            across.iter().sum::<f64>() / across.len() as f64
+        };
+        let (hard, light) = (wide(5.0, 20.0), wide(40.0, 55.0));
+        assert!((3.9..=4.6).contains(&hard), "pressed hard: {hard} mm");
+        assert!((1.4..=1.8).contains(&light), "pressed lightly: {light} mm");
+        // A rung every two millimetres, each across both sides.
+        let rungs = path.subpaths.len() - 2;
+        assert!((25..=40).contains(&rungs), "{rungs} rungs");
+        // Never narrower than sews as a column, nor wider than a stitch
+        // reaches.
+        for (width, pressure) in [(1.5, 0.0), (40.0, 1.0)] {
+            let path = column(&wave(200, 40.0, |_| pressure), width).unwrap();
+            let (a, b) = (points(&path, 0), points(&path, 1));
+            let across: Vec<f64> = (0..a.len()).map(|i| a[i].distance(b[i])).collect();
+            assert!(across.iter().all(|w| (0.99..=24.01).contains(w)));
+            let mean = across.iter().sum::<f64>() / across.len() as f64;
+            assert!((0.99..=14.5).contains(&mean), "{mean}");
+        }
+    }
+
+    #[test]
+    fn a_pressed_satin_keeps_its_settings_and_is_sewn_between_its_sides() {
+        let satin = SatinStitch {
+            spacing: Some(0.5),
+            ..SatinStitch::of_width(5.0)
+        };
+        let object = Object::pressed(&wave(300, 50.0, |t| 1.0 - t * 0.8), satin, NAVY).unwrap();
+        let Stitch::Satin(kept) = &object.stitch else { panic!() };
+        assert_eq!(
+            (kept.column, kept.spacing, kept.width),
+            (SatinColumn::Rails, Some(0.5), 5.0)
+        );
+    }
+}

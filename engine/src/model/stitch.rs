@@ -158,7 +158,9 @@ pub enum SatinColumn {
     /// The path is the column's middle line, and `width` its width.
     #[default]
     Centerline,
-    /// The path's first two subpaths are the column's two sides.
+    /// The path's first two subpaths are the column's two sides. Any
+    /// after them are rungs: lines across both, each saying which two
+    /// places face each other, so a stitch there lies along it.
     Rails,
     /// The path is a filled shape (a letter, say): its strokes are
     /// found, and each is sewn as a column.

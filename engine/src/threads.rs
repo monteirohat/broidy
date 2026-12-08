@@ -1,13 +1,17 @@
 //! Thread charts: which maker's thread a color is nearest, for naming a
 //! design's threads to the person who has to find the spools.
 //!
-//! Two charts, the two the machine formats carry: Brother's (the chart
-//! PES and PEC files number their threads by) and Janome's (JEF's).
+//! Five charts. Two are the ones the machine formats carry: Brother's
+//! (the chart PES and PEC files number their threads by) and Janome's
+//! (JEF's). Three are makers' own: Isacord Polyester, Sulky Rayon and
+//! Robison-Anton Rayon, from libembroidery (see `chart_data`).
 //!
 //! The Brother catalog numbers (the number printed on a spool of
 //! Brother Embroidery thread) are from Respira's `BrotherColor.json`
 //! (<https://github.com/jhbruhn/respira>, Apache-2.0, Copyright
 //! Jan-Henrik Bruhn).
+
+mod chart_data;
 
 use crate::formats::{JEF_THREADS, PEC_THREADS};
 use crate::model::Color;
@@ -17,23 +21,51 @@ use crate::model::Color;
 pub enum Chart {
     Brother,
     Janome,
+    Isacord,
+    Sulky,
+    RobisonAnton,
 }
 
 impl Chart {
-    pub const ALL: [Chart; 2] = [Chart::Brother, Chart::Janome];
+    pub const ALL: [Chart; 5] = [
+        Chart::Brother,
+        Chart::Janome,
+        Chart::Isacord,
+        Chart::Sulky,
+        Chart::RobisonAnton,
+    ];
 
     pub fn name(self) -> &'static str {
         match self {
             Chart::Brother => "Brother Embroidery",
             Chart::Janome => "Janome",
+            Chart::Isacord => "Isacord Polyester",
+            Chart::Sulky => "Sulky Rayon",
+            Chart::RobisonAnton => "Robison-Anton Rayon",
         }
     }
 
     /// Every thread of the chart, in the chart's own order.
     pub fn threads(self) -> Vec<ChartThread> {
+        // A maker's own chart: each thread's color, number and name.
+        let made = |list: &'static [(u32, &'static str, &'static str)]| -> Vec<ChartThread> {
+            list.iter()
+                .enumerate()
+                .map(|(i, &(color, number, name))| ChartThread {
+                    chart: self,
+                    place: i + 1,
+                    number: Some(number),
+                    name,
+                    color: Color::rgb((color >> 16) as u8, (color >> 8) as u8, color as u8),
+                })
+                .collect()
+        };
         let (list, numbered): (&[(&'static str, Color)], bool) = match self {
             Chart::Brother => (&PEC_THREADS, true),
             Chart::Janome => (&JEF_THREADS, false),
+            Chart::Isacord => return made(&chart_data::ISACORD_POLYESTER),
+            Chart::Sulky => return made(&chart_data::SULKY_RAYON),
+            Chart::RobisonAnton => return made(&chart_data::ROBISON_ANTON_RAYON),
         };
         list.iter()
             .enumerate()
@@ -69,18 +101,24 @@ pub struct ChartThread {
     pub place: usize,
     /// The maker's catalog number, where it's known.
     pub number: Option<&'static str>,
+    /// What the maker calls it: nothing, in a chart that only numbers
+    /// its threads (Isacord's).
     pub name: &'static str,
     pub color: Color,
 }
 
 impl ChartThread {
     /// As it's said to someone looking for the spool: "Brother
-    /// Embroidery 800 Red", "Janome Red".
+    /// Embroidery 800 Red", "Janome Red", "Isacord Polyester 1902".
     pub fn label(&self) -> String {
-        match self.number {
-            Some(number) => format!("{} {} {}", self.chart.name(), number, self.name),
-            None => format!("{} {}", self.chart.name(), self.name),
+        let mut label = self.chart.name().to_string();
+        for part in [self.number.unwrap_or(""), self.name] {
+            if !part.is_empty() {
+                label.push(' ');
+                label.push_str(part);
+            }
         }
+        label
     }
 }
 
@@ -290,5 +328,36 @@ mod tests {
         let numbered = Chart::Brother.threads().iter().filter(|t| t.number.is_some()).count();
         assert!(numbered >= 60, "{numbered}");
         assert_eq!(Chart::Janome.threads().len(), 78);
+    }
+
+    #[test]
+    fn the_makers_own_charts_number_every_thread() {
+        let counts: Vec<usize> = Chart::ALL.iter().map(|chart| chart.threads().len()).collect();
+        assert_eq!(counts[2..], [318, 333, 420]);
+        for chart in [Chart::Isacord, Chart::Sulky, Chart::RobisonAnton] {
+            let threads = chart.threads();
+            assert!(threads.iter().all(|t| t.number.is_some_and(|n| !n.is_empty())));
+            assert!(
+                threads
+                    .iter()
+                    .enumerate()
+                    .all(|(i, t)| t.place == i + 1 && t.chart == chart)
+            );
+            // A thread is said by its chart, its number and its name,
+            // with nothing where the chart gives it no name.
+            assert!(
+                threads
+                    .iter()
+                    .all(|t| !t.label().ends_with(' ') && !t.label().contains("  "))
+            );
+        }
+        // Isacord numbers its threads with four digits and gives no names.
+        let (black, far) = Chart::Isacord.nearest(Color::BLACK);
+        assert_eq!((black.number, black.name, far), (Some("0020"), "", 0.0));
+        assert_eq!(black.label(), "Isacord Polyester 0020");
+        let (sand, far) = Chart::Sulky.nearest(Color::rgb(0xf9, 0xe6, 0xca));
+        assert_eq!((sand.label().as_str(), far), ("Sulky Rayon 508 Sand", 0.0));
+        let (red, far) = Chart::RobisonAnton.nearest(Color::rgb(230, 20, 30));
+        assert!(far < 6.0 && !red.name.is_empty(), "{} {far}", red.label());
     }
 }

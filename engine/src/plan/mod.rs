@@ -1110,6 +1110,67 @@ mod tests {
     }
 
     #[test]
+    fn a_satin_drawn_with_a_lighter_touch_is_sewn_narrower() {
+        use crate::model::{PenPoint, SatinUnderlay};
+        // A wavy line 60 mm long, pressed hard for its first half and
+        // lightly for its second.
+        let pen: Vec<PenPoint> = (0..400)
+            .map(|i| {
+                let t = i as f64 / 399.0;
+                PenPoint::new(pt(t * 60.0, 5.0 * (t * 6.0).sin()), if t < 0.5 { 1.0 } else { 0.1 })
+            })
+            .collect();
+        let satin = SatinStitch {
+            underlay: Some(SatinUnderlay::NONE),
+            pull: Some(0.0),
+            ..SatinStitch::of_width(4.0)
+        };
+        let mut d = Design::new("t");
+        d.add(Object::pressed(&pen, satin, RED).unwrap());
+        let p = plan(&d);
+        assert!(p.notes.is_empty(), "{:?}", p.notes);
+        assert_eq!(p.runs().count(), 1);
+        let points = &p.blocks[0].runs[0].points;
+        assert!(points.len() > 200, "{} stitches", points.len());
+        let mean = |from: f64, to: f64| {
+            let spans: Vec<f64> = points
+                .windows(2)
+                .filter(|w| w[0].x >= from && w[0].x <= to)
+                .map(|w| w[0].distance(w[1]))
+                .collect();
+            spans.iter().sum::<f64>() / spans.len() as f64
+        };
+        let (hard, light) = (mean(5.0, 20.0), mean(40.0, 55.0));
+        assert!((3.8..=4.6).contains(&hard), "pressed hard: {hard} mm");
+        assert!((1.3..=1.9).contains(&light), "pressed lightly: {light} mm");
+    }
+
+    #[test]
+    fn what_an_eraser_leaves_of_a_fill_is_sewn_round_the_hole_it_made() {
+        use crate::model::Eraser;
+        let mut d = Design::new("t");
+        let disc = d.add(Object::new(Path::circle(pt(0.0, 0.0), 15.0), fill(), RED));
+        let whole = plan(&d).stitch_count();
+        // A dab in the middle of it: a hole 6 mm across.
+        assert_eq!(d.erase(&[pt(0.0, 0.0)], &Eraser::round(6.0), &[]), Some(vec![disc]));
+        let p = plan(&d);
+        assert!(p.notes.is_empty(), "{:?}", p.notes);
+        for run in p.runs() {
+            for w in run.points.windows(2) {
+                assert!(w[0].midpoint(w[1]).length() > 2.3, "{w:?}");
+            }
+        }
+        assert!(p.stitch_count() > whole * 8 / 10 && p.stitch_count() < whole * 12 / 10);
+        // Rubbed right across: two fills, and no stitch in between.
+        let left = d
+            .erase(&[pt(-20.0, 0.0), pt(20.0, 0.0)], &Eraser::round(8.0), &[])
+            .unwrap();
+        assert_eq!((left.len(), left[0]), (2, disc));
+        let p = plan(&d);
+        assert!(p.runs().flat_map(|run| run.points.iter()).all(|at| at.y.abs() > 3.0));
+    }
+
+    #[test]
     fn an_area_is_sewn_as_a_sashiko_and_bordered_as_one() {
         use crate::model::{SashikoPattern, SashikoStitch};
         // A disc 40 mm across.

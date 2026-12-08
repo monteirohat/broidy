@@ -39,12 +39,12 @@ of the ones below.
 |-----------|-------------------------------------------------------------------------------|
 | `geom`    | `Point`, `Transform`, `Rect`, `Path` (lines and Béziers, SVG path data in and out), polyline tools (measure, resample, offset, simplify), `Area` (polygons with holes: union, difference, intersection, offset, stroke, scanline spans) |
 | `raster`  | `Raster` (PNG and JPEG read into pixels, EXIF orientation applied), `Picture` (a picture as stitches read it), `Tone` (how dark, at the size it's sewn), `Mask` (which of it is the subject) |
-| `model`   | `Design`, `Object`, `Stitch` and each kind's settings, `Color`, `Fabric` and its presets, `Hoop`, `Lock`, `Settings`, `Image`, `Lettering`, layers and groups (`arrange`) |
+| `model`   | `Design`, `Object`, `Stitch` and each kind's settings, `Color`, `Fabric` and its presets, `Hoop`, `Lock`, `Settings`, `Image`, `Lettering`, layers and groups (`arrange`); a line drawn by hand made into an object (`pen`), and the `Eraser` |
 | `text`    | `Fonts` (the font files an app hands over) and lettering: words set in a font as an outline, and set again when they change |
 | `stitch`  | One generator per kind: `running`, `satin`, `fill`, `contour`, `blanket`, `cross`, `applique`, `meander`, `motif`, `tartan`, `sashiko`, `border`, `photo` (`flash`, `reef`); `columns` finds the satin columns of a filled shape |
 | `plan`    | `plan(&Design) -> StitchPlan`: resolves settings against the cloth, removes fill under fill, orders and joins pieces, hides travel under an object's own stitches, cuts where it can't, splits into threads and stops. `plan::order` betters the order objects are sewn in |
 | `formats` | `Stream` (stitch, jump, trim, color change, end, in 0.1 mm), and DST, EXP, PES, PEC, JEF, VP3 and PEN written from it and read back to it; `inf`, the thread list that goes beside an EXP |
-| `threads` | Makers' thread charts (Brother, Janome): the nearest thread to a color, by how different the eye finds them (CIEDE2000) |
+| `threads` | Makers' thread charts (Brother, Janome, Isacord, Sulky, Robison-Anton): the nearest thread to a color, by how different the eye finds them (CIEDE2000) |
 | `checks`  | `check(&Design, &StitchPlan) -> Vec<Issue>`: hoop, long stitches, short runs, density, narrow or wide satin, tiny fills |
 | `io`      | A machine file opened as a design of manual stitches; an SVG drawing brought in as objects (`svg`); SVG pictures of a design and of a plan; the printable `worksheet` |
 
@@ -86,7 +86,7 @@ Design ──plan::plan──▶ StitchPlan ──Stream::from_plan──▶ Str
 | Kind       | Sews                                                                                   |
 |------------|----------------------------------------------------------------------------------------|
 | `Run`      | Along the path: even stitches, corners kept, passes and bean repeats; lines that touch can be joined into one length of thread |
-| `Satin`    | A column across a centerline of a given width, between two drawn rails, or along each stroke of a filled shape (below); center, edge and zigzag underlay chosen by width; pull compensation; short stitches inside bends; long stitches split |
+| `Satin`    | A column across a centerline of a given width, between two drawn rails (with rungs across them where the stitches' lean is to be said), or along each stroke of a filled shape (below); center, edge and zigzag underlay chosen by width; pull compensation; short stitches inside bends; long stitches split |
 | `Fill`     | Rows across an area at an angle, in sections that follow one another, staggered so needle holes don't line up; edge walk and cross-row underlay; pull compensation; can fade to bare cloth across the shape |
 | `Contour`  | Rings of running stitch following the outline inward, or the one spiral they make       |
 | `Ripple`   | The same rings or spiral, open: lines a couple of millimetres apart                     |
@@ -128,6 +128,35 @@ them into a net. The net is walked as one thread per connected part, going
 straight on at a crossing where it can and back over a piece only where
 the net leaves no other way, with stitches spaced so that a crossing
 falls in the middle of a stitch, as it does sewn by hand.
+
+## Drawn by hand
+
+`model::pen` makes an object of what a pen (or a mouse) drew. The pen's
+path comes as places unevenly apart with the hand's tremor in them:
+`pen::smoothed` spaces them half a millimetre apart and evens them out,
+leaving the ends where the pen went down and came up. `Object::drawn`
+makes of that the line a running stitch is sewn along, the outline of
+an area for a stitch that covers one, or the corners manual stitches go
+down at.
+
+`Object::pressed` is a satin that's as wide as the pen pressed hard:
+full width at the hardest, three tenths of it at the lightest. It's
+kept as a satin between rails, the two sides drawn from the pressure at
+each place, with a rung across them every two millimetres so that each
+stitch lies across the column as the pen was held.
+
+## The eraser
+
+`Design::erase` rubs an `Eraser` (a disc, or a square that stays
+upright) along a line over the design, or over the objects named. An
+object that covers an area loses what's under it (`Area::difference`)
+and is left as an outline of straight pieces, with a hole where the
+eraser made one. An object sewn along a line is cut where the eraser
+passed over the line (`Subpath::without`), and each piece keeps the
+curves it had. An object left in more pieces than it was in becomes as
+many objects, in its place in the sewing order, its layer and its
+group. Lettering, photos and satins between rails are left as they are,
+and so is what's hidden or locked.
 
 ## Satin columns found in a shape
 
@@ -235,5 +264,5 @@ took from other projects, and under what license.
   network libraries the engine shouldn't carry, and machines to try it
   on: it belongs in a crate of its own beside this one. What a Skitch is
   sent (`Format::Pen`) is already written here.
-- Madeira's thread chart, and other makers'.
+- Madeira's thread chart.
 - Text set along a path; satin leaning or in several threads.
