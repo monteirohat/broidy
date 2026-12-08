@@ -24,6 +24,14 @@ fn is_one(v: &u32) -> bool {
     *v == 1
 }
 
+fn two() -> u32 {
+    2
+}
+
+fn is_two(v: &u32) -> bool {
+    *v == 2
+}
+
 /// The kind of stitch an object is sewn with, and that kind's settings.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -56,6 +64,12 @@ pub enum Stitch {
     Tartan(TartanStitch),
     /// A small figure repeated in rows over what the path encloses.
     Motif(MotifStitch),
+    /// The path gone over twice through the same holes: the outline a
+    /// shape is finished with.
+    Border(BorderStitch),
+    /// One of the patterns of Japanese hand-stitching over what the path
+    /// encloses, in a running stitch along its lines.
+    Sashiko(SashikoStitch),
     /// The needle goes down at every point of the path, and nowhere else.
     Manual,
 }
@@ -76,6 +90,8 @@ impl Stitch {
             Stitch::Ripple(_) => "ripple",
             Stitch::Tartan(_) => "tartan",
             Stitch::Motif(_) => "motif",
+            Stitch::Border(_) => "border",
+            Stitch::Sashiko(_) => "sashiko",
             Stitch::Manual => "manual",
         }
     }
@@ -91,9 +107,10 @@ impl Stitch {
             | Stitch::Meander(_)
             | Stitch::Ripple(_)
             | Stitch::Tartan(_)
-            | Stitch::Motif(_) => true,
+            | Stitch::Motif(_)
+            | Stitch::Sashiko(_) => true,
             Stitch::Satin(s) => s.column != SatinColumn::Centerline,
-            Stitch::Run(_) | Stitch::Blanket(_) | Stitch::Photo(_) | Stitch::Manual => false,
+            Stitch::Run(_) | Stitch::Blanket(_) | Stitch::Photo(_) | Stitch::Border(_) | Stitch::Manual => false,
         }
     }
 }
@@ -403,6 +420,105 @@ pub struct MotifStitch {
     pub length: Option<f64>,
 }
 
+/// A border: a running stitch that goes over its own holes, its stitches
+/// shorter round a curve and a hole in every corner. Along the path;
+/// round it, where it's closed.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct BorderStitch {
+    /// How long its stitches are on the straight, mm. None: 2.4.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub length: Option<f64>,
+    /// How many times it goes over its line, 1 to 5.
+    #[serde(default = "two", skip_serializing_if = "is_two")]
+    pub passes: u32,
+}
+
+impl Default for BorderStitch {
+    fn default() -> Self {
+        BorderStitch {
+            length: None,
+            passes: 2,
+        }
+    }
+}
+
+/// The patterns of sashiko.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SashikoPattern {
+    /// Hemp leaf: six-pointed stars of triangles, each with lines from
+    /// its middle to its corners.
+    #[default]
+    Asanoha,
+    /// Scales: triangles.
+    Uroko,
+    /// Tortoise shell: hexagons.
+    Kikko,
+    /// Well curb: pairs of lines across and down.
+    Igeta,
+    /// Linked manji: a key fret, on the slant.
+    Sayagata,
+    /// Blue ocean waves: arcs, each on the tops of the two under it.
+    Seigaiha,
+    /// Fishing net: waves that touch.
+    Amime,
+    /// Seven treasures: circles, each over a quarter of the next.
+    Shippo,
+    /// Arrow feathers: lines with slants between them, one way and the
+    /// other by turns.
+    Yabane,
+    /// Rising steam: waves that swell apart and draw together.
+    Tatewaku,
+}
+
+impl SashikoPattern {
+    /// In the order they're offered.
+    pub const ALL: [SashikoPattern; 10] = [
+        SashikoPattern::Asanoha,
+        SashikoPattern::Uroko,
+        SashikoPattern::Kikko,
+        SashikoPattern::Igeta,
+        SashikoPattern::Sayagata,
+        SashikoPattern::Seigaiha,
+        SashikoPattern::Amime,
+        SashikoPattern::Shippo,
+        SashikoPattern::Yabane,
+        SashikoPattern::Tatewaku,
+    ];
+}
+
+/// A sashiko: an area sewn over with a pattern, in a running stitch.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SashikoStitch {
+    #[serde(default)]
+    pub pattern: SashikoPattern,
+    /// How large the pattern is, mm (3 to 40). None: 8.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size: Option<f64>,
+    /// The stitch length, mm (1 to 6). None: the cloth's running stitch.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub length: Option<f64>,
+    /// How far the pattern is turned, degrees clockwise.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub angle: f64,
+    /// How many times each stitch is sewn before the next: 1, or 3 or 5
+    /// (a bean stitch).
+    #[serde(default = "one", skip_serializing_if = "is_one")]
+    pub bean: u32,
+}
+
+impl Default for SashikoStitch {
+    fn default() -> Self {
+        SashikoStitch {
+            pattern: SashikoPattern::Asanoha,
+            size: None,
+            length: None,
+            angle: 0.0,
+            bean: 1,
+        }
+    }
+}
+
 /// A blanket stitch (an E stitch): for the edge of an appliqué or a patch.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct BlanketStitch {
@@ -606,6 +722,9 @@ pub mod defaults {
     pub const MEANDER_SPACING: f64 = 3.0;
     pub const RIPPLE_SPACING: f64 = 2.0;
     pub const MOTIF_SIZE: f64 = 5.0;
+    /// A border's stitches on the straight.
+    pub const BORDER_LENGTH: f64 = 2.4;
+    pub const SASHIKO_SIZE: f64 = 8.0;
     pub const BLANKET_SPACING: f64 = 2.5;
     pub const BLANKET_WIDTH: f64 = 2.5;
     pub const CROSS_CELL: f64 = 2.5;
@@ -640,6 +759,41 @@ mod tests {
         );
         assert!(s.covers_area());
         assert_eq!(serde_json::to_string(&Stitch::Manual).unwrap(), r#"{"kind":"manual"}"#);
+        let border = Stitch::Border(BorderStitch::default());
+        assert_eq!(serde_json::to_string(&border).unwrap(), r#"{"kind":"border"}"#);
+        assert_eq!(serde_json::from_str::<Stitch>(r#"{"kind":"border"}"#).unwrap(), border);
+        assert!(!border.covers_area());
+        let once = Stitch::Border(BorderStitch {
+            length: Some(1.5),
+            passes: 1,
+        });
+        assert_eq!(
+            serde_json::to_string(&once).unwrap(),
+            r#"{"kind":"border","length":1.5,"passes":1}"#
+        );
+        let sashiko = Stitch::Sashiko(SashikoStitch::default());
+        assert_eq!(
+            serde_json::to_string(&sashiko).unwrap(),
+            r#"{"kind":"sashiko","pattern":"asanoha"}"#
+        );
+        assert_eq!(
+            serde_json::from_str::<Stitch>(r#"{"kind":"sashiko"}"#).unwrap(),
+            sashiko
+        );
+        assert!(sashiko.covers_area());
+        let waves = Stitch::Sashiko(SashikoStitch {
+            pattern: SashikoPattern::Seigaiha,
+            size: Some(12.0),
+            angle: 45.0,
+            bean: 3,
+            ..SashikoStitch::default()
+        });
+        let json = serde_json::to_string(&waves).unwrap();
+        assert_eq!(
+            json,
+            r#"{"kind":"sashiko","pattern":"seigaiha","size":12.0,"angle":45.0,"bean":3}"#
+        );
+        assert_eq!(serde_json::from_str::<Stitch>(&json).unwrap(), waves);
         assert_eq!(
             serde_json::to_string(&Stitch::Meander(MeanderStitch::default())).unwrap(),
             r#"{"kind":"meander"}"#

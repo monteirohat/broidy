@@ -3,17 +3,19 @@
 
 use crate::geom::{Area, FLATTEN_TOLERANCE, Point, Segment, polyline};
 use crate::model::defaults::{
-    APPLIQUE_WIDTH, AUTO_SATIN_WIDEST, BLANKET_SPACING, BLANKET_WIDTH, CONTOUR_SPACING, CROSS_CELL, FILL_STAGGER,
-    LETTERS_LENGTH, LETTERS_SHORTEST, LETTERS_TOUCH, LINES_TOUCH, MEANDER_SPACING, MIN_LENGTH, MIN_SPACING, MOTIF_SIZE,
-    RIPPLE_SPACING, SATIN_SPLIT, UNDERLAY_INSET, UNDERLAY_LENGTH,
+    APPLIQUE_WIDTH, AUTO_SATIN_WIDEST, BLANKET_SPACING, BLANKET_WIDTH, BORDER_LENGTH, CONTOUR_SPACING, CROSS_CELL,
+    FILL_STAGGER, LETTERS_LENGTH, LETTERS_SHORTEST, LETTERS_TOUCH, LINES_TOUCH, MEANDER_SPACING, MIN_LENGTH,
+    MIN_SPACING, MOTIF_SIZE, RIPPLE_SPACING, SASHIKO_SIZE, SATIN_SPLIT, UNDERLAY_INSET, UNDERLAY_LENGTH,
 };
 use crate::model::{
     FabricPreset, FillStitch, FillUnderlay, Image, Object, PhotoStitch, RunStitch, SatinColumn, SatinStitch, Stitch,
 };
 use crate::stitch::applique::{AppliqueParams, applique};
+use crate::stitch::border::border;
 use crate::stitch::fill::{FillParams, fill};
 use crate::stitch::motif::{MotifParams, motif};
 use crate::stitch::photo::{self, PhotoError};
+use crate::stitch::sashiko::{self, SashikoParams};
 use crate::stitch::satin::{Rails, SatinParams, satin, spacing_for_width, underlay_for_width};
 use crate::stitch::tartan::{TartanParams, tartan};
 use crate::stitch::{Ends, Group, Piece, blanket, columns, contour, cross, meander, running, strokes};
@@ -29,6 +31,9 @@ pub struct Sewn {
     pub notes: Vec<String>,
 }
 
+/// How near a border keeps to the curves it's sewn along, mm: nearer
+/// than other stitches need, since it reads how they bend.
+const BORDER_TOLERANCE: f64 = 0.01;
 /// How far inside a fill's outline its edge walk runs, mm.
 const EDGE_WALK_INSET: f64 = 0.5;
 /// The stitch length of a fill's edge walk, mm.
@@ -235,6 +240,54 @@ pub fn sew(object: &Object, area: Option<&Area>, cloth: &FabricPreset, images: &
             }
         }
         Stitch::Photo(p) => sew_photo(object, p, images),
+        Stitch::Border(b) => {
+            // Each line of the path on its own, begun where the rule
+            // has it begin: away from the corners.
+            let most = b.length.unwrap_or(BORDER_LENGTH);
+            let pieces = object
+                .path
+                .flatten(BORDER_TOLERANCE)
+                .iter()
+                .map(|f| {
+                    if f.closed {
+                        border(&polyline::closed(&f.points), most, b.passes)
+                    } else {
+                        border(&f.points, most, b.passes)
+                    }
+                })
+                .filter(|line| line.len() >= 2)
+                .map(|line| Piece::top(line, Ends::Fixed))
+                .collect();
+            Sewn {
+                groups: vec![Group::of(pieces)],
+                ..Sewn::default()
+            }
+        }
+        Stitch::Sashiko(s) => {
+            let params = SashikoParams {
+                pattern: s.pattern,
+                size: s.size.unwrap_or(SASHIKO_SIZE),
+                length: s.length.unwrap_or(cloth.run_length),
+                angle: s.angle.to_radians(),
+                bean: s.bean,
+                // (Of the whole shape, whatever's cut out of it here.)
+                origin: sashiko::middle(&object.area()),
+            };
+            let pieces: Vec<Piece> = sashiko::sashiko(&own_area(), &params)
+                .into_iter()
+                .map(|line| Piece::top(line, Ends::Reversible))
+                .collect();
+            let notes = if pieces.is_empty() {
+                vec!["This shape is too small for the sashiko's pattern: nothing of it is sewn.".to_string()]
+            } else {
+                Vec::new()
+            };
+            Sewn {
+                groups: vec![Group::of(pieces)],
+                ground: None,
+                notes,
+            }
+        }
         Stitch::Manual => {
             // The drawn points themselves: a curve's handles say nothing here.
             let pieces = object

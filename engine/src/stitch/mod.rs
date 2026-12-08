@@ -7,6 +7,7 @@
 
 pub mod applique;
 pub mod blanket;
+pub mod border;
 pub mod columns;
 pub mod contour;
 pub mod cross;
@@ -15,6 +16,7 @@ pub mod meander;
 pub mod motif;
 pub mod photo;
 pub mod running;
+pub mod sashiko;
 pub mod satin;
 pub mod strokes;
 pub mod tartan;

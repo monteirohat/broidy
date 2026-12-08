@@ -41,7 +41,7 @@ of the ones below.
 | `raster`  | `Raster` (PNG and JPEG read into pixels, EXIF orientation applied), `Picture` (a picture as stitches read it), `Tone` (how dark, at the size it's sewn), `Mask` (which of it is the subject) |
 | `model`   | `Design`, `Object`, `Stitch` and each kind's settings, `Color`, `Fabric` and its presets, `Hoop`, `Lock`, `Settings`, `Image`, `Lettering`, layers and groups (`arrange`) |
 | `text`    | `Fonts` (the font files an app hands over) and lettering: words set in a font as an outline, and set again when they change |
-| `stitch`  | One generator per kind: `running`, `satin`, `fill`, `contour`, `blanket`, `cross`, `applique`, `meander`, `motif`, `tartan`, `photo` (`flash`, `reef`); `columns` finds the satin columns of a filled shape |
+| `stitch`  | One generator per kind: `running`, `satin`, `fill`, `contour`, `blanket`, `cross`, `applique`, `meander`, `motif`, `tartan`, `sashiko`, `border`, `photo` (`flash`, `reef`); `columns` finds the satin columns of a filled shape |
 | `plan`    | `plan(&Design) -> StitchPlan`: resolves settings against the cloth, removes fill under fill, orders and joins pieces, hides travel under an object's own stitches, cuts where it can't, splits into threads and stops. `plan::order` betters the order objects are sewn in |
 | `formats` | `Stream` (stitch, jump, trim, color change, end, in 0.1 mm), and DST, EXP, PES, PEC, JEF, VP3 and PEN written from it and read back to it; `inf`, the thread list that goes beside an EXP |
 | `threads` | Makers' thread charts (Brother, Janome): the nearest thread to a color, by how different the eye finds them (CIEDE2000) |
@@ -94,10 +94,40 @@ Design ──plan::plan──▶ StitchPlan ──Stream::from_plan──▶ Str
 | `Motif`    | A small figure (wave, chevron, scallop, loop, steps) repeated in rows                   |
 | `Tartan`   | Stripes of several threads woven across each other: the one kind sewn in more than one thread |
 | `Blanket`  | A line with a prong at every step                                                       |
+| `Sashiko`  | One of ten traditional patterns (asanoha, uroko, kikko, igeta, sayagata, seigaiha, amime, shippo, yabane, tatewaku) drawn over an area in running stitch, as one thread per part of it |
 | `Cross`    | A grid of crosses over an area                                                          |
 | `Applique` | Placement line, stop, tack-down, stop, satin cover                                      |
 | `Photo`    | A picture in one thread: Flash rows or a Reef line (below)                              |
+| `Border`   | A dark line round an object (below): a hole in every corner, shorter stitches round a curve, the same holes on every pass |
 | `Manual`   | The needle goes down at each point of the path                                          |
+
+## A border round an object
+
+`Design::add_border` puts a line round an object, the way a drawing is
+outlined: round a fill and round the holes in it, round a satin column's
+two edges, round each letter, round a photo's frame. `Object::covered`
+is the area the object's stitches cover and `Object::border` the object
+that outlines it: a `Border` stitch along that area's rings, in the
+object's own thread darkened (`Color::dark_tone`), right above it. A line
+of running stitch has no area and gets none; asking twice gives the
+border that's already there.
+
+`stitch::border` sews it: stitches as long as asked on a straight piece
+and shorter round a curve, so the thread never cuts more than 0.04 mm
+inside it, with a hole exactly in every corner. Each pass goes down the
+same holes, so two passes read as one thicker line. A closed outline
+starts away from its corners and stops one hole short, so no knot sits
+on a corner.
+
+## Sashiko
+
+`stitch::sashiko` lays the pattern out from the middle of the object's
+whole area, so it keeps its place when part of the object is left out
+of the sewing, keeps the pieces that fall inside what is sewn, and ties
+them into a net. The net is walked as one thread per connected part, going
+straight on at a crossing where it can and back over a piece only where
+the net leaves no other way, with stitches spaced so that a crossing
+falls in the middle of a stitch, as it does sewn by hand.
 
 ## Satin columns found in a shape
 

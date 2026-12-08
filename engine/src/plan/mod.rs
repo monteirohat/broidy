@@ -955,4 +955,220 @@ mod tests {
         assert_eq!(moved.bounds().min.x, p.bounds().min.x + 5.0);
         assert!(plan(&Design::new("empty")).is_empty());
     }
+    /// How long a closed line of a path is, mm.
+    fn round(path: &Path, k: usize) -> f64 {
+        let flat = &path.flatten(0.01)[k];
+        assert!(flat.closed);
+        polyline::length(&polyline::closed(&flat.points))
+    }
+
+    #[test]
+    fn a_fill_is_bordered_round_its_edge_and_round_the_holes_in_it() {
+        use crate::geom::FillRule;
+        // A disc 40 mm across, with a hole 10 mm square in it.
+        let mut disc = Path::circle(pt(0.0, 0.0), 20.0);
+        disc.subpaths.extend(rect(-5.0, -5.0, 10.0, 10.0).subpaths);
+        let mut holed = Object::new(disc, fill(), Color::from_hex("#d0a660").unwrap());
+        holed.fill_rule = FillRule::EvenOdd;
+        let border = holed.border().unwrap();
+        // Round the disc, and round the hole; in a dark tone of its thread.
+        assert_eq!(border.path.subpaths.len(), 2);
+        assert!((round(&border.path, 0) - 40.0 * std::f64::consts::PI).abs() < 0.1);
+        assert!((round(&border.path, 1) - 40.0).abs() < 0.01);
+        assert_eq!(border.thread.to_hex(), "#63460a");
+        assert_eq!(border.stitch, Stitch::Border(crate::model::BorderStitch::default()));
+        // Sewn: two pieces of thread, twice round each. (Round the disc
+        // at a radius of 20, stitches of 2.4 mm; round the hole, five to
+        // a side.)
+        let mut d = Design::new("t");
+        let id = d.add(holed);
+        let border = d.add_border(id).unwrap();
+        let sewn = plan(&d);
+        let mut runs: Vec<&Run> = sewn
+            .runs()
+            .filter(|r| r.spans.iter().any(|s| s.object == border))
+            .collect();
+        assert_eq!(runs.len(), 2);
+        // (Whichever is nearer where the needle is comes first.)
+        runs.sort_by_key(|r| std::cmp::Reverse(r.points.len()));
+        assert!((100..=112).contains(&runs[0].points.len()), "{}", runs[0].points.len());
+        assert_eq!(runs[1].points.len(), 2 * 4 * 5);
+        for w in runs.iter().flat_map(|r| r.points.windows(2)) {
+            let length = w[0].distance(w[1]);
+            assert!((0.95..=2.45).contains(&length), "a stitch of {length} mm");
+        }
+        // It's sewn last, over what it goes round; asked for again, it's
+        // the one there is.
+        assert_eq!(d.objects.last().unwrap().id, border);
+        assert_eq!(d.add_border(id), Some(border));
+        assert_eq!(d.objects.len(), 2);
+        // Nothing round what isn't sewn, or what's a line already.
+        d.object_mut(id).unwrap().hidden = true;
+        assert_eq!(d.add_border(id), None);
+        assert_eq!(d.add_border(border), None);
+    }
+
+    #[test]
+    fn a_border_is_sewn_as_long_and_as_often_as_its_set() {
+        use crate::model::BorderStitch;
+        let count = |border: BorderStitch| {
+            let mut d = Design::new("t");
+            d.add(Object::new(rect(-15.0, -10.0, 30.0, 20.0), Stitch::Border(border), RED));
+            plan(&d).stitch_count()
+        };
+        // Until it's said: 2.4 mm, twice over (44 holes round, each twice).
+        assert_eq!(count(BorderStitch::default()), 88);
+        assert_eq!(
+            count(BorderStitch {
+                passes: 1,
+                ..BorderStitch::default()
+            }),
+            45
+        );
+        assert_eq!(
+            count(BorderStitch {
+                passes: 3,
+                ..BorderStitch::default()
+            }),
+            132
+        );
+        // Shorter stitches: more of them.
+        assert_eq!(
+            count(BorderStitch {
+                length: Some(1.25),
+                ..BorderStitch::default()
+            }),
+            2 * 2 * (24 + 16)
+        );
+        // An open line: there and back, a hole short of where it began.
+        let mut d = Design::new("t");
+        d.add(Object::new(
+            Path::line(pt(0.0, 0.0), pt(30.0, 0.0)),
+            Stitch::Border(BorderStitch::default()),
+            RED,
+        ));
+        let sewn = plan(&d);
+        assert_eq!((sewn.stitch_count(), sewn.stats().trims), (26, 0));
+    }
+
+    #[test]
+    fn a_satin_a_text_and_a_photo_are_bordered_and_a_line_not_at_all() {
+        use crate::model::{BorderStitch, ImageId, Lettering, PhotoStitch};
+        // A satin 4 mm wide, 30 mm along: its border is 30 by 4.
+        let line = Path::line(pt(0.0, 0.0), pt(30.0, 0.0));
+        let satin = Object::new(line.clone(), Stitch::Satin(SatinStitch::of_width(4.0)), RED);
+        let border = satin.border().unwrap();
+        assert_eq!(border.path.subpaths.len(), 1);
+        assert!((round(&border.path, 0) - 68.0).abs() < 0.01);
+        let box_ = border.bounds();
+        assert!((box_.width() - 30.0).abs() < 0.01 && (box_.height() - 4.0).abs() < 0.01);
+        // One between two rails: from edge to edge of it, whichever way
+        // each was drawn.
+        for other in [
+            Path::line(pt(0.0, 3.0), pt(30.0, 3.0)),
+            Path::line(pt(30.0, 3.0), pt(0.0, 3.0)),
+        ] {
+            let mut rails = Path::line(pt(0.0, -3.0), pt(30.0, -3.0));
+            rails.subpaths.extend(other.subpaths);
+            let column = Object::new(rails, Stitch::Satin(SatinStitch::between_rails()), RED);
+            assert!((round(&column.border().unwrap().path, 0) - 72.0).abs() < 0.01);
+        }
+        // A letter: round its outside and round what's inside it.
+        let fonts = crate::text::testing::fonts();
+        let o = crate::text::object(Lettering::new("O", "Graduate", 20.0), &fonts, BLUE).unwrap();
+        let round_o = o.border().unwrap();
+        assert_eq!(round_o.path.subpaths.len(), 2);
+        assert!(round(&round_o.path, 0) > round(&round_o.path, 1));
+        // A photo: round its frame.
+        let photo = Object::new(
+            rect(0.0, 0.0, 40.0, 30.0),
+            Stitch::Photo(PhotoStitch::of(ImageId(1))),
+            RED,
+        );
+        assert!((round(&photo.border().unwrap().path, 0) - 140.0).abs() < 0.01);
+        // A running stitch has nothing round it; nor has a border, nor
+        // a speck.
+        assert!(Object::new(line.clone(), run(), RED).border().is_none());
+        assert!(
+            Object::new(line, Stitch::Border(BorderStitch::default()), RED)
+                .border()
+                .is_none()
+        );
+        assert!(Object::new(rect(0.0, 0.0, 0.5, 0.5), fill(), RED).border().is_none());
+        // Shapes of one object that overlap: round the outside of both.
+        let mut two = rect(0.0, 0.0, 10.0, 10.0);
+        two.subpaths.extend(rect(5.0, 0.0, 10.0, 10.0).subpaths);
+        two.subpaths.extend(rect(30.0, 0.0, 10.0, 10.0).subpaths);
+        let border = Object::new(two, fill(), RED).border().unwrap();
+        let mut rounds = vec![round(&border.path, 0), round(&border.path, 1)];
+        rounds.sort_by(f64::total_cmp);
+        assert_eq!(border.path.subpaths.len(), 2);
+        assert!(
+            (rounds[0] - 40.0).abs() < 0.01 && (rounds[1] - 50.0).abs() < 0.01,
+            "{rounds:?}"
+        );
+    }
+
+    #[test]
+    fn an_area_is_sewn_as_a_sashiko_and_bordered_as_one() {
+        use crate::model::{SashikoPattern, SashikoStitch};
+        // A disc 40 mm across.
+        let sewn = |sashiko: SashikoStitch| {
+            let mut d = Design::new("t");
+            d.add(Object::new(
+                Path::circle(pt(0.0, 0.0), 20.0),
+                Stitch::Sashiko(sashiko),
+                BLUE,
+            ));
+            plan(&d)
+        };
+        let of = |pattern| SashikoStitch {
+            pattern,
+            ..SashikoStitch::default()
+        };
+        // The hemp leaf, until another's said; in one piece of thread.
+        let leaf = sewn(SashikoStitch::default());
+        assert_eq!(leaf.runs().count(), 1);
+        assert!(leaf.notes.is_empty());
+        assert!(leaf.stitch_count() > 300, "{} stitches", leaf.stitch_count());
+        assert!(longest(&leaf) < 4.3);
+        // Triangles alone are fewer stitches than triangles with leaves.
+        let scales = sewn(of(SashikoPattern::Uroko)).stitch_count();
+        assert!(scales * 3 < leaf.stitch_count() * 2);
+        // Larger, fewer still; and every stitch three times, three times
+        // as many.
+        let large = SashikoStitch {
+            size: Some(16.0),
+            ..of(SashikoPattern::Uroko)
+        };
+        assert!(sewn(large).stitch_count() * 3 < scales * 2);
+        let bean = SashikoStitch {
+            bean: 3,
+            ..of(SashikoPattern::Uroko)
+        };
+        assert_eq!(sewn(bean).stitch_count(), 3 * (scales - 1) + 1);
+        // Too small for its pattern, it says so.
+        let mut d = Design::new("t");
+        d.add(Object::new(
+            rect(0.0, 0.0, 1.0, 1.0),
+            Stitch::Sashiko(SashikoStitch::default()),
+            BLUE,
+        ));
+        let speck = plan(&d);
+        assert_eq!((speck.stitch_count(), speck.notes.len()), (0, 1));
+        // A border goes round what it's sewn over, as round a fill; and
+        // its pattern turns with the shape.
+        let mut disc = Object::new(
+            Path::circle(pt(0.0, 0.0), 20.0),
+            Stitch::Sashiko(SashikoStitch::default()),
+            BLUE,
+        );
+        let filled = Object::new(Path::circle(pt(0.0, 0.0), 20.0), fill(), BLUE);
+        assert_eq!(disc.border().unwrap().path, filled.border().unwrap().path);
+        disc.transform(crate::geom::Transform::rotate(std::f64::consts::FRAC_PI_4));
+        let Stitch::Sashiko(turned) = &disc.stitch else {
+            panic!()
+        };
+        assert!((turned.angle - 45.0).abs() < 1e-9);
+    }
 }

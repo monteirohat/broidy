@@ -6,14 +6,21 @@ use super::color::Color;
 use super::fabric::Fabric;
 use super::image::{Image, ImageId};
 use super::lettering::Lettering;
-use super::stitch::{PhotoStitch, Stitch};
-use crate::geom::{Area, FLATTEN_TOLERANCE, FillRule, Path, Point, Rect, Transform};
+use super::stitch::{BorderStitch, PhotoStitch, SatinColumn, Stitch};
+use crate::geom::{Area, FLATTEN_TOLERANCE, FillRule, Path, Point, Rect, Transform, polyline};
 use crate::raster::RasterError;
 use serde::{Deserialize, Serialize};
 
 fn is_false(v: &bool) -> bool {
     !*v
 }
+
+/// How near the outline of what an object covers keeps to its curves,
+/// mm (a border sewn along it reads how it bends).
+const OUTLINE_TOLERANCE: f64 = 0.01;
+/// The least there is of an outline for a border to go round it, mm:
+/// less, and its few stitches would only be a knot.
+const LEAST_ROUND: f64 = 4.0;
 
 /// An object's name within its design: it stays the same however the
 /// object is moved, reshaped or reordered, and is never given to another.
@@ -105,15 +112,97 @@ impl Object {
         self.path.tight_bounds()
     }
 
-    /// Moves, turns or resizes the outline. A fill's rows turn with it.
+    /// The cloth the object's stitches cover, as a shape: what a fill's
+    /// outline encloses, a satin's column from edge to edge, the letters
+    /// of a text, a photo's frame. None, of what's sewn along a line and
+    /// has no width (a running stitch, a blanket stitch, a border,
+    /// lettering in a single-line font).
+    pub fn covered(&self) -> Option<Area> {
+        let enclosed = || Area::from_path(&self.path, self.fill_rule, OUTLINE_TOLERANCE);
+        let area = match &self.stitch {
+            Stitch::Satin(satin) => match satin.column {
+                SatinColumn::Auto => enclosed(),
+                // Between its two sides: along one and back along the other.
+                SatinColumn::Rails => {
+                    let flat = self.path.flatten(OUTLINE_TOLERANCE);
+                    let [a, b, ..] = &flat[..] else {
+                        return None;
+                    };
+                    let (Some(&end), Some(&first), Some(&last)) = (a.points.last(), b.points.first(), b.points.last())
+                    else {
+                        return None;
+                    };
+                    let mut ring = a.points.clone();
+                    if end.distance(last) <= end.distance(first) {
+                        ring.extend(b.points.iter().rev());
+                    } else {
+                        ring.extend(b.points.iter());
+                    }
+                    Area::from_rings(&[ring], FillRule::NonZero)
+                }
+                // Half its width either side of its line, its ends square.
+                SatinColumn::Centerline => {
+                    let mut all = Area::empty();
+                    for line in self.path.flatten(OUTLINE_TOLERANCE) {
+                        let side = |d: f64| polyline::offset(&line.points, d, line.closed, 2.0);
+                        let (a, b) = (side(satin.width / 2.0), side(-satin.width / 2.0));
+                        let column = if line.closed {
+                            Area::from_rings(&[a, b], FillRule::EvenOdd)
+                        } else {
+                            let ring: Vec<Point> = a.into_iter().chain(b.into_iter().rev()).collect();
+                            Area::from_rings(&[ring], FillRule::NonZero)
+                        };
+                        all = all.union(&column);
+                    }
+                    all
+                }
+            },
+            Stitch::Photo(_) => enclosed(),
+            stitch if stitch.covers_area() => enclosed(),
+            _ => return None,
+        };
+        (!area.is_empty()).then_some(area)
+    }
+
+    /// A border round the object: a new object, the outline of what this
+    /// one covers (round a fill and round each hole in it, round a
+    /// satin's column, round each letter of a text and what's inside it,
+    /// round a photo's frame), sewn as a border in a dark tone of this
+    /// one's thread. None, of what has no outline (see
+    /// [`Object::covered`]) or too little of one to sew round.
+    pub fn border(&self) -> Option<Object> {
+        let mut path = Path::new();
+        for polygon in &self.covered()?.polygons {
+            // A part's outside, then the lines round the holes in it.
+            for ring in polygon.rings() {
+                let round = polyline::length(&polyline::closed(ring));
+                if ring.len() >= 3 && round >= LEAST_ROUND {
+                    path.subpaths.extend(Path::polyline(ring, true).subpaths);
+                }
+            }
+        }
+        if path.is_empty() {
+            return None;
+        }
+        let mut border = Object::new(path, Stitch::Border(BorderStitch::default()), self.thread.dark_tone());
+        border.layer = self.layer;
+        Some(border)
+    }
+
+    /// Moves, turns or resizes the outline. A fill's rows and a
+    /// sashiko's pattern turn with it.
     pub fn transform(&mut self, t: Transform) {
         self.path = self.path.transformed(t);
-        if let Stitch::Fill(fill) = &mut self.stitch {
+        let turned = |angle: f64| {
             // Where a level row points after the transform.
-            let turned = t.apply_vector(crate::geom::Point::from_angle(fill.angle.to_radians()));
-            if turned.length() > 1e-9 {
-                fill.angle = turned.angle().to_degrees();
-            }
+            let turned = t.apply_vector(crate::geom::Point::from_angle(angle.to_radians()));
+            (turned.length() > 1e-9).then(|| turned.angle().to_degrees())
+        };
+        if let Stitch::Fill(fill) = &mut self.stitch {
+            fill.angle = turned(fill.angle).unwrap_or(fill.angle);
+        }
+        if let Stitch::Sashiko(sashiko) = &mut self.stitch {
+            sashiko.angle = turned(sashiko.angle).unwrap_or(sashiko.angle);
         }
         if let Stitch::Satin(satin) = &mut self.stitch {
             satin.width *= t.mean_scale();
@@ -439,6 +528,26 @@ impl Design {
         let frame = Path::rect(Rect::centered(Point::ZERO, width, width * aspect));
         let photo = Object::new(frame, Stitch::Photo(PhotoStitch::of(id)), PhotoStitch::DARK_THREAD);
         Ok(self.add(photo.named(name)))
+    }
+
+    /// Sews a border round object `id` (see [`Object::border`]): a new
+    /// object in the same layer, sewn after everything else in it. Its
+    /// id; or, where the object has that border already, that one's.
+    /// None, of an object that isn't sewn or has no outline.
+    pub fn add_border(&mut self, id: ObjectId) -> Option<ObjectId> {
+        let object = self.object(id)?;
+        if !self.is_sewn(object) {
+            return None;
+        }
+        let border = object.border()?;
+        let there = self
+            .objects
+            .iter()
+            .find(|o| matches!(o.stitch, Stitch::Border(_)) && o.path == border.path);
+        Some(match there {
+            Some(there) => there.id,
+            None => self.add(border),
+        })
     }
 
     /// The box round everything that's sewn.

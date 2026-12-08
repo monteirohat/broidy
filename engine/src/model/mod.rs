@@ -19,7 +19,7 @@ pub use fabric::{Fabric, FabricPreset};
 pub use image::{Image, ImageId};
 pub use lettering::{Align, Lettering};
 pub use stitch::{
-    AppliqueStitch, BlanketStitch, ContourStitch, CrossStitch, FillStitch, FillUnderlay, FlashRows, MeanderStitch,
-    Motif, MotifStitch, PhotoStitch, PhotoStyle, ReefLine, RippleStitch, RunStitch, SatinColumn, SatinStitch,
-    SatinStyle, SatinUnderlay, Stitch, Stripe, TartanStitch, defaults,
+    AppliqueStitch, BlanketStitch, BorderStitch, ContourStitch, CrossStitch, FillStitch, FillUnderlay, FlashRows,
+    MeanderStitch, Motif, MotifStitch, PhotoStitch, PhotoStyle, ReefLine, RippleStitch, RunStitch, SashikoPattern,
+    SashikoStitch, SatinColumn, SatinStitch, SatinStyle, SatinUnderlay, Stitch, Stripe, TartanStitch, defaults,
 };
