@@ -1,7 +1,9 @@
-//! Getting designs in and out of the engine other than as its own file:
-//! a machine file opened as a design, an SVG drawing brought in as
-//! objects ([`svg`]), and SVG pictures of a design and of its stitches.
+//! Getting designs in and out of the engine: a design's own file, which
+//! is an SVG ([`design_to_svg`], [`design_from_svg`]); any other SVG
+//! drawing brought in as objects ([`svg`]); a machine file opened as a
+//! design; and an SVG picture of a plan's stitches.
 
+mod names;
 pub mod svg;
 pub mod worksheet;
 
@@ -119,26 +121,98 @@ fn plan_picture(plan: &StitchPlan, view: Rect) -> String {
     out
 }
 
-/// A picture of a design as it's drawn: each object's outline, filled or
-/// stroked in its thread as its kind of stitch covers an area or follows
-/// a line. For other programs to open; the design file is what keeps
-/// stitch settings.
+/// The attribute a design saved as an SVG keeps itself in: on the
+/// drawing, everything about the design but its objects; on each
+/// object's shape, everything about the object but its outline. (As
+/// they are in a design file: see [`Design::to_json`].)
+pub(crate) const KEPT: &str = "data-broidy";
+
+/// The name a design's picture has in its SVG.
+pub(crate) fn picture_name(id: u64) -> String {
+    format!("picture-{id}")
+}
+
+/// A design as an SVG: the file a design is worked on in.
+///
+/// It's a drawing any program opens: each object's outline, filled or
+/// stroked in its thread as its kind of stitch covers an area or
+/// follows a line, on a page that's the hoop, and named for how it's
+/// sewn (`leaf_fill_a=45_s=0.35`), a photo's picture over its frame. And
+/// it's the whole design:
+/// [`design_from_svg`] reads it back as it was, its lettering still
+/// words and its photos still pictures, with what's hidden, its layers
+/// and groups, its cloth and its settings. Outlines are kept to the ten
+/// thousandth of a millimetre.
+///
+/// A shape redrawn in another program is that object's new outline, and
+/// one renamed there is sewn as its new name says. A program that
+/// doesn't keep what it doesn't know leaves the drawing and its names:
+/// then each object is what its name says, and no more.
 pub fn design_to_svg(design: &Design) -> String {
     let mut out = String::new();
-    svg_open(&mut out, design.hoop.rect());
+    let (w, h) = (design.hoop.width, design.hoop.height);
+    let object_of = |of: serde_json::Result<serde_json::Value>| match of {
+        Ok(serde_json::Value::Object(kept)) => kept,
+        _ => serde_json::Map::new(),
+    };
+    let text = |kept: serde_json::Map<String, serde_json::Value>| escape(&serde_json::Value::Object(kept).to_string());
+    // The design but for its objects, which are the shapes, and its
+    // pictures' files, which are the pictures drawn.
+    let mut whole = object_of(serde_json::to_value(design));
+    whole.remove("objects");
+    let mut pictures: Vec<(u64, String)> = Vec::new();
+    for picture in whole
+        .get_mut("images")
+        .and_then(|i| i.as_array_mut())
+        .into_iter()
+        .flatten()
+    {
+        let id = picture.get("id").and_then(|id| id.as_u64());
+        let file = picture.as_object_mut().and_then(|p| p.remove("data"));
+        if let (Some(id), Some(serde_json::Value::String(file))) = (id, file) {
+            pictures.push((id, file));
+        }
+    }
+    let _ = writeln!(
+        out,
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="{0}mm" height="{1}mm" viewBox="{2} {3} {0} {1}" xmlns:xlink="http://www.w3.org/1999/xlink" {KEPT}="{4}">"#,
+        num(w),
+        num(h),
+        num(-w / 2.0),
+        num(-h / 2.0),
+        text(whole),
+    );
     if !design.name.is_empty() {
         let _ = writeln!(out, "<title>{}</title>", escape(&design.name));
     }
-    for object in design.sewn() {
+    // Each picture once, a unit square to be laid over its photo's frame.
+    if !pictures.is_empty() {
+        out.push_str("<defs>\n");
+        for (id, file) in &pictures {
+            let kind = if file.starts_with("iVBOR") { "png" } else { "jpeg" };
+            let _ = writeln!(
+                out,
+                r#"<image id="{}" width="1" height="1" preserveAspectRatio="none" xlink:href="data:image/{kind};base64,{file}"/>"#,
+                picture_name(*id),
+            );
+        }
+        out.push_str("</defs>\n");
+    }
+    let mut shown = 0;
+    let mut names: Vec<String> = Vec::new();
+    for object in &design.objects {
         let color: Color = object.thread;
+        let line = |width: f64| {
+            format!(
+                r#"fill="none" stroke="{}" stroke-width="{}" stroke-linejoin="round""#,
+                color.to_hex(),
+                num(width)
+            )
+        };
         let paint = match &object.stitch {
-            Stitch::Satin(s) if !object.stitch.covers_area() => {
-                format!(
-                    r#"fill="none" stroke="{}" stroke-width="{}" stroke-linejoin="round""#,
-                    color.to_hex(),
-                    num(s.width)
-                )
-            }
+            // A column drawn by its sides is those lines and its rungs.
+            Stitch::Satin(s) if s.column == crate::model::SatinColumn::Rails => line(0.4),
+            Stitch::Satin(s) if !object.stitch.covers_area() => line(s.width),
             _ if object.stitch.covers_area() => {
                 let rule = match object.fill_rule {
                     crate::geom::FillRule::NonZero => "nonzero",
@@ -146,17 +220,73 @@ pub fn design_to_svg(design: &Design) -> String {
                 };
                 format!(r#"fill="{}" fill-rule="{rule}""#, color.to_hex())
             }
-            _ => format!(
-                r#"fill="none" stroke="{}" stroke-width="0.4" stroke-linejoin="round""#,
-                color.to_hex()
-            ),
+            _ => line(0.4),
         };
-        let name = if object.name.is_empty() {
-            String::new()
+        let visible = if design.is_sewn(object) {
+            ""
         } else {
-            format!(r#" id="{}""#, escape(&object.name))
+            r#" visibility="hidden""#
         };
-        let _ = writeln!(out, r#"<path{name} d="{}" {paint}/>"#, object.path.to_svg(3));
+        // A photo's picture, over its frame: from the frame's first
+        // corner along to its second and down to its fourth (or over
+        // all of an outline that's some other shape).
+        if let Stitch::Photo(photo) = &object.stitch
+            && pictures.iter().any(|(id, _)| *id == photo.image.0)
+        {
+            let corners = object
+                .path
+                .flatten(0.01)
+                .into_iter()
+                .next()
+                .map(|f| f.points)
+                .unwrap_or_default();
+            let (first, second, fourth) = match corners.as_slice() {
+                [a, b, c, d] if (*a + *c - *b - *d).length() < 1e-6 => (*a, *b, *d),
+                _ => {
+                    let b = object.path.tight_bounds();
+                    (b.min, Point::new(b.max.x, b.min.y), Point::new(b.min.x, b.max.y))
+                }
+            };
+            shown += 1;
+            // (As fine as the outlines are written.)
+            let fine = |v: f64| {
+                let s = format!("{v:.4}");
+                let s = s.trim_end_matches('0').trim_end_matches('.');
+                if s == "-0" { "0".to_string() } else { s.to_string() }
+            };
+            let _ = writeln!(
+                out,
+                r##"<use id="{}-{shown}" xlink:href="#{}" transform="matrix({} {} {} {} {} {})"{visible} {KEPT}="{{}}"/>"##,
+                picture_name(photo.image.0),
+                picture_name(photo.image.0),
+                fine(second.x - first.x),
+                fine(second.y - first.y),
+                fine(fourth.x - first.x),
+                fine(fourth.y - first.y),
+                fine(first.x),
+                fine(first.y),
+            );
+        }
+        // (No two things in a drawing have the same name: a second of
+        // one is numbered.)
+        let mut name = names::written(object);
+        if names.contains(&name) {
+            name = (2..)
+                .map(|n| format!("{name}_#{n}"))
+                .find(|n| !names.contains(n))
+                .unwrap_or(name);
+        }
+        let mut whole = object_of(serde_json::to_value(object));
+        whole.remove("path");
+        whole.insert("named".into(), name.as_str().into());
+        let _ = writeln!(
+            out,
+            r#"<path id="{}" d="{}" {paint}{visible} {KEPT}="{}"/>"#,
+            escape(&name),
+            object.path.to_svg(4),
+            text(whole),
+        );
+        names.push(name);
     }
     out.push_str("</svg>\n");
     out
@@ -232,11 +362,11 @@ mod tests {
         let d = sample();
         let drawn = design_to_svg(&d);
         assert!(drawn.starts_with(
-            r#"<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="100mm" viewBox="-50 -50 100 100">"#
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="100mm" viewBox="-50 -50 100 100" xmlns:xlink="http://www.w3.org/1999/xlink" data-broidy="{"#
         ));
         assert!(drawn.contains("<title>A &amp; B</title>"));
         assert!(drawn.contains(
-            r##"<path id="box" d="M -20 -10 L 0 -10 L 0 5 L -20 5 Z" fill="#c80000" fill-rule="nonzero"/>"##
+            r##"<path id="box_fill_a=0" d="M -20 -10 L 0 -10 L 0 5 L -20 5 Z" fill="#c80000" fill-rule="nonzero" data-broidy="{"##
         ));
         assert!(drawn.contains(r##"stroke="#c80000" stroke-width="3""##));
         assert_eq!(drawn.matches("<path").count(), 4);

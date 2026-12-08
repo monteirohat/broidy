@@ -144,7 +144,7 @@ pub fn worksheet(plan: &StitchPlan, hoop: Hoop, sheet: &Worksheet) -> String {
              <td><span class=\"swatch\" style=\"background:{hex}\"></span></td><td>{named}{pause}</td>\
              <td class=\"n\">{stitches}</td><td class=\"n\">{}</td><td class=\"n\">{} m</td></tr>",
             i + 1,
-            block.runs.len().saturating_sub(1),
+            block.cuts(),
             num((thread(block) / 100.0).round() / 10.0),
         );
     }

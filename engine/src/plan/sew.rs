@@ -1,14 +1,15 @@
 //! One object's stitches: its settings resolved against the cloth, and
 //! the generator for its kind of stitch called.
 
-use crate::geom::{Area, FLATTEN_TOLERANCE, Point, Segment, polyline};
+use crate::geom::{Area, FLATTEN_TOLERANCE, Point, Rect, Segment, polyline};
 use crate::model::defaults::{
     APPLIQUE_WIDTH, AUTO_SATIN_WIDEST, BLANKET_SPACING, BLANKET_WIDTH, BORDER_LENGTH, CONTOUR_SPACING, CROSS_CELL,
     FILL_STAGGER, LETTERS_LENGTH, LETTERS_SHORTEST, LETTERS_TOUCH, LINES_TOUCH, MEANDER_SPACING, MIN_LENGTH,
     MIN_SPACING, MOTIF_SIZE, RIPPLE_SPACING, SASHIKO_SIZE, SATIN_SPLIT, UNDERLAY_INSET, UNDERLAY_LENGTH,
 };
 use crate::model::{
-    FabricPreset, FillStitch, FillUnderlay, Image, Object, PhotoStitch, RunStitch, SatinColumn, SatinStitch, Stitch,
+    FabricPreset, FillStitch, FillUnderlay, Image, MotifLayout, Object, PhotoStitch, RunStitch, SatinColumn,
+    SatinStitch, Stitch,
 };
 use crate::stitch::applique::{AppliqueParams, applique};
 use crate::stitch::border::border;
@@ -126,12 +127,46 @@ pub fn sew(object: &Object, area: Option<&Area>, cloth: &FabricPreset, images: &
         }
         Stitch::Motif(m) => {
             let size = m.size.unwrap_or(MOTIF_SIZE).max(1.0);
+            // A figure drawn by hand, in straight pieces: or with none
+            // (or none with any length), one of the engine's own.
+            let lines: Vec<Vec<Point>> = m
+                .figure
+                .iter()
+                .flat_map(|figure| figure.flatten(FLATTEN_TOLERANCE))
+                .map(|line| {
+                    if line.closed {
+                        polyline::closed(&line.points)
+                    } else {
+                        line.points
+                    }
+                })
+                .filter(|line| polyline::length(line) > 1e-6)
+                .collect();
+            let own = MotifParams::of(m.motif, size, m.spacing.unwrap_or(size).max(MIN_LENGTH));
+            let laid = if lines.is_empty() {
+                own
+            } else {
+                // As far apart as the figure is wide and tall, until it's
+                // said (a millimetre, across a figure that's a straight
+                // line: with none, they'd be sewn over each other).
+                let bounds = Rect::of(&lines.concat());
+                let apart =
+                    |said: Option<f64>, own: f64| said.unwrap_or(if own < 0.5 { 1.0 } else { own }).clamp(0.5, 100.0);
+                MotifParams {
+                    figure: lines,
+                    tile: (
+                        apart(m.tile.map(|t| t.0), bounds.width()),
+                        apart(m.tile.map(|t| t.1), bounds.height()),
+                    ),
+                    layout: MotifLayout::Brick,
+                    ..own
+                }
+            };
             let params = MotifParams {
-                motif: m.motif,
+                layout: m.layout.unwrap_or(laid.layout),
                 angle: m.angle.to_radians(),
-                size,
-                spacing: m.spacing.unwrap_or(size).max(MIN_LENGTH),
                 length: m.length.unwrap_or(cloth.run_length).max(MIN_LENGTH),
+                ..laid
             };
             let pieces = motif(&own_area(), &params)
                 .into_iter()
@@ -392,6 +427,8 @@ pub fn satin_params(s: &SatinStitch, width: f64, cloth: &FabricPreset) -> SatinP
         pull: s.pull.unwrap_or(cloth.satin_pull).max(0.0),
         split: s.split.unwrap_or(SATIN_SPLIT).max(0.0),
         short_stitches: s.short_stitches.unwrap_or(true),
+        lean: s.lean,
+        even: s.even,
     }
 }
 
@@ -500,6 +537,16 @@ fn sew_fill(area: &Area, f: &FillStitch, cloth: &FabricPreset) -> Sewn {
         inset: 0.0,
         stagger: f.stagger.unwrap_or(FILL_STAGGER).max(1),
         fade: (f.fade / 100.0).clamp(-1.0, 1.0),
+        guide: f
+            .guide
+            .as_ref()
+            .and_then(|guide| guide.flatten(FLATTEN_TOLERANCE).into_iter().next())
+            .map(|line| line.points),
+    };
+    // (Rows along a line go the way it does, from end to end.)
+    let heading = match params.guide.as_deref() {
+        Some([first, .., last]) if first.distance(*last) > 1e-6 => (*last - *first).angle(),
+        _ => params.angle,
     };
     // (Under a fill that fades to bare cloth, underlay would show.)
     let underlay = f.underlay.unwrap_or(if params.fade == 0.0 {
@@ -524,13 +571,14 @@ fn sew_fill(area: &Area, f: &FillStitch, cloth: &FabricPreset) -> Sewn {
         // Square to the rows on top, open, and held inside the outline
         // so none of it shows past the edge.
         let under = FillParams {
-            angle: params.angle + std::f64::consts::FRAC_PI_2,
+            angle: heading + std::f64::consts::FRAC_PI_2,
             spacing: cloth.fill_underlay_spacing,
             length: UNDERLAY_LENGTH.max(params.length),
             pull: 0.0,
             inset: UNDERLAY_INSET,
             stagger: 2,
             fade: 0.0,
+            guide: None,
         };
         groups.push(Group::of(
             fill(area, &under)

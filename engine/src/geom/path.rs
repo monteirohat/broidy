@@ -317,6 +317,258 @@ impl Subpath {
     }
 }
 
+/// A place on a subpath: one of its segments (counted from 0; a closed
+/// one's line back to its start, where it has one, is the last), and
+/// how far along that segment, 0 to 1.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Place {
+    pub segment: usize,
+    pub t: f64,
+}
+
+/// A point a smooth line is drawn through (see [`Subpath::through`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Anchor {
+    pub at: Point,
+    /// The line turns here as sharply as its neighbours make it. Left
+    /// out, it runs smoothly through.
+    pub corner: bool,
+}
+
+impl Subpath {
+    /// The segments all the way round: with a closed one's line back to
+    /// its start, where it doesn't end there already.
+    fn round(&self) -> Vec<Segment> {
+        let mut segments = self.segments.clone();
+        if self.closed && self.end().distance(self.start) > 1e-9 {
+            segments.push(Segment::Line(self.start));
+        }
+        segments
+    }
+
+    /// Where segment `i` of `segments` starts.
+    fn from(&self, segments: &[Segment], i: usize) -> Point {
+        if i == 0 { self.start } else { segments[i - 1].end() }
+    }
+
+    /// The point at a place. None, of a place the subpath hasn't got.
+    pub fn point_at(&self, place: Place) -> Option<Point> {
+        let segments = self.round();
+        let segment = segments.get(place.segment)?;
+        Some(segment.at(self.from(&segments, place.segment), place.t.clamp(0.0, 1.0)))
+    }
+
+    /// The place on the subpath nearest `p`: where, the point there, and
+    /// how far from `p` it is. None, of a subpath with no segments.
+    pub fn nearest(&self, p: Point) -> Option<(Place, Point, f64)> {
+        let segments = self.round();
+        let mut best: Option<(Place, Point, f64)> = None;
+        for (i, segment) in segments.iter().enumerate() {
+            let from = self.from(&segments, i);
+            let far = |t: f64| segment.at(from, t).distance(p);
+            // Looked at every so far along, then closed in on round the
+            // nearest look.
+            let n = (segment.reach(from) / 0.5).ceil().clamp(8.0, 512.0) as usize;
+            let k = (0..=n).min_by(|&a, &b| far(a as f64 / n as f64).total_cmp(&far(b as f64 / n as f64)))?;
+            let (mut lo, mut hi) = (
+                (k.saturating_sub(1)) as f64 / n as f64,
+                ((k + 1).min(n)) as f64 / n as f64,
+            );
+            for _ in 0..40 {
+                let (a, b) = (lo + (hi - lo) / 3.0, hi - (hi - lo) / 3.0);
+                if far(a) <= far(b) {
+                    hi = b;
+                } else {
+                    lo = a;
+                }
+            }
+            let t = (lo + hi) / 2.0;
+            if best.is_none_or(|b| far(t) < b.2) {
+                best = Some((Place { segment: i, t }, segment.at(from, t), far(t)));
+            }
+        }
+        best
+    }
+
+    /// The subpath with a point more, at `place`: the same line, its
+    /// segment there in two. As it is, where the place is an end of a
+    /// segment already (or isn't on the subpath).
+    pub fn inserted(&self, place: Place) -> Subpath {
+        let mut segments = self.round();
+        if place.segment >= segments.len() || place.t <= 1e-9 || place.t >= 1.0 - 1e-9 {
+            return self.clone();
+        }
+        let from = self.from(&segments, place.segment);
+        let (_, first) = segments[place.segment].between(from, 0.0, place.t);
+        let (_, second) = segments[place.segment].between(from, place.t, 1.0);
+        segments.splice(place.segment..=place.segment, [first, second]);
+        // (The line back to the start stays unsaid, where it wasn't the
+        // one that changed.)
+        if place.segment < self.segments.len() {
+            segments.truncate(self.segments.len() + 1);
+        }
+        Subpath {
+            start: self.start,
+            segments,
+            closed: self.closed,
+        }
+    }
+
+    /// The subpath cut at `place`. An open one is in two there (one, cut
+    /// at an end of it); a closed one is one open line, from the cut
+    /// round to the cut.
+    pub fn split_at(&self, place: Place) -> Vec<Subpath> {
+        let segments = self.round();
+        if place.segment >= segments.len() {
+            return vec![self.clone()];
+        }
+        let t = place.t.clamp(0.0, 1.0);
+        let from = self.from(&segments, place.segment);
+        let (_, before) = segments[place.segment].between(from, 0.0, t);
+        let (cut, after) = segments[place.segment].between(from, t, 1.0);
+        let mut first: Vec<Segment> = segments[..place.segment].to_vec();
+        if t > 1e-9 {
+            first.push(before);
+        }
+        let mut second: Vec<Segment> = Vec::new();
+        if t < 1.0 - 1e-9 {
+            second.push(after);
+        }
+        second.extend_from_slice(&segments[place.segment + 1..]);
+        let open = |start: Point, segments: Vec<Segment>| Subpath {
+            start,
+            segments,
+            closed: false,
+        };
+        if self.closed {
+            second.extend(first);
+            return vec![open(cut, second)];
+        }
+        [open(self.start, first), open(cut, second)]
+            .into_iter()
+            .filter(|piece| !piece.segments.is_empty())
+            .collect()
+    }
+
+    /// The subpath with the point at `place` dragged to `to`: the
+    /// segment it's on bends into a curve to go through there, its two
+    /// ends where they were and the rest of the subpath as it was.
+    pub fn bent(&self, place: Place, to: Point) -> Subpath {
+        let mut segments = self.round();
+        let t = place.t.clamp(0.0, 1.0);
+        if place.segment >= segments.len() || t <= 1e-6 || t >= 1.0 - 1e-6 {
+            return self.clone();
+        }
+        let from = self.from(&segments, place.segment);
+        let by = to - segments[place.segment].at(from, t);
+        // As a cubic curve, whatever it was.
+        let (c1, c2, end) = match segments[place.segment] {
+            Segment::Line(p) => (from.lerp(p, 1.0 / 3.0), from.lerp(p, 2.0 / 3.0), p),
+            Segment::Quad(c, p) => (from.lerp(c, 2.0 / 3.0), p.lerp(c, 2.0 / 3.0), p),
+            Segment::Cubic(c1, c2, p) => (c1, c2, p),
+        };
+        // Its two control points moved, the nearer one more, by as much
+        // as moves the point there by `by`.
+        let s = 1.0 - t;
+        let (pull1, pull2) = (3.0 * s * s * t, 3.0 * s * t * t);
+        let share = 1.0 / (pull1 * s + pull2 * t);
+        segments[place.segment] = Segment::Cubic(c1 + by * (s * share), c2 + by * (t * share), end);
+        if place.segment < self.segments.len() {
+            segments.truncate(self.segments.len());
+        }
+        Subpath {
+            start: self.start,
+            segments,
+            closed: self.closed,
+        }
+    }
+
+    /// A line through `anchors`, in order (`closed`: and back to the
+    /// first): smoothly through each, but for the ones that are corners.
+    /// How it bends is worked out from where the anchors are, and moving
+    /// one bends it again: a path drawn by placing points only. None, of
+    /// fewer than two (three, closed).
+    pub fn through(anchors: &[Anchor], closed: bool) -> Option<Subpath> {
+        let n = anchors.len();
+        if n < 2 || (closed && n < 3) {
+            return None;
+        }
+        let at = |i: usize| anchors[i % n].at;
+        // The control point the line leaves anchor `i` by (`onward`) or
+        // comes into it by: a third of the way to its neighbour on that
+        // side, along the line between its two neighbours. None, at a
+        // corner or an end, where the line is free to go as it will.
+        let handle = |i: usize, onward: bool| -> Option<Point> {
+            let (has_before, has_after) = (closed || i > 0, closed || i + 1 < n);
+            if anchors[i % n].corner || !has_before || !has_after {
+                return None;
+            }
+            let (before, here, after) = (at(i + n - 1), at(i), at(i + 1));
+            let along = (after - before).normalized();
+            Some(if onward {
+                here + along * (here.distance(after) / 3.0)
+            } else {
+                here - along * (here.distance(before) / 3.0)
+            })
+        };
+        let count = if closed { n } else { n - 1 };
+        let segments = (0..count)
+            .map(|i| {
+                let (a, b) = (at(i), at(i + 1));
+                match (handle(i, true), handle((i + 1) % n, false)) {
+                    (None, None) => Segment::Line(b),
+                    // (A free end heads halfway towards the other's
+                    // control point.)
+                    (Some(c1), None) => Segment::Cubic(c1, b.midpoint(c1), b),
+                    (None, Some(c2)) => Segment::Cubic(a.midpoint(c2), c2, b),
+                    (Some(c1), Some(c2)) => Segment::Cubic(c1, c2, b),
+                }
+            })
+            .collect();
+        Some(Subpath {
+            start: at(0),
+            segments,
+            closed,
+        })
+    }
+
+    /// The subpath's points as anchors (to move, and draw a line through
+    /// again): each a corner where the line turns at it.
+    pub fn anchors(&self) -> Vec<Anchor> {
+        let segments = self.round();
+        let n = segments.len();
+        // Which way a segment leaves its start, and comes into its end.
+        let leaves = |i: usize| -> Point {
+            let from = self.from(&segments, i);
+            (segments[i].at(from, 1e-3) - from).normalized()
+        };
+        let arrives = |i: usize| -> Point {
+            let from = self.from(&segments, i);
+            (segments[i].end() - segments[i].at(from, 1.0 - 1e-3)).normalized()
+        };
+        let turns = |before: usize, after: usize| arrives(before).dot(leaves(after)) < 0.9998;
+        let mut anchors: Vec<Anchor> = Vec::with_capacity(n + 1);
+        for i in 0..n {
+            let corner = if i > 0 {
+                turns(i - 1, i)
+            } else {
+                self.closed && turns(n - 1, 0)
+            };
+            anchors.push(Anchor {
+                at: self.from(&segments, i),
+                corner,
+            });
+        }
+        if !self.closed && n > 0 {
+            anchors.push(Anchor {
+                at: self.end(),
+                corner: false,
+            });
+        }
+        anchors
+    }
+}
+
 /// A flattened subpath: straight pieces, and whether they close.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Flat {
@@ -1108,5 +1360,156 @@ mod tests {
         let json = serde_json::to_string(&p).unwrap();
         assert_eq!(json, "\"M 0 0 L 2 0 L 2 1 L 0 1 Z\"");
         assert_eq!(serde_json::from_str::<Path>(&json).unwrap(), p);
+    }
+
+    /// The length of a subpath, all the way round where it's closed.
+    fn long(s: &Subpath) -> f64 {
+        let points = s.flatten(0.001);
+        let closing = if s.closed {
+            points[points.len() - 1].distance(points[0])
+        } else {
+            0.0
+        };
+        crate::geom::polyline::length(&points) + closing
+    }
+
+    #[test]
+    fn a_place_on_a_path_is_found_and_a_point_put_there() {
+        let ring = Path::circle(pt(0.0, 0.0), 10.0).subpaths.remove(0);
+        // The place nearest a point outside it: on the ring, on the way
+        // to its middle.
+        let (place, at, far) = ring.nearest(pt(12.0, 9.0)).unwrap();
+        assert!(
+            (far - 5.0).abs() < 0.01 && at.distance(pt(8.0, 6.0)) < 0.01,
+            "{at:?} {far}"
+        );
+        assert!(ring.point_at(place).unwrap().distance(at) < 1e-9);
+        assert!(ring.point_at(Place { segment: 9, t: 0.5 }).is_none());
+        // A point more there: the same line, a segment more.
+        let more = ring.inserted(place);
+        assert_eq!(more.segments.len(), ring.segments.len() + 1);
+        assert!(more.segments.iter().any(|s| s.end().distance(at) < 1e-9));
+        assert!((long(&more) - long(&ring)).abs() < 1e-6);
+        let (one, other) = (more.flatten(0.001), ring.flatten(0.001));
+        assert!(one.iter().all(|q| (q.length() - 10.0).abs() < 0.01) && one.len() + 3 > other.len());
+        // At a point it has already, nothing more.
+        assert_eq!(ring.inserted(Place { segment: 1, t: 0.0 }), ring);
+        // A square's last side is the line back to its start.
+        let square = Path::rect(Rect::new(pt(0.0, 0.0), pt(10.0, 10.0))).subpaths.remove(0);
+        let (place, at, _) = square.nearest(pt(-3.0, 4.0)).unwrap();
+        assert_eq!((place.segment, at.distance(pt(0.0, 4.0)) < 1e-6), (3, true));
+        assert_eq!(square.inserted(place).segments.len(), 5);
+    }
+
+    #[test]
+    fn a_path_is_cut_in_two_or_opened() {
+        let line = Subpath::polyline(&[pt(0.0, 0.0), pt(10.0, 0.0), pt(10.0, 10.0)], false).unwrap();
+        let halves = line.split_at(Place { segment: 1, t: 0.3 });
+        assert_eq!(halves.len(), 2);
+        assert_eq!((halves[0].start, halves[0].end()), (pt(0.0, 0.0), pt(10.0, 3.0)));
+        assert_eq!((halves[1].start, halves[1].end()), (pt(10.0, 3.0), pt(10.0, 10.0)));
+        assert!((long(&halves[0]) + long(&halves[1]) - 20.0).abs() < 1e-9);
+        // At a point of it: in two there, with no stump.
+        let at_corner = line.split_at(Place { segment: 1, t: 0.0 });
+        assert_eq!((at_corner[0].segments.len(), at_corner[1].segments.len()), (1, 1));
+        // At an end of it: as it was.
+        assert_eq!(line.split_at(Place { segment: 0, t: 0.0 }), std::slice::from_ref(&line));
+        // A ring is opened: one line, from the cut round to the cut.
+        let ring = Path::circle(pt(0.0, 0.0), 10.0).subpaths.remove(0);
+        let opened = ring.split_at(Place { segment: 2, t: 0.5 });
+        assert_eq!(opened.len(), 1);
+        assert!(!opened[0].closed && opened[0].segments.len() == 5);
+        assert!(opened[0].start.distance(opened[0].end()) < 1e-9);
+        assert!((long(&opened[0]) - long(&ring)).abs() < 0.01);
+    }
+
+    #[test]
+    fn a_stretch_dragged_bends_into_a_curve() {
+        let square = Path::rect(Rect::new(pt(-10.0, -10.0), pt(10.0, 10.0)))
+            .subpaths
+            .remove(0);
+        // Its top, dragged up by its middle: the corners stay, and the
+        // middle is where it was dragged to.
+        let bent = square.bent(Place { segment: 0, t: 0.5 }, pt(0.0, -16.0));
+        assert!(matches!(bent.segments[0], Segment::Cubic(..)));
+        assert_eq!(
+            (bent.start, bent.segments[0].end()),
+            (square.start, square.segments[0].end())
+        );
+        assert_eq!(bent.segments[1..], square.segments[1..]);
+        assert!(
+            bent.point_at(Place { segment: 0, t: 0.5 })
+                .unwrap()
+                .distance(pt(0.0, -16.0))
+                < 1e-9
+        );
+        // Off its middle, it goes through there all the same, and a
+        // curve dragged is dragged from the curve it was.
+        let again = bent.bent(Place { segment: 0, t: 0.25 }, pt(-6.0, -12.0));
+        assert!(
+            again
+                .point_at(Place { segment: 0, t: 0.25 })
+                .unwrap()
+                .distance(pt(-6.0, -12.0))
+                < 1e-9
+        );
+        // The line back to its start bends like any other.
+        let closing = square.bent(Place { segment: 3, t: 0.5 }, pt(-14.0, 0.0));
+        assert_eq!(closing.segments.len(), 4);
+        assert!(closing.closed && closing.end() == closing.start);
+        // By an end of the stretch, nothing.
+        assert_eq!(square.bent(Place { segment: 0, t: 0.0 }, pt(0.0, -16.0)), square);
+    }
+
+    #[test]
+    fn a_line_goes_smoothly_through_its_anchors_but_for_the_corners() {
+        let smooth = |x: f64, y: f64| Anchor {
+            at: pt(x, y),
+            corner: false,
+        };
+        let corner = |x: f64, y: f64| Anchor {
+            at: pt(x, y),
+            corner: true,
+        };
+        // Four points round a square, all smooth: a round, near enough.
+        let round = [
+            smooth(10.0, 0.0),
+            smooth(0.0, 10.0),
+            smooth(-10.0, 0.0),
+            smooth(0.0, -10.0),
+        ];
+        let ring = Subpath::through(&round, true).unwrap();
+        assert!(ring.closed && ring.segments.len() == 4);
+        let points = ring.flatten(0.01);
+        assert!(
+            points.iter().all(|q| (q.length() - 10.0).abs() < 0.75),
+            "{:?}",
+            points.iter().map(|q| q.length()).fold(0.0, f64::max)
+        );
+        // It goes through each as it's asked to: read back, they're the
+        // same anchors.
+        assert_eq!(ring.anchors(), round);
+        // With corners, a square; and with one, a drop.
+        let square: Vec<Anchor> = round.iter().map(|a| corner(a.at.x, a.at.y)).collect();
+        let sharp = Subpath::through(&square, true).unwrap();
+        assert!(sharp.segments.iter().all(|s| matches!(s, Segment::Line(_))));
+        assert_eq!(sharp.anchors(), square);
+        let mut drop = round;
+        drop[3].corner = true;
+        let pointed = Subpath::through(&drop, true).unwrap();
+        assert_eq!(pointed.anchors(), drop);
+        // An open line: free at its ends, smooth between.
+        let open = Subpath::through(&[smooth(0.0, 0.0), smooth(10.0, 5.0), smooth(20.0, 0.0)], false).unwrap();
+        assert!(!open.closed && open.segments.len() == 2);
+        assert_eq!(
+            open.anchors().iter().map(|a| a.corner).collect::<Vec<_>>(),
+            [false, false, false]
+        );
+        assert!(open.flatten(0.01).iter().all(|q| q.y > -0.01 && q.y < 5.6));
+        // Two points are a straight line; one is nothing.
+        let two = Subpath::through(&[smooth(0.0, 0.0), smooth(10.0, 0.0)], false).unwrap();
+        assert_eq!(two.segments, [Segment::Line(pt(10.0, 0.0))]);
+        assert!(Subpath::through(&[smooth(0.0, 0.0)], false).is_none());
+        assert!(Subpath::through(&[smooth(0.0, 0.0), smooth(10.0, 0.0)], true).is_none());
     }
 }

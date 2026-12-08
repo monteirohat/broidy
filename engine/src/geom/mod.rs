@@ -5,12 +5,16 @@
 
 mod area;
 pub mod delaunay;
+mod fit;
 mod path;
 mod point;
 pub mod polyline;
 mod transform;
 
 pub use area::{Area, FillRule, Polygon};
-pub use path::{FLATTEN_TOLERANCE, Flat, Path, PathError, Segment, Subpath, flatten_cubic, flatten_quad};
+pub use fit::Fit;
+pub use path::{
+    Anchor, FLATTEN_TOLERANCE, Flat, Path, PathError, Place, Segment, Subpath, flatten_cubic, flatten_quad,
+};
 pub use point::{Point, distance_to_segment, pt, segment_intersection};
 pub use transform::{Rect, Transform};

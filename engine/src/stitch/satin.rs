@@ -173,6 +173,9 @@ impl Rails {
 struct Across {
     a: Point,
     b: Point,
+    /// How far along each rail they are.
+    along_a: f64,
+    along_b: f64,
     /// How fast each rail is passing here, against the faster of the two
     /// (1 on the outside of a bend, less on the inside).
     pace_a: f64,
@@ -215,13 +218,23 @@ struct Column<'a> {
 
 impl<'a> Column<'a> {
     fn new(r: &'a Rails) -> Column<'a> {
+        Column::spaced(r, false)
+    }
+
+    /// `even`: the column's own distance is its middle's (the mean of
+    /// the two rails'), and not the longer rail's.
+    fn spaced(r: &'a Rails, even: bool) -> Column<'a> {
         let (a, b) = (Measured::new(&r.a), Measured::new(&r.b));
         let mut stations = vec![(0.0, 0.0, 0.0)];
         let ends = std::iter::once((a.length(), b.length()));
         for (sa, sb) in r.sync.iter().copied().chain(ends) {
             let &(u, la, lb) = stations.last().unwrap();
             let (sa, sb) = (sa.clamp(la, a.length()), sb.clamp(lb, b.length()));
-            let step = (sa - la).max(sb - lb);
+            let step = if even {
+                ((sa - la) + (sb - lb)) / 2.0
+            } else {
+                (sa - la).max(sb - lb)
+            };
             if step > 1e-9 {
                 stations.push((u + step, sa, sb));
             }
@@ -240,6 +253,8 @@ impl<'a> Column<'a> {
             return Across {
                 a: self.a.at(0.0),
                 b: self.b.at(0.0),
+                along_a: 0.0,
+                along_b: 0.0,
                 pace_a: 1.0,
                 pace_b: 1.0,
             };
@@ -248,11 +263,41 @@ impl<'a> Column<'a> {
         let (u1, a1, b1) = self.stations[hi];
         let span = u1 - u0;
         let t = (u - u0) / span;
+        let (along_a, along_b) = (a0 + (a1 - a0) * t, b0 + (b1 - b0) * t);
         Across {
-            a: self.a.at(a0 + (a1 - a0) * t),
-            b: self.b.at(b0 + (b1 - b0) * t),
+            a: self.a.at(along_a),
+            b: self.b.at(along_b),
+            along_a,
+            along_b,
             pace_a: (a1 - a0) / span,
             pace_b: (b1 - b0) / span,
+        }
+    }
+
+    /// A facing pair leaning `lean` degrees from straight across: its
+    /// end on the second rail further along the column, its end on the
+    /// first less far. Round a closed column it leans all the way; at
+    /// the ends of an open one, as far as there's rail to lean along.
+    fn leaning(&self, x: Across, lean: f64, closed: bool) -> Across {
+        let shift = x.width() / 2.0 * lean.clamp(-LEAN_MOST, LEAN_MOST).to_radians().tan();
+        if shift.abs() < 1e-9 {
+            return x;
+        }
+        let along = |rail: &Measured, at: f64| {
+            let length = rail.length();
+            if closed && length > 1e-9 {
+                at.rem_euclid(length)
+            } else {
+                at.clamp(0.0, length)
+            }
+        };
+        let (along_a, along_b) = (along(&self.a, x.along_a - shift), along(&self.b, x.along_b + shift));
+        Across {
+            a: self.a.at(along_a),
+            b: self.b.at(along_b),
+            along_a,
+            along_b,
+            ..x
         }
     }
 
@@ -285,6 +330,11 @@ pub struct SatinParams {
     pub split: f64,
     /// Shorten stitches on the inside of tight bends.
     pub short_stitches: bool,
+    /// How far the stitches lean from straight across, degrees.
+    pub lean: f64,
+    /// Stitches spaced evenly along the column's middle, and not along
+    /// the outside of each bend.
+    pub even: bool,
 }
 
 impl Default for SatinParams {
@@ -297,6 +347,8 @@ impl Default for SatinParams {
             pull: 0.0,
             split: 0.0,
             short_stitches: true,
+            lean: 0.0,
+            even: false,
         }
     }
 }
@@ -336,6 +388,13 @@ pub fn spacing_for_width(spacing: f64, width: f64) -> f64 {
     }
 }
 
+/// The most a satin's stitches lean, degrees: further, and they'd run
+/// along the column more than across it.
+const LEAN_MOST: f64 = 60.0;
+/// How far the two needle points in the middle of an S-stitch are set
+/// back and forward along the column, as a share of the way from one
+/// stitch to the next.
+const S_SWAY: f64 = 1.0;
 /// On the inside of a bend, where one rail passes this much slower than
 /// the other (or slower still), stitches start to be shortened.
 const SHORT_FROM_PACE: f64 = 0.6;
@@ -390,13 +449,17 @@ pub fn satin(rails: &Rails, p: &SatinParams, from_end: bool) -> SatinStitches {
     }
     points.dedup_by(|b, a| a.distance(*b) < 1e-9);
     let underlay = points.len();
-    points.extend(top(&col, rails.closed, p, at_end));
+    if p.even {
+        points.extend(top(&Column::spaced(rails, true), rails.closed, p, at_end));
+    } else {
+        points.extend(top(&col, rails.closed, p, at_end));
+    }
     SatinStitches { points, underlay }
 }
 
 fn top(col: &Column, closed: bool, p: &SatinParams, backward: bool) -> Vec<Point> {
     let spacing = match p.style {
-        SatinStyle::Satin => p.spacing,
+        SatinStyle::Satin | SatinStyle::SStitch => p.spacing,
         SatinStyle::Zigzag => p.spacing * 3.0,
     };
     // A needle point every half spacing, on one rail then the other.
@@ -406,7 +469,7 @@ fn top(col: &Column, closed: bool, p: &SatinParams, backward: bool) -> Vec<Point
     }
     let across = |k: usize| {
         let u = col.length * k as f64 / n as f64;
-        col.at(if backward { col.length - u } else { u })
+        col.leaning(col.at(if backward { col.length - u } else { u }), p.lean, closed)
     };
     // The needle point on rail a (or b) of a facing pair. `nth`: how
     // many points that rail has had before this one.
@@ -445,11 +508,38 @@ fn top(col: &Column, closed: bool, p: &SatinParams, backward: bool) -> Vec<Point
         out.push(needle(&last, n.is_multiple_of(2), 0));
     }
     out.dedup_by(|b, a| a.distance(*b) < 1e-9);
-    if p.split > 0.0 && p.style == SatinStyle::Satin {
-        split_long(&out, p.split)
-    } else {
-        out
+    match p.style {
+        SatinStyle::Satin if p.split > 0.0 => split_long(&out, p.split),
+        SatinStyle::SStitch => s_stitched(&out),
+        _ => out,
     }
+}
+
+/// Each stitch across sewn in three, as a shallow S: a needle point a
+/// third of the way over, set back along the column, and one two thirds
+/// over, set forward.
+fn s_stitched(points: &[Point]) -> Vec<Point> {
+    let mut out = Vec::with_capacity(points.len() * 3);
+    for (i, w) in points.windows(2).enumerate() {
+        out.push(w[0]);
+        // Which way the column goes on from here: from this stitch's
+        // middle to the next one's (or from the last one's to this).
+        let middle = |k: usize| points[k].midpoint(points[k + 1]);
+        let onward = if i + 2 < points.len() {
+            middle(i + 1) - middle(i)
+        } else if i > 0 {
+            middle(i) - middle(i - 1)
+        } else {
+            Point::ZERO
+        };
+        if onward.length() > 1e-9 {
+            let sway = onward * S_SWAY;
+            out.push(w[0].lerp(w[1], 1.0 / 3.0) - sway);
+            out.push(w[0].lerp(w[1], 2.0 / 3.0) + sway);
+        }
+    }
+    out.extend(points.last());
+    out
 }
 
 /// Stitches longer than `max` sewn in parts, the parts placed so they
@@ -694,6 +784,102 @@ mod tests {
         assert_eq!(r.sync.len(), 2);
         assert!((r.sync[1].0 - 18.0).abs() < 1e-9 && (r.sync[1].1 - 18.0).abs() < 1e-9);
         assert!(sides().with_rungs(&[]).sync.is_empty());
+    }
+
+    #[test]
+    fn stitches_lean_as_far_as_theyre_asked_to() {
+        let r = straight(4.0);
+        let lean = |degrees: f64| {
+            let p = SatinParams {
+                lean: degrees,
+                ..SatinParams::default()
+            };
+            satin(&r, &p, false).points
+        };
+        let upright = lean(0.0);
+        for degrees in [30.0, -30.0] {
+            let leant = lean(degrees);
+            assert_eq!(leant.len(), upright.len());
+            // Every needle point is on a rail still, and the column's
+            // ends are as full as they were.
+            assert!(leant.iter().all(|p| (p.y.abs() - 2.0).abs() < 1e-9));
+            let (first, last) = (
+                leant[0].x.min(leant[1].x),
+                leant[leant.len() - 1].x.max(leant[leant.len() - 2].x),
+            );
+            assert!(first.abs() < 1e-9 && (last - 20.0).abs() < 1e-9);
+            // In the middle of it, a stitch's two ends are as far apart
+            // along the column as the lean makes them: the second rail's
+            // (y more than none) further on.
+            let mid = leant.len() / 2;
+            let (a, b) = if leant[mid].y < 0.0 {
+                (leant[mid], leant[mid + 1])
+            } else {
+                (leant[mid + 1], leant[mid])
+            };
+            let want = 4.0 * degrees.to_radians().tan();
+            assert!((b.x - a.x - want).abs() < 0.25, "{degrees}: {}", b.x - a.x);
+        }
+        // No further than still sews across.
+        let most = lean(89.0);
+        let mid = most.len() / 2;
+        assert!((most[mid].x - most[mid + 1].x).abs() < 4.0 * 60f64.to_radians().tan() + 0.25);
+    }
+
+    #[test]
+    fn evenly_spaced_is_along_the_middle_of_a_bend() {
+        // A half ring, 10 mm to its middle and 6 mm wide.
+        let arc: Vec<Point> = (0..=60)
+            .map(|i| Point::from_angle(i as f64 * 3f64.to_radians()) * 10.0)
+            .collect();
+        let bent = Rails::from_centerline(&arc, false, 6.0).unwrap();
+        let count = |rails: &Rails, even: bool| {
+            let p = SatinParams {
+                even,
+                short_stitches: false,
+                ..SatinParams::default()
+            };
+            satin(rails, &p, false).points.len() as f64
+        };
+        // Along its outside (13 mm out), or along its middle (10 mm).
+        let (outside, middle) = (count(&bent, false), count(&bent, true));
+        assert!((outside / middle - 1.3).abs() < 0.03, "{outside} {middle}");
+        assert!((middle - std::f64::consts::PI * 10.0 / 0.2).abs() < 5.0, "{middle}");
+        // On the straight it's all one.
+        assert_eq!(count(&straight(4.0), false), count(&straight(4.0), true));
+    }
+
+    #[test]
+    fn an_s_stitch_goes_across_in_three() {
+        let r = straight(6.0);
+        let sewn = |style: SatinStyle| {
+            let p = SatinParams {
+                style,
+                split: 7.0,
+                ..SatinParams::default()
+            };
+            satin(&r, &p, false).points
+        };
+        let (plain, s) = (sewn(SatinStyle::Satin), sewn(SatinStyle::SStitch));
+        assert_eq!(s.len(), plain.len() * 3 - 2);
+        // No stitch much longer than a third of the way over.
+        assert!(longest(&s) < 2.2, "{}", longest(&s));
+        // The needle goes down on the rails, and a third and two thirds
+        // of the way between them: two lines of holes along the column.
+        assert!(
+            s.iter()
+                .all(|p| (p.y.abs() - 3.0).abs() < 1e-9 || (p.y.abs() - 1.0).abs() < 1e-9)
+        );
+        let inner = s.iter().filter(|p| (p.y.abs() - 1.0).abs() < 1e-9).count();
+        assert_eq!(inner, (plain.len() - 1) * 2);
+        // No hole is gone down twice.
+        let mut holes: Vec<(i64, i64)> = s
+            .iter()
+            .map(|p| ((p.x * 1e6).round() as i64, (p.y * 1e6).round() as i64))
+            .collect();
+        holes.sort();
+        holes.dedup();
+        assert_eq!(holes.len(), s.len());
     }
 
     #[test]

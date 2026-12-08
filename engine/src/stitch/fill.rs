@@ -7,7 +7,7 @@
 //! shape with a notch or a hole comes out as several sections; joining
 //! them is the planner's work.
 
-use crate::geom::{Area, Point, Rect, Transform, pt};
+use crate::geom::{Area, FillRule, Point, Rect, Transform, pt};
 
 /// How an area is filled. Millimetres and radians.
 #[derive(Clone, Debug, PartialEq)]
@@ -29,6 +29,11 @@ pub struct FillParams {
     /// bare cloth at the far side (the side the angle turns the rows'
     /// last to). Negative: from the other side.
     pub fade: f64,
+    /// A line the rows follow, in place of running straight: each row
+    /// is the line again, moved over sideways. Where it is on the cloth,
+    /// in straight pieces. It sets the rows' direction (from its one
+    /// end to its other), and `angle` isn't read.
+    pub guide: Option<Vec<Point>>,
 }
 
 impl Default for FillParams {
@@ -41,6 +46,7 @@ impl Default for FillParams {
             inset: 0.0,
             stagger: 4,
             fade: 0.0,
+            guide: None,
         }
     }
 }
@@ -71,20 +77,119 @@ struct Section {
     rows: Vec<(usize, Span)>,
 }
 
+/// The outline of an area is cut this fine, mm, before it's bent the
+/// way a guide line bends the rows.
+const BEND_STEP: f64 = 0.5;
+/// Past its ends a guide line goes straight on, no steeper than this
+/// (so many mm across the rows for each mm along them).
+const STEEPEST: f64 = 2.0;
+
+/// A guide line as the rows read it: turned so it runs from left to
+/// right, how far it is above or below its own start at each place
+/// along the way.
+struct Bend {
+    /// Where the line's start is, and the way it heads, radians.
+    angle: f64,
+    /// (x, y) along it, x always further: a line that doubles back is
+    /// read without the part that does.
+    line: Vec<Point>,
+}
+
+impl Bend {
+    fn new(guide: &[Point]) -> Option<Bend> {
+        let (&first, &last) = (guide.first()?, guide.last()?);
+        let chord = last - first;
+        if !chord.is_finite() || chord.length() < 1e-6 {
+            return None;
+        }
+        let angle = chord.angle();
+        let turn = Transform::rotate(-angle);
+        let mut line: Vec<Point> = Vec::with_capacity(guide.len());
+        for &q in guide {
+            let q = turn.apply(q);
+            if q.is_finite() && line.last().is_none_or(|l: &Point| q.x > l.x + 1e-6) {
+                line.push(q);
+            }
+        }
+        (line.len() >= 2).then_some(Bend { angle, line })
+    }
+
+    /// How far the line is from level at `x`.
+    fn at(&self, x: f64) -> f64 {
+        let n = self.line.len();
+        let slope = |a: Point, b: Point| ((b.y - a.y) / (b.x - a.x)).clamp(-STEEPEST, STEEPEST);
+        let (first, last) = (self.line[0], self.line[n - 1]);
+        if x <= first.x {
+            return first.y + (x - first.x) * slope(first, self.line[1]);
+        }
+        if x >= last.x {
+            return last.y + (x - last.x) * slope(self.line[n - 2], last);
+        }
+        let i = self.line.partition_point(|q| q.x <= x).clamp(1, n - 1);
+        let (a, b) = (self.line[i - 1], self.line[i]);
+        a.y + (b.y - a.y) * (x - a.x) / (b.x - a.x)
+    }
+
+    /// An area turned level with the line and bent so that the line's
+    /// copies in it are level rows.
+    fn level(&self, area: &Area) -> Area {
+        let turn = Transform::rotate(-self.angle);
+        let mut rings: Vec<Vec<Point>> = Vec::new();
+        for ring in area.rings() {
+            let mut bent: Vec<Point> = Vec::new();
+            for i in 0..ring.len() {
+                let (a, b) = (turn.apply(ring[i]), turn.apply(ring[(i + 1) % ring.len()]));
+                let parts = (a.distance(b) / BEND_STEP).ceil().max(1.0) as usize;
+                for k in 0..parts {
+                    let q = a.lerp(b, k as f64 / parts as f64);
+                    bent.push(pt(q.x, q.y - self.at(q.x)));
+                }
+            }
+            rings.push(bent);
+        }
+        Area::from_rings(&rings, FillRule::EvenOdd)
+    }
+
+    /// Level rows' needle points back where they're sewn: bent as the
+    /// line is, with a stitch that the bend made longer than `length`
+    /// sewn in two or more.
+    fn back(&self, points: &[Point], length: f64) -> Vec<Point> {
+        let back = Transform::rotate(self.angle);
+        let bent = |q: Point| pt(q.x, q.y + self.at(q.x));
+        let mut out: Vec<Point> = Vec::with_capacity(points.len());
+        for (i, &q) in points.iter().enumerate() {
+            if i > 0 {
+                let from = points[i - 1];
+                let far = bent(from).distance(bent(q));
+                let parts = (far / (length * 1.05)).ceil().max(1.0) as usize;
+                for k in 1..parts {
+                    out.push(back.apply(bent(from.lerp(q, k as f64 / parts as f64))));
+                }
+            }
+            out.push(back.apply(bent(q)));
+        }
+        out
+    }
+}
+
 /// The fill's stitches, as sections: each a single length of thread that
 /// can be sewn from either end.
 pub fn fill(area: &Area, p: &FillParams) -> Vec<Vec<Point>> {
     if p.spacing <= 0.0 || p.length <= 0.0 {
         return Vec::new();
     }
-    let turn = Transform::rotate(-p.angle);
-    let back = Transform::rotate(p.angle);
-    let level = if p.inset > 0.0 {
+    let inside = if p.inset > 0.0 {
         area.offset(-p.inset)
     } else {
         area.clone()
-    }
-    .transformed(turn);
+    };
+    let bend = p.guide.as_deref().and_then(Bend::new);
+    let turn = Transform::rotate(-p.angle);
+    let back = Transform::rotate(p.angle);
+    let level = match &bend {
+        Some(bend) => bend.level(&inside),
+        None => inside.transformed(turn),
+    };
     let bounds = level.bounds();
     if bounds.is_empty() || bounds.height() / p.spacing > MAX_ROWS {
         return Vec::new();
@@ -93,7 +198,13 @@ pub fn fill(area: &Area, p: &FillParams) -> Vec<Vec<Point>> {
     let sections = sections(&level, &ys, p);
     sections
         .iter()
-        .map(|s| sew(s, bounds, &ys, p).into_iter().map(|q| back.apply(q)).collect())
+        .map(|s| {
+            let points = sew(s, bounds, &ys, p);
+            match &bend {
+                Some(bend) => bend.back(&points, p.length),
+                None => points.into_iter().map(|q| back.apply(q)).collect(),
+            }
+        })
         .collect()
 }
 
@@ -505,5 +616,93 @@ mod tests {
         );
         // Too thin for a stitch.
         assert!(fill(&rect(0.2, 10.0), &FillParams::default()).is_empty());
+    }
+
+    #[test]
+    fn rows_along_a_straight_line_are_the_rows_of_its_angle() {
+        let area = Area::from_path(&Path::circle(pt(20.0, 15.0), 12.0), FillRule::NonZero, 0.01);
+        for angle in [0.0f64, 0.6, -1.2] {
+            let across = Point::from_angle(angle);
+            let straight = FillParams {
+                angle,
+                ..FillParams::default()
+            };
+            // (Wherever the line is, and however long.)
+            let along = FillParams {
+                guide: Some(vec![pt(3.0, 40.0), pt(3.0, 40.0) + across * 7.0]),
+                ..FillParams::default()
+            };
+            let (a, b) = (fill(&area, &straight), fill(&area, &along));
+            assert_eq!(a.len(), b.len());
+            let (a, b) = (a.concat(), b.concat());
+            // The same rows, stitch for stitch.
+            assert_eq!(a.len(), b.len());
+            assert!(a.len() > 500);
+            assert!(a.iter().zip(&b).all(|(p, q)| p.distance(*q) < 1e-6), "{angle}");
+        }
+    }
+
+    #[test]
+    fn rows_follow_a_line_bent_across_the_area() {
+        let area = rect(40.0, 30.0);
+        // An arc from side to side, 6 mm high in the middle.
+        let arc: Vec<Point> = (0..=40)
+            .map(|i| pt(i as f64, 15.0 - 6.0 * (i as f64 / 40.0 * std::f64::consts::PI).sin()))
+            .collect();
+        let high = |x: f64| 15.0 - 6.0 * (x / 40.0 * std::f64::consts::PI).sin();
+        let p = FillParams {
+            spacing: 0.5,
+            length: 3.0,
+            guide: Some(arc),
+            ..FillParams::default()
+        };
+        let sewn = fill(&area, &p);
+        let points: Vec<Point> = sewn.concat();
+        assert!(points.len() > 500, "{} stitches", points.len());
+        // Inside the area (a row's end is where the outline cuts it, in
+        // pieces half a millimetre long).
+        let roomy = area.offset(0.15);
+        assert!(points.iter().all(|&q| roomy.contains(q)));
+        // Every needle point is on a copy of the line, moved up or down:
+        // the copies half a millimetre apart, from the top to the bottom.
+        let mut rows: Vec<f64> = points.iter().map(|q| q.y - high(q.x)).collect();
+        rows.sort_by(f64::total_cmp);
+        rows.dedup_by(|b, a| (*a - *b).abs() < 0.05);
+        assert!(rows.windows(2).all(|w| (w[1] - w[0] - 0.5).abs() < 0.06), "{rows:?}");
+        assert!((rows.len() as f64 - 72.0).abs() <= 2.0, "{} rows", rows.len());
+        // The whole of the area is under them: the corners above the arc
+        // and the middle below it.
+        for corner in [
+            pt(1.0, 1.0),
+            pt(39.0, 1.0),
+            pt(20.0, 29.0),
+            pt(1.0, 29.0),
+            pt(20.0, 1.0),
+        ] {
+            assert!(points.iter().any(|q| q.distance(corner) < 1.5), "{corner:?}");
+        }
+        // No stitch much longer for the bend.
+        let long = sewn.iter().map(|piece| longest(piece)).fold(0.0, f64::max);
+        assert!(long <= 3.0 * 1.06 + 1e-9, "{long}");
+        // A line that isn't one leaves the rows straight.
+        let straight = fill(
+            &area,
+            &FillParams {
+                guide: None,
+                ..p.clone()
+            },
+        );
+        for none in [vec![], vec![pt(1.0, 1.0)], vec![pt(1.0, 1.0), pt(1.0, 1.0)]] {
+            assert_eq!(
+                fill(
+                    &area,
+                    &FillParams {
+                        guide: Some(none),
+                        ..p.clone()
+                    }
+                ),
+                straight
+            );
+        }
     }
 }

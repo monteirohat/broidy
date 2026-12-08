@@ -61,7 +61,7 @@ impl Stream {
     ///
     /// Each run is: a jump to its start, the needle down there, a tie,
     /// its stitches, a tie. Between two runs of a block the thread is
-    /// cut; between blocks it's cut and changed; after the last it's cut
+    /// cut (unless the second is carried to); between blocks it's cut and changed; after the last it's cut
     /// and the design ends.
     pub fn from_plan(plan: &StitchPlan, lock: Lock, max_step: i32) -> Stream {
         let mut out = Writer {
@@ -80,7 +80,8 @@ impl Stream {
                 if points.len() < 2 {
                     continue;
                 }
-                if !out.commands.is_empty() {
+                // (Carried to within a block, the thread isn't cut.)
+                if !out.commands.is_empty() && (first_of_block || !run.carried) {
                     out.push(Op::Trim, out.at);
                 }
                 if first_of_block {
@@ -137,6 +138,7 @@ impl Stream {
                 blocks.last_mut().unwrap().runs.push(Run {
                     points: std::mem::take(run),
                     spans,
+                    carried: false,
                 });
             }
             run.clear();
@@ -293,6 +295,7 @@ mod tests {
                 object: ObjectId(1),
                 layer: Layer::Top,
             }],
+            carried: false,
         }
     }
 

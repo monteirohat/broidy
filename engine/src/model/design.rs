@@ -22,6 +22,18 @@ const OUTLINE_TOLERANCE: f64 = 0.01;
 /// less, and its few stitches would only be a knot.
 const LEAST_ROUND: f64 = 4.0;
 
+/// How the thread gets from an object to the next one, where it isn't
+/// cut or changed between them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Carry {
+    /// The needle is carried there without sewing: a loose thread
+    /// across the cloth, to snip by hand.
+    Jump,
+    /// It's sewn straight there, in running stitches.
+    Run,
+}
+
 /// An object's name within its design: it stays the same however the
 /// object is moved, reshaped or reordered, and is never given to another.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
@@ -56,6 +68,11 @@ pub struct Object {
     /// or foam).
     #[serde(default, skip_serializing_if = "is_false")]
     pub stop_after: bool,
+    /// How the thread goes on to the next object, where that's in the
+    /// same thread and neither a cut nor a pause is asked for. None:
+    /// sewn straight on where the next is a hop away, cut otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub carry_after: Option<Carry>,
     /// Where the thread comes in: sewing starts at the place nearest
     /// this point that the object can be started from. None: nearest
     /// where the needle already is.
@@ -90,6 +107,7 @@ impl Object {
             locked: false,
             trim_after: false,
             stop_after: false,
+            carry_after: None,
             start: None,
             end: None,
             lettering: None,
@@ -200,6 +218,7 @@ impl Object {
         };
         if let Stitch::Fill(fill) = &mut self.stitch {
             fill.angle = turned(fill.angle).unwrap_or(fill.angle);
+            fill.guide = fill.guide.take().map(|guide| guide.transformed(t));
         }
         if let Stitch::Sashiko(sashiko) = &mut self.stitch {
             sashiko.angle = turned(sashiko.angle).unwrap_or(sashiko.angle);

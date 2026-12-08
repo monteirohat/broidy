@@ -20,7 +20,7 @@ pub use sew::{Sewn, satin_params, satin_rails, sew};
 pub use travel::{Ground, MAX_TRAVEL, TRAVEL_LENGTH};
 
 use crate::geom::{Area, Point, Rect, polyline};
-use crate::model::{Color, Design, Object, ObjectId, Settings, Stitch};
+use crate::model::{Carry, Color, Design, Object, ObjectId, Settings, Stitch};
 use crate::stitch::{Ends, Layer, Piece};
 use std::collections::HashMap;
 
@@ -41,6 +41,11 @@ pub struct Run {
     pub points: Vec<Point>,
     /// Whose stitches they are, in order: the first span starts at 0.
     pub spans: Vec<Span>,
+    /// The thread isn't cut before it after all: the needle is carried
+    /// here from where the run before ended, and the thread lies loose
+    /// across the cloth between the two, to snip by hand (see
+    /// [`Carry::Jump`]). Never said of a block's first run.
+    pub carried: bool,
 }
 
 impl Run {
@@ -66,6 +71,14 @@ pub struct ColorBlock {
     pub runs: Vec<Run>,
 }
 
+impl ColorBlock {
+    /// How many times the thread is cut within the block: before each
+    /// of its runs after the first, but for the ones it's carried to.
+    pub fn cuts(&self) -> usize {
+        self.runs.iter().skip(1).filter(|run| !run.carried).count()
+    }
+}
+
 /// Something the planner couldn't do as asked.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Note {
@@ -84,6 +97,9 @@ pub struct StitchPlan {
 /// A gap this short, mm, is always sewn straight across: a cut there
 /// would leave more of a mark than the stitch does.
 pub const HOP: f64 = 1.0;
+/// How long the stitches of a run sewn from one object to the next are,
+/// mm (see [`Carry::Run`]).
+pub const RUN_TO_NEXT: f64 = 2.5;
 /// What's left of a fill after it's cut back is dropped when it's
 /// smaller than this, mm²: too small to hold a stitch.
 const SPECK: f64 = 1.5;
@@ -165,6 +181,8 @@ struct Builder {
     cut_next: bool,
     /// The machine is to pause before anything more is sewn.
     stop_next: bool,
+    /// How the object before asked for the thread to get to the next.
+    carry_next: Option<Carry>,
 }
 
 impl Builder {
@@ -177,6 +195,7 @@ impl Builder {
             cursor: None,
             cut_next: false,
             stop_next: false,
+            carry_next: None,
         }
     }
 
@@ -247,6 +266,7 @@ impl Builder {
     fn after(&mut self, object: &Object) {
         self.cut_next |= object.trim_after;
         self.stop_next |= object.stop_after;
+        self.carry_next = object.carry_after;
     }
 
     /// Whether the next piece, in `thread`, has to start a new run or
@@ -262,6 +282,8 @@ impl Builder {
         polyline::dedupe(&mut under, self.min_stitch);
         polyline::dedupe(&mut top, self.min_stitch);
         let start = points[0];
+        // The stitches of a run sewn here from the object before.
+        let mut link: Vec<Point> = Vec::new();
         let new_block = self.stop_next || self.blocks.last().is_none_or(|b| b.color != thread);
         if new_block {
             let stop_before = self.stop_next && self.blocks.last().is_some_and(|b| b.color == thread);
@@ -273,12 +295,24 @@ impl Builder {
         } else {
             let gap = self.cursor.map_or(f64::INFINITY, |c| c.distance(start));
             let joined = !self.cut_next && (gap <= HOP.max(self.connect) || way.is_some());
-            if !joined {
-                self.blocks.last_mut().unwrap().runs.push(Run::default());
+            // Too far to sew straight on: as the object before asked,
+            // unless it asked for a cut as well.
+            let carry = if self.cut_next { None } else { self.carry_next };
+            match (joined, carry, self.cursor) {
+                (true, ..) => {}
+                (false, Some(Carry::Run), Some(from)) => {
+                    let steps = (gap / RUN_TO_NEXT).round().max(1.0) as usize;
+                    link = (1..steps).map(|k| from.lerp(start, k as f64 / steps as f64)).collect();
+                }
+                (false, carry, _) => self.blocks.last_mut().unwrap().runs.push(Run {
+                    carried: carry == Some(Carry::Jump),
+                    ..Run::default()
+                }),
             }
         }
         self.cut_next = false;
         self.stop_next = false;
+        self.carry_next = None;
         let run = self.blocks.last_mut().unwrap().runs.last_mut().unwrap();
         let min = self.min_stitch;
         let push = |run: &mut Run, p: Point, layer: Layer| {
@@ -299,7 +333,7 @@ impl Builder {
             run.points.push(p);
         };
         if !new_block {
-            for p in way.into_iter().flatten() {
+            for p in way.into_iter().flatten().chain(link) {
                 push(run, p, Layer::Travel);
             }
         }
@@ -510,7 +544,7 @@ impl StitchPlan {
         let stops = self.blocks.iter().filter(|b| b.stop_before).count();
         Stats {
             stitches: self.stitch_count(),
-            trims: self.blocks.iter().map(|b| b.runs.len().saturating_sub(1)).sum(),
+            trims: self.blocks.iter().map(ColorBlock::cuts).sum(),
             color_changes: self.blocks.len().saturating_sub(1) - stops,
             stops,
             colors: self.blocks.iter().filter(|b| !b.stop_before).map(|b| b.color).collect(),
@@ -706,6 +740,50 @@ mod tests {
         assert_eq!(stats.colors, vec![RED]);
         d.object_mut(c).unwrap().hidden = true;
         assert_eq!(plan(&d).blocks.len(), 1);
+    }
+
+    #[test]
+    fn the_thread_is_carried_or_sewn_on_to_the_next_object_when_its_asked() {
+        use crate::formats::{Op, Stream};
+        use crate::model::Lock;
+        let line = |x: f64| Object::new(Path::line(pt(x, 0.0), pt(x + 10.0, 0.0)), run(), RED);
+        let mut d = Design::new("t");
+        let ids = [d.add(line(0.0)), d.add(line(30.0)), d.add(line(60.0))];
+        // Left to itself: cut between them, each 20 mm from the last.
+        let cut = plan(&d);
+        assert_eq!((cut.blocks[0].runs.len(), cut.stats().trims), (3, 2));
+        assert!(cut.runs().all(|r| !r.carried));
+        // Carried from the first to the second, sewn from there to the third.
+        d.object_mut(ids[0]).unwrap().carry_after = Some(Carry::Jump);
+        d.object_mut(ids[1]).unwrap().carry_after = Some(Carry::Run);
+        let p = plan(&d);
+        let runs = &p.blocks[0].runs;
+        assert_eq!((runs.len(), p.stats().trims), (2, 0));
+        assert!(!runs[0].carried && runs[1].carried);
+        // Eight stitches of 2.5 mm across the 20 mm, the third object's.
+        let linked: Vec<usize> = (0..runs[1].points.len())
+            .filter(|&i| runs[1].span_at(i).is_some_and(|s| s.layer == Layer::Travel))
+            .collect();
+        assert_eq!(linked.len(), 7);
+        assert!(linked.iter().all(|&i| runs[1].span_at(i).unwrap().object == ids[2]));
+        assert!((longest(&p) - 2.5).abs() < 1e-9);
+        assert_eq!(p.stitch_count(), cut.stitch_count() + 7);
+        // In the machine's file: no cut where it's carried, only the
+        // needle moved.
+        let ops = |plan: &StitchPlan| {
+            let stream = Stream::from_plan(plan, Lock::default(), 121);
+            (stream.count(Op::Trim), stream.count(Op::Jump))
+        };
+        assert_eq!(ops(&cut).0, 3);
+        assert_eq!(ops(&p).0, 1);
+        assert!(ops(&p).1 >= 2);
+        // A cut asked for comes first, and so does another thread.
+        d.object_mut(ids[0]).unwrap().trim_after = true;
+        d.object_mut(ids[2]).unwrap().thread = BLUE;
+        let p = plan(&d);
+        assert_eq!((p.blocks.len(), p.blocks[0].runs.len(), p.stats().trims), (2, 2, 1));
+        assert!(p.runs().all(|r| !r.carried));
+        assert_eq!(p.stitch_count(), cut.stitch_count());
     }
 
     #[test]
@@ -1107,6 +1185,73 @@ mod tests {
             (rounds[0] - 40.0).abs() < 0.01 && (rounds[1] - 50.0).abs() < 0.01,
             "{rounds:?}"
         );
+    }
+
+    #[test]
+    fn a_fills_rows_follow_an_arc_a_peak_or_a_wave_laid_across_it() {
+        use crate::geom::Transform;
+        use crate::model::RowShape;
+        let shape = rect(0.0, 0.0, 40.0, 30.0);
+        let bounds = shape.bounds();
+        let sewn = |guide: Option<Path>| {
+            let mut d = Design::new("t");
+            let stitch = FillStitch {
+                guide,
+                underlay: Some(FillUnderlay::NONE),
+                ..FillStitch::default()
+            };
+            d.add(Object::new(shape.clone(), Stitch::Fill(stitch), RED));
+            plan(&d)
+        };
+        // How far the rows' stitches lean from level, at the most (not
+        // the thread carried from one stretch of rows to the next).
+        let leaning = |p: &StitchPlan| {
+            let mut most = 0.0f64;
+            for run in p.runs() {
+                for (i, w) in run.points.windows(2).enumerate() {
+                    let top = |k: usize| run.span_at(k).is_some_and(|s| s.layer == Layer::Top);
+                    if top(i) && top(i + 1) && w[0].distance(w[1]) > 1.5 {
+                        most = most.max(((w[1].y - w[0].y) / (w[1].x - w[0].x)).abs());
+                    }
+                }
+            }
+            most
+        };
+        let straight = sewn(None);
+        assert!(leaning(&straight) < 1e-6);
+        for row in [RowShape::Arc, RowShape::Peak, RowShape::Wave] {
+            let line = row.across(bounds, 0.0);
+            // From side to side through the middle, and past both sides.
+            let (first, last) = (line.subpaths[0].start, line.subpaths[0].end());
+            assert!(first.x < 0.0 && last.x > 40.0 && (first.y - 15.0).abs() < 1e-9 && (last.y - 15.0).abs() < 1e-9);
+            let p = sewn(Some(line));
+            assert!(p.notes.is_empty());
+            let lean = leaning(&p);
+            assert!((0.25..=1.5).contains(&lean), "{row:?}: {lean}");
+            // As much thread as straight rows take, or a little more.
+            let (bent, level) = (p.stats().thread_length, straight.stats().thread_length);
+            assert!(bent > level * 0.97 && bent < level * 1.3, "{row:?}: {bent} {level}");
+        }
+        // The line goes with the object when it's moved or turned.
+        let line = RowShape::Arc.across(bounds, 0.0);
+        let mut object = Object::new(
+            shape.clone(),
+            Stitch::Fill(FillStitch {
+                guide: Some(line.clone()),
+                ..FillStitch::default()
+            }),
+            RED,
+        );
+        object.transform(Transform::translate(pt(5.0, -3.0)));
+        let Stitch::Fill(moved) = &object.stitch else { panic!() };
+        assert_eq!(
+            moved.guide.as_ref().unwrap().subpaths[0].start,
+            line.subpaths[0].start + pt(5.0, -3.0)
+        );
+        // And turned to an angle, it crosses the box that way.
+        let slanted = RowShape::Peak.across(bounds, 90.0);
+        let (first, last) = (slanted.subpaths[0].start, slanted.subpaths[0].end());
+        assert!((first.x - 20.0).abs() < 1e-9 && (last.x - 20.0).abs() < 1e-9 && last.y > first.y);
     }
 
     #[test]

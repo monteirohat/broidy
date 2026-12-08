@@ -1,9 +1,13 @@
-//! The motif fill: a small figure repeated along rows of running
-//! stitch, over an area. An open, decorative cover.
+//! The motif fill: a small figure repeated over an area, in running
+//! stitch. An open, decorative cover.
+//!
+//! The figure is one of the engine's own ([`figure`]) or one drawn by
+//! hand; its copies are laid out in rows and columns, as bricks, or as
+//! hexagons are packed ([`MotifLayout`]).
 
 use super::running;
-use crate::geom::{Area, Point, Transform, pt};
-use crate::model::Motif;
+use crate::geom::{Area, Point, Rect, Transform, pt};
+use crate::model::{Motif, MotifLayout};
 
 /// The most figures an area is given.
 const MAX_FIGURES: f64 = 200_000.0;
@@ -11,20 +15,39 @@ const MAX_FIGURES: f64 = 200_000.0;
 /// so its curves stay curves, though never shorter than [`SHORTEST`].
 const FINEST: f64 = 0.2;
 const SHORTEST: f64 = 0.8;
+/// How much closer rows (or columns) are when the figures are packed as
+/// hexagons are: the height of a triangle with sides of one.
+const PACKED: f64 = 0.866_025_403_784_438_6;
 
 /// How an area is covered in motifs. Millimetres and radians.
 #[derive(Clone, Debug, PartialEq)]
 pub struct MotifParams {
-    pub motif: Motif,
+    /// The figure: its lines, at the size they're sewn, wherever they
+    /// were drawn. A copy is sewn from the first point of its first
+    /// line to the last of its last, and on to the next copy's first.
+    pub figure: Vec<Vec<Point>>,
+    /// How far apart the copies are, across and down.
+    pub tile: (f64, f64),
+    pub layout: MotifLayout,
     /// The direction of the rows: 0 is level, positive turns clockwise
     /// on screen.
     pub angle: f64,
-    /// The width of one figure along its row (and its height at most).
-    pub size: f64,
-    /// Between rows, middle to middle.
-    pub spacing: f64,
     /// The longest stitch.
     pub length: f64,
+}
+
+impl MotifParams {
+    /// One of the engine's own figures, `size` wide, in rows `spacing`
+    /// apart, each figure over the one in the row below.
+    pub fn of(motif: Motif, size: f64, spacing: f64) -> MotifParams {
+        MotifParams {
+            figure: vec![figure(motif).into_iter().map(|q| q * size).collect()],
+            tile: (size, spacing),
+            layout: MotifLayout::Grid,
+            angle: 0.0,
+            length: 2.5,
+        }
+    }
 }
 
 /// One figure, in a square one unit wide: it starts at the left edge and
@@ -49,44 +72,68 @@ pub fn figure(motif: Motif) -> Vec<Point> {
     }
 }
 
-/// The motifs' needle points: a length of thread for every stretch of a
-/// row that's inside the area, sewn from either end. Only whole figures
-/// are sewn, and the figures of one row stand over those of the next.
+/// The motifs' needle points: a length of thread for every run of
+/// copies next to each other that are inside the area, sewn from either
+/// end. Only whole copies are sewn. They're laid out from the middle of
+/// the area, and joined along the rows (down the columns, in a layout
+/// whose columns are the ones that stay straight).
 pub fn motif(area: &Area, p: &MotifParams) -> Vec<Vec<Point>> {
-    if p.size <= 0.0 || p.spacing <= 0.0 || p.length <= 0.0 {
+    let lines: Vec<&Vec<Point>> = p.figure.iter().filter(|line| line.len() >= 2).collect();
+    let (across, down) = p.tile;
+    if lines.is_empty() || across <= 0.0 || down <= 0.0 || p.length <= 0.0 {
         return Vec::new();
     }
+    // The figure from its own top left corner, as one line.
+    let own = Rect::of(
+        &lines
+            .iter()
+            .flat_map(|line| line.iter().copied())
+            .collect::<Vec<Point>>(),
+    );
+    let unit: Vec<Point> = lines
+        .iter()
+        .flat_map(|line| line.iter().map(|&q| q - own.min))
+        .collect();
+    let (wide, tall) = (own.width(), own.height());
     let turn = Transform::rotate(-p.angle);
     let back = Transform::rotate(p.angle);
     let level = area.transformed(turn);
     let bounds = level.bounds();
-    if bounds.is_empty() || bounds.width() / p.size * (bounds.height() / p.spacing) > MAX_FIGURES {
+    if bounds.is_empty() || bounds.width() < wide || bounds.height() < tall {
         return Vec::new();
     }
-    let unit = figure(p.motif);
-    let length = p.length.min((p.size * FINEST).max(SHORTEST));
+    // Along a row copies are `step.0` apart, and rows `step.1`; in a
+    // layout that goes by columns, the same of columns, the figure and
+    // the area turned over (x for y) to lay it out.
+    let by_columns = matches!(p.layout, MotifLayout::BrickColumn | MotifLayout::HexColumn);
+    let over = |q: Point| if by_columns { pt(q.y, q.x) } else { q };
+    let (min, max) = (over(bounds.min), over(bounds.max));
+    let (room, size, step) = (max - min, over(pt(wide, tall)), over(pt(across, down)));
+    let (shifted, packed) = match p.layout {
+        MotifLayout::Grid => (false, 1.0),
+        MotifLayout::Brick | MotifLayout::BrickColumn => (true, 1.0),
+        MotifLayout::Hex | MotifLayout::HexColumn => (true, PACKED),
+    };
+    let step = pt(step.x, step.y * packed);
+    if room.x / step.x * (room.y / step.y) > MAX_FIGURES {
+        return Vec::new();
+    }
     // As many rows and columns of whole figures as fit, centered on the
     // area.
-    let (above, below) = unit
-        .iter()
-        .fold((0.0f64, 0.0f64), |(lo, hi), q| (lo.min(q.y), hi.max(q.y)));
-    let tall = (below - above) * p.size;
-    if bounds.height() < tall || bounds.width() < p.size {
-        return Vec::new();
-    }
-    let rows = ((bounds.height() - tall) / p.spacing + 1e-9).floor() as usize + 1;
-    let cols = (bounds.width() / p.size + 1e-9).floor() as usize;
-    let first = bounds.center().y - (rows - 1) as f64 * p.spacing / 2.0 - (above + below) / 2.0 * p.size;
-    let left = bounds.center().x - cols as f64 * p.size / 2.0;
+    let rows = ((room.y - size.y) / step.y + 1e-9).floor() as i64 + 1;
+    let cols = ((room.x - size.x) / step.x + 1e-9).floor() as i64 + 1;
+    let first = (min.y + max.y) / 2.0 - ((rows - 1) as f64 * step.y + size.y) / 2.0;
+    let left = (min.x + max.x) / 2.0 - ((cols - 1) as f64 * step.x + size.x) / 2.0;
+    let length = p.length.min((wide.max(tall) * FINEST).max(SHORTEST));
     let mut pieces: Vec<Vec<Point>> = Vec::new();
     for row in 0..rows {
-        let y = first + row as f64 * p.spacing;
+        // Every other row is half a copy along: one more copy may fit
+        // before the first.
+        let shift = if shifted && row % 2 == 1 { step.x / 2.0 } else { 0.0 };
         let mut line: Vec<Point> = Vec::new();
-        for col in 0..=cols {
-            let placed: Vec<Point> = unit
-                .iter()
-                .map(|q| pt(left + (col as f64 + q.x) * p.size, y + q.y * p.size))
-                .collect();
+        for col in -1..=cols {
+            let corner = over(pt(left + col as f64 * step.x + shift, first + row as f64 * step.y));
+            let placed: Vec<Point> = unit.iter().map(|&q| corner + q).collect();
             if col < cols && placed.iter().all(|&q| level.contains(q)) {
                 line.extend(placed);
             } else if !line.is_empty() {
@@ -126,11 +173,8 @@ mod tests {
         let area = Area::rect(Rect::new(pt(0.0, 0.0), pt(41.0, 21.0)));
         for motif in ALL {
             let p = MotifParams {
-                motif,
-                angle: 0.0,
-                size: 4.0,
-                spacing: 5.0,
                 length: 2.0,
+                ..MotifParams::of(motif, 4.0, 5.0)
             };
             let rows = super::motif(&area, &p);
             // Five rows fit 21 mm at 5 mm apart (the first and last a
@@ -150,11 +194,8 @@ mod tests {
         let holed = Area::rect(Rect::new(pt(0.0, 0.0), pt(40.0, 40.0)))
             .difference(&Area::rect(Rect::new(pt(15.0, 0.5), pt(25.0, 39.5))));
         let p = MotifParams {
-            motif: Motif::Chevron,
-            angle: 0.0,
-            size: 3.0,
-            spacing: 4.0,
             length: 2.0,
+            ..MotifParams::of(Motif::Chevron, 3.0, 4.0)
         };
         let level = motif(&holed, &p);
         // Each row in two, one either side of the hole.
@@ -165,7 +206,7 @@ mod tests {
             &Area::rect(Rect::new(pt(0.0, 0.0), pt(10.0, 40.0))),
             &MotifParams {
                 angle: std::f64::consts::FRAC_PI_2,
-                ..p
+                ..p.clone()
             },
         );
         assert!(!upright.is_empty());
@@ -175,6 +216,132 @@ mod tests {
                 (row[row.len() - 1].x - row[0].x).abs(),
             );
             assert!(tall > 30.0 && wide < 1e-6, "{tall} {wide}");
+        }
+    }
+
+    /// A small flag drawn by hand: a pole and a pennant, 4 mm by 6.
+    fn flag() -> Vec<Vec<Point>> {
+        vec![
+            vec![pt(10.0, 26.0), pt(10.0, 20.0)],
+            vec![pt(10.0, 20.0), pt(14.0, 21.5), pt(10.0, 23.0)],
+        ]
+    }
+
+    fn drawn(layout: MotifLayout, tile: (f64, f64)) -> MotifParams {
+        MotifParams {
+            figure: flag(),
+            tile,
+            layout,
+            angle: 0.0,
+            length: 2.5,
+        }
+    }
+
+    /// Where each copy starts: the foot of its pole (4 mm from the one
+    /// before it in the row at the nearest).
+    fn stood(pieces: &[Vec<Point>], area: &Area) -> Vec<Point> {
+        assert!(pieces.iter().flatten().all(|&q| area.contains(q)));
+        let mut feet: Vec<Point> = Vec::new();
+        for piece in pieces {
+            // (A pole is the one thing sewn straight up: its foot is
+            // where that begins.)
+            let mut rising = false;
+            for w in piece.windows(2) {
+                let up = w[1] - w[0];
+                let rises = up.x.abs() < 1e-9 && up.y < 0.0;
+                if rises && !rising {
+                    feet.push(w[0]);
+                }
+                rising = rises;
+            }
+        }
+        feet
+    }
+
+    #[test]
+    fn a_figure_drawn_by_hand_is_copied_from_its_own_corner() {
+        let area = Area::rect(Rect::new(pt(-0.5, -0.5), pt(40.5, 30.5)));
+        // Touching: ten across and five down, each row one thread.
+        let grid = motif(&area, &drawn(MotifLayout::Grid, (4.0, 6.0)));
+        assert_eq!(grid.len(), 5);
+        let feet = stood(&grid, &area);
+        assert_eq!(feet.len(), 50);
+        assert!(
+            feet.iter()
+                .all(|f| (f.x % 4.0).abs() < 1e-9 && ((f.y - 6.0) % 6.0).abs() < 1e-9)
+        );
+        // A copy is sewn from its first point to its last, and on to the
+        // next one's first: from the pennant's end to the next pole's foot.
+        let row = &grid[0];
+        assert_eq!((row[0], row[row.len() - 1]), (pt(0.0, 6.0), pt(36.0, 3.0)));
+        // Further apart, fewer: seven across (the last ends at 40) and
+        // three down, in the middle of the area.
+        let spread = motif(&area, &drawn(MotifLayout::Grid, (6.0, 10.0)));
+        let feet = stood(&spread, &area);
+        assert_eq!((spread.len(), feet.len()), (3, 21));
+        assert!(
+            (feet[0].x - 0.0).abs() < 1e-9 && (feet[0].y - 8.0).abs() < 1e-9,
+            "{:?}",
+            feet[0]
+        );
+        // Nothing of a figure that isn't one, or of an area it doesn't fit.
+        let mut none = drawn(MotifLayout::Grid, (4.0, 6.0));
+        none.figure = vec![vec![pt(1.0, 1.0)]];
+        assert!(motif(&area, &none).is_empty());
+        let small = Area::rect(Rect::new(pt(0.0, 0.0), pt(3.0, 30.0)));
+        assert!(motif(&small, &drawn(MotifLayout::Grid, (4.0, 6.0))).is_empty());
+    }
+
+    #[test]
+    fn copies_are_laid_as_bricks_or_packed_as_hexagons() {
+        let area = Area::rect(Rect::new(pt(-0.5, -0.5), pt(40.5, 30.5)));
+        let rows = |layout| {
+            let feet = stood(&motif(&area, &drawn(layout, (4.0, 6.0))), &area);
+            let mut rows: Vec<(f64, Vec<f64>)> = Vec::new();
+            for f in feet {
+                match rows.iter_mut().find(|row| (row.0 - f.y).abs() < 1e-6) {
+                    Some(row) => row.1.push(f.x),
+                    None => rows.push((f.y, vec![f.x])),
+                }
+            }
+            rows.sort_by(|a, b| a.0.total_cmp(&b.0));
+            rows
+        };
+        // Bricks: every other row half a copy across (and one copy short,
+        // where it would reach past the edge).
+        let bricks = rows(MotifLayout::Brick);
+        assert_eq!(bricks.len(), 5);
+        assert_eq!(
+            bricks.iter().map(|row| row.1.len()).collect::<Vec<_>>(),
+            [10, 9, 10, 9, 10]
+        );
+        assert!((bricks[1].1[0] - bricks[0].1[0] - 2.0).abs() < 1e-9);
+        assert!((bricks[1].0 - bricks[0].0 - 6.0).abs() < 1e-9);
+        // Hexagons: the same, the rows closer.
+        let hex = rows(MotifLayout::Hex);
+        assert_eq!(hex.len(), 5);
+        assert!((hex[1].0 - hex[0].0 - 6.0 * PACKED).abs() < 1e-9);
+        assert!((hex[1].1[0] - hex[0].1[0] - 2.0).abs() < 1e-9);
+        // By columns: every other column half a copy down, and each
+        // column a thread of its own.
+        for (layout, apart) in [(MotifLayout::BrickColumn, 4.0), (MotifLayout::HexColumn, 4.0 * PACKED)] {
+            let pieces = motif(&area, &drawn(layout, (4.0, 6.0)));
+            let columns = rows(layout);
+            let mut xs: Vec<f64> = columns.iter().flat_map(|row| row.1.iter().copied()).collect();
+            xs.sort_by(f64::total_cmp);
+            xs.dedup_by(|b, a| (*a - *b).abs() < 1e-6);
+            assert_eq!(pieces.len(), xs.len(), "{layout:?}");
+            assert!((xs[1] - xs[0] - apart).abs() < 1e-9, "{layout:?}");
+            // (A column of five, then one of four, half a copy down.)
+            let down = |x: f64| -> Vec<f64> {
+                columns
+                    .iter()
+                    .filter(|row| row.1.iter().any(|&at| (at - x).abs() < 1e-6))
+                    .map(|row| row.0)
+                    .collect()
+            };
+            assert_eq!((down(xs[0]).len(), down(xs[1]).len()), (5, 4), "{layout:?}");
+            assert!((down(xs[1])[0] - down(xs[0])[0] - 3.0).abs() < 1e-9, "{layout:?}");
         }
     }
 }

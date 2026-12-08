@@ -9,7 +9,7 @@
 use super::color::Color;
 use super::design::Object;
 use super::stitch::{SatinColumn, SatinStitch, Stitch};
-use crate::geom::{Area, FillRule, Path, Point, polyline};
+use crate::geom::{Area, FLATTEN_TOLERANCE, FillRule, Fit, Path, Point, polyline};
 
 /// One place of the pen's path.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -156,6 +156,30 @@ pub fn column(pen: &[PenPoint], width: f64) -> Option<Path> {
     Some(path)
 }
 
+/// What a brush `size` mm across covers, taken along the pen's line: the
+/// outline of all it painted, in curves, round at its ends, with a hole
+/// where the line went round one (filled by the even-odd rule). A tap
+/// is a dot the size of the brush. None, of no pen at all.
+pub fn blob(pen: &[PenPoint], size: f64) -> Option<Path> {
+    let size = size.max(0.1);
+    let places: Vec<Point> = smoothed(pen).iter().map(|q| q.at).collect();
+    if places.len() < 2 {
+        let dab = pen.iter().find(|q| q.at.is_finite())?;
+        return Some(Path::circle(dab.at, size / 2.0));
+    }
+    let painted = Area::stroke(&[(places, false)], size);
+    let outline = Fit::OUTLINE.outline(&painted);
+    (!outline.is_empty()).then_some(outline)
+}
+
+/// Two outlines as one: round all that either goes round (each filled
+/// by the even-odd rule, as [`blob`] draws them, and so is the answer).
+/// What a brush adds to a shape it's painted onto.
+pub fn joined(one: &Path, other: &Path) -> Path {
+    let area = |path: &Path| Area::from_path(path, FillRule::EvenOdd, FLATTEN_TOLERANCE / 3.0);
+    Fit::OUTLINE.outline(&area(one).union(&area(other)))
+}
+
 /// The two sides of a column along `line` that's `widths[i]` wide at
 /// `line[i]`, a point of each for every point of the line.
 fn sides(line: &[Point], widths: &[f64]) -> Option<(Vec<Point>, Vec<Point>)> {
@@ -203,6 +227,15 @@ impl Object {
             line(pen)?
         };
         Some(Object::new(path, stitch, thread))
+    }
+
+    /// What a brush `size` mm across painted along the pen's line (see
+    /// [`blob`]), sewn as `stitch`: an area, however thin the line. None,
+    /// of no pen at all.
+    pub fn brushed(pen: &[PenPoint], size: f64, stitch: Stitch, thread: Color) -> Option<Object> {
+        let mut object = Object::new(blob(pen, size)?, stitch, thread);
+        object.fill_rule = FillRule::EvenOdd;
+        Some(object)
     }
 
     /// What the pen drew as a satin that's wider where it pressed
@@ -385,6 +418,45 @@ mod tests {
             let mean = across.iter().sum::<f64>() / across.len() as f64;
             assert!((0.99..=14.5).contains(&mean), "{mean}");
         }
+    }
+
+    #[test]
+    fn a_brush_paints_an_area_along_the_line() {
+        use std::f64::consts::PI;
+        // A line 40 mm long, painted 6 mm wide: round at its ends.
+        let straight: Vec<PenPoint> = (0..=80).map(|i| PenPoint::new(pt(i as f64 * 0.5, 0.0), 1.0)).collect();
+        let painted = blob(&straight, 6.0).unwrap();
+        assert_eq!(painted.subpaths.len(), 1);
+        assert!(painted.subpaths[0].closed && painted.subpaths[0].segments.len() <= 10);
+        let area = Area::from_path(&painted, FillRule::EvenOdd, 0.01);
+        assert!((area.area() - (40.0 * 6.0 + PI * 9.0)).abs() < 1.5, "{}", area.area());
+        let bounds = painted.tight_bounds();
+        assert!((bounds.width() - 46.0).abs() < 0.2 && (bounds.height() - 6.0).abs() < 0.2);
+        // Round a ring: an outline outside and one inside.
+        let ring = blob(&round(30.0), 4.0).unwrap();
+        assert_eq!(ring.subpaths.len(), 2);
+        let area = Area::from_path(&ring, FillRule::EvenOdd, 0.01).area();
+        assert!((area - PI * (17.0 * 17.0 - 13.0 * 13.0)).abs() < 3.0, "{area}");
+        // A tap is a dot; no pen, nothing.
+        let dot = blob(&[PenPoint::new(pt(5.0, 5.0), 1.0)], 4.0).unwrap();
+        assert!((Area::from_path(&dot, FillRule::EvenOdd, 0.01).area() - PI * 4.0).abs() < 0.1);
+        assert!(blob(&[], 4.0).is_none());
+        // As an object it's an area, whatever stitch it's given.
+        let object = Object::brushed(&straight, 6.0, Stitch::Fill(FillStitch::default()), NAVY).unwrap();
+        assert_eq!(object.fill_rule, FillRule::EvenOdd);
+        assert!((object.area().area() - (240.0 + PI * 9.0)).abs() < 1.5);
+        // Painted across itself, two strokes are one shape; apart, two.
+        let across: Vec<PenPoint> = (0..=60)
+            .map(|i| PenPoint::new(pt(20.0, -15.0 + i as f64 * 0.5), 1.0))
+            .collect();
+        let cross = joined(&painted, &blob(&across, 6.0).unwrap());
+        assert_eq!(cross.subpaths.len(), 1);
+        let area = Area::from_path(&cross, FillRule::EvenOdd, 0.01).area();
+        assert!((area - (240.0 + 180.0 + 2.0 * PI * 9.0 - 36.0)).abs() < 2.5, "{area}");
+        let far: Vec<PenPoint> = (0..=60)
+            .map(|i| PenPoint::new(pt(80.0, -15.0 + i as f64 * 0.5), 1.0))
+            .collect();
+        assert_eq!(joined(&painted, &blob(&far, 6.0).unwrap()).subpaths.len(), 2);
     }
 
     #[test]

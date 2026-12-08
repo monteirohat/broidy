@@ -6,6 +6,7 @@
 
 use super::color::Color;
 use super::image::ImageId;
+use crate::geom::{Path, Rect, Transform, pt};
 use serde::{Deserialize, Serialize};
 
 fn is_false(v: &bool) -> bool {
@@ -176,6 +177,10 @@ pub enum SatinStyle {
     Satin,
     /// The same path three times as open: the zigzag shows as a zigzag.
     Zigzag,
+    /// Each stitch across in three, as a shallow S: the needle goes down
+    /// twice on its way over, so a wide column has no long loose stitch,
+    /// and its holes make two lines along it.
+    SStitch,
 }
 
 /// Which underlay goes under a satin.
@@ -228,6 +233,16 @@ pub struct SatinStitch {
     /// the inside of the bend so they don't pile up. None: yes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub short_stitches: Option<bool>,
+    /// How far the stitches lean from straight across, degrees: more
+    /// than none, their end on the second side is further along the
+    /// column than their end on the first.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub lean: f64,
+    /// Stitches spaced evenly along the column's middle. Left out,
+    /// they're spaced along the outside of each bend: never further
+    /// apart than asked there, and closer on the inside.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub even: bool,
 }
 
 impl SatinStitch {
@@ -242,6 +257,8 @@ impl SatinStitch {
             pull: None,
             split: None,
             short_stitches: None,
+            lean: 0.0,
+            even: false,
         }
     }
 
@@ -308,6 +325,60 @@ pub struct FillStitch {
     /// fill has no underlay unless it's asked for: it would show.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub fade: f64,
+    /// A line the rows follow, in place of running straight at `angle`:
+    /// an arc, a peak, a wave, a line bent by hand. Each row is the line
+    /// again, moved over sideways. Where it is on the cloth: its first
+    /// subpath, from one end to the other.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub guide: Option<Path>,
+}
+
+/// The lines a fill's rows can be given to follow, to start from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RowShape {
+    /// Part of a circle.
+    Arc,
+    /// Two straight lines to a point in the middle.
+    Peak,
+    /// Up and down once.
+    Wave,
+}
+
+impl RowShape {
+    /// How far the line stands off straight, as a share of its length.
+    const RISE: f64 = 0.15;
+
+    /// A line of this shape across `bounds`, through its middle, at
+    /// `angle` degrees clockwise from level: what `FillStitch::guide`
+    /// takes, to be bent further by hand.
+    pub fn across(self, bounds: Rect, angle: f64) -> Path {
+        if bounds.is_empty() {
+            return Path::new();
+        }
+        // As long as the box is from corner to corner, so it crosses
+        // the shape whichever way it's turned.
+        let long = bounds.min.distance(bounds.max).max(1.0);
+        let (half, rise) = (long / 2.0, long * RowShape::RISE);
+        let mut path = Path::new();
+        path.move_to(pt(-half, 0.0));
+        match self {
+            // (A curve through the middle `rise` off the line: its
+            // control point is twice as far.)
+            RowShape::Arc => {
+                path.quad_to(pt(0.0, -2.0 * rise), pt(half, 0.0));
+            }
+            RowShape::Peak => {
+                path.line_to(pt(0.0, -rise)).line_to(pt(half, 0.0));
+            }
+            RowShape::Wave => {
+                path.quad_to(pt(-half / 2.0, -2.0 * rise), pt(0.0, 0.0));
+                path.quad_to(pt(half / 2.0, 2.0 * rise), pt(half, 0.0));
+            }
+        }
+        let place = Transform::rotate(angle.to_radians()).then(Transform::translate(bounds.center()));
+        path.transformed(place)
+    }
 }
 
 /// Rings of running stitch following the outline inward.
@@ -403,9 +474,28 @@ pub enum Motif {
     Steps,
 }
 
+/// How the copies of a motif are laid out over an area.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MotifLayout {
+    /// Rows and columns.
+    #[default]
+    Grid,
+    /// Every other row half a copy across.
+    Brick,
+    /// Every other column half a copy down.
+    BrickColumn,
+    /// As bricks, the rows closer: as hexagons are packed.
+    Hex,
+    /// And as bricks by columns, the columns closer.
+    HexColumn,
+}
+
 /// A figure repeated in rows of running stitch.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct MotifStitch {
+    /// One of the engine's own figures (sewn unless `figure` has one
+    /// drawn by hand).
     #[serde(default)]
     pub motif: Motif,
     /// The direction of the rows, degrees clockwise from level.
@@ -420,6 +510,30 @@ pub struct MotifStitch {
     /// The stitch length, mm. None: the cloth's running stitch.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub length: Option<f64>,
+    /// A figure drawn by hand, sewn in place of `motif`: its lines, mm,
+    /// at the size they're sewn (wherever they were drawn: it's copied
+    /// from its own top left corner). A copy is sewn from the start of
+    /// its first line to the end of its last, and on to the next copy.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub figure: Option<Path>,
+    /// How far apart the copies of a drawn figure are, across and down,
+    /// mm. None: as far as it's wide and tall (they touch).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tile: Option<(f64, f64)>,
+    /// How the copies are laid out. None: the engine's own figures in
+    /// rows, each over the one below; a drawn one as bricks.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub layout: Option<MotifLayout>,
+}
+
+impl MotifStitch {
+    /// A motif fill of a figure drawn by hand (see `figure`).
+    pub fn drawn(figure: Path) -> MotifStitch {
+        MotifStitch {
+            figure: Some(figure),
+            ..MotifStitch::default()
+        }
+    }
 }
 
 /// A border: a running stitch that goes over its own holes, its stitches
@@ -761,6 +875,16 @@ mod tests {
         );
         assert!(s.covers_area());
         assert_eq!(serde_json::to_string(&Stitch::Manual).unwrap(), r#"{"kind":"manual"}"#);
+        let leaning = Stitch::Satin(SatinStitch {
+            style: SatinStyle::SStitch,
+            lean: 20.0,
+            even: true,
+            ..SatinStitch::of_width(3.0)
+        });
+        assert_eq!(
+            serde_json::to_string(&leaning).unwrap(),
+            r#"{"kind":"satin","column":"centerline","width":3.0,"style":"s_stitch","lean":20.0,"even":true}"#
+        );
         let border = Stitch::Border(BorderStitch::default());
         assert_eq!(serde_json::to_string(&border).unwrap(), r#"{"kind":"border"}"#);
         assert_eq!(serde_json::from_str::<Stitch>(r#"{"kind":"border"}"#).unwrap(), border);

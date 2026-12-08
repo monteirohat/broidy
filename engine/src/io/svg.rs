@@ -6,7 +6,12 @@
 //! (transforms, styles, `use`, units, basic shapes) is resolved first, so
 //! what comes in is what the drawing shows. What stitches have no word
 //! for (blur, masks, see-through) is left out.
+//!
+//! A shape's name can say how it's sewn instead (see `names`), and a
+//! drawing that's a design saved by [`crate::io::design_to_svg`] is read
+//! back as that design.
 
+use super::names::{Part, Said};
 use crate::geom::{FillRule, Point, Rect, Transform};
 use crate::model::{Color, Design, FillStitch, Object, RunStitch, SatinStitch, Stitch};
 use crate::text::Fonts;
@@ -54,6 +59,14 @@ pub struct Imported {
     pub objects: Vec<Object>,
     /// The page's width and height, mm.
     pub page: (f64, f64),
+    /// The hoop the drawing was made for, where it says: its width and
+    /// height, mm. A design saved as a drawing says, and what's in it
+    /// stays where it was in that hoop however it's asked to be placed.
+    pub hoop: Option<(f64, f64)>,
+    /// The design the drawing is, when it's one that was saved as a
+    /// drawing ([`crate::io::design_to_svg`]): all of it, these objects
+    /// in it.
+    pub design: Option<Design>,
     /// What of the drawing was left out, and why.
     pub notes: Vec<String>,
 }
@@ -65,6 +78,8 @@ pub enum SvgError {
     Malformed(String),
     /// Nothing in it that can be sewn.
     Empty,
+    /// A design saved by a later engine than this one: its file version.
+    TooNew(u32),
 }
 
 impl std::fmt::Display for SvgError {
@@ -72,6 +87,7 @@ impl std::fmt::Display for SvgError {
         match self {
             SvgError::Malformed(why) => write!(f, "not an SVG drawing: {why}"),
             SvgError::Empty => write!(f, "there's nothing in the drawing to sew"),
+            SvgError::TooNew(v) => write!(f, "this design was saved by a newer version (file version {v})"),
         }
     }
 }
@@ -100,14 +116,41 @@ pub fn import_svg(data: &[u8], options: &SvgOptions) -> Result<Imported, SvgErro
         .descendants()
         .filter(|n| n.is_element() && n.tag_name().name() == "text")
         .count();
+    let hoop = hoop_of(document.root_element());
+    // A design saved as a drawing: what it kept of itself, and of each
+    // of its objects, by the name of the object's shape.
+    let kept = |node: usvg::roxmltree::Node| match serde_json::from_str(node.attribute(super::KEPT)?) {
+        Ok(serde_json::Value::Object(kept)) => Some(kept),
+        _ => None,
+    };
+    let mut design = hoop.and_then(|_| kept(document.root_element()));
+    if let Some(version) = design.as_ref().and_then(|d| d.get("broidy")?.as_u64())
+        && version > u64::from(crate::model::FILE_VERSION)
+    {
+        return Err(SvgError::TooNew(version.try_into().unwrap_or(u32::MAX)));
+    }
+    let objects_kept = match design {
+        Some(_) => document
+            .descendants()
+            .filter_map(|node| Some((node.attribute("id")?.to_string(), kept(node)?)))
+            .collect(),
+        None => std::collections::HashMap::new(),
+    };
+    // Where the page's middle is the hoop's, things are put there as
+    // they're read; else where they're drawn, to be moved afterwards.
+    let page_middle = Point::new(page.0 / 2.0, page.1 / 2.0);
+    let placed_by_page = hoop.is_some() || options.place == Place::PageCentered;
     let mut reader = Reader {
         options,
+        kept: objects_kept,
+        placed: placed_by_page.then(|| Transform::translate(Point::ZERO - page_middle)),
         objects: Vec::new(),
+        notes: Vec::new(),
         pictures: 0,
         set: 0,
     };
-    reader.group(tree.root());
-    let mut notes = Vec::new();
+    reader.group(tree.root(), &Said::default(), false);
+    let mut notes = std::mem::take(&mut reader.notes);
     if reader.pictures > 0 {
         notes.push(format!(
             "{} left out: a picture in a drawing isn't sewn. Bring it in as a photo instead.",
@@ -122,27 +165,111 @@ pub fn import_svg(data: &[u8], options: &SvgOptions) -> Result<Imported, SvgErro
             if unset == 1 { "its" } else { "their" }
         ));
     }
-    let mut objects = reader.objects;
-    if objects.is_empty() {
+    // In the order their names give, where they give one; else as drawn.
+    reader.objects.sort_by_key(|(order, _)| order.unwrap_or(u32::MAX));
+    let mut objects: Vec<Object> = reader.objects.into_iter().map(|(_, object)| object).collect();
+    // The design whole again, with what was read as its objects. (One
+    // that can't be read is a drawing like any other.)
+    let design = design.take().and_then(|mut design| {
+        design.insert("objects".into(), serde_json::to_value(&objects).ok()?);
+        // Its pictures' files are the pictures drawn in it.
+        for picture in design
+            .get_mut("images")
+            .and_then(|i| i.as_array_mut())
+            .into_iter()
+            .flatten()
+        {
+            let Some(id) = picture.get("id").and_then(|id| id.as_u64()) else {
+                continue;
+            };
+            let name = super::picture_name(id);
+            let drawn = document
+                .descendants()
+                .find(|node| node.attribute("id") == Some(name.as_str()))
+                .and_then(|node| {
+                    node.attribute(("http://www.w3.org/1999/xlink", "href"))
+                        .or(node.attribute("href"))
+                })
+                .and_then(|file| Some(file.split_once("base64,")?.1))
+                .map(|file| file.chars().filter(|c| !c.is_whitespace()).collect::<String>())
+                .filter(|file| {
+                    file.len() % 4 == 0 && file.chars().all(|c| c.is_ascii_alphanumeric() || "+/=".contains(c))
+                })
+                .unwrap_or_default();
+            if let Some(picture) = picture.as_object_mut().filter(|p| !p.contains_key("data")) {
+                picture.insert("data".into(), drawn.into());
+            }
+        }
+        Design::from_json(&serde_json::Value::Object(design).to_string()).ok()
+    });
+    if let Some(design) = &design {
+        objects = design.objects.clone();
+    }
+    if objects.is_empty() && design.is_none() {
         return Err(SvgError::Empty);
     }
-    let middle = match options.place {
-        Place::DrawingCentered => objects
+    if !placed_by_page {
+        let middle = objects
             .iter()
             .fold(Rect::EMPTY, |r, o| r.union(o.path.tight_bounds()))
-            .center(),
-        Place::PageCentered => Point::new(page.0 / 2.0, page.1 / 2.0),
-    };
-    for object in &mut objects {
-        object.path = object.path.transformed(Transform::translate(Point::ZERO - middle));
+            .center();
+        let placed = Transform::translate(Point::ZERO - middle);
+        for object in &mut objects {
+            object.path = object.path.transformed(placed);
+            object.start = object.start.map(|p| placed.apply(p));
+            object.end = object.end.map(|p| placed.apply(p));
+        }
     }
-    Ok(Imported { objects, page, notes })
+    Ok(Imported {
+        objects,
+        page,
+        hoop,
+        design,
+        notes,
+    })
 }
 
-/// A drawing as a new design, in the smallest of the usual hoops that
-/// holds it. What was left out is in the notes that come with it.
+/// The hoop a drawing was made for, where it says: a page in
+/// millimetres with its origin at the page's middle is a hoop, which is
+/// how a design saved as a drawing has it.
+fn hoop_of(root: usvg::roxmltree::Node) -> Option<(f64, f64)> {
+    let mm = |name: &str| {
+        root.attribute(name)?
+            .trim()
+            .strip_suffix("mm")?
+            .trim()
+            .parse::<f64>()
+            .ok()
+    };
+    let (width, height) = (mm("width")?, mm("height")?);
+    let view: Vec<f64> = root
+        .attribute("viewBox")?
+        .split([' ', ','])
+        .filter(|n| !n.is_empty())
+        .map(|n| n.parse().ok())
+        .collect::<Option<_>>()?;
+    let near = |a: f64, b: f64| (a - b).abs() < 1e-6;
+    let own = view.len() == 4
+        && near(view[2], width)
+        && near(view[3], height)
+        && near(view[0], -width / 2.0)
+        && near(view[1], -height / 2.0);
+    (own && width > 0.0 && height > 0.0).then_some((width, height))
+}
+
+/// A design opened from an SVG. One that was saved as an SVG
+/// ([`crate::io::design_to_svg`]) is the design it was. Any other
+/// drawing is a new design, sewn as its shapes and their names say, in
+/// the hoop it says or the smallest of the usual ones that holds it.
+/// What was left out is in the notes that come with it.
 pub fn design_from_svg(data: &[u8], name: &str, options: &SvgOptions) -> Result<(Design, Vec<String>), SvgError> {
     let imported = import_svg(data, options)?;
+    if let Some(mut design) = imported.design {
+        if design.name.is_empty() {
+            design.name = name.to_string();
+        }
+        return Ok((design, imported.notes));
+    }
     let mut design = Design::new(name);
     for object in imported.objects {
         design.add(object);
@@ -155,7 +282,9 @@ pub fn design_from_svg(data: &[u8], name: &str, options: &SvgOptions) -> Result<
         )
     };
     let (width, height) = reach(&bounds);
-    if let Some(hoop) = crate::model::Hoop::SIZES
+    if let Some((width, height)) = imported.hoop {
+        design.hoop = crate::model::Hoop { width, height };
+    } else if let Some(hoop) = crate::model::Hoop::SIZES
         .iter()
         .find(|h| h.width >= width && h.height >= height)
     {
@@ -174,22 +303,33 @@ fn count(n: usize, what: &str) -> String {
 
 struct Reader<'a> {
     options: &'a SvgOptions,
-    objects: Vec<Object>,
+    /// What a saved design kept of each object, by its shape's name.
+    kept: std::collections::HashMap<String, serde_json::Map<String, serde_json::Value>>,
+    /// Where things are put as they're read, when that's known.
+    placed: Option<Transform>,
+    /// Each with its place in the sewing order, if its name gave one.
+    objects: Vec<(Option<u32>, Object)>,
+    notes: Vec<String>,
     /// Pictures passed over, and pieces of text set in a font.
     pictures: usize,
     set: usize,
 }
 
 impl Reader<'_> {
-    fn group(&mut self, group: &usvg::Group) {
+    /// `said`: what the names of the groups this one is in say.
+    /// `shown`: it's a saved design's own picture, shown over its photo.
+    fn group(&mut self, group: &usvg::Group, said: &Said, shown: bool) {
+        let shown = shown || self.kept.contains_key(group.id());
+        let said = said.within(&Said::of(group.id()));
         for node in group.children() {
             match node {
-                usvg::Node::Group(inner) => self.group(inner),
-                usvg::Node::Path(path) => self.path(path),
+                usvg::Node::Group(inner) => self.group(inner, &said, shown),
+                usvg::Node::Path(path) => self.path(path, &said),
+                usvg::Node::Image(_) if shown => {}
                 usvg::Node::Image(_) => self.pictures += 1,
                 usvg::Node::Text(text) => {
                     let before = self.objects.len();
-                    self.group(text.flattened());
+                    self.group(text.flattened(), &said.within(&Said::of(text.id())), shown);
                     if self.objects.len() > before {
                         self.set += 1;
                     }
@@ -198,14 +338,46 @@ impl Reader<'_> {
         }
     }
 
-    fn path(&mut self, path: &usvg::Path) {
-        if !path.is_visible() {
+    fn path(&mut self, path: &usvg::Path, said: &Said) {
+        // (What a saved design hides is in it still.)
+        let kept = self.kept.get(path.id());
+        if !path.is_visible() && kept.is_none() {
             return;
         }
         let (outline, to_mm) = crate::text::outline_of(path, PIXEL);
         if outline.is_empty() {
             return;
         }
+        let outline = match self.placed {
+            Some(placed) => outline.transformed(placed),
+            None => outline,
+        };
+        // A saved design's object: as it was kept, with the outline
+        // it's drawn with now; and if its shape has been renamed since,
+        // what the new name says.
+        if let Some(kept) = kept {
+            let mut whole = kept.clone();
+            let named = whole.remove("named");
+            whole.insert("path".into(), outline.to_svg(4).into());
+            if let Ok(mut object) = serde_json::from_value::<Object>(serde_json::Value::Object(whole)) {
+                let name = super::names::unescaped(path.id());
+                if named.as_ref().and_then(|n| n.as_str()) != Some(name.as_str()) {
+                    let part = match (path.fill(), path.stroke()) {
+                        (None, Some(stroke)) => Part::Line {
+                            width: f64::from(stroke.width().get()) * to_mm.mean_scale(),
+                            alone: true,
+                        },
+                        _ => Part::Fill,
+                    };
+                    Said::of(path.id()).set(&mut object, part, &mut self.notes);
+                }
+                self.objects.push((None, object));
+                return;
+            }
+        }
+        // Sewn as a shape of its kind usually is, unless its name (or
+        // the name of a group it's in) says otherwise.
+        let said = said.within(&Said::of(path.id()));
         let filled = path.fill().map(|fill| {
             let rule = match fill.rule() {
                 usvg::FillRule::NonZero => FillRule::NonZero,
@@ -217,8 +389,9 @@ impl Reader<'_> {
                 color(fill.paint()),
             );
             object.fill_rule = rule;
-            object.named(path.id())
+            (object, Part::Fill)
         });
+        let alone = filled.is_none();
         let stroked = path.stroke().map(|stroke| {
             let width = f64::from(stroke.width().get()) * to_mm.mean_scale();
             let stitch = if width >= self.options.satin_from {
@@ -226,14 +399,18 @@ impl Reader<'_> {
             } else {
                 Stitch::Run(RunStitch::default())
             };
-            Object::new(outline.clone(), stitch, color(stroke.paint())).named(path.id())
+            let object = Object::new(outline.clone(), stitch, color(stroke.paint()));
+            (object, Part::Line { width, alone })
         });
         // The one painted last is on top, and sewn last.
         let order = match path.paint_order() {
             usvg::PaintOrder::FillAndStroke => [filled, stroked],
             usvg::PaintOrder::StrokeAndFill => [stroked, filled],
         };
-        self.objects.extend(order.into_iter().flatten());
+        for (mut object, part) in order.into_iter().flatten() {
+            let place = said.set(&mut object, part, &mut self.notes);
+            self.objects.push((place, object));
+        }
     }
 }
 
@@ -254,7 +431,7 @@ mod tests {
     use super::*;
     use crate::geom::{Path, pt};
     use crate::io::design_to_svg;
-    use crate::model::SatinColumn;
+    use crate::model::{Lettering, SatinColumn};
 
     fn read(svg: &str) -> Imported {
         import_svg(svg.as_bytes(), &SvgOptions::default()).unwrap()
@@ -389,7 +566,419 @@ mod tests {
             let (ba, bb) = (a.path.tight_bounds(), b.path.tight_bounds());
             assert!(close(ba.min, bb.min) && close(ba.max, bb.max), "{ba:?} {bb:?}");
         }
-        assert_eq!(back.hoop, crate::model::Hoop::new(70.0, 70.0));
+        // In the hoop it was in.
+        assert_eq!(back.hoop, d.hoop);
+    }
+
+    #[test]
+    fn names_say_how_a_drawing_is_sewn() {
+        // As Illustrator writes names, a layer's settings holding for
+        // what's in it, and a thing's own over them.
+        let drawn = read(
+            r##"<svg xmlns="http://www.w3.org/2000/svg" width="60mm" height="60mm" viewBox="0 0 60 60">
+                <g id="disc_fill_a_x3D_45_s_x3D_0_x2E_3">
+                    <circle cx="20" cy="20" r="10" fill="#2f4858"/>
+                    <circle id="sun_a_x3D_-30_fu_x3D_none_t_x3D_e8a33c" cx="40" cy="20" r="5" fill="#000"/>
+                </g>
+                <path id="swoosh satin pc=0.2 style=s lean=10 trim" d="M 5 40 L 30 40" fill="none" stroke="#c9452e" stroke-width="3"/>
+                <circle id="ring_run_r=3_l=2_o=1" cx="30" cy="30" r="25" fill="none" stroke="#000" stroke-width="0.3"/>
+                <rect id="skip_guides" width="60" height="60" fill="#f0f"/>
+                <rect id="patch_contour_spiral_stroke.satin_stroke.w=2_o=0_join=run" x="40" y="40" width="10" height="10" fill="#080" stroke="#040" stroke-width="0.5"/>
+                <rect id="moon_satin" x="5" y="50" width="20" height="4" fill="#00f"/>
+                <rect id="edge_satin_border_w=2.5" x="30" y="50" width="6" height="6" fill="#00f"/>
+            </svg>"##,
+        );
+        let named = |name: &str| drawn.objects.iter().filter(|o| o.name == name).collect::<Vec<_>>();
+        // What gives its place in the order comes first, in that order.
+        let names: Vec<&str> = drawn.objects.iter().map(|o| o.name.as_str()).collect();
+        assert_eq!(
+            names,
+            [
+                "patch", "patch", "ring", "disc", "sun", "swoosh", "guides", "moon", "edge"
+            ]
+        );
+        assert!(drawn.notes.is_empty());
+
+        let disc = named("disc")[0];
+        assert!(
+            matches!(&disc.stitch, Stitch::Fill(f) if f.angle == 45.0 && f.spacing == Some(0.3) && f.underlay.is_none())
+        );
+        let sun = named("sun")[0];
+        assert!(
+            matches!(&sun.stitch, Stitch::Fill(f) if f.angle == -30.0 && f.spacing == Some(0.3)
+                && f.underlay == Some(crate::model::FillUnderlay::NONE))
+        );
+        assert_eq!(sun.thread, Color::rgb(0xe8, 0xa3, 0x3c));
+        let swoosh = named("swoosh")[0];
+        assert!(matches!(&swoosh.stitch, Stitch::Satin(s)
+            if s.pull == Some(0.2) && s.style == crate::model::SatinStyle::SStitch && s.lean == 10.0
+                && (s.width - 3.0).abs() < 1e-6 && s.column == SatinColumn::Centerline));
+        assert!(swoosh.trim_after);
+        assert!(matches!(&named("ring")[0].stitch, Stitch::Run(r) if r.passes == 3 && r.length == Some(2.0)));
+        // Not sewn, but there.
+        assert!(named("guides")[0].hidden && !disc.hidden);
+        // A shape that's filled and has a line: its name's settings are
+        // its fill's, and those said of its line are its line's.
+        let patch = named("patch");
+        assert!(matches!(&patch[0].stitch, Stitch::Contour(c) if c.spiral));
+        assert!(matches!(&patch[1].stitch, Stitch::Satin(s) if (s.width - 2.0).abs() < 1e-9));
+        assert_eq!(patch[0].carry_after, Some(crate::model::Carry::Run));
+        assert_eq!(patch[1].carry_after, None);
+        // A filled shape named a satin is sewn across; `border`, along
+        // its outline.
+        assert!(matches!(&named("moon")[0].stitch, Stitch::Satin(s) if s.column == SatinColumn::Auto));
+        assert!(
+            matches!(&named("edge")[0].stitch, Stitch::Satin(s) if s.column == SatinColumn::Centerline && s.width == 2.5)
+        );
+    }
+
+    #[test]
+    fn a_design_kept_as_a_drawing_is_sewn_as_it_was() {
+        use crate::model::{
+            BlanketStitch, Carry, ContourStitch, CrossStitch, FillUnderlay, Hoop, MotifLayout, MotifStitch,
+            SashikoPattern, SashikoStitch, SatinStyle, SatinUnderlay, Stripe, TartanStitch,
+        };
+        let square = |x: f64, y: f64| Path::rect(Rect::new(pt(x, y), pt(x + 10.0, y + 10.0)));
+        let mut d = Design::new("kept");
+        d.hoop = Hoop::new(130.0, 180.0);
+        let mut add = |name: &str, path: Path, stitch: Stitch| {
+            d.add(Object::new(path, stitch, Color::rgb(10, 120, 200)).named(name))
+        };
+        let guide = Path::from_svg("M -40 -55 C -37 -58 -33 -52 -30 -55 L -28 -50").unwrap();
+        add(
+            "leaf",
+            square(-40.0, -60.0),
+            Stitch::Fill(FillStitch {
+                angle: 30.0,
+                spacing: Some(0.45),
+                length: Some(3.5),
+                underlay: Some(FillUnderlay {
+                    edge: true,
+                    rows: false,
+                }),
+                pull: Some(0.1),
+                stagger: Some(3),
+                fade: 40.0,
+                guide: Some(guide),
+            }),
+        );
+        add(
+            "band",
+            Path::line(pt(-20.0, -55.0), pt(10.0, -55.0)),
+            Stitch::Satin(SatinStitch {
+                spacing: Some(0.5),
+                style: SatinStyle::Zigzag,
+                underlay: Some(SatinUnderlay {
+                    center: true,
+                    edge: false,
+                    zigzag: true,
+                }),
+                pull: Some(0.25),
+                split: Some(0.0),
+                short_stitches: Some(false),
+                lean: -15.0,
+                even: true,
+                ..SatinStitch::of_width(4.0)
+            }),
+        );
+        // A column drawn by its sides, with a rung; and a shape sewn across.
+        let mut rails = Path::line(pt(20.0, -60.0), pt(40.0, -60.0));
+        rails
+            .subpaths
+            .extend(Path::line(pt(20.0, -52.0), pt(40.0, -54.0)).subpaths);
+        rails
+            .subpaths
+            .extend(Path::line(pt(30.0, -62.0), pt(31.0, -50.0)).subpaths);
+        add(
+            "column",
+            rails,
+            Stitch::Satin(SatinStitch {
+                column: SatinColumn::Rails,
+                ..SatinStitch::of_width(3.0)
+            }),
+        );
+        add(
+            "bar",
+            square(-40.0, -40.0),
+            Stitch::Satin(SatinStitch {
+                column: SatinColumn::Auto,
+                ..SatinStitch::of_width(3.0)
+            }),
+        );
+        add(
+            "bean",
+            Path::circle(pt(-10.0, -35.0), 5.0),
+            Stitch::Run(RunStitch {
+                length: Some(1.5),
+                passes: 2,
+                bean: 3,
+                joined: false,
+            }),
+        );
+        add(
+            "rings",
+            square(0.0, -40.0),
+            Stitch::Contour(ContourStitch {
+                spacing: Some(1.2),
+                length: None,
+                spiral: true,
+            }),
+        );
+        add(
+            "edge",
+            square(20.0, -40.0),
+            Stitch::Blanket(BlanketStitch {
+                spacing: Some(2.0),
+                width: Some(3.0),
+                flip: true,
+            }),
+        );
+        add(
+            "crosses",
+            square(-40.0, -20.0),
+            Stitch::Cross(CrossStitch { cell: Some(2.0) }),
+        );
+        add(
+            "checks",
+            square(-20.0, -20.0),
+            Stitch::Tartan(TartanStitch {
+                sett: vec![
+                    Stripe {
+                        color: Color::rgb(200, 0, 0),
+                        width: 4.0,
+                    },
+                    Stripe {
+                        color: Color::rgb(0, 60, 0),
+                        width: 1.5,
+                    },
+                ],
+                angle: 45.0,
+                spacing: Some(0.6),
+                length: None,
+            }),
+        );
+        let mut tick = Path::polyline(&[pt(0.0, 0.0), pt(1.5, 2.0), pt(3.0, 0.0)], false);
+        tick.subpaths.extend(Path::line(pt(0.0, 3.0), pt(3.0, 3.0)).subpaths);
+        add(
+            "ticks",
+            square(0.0, -20.0),
+            Stitch::Motif(MotifStitch {
+                tile: Some((4.0, 5.0)),
+                layout: Some(MotifLayout::HexColumn),
+                angle: 15.0,
+                ..MotifStitch::drawn(tick)
+            }),
+        );
+        add(
+            "waves",
+            square(20.0, -20.0),
+            Stitch::Motif(MotifStitch {
+                motif: crate::model::Motif::Scallop,
+                size: Some(4.0),
+                ..MotifStitch::default()
+            }),
+        );
+        add(
+            "stars",
+            square(-40.0, 0.0),
+            Stitch::Sashiko(SashikoStitch {
+                pattern: SashikoPattern::Shippo,
+                size: Some(6.0),
+                bean: 3,
+                ..SashikoStitch::default()
+            }),
+        );
+        add(
+            "frame",
+            square(-20.0, 0.0),
+            Stitch::Border(crate::model::BorderStitch::default()),
+        );
+        add(
+            "by hand",
+            Path::polyline(&[pt(0.0, 0.0), pt(2.0, 1.0), pt(4.0, 0.0)], false),
+            Stitch::Manual,
+        );
+        add(
+            "maze",
+            square(20.0, 0.0),
+            Stitch::Meander(crate::model::MeanderStitch::default()),
+        );
+        // Two of one name, and what the thread does after each.
+        let first = add("twin", square(-40.0, 20.0), Stitch::Fill(FillStitch::default()));
+        let second = add("twin", square(-20.0, 20.0), Stitch::Fill(FillStitch::default()));
+        let third = add(
+            "stop trim here",
+            square(0.0, 20.0),
+            Stitch::Ripple(crate::model::RippleStitch::default()),
+        );
+        d.object_mut(first).unwrap().carry_after = Some(Carry::Jump);
+        d.object_mut(second).unwrap().trim_after = true;
+        d.object_mut(second).unwrap().start = Some(pt(-15.0, 20.0));
+        d.object_mut(second).unwrap().end = Some(pt(-10.0, 25.0));
+        d.object_mut(third).unwrap().stop_after = true;
+        d.object_mut(third).unwrap().locked = true;
+
+        // Words still words, a photo still its picture, a thing hidden,
+        // a layer, a group, and the cloth it's for.
+        let fonts = crate::text::testing::fonts();
+        let mut words = Lettering::new("HI\nYOU", "Graduate", 8.0);
+        words.italic = true;
+        words.baseline = crate::model::Baseline::Arc { radius: 30.0 };
+        words.placement = Transform::translate(pt(20.0, 50.0));
+        let words = d.add(crate::text::object(words, &fonts, Color::rgb(90, 0, 90)).unwrap());
+        let picture = crate::raster::Raster::from_fn(8, 6, |x, y| [(x * 30) as u8, (y * 40) as u8, 128, 255]);
+        let photo = d.add_photo("cat", crate::raster::testing::png(&picture), 24.0).unwrap();
+        d.object_mut(photo)
+            .unwrap()
+            .transform(Transform::translate(pt(-30.0, 60.0)));
+        d.object_mut(first).unwrap().hidden = true;
+        let above = d.add_layer("above");
+        assert!(d.set_layer(third, Some(above)));
+        d.group(&[first, second], "twins").unwrap();
+        d.fabric = crate::model::Fabric::Knit;
+        d.settings.connect = 3.5;
+
+        let kept = design_to_svg(&d);
+        // The picture is in it once, and shown over its photo's frame.
+        assert_eq!(kept.matches("data:image/png;base64,").count(), 1);
+        assert!(
+            kept.contains(r##"<use id="picture-1-1" xlink:href="#picture-1" transform="matrix(24 0 0 18 -42 51)""##),
+            "{kept}"
+        );
+        assert!(kept.contains(r#"id="twin_fill_a=0_join=jump_hide=1""#), "{kept}");
+        assert!(kept.contains(r#"id="twin_fill_a=0_trim_st=0.125_en=0.375""#), "{kept}");
+        assert!(kept.contains(r#"id="here_ripple_stop_lock=1""#), "{kept}");
+        // Opened again it's the design it was (its outlines to the ten
+        // thousandth of a millimetre), however it's asked to be placed;
+        // and saved again, the same file.
+        let (back, notes) = design_from_svg(kept.as_bytes(), "another name", &SvgOptions::default()).unwrap();
+        assert!(notes.is_empty(), "{notes:?}");
+        let mut rounded = d.clone();
+        for object in &mut rounded.objects {
+            object.path = Path::from_svg(&object.path.to_svg(4)).unwrap();
+        }
+        assert_eq!(back, rounded);
+        assert_eq!(design_to_svg(&back), kept);
+        // Its words can be set again, and it sews the same.
+        let mut again = back.clone();
+        crate::text::reset(again.object_mut(words).unwrap(), &fonts).unwrap();
+        let close_to = |a: &Path, b: &Path| {
+            close(a.tight_bounds().min, b.tight_bounds().min) && close(a.tight_bounds().max, b.tight_bounds().max)
+        };
+        assert!(close_to(
+            &again.object(words).unwrap().path,
+            &back.object(words).unwrap().path
+        ));
+        let (was, is) = (crate::plan::plan(&d), crate::plan::plan(&back));
+        assert!(
+            was.stitch_count().abs_diff(is.stitch_count()) <= was.stitch_count() / 200,
+            "{} {}",
+            was.stitch_count(),
+            is.stitch_count()
+        );
+
+        // A shape renamed in another program is sewn as its new name
+        // says, and is otherwise the object it was.
+        let renamed = kept.replace(r#"id="leaf_fill_a=30_"#, r#"id="frond_fill_a=75_"#);
+        assert_ne!(renamed, kept);
+        let (other, _) = design_from_svg(renamed.as_bytes(), "kept", &SvgOptions::default()).unwrap();
+        let (leaf, frond) = (&back.objects[0], &other.objects[0]);
+        assert_eq!(frond.name, "frond");
+        let turned = |o: &Object| match &o.stitch {
+            Stitch::Fill(f) => FillStitch {
+                angle: 0.0,
+                ..f.clone()
+            },
+            _ => panic!("a fill"),
+        };
+        assert!(matches!(&frond.stitch, Stitch::Fill(f) if f.angle == 75.0));
+        assert_eq!(
+            (turned(frond), frond.id, &frond.path),
+            (turned(leaf), leaf.id, &leaf.path)
+        );
+        assert_eq!(other.objects[1..], back.objects[1..]);
+        // One redrawn there has its new outline.
+        let redrawn = kept.replace(
+            r#"d="M -40 -40 L -30 -40 L -30 -30 L -40 -30 Z""#,
+            r#"d="M -40 -40 L -25 -40 L -25 -30 L -40 -30 Z""#,
+        );
+        assert_ne!(redrawn, kept);
+        let (other, _) = design_from_svg(redrawn.as_bytes(), "kept", &SvgOptions::default()).unwrap();
+        let bar = other.objects.iter().find(|o| o.name == "bar").unwrap();
+        assert!((bar.path.tight_bounds().width() - 15.0).abs() < 1e-9);
+        assert!(matches!(&bar.stitch, Stitch::Satin(s) if s.column == SatinColumn::Auto));
+
+        // From a program that keeps only the drawing and its names, each
+        // object is what its name says: sewn the same way, its lettering
+        // outlines and its photo a frame, and what was hidden left out.
+        let mut bare = String::new();
+        let mut rest = kept.as_str();
+        while let Some(at) = rest.find(" data-broidy=\"") {
+            bare.push_str(&rest[..at]);
+            let after = &rest[at + 14..];
+            rest = &after[after.find('"').unwrap() + 1..];
+        }
+        bare.push_str(rest);
+        assert!(!bare.contains("data-broidy") && bare.contains("<path id=\"leaf_fill"));
+        let (plain, notes) = design_from_svg(bare.as_bytes(), "kept", &SvgOptions::default()).unwrap();
+        assert_eq!(notes.len(), 2, "{notes:?}");
+        assert!(notes[0].contains("cat is left as its frame") && notes[1].contains("1 picture left out"));
+        assert_eq!((plain.hoop, plain.name.as_str()), (d.hoop, "kept"));
+        assert_eq!(plain.objects.len(), d.objects.len() - 1);
+        for a in d.objects.iter().filter(|o| !o.hidden) {
+            let name = if a.name == "stop trim here" { "here" } else { &a.name };
+            let b = plain
+                .objects
+                .iter()
+                .find(|o| o.name == name)
+                .unwrap_or_else(|| panic!("{name}"));
+            // (A guide comes back by way of a name: to the thousandth.
+            // Words and pictures don't come back at all.)
+            let stitches = |o: &Object| match &o.stitch {
+                Stitch::Fill(f) => (
+                    Stitch::Fill(FillStitch {
+                        guide: None,
+                        ..f.clone()
+                    }),
+                    f.guide.as_ref().map(|g| g.to_svg(2)),
+                ),
+                other => (other.clone(), None),
+            };
+            if !matches!(a.stitch, Stitch::Photo(_)) {
+                assert_eq!(stitches(a), stitches(b), "{name}");
+                assert_eq!(a.fill_rule, b.fill_rule, "{name}");
+            }
+            assert_eq!(
+                (a.thread, a.trim_after, a.stop_after, a.carry_after, a.locked),
+                (b.thread, b.trim_after, b.stop_after, b.carry_after, b.locked),
+                "{name}"
+            );
+            assert!(b.lettering.is_none());
+            assert_eq!(a.path.subpaths.len(), b.path.subpaths.len(), "{name}");
+            assert!(close_to(&a.path, &b.path), "{name}");
+            for (was, is) in [(a.start, b.start), (a.end, b.end)] {
+                assert_eq!(was.is_some(), is.is_some());
+                assert!(
+                    was.zip(is).is_none_or(|(was, is)| was.distance(is) < 0.05),
+                    "{name}: {was:?} {is:?}"
+                );
+            }
+        }
+
+        // A design with nothing in it yet opens as one; one from a later
+        // engine is refused.
+        let empty = Design::new("blank");
+        assert_eq!(
+            design_from_svg(design_to_svg(&empty).as_bytes(), "", &SvgOptions::default())
+                .unwrap()
+                .0,
+            empty
+        );
+        let later = design_to_svg(&empty).replace("&quot;broidy&quot;:1", "&quot;broidy&quot;:99");
+        assert_eq!(
+            design_from_svg(later.as_bytes(), "", &SvgOptions::default()).unwrap_err(),
+            SvgError::TooNew(99)
+        );
     }
 
     #[test]

@@ -26,9 +26,15 @@ root. Everything below is under `engine/src/`.
 - **Ties come last.** Lock stitches are added when the command stream is
   built, so a plan can be shown, edited and re-exported without them
   piling up.
-- **Its own file.** A design is saved as JSON (`"broidy": 1` is the file
-  version). Paths are SVG path data, points are `[x, y]`, colors are
-  `"#rrggbb"`, and a photo's picture is the image file as base64.
+- **Its file is an SVG.** A design is worked on in an SVG
+  (`io::design_to_svg`, `io::design_from_svg`): a drawing any program
+  opens, each object a shape named for how it's sewn, that is also the
+  whole design (below, under Lettering and SVG). What it keeps of the
+  design it keeps as JSON (`"broidy": 1` is the file version): paths
+  are SVG path data, points are `[x, y]`, colors are `"#rrggbb"`, and a
+  photo's picture is the image file as base64. `Design::to_json` is the
+  same design as JSON alone. Machine files are opened and written, not
+  worked in.
 
 ## Layers
 
@@ -55,7 +61,7 @@ Design ──plan::plan──▶ StitchPlan ──Stream::from_plan──▶ Str
   │                        │                               ▲
   │                        ├── checks::check ─▶ issues     └── formats::read_stream ◀── bytes
   │                        └── stats, steps (simulation)
-  └── to_json / from_json (the design file)
+  └── io::design_to_svg / design_from_svg (the design's file)
 ```
 
 1. **`Design`** holds objects in sewing order. An `Object` is a `Path`,
@@ -86,12 +92,12 @@ Design ──plan::plan──▶ StitchPlan ──Stream::from_plan──▶ Str
 | Kind       | Sews                                                                                   |
 |------------|----------------------------------------------------------------------------------------|
 | `Run`      | Along the path: even stitches, corners kept, passes and bean repeats; lines that touch can be joined into one length of thread |
-| `Satin`    | A column across a centerline of a given width, between two drawn rails (with rungs across them where the stitches' lean is to be said), or along each stroke of a filled shape (below); center, edge and zigzag underlay chosen by width; pull compensation; short stitches inside bends; long stitches split |
-| `Fill`     | Rows across an area at an angle, in sections that follow one another, staggered so needle holes don't line up; edge walk and cross-row underlay; pull compensation; can fade to bare cloth across the shape |
+| `Satin`    | A column across a centerline of a given width, between two drawn rails (with rungs across them where the stitches' lean is to be said), or along each stroke of a filled shape (below); plain, zigzag or S-stitch (each stitch across in three); stitches square across or leaning, spaced along the outside of a bend or evenly along its middle; center, edge and zigzag underlay chosen by width; pull compensation; short stitches inside bends; long stitches split |
+| `Fill`     | Rows across an area at an angle, or following a guide line laid across it (an arc, a peak, a wave, a line bent by hand: each row is the line again, moved over sideways), in sections that follow one another, staggered so needle holes don't line up; edge walk and cross-row underlay; pull compensation; can fade to bare cloth across the shape |
 | `Contour`  | Rings of running stitch following the outline inward, or the one spiral they make       |
 | `Ripple`   | The same rings or spiral, open: lines a couple of millimetres apart                     |
 | `Meander`  | One wandering line that never crosses itself, as quilting is sewn                       |
-| `Motif`    | A small figure (wave, chevron, scallop, loop, steps) repeated in rows                   |
+| `Motif`    | A small figure (wave, chevron, scallop, loop, steps, or one that was drawn) repeated in rows: as a grid, as bricks, or packed as hexagons, along rows or down columns, only whole copies inside the area |
 | `Tartan`   | Stripes of several threads woven across each other: the one kind sewn in more than one thread |
 | `Blanket`  | A line with a prong at every step                                                       |
 | `Sashiko`  | One of ten traditional patterns (asanoha, uroko, kikko, igeta, sayagata, seigaiha, amime, shippo, yabane, tatewaku) drawn over an area in running stitch, as one thread per part of it |
@@ -129,6 +135,12 @@ straight on at a crossing where it can and back over a piece only where
 the net leaves no other way, with stitches spaced so that a crossing
 falls in the middle of a stitch, as it does sewn by hand.
 
+After an object the thread is cut where the next is too far to sew to,
+or where the object asks (`trim_after`). An object can ask instead that
+it isn't (`Object::carry_after`): `Carry::Jump` carries the thread to
+the next object loose, to snip by hand, and `Carry::Run` sews there in
+running stitches. Neither holds across a change of thread.
+
 ## Drawn by hand
 
 `model::pen` makes an object of what a pen (or a mouse) drew. The pen's
@@ -144,6 +156,26 @@ full width at the hardest, three tenths of it at the lightest. It's
 kept as a satin between rails, the two sides drawn from the pressure at
 each place, with a rung across them every two millimetres so that each
 stitch lies across the column as the pen was held.
+
+`pen::blob` is a brush: what a pen of some width paints along its path,
+as the outline of an area (a tap is a dot), and `pen::joined` is two
+such outlines as one. `Object::brushed` makes an object of it.
+
+## Editing a path
+
+`geom::Fit` turns a row of points into as few curves as stay within a
+tolerance of them (P. Schneider's curve fitting): `Fit::line` for a
+line, `Fit::outline` for an area's rings, corners kept where the line
+turns sharply. `Path::fitted` does the same to a path there already, so
+a line drawn by hand has a handful of points to move.
+
+A `Subpath` is edited by places on it (`Place`: which segment, how far
+along): `nearest` finds the place nearest a point, `inserted` puts a
+point there without changing the shape, `split_at` cuts the line in two,
+and `bent` pulls the curve at that place to a point, its ends where
+they were. `Subpath::through` draws a smooth line through a row of
+anchors, turning sharply at those marked as corners, as a curvature
+tool does.
 
 ## The eraser
 
@@ -179,6 +211,18 @@ spacing, alignment) as an object whose path is the letters' outline;
 the lettering stays on the object, so `text::reset` can set it again
 when the words change.
 
+Lettering can be bold and italic (in the family's own face where it has
+one, or one of a variable font; otherwise the plain face is made
+thicker all round, or slanted), stretched wider or taller, and given
+more or less room before single characters (`Kern`). Its lines stand on
+a `Baseline`: level, round a circle (over the top or underneath, each
+further line on a circle of its own), or along a line that was drawn,
+from a place on it, on either side, or spread from one place to
+another. Round an arc or along a line each letter keeps its shape and
+is stood where its middle comes; the outlines that are one letter are
+found by which lie over one another. Turned over through its
+`placement`, lettering reads as in a mirror.
+
 A single-line font's letters are lines, not shapes, but a font file can
 only hold outlines: each stroke is an outline that goes out along the
 line and back along itself. `Subpath::retraced` reads such an outline
@@ -207,6 +251,30 @@ cargo run -p linefont -- fonts
 `usvg`, which resolves its transforms, styles and units: a filled shape
 becomes a fill, a stroke a satin of its width or (when thin) a running
 stitch. Pictures inside an SVG are left out, and the import says so.
+
+A drawing's names can say how it's sewn (`io::names`): `leaf fill a=45
+s=0.35` is a fill at 45° with rows 0.35 mm apart, a layer's settings
+hold for what's in it, and `stroke.satin` is for the line round a shape
+that's filled too. A drawing named so in Illustrator (whose escapes are
+read) or Inkscape comes in sewn as it says: kinds and their main
+settings, threads, the sewing order, cuts, stops and carried thread,
+start and end places, a fill's guide and a motif's figure.
+
+A design's own file is such a drawing (`io::design_to_svg`): each
+object's outline on a page that's the hoop, named for how it's sewn.
+Beside each name the object is kept whole (a `data-broidy` attribute on
+its shape: everything but its outline, which is the shape), and on the
+drawing itself the rest of the design: its cloth, settings, layers
+and groups. A photo's picture is drawn once and shown over its frame,
+so the drawing looks like the design in any program, and the picture
+is read back from there. `io::design_from_svg` reads all that as the
+design it was, lettering still words and photos still pictures,
+outlines to the ten thousandth of a millimetre. A shape redrawn in
+another program is the object's new outline; one renamed there is sewn
+as its new name says and is otherwise the object it was; one added
+there is a new object. A program that keeps only what it knows leaves
+the drawing and its names, and then each object is what its name says:
+lettering its outlines, a photo its frame.
 
 ## Layers, groups and order
 
@@ -265,4 +333,4 @@ took from other projects, and under what license.
   on: it belongs in a crate of its own beside this one. What a Skitch is
   sent (`Format::Pen`) is already written here.
 - Madeira's thread chart.
-- Text set along a path; satin leaning or in several threads.
+- Satin in several threads.

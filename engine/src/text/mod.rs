@@ -6,8 +6,9 @@
 //! object keeps its outline in the design, so a design opens and sews
 //! without its font; the font is needed only to set the words again.
 
-use crate::geom::{FillRule, Path, Point, Transform};
-use crate::model::{Align, Color, FillStitch, Lettering, Object, RunStitch, Stitch};
+use crate::geom::polyline::Measured;
+use crate::geom::{Area, FillRule, Fit, Path, Point, Rect, Transform};
+use crate::model::{Align, Baseline, Color, FillStitch, Lettering, Object, RunStitch, Stitch};
 use std::sync::Arc;
 use usvg::fontdb;
 use usvg::tiny_skia_path::PathSegment;
@@ -54,6 +55,74 @@ impl Fonts {
 
     pub(crate) fn database(&self) -> Arc<fontdb::Database> {
         self.faces.clone()
+    }
+
+    /// Whether a face can be varied along `axis` (a variable font's
+    /// weight is its `wght`): read from the font file's own table of
+    /// what varies.
+    fn varies(&self, face: fontdb::ID, axis: &[u8; 4]) -> bool {
+        fn short(data: &[u8], at: usize) -> Option<usize> {
+            Some(usize::from(u16::from_be_bytes(data.get(at..at + 2)?.try_into().ok()?)))
+        }
+        fn long(data: &[u8], at: usize) -> Option<usize> {
+            usize::try_from(u32::from_be_bytes(data.get(at..at + 4)?.try_into().ok()?)).ok()
+        }
+        fn find(data: &[u8], index: u32, axis: &[u8; 4]) -> Option<bool> {
+            // A collection starts with where each of its fonts is.
+            let font = if data.get(..4)? == b"ttcf" {
+                long(data, 12 + 4 * usize::try_from(index).ok()?)?
+            } else {
+                0
+            };
+            let tables = (0..short(data, font + 4)?).map(|i| font + 12 + 16 * i);
+            let mut table = None;
+            for record in tables {
+                if data.get(record..record + 4)? == b"fvar" {
+                    table = Some(long(data, record + 8)?);
+                }
+            }
+            let Some(table) = table else { return Some(false) };
+            let (first, count, size) = (
+                table + short(data, table + 4)?,
+                short(data, table + 8)?,
+                short(data, table + 10)?,
+            );
+            for i in 0..count {
+                let at = first + i * size;
+                if data.get(at..at + 4)? == axis {
+                    return Some(true);
+                }
+            }
+            Some(false)
+        }
+        self.faces
+            .with_face_data(face, |data, index| find(data, index, axis))
+            .flatten()
+            .unwrap_or(false)
+    }
+
+    /// Whether a family has bold of its own, and italic of its own, for
+    /// lettering that's to be `bold` and `italic`: in a face drawn so,
+    /// or one that can be varied to it. What it hasn't got is made from
+    /// what it has.
+    fn own(&self, family: &str, bold: bool, italic: bool) -> (bool, bool) {
+        let has = |bold: bool, italic: bool| {
+            self.faces
+                .faces()
+                .filter(|f| f.families.iter().any(|n| n.0 == family))
+                .any(|f| {
+                    let heavy = f.weight.0 >= 600;
+                    let slanted = f.style != fontdb::Style::Normal;
+                    (heavy == bold || (bold && self.varies(f.id, b"wght")))
+                        && (slanted == italic || (italic && self.varies(f.id, b"ital")))
+                })
+        };
+        // (Both if there's a face of both; else an italic made bolder
+        // sooner than a bold slanted.)
+        [(bold, italic), (false, italic), (bold, false)]
+            .into_iter()
+            .find(|&(b, i)| has(b, i))
+            .unwrap_or((false, false))
     }
 }
 
@@ -114,17 +183,20 @@ fn escaped(text: &str) -> String {
         .replace('\'', "&apos;")
 }
 
-/// The outlines of a lettering's letters, where its placement puts them.
-///
-/// The words are laid out as a drawing program lays them out (kerning,
-/// joined scripts, right-to-left), a line break starting a new line.
-pub fn outline(lettering: &Lettering, fonts: &Fonts) -> Result<Path, TextError> {
-    if !(lettering.size.is_finite() && (1.0..=500.0).contains(&lettering.size)) {
-        return Err(TextError::Size);
-    }
-    if !fonts.has(&lettering.font) {
-        return Err(TextError::NoFont(lettering.font.clone()));
-    }
+/// A family with no italic is slanted this much: sideways, for each
+/// unit of height.
+const SLANT: f64 = 0.2;
+/// A family with no bold is made this much thicker all round, in sizes.
+const BOLDER: f64 = 0.02;
+/// Curves are followed this closely, mm, where they're measured.
+const FINE: f64 = 0.02;
+/// Letters are stretched to no less than this many times what they
+/// were, and no more than its inverse.
+const STRETCH: f64 = 0.1;
+
+/// Each line of a lettering as the font sets it, level and at the
+/// origin: the outlines of its letters, kerned and spaced.
+fn lines(lettering: &Lettering, fonts: &Fonts, own: (bool, bool), spacing: f64, wide: f64) -> Vec<Path> {
     // Laid out by the SVG reader, a unit to the millimetre. (The hairline
     // round the letters is for a single-line font's upright strokes: the
     // reader drops words that have no width, as an "I" alone would be.)
@@ -133,18 +205,38 @@ pub fn outline(lettering: &Lettering, fonts: &Fonts) -> Result<Path, TextError> 
         Align::Middle => "middle",
         Align::End => "end",
     };
-    let step = lettering.size * lettering.line_spacing;
-    let lines: String = lettering
-        .text
-        .split('\n')
-        .enumerate()
-        .map(|(k, line)| format!(r#"<tspan x="0" y="{}">{}</tspan>"#, k as f64 * step, escaped(line)))
-        .collect();
+    let mut texts = String::new();
+    let mut count = 0;
+    let mut first = 0;
+    for (k, line) in lettering.text.split('\n').enumerate() {
+        // Room before single characters, as far as the last of them.
+        let letters = line.chars().count();
+        let mut room = vec![0.0; letters];
+        for kern in &lettering.kerning {
+            if (first..first + letters).contains(&kern.at) && kern.by.is_finite() {
+                room[kern.at - first] += kern.by / wide;
+            }
+        }
+        while room.last() == Some(&0.0) {
+            room.pop();
+        }
+        let room = match room.is_empty() {
+            true => String::new(),
+            false => format!(
+                r#" dx="{}""#,
+                room.iter().map(f64::to_string).collect::<Vec<_>>().join(" ")
+            ),
+        };
+        texts += &format!(r#"<text id="l{k}" x="0" y="0"{room}>{}</text>"#, escaped(line));
+        first += letters + 1;
+        count = k + 1;
+    }
     let svg = format!(
-        r#"<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="1000"><text xml:space="preserve" font-family="{}" font-size="{}" letter-spacing="{}" text-anchor="{anchor}" stroke="black" stroke-width="0.01">{lines}</text></svg>"#,
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="1000"><g xml:space="preserve" font-family="{}" font-size="{}" font-weight="{}" font-style="{}" letter-spacing="{spacing}" text-anchor="{anchor}" stroke="black" stroke-width="0.01">{texts}</g></svg>"#,
         escaped(&format!("'{}'", lettering.font.replace('\'', ""))),
         lettering.size,
-        lettering.letter_spacing,
+        if own.0 { "bold" } else { "normal" },
+        if own.1 { "italic" } else { "normal" },
     );
     // (No other font stands in for letters this one hasn't got.)
     let reading = usvg::Options {
@@ -152,22 +244,305 @@ pub fn outline(lettering: &Lettering, fonts: &Fonts) -> Result<Path, TextError> 
         font_family: lettering.font.clone(),
         ..usvg::Options::default()
     };
-    let tree = usvg::Tree::from_str(&svg, &reading).map_err(|_| TextError::Blank)?;
-    let mut all = Path::new();
-    fn gather(group: &usvg::Group, all: &mut Path) {
+    let mut lines = vec![Path::new(); count];
+    let Ok(tree) = usvg::Tree::from_str(&svg, &reading) else {
+        return lines;
+    };
+    fn gather(group: &usvg::Group, line: Option<usize>, lines: &mut [Path]) {
         for node in group.children() {
             match node {
-                usvg::Node::Group(inner) => gather(inner, all),
-                usvg::Node::Text(text) => gather(text.flattened(), all),
-                usvg::Node::Path(path) => all.subpaths.extend(outline_of(path, 1.0).0.subpaths),
+                usvg::Node::Group(inner) => gather(inner, line, lines),
+                usvg::Node::Text(text) => {
+                    let line = text.id().strip_prefix('l').and_then(|k| k.parse().ok());
+                    gather(text.flattened(), line, lines)
+                }
+                usvg::Node::Path(path) => {
+                    if let Some(line) = line.and_then(|k| lines.get_mut(k)) {
+                        line.subpaths.extend(outline_of(path, 1.0).0.subpaths)
+                    }
+                }
                 usvg::Node::Image(_) => {}
             }
         }
     }
-    gather(tree.root(), &mut all);
-    all.subpaths.retain(|s| s.closed && !s.segments.is_empty());
+    gather(tree.root(), None, &mut lines);
+    for line in &mut lines {
+        line.subpaths.retain(|s| s.closed && !s.segments.is_empty());
+    }
+    lines
+}
+
+/// One letter of a line (or one piece of a letter that's in pieces side
+/// by side): which of the line's outlines are its own, and from where
+/// to where along the line it reaches.
+struct Letter {
+    outlines: Vec<usize>,
+    from: f64,
+    to: f64,
+}
+
+impl Letter {
+    fn middle(&self) -> f64 {
+        (self.from + self.to) / 2.0
+    }
+
+    fn width(&self) -> f64 {
+        self.to - self.from
+    }
+}
+
+/// The letters of a level line, from its left to its right. Outlines
+/// that are mostly over or under one another are one letter's: a ring
+/// and its hole, an i and its dot.
+fn letters(line: &Path) -> Vec<Letter> {
+    let spans: Vec<(f64, f64)> = line
+        .subpaths
+        .iter()
+        .map(|s| {
+            let b = Rect::of(&s.flatten(FINE));
+            (b.min.x, b.max.x)
+        })
+        .collect();
+    // Which letter each outline is of: by the first outline of it.
+    let mut of: Vec<usize> = (0..spans.len()).collect();
+    for i in 0..spans.len() {
+        for j in 0..i {
+            let (a, b) = (spans[i], spans[j]);
+            let shared = a.1.min(b.1) - a.0.max(b.0);
+            if shared >= 0.0 && shared >= 0.5 * (a.1 - a.0).min(b.1 - b.0) && of[i] != of[j] {
+                let (gone, kept) = (of[i].max(of[j]), of[i].min(of[j]));
+                of.iter_mut().filter(|o| **o == gone).for_each(|o| *o = kept);
+            }
+        }
+    }
+    let mut letters: Vec<Letter> = Vec::new();
+    let mut place = vec![usize::MAX; spans.len()];
+    for (i, &first) in of.iter().enumerate() {
+        if place[first] == usize::MAX {
+            place[first] = letters.len();
+            letters.push(Letter {
+                outlines: Vec::new(),
+                from: f64::INFINITY,
+                to: f64::NEG_INFINITY,
+            });
+        }
+        let letter = &mut letters[place[first]];
+        letter.outlines.push(i);
+        letter.from = letter.from.min(spans[i].0);
+        letter.to = letter.to.max(spans[i].1);
+    }
+    letters.sort_by(|a, b| a.middle().total_cmp(&b.middle()));
+    letters
+}
+
+/// A line that lettering is set along: where a letter stands on it, and
+/// which way it faces there.
+struct Along {
+    points: Vec<Point>,
+    closed: bool,
+    /// Where on it a line of lettering starts and, for one spread out,
+    /// where it ends: lengths along the line.
+    start: f64,
+    end: Option<f64>,
+}
+
+impl Along {
+    /// The first line of `line`, to be set from `start` (to `end`) of
+    /// its length; none for a line of no length.
+    fn new(line: &Path, start: f64, end: Option<f64>, flip: bool) -> Option<Along> {
+        let part = |v: f64| if v.is_finite() { v.clamp(0.0, 1.0) } else { 0.0 };
+        let first = line.subpaths.iter().find(|s| !s.segments.is_empty())?;
+        let closed = first.closed;
+        let mut points = first.flatten(FINE);
+        if closed && points.first() != points.last() {
+            points.push(points[0]);
+        }
+        let length = Measured::new(&points).length();
+        if length <= 1e-6 {
+            return None;
+        }
+        let (mut from, mut to) = (part(start) * length, end.map(|e| part(e) * length));
+        if let Some(to) = &mut to {
+            if closed && *to <= from {
+                *to += length;
+            } else if !closed && *to < from {
+                std::mem::swap(&mut from, to);
+            }
+        }
+        // The other way along it, the same places are as far from its
+        // other end.
+        if flip {
+            points.reverse();
+            (from, to) = match to {
+                Some(to) => (length - to, Some(length - from)),
+                None => (length - from, None),
+            };
+        }
+        Some(Along {
+            points,
+            closed,
+            start: from,
+            end: to,
+        })
+    }
+
+    /// The place `d` along the line: round again on a closed line,
+    /// straight on past the ends of an open one.
+    fn at(&self, d: f64) -> Point {
+        let line = Measured::new(&self.points);
+        let length = line.length();
+        if self.closed {
+            line.at(d.rem_euclid(length))
+        } else if d < 0.0 {
+            self.points[0] + line.tangent(0.0) * d
+        } else if d > length {
+            line.at(length) + line.tangent(length) * (d - length)
+        } else {
+            line.at(d)
+        }
+    }
+
+    /// Where a letter `width` wide stands when its middle is `d` along
+    /// the line, and the way it faces: along the line from under one
+    /// side of it to under the other.
+    fn stand(&self, d: f64, width: f64) -> (Point, Point) {
+        let half = (width / 2.0).max(0.25);
+        let facing = (self.at(d + half) - self.at(d - half)).normalized();
+        let facing = if facing == Point::ZERO {
+            Measured::new(&self.points).tangent(d)
+        } else {
+            facing
+        };
+        (self.at(d), facing)
+    }
+}
+
+/// The outlines of a lettering's letters, where its placement puts them.
+///
+/// The words are laid out as a drawing program lays them out (kerning,
+/// joined scripts, right-to-left), a line break starting a new line.
+/// Stretched, slanted and set round an arc or along a line, each letter
+/// keeps its shape: it's stood on the line where its middle comes.
+pub fn outline(lettering: &Lettering, fonts: &Fonts) -> Result<Path, TextError> {
+    if !(lettering.size.is_finite() && (1.0..=500.0).contains(&lettering.size)) {
+        return Err(TextError::Size);
+    }
+    if !fonts.has(&lettering.font) {
+        return Err(TextError::NoFont(lettering.font.clone()));
+    }
+    let times = |v: f64| {
+        if v.is_finite() {
+            v.clamp(STRETCH, 1.0 / STRETCH)
+        } else {
+            1.0
+        }
+    };
+    let (wide, tall) = (times(lettering.stretch.0), times(lettering.stretch.1));
+    let own = fonts.own(&lettering.font, lettering.bold, lettering.italic);
+    let thicker = if lettering.bold && !own.0 {
+        lettering.size * BOLDER
+    } else {
+        0.0
+    };
+    let slant = if lettering.italic && !own.1 { SLANT } else { 0.0 };
+    // (Letters made thicker are that much further apart, to stay as
+    // clear of each other; and what's laid out is yet to be widened.)
+    let spacing = (lettering.letter_spacing + 2.0 * thicker) / wide;
+    let step = lettering.size * tall * lettering.line_spacing;
+
+    let along = match &lettering.baseline {
+        Baseline::Along { line, start, end, flip } => Along::new(line, *start, *end, *flip),
+        _ => None,
+    };
+    let radius = match lettering.baseline {
+        Baseline::Arc { radius } if radius.is_finite() && radius != 0.0 => Some(radius),
+        _ => None,
+    };
+    let slanted = Transform {
+        c: -slant,
+        ..Transform::IDENTITY
+    };
+    let mut all = Path::new();
+    for (k, line) in lines(lettering, fonts, own, spacing, wide).iter().enumerate() {
+        let line = line.transformed(Transform::scale(wide, tall));
+        let down = k as f64 * step;
+        if along.is_none() && radius.is_none() {
+            let level = Transform::translate(Point::new(0.0, down)).then_first(slanted);
+            all.subpaths.extend(line.transformed(level).subpaths);
+            continue;
+        }
+        let letters = letters(&line);
+        let (Some(first), Some(last)) = (letters.first(), letters.last()) else {
+            continue;
+        };
+        // A line spread out has its first letter start where the
+        // lettering starts and its last end where it ends, and those
+        // between as much further apart as that takes.
+        let spread = along.as_ref().and_then(|a| Some((a.start, a.end?))).map(|(from, to)| {
+            let between = last.middle() - first.middle();
+            let room = (to - from - first.width() / 2.0 - last.width() / 2.0).max(0.0);
+            let (from, alone) = (from + first.width() / 2.0, (from + to) / 2.0);
+            let first = first.middle();
+            move |middle: f64| {
+                if between > 1e-9 {
+                    from + (middle - first) * room / between
+                } else {
+                    alone
+                }
+            }
+        });
+        for letter in &letters {
+            let middle = letter.middle();
+            // Where the letter stands, and which way is along the line
+            // there; down from it is a quarter turn on.
+            let (stand, facing) = if let Some(along) = &along {
+                let d = match &spread {
+                    Some(spread) => spread(middle),
+                    None => along.start + middle,
+                };
+                let (on, facing) = along.stand(d, letter.width());
+                (on + Point::new(-facing.y, facing.x) * down, facing)
+            } else {
+                // Round a circle, each line on a circle of its own
+                // inside (or outside) the first.
+                let radius = radius.unwrap_or(f64::INFINITY);
+                let over = radius > 0.0;
+                let r = (radius.abs() - if over { down } else { -down }).max(lettering.size * 0.25);
+                let turn = middle / r;
+                match over {
+                    true => (
+                        Point::new(r * turn.sin(), radius - r * turn.cos()),
+                        Point::new(turn.cos(), turn.sin()),
+                    ),
+                    false => (
+                        Point::new(r * turn.sin(), radius + r * turn.cos()),
+                        Point::new(turn.cos(), -turn.sin()),
+                    ),
+                }
+            };
+            let stood = Transform {
+                a: facing.x,
+                b: facing.y,
+                c: -facing.y,
+                d: facing.x,
+                e: stand.x - facing.x * middle,
+                f: stand.y - facing.y * middle,
+            }
+            .then_first(slanted);
+            let own = Path {
+                subpaths: letter.outlines.iter().map(|&i| line.subpaths[i].clone()).collect(),
+            };
+            all.subpaths.extend(own.transformed(stood).subpaths);
+        }
+    }
     if all.is_empty() {
         return Err(TextError::Blank);
+    }
+    // Made bolder: grown all round. (Not a single-line font's letters,
+    // which are lines with nothing in them to grow.)
+    if thicker > 0.0 && all.single_lines(SAME).1 < all.subpaths.len() {
+        let grown = Area::from_path(&all, FillRule::NonZero, FINE).offset(thicker);
+        all = Fit::OUTLINE.outline(&grown);
     }
     Ok(all.transformed(lettering.placement))
 }
@@ -244,6 +619,7 @@ pub(crate) mod testing {
 mod tests {
     use super::*;
     use crate::geom::{Rect, pt};
+    use crate::model::Kern;
     use crate::plan::plan;
 
     fn set(text: &str, size: f64) -> Lettering {
@@ -500,5 +876,401 @@ mod tests {
         o.lettering.as_mut().unwrap().font = "Graduate".into();
         reset(o, &fonts).unwrap();
         assert!(matches!(o.stitch, Stitch::Fill(_)) && o.path.subpaths.iter().all(|s| s.closed));
+    }
+
+    #[test]
+    fn letters_are_stretched_and_single_ones_given_more_room() {
+        let fonts = testing::fonts();
+        let from_start = |lettering: Lettering| {
+            outline(
+                &Lettering {
+                    align: Align::Start,
+                    ..lettering
+                },
+                &fonts,
+            )
+            .unwrap()
+            .tight_bounds()
+        };
+        let plain = from_start(set("HI", 10.0));
+        // Twice as wide and as tall as ever; half as tall and as wide.
+        let wide = from_start(Lettering {
+            stretch: (2.0, 1.0),
+            ..set("HI", 10.0)
+        });
+        assert!((wide.width() / plain.width() - 2.0).abs() < 0.01 && (wide.height() - plain.height()).abs() < 0.01);
+        let short = from_start(Lettering {
+            stretch: (1.0, 0.5),
+            ..set("HI", 10.0)
+        });
+        assert!((short.height() / plain.height() - 0.5).abs() < 0.01 && (short.width() - plain.width()).abs() < 0.01);
+        assert!(short.max.y.abs() < 0.1, "still on its line: {short:?}");
+        // The room added between letters is added as it's given, and
+        // lines are as much further apart as the letters are taller.
+        let spaced = |stretch| {
+            from_start(Lettering {
+                stretch,
+                letter_spacing: 3.0,
+                ..set("HI", 10.0)
+            })
+            .width()
+        };
+        assert!((spaced((2.0, 1.0)) - wide.width() - 3.0).abs() < 0.05);
+        let two = from_start(Lettering {
+            stretch: (1.0, 2.0),
+            line_spacing: 1.5,
+            ..set("HI\nHI", 10.0)
+        });
+        assert!((two.max.y - 30.0).abs() < 0.2, "{two:?}");
+
+        // Room before one character: the I of the first line, then the
+        // I of the second (a line break is a character too).
+        let kerned = |at| {
+            outline(
+                &Lettering {
+                    align: Align::Start,
+                    kerning: vec![Kern { at, by: 2.0 }],
+                    ..set("HI\nHI", 10.0)
+                },
+                &fonts,
+            )
+            .unwrap()
+        };
+        let both = from_start(set("HI\nHI", 10.0));
+        let widths = |path: &Path| {
+            let line = |top: bool| {
+                let own: Vec<_> = path
+                    .subpaths
+                    .iter()
+                    .filter(|s| (Rect::of(&s.flatten(0.01)).max.y < 1.0) == top)
+                    .cloned()
+                    .collect();
+                Path { subpaths: own }.tight_bounds().width()
+            };
+            (line(true), line(false))
+        };
+        let (first, second) = widths(&kerned(1));
+        assert!((first - both.width() - 2.0).abs() < 0.05 && (second - both.width()).abs() < 0.05);
+        let (first, second) = widths(&kerned(4));
+        assert!((first - both.width()).abs() < 0.05 && (second - both.width() - 2.0).abs() < 0.05);
+        // Less room, too; and none for a character that isn't there.
+        let closer = outline(
+            &Lettering {
+                align: Align::Start,
+                kerning: vec![Kern { at: 1, by: -0.5 }, Kern { at: 99, by: 5.0 }],
+                ..set("HI", 10.0)
+            },
+            &fonts,
+        )
+        .unwrap()
+        .tight_bounds();
+        assert!((closer.width() - plain.width() + 0.5).abs() < 0.05);
+    }
+
+    #[test]
+    fn a_family_with_no_bold_or_italic_is_made_bolder_and_slanted() {
+        let fonts = testing::fonts();
+        assert_eq!(fonts.own("Graduate", true, true), (false, false));
+        let plain = outline(&set("I", 10.0), &fonts).unwrap();
+        let b = plain.tight_bounds();
+        // Slanted: the foot stays where it was and the head goes right,
+        // a fifth of the letter's height.
+        let slanted = outline(
+            &Lettering {
+                italic: true,
+                ..set("I", 10.0)
+            },
+            &fonts,
+        )
+        .unwrap()
+        .tight_bounds();
+        assert!((slanted.min.x - b.min.x).abs() < 0.05 && (slanted.max.y - b.max.y).abs() < 0.01);
+        assert!(
+            (slanted.max.x - b.max.x - 0.2 * b.height()).abs() < 0.05,
+            "{slanted:?} from {b:?}"
+        );
+        // On a second line as on the first: each from its own foot.
+        let two = outline(
+            &Lettering {
+                italic: true,
+                ..set("I\nI", 10.0)
+            },
+            &fonts,
+        )
+        .unwrap()
+        .tight_bounds();
+        assert!((two.width() - slanted.width()).abs() < 0.01);
+
+        // Bolder: a fiftieth of the size thicker all round, a ring's
+        // hole kept and narrower.
+        let bold = |text: &str| {
+            outline(
+                &Lettering {
+                    bold: true,
+                    ..set(text, 10.0)
+                },
+                &fonts,
+            )
+            .unwrap()
+        };
+        let thick = bold("I").tight_bounds();
+        assert!(
+            (thick.width() - b.width() - 0.4).abs() < 0.05 && (thick.height() - b.height() - 0.4).abs() < 0.05,
+            "{thick:?} {b:?}"
+        );
+        let covers = |path: &Path, rule| Area::from_path(path, rule, 0.01).area();
+        let (o, ring) = (outline(&set("O", 10.0), &fonts).unwrap(), bold("O"));
+        assert_eq!(ring.subpaths.len(), 2);
+        assert!(covers(&ring, FillRule::NonZero) > covers(&o, FillRule::NonZero) * 1.15);
+        assert!((covers(&ring, FillRule::NonZero) - covers(&ring, FillRule::EvenOdd)).abs() < 0.01);
+        // And its letters that much further apart, to stay as clear.
+        let (hi, thick) = (outline(&set("HI", 10.0), &fonts).unwrap(), bold("HI"));
+        assert_eq!(thick.subpaths.len(), 2);
+        assert!((thick.tight_bounds().width() - hi.tight_bounds().width() - 0.8).abs() < 0.08);
+
+        // A font of single lines has nothing to make thicker.
+        let mut fonts = fonts;
+        fonts.add(include_bytes!("testdata/hershey-sans.ttf").to_vec());
+        let lines = |bold| {
+            let lettering = Lettering {
+                bold,
+                ..Lettering::new("HI", "Hershey Sans", 15.0)
+            };
+            object(lettering, &fonts, Color::BLACK).unwrap()
+        };
+        assert!(matches!(&lines(true).stitch, Stitch::Run(run) if run.joined));
+        assert_eq!(lines(true).path.subpaths.len(), lines(false).path.subpaths.len());
+    }
+
+    #[test]
+    fn lettering_bends_round_a_circle() {
+        let fonts = testing::fonts();
+        let round = |text: &str, radius: f64, align| {
+            outline(
+                &Lettering {
+                    baseline: Baseline::Arc { radius },
+                    align,
+                    ..set(text, 10.0)
+                },
+                &fonts,
+            )
+            .unwrap()
+        };
+        let cap = outline(&set("H", 10.0), &fonts).unwrap().tight_bounds().height();
+        // Over the top of a circle 30 mm round a middle 30 mm below:
+        // feet on the circle, heads away from it.
+        let over = round("HHHHHHH", 30.0, Align::Middle);
+        assert_eq!(over.subpaths.len(), 7);
+        let from = |path: &Path, middle: Point| {
+            let far: Vec<f64> = path
+                .flatten(0.01)
+                .iter()
+                .flat_map(|f| &f.points)
+                .map(|p| p.distance(middle))
+                .collect();
+            (
+                far.iter().copied().fold(f64::INFINITY, f64::min),
+                far.iter().copied().fold(0.0, f64::max),
+            )
+        };
+        let (near, far) = from(&over, pt(0.0, 30.0));
+        assert!(
+            (near - 30.0).abs() < 0.05 && far > 30.0 + cap && far < 30.0 + cap + 0.4,
+            "{near} to {far}"
+        );
+        // The same to both sides of where it's set, and its top there.
+        let b = over.tight_bounds();
+        assert!(b.center().x.abs() < 0.05 && (b.min.y + cap).abs() < 0.3, "{b:?}");
+        // Each letter keeps its shape: as long round as an H is.
+        let long = |s: &crate::geom::Subpath| crate::geom::polyline::length(&s.flatten(0.001));
+        let h = long(&outline(&set("H", 10.0), &fonts).unwrap().subpaths[0]);
+        assert!(over.subpaths.iter().all(|s| (long(s) - h).abs() < 0.01));
+        // From its start, it's all to the right of there; to its end, left.
+        assert!(round("HHHH", 30.0, Align::Start).tight_bounds().min.x > -0.5);
+        assert!(round("HHHH", 30.0, Align::End).tight_bounds().max.x < 0.5);
+
+        // Round the bottom of a circle above: feet on it still, heads in.
+        let under = round("HHHHHHH", -30.0, Align::Middle);
+        let (near, far) = from(&under, pt(0.0, -30.0));
+        assert!(
+            near < 30.0 - cap + 0.1 && near > 30.0 - cap - 0.2 && far > 30.0 && far < 30.4,
+            "{near} to {far}"
+        );
+        let b = under.tight_bounds();
+        assert!(b.center().x.abs() < 0.05 && b.max.y > 0.0 && b.max.y < 0.4, "{b:?}");
+
+        // A second line is on a circle inside the first, a line's
+        // height in; and takes up more of its circle.
+        let two = round("HHH\nHHH", 60.0, Align::Middle);
+        let lines: Vec<Path> = [0..3, 3..6]
+            .into_iter()
+            .map(|of| Path {
+                subpaths: two.subpaths[of].to_vec(),
+            })
+            .collect();
+        let (near, _) = from(&lines[1], pt(0.0, 60.0));
+        assert!((near - 48.0).abs() < 0.05, "{near}");
+        let turned = |line: &Path| {
+            let last = Rect::of(&line.subpaths[2].flatten(0.01)).center();
+            last.x.atan2(60.0 - last.y)
+        };
+        assert!(
+            turned(&lines[1]) > turned(&lines[0]) * 1.2,
+            "{} {}",
+            turned(&lines[1]),
+            turned(&lines[0])
+        );
+    }
+
+    #[test]
+    fn lettering_goes_along_a_line() {
+        let fonts = testing::fonts();
+        let on = |text: &str, line: Path, start: f64, end: Option<f64>, flip: bool, align| {
+            outline(
+                &Lettering {
+                    baseline: Baseline::Along { line, start, end, flip },
+                    align,
+                    ..set(text, 10.0)
+                },
+                &fonts,
+            )
+            .unwrap()
+        };
+        let level = Path::line(pt(0.0, 0.0), pt(100.0, 0.0));
+        let plain = outline(
+            &Lettering {
+                align: Align::Start,
+                ..set("HIH", 10.0)
+            },
+            &fonts,
+        )
+        .unwrap()
+        .tight_bounds();
+        // Along a level line it's as it would be with none, from where
+        // along the line it's told to start (or be centred on).
+        let b = on("HIH", level.clone(), 0.25, None, false, Align::Start).tight_bounds();
+        assert!(
+            (b.min.x - 25.0 - plain.min.x).abs() < 0.01 && (b.width() - plain.width()).abs() < 0.01,
+            "{b:?}"
+        );
+        assert!((b.max.y - plain.max.y).abs() < 0.01 && (b.height() - plain.height()).abs() < 0.01);
+        let b = on("HIH", level.clone(), 0.5, None, false, Align::Middle).tight_bounds();
+        assert!((b.center().x - 50.0).abs() < 0.3, "{b:?}");
+        // On its other side it hangs under the line, read the other way.
+        let b = on("HIH", level.clone(), 0.25, None, true, Align::Start).tight_bounds();
+        assert!(
+            (b.max.x - 25.0 + plain.min.x).abs() < 0.01 && b.min.y > -0.1 && b.max.y > 6.0,
+            "{b:?}"
+        );
+        // Spread from one place to another, it starts and ends at them.
+        let b = on("HIH", level.clone(), 0.2, Some(0.8), false, Align::Middle).tight_bounds();
+        assert!((b.min.x - 20.0).abs() < 0.01 && (b.max.x - 80.0).abs() < 0.01, "{b:?}");
+        let b = on("HIH", level.clone(), 0.2, Some(0.8), true, Align::Middle).tight_bounds();
+        assert!(
+            (b.min.x - 20.0).abs() < 0.01 && (b.max.x - 80.0).abs() < 0.01 && b.min.y > -0.1,
+            "{b:?}"
+        );
+        // Past the end of the line it goes straight on.
+        let b = on("HIHIHIH", level.clone(), 0.9, None, false, Align::Start).tight_bounds();
+        assert!(b.max.x > 120.0 && (b.max.y - plain.max.y).abs() < 0.01, "{b:?}");
+        // A second line of text is beneath the first.
+        let b = on("HIH\nHIH", level, 0.25, None, false, Align::Start).tight_bounds();
+        assert!(
+            (b.max.y - 12.0).abs() < 0.1 && (b.min.x - 25.0 - plain.min.x).abs() < 0.01,
+            "{b:?}"
+        );
+
+        // Down a line that goes down, it's read downwards, its heads to
+        // the right.
+        let down = on(
+            "HIH",
+            Path::line(pt(0.0, 0.0), pt(0.0, 100.0)),
+            0.0,
+            None,
+            false,
+            Align::Start,
+        )
+        .tight_bounds();
+        assert!((down.height() - plain.width()).abs() < 0.01 && (down.width() - plain.height()).abs() < 0.01);
+        assert!(down.min.x > -0.1 && down.min.y > 0.0, "{down:?}");
+
+        // Round a ring it goes on past where the ring starts and ends,
+        // every letter standing on the ring.
+        let ring = Path::circle(pt(0.0, 0.0), 20.0);
+        let round = on("HIHIHIHIH", ring.clone(), 0.95, None, false, Align::Start);
+        assert_eq!(round.subpaths.len(), 9);
+        let far: Vec<f64> = round
+            .flatten(0.01)
+            .iter()
+            .flat_map(|f| &f.points)
+            .map(|p| p.distance(pt(0.0, 0.0)))
+            .collect();
+        let (near, far) = (
+            far.iter().copied().fold(f64::INFINITY, f64::min),
+            far.iter().copied().fold(0.0, f64::max),
+        );
+        let inside = far < 20.5;
+        assert!(
+            if inside {
+                near > 11.0 && far > 19.9
+            } else {
+                near > 19.9 && near < 20.1 && far < 29.0
+            },
+            "{near} to {far}"
+        );
+        // Spread from three quarters round to a quarter round, it
+        // crosses the ring's start.
+        let across = on("HIHIH", ring, 0.75, Some(0.25), false, Align::Start);
+        let quarter = |p: Point| p.x.atan2(p.y);
+        let at: Vec<f64> = across
+            .subpaths
+            .iter()
+            .map(|s| quarter(Rect::of(&s.flatten(0.01)).center()))
+            .collect();
+        assert_eq!(at.len(), 5);
+        assert!(at.windows(2).all(|w| (w[1] - w[0]).abs() > 0.3), "{at:?}");
+
+        // A line of no length is no line: the lettering is level.
+        let none = on(
+            "HIH",
+            Path::line(pt(5.0, 5.0), pt(5.0, 5.0)),
+            0.0,
+            None,
+            false,
+            Align::Start,
+        )
+        .tight_bounds();
+        assert!((none.min.x - plain.min.x).abs() < 0.01 && (none.width() - plain.width()).abs() < 0.01);
+    }
+
+    #[test]
+    fn lettering_keeps_only_what_isnt_plain() {
+        let plain = serde_json::to_string(&set("HI", 10.0)).unwrap();
+        for key in ["bold", "italic", "stretch", "kerning", "baseline"] {
+            assert!(!plain.contains(key), "{plain}");
+        }
+        assert_eq!(serde_json::from_str::<Lettering>(&plain).unwrap(), set("HI", 10.0));
+        let fancy = Lettering {
+            bold: true,
+            italic: true,
+            stretch: (1.5, 0.8),
+            kerning: vec![Kern { at: 1, by: -0.3 }],
+            baseline: Baseline::Along {
+                line: Path::line(pt(0.0, 0.0), pt(40.0, 10.0)),
+                start: 0.1,
+                end: Some(0.9),
+                flip: true,
+            },
+            ..set("HI", 10.0)
+        };
+        let kept = serde_json::to_string(&fancy).unwrap();
+        assert_eq!(serde_json::from_str::<Lettering>(&kept).unwrap(), fancy);
+        let round = Lettering {
+            baseline: Baseline::Arc { radius: -25.0 },
+            ..set("HI", 10.0)
+        };
+        let kept = serde_json::to_string(&round).unwrap();
+        assert!(kept.contains(r#""baseline":{"kind":"arc","radius":-25.0}"#), "{kept}");
+        assert_eq!(serde_json::from_str::<Lettering>(&kept).unwrap(), round);
     }
 }

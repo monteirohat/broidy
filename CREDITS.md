@@ -82,6 +82,10 @@ threads, for matching a design to them; the makers' names are theirs.
   filled shape are found (`engine/src/stitch/columns.rs`).
 - **Bowyer–Watson**: the Delaunay triangulation
   (`engine/src/geom/delaunay.rs`).
+- **Curve fitting** (P. J. Schneider, "An Algorithm for Automatically
+  Fitting Digitized Curves", Graphics Gems, 1990): how points drawn by
+  hand, and outlines, are turned into few curves
+  (`engine/src/geom/fit.rs`).
 - **CIEDE2000** (G. Sharma, W. Wu, E. Dalal, 2005): how different two
   colors look, and the test data it's checked against
   (`engine/src/threads.rs`).
