@@ -8,9 +8,11 @@
 
 mod dst;
 mod exp;
+pub mod inf;
 mod jef;
 mod palettes;
 mod pec;
+mod pen;
 mod pes;
 mod stream;
 mod vp3;
@@ -36,16 +38,20 @@ pub enum Format {
     Jef,
     /// Husqvarna Viking, Pfaff.
     Vp3,
+    /// What a Brother Skitch (PP1) is sent over Bluetooth. No thread
+    /// colors.
+    Pen,
 }
 
 impl Format {
-    pub const ALL: [Format; 6] = [
+    pub const ALL: [Format; 7] = [
         Format::Dst,
         Format::Exp,
         Format::Pes,
         Format::Pec,
         Format::Jef,
         Format::Vp3,
+        Format::Pen,
     ];
 
     /// The file extension, lower case, without the dot.
@@ -57,6 +63,7 @@ impl Format {
             Format::Pec => "pec",
             Format::Jef => "jef",
             Format::Vp3 => "vp3",
+            Format::Pen => "pen",
         }
     }
 
@@ -69,7 +76,9 @@ impl Format {
     /// in tenths of a millimetre.
     pub fn max_step(self) -> i32 {
         match self {
-            Format::Dst => 121,
+            // (A PEN says where, not how far: this only keeps its
+            // stitches a length the machine sews.)
+            Format::Dst | Format::Pen => 121,
             // A little inside what the bytes could hold, where machines
             // are known to balk at the longest moves.
             Format::Pes | Format::Pec => 120,
@@ -80,7 +89,7 @@ impl Format {
 
     /// Whether the file says what its threads' colors are.
     pub fn keeps_colors(self) -> bool {
-        !matches!(self, Format::Dst | Format::Exp)
+        !matches!(self, Format::Dst | Format::Exp | Format::Pen)
     }
 }
 
@@ -123,6 +132,7 @@ pub fn write_stream(stream: &Stream, format: Format) -> Vec<u8> {
         Format::Pec => pec::write_file(stream),
         Format::Jef => jef::write(stream),
         Format::Vp3 => vp3::write(stream),
+        Format::Pen => pen::write(stream),
     }
 }
 
@@ -135,6 +145,7 @@ pub fn read_stream(bytes: &[u8], format: Format) -> Result<Stream, ReadError> {
         Format::Pec => pec::read_file(bytes),
         Format::Jef => jef::read(bytes),
         Format::Vp3 => vp3::read(bytes),
+        Format::Pen => pen::read(bytes),
     }
 }
 

@@ -77,14 +77,20 @@ pub fn applique(area: &Area, p: &AppliqueParams) -> Vec<Group> {
         Group {
             pieces: placement,
             stop_before: false,
+            thread: None,
+            ground: None,
         },
         Group {
             pieces: tack,
             stop_before: true,
+            thread: None,
+            ground: None,
         },
         Group {
             pieces: cover,
             stop_before: true,
+            thread: None,
+            ground: None,
         },
     ]
 }

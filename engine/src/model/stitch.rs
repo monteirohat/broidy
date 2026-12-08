@@ -12,6 +12,10 @@ fn is_false(v: &bool) -> bool {
     !*v
 }
 
+fn is_zero(v: &f64) -> bool {
+    *v == 0.0
+}
+
 fn one() -> u32 {
     1
 }
@@ -42,6 +46,16 @@ pub enum Stitch {
     /// A photograph sewn from its light and dark, in one thread: the
     /// path is the picture's frame.
     Photo(PhotoStitch),
+    /// One wandering line over what the path encloses, as quilting is
+    /// sewn.
+    Meander(MeanderStitch),
+    /// Open lines of running stitch following the outline inward, like
+    /// ripples.
+    Ripple(RippleStitch),
+    /// Stripes of several threads woven across each other.
+    Tartan(TartanStitch),
+    /// A small figure repeated in rows over what the path encloses.
+    Motif(MotifStitch),
     /// The needle goes down at every point of the path, and nowhere else.
     Manual,
 }
@@ -58,6 +72,10 @@ impl Stitch {
             Stitch::Cross(_) => "cross",
             Stitch::Applique(_) => "applique",
             Stitch::Photo(_) => "photo",
+            Stitch::Meander(_) => "meander",
+            Stitch::Ripple(_) => "ripple",
+            Stitch::Tartan(_) => "tartan",
+            Stitch::Motif(_) => "motif",
             Stitch::Manual => "manual",
         }
     }
@@ -66,8 +84,15 @@ impl Stitch {
     /// along the path itself).
     pub fn covers_area(&self) -> bool {
         match self {
-            Stitch::Fill(_) | Stitch::Contour(_) | Stitch::Cross(_) | Stitch::Applique(_) => true,
-            Stitch::Satin(s) => s.column == SatinColumn::Rails,
+            Stitch::Fill(_)
+            | Stitch::Contour(_)
+            | Stitch::Cross(_)
+            | Stitch::Applique(_)
+            | Stitch::Meander(_)
+            | Stitch::Ripple(_)
+            | Stitch::Tartan(_)
+            | Stitch::Motif(_) => true,
+            Stitch::Satin(s) => s.column != SatinColumn::Centerline,
             Stitch::Run(_) | Stitch::Blanket(_) | Stitch::Photo(_) | Stitch::Manual => false,
         }
     }
@@ -76,7 +101,9 @@ impl Stitch {
 /// A running stitch.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct RunStitch {
-    /// The stitch length, mm. None: the cloth's.
+    /// The stitch length, mm. None: the cloth's (or for lettering sewn
+    /// along its lines, a tenth of the letters' size where that's
+    /// shorter).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub length: Option<f64>,
     /// How many times the whole line is sewn: there, back, there again.
@@ -88,6 +115,12 @@ pub struct RunStitch {
     /// rounded up to the next odd one.
     #[serde(default = "one", skip_serializing_if = "is_one")]
     pub bean: u32,
+    /// Lines of the path that touch are sewn as one length of thread,
+    /// going back over a line where there's no other way on (lettering
+    /// in a single-line font: a letter's strokes without a cut between
+    /// them).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub joined: bool,
 }
 
 impl Default for RunStitch {
@@ -96,6 +129,7 @@ impl Default for RunStitch {
             length: None,
             passes: 1,
             bean: 1,
+            joined: false,
         }
     }
 }
@@ -109,6 +143,9 @@ pub enum SatinColumn {
     Centerline,
     /// The path's first two subpaths are the column's two sides.
     Rails,
+    /// The path is a filled shape (a letter, say): its strokes are
+    /// found, and each is sewn as a column.
+    Auto,
 }
 
 /// The pattern a satin's top stitches make.
@@ -196,6 +233,14 @@ impl SatinStitch {
             ..SatinStitch::of_width(0.0)
         }
     }
+
+    /// A satin along each stroke of the shape the path encloses.
+    pub fn auto() -> SatinStitch {
+        SatinStitch {
+            column: SatinColumn::Auto,
+            ..SatinStitch::of_width(0.0)
+        }
+    }
 }
 
 /// Which underlay goes under a fill.
@@ -239,12 +284,118 @@ pub struct FillStitch {
     /// Higher spreads them more evenly; 1 lines them all up, in ribs.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stagger: Option<u32>,
+    /// The rows open up across the shape, percent: 100 fades to bare
+    /// cloth at the far side, −100 fades from the other side. A fading
+    /// fill has no underlay unless it's asked for: it would show.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub fade: f64,
 }
 
 /// Rings of running stitch following the outline inward.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct ContourStitch {
     /// Between rings, mm. None: 0.45.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spacing: Option<f64>,
+    /// The stitch length, mm. None: the cloth's running stitch.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub length: Option<f64>,
+    /// One line from the outline in to the middle, in place of rings.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub spiral: bool,
+}
+
+/// One wandering line that never crosses itself.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct MeanderStitch {
+    /// How far the line keeps from itself, mm. None: 3.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spacing: Option<f64>,
+    /// The stitch length, mm. None: the cloth's running stitch.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub length: Option<f64>,
+}
+
+/// Open lines following the outline inward.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct RippleStitch {
+    /// Between lines, mm. None: 2.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spacing: Option<f64>,
+    /// The stitch length, mm. None: the cloth's running stitch.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub length: Option<f64>,
+    /// One line from the outline in to the middle, in place of rings.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub spiral: bool,
+}
+
+/// One stripe of a tartan's sett.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Stripe {
+    pub color: Color,
+    /// mm.
+    pub width: f64,
+}
+
+/// A tartan. Its threads are its stripes': the object's own thread
+/// isn't sewn.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct TartanStitch {
+    /// The stripes, from a turning point of the pattern to the next:
+    /// they're laid out and then back again, over and over.
+    #[serde(default)]
+    pub sett: Vec<Stripe>,
+    /// How far the cloth is turned, degrees clockwise.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub angle: f64,
+    /// Between rows where a thread crosses itself, mm. None: the
+    /// cloth's fill spacing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spacing: Option<f64>,
+    /// The longest stitch along a row, mm. None: the cloth's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub length: Option<f64>,
+}
+
+impl TartanStitch {
+    /// The threads, in the order they're sewn: each once, as the sett
+    /// first names it.
+    pub fn threads(&self) -> Vec<Color> {
+        let mut out: Vec<Color> = Vec::new();
+        for stripe in &self.sett {
+            if !out.contains(&stripe.color) {
+                out.push(stripe.color);
+            }
+        }
+        out
+    }
+}
+
+/// The figures a motif fill can repeat.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Motif {
+    #[default]
+    Wave,
+    Chevron,
+    Scallop,
+    Loop,
+    Steps,
+}
+
+/// A figure repeated in rows of running stitch.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct MotifStitch {
+    #[serde(default)]
+    pub motif: Motif,
+    /// The direction of the rows, degrees clockwise from level.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub angle: f64,
+    /// The width of one figure, mm. None: 5.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size: Option<f64>,
+    /// Between rows, mm. None: the figure's width.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub spacing: Option<f64>,
     /// The stitch length, mm. None: the cloth's running stitch.
@@ -436,8 +587,25 @@ impl Default for ReefLine {
 /// The settings that don't depend on the cloth, mm.
 pub mod defaults {
     pub const SATIN_SPLIT: f64 = 7.0;
+    /// Lines whose ends come this near each other, mm, touch (for a
+    /// running stitch that joins the lines it's given).
+    pub const LINES_TOUCH: f64 = 0.25;
+    /// In lettering the same, as a part of the letters' size where
+    /// that's more.
+    pub const LETTERS_TOUCH: f64 = 0.03;
+    /// The stitch length of lettering sewn along its lines, as a part
+    /// of the letters' size: no longer than the cloth's running stitch,
+    /// and no shorter than `LETTERS_SHORTEST`, mm.
+    pub const LETTERS_LENGTH: f64 = 0.1;
+    pub const LETTERS_SHORTEST: f64 = 1.0;
+    /// A shape whose strokes get wider than this, mm, isn't sewn as
+    /// satin columns found for it: it's a fill.
+    pub const AUTO_SATIN_WIDEST: f64 = 12.0;
     pub const FILL_STAGGER: u32 = 4;
     pub const CONTOUR_SPACING: f64 = 0.45;
+    pub const MEANDER_SPACING: f64 = 3.0;
+    pub const RIPPLE_SPACING: f64 = 2.0;
+    pub const MOTIF_SIZE: f64 = 5.0;
     pub const BLANKET_SPACING: f64 = 2.5;
     pub const BLANKET_WIDTH: f64 = 2.5;
     pub const CROSS_CELL: f64 = 2.5;
@@ -465,7 +633,51 @@ mod tests {
             serde_json::to_string(&s).unwrap(),
             r#"{"kind":"satin","column":"centerline","width":3.0,"style":"satin"}"#
         );
+        let s = Stitch::Satin(SatinStitch::auto());
+        assert_eq!(
+            serde_json::to_string(&s).unwrap(),
+            r#"{"kind":"satin","column":"auto","width":0.0,"style":"satin"}"#
+        );
+        assert!(s.covers_area());
         assert_eq!(serde_json::to_string(&Stitch::Manual).unwrap(), r#"{"kind":"manual"}"#);
+        assert_eq!(
+            serde_json::to_string(&Stitch::Meander(MeanderStitch::default())).unwrap(),
+            r#"{"kind":"meander"}"#
+        );
+        assert_eq!(
+            serde_json::to_string(&Stitch::Ripple(RippleStitch::default())).unwrap(),
+            r#"{"kind":"ripple"}"#
+        );
+        assert_eq!(
+            serde_json::to_string(&Stitch::Motif(MotifStitch::default())).unwrap(),
+            r#"{"kind":"motif","motif":"wave"}"#
+        );
+        let tartan = Stitch::Tartan(TartanStitch {
+            sett: vec![
+                Stripe {
+                    color: Color::rgb(0, 80, 40),
+                    width: 6.0,
+                },
+                Stripe {
+                    color: Color::rgb(20, 20, 90),
+                    width: 4.0,
+                },
+                Stripe {
+                    color: Color::rgb(0, 80, 40),
+                    width: 1.0,
+                },
+            ],
+            ..TartanStitch::default()
+        });
+        let json = serde_json::to_string(&tartan).unwrap();
+        assert_eq!(
+            json,
+            r##"{"kind":"tartan","sett":[{"color":"#005028","width":6.0},{"color":"#14145a","width":4.0},{"color":"#005028","width":1.0}]}"##
+        );
+        assert_eq!(serde_json::from_str::<Stitch>(&json).unwrap(), tartan);
+        let Stitch::Tartan(t) = &tartan else { panic!() };
+        assert_eq!(t.threads(), vec![Color::rgb(0, 80, 40), Color::rgb(20, 20, 90)]);
+        assert!(tartan.covers_area());
     }
 
     #[test]

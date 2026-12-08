@@ -112,6 +112,65 @@ impl Subpath {
     }
 }
 
+impl Subpath {
+    /// A closed subpath that goes out along a line and back along
+    /// itself is that line, drawn the only way an outline can draw one:
+    /// this is the line, open, from one of its ends to the other. None
+    /// for a subpath that isn't such (it encloses something).
+    ///
+    /// Single-line fonts are made this way: a font file holds outlines
+    /// only, so each stroke of a letter is an outline with nothing in it.
+    pub fn retraced(&self, tol: f64) -> Option<Subpath> {
+        if !self.closed || self.segments.is_empty() {
+            return None;
+        }
+        // Round the whole of it, the closing line included.
+        let mut segments = self.segments.clone();
+        if self.end().distance(self.start) > tol {
+            segments.push(Segment::Line(self.start));
+        }
+        let n = segments.len();
+        if n < 2 || !n.is_multiple_of(2) {
+            return None;
+        }
+        // Where each segment starts.
+        let from = |i: usize| {
+            if i.is_multiple_of(n) {
+                self.start
+            } else {
+                segments[(i - 1) % n].end()
+            }
+        };
+        let near = |a: Point, b: Point| a.distance(b) <= tol;
+        // Segment `i` is segment `j` drawn the other way.
+        let mirrors = |i: usize, j: usize| -> bool {
+            let (i, j) = (i % n, j % n);
+            near(from(i), segments[j].end())
+                && near(segments[i].end(), from(j))
+                && match (segments[i], segments[j]) {
+                    (Segment::Line(_), Segment::Line(_)) => true,
+                    (Segment::Quad(c, _), Segment::Quad(d, _)) => near(c, d),
+                    (Segment::Cubic(c1, c2, _), Segment::Cubic(d1, d2, _)) => near(c1, d2) && near(c2, d1),
+                    _ => false,
+                }
+        };
+        // It may start anywhere along the line: look for the end it
+        // turns round at.
+        let turn = (0..n).find(|&r| (0..n / 2).all(|k| mirrors(r + k, r + n - 1 - k)))?;
+        let line: Vec<Segment> = (0..n / 2).map(|k| segments[(turn + k) % n]).collect();
+        // (Out and back over no distance at all is a dot, not a line.)
+        let start = from(turn);
+        if line.iter().all(|s| near(s.end(), start)) {
+            return None;
+        }
+        Some(Subpath {
+            start,
+            segments: line,
+            closed: false,
+        })
+    }
+}
+
 /// A flattened subpath: straight pieces, and whether they close.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Flat {
@@ -132,6 +191,25 @@ pub const FLATTEN_TOLERANCE: f64 = 0.03;
 impl Path {
     pub fn new() -> Path {
         Path::default()
+    }
+
+    /// The path with every subpath that only goes out and back along a
+    /// line (see [`Subpath::retraced`]) as that line, and how many of
+    /// them there were.
+    pub fn single_lines(&self, tol: f64) -> (Path, usize) {
+        let mut lines = 0;
+        let subpaths = self
+            .subpaths
+            .iter()
+            .map(|s| match s.retraced(tol) {
+                Some(line) => {
+                    lines += 1;
+                    line
+                }
+                None => s.clone(),
+            })
+            .collect();
+        (Path { subpaths }, lines)
     }
 
     pub fn is_empty(&self) -> bool {
@@ -678,6 +756,114 @@ mod svg_data {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A closed subpath from `start` through `segments`.
+    fn closed(start: Point, segments: Vec<Segment>) -> Subpath {
+        Subpath {
+            start,
+            segments,
+            closed: true,
+        }
+    }
+
+    #[test]
+    fn an_outline_that_goes_out_and_back_is_the_line_it_goes_along() {
+        use Segment::{Cubic, Line, Quad};
+        let ends = |s: &Subpath| {
+            let (a, b) = (s.start, s.end());
+            if (a.x, a.y) <= (b.x, b.y) { (a, b) } else { (b, a) }
+        };
+        // (A closed outline's points don't repeat its first at the end.)
+        let long = |s: &Subpath| {
+            let points = s.flatten(0.001);
+            let closing = if s.closed {
+                points[points.len() - 1].distance(points[0])
+            } else {
+                0.0
+            };
+            crate::geom::polyline::length(&points) + closing
+        };
+        // An L, drawn from its foot to its top and back (the last line
+        // back is the closing one).
+        let l = closed(
+            pt(0.0, 0.0),
+            vec![Line(pt(10.0, 0.0)), Line(pt(10.0, 5.0)), Line(pt(10.0, 0.0))],
+        );
+        let line = l.retraced(0.005).unwrap();
+        assert!(!line.closed);
+        assert_eq!(ends(&line), (pt(0.0, 0.0), pt(10.0, 5.0)));
+        assert!((long(&line) - 15.0).abs() < 1e-9);
+        // The same begun at its corner: it's found whichever point the
+        // outline starts from.
+        let from_the_corner = closed(
+            pt(10.0, 0.0),
+            vec![
+                Line(pt(10.0, 5.0)),
+                Line(pt(10.0, 0.0)),
+                Line(pt(0.0, 0.0)),
+                Line(pt(10.0, 0.0)),
+            ],
+        );
+        let line = from_the_corner.retraced(0.005).unwrap();
+        assert_eq!(ends(&line), (pt(0.0, 0.0), pt(10.0, 5.0)));
+        assert_eq!(line.segments.len(), 2);
+        // Curves, back along the same curves.
+        let bow = closed(
+            pt(0.0, 0.0),
+            vec![Quad(pt(5.0, 6.0), pt(10.0, 0.0)), Quad(pt(5.0, 6.0), pt(0.0, 0.0))],
+        );
+        let line = bow.retraced(0.005).unwrap();
+        assert_eq!(line.segments.len(), 1);
+        assert_eq!(ends(&line), (pt(0.0, 0.0), pt(10.0, 0.0)));
+        let ess = closed(
+            pt(0.0, 0.0),
+            vec![
+                Cubic(pt(4.0, 6.0), pt(6.0, -6.0), pt(10.0, 0.0)),
+                Line(pt(14.0, 0.0)),
+                Line(pt(10.0, 0.0)),
+                Cubic(pt(6.0, -6.0), pt(4.0, 6.0), pt(0.0, 0.0)),
+            ],
+        );
+        let line = ess.retraced(0.005).unwrap();
+        assert_eq!(ends(&line), (pt(0.0, 0.0), pt(14.0, 0.0)));
+        assert!((long(&line) * 2.0 - long(&ess)).abs() < 0.01);
+    }
+
+    #[test]
+    fn an_outline_with_something_in_it_is_no_line() {
+        use Segment::{Cubic, Line, Quad};
+        let rect = Path::rect(Rect::new(pt(0.0, 0.0), pt(10.0, 5.0)));
+        assert_eq!(rect.subpaths[0].retraced(0.005), None);
+        assert_eq!(Path::circle(pt(0.0, 0.0), 4.0).subpaths[0].retraced(0.005), None);
+        let triangle = closed(pt(0.0, 0.0), vec![Line(pt(10.0, 0.0)), Line(pt(5.0, 8.0))]);
+        assert_eq!(triangle.retraced(0.005), None);
+        // Out by a curve and back by a straight line, or by another curve.
+        let half_moon = closed(
+            pt(0.0, 0.0),
+            vec![Quad(pt(5.0, 6.0), pt(10.0, 0.0)), Line(pt(0.0, 0.0))],
+        );
+        assert_eq!(half_moon.retraced(0.005), None);
+        let leaf = closed(
+            pt(0.0, 0.0),
+            vec![
+                Cubic(pt(3.0, 4.0), pt(7.0, 4.0), pt(10.0, 0.0)),
+                Cubic(pt(7.0, -4.0), pt(3.0, -4.0), pt(0.0, 0.0)),
+            ],
+        );
+        assert_eq!(leaf.retraced(0.005), None);
+        // A line that's open already, and a dot.
+        assert_eq!(Path::line(pt(0.0, 0.0), pt(5.0, 0.0)).subpaths[0].retraced(0.005), None);
+        let dot = closed(pt(1.0, 1.0), vec![Line(pt(1.0, 1.0)), Line(pt(1.0, 1.0))]);
+        assert_eq!(dot.retraced(0.005), None);
+        // A path's lines are told from its shapes one by one.
+        let mut both = rect.clone();
+        both.subpaths
+            .push(closed(pt(20.0, 0.0), vec![Line(pt(20.0, 9.0)), Line(pt(20.0, 0.0))]));
+        let (read, lines) = both.single_lines(0.005);
+        assert_eq!(lines, 1);
+        assert_eq!(read.subpaths[0], rect.subpaths[0]);
+        assert!(!read.subpaths[1].closed && read.subpaths[1].segments.len() == 1);
+    }
 
     #[test]
     fn a_circle_flattens_close_to_round() {

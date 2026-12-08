@@ -1,0 +1,14 @@
+[package]
+name = "linefont"
+description = "Makes Broidy's single-line fonts: SVG fonts drawn in strokes, written as TrueType"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+broidy-engine = { path = "../../engine" }
+# Reading the SVG fonts, and the list of fonts to make.
+roxmltree = "0.21"
+serde_json = "1"

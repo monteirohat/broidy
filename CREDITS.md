@@ -1,0 +1,119 @@
+# Credits
+
+Broidy's engine stands on other people's work. This file says whose, what
+was taken or learned from it, and under what license.
+
+## Projects
+
+### pyembroidery
+
+<https://github.com/EmbroidePy/pyembroidery>, MIT License, Copyright (c) 2018 Tatarize.
+
+- How the machine files are laid out: DST, EXP, PES, PEC, JEF and VP3
+  (`engine/src/formats/`), and BERNINA's thread list, INF
+  (`engine/src/formats/inf.rs`). The readers and writers here are
+  Broidy's own code, written to those layouts.
+- The Brother (PEC) and Janome (JEF) thread charts: each thread's name and
+  color (`engine/src/formats/palettes.rs`).
+
+> Permission is hereby granted, free of charge, to any person obtaining a copy
+> of this software and associated documentation files (the "Software"), to deal
+> in the Software without restriction, including without limitation the rights
+> to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+> copies of the Software, and to permit persons to whom the Software is
+> furnished to do so, subject to the following conditions:
+>
+> The above copyright notice and this permission notice shall be included in all
+> copies or substantial portions of the Software.
+>
+> THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+> IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+> FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+> AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+> LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+> OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+> SOFTWARE.
+
+### Respira
+
+<https://github.com/jhbruhn/respira>, Apache License 2.0, Copyright Jan-Henrik Bruhn.
+
+- How a PEN stitch stream is laid out, the format a Brother Skitch (PP1)
+  is sent (`engine/src/formats/pen.rs`). The reader and writer here are
+  Broidy's own code, written to that layout.
+- The Brother Embroidery catalog numbers, by thread color, from its
+  `BrotherColor.json` (the `BROTHER_NUMBERS` table in
+  `engine/src/threads.rs`). That table is Respira's, used under the
+  Apache License 2.0: <https://www.apache.org/licenses/LICENSE-2.0>.
+
+## Published methods
+
+- **Chordal axis transform** (L. Prasad, 1997): how the strokes of a
+  filled shape are found (`engine/src/stitch/columns.rs`).
+- **Bowyer–Watson**: the Delaunay triangulation
+  (`engine/src/geom/delaunay.rs`).
+- **CIEDE2000** (G. Sharma, W. Wu, E. Dalal, 2005): how different two
+  colors look, and the test data it's checked against
+  (`engine/src/threads.rs`).
+
+## Libraries
+
+Built with these crates, each used under the MIT License (all are offered
+under it, alongside others): `serde`, `serde_json`, `i_overlay`, `png`,
+`zune-jpeg`, `usvg`, `roxmltree` (in `tools/linefont`), and what they in
+turn depend on.
+
+## Fonts
+
+The typefaces in `fonts/` are their authors' work, unchanged, as Google
+Fonts publishes them (<https://github.com/google/fonts>). Each one's
+license is in `fonts/licenses/`, and `fonts/fonts.json` lists every
+file with its license, copyright line and checksum.
+
+| Typeface       | License   | Copyright                                                        |
+|----------------|-----------|------------------------------------------------------------------|
+| Bebas Neue     | OFL 1.1   | 2010 Dharma Type                                                 |
+| Cookie         | OFL 1.1   | 2011 Ania Kruk                                                   |
+| Dancing Script | OFL 1.1   | 2016 The Dancing Script Project Authors                          |
+| Fredoka        | OFL 1.1   | 2016 The Fredoka Project Authors                                 |
+| Graduate       | OFL 1.1   | 2012 The Graduate Project Authors                                |
+| Oswald         | OFL 1.1   | 2016 The Oswald Project Authors                                  |
+| Righteous      | OFL 1.1   | 2011 Brian J. Bonislawsky DBA Astigmatic (AOETI)                 |
+| Sacramento     | OFL 1.1   | 2012 Brian J. Bonislawsky DBA Astigmatic (AOETI)                 |
+| Satisfy        | Apache 2.0 | 2011 Font Diner, Inc.                                           |
+| Staatliches    | OFL 1.1   | 2018 The Staatliches Authors                                     |
+| Yellowtail     | Apache 2.0 | 2011 Brian J. Bonislawsky DBA Astigmatic (AOETI)                |
+
+The single-line typefaces are other people's too, but their files are
+made here: each is published as an SVG font (kept in `fonts/sources/`,
+unchanged), and `tools/linefont` writes it as a TrueType font with the
+same strokes, each as an outline that goes out along the stroke and
+back. Under the Open Font License that makes them Modified Versions.
+
+| Typeface          | License | By                                                                 |
+|-------------------|---------|--------------------------------------------------------------------|
+| Hershey Sans      | Hershey | Dr. A. V. Hershey, U.S. National Bureau of Standards; font data format by James Hurt, Cognition, Inc.; SVG font by Windell H. Oskay |
+| Hershey Script    | Hershey | the same                                                           |
+| EMS Allure        | OFL 1.1 | Sheldon B. Michaels; SVG font by Windell H. Oskay; a derivative of Allura, by Rob Leuschke |
+| EMS Readability   | OFL 1.1 | Sheldon B. Michaels; SVG font by Windell H. Oskay; a derivative of Source Sans Pro Light, by Paul D. Hunt, Adobe |
+| EMS Tech          | OFL 1.1 | Sheldon B. Michaels; SVG font by Windell H. Oskay; a derivative of Architects Daughter, by Kimberly Geswein |
+| Relief SingleLine | OFL 1.1 | 2022 The Relief SingleLine Project Authors (<https://github.com/isdat-type/Relief-SingleLine>) |
+
+The Hershey and EMS SVG fonts are the ones distributed with Inkscape
+(<https://gitlab.com/inkscape/extensions>, `svg_fonts/`). The Hershey
+Fonts' license, with the acknowledgements it asks to be distributed
+with the font data, is `fonts/licenses/hershey.txt`.
+
+OFL is the SIL Open Font License. The fonts stay under their own
+licenses: Broidy's MIT License doesn't cover them.
+
+## Test data
+
+- `engine/src/text/testdata/graduate.ttf`: the Graduate typeface,
+  Copyright 2012 The Graduate Project Authors
+  (<https://github.com/etunni/graduate>), SIL Open Font License 1.1. Its
+  license is beside it, in `graduate-OFL.txt`. The tests use this copy:
+  the engine itself holds no fonts, an app hands them to it.
+- `engine/src/text/testdata/hershey-sans.ttf`: Hershey Sans, the same
+  file as `fonts/hershey-sans.ttf` (above), with its license beside it
+  in `hershey-sans-LICENSE.txt`.

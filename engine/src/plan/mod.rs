@@ -10,8 +10,9 @@
 //! 3. its pieces are put in a short order and joined to what's sewn
 //!    already: straight on where the gap is a hop, carried out of sight
 //!    where the object's own stitches will hide the thread
-//!    ([`travel`]), and cut otherwise.
+//!    (`plan::travel`), and cut otherwise.
 
+pub mod order;
 mod sew;
 mod travel;
 
@@ -90,7 +91,7 @@ const SPECK: f64 = 1.5;
 /// Plans a design.
 pub fn plan(design: &Design) -> StitchPlan {
     let cloth = design.fabric.preset();
-    let objects: Vec<&Object> = design.objects.iter().filter(|o| !o.hidden).collect();
+    let objects: Vec<&Object> = design.sewn().collect();
     let areas = uncovered(&objects, &design.settings);
     let mut builder = Builder::new(&design.settings);
     for (object, area) in objects.iter().zip(&areas) {
@@ -190,24 +191,52 @@ impl Builder {
         // Worked out only if a piece turns out to need it.
         let mut ground: Option<Option<Ground>> = None;
         let mut sewn_any = false;
-        for group in sewn.groups {
+        let sewable = |p: &Piece| p.points.len() >= 2;
+        let last_group = sewn.groups.iter().rposition(|g| g.pieces.iter().any(sewable));
+        for (g, group) in sewn.groups.into_iter().enumerate() {
             if group.stop_before && sewn_any {
                 self.stop_next = true;
             }
-            let mut left: Vec<Piece> = group.pieces.into_iter().filter(|p| p.points.len() >= 2).collect();
-            while !left.is_empty() {
-                let (index, points) = nearest(&left, self.cursor);
-                let piece = left.remove(index);
+            let thread = group.thread.unwrap_or(object.thread);
+            // A group with cloth of its own carries its thread there.
+            let own_ground = group.ground.as_ref().map(Ground::new);
+            let mut left: Vec<Piece> = group.pieces.into_iter().filter(sewable).collect();
+            // Where the object is to end, the piece that can end
+            // nearest there is kept for last and sewn towards it.
+            let mut kept: Option<(Piece, Vec<Point>)> = None;
+            if let Some(end) = object.end
+                && Some(g) == last_group
+            {
+                let (index, points) = ending_nearest(&left, end);
+                kept = Some((left.remove(index), points));
+            }
+            while !left.is_empty() || kept.is_some() {
+                let (piece, points) = if left.is_empty() {
+                    kept.take().unwrap()
+                } else {
+                    // The first piece of all starts where it's asked to.
+                    let from = if sewn_any {
+                        self.cursor
+                    } else {
+                        object.start.or(self.cursor)
+                    };
+                    let (index, points) = nearest(&left, from);
+                    (left.remove(index), points)
+                };
                 let underlay = piece.underlay.min(points.len());
                 let way = match (self.cursor, sewn_any) {
                     // Within the object, look for a way out of sight.
-                    (Some(from), true) if !self.breaks(object) && from.distance(points[0]) > HOP => ground
-                        .get_or_insert_with(|| sewn.ground.as_ref().map(Ground::new))
+                    (Some(from), true) if !self.breaks(thread) && from.distance(points[0]) > HOP => own_ground
                         .as_ref()
+                        .or_else(|| {
+                            ground
+                                .get_or_insert_with(|| sewn.ground.as_ref().map(Ground::new))
+                                .as_ref()
+                        })
                         .and_then(|g| g.route(from, points[0])),
                     _ => None,
                 };
-                self.piece(object, &points, underlay, way);
+                self.piece(object, thread, &points, underlay, way);
                 sewn_any = true;
             }
         }
@@ -220,24 +249,24 @@ impl Builder {
         self.stop_next |= object.stop_after;
     }
 
-    /// Whether the next piece of `object` has to start a new run or
+    /// Whether the next piece, in `thread`, has to start a new run or
     /// block whatever the gap.
-    fn breaks(&self, object: &Object) -> bool {
-        self.cut_next || self.stop_next || self.blocks.last().is_none_or(|b| b.color != object.thread)
+    fn breaks(&self, thread: Color) -> bool {
+        self.cut_next || self.stop_next || self.blocks.last().is_none_or(|b| b.color != thread)
     }
 
-    fn piece(&mut self, object: &Object, points: &[Point], underlay: usize, way: Option<Vec<Point>>) {
+    fn piece(&mut self, object: &Object, thread: Color, points: &[Point], underlay: usize, way: Option<Vec<Point>>) {
         // Stitches too short to sew, within the piece, are merged.
         let mut under = points[..underlay].to_vec();
         let mut top = points[underlay..].to_vec();
         polyline::dedupe(&mut under, self.min_stitch);
         polyline::dedupe(&mut top, self.min_stitch);
         let start = points[0];
-        let new_block = self.stop_next || self.blocks.last().is_none_or(|b| b.color != object.thread);
+        let new_block = self.stop_next || self.blocks.last().is_none_or(|b| b.color != thread);
         if new_block {
-            let stop_before = self.stop_next && self.blocks.last().is_some_and(|b| b.color == object.thread);
+            let stop_before = self.stop_next && self.blocks.last().is_some_and(|b| b.color == thread);
             self.blocks.push(ColorBlock {
-                color: object.thread,
+                color: thread,
                 stop_before,
                 runs: vec![Run::default()],
             });
@@ -360,6 +389,51 @@ fn nearest(pieces: &[Piece], cursor: Option<Point>) -> (usize, Vec<Point>) {
         };
         if distance < best.0 {
             best = (distance, i, choice());
+        }
+    }
+    if best.2.is_empty() {
+        (0, pieces[0].points.clone())
+    } else {
+        (best.1, best.2)
+    }
+}
+
+/// The piece that can end nearest `end`, and its points as they're to
+/// be sewn for it to.
+fn ending_nearest(pieces: &[Piece], end: Point) -> (usize, Vec<Point>) {
+    let mut best: (f64, usize, Vec<Point>) = (f64::INFINITY, 0, Vec::new());
+    for (i, piece) in pieces.iter().enumerate() {
+        let pts = &piece.points;
+        let last = |v: &[Point]| v.last().map_or(f64::INFINITY, |p| end.distance(*p));
+        let (distance, points) = match &piece.ends {
+            Ends::Fixed => (last(pts), pts.clone()),
+            Ends::Reversible => {
+                if end.distance(pts[0]) < last(pts) {
+                    (end.distance(pts[0]), pts.iter().rev().copied().collect())
+                } else {
+                    (last(pts), pts.clone())
+                }
+            }
+            Ends::Flipped(other) => {
+                if last(other) < last(pts) {
+                    (last(other), other.clone())
+                } else {
+                    (last(pts), pts.clone())
+                }
+            }
+            Ends::Ring => {
+                // A loop ends where it starts.
+                let open = &pts[..pts.len() - 1];
+                let k = (0..open.len())
+                    .min_by(|&a, &b| end.distance(open[a]).total_cmp(&end.distance(open[b])))
+                    .unwrap_or(0);
+                let mut ring = polyline::rotate_ring(open, k);
+                ring.push(ring[0]);
+                (end.distance(ring[0]), ring)
+            }
+        };
+        if distance < best.0 {
+            best = (distance, i, points);
         }
     }
     if best.2.is_empty() {
@@ -664,6 +738,182 @@ mod tests {
         let first = run.spans.iter().find(|s| s.layer == Layer::Underlay).unwrap().start;
         assert!(run.points[first].x > 29.0);
         assert!(longest(&p) <= 30.0);
+    }
+
+    #[test]
+    fn a_letter_in_satin_is_a_column_for_each_stroke() {
+        use crate::model::Lettering;
+        let fonts = crate::text::testing::fonts();
+        let mut h = crate::text::object(Lettering::new("H", "Graduate", 20.0), &fonts, RED).unwrap();
+        h.stitch = Stitch::Satin(SatinStitch::auto());
+        let outline = h.area();
+        let mut d = Design::new("t");
+        d.add(h.clone());
+        let p = plan(&d);
+        assert!(p.notes.is_empty(), "{:?}", p.notes);
+        // Satin, not a fill's rows: nearly every stitch on top goes from
+        // one side of a stroke to the other, and none is long.
+        assert!(p.stitch_count() > 200);
+        assert!(longest(&p) < 7.5, "{}", longest(&p));
+        // All of it on the letter (a little over the edge, for the pull).
+        let near = outline.offset(0.8);
+        assert!(p.runs().flat_map(|r| &r.points).all(|&q| near.contains(q)));
+        // The same letter as a fill takes more thread cuts or more rows:
+        // what's certain is that the two aren't the same stitches.
+        let mut filled = Design::new("t");
+        h.stitch = fill();
+        filled.add(h);
+        assert_ne!(plan(&filled).stitch_count(), p.stitch_count());
+    }
+
+    #[test]
+    fn a_shape_with_no_strokes_asked_for_in_satin_is_filled_and_says_so() {
+        let mut d = Design::new("t");
+        d.add(Object::new(
+            rect(0.0, 0.0, 30.0, 30.0),
+            Stitch::Satin(SatinStitch::auto()),
+            RED,
+        ));
+        let p = plan(&d);
+        assert_eq!(p.notes.len(), 1);
+        assert!(
+            p.notes[0].message.ends_with("it's sewn as a fill."),
+            "{}",
+            p.notes[0].message
+        );
+        let mut filled = Design::new("t");
+        filled.add(Object::new(rect(0.0, 0.0, 30.0, 30.0), fill(), RED));
+        assert_eq!(p.stitch_count(), plan(&filled).stitch_count());
+    }
+
+    #[test]
+    fn a_tartan_is_a_block_for_each_of_its_threads() {
+        use crate::model::{Stripe, TartanStitch};
+        let (green, navy) = (Color::rgb(0, 80, 40), Color::rgb(20, 20, 90));
+        let stripe = |color, width| Stripe { color, width };
+        let mut d = Design::new("t");
+        d.add(Object::new(
+            rect(0.0, 0.0, 30.0, 30.0),
+            Stitch::Tartan(TartanStitch {
+                sett: vec![stripe(green, 6.0), stripe(navy, 4.0), stripe(green, 1.0)],
+                ..TartanStitch::default()
+            }),
+            RED,
+        ));
+        // Its threads are its stripes', each sewn once; its own isn't.
+        assert_eq!(d.threads(), vec![green, navy]);
+        let p = plan(&d);
+        assert_eq!(p.blocks.iter().map(|b| b.color).collect::<Vec<_>>(), vec![green, navy]);
+        assert!(p.notes.is_empty());
+        assert!(
+            p.blocks
+                .iter()
+                .all(|b| b.runs.iter().map(|r| r.points.len()).sum::<usize>() > 100)
+        );
+        // With no stripes there's nothing to sew, and it says so.
+        let mut bare = Design::new("t");
+        bare.add(Object::new(
+            rect(0.0, 0.0, 30.0, 30.0),
+            Stitch::Tartan(TartanStitch::default()),
+            RED,
+        ));
+        let p = plan(&bare);
+        assert!(p.is_empty() && p.notes.len() == 1);
+    }
+
+    #[test]
+    fn open_covers_are_single_lines() {
+        use crate::model::{ContourStitch, MeanderStitch, MotifStitch, RippleStitch};
+        let one = |stitch: Stitch| {
+            let mut d = Design::new("t");
+            d.add(Object::new(rect(0.0, 0.0, 30.0, 30.0), stitch, RED));
+            plan(&d)
+        };
+        // A meander and a spiral are each one length of thread.
+        let meander = one(Stitch::Meander(MeanderStitch::default()));
+        assert_eq!(meander.stats().trims, 0);
+        assert!(meander.stitch_count() > 100 && longest(&meander) < 3.0);
+        let spiral = |spiral| {
+            one(Stitch::Ripple(RippleStitch {
+                spiral,
+                ..RippleStitch::default()
+            }))
+        };
+        assert_eq!(spiral(true).stats().trims, 0);
+        assert!(longest(&spiral(true)) < 3.0);
+        // Ripples as rings are cut from one to the next: nothing hides
+        // the thread between them.
+        assert!(spiral(false).stats().trims >= 5);
+        // A close contour's rings are joined out of sight, and its spiral
+        // is the same cover in one go.
+        let contour = |spiral| {
+            one(Stitch::Contour(ContourStitch {
+                spiral,
+                ..ContourStitch::default()
+            }))
+        };
+        assert_eq!(contour(false).stats().trims, 0);
+        assert_eq!(contour(true).stats().trims, 0);
+        // Rows of a motif: a length of thread each.
+        let motif = one(Stitch::Motif(MotifStitch::default()));
+        assert_eq!(motif.runs().count(), 6);
+        // A fill that fades takes fewer stitches than one that doesn't.
+        let fade = |fade| {
+            one(Stitch::Fill(FillStitch {
+                fade,
+                ..FillStitch::default()
+            }))
+            .stitch_count()
+        };
+        assert!(fade(100.0) < fade(0.0) / 2 && fade(50.0) < fade(0.0) && fade(-100.0) == fade(100.0));
+    }
+
+    #[test]
+    fn an_object_starts_and_ends_where_its_asked_to() {
+        // A line, with the needle left at its right end by the one before.
+        let mut d = Design::new("t");
+        d.add(Object::new(Path::line(pt(0.0, 5.0), pt(30.0, 5.0)), run(), RED));
+        let line = d.add(Object::new(Path::line(pt(0.0, 0.0), pt(30.0, 0.0)), run(), RED));
+        let ends = |d: &Design| {
+            let p = plan(d);
+            let own: Vec<Point> = p.steps().filter(|s| s.object == line).map(|s| s.point).collect();
+            (own[0], own[own.len() - 1])
+        };
+        assert_eq!(ends(&d), (pt(30.0, 0.0), pt(0.0, 0.0)));
+        // Told to end at the right, it's sewn from the left.
+        d.object_mut(line).unwrap().end = Some(pt(31.0, 1.0));
+        assert_eq!(ends(&d), (pt(0.0, 0.0), pt(30.0, 0.0)));
+        // Told to start at the left, the same; and the two move with it.
+        let o = d.object_mut(line).unwrap();
+        (o.start, o.end) = (Some(pt(1.0, -1.0)), None);
+        assert_eq!(ends(&d), (pt(0.0, 0.0), pt(30.0, 0.0)));
+        o_moved(&mut d, line);
+        // A ring starts and ends at the point nearest where it's asked.
+        let mut d = Design::new("t");
+        let ring = d.add(Object::new(rect(0.0, 0.0, 20.0, 20.0), run(), RED));
+        d.object_mut(ring).unwrap().start = Some(pt(21.0, 21.0));
+        let p = plan(&d);
+        let pts = &p.blocks[0].runs[0].points;
+        assert_eq!((pts[0], pts[pts.len() - 1]), (pt(20.0, 20.0), pt(20.0, 20.0)));
+        // A fill ends in the corner it's asked to: its rows are sewn
+        // towards it.
+        let mut d = Design::new("t");
+        let filled = d.add(Object::new(rect(0.0, 0.0, 20.0, 20.0), fill(), RED));
+        for corner in [pt(0.0, 0.0), pt(20.0, 20.0)] {
+            d.object_mut(filled).unwrap().end = Some(corner);
+            let p = plan(&d);
+            let last = p.runs().last().unwrap().points.last().copied().unwrap();
+            assert!(
+                last.distance(corner) < 22.0 && (last.y - corner.y).abs() < 1.0,
+                "{last:?} for {corner:?}"
+            );
+        }
+    }
+
+    fn o_moved(d: &mut Design, id: ObjectId) {
+        let o = d.object_mut(id).unwrap();
+        o.transform(crate::geom::Transform::translate(pt(5.0, 5.0)));
+        assert_eq!(o.start, Some(pt(6.0, 4.0)));
     }
 
     #[test]

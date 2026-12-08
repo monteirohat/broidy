@@ -4,6 +4,7 @@
 //! knows about thread: this is the layer the rest of the engine stands on.
 
 mod area;
+pub mod delaunay;
 mod path;
 mod point;
 pub mod polyline;

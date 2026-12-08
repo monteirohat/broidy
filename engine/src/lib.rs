@@ -31,12 +31,14 @@
 //! |-------------|-------------------------------------------------------------------|
 //! | [`geom`]    | points, transforms, paths, polylines, areas and their booleans     |
 //! | [`raster`]  | image files read into pixels, and a picture's tones and subject    |
-//! | [`model`]   | the design as it's drawn and kept: objects, threads, cloth, hoop   |
+//! | [`model`]   | the design as it's drawn and kept: objects, threads, cloth, hoop, layers and groups |
+//! | [`text`]    | fonts, and words laid out in them as outlines                      |
 //! | [`stitch`]  | one generator for each kind of stitch: outlines to needle points   |
 //! | [`plan`]    | the whole design in sewing order: joins, travel, cuts, threads     |
 //! | [`formats`] | the command stream and the machine files written from and read to it |
+//! | [`threads`] | makers' thread charts, and the nearest thread to a color           |
 //! | [`checks`]  | what's likely to go wrong when a plan is sewn                      |
-//! | [`io`]      | machine files opened as designs, and SVG pictures                  |
+//! | [`io`]      | machine files opened as designs, SVG drawings in, SVG pictures and the worksheet out |
 //!
 //! # Units
 //!
@@ -52,3 +54,5 @@ pub mod model;
 pub mod plan;
 pub mod raster;
 pub mod stitch;
+pub mod text;
+pub mod threads;

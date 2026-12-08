@@ -208,7 +208,7 @@ fn density(plan: &StitchPlan, issues: &mut Vec<Issue>) {
 }
 
 fn objects(design: &Design, issues: &mut Vec<Issue>) {
-    for object in design.objects.iter().filter(|o| !o.hidden) {
+    for object in design.sewn() {
         let mut warn = |problem: Problem| {
             issues.push(Issue {
                 severity: Severity::Warning,
@@ -219,17 +219,20 @@ fn objects(design: &Design, issues: &mut Vec<Issue>) {
         };
         match &object.stitch {
             Stitch::Satin(s) => {
-                let width = match s.column {
-                    SatinColumn::Centerline => s.width,
-                    SatinColumn::Rails => satin_rails(object, s)
-                        .ok()
-                        .and_then(|r| r.first().map(|r| r.mean_width()))
-                        .unwrap_or(0.0),
+                // Each column's width: the narrowest and the widest are
+                // the ones that may be in trouble.
+                let widths: Vec<f64> = match s.column {
+                    SatinColumn::Centerline => vec![s.width],
+                    SatinColumn::Rails | SatinColumn::Auto => satin_rails(object, s)
+                        .map(|rails| rails.iter().map(|r| r.mean_width()).collect())
+                        .unwrap_or_default(),
                 };
-                if width > 0.0 && width < NARROW_SATIN {
-                    warn(Problem::NarrowSatin { width });
-                } else if width > WIDEST_SATIN && s.split == Some(0.0) {
-                    warn(Problem::WideSatin { width });
+                let narrowest = widths.iter().copied().fold(f64::MAX, f64::min);
+                let widest = widths.iter().copied().fold(0.0, f64::max);
+                if !widths.is_empty() && narrowest > 0.0 && narrowest < NARROW_SATIN {
+                    warn(Problem::NarrowSatin { width: narrowest });
+                } else if widest > WIDEST_SATIN && s.split == Some(0.0) {
+                    warn(Problem::WideSatin { width: widest });
                 }
             }
             Stitch::Fill(_) => {

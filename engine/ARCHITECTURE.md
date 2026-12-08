@@ -39,12 +39,14 @@ of the ones below.
 |-----------|-------------------------------------------------------------------------------|
 | `geom`    | `Point`, `Transform`, `Rect`, `Path` (lines and Béziers, SVG path data in and out), polyline tools (measure, resample, offset, simplify), `Area` (polygons with holes: union, difference, intersection, offset, stroke, scanline spans) |
 | `raster`  | `Raster` (PNG and JPEG read into pixels, EXIF orientation applied), `Picture` (a picture as stitches read it), `Tone` (how dark, at the size it's sewn), `Mask` (which of it is the subject) |
-| `model`   | `Design`, `Object`, `Stitch` and each kind's settings, `Color`, `Fabric` and its presets, `Hoop`, `Lock`, `Settings`, `Image` |
-| `stitch`  | One generator per kind: `running`, `satin`, `fill`, `contour`, `blanket`, `cross`, `applique`, `photo` (`flash`, `reef`) |
-| `plan`    | `plan(&Design) -> StitchPlan`: resolves settings against the cloth, removes fill under fill, orders and joins pieces, hides travel under an object's own stitches, cuts where it can't, splits into threads and stops |
-| `formats` | `Stream` (stitch, jump, trim, color change, end, in 0.1 mm), and DST, EXP, PES, PEC, JEF and VP3 written from it and read back to it |
+| `model`   | `Design`, `Object`, `Stitch` and each kind's settings, `Color`, `Fabric` and its presets, `Hoop`, `Lock`, `Settings`, `Image`, `Lettering`, layers and groups (`arrange`) |
+| `text`    | `Fonts` (the font files an app hands over) and lettering: words set in a font as an outline, and set again when they change |
+| `stitch`  | One generator per kind: `running`, `satin`, `fill`, `contour`, `blanket`, `cross`, `applique`, `meander`, `motif`, `tartan`, `photo` (`flash`, `reef`); `columns` finds the satin columns of a filled shape |
+| `plan`    | `plan(&Design) -> StitchPlan`: resolves settings against the cloth, removes fill under fill, orders and joins pieces, hides travel under an object's own stitches, cuts where it can't, splits into threads and stops. `plan::order` betters the order objects are sewn in |
+| `formats` | `Stream` (stitch, jump, trim, color change, end, in 0.1 mm), and DST, EXP, PES, PEC, JEF, VP3 and PEN written from it and read back to it; `inf`, the thread list that goes beside an EXP |
+| `threads` | Makers' thread charts (Brother, Janome): the nearest thread to a color, by how different the eye finds them (CIEDE2000) |
 | `checks`  | `check(&Design, &StitchPlan) -> Vec<Issue>`: hoop, long stitches, short runs, density, narrow or wide satin, tiny fills |
-| `io`      | A machine file opened as a design of manual stitches; SVG pictures of a design and of a plan |
+| `io`      | A machine file opened as a design of manual stitches; an SVG drawing brought in as objects (`svg`); SVG pictures of a design and of a plan; the printable `worksheet` |
 
 ## From drawing to machine file
 
@@ -57,14 +59,16 @@ Design ──plan::plan──▶ StitchPlan ──Stream::from_plan──▶ Str
 ```
 
 1. **`Design`** holds objects in sewing order. An `Object` is a `Path`,
-   a `Stitch` (kind and settings), a thread `Color`, and a few flags
-   (`hidden`, `locked`, `trim_after`, `stop_after`).
+   a `Stitch` (kind and settings), a thread `Color`, a few flags
+   (`hidden`, `locked`, `trim_after`, `stop_after`), and optionally the
+   points its sewing is to `start` and `end` at.
 2. **`plan::sew`** turns one object into `Group`s of `Piece`s. A piece is
    a run of needle points with a count of leading underlay and a note of
    how it may be entered (`Ends`: fixed, reversible, a ring, or with
    alternative starts).
 3. **`plan::plan`** walks the objects in order. Within a group it takes
-   the nearest piece next. Between pieces it sews straight across a
+   the nearest piece next (the one nearest the object's `start` first,
+   and the one that can end nearest its `end` last). Between pieces it sews straight across a
    short gap, runs hidden travel under the object's own cover when a
    route exists (`plan::travel`, a small graph inside the object's
    area), and otherwise ends the run, which becomes a cut. A change of
@@ -81,15 +85,80 @@ Design ──plan::plan──▶ StitchPlan ──Stream::from_plan──▶ Str
 
 | Kind       | Sews                                                                                   |
 |------------|----------------------------------------------------------------------------------------|
-| `Run`      | Along the path: even stitches, corners kept, passes and bean repeats                    |
-| `Satin`    | A column across a centerline of a given width, or between two drawn rails; center, edge and zigzag underlay chosen by width; pull compensation; short stitches inside bends; long stitches split |
-| `Fill`     | Rows across an area at an angle, in sections that follow one another, staggered so needle holes don't line up; edge walk and cross-row underlay; pull compensation |
-| `Contour`  | Rings of running stitch following the outline inward                                    |
+| `Run`      | Along the path: even stitches, corners kept, passes and bean repeats; lines that touch can be joined into one length of thread |
+| `Satin`    | A column across a centerline of a given width, between two drawn rails, or along each stroke of a filled shape (below); center, edge and zigzag underlay chosen by width; pull compensation; short stitches inside bends; long stitches split |
+| `Fill`     | Rows across an area at an angle, in sections that follow one another, staggered so needle holes don't line up; edge walk and cross-row underlay; pull compensation; can fade to bare cloth across the shape |
+| `Contour`  | Rings of running stitch following the outline inward, or the one spiral they make       |
+| `Ripple`   | The same rings or spiral, open: lines a couple of millimetres apart                     |
+| `Meander`  | One wandering line that never crosses itself, as quilting is sewn                       |
+| `Motif`    | A small figure (wave, chevron, scallop, loop, steps) repeated in rows                   |
+| `Tartan`   | Stripes of several threads woven across each other: the one kind sewn in more than one thread |
 | `Blanket`  | A line with a prong at every step                                                       |
 | `Cross`    | A grid of crosses over an area                                                          |
 | `Applique` | Placement line, stop, tack-down, stop, satin cover                                      |
 | `Photo`    | A picture in one thread: Flash rows or a Reef line (below)                              |
 | `Manual`   | The needle goes down at each point of the path                                          |
+
+## Satin columns found in a shape
+
+`SatinColumn::Auto` sews a filled shape (a letter, most of all) as satin
+along each of its strokes. `stitch::columns` finds them: the outline is
+cut into short steps and its points joined into triangles inside the
+shape (`geom::delaunay`). A triangle with two sides across the shape is
+part of a stroke, one with a single side across is a stroke's end, and
+one with all three is where strokes meet (the chordal axis). Stubs, as a
+square corner makes, are taken back into their stroke; where strokes
+meet, the two that run straightest go on as one and the third butts a
+little way into them. A shape with no strokes, or one too wide for
+satin, is sewn as a fill, and the plan says so in a note.
+
+## Lettering and SVG
+
+The engine holds no fonts: an app adds font files to a `Fonts` and
+passes it in. `text::object` sets a `Lettering` (words, font, size,
+spacing, alignment) as an object whose path is the letters' outline;
+the lettering stays on the object, so `text::reset` can set it again
+when the words change.
+
+A single-line font's letters are lines, not shapes, but a font file can
+only hold outlines: each stroke is an outline that goes out along the
+line and back along itself. `Subpath::retraced` reads such an outline
+back into its line, and lettering whose every outline is one is kept as
+those lines and sewn as a running stitch (`RunStitch::joined`).
+`stitch::strokes` then joins a letter's strokes where they cross or
+touch and walks them as one length of thread, going back over a stroke
+only where there's no other way on, so a letter isn't cut between its
+stem and its bar. Strokes the font draws apart (the dot of an i) are
+still apart. Unless a stitch length is asked for, such lettering is sewn
+in stitches a tenth of the letters' size (no shorter than 1 mm, no
+longer than the cloth's running stitch), so small curves stay round.
+
+The font files Broidy offers are in `fonts/`, at the repository's root,
+each with its license; `fonts/fonts.json` lists them, and marks the
+single-line ones. Those are published as SVG fonts, the one kind that
+can hold an open stroke; `tools/linefont` writes each as a TrueType
+font, stroke by stroke out and back, from the SVG fonts kept in
+`fonts/sources/`:
+
+```text
+cargo run -p linefont -- fonts
+```
+
+`io::svg` brings an SVG drawing in through
+`usvg`, which resolves its transforms, styles and units: a filled shape
+becomes a fill, a stroke a satin of its width or (when thin) a running
+stitch. Pictures inside an SVG are left out, and the import says so.
+
+## Layers, groups and order
+
+Objects are kept in the order they're sewn. A **layer**
+(`model::arrange`) is a named stretch of that order: all of a layer is
+sewn before the layer above it, and hiding or locking a layer does so to
+what's in it. A **group** is objects picked and moved as one; it says
+nothing about when they're sewn. `plan::order` offers two better orders
+without changing how the piece looks, since an object sewn over another
+always stays after it: `fewest_threads` brings objects of one thread
+together, `shortest_travel` has each object followed by the nearest.
 
 ## Photo
 
@@ -122,17 +191,19 @@ lines are kept with it, so replanning an unchanged photo is quick.
 `cargo test` runs the unit tests that sit beside each module, and the
 example in the crate's documentation. Every format is tested by writing
 a plan and reading it back; photo stitching is tested by sewing known
-tones and measuring the thread.
+tones and measuring the thread; the color difference is checked against
+its published test data.
+
+## Other people's work
+
+`CREDITS.md`, at the repository's root, lists what the engine learned or
+took from other projects, and under what license.
 
 ## Not here yet
 
-Listed so the gaps are known, not as a promise of order:
-
-- SVG import, and lettering (fonts, text on a path)
-- Satin columns found automatically from a filled shape
-- More fills: guided, fading, motif, tartan, meander, ripple, spiral
-- Start and end points chosen by hand; reordering to shorten travel
-- Groups and layers in the design
-- Thread charts by manufacturer
-- More formats: PEN, INF, and a printable worksheet
-- Sending to a machine (Bluetooth, Wi-Fi, USB)
+- Sending to a machine (Bluetooth, Wi-Fi, USB). It needs radio and
+  network libraries the engine shouldn't carry, and machines to try it
+  on: it belongs in a crate of its own beside this one. What a Skitch is
+  sent (`Format::Pen`) is already written here.
+- Madeira's thread chart, and other makers'.
+- Text set along a path; satin leaning or in several threads.

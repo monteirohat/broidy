@@ -1,0 +1,764 @@
+//! Satin columns found in a filled shape: a letter's strokes, a stem, a
+//! ring. What's drawn is the shape's outline; what a satin needs is each
+//! stroke's two sides.
+//!
+//! How they're found: the outline is cut into short steps and the points
+//! joined into triangles inside the shape. A triangle with two sides
+//! across the shape is part of a stroke, one with a single side across is
+//! a stroke's end, and one with all three across is where strokes meet.
+//! (This is Prasad's chordal axis.) A stub of a stroke, as a square
+//! corner makes, is taken back into the stroke it sticks out of; where
+//! strokes meet, the two that run straightest through go on as one and
+//! the third butts against them. The sides across the shape, in order
+//! along a stroke, are where its stitches lie.
+
+use crate::geom::delaunay::triangles;
+use crate::geom::{Area, Point, Polygon};
+use crate::stitch::satin::Rails;
+use std::collections::HashMap;
+
+/// How far apart the outline's points are, mm: the finest stroke found
+/// is about this wide.
+const STEP: f64 = 0.35;
+/// The most points an outline is cut into: a bigger shape has them
+/// further apart.
+const MOST_POINTS: usize = 30_000;
+/// A stub is taken back into its stroke when all of it lies within this
+/// many radii of the half circle on the side it joins by.
+const STUB: f64 = 1.15;
+/// Two strokes that meet go on as one when their directions' dot
+/// product is under this (they're within about 50° of a straight line).
+const THROUGH: f64 = -0.64;
+/// Stitches across a stroke's end are this far apart until the satin
+/// places its own, and the end stops where it's narrower than
+/// [`NARROWEST`].
+const CAP_STEP: f64 = 0.5;
+const NARROWEST: f64 = 0.4;
+/// How far a stroke that butts against another runs on into it, so no
+/// cloth shows between them once the thread pulls.
+const BUTT: f64 = 0.6;
+/// Where three strokes meet and none goes through, each runs this share
+/// of the way in: together they cover the meeting place.
+const MEET: f64 = 0.45;
+/// Places that face each other across a stroke are kept this far apart
+/// along it: between them the satin matches the sides in proportion.
+const FACING_APART: f64 = 0.8;
+
+/// The columns of a shape.
+#[derive(Clone, Debug, Default)]
+pub struct Columns {
+    /// Each stroke's two sides, with the places along them that face
+    /// each other.
+    pub rails: Vec<Rails>,
+    /// The widest any of them gets, mm.
+    pub widest: f64,
+}
+
+/// Finds the satin columns of everything `area` covers.
+pub fn columns(area: &Area) -> Columns {
+    let mut found = Columns::default();
+    for polygon in &area.polygons {
+        let shape = Shape::of(polygon);
+        shape.columns(&mut found);
+    }
+    found
+}
+
+/// What a side of a triangle is.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Side {
+    /// A step of the outline.
+    Rim,
+    /// Across the shape, from one part of its outline to another.
+    Across,
+    /// Was across, to a stub that's been taken back: the outline goes
+    /// round the stub from one end of it to the other.
+    Stub,
+    /// Neither: outside the triangles, yet not a step of the outline.
+    Open,
+}
+
+type Key = (u32, u32);
+
+fn key(a: u32, b: u32) -> Key {
+    (a.min(b), a.max(b))
+}
+
+/// A shape's outline as points, and the triangles between them.
+struct Shape {
+    points: Vec<Point>,
+    /// Each point's ring, and each ring's first point and how many it has.
+    ring_of: Vec<u32>,
+    rings: Vec<(u32, u32)>,
+    tris: Vec<[u32; 3]>,
+    gone: Vec<bool>,
+    sides: HashMap<Key, Side>,
+    /// The (one or two) triangles on each side.
+    beside: HashMap<Key, [u32; 2]>,
+    /// Where strokes meet and two go on as one: the sides those two come
+    /// in by.
+    through: HashMap<u32, (Key, Key)>,
+}
+
+const NONE: u32 = u32::MAX;
+
+impl Shape {
+    fn of(polygon: &Polygon) -> Shape {
+        let around: f64 = polygon
+            .rings()
+            .map(|r| crate::geom::polyline::length(&crate::geom::polyline::closed(r)))
+            .sum();
+        let step = STEP.max(around / MOST_POINTS as f64);
+        let mut points: Vec<Point> = Vec::new();
+        let mut ring_of: Vec<u32> = Vec::new();
+        let mut rings: Vec<(u32, u32)> = Vec::new();
+        // (A hair's scatter, so no four points are on one circle and no
+        // three in one line: the triangles are then the only ones.)
+        let mut seed = 0x2545_F491_4F6C_DD1Du64;
+        let mut hair = move || {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            ((seed >> 11) as f64 / (1u64 << 53) as f64 - 0.5) * 4e-6
+        };
+        for ring in polygon.rings() {
+            let first = points.len() as u32;
+            for i in 0..ring.len() {
+                let (a, b) = (ring[i], ring[(i + 1) % ring.len()]);
+                let far = a.distance(b);
+                if far < 1e-9 {
+                    continue;
+                }
+                let parts = (far / step).ceil().max(1.0) as usize;
+                for k in 0..parts {
+                    points.push(a.lerp(b, k as f64 / parts as f64) + Point::new(hair(), hair()));
+                    ring_of.push(rings.len() as u32);
+                }
+            }
+            rings.push((first, points.len() as u32 - first));
+        }
+        let mut shape = Shape {
+            points,
+            ring_of,
+            rings,
+            tris: Vec::new(),
+            gone: Vec::new(),
+            sides: HashMap::new(),
+            beside: HashMap::new(),
+            through: HashMap::new(),
+        };
+        // The triangles inside the shape, and what each of their sides is.
+        for t in triangles(&shape.points) {
+            let middle = (shape.points[t[0]] + shape.points[t[1]] + shape.points[t[2]]) / 3.0;
+            if polygon.contains(middle) {
+                shape.tris.push([t[0] as u32, t[1] as u32, t[2] as u32]);
+            }
+        }
+        shape.gone = vec![false; shape.tris.len()];
+        for (k, t) in shape.tris.iter().enumerate() {
+            for e in 0..3 {
+                let beside = shape.beside.entry(key(t[e], t[(e + 1) % 3])).or_insert([NONE; 2]);
+                beside[usize::from(beside[0] != NONE)] = k as u32;
+            }
+        }
+        for (&side, beside) in &shape.beside {
+            let what = if shape.next_on_ring(side.0, side.1) {
+                Side::Rim
+            } else if beside[1] != NONE {
+                Side::Across
+            } else {
+                Side::Open
+            };
+            shape.sides.insert(side, what);
+        }
+        shape.take_back_stubs();
+        shape.find_throughs();
+        shape
+    }
+
+    /// Whether two points are one step of the outline apart.
+    fn next_on_ring(&self, a: u32, b: u32) -> bool {
+        let ring = self.ring_of[a as usize];
+        if ring != self.ring_of[b as usize] {
+            return false;
+        }
+        let (first, n) = self.rings[ring as usize];
+        let (i, j) = (a - first, b - first);
+        n > 2 && ((i + 1) % n == j || (j + 1) % n == i)
+    }
+
+    /// The outline from one point to another on the same ring, the
+    /// shorter way round: each point passed, and the last.
+    fn round(&self, from: u32, to: u32) -> Vec<Point> {
+        let ring = self.ring_of[from as usize];
+        if ring != self.ring_of[to as usize] || from == to {
+            return vec![self.points[to as usize]];
+        }
+        let (first, n) = self.rings[ring as usize];
+        let walk = |forward: bool| -> (Vec<Point>, f64) {
+            let (mut out, mut far) = (Vec::new(), 0.0);
+            let (mut at, mut last) = (from - first, self.points[from as usize]);
+            while at != to - first {
+                at = if forward { (at + 1) % n } else { (at + n - 1) % n };
+                let p = self.points[(first + at) as usize];
+                far += last.distance(p);
+                last = p;
+                out.push(p);
+            }
+            (out, far)
+        };
+        let (one, other) = (walk(true), walk(false));
+        if one.1 <= other.1 { one.0 } else { other.0 }
+    }
+
+    fn side(&self, a: u32, b: u32) -> Side {
+        self.sides.get(&key(a, b)).copied().unwrap_or(Side::Open)
+    }
+
+    /// A triangle's sides that go across the shape.
+    fn across(&self, t: u32) -> Vec<Key> {
+        let v = self.tris[t as usize];
+        (0..3)
+            .map(|e| key(v[e], v[(e + 1) % 3]))
+            .filter(|k| self.sides[k] == Side::Across)
+            .collect()
+    }
+
+    /// The triangle on the other side of `side` from `t`.
+    fn over(&self, side: Key, t: u32) -> u32 {
+        let [a, b] = self.beside[&side];
+        if a == t { b } else { a }
+    }
+
+    /// A triangle's corner that isn't on `side`.
+    fn apex(&self, t: u32, side: Key) -> u32 {
+        *self.tris[t as usize]
+            .iter()
+            .find(|&&v| v != side.0 && v != side.1)
+            .unwrap()
+    }
+
+    fn middle(&self, t: u32) -> Point {
+        let v = self.tris[t as usize];
+        (self.points[v[0] as usize] + self.points[v[1] as usize] + self.points[v[2] as usize]) / 3.0
+    }
+
+    fn middle_of(&self, side: Key) -> Point {
+        self.points[side.0 as usize].midpoint(self.points[side.1 as usize])
+    }
+
+    fn long(&self, side: Key) -> f64 {
+        self.points[side.0 as usize].distance(self.points[side.1 as usize])
+    }
+
+    /// Stubs taken back into the strokes they stick out of, until there
+    /// are none: a square corner's two, a serif's, a bump's.
+    fn take_back_stubs(&mut self) {
+        loop {
+            // Found first and taken back together: a square end's two
+            // corners are both stubs of the same meeting, and taking one
+            // back would hide the other.
+            let mut stubs: Vec<(Vec<u32>, Key)> = Vec::new();
+            for t in 0..self.tris.len() as u32 {
+                if self.gone[t as usize] {
+                    continue;
+                }
+                let [mut entry] = self.across(t)[..] else { continue };
+                // Along the stub from its end to where it joins.
+                let mut stub = vec![t];
+                let mut cur = self.over(entry, t);
+                let joins = loop {
+                    let ways = self.across(cur);
+                    match ways.len() {
+                        2 if stub.len() <= self.tris.len() => {
+                            stub.push(cur);
+                            let exit = if ways[0] == entry { ways[1] } else { ways[0] };
+                            cur = self.over(exit, cur);
+                            entry = exit;
+                        }
+                        3 => break true,
+                        _ => break false,
+                    }
+                };
+                if !joins {
+                    continue;
+                }
+                let (middle, reach) = (self.middle_of(entry), self.long(entry) / 2.0 * STUB);
+                let within = stub
+                    .iter()
+                    .flat_map(|&s| self.tris[s as usize])
+                    .all(|v| self.points[v as usize].distance(middle) <= reach);
+                if within {
+                    stubs.push((stub, entry));
+                }
+            }
+            if stubs.is_empty() {
+                return;
+            }
+            for (stub, entry) in stubs {
+                for s in stub {
+                    self.gone[s as usize] = true;
+                }
+                self.sides.insert(entry, Side::Stub);
+            }
+        }
+    }
+
+    /// Which way a stroke heads off from where it meets others at `t`,
+    /// leaving by `side`.
+    fn heading(&self, t: u32, side: Key) -> Point {
+        let from = self.middle(t);
+        let enough = self.long(side) * 1.5;
+        let (mut entry, mut cur, mut at) = (side, self.over(side, t), self.middle_of(side));
+        for _ in 0..200 {
+            let ways = self.across(cur);
+            if ways.len() != 2 {
+                // Its end, or another meeting: as far as it goes.
+                at = self.middle(cur);
+                break;
+            }
+            let exit = if ways[0] == entry { ways[1] } else { ways[0] };
+            at = self.middle_of(exit);
+            if at.distance(from) >= enough {
+                break;
+            }
+            cur = self.over(exit, cur);
+            entry = exit;
+        }
+        (at - from).normalized()
+    }
+
+    /// Where three strokes meet, whether two of them are one stroke going
+    /// through.
+    fn find_throughs(&mut self) {
+        for t in 0..self.tris.len() as u32 {
+            if self.gone[t as usize] {
+                continue;
+            }
+            let [a, b, c] = self.across(t)[..] else { continue };
+            let (ha, hb, hc) = (self.heading(t, a), self.heading(t, b), self.heading(t, c));
+            let pairs = [(ha.dot(hb), a, b), (ha.dot(hc), a, c), (hb.dot(hc), b, c)];
+            let straightest = pairs.iter().min_by(|x, y| x.0.total_cmp(&y.0)).unwrap();
+            if straightest.0 < THROUGH {
+                self.through.insert(t, (straightest.1, straightest.2));
+            }
+        }
+    }
+
+    /// Every stroke of the shape, as a column.
+    fn columns(&self, found: &mut Columns) {
+        let mut seen: std::collections::HashSet<Key> = std::collections::HashSet::new();
+        // From each end, from each place a stroke butts against others,
+        // and then whatever's left: strokes that go round in a ring.
+        for pass in 0..3 {
+            for t in 0..self.tris.len() as u32 {
+                if self.gone[t as usize] {
+                    continue;
+                }
+                let ways = self.across(t);
+                let starts: Vec<Key> = match (pass, ways.len()) {
+                    (0, 1) => ways,
+                    (1, 3) => match self.through.get(&t) {
+                        Some(&(a, b)) => ways.into_iter().filter(|&w| w != a && w != b).collect(),
+                        None => ways,
+                    },
+                    (2, 2) => ways,
+                    _ => continue,
+                };
+                for start in starts {
+                    if seen.contains(&start) {
+                        continue;
+                    }
+                    if let Some((rails, widest)) = self.trace(t, start, &mut seen) {
+                        found.widest = found.widest.max(widest);
+                        found.rails.push(rails);
+                    }
+                }
+            }
+        }
+    }
+
+    /// The outline from `from` to `to`, for a side of a triangle that
+    /// isn't across the shape: round a stub, or the one step.
+    fn along(&self, from: u32, to: u32) -> Vec<Point> {
+        match self.side(from, to) {
+            Side::Stub => self.round(from, to),
+            _ => vec![self.points[to as usize]],
+        }
+    }
+
+    /// The stroke leaving triangle `from` by `start`, followed to its end.
+    fn trace(&self, from: u32, start: Key, seen: &mut std::collections::HashSet<Key>) -> Option<(Rails, f64)> {
+        let mut stroke = Stroke::default();
+        let (mut a, mut b) = start;
+        // Before its first side across: an end's cap, or its run on into
+        // the strokes it butts against.
+        // (A stroke that goes round in a ring has neither: it's picked up
+        // anywhere along it.)
+        let lead = if self.across(from).len() == 2 {
+            Vec::new()
+        } else {
+            self.end(from, a, b)
+        };
+        for &(pa, pb) in lead.iter().rev() {
+            stroke.face(pa, pb, true);
+        }
+        stroke.go(&[self.points[a as usize]], &[self.points[b as usize]]);
+        stroke.face(self.points[a as usize], self.points[b as usize], true);
+        let mut entry = start;
+        let mut cur = self.over(start, from);
+        let mut closed = false;
+        let mut steps = 0;
+        let tail = loop {
+            seen.insert(entry);
+            steps += 1;
+            if cur == NONE || self.gone[cur as usize] || steps > self.tris.len() + 1 {
+                break Vec::new();
+            }
+            let ways = self.across(cur);
+            let exit = match ways.len() {
+                2 => {
+                    if ways[0] == entry {
+                        ways[1]
+                    } else {
+                        ways[0]
+                    }
+                }
+                3 => match self.through.get(&cur) {
+                    Some(&(x, y)) if x == entry => y,
+                    Some(&(x, y)) if y == entry => x,
+                    _ => break self.end(cur, a, b),
+                },
+                _ => break self.end(cur, a, b),
+            };
+            // The side it leaves by shares one corner with the side it
+            // came in by: the other corner moves on, along the outline.
+            let w = self.apex(cur, entry);
+            if exit == key(a, w) {
+                stroke.go(&[], &self.along(b, w));
+                b = w;
+            } else {
+                stroke.go(&self.along(a, w), &[]);
+                a = w;
+            }
+            stroke.face(self.points[a as usize], self.points[b as usize], false);
+            if exit == start {
+                closed = true;
+                break Vec::new();
+            }
+            entry = exit;
+            cur = self.over(exit, cur);
+        };
+        if let Some(last) = stroke.facing.last_mut() {
+            last.keep = true;
+        }
+        for &(pa, pb) in &tail {
+            stroke.go(&[pa], &[pb]);
+            stroke.face(pa, pb, true);
+        }
+        stroke.rails(closed)
+    }
+
+    /// What's past a stroke's last side across (`a` to `b`), in the
+    /// triangle `t` it ends in: pairs of facing points, outward.
+    fn end(&self, t: u32, a: u32, b: u32) -> Vec<(Point, Point)> {
+        let (pa, pb) = (self.points[a as usize], self.points[b as usize]);
+        let w = self.apex(t, key(a, b));
+        let pw = self.points[w as usize];
+        if self.across(t).len() >= 2 {
+            // Butting against other strokes: a little way in.
+            let high = crate::geom::distance_to_segment(pw, pa, pb).0;
+            let share = if self.through.contains_key(&t) {
+                (BUTT / high.max(1e-9)).min(0.9)
+            } else {
+                MEET
+            };
+            return vec![(pa.lerp(pw, share), pb.lerp(pw, share))];
+        }
+        // An end: stitches across it, parallel to its last side, out to
+        // its tip (square, round or pointed as the outline is).
+        let mut side_a = vec![pa];
+        side_a.extend(self.along(a, w));
+        let mut side_b = vec![pb];
+        side_b.extend(self.along(b, w));
+        let out = {
+            let n = (pb - pa).normalized().perp();
+            if (pw - pa).dot(n) < 0.0 { Point::ZERO - n } else { n }
+        };
+        let high = |p: Point| (p - pa).dot(out);
+        let tip = side_a.iter().chain(&side_b).map(|&p| high(p)).fold(0.0, f64::max);
+        // The first place along a side that's `d` out.
+        let reach = |side: &[Point], d: f64| -> Option<Point> {
+            side.windows(2).find_map(|s| {
+                let (h0, h1) = (high(s[0]), high(s[1]));
+                (h0 < d && h1 >= d).then(|| s[0].lerp(s[1], (d - h0) / (h1 - h0)))
+            })
+        };
+        let mut cap = Vec::new();
+        let mut d = CAP_STEP;
+        loop {
+            let last = d >= tip - 0.1;
+            let at = if last { tip - 0.1 } else { d };
+            let (Some(x), Some(y)) = (reach(&side_a, at), reach(&side_b, at)) else {
+                break;
+            };
+            if at <= 0.05 || x.distance(y) < NARROWEST {
+                break;
+            }
+            cap.push((x, y));
+            if last {
+                break;
+            }
+            d += CAP_STEP;
+        }
+        cap
+    }
+}
+
+/// A place where the two sides of a stroke face each other.
+struct Facing {
+    /// How far along each side.
+    a: f64,
+    b: f64,
+    wide: f64,
+    /// Not to be thinned out: an end's, or the first and last.
+    keep: bool,
+}
+
+/// A stroke as it's followed: its two sides so far.
+#[derive(Default)]
+struct Stroke {
+    a: Vec<Point>,
+    b: Vec<Point>,
+    long_a: f64,
+    long_b: f64,
+    facing: Vec<Facing>,
+}
+
+impl Stroke {
+    /// Each side goes on through these points.
+    fn go(&mut self, a: &[Point], b: &[Point]) {
+        for (side, long, more) in [(&mut self.a, &mut self.long_a, a), (&mut self.b, &mut self.long_b, b)] {
+            for &p in more {
+                match side.last() {
+                    Some(&last) if last.distance(p) < 1e-9 => {}
+                    Some(&last) => {
+                        *long += last.distance(p);
+                        side.push(p);
+                    }
+                    None => side.push(p),
+                }
+            }
+        }
+    }
+
+    /// The sides face each other here (at `pa` and `pb`, which they've
+    /// just reached, or as a lead not yet reached: then they go there).
+    fn face(&mut self, pa: Point, pb: Point, keep: bool) {
+        self.go(&[pa], &[pb]);
+        self.facing.push(Facing {
+            a: self.long_a,
+            b: self.long_b,
+            wide: pa.distance(pb),
+            keep,
+        });
+    }
+
+    fn rails(mut self, closed: bool) -> Option<(Rails, f64)> {
+        if self.a.len() < 2 || self.b.len() < 2 || (self.long_a + self.long_b) / 2.0 < 0.5 {
+            return None;
+        }
+        if closed {
+            // (Each side back at its start, said twice: a loop's way.)
+            let (a0, b0) = (self.a[0], self.b[0]);
+            self.a.pop();
+            self.b.pop();
+            self.a.push(a0);
+            self.b.push(b0);
+        }
+        let widest = self.facing.iter().map(|f| f.wide).fold(0.0, f64::max);
+        // The places it's narrowest across are the ones that face each
+        // other squarely: those, and not too many of them.
+        let mut sync: Vec<(f64, f64)> = Vec::new();
+        let mut last = f64::NEG_INFINITY;
+        for (k, f) in self.facing.iter().enumerate() {
+            let along = (f.a + f.b) / 2.0;
+            let narrow = |j: usize| self.facing.get(j).is_none_or(|o| f.wide <= o.wide);
+            let squarely = (k == 0 || narrow(k - 1)) && narrow(k + 1) && along - last >= FACING_APART;
+            if f.keep || squarely {
+                if sync.last().is_some_and(|&(a, b)| f.a < a || f.b < b) {
+                    continue;
+                }
+                sync.push((f.a, f.b));
+                last = along;
+            }
+        }
+        Some((
+            Rails {
+                a: self.a,
+                b: self.b,
+                closed,
+                sync,
+            },
+            widest,
+        ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::geom::{FillRule, Path, Rect, pt};
+
+    fn shape(rings: &[Vec<Point>]) -> Area {
+        Area::from_rings(rings, FillRule::NonZero)
+    }
+
+    /// How much of `area` the columns cover, and how much they cover that
+    /// isn't `area`'s, as shares of its size.
+    fn cover(area: &Area, found: &Columns) -> (f64, f64) {
+        let mut all = Area::empty();
+        for r in &found.rails {
+            all = all.union(&Area::from_rings(&r.outline(), FillRule::EvenOdd));
+        }
+        (
+            area.intersection(&all).area() / area.area(),
+            all.difference(area).area() / area.area(),
+        )
+    }
+
+    #[test]
+    fn a_bar_is_one_column_with_square_ends() {
+        let bar = Area::rect(Rect::new(pt(0.0, 0.0), pt(30.0, 4.0)));
+        let found = columns(&bar);
+        assert_eq!(found.rails.len(), 1);
+        assert!((found.widest - 4.0).abs() < 0.05, "{}", found.widest);
+        let r = &found.rails[0];
+        assert!(!r.closed);
+        assert!((r.mean_width() - 4.0).abs() < 0.1, "{}", r.mean_width());
+        assert!((r.length() - 30.0).abs() < 0.5, "{}", r.length());
+        // One side along the top and the other along the bottom, end to end.
+        let (top, bottom) = if r.a[0].y < 2.0 { (&r.a, &r.b) } else { (&r.b, &r.a) };
+        assert!(top.iter().all(|p| p.y.abs() < 0.01) && bottom.iter().all(|p| (p.y - 4.0).abs() < 0.01));
+        let (covered, spilt) = cover(&bar, &found);
+        assert!(covered > 0.985 && spilt < 0.001, "{covered} {spilt}");
+        // Places that face each other do so straight across.
+        assert!(r.sync.len() > 10);
+        assert!(r.sync.iter().all(|&(a, b)| (a - b).abs() < 0.4), "{:?}", r.sync);
+    }
+
+    #[test]
+    fn a_ring_is_a_column_that_comes_back_to_its_start() {
+        let ring = Area::from_path(&Path::circle(pt(0.0, 0.0), 10.0), FillRule::NonZero, 0.03).difference(
+            &Area::from_path(&Path::circle(pt(0.0, 0.0), 7.0), FillRule::NonZero, 0.03),
+        );
+        let found = columns(&ring);
+        assert_eq!(found.rails.len(), 1);
+        let r = &found.rails[0];
+        assert!(r.closed);
+        assert_eq!((r.a.first(), r.b.first()), (r.a.last(), r.b.last()));
+        assert!((r.mean_width() - 3.0).abs() < 0.1, "{}", r.mean_width());
+        let (covered, spilt) = cover(&ring, &found);
+        assert!(covered > 0.99 && spilt < 0.01, "{covered} {spilt}");
+    }
+
+    #[test]
+    fn a_bend_is_one_column_round_the_corner_and_a_round_end_is_followed() {
+        // An L, 3 mm wide.
+        let bend = shape(&[vec![
+            pt(0.0, 0.0),
+            pt(3.0, 0.0),
+            pt(3.0, 17.0),
+            pt(20.0, 17.0),
+            pt(20.0, 20.0),
+            pt(0.0, 20.0),
+        ]]);
+        let found = columns(&bend);
+        assert_eq!(found.rails.len(), 1, "one stroke, not two with a stub in the corner");
+        let (covered, spilt) = cover(&bend, &found);
+        assert!(covered > 0.98 && spilt < 0.002, "{covered} {spilt}");
+        // A pill: its round ends are sewn out to where they're too narrow.
+        let pill = Area::stroke(&[(vec![pt(0.0, 0.0), pt(20.0, 0.0)], false)], 4.0);
+        let found = columns(&pill);
+        assert_eq!(found.rails.len(), 1);
+        let (covered, spilt) = cover(&pill, &found);
+        assert!(covered > 0.97 && spilt < 0.002, "{covered} {spilt}");
+        let far = found.rails[0]
+            .a
+            .iter()
+            .chain(&found.rails[0].b)
+            .map(|p| p.x)
+            .fold(f64::MIN, f64::max);
+        assert!(far > 21.5, "{far}");
+    }
+
+    #[test]
+    fn where_strokes_meet_the_straight_one_goes_through_and_the_other_butts() {
+        // A T: a bar across the top, a stem down from its middle.
+        let t = shape(&[vec![
+            pt(0.0, 0.0),
+            pt(24.0, 0.0),
+            pt(24.0, 3.0),
+            pt(13.5, 3.0),
+            pt(13.5, 25.0),
+            pt(10.5, 25.0),
+            pt(10.5, 3.0),
+            pt(0.0, 3.0),
+        ]]);
+        let found = columns(&t);
+        assert_eq!(found.rails.len(), 2);
+        let lowest = |r: &Rails| r.a.iter().chain(&r.b).map(|p| p.y).fold(f64::MIN, f64::max);
+        let (bar, stem) = if lowest(&found.rails[0]) < lowest(&found.rails[1]) {
+            (&found.rails[0], &found.rails[1])
+        } else {
+            (&found.rails[1], &found.rails[0])
+        };
+        assert!(
+            (bar.length() - 24.0).abs() < 0.6,
+            "the bar whole, through the meeting: {}",
+            bar.length()
+        );
+        // The stem runs on a little into the bar.
+        let top = stem.a.iter().chain(&stem.b).map(|p| p.y).fold(f64::MAX, f64::min);
+        assert!((2.2..2.9).contains(&top), "{top}");
+        let (covered, spilt) = cover(&t, &found);
+        assert!(covered > 0.98 && spilt < 0.002, "{covered} {spilt}");
+        // A Y: three strokes, none straight through, each a column.
+        let arm = |turn: f64| (vec![Point::ZERO, Point::from_angle(turn) * 15.0], false);
+        let third = std::f64::consts::TAU / 3.0;
+        let y = Area::stroke(&[arm(0.3), arm(0.3 + third), arm(0.3 + 2.0 * third)], 3.0);
+        let found = columns(&y);
+        assert_eq!(found.rails.len(), 3);
+        let (covered, spilt) = cover(&y, &found);
+        assert!(covered > 0.97 && spilt < 0.002, "{covered} {spilt}");
+    }
+
+    #[test]
+    fn letters_come_apart_into_their_strokes() {
+        use crate::model::Lettering;
+        let fonts = crate::text::testing::fonts();
+        for (word, strokes) in [("I", 1..=3), ("O", 1..=1), ("L", 1..=3), ("H", 3..=7)] {
+            let outline = crate::text::outline(&Lettering::new(word, "Graduate", 20.0), &fonts).unwrap();
+            let area = Area::from_path(&outline, FillRule::NonZero, 0.03);
+            let found = columns(&area);
+            assert!(
+                strokes.contains(&found.rails.len()),
+                "{word}: {} columns",
+                found.rails.len()
+            );
+            let (covered, spilt) = cover(&area, &found);
+            assert!(covered > 0.95 && spilt < 0.01, "{word}: {covered} {spilt}");
+            assert!(found.widest < 5.0, "{word}: {}", found.widest);
+        }
+    }
+
+    #[test]
+    fn nothing_and_next_to_nothing_have_no_columns() {
+        assert!(columns(&Area::empty()).rails.is_empty());
+        assert!(
+            columns(&Area::rect(Rect::new(pt(0.0, 0.0), pt(0.2, 0.2))))
+                .rails
+                .is_empty()
+        );
+    }
+}

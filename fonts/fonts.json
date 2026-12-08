@@ -1,0 +1,179 @@
+{
+  "fonts": [
+    {
+      "family": "Bebas Neue",
+      "file": "bebas-neue.ttf",
+      "license": "OFL-1.1",
+      "licenseFile": "licenses/bebas-neue.txt",
+      "copyright": "Copyright © 2010 by Dharma Type.",
+      "source": "Google Fonts (github.com/google/fonts)",
+      "sha256": "08e4623805102d819f58601e46e345648846075e363b2ceb23313c2d1c83ec73"
+    },
+    {
+      "family": "Cookie",
+      "file": "cookie.ttf",
+      "license": "OFL-1.1",
+      "licenseFile": "licenses/cookie.txt",
+      "copyright": "Copyright (c) 2011 by Ania Kruk (hello@aniakruk.com), with Reserved Font Name \"Cookie\".",
+      "source": "Google Fonts (github.com/google/fonts)",
+      "sha256": "9daf3cc9e5efe1b65094cdf1f14729ef6f07a70c27ee0679bf7f544a828b080e"
+    },
+    {
+      "family": "Dancing Script",
+      "file": "dancing-script.ttf",
+      "license": "OFL-1.1",
+      "licenseFile": "licenses/dancing-script.txt",
+      "copyright": "Copyright 2016 The Dancing Script Project Authors (https://github.com/googlefonts/DancingScript), with Reserved Font Name 'Dancing Script'.",
+      "source": "Google Fonts (github.com/google/fonts)",
+      "sha256": "21808625578fe8d8cd10cb684be546dca077b27cd03a53a2f1ec11dc743c924c"
+    },
+    {
+      "family": "Fredoka",
+      "file": "fredoka.ttf",
+      "license": "OFL-1.1",
+      "licenseFile": "licenses/fredoka.txt",
+      "copyright": "Copyright 2016 The Fredoka Project Authors (https://github.com/hafontia/Fredoka-One)",
+      "source": "Google Fonts (github.com/google/fonts)",
+      "sha256": "2ba02e68b152868aef9ba28e24b3648c7d457fe6f25c761f2c2c53fb61a73fc8"
+    },
+    {
+      "family": "Graduate",
+      "file": "graduate.ttf",
+      "license": "OFL-1.1",
+      "licenseFile": "licenses/graduate.txt",
+      "copyright": "Copyright 2012 The Graduate Project Authors (https://github.com/etunni/graduate) with Reserved Font Name \"Graduate\"",
+      "source": "Google Fonts (github.com/google/fonts)",
+      "sha256": "971222b309851d86f2513f89b510dc52d52ef7798b5f43af2c6f58d43df568e5"
+    },
+    {
+      "family": "Oswald",
+      "file": "oswald.ttf",
+      "license": "OFL-1.1",
+      "licenseFile": "licenses/oswald.txt",
+      "copyright": "Copyright 2016 The Oswald Project Authors (https://github.com/googlefonts/OswaldFont)",
+      "source": "Google Fonts (github.com/google/fonts)",
+      "sha256": "5b38c246e255a12f5712d640d56bcced0472466fc68983d2d0410ec0457c2817"
+    },
+    {
+      "family": "Righteous",
+      "file": "righteous.ttf",
+      "license": "OFL-1.1",
+      "licenseFile": "licenses/righteous.txt",
+      "copyright": "Copyright (c) 2011 by Brian J. Bonislawsky DBA Astigmatic (AOETI) (astigma@astigmatic.com), with Reserved Font Names \"Righteous\"",
+      "source": "Google Fonts (github.com/google/fonts)",
+      "sha256": "2ffb3fe5c27d7e6571210b800448c4e234e651b46c6b4426c1bb567e5341348a"
+    },
+    {
+      "family": "Sacramento",
+      "file": "sacramento.ttf",
+      "license": "OFL-1.1",
+      "licenseFile": "licenses/sacramento.txt",
+      "copyright": "Copyright (c) 2012, Brian J. Bonislawsky DBA Astigmatic (AOETI) (astigma@astigmatic.com), with Reserved Font Names 'Sacramento'",
+      "source": "Google Fonts (github.com/google/fonts)",
+      "sha256": "9341fda10adbfeb7efc94302b34507a3e227d7e7f5c432df3f5ac8753ff73d24"
+    },
+    {
+      "family": "Satisfy",
+      "file": "satisfy.ttf",
+      "license": "Apache-2.0",
+      "licenseFile": "licenses/satisfy.txt",
+      "copyright": "Copyright (c) 2011 by Font Diner, Inc. All rights reserved.",
+      "source": "Google Fonts (github.com/google/fonts)",
+      "sha256": "55bb141a0a23a32278d5fa7fd2e853824faa173b94774660ebeddb106be07c80"
+    },
+    {
+      "family": "Staatliches",
+      "file": "staatliches.ttf",
+      "license": "OFL-1.1",
+      "licenseFile": "licenses/staatliches.txt",
+      "copyright": "Copyright 2018 The Staatliches Authors (https://github.com/googlefonts/staatliches)",
+      "source": "Google Fonts (github.com/google/fonts)",
+      "sha256": "8395212aa4c6c3534bd39a745d956305ff080c3f3ed73ba61e4fbaae951e55cc"
+    },
+    {
+      "family": "Yellowtail",
+      "file": "yellowtail.ttf",
+      "license": "Apache-2.0",
+      "licenseFile": "licenses/yellowtail.txt",
+      "copyright": "Copyright (c) 2011 by Brian J. Bonislawsky DBA Astigmatic (AOETI). All rights reserved. Available under the Apache 2.0 licence. http://www.apache.org/licenses/LICENSE-2.0.html",
+      "source": "Google Fonts (github.com/google/fonts)",
+      "sha256": "3e06841b13000975f3cc38aa84e326e601a4378a4c52d50b5e9fee3598c5d236"
+    },
+    {
+      "family": "Hershey Sans",
+      "file": "hershey-sans.ttf",
+      "license": "Hershey",
+      "licenseFile": "licenses/hershey.txt",
+      "copyright": "The Hershey Fonts were originally created by Dr. A. V. Hershey while working at the U. S. National Bureau of Standards. The format of the Font data in this distribution was originally created by James Hurt, Cognition, Inc., 900 Technology Park Drive, Billerica, MA 01821 (mit-eddie!ci-dandelion!hurt).",
+      "source": "Inkscape (gitlab.com/inkscape/extensions), svg_fonts/HersheySans1.svg",
+      "singleLine": true,
+      "from": "sources/HersheySans1.svg",
+      "licenseNote": "The Hershey Fonts may be used by anyone for any purpose, commercial or otherwise, provided the acknowledgements in the license that comes with this font are distributed with it.",
+      "sha256": "38f9ffe2b44c4d5f5ab6106f03c10cbb94a767d79cee46e7d8d5387ab4813750"
+    },
+    {
+      "family": "Hershey Script",
+      "file": "hershey-script.ttf",
+      "license": "Hershey",
+      "licenseFile": "licenses/hershey.txt",
+      "copyright": "The Hershey Fonts were originally created by Dr. A. V. Hershey while working at the U. S. National Bureau of Standards. The format of the Font data in this distribution was originally created by James Hurt, Cognition, Inc., 900 Technology Park Drive, Billerica, MA 01821 (mit-eddie!ci-dandelion!hurt).",
+      "source": "Inkscape (gitlab.com/inkscape/extensions), svg_fonts/HersheyScript1.svg",
+      "singleLine": true,
+      "from": "sources/HersheyScript1.svg",
+      "licenseNote": "The Hershey Fonts may be used by anyone for any purpose, commercial or otherwise, provided the acknowledgements in the license that comes with this font are distributed with it.",
+      "sha256": "5bbd9c6dbdb6426fc79e10fe7db0ea418a7ff8279953a367312cd0da253606fe"
+    },
+    {
+      "family": "EMS Allure",
+      "file": "ems-allure.ttf",
+      "license": "OFL-1.1",
+      "licenseFile": "licenses/ems.txt",
+      "copyright": "Created by Sheldon B. Michaels; SVG font by Windell H. Oskay. A derivative of Allura, by Rob Leuschke, TypeSETit.",
+      "source": "Inkscape (gitlab.com/inkscape/extensions), svg_fonts/EMSAllure.svg",
+      "singleLine": true,
+      "from": "sources/EMSAllure.svg",
+      "licenseNote": "This Font Software is licensed under the SIL Open Font License, Version 1.1. This license is available with a FAQ at: https://openfontlicense.org",
+      "licenseUrl": "https://openfontlicense.org",
+      "sha256": "c2f76119c7e34ba4f3ca40e7d025f700efd0806c46e661e9ef4b4bcbb41e07ab"
+    },
+    {
+      "family": "EMS Readability",
+      "file": "ems-readability.ttf",
+      "license": "OFL-1.1",
+      "licenseFile": "licenses/ems.txt",
+      "copyright": "Created by Sheldon B. Michaels; SVG font by Windell H. Oskay. A derivative of Source Sans Pro Light, by Paul D. Hunt, Adobe.",
+      "source": "Inkscape (gitlab.com/inkscape/extensions), svg_fonts/EMSReadability.svg",
+      "singleLine": true,
+      "from": "sources/EMSReadability.svg",
+      "licenseNote": "This Font Software is licensed under the SIL Open Font License, Version 1.1. This license is available with a FAQ at: https://openfontlicense.org",
+      "licenseUrl": "https://openfontlicense.org",
+      "sha256": "24eb60fa80f1792cadd1f1abb89019760c0eb27c4be3dac999f5790b6aef5466"
+    },
+    {
+      "family": "EMS Tech",
+      "file": "ems-tech.ttf",
+      "license": "OFL-1.1",
+      "licenseFile": "licenses/ems.txt",
+      "copyright": "Created by Sheldon B. Michaels; SVG font by Windell H. Oskay. A derivative of Architects Daughter, by Kimberly Geswein, Kimberly Geswein Fonts.",
+      "source": "Inkscape (gitlab.com/inkscape/extensions), svg_fonts/EMSTech.svg",
+      "singleLine": true,
+      "from": "sources/EMSTech.svg",
+      "licenseNote": "This Font Software is licensed under the SIL Open Font License, Version 1.1. This license is available with a FAQ at: https://openfontlicense.org",
+      "licenseUrl": "https://openfontlicense.org",
+      "sha256": "f949107ec9556f7eb7c69bcb0bf8b526b2e9ea1186d2444771ea1a2ec9673adc"
+    },
+    {
+      "family": "Relief SingleLine",
+      "file": "relief-singleline.ttf",
+      "license": "OFL-1.1",
+      "licenseFile": "licenses/relief-singleline.txt",
+      "copyright": "Copyright 2022 The Relief SingleLine Project Authors (https://github.com/isdat-type/Relief-SingleLine)",
+      "source": "github.com/isdat-type/Relief-SingleLine, fonts/open_svg/ReliefSingleLineSVG-Regular.svg",
+      "singleLine": true,
+      "from": "sources/ReliefSingleLineSVG-Regular.svg",
+      "licenseNote": "This Font Software is licensed under the SIL Open Font License, Version 1.1. This license is available with a FAQ at: https://openfontlicense.org",
+      "licenseUrl": "https://openfontlicense.org",
+      "sha256": "b7267b60d093d84e297384d40c99ec1fd64666a58d317c97497ed8cb559cf0ef"
+    }
+  ]
+}

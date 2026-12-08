@@ -25,6 +25,10 @@ pub struct FillParams {
     pub inset: f64,
     /// After how many rows the needle points line up again.
     pub stagger: u32,
+    /// The rows open up across the area: 0 not at all, 1 until there's
+    /// bare cloth at the far side (the side the angle turns the rows'
+    /// last to). Negative: from the other side.
+    pub fade: f64,
 }
 
 impl Default for FillParams {
@@ -36,6 +40,7 @@ impl Default for FillParams {
             pull: 0.0,
             inset: 0.0,
             stagger: 4,
+            fade: 0.0,
         }
     }
 }
@@ -46,6 +51,9 @@ const SLIVER: f64 = 0.3;
 /// How many rows an area may be cut into before it's refused: a guard
 /// against a spacing of nearly nothing over a large area.
 const MAX_ROWS: f64 = 200_000.0;
+/// Where a fading fill's rows have opened to this many times their
+/// spacing, the rest is bare cloth.
+const BAREST: f64 = 8.0;
 
 /// One row's stretch inside the area.
 #[derive(Clone, Copy, Debug)]
@@ -81,26 +89,50 @@ pub fn fill(area: &Area, p: &FillParams) -> Vec<Vec<Point>> {
     if bounds.is_empty() || bounds.height() / p.spacing > MAX_ROWS {
         return Vec::new();
     }
-    let sections = sections(&level, bounds, p);
+    let ys = row_ys(bounds, p);
+    let sections = sections(&level, &ys, p);
     sections
         .iter()
-        .map(|s| sew(s, bounds, p).into_iter().map(|q| back.apply(q)).collect())
+        .map(|s| sew(s, bounds, &ys, p).into_iter().map(|q| back.apply(q)).collect())
         .collect()
 }
 
-/// The height of row `k`: rows are counted from the area's own top, so
-/// an area that's moved is sewn the same.
-fn row_y(bounds: Rect, k: usize, spacing: f64) -> f64 {
-    bounds.min.y + (k as f64 + 0.5) * spacing
+/// The height of each row, top to bottom: rows are counted from the
+/// area's own top, so an area that's moved is sewn the same.
+fn row_ys(bounds: Rect, p: &FillParams) -> Vec<f64> {
+    let high = bounds.height();
+    let fade = p.fade.clamp(-1.0, 1.0);
+    if fade == 0.0 {
+        let rows = (high / p.spacing).ceil() as usize;
+        return (0..rows).map(|k| bounds.min.y + (k as f64 + 0.5) * p.spacing).collect();
+    }
+    // From the close side, each gap wider than the last.
+    let mut ys = Vec::new();
+    let mut down = p.spacing / 2.0;
+    while down < high {
+        ys.push(if fade > 0.0 {
+            bounds.min.y + down
+        } else {
+            bounds.max.y - down
+        });
+        let gap = p.spacing / (1.0 - fade.abs() * down / high).max(1e-6);
+        if gap > p.spacing * BAREST {
+            break;
+        }
+        down += gap;
+    }
+    if fade < 0.0 {
+        ys.reverse();
+    }
+    ys
 }
 
-fn sections(level: &Area, bounds: Rect, p: &FillParams) -> Vec<Section> {
-    let rows = (bounds.height() / p.spacing).ceil() as usize;
+fn sections(level: &Area, ys: &[f64], p: &FillParams) -> Vec<Section> {
     let mut done: Vec<Section> = Vec::new();
     // Sections whose last row is the one just above.
     let mut open: Vec<Section> = Vec::new();
-    for k in 0..rows {
-        let spans = spans(level, row_y(bounds, k, p.spacing), p.pull);
+    for (k, &y) in ys.iter().enumerate() {
+        let spans = spans(level, y, p.pull);
         let last = |s: &Section| s.rows[s.rows.len() - 1].1;
         let overlap = |a: &Span, b: &Span| a.x0 < b.x1 && b.x0 < a.x1;
         // A span carries a section on only where the two are each
@@ -166,14 +198,14 @@ fn spans(level: &Area, y: f64, pull: f64) -> Vec<Span> {
 
 /// A section's needle points, in the level frame: back and forth, row
 /// after row.
-fn sew(section: &Section, bounds: Rect, p: &FillParams) -> Vec<Point> {
+fn sew(section: &Section, bounds: Rect, ys: &[f64], p: &FillParams) -> Vec<Point> {
     let stagger = p.stagger.max(1) as usize;
     // A needle point this close to a row's end would make a stitch too
     // short to lie flat: the row's end takes its place.
     let margin = p.length / 4.0;
     let mut out: Vec<Point> = Vec::new();
     for (i, &(k, span)) in section.rows.iter().enumerate() {
-        let y = row_y(bounds, k, p.spacing);
+        let y = ys[k];
         let forward = i % 2 == 0;
         let (from, to) = if forward {
             (span.sew0, span.sew1)
@@ -269,6 +301,39 @@ mod tests {
         let row = |y: f64| -> Vec<f64> { pts.iter().filter(|q| (q.y - y).abs() < 1e-9).map(|q| q.x).collect() };
         assert!(row(0.25).first() < row(0.25).last());
         assert!(row(0.75).first() > row(0.75).last());
+    }
+
+    #[test]
+    fn a_fading_fill_opens_up_to_bare_cloth() {
+        let p = FillParams {
+            spacing: 0.4,
+            fade: 1.0,
+            ..FillParams::default()
+        };
+        let rows = |p: &FillParams| -> Vec<f64> {
+            let mut ys: Vec<f64> = fill(&rect(20.0, 30.0), p).iter().flatten().map(|q| q.y).collect();
+            ys.sort_by(f64::total_cmp);
+            ys.dedup_by(|a, b| (*a - *b).abs() < 1e-9);
+            ys
+        };
+        let ys = rows(&p);
+        // Close at the top, each gap wider than the one before, and the
+        // last of the cloth left bare.
+        assert!((ys[0] - 0.2).abs() < 1e-9 && (ys[1] - ys[0] - 0.4).abs() < 0.01);
+        assert!(ys.windows(3).all(|w| w[2] - w[1] > w[1] - w[0]));
+        let last = ys[ys.len() - 1];
+        assert!(last > 24.0 && last < 29.0, "{last}");
+        assert!(ys.len() < 75 / 2 + 10, "{}", ys.len());
+        // From the other side it's the same rows, the other way up.
+        let other = rows(&FillParams {
+            fade: -1.0,
+            ..p.clone()
+        });
+        assert_eq!(other.len(), ys.len());
+        assert!((other[other.len() - 1] - (30.0 - ys[0])).abs() < 1e-9);
+        // Half a fade never gets to bare cloth.
+        let half = rows(&FillParams { fade: 0.5, ..p.clone() });
+        assert!(half[half.len() - 1] > 29.0 && half.len() > ys.len());
     }
 
     #[test]

@@ -4,17 +4,22 @@
 //! Nothing here makes stitches. That's [`crate::plan`], which reads a
 //! [`Design`] and never changes it.
 
+pub mod arrange;
 mod color;
 mod design;
 mod fabric;
 mod image;
+mod lettering;
 mod stitch;
 
+pub use arrange::{GroupId, Layer, LayerId, ObjectGroup};
 pub use color::Color;
 pub use design::{Design, DesignError, FILE_VERSION, Hoop, Lock, LockStyle, Object, ObjectId, Settings};
 pub use fabric::{Fabric, FabricPreset};
 pub use image::{Image, ImageId};
+pub use lettering::{Align, Lettering};
 pub use stitch::{
-    AppliqueStitch, BlanketStitch, ContourStitch, CrossStitch, FillStitch, FillUnderlay, FlashRows, PhotoStitch,
-    PhotoStyle, ReefLine, RunStitch, SatinColumn, SatinStitch, SatinStyle, SatinUnderlay, Stitch, defaults,
+    AppliqueStitch, BlanketStitch, ContourStitch, CrossStitch, FillStitch, FillUnderlay, FlashRows, MeanderStitch,
+    Motif, MotifStitch, PhotoStitch, PhotoStyle, ReefLine, RippleStitch, RunStitch, SatinColumn, SatinStitch,
+    SatinStyle, SatinUnderlay, Stitch, Stripe, TartanStitch, defaults,
 };

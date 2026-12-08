@@ -1,9 +1,11 @@
 //! A design: the objects drawn on the cloth, in the order they're sewn,
 //! with the hoop and the cloth they're for.
 
+use super::arrange::{GroupId, Layer, LayerId, ObjectGroup};
 use super::color::Color;
 use super::fabric::Fabric;
 use super::image::{Image, ImageId};
+use super::lettering::Lettering;
 use super::stitch::{PhotoStitch, Stitch};
 use crate::geom::{Area, FLATTEN_TOLERANCE, FillRule, Path, Point, Rect, Transform};
 use crate::raster::RasterError;
@@ -47,6 +49,24 @@ pub struct Object {
     /// or foam).
     #[serde(default, skip_serializing_if = "is_false")]
     pub stop_after: bool,
+    /// Where the thread comes in: sewing starts at the place nearest
+    /// this point that the object can be started from. None: nearest
+    /// where the needle already is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start: Option<crate::geom::Point>,
+    /// Where the thread leaves: sewing ends as near this point as the
+    /// object can be ended, so what's sewn next is close by.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub end: Option<crate::geom::Point>,
+    /// The words the outline was set from, when it's lettering.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lettering: Option<Lettering>,
+    /// The layer it's in (see [`Design::set_layer`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub layer: Option<LayerId>,
+    /// The group it's part of (see [`Design::group`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<GroupId>,
 }
 
 impl Object {
@@ -63,6 +83,11 @@ impl Object {
             locked: false,
             trim_after: false,
             stop_after: false,
+            start: None,
+            end: None,
+            lettering: None,
+            layer: None,
+            group: None,
         }
     }
 
@@ -93,6 +118,11 @@ impl Object {
         if let Stitch::Satin(satin) = &mut self.stitch {
             satin.width *= t.mean_scale();
         }
+        if let Some(lettering) = &mut self.lettering {
+            lettering.placement = lettering.placement.then(t);
+        }
+        self.start = self.start.map(|p| t.apply(p));
+        self.end = self.end.map(|p| t.apply(p));
     }
 }
 
@@ -231,6 +261,11 @@ pub struct Design {
     /// The objects, in the order they're sewn: the last is on top.
     #[serde(default)]
     pub objects: Vec<Object>,
+    /// The layers, bottom up (see [`crate::model::arrange`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub layers: Vec<Layer>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub groups: Vec<ObjectGroup>,
     /// The pictures its photos are sewn from.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub images: Vec<Image>,
@@ -274,19 +309,34 @@ impl Design {
             fabric: Fabric::default(),
             settings: Settings::default(),
             objects: Vec::new(),
+            layers: Vec::new(),
+            groups: Vec::new(),
             images: Vec::new(),
             next_id: 1,
         }
     }
 
-    /// Adds an object, to be sewn last, and gives it its id.
-    pub fn add(&mut self, mut object: Object) -> ObjectId {
+    /// An id nothing in the design has: objects, layers and groups
+    /// are numbered from the one count.
+    pub(super) fn fresh_id(&mut self) -> u64 {
         // A file edited by hand may hold ids past the counter.
-        let taken = self.objects.iter().map(|o| o.id.0).max().unwrap_or(0);
-        let id = ObjectId(self.next_id.max(taken + 1).max(1));
-        self.next_id = id.0 + 1;
+        let taken = (self.objects.iter().map(|o| o.id.0))
+            .chain(self.layers.iter().map(|l| l.id.0))
+            .chain(self.groups.iter().map(|g| g.id.0))
+            .max()
+            .unwrap_or(0);
+        let id = self.next_id.max(taken + 1).max(1);
+        self.next_id = id + 1;
+        id
+    }
+
+    /// Adds an object, to be sewn last (the last of its layer, if it's
+    /// in one), and gives it its id.
+    pub fn add(&mut self, mut object: Object) -> ObjectId {
+        let id = ObjectId(self.fresh_id());
         object.id = id;
         self.objects.push(object);
+        self.arrange();
         id
     }
 
@@ -303,7 +353,11 @@ impl Design {
     }
 
     pub fn remove(&mut self, id: ObjectId) -> Option<Object> {
-        self.index_of(id).map(|i| self.objects.remove(i))
+        let gone = self.index_of(id).map(|i| self.objects.remove(i));
+        if gone.as_ref().is_some_and(|o| o.group.is_some()) {
+            self.prune_groups();
+        }
+        gone
     }
 
     /// A copy of an object, moved by `offset` and sewn last.
@@ -318,11 +372,32 @@ impl Design {
         let Some(from) = self.index_of(id) else { return false };
         let object = self.objects.remove(from);
         self.objects.insert(to.min(self.objects.len()), object);
+        // (Within its layer: it can't be put among another's.)
+        self.arrange();
         true
     }
 
     /// Keeps a picture (a PNG or JPEG file's bytes) in the design, for
     /// photos to be sewn from. A file it already has is the same picture.
+    /// Puts the objects in the order `ids` gives. Refused, and nothing
+    /// changed, unless `ids` is every object's id exactly once.
+    pub fn set_order(&mut self, ids: &[ObjectId]) -> bool {
+        let mut places: Vec<Option<usize>> = ids.iter().map(|&id| self.index_of(id)).collect();
+        places.sort();
+        if ids.len() != self.objects.len() || places.iter().enumerate().any(|(i, p)| *p != Some(i)) {
+            return false;
+        }
+        let mut old: Vec<Option<Object>> = std::mem::take(&mut self.objects).into_iter().map(Some).collect();
+        let place =
+            |id: ObjectId, old: &[Option<Object>]| old.iter().position(|o| o.as_ref().is_some_and(|o| o.id == id));
+        for &id in ids {
+            let at = place(id, &old).expect("checked above");
+            self.objects.push(old[at].take().expect("checked above"));
+        }
+        self.arrange();
+        true
+    }
+
     pub fn add_image(&mut self, name: impl Into<String>, file: Vec<u8>) -> ImageId {
         self.keep_image(Image::new(name, file))
     }
@@ -368,18 +443,22 @@ impl Design {
 
     /// The box round everything that's sewn.
     pub fn bounds(&self) -> Rect {
-        self.objects
-            .iter()
-            .filter(|o| !o.hidden)
-            .fold(Rect::EMPTY, |r, o| r.union(o.bounds()))
+        self.sewn().fold(Rect::EMPTY, |r, o| r.union(o.bounds()))
     }
 
     /// The threads the design uses, in the order they're first sewn.
     pub fn threads(&self) -> Vec<Color> {
         let mut out: Vec<Color> = Vec::new();
-        for o in self.objects.iter().filter(|o| !o.hidden) {
-            if !out.contains(&o.thread) {
-                out.push(o.thread);
+        for o in self.sewn() {
+            // (A tartan's threads are its stripes'.)
+            let own = match &o.stitch {
+                Stitch::Tartan(t) => t.threads(),
+                _ => vec![o.thread],
+            };
+            for thread in own {
+                if !out.contains(&thread) {
+                    out.push(thread);
+                }
             }
         }
         out
@@ -425,6 +504,10 @@ impl Design {
             }
         }
         design.next_id = next;
+        // Nor may an object sit among another layer's, or name a group
+        // there isn't.
+        design.arrange();
+        design.prune_groups();
         Ok(design)
     }
 }

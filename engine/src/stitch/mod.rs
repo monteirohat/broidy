@@ -7,14 +7,20 @@
 
 pub mod applique;
 pub mod blanket;
+pub mod columns;
 pub mod contour;
 pub mod cross;
 pub mod fill;
+pub mod meander;
+pub mod motif;
 pub mod photo;
 pub mod running;
 pub mod satin;
+pub mod strokes;
+pub mod tartan;
 
-use crate::geom::Point;
+use crate::geom::{Area, Point};
+use crate::model::Color;
 
 /// What a stretch of stitches is for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -87,6 +93,12 @@ pub struct Group {
     pub pieces: Vec<Piece>,
     /// The machine pauses before this group (an appliqué's steps).
     pub stop_before: bool,
+    /// Sewn in this thread and not the object's own (a tartan's
+    /// stripes).
+    pub thread: Option<Color>,
+    /// The cloth this group's own stitches cover, when that's less than
+    /// the object's: thread carried between its pieces keeps to it.
+    pub ground: Option<Area>,
 }
 
 impl Group {
@@ -94,6 +106,8 @@ impl Group {
         Group {
             pieces,
             stop_before: false,
+            thread: None,
+            ground: None,
         }
     }
 }

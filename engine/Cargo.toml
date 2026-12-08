@@ -18,3 +18,5 @@ i_overlay = { version = "9", default-features = false }
 # Reading the pictures a photo is sewn from.
 png = "0.18"
 zune-jpeg = "0.5"
+# Reading SVG drawings, and laying out text in a font.
+usvg = { version = "0.50", default-features = false, features = ["text"] }

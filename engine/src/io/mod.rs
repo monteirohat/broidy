@@ -1,6 +1,12 @@
 //! Getting designs in and out of the engine other than as its own file:
-//! a machine file opened as a design, and SVG pictures of a design and
-//! of its stitches.
+//! a machine file opened as a design, an SVG drawing brought in as
+//! objects ([`svg`]), and SVG pictures of a design and of its stitches.
+
+pub mod svg;
+pub mod worksheet;
+
+pub use svg::{Imported, Place, SvgError, SvgOptions, design_from_svg, import_svg};
+pub use worksheet::{Worksheet, worksheet};
 
 use crate::formats::{self, Format, ReadError};
 use crate::geom::{Path, Point, Rect};
@@ -87,8 +93,13 @@ fn escape(text: &str) -> String {
 /// A picture of a plan's stitches: each run a line in its thread's
 /// color, thread-thin, on a page the size of the hoop.
 pub fn plan_to_svg(plan: &StitchPlan, hoop: Hoop) -> String {
+    plan_picture(plan, hoop.rect())
+}
+
+/// [`plan_to_svg`], of the part of the cloth `view` takes in.
+fn plan_picture(plan: &StitchPlan, view: Rect) -> String {
     let mut out = String::new();
-    svg_open(&mut out, hoop.rect());
+    svg_open(&mut out, view);
     for block in &plan.blocks {
         let _ = writeln!(
             out,
@@ -118,7 +129,7 @@ pub fn design_to_svg(design: &Design) -> String {
     if !design.name.is_empty() {
         let _ = writeln!(out, "<title>{}</title>", escape(&design.name));
     }
-    for object in design.objects.iter().filter(|o| !o.hidden) {
+    for object in design.sewn() {
         let color: Color = object.thread;
         let paint = match &object.stitch {
             Stitch::Satin(s) if !object.stitch.covers_area() => {
