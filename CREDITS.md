@@ -73,6 +73,14 @@ was taken or learned from it, and under what license.
 >
 > 3. This notice may not be removed or altered from any source distribution.
 
+### Madeira's shade card
+
+- The thread chart of Madeira Polyneon: each thread's number and color
+  (`engine/src/threads/madeira_data.rs`), read by
+  `tools/madeira-chart.swift` from the shade card Madeira publishes
+  ("Shade Card No. 86, Digital Version",
+  <https://www.madeira.com/fileadmin/user_upload/Downloads/Shade_Cards/MADEIRA_POLYNEON.pdf>).
+
 The colors of a chart are approximations for the screen of its maker's
 threads, for matching a design to them; the makers' names are theirs.
 

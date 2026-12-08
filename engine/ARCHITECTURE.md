@@ -50,7 +50,7 @@ of the ones below.
 | `stitch`  | One generator per kind: `running`, `satin`, `fill`, `contour`, `blanket`, `cross`, `applique`, `meander`, `motif`, `tartan`, `sashiko`, `border`, `photo` (`flash`, `reef`); `columns` finds the satin columns of a filled shape |
 | `plan`    | `plan(&Design) -> StitchPlan`: resolves settings against the cloth, removes fill under fill, orders and joins pieces, hides travel under an object's own stitches, cuts where it can't, splits into threads and stops. `plan::order` betters the order objects are sewn in |
 | `formats` | `Stream` (stitch, jump, trim, color change, end, in 0.1 mm), and DST, EXP, PES, PEC, JEF, VP3 and PEN written from it and read back to it; `inf`, the thread list that goes beside an EXP |
-| `threads` | Makers' thread charts (Brother, Janome, Isacord, Sulky, Robison-Anton): the nearest thread to a color, by how different the eye finds them (CIEDE2000) |
+| `threads` | Makers' thread charts (Brother, Janome, Isacord, Sulky, Robison-Anton, Madeira): the nearest thread to a color, by how different the eye finds them (CIEDE2000) |
 | `checks`  | `check(&Design, &StitchPlan) -> Vec<Issue>`: hoop, long stitches, short runs, density, narrow or wide satin, tiny fills |
 | `io`      | A machine file opened as a design of manual stitches; an SVG drawing brought in as objects (`svg`); SVG pictures of a design and of a plan; the printable `worksheet` |
 
@@ -332,5 +332,4 @@ took from other projects, and under what license.
   network libraries the engine shouldn't carry, and machines to try it
   on: it belongs in a crate of its own beside this one. What a Skitch is
   sent (`Format::Pen`) is already written here.
-- Madeira's thread chart.
 - Satin in several threads.

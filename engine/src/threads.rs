@@ -1,10 +1,12 @@
 //! Thread charts: which maker's thread a color is nearest, for naming a
 //! design's threads to the person who has to find the spools.
 //!
-//! Five charts. Two are the ones the machine formats carry: Brother's
+//! Six charts. Two are the ones the machine formats carry: Brother's
 //! (the chart PES and PEC files number their threads by) and Janome's
-//! (JEF's). Three are makers' own: Isacord Polyester, Sulky Rayon and
-//! Robison-Anton Rayon, from libembroidery (see `chart_data`).
+//! (JEF's). Four are makers' own: Isacord Polyester, Sulky Rayon and
+//! Robison-Anton Rayon, from libembroidery (see `chart_data`), and
+//! Madeira Polyneon, read from Madeira's shade card (see
+//! `madeira_data`).
 //!
 //! The Brother catalog numbers (the number printed on a spool of
 //! Brother Embroidery thread) are from Respira's `BrotherColor.json`
@@ -12,6 +14,7 @@
 //! Jan-Henrik Bruhn).
 
 mod chart_data;
+mod madeira_data;
 
 use crate::formats::{JEF_THREADS, PEC_THREADS};
 use crate::model::Color;
@@ -24,15 +27,17 @@ pub enum Chart {
     Isacord,
     Sulky,
     RobisonAnton,
+    Madeira,
 }
 
 impl Chart {
-    pub const ALL: [Chart; 5] = [
+    pub const ALL: [Chart; 6] = [
         Chart::Brother,
         Chart::Janome,
         Chart::Isacord,
         Chart::Sulky,
         Chart::RobisonAnton,
+        Chart::Madeira,
     ];
 
     pub fn name(self) -> &'static str {
@@ -42,6 +47,7 @@ impl Chart {
             Chart::Isacord => "Isacord Polyester",
             Chart::Sulky => "Sulky Rayon",
             Chart::RobisonAnton => "Robison-Anton Rayon",
+            Chart::Madeira => "Madeira Polyneon",
         }
     }
 
@@ -66,6 +72,7 @@ impl Chart {
             Chart::Isacord => return made(&chart_data::ISACORD_POLYESTER),
             Chart::Sulky => return made(&chart_data::SULKY_RAYON),
             Chart::RobisonAnton => return made(&chart_data::ROBISON_ANTON_RAYON),
+            Chart::Madeira => return made(&madeira_data::MADEIRA_POLYNEON),
         };
         list.iter()
             .enumerate()
@@ -333,8 +340,8 @@ mod tests {
     #[test]
     fn the_makers_own_charts_number_every_thread() {
         let counts: Vec<usize> = Chart::ALL.iter().map(|chart| chart.threads().len()).collect();
-        assert_eq!(counts[2..], [318, 333, 420]);
-        for chart in [Chart::Isacord, Chart::Sulky, Chart::RobisonAnton] {
+        assert_eq!(counts[2..], [318, 333, 420, 405]);
+        for chart in [Chart::Isacord, Chart::Sulky, Chart::RobisonAnton, Chart::Madeira] {
             let threads = chart.threads();
             assert!(threads.iter().all(|t| t.number.is_some_and(|n| !n.is_empty())));
             assert!(
@@ -359,5 +366,21 @@ mod tests {
         assert_eq!((sand.label().as_str(), far), ("Sulky Rayon 508 Sand", 0.0));
         let (red, far) = Chart::RobisonAnton.nearest(Color::rgb(230, 20, 30));
         assert!(far < 6.0 && !red.name.is_empty(), "{} {far}", red.label());
+    }
+
+    #[test]
+    fn madeiras_card_is_a_number_to_a_thread() {
+        let threads = Chart::Madeira.threads();
+        let mut numbers: Vec<&str> = threads.iter().filter_map(|t| t.number).collect();
+        numbers.dedup();
+        assert_eq!(numbers.len(), threads.len());
+        // Its pink rose and its silver grey, each printed twice in the
+        // card, are the ones sold by those names.
+        let (pink, far) = Chart::Madeira.nearest(Color::rgb(0xe0, 0x53, 0x8a));
+        assert_eq!((pink.label().as_str(), far), ("Madeira Polyneon 1990", 0.0));
+        let (grey, _) = Chart::Madeira.nearest(Color::rgb(0xc0, 0xb8, 0xba));
+        assert_eq!(grey.number, Some("1886"));
+        // A multicolor thread is no one color, and isn't in the chart.
+        assert!(!numbers.contains(&"1510"));
     }
 }
