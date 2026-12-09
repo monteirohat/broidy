@@ -68,6 +68,8 @@ fn usual_shapes() -> &'static [Shape] {
 /// How wide the bar is, and a tool's button in it.
 pub const WIDE: f32 = 44.0;
 const BUTTON: f32 = 32.0;
+/// How wide it is with its tools in two columns, 2 apart.
+pub const WIDE_IN_TWO: f32 = WIDE + BUTTON + 2.0;
 /// How long a tool is held before the ones behind it are offered, seconds.
 const HELD: f64 = 0.4;
 
@@ -261,6 +263,9 @@ pub struct Tools {
     shown: [Tool; PLACES.len()],
     /// The place whose other tools are being offered.
     offered: Option<usize>,
+    /// The bar is two columns wide, with every tool in it: none behind
+    /// another.
+    in_two: bool,
     /// The thread a new stroke is sewn in.
     thread: Thread,
     /// Where another is chosen, beside the thread's button.
@@ -275,6 +280,7 @@ impl Default for Tools {
             in_hand: Tool::Select,
             shown: PLACES.map(|tools| tools[0]),
             offered: None,
+            in_two: false,
             thread: Thread::first(),
             picker: ThreadPicker::default(),
             set: ToolSettings::default(),
@@ -316,6 +322,16 @@ impl Tools {
             .unwrap_or_else(|| Thread::of(picked))
     }
 
+    /// Whether the bar is two columns wide, with every tool in it.
+    pub fn in_two_columns(&self) -> bool {
+        self.in_two
+    }
+
+    /// How wide the bar is, as it stands.
+    pub fn wide(&self) -> f32 {
+        if self.in_two { WIDE_IN_TWO } else { WIDE }
+    }
+
     /// The tool each place in the bar is showing, top to bottom.
     pub fn shown(&self) -> [Tool; PLACES.len()] {
         self.shown
@@ -335,7 +351,7 @@ impl Tools {
         let colors = theme::palette(ui.ctx());
         let mut asked = None;
         egui::Panel::left("tools")
-            .exact_size(WIDE)
+            .exact_size(self.wide())
             .resizable(false)
             .show_separator_line(false)
             .frame(egui::Frame::new().fill(colors.bar))
@@ -345,13 +361,35 @@ impl Tools {
                 ui.painter().vline(room.right() - 0.5, room.y_range(), line);
                 ui.spacing_mut().item_spacing = vec2(0.0, 2.0);
                 ui.vertical_centered(|ui| {
-                    ui.add_space(6.0);
-                    for place in 0..PLACES.len() {
-                        asked = self.button(ui, place).or(asked.take());
+                    // The arrows that widen the bar to two columns and
+                    // back, and a line under them.
+                    ui.add_space(4.0);
+                    self.columns_button(ui);
+                    ui.add_space(3.0);
+                    let across = self.wide() - 22.0;
+                    let (rule, _) = ui.allocate_exact_size(vec2(across, 1.0), Sense::hover());
+                    ui.painter().hline(rule.x_range(), rule.center().y, line);
+                    ui.add_space(5.0);
+                    if self.in_two {
+                        // Every tool, two to a row, in the places' order.
+                        let every: Vec<Tool> = PLACES.iter().flat_map(|tools| tools.iter().copied()).collect();
+                        let row = vec2(2.0 * BUTTON + 2.0, BUTTON);
+                        for pair in every.chunks(2) {
+                            ui.allocate_ui_with_layout(row, egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                                ui.spacing_mut().item_spacing = vec2(2.0, 0.0);
+                                for tool in pair {
+                                    asked = self.button(ui, *tool).or(asked.take());
+                                }
+                            });
+                        }
+                    } else {
+                        for place in 0..PLACES.len() {
+                            asked = self.button(ui, self.shown[place]).or(asked.take());
+                        }
                     }
                     // A line, then the thread.
                     ui.add_space(5.0);
-                    let (rule, _) = ui.allocate_exact_size(vec2(22.0, 1.0), Sense::hover());
+                    let (rule, _) = ui.allocate_exact_size(vec2(across, 1.0), Sense::hover());
                     ui.painter().hline(rule.x_range(), rule.center().y, line);
                     ui.add_space(7.0);
                     let (dot, response) = ui.allocate_exact_size(Vec2::splat(BUTTON), Sense::click());
@@ -384,14 +422,52 @@ impl Tools {
         asked
     }
 
-    /// A place's button: the tool it shows, to take in hand; held, or
-    /// with the other button, the tools behind it. The shapes' button
-    /// opens the shapes there are, to add one: it gives the one chosen.
-    fn button(&mut self, ui: &mut Ui, place: usize) -> Option<Asked> {
+    /// The arrows at the head of the bar: to the right, they widen it to
+    /// two columns with every tool in it; then, to the left, they put it
+    /// back to one, with the tools that share a place behind one another.
+    fn columns_button(&mut self, ui: &mut Ui) {
+        let colors = theme::palette(ui.ctx());
+        let said = words();
+        let (icon, name) = if self.in_two {
+            (Icon::OneColumn, said.tools_in_one_column)
+        } else {
+            (Icon::TwoColumns, said.tools_in_two_columns)
+        };
+        let (rect, response) = ui.allocate_exact_size(vec2(self.wide() - 12.0, 16.0), Sense::click());
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, name));
+        if ui.is_rect_visible(rect) {
+            let corners = CornerRadius::same(5);
+            let ground = if response.is_pointer_button_down_on() {
+                colors.pressed_fill()
+            } else if response.hovered() || response.has_focus() {
+                colors.quiet_fill()
+            } else {
+                Color32::TRANSPARENT
+            };
+            ui.painter().rect_filled(rect, corners, ground);
+            if response.has_focus() {
+                let ring = Stroke::new(2.0, colors.accent);
+                ui.painter().rect_stroke(rect, corners, ring, egui::StrokeKind::Outside);
+            }
+            let picture = Rect::from_center_size(rect.center(), Vec2::splat(14.0));
+            icons::paint(ui.painter(), icon, picture, colors.icon());
+        }
+        if response.clicked() {
+            self.in_two = !self.in_two;
+            self.offered = None;
+        }
+        response.on_hover_text(name);
+    }
+
+    /// A tool's button, to take it in hand. In one column it stands for
+    /// its place: held, or with the other button, it offers the tools
+    /// behind it. The shapes' button opens the shapes there are, to add
+    /// one: it gives the one chosen.
+    fn button(&mut self, ui: &mut Ui, tool: Tool) -> Option<Asked> {
         let colors = theme::palette(ui.ctx());
         let mut asked = None;
-        let tool = self.shown[place];
-        let more = PLACES[place].len() > 1;
+        let place = tool.place();
+        let more = !self.in_two && PLACES[place].len() > 1;
         let chosen = self.in_hand == tool;
         let (rect, response) = ui.allocate_exact_size(Vec2::splat(BUTTON), Sense::click());
         let name = tool.name();

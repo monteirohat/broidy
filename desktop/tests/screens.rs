@@ -383,6 +383,82 @@ fn the_tools_are_in_a_bar_down_the_left_one_of_them_in_hand() {
 }
 
 #[test]
+fn the_arrows_over_the_tools_show_them_all_in_two_columns_and_back() {
+    let folder = folder("columns");
+    let mut harness = harness(egui::Theme::Light, MenuBar::Systems);
+    harness.run_steps(2);
+    app(&mut harness).open(&folder.join("Rose.pes"));
+    harness.run_steps(3);
+    // The arrows are over Select, in the middle of the bar.
+    let arrows = harness.get_by_label("Show the tools in two columns").rect();
+    assert!(arrows.bottom() <= harness.get_by_label("Select").rect().top());
+    assert!((arrows.center().x - tools::WIDE / 2.0).abs() < 0.5);
+    assert!(harness.query_by_label("Border").is_none());
+    let beside = harness.get_by_label("Zoom out").rect().left();
+    harness.get_by_label("Show the tools in two columns").click();
+    harness.run_steps(3);
+    assert!(app(&mut harness).tools.in_two_columns());
+    // Every tool is in the bar, two to a row, none behind another.
+    let every = [
+        ["Select", "Running stitch"],
+        ["Line", "Border"],
+        ["Satin stitch", "Satin Column"],
+        ["Fill stitch", "Blob Brush"],
+        ["Pen", "Curvature"],
+        ["Eraser", "Scissors"],
+        ["Shapes", "Type"],
+    ];
+    let rows: Vec<[egui::Rect; 2]> = (every.iter())
+        .map(|row| row.map(|tool| harness.get_by_label(tool).rect()))
+        .collect();
+    for row in &rows {
+        assert_eq!(row[0].top(), row[1].top());
+        assert_eq!(row[0].left(), rows[0][0].left());
+        assert_eq!(row[1].left(), rows[0][1].left());
+        assert!(row[0].right() < row[1].left() && row[1].right() < tools::WIDE_IN_TWO);
+    }
+    assert!(rows.windows(2).all(|two| two[0][0].bottom() <= two[1][0].top()));
+    let middle = (rows[0][0].left() + rows[0][1].right()) / 2.0;
+    assert!((middle - tools::WIDE_IN_TWO / 2.0).abs() < 0.5, "{middle}");
+    // The work area gives the bar its room.
+    assert!(tab(&harness, "Rose").left() >= tools::WIDE_IN_TWO);
+    let wider = tools::WIDE_IN_TWO - tools::WIDE;
+    assert_eq!(harness.get_by_label("Zoom out").rect().left(), beside + wider);
+    assert!(harness.get_by_label("Thread color").rect().top() >= rows[6][0].bottom());
+    keep(&mut harness, "tools-two-columns");
+    // One clicked is in hand; with the other button, it has none to offer.
+    harness.get_by_label("Border").click();
+    harness.run_steps(3);
+    assert_eq!(app(&mut harness).tools.in_hand(), Tool::Border);
+    harness.get_by_label("Running stitch").click_secondary();
+    harness.run_steps(4);
+    assert_eq!(harness.query_all_by_label("Line").count(), 1);
+
+    // The arrows point back: one column, the tool taken showing in its
+    // place and the others behind it.
+    assert!(harness.query_by_label("Show the tools in two columns").is_none());
+    harness.get_by_label("Show the tools in one column").click();
+    harness.run_steps(3);
+    assert!(!app(&mut harness).tools.in_two_columns());
+    assert_eq!(app(&mut harness).tools.in_hand(), Tool::Border);
+    harness.get_by_label("Border");
+    for hidden in [
+        "Running stitch",
+        "Line",
+        "Satin Column",
+        "Blob Brush",
+        "Curvature",
+        "Scissors",
+    ] {
+        assert!(harness.query_by_label(hidden).is_none(), "{hidden}");
+    }
+    assert_eq!(harness.get_by_label("Zoom out").rect().left(), beside);
+    harness.get_by_label("Show the tools in two columns");
+    keep(&mut harness, "tools-one-column");
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
+#[test]
 fn a_tool_with_others_behind_it_offers_them_to_take_its_place() {
     let mut harness = harness(egui::Theme::Light, MenuBar::Systems);
     harness.run_steps(3);

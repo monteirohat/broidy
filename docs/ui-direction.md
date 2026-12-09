@@ -319,6 +319,16 @@ and designs are found through the File menu (Open, Open Recent, Gallery: see
   right: from under the bar to the window's foot, the tabs, the work area
   and the foot beside it. As in a drawing program, each is its icon alone
   (a button 32 × 32 with corners of 8, icon 18), its name to hover for.
+  - At its head, two arrows (Lucide `chevrons-right`, 14, in a button 16
+    tall with corners of 5) and a line under them. Pointing right, they
+    widen the bar to two columns (78 wide, the buttons 2 apart) with
+    every tool in it, two to a row in the order below, none behind
+    another: Select and Running stitch, Line and Border, Satin stitch and
+    Satin Column, Fill stitch and Blob Brush, Pen and Curvature, Eraser
+    and Scissors, Shapes and Type. They then point left
+    (`chevrons-left`), and put the bar back to one column, each place
+    showing the tool last taken of those that share it. The work area
+    gives the bar its room. It starts as one column.
   - In order, from the top: Select; Running stitch (with Line and Border
     behind it); Satin stitch (with Satin Column); Fill stitch (with Blob
     Brush); Pen (with Curvature); Eraser (with Scissors); Shapes; Type;

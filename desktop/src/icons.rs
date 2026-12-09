@@ -25,6 +25,9 @@ pub enum Icon {
     Opened,
     Close,
     Up,
+    /// The tools' bar, to two columns and back to one.
+    TwoColumns,
+    OneColumn,
     // The tools: Lucide's, and (from Run on) Broidy's own.
     Select,
     BlobBrush,
@@ -65,6 +68,8 @@ impl Icon {
             Icon::Opened => include_str!("../assets/icons/chevron-down.svg"),
             Icon::Close => include_str!("../assets/icons/x.svg"),
             Icon::Up => include_str!("../assets/icons/arrow-up.svg"),
+            Icon::TwoColumns => include_str!("../assets/icons/chevrons-right.svg"),
+            Icon::OneColumn => include_str!("../assets/icons/chevrons-left.svg"),
             Icon::Select => include_str!("../assets/icons/mouse-pointer-2.svg"),
             Icon::BlobBrush => include_str!("../assets/icons/paintbrush.svg"),
             Icon::Eraser => include_str!("../assets/icons/eraser.svg"),

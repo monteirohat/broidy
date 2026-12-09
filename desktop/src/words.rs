@@ -77,6 +77,9 @@ pub struct Words {
     pub scissors: &'static str,
     pub shapes: &'static str,
     pub type_tool: &'static str,
+    /// What the arrows over the tools do.
+    pub tools_in_two_columns: &'static str,
+    pub tools_in_one_column: &'static str,
     pub thread_color: &'static str,
     /// The threads to choose from, in the order they're offered.
     pub thread_names: [&'static str; 13],
@@ -196,6 +199,8 @@ const ENGLISH: Words = Words {
     scissors: "Scissors",
     shapes: "Shapes",
     type_tool: "Type",
+    tools_in_two_columns: "Show the tools in two columns",
+    tools_in_one_column: "Show the tools in one column",
     thread_color: "Thread color",
     thread_names: [
         "Black", "Gray", "White", "Red", "Orange", "Yellow", "Green", "Teal", "Blue", "Navy", "Purple", "Pink", "Brown",
@@ -303,6 +308,8 @@ const PORTUGUESE: Words = Words {
     scissors: "Tesoura",
     shapes: "Formas",
     type_tool: "Texto",
+    tools_in_two_columns: "Mostrar as ferramentas em duas colunas",
+    tools_in_one_column: "Mostrar as ferramentas em uma coluna",
     thread_color: "Cor da linha",
     thread_names: [
         "Preto",
