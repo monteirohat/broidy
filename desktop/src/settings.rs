@@ -1,13 +1,18 @@
 //! What the app remembers from one run to the next: the files opened
-//! lately, the folder the gallery was left in, and the unit sizes are
-//! shown in.
+//! lately, the folder the gallery was left in, the unit sizes are shown
+//! in, and of the threads: the ones chosen lately, the person's own
+//! colors and the chart last browsed.
 
+use crate::threads::{self, Thread};
 use crate::unit::Unit;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
 /// How many files Open Recent lists.
 pub const MOST_RECENT: usize = 10;
+/// How many of the threads chosen lately are kept: a row of the threads'
+/// popover.
+pub const RECENT_THREADS: usize = 8;
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Settings {
@@ -20,6 +25,16 @@ pub struct Settings {
     /// The unit sizes are shown in.
     #[serde(default)]
     pub unit: Unit,
+    /// The threads chosen lately, the latest first: a few, to offer
+    /// again.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub recent_threads: Vec<Thread>,
+    /// The colors the person added to the app's own, the latest first.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub own_threads: Vec<Thread>,
+    /// The chart of threads last browsed. None: the app's own colors.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    thread_chart: Option<String>,
     /// The file these are kept in. None: they're kept nowhere.
     #[serde(skip)]
     kept_in: Option<PathBuf>,
@@ -95,6 +110,49 @@ impl Settings {
         }
     }
 
+    /// The chart of threads to browse: the one last browsed, if it's
+    /// still one there is, or the app's own colors.
+    pub fn thread_chart(&self) -> &'static str {
+        let last = self.thread_chart.as_deref().unwrap_or(threads::BASIC);
+        (threads::charts().iter())
+            .map(|(name, _)| *name)
+            .find(|name| *name == last)
+            .unwrap_or(threads::BASIC)
+    }
+
+    /// Another chart of threads is browsed from now on.
+    pub fn browses(&mut self, chart: &str) {
+        if self.thread_chart() != chart {
+            self.thread_chart = Some(chart.to_string());
+            self.save();
+        }
+    }
+
+    /// A thread was chosen to sew with: it's the latest of the few.
+    pub fn used(&mut self, thread: &Thread) {
+        if self.recent_threads.first() != Some(thread) {
+            self.recent_threads.retain(|other| other != thread);
+            self.recent_threads.insert(0, thread.clone());
+            self.recent_threads.truncate(RECENT_THREADS);
+            self.save();
+        }
+    }
+
+    /// A color of the person's own, kept with the app's from now on.
+    pub fn add_thread(&mut self, thread: Thread) {
+        self.own_threads.retain(|other| *other != thread);
+        self.own_threads.insert(0, thread);
+        self.save();
+    }
+
+    /// One of the person's own colors is no longer wanted: not among
+    /// the ones chosen lately either.
+    pub fn remove_thread(&mut self, thread: &Thread) {
+        self.own_threads.retain(|other| other != thread);
+        self.recent_threads.retain(|other| other != thread);
+        self.save();
+    }
+
     pub fn gallery_shows(&mut self, folder: &Path) {
         if self.gallery_folder.as_deref() != Some(folder) {
             self.gallery_folder = Some(folder.to_path_buf());
@@ -106,6 +164,7 @@ impl Settings {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use broidy_engine::model::Color;
 
     #[test]
     fn the_latest_file_comes_first_and_each_is_listed_once() {
@@ -124,6 +183,56 @@ mod tests {
     }
 
     #[test]
+    fn the_threads_chosen_lately_are_a_few_with_the_latest_first() {
+        let mut settings = Settings::default();
+        let basic = threads::basic();
+        for thread in basic {
+            settings.used(thread);
+        }
+        settings.used(&basic[5]);
+        assert_eq!(settings.recent_threads.len(), RECENT_THREADS);
+        assert_eq!(settings.recent_threads[0], basic[5]);
+        assert_eq!(settings.recent_threads[1], basic[12]);
+        assert_eq!(
+            settings
+                .recent_threads
+                .iter()
+                .filter(|thread| **thread == basic[5])
+                .count(),
+            1
+        );
+    }
+
+    #[test]
+    fn a_color_of_ones_own_is_kept_until_its_removed() {
+        let mut settings = Settings::default();
+        let (rose, moss) = (
+            Thread::own(Color::rgb(200, 30, 58)),
+            Thread::own(Color::rgb(90, 110, 40)),
+        );
+        settings.add_thread(rose.clone());
+        settings.add_thread(moss.clone());
+        settings.add_thread(rose.clone());
+        assert_eq!(settings.own_threads, [rose.clone(), moss.clone()]);
+        settings.used(&rose);
+        settings.used(&moss);
+        settings.remove_thread(&rose);
+        assert_eq!(settings.own_threads, std::slice::from_ref(&moss));
+        assert_eq!(settings.recent_threads, [moss]);
+    }
+
+    #[test]
+    fn the_chart_browsed_is_the_apps_own_until_another_is() {
+        let mut settings = Settings::default();
+        assert_eq!(settings.thread_chart(), threads::BASIC);
+        settings.browses("Madeira Polyneon");
+        assert_eq!(settings.thread_chart(), "Madeira Polyneon");
+        // (One there no longer is, is as good as none.)
+        settings.thread_chart = Some("Gone".to_string());
+        assert_eq!(settings.thread_chart(), threads::BASIC);
+    }
+
+    #[test]
     fn what_was_remembered_is_there_the_next_time() {
         let folder = std::env::temp_dir().join(format!("broidy-desktop-settings-{}", std::process::id()));
         let file = folder.join("deep").join("settings.json");
@@ -131,10 +240,17 @@ mod tests {
         assert!(settings.recent.is_empty());
         settings.opened(Path::new("/designs/rose.svg"));
         settings.gallery_shows(Path::new("/designs"));
+        let rose = Thread::own(Color::rgb(200, 30, 58));
+        settings.add_thread(rose.clone());
+        settings.used(&threads::basic()[3]);
+        settings.browses("Janome");
 
         let again = Settings::kept_in(file.clone());
         assert_eq!(again.recent, [PathBuf::from("/designs/rose.svg")]);
         assert_eq!(again.gallery_folder, Some(PathBuf::from("/designs")));
+        assert_eq!(again.own_threads, [rose]);
+        assert_eq!(again.recent_threads, [threads::basic()[3].clone()]);
+        assert_eq!(again.thread_chart(), "Janome");
         // A file that isn't settings is as good as none.
         std::fs::write(&file, "not json").unwrap();
         assert!(Settings::kept_in(file).recent.is_empty());

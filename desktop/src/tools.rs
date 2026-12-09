@@ -2,7 +2,10 @@
 //! time, some sharing a place in the bar with others behind them.
 
 use crate::icons::{self, Icon};
+use crate::settings::Settings;
 use crate::theme::{self, MEDIUM};
+use crate::thread_picker::{Chosen, ThreadPicker};
+use crate::threads::Thread;
 use crate::widgets;
 use crate::words::{Language, words};
 use broidy_engine::model::{Brush, Color, Eraser, FillStitch, RunStitch, SatinStitch, SatinStyle};
@@ -42,24 +45,6 @@ pub const PLACES: [&[Tool]; 8] = [
     &[Tool::Type],
 ];
 
-/// The threads to choose from, in the order they're offered: named in
-/// [`crate::words::Words::thread_names`].
-pub const THREADS: [Color; 13] = [
-    Color::rgb(0x1F, 0x1F, 0x1F),
-    Color::rgb(0x8A, 0x8D, 0x91),
-    Color::rgb(0xFA, 0xFA, 0xF7),
-    Color::rgb(0xC8, 0x10, 0x2E),
-    Color::rgb(0xF2, 0x8C, 0x28),
-    Color::rgb(0xF6, 0xC3, 0x24),
-    Color::rgb(0x2E, 0x8B, 0x57),
-    Color::rgb(0x14, 0x8F, 0x8B),
-    Color::rgb(0x2B, 0x6C, 0xC4),
-    FIRST_THREAD,
-    Color::rgb(0x7A, 0x3E, 0x9D),
-    Color::rgb(0xE8, 0x6A, 0x9A),
-    Color::rgb(0x7B, 0x4A, 0x2B),
-];
-
 /// The thread a new stroke is sewn in until another is chosen: navy.
 pub const FIRST_THREAD: Color = Color::rgb(0x1D, 0x2F, 0x5F);
 
@@ -69,7 +54,9 @@ pub enum Asked {
     /// A ready shape, to add in the middle of the hoop.
     Shape(Shape),
     /// A thread, for what's drawn from now on and for what's picked.
-    Thread(Color),
+    Thread(Thread),
+    /// A color of one's own, to be asked for and then sewn with.
+    NewColor,
 }
 
 /// The shapes offered from the bar.
@@ -275,7 +262,9 @@ pub struct Tools {
     /// The place whose other tools are being offered.
     offered: Option<usize>,
     /// The thread a new stroke is sewn in.
-    thread: Color,
+    thread: Thread,
+    /// Where another is chosen, beside the thread's button.
+    picker: ThreadPicker,
     /// How the tools are set.
     pub set: ToolSettings,
 }
@@ -286,7 +275,8 @@ impl Default for Tools {
             in_hand: Tool::Select,
             shown: PLACES.map(|tools| tools[0]),
             offered: None,
-            thread: FIRST_THREAD,
+            thread: Thread::first(),
+            picker: ThreadPicker::default(),
             set: ToolSettings::default(),
         }
     }
@@ -300,12 +290,30 @@ impl Tools {
 
     /// The thread a new stroke is sewn in.
     pub fn thread(&self) -> Color {
-        self.thread
+        self.thread.color
     }
 
     /// Sews what's drawn from now on in another thread.
-    pub fn set_thread(&mut self, thread: Color) {
+    pub fn set_thread(&mut self, thread: Thread) {
         self.thread = thread;
+    }
+
+    /// Whether the threads to choose from are showing.
+    pub fn choosing_thread(&self) -> bool {
+        self.picker.is_open()
+    }
+
+    /// The thread of a color `picked`, as far as it's known which it
+    /// is: the one a new stroke is sewn in, or one chosen lately, of
+    /// that color; else the app's own of that color, or the color alone.
+    fn in_use(&self, picked: Color, settings: &Settings) -> Thread {
+        if self.thread.color == picked {
+            return self.thread.clone();
+        }
+        (settings.recent_threads.iter())
+            .find(|thread| thread.color == picked)
+            .cloned()
+            .unwrap_or_else(|| Thread::of(picked))
     }
 
     /// The tool each place in the bar is showing, top to bottom.
@@ -321,9 +329,9 @@ impl Tools {
 
     /// The bar, down the left of the room there is. Its dot shows the
     /// thread `picked`: that of what's picked in the design, or the one
-    /// a new stroke is sewn in. Gives what's asked for in it, if
-    /// anything is.
-    pub fn show(&mut self, ui: &mut Ui, picked: Color) -> Option<Asked> {
+    /// a new stroke is sewn in; pressed, it opens the threads to choose
+    /// from. Gives what's asked for in the bar, if anything is.
+    pub fn show(&mut self, ui: &mut Ui, picked: Color, settings: &mut Settings) -> Option<Asked> {
         let colors = theme::palette(ui.ctx());
         let mut asked = None;
         egui::Panel::left("tools")
@@ -349,7 +357,7 @@ impl Tools {
                     let (dot, response) = ui.allocate_exact_size(Vec2::splat(BUTTON), Sense::click());
                     let said = words().thread_color;
                     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, said));
-                    let open = egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(&response));
+                    let open = self.picker.is_open();
                     if ui.is_rect_visible(dot) {
                         let ground = if response.is_pointer_button_down_on() {
                             colors.pressed_fill()
@@ -362,40 +370,14 @@ impl Tools {
                         thread_dot(ui, dot.center(), 10.0, picked);
                     }
                     // The threads there are, to the right of it.
-                    egui::Popup::menu(&response)
-                        .align(egui::RectAlign::RIGHT_START)
-                        .gap(6.0)
-                        .show(|ui| {
-                            ui.spacing_mut().item_spacing = vec2(2.0, 2.0);
-                            let names = words().thread_names;
-                            for row in 0..THREADS.len().div_ceil(7) {
-                                ui.horizontal(|ui| {
-                                    for (thread, name) in THREADS.iter().zip(names).skip(row * 7).take(7) {
-                                        let (rect, response) =
-                                            ui.allocate_exact_size(Vec2::splat(28.0), Sense::click());
-                                        let chosen = *thread == picked;
-                                        response.widget_info(|| {
-                                            egui::WidgetInfo::selected(egui::Role::Button, true, chosen, name)
-                                        });
-                                        if response.hovered() {
-                                            ui.painter()
-                                                .rect_filled(rect, CornerRadius::same(6), colors.quiet_fill());
-                                        }
-                                        thread_dot(ui, rect.center(), 9.0, *thread);
-                                        if chosen {
-                                            let ring = Stroke::new(2.0, colors.accent);
-                                            ui.painter().circle_stroke(rect.center(), 12.0, ring);
-                                        }
-                                        if response.clicked() {
-                                            asked = Some(Asked::Thread(*thread));
-                                        }
-                                        response.on_hover_text(name);
-                                    }
-                                });
-                            }
-                        });
-                    if !open {
-                        response.on_hover_text(format!("{said}: {}", picked.to_hex().to_uppercase()));
+                    let in_use = self.in_use(picked, settings);
+                    match self.picker.show(&response, &in_use, settings) {
+                        Some(Chosen::Thread(thread)) => asked = Some(Asked::Thread(thread)),
+                        Some(Chosen::NewColor) => asked = Some(Asked::NewColor),
+                        None => {}
+                    }
+                    if !self.picker.is_open() {
+                        response.on_hover_text(format!("{said}: {}", in_use.title()));
                     }
                 });
             });

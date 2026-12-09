@@ -7,6 +7,7 @@ use crate::gallery::{Gallery, Outcome};
 use crate::icons::{self, Icon};
 use crate::settings::Settings;
 use crate::theme::{self, MEDIUM, SEMIBOLD};
+use crate::thread_picker::{Answered, NewColor};
 use crate::tools::{Asked, Tool, Tools};
 use crate::unit::Unit;
 use crate::widgets;
@@ -259,6 +260,8 @@ pub struct App {
     /// The tab being closed with changes that aren't saved, while it's
     /// asked whether to save them.
     leaving: Option<usize>,
+    /// The color of one's own being asked for, while it is.
+    new_color: Option<NewColor>,
     menu_bar: MenuBar,
     /// The window's title as it was last set.
     titled: String,
@@ -287,6 +290,7 @@ impl App {
             settings,
             notice: None,
             leaving: None,
+            new_color: None,
             menu_bar,
             titled: String::new(),
             said_wide: 0.0,
@@ -545,6 +549,7 @@ impl App {
         // gallery's while it's up.
         self.tell(&ctx);
         self.ask(&ctx);
+        self.ask_color(&ctx);
 
         if let Some(gallery) = &mut self.gallery {
             gallery.shows_in(self.settings.unit);
@@ -558,7 +563,7 @@ impl App {
         } else {
             // The tools run down the whole left side, the tabs beside them.
             let picked = (self.document().thread_picked()).unwrap_or(self.tools.thread());
-            if let Some(asked) = self.tools.show(ui, picked) {
+            if let Some(asked) = self.tools.show(ui, picked, &mut self.settings) {
                 self.give(asked);
             }
             self.tab_strip(ui);
@@ -589,10 +594,13 @@ impl App {
         let document = &mut self.tabs[self.current].document;
         match asked {
             // The thread of what's drawn from now on, and of what's picked.
+            // (And the latest of the ones chosen lately.)
             Asked::Thread(thread) => {
+                self.settings.used(&thread);
+                document.rethread(thread.color);
                 self.tools.set_thread(thread);
-                document.rethread(thread);
             }
+            Asked::NewColor => self.new_color = Some(NewColor::default()),
             // A shape in the middle of the hoop, two fifths of it across,
             // filled and picked, with Select in hand to move it.
             Asked::Shape(shape) => {
@@ -929,6 +937,29 @@ impl App {
             .any(|key| ctx.input_mut(|input| input.consume_key(Modifiers::NONE, key)));
         if answered || keyed || shown.should_close() {
             self.notice = None;
+        }
+    }
+}
+
+impl App {
+    /// Whether a color of one's own is being asked for.
+    pub fn asking_for_color(&self) -> bool {
+        self.new_color.is_some()
+    }
+
+    /// Asks for a color of the person's own, until it's answered: one
+    /// added is kept with the app's own, and is the one to sew with.
+    fn ask_color(&mut self, ctx: &egui::Context) {
+        let Some(asked) = &mut self.new_color else {
+            return;
+        };
+        let Some(answer) = asked.show(ctx) else {
+            return;
+        };
+        self.new_color = None;
+        if let Answered::Add(thread) = answer {
+            self.settings.add_thread(thread.clone());
+            self.give(Asked::Thread(thread));
         }
     }
 }

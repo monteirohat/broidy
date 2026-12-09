@@ -318,12 +318,53 @@ and designs are found through the File menu (Open, Open Recent, Gallery: see
     Brush); Pen (with Curvature); Eraser (with Scissors); Shapes; Type;
     then a line 22 across and the thread a new stroke is sewn in, a dot
     20 across (navy, `#1D2F5F`, to start with).
-  - The dot opens the threads beside it: thirteen dots, seven to a row
-    (black, gray, white, red, orange, yellow, green, teal, blue, navy,
-    purple, pink, brown), each with its name to hover for, the one in use
-    ringed in the accent. One chosen is what's drawn next and, with
-    something picked, what's picked is sewn in. With something picked the
-    dot shows its thread.
+  - The dot opens the threads beside it, in a popover laid out as the
+    iPad's is: 348 wide with 16 of room round it, its parts 10 apart, its
+    top at the dot's (higher, where it wouldn't all be in the window from
+    there). One thread chosen is what's drawn next and, with something
+    picked, what's picked is sewn in; the popover closes on it, as it does
+    on a press away from it, on the dot again, and on Escape. With
+    something picked the dot shows its thread. From the top:
+    - "Thread color", 15 semibold.
+    - Once a thread has been chosen: "Recent" (11, secondary), the eight
+      chosen lately as dots 30 across, the latest first, 8 apart (closer,
+      for them all to fit across), and a line under them. They're the
+      ones there were when the popover opened.
+    - The chart being browsed, 13 semibold with arrows up and down after
+      it, a button the popover's width and 32 tall: it opens the charts
+      there are, the one being browsed marked. Basic is the app's own
+      colors; then Madeira Polyneon, Sulky Rayon, Brother, Isacord
+      Polyester, Robison-Anton Rayon and Janome, from the engine.
+    - In a maker's chart, a field to search it by number or name: 38
+      tall, corners of 10, a glass, "Search code or name", and (once
+      something's typed) a round button that clears it. "No threads
+      found" where nothing has what's typed in it.
+    - The threads, four across in places 72 wide and 8 apart, as much as
+      392 tall and scrolling past that, with the one in use in sight. A
+      maker's chart is always that tall; the app's own colors, as tall
+      as they are. (Less, in a window too short for it.)
+      - Basic: first "Add", a dashed ring with a plus in it, which puts
+        the popover away and asks for a color of one's own; then the
+        colors the person added, the latest first, and the thirteen of
+        §3, each a round dab 38 across with its name under it (11). The
+        other button on one of the person's own offers Delete.
+      - A maker's chart: each thread a swatch 72 × 38 with corners of 9
+        and its number under it (its name, where it has no number); its
+        chart, number and name to hover for.
+      - The one in use is ringed in the accent (2.5 round a dab, 3 round
+        a swatch), its name in bold. What the pointer's over has a faint
+        ring.
+  - **New color** is a panel like the one that asks about saving: the
+    color as it stands, a round dab 120 across; a field 280 × 140 of the
+    hue's every strength and lightness, to press or drag on, and under it
+    a rail of the hues; "Hex", with the code to read and to type after a
+    `#` (hex digits only, six at most, selected when the panel comes up);
+    "Choose a color, or type its hex code."; and Cancel and Add, Add in
+    the accent and only once all six digits are there. Enter adds, Escape
+    and a press outside cancel. A color added is kept with the app's own,
+    named by its code ("#C81E3A"), and is the thread chosen.
+  - The threads chosen lately, the person's own colors and the chart last
+    browsed are remembered from one run to the next.
   - Shapes opens the sixteen usual shapes beside it, four to a row, each
     drawn by its outline with its name to hover for. One chosen is added
     as a fill in the middle of the hoop, four tenths of the hoop's smaller
@@ -686,17 +727,17 @@ it, the middle button or Space held drags it, Ctrl + / − step the zoom and
 Ctrl+0 fits the hoop. The stitches are shown as thread (§8's Thread view).
 
 The tools draw, pick and change the design on the cloth as §7 says, each
-set in its bar under the cloth, and the thread's dot chooses among thirteen
-threads.
+set in its bar under the cloth, and the thread's dot chooses a thread from
+the app's own colors, the person's and the makers' charts.
 
 Not there yet, and set out part by part after this:
 
 - of the tools: a pen's pressure (and the button that has it set a satin's
   width), their settings remembered between runs, the points of an
   object that's already drawn (Nodes, and going on with a pen line),
-  copying, flipping, centring and turning by a number, the thread charts
-  and a color of one's own, lettering's font and size, and the keys that
-  take a tool;
+  copying, flipping, centring and turning by a number, the spool a
+  thread of a maker's chart is (kept with what's sewn in it, for the
+  worksheet), lettering's font and size, and the keys that take a tool;
 - asking before the app is quit with designs that aren't saved: it's
   asked for a tab that's closed (§7), not yet for the window;
 - the other views and the player, layers and the side panels, the design's

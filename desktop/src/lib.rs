@@ -14,6 +14,8 @@
 //! | [`document`]    | the design in the work area, and its file                 |
 //! | [`canvas`]      | the work area: table, hoop, cloth, thread, rulers         |
 //! | [`gallery`]     | folders, and their embroidery files as pictures           |
+//! | [`threads`]     | the threads to choose from: the app's, one's own, charts  |
+//! | `thread_picker` | where a thread is chosen, and a color of one's own asked  |
 //! | [`tools`]       | the tools, in their bar down the left of the work area    |
 //! | `work`          | what the tool in hand does on the cloth                   |
 //! | `settings_bar`  | the bar under the cloth, where the tool in hand is set    |
@@ -30,6 +32,8 @@ mod settings_bar;
 #[cfg(target_os = "macos")]
 pub mod system_menu;
 pub mod theme;
+mod thread_picker;
+pub mod threads;
 pub mod tools;
 pub mod unit;
 pub mod widgets;

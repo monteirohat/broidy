@@ -4,6 +4,7 @@
 
 use broidy_desktop::app::{App, Command, MenuBar};
 use broidy_desktop::settings::Settings;
+use broidy_desktop::threads::Thread;
 use broidy_desktop::tools::{self, Asked, Tool, ToolSettings};
 use broidy_desktop::unit::Unit;
 use broidy_engine::formats::{self, Format};
@@ -1113,7 +1114,7 @@ fn the_blob_brush_paints_a_fill_and_the_eraser_rubs_out() {
     assert_eq!(painted.len(), 1);
     assert!((painted[0].path.tight_bounds().height() - 34.0).abs() < 1.0);
     // In another thread, it's a shape of its own.
-    app(&mut harness).give(Asked::Thread(Color::rgb(0xC8, 0x10, 0x2E)));
+    app(&mut harness).give(Asked::Thread(Thread::of(Color::rgb(0xC8, 0x10, 0x2E))));
     stroke(&mut harness, &[(-20.0, 5.0), (20.0, 5.0)]);
     assert_eq!(objects(&mut harness).len(), 2);
     keep(&mut harness, "blob");
@@ -1248,19 +1249,46 @@ fn a_thread_chosen_is_for_whats_drawn_next_and_for_whats_picked() {
     stroke(&mut harness, &[(-30.0, 15.0), (30.0, 15.0)]);
     app(&mut harness).tools.take(Tool::Select);
     click_at(&mut harness, 0.0, 0.0);
+    // The threads to choose from: the way to add one, the app's own
+    // colors, and over them the chart they are.
     harness.get_by_label("Thread color").click();
     harness.run_steps(3);
-    for name in ["Black", "White", "Navy", "Brown"] {
+    assert!(app(&mut harness).tools.choosing_thread());
+    for name in ["New color", "Black", "White", "Navy", "Brown", "Thread chart"] {
         harness.get_by_label(name);
     }
+    assert!(in_use(&harness, "Navy"));
+    assert!(!in_use(&harness, "Red"));
     keep(&mut harness, "threads");
     harness.get_by_label("Red").click();
     harness.run_steps(3);
     let red = Color::rgb(0xC8, 0x10, 0x2E);
+    assert!(!app(&mut harness).tools.choosing_thread());
     assert_eq!(app(&mut harness).tools.thread(), red);
     let threads: Vec<Color> = objects(&mut harness).iter().map(|object| object.thread).collect();
     assert_eq!(threads, [red, tools::FIRST_THREAD]);
     assert!(harness.query_by_label("Brown").is_none());
+    // It's the latest of the ones chosen lately: offered again, over
+    // the chart, the next time.
+    let recent: Vec<String> = (app(&mut harness).settings.recent_threads.iter())
+        .map(|thread| thread.title())
+        .collect();
+    assert_eq!(recent, ["Red"]);
+    harness.get_by_label("Thread color").click();
+    harness.run_steps(3);
+    assert_eq!(harness.query_all_by_label("Red").count(), 2);
+    assert!(harness.query_all_by_label("Red").all(|node| ringed(&node)));
+    keep(&mut harness, "threads-recent");
+    // A press away from them puts them away, and Escape does.
+    click_at(&mut harness, 40.0, -30.0);
+    assert!(!app(&mut harness).tools.choosing_thread());
+    harness.get_by_label("Thread color").click();
+    harness.run_steps(3);
+    assert!(app(&mut harness).tools.choosing_thread());
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(3);
+    assert!(!app(&mut harness).tools.choosing_thread());
+    assert_eq!(app(&mut harness).tools.thread(), red);
     // What's drawn next is in it.
     app(&mut harness).tools.take(Tool::Line);
     stroke(&mut harness, &[(-30.0, 30.0), (30.0, 30.0)]);
@@ -1272,6 +1300,161 @@ fn a_thread_chosen_is_for_whats_drawn_next_and_for_whats_picked() {
     harness.run_steps(2);
     let threads: Vec<Color> = objects(&mut harness).iter().map(|object| object.thread).collect();
     assert_eq!(threads, [tools::FIRST_THREAD, tools::FIRST_THREAD]);
+}
+
+/// Whether the thread of that name, among the ones to choose from, is
+/// the one in use.
+fn in_use(harness: &Harness<'_, App>, name: &str) -> bool {
+    ringed(&harness.get_by_label(name))
+}
+
+/// Whether a thread to choose from is shown as the one in use.
+fn ringed(thread: &egui_kittest::Node<'_>) -> bool {
+    thread.accesskit_node().toggled() == Some(egui::accesskit::Toggled::True)
+}
+
+/// The field being typed in, in what's up over the window: the highest
+/// there is (the zoom's is in the foot).
+fn field<'a>(harness: &'a Harness<'_, App>) -> egui_kittest::Node<'a> {
+    (harness.query_all_by_role(egui::accesskit::Role::TextInput))
+        .min_by(|one, other| one.rect().top().total_cmp(&other.rect().top()))
+        .expect("a field to type in")
+}
+
+#[test]
+fn a_makers_chart_of_threads_is_browsed_and_searched() {
+    let mut harness = at_work(Tool::Line);
+    stroke(&mut harness, &[(-30.0, 0.0), (30.0, 0.0)]);
+    harness.get_by_label("Thread color").click();
+    harness.run_steps(3);
+    // The charts there are, in a list under the one being browsed.
+    harness.get_by_label("Thread chart").click();
+    harness.run_steps(3);
+    for chart in [
+        "Madeira Polyneon",
+        "Sulky Rayon",
+        "Brother",
+        "Isacord Polyester",
+        "Robison-Anton Rayon",
+        "Janome",
+    ] {
+        harness.get_by_label(chart);
+    }
+    keep(&mut harness, "threads-charts");
+    harness.get_by_label("Brother").click();
+    harness.run_steps(3);
+    assert!(app(&mut harness).tools.choosing_thread());
+    assert_eq!(app(&mut harness).settings.thread_chart(), "Brother");
+    assert!(harness.query_by_label("Janome").is_none());
+    assert!(harness.query_by_label("New color").is_none());
+    keep(&mut harness, "threads-chart");
+    // Searched by a name, or by a number.
+    let search = field(&harness);
+    search.focus();
+    search.type_text("red");
+    harness.run_steps(3);
+    harness.get_by_label("Brother 800 Red");
+    assert!(harness.query_by_label("Brother 007 Prussian Blue").is_none());
+    keep(&mut harness, "threads-searched");
+    harness.get_by_label("Clear").click();
+    harness.run_steps(3);
+    harness.get_by_label("Brother 007 Prussian Blue");
+    let search = field(&harness);
+    search.focus();
+    search.type_text("no such thread");
+    harness.run_steps(3);
+    harness.get_by_label("No threads found");
+    harness.get_by_label("Clear").click();
+    harness.run_steps(3);
+    let search = field(&harness);
+    search.focus();
+    search.type_text("800");
+    harness.run_steps(3);
+    harness.get_by_label("Brother 800 Red").click();
+    harness.run_steps(3);
+    // The thread chosen is the one to sew with, known by its chart.
+    assert!(!app(&mut harness).tools.choosing_thread());
+    let recent = app(&mut harness).settings.recent_threads.clone();
+    assert_eq!(recent.len(), 1);
+    assert_eq!(recent[0].title(), "Brother 800 Red");
+    assert_eq!(app(&mut harness).tools.thread(), recent[0].color);
+    stroke(&mut harness, &[(-30.0, 15.0), (30.0, 15.0)]);
+    assert_eq!(objects(&mut harness)[1].thread, recent[0].color);
+    // The chart is the one browsed the next time, with the thread in
+    // use ringed in it and among the ones chosen lately.
+    harness.get_by_label("Thread color").click();
+    harness.run_steps(3);
+    assert_eq!(harness.query_all_by_label("Brother 800 Red").count(), 2);
+    assert!(harness.query_all_by_label("Brother 800 Red").all(|node| ringed(&node)));
+    keep(&mut harness, "threads-chart-in-use");
+}
+
+#[test]
+fn a_color_of_ones_own_is_added_to_the_apps_and_can_be_deleted() {
+    let mut harness = at_work(Tool::Line);
+    stroke(&mut harness, &[(-30.0, 0.0), (30.0, 0.0)]);
+    app(&mut harness).tools.take(Tool::Select);
+    click_at(&mut harness, 0.0, 0.0);
+    harness.get_by_label("Thread color").click();
+    harness.run_steps(3);
+    harness.get_by_label("New color").click();
+    harness.run_steps(4);
+    // The threads have gone, and the color is asked for.
+    assert!(!app(&mut harness).tools.choosing_thread());
+    assert!(app(&mut harness).asking_for_color());
+    harness.get_by_label("Choose a color, or type its hex code.");
+    keep(&mut harness, "new-color");
+    // Cancelled, nothing is added.
+    harness.get_by_label("Cancel").click();
+    harness.run_steps(3);
+    assert!(!app(&mut harness).asking_for_color());
+    assert!(app(&mut harness).settings.own_threads.is_empty());
+
+    // Typed as its hex code: not to be added until all of it is there.
+    harness.get_by_label("Thread color").click();
+    harness.run_steps(3);
+    harness.get_by_label("New color").click();
+    harness.run_steps(4);
+    field(&harness).type_text("c81e");
+    harness.run_steps(3);
+    assert!(harness.get_by_label("Add").accesskit_node().is_disabled());
+    field(&harness).type_text("3a");
+    harness.run_steps(3);
+    keep(&mut harness, "new-color-typed");
+    harness.get_by_label("Add").click();
+    harness.run_steps(3);
+    // It's kept with the app's own, and the one to sew with: what's
+    // picked is sewn in it.
+    let rose = Color::rgb(0xC8, 0x1E, 0x3A);
+    assert!(!app(&mut harness).asking_for_color());
+    assert_eq!(app(&mut harness).tools.thread(), rose);
+    assert_eq!(objects(&mut harness)[0].thread, rose);
+    let own: Vec<String> = (app(&mut harness).settings.own_threads.iter())
+        .map(|thread| thread.title())
+        .collect();
+    assert_eq!(own, ["#C81E3A"]);
+    harness.get_by_label("Thread color").click();
+    harness.run_steps(3);
+    // (Among the ones chosen lately, and first of the colors.)
+    assert_eq!(harness.query_all_by_label("#C81E3A").count(), 2);
+    keep(&mut harness, "threads-own");
+
+    // With the other button, one of the person's own can be deleted:
+    // the app's can't.
+    harness.get_by_label("Black").click_secondary();
+    harness.run_steps(3);
+    assert!(harness.query_by_label("Delete").is_none());
+    let own = harness.query_all_by_label("#C81E3A").last().expect("the color added");
+    own.click_secondary();
+    harness.run_steps(3);
+    keep(&mut harness, "threads-own-delete");
+    harness.get_by_label("Delete").click();
+    harness.run_steps(3);
+    assert!(app(&mut harness).settings.own_threads.is_empty());
+    assert!(app(&mut harness).settings.recent_threads.is_empty());
+    assert!(app(&mut harness).tools.choosing_thread());
+    assert!(harness.query_by_label("#C81E3A").is_none());
+    harness.get_by_label("Black");
 }
 
 #[test]

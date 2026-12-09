@@ -90,6 +90,21 @@ impl Chart {
             .collect()
     }
 
+    /// The chart's threads to choose from, in the chart's own order:
+    /// each once, where the chart has a thread twice over (the same
+    /// number, name and color).
+    pub fn to_choose(self) -> Vec<ChartThread> {
+        let mut threads: Vec<ChartThread> = Vec::new();
+        for thread in self.threads() {
+            let there = (threads.iter())
+                .any(|other| (other.number, other.name, other.color) == (thread.number, thread.name, thread.color));
+            if !there {
+                threads.push(thread);
+            }
+        }
+        threads
+    }
+
     /// The chart's thread nearest `color` to the eye, and how far off it
     /// is (see [`difference`]: under 1 can't be told apart, 2 to 5 is
     /// seen side by side, past 10 is another color).
@@ -292,6 +307,27 @@ pub fn difference_lab(one: [f64; 3], other: [f64; 3]) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_charts_threads_to_choose_from_come_once_each() {
+        for chart in Chart::ALL {
+            let threads = chart.to_choose();
+            assert!(
+                !threads.is_empty() && threads.len() <= chart.threads().len(),
+                "{}",
+                chart.name()
+            );
+            for (i, thread) in threads.iter().enumerate() {
+                assert!(thread.number.is_some() || !thread.name.is_empty(), "{}", chart.name());
+                let twice = (threads[..i].iter())
+                    .any(|other| (other.number, other.name, other.color) == (thread.number, thread.name, thread.color));
+                assert!(!twice, "{} has {} twice", chart.name(), thread.label());
+            }
+        }
+        // (In the chart's own order.)
+        let brother = Chart::Brother.to_choose();
+        assert_eq!(brother[0].place, 1);
+    }
 
     #[test]
     fn the_color_difference_is_the_published_one() {
