@@ -218,7 +218,7 @@ never used for the interface).
   | Where | Role → SF Symbol |
   |---|---|
   | Start screen | AI Agents `sparkles` · MCP Server `powerplug` · Settings `gearshape` · Export `square.and.arrow.up` · Open `folder` · New `plus` · Delete `trash` |
-  | Editor, left bar | Designs `chevron.left` · Undo `arrow.uturn.backward` · Redo `arrow.uturn.forward` · Clear design `circle.slash` |
+  | Editor, left bar | Designs `chevron.left` · Undo `arrow.uturn.backward` (Lucide `undo-2`) · Redo `arrow.uturn.forward` (Lucide `redo-2`) · Clear design `circle.slash` |
   | Editor, right bar | Layers `square.3.layers.3d` · Sequence `list.number` · Stitches (own needle) · Design `gearshape` · Export `square.and.arrow.up` |
   | View bar | Shapes `seal.fill` · Thread `scribble.variable` · Stitch Lines `point.topleft.down.to.point.bottomright.curvepath` · Player `play.circle` |
   | Tools | Select `cursorarrow` · Blob Brush `paintbrush` · Eraser `eraser` · Scissors `scissors` · Shapes `square.on.circle` · Type `textformat` |
@@ -292,6 +292,12 @@ and designs are found through the File menu (Open, Open Recent, Gallery: see
   commands as buttons with their names under them (52 × 44, icon 18, name in
   10 medium): New, Open, Gallery, Save. The one whose screen is showing
   (Gallery) is in the accent on the accent wash. The mark isn't in it.
+  - After Save, an upright line 28 tall, then Undo and Redo, each with
+    its keys to hover for. They go back over the last change to the
+    design that's showing and make it again, as the keys do (while
+    points are placed, Undo takes the last of them back). One with
+    nothing to do is shown at 35% and can't be pressed: both, in the
+    gallery.
 - **The tabs**, 30 tall, solid, with a line under them: one for each design
   that's open, in the order opened, at least 110 wide, with its name (12
   medium, secondary; elided past 170) and a line down its right.
@@ -742,8 +748,8 @@ Not there yet, and set out part by part after this:
   asked for a tab that's closed (§7), not yet for the window;
 - the other views and the player, layers and the side panels, the design's
   settings, export, the other menus (Edit among them: undo and redo are
-  keys only), dropping a file on the window, and the installers with their
-  icons and file types.
+  keys and the bar's buttons), dropping a file on the window, and the
+  installers with their icons and file types.
 
 ### Files
 

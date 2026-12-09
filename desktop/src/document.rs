@@ -231,6 +231,16 @@ impl Document {
         }
     }
 
+    /// Whether there's a change to go back over, and one gone back over
+    /// to make again.
+    pub fn can_undo(&self) -> bool {
+        self.history.can_undo()
+    }
+
+    pub fn can_redo(&self) -> bool {
+        self.history.can_redo()
+    }
+
     /// Goes back over the last change. False, with none to go back over.
     pub fn undo(&mut self) -> bool {
         let undone = self.history.undo(&mut self.design);

@@ -730,6 +730,38 @@ impl Canvas {
         self.work.aim = None;
     }
 
+    /// Whether there's something to go back over: a change to the
+    /// design, or a point of what's being placed.
+    pub fn can_undo(&self, document: &Document) -> bool {
+        self.work.placing.is_some() || document.can_undo()
+    }
+
+    /// Whether there's a change gone back over to make again: not while
+    /// points are being placed.
+    pub fn can_redo(&self, document: &Document) -> bool {
+        self.work.placing.is_none() && document.can_redo()
+    }
+
+    /// Goes back over the last change. While points are placed, the last
+    /// of them is what's taken back.
+    pub fn undo(&mut self, document: &mut Document) {
+        let Some(placing) = &mut self.work.placing else {
+            document.undo();
+            return;
+        };
+        if !placing.take_back() {
+            self.work.placing = None;
+        }
+        self.work.stale = true;
+    }
+
+    /// Makes the change last gone back over again.
+    pub fn redo(&mut self, document: &mut Document) {
+        if self.work.placing.is_none() {
+            document.redo();
+        }
+    }
+
     /// The keys: going back over a change and making it again, taking
     /// away what's picked, and ending what's being placed.
     fn keys(&mut self, ui: &Ui, document: &mut Document, thread: Color) {
@@ -747,21 +779,20 @@ impl Canvas {
         let redo = pressed(Modifiers::COMMAND | Modifiers::SHIFT, Key::Z);
         let undo = pressed(Modifiers::COMMAND, Key::Z);
         let away = pressed(Modifiers::NONE, Key::Delete) || pressed(Modifiers::NONE, Key::Backspace);
-        if let Some(placing) = &mut self.work.placing {
+        if self.work.placing.is_some() {
             // While points are placed, the last of them is what's taken back.
-            if (undo || away) && !placing.take_back() {
-                self.work.placing = None;
+            if undo || away {
+                self.undo(document);
             }
-            self.work.stale |= undo || away;
             if pressed(Modifiers::NONE, Key::Enter) || pressed(Modifiers::NONE, Key::Escape) {
                 self.finish_placing(document, thread);
             }
             return;
         }
         if redo {
-            document.redo();
+            self.redo(document);
         } else if undo {
-            document.undo();
+            self.undo(document);
         }
         if away {
             document.delete_selection();

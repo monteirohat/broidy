@@ -41,17 +41,27 @@ fn focus_ring(ui: &Ui, response: &Response, rect: Rect, corners: CornerRadius) {
 /// A bar's button: its icon with its name under it. `chosen` is for the
 /// one whose screen is showing.
 pub fn bar_button(ui: &mut Ui, icon: Icon, name: &str, hint: &str, chosen: bool) -> Response {
+    bar_button_when(ui, icon, name, hint, chosen, true)
+}
+
+/// A bar's button that can't always be pressed: where it can't, it's
+/// shown at 35% and does nothing.
+pub fn bar_button_when(ui: &mut Ui, icon: Icon, name: &str, hint: &str, chosen: bool, enabled: bool) -> Response {
     let colors = theme::palette(ui.ctx());
     let caption = theme::font(10.0, MEDIUM);
     let ink = if chosen { colors.accent } else { colors.icon() };
+    let ink = if enabled { ink } else { faded(ink, 0.35) };
     let words = ui.painter().layout_no_wrap(name.to_string(), caption, ink);
     // As wide as its name needs, and never narrower than the rest.
     let size = vec2((words.size().x + 14.0).max(52.0), 44.0);
-    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
-    named(&response, true, name);
+    let sense = if enabled { Sense::click() } else { Sense::hover() };
+    let (rect, response) = ui.allocate_exact_size(size, sense);
+    named(&response, enabled, name);
     if ui.is_rect_visible(rect) {
         let corners = CornerRadius::same(8);
-        ui.painter().rect_filled(rect, corners, ground(ui, &response, chosen));
+        if enabled {
+            ui.painter().rect_filled(rect, corners, ground(ui, &response, chosen));
+        }
         focus_ring(ui, &response, rect, corners);
         let picture = Rect::from_center_size(rect.center_top() + vec2(0.0, 15.0), Vec2::splat(18.0));
         icons::paint(ui.painter(), icon, picture, ink);

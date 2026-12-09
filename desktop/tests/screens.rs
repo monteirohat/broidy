@@ -1457,6 +1457,68 @@ fn a_color_of_ones_own_is_added_to_the_apps_and_can_be_deleted() {
     harness.get_by_label("Black");
 }
 
+/// Whether a button of the bar can be pressed.
+fn can(harness: &Harness<'_, App>, name: &str) -> bool {
+    !harness.get_by_label(name).accesskit_node().is_disabled()
+}
+
+#[test]
+fn the_bar_goes_back_over_a_change_and_makes_it_again() {
+    let mut harness = at_work(Tool::Run);
+    // With nothing changed, there's nothing to go back over.
+    assert!(!can(&harness, "Undo") && !can(&harness, "Redo"));
+    harness.get_by_label("Undo").click();
+    harness.run_steps(2);
+    stroke(&mut harness, &wave(-20.0));
+    stroke(&mut harness, &wave(10.0));
+    assert!(can(&harness, "Undo") && !can(&harness, "Redo"));
+    harness.get_by_label("Undo").click();
+    harness.run_steps(2);
+    assert_eq!(objects(&mut harness).len(), 1);
+    assert!(can(&harness, "Undo") && can(&harness, "Redo"));
+    keep(&mut harness, "undo-redo");
+    harness.get_by_label("Undo").click();
+    harness.run_steps(2);
+    assert!(objects(&mut harness).is_empty());
+    assert!(!can(&harness, "Undo") && can(&harness, "Redo"));
+    harness.get_by_label("Redo").click();
+    harness.run_steps(2);
+    harness.get_by_label("Redo").click();
+    harness.run_steps(2);
+    assert_eq!(objects(&mut harness).len(), 2);
+    assert!(can(&harness, "Undo") && !can(&harness, "Redo"));
+
+    // While points are placed, the last of them is what's taken back,
+    // and there's nothing to make again.
+    harness.get_by_label("Undo").click();
+    harness.run_steps(2);
+    app(&mut harness).tools.take(Tool::Pen);
+    harness.run_steps(1);
+    for (x, y) in [(-30.0, 30.0), (0.0, 36.0), (30.0, 30.0)] {
+        click_at(&mut harness, x, y);
+    }
+    assert!(can(&harness, "Undo") && !can(&harness, "Redo"));
+    harness.get_by_label("Undo").click();
+    harness.run_steps(2);
+    assert_eq!(objects(&mut harness).len(), 1);
+    harness.key_press(egui::Key::Enter);
+    harness.run_steps(2);
+    let made = objects(&mut harness);
+    assert_eq!(made.len(), 2);
+    assert_eq!(made[1].path.subpaths[0].segments.len(), 1);
+
+    // In the gallery there's no design showing to change.
+    let ctx = harness.ctx.clone();
+    app(&mut harness).run(Command::Gallery, &ctx);
+    harness.run_steps(3);
+    assert!(!can(&harness, "Undo") && !can(&harness, "Redo"));
+    app(&mut harness).run(Command::Undo, &ctx);
+    app(&mut harness).run(Command::Gallery, &ctx);
+    harness.run_steps(3);
+    assert_eq!(objects(&mut harness).len(), 2);
+    assert!(can(&harness, "Undo"));
+}
+
 #[test]
 fn a_tab_with_changes_that_arent_saved_asks_before_its_closed() {
     let folder = folder("leaving");

@@ -33,12 +33,18 @@ pub enum Command {
     Save,
     /// Saves it to a new file.
     SaveAs,
+    /// Goes back over the last change to the design that's showing.
+    Undo,
+    /// Makes the change last gone back over again.
+    Redo,
 }
 
 const NEW: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::N);
 const OPEN: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::O);
 const SAVE: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::S);
 const SAVE_AS: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::S);
+const UNDO: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::Z);
+const REDO: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::Z);
 
 /// The zoom while it's being typed.
 #[derive(Default)]
@@ -436,6 +442,16 @@ impl App {
             Command::SaveAs => {
                 self.save_as();
             }
+            // (Of the design that's showing: not from the gallery.)
+            Command::Undo if self.gallery.is_none() => {
+                let tab = &mut self.tabs[self.current];
+                tab.canvas.undo(&mut tab.document);
+            }
+            Command::Redo if self.gallery.is_none() => {
+                let tab = &mut self.tabs[self.current];
+                tab.canvas.redo(&mut tab.document);
+            }
+            Command::Undo | Command::Redo => {}
         }
     }
 
@@ -679,7 +695,15 @@ impl App {
             format!("{} ({})", said.open, key(&OPEN)),
             said.gallery.to_string(),
             format!("{} ({})", said.save, key(&SAVE)),
+            format!("{} ({})", said.undo, key(&UNDO)),
+            format!("{} ({})", said.redo, key(&REDO)),
         ];
+        // What there is to go back over, and to make again, in the
+        // design that's showing.
+        let tab = &self.tabs[self.current];
+        let at_work = self.gallery.is_none();
+        let can_undo = at_work && tab.canvas.can_undo(&tab.document);
+        let can_redo = at_work && tab.canvas.can_redo(&tab.document);
         egui::Panel::top("bar")
             .exact_size(52.0)
             .show_separator_line(false)
@@ -706,6 +730,16 @@ impl App {
                     }
                     if widgets::bar_button(ui, Icon::Save, said.save, &hints[3], false).clicked() {
                         commands.push(Command::Save);
+                    }
+                    // A line, then back and forth over the changes.
+                    ui.add_space(4.0);
+                    widgets::rule(ui, 28.0);
+                    ui.add_space(4.0);
+                    if widgets::bar_button_when(ui, Icon::Undo, said.undo, &hints[4], false, can_undo).clicked() {
+                        commands.push(Command::Undo);
+                    }
+                    if widgets::bar_button_when(ui, Icon::Redo, said.redo, &hints[5], false, can_redo).clicked() {
+                        commands.push(Command::Redo);
                     }
                 });
             });
