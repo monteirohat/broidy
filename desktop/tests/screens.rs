@@ -1049,6 +1049,19 @@ fn the_border_tool_sews_round_what_its_clicked_on() {
     assert_eq!(there[1].thread, there[0].thread.dark_tone());
     assert_eq!(picked(&mut harness), [there[1].id]);
     assert!(there[1].id != id);
+    // It goes round the outside of the fill's stitches: as far past its
+    // outline as its rows are carried (0.2 mm, on the cloth a design
+    // starts on), all round.
+    let (fill, border) = (there[0].path.tight_bounds(), there[1].path.tight_bounds());
+    assert!(
+        (border.width() - fill.width() - 0.4).abs() < 0.01,
+        "{fill:?} {border:?}"
+    );
+    assert!(
+        (border.height() - fill.height() - 0.4).abs() < 0.01,
+        "{fill:?} {border:?}"
+    );
+    assert!(border.center().distance(fill.center()) < 0.01);
     keep(&mut harness, "border");
     // Clicked again, the border it has is picked, and not sewn twice.
     click_at(&mut harness, 3.0, 4.0);
@@ -1056,6 +1069,20 @@ fn the_border_tool_sews_round_what_its_clicked_on() {
     // A click on nothing sews nothing.
     click_at(&mut harness, 40.0, 40.0);
     assert_eq!(objects(&mut harness).len(), 2);
+}
+
+#[test]
+fn a_border_keeps_the_corners_of_what_it_goes_round() {
+    let mut harness = at_work(Tool::Select);
+    shape(&mut harness, "star");
+    app(&mut harness).tools.take(Tool::Border);
+    click_at(&mut harness, 0.0, 0.0);
+    let there = objects(&mut harness);
+    assert_eq!(there.len(), 2);
+    // Ten corners to the star, and ten to the border round it.
+    let corners = |object: &Object| object.path.flatten(0.01)[0].points.len();
+    assert_eq!((corners(&there[0]), corners(&there[1])), (10, 10));
+    keep(&mut harness, "border-star");
 }
 
 #[test]

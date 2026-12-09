@@ -1680,12 +1680,27 @@ mod tests {
         assert!((round(&border.path, 1) - 40.0).abs() < 0.01);
         assert_eq!(border.thread.to_hex(), "#63460a");
         assert_eq!(border.stitch, Stitch::Border(crate::model::BorderStitch::default()));
-        // Sewn: two pieces of thread, twice round each. (Round the disc
-        // at a radius of 20, stitches of 2.4 mm; round the hole, five to
-        // a side.)
+        // Added to a design, it goes round the outside of the fill's
+        // stitches: as far past its edge as its rows are carried for the
+        // pull, and as far into the hole, the hole's corners still
+        // square. (On the cloth a design starts on, 0.2 mm.)
         let mut d = Design::new("t");
         let id = d.add(holed);
+        let usual = d.object(id).unwrap().pull(&d.fabric.preset());
+        assert_eq!(usual, 0.2);
+        if let Stitch::Fill(fill) = &mut d.object_mut(id).unwrap().stitch {
+            fill.pull = Some(0.25);
+        }
         let border = d.add_border(id).unwrap();
+        let lines = d.object(border).unwrap().path.flatten(0.01);
+        assert_eq!(lines.len(), 2);
+        let across = |line: &crate::geom::Flat| crate::geom::polyline::bounds(&line.points).width();
+        assert!((across(&lines[0]) - 40.5).abs() < 0.01, "{}", across(&lines[0]));
+        assert!((across(&lines[1]) - 9.5).abs() < 0.001, "{}", across(&lines[1]));
+        assert_eq!(lines[1].points.len(), 4);
+        // Sewn: two pieces of thread, twice round each. (Round the disc
+        // at a radius of 20.25, stitches of 2.4 mm; round the hole, four
+        // to a side.)
         let sewn = plan(&d);
         let mut runs: Vec<&Run> = sewn
             .runs()
@@ -1695,7 +1710,7 @@ mod tests {
         // (Whichever is nearer where the needle is comes first.)
         runs.sort_by_key(|r| std::cmp::Reverse(r.points.len()));
         assert!((100..=112).contains(&runs[0].points.len()), "{}", runs[0].points.len());
-        assert_eq!(runs[1].points.len(), 2 * 4 * 5);
+        assert_eq!(runs[1].points.len(), 2 * 4 * 4);
         for w in runs.iter().flat_map(|r| r.points.windows(2)) {
             let length = w[0].distance(w[1]);
             assert!((0.95..=2.45).contains(&length), "a stitch of {length} mm");

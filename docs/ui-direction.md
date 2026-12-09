@@ -465,7 +465,7 @@ and designs are found through the File menu (Open, Open Recent, Gallery: see
   | Select | A click picks the object whose thread is under it (the one on top); a drag on one moves what's picked; a press on nothing lets go, and dragged from there bands the objects it reaches. The frame's handles resize, stretch and turn (§8). |
   | Running stitch, Satin stitch, Fill stitch | Drawn by hand with the button down, sewn as it's drawn. Satin is 4 mm wide; Fill closes what was drawn. |
   | Line | A straight line from the press to the release. With Shift held it keeps to the nearest of the angles an eighth of a turn apart: level, upright, or half way between. Shift pressed or let go while it's drawn turns it there and back. |
-  | Border | A click on an object sews a border round it, and picks the border. |
+  | Border | A click on an object sews a border round it, and picks the border. It goes round the outside of the object's stitches: as far past its outline as a fill's rows or a satin's stitches are carried for the pull on the design's cloth (0.2 mm round a fill on woven cloth), its corners as sharp as the outline's. |
   | Satin Column | Points placed side to side, a pair at a time, a rung drawn across each pair; the column is sewn between the two sides. |
   | Pen | A click places a corner; pulled as it's placed, a smooth point with its handles. A press on the first point closes the shape; on the last, ends the line. With Shift held a point keeps to the angles from the one before it, and its handles to the angles from it, as a line does. |
   | Curvature | A click places a point and the curve runs through them all. A click on a point makes it a corner or smooth again; a drag moves it; a click on the first closes the shape. |

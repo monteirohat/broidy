@@ -4,7 +4,7 @@
 use super::arrange::{GroupId, Layer, LayerId, ObjectGroup};
 use super::color::{Color, Spool};
 use super::edited::Stitches;
-use super::fabric::Fabric;
+use super::fabric::{Fabric, FabricPreset};
 use super::image::{Image, ImageId};
 use super::lettering::Lettering;
 use super::reference::Reference;
@@ -238,6 +238,19 @@ impl Object {
         (!area.is_empty()).then_some(area)
     }
 
+    /// How far past its outline the object's stitches are carried on
+    /// `cloth`, mm, for the pull: a fill's rows and a tartan's past their
+    /// ends, a satin's stitches past its edges. Nothing, of what's sewn
+    /// within its outline.
+    pub fn pull(&self, cloth: &FabricPreset) -> f64 {
+        match &self.stitch {
+            Stitch::Fill(fill) => fill.pull.unwrap_or(cloth.fill_pull).max(0.0),
+            Stitch::Tartan(_) => cloth.fill_pull.max(0.0),
+            Stitch::Satin(satin) => satin.pull.unwrap_or(cloth.satin_pull).max(0.0),
+            _ => 0.0,
+        }
+    }
+
     /// A border round the object: a new object, the outline of what this
     /// one covers (round a fill and round each hole in it, round a
     /// satin's column, round each letter of a text and what's inside it,
@@ -245,8 +258,23 @@ impl Object {
     /// one's thread. None, of what has no outline (see
     /// [`Object::covered`]) or too little of one to sew round.
     pub fn border(&self) -> Option<Object> {
+        self.border_past(0.0)
+    }
+
+    /// The border round the object (see [`Object::border`]) `past` mm
+    /// outside what it covers all round, its corners as sharp as the
+    /// outline's: with the object's pull on the cloth it's sewn on (see
+    /// [`Object::pull`]), round the outside of its stitches, where the
+    /// border on the outline itself would lie under their ends.
+    pub fn border_past(&self, past: f64) -> Option<Object> {
+        let covered = self.covered()?;
+        let covered = if past > 0.0 {
+            covered.offset_sharp(past)
+        } else {
+            covered
+        };
         let mut path = Path::new();
-        for polygon in &self.covered()?.polygons {
+        for polygon in &covered.polygons {
             // A part's outside, then the lines round the holes in it.
             for ring in polygon.rings() {
                 let round = polyline::length(&polyline::closed(ring));
@@ -704,16 +732,18 @@ impl Design {
         Ok(self.add(photo.named(name)))
     }
 
-    /// Sews a border round object `id` (see [`Object::border`]): a new
-    /// object in the same layer, sewn after everything else in it. Its
-    /// id; or, where the object has that border already, that one's.
-    /// None, of an object that isn't sewn or has no outline.
+    /// Sews a border round object `id`, round the outside of its
+    /// stitches (see [`Object::border_past`]: as far past what it covers
+    /// as its stitches are carried on the design's cloth): a new object
+    /// in the same layer, sewn after everything else in it. Its id; or,
+    /// where the object has that border already, that one's. None, of an
+    /// object that isn't sewn or has no outline.
     pub fn add_border(&mut self, id: ObjectId) -> Option<ObjectId> {
         let object = self.object(id)?;
         if !self.is_sewn(object) {
             return None;
         }
-        let border = object.border()?;
+        let border = object.border_past(object.pull(&self.fabric.preset()))?;
         let there = self
             .objects
             .iter()

@@ -212,6 +212,28 @@ impl Area {
     /// Grown by `d` all round (shrunk when negative), corners rounded.
     /// Shrinking can split a piece in two, or leave nothing.
     pub fn offset(&self, d: f64) -> Area {
+        // A round join is drawn in steps of this angle: fine enough that a
+        // corner grown by a few millimetres still looks round.
+        self.offset_joined(d, LineJoin::Round(0.15))
+    }
+
+    /// Grown by `d` all round (shrunk when negative), its corners kept
+    /// as sharp as they are: what a line round it at that distance
+    /// encloses. (A corner sharper than 30 degrees is cut short: its
+    /// point would be many times `d` away.)
+    pub fn offset_sharp(&self, d: f64) -> Area {
+        let mut grown = self.offset_joined(d, LineJoin::Miter(30.0_f64.to_radians()));
+        // (A side comes back with a point where it ends and another at
+        // the corner it's carried on to: the corner is the one to keep.)
+        for polygon in &mut grown.polygons {
+            for ring in std::iter::once(&mut polygon.outer).chain(&mut polygon.holes) {
+                straighten(ring);
+            }
+        }
+        grown
+    }
+
+    fn offset_joined(&self, d: f64, join: LineJoin<f64>) -> Area {
         if self.is_empty() || d.abs() < 1e-9 {
             return self.clone();
         }
@@ -236,9 +258,7 @@ impl Area {
                     .collect()
             })
             .collect();
-        // A round join is drawn in steps of this angle: fine enough that a
-        // corner grown by a few millimetres still looks round.
-        let style = OutlineStyle::new(d).line_join(LineJoin::Round(0.15));
+        let style = OutlineStyle::new(d).line_join(join);
         Area::from_raw(oriented.outline(&style))
     }
 
@@ -302,6 +322,31 @@ impl Area {
     }
 }
 
+/// Takes out of a ring the points that are on the straight line between
+/// the ones either side of them.
+fn straighten(ring: &mut Vec<Point>) {
+    const ON_THE_LINE: f64 = 1e-6;
+    let mut at = 0;
+    while ring.len() > 3 && at < ring.len() {
+        let count = ring.len();
+        let (before, here, after) = (ring[(at + count - 1) % count], ring[at], ring[(at + 1) % count]);
+        let along = after - before;
+        let reach = along.length();
+        // How far it is from the line, and whether it's between the two.
+        let off = if reach > 1e-12 {
+            (along.cross(here - before) / reach).abs()
+        } else {
+            here.distance(before)
+        };
+        let between = (here - before).dot(after - here) >= 0.0;
+        if off <= ON_THE_LINE && between {
+            ring.remove(at);
+        } else {
+            at += 1;
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -321,6 +366,26 @@ mod tests {
         // Wound the same way, nonzero fills it in.
         let solid = Area::from_rings(&rings, FillRule::NonZero);
         assert!((solid.area() - 100.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn grown_sharp_a_shape_keeps_its_corners() {
+        // A square with a square hole: grown, a larger square with a
+        // smaller hole, each still four corners.
+        let rings = [square(0.0, 0.0, 10.0), square(3.0, 3.0, 4.0)];
+        let grown = Area::from_rings(&rings, FillRule::EvenOdd).offset_sharp(0.5);
+        assert_eq!(grown.polygons.len(), 1);
+        assert_eq!(
+            (grown.polygons[0].outer.len(), grown.polygons[0].holes[0].len()),
+            (4, 4)
+        );
+        assert!((grown.area() - (121.0 - 9.0)).abs() < 1e-6, "{}", grown.area());
+        assert!((grown.bounds().width() - 11.0).abs() < 1e-6);
+        // A spike sharper than 30 degrees is cut short of its point.
+        let spike = Area::from_rings(&[vec![pt(0.0, 0.0), pt(20.0, 1.0), pt(0.0, 2.0)]], FillRule::NonZero);
+        let grown = spike.offset_sharp(0.5);
+        assert!(grown.bounds().max.x < 22.0, "{:?}", grown.bounds());
+        assert!(grown.contains(pt(20.3, 1.0)));
     }
 
     #[test]
