@@ -1,9 +1,9 @@
 # Shapes
 
-The catalog of ready shapes: every shape Broidy offers, one drawing each,
-and `index.json`, which lists them. The app has the shapes that were here
-when it was built; any added since are there to download, in **Shapes ›
-Get shapes**, without a new app.
+The catalog of shapes: every shape Broidy offers, one drawing each, and
+`index.json`, which lists them. The ones the engine has ready come with
+the app (and keep the engine's titles and groups here); the rest are
+there to download, in **Shapes › Get shapes**, without a new app.
 
 ## Adding a shape
 

@@ -14,6 +14,7 @@ mod trace;
 pub use trace::{MOST, in_drawing, in_picture};
 
 use crate::geom::{Path, Point, Transform, pt};
+use catalog::Names;
 use std::f64::consts::TAU;
 
 /// The kinds of ready shape there are: how a gallery of them is laid
@@ -48,21 +49,62 @@ impl Group {
         Group::Abstract,
     ];
 
-    pub fn title(self) -> &'static str {
+    /// What it goes by, as the catalog has it: `basic`, `stars`.
+    pub fn id(self) -> &'static str {
         match self {
-            Group::Basic => "Basic",
-            Group::Symbols => "Symbols",
-            Group::Nature => "Nature",
-            Group::Animals => "Animals",
-            Group::Objects => "Objects",
-            Group::Stars => "Stars",
-            Group::Flowers => "Flowers",
-            Group::Badges => "Badges",
-            Group::Labels => "Labels",
-            Group::Blobs => "Blobs",
-            Group::Abstract => "Abstract",
+            Group::Basic => "basic",
+            Group::Symbols => "symbols",
+            Group::Nature => "nature",
+            Group::Animals => "animals",
+            Group::Objects => "objects",
+            Group::Stars => "stars",
+            Group::Flowers => "flowers",
+            Group::Badges => "badges",
+            Group::Labels => "labels",
+            Group::Blobs => "blobs",
+            Group::Abstract => "abstract",
         }
     }
+
+    /// The group that goes by `id`.
+    pub fn from_id(id: &str) -> Option<Group> {
+        Group::ALL.into_iter().find(|group| group.id() == id)
+    }
+
+    pub fn title(self) -> &'static str {
+        self.said().0
+    }
+
+    /// Its title in each language there is (see [`catalog::LANGUAGES`]).
+    pub fn titles(self) -> Names {
+        let (en, pt) = self.said();
+        names(en, pt)
+    }
+
+    /// Its title in English and in Portuguese.
+    fn said(self) -> (&'static str, &'static str) {
+        match self {
+            Group::Basic => ("Basic", "Básicas"),
+            Group::Symbols => ("Symbols", "Símbolos"),
+            Group::Nature => ("Nature", "Natureza"),
+            Group::Animals => ("Animals", "Animais"),
+            Group::Objects => ("Objects", "Objetos"),
+            Group::Stars => ("Stars", "Estrelas"),
+            Group::Flowers => ("Flowers", "Flores"),
+            Group::Badges => ("Badges", "Selos"),
+            Group::Labels => ("Labels", "Etiquetas"),
+            Group::Blobs => ("Blobs", "Manchas"),
+            Group::Abstract => ("Abstract", "Abstratas"),
+        }
+    }
+}
+
+/// A title in each language there is, from English and Portuguese.
+fn names(en: &str, pt: &str) -> Names {
+    Names::from([
+        ("en".to_string(), en.to_string()),
+        ("pt-BR".to_string(), pt.to_string()),
+    ])
 }
 
 /// A shape there is to add to a design.
@@ -70,13 +112,21 @@ impl Group {
 pub struct Shape {
     /// What it goes by: `heart`, `label-3`.
     pub id: String,
+    /// Its title in English.
     pub title: String,
+    /// Its title in each language there is (see [`catalog::LANGUAGES`]).
+    pub titles: Names,
     pub group: Group,
     /// The way round it.
     pub outline: Vec<Point>,
 }
 
 impl Shape {
+    /// Its title in `language` ("pt-BR", "en"), or as near as there is.
+    pub fn title_in(&self, language: &str) -> &str {
+        catalog::said_in(&self.titles, language)
+    }
+
     /// The outline as a path, its longer side `size` long, its middle
     /// at `middle`.
     pub fn path(&self, size: f64, middle: Point) -> Path {
@@ -91,51 +141,52 @@ pub fn path(outline: &[Point], size: f64, middle: Point) -> Path {
 }
 
 /// The shapes that are worked out from their geometry: what each goes
-/// by, its title and its group. The first sixteen are the usual ones.
-const WORKED_OUT: [(&str, &str, Group); 16] = [
-    ("circle", "Circle", Group::Basic),
-    ("ellipse", "Ellipse", Group::Basic),
-    ("square", "Square", Group::Basic),
-    ("rectangle", "Rectangle", Group::Basic),
-    ("triangle", "Triangle", Group::Basic),
-    ("diamond", "Diamond", Group::Basic),
-    ("pentagon", "Pentagon", Group::Basic),
-    ("hexagon", "Hexagon", Group::Basic),
-    ("star", "Star", Group::Symbols),
-    ("heart", "Heart", Group::Symbols),
-    ("flower", "Flower", Group::Nature),
-    ("cloud", "Cloud", Group::Nature),
-    ("drop", "Drop", Group::Nature),
-    ("moon", "Moon", Group::Nature),
-    ("arrow", "Arrow", Group::Symbols),
-    ("plus", "Plus", Group::Symbols),
+/// by, its title in English and in Portuguese, and its group. They're
+/// the usual ones.
+const WORKED_OUT: [(&str, &str, &str, Group); 16] = [
+    ("circle", "Circle", "Círculo", Group::Basic),
+    ("ellipse", "Ellipse", "Elipse", Group::Basic),
+    ("square", "Square", "Quadrado", Group::Basic),
+    ("rectangle", "Rectangle", "Retângulo", Group::Basic),
+    ("triangle", "Triangle", "Triângulo", Group::Basic),
+    ("diamond", "Diamond", "Losango", Group::Basic),
+    ("pentagon", "Pentagon", "Pentágono", Group::Basic),
+    ("hexagon", "Hexagon", "Hexágono", Group::Basic),
+    ("star", "Star", "Estrela", Group::Symbols),
+    ("heart", "Heart", "Coração", Group::Symbols),
+    ("flower", "Flower", "Flor", Group::Nature),
+    ("cloud", "Cloud", "Nuvem", Group::Nature),
+    ("drop", "Drop", "Gota", Group::Nature),
+    ("moon", "Moon", "Lua", Group::Nature),
+    ("arrow", "Arrow", "Seta", Group::Symbols),
+    ("plus", "Plus", "Cruz", Group::Symbols),
 ];
 
 /// The drawn shapes that go by a name, in the order they're shown.
-const NAMED: [(&str, &str, Group); 23] = [
-    ("fire", "Fire", Group::Nature),
-    ("palm", "Palm", Group::Nature),
-    ("cactus", "Cactus", Group::Nature),
-    ("tree", "Tree", Group::Nature),
-    ("cherry", "Cherry", Group::Nature),
-    ("snowflake", "Snowflake", Group::Nature),
-    ("monstera", "Monstera", Group::Nature),
-    ("clouds", "Clouds", Group::Nature),
-    ("saturn", "Saturn", Group::Nature),
-    ("whale", "Whale", Group::Animals),
-    ("whaleTail", "Whale tail", Group::Animals),
-    ("whaleLeaping", "Whale leaping", Group::Animals),
-    ("beetle", "Beetle", Group::Animals),
-    ("butterfly", "Butterfly", Group::Animals),
-    ("hummingbird", "Hummingbird", Group::Animals),
-    ("bookmark", "Bookmark", Group::Objects),
-    ("banner", "Banner", Group::Objects),
-    ("bannerArch", "Banner arch", Group::Objects),
-    ("ribbon", "Ribbon", Group::Objects),
-    ("paperclip", "Paperclip", Group::Objects),
-    ("pinwheel", "Pinwheel", Group::Objects),
-    ("openBook", "Open book", Group::Objects),
-    ("book", "Book", Group::Objects),
+const NAMED: [(&str, &str, &str, Group); 23] = [
+    ("fire", "Fire", "Fogo", Group::Nature),
+    ("palm", "Palm", "Palmeira", Group::Nature),
+    ("cactus", "Cactus", "Cacto", Group::Nature),
+    ("tree", "Tree", "Árvore", Group::Nature),
+    ("cherry", "Cherry", "Cereja", Group::Nature),
+    ("snowflake", "Snowflake", "Floco de neve", Group::Nature),
+    ("monstera", "Monstera", "Costela-de-adão", Group::Nature),
+    ("clouds", "Clouds", "Nuvens", Group::Nature),
+    ("saturn", "Saturn", "Saturno", Group::Nature),
+    ("whale", "Whale", "Baleia", Group::Animals),
+    ("whaleTail", "Whale tail", "Cauda de baleia", Group::Animals),
+    ("whaleLeaping", "Whale leaping", "Baleia saltando", Group::Animals),
+    ("beetle", "Beetle", "Besouro", Group::Animals),
+    ("butterfly", "Butterfly", "Borboleta", Group::Animals),
+    ("hummingbird", "Hummingbird", "Beija-flor", Group::Animals),
+    ("bookmark", "Bookmark", "Marcador", Group::Objects),
+    ("banner", "Banner", "Faixa", Group::Objects),
+    ("bannerArch", "Banner arch", "Faixa em arco", Group::Objects),
+    ("ribbon", "Ribbon", "Fita", Group::Objects),
+    ("paperclip", "Paperclip", "Clipe", Group::Objects),
+    ("pinwheel", "Pinwheel", "Cata-vento", Group::Objects),
+    ("openBook", "Open book", "Livro aberto", Group::Objects),
+    ("book", "Book", "Livro", Group::Objects),
 ];
 
 /// `points` moved and sized to fill a box one unit a side about zero.
@@ -300,18 +351,31 @@ pub fn outline_kept(outline: &[Point]) -> String {
         .join(" ")
 }
 
-/// Which group a family of shapes is in, and what one of it is called.
-fn family(name: &str, number: u32) -> Option<(Group, String)> {
-    Some(match name {
-        "lightning" => (Group::Symbols, "Lightning".to_string()),
-        "star" => (Group::Stars, format!("Star {number}")),
-        "flower" => (Group::Flowers, format!("Flower {number}")),
-        "badge" => (Group::Badges, format!("Badge {number}")),
-        "label" => (Group::Labels, format!("Label {number}")),
-        "blob" => (Group::Blobs, format!("Blob {number}")),
-        "abstract" => (Group::Abstract, format!("Abstract {number}")),
+/// Which group a family of shapes is in, and what one of it is called in
+/// English and in Portuguese.
+fn family(name: &str, number: u32) -> Option<(Group, String, String)> {
+    let numbered = |en: &str, pt: &str| (format!("{en} {number}"), format!("{pt} {number}"));
+    let (group, (en, pt)) = match name {
+        "lightning" => (Group::Symbols, ("Lightning".to_string(), "Raio".to_string())),
+        "star" => (Group::Stars, numbered("Star", "Estrela")),
+        "flower" => (Group::Flowers, numbered("Flower", "Flor")),
+        "badge" => (Group::Badges, numbered("Badge", "Selo")),
+        "label" => (Group::Labels, numbered("Label", "Etiqueta")),
+        "blob" => (Group::Blobs, numbered("Blob", "Mancha")),
+        "abstract" => (Group::Abstract, numbered("Abstract", "Abstrata")),
         _ => return None,
-    })
+    };
+    Some((group, en, pt))
+}
+
+fn shape(id: String, en: &str, pt: &str, group: Group, outline: Vec<Point>) -> Shape {
+    Shape {
+        id,
+        title: en.to_string(),
+        titles: names(en, pt),
+        group,
+        outline,
+    }
 }
 
 /// The shapes offered straight from the tools: the plain ones. (The
@@ -319,40 +383,26 @@ fn family(name: &str, number: u32) -> Option<(Group, String)> {
 pub fn usual() -> Vec<Shape> {
     WORKED_OUT
         .iter()
-        .map(|&(id, title, group)| Shape {
-            id: id.to_string(),
-            title: title.to_string(),
-            group,
-            outline: fitted(&worked_out(id)),
-        })
+        .map(|&(id, en, pt, group)| shape(id.to_string(), en, pt, group, fitted(&worked_out(id))))
         .collect()
 }
 
 /// Every ready shape there is: the plain ones, the drawn ones that go
-/// by a name, and the families.
+/// by a name, and the families. (More are in the catalog, to download:
+/// see [`catalog`].)
 pub fn ready() -> Vec<Shape> {
     let mut shapes = usual();
-    for (id, title, group) in NAMED {
+    for (id, en, pt, group) in NAMED {
         let Some((_, kept)) = art::DRAWN.iter().find(|(name, _)| *name == id) else {
             continue;
         };
-        shapes.push(Shape {
-            id: id.to_string(),
-            title: title.to_string(),
-            group,
-            outline: outline_from(kept),
-        });
+        shapes.push(shape(id.to_string(), en, pt, group, outline_from(kept)));
     }
     for (name, number, kept) in art::FAMILIES {
-        let Some((group, title)) = family(name, number) else {
+        let Some((group, en, pt)) = family(name, number) else {
             continue;
         };
-        shapes.push(Shape {
-            id: format!("{name}-{number}"),
-            title,
-            group,
-            outline: outline_from(kept),
-        });
+        shapes.push(shape(format!("{name}-{number}"), &en, &pt, group, outline_from(kept)));
     }
     shapes
 }
@@ -413,6 +463,37 @@ mod tests {
         assert_eq!(find("label-3").unwrap().title, "Label 3");
         assert_eq!(find("whaleTail").unwrap().group, Group::Animals);
         assert!(find("nothing").is_none());
+    }
+
+    #[test]
+    fn every_shape_and_group_is_named_in_each_language() {
+        for shape in ready() {
+            for language in catalog::LANGUAGES {
+                assert!(
+                    shape.titles.get(language).is_some_and(|said| !said.trim().is_empty()),
+                    "{} in {language}",
+                    shape.id
+                );
+            }
+            assert_eq!(shape.title_in("en"), shape.title);
+        }
+        for group in Group::ALL {
+            assert_eq!(Group::from_id(group.id()), Some(group));
+            assert_eq!(group.titles()["en"], group.title());
+            assert!(
+                catalog::LANGUAGES
+                    .iter()
+                    .all(|language| group.titles().contains_key(*language))
+            );
+        }
+        let label = find("label-3").unwrap();
+        assert_eq!(
+            (label.title_in("pt-BR"), label.title_in("pt-PT")),
+            ("Etiqueta 3", "Etiqueta 3")
+        );
+        assert_eq!(find("whaleTail").unwrap().title_in("pt-BR"), "Cauda de baleia");
+        assert_eq!(Group::Blobs.titles()["pt-BR"], "Manchas");
+        assert_eq!(Group::from_id("camping"), None);
     }
 
     #[test]

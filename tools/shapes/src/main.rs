@@ -1,6 +1,8 @@
 //! Keeps Broidy's catalog of shapes, the `shapes` folder: works out each
 //! shape's outline from its drawing, writes it into the index, and says
-//! what's wrong with the catalog, if anything is.
+//! what's wrong with the catalog, if anything is. The shapes the engine
+//! has ready (see `broidy_engine::shapes::ready`) keep the engine's
+//! titles and groups there.
 //!
 //! ```text
 //! cargo run -p shapes -- shapes
@@ -11,6 +13,7 @@
 //! beside it; the second only says whether it is (and fails if not), as
 //! the tests do.
 
+use broidy_engine::shapes::Group;
 use broidy_engine::shapes::catalog::{Catalog, outline_of_drawing};
 use std::path::Path;
 use std::process::ExitCode;
@@ -41,8 +44,20 @@ fn updated(folder: &Path) -> Result<(Catalog, Vec<String>), String> {
     let json = std::fs::read(&index).map_err(|e| format!("{}: {e}", index.display()))?;
     // (Read as it's written, every shape kept: not as an app reads it.)
     let mut catalog: Catalog = Catalog::from_json(&json).map_err(|e| format!("{}: {e}", index.display()))?;
+    // The shapes an app has without downloading them, and their groups,
+    // are named and grouped as the engine has them.
+    for group in &mut catalog.groups {
+        if let Some(ready) = Group::from_id(&group.id) {
+            group.title = ready.titles();
+        }
+    }
+    let ready = broidy_engine::shapes::ready();
     let mut problems = Vec::new();
     for shape in &mut catalog.shapes {
+        if let Some(ready) = ready.iter().find(|ready| ready.id == shape.id) {
+            shape.group = ready.group.id().to_string();
+            shape.title = ready.titles.clone();
+        }
         let drawing = folder.join(&shape.file);
         match std::fs::read(&drawing) {
             Ok(svg) => match outline_of_drawing(&svg) {

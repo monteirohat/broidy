@@ -2,8 +2,10 @@
 //! the way round it, as "x,y" pairs in ten-thousandths of a box one unit
 //! a side about zero, y down.
 //!
-//! They're the Broidy app's: the drawn ones built there from discs,
-//! strokes and blobs, the families traced from sheets of shapes.
+//! The drawn ones were put together from discs, strokes and blobs, the
+//! families traced from sheets of shapes; they're kept here, where every
+//! app has them from. A shape that's new goes in the catalog, to
+//! download (see [`super::catalog`]).
 
 /// Shapes that go by a name.
 pub(super) const DRAWN: [(&str, &str); 23] = [
