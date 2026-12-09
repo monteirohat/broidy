@@ -1463,3 +1463,37 @@ fn the_pen_with_shift_held_keeps_its_points_and_handles_to_the_angles() {
     let made = objects(&mut harness);
     assert!(made[1].path.subpaths[0].end().distance(pt(10.0, 34.0)) < 0.2);
 }
+
+#[test]
+fn a_design_with_changes_that_arent_saved_has_a_dot_on_its_tab() {
+    let folder = folder("dot");
+    let mut harness = at_work(Tool::Run);
+    assert!(!app(&mut harness).document().unsaved());
+    stroke(&mut harness, &wave(-20.0));
+    assert!(app(&mut harness).document().unsaved());
+    // (Beside one with nothing to save, which has its cross.)
+    let ctx = harness.ctx.clone();
+    app(&mut harness).run(Command::New, &ctx);
+    harness.run_steps(3);
+    keep(&mut harness, "tab-unsaved");
+    // (Its cross is where it was, to point at and close it by.)
+    let cross = harness.get_by_label("Close Untitled").rect().center();
+    harness.hover_at(cross);
+    harness.run_steps(3);
+    keep(&mut harness, "tab-unsaved-pointed");
+
+    // Gone back over, or saved, there's nothing to tell.
+    app(&mut harness).show_tab(0);
+    harness.run_steps(2);
+    harness.key_press_modifiers(UNDO, egui::Key::Z);
+    harness.run_steps(2);
+    assert!(!app(&mut harness).document().unsaved());
+    harness.key_press_modifiers(UNDO | egui::Modifiers::SHIFT, egui::Key::Z);
+    harness.run_steps(2);
+    assert!(app(&mut harness).document().unsaved());
+    assert!(app(&mut harness).save(&folder.join("Mine.svg")));
+    harness.run_steps(2);
+    assert!(!app(&mut harness).document().unsaved());
+    keep(&mut harness, "tab-saved");
+    std::fs::remove_dir_all(folder).unwrap();
+}

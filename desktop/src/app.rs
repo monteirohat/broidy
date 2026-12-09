@@ -209,6 +209,8 @@ fn unit_box(ui: &mut Ui, unit: Unit) -> Option<Unit> {
 
 /// How tall the strip of tabs is.
 const TAB_TALL: f32 = 30.0;
+/// The dot on the tab of a design with changes that aren't saved, across.
+const UNSAVED_DOT: f32 = 8.0;
 
 /// Something to tell the person, that waits for their OK.
 struct Notice {
@@ -726,8 +728,10 @@ impl App {
                                 let weight = if is_showing { SEMIBOLD } else { MEDIUM };
                                 let ink = if is_showing { colors.text } else { colors.text_secondary };
                                 let name = widgets::fitted(ui, &title, theme::font(12.0, weight), ink, 170.0);
+                                // Changes that aren't saved: a dot before its name.
+                                let dot = if tab.document.unsaved() { UNSAVED_DOT + 6.0 } else { 0.0 };
                                 // Its name, with room either side and for the cross.
-                                let wide = (name.size().x + 12.0 + 30.0).max(110.0);
+                                let wide = (dot + name.size().x + 12.0 + 30.0).max(110.0);
                                 let (rect, response) =
                                     ui.allocate_exact_size(vec2(wide, TAB_TALL), egui::Sense::click());
                                 let cross = Rect::from_center_size(
@@ -763,7 +767,13 @@ impl App {
                                         ui.painter().rect_filled(rect, 0.0, colors.quiet_fill());
                                     }
                                     ui.painter().vline(rect.right() - 0.5, rect.y_range(), line);
-                                    let at = egui::pos2(rect.left() + 12.0, rect.center().y - name.size().y / 2.0);
+                                    if dot > 0.0 {
+                                        let middle =
+                                            egui::pos2(rect.left() + 12.0 + UNSAVED_DOT / 2.0, rect.center().y);
+                                        ui.painter().circle_filled(middle, UNSAVED_DOT / 2.0, ink);
+                                    }
+                                    let at =
+                                        egui::pos2(rect.left() + 12.0 + dot, rect.center().y - name.size().y / 2.0);
                                     ui.painter().galley(at, name, ink);
                                     if is_showing || pointed_at {
                                         if cross_response.hovered() {

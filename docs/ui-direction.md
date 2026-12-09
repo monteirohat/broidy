@@ -299,8 +299,11 @@ and designs are found through the File menu (Open, Open Recent, Gallery: see
     line of the accent along its top, and its name in semibold.
   - The one showing, and one pointed at, has a cross at its right to close
     it. The last one closed leaves a new design in its place.
-  - One with changes that aren't saved is shown, and asks before it
-    closes (below). What was changed and gone back over, or hasn't
+  - One with changes that aren't saved has a dot before its name, 8
+    across in the name's color and 6 from it, whether it's showing or
+    not. Saved, or its changes gone back over, it has none.
+  - Closed, one with changes that aren't saved is shown, and asks first
+    (below). What was changed and gone back over, or hasn't
     changed since it was opened or saved, closes without a word.
   - New adds a tab ("Untitled", then "Untitled 2", "Untitled 3"), and so
     does each file opened; a file that's open already is shown, not opened

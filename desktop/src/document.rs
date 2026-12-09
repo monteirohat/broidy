@@ -45,6 +45,9 @@ pub struct Document {
     /// The design as it was opened or last saved: what's different
     /// from it would be lost.
     kept: Design,
+    /// The design is different from it. (Told again whenever the design
+    /// changes, not each time it's asked: a tab asks at every drawing.)
+    unsaved: bool,
 }
 
 /// How many changes can be gone back over.
@@ -178,6 +181,7 @@ impl Document {
         let threads = threads(&plan);
         Document {
             kept: design.clone(),
+            unsaved: false,
             design,
             plan,
             stats,
@@ -195,7 +199,7 @@ impl Document {
     /// so that leaving it would lose something. A change gone back over
     /// isn't one.
     pub fn unsaved(&self) -> bool {
-        self.design != self.kept
+        self.unsaved
     }
 
     /// Works the design's stitches out again, after it's changed. What
@@ -206,6 +210,7 @@ impl Document {
         self.threads = threads(&self.plan);
         let design = &self.design;
         self.selection.retain(|id| design.object(*id).is_some());
+        self.unsaved = self.design != self.kept;
     }
 
     /// Changes the design: one change, to go back over as one. What the
@@ -378,6 +383,7 @@ impl Document {
         }
         std::fs::write(file, io::design_to_svg(&self.design)).map_err(|e| e.to_string())?;
         self.kept = self.design.clone();
+        self.unsaved = false;
         self.unnamed = false;
         self.file = Some(file.to_path_buf());
         self.folder = file.parent().map(Path::to_path_buf);
