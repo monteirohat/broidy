@@ -1,4 +1,5 @@
-//! The pictures a design keeps: the image files its photos are sewn from.
+//! The pictures a design keeps: the image files its photos are sewn
+//! from, and those laid on the page to draw over.
 
 use crate::geom::Point;
 use crate::raster::{Picture, Raster, RasterError, Recent};
@@ -20,7 +21,8 @@ pub struct Image {
     pub id: ImageId,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub name: String,
-    /// A PNG or JPEG file's bytes (in a design file, as base64).
+    /// A PNG, JPEG, BMP or GIF file's bytes (in a design file, as
+    /// base64).
     #[serde(with = "base64")]
     data: Arc<Vec<u8>>,
     #[serde(skip)]

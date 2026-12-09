@@ -44,15 +44,16 @@ of the ones below.
 | Layer     | What it holds                                                                 |
 |-----------|-------------------------------------------------------------------------------|
 | `geom`    | `Point`, `Transform`, `Rect`, `Path` (lines and Béziers, SVG path data in and out), polyline tools (measure, resample, offset, simplify), `Area` (polygons with holes: union, difference, intersection, offset, stroke, scanline spans) |
-| `raster`  | `Raster` (PNG and JPEG read into pixels, EXIF orientation applied), `Picture` (a picture as stitches read it), `Tone` (how dark, at the size it's sewn), `Mask` (which of it is the subject) |
-| `model`   | `Design`, `Object`, `Stitch` and each kind's settings, `Color`, `Fabric` and its presets, `Hoop`, `Lock`, `Settings`, `Image`, `Lettering`, layers and groups (`arrange`); a line drawn by hand made into an object (`pen`), and the `Eraser` |
-| `text`    | `Fonts` (the font files an app hands over) and lettering: words set in a font as an outline, and set again when they change |
+| `raster`  | `Raster` (PNG, JPEG, BMP and GIF read into pixels, EXIF orientation applied; the last two by readers of the engine's own), `Picture` (a picture as stitches read it), `Tone` (how dark, at the size it's sewn), `Mask` (which of it is the subject) |
+| `model`   | `Design` (with who made it, its notes, and the `View` it's shown in), `Object`, `Stitch` and each kind's settings, `Color` and the `Spool` a thread is, `Fabric` and its presets, `Hoop`, `Lock`, `Settings`, `Image`, `Lettering`, layers and groups (`arrange`); a line drawn by hand made into an object (`pen`), the `Eraser`, a whole design made simpler (`Simplify`) and the swatch for a cloth; pictures laid on the page to draw over (`Reference`), and a picture made shapes to fill (`trace`) |
+| `text`    | `Fonts` (the font files an app hands over, those of a folder, and the computer's own) and lettering: words set in a font as an outline, and set again when they change; carets, letters a font lacks, and a design made for each of a list of names (`names`) |
 | `stitch`  | One generator per kind: `running`, `satin`, `fill`, `contour`, `blanket`, `cross`, `applique`, `meander`, `motif`, `tartan`, `sashiko`, `border`, `photo` (`flash`, `reef`); `columns` finds the satin columns of a filled shape |
 | `plan`    | `plan(&Design) -> StitchPlan`: resolves settings against the cloth, removes fill under fill, orders and joins pieces, hides travel under an object's own stitches, cuts where it can't, splits into threads and stops. `plan::order` betters the order objects are sewn in |
-| `formats` | `Stream` (stitch, jump, trim, color change, end, in 0.1 mm), and DST, EXP, PES, PEC, JEF, VP3 and PEN written from it and read back to it; `inf`, the thread list that goes beside an EXP |
+| `formats` | `Stream` (stitch, jump, trim, color change, end, in 0.1 mm), and DST, EXP, PES, PEC, JEF, VP3 and PEN written from it and read back to it; `inf`, the thread list that goes beside an EXP; `mend`, a machine file's faults found and put right; a plan kept whole as a file (`write_plan`) |
 | `threads` | Makers' thread charts (Brother, Janome, Isacord, Sulky, Robison-Anton, Madeira): the nearest thread to a color, by how different the eye finds them (CIEDE2000) |
-| `checks`  | `check(&Design, &StitchPlan) -> Vec<Issue>`: hoop, long stitches, short runs, density, narrow or wide satin, tiny fills |
-| `io`      | A machine file opened as a design of manual stitches; an SVG drawing brought in as objects (`svg`); SVG pictures of a design and of a plan; the printable `worksheet` |
+| `checks`  | `check(&Design, &StitchPlan) -> Vec<Issue>`: what's wrong with a design or may sew badly (see "What's checked"), and `density_map`, the thread on each square millimetre |
+| `io`      | A machine file opened as a design of manual stitches (Coloreel's CSE too); an SVG drawing brought in as objects (`svg`); SVG pictures of a design and of a plan; the printable `worksheet` and `proof`; everything at once as a `bundle`, and `zip` |
+| `shapes`  | The ready shapes (`ready`, 119 of them in 11 groups) and the shapes found in a drawing or a picture (`in_drawing`, `in_picture`) |
 
 ## From drawing to machine file
 
@@ -64,10 +65,17 @@ Design ──plan::plan──▶ StitchPlan ──Stream::from_plan──▶ Str
   └── io::design_to_svg / design_from_svg (the design's file)
 ```
 
-1. **`Design`** holds objects in sewing order. An `Object` is a `Path`,
-   a `Stitch` (kind and settings), a thread `Color`, a few flags
-   (`hidden`, `locked`, `trim_after`, `stop_after`), and optionally the
-   points its sewing is to `start` and `end` at.
+1. **`Design`** holds objects in sewing order, and beside them what
+   isn't sewn but is kept with it: its name, who made it, notes, and
+   the `View` an app shows it in (unit, grid, the cloth's color).
+   `Hoop::fitting` picks the hoop a design of some size goes in. An
+   `Object` is a `Path`, a `Stitch` (kind and settings), a thread
+   `Color`, a few flags (`hidden`, `locked`, `trim_before`,
+   `trim_after`, `stop_after`, and `keep`: sewn whole even under a fill
+   sewn later), how its thread goes on to the next object
+   (`carry_after`: carried loose, sewn straight across, or sewn along a
+   way that was drawn), and optionally the points its sewing is to
+   `start` and `end` at.
 2. **`plan::sew`** turns one object into `Group`s of `Piece`s. A piece is
    a run of needle points with a count of leading underlay and a note of
    how it may be entered (`Ends`: fixed, reversible, a ring, or with
@@ -78,7 +86,12 @@ Design ──plan::plan──▶ StitchPlan ──Stream::from_plan──▶ Str
    short gap, runs hidden travel under the object's own cover when a
    route exists (`plan::travel`, a small graph inside the object's
    area), and otherwise ends the run, which becomes a cut. A change of
-   thread or a stop starts a new `ColorBlock`.
+   thread or a stop starts a new `ColorBlock`. Where the design's
+   `blend` is set, a gap up to that long is sewn across instead of cut
+   wherever the thread can't be told from what it lies on (the cloth,
+   or what's sewn there already, by how different the two colors
+   look), and less far the more it would show. An object whose
+   stitches were set by hand is sewn as they are (below).
 4. **`StitchPlan`** is `ColorBlock`s of `Run`s of points, each run
    tagged with which object and layer its stitches came from. It answers
    `stats()`, `steps()` (for a simulator) and `object_stitches()`.
@@ -92,17 +105,17 @@ Design ──plan::plan──▶ StitchPlan ──Stream::from_plan──▶ Str
 | Kind       | Sews                                                                                   |
 |------------|----------------------------------------------------------------------------------------|
 | `Run`      | Along the path: even stitches, corners kept, passes and bean repeats; lines that touch can be joined into one length of thread |
-| `Satin`    | A column across a centerline of a given width, between two drawn rails (with rungs across them where the stitches' lean is to be said), or along each stroke of a filled shape (below); plain, zigzag or S-stitch (each stitch across in three); stitches square across or leaning, spaced along the outside of a bend or evenly along its middle; center, edge and zigzag underlay chosen by width; pull compensation; short stitches inside bends; long stitches split |
-| `Fill`     | Rows across an area at an angle, or following a guide line laid across it (an arc, a peak, a wave, a line bent by hand: each row is the line again, moved over sideways), in sections that follow one another, staggered so needle holes don't line up; edge walk and cross-row underlay; pull compensation; can fade to bare cloth across the shape |
+| `Satin`    | A column across a centerline of a given width, between two drawn rails (with rungs across them where the stitches' lean is to be said), or along each stroke of a filled shape (below); plain, zigzag or S-stitch (each stitch across in three); stitches square across or leaning, spaced along the outside of a bend or evenly along its middle; center, edge and zigzag underlay chosen by width, as far inside the edges as asked; pull compensation; short stitches inside bends; long stitches split; at a sharp corner turned round it, mitred, cut square or overlapped; in up to four threads, a strip of the column each (below) |
+| `Fill`     | Rows across an area at an angle, or following a guide line laid across it (an arc, a peak, a wave, a line bent by hand: each row is the line again, moved over sideways), in sections that follow one another, staggered so needle holes don't line up; edge walk and cross-row underlay, as far inside the outline as asked; pull compensation; can fade to bare cloth across the shape; its needle points in a figure (bricks, chevrons, waves, diamonds, scattered); or its rows turning with the shape, as a satin's do (below) |
 | `Contour`  | Rings of running stitch following the outline inward, or the one spiral they make       |
 | `Ripple`   | The same rings or spiral, open: lines a couple of millimetres apart                     |
 | `Meander`  | One wandering line that never crosses itself, as quilting is sewn                       |
 | `Motif`    | A small figure (wave, chevron, scallop, loop, steps, or one that was drawn) repeated in rows: as a grid, as bricks, or packed as hexagons, along rows or down columns, only whole copies inside the area |
-| `Tartan`   | Stripes of several threads woven across each other: the one kind sewn in more than one thread |
+| `Tartan`   | Stripes of several threads woven across each other |
 | `Blanket`  | A line with a prong at every step                                                       |
 | `Sashiko`  | One of ten traditional patterns (asanoha, uroko, kikko, igeta, sayagata, seigaiha, amime, shippo, yabane, tatewaku) drawn over an area in running stitch, as one thread per part of it |
 | `Cross`    | A grid of crosses over an area                                                          |
-| `Applique` | Placement line, stop, tack-down, stop, satin cover                                      |
+| `Applique` | Placement line, stop, tack-down, stop, satin cover (over a line of underlay, unless asked not) |
 | `Photo`    | A picture in one thread: Flash rows or a Reef line (below)                              |
 | `Border`   | A dark line round an object (below): a hole in every corner, shorter stitches round a curve, the same holes on every pass |
 | `Manual`   | The needle goes down at each point of the path                                          |
@@ -175,7 +188,17 @@ point there without changing the shape, `split_at` cuts the line in two,
 and `bent` pulls the curve at that place to a point, its ends where
 they were. `Subpath::through` draws a smooth line through a row of
 anchors, turning sharply at those marked as corners, as a curvature
-tool does.
+tool does, and `dragged` draws it again with one of them moved.
+
+## The line a fill's rows follow
+
+A fill's `guide` is such a line. `RowShape::laid` lays an arc, a peak or
+a wave across the fill at its angle, to either side, and
+`FillStitch::lay` makes one the guide (the other way over, where it's
+the guide already). `FillStitch::rows` says which of them a guide is,
+for an app to show; `turn_to` turns the rows and their guide together,
+by the shorter way round; `drag_guide` moves one of the guide's points,
+and the rows bend through it.
 
 ## The eraser
 
@@ -190,6 +213,126 @@ many objects, in its place in the sewing order, its layer and its
 group. Lettering, photos and satins between rails are left as they are,
 and so is what's hidden or locked.
 
+## Shapes made from shapes
+
+`model::shape` works on objects that cover cloth (`Object::shape`: a
+fill of any kind, a satin column, an appliqué; not lettering, not a
+photo). What comes out keeps its object's thread and settings, takes its
+place in the sewing order, its layer and its group, and has its outline
+drawn again in curves (`Object::reshaped`).
+
+- `Design::pathfinder` makes several shapes into others, ten ways
+  (`Pathfinder`): unite, minus front, minus back, intersect, exclude,
+  divide, trim, merge, crop, outline. The one in front is the one sewn
+  last.
+- `Design::regions` gives the parts shapes cut the cloth into where they
+  overlap, and `Design::build` is the shape builder: the parts a line
+  goes over become one shape, or are taken away.
+- `Design::cut` is the knife. A shape is cut where the line goes right
+  across it (a cut part of the way in closes again); a line is cut
+  wherever the knife crosses it, with its curves kept.
+- `Design::release` takes apart an object drawn as several separate
+  things, a ring keeping its hole.
+- `Design::offset_path` makes a copy so much bigger or smaller all
+  round; `Design::outline_stroke` makes a line the shape it covers;
+  `Design::add_outline` sews a shape's outline as a satin, a running
+  stitch or a border.
+- `Design::narrow_to_satin` draws a shape in where it's wider than satin
+  sews, about the middle of its strokes; `Design::break_into_columns`
+  makes each stroke found in a shape a satin between two sides of its
+  own; `Design::break_apart` makes an appliqué's three steps three
+  objects.
+
+## Outlines put right
+
+`Subpath::cornered` takes corners off a line (`Corner`: rounded, bitten
+out, cut straight), each as far as the lines either side have length
+for. `Path::distorted` pulls a path out of shape (`Distort`: free
+distort, pucker and bloat, roughen, tweak, twist, zigzag); what goes by
+chance takes a seed, and goes the same way from the same one.
+`Subpath::smoothed` draws a stretch of a line again in fewer curves and
+`Subpath::joined` makes two lines one by their nearest ends.
+
+`model::reshape` does these to objects: `Design::round_corners`,
+`distort` (each in its own box, or all as one drawing), `smooth` (where
+a tool was drawn along), `join`, and `clean_up`, which clears a design
+of points on their own, of specks too small to sew and of points its
+outlines don't need. Lettering and photos keep their outlines.
+
+## Things put in place
+
+`model::place`: `Design::align` lines objects up with each other, the
+hoop or one of them, `distribute` spreads them evenly, `center_in_hoop`
+and `fit_in_hoop` put a selection or the whole design in the middle of
+the hoop and size it to it, and `repeat` makes copies each a step from
+the last. A group moves as one, by the box round what it sews (a
+satin's width counts), and nothing locked moves.
+
+## A fill's figure, and rows that turn
+
+`FillStitch::pattern` is the figure a fill's needle points make
+(`FillPattern`). Every row's points are a stitch apart on a grid, and
+the grid shifts from row to row: a step at a time for a plain fill,
+half a stitch every other row for bricks, out and back for chevrons
+and waves, two points to a stitch that part and meet for diamonds, and
+by a number that only looks random for a scatter. The figure comes
+round again every `stagger` rows; left to the engine, that's about as
+far down the rows as two stitches are long.
+
+`FillStitch::turning` sews a wide stroke that bends as a satin is sewn,
+across it and turning with it, in stitches of the fill's length: the
+shape's columns are found as for a satin (below) and each is sewn with
+its stitches split, the fill's underlay becoming the column's (an edge
+walk, and a zigzag for the rows). A shape with no column in it is
+filled in straight rows, and a note says so.
+
+`Design::follow_shape` does the other thing: it lays a fill's rows
+*along* its shape. The longest column found gives the line the rows
+follow, from one of its ends to the other (or only their angle, where
+it's straight). A stroke that turns too far for rows side by side to
+follow, as half a ring does, is refused.
+
+## Satin at a corner, and in several threads
+
+`SatinStitch::corners` says what a column does at a sharp corner
+(`SatinCorners`). Left to turn round it, the stitches fan about the
+inside of the corner, where they pile up. Otherwise the column is sewn
+as one column for each stretch between corners: `Cut`, the first runs
+on to be square with the outside of the corner and the next starts
+against its side; `Overlap`, both are square with the outside, and the
+corner is sewn twice; `Mitred`, each comes to a point along the line
+from the inside of the corner to the outside, its stitches square to
+it and shorter and shorter. `Rails::legs` makes them of a centerline
+and `Rails::cornered` of a column drawn by its sides, or found in a
+shape, where both sides turn sharply facing each other.
+
+`SatinStitch::colors` adds up to three threads to the object's own.
+The column is then sewn in strips side by side along it
+(`Rails::strip`), one in each thread, each with its own underlay: a
+block of the plan for every thread.
+
+## Stitches set by hand
+
+An object can keep stitches of its own (`Object::stitches`): lengths
+of thread (`StitchRun`) with every needle point and what each stretch
+is for. `plan::stitches_of` gives an object's stitches as the engine
+makes them, to start from; `Stitches` moves a point, puts one in,
+takes one out, cuts the thread or joins two lengths;
+`Design::set_stitches` gives them back. From then on the object is
+sewn as they say, not even a stitch shorter than the machine's
+shortest merged away.
+
+They're the object's only for as long as it's the object they were
+made of. `Object::stitch_key` is a short hash of what its stitches
+come from (its outline, how it's sewn, where it starts and ends), and
+the stitches keep the key they were set with. Reshaped or set another
+way since, the object is sewn as the engine makes it again, the plan
+says so, and `Design::drop_stale_stitches` forgets them. Moved, turned
+or scaled, they go with it. Lettering, and what's sewn in more than
+one thread or with a stop part way, can't be set by hand
+(`NoStitchEdit`). In a design's file they're a line of needle points
+to the hundredth of a millimetre.
+
 ## Satin columns found in a shape
 
 `SatinColumn::Auto` sews a filled shape (a letter, most of all) as satin
@@ -203,10 +346,21 @@ meet, the two that run straightest go on as one and the third butts a
 little way into them. A shape with no strokes, or one too wide for
 satin, is sewn as a fill, and the plan says so in a note.
 
+A stroke cut off straight ends square, its last stitch along the cut.
+However it comes into its end it's seldom followed squarely into it (a
+stroke that bends on its way there is followed into one corner of the
+cut), so the two corners are looked for on the outline round the end
+and a little way back along both sides: two it turns inward at, with a
+straight edge between them about as long as the stroke is wide. Each
+side is then ended at its own corner, and the stitches turn evenly
+into the cut.
+
 ## Lettering and SVG
 
 The engine holds no fonts: an app adds font files to a `Fonts` and
-passes it in. `text::object` sets a `Lettering` (words, font, size,
+passes it in, or has it read a folder's (`add_folder`) and the
+computer's or tablet's own (`add_system`; both behind the
+`system-fonts` feature, which is on unless it's turned off). `text::object` sets a `Lettering` (words, font, size,
 spacing, alignment) as an object whose path is the letters' outline;
 the lettering stays on the object, so `text::reset` can set it again
 when the words change.
@@ -222,6 +376,46 @@ another. Round an arc or along a line each letter keeps its shape and
 is stood where its middle comes; the outlines that are one letter are
 found by which lie over one another. Turned over through its
 `placement`, lettering reads as in a mirror.
+
+`text::letters` gives each letter's box where it stands (`LetterBox`,
+as tall as its line), for picking a letter. `text::carets` gives where
+a caret stands before each character and after the last of each line
+(`Caret`: from the line's foot to its head, as tall as the font's
+letters go and leaning as they lean), and `caret_near` the one nearest a
+place on the cloth. They come from where the layout put each glyph, so
+a ligature has a stop for each of its characters, a line read from the
+right starts at its right, and a space or an empty line has somewhere
+to type. `Lettering::link` says what the thread does on its way from one letter
+to the next: cut, carried over to be snipped by hand, or sewn across.
+When the lettering is set, each link is given a line between its two
+letters (between their two lines, where the next starts a new one),
+and the planner does as it says wherever the thread's way from one
+piece of the lettering to the next crosses that line.
+
+A letter the chosen font hasn't got is set in another of the fonts
+that has it; one that no font has isn't sewn (the font's empty box
+would be), and the words are as they'd be without it.
+`text::stand_ins` says which letters those are and what stood in for
+each, so an app can say so before the words are sewn.
+
+`Lettering::set_case` puts the words in capitals, small letters, or a
+capital to each word or sentence, keeping the room given before single
+characters where a letter becomes two. `Object::create_outlines` makes
+lettering a shape like any other, to be cut and joined as shapes are:
+it's sewn as it was, and it keeps its words (`Object::outlined`), so
+`text::restore` can make it lettering again, set anew where the shape
+now is. A piece of it cut off is a shape and no more.
+
+`text::names` is for one design sewn with many names. `read_names`
+takes them from a list kept as text: a spreadsheet's CSV (commas,
+semicolons or tabs; cells in quotes), from the column headed Name, Text
+or Personalization, or from a shop's column of Variations, or a name to
+a line. `named` makes a design for each, the name in place of a
+lettering's words, at their size or (with `Names::keep_width`) set
+smaller where it would come out wider than they were, and says what's
+wrong with each: outside the hoop, too small to read, letters the font
+lacks, nothing to sew. `file_names` gives each a file name every
+machine reads: plain letters, digits and hyphens, no two the same.
 
 A single-line font's letters are lines, not shapes, but a font file can
 only hold outlines: each stroke is an outline that goes out along the
@@ -276,6 +470,15 @@ there is a new object. A program that keeps only what it knows leaves
 the drawing and its names, and then each object is what its name says:
 lettering its outlines, a photo its frame.
 
+## Threads
+
+An object's `thread` is a color. Where it was picked from a maker's
+chart, or named, the object also keeps which `Spool` it is (chart,
+number, name: `ChartThread::spool` gives a chart thread's). The spool
+goes with the thread into the plan's `ColorBlock`, and the worksheet
+and a thread list (`formats::inf::threads`) name the thread by it; a
+thread with no spool is named for the nearest of a chart, as before.
+
 ## Layers, groups and order
 
 Objects are kept in the order they're sewn. A **layer**
@@ -285,7 +488,9 @@ what's in it. A **group** is objects picked and moved as one; it says
 nothing about when they're sewn. `plan::order` offers two better orders
 without changing how the piece looks, since an object sewn over another
 always stays after it: `fewest_threads` brings objects of one thread
-together, `shortest_travel` has each object followed by the nearest.
+together, `shortest_travel` has each object followed by the nearest,
+and `for_cap` sews from the middle out and from the brim up, as a cap
+needs, changing thread only where that costs less than going back.
 
 ## Photo
 
@@ -313,13 +518,183 @@ An `Image` reads its file once, on first use, and a copy of the design
 shares what was read. Tones for the last few sizes and the last Reef
 lines are kept with it, so replanning an unchanged photo is quick.
 
+## Files beside the machine's
+
+**A file from elsewhere, mended.** `formats::mend` reads a machine
+file's `Stream` as stretches of stitches and puts right what breaks
+thread and needles, without planning anything again: stitches no longer
+than a tenth of a millimetre are taken out, stitches longer than
+12.1 mm are sewn in parts of 7 mm or less, the thread is cut where it's
+carried more than 3 mm without sewing, and it's tied where it starts
+and before it's cut, if it isn't already (a tie is found by the needle
+coming back to where it's been). A stop for the thread that's already
+on is counted, and taken out only when asked: it may be an appliqué's
+pause. `mend::faults` counts all of that with nothing changed. A file
+the engine wrote has nothing to mend, and comes back as it was.
+
+**The plan as a file.** `formats::write_plan` keeps a `StitchPlan`
+whole (every point as planned, whose stitches they are, which are
+underlay, the spools, the planner's notes), where a machine file keeps
+tenths of a millimetre and no more than needle and thread. `read_plan`
+believes no count that the bytes left couldn't hold.
+
+**Coloreel's CSE.** `io::read_cse` opens the design file of a unit that
+colors a white thread as it's sewn: a zip of a DST, a palette of colors
+measured in CIELAB under D50 light, and for each thread which color
+each stretch of its stitches is. Each stretch of one color becomes a
+thread of its own, going on from where the last ended; a gradient is
+the color half way along it and stripes are their longest, and the
+reader says so.
+
+**Pages.** The `worksheet` is for a paper size (`Paper`: A4 or Letter)
+and says who the piece is for (`Job`: client, order, date, notes).
+`io::proof` is the page shown to them before it's sewn: the picture,
+its size and its threads, nothing of the sewing, and a line to sign.
+
+**Everything at once.** `io::bundle` makes a design's files together:
+its machine file in each maker's format (the thread list beside the
+EXP), the pages, a picture, optionally the plan, and a `README.txt`
+that says whose machines read which and lists the threads in the order
+they go on. Files are named for the design in plain letters, digits and
+hyphens. `io::zip::zip` makes them one archive (stored as they are, and
+the same bytes every time: no file says when it was made), and `unzip`
+reads an archive back, deflated files too.
+
+## What's checked
+
+`checks::check` reads a design and its plan and says what's wrong, the
+most serious first. Each `Issue` is a `Problem` with how serious it is
+(an error stops the piece being sewn, a warning may sew badly, a note is
+worth a look), the object it's about and where on the cloth.
+
+- Of the whole piece: outside the hoop, or off to one side of it by
+  more than a tenth of its shorter side; more threads than a file can
+  name.
+- Of the stitches: one longer than machines sew; a run too short to
+  hold; too much thread on one place; many needle holes in a row in all
+  but the same place (a knot).
+- Of an object: a satin narrower than `Settings::narrow_satin` or wider
+  than is sewn unsplit; a fill too small to hold a row, or narrow enough
+  to be better as satin (its columns are found as a satin's are, and
+  the widest is measured); lettering whose capitals are under 4 mm; a
+  motif too small to make out.
+- Between objects: a sliver of cloth under a millimetre wide left
+  between two fills that run side by side; thread sewn across the open
+  where it shows.
+
+Thread shows where it's sewn from one place to another (the plan's
+`Travel` layer) and nothing hides it: neither stitches sewn after it
+over the same square millimetre, nor stitches of its own color under
+it. The check goes back through the plan from the last stitch, counting
+what's been sewn over each square since, so each stretch of travel
+meets exactly what comes after it.
+
+`checks::density_map` gives the thread on each square millimetre as a
+`DensityMap`, for a picture of where a design is heavy; `heaviest` is
+its worst square.
+
+## A design made simpler, and a swatch
+
+`Design::simplify` (`model::simplify`) does to a whole design what's
+asked of it in a `Simplify`, and says in a `Simplified` how much of each
+there was:
+
+- **Fewer threads**: while there are more than asked, the two that look
+  most alike (`threads::difference`) become one, the one more cloth is
+  sewn in. A satin's other threads and a tartan's stripes change with
+  the rest.
+- **Nothing too small**: objects neither as wide nor as tall as a size
+  are taken out.
+- **Lines joined**: lines in the same thread, sewn alike, whose ends are
+  within a distance become one line.
+- **Shapes united**: shapes in the same thread that touch or overlap
+  become one, where they're sewn alike in every way (`Unite::Alike`) or
+  in the same kind of stitch (`Unite::SameThread`, the later one saying
+  how). Satin is left: two columns made one shape sew worse than apart.
+- **Groups**: each thread's loose objects go in a group named after it.
+
+Joining and uniting bring two objects to one place in the sewing order,
+so they're not done where an object in another thread, sewn between the
+two, lies where the one that moves does: it would change which is on
+top. Hidden and locked objects are left alone, and so are those whose
+stitches were set by hand.
+
+`Design::swatch(fabric)` (`model::swatch`) is a small design to sew on
+a scrap of the cloth first: satin columns from 1.5 to 7 mm, running
+stitches of three lengths and a bean stitch, a fill at each of four
+angles, a square and a disc 20 mm across with a line sewn round where
+they're drawn, and a ring of satin. Nothing in it sets a spacing or a
+length of its own, so what's sewn is what the cloth's preset comes to;
+measured, the square and the disc say how much the cloth draws in.
+
+## Pictures to draw over, and pictures made shapes
+
+`Design::add_reference` lays a picture on the page: a `Reference` in
+`Design::references`, under everything that's sewn and never sewn
+itself. It says which of the design's pictures it is, where it lies (a
+`Transform` that takes the picture, as a square of one by one, to the
+page: so it's moved, turned, stretched and flipped like anything else),
+how strongly it shows, and whether it's hidden or locked. Its file is
+kept once in `Design::images`, where a photo's is, and
+`drop_unused_images` keeps it while either needs it. In the design's
+SVG it's drawn first, as faint as it's shown. Fitting or centring the
+whole design in the hoop takes the references along, so what was drawn
+over a picture stays over it.
+
+`model::trace` makes a picture shapes to fill (`Design::trace_reference`
+does it to a reference, where it lies, and groups what it makes):
+
+1. The picture is looked at in squares a fifth of a millimetre across
+   (never more than 900 a side, nor finer than its pixels).
+2. **Threads**: at most as many colors as asked are chosen, those
+   furthest apart to the eye (CIE L\*a\*b\*) first and none nearer
+   another than a thread could tell apart, each then moved to the middle
+   of the colors nearest it. Each square is given the nearest.
+3. **Areas**: a piece smaller than `Trace::smallest`, or nowhere three
+   squares thick (the blend along a soft edge, a hairline), is given
+   back: the threads beside it take it up, each spreading first through
+   the squares nearest its own color. A square that sticks out of its
+   thread into another goes to the other.
+4. **Ground**: the thread most of the picture's edge is, where it's
+   joined to the edge, is left as cloth unless `Trace::ground` asks for
+   it. The same color shut inside a shape is sewn.
+5. **Outlines**: each thread's squares are outlined (`raster::edges`),
+   the steps smoothed away, a corner put back where the lines either
+   side of it meet, and curves fitted (`geom::Fit`). The largest area is
+   sewn first, and each runs `Trace::overlap` under those sewn over it,
+   so no cloth shows between two threads.
+
+## Ready shapes, and shapes found in a file
+
+`shapes::ready()` is the shapes an app offers to draw with: 16 worked
+out here (circle, star, heart, arrow...), 23 drawn by hand that go by a
+name, and 80 more, most of them numbered in families (stars, flowers,
+badges, labels, blobs, abstract), each a
+`Shape` with an id that doesn't change, a title, its `Group`, and its
+outline in a box of one by one about its middle. `Shape::path` gives it
+at a size and a place; `outline_kept` and `outline_from` write an
+outline as text and read it back, for shapes an app keeps of its user's
+own.
+
+Those come from files: `shapes::in_drawing` (an SVG) and
+`shapes::in_picture` (pixels) give the shapes in one, each the way round
+the outside of something drawn apart from the rest. In a drawing that's
+the edge of what its paint covers (fills, and lines as wide as they're
+drawn), white counting as paint only where there's nothing else; in a
+picture, of what's dark or colored on white or on nothing, followed
+through the pixels. Holes aren't kept, nor anything inside another
+shape, nor specks (less than about a hundredth of the largest). They
+come in reading order, each thinned to the points it needs, at most 60
+from one file.
+
 ## Testing
 
 `cargo test` runs the unit tests that sit beside each module, and the
 example in the crate's documentation. Every format is tested by writing
 a plan and reading it back; photo stitching is tested by sewing known
 tones and measuring the thread; the color difference is checked against
-its published test data.
+its published test data; the BMP and GIF readers against files other
+programs wrote.
 
 ## Other people's work
 
@@ -332,4 +707,10 @@ took from other projects, and under what license.
   network libraries the engine shouldn't carry, and machines to try it
   on: it belongs in a crate of its own beside this one. What a Skitch is
   sent (`Format::Pen`) is already written here.
-- Satin in several threads.
+- A design or a plan as a picture in pixels (PNG): what's drawn is SVG,
+  and making pixels of it needs a renderer the engine doesn't carry.
+- WebP and TIFF pictures: an app that can read one hands its pixels
+  over (`Raster::from_rgba`).
+- What each make of machine can and can't do (its hoops, its longest
+  stitch, whether it cuts): `formats::mend` takes the limits it's given.
+

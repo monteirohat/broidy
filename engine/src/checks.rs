@@ -5,9 +5,11 @@
 //! what kind it is (for the app to word in the user's language), how
 //! serious, and where.
 
-use crate::geom::{Point, Rect};
-use crate::model::{Design, ObjectId, SatinColumn, Stitch};
+use crate::geom::{Area, Point, Rect, polyline};
+use crate::model::{Color, Design, ObjectId, SatinColumn, Stitch};
 use crate::plan::{StitchPlan, satin_rails};
+use crate::stitch::Layer;
+use crate::stitch::columns::columns;
 use std::collections::HashMap;
 
 /// How much an issue matters.
@@ -48,6 +50,26 @@ pub enum Problem {
     TinyFill { size: f64 },
     /// More threads than a machine file can name.
     TooManyThreads { threads: usize },
+    /// The design sits away from the middle of the hoop, by so much.
+    OffCenter { by: f64 },
+    /// Lettering too small to read once it's sewn: how tall its
+    /// capitals are.
+    SmallLettering { height: f64 },
+    /// A fill of a shape so narrow (at its widest, so much) that satin
+    /// along it would sew cleaner.
+    NarrowFill { width: f64 },
+    /// A sliver of cloth, so wide, left showing between this fill and
+    /// one sewn before it.
+    Gap { width: f64 },
+    /// So much of the object's thread is sewn across the open, on bare
+    /// cloth or on another thread's stitches, where nothing sewn after
+    /// covers it.
+    TravelShows { length: f64 },
+    /// So many needle holes in a row in all but the same place: the
+    /// cloth is cut there, and the thread knots.
+    Knot { stitches: usize },
+    /// A motif so small its figure can't be made out in stitches.
+    SmallMotif { size: f64 },
     /// Something the planner couldn't do as asked, in its words.
     Planner(String),
 }
@@ -70,14 +92,39 @@ pub const SHORT_RUN_STITCHES: usize = 4;
 pub const SHORT_RUN_LENGTH: f64 = 2.0;
 /// Thread per square millimetre past which stitching is too dense.
 pub const DENSE: f64 = 20.0;
-/// A satin narrower than this on average is better as a running stitch.
-pub const NARROW_SATIN: f64 = 1.0;
 /// A satin wider than this needs its stitches split.
 pub const WIDEST_SATIN: f64 = 7.0;
 /// A fill smaller than this across can't hold a row.
 pub const SMALLEST_FILL: f64 = 1.5;
 /// The most threads a Brother file names.
 pub const MOST_THREADS: usize = 256;
+/// A design's middle further than this from the hoop's, as a share of
+/// the hoop's shorter side, is off center.
+pub const OFF_CENTER: f64 = 0.1;
+/// Capitals shorter than this don't read once sewn.
+pub const SMALLEST_LETTERS: f64 = 4.0;
+/// How tall a font's capitals are, in sizes, near enough.
+pub(crate) const CAPITALS: f64 = 0.7;
+/// A shape narrower than this is better sewn as satin than filled.
+pub const NARROW_FILL: f64 = 2.5;
+/// Two fills nearer than this, and not touching, leave a sliver of
+/// cloth between them; and how far they run side by side before it's
+/// worth saying.
+pub const GAP: f64 = 1.0;
+const GAP_ALONG: f64 = 3.0;
+/// (Nearer than this they touch, as near as drawing goes.)
+const TOUCHING: f64 = 0.1;
+/// The least of an object's thread sewn in the open that's worth saying.
+pub const TRAVEL_SEEN: f64 = 2.0;
+/// How many stitches over the same square millimetre hide a thread
+/// there: sewn later in any thread, or whenever in its own.
+const COVERS: u32 = 2;
+/// So many needle holes or more within [`KNOT_WITHIN`] of each other,
+/// one after the other, are a knot.
+pub const KNOT_STITCHES: usize = 8;
+pub const KNOT_WITHIN: f64 = 0.2;
+/// A motif smaller than this can't be made out.
+pub const SMALLEST_MOTIF: f64 = 1.5;
 
 /// Everything found wrong with a design and its plan, the most serious
 /// first.
@@ -87,6 +134,8 @@ pub fn check(design: &Design, plan: &StitchPlan) -> Vec<Issue> {
     stitches(plan, &mut issues);
     density(plan, &mut issues);
     objects(design, &mut issues);
+    gaps(design, &mut issues);
+    travel(plan, &mut issues);
     let threads = plan.blocks.len();
     if threads > MOST_THREADS {
         issues.push(Issue {
@@ -135,13 +184,41 @@ fn hoop(design: &Design, plan: &StitchPlan, issues: &mut Vec<Issue>) {
             object: None,
             at: Some(bounds.center()),
         });
+    } else if bounds.center().length() > OFF_CENTER * hoop.width.min(hoop.height) {
+        // (The middle of the hoop is where everything's measured from.)
+        issues.push(Issue {
+            severity: Severity::Note,
+            problem: Problem::OffCenter {
+                by: bounds.center().length(),
+            },
+            object: None,
+            at: Some(bounds.center()),
+        });
     }
 }
 
 fn stitches(plan: &StitchPlan, issues: &mut Vec<Issue>) {
     // One issue an object, at its worst stitch: not one a stitch.
     let mut longest: HashMap<ObjectId, (f64, Point)> = HashMap::new();
+    let mut knots: HashMap<ObjectId, (usize, Point)> = HashMap::new();
     for run in plan.runs() {
+        // Needle holes in a row that are all near the first of them.
+        let mut from = 0;
+        while from < run.points.len() {
+            let mut to = from + 1;
+            while to < run.points.len() && run.points[to].distance(run.points[from]) <= KNOT_WITHIN {
+                to += 1;
+            }
+            if to - from >= KNOT_STITCHES
+                && let Some(span) = run.span_at(from)
+            {
+                let worst = knots.entry(span.object).or_insert((0, run.points[from]));
+                if to - from > worst.0 {
+                    *worst = (to - from, run.points[from]);
+                }
+            }
+            from = to.max(from + 1);
+        }
         for (i, w) in run.points.windows(2).enumerate() {
             let length = w[0].distance(w[1]);
             if length > LONGEST_STITCH
@@ -177,11 +254,65 @@ fn stitches(plan: &StitchPlan, issues: &mut Vec<Issue>) {
             at: Some(at),
         });
     }
+    let mut knots: Vec<_> = knots.into_iter().collect();
+    knots.sort_by_key(|(id, _)| *id);
+    for (object, (stitches, at)) in knots {
+        issues.push(Issue {
+            severity: Severity::Warning,
+            problem: Problem::Knot { stitches },
+            object: Some(object),
+            at: Some(at),
+        });
+    }
 }
 
-fn density(plan: &StitchPlan, issues: &mut Vec<Issue>) {
-    // Thread laid in each square millimetre of cloth.
-    let mut cells: HashMap<(i64, i64), f64> = HashMap::new();
+/// How much thread lies on each square millimetre of cloth: for a
+/// picture of where a design is heavy.
+#[derive(Clone, Debug, PartialEq)]
+pub struct DensityMap {
+    /// The corner of the first square (its least x and y), on whole
+    /// millimetres.
+    pub origin: Point,
+    /// How many squares across, and down.
+    pub columns: usize,
+    pub rows: usize,
+    /// Thread in each square, mm, row after row from the origin.
+    pub thread: Vec<f64>,
+}
+
+impl DensityMap {
+    /// The thread over the square `p` is in: none, off the map.
+    pub fn at(&self, p: Point) -> f64 {
+        let (x, y) = ((p.x - self.origin.x).floor(), (p.y - self.origin.y).floor());
+        if x < 0.0 || y < 0.0 || x >= self.columns as f64 || y >= self.rows as f64 {
+            return 0.0;
+        }
+        self.thread[y as usize * self.columns + x as usize]
+    }
+
+    /// The heaviest square: its middle, and the thread over it.
+    pub fn heaviest(&self) -> Option<(Point, f64)> {
+        let (k, &thread) = (self.thread.iter().enumerate()).max_by(|a, b| a.1.total_cmp(b.1).then(b.0.cmp(&a.0)))?;
+        let (x, y) = ((k % self.columns) as f64, (k / self.columns) as f64);
+        Some((self.origin + Point::new(x + 0.5, y + 0.5), thread))
+    }
+}
+
+/// The thread a plan lays on each square millimetre of cloth.
+pub fn density_map(plan: &StitchPlan) -> DensityMap {
+    let bounds = plan.bounds();
+    if bounds.is_empty() {
+        return DensityMap {
+            origin: Point::ZERO,
+            columns: 0,
+            rows: 0,
+            thread: Vec::new(),
+        };
+    }
+    let origin = Point::new(bounds.min.x.floor(), bounds.min.y.floor());
+    let columns = (bounds.max.x - origin.x).floor() as usize + 1;
+    let rows = (bounds.max.y - origin.y).floor() as usize + 1;
+    let mut thread = vec![0.0; columns * rows];
     const PIECE: f64 = 0.5;
     for run in plan.runs() {
         for w in run.points.windows(2) {
@@ -189,20 +320,183 @@ fn density(plan: &StitchPlan, issues: &mut Vec<Issue>) {
             let pieces = (length / PIECE).ceil().max(1.0) as usize;
             for k in 0..pieces {
                 let p = w[0].lerp(w[1], (k as f64 + 0.5) / pieces as f64);
-                *cells.entry((p.x.floor() as i64, p.y.floor() as i64)).or_insert(0.0) += length / pieces as f64;
+                let (x, y) = ((p.x - origin.x).floor() as usize, (p.y - origin.y).floor() as usize);
+                thread[y.min(rows - 1) * columns + x.min(columns - 1)] += length / pieces as f64;
             }
         }
     }
-    // The worst place says it all: a dense area is hundreds of cells.
-    let worst = cells.iter().max_by(|a, b| a.1.total_cmp(b.1).then(b.0.cmp(a.0)));
-    if let Some((&(x, y), &thread)) = worst
+    DensityMap {
+        origin,
+        columns,
+        rows,
+        thread,
+    }
+}
+
+fn density(plan: &StitchPlan, issues: &mut Vec<Issue>) {
+    // The worst place says it all: a dense area is hundreds of squares.
+    if let Some((at, thread)) = density_map(plan).heaviest()
         && thread > DENSE
     {
         issues.push(Issue {
             severity: Severity::Note,
             problem: Problem::Dense { thread_per_mm2: thread },
             object: None,
-            at: Some(Point::new(x as f64 + 0.5, y as f64 + 0.5)),
+            at: Some(at),
+        });
+    }
+}
+
+/// Fills that run side by side with a sliver of cloth between them.
+fn gaps(design: &Design, issues: &mut Vec<Issue>) {
+    let fills: Vec<(ObjectId, Area, Rect)> = (design.sewn())
+        .filter(|object| matches!(object.stitch, Stitch::Fill(_)))
+        .map(|object| {
+            let area = object.area();
+            let bounds = area.bounds();
+            (object.id, area, bounds)
+        })
+        .collect();
+    for (j, (id, area, bounds)) in fills.iter().enumerate() {
+        // The widest sliver it leaves beside any fill before it.
+        let mut worst: Option<(f64, Point)> = None;
+        for (_, other, others) in &fills[..j] {
+            if !others.inflated(GAP).intersects(bounds) {
+                continue;
+            }
+            let rings: Vec<Vec<Point>> = other.rings().map(|ring| polyline::closed(ring)).collect();
+            // Along this one's outline: how far off the other's is,
+            // wherever that's near and this isn't over it.
+            let (mut along, mut total, mut at) = (0.0, 0.0, None);
+            for ring in area.rings() {
+                for p in polyline::resample(&polyline::closed(ring), GAP / 2.0) {
+                    if !others.inflated(GAP).contains(p) || other.contains(p) {
+                        continue;
+                    }
+                    let off = (rings.iter())
+                        .filter_map(|ring| polyline::nearest(ring, p))
+                        .map(|near| near.distance)
+                        .fold(f64::INFINITY, f64::min);
+                    if off > TOUCHING && off < GAP {
+                        along += GAP / 2.0;
+                        total += off;
+                        at.get_or_insert(p);
+                    }
+                }
+            }
+            if along >= GAP_ALONG
+                && let Some(at) = at
+            {
+                let width = total / (along / (GAP / 2.0));
+                if worst.is_none_or(|(widest, _)| width > widest) {
+                    worst = Some((width, at));
+                }
+            }
+        }
+        if let Some((width, at)) = worst {
+            issues.push(Issue {
+                severity: Severity::Warning,
+                problem: Problem::Gap { width },
+                object: Some(*id),
+                at: Some(at),
+            });
+        }
+    }
+}
+
+/// Thread sewn from place to place that nothing sewn after it covers.
+fn travel(plan: &StitchPlan, issues: &mut Vec<Issue>) {
+    let bounds = plan.bounds();
+    if bounds.is_empty() {
+        return;
+    }
+    let origin = Point::new(bounds.min.x.floor(), bounds.min.y.floor());
+    let columns = (bounds.max.x - origin.x).floor() as usize + 1;
+    let rows = (bounds.max.y - origin.y).floor() as usize + 1;
+    let square = |p: Point| {
+        let (x, y) = (
+            (p.x - origin.x).floor().max(0.0) as usize,
+            (p.y - origin.y).floor().max(0.0) as usize,
+        );
+        y.min(rows - 1) * columns + x.min(columns - 1)
+    };
+    const PIECE: f64 = 0.5;
+    // The squares a stitch meant to be seen lies on (once a square,
+    // however much of the stitch is in it).
+    let squares = |from: Point, to: Point| {
+        let pieces = (from.distance(to) / PIECE).ceil().max(1.0) as usize;
+        let mut squares: Vec<usize> = (0..pieces)
+            .map(|k| square(from.lerp(to, (k as f64 + 0.5) / pieces as f64)))
+            .collect();
+        squares.dedup();
+        squares
+    };
+    // A place is covered where the square it's in is, or one beside it:
+    // thread sewn along a shape's edge is under the ends of its rows.
+    let covered = |count: &[u32], p: Point| {
+        [(0.0, 0.0), (PIECE, 0.0), (-PIECE, 0.0), (0.0, PIECE), (0.0, -PIECE)]
+            .iter()
+            .any(|&(x, y)| count[square(Point::new(p.x + x, p.y + y))] >= COVERS)
+    };
+    // All that's sewn to be seen in each thread: thread lying on its
+    // own colour doesn't show.
+    let mut own: HashMap<Color, Vec<u32>> = HashMap::new();
+    for block in &plan.blocks {
+        let count = own.entry(block.color).or_insert_with(|| vec![0; columns * rows]);
+        for run in &block.runs {
+            for i in 1..run.points.len() {
+                if run.span_at(i).is_some_and(|span| span.layer == Layer::Top) {
+                    for k in squares(run.points[i - 1], run.points[i]) {
+                        count[k] += 1;
+                    }
+                }
+            }
+        }
+    }
+    // From the last stitch back to the first: how many stitches meant
+    // to be seen have been sewn over each square since.
+    let mut over = vec![0u32; columns * rows];
+    let mut seen: HashMap<ObjectId, (f64, Point)> = HashMap::new();
+    for block in plan.blocks.iter().rev() {
+        let own = &own[&block.color];
+        for run in block.runs.iter().rev() {
+            for i in (1..run.points.len()).rev() {
+                let (from, to) = (run.points[i - 1], run.points[i]);
+                let Some(span) = run.span_at(i) else { continue };
+                match span.layer {
+                    Layer::Top => {
+                        for k in squares(from, to) {
+                            over[k] += 1;
+                        }
+                    }
+                    Layer::Travel => {
+                        let length = from.distance(to);
+                        let pieces = (length / PIECE).ceil().max(1.0) as usize;
+                        let open = (0..pieces)
+                            .map(|k| from.lerp(to, (k as f64 + 0.5) / pieces as f64))
+                            .filter(|&p| !covered(&over, p) && !covered(own, p))
+                            .count();
+                        if open > 0 {
+                            let shows = seen.entry(span.object).or_insert((0.0, from.midpoint(to)));
+                            shows.0 += length * open as f64 / pieces as f64;
+                        }
+                    }
+                    Layer::Underlay => {}
+                }
+            }
+        }
+    }
+    let mut seen: Vec<_> = seen
+        .into_iter()
+        .filter(|(_, (length, _))| *length >= TRAVEL_SEEN)
+        .collect();
+    seen.sort_by_key(|(id, _)| *id);
+    for (object, (length, at)) in seen {
+        issues.push(Issue {
+            severity: Severity::Note,
+            problem: Problem::TravelShows { length },
+            object: Some(object),
+            at: Some(at),
         });
     }
 }
@@ -229,20 +523,37 @@ fn objects(design: &Design, issues: &mut Vec<Issue>) {
                 };
                 let narrowest = widths.iter().copied().fold(f64::MAX, f64::min);
                 let widest = widths.iter().copied().fold(0.0, f64::max);
-                if !widths.is_empty() && narrowest > 0.0 && narrowest < NARROW_SATIN {
+                if !widths.is_empty() && narrowest > 0.0 && narrowest < design.settings.narrow_satin {
                     warn(Problem::NarrowSatin { width: narrowest });
                 } else if widest > WIDEST_SATIN && s.split == Some(0.0) {
                     warn(Problem::WideSatin { width: widest });
                 }
             }
-            Stitch::Fill(_) => {
+            Stitch::Fill(fill) => {
                 let bounds: Rect = object.bounds();
                 let size = bounds.width().min(bounds.height());
                 if !bounds.is_empty() && size < SMALLEST_FILL {
                     warn(Problem::TinyFill { size });
+                } else if !fill.turning && object.lettering.is_none() {
+                    // All of it strokes, and none of them wide.
+                    let found = columns(&object.area());
+                    if !found.rails.is_empty() && found.widest < NARROW_FILL {
+                        warn(Problem::NarrowFill { width: found.widest });
+                    }
+                }
+            }
+            Stitch::Motif(motif) => {
+                if let Some(size) = motif.size.filter(|size| *size < SMALLEST_MOTIF) {
+                    warn(Problem::SmallMotif { size });
                 }
             }
             _ => {}
+        }
+        if let Some(lettering) = &object.lettering {
+            let height = lettering.size * lettering.stretch.1.abs() * lettering.placement.mean_scale() * CAPITALS;
+            if height < SMALLEST_LETTERS {
+                warn(Problem::SmallLettering { height });
+            }
         }
     }
 }
@@ -253,6 +564,7 @@ mod tests {
     use crate::geom::{Path, pt};
     use crate::model::{Color, FillStitch, Hoop, Object, RunStitch, SatinStitch};
     use crate::plan::plan;
+    use crate::stitch::Layer;
 
     fn problems(d: &Design) -> Vec<Problem> {
         check(d, &plan(d)).into_iter().map(|i| i.problem).collect()
@@ -386,6 +698,180 @@ mod tests {
             Color::BLACK,
         ));
         assert_eq!(problems(&d), vec![]);
+    }
+
+    #[test]
+    fn a_design_off_to_one_side_and_letters_too_small_are_said() {
+        use crate::model::Lettering;
+        let mut d = Design::new("t");
+        d.hoop = Hoop::new(100.0, 100.0);
+        let id = d.add(Object::new(
+            rect(-10.0, -10.0, 20.0, 20.0),
+            Stitch::Fill(FillStitch::default()),
+            Color::BLACK,
+        ));
+        // A little off the middle is nothing; a tenth of the hoop is.
+        d.object_mut(id)
+            .unwrap()
+            .transform(crate::geom::Transform::translate(pt(6.0, 0.0)));
+        assert_eq!(problems(&d), vec![]);
+        d.object_mut(id)
+            .unwrap()
+            .transform(crate::geom::Transform::translate(pt(10.0, 0.0)));
+        let issues = check(&d, &plan(&d));
+        assert_eq!(issues.len(), 1);
+        assert!(matches!(issues[0].problem, Problem::OffCenter { by } if (by - 16.0).abs() < 0.5));
+        assert_eq!(issues[0].severity, Severity::Note);
+
+        // Lettering with capitals under 4 mm; the same twice the size
+        // is fine.
+        let fonts = crate::text::testing::fonts();
+        let small = |size: f64| {
+            let mut d = Design::new("t");
+            d.add(crate::text::object(Lettering::new("HI", "Graduate", size), &fonts, Color::BLACK).unwrap());
+            problems(&d)
+        };
+        assert!(
+            matches!(&small(4.0)[..], [.., Problem::SmallLettering { height }] if (*height - 2.8).abs() < 1e-9),
+            "{:?}",
+            small(4.0)
+        );
+        assert!(!small(10.0).iter().any(|p| matches!(p, Problem::SmallLettering { .. })));
+    }
+
+    #[test]
+    fn a_narrow_fill_a_gap_and_a_small_motif_are_said() {
+        use crate::model::MotifStitch;
+        let fill = |path: Path| Object::new(path, Stitch::Fill(FillStitch::default()), Color::BLACK);
+        // A stroke 2 mm wide, filled: satin would sew it cleaner. Sewn
+        // with its rows turning, or wider, it's as it should be.
+        let mut d = Design::new("t");
+        let id = d.add(fill(rect(-15.0, -1.0, 30.0, 2.0)));
+        assert!(matches!(&problems(&d)[..], [Problem::NarrowFill { width }] if (*width - 2.0).abs() < 0.2));
+        d.object_mut(id).unwrap().path = rect(-15.0, -2.0, 30.0, 4.0);
+        assert_eq!(problems(&d), vec![]);
+
+        // Two fills side by side: touching, nothing; 0.6 mm apart, a
+        // sliver of cloth shows; 3 mm apart, they're simply apart.
+        let beside = |gap: f64| {
+            let mut d = Design::new("t");
+            d.add(fill(rect(-20.0, -10.0, 20.0, 20.0)));
+            let second = d.add(fill(rect(gap, -10.0, 20.0, 20.0)));
+            (check(&d, &plan(&d)), second)
+        };
+        assert!(beside(0.0).0.is_empty(), "{:?}", beside(0.0).0);
+        assert!(beside(3.0).0.is_empty());
+        let (issues, second) = beside(0.6);
+        assert_eq!(issues.len(), 1, "{issues:?}");
+        assert!(matches!(issues[0].problem, Problem::Gap { width } if (width - 0.6).abs() < 0.05));
+        assert_eq!(
+            (issues[0].object, issues[0].severity),
+            (Some(second), Severity::Warning)
+        );
+        assert!(issues[0].at.is_some_and(|at| at.x.abs() < 1.0));
+
+        let mut d = Design::new("t");
+        d.add(Object::new(
+            rect(-10.0, -10.0, 20.0, 20.0),
+            Stitch::Motif(MotifStitch {
+                size: Some(1.0),
+                ..MotifStitch::default()
+            }),
+            Color::BLACK,
+        ));
+        assert!(problems(&d).contains(&Problem::SmallMotif { size: 1.0 }));
+    }
+
+    #[test]
+    fn thread_in_the_open_and_holes_on_top_of_each_other_are_said() {
+        use crate::model::{Carry, StitchRun};
+        // Two fills a little apart, the thread sewn across between
+        // them: it lies on bare cloth, and nothing's sewn over it.
+        let mut d = Design::new("t");
+        let first = d.add(Object::new(
+            rect(-25.0, -5.0, 20.0, 10.0),
+            Stitch::Fill(FillStitch::default()),
+            Color::BLACK,
+        ));
+        let second = d.add(Object::new(
+            rect(5.0, -5.0, 20.0, 10.0),
+            Stitch::Fill(FillStitch::default()),
+            Color::BLACK,
+        ));
+        assert_eq!(problems(&d), vec![]);
+        d.object_mut(first).unwrap().carry_after = Some(Carry::Run);
+        let issues = check(&d, &plan(&d));
+        assert_eq!(issues.len(), 1, "{issues:?}");
+        assert!(
+            matches!(issues[0].problem, Problem::TravelShows { length } if (7.0..13.0).contains(&length)),
+            "{issues:?}"
+        );
+        assert_eq!((issues[0].object, issues[0].severity), (Some(second), Severity::Note));
+        // Thread carried under a fill's own rows, as it is inside a
+        // shape with a notch, isn't seen.
+        let mut notched = Design::new("t");
+        let u = [
+            pt(-15.0, -10.0),
+            pt(-5.0, -10.0),
+            pt(-5.0, 2.0),
+            pt(5.0, 2.0),
+            pt(5.0, -10.0),
+            pt(15.0, -10.0),
+            pt(15.0, 10.0),
+            pt(-15.0, 10.0),
+        ];
+        notched.add(Object::new(
+            Path::polyline(&u, true),
+            Stitch::Fill(FillStitch::default()),
+            Color::BLACK,
+        ));
+        let sewn = plan(&notched);
+        assert!(sewn.runs().any(|r| r.spans.iter().any(|s| s.layer == Layer::Travel)));
+        assert_eq!(check(&notched, &sewn), vec![]);
+
+        // Stitches set by hand with the needle going down nine times in
+        // one place.
+        let mut knotted = Design::new("t");
+        let id = knotted.add(Object::new(
+            rect(-10.0, -10.0, 20.0, 20.0),
+            Stitch::Fill(FillStitch::default()),
+            Color::BLACK,
+        ));
+        let mut points = vec![pt(-10.0, 0.0), pt(-7.0, 0.0), pt(-4.0, 0.0)];
+        points.extend((0..9).map(|k| pt(-1.0 + 0.01 * k as f64, 0.0)));
+        points.extend([pt(2.0, 0.0), pt(5.0, 0.0)]);
+        knotted
+            .set_stitches(id, vec![StitchRun::of(points, Layer::Top)])
+            .unwrap();
+        let issues = check(&knotted, &plan(&knotted));
+        assert!(
+            (issues.iter()).any(|i| i.problem == Problem::Knot { stitches: 9 } && i.object == Some(id)),
+            "{issues:?}"
+        );
+    }
+
+    #[test]
+    fn the_thread_on_each_square_of_cloth_can_be_mapped() {
+        let mut d = Design::new("t");
+        d.add(Object::new(
+            rect(-10.5, -5.5, 20.0, 10.0),
+            Stitch::Fill(FillStitch::default()),
+            Color::BLACK,
+        ));
+        let sewn = plan(&d);
+        let map = density_map(&sewn);
+        assert_eq!(map.origin, pt(-11.0, -6.0));
+        assert!((20..=22).contains(&map.columns) && (10..=12).contains(&map.rows));
+        assert_eq!(map.thread.len(), map.columns * map.rows);
+        // All the thread is on it; the middle of the fill has a few
+        // millimetres to the square, and off the fill there's none.
+        let all: f64 = map.thread.iter().sum();
+        assert!((all - sewn.stats().thread_length).abs() < 1e-6);
+        assert!((3.0..12.0).contains(&map.at(pt(0.0, 0.0))), "{}", map.at(pt(0.0, 0.0)));
+        assert_eq!(map.at(pt(40.0, 0.0)), 0.0);
+        let (at, most) = map.heaviest().unwrap();
+        assert!(most >= map.at(pt(0.0, 0.0)) && map.at(at) == most);
+        assert_eq!(density_map(&plan(&Design::new("t"))).heaviest(), None);
     }
 
     #[test]

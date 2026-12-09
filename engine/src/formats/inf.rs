@@ -14,6 +14,7 @@
 
 use super::{Bytes, ReadError};
 use crate::model::Color;
+use crate::plan::StitchPlan;
 use crate::threads::Chart;
 
 /// One thread of the list.
@@ -50,6 +51,31 @@ pub fn list(colors: &[Color], chart: Option<Chart>) -> Vec<Listed> {
             },
         })
         .collect()
+}
+
+/// The threads of a plan, in the order they're sewn: each as the design
+/// names its spool, and otherwise as [`list`] would name it.
+pub fn threads(plan: &StitchPlan, chart: Option<Chart>) -> Vec<Listed> {
+    let blocks: Vec<_> = plan.blocks.iter().filter(|b| !b.stop_before).collect();
+    let colors: Vec<Color> = blocks.iter().map(|b| b.color).collect();
+    let mut listed = list(&colors, chart);
+    for (thread, block) in listed.iter_mut().zip(blocks) {
+        let Some(spool) = &block.spool else { continue };
+        let name = [spool.number.trim(), spool.name.trim()]
+            .into_iter()
+            .filter(|part| !part.is_empty())
+            .collect::<Vec<_>>()
+            .join(" ");
+        if !name.is_empty() {
+            thread.name = name;
+            thread.chart = if spool.chart.trim().is_empty() {
+                "Unknown".to_string()
+            } else {
+                spool.chart.trim().to_string()
+            };
+        }
+    }
+    listed
 }
 
 pub fn write(threads: &[Listed]) -> Vec<u8> {
@@ -137,6 +163,24 @@ mod tests {
         assert_eq!(threads[1].name, "900 Black");
         assert_eq!(threads[0].chart, "Brother Embroidery");
         assert_eq!(read(&write(&threads)).unwrap(), threads);
+    }
+
+    #[test]
+    fn a_plans_threads_are_named_as_the_design_names_them() {
+        let mut plan = crate::formats::testing::sample();
+        plan.blocks[0].spool = Some(crate::model::Spool {
+            chart: "Madeira Polyneon".into(),
+            number: "1839".into(),
+            name: String::new(),
+        });
+        let listed = threads(&plan, Some(Chart::Brother));
+        assert_eq!(listed.len(), plan.stats().colors.len());
+        assert_eq!(
+            (listed[0].name.as_str(), listed[0].chart.as_str()),
+            ("1839", "Madeira Polyneon")
+        );
+        assert_eq!(listed[1].chart, "Brother Embroidery");
+        assert_eq!(read(&write(&listed)).unwrap(), listed);
     }
 
     #[test]

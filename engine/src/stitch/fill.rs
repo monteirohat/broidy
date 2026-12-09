@@ -8,6 +8,7 @@
 //! them is the planner's work.
 
 use crate::geom::{Area, FillRule, Point, Rect, Transform, pt};
+use crate::model::FillPattern;
 
 /// How an area is filled. Millimetres and radians.
 #[derive(Clone, Debug, PartialEq)]
@@ -25,6 +26,9 @@ pub struct FillParams {
     pub inset: f64,
     /// After how many rows the needle points line up again.
     pub stagger: u32,
+    /// The figure the needle points make, coming round every `stagger`
+    /// rows.
+    pub pattern: FillPattern,
     /// The rows open up across the area: 0 not at all, 1 until there's
     /// bare cloth at the far side (the side the angle turns the rows'
     /// last to). Negative: from the other side.
@@ -45,6 +49,7 @@ impl Default for FillParams {
             pull: 0.0,
             inset: 0.0,
             stagger: 4,
+            pattern: FillPattern::Plain,
             fade: 0.0,
             guide: None,
         }
@@ -336,15 +341,23 @@ fn sew(section: &Section, bounds: Rect, ys: &[f64], p: &FillParams) -> Vec<Point
         // Needle points on a grid that shifts from row to row, so they
         // never line up into ridges: the same grid whichever way the
         // row is sewn.
-        let offset = (k % stagger) as f64 / stagger as f64 * p.length;
-        let grid = |m: f64| bounds.min.x + offset + m * p.length;
+        let (shift, second) = p.pattern.shifts(k, stagger);
         let (lo, hi) = (span.sew0 + margin, span.sew1 - margin);
-        let first = ((lo - bounds.min.x - offset) / p.length).ceil();
         let mut xs: Vec<f64> = Vec::new();
-        let mut m = first;
-        while grid(m) <= hi {
-            xs.push(grid(m));
-            m += 1.0;
+        for shift in std::iter::once(shift).chain(second) {
+            let offset = shift.rem_euclid(1.0) * p.length;
+            let grid = |m: f64| bounds.min.x + offset + m * p.length;
+            let mut m = ((lo - bounds.min.x - offset) / p.length).ceil();
+            while grid(m) <= hi {
+                xs.push(grid(m));
+                m += 1.0;
+            }
+        }
+        if second.is_some() {
+            // (Two to a stitch: where they come too close to lie flat,
+            // one does for both.)
+            xs.sort_by(f64::total_cmp);
+            xs.dedup_by(|b, a| *b - *a < margin);
         }
         if !forward {
             xs.reverse();
@@ -412,6 +425,82 @@ mod tests {
         let row = |y: f64| -> Vec<f64> { pts.iter().filter(|q| (q.y - y).abs() < 1e-9).map(|q| q.x).collect() };
         assert!(row(0.25).first() < row(0.25).last());
         assert!(row(0.75).first() > row(0.75).last());
+    }
+
+    #[test]
+    fn needle_points_make_the_figure_asked_for() {
+        // Where each row's needle points fall, between its ends.
+        let rows = |pattern: FillPattern, stagger: u32| -> Vec<Vec<f64>> {
+            let p = FillParams {
+                spacing: 0.5,
+                length: 4.0,
+                stagger,
+                pattern,
+                ..FillParams::default()
+            };
+            let sewn = fill(&rect(40.0, 12.0), &p);
+            assert_eq!(sewn.len(), 1);
+            assert!(longest(&sewn[0]) <= 4.0 + 1e-9, "{pattern:?}");
+            (0..24)
+                .map(|k| {
+                    let y = 0.25 + 0.5 * k as f64;
+                    let mut xs: Vec<f64> = (sewn[0].iter())
+                        .filter(|q| (q.y - y).abs() < 1e-9 && q.x > 1e-9 && q.x < 40.0 - 1e-9)
+                        .map(|q| q.x)
+                        .collect();
+                    xs.sort_by(f64::total_cmp);
+                    xs.dedup_by(|b, a| (*b - *a).abs() < 1e-9);
+                    xs
+                })
+                .collect()
+        };
+        // How far along a stitch a row's first needle point is.
+        let shift = |row: &[f64]| row[1].rem_euclid(4.0) / 4.0;
+        // Plain: a step along with each row, round again after four.
+        let plain = rows(FillPattern::Plain, 4);
+        for (k, row) in plain.iter().enumerate().take(8) {
+            assert!((shift(row) - (k % 4) as f64 / 4.0).abs() < 1e-9, "{k}");
+        }
+        // Bricks: every other row half a stitch along.
+        let brick = rows(FillPattern::Brick, 4);
+        for (k, row) in brick.iter().enumerate().take(8) {
+            assert!((shift(row) - (k % 2) as f64 / 2.0).abs() < 1e-9, "{k}");
+        }
+        // A chevron goes half a stitch along and comes back; a wave too,
+        // slower at its turns.
+        let (chevron, wave) = (rows(FillPattern::Chevron, 8), rows(FillPattern::Wave, 8));
+        for (k, row) in chevron.iter().enumerate().take(9) {
+            let peak = 1.0 - (k as f64 / 4.0 - 1.0).abs();
+            assert!(
+                (shift(row).rem_euclid(1.0) - (peak * 0.5).rem_euclid(1.0)).abs() < 1e-9,
+                "{k}"
+            );
+        }
+        assert!((shift(&wave[4]) - 0.5).abs() < 1e-9 && shift(&wave[1]) < shift(&chevron[1]));
+        // Diamonds: two needle points to a stitch, coming together where
+        // the diamonds meet (there, one does for both).
+        let diamond = rows(FillPattern::Diamond, 8);
+        let plain_count = plain[0].len();
+        assert!(diamond[0].len() <= plain_count + 1 && diamond[4].len() <= plain_count + 1);
+        assert!(
+            diamond[2].len() >= 2 * plain_count - 2,
+            "{} {plain_count}",
+            diamond[2].len()
+        );
+        assert!(
+            diamond
+                .iter()
+                .all(|row| row.windows(2).all(|pair| pair[1] - pair[0] >= 1.0 - 1e-9))
+        );
+        // Scattered: no two rows in a dozen the same, and the same again
+        // another time.
+        let scatter = rows(FillPattern::Scatter, 4);
+        for k in 0..12 {
+            for j in 0..k {
+                assert!((shift(&scatter[k]) - shift(&scatter[j])).abs() > 1e-3, "{j} {k}");
+            }
+        }
+        assert_eq!(scatter, rows(FillPattern::Scatter, 4));
     }
 
     #[test]

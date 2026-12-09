@@ -39,6 +39,7 @@
 //! | [`threads`] | makers' thread charts, and the nearest thread to a color           |
 //! | [`checks`]  | what's likely to go wrong when a plan is sewn                      |
 //! | [`io`]      | machine files opened as designs, SVG drawings in, SVG pictures and the worksheet out |
+//! | [`shapes`]  | ready shapes to draw with, and the shapes found in a drawing or a picture |
 //!
 //! # Units
 //!
@@ -53,6 +54,7 @@ pub mod io;
 pub mod model;
 pub mod plan;
 pub mod raster;
+pub mod shapes;
 pub mod stitch;
 pub mod text;
 pub mod threads;

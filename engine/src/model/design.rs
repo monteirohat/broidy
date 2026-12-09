@@ -2,10 +2,12 @@
 //! with the hoop and the cloth they're for.
 
 use super::arrange::{GroupId, Layer, LayerId, ObjectGroup};
-use super::color::Color;
+use super::color::{Color, Spool};
+use super::edited::Stitches;
 use super::fabric::Fabric;
 use super::image::{Image, ImageId};
 use super::lettering::Lettering;
+use super::reference::Reference;
 use super::stitch::{BorderStitch, PhotoStitch, SatinColumn, Stitch};
 use crate::geom::{Area, FLATTEN_TOLERANCE, FillRule, Path, Point, Rect, Transform, polyline};
 use crate::raster::RasterError;
@@ -24,7 +26,7 @@ const LEAST_ROUND: f64 = 4.0;
 
 /// How the thread gets from an object to the next one, where it isn't
 /// cut or changed between them.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Carry {
     /// The needle is carried there without sewing: a loose thread
@@ -32,6 +34,10 @@ pub enum Carry {
     Jump,
     /// It's sewn straight there, in running stitches.
     Run,
+    /// It's sewn there in running stitches by a way drawn by hand:
+    /// through these points, in order (where it can be hidden under
+    /// what's sewn later, or along an edge).
+    Along(Vec<crate::geom::Point>),
 }
 
 /// An object's name within its design: it stays the same however the
@@ -55,12 +61,20 @@ pub struct Object {
     pub fill_rule: FillRule,
     pub stitch: Stitch,
     pub thread: Color,
+    /// Which spool that is, where it was picked from a maker's chart or
+    /// given a name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spool: Option<Spool>,
     /// Not shown and not sewn.
     #[serde(default, skip_serializing_if = "is_false")]
     pub hidden: bool,
     /// Not to be picked or moved on the canvas. It sews as usual.
     #[serde(default, skip_serializing_if = "is_false")]
     pub locked: bool,
+    /// Cut the thread before this object, however near the one before
+    /// it ends.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub trim_before: bool,
     /// Cut the thread after this object, wherever the next one is.
     #[serde(default, skip_serializing_if = "is_false")]
     pub trim_after: bool,
@@ -73,6 +87,11 @@ pub struct Object {
     /// sewn straight on where the next is a hop away, cut otherwise.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub carry_after: Option<Carry>,
+    /// Sewn whole, even where a fill sewn later covers it (see
+    /// [`Settings::remove_overlaps`]): for what's meant to stand up
+    /// under the fill, or to show through it.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub keep: bool,
     /// Where the thread comes in: sewing starts at the place nearest
     /// this point that the object can be started from. None: nearest
     /// where the needle already is.
@@ -85,6 +104,16 @@ pub struct Object {
     /// The words the outline was set from, when it's lettering.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lettering: Option<Lettering>,
+    /// The words its outline was made from, where it was lettering and
+    /// has been made a shape like any other: kept so it can be made
+    /// lettering again (see [`Object::create_outlines`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub outlined: Option<Lettering>,
+    /// Its stitches as set by hand, sewn in place of what the engine
+    /// would make of it for as long as it's the object they were made
+    /// of (see [`Design::set_stitches`] and [`Object::own_stitches`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stitches: Option<Stitches>,
     /// The layer it's in (see [`Design::set_layer`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub layer: Option<LayerId>,
@@ -103,14 +132,19 @@ impl Object {
             fill_rule: FillRule::default(),
             stitch,
             thread,
+            spool: None,
             hidden: false,
             locked: false,
+            trim_before: false,
             trim_after: false,
             stop_after: false,
             carry_after: None,
+            keep: false,
             start: None,
             end: None,
             lettering: None,
+            outlined: None,
+            stitches: None,
             layer: None,
             group: None,
         }
@@ -119,6 +153,28 @@ impl Object {
     pub fn named(mut self, name: impl Into<String>) -> Object {
         self.name = name.into();
         self
+    }
+
+    /// Makes lettering a shape like any other: its outline is the
+    /// object's own from now on, to be reshaped, cut and joined as
+    /// shapes are, and no longer set from its words. It's sewn as it
+    /// was. The words are kept (see [`Object::outlined`]), and
+    /// [`crate::text::restore`] makes it lettering again. False, of an
+    /// object that isn't lettering.
+    pub fn create_outlines(&mut self) -> bool {
+        match self.lettering.take() {
+            Some(lettering) => {
+                self.outlined = Some(lettering);
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// The words the object's outline is of: its lettering, or what it
+    /// was before it was made a shape.
+    pub fn letters(&self) -> Option<&Lettering> {
+        self.lettering.as_ref().or(self.outlined.as_ref())
     }
 
     /// What the outline encloses.
@@ -210,6 +266,14 @@ impl Object {
     /// Moves, turns or resizes the outline. A fill's rows and a
     /// sashiko's pattern turn with it.
     pub fn transform(&mut self, t: Transform) {
+        let was = self.stitches.as_ref().map(|_| self.stitch_key());
+        self.transform_drawn(t);
+        if let Some(was) = was {
+            self.carry_stitches(t, &was);
+        }
+    }
+
+    fn transform_drawn(&mut self, t: Transform) {
         self.path = self.path.transformed(t);
         let turned = |angle: f64| {
             // Where a level row points after the transform.
@@ -226,8 +290,13 @@ impl Object {
         if let Stitch::Satin(satin) = &mut self.stitch {
             satin.width *= t.mean_scale();
         }
-        if let Some(lettering) = &mut self.lettering {
+        for lettering in self.lettering.iter_mut().chain(&mut self.outlined) {
             lettering.placement = lettering.placement.then(t);
+        }
+        if let Some(Carry::Along(way)) = &mut self.carry_after {
+            for p in way {
+                *p = t.apply(*p);
+            }
         }
         self.start = self.start.map(|p| t.apply(p));
         self.end = self.end.map(|p| t.apply(p));
@@ -267,6 +336,22 @@ impl Hoop {
 
     pub const fn new(width: f64, height: f64) -> Hoop {
         Hoop { width, height }
+    }
+
+    /// The room left round a design in the hoop chosen for it, mm.
+    const SPARE: f64 = 5.0;
+
+    /// A hoop for a design `width` by `height` mm: the smallest of
+    /// [`Hoop::SIZES`] it goes in with a little to spare all round, or
+    /// one of its own, to the next centimetre, for a design larger than
+    /// them all.
+    pub fn fitting(width: f64, height: f64) -> Hoop {
+        let (w, h) = (width.max(0.0) + 2.0 * Hoop::SPARE, height.max(0.0) + 2.0 * Hoop::SPARE);
+        Hoop::SIZES
+            .into_iter()
+            .filter(|hoop| hoop.width >= w && hoop.height >= h)
+            .min_by(|a, b| (a.width * a.height).total_cmp(&(b.width * b.height)))
+            .unwrap_or_else(|| Hoop::new((w / 10.0).ceil() * 10.0, (h / 10.0).ceil() * 10.0))
     }
 
     /// The sewing field, centred on the origin.
@@ -331,6 +416,16 @@ pub struct Settings {
     /// A gap up to this long, mm, is sewn straight across, in the open,
     /// rather than cut. 0: only the shortest hops are.
     pub connect: f64,
+    /// A gap up to this long, mm, is sewn across where the thread is
+    /// close in color to what it would lie on (stitches sewn before, or
+    /// the cloth): the more it would stand out, the less far, down to
+    /// `connect` where it would show in full. 0: never.
+    pub blend: f64,
+    /// A satin narrower than this, mm, is said by the checks to be
+    /// better as a running stitch: how narrow a column still sews
+    /// cleanly depends on the cloth and the thread. (Stitches don't
+    /// depend on it.)
+    pub narrow_satin: f64,
 }
 
 impl Default for Settings {
@@ -341,6 +436,8 @@ impl Default for Settings {
             remove_overlaps: true,
             overlap: 0.5,
             connect: 0.0,
+            blend: 0.0,
+            narrow_satin: 1.0,
         }
     }
 }
@@ -352,6 +449,36 @@ fn file_version() -> u32 {
     FILE_VERSION
 }
 
+/// The unit a design's sizes are shown in. They're kept in millimetres
+/// whichever it is.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Unit {
+    #[default]
+    Mm,
+    Inch,
+}
+
+/// How a design is shown while it's worked on. None of it changes what
+/// is sewn: it's kept so the design opens as it was left.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct View {
+    #[serde(default)]
+    pub unit: Unit,
+    /// Between the lines of the grid it's drawn on, mm. None: no grid.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub grid: Option<f64>,
+    /// The color of the cloth it's shown on. None: the app's own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cloth: Option<Color>,
+}
+
+impl View {
+    fn is_usual(&self) -> bool {
+        *self == View::default()
+    }
+}
+
 /// A design.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Design {
@@ -360,12 +487,20 @@ pub struct Design {
     pub version: u32,
     #[serde(default)]
     pub name: String,
+    /// Who made it.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub author: String,
+    /// Anything worth remembering about it.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub notes: String,
     #[serde(default)]
     pub hoop: Hoop,
     #[serde(default)]
     pub fabric: Fabric,
     #[serde(default)]
     pub settings: Settings,
+    #[serde(default, skip_serializing_if = "View::is_usual")]
+    pub view: View,
     /// The objects, in the order they're sewn: the last is on top.
     #[serde(default)]
     pub objects: Vec<Object>,
@@ -374,9 +509,14 @@ pub struct Design {
     pub layers: Vec<Layer>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub groups: Vec<ObjectGroup>,
-    /// The pictures its photos are sewn from.
+    /// The pictures its photos are sewn from, and those laid on the
+    /// page.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub images: Vec<Image>,
+    /// The pictures laid on the page to draw over, bottom up: under
+    /// everything that's sewn, and never sewn themselves.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub references: Vec<Reference>,
     /// The id the next object added will get.
     #[serde(default)]
     next_id: u64,
@@ -413,13 +553,17 @@ impl Design {
         Design {
             version: FILE_VERSION,
             name: name.into(),
+            author: String::new(),
+            notes: String::new(),
             hoop: Hoop::default(),
             fabric: Fabric::default(),
             settings: Settings::default(),
+            view: View::default(),
             objects: Vec::new(),
             layers: Vec::new(),
             groups: Vec::new(),
             images: Vec::new(),
+            references: Vec::new(),
             next_id: 1,
         }
     }
@@ -485,8 +629,6 @@ impl Design {
         true
     }
 
-    /// Keeps a picture (a PNG or JPEG file's bytes) in the design, for
-    /// photos to be sewn from. A file it already has is the same picture.
     /// Puts the objects in the order `ids` gives. Refused, and nothing
     /// changed, unless `ids` is every object's id exactly once.
     pub fn set_order(&mut self, ids: &[ObjectId]) -> bool {
@@ -506,11 +648,14 @@ impl Design {
         true
     }
 
+    /// Keeps a picture (a PNG, JPEG, BMP or GIF file's bytes) in the
+    /// design, for photos to be sewn from or to draw over. A file it
+    /// already has is the same picture.
     pub fn add_image(&mut self, name: impl Into<String>, file: Vec<u8>) -> ImageId {
         self.keep_image(Image::new(name, file))
     }
 
-    fn keep_image(&mut self, mut image: Image) -> ImageId {
+    pub(super) fn keep_image(&mut self, mut image: Image) -> ImageId {
         if let Some(same) = self.images.iter().find(|i| i.data() == image.data()) {
             return same.id;
         }
@@ -523,13 +668,15 @@ impl Design {
         self.images.iter().find(|i| i.id == id)
     }
 
-    /// Lets go of the pictures no photo is sewn from any more.
+    /// Lets go of the pictures no photo is sewn from any more, and
+    /// that aren't on the page to draw over.
     pub fn drop_unused_images(&mut self) {
-        let objects = &self.objects;
+        let (objects, references) = (&self.objects, &self.references);
         self.images.retain(|i| {
-            objects
-                .iter()
-                .any(|o| matches!(&o.stitch, Stitch::Photo(p) if p.image == i.id))
+            references.iter().any(|r| r.image == i.id)
+                || objects
+                    .iter()
+                    .any(|o| matches!(&o.stitch, Stitch::Photo(p) if p.image == i.id))
         });
     }
 
@@ -581,6 +728,7 @@ impl Design {
             // (A tartan's threads are its stripes'.)
             let own = match &o.stitch {
                 Stitch::Tartan(t) => t.threads(),
+                Stitch::Satin(s) => s.threads(o.thread),
                 _ => vec![o.thread],
             };
             for thread in own {
@@ -662,6 +810,19 @@ mod tests {
             Color::BLACK,
         ));
         d
+    }
+
+    #[test]
+    fn a_design_gets_the_smallest_hoop_it_goes_in() {
+        assert_eq!(Hoop::fitting(40.0, 40.0), Hoop::new(70.0, 70.0));
+        // (With room to spare: 62 mm doesn't go in 70.)
+        assert_eq!(Hoop::fitting(62.0, 30.0), Hoop::new(100.0, 100.0));
+        assert_eq!(Hoop::fitting(8.0, 45.0), Hoop::new(20.0, 60.0));
+        assert_eq!(Hoop::fitting(120.0, 150.0), Hoop::new(130.0, 180.0));
+        assert_eq!(Hoop::fitting(180.0, 185.0), Hoop::new(200.0, 200.0));
+        // Past the largest, one of its own.
+        assert_eq!(Hoop::fitting(300.0, 421.0), Hoop::new(310.0, 440.0));
+        assert_eq!(Hoop::fitting(0.0, 0.0), Hoop::new(20.0, 60.0));
     }
 
     #[test]

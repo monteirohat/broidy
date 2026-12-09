@@ -125,6 +125,7 @@ impl Stream {
                     let stop_before = blocks.last().is_some_and(|b| b.color == color(thread));
                     blocks.push(ColorBlock {
                         color: color(thread),
+                        spool: None,
                         stop_before,
                         runs: Vec::new(),
                     });
@@ -211,22 +212,22 @@ pub const STAND_INS: [Color; 8] = [
     Color::rgb(90, 90, 90),
 ];
 
-struct Writer {
-    commands: Vec<Command>,
-    at: (i32, i32),
-    max_step: i32,
-    lock: Lock,
+pub(super) struct Writer {
+    pub commands: Vec<Command>,
+    pub at: (i32, i32),
+    pub max_step: i32,
+    pub lock: Lock,
 }
 
 impl Writer {
-    fn push(&mut self, op: Op, to: (i32, i32)) {
+    pub fn push(&mut self, op: Op, to: (i32, i32)) {
         self.commands.push(Command { op, x: to.0, y: to.1 });
         self.at = to;
     }
 
     /// A move to `to`, in as many equal parts as keep each within the
     /// format's reach.
-    fn travel(&mut self, op: Op, to: (i32, i32)) {
+    pub fn travel(&mut self, op: Op, to: (i32, i32)) {
         let from = self.at;
         let far = (to.0 - from.0).abs().max((to.1 - from.1).abs());
         let parts = (far + self.max_step - 1) / self.max_step;
@@ -264,18 +265,27 @@ impl Writer {
 
     /// One run: `points` are its needle points, no two alike in a row.
     fn run(&mut self, pts: &[(i32, i32)]) {
+        self.run_tied(pts, true, true);
+    }
+
+    /// A run, tied where it starts and where it ends as asked.
+    pub fn run_tied(&mut self, pts: &[(i32, i32)], tie_in: bool, tie_off: bool) {
         let dir = |a: (i32, i32), b: (i32, i32)| pt((b.0 - a.0) as f64, (b.1 - a.1) as f64).normalized();
         // To the start without sewing, then the needle down there.
         self.travel(Op::Jump, pts[0]);
         self.push(Op::Stitch, pts[0]);
         // Tied in along the first stitch, where the stitches that follow cover it.
-        self.tie(dir(pts[0], pts[1]));
+        if tie_in {
+            self.tie(dir(pts[0], pts[1]));
+        }
         for &p in &pts[1..] {
             self.travel(Op::Stitch, p);
         }
         // Tied off back along the last stitch.
         let n = pts.len();
-        self.tie(dir(pts[n - 1], pts[n - 2]));
+        if tie_off {
+            self.tie(dir(pts[n - 1], pts[n - 2]));
+        }
     }
 }
 
@@ -305,6 +315,7 @@ mod tests {
             blocks: vec![
                 ColorBlock {
                     color: RED,
+                    spool: None,
                     stop_before: false,
                     runs: vec![
                         run(&[(1.0, 1.0), (4.0, 1.0), (7.0, 1.0)]),
@@ -313,6 +324,7 @@ mod tests {
                 },
                 ColorBlock {
                     color: BLUE,
+                    spool: None,
                     stop_before: false,
                     runs: vec![run(&[(0.0, 10.0), (3.0, 10.0)])],
                 },
@@ -351,6 +363,7 @@ mod tests {
             name: String::new(),
             blocks: vec![ColorBlock {
                 color: RED,
+                spool: None,
                 stop_before: false,
                 runs: vec![run(&[(0.0, 0.0), (30.05, 12.0), (-41.0, 12.3)])],
             }],

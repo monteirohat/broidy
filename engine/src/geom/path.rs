@@ -27,7 +27,7 @@ impl Segment {
         }
     }
 
-    fn map(&self, f: impl Fn(Point) -> Point) -> Segment {
+    pub(super) fn map(&self, f: impl Fn(Point) -> Point) -> Segment {
         match *self {
             Segment::Line(p) => Segment::Line(f(p)),
             Segment::Quad(c, p) => Segment::Quad(f(c), f(p)),
@@ -338,7 +338,7 @@ pub struct Anchor {
 impl Subpath {
     /// The segments all the way round: with a closed one's line back to
     /// its start, where it doesn't end there already.
-    fn round(&self) -> Vec<Segment> {
+    pub(super) fn round(&self) -> Vec<Segment> {
         let mut segments = self.segments.clone();
         if self.closed && self.end().distance(self.start) > 1e-9 {
             segments.push(Segment::Line(self.start));
@@ -347,7 +347,7 @@ impl Subpath {
     }
 
     /// Where segment `i` of `segments` starts.
-    fn from(&self, segments: &[Segment], i: usize) -> Point {
+    pub(super) fn from(&self, segments: &[Segment], i: usize) -> Point {
         if i == 0 { self.start } else { segments[i - 1].end() }
     }
 
@@ -530,6 +530,41 @@ impl Subpath {
             segments,
             closed,
         })
+    }
+
+    /// This line and `other` as one: joined by the two of their ends
+    /// that are nearest each other, with a straight line between where
+    /// those aren't at the same place, and either line turned round
+    /// where it has to be. None, of a closed line or one of no length.
+    pub fn joined(&self, other: &Subpath) -> Option<Subpath> {
+        if self.closed || other.closed || self.segments.is_empty() || other.segments.is_empty() {
+            return None;
+        }
+        // Each way they could run on from one to the other.
+        let ways = [
+            (self.clone(), other.clone()),
+            (self.clone(), other.reversed()),
+            (self.reversed(), other.clone()),
+            (other.clone(), self.clone()),
+        ];
+        let (mut first, second) = ways
+            .into_iter()
+            .min_by(|x, y| x.0.end().distance(x.1.start).total_cmp(&y.0.end().distance(y.1.start)))?;
+        if first.end().distance(second.start) > 1e-6 {
+            first.segments.push(Segment::Line(second.start));
+        }
+        first.segments.extend(second.segments);
+        Some(first)
+    }
+
+    /// The line through its anchors again with the one at `index` moved
+    /// to `to`: a smooth point bends the line through where it's put,
+    /// and a corner or an end takes the line's end there. None: there's
+    /// no such anchor.
+    pub fn dragged(&self, index: usize, to: Point) -> Option<Subpath> {
+        let mut anchors = self.anchors();
+        anchors.get_mut(index)?.at = to;
+        Subpath::through(&anchors, self.closed)
     }
 
     /// The subpath's points as anchors (to move, and draw a line through

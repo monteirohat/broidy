@@ -6,6 +6,8 @@
 //! object keeps its outline in the design, so a design opens and sews
 //! without its font; the font is needed only to set the words again.
 
+pub mod names;
+
 use crate::geom::polyline::Measured;
 use crate::geom::{Area, FillRule, Fit, Path, Point, Rect, Transform};
 use crate::model::{Align, Baseline, Color, FillStitch, Lettering, Object, RunStitch, Stitch};
@@ -31,6 +33,36 @@ impl Fonts {
         let before = self.families();
         Arc::make_mut(&mut self.faces).load_font_data(file);
         self.families().into_iter().filter(|f| !before.contains(f)).collect()
+    }
+
+    /// Adds the fonts the computer or tablet has, and gives the names of
+    /// the families that are new with them. Their files are read as
+    /// they're used.
+    #[cfg(feature = "system-fonts")]
+    pub fn add_system(&mut self) -> Vec<String> {
+        let before = self.families();
+        Arc::make_mut(&mut self.faces).load_system_fonts();
+        self.families().into_iter().filter(|f| !before.contains(f)).collect()
+    }
+
+    /// Adds the font files of a folder, and of the folders in it, and
+    /// gives the names of the families that are new with them.
+    #[cfg(feature = "system-fonts")]
+    pub fn add_folder(&mut self, folder: impl AsRef<std::path::Path>) -> Vec<String> {
+        let before = self.families();
+        Arc::make_mut(&mut self.faces).load_fonts_dir(folder);
+        self.families().into_iter().filter(|f| !before.contains(f)).collect()
+    }
+
+    /// The family to set words in where none was chosen: the first of
+    /// `liked` there is, or else the first there is at all. None, with
+    /// no fonts.
+    pub fn first_of(&self, liked: &[&str]) -> Option<String> {
+        liked
+            .iter()
+            .find(|family| self.has(family))
+            .map(|family| family.to_string())
+            .or_else(|| self.families().into_iter().next())
     }
 
     /// The families there are faces of, by name, in alphabetical order.
@@ -194,9 +226,145 @@ const FINE: f64 = 0.02;
 /// were, and no more than its inverse.
 const STRETCH: f64 = 0.1;
 
-/// Each line of a lettering as the font sets it, level and at the
-/// origin: the outlines of its letters, kerned and spaced.
-fn lines(lettering: &Lettering, fonts: &Fonts, own: (bool, bool), spacing: f64, wide: f64) -> Vec<Path> {
+/// A line of a lettering as the font sets it, level and at the origin.
+#[derive(Clone, Debug, Default)]
+struct Line {
+    /// The outlines of its letters, kerned and spaced.
+    outline: Path,
+    /// Where a caret stands before each of its characters, and after
+    /// the last: how far along the line.
+    stops: Vec<f64>,
+    /// How far above the line its head is and how far below its foot,
+    /// as the font says of its letters (not as these ones happen to
+    /// reach): y, down the page, so the head's is below zero.
+    tall: Option<(f64, f64)>,
+    /// What of it the font had no letter for.
+    lacking: Vec<StandIn>,
+}
+
+/// Words a font has no letters for, and the font that stood in for it
+/// there.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StandIn {
+    /// The letter, or the letters that are set as one.
+    pub text: String,
+    /// The family they're set in instead. None: no font there is has
+    /// them, and they're not sewn.
+    pub font: Option<String>,
+}
+
+/// Where a caret stands before each character of `line` and after its
+/// last, given its glyphs as they stand from the left (where each
+/// starts, and the characters it's of) and where the line starts and
+/// ends. A glyph of several characters has them evenly across it. A
+/// line that reads from the right has its first stop at its right; one
+/// that reads both ways has its stops evenly along it.
+fn stops(line: &str, glyphs: &[(f64, String)], from: f64, to: f64) -> Vec<f64> {
+    // The glyphs in the order they're read, where that's `order`: each
+    // one's place and how many characters it is.
+    let read = |order: &mut dyn Iterator<Item = &(f64, String)>| {
+        let mut rest = line;
+        let mut found: Vec<(f64, usize)> = Vec::new();
+        for (x, text) in order {
+            // (A glyph of characters already read is an accent on the
+            // one before it.)
+            if let Some(after) = rest.strip_prefix(text.as_str()).filter(|_| !text.is_empty()) {
+                found.push((*x, text.chars().count()));
+                rest = after;
+            }
+        }
+        rest.is_empty().then_some(found)
+    };
+    let mut stops = Vec::new();
+    if let Some(found) = read(&mut glyphs.iter()) {
+        for (k, &(x, count)) in found.iter().enumerate() {
+            let next = found.get(k + 1).map_or(to, |g| g.0);
+            stops.extend((0..count).map(|i| x + (next - x) * i as f64 / count as f64));
+        }
+        stops.push(to);
+    } else if let Some(found) = read(&mut glyphs.iter().rev()) {
+        for (k, &(x, count)) in found.iter().enumerate() {
+            let before = if k == 0 { to } else { found[k - 1].0 };
+            stops.extend((0..count).map(|i| before + (x - before) * i as f64 / count as f64));
+        }
+        stops.push(from);
+    } else {
+        let count = line.chars().count();
+        stops.extend((0..=count).map(|i| from + (to - from) * i as f64 / count.max(1) as f64));
+    }
+    stops
+}
+
+/// Each line of a lettering as the font sets it. Letters that no font
+/// has aren't set: the line is as it would be without them, and a
+/// caret before one stands where it would before the next.
+fn lines(lettering: &Lettering, fonts: &Fonts, own: (bool, bool), spacing: f64, wide: f64) -> Vec<Line> {
+    let said: Vec<&str> = lettering.text.split('\n').collect();
+    // Room before single characters.
+    let mut rooms: Vec<Vec<f64>> = Vec::new();
+    let mut first = 0;
+    for line in &said {
+        let letters = line.chars().count();
+        let mut room = vec![0.0; letters];
+        for kern in &lettering.kerning {
+            if (first..first + letters).contains(&kern.at) && kern.by.is_finite() {
+                room[kern.at - first] += kern.by / wide;
+            }
+        }
+        rooms.push(room);
+        first += letters + 1;
+    }
+    let mut lines = lay(lettering, fonts, own, spacing, &said, &rooms);
+    let gone: Vec<char> = (lines.iter().flat_map(|line| &line.lacking))
+        .filter(|lacking| lacking.font.is_none())
+        .flat_map(|lacking| lacking.text.chars())
+        .collect();
+    if gone.is_empty() {
+        return lines;
+    }
+    // Again without them: room before one that's gone is before the
+    // next that isn't.
+    let mut kept: Vec<String> = Vec::new();
+    let mut kept_rooms: Vec<Vec<f64>> = Vec::new();
+    for (line, room) in said.iter().zip(&rooms) {
+        let (mut text, mut rooms, mut carried) = (String::new(), Vec::new(), 0.0);
+        for (c, room) in line.chars().zip(room) {
+            carried += room;
+            if !gone.contains(&c) {
+                text.push(c);
+                rooms.push(std::mem::take(&mut carried));
+            }
+        }
+        kept.push(text);
+        kept_rooms.push(rooms);
+    }
+    let kept: Vec<&str> = kept.iter().map(String::as_str).collect();
+    let again = lay(lettering, fonts, own, spacing, &kept, &kept_rooms);
+    for ((line, again), said) in lines.iter_mut().zip(again).zip(&said) {
+        let mut at = 0;
+        let mut stops: Vec<f64> = Vec::with_capacity(line.stops.len());
+        for c in said.chars() {
+            stops.push(again.stops.get(at).copied().unwrap_or(0.0));
+            at += usize::from(!gone.contains(&c));
+        }
+        stops.push(again.stops.get(at).copied().unwrap_or(0.0));
+        line.stops = stops;
+        line.outline = again.outline;
+        line.tall = again.tall.or(line.tall);
+    }
+    lines
+}
+
+/// Lays out lines of words, `said`, with `rooms` before their
+/// characters.
+fn lay(
+    lettering: &Lettering,
+    fonts: &Fonts,
+    own: (bool, bool),
+    spacing: f64,
+    said: &[&str],
+    rooms: &[Vec<f64>],
+) -> Vec<Line> {
     // Laid out by the SVG reader, a unit to the millimetre. (The hairline
     // round the letters is for a single-line font's upright strokes: the
     // reader drops words that have no width, as an "I" alone would be.)
@@ -206,17 +374,10 @@ fn lines(lettering: &Lettering, fonts: &Fonts, own: (bool, bool), spacing: f64, 
         Align::End => "end",
     };
     let mut texts = String::new();
-    let mut count = 0;
-    let mut first = 0;
-    for (k, line) in lettering.text.split('\n').enumerate() {
-        // Room before single characters, as far as the last of them.
-        let letters = line.chars().count();
-        let mut room = vec![0.0; letters];
-        for kern in &lettering.kerning {
-            if (first..first + letters).contains(&kern.at) && kern.by.is_finite() {
-                room[kern.at - first] += kern.by / wide;
-            }
-        }
+    let count = said.len();
+    for (k, (line, room)) in said.iter().zip(rooms).enumerate() {
+        // As far as the last character with room before it.
+        let mut room = room.clone();
         while room.last() == Some(&0.0) {
             room.pop();
         }
@@ -228,8 +389,6 @@ fn lines(lettering: &Lettering, fonts: &Fonts, own: (bool, bool), spacing: f64, 
             ),
         };
         texts += &format!(r#"<text id="l{k}" x="0" y="0"{room}>{}</text>"#, escaped(line));
-        first += letters + 1;
-        count = k + 1;
     }
     let svg = format!(
         r#"<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="1000"><g xml:space="preserve" font-family="{}" font-size="{}" font-weight="{}" font-style="{}" letter-spacing="{spacing}" text-anchor="{anchor}" stroke="black" stroke-width="0.01">{texts}</g></svg>"#,
@@ -238,36 +397,84 @@ fn lines(lettering: &Lettering, fonts: &Fonts, own: (bool, bool), spacing: f64, 
         if own.0 { "bold" } else { "normal" },
         if own.1 { "italic" } else { "normal" },
     );
-    // (No other font stands in for letters this one hasn't got.)
+    // (Another of the fonts stands in for letters this one hasn't got,
+    // where one has them: see `Line::lacking`.)
     let reading = usvg::Options {
         fontdb: fonts.database(),
         font_family: lettering.font.clone(),
         ..usvg::Options::default()
     };
-    let mut lines = vec![Path::new(); count];
+    let mut lines = vec![Line::default(); count];
+    for (line, said) in lines.iter_mut().zip(said) {
+        // (Until it's laid out: an empty line isn't.)
+        line.stops = vec![0.0; said.chars().count() + 1];
+    }
     let Ok(tree) = usvg::Tree::from_str(&svg, &reading) else {
         return lines;
     };
-    fn gather(group: &usvg::Group, line: Option<usize>, lines: &mut [Path]) {
+    let faces = fonts.database();
+    let mut laid = |k: usize, text: &usvg::Text| {
+        let (Some(line), Some(said)) = (lines.get_mut(k), said.get(k)) else {
+            return;
+        };
+        let mut glyphs: Vec<(f64, String)> = Vec::new();
+        for glyph in text.layouted().iter().flat_map(|span| &span.positioned_glyphs) {
+            glyphs.push((f64::from(glyph.transform().tx), glyph.text.clone()));
+            let family = faces.face(glyph.font).and_then(|face| face.families.first());
+            let lacking = match family {
+                _ if glyph.id.0 == 0 => Some(None),
+                Some((family, _)) if *family != lettering.font => Some(Some(family.clone())),
+                _ => None,
+            };
+            if let Some(font) = lacking.filter(|_| !glyph.text.trim().is_empty()) {
+                let stand_in = StandIn {
+                    text: glyph.text.clone(),
+                    font,
+                };
+                if !line.lacking.contains(&stand_in) {
+                    line.lacking.push(stand_in);
+                }
+            }
+        }
+        let bounds = text.bounding_box();
+        let (from, to) = (f64::from(bounds.x()), f64::from(bounds.right()));
+        line.stops = stops(said, &glyphs, from, to);
+        line.tall = Some((f64::from(bounds.y()), f64::from(bounds.bottom())));
+    };
+    fn gather(
+        group: &usvg::Group,
+        line: Option<usize>,
+        outlines: &mut Vec<(usize, Path)>,
+        laid: &mut dyn FnMut(usize, &usvg::Text),
+    ) {
         for node in group.children() {
             match node {
-                usvg::Node::Group(inner) => gather(inner, line, lines),
+                usvg::Node::Group(inner) => gather(inner, line, outlines, laid),
                 usvg::Node::Text(text) => {
                     let line = text.id().strip_prefix('l').and_then(|k| k.parse().ok());
-                    gather(text.flattened(), line, lines)
+                    if let Some(k) = line {
+                        laid(k, text);
+                    }
+                    gather(text.flattened(), line, outlines, laid)
                 }
                 usvg::Node::Path(path) => {
-                    if let Some(line) = line.and_then(|k| lines.get_mut(k)) {
-                        line.subpaths.extend(outline_of(path, 1.0).0.subpaths)
+                    if let Some(k) = line {
+                        outlines.push((k, outline_of(path, 1.0).0));
                     }
                 }
                 usvg::Node::Image(_) => {}
             }
         }
     }
-    gather(tree.root(), None, &mut lines);
+    let mut outlines: Vec<(usize, Path)> = Vec::new();
+    gather(tree.root(), None, &mut outlines, &mut laid);
+    for (k, outline) in outlines {
+        if let Some(line) = lines.get_mut(k) {
+            line.outline.subpaths.extend(outline.subpaths);
+        }
+    }
     for line in &mut lines {
-        line.subpaths.retain(|s| s.closed && !s.segments.is_empty());
+        line.outline.subpaths.retain(|s| s.closed && !s.segments.is_empty());
     }
     lines
 }
@@ -294,7 +501,7 @@ impl Letter {
 /// The letters of a level line, from its left to its right. Outlines
 /// that are mostly over or under one another are one letter's: a ring
 /// and its hole, an i and its dot.
-fn letters(line: &Path) -> Vec<Letter> {
+fn line_letters(line: &Path) -> Vec<Letter> {
     let spans: Vec<(f64, f64)> = line
         .subpaths
         .iter()
@@ -417,6 +624,71 @@ impl Along {
     }
 }
 
+/// A letter of a lettering, where it stands: for a caret between
+/// letters, for picking one, and for what the thread does from one to
+/// the next (see [`Lettering::link`]).
+///
+/// A letter here is what stands on the line as one thing: a letter
+/// with its dot or its accent, or the whole of a word whose letters
+/// run into each other. They're counted along each line as they stand
+/// on it (from its left, whichever way its script reads), line after
+/// line.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LetterBox {
+    /// Which line it's on, from 0.
+    pub line: usize,
+    /// The box round it, as tall as its line: its corners at the foot
+    /// of the line where the letter starts and where it ends, then at
+    /// the head where it ends and where it starts.
+    pub corners: [Point; 4],
+}
+
+impl LetterBox {
+    fn placed(self, t: Transform) -> LetterBox {
+        LetterBox {
+            line: self.line,
+            corners: self.corners.map(|corner| t.apply(corner)),
+        }
+    }
+
+    pub fn middle(&self) -> Point {
+        (self.corners[0] + self.corners[1] + self.corners[2] + self.corners[3]) / 4.0
+    }
+}
+
+/// Where a caret stands in a lettering: before one of its characters,
+/// or after the last of a line.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Caret {
+    /// How many characters of the words come before it (a line break
+    /// is one).
+    pub at: usize,
+    /// Which line it's on, from 0.
+    pub line: usize,
+    /// From the foot of the line to its head: as tall as the font's
+    /// letters go, and leaning as they lean.
+    pub foot: Point,
+    pub head: Point,
+}
+
+impl Caret {
+    fn placed(self, t: Transform) -> Caret {
+        Caret {
+            foot: t.apply(self.foot),
+            head: t.apply(self.head),
+            ..self
+        }
+    }
+}
+
+/// Everything setting a lettering comes to, not yet put in place.
+struct Set {
+    outline: Path,
+    boxes: Vec<LetterBox>,
+    carets: Vec<Caret>,
+    lacking: Vec<StandIn>,
+}
+
 /// The outlines of a lettering's letters, where its placement puts them.
 ///
 /// The words are laid out as a drawing program lays them out (kerning,
@@ -424,6 +696,50 @@ impl Along {
 /// Stretched, slanted and set round an arc or along a line, each letter
 /// keeps its shape: it's stood on the line where its middle comes.
 pub fn outline(lettering: &Lettering, fonts: &Fonts) -> Result<Path, TextError> {
+    Ok(set(lettering, fonts)?.0.transformed(lettering.placement))
+}
+
+/// Where each letter of a lettering stands, as its placement puts it.
+pub fn letters(lettering: &Lettering, fonts: &Fonts) -> Result<Vec<LetterBox>, TextError> {
+    let boxes = set(lettering, fonts)?.1;
+    Ok(boxes.into_iter().map(|b| b.placed(lettering.placement)).collect())
+}
+
+/// Where a caret can stand in a lettering, as its placement puts it:
+/// before each character and after the last of each line, in the order
+/// of the words. (There are places for a caret in words with nothing in
+/// them to sew, too: a space, or no words at all.)
+pub fn carets(lettering: &Lettering, fonts: &Fonts) -> Result<Vec<Caret>, TextError> {
+    let carets = set_all(lettering, fonts)?.carets;
+    Ok(carets.into_iter().map(|c| c.placed(lettering.placement)).collect())
+}
+
+/// The caret nearest a place on the cloth: how many characters come
+/// before it (see [`Caret::at`]). None, of no carets.
+pub fn caret_near(carets: &[Caret], p: Point) -> Option<usize> {
+    let away = |c: &Caret| crate::geom::distance_to_segment(p, c.foot, c.head).0;
+    carets.iter().min_by(|a, b| away(a).total_cmp(&away(b))).map(|c| c.at)
+}
+
+/// What of a lettering its font has no letters for, each once, in the
+/// order of the words: set in another of the fonts where one has it
+/// (and which), or left out.
+pub fn stand_ins(lettering: &Lettering, fonts: &Fonts) -> Result<Vec<StandIn>, TextError> {
+    Ok(set_all(lettering, fonts)?.lacking)
+}
+
+/// A lettering's outlines and its letters, set but not yet put in
+/// place.
+fn set(lettering: &Lettering, fonts: &Fonts) -> Result<(Path, Vec<LetterBox>), TextError> {
+    let set = set_all(lettering, fonts)?;
+    if set.outline.is_empty() {
+        return Err(TextError::Blank);
+    }
+    Ok((set.outline, set.boxes))
+}
+
+/// [`set`], and where carets stand; of words with nothing to sew too.
+fn set_all(lettering: &Lettering, fonts: &Fonts) -> Result<Set, TextError> {
     if !(lettering.size.is_finite() && (1.0..=500.0).contains(&lettering.size)) {
         return Err(TextError::Size);
     }
@@ -463,44 +779,82 @@ pub fn outline(lettering: &Lettering, fonts: &Fonts) -> Result<Path, TextError> 
         ..Transform::IDENTITY
     };
     let mut all = Path::new();
-    for (k, line) in lines(lettering, fonts, own, spacing, wide).iter().enumerate() {
-        let line = line.transformed(Transform::scale(wide, tall));
+    let mut boxes: Vec<LetterBox> = Vec::new();
+    let mut carets: Vec<Caret> = Vec::new();
+    let mut lacking: Vec<StandIn> = Vec::new();
+    let mut before = 0;
+    for (k, set) in lines(lettering, fonts, own, spacing, wide).iter().enumerate() {
+        let line = set.outline.transformed(Transform::scale(wide, tall));
         let down = k as f64 * step;
+        let letters = line_letters(&line);
+        for stand_in in &set.lacking {
+            if !lacking.contains(stand_in) {
+                lacking.push(stand_in.clone());
+            }
+        }
+        // A letter's box, as tall as the line, put where `stood` puts
+        // the letter.
+        let tall_as = line.tight_bounds();
+        let boxed = |letter: &Letter, stood: Transform| LetterBox {
+            line: k,
+            corners: [
+                Point::new(letter.from, tall_as.max.y),
+                Point::new(letter.to, tall_as.max.y),
+                Point::new(letter.to, tall_as.min.y),
+                Point::new(letter.from, tall_as.min.y),
+            ]
+            .map(|corner| stood.apply(corner)),
+        };
+        // A caret, as tall as the font's letters go (as most fonts'
+        // do, of a line with nothing on it to say).
+        let (head, foot) = set.tall.unwrap_or((-0.8 * lettering.size, 0.2 * lettering.size));
+        let mut caret = |i: usize, stop: f64, stood: Transform| {
+            carets.push(Caret {
+                at: before + i,
+                line: k,
+                foot: stood.apply(Point::new(stop * wide, foot * tall)),
+                head: stood.apply(Point::new(stop * wide, head * tall)),
+            })
+        };
         if along.is_none() && radius.is_none() {
             let level = Transform::translate(Point::new(0.0, down)).then_first(slanted);
             all.subpaths.extend(line.transformed(level).subpaths);
+            boxes.extend(letters.iter().map(|letter| boxed(letter, level)));
+            for (i, &stop) in set.stops.iter().enumerate() {
+                caret(i, stop, level);
+            }
+            before += set.stops.len();
             continue;
         }
-        let letters = letters(&line);
-        let (Some(first), Some(last)) = (letters.first(), letters.last()) else {
-            continue;
-        };
         // A line spread out has its first letter start where the
         // lettering starts and its last end where it ends, and those
         // between as much further apart as that takes.
-        let spread = along.as_ref().and_then(|a| Some((a.start, a.end?))).map(|(from, to)| {
-            let between = last.middle() - first.middle();
-            let room = (to - from - first.width() / 2.0 - last.width() / 2.0).max(0.0);
-            let (from, alone) = (from + first.width() / 2.0, (from + to) / 2.0);
-            let first = first.middle();
-            move |middle: f64| {
-                if between > 1e-9 {
-                    from + (middle - first) * room / between
-                } else {
-                    alone
+        let spread = (letters.first().zip(letters.last()))
+            .zip(along.as_ref().and_then(|a| Some((a.start, a.end?))))
+            .map(|((first, last), (from, to))| {
+                let between = last.middle() - first.middle();
+                let room = (to - from - first.width() / 2.0 - last.width() / 2.0).max(0.0);
+                let (from, alone) = (from + first.width() / 2.0, (from + to) / 2.0);
+                let first = first.middle();
+                move |middle: f64| {
+                    if between > 1e-9 {
+                        from + (middle - first) * room / between
+                    } else {
+                        alone
+                    }
                 }
-            }
-        });
-        for letter in &letters {
-            let middle = letter.middle();
-            // Where the letter stands, and which way is along the line
-            // there; down from it is a quarter turn on.
+            });
+        // What stands something `width` wide on the line with its
+        // middle `middle` along.
+        let stood = |middle: f64, width: f64| {
+            // Where it stands, and which way is along the line there;
+            // down from it is a quarter turn on.
             let (stand, facing) = if let Some(along) = &along {
                 let d = match &spread {
                     Some(spread) => spread(middle),
                     None => along.start + middle,
                 };
-                let (on, facing) = along.stand(d, letter.width());
+                let (on, facing) = along.stand(d, width);
                 (on + Point::new(-facing.y, facing.x) * down, facing)
             } else {
                 // Round a circle, each line on a circle of its own
@@ -520,7 +874,7 @@ pub fn outline(lettering: &Lettering, fonts: &Fonts) -> Result<Path, TextError> 
                     ),
                 }
             };
-            let stood = Transform {
+            Transform {
                 a: facing.x,
                 b: facing.y,
                 c: -facing.y,
@@ -528,15 +882,20 @@ pub fn outline(lettering: &Lettering, fonts: &Fonts) -> Result<Path, TextError> 
                 e: stand.x - facing.x * middle,
                 f: stand.y - facing.y * middle,
             }
-            .then_first(slanted);
+            .then_first(slanted)
+        };
+        for letter in &letters {
+            let stood = stood(letter.middle(), letter.width());
             let own = Path {
                 subpaths: letter.outlines.iter().map(|&i| line.subpaths[i].clone()).collect(),
             };
             all.subpaths.extend(own.transformed(stood).subpaths);
+            boxes.push(boxed(letter, stood));
         }
-    }
-    if all.is_empty() {
-        return Err(TextError::Blank);
+        for (i, &stop) in set.stops.iter().enumerate() {
+            caret(i, stop, stood(stop * wide, 0.0));
+        }
+        before += set.stops.len();
     }
     // Made bolder: grown all round. (Not a single-line font's letters,
     // which are lines with nothing in them to grow.)
@@ -544,7 +903,51 @@ pub fn outline(lettering: &Lettering, fonts: &Fonts) -> Result<Path, TextError> 
         let grown = Area::from_path(&all, FillRule::NonZero, FINE).offset(thicker);
         all = Fit::OUTLINE.outline(&grown);
     }
-    Ok(all.transformed(lettering.placement))
+    Ok(Set {
+        outline: all,
+        boxes,
+        carets,
+        lacking,
+    })
+}
+
+/// A line between letter `after` and the next, which thread going from
+/// the one to the other crosses: between the two where they stand side
+/// by side, and between their two lines where the next starts a new
+/// one. A little longer than the letters are tall (or the lines long).
+fn gate(boxes: &[LetterBox], after: usize) -> (Point, Point) {
+    let (here, next) = (boxes[after], boxes[after + 1]);
+    let (foot, head) = if here.line == next.line {
+        (
+            here.corners[1].midpoint(next.corners[0]),
+            here.corners[2].midpoint(next.corners[3]),
+        )
+    } else {
+        // From under the start of the one line to under its end (or the
+        // next's, whichever reaches further), half way down to the next.
+        let first_of = |line: usize| boxes.iter().find(|b| b.line == line).unwrap_or(&here);
+        let last_of = |line: usize| boxes.iter().rfind(|b| b.line == line).unwrap_or(&here);
+        (
+            first_of(here.line).corners[0].midpoint(first_of(next.line).corners[3]),
+            last_of(here.line).corners[1].midpoint(last_of(next.line).corners[2]),
+        )
+    };
+    let more = (head - foot) * GATE_MORE;
+    (foot - more, head + more)
+}
+
+/// How much longer at each end the line between two letters is than
+/// the letters are tall, as a share of that.
+const GATE_MORE: f64 = 0.25;
+
+/// Gives a lettering's links between letters their places, now that
+/// it's set: those after a letter that's no longer there, or is the
+/// last, are dropped.
+fn link_up(lettering: &mut Lettering, boxes: &[LetterBox]) {
+    lettering.links.retain(|link| link.after + 1 < boxes.len());
+    for link in &mut lettering.links {
+        link.gate = Some(gate(boxes, link.after));
+    }
 }
 
 /// Points of an outline this near each other, mm, are the same point.
@@ -577,8 +980,10 @@ fn shape(object: &mut Object, outline: Path) {
 
 /// A new object of lettering in `thread`: a fill, or in a single-line
 /// font a running stitch along its strokes.
-pub fn object(lettering: Lettering, fonts: &Fonts, thread: Color) -> Result<Object, TextError> {
-    let path = outline(&lettering, fonts)?;
+pub fn object(mut lettering: Lettering, fonts: &Fonts, thread: Color) -> Result<Object, TextError> {
+    let (path, boxes) = set(&lettering, fonts)?;
+    let path = path.transformed(lettering.placement);
+    link_up(&mut lettering, &boxes);
     let mut object = Object::new(Path::new(), Stitch::Fill(FillStitch::default()), thread);
     shape(&mut object, path);
     // (Where a script's letters run into each other they're one shape.)
@@ -589,14 +994,34 @@ pub fn object(lettering: Lettering, fonts: &Fonts, thread: Color) -> Result<Obje
 }
 
 /// Sets an object's lettering again, after its words, font or size have
-/// changed: its outline is made anew, where it had been put. An object
-/// that isn't lettering is left as it is.
+/// changed: its outline is made anew, where it had been put, and what
+/// its thread does between letters is put between them as they now
+/// stand. An object that isn't lettering is left as it is.
 pub fn reset(object: &mut Object, fonts: &Fonts) -> Result<(), TextError> {
-    if let Some(lettering) = &object.lettering {
-        let path = outline(lettering, fonts)?;
+    if let Some(lettering) = &mut object.lettering {
+        let (path, boxes) = set(lettering, fonts)?;
+        let path = path.transformed(lettering.placement);
+        link_up(lettering, &boxes);
         shape(object, path);
     }
     Ok(())
+}
+
+/// Makes lettering again of an object whose lettering was made a shape
+/// (see [`Object::create_outlines`]): its outline is set anew from its
+/// words, where the object now is, and what was done to the shape since
+/// is gone. False, with nothing changed, of an object with no words
+/// kept.
+pub fn restore(object: &mut Object, fonts: &Fonts) -> Result<bool, TextError> {
+    let Some(lettering) = object.outlined.clone() else {
+        return Ok(false);
+    };
+    let mut again = object.clone();
+    again.outlined = None;
+    again.lettering = Some(lettering);
+    reset(&mut again, fonts)?;
+    *object = again;
+    Ok(true)
 }
 
 #[cfg(test)]
@@ -619,7 +1044,7 @@ pub(crate) mod testing {
 mod tests {
     use super::*;
     use crate::geom::{Rect, pt};
-    use crate::model::Kern;
+    use crate::model::{Kern, Link};
     use crate::plan::plan;
 
     fn set(text: &str, size: f64) -> Lettering {
@@ -635,6 +1060,220 @@ mod tests {
         assert!(fonts.add(include_bytes!("testdata/graduate.ttf").to_vec()).is_empty());
         assert!(fonts.add(b"not a font".to_vec()).is_empty());
         assert!(Fonts::new().is_empty());
+    }
+
+    #[test]
+    fn a_caret_stands_before_each_character_and_after_the_last() {
+        let fonts = testing::fonts();
+        let mut words = set("HI\nYOU", 10.0);
+        words.align = Align::Start;
+        let stand = carets(&words, &fonts).unwrap();
+        // Three places on the first line, four on the second; the line
+        // break is a character between them.
+        assert_eq!(
+            stand.iter().map(|c| (c.at, c.line)).collect::<Vec<_>>(),
+            vec![(0, 0), (1, 0), (2, 0), (3, 1), (4, 1), (5, 1), (6, 1)]
+        );
+        // From the line's start, each further along, upright, and as
+        // tall as the font's letters go: taller than these capitals.
+        assert!(stand[0].foot.x.abs() < 1e-6 && stand[3].foot.x.abs() < 1e-6);
+        assert!(
+            stand
+                .windows(2)
+                .all(|w| w[0].line != w[1].line || w[0].foot.x < w[1].foot.x)
+        );
+        let boxes = letters(&words, &fonts).unwrap();
+        for caret in &stand {
+            assert!((caret.foot.x - caret.head.x).abs() < 1e-9 && caret.foot.y > caret.head.y);
+            let [foot, _, head, _] = boxes[if caret.line == 0 { 0 } else { 2 }].corners;
+            assert!(caret.head.y <= head.y + 1e-6 && caret.foot.y >= foot.y - 1e-6);
+            assert!((10.0..13.0).contains(&(caret.foot.y - caret.head.y)));
+        }
+        // The one between two letters is between them, the last is
+        // after the last letter.
+        assert!(stand[1].foot.x > boxes[0].corners[1].x - 0.3 && stand[1].foot.x < boxes[1].corners[0].x + 0.3);
+        assert!(stand[6].foot.x >= boxes[4].corners[1].x);
+        assert_eq!(caret_near(&stand, boxes[1].middle() + pt(1.5, 0.0)), Some(2));
+        assert_eq!(caret_near(&stand, pt(-5.0, 12.0)), Some(3));
+        assert_eq!(caret_near(&[], pt(0.0, 0.0)), None);
+
+        // A space has places either side of it, room given before a
+        // character moves the carets from there on, and they go where
+        // the lettering is put.
+        let mut spaced = set("A B", 10.0);
+        spaced.align = Align::Start;
+        let plain = carets(&spaced, &fonts).unwrap();
+        assert_eq!(plain.len(), 4);
+        assert!(plain[2].foot.x - plain[1].foot.x > 1.0);
+        spaced.kerning = vec![Kern { at: 2, by: 3.0 }];
+        spaced.placement = Transform::translate(pt(0.0, 50.0));
+        let kerned = carets(&spaced, &fonts).unwrap();
+        assert!((kerned[1].foot.x - plain[1].foot.x).abs() < 1e-6);
+        assert!((kerned[3].foot.x - plain[3].foot.x - 3.0).abs() < 1e-3);
+        assert!((kerned[0].foot.y - plain[0].foot.y - 50.0).abs() < 1e-9);
+
+        // Round an arc they lean as the letters do; and words with
+        // nothing in them to sew still have somewhere to type.
+        words.baseline = Baseline::Arc { radius: 30.0 };
+        let round = carets(&words, &fonts).unwrap();
+        assert_eq!(round.len(), 7);
+        assert!(round[2].head.x > round[2].foot.x + 0.5, "{:?}", round[2]);
+        let blank = carets(&set("", 10.0), &fonts).unwrap();
+        assert_eq!(blank.len(), 1);
+        assert!(blank[0].foot.y > blank[0].head.y);
+        assert_eq!(outline(&set("", 10.0), &fonts), Err(TextError::Blank));
+    }
+
+    #[test]
+    fn carets_follow_the_way_a_line_is_read() {
+        let glyphs = |at: &[(f64, &str)]| at.iter().map(|&(x, t)| (x, t.to_string())).collect::<Vec<_>>();
+        // From the left, a glyph of two characters has a stop half way.
+        let left = stops("afib", &glyphs(&[(0.0, "a"), (5.0, "fi"), (11.0, "b")]), 0.0, 16.0);
+        assert_eq!(left, vec![0.0, 5.0, 8.0, 11.0, 16.0]);
+        // From the right, the glyphs stand in the order they're seen
+        // and the first stop is at the line's right.
+        let right = stops("אבג", &glyphs(&[(0.0, "ג"), (4.0, "ב"), (9.0, "א")]), 0.0, 15.0);
+        assert_eq!(right, vec![15.0, 9.0, 4.0, 0.0]);
+        // Both ways in one line: evenly along it.
+        let both = stops("aאb", &glyphs(&[(0.0, "a"), (5.0, "b"), (9.0, "א")]), 0.0, 15.0);
+        assert_eq!(both, vec![0.0, 5.0, 10.0, 15.0]);
+    }
+
+    #[test]
+    fn letters_the_font_lacks_are_said() {
+        let fonts = testing::fonts();
+        assert_eq!(stand_ins(&set("HI YOU", 10.0), &fonts), Ok(vec![]));
+        // Graduate has no Hebrew, and here there's no font that has.
+        let lacking = stand_ins(&set("HIש\nשא", 10.0), &fonts).unwrap();
+        let none = |text: &str| StandIn {
+            text: text.to_string(),
+            font: None,
+        };
+        assert_eq!(lacking, vec![none("ש"), none("א")]);
+        // They're not sewn: the words are as they'd be without them,
+        // and a caret before one is where it would be before the next.
+        let with = set("HשI", 10.0);
+        assert_eq!(outline(&with, &fonts), outline(&set("HI", 10.0), &fonts));
+        let (stand, plain) = (
+            carets(&with, &fonts).unwrap(),
+            carets(&set("HI", 10.0), &fonts).unwrap(),
+        );
+        assert_eq!(stand.len(), 4);
+        assert_eq!(
+            (stand[1].foot, stand[2].foot, stand[3].foot),
+            (plain[1].foot, plain[1].foot, plain[2].foot)
+        );
+        assert_eq!(outline(&set("ש", 10.0), &fonts), Err(TextError::Blank));
+    }
+
+    #[test]
+    fn lettering_made_a_shape_can_be_lettering_again() {
+        let fonts = testing::fonts();
+        let mut words = object(set("HI", 10.0), &fonts, Color::BLACK).unwrap();
+        words.lettering.as_mut().unwrap().link(0, Some(Link::Trim));
+        reset(&mut words, &fonts).unwrap();
+        let mut d = crate::model::Design::new("t");
+        let id = d.add(words);
+        let sewn = plan(&d);
+
+        // A shape now, with its words kept, and sewn as it was.
+        let made = d.object_mut(id).unwrap();
+        assert!(made.create_outlines() && !made.create_outlines());
+        assert!(made.lettering.is_none() && made.outlined.as_ref().is_some_and(|l| l.text == "HI"));
+        assert!(made.shape().is_some());
+        assert_eq!(plan(&d), sewn);
+
+        // Moved and pulled about as a shape, then lettering again: set
+        // anew from its words, where it now is.
+        let made = d.object_mut(id).unwrap();
+        made.transform(Transform::translate(pt(20.0, 0.0)));
+        let moved = made.path.clone();
+        made.path = made.path.transformed(Transform::scale(1.0, 3.0));
+        assert_eq!(restore(made, &fonts), Ok(true));
+        assert!(made.outlined.is_none() && made.lettering.as_ref().is_some_and(|l| l.links.len() == 1));
+        assert_eq!(made.path, moved);
+        assert_eq!(restore(made, &fonts), Ok(false));
+
+        // Without its font it stays the shape it is.
+        made.create_outlines();
+        assert!(matches!(restore(made, &Fonts::new()), Err(TextError::NoFont(_))));
+        assert!(made.outlined.is_some() && made.lettering.is_none());
+    }
+
+    #[test]
+    fn each_letter_has_a_box_where_it_stands() {
+        let fonts = testing::fonts();
+        let mut words = set("HI\nYOU", 10.0);
+        words.placement = Transform::translate(pt(30.0, -20.0));
+        let boxes = letters(&words, &fonts).unwrap();
+        // Two on the first line and three on the second, from the left.
+        assert_eq!(boxes.iter().map(|b| b.line).collect::<Vec<_>>(), vec![0, 0, 1, 1, 1]);
+        assert!(boxes[0].middle().x < boxes[1].middle().x && boxes[2].middle().x < boxes[3].middle().x);
+        assert!(boxes[2].middle().y > boxes[0].middle().y + 10.0);
+        // Each is round its letter, as tall as its line, and they don't
+        // run into each other.
+        let outlines = outline(&words, &fonts).unwrap();
+        for (k, letter) in boxes.iter().enumerate() {
+            let [foot, end, head, _] = letter.corners;
+            let within = Rect::new(pt(foot.x, head.y), pt(end.x, foot.y)).inflated(0.02);
+            let own = &outlines.subpaths[if k < 2 { k } else { k.min(4) }..];
+            assert!(
+                within.width() > 1.0 && (6.0..9.0).contains(&within.height()),
+                "{k}: {within:?}"
+            );
+            let b = Rect::of(&own[0].flatten(FINE));
+            // (The O's hole comes after its outside: the U is one on.)
+            if k < 4 {
+                assert!(
+                    within.contains(b.min) && within.contains(b.max),
+                    "{k}: {within:?} {b:?}"
+                );
+            }
+            assert!(k == 0 || boxes[k - 1].line != letter.line || boxes[k - 1].corners[1].x <= foot.x + 1e-9);
+        }
+        // Round an arc they stand as their letters do: turned.
+        words.baseline = Baseline::Arc { radius: 30.0 };
+        let round = letters(&words, &fonts).unwrap();
+        assert_eq!(round.len(), 5);
+        let lean = |b: &LetterBox| (b.corners[1] - b.corners[0]).angle();
+        assert!(
+            lean(&round[0]) < -0.02 && lean(&round[1]) > 0.02,
+            "{} {}",
+            lean(&round[0]),
+            lean(&round[1])
+        );
+
+        // What the thread does between two letters is put between them
+        // when the lettering is set: across from one line's foot to its
+        // head between two side by side, and along between two lines.
+        let mut words = set("HI\nYOU", 10.0);
+        words.link(0, Some(Link::Trim));
+        words.link(1, Some(Link::Run));
+        words.link(4, Some(Link::Jump));
+        words.link(1, Some(Link::Jump));
+        assert_eq!(
+            words.links.iter().map(|l| (l.after, l.how)).collect::<Vec<_>>(),
+            vec![(0, Link::Trim), (1, Link::Jump), (4, Link::Jump)]
+        );
+        assert!(words.links.iter().all(|l| l.gate.is_none()));
+        let mut made = object(words, &fonts, Color::rgb(0, 0, 0)).unwrap();
+        let links = &made.lettering.as_ref().unwrap().links;
+        // (There's no letter after the last for the thread to go to.)
+        assert_eq!(links.len(), 2);
+        let boxes = letters(made.lettering.as_ref().unwrap(), &fonts).unwrap();
+        let (foot, head) = links[0].gate.unwrap();
+        assert!((foot.x - head.x).abs() < 1e-9 && foot.y > boxes[0].corners[0].y && head.y < boxes[0].corners[3].y);
+        assert!(foot.x >= boxes[0].corners[1].x - 1e-9 && foot.x <= boxes[1].corners[0].x + 1e-9);
+        let (from, to) = links[1].gate.unwrap();
+        assert!((from.y - to.y).abs() < 1e-9 && from.y > boxes[1].corners[0].y && from.y < boxes[2].corners[3].y);
+        assert!(from.x < boxes[2].corners[0].x && to.x > boxes[4].corners[1].x);
+        // Set again with fewer letters, a link with none after it goes;
+        // taken away, it's gone.
+        made.lettering.as_mut().unwrap().text = "HI".into();
+        reset(&mut made, &fonts).unwrap();
+        assert_eq!(made.lettering.as_ref().unwrap().links.len(), 1);
+        made.lettering.as_mut().unwrap().link(0, None);
+        assert!(made.lettering.as_ref().unwrap().links.is_empty());
     }
 
     #[test]
@@ -1241,6 +1880,34 @@ mod tests {
         )
         .tight_bounds();
         assert!((none.min.x - plain.min.x).abs() < 0.01 && (none.width() - plain.width()).abs() < 0.01);
+    }
+
+    #[cfg(feature = "system-fonts")]
+    #[test]
+    fn fonts_are_found_in_a_folder_and_on_the_computer() {
+        // The fonts Broidy offers, in the repository's `fonts/`.
+        let mut fonts = Fonts::new();
+        assert_eq!(fonts.first_of(&["Graduate"]), None);
+        let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../fonts");
+        let found = fonts.add_folder(&folder);
+        assert!(found.len() >= 17, "{found:?}");
+        assert!(fonts.has("Graduate") && fonts.has("Bebas Neue") && fonts.has("Hershey Sans"));
+        // (Twice over they aren't new.)
+        assert!(fonts.add_folder(&folder).is_empty());
+        assert_eq!(fonts.first_of(&["Nowhere", "Graduate"]).as_deref(), Some("Graduate"));
+        assert_eq!(fonts.first_of(&["Nowhere"]), fonts.families().into_iter().next());
+        // Words are set from a font read that way as from one handed over.
+        let words = Lettering::new("HI", "Graduate", 10.0);
+        let read = outline(&words, &fonts).unwrap();
+        let given = outline(&words, &testing::fonts()).unwrap();
+        assert_eq!(read.to_svg(3), given.to_svg(3));
+        // The computer's own, where it's known to have some.
+        let system = fonts.add_system();
+        if cfg!(any(target_os = "macos", target_os = "windows")) {
+            assert!(!system.is_empty());
+            let family = system[0].clone();
+            assert!(fonts.has(&family) && !found.contains(&family));
+        }
     }
 
     #[test]

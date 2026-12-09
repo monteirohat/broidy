@@ -84,6 +84,13 @@ was taken or learned from it, and under what license.
 The colors of a chart are approximations for the screen of its maker's
 threads, for matching a design to them; the makers' names are theirs.
 
+### Coloreel's file format specification
+
+- How a CSE is laid out, the design file of a Coloreel unit: the files
+  of its archive, and what its manifest, palette and threads say
+  (`engine/src/io/cse.rs`). The reader here is Broidy's own code, written
+  to that layout; Coloreel is its maker's name.
+
 ## Published methods
 
 - **Chordal axis transform** (L. Prasad, 1997): how the strokes of a
@@ -102,8 +109,8 @@ threads, for matching a design to them; the makers' names are theirs.
 
 Built with these crates, each used under the MIT License (all are offered
 under it, alongside others): `serde`, `serde_json`, `i_overlay`, `png`,
-`zune-jpeg`, `usvg`, `roxmltree` (in `tools/linefont`), and what they in
-turn depend on.
+`zune-jpeg`, `usvg`, `miniz_oxide`, `roxmltree` (in `tools/linefont`), and
+what they in turn depend on.
 
 ## Fonts
 

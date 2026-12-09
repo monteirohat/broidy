@@ -52,16 +52,18 @@ const KINDS: [(&str, &str); 25] = [
     ("edging", "border"),
 ];
 /// Words that are a setting with nothing after them.
-const FLAGS: [&str; 10] = [
+const FLAGS: [&str; 12] = [
     "border",
     "trim",
     "trimbefore",
+    "keep",
     "spiral",
     "stop",
     "even",
     "overlap",
     "cut",
     "mitred",
+    "turning",
     "nobg",
 ];
 /// The most points a guide line is written with.
@@ -244,6 +246,13 @@ impl Said {
                     number.map(|v| Value::from(v.clamp(1.0, 64.0) as u32)),
                 ),
                 "split" => put(stitch, "split", number.filter(|v| *v >= 0.0).map(Value::from)),
+                "ui" => put(
+                    stitch,
+                    "underlay_inset",
+                    number
+                        .filter(|v| *v >= 0.0)
+                        .map(|v| Value::from(v.min(crate::model::defaults::UNDERLAY_INSET_MOST))),
+                ),
                 "lean" => put(stitch, "lean", number.map(Value::from)),
                 "cell" => put(stitch, "cell", number.filter(|v| *v >= 1.0).map(Value::from)),
                 "fade" => put(stitch, "fade", number.map(|v| Value::from(v.clamp(-100.0, 100.0)))),
@@ -251,12 +260,14 @@ impl Said {
                 "even" => put(stitch, "even", on.map(Value::from)),
                 "ss" => put(stitch, "short_stitches", on.map(Value::from)),
                 "spiral" => put(stitch, "spiral", on.map(Value::from)),
+                "turning" => put(stitch, "turning", on.map(Value::from)),
                 "flip" => put(stitch, "flip", on.map(Value::from)),
                 "joined" => put(stitch, "joined", on.map(Value::from)),
                 "u" | "underlay" => match (on, &*stitch) {
                     (Some(false), Stitch::Satin(_)) => put(stitch, "underlay", passes("none", &SATIN_PASSES)),
                     (Some(false), Stitch::Fill(_)) => put(stitch, "underlay", passes("none", &FILL_PASSES)),
                     (Some(true), Stitch::Satin(_) | Stitch::Fill(_)) => put(stitch, "underlay", Some(Value::Null)),
+                    (Some(under), Stitch::Applique(_)) => put(stitch, "underlay", Some(Value::from(under))),
                     _ => {}
                 },
                 "ul" if matches!(stitch, Stitch::Satin(_)) => put(stitch, "underlay", passes(text, &SATIN_PASSES)),
@@ -273,6 +284,24 @@ impl Said {
                 "column" if matches!(stitch, Stitch::Satin(_)) => {
                     column_said = true;
                     put(stitch, "column", Some(Value::from(text)))
+                }
+                "cut" | "mitred" | "overlap" if on == Some(true) && matches!(stitch, Stitch::Satin(_)) => {
+                    put(stitch, "corners", Some(Value::from(word.as_str())))
+                }
+                "corners" if matches!(stitch, Stitch::Satin(_)) => {
+                    let how = match text {
+                        "round" | "turn" => "auto",
+                        "mitre" | "miter" | "mitered" => "mitred",
+                        other => other,
+                    };
+                    put(stitch, "corners", Some(Value::from(how)))
+                }
+                "colors" | "colours" if matches!(stitch, Stitch::Satin(_)) => {
+                    let threads: Option<Vec<Value>> = text
+                        .split('+')
+                        .map(|hex| Some(Value::from(thread(hex)?.to_hex())))
+                        .collect();
+                    put(stitch, "colors", threads.map(Value::from))
                 }
                 "border" if on == Some(true) => {
                     column_said = true;
@@ -319,6 +348,17 @@ impl Said {
                 }
                 "o" | "order" => order = number.filter(|v| *v >= 0.0).map(|v| v as u32).or(order),
                 "trim" => object.trim_after = on.unwrap_or(object.trim_after),
+                "trimbefore" => object.trim_before = on.unwrap_or(object.trim_before),
+                "keep" => object.keep = on.unwrap_or(object.keep),
+                "via" => {
+                    object.carry_after = match text {
+                        "direct" => Some(Carry::Run),
+                        _ => line(text)
+                            .and_then(|way| way.flatten(crate::geom::FLATTEN_TOLERANCE).into_iter().next())
+                            .map(|way| Carry::Along(way.points))
+                            .or(object.carry_after.take()),
+                    }
+                }
                 "stop" => object.stop_after = on.unwrap_or(object.stop_after),
                 "hide" => object.hidden |= on == Some(true),
                 "lock" => object.locked |= on == Some(true),
@@ -326,7 +366,7 @@ impl Said {
                     object.carry_after = match text {
                         "jump" => Some(Carry::Jump),
                         "run" => Some(Carry::Run),
-                        _ => object.carry_after,
+                        _ => object.carry_after.take(),
                     }
                 }
                 "st" | "start" => object.start = number.and_then(|t| along(&object.path, t)).or(object.start),
@@ -568,14 +608,25 @@ pub(crate) fn written(object: &Object) -> String {
             ("even" | "flip" | "joined", _) => Some(format!("{what}={}", on(value))),
             ("short_stitches", _) => Some(format!("ss={}", on(value))),
             ("spiral", _) => (value.as_bool() == Some(true)).then(|| "spiral".to_string()),
+            ("turning", _) => (value.as_bool() == Some(true)).then(|| "turning".to_string()),
             ("underlay", Stitch::Satin(_)) => pass("ul", &SATIN_PASSES),
             ("underlay", Stitch::Fill(_)) => pass("fu", &FILL_PASSES),
+            ("underlay", Stitch::Applique(_)) => Some(format!("u={}", on(value))),
+            ("underlay_inset", _) => set("ui"),
             ("style", Stitch::Satin(_)) => match value.as_str() {
                 Some("s_stitch") => Some("style=s".to_string()),
                 Some("zigzag") => Some("style=zigzag".to_string()),
                 _ => None,
             },
             ("column", Stitch::Satin(_)) => named("column"),
+            ("corners", Stitch::Satin(_)) => value.as_str().map(str::to_string),
+            ("colors", Stitch::Satin(_)) => value.as_array().map(|threads| {
+                let threads: Vec<&str> = threads
+                    .iter()
+                    .filter_map(|t| Some(t.as_str()?.trim_start_matches('#')))
+                    .collect();
+                format!("colors={}", threads.join("+"))
+            }),
             ("sett", _) => value.as_array().map(|stripes| {
                 let stripes: Vec<String> = stripes
                     .iter()
@@ -628,12 +679,22 @@ pub(crate) fn written(object: &Object) -> String {
         Stitch::Fill(fill) => words.extend(fill.guide.as_ref().and_then(line_written).map(|l| format!("guide={l}"))),
         _ => {}
     }
+    if object.trim_before {
+        words.push("trimbefore".into());
+    }
     if object.trim_after {
         words.push("trim".into());
     }
-    match object.carry_after {
+    if object.keep {
+        words.push("keep".into());
+    }
+    match &object.carry_after {
         Some(Carry::Jump) => words.push("join=jump".into()),
         Some(Carry::Run) => words.push("join=run".into()),
+        Some(Carry::Along(way)) => {
+            let points: Vec<String> = way.iter().map(|p| format!("{}:{}", number(p.x), number(p.y))).collect();
+            words.push(format!("via={}", points.join("+")));
+        }
         None => {}
     }
     if object.stop_after {

@@ -3,12 +3,17 @@
 //! drawing brought in as objects ([`svg`]); a machine file opened as a
 //! design; and an SVG picture of a plan's stitches.
 
+mod bundle;
+mod cse;
 mod names;
 pub mod svg;
 pub mod worksheet;
+pub mod zip;
 
+pub use bundle::{Bundle, bundle};
+pub use cse::read_cse;
 pub use svg::{Imported, Place, SvgError, SvgOptions, design_from_svg, import_svg};
-pub use worksheet::{Worksheet, worksheet};
+pub use worksheet::{Job, Paper, Worksheet, proof, worksheet};
 
 use crate::formats::{self, Format, ReadError};
 use crate::geom::{Path, Point, Rect};
@@ -55,8 +60,12 @@ pub fn design_from_plan(plan: &StitchPlan) -> Design {
 }
 
 /// Opens a machine file as a design. The format is told by the file's
-/// extension.
+/// extension: a machine format's, or `cse` (see [`read_cse`], which
+/// also says what was lost in the reading).
 pub fn open_machine_file(bytes: &[u8], extension: &str) -> Result<Design, ReadError> {
+    if extension.trim_start_matches('.').eq_ignore_ascii_case("cse") {
+        return Ok(design_from_plan(&read_cse(bytes)?.0));
+    }
     let format = Format::from_extension(extension).ok_or(ReadError::NotThisFormat)?;
     Ok(design_from_plan(&formats::read(bytes, format)?))
 }
@@ -137,8 +146,9 @@ pub(crate) fn picture_name(id: u64) -> String {
 /// It's a drawing any program opens: each object's outline, filled or
 /// stroked in its thread as its kind of stitch covers an area or
 /// follows a line, on a page that's the hoop, and named for how it's
-/// sewn (`leaf_fill_a=45_s=0.35`), a photo's picture over its frame. And
-/// it's the whole design:
+/// sewn (`leaf_fill_a=45_s=0.35`), a photo's picture over its frame,
+/// and under it all the pictures it's drawn over. And it's the whole
+/// design:
 /// [`design_from_svg`] reads it back as it was, its lettering still
 /// words and its photos still pictures, with what's hidden, its layers
 /// and groups, its cloth and its settings. Outlines are kept to the ten
@@ -189,7 +199,12 @@ pub fn design_to_svg(design: &Design) -> String {
     if !pictures.is_empty() {
         out.push_str("<defs>\n");
         for (id, file) in &pictures {
-            let kind = if file.starts_with("iVBOR") { "png" } else { "jpeg" };
+            let kind = match file.as_bytes() {
+                [b'i', b'V', b'B', b'O', b'R', ..] => "png",
+                [b'R', b'0', b'l', b'G', b'O', b'D', ..] => "gif",
+                [b'Q', b'k', ..] => "bmp",
+                _ => "jpeg",
+            };
             let _ = writeln!(
                 out,
                 r#"<image id="{}" width="1" height="1" preserveAspectRatio="none" xlink:href="data:image/{kind};base64,{file}"/>"#,
@@ -197,6 +212,32 @@ pub fn design_to_svg(design: &Design) -> String {
             );
         }
         out.push_str("</defs>\n");
+    }
+    // (As fine as the outlines are written.)
+    let fine = |v: f64| {
+        let s = format!("{v:.4}");
+        let s = s.trim_end_matches('0').trim_end_matches('.');
+        if s == "-0" { "0".to_string() } else { s.to_string() }
+    };
+    // The pictures laid on the page to draw over, under everything.
+    for reference in &design.references {
+        if !pictures.iter().any(|(id, _)| *id == reference.image.0) {
+            continue;
+        }
+        let place: [f64; 6] = reference.place.into();
+        let visible = if reference.hidden {
+            r#" visibility="hidden""#
+        } else {
+            ""
+        };
+        let _ = writeln!(
+            out,
+            r##"<use id="reference-{}" xlink:href="#{}" transform="matrix({})" opacity="{}"{visible} {KEPT}="{{}}"/>"##,
+            reference.id.0,
+            picture_name(reference.image.0),
+            place.map(fine).join(" "),
+            fine(reference.strength),
+        );
     }
     let mut shown = 0;
     let mut names: Vec<String> = Vec::new();
@@ -248,12 +289,6 @@ pub fn design_to_svg(design: &Design) -> String {
                 }
             };
             shown += 1;
-            // (As fine as the outlines are written.)
-            let fine = |v: f64| {
-                let s = format!("{v:.4}");
-                let s = s.trim_end_matches('0').trim_end_matches('.');
-                if s == "-0" { "0".to_string() } else { s.to_string() }
-            };
             let _ = writeln!(
                 out,
                 r##"<use id="{}-{shown}" xlink:href="#{}" transform="matrix({} {} {} {} {} {})"{visible} {KEPT}="{{}}"/>"##,

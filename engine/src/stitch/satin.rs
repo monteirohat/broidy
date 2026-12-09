@@ -7,7 +7,7 @@
 use crate::geom::polyline::{self, Measured};
 use crate::geom::{Point, distance_to_segment, segment_intersection};
 use crate::model::defaults::{UNDERLAY_INSET, UNDERLAY_LENGTH};
-use crate::model::{SatinStyle, SatinUnderlay};
+use crate::model::{SatinCorners, SatinStyle, SatinUnderlay};
 
 /// The two sides of a satin column, drawn in the same direction.
 #[derive(Clone, Debug, PartialEq)]
@@ -24,6 +24,17 @@ pub struct Rails {
     pub sync: Vec<(f64, f64)>,
 }
 
+/// A sharp corner of a column: which point of each of its sides, and
+/// whether the first side's is the one on the outside of the turn.
+#[derive(Clone, Copy, Debug)]
+struct Corner {
+    a: usize,
+    b: usize,
+    a_outside: bool,
+}
+
+/// How sharply both sides of a column turn at a corner, radians (50°).
+const CORNER_TURN: f64 = 0.87;
 /// How finely a middle line is cut up before its sides are drawn, mm.
 const CENTERLINE_STEP: f64 = 0.5;
 /// A corner's rail goes no further out than this many half-widths.
@@ -153,6 +164,380 @@ impl Rails {
     /// How long the column is, along its middle.
     pub fn length(&self) -> f64 {
         (polyline::length(&self.a) + polyline::length(&self.b)) / 2.0
+    }
+
+    /// A strip of the column along it: from `from` of the way across
+    /// (0, its first side; 1, its second) to `to`. None, of no width.
+    pub fn strip(&self, from: f64, to: f64) -> Option<Rails> {
+        let column = Column::new(self);
+        if column.length < 1e-9 || (to - from).abs() < 1e-9 {
+            return None;
+        }
+        let steps = (column.length / CENTERLINE_STEP).ceil().max(1.0) as usize;
+        let (mut a, mut b) = (Vec::with_capacity(steps + 1), Vec::with_capacity(steps + 1));
+        for k in 0..=steps {
+            let across = column.at(column.length * k as f64 / steps as f64);
+            a.push(across.a.lerp(across.b, from));
+            b.push(across.a.lerp(across.b, to));
+        }
+        let (ma, mb) = (Measured::new(&a), Measured::new(&b));
+        let sync = (1..a.len() - 1).map(|i| (ma.along(i), mb.along(i))).collect();
+        Some(Rails {
+            a,
+            b,
+            closed: self.closed,
+            sync,
+        })
+    }
+
+    /// The column as so many, one for each stretch between its sharp
+    /// corners, made to meet at them as `how` says (see
+    /// [`SatinCorners`]). A corner is where both its sides turn
+    /// sharply, facing each other. Without one, or left to turn round
+    /// them, it's the column as it is.
+    pub fn cornered(&self, how: SatinCorners) -> Vec<Rails> {
+        let corners = if how == SatinCorners::Auto {
+            Vec::new()
+        } else {
+            self.corners()
+        };
+        if corners.is_empty() {
+            return vec![self.clone()];
+        }
+        // Each rail without the point a loop repeats.
+        let open = |rail: &[Point]| {
+            if self.closed {
+                rail[..rail.len() - 1].to_vec()
+            } else {
+                rail.to_vec()
+            }
+        };
+        let (a, b) = (open(&self.a), open(&self.b));
+        // The points of a rail from one place to another, round the loop
+        // where it's past its end.
+        let stretch = |rail: &[Point], from: usize, to: usize| -> Vec<Point> {
+            if to > from {
+                rail[from..=to].to_vec()
+            } else {
+                rail[from..].iter().chain(&rail[..=to]).copied().collect()
+            }
+        };
+        // Each leg: the corner it starts at and the one it ends at.
+        let mut legs: Vec<(Option<Corner>, Option<Corner>)> = Vec::new();
+        if self.closed {
+            for (k, &corner) in corners.iter().enumerate() {
+                legs.push((Some(corner), Some(corners[(k + 1) % corners.len()])));
+            }
+        } else {
+            legs.push((None, Some(corners[0])));
+            legs.extend(corners.windows(2).map(|pair| (Some(pair[0]), Some(pair[1]))));
+            legs.push((Some(corners[corners.len() - 1]), None));
+        }
+        let mut made = Vec::with_capacity(legs.len());
+        for (start, end) in legs {
+            let mut leg = [
+                stretch(&a, start.map_or(0, |c| c.a), end.map_or(a.len() - 1, |c| c.a)),
+                stretch(&b, start.map_or(0, |c| c.b), end.map_or(b.len() - 1, |c| c.b)),
+            ];
+            if leg[0].len() < 2 || leg[1].len() < 2 {
+                continue;
+            }
+            // Which of the two sides is the outside of each corner.
+            let outside = |corner: Corner| usize::from(!corner.a_outside);
+            if how != SatinCorners::Mitred {
+                if let Some(out) = start.map(outside) {
+                    let (o, i) = (leg[out][0], leg[1 - out][0]);
+                    let leaving = (leg[out][1] - o).normalized();
+                    let past = (i - o).dot(leaving);
+                    if how == SatinCorners::Cut {
+                        // (From square with the inside, on.)
+                        let outer = Measured::new(&leg[out]);
+                        let kept = outer.slice(past.clamp(0.0, outer.length() * 0.95), outer.length());
+                        leg[out] = kept;
+                    } else {
+                        leg[1 - out].insert(0, i - leaving * past);
+                    }
+                }
+                if let Some(out) = end.map(outside) {
+                    let (o, i) = (leg[out][leg[out].len() - 1], leg[1 - out][leg[1 - out].len() - 1]);
+                    let arriving = (o - leg[out][leg[out].len() - 2]).normalized();
+                    leg[1 - out].push(i + arriving * (o - i).dot(arriving));
+                }
+                let facing = Rails::facing(&leg[0], &leg[1]);
+                let [leg_a, leg_b] = leg;
+                made.push(Rails::synced(leg_a, leg_b, facing));
+            } else {
+                made.push(Rails::mitred(leg, start.map(outside), end.map(outside)));
+            }
+        }
+        made
+    }
+
+    /// The columns `width` wide along a middle line, one for each
+    /// stretch of it between its sharp corners, made to meet at them as
+    /// `how` says (see [`SatinCorners`]). Left to turn round its
+    /// corners, or without any, it's the one column (see
+    /// [`Rails::from_centerline`]).
+    pub fn legs(line: &[Point], closed: bool, width: f64, how: SatinCorners) -> Vec<Rails> {
+        let mut pts = line.to_vec();
+        pts.dedup_by(|b, a| a.distance(*b) < 1e-9);
+        if closed && pts.len() > 2 && pts[0].distance(pts[pts.len() - 1]) < 1e-9 {
+            pts.pop();
+        }
+        let n = pts.len();
+        let whole = || {
+            Rails::from_centerline(line, closed, width)
+                .into_iter()
+                .collect::<Vec<Rails>>()
+        };
+        if how == SatinCorners::Auto || n < 3 || width <= 0.0 {
+            return whole();
+        }
+        // How much the line turns at each of its points (none, at the
+        // ends of an open one).
+        let turn = |i: usize| -> f64 {
+            if !closed && (i == 0 || i == n - 1) {
+                return 0.0;
+            }
+            let before = (pts[i] - pts[(i + n - 1) % n]).normalized();
+            let after = (pts[(i + 1) % n] - pts[i]).normalized();
+            before.dot(after).clamp(-1.0, 1.0).acos()
+        };
+        let corners: Vec<usize> = (0..n).filter(|&i| turn(i) > CORNER_TURN).collect();
+        if corners.is_empty() {
+            return whole();
+        }
+        // Each stretch: from which point to which, and whether it
+        // starts and ends at a corner.
+        let mut stretches: Vec<(usize, usize, bool, bool)> = Vec::new();
+        if closed {
+            for (k, &from) in corners.iter().enumerate() {
+                stretches.push((from, corners[(k + 1) % corners.len()], true, true));
+            }
+        } else {
+            stretches.push((0, corners[0], false, true));
+            stretches.extend(corners.windows(2).map(|pair| (pair[0], pair[1], true, true)));
+            stretches.push((corners[corners.len() - 1], n - 1, true, false));
+        }
+        let half = width / 2.0;
+        // How far past a corner a column runs to be square with the
+        // outside of it (no further than its own width, at a point).
+        let past = |i: usize| (half * (turn(i) / 2.0).tan()).min(width);
+        let mut made = Vec::with_capacity(stretches.len());
+        for (from, to, starts, ends) in stretches {
+            let mut piece: Vec<Point> = if to > from {
+                pts[from..=to].to_vec()
+            } else {
+                pts[from..].iter().chain(&pts[..=to]).copied().collect()
+            };
+            if piece.len() < 2 {
+                continue;
+            }
+            let last = piece.len() - 1;
+            let (leaving, arriving) = (
+                (piece[1] - piece[0]).normalized(),
+                (piece[last] - piece[last - 1]).normalized(),
+            );
+            // Which way the line goes on past each end of the piece.
+            let (came, goes) = (
+                (pts[from] - pts[(from + n - 1) % n]).normalized(),
+                (pts[(to + 1) % n] - pts[to]).normalized(),
+            );
+            let (at_start, at_end) = (piece[0], piece[last]);
+            if ends {
+                piece[last] = at_end + arriving * past(to);
+            }
+            if starts {
+                // (Cut: begun against the side of the column before.)
+                let back = if how == SatinCorners::Cut {
+                    -past(from)
+                } else {
+                    past(from)
+                };
+                let room = piece[0].distance(piece[1]) * 0.9;
+                piece[0] = at_start - leaving * back.max(-room);
+            }
+            let Some(rails) = Rails::from_centerline(&piece, false, width) else {
+                continue;
+            };
+            if how != SatinCorners::Mitred {
+                made.push(rails);
+                continue;
+            }
+            // Mitred: the inside of each corner is cut back to where
+            // the two columns' insides meet.
+            let mut leg = [rails.a, rails.b];
+            let mut outside = [None, None];
+            if ends {
+                let out = usize::from((leg[0][leg[0].len() - 1] - leg[1][leg[1].len() - 1]).dot(arriving - goes) < 0.0);
+                let inner = Measured::new(&leg[1 - out]);
+                let kept = inner.slice(0.0, (inner.length() - 2.0 * past(to)).max(inner.length() * 0.05));
+                leg[1 - out] = kept;
+                outside[1] = Some(out);
+            }
+            if starts {
+                let out = usize::from((leg[0][0] - leg[1][0]).dot(came - leaving) < 0.0);
+                let inner = Measured::new(&leg[1 - out]);
+                let kept = inner.slice((2.0 * past(from)).min(inner.length() * 0.95), inner.length());
+                leg[1 - out] = kept;
+                outside[0] = Some(out);
+            }
+            if leg[0].len() >= 2 && leg[1].len() >= 2 {
+                made.push(Rails::mitred(leg, outside[0], outside[1]));
+            }
+        }
+        made
+    }
+
+    /// A column that comes to a point at a mitred corner: `leg`'s two
+    /// sides, each ending at its corner of the column, where `start` and
+    /// `end` say which of them (0 or 1) is on the outside of the corner
+    /// the column starts or ends at. The inside is taken on along the
+    /// mitre to the outside's corner, and the stitches stay square to
+    /// the column, shorter and shorter into the point.
+    fn mitred(mut leg: [Vec<Point>; 2], start: Option<usize>, end: Option<usize>) -> Rails {
+        // (Which places face each other is worked out before the points
+        // are added: across the column, not across the mitre.)
+        let mut facing = Rails::facing(&leg[0], &leg[1]);
+        if let Some(out) = start {
+            let tip = leg[out][0];
+            let added = tip.distance(leg[1 - out][0]);
+            leg[1 - out].insert(0, tip);
+            for place in &mut facing {
+                if out == 0 {
+                    place.1 += added;
+                } else {
+                    place.0 += added;
+                }
+            }
+        }
+        if let Some(out) = end {
+            let tip = leg[out][leg[out].len() - 1];
+            leg[1 - out].push(tip);
+        }
+        let [a, b] = leg;
+        Rails::synced(a, b, facing)
+    }
+
+    /// The column's sharp corners, in order along it: where a point of
+    /// each side at which it turns sharply faces one of the other's.
+    fn corners(&self) -> Vec<Corner> {
+        let sharp = |rail: &[Point]| -> Vec<usize> {
+            if !self.closed {
+                return polyline::corners(rail, CORNER_TURN);
+            }
+            // (Round a loop, the point it starts at is looked at too.)
+            let ring = &rail[..rail.len() - 1];
+            let n = ring.len();
+            (0..n)
+                .filter(|&i| {
+                    let before = (ring[i] - ring[(i + n - 1) % n]).normalized();
+                    let after = (ring[(i + 1) % n] - ring[i]).normalized();
+                    before != Point::ZERO
+                        && after != Point::ZERO
+                        && before.dot(after).clamp(-1.0, 1.0).acos() > CORNER_TURN
+                })
+                .collect()
+        };
+        let (on_a, on_b) = (sharp(&self.a), sharp(&self.b));
+        let column = Column::new(self);
+        // How far along the second side faces a place along the first.
+        let facing = |along_a: f64| -> f64 {
+            let hi = column
+                .stations
+                .partition_point(|s| s.1 < along_a)
+                .clamp(1, column.stations.len() - 1);
+            let ((_, a0, b0), (_, a1, b1)) = (column.stations[hi - 1], column.stations[hi]);
+            if a1 - a0 > 1e-9 {
+                b0 + (b1 - b0) * ((along_a - a0) / (a1 - a0)).clamp(0.0, 1.0)
+            } else {
+                b0
+            }
+        };
+        if column.stations.len() < 2 {
+            return Vec::new();
+        }
+        let mut corners: Vec<Corner> = Vec::new();
+        for i in on_a {
+            let wanted = facing(column.a.along(i));
+            let off = |j: usize| (column.b.along(j) - wanted).abs();
+            let Some(&j) = on_b.iter().min_by(|&&p, &&q| off(p).total_cmp(&off(q))) else {
+                break;
+            };
+            let (pa, pb) = (self.a[i], self.b[j]);
+            // (Facing: no further along than the column is wide there.)
+            if off(j) > pa.distance(pb) + 0.5 || corners.last().is_some_and(|last| last.b >= j) {
+                continue;
+            }
+            // The outside of the corner is the side whose point sticks
+            // out the way the column came, against the way it goes on.
+            let n = self.a.len();
+            let before = self.a[i] - self.a[if i == 0 { n - 2 } else { i - 1 }];
+            let after = self.a[(i + 1).min(n - 1)] - self.a[i];
+            let out = before.normalized() - after.normalized();
+            corners.push(Corner {
+                a: i,
+                b: j,
+                a_outside: (pa - pb).dot(out) > 0.0,
+            });
+        }
+        corners
+    }
+
+    /// The places of two sides that face each other squarely, as how
+    /// far along each: every point of a side (its ends too) faces the
+    /// nearest place on the other.
+    fn facing(a: &[Point], b: &[Point]) -> Vec<(f64, f64)> {
+        let (ma, mb) = (Measured::new(a), Measured::new(b));
+        let mut facing: Vec<(f64, f64)> = Vec::with_capacity(a.len() + b.len());
+        // (A point past the other side's end has nothing facing it:
+        // the nearest place to it there is only that end.)
+        let (la, lb) = (ma.length(), mb.length());
+        let within = |along: f64, long: f64| along > 1e-6 && along < long - 1e-6;
+        for (i, &p) in a.iter().enumerate() {
+            let near = polyline::nearest(b, p).filter(|near| within(near.along, lb));
+            facing.extend(near.map(|near| (ma.along(i), near.along)));
+        }
+        for (j, &p) in b.iter().enumerate() {
+            let near = polyline::nearest(a, p).filter(|near| within(near.along, la));
+            facing.extend(near.map(|near| (near.along, mb.along(j))));
+        }
+        facing
+    }
+
+    /// The open column between two sides, with those of `facing` kept
+    /// that go on along both sides, short of their ends.
+    fn synced(a: Vec<Point>, b: Vec<Point>, mut facing: Vec<(f64, f64)>) -> Rails {
+        facing.sort_by(|p, q| p.0.total_cmp(&q.0).then(p.1.total_cmp(&q.1)));
+        let (la, lb) = (polyline::length(&a), polyline::length(&b));
+        let mut sync: Vec<(f64, f64)> = Vec::with_capacity(facing.len());
+        for (at_a, at_b) in facing {
+            let (past_a, past_b) = sync.last().copied().unwrap_or((0.0, 0.0));
+            if at_a > past_a + 1e-6 && at_b > past_b + 1e-6 && at_a < la - 1e-6 && at_b < lb - 1e-6 {
+                sync.push((at_a, at_b));
+            }
+        }
+        Rails {
+            a,
+            b,
+            closed: false,
+            sync,
+        }
+    }
+
+    /// The line down the column's middle: half way between its sides,
+    /// all the way along. A loop's doesn't repeat its first point.
+    pub fn middle(&self) -> Vec<Point> {
+        let column = Column::new(self);
+        let steps = (column.length / CENTERLINE_STEP).ceil().max(1.0) as usize;
+        let mut line: Vec<Point> = (0..=steps)
+            .map(|k| column.at(column.length * k as f64 / steps as f64).middle())
+            .collect();
+        line.dedup_by(|b, a| a.distance(*b) < 1e-9);
+        if self.closed && line.len() > 2 {
+            line.pop();
+        }
+        line
     }
 
     /// The outline of the cloth the column covers.
@@ -406,6 +791,9 @@ const ZIGZAG_UNDERLAY_STEP: f64 = 1.5;
 /// shares of a part: spread so the splits of neighbouring stitches
 /// don't line up into a ridge across the column.
 const SPLIT_SHIFTS: [f64; 4] = [-0.3, 0.1, -0.1, 0.3];
+/// How many times as long as it's split to a split stitch's longest
+/// part can be, moved along as the parts are.
+pub const SPLIT_OVER: f64 = 1.3;
 
 /// A column's stitches: underlay first, then the top.
 #[derive(Clone, Debug, PartialEq)]
@@ -880,6 +1268,132 @@ mod tests {
         holes.sort();
         holes.dedup();
         assert_eq!(holes.len(), s.len());
+    }
+
+    #[test]
+    fn a_column_is_a_leg_for_each_stretch_between_its_sharp_corners() {
+        // Down, then to the right: the outside of the corner is at
+        // (-3, 33).
+        let line = [pt(0.0, 0.0), pt(0.0, 30.0), pt(30.0, 30.0)];
+        let ends = |r: &Rails| (r.a[0], r.b[0], r.a[r.a.len() - 1], r.b[r.b.len() - 1]);
+        let near = |p: Point, x: f64, y: f64| p.distance(pt(x, y)) < 1e-6;
+        // Left to turn round it, or with nothing sharp, it's the one.
+        assert_eq!(Rails::legs(&line, false, 6.0, SatinCorners::Auto).len(), 1);
+        let gentle = [pt(0.0, 0.0), pt(0.0, 30.0), pt(10.0, 60.0)];
+        assert_eq!(Rails::legs(&gentle, false, 6.0, SatinCorners::Cut).len(), 1);
+
+        // Cut: the first runs on to be square with the outside, and the
+        // second starts against its side.
+        let cut = Rails::legs(&line, false, 6.0, SatinCorners::Cut);
+        assert_eq!(cut.len(), 2);
+        let (_, _, a, b) = ends(&cut[0]);
+        assert!((a.y - 33.0).abs() < 1e-6 && (b.y - 33.0).abs() < 1e-6, "{a:?} {b:?}");
+        let (a, b, ..) = ends(&cut[1]);
+        assert!((a.x - 3.0).abs() < 1e-6 && (b.x - 3.0).abs() < 1e-6, "{a:?} {b:?}");
+
+        // Overlapped: the second starts square with the outside too.
+        let over = Rails::legs(&line, false, 6.0, SatinCorners::Overlap);
+        let (a, b, ..) = ends(&over[1]);
+        assert!((a.x + 3.0).abs() < 1e-6 && (b.x + 3.0).abs() < 1e-6, "{a:?} {b:?}");
+
+        // Mitred: each comes to a point at the outside of the corner,
+        // its stitches still square to it, shorter and shorter.
+        let mitred = Rails::legs(&line, false, 6.0, SatinCorners::Mitred);
+        assert_eq!(mitred.len(), 2);
+        let (_, _, a, b) = ends(&mitred[0]);
+        assert!(near(a, -3.0, 33.0) && near(b, -3.0, 33.0), "{a:?} {b:?}");
+        let (a, b, ..) = ends(&mitred[1]);
+        assert!(near(a, -3.0, 33.0) && near(b, -3.0, 33.0), "{a:?} {b:?}");
+        let sewn = satin(
+            &mitred[0],
+            &SatinParams {
+                underlay: SatinUnderlay::NONE,
+                pull: 0.0,
+                short_stitches: false,
+                ..SatinParams::default()
+            },
+            false,
+        );
+        let across: Vec<(Point, Point)> = (sewn.points.windows(2))
+            .filter(|w| (w[0].x - w[1].x).abs() > 0.5)
+            .map(|w| (w[0], w[1]))
+            .collect();
+        assert!(across.len() > 50);
+        // (Square: no more down the column than the spacing.)
+        assert!(across.iter().all(|(p, q)| (p.y - q.y).abs() < 0.5), "{across:?}");
+        let width = |at: f64| -> f64 {
+            (across.iter())
+                .filter(|(p, _)| (p.y - at).abs() < 0.5)
+                .map(|(p, q)| (p.x - q.x).abs())
+                .fold(0.0, f64::max)
+        };
+        assert!((width(10.0) - 6.0).abs() < 0.05 && (width(30.0) - 3.0).abs() < 0.5 && width(32.5) < 1.0);
+
+        // Round a loop every corner is one: a square is four legs.
+        let square = [pt(0.0, 0.0), pt(20.0, 0.0), pt(20.0, 20.0), pt(0.0, 20.0)];
+        for how in [SatinCorners::Mitred, SatinCorners::Cut, SatinCorners::Overlap] {
+            let legs = Rails::legs(&square, true, 4.0, how);
+            assert_eq!(legs.len(), 4, "{how:?}");
+            assert!(
+                legs.iter()
+                    .all(|leg| !leg.closed && (leg.mean_width() - 4.0).abs() < 1.0)
+            );
+        }
+    }
+
+    #[test]
+    fn a_column_drawn_by_its_sides_is_cut_where_both_turn_sharply() {
+        let outer = [pt(-3.0, 0.0), pt(-3.0, 33.0), pt(30.0, 33.0)];
+        let inner = [pt(3.0, 0.0), pt(3.0, 27.0), pt(30.0, 27.0)];
+        let rails = Rails::from_pair(&outer, &inner, false).unwrap();
+        assert_eq!(rails.cornered(SatinCorners::Auto), vec![rails.clone()]);
+        let last = |line: &[Point]| line[line.len() - 1];
+
+        let cut = rails.cornered(SatinCorners::Cut);
+        assert_eq!(cut.len(), 2);
+        assert!((last(&cut[0].a).y - 33.0).abs() < 1e-6 && (last(&cut[0].b).y - 33.0).abs() < 1e-6);
+        assert!((cut[1].a[0].x - 3.0).abs() < 1e-6 && (cut[1].b[0].x - 3.0).abs() < 1e-6);
+
+        let over = rails.cornered(SatinCorners::Overlap);
+        assert!((over[1].a[0].x + 3.0).abs() < 1e-6 && (over[1].b[0].x + 3.0).abs() < 1e-6);
+
+        let mitred = rails.cornered(SatinCorners::Mitred);
+        assert_eq!(mitred.len(), 2);
+        let tip = pt(-3.0, 33.0);
+        assert!(last(&mitred[0].a).distance(tip) < 1e-6 && last(&mitred[0].b).distance(tip) < 1e-6);
+        assert!(mitred[1].a[0].distance(tip) < 1e-6 && mitred[1].b[0].distance(tip) < 1e-6);
+
+        // One side turning alone is no corner.
+        let straight = [pt(3.0, 0.0), pt(3.0, 40.0)];
+        let lone = Rails::from_pair(
+            &[pt(-3.0, 0.0), pt(-3.0, 20.0), pt(-9.0, 20.0), pt(-3.0, 40.0)],
+            &straight,
+            false,
+        );
+        assert_eq!(lone.unwrap().cornered(SatinCorners::Cut).len(), 1);
+    }
+
+    #[test]
+    fn a_strip_is_a_share_of_the_column_across() {
+        let r = straight(4.0);
+        let strip = r.strip(0.5, 1.0).unwrap();
+        assert!(strip.a.iter().all(|p| p.y.abs() < 1e-9) && strip.b.iter().all(|p| (p.y - 2.0).abs() < 1e-9));
+        assert!((strip.mean_width() - 2.0).abs() < 1e-9 && (strip.length() - 20.0).abs() < 1e-9);
+        assert!(r.strip(0.3, 0.3).is_none());
+        // Round a loop it's a loop.
+        let ring: Vec<Point> = (0..=48)
+            .map(|k| {
+                let t = k as f64 / 48.0 * std::f64::consts::TAU;
+                pt(10.0 * t.cos(), 10.0 * t.sin())
+            })
+            .collect();
+        let ring = Rails::from_centerline(&ring, true, 3.0).unwrap();
+        let outer = ring.strip(0.0, 1.0 / 3.0).unwrap();
+        assert!(
+            outer.closed && (outer.mean_width() - 1.0).abs() < 0.05,
+            "{}",
+            outer.mean_width()
+        );
     }
 
     #[test]

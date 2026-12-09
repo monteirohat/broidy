@@ -1,7 +1,7 @@
 //! Lettering: the words an object's outline was set from, kept so they
 //! can be set again.
 
-use crate::geom::{Path, Transform};
+use crate::geom::{Path, Point, Transform};
 use serde::{Deserialize, Serialize};
 
 fn line_spacing() -> f64 {
@@ -131,9 +131,112 @@ pub struct Lettering {
     /// reads as in a mirror.)
     #[serde(default)]
     pub placement: Transform,
+    /// What the thread does between one letter and the next, where it
+    /// isn't left to the planner (see [`Lettering::link`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub links: Vec<LetterLink>,
+}
+
+/// What the thread does between two letters.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Link {
+    /// It's cut.
+    Trim,
+    /// The needle is carried over without sewing, and the thread left
+    /// lying across to be snipped by hand.
+    Jump,
+    /// It's sewn across in running stitches.
+    Run,
+}
+
+/// What the thread does after one letter of a lettering, on its way to
+/// the next.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct LetterLink {
+    /// The letter it's after: letters are counted from 0 along each
+    /// line as they stand on it, line after line.
+    pub after: usize,
+    pub how: Link,
+    /// A line between that letter and the next, as the lettering is
+    /// set and before it's put in place: thread that crosses it is
+    /// going from the one to the other. Found when the lettering is
+    /// set (see [`crate::text::reset`]); until then the link does
+    /// nothing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gate: Option<(Point, Point)>,
+}
+
+/// How words are put in capitals and small letters.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Case {
+    /// ALL IN CAPITALS.
+    Upper,
+    /// all in small letters.
+    Lower,
+    /// A Capital To Start Each Word.
+    Title,
+    /// A capital to start each sentence. And each line.
+    Sentence,
 }
 
 impl Lettering {
+    /// Puts the words in `case`. Room given before single characters
+    /// stays before the same ones, where one letter becomes two (a ß
+    /// in capitals is SS). Whether the words changed: where they did,
+    /// they're to be set again (see [`crate::text::reset`]).
+    pub fn set_case(&mut self, case: Case) -> bool {
+        let mut words = String::with_capacity(self.text.len());
+        // Where each character now is, counted in characters.
+        let mut now: Vec<usize> = Vec::new();
+        let mut count = 0;
+        // Whether the next letter starts a word, and a sentence.
+        let (mut word, mut sentence) = (true, true);
+        for c in self.text.chars() {
+            let capital = match case {
+                Case::Upper => true,
+                Case::Lower => false,
+                Case::Title => word,
+                Case::Sentence => sentence,
+            };
+            now.push(count);
+            let before = words.len();
+            if capital {
+                words.extend(c.to_uppercase());
+            } else {
+                words.extend(c.to_lowercase());
+            }
+            count += words[before..].chars().count();
+            if c.is_alphanumeric() {
+                (word, sentence) = (false, false);
+            } else {
+                // (An apostrophe is inside its word: don't, o'clock.)
+                word |= !matches!(c, '\'' | '’');
+                sentence |= matches!(c, '.' | '!' | '?' | '…' | '\n');
+            }
+        }
+        if words == self.text {
+            return false;
+        }
+        for kern in &mut self.kerning {
+            kern.at = now.get(kern.at).copied().unwrap_or(kern.at);
+        }
+        self.text = words;
+        true
+    }
+
+    /// Says what the thread does after letter `after` on its way to the
+    /// next (None: left to the planner again). It's so once the
+    /// lettering is set again (see [`crate::text::reset`]), and for as
+    /// long as there's such a letter with another after it.
+    pub fn link(&mut self, after: usize, how: Option<Link>) {
+        self.links.retain(|link| link.after != after);
+        if let Some(how) = how {
+            self.links.push(LetterLink { after, how, gate: None });
+            self.links.sort_by_key(|link| link.after);
+        }
+    }
+
     /// `text` in the font `font` at `size` mm, in the middle of the hoop.
     pub fn new(text: impl Into<String>, font: impl Into<String>, size: f64) -> Lettering {
         Lettering {
@@ -149,6 +252,43 @@ impl Lettering {
             kerning: Vec::new(),
             baseline: Baseline::Level,
             placement: Transform::default(),
+            links: Vec::new(),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn words_are_put_in_capitals_and_small_letters() {
+        let cased = |text: &str, case: Case| {
+            let mut words = Lettering::new(text, "a font", 10.0);
+            words.set_case(case);
+            words.text
+        };
+        assert_eq!(cased("São João d'Ávila", Case::Upper), "SÃO JOÃO D'ÁVILA");
+        assert_eq!(cased("São João", Case::Lower), "são joão");
+        assert_eq!(
+            cased("it's a well-kept\nSECRET", Case::Title),
+            "It's A Well-Kept\nSecret"
+        );
+        assert_eq!(
+            cased("HELLO there. how ARE you?\nfine", Case::Sentence),
+            "Hello there. How are you?\nFine"
+        );
+
+        // As they are already, nothing changes.
+        let mut words = Lettering::new("HI", "a font", 10.0);
+        assert!(!words.set_case(Case::Upper) && words.set_case(Case::Lower));
+
+        // Room before a character stays before it where a letter ahead
+        // of it becomes two.
+        let mut words = Lettering::new("Straße 7", "a font", 10.0);
+        words.kerning = vec![Kern { at: 4, by: 1.0 }, Kern { at: 7, by: 2.0 }];
+        assert!(words.set_case(Case::Upper));
+        assert_eq!(words.text, "STRASSE 7");
+        assert_eq!(words.kerning, vec![Kern { at: 4, by: 1.0 }, Kern { at: 8, by: 2.0 }]);
     }
 }

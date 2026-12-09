@@ -19,6 +19,9 @@ pub enum Fabric {
     StretchKnit,
     /// The stiff front of a structured cap.
     Cap,
+    /// A soft cap with nothing behind its front: thin cotton that
+    /// gives under the needle and can't be hooped flat.
+    SoftCap,
     /// Cloth with a pile the stitches sink into: towels, sherpa.
     Pile,
     /// Leather and vinyl, where every needle hole stays.
@@ -51,12 +54,13 @@ pub struct FabricPreset {
 }
 
 impl Fabric {
-    pub const ALL: [Fabric; 7] = [
+    pub const ALL: [Fabric; 8] = [
         Fabric::Woven,
         Fabric::LightWoven,
         Fabric::Knit,
         Fabric::StretchKnit,
         Fabric::Cap,
+        Fabric::SoftCap,
         Fabric::Pile,
         Fabric::Leather,
     ];
@@ -92,6 +96,7 @@ impl Fabric {
             Fabric::Knit => p(0.3, 2.8, 0.3, true, 1.2, 0.38, 0.3, 1.0, 2.0),
             Fabric::StretchKnit => p(0.38, 3.0, 0.35, true, 1.5, 0.42, 0.35, 1.0, 2.2),
             Fabric::Cap => p(0.3, 3.5, 0.15, true, 1.8, 0.4, 0.2, 1.5, 2.5),
+            Fabric::SoftCap => p(0.34, 3.0, 0.22, true, 2.0, 0.42, 0.22, 1.5, 2.2),
             Fabric::Pile => p(0.3, 3.5, 0.35, true, 1.0, 0.36, 0.35, 1.0, 2.5),
             Fabric::Leather => p(0.45, 4.0, 0.1, false, 2.5, 0.5, 0.1, 2.0, 3.0),
         }

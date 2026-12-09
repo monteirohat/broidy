@@ -19,12 +19,14 @@ pub struct AppliqueParams {
     /// Between the cover's stitches.
     pub spacing: f64,
     pub pull: f64,
+    /// A line of running stitch under the cover.
+    pub underlay: bool,
 }
 
 /// The width of the zigzag that tacks the piece down, mm.
-const TACK_WIDTH: f64 = 1.2;
+pub(crate) const TACK_WIDTH: f64 = 1.2;
 /// Between the tack-down's stitches, mm.
-const TACK_SPACING: f64 = 0.8;
+pub(crate) const TACK_SPACING: f64 = 0.8;
 
 /// The three steps, each a group; the second and third are preceded by a
 /// stop. Every ring of the area is sewn, a hole's edge like the outer
@@ -66,7 +68,7 @@ pub fn applique(area: &Area, p: &AppliqueParams) -> Vec<Group> {
             spacing: p.spacing,
             pull: p.pull,
             underlay: SatinUnderlay {
-                center: true,
+                center: p.underlay,
                 edge: false,
                 zigzag: false,
             },
@@ -103,15 +105,14 @@ mod tests {
     #[test]
     fn three_steps_with_a_stop_before_the_second_and_third() {
         let area = Area::rect(Rect::new(pt(0.0, 0.0), pt(30.0, 20.0)));
-        let groups = applique(
-            &area,
-            &AppliqueParams {
-                run_length: 2.5,
-                width: 3.0,
-                spacing: 0.4,
-                pull: 0.15,
-            },
-        );
+        let asked = AppliqueParams {
+            run_length: 2.5,
+            width: 3.0,
+            spacing: 0.4,
+            pull: 0.15,
+            underlay: true,
+        };
+        let groups = applique(&area, &asked);
         assert_eq!(groups.len(), 3);
         assert_eq!(
             groups.iter().map(|g| g.stop_before).collect::<Vec<_>>(),
@@ -126,5 +127,15 @@ mod tests {
         assert!(cover.points[cover.underlay..].iter().all(|p| on_edge(p).abs() < 3.4));
         // The tack-down is far more open than the cover.
         assert!(groups[1].pieces[0].points.len() * 3 < cover.points.len());
+        // Asked not to, there's nothing under the cover.
+        let bare = applique(
+            &area,
+            &AppliqueParams {
+                underlay: false,
+                ..asked
+            },
+        );
+        assert_eq!(bare[2].pieces[0].underlay, 0);
+        assert_eq!(bare[2].pieces[0].points.len(), cover.points.len() - cover.underlay);
     }
 }

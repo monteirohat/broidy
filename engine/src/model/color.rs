@@ -10,6 +10,36 @@ pub struct Color {
     pub b: u8,
 }
 
+/// Which spool a thread is, as its maker has it: what someone is told
+/// to put on the machine. It only names the thread; the color a design
+/// is shown and sewn in is the object's `thread`, and the two are set
+/// together.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct Spool {
+    /// The maker's chart ("Madeira Polyneon"). Nothing, for a color of
+    /// one's own.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub chart: String,
+    /// Its number in the chart ("1990").
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub number: String,
+    /// What it's called ("Pink Rose").
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub name: String,
+}
+
+impl Spool {
+    /// As it's said to someone looking for it: "Madeira Polyneon 1990".
+    pub fn label(&self) -> String {
+        let said: Vec<&str> = [&self.chart, &self.number, &self.name]
+            .into_iter()
+            .map(|part| part.trim())
+            .filter(|part| !part.is_empty())
+            .collect();
+        said.join(" ")
+    }
+}
+
 impl Color {
     pub const BLACK: Color = Color::rgb(0, 0, 0);
     pub const WHITE: Color = Color::rgb(255, 255, 255);

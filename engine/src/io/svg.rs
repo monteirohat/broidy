@@ -326,6 +326,8 @@ impl Reader<'_> {
                 usvg::Node::Group(inner) => self.group(inner, &said, shown),
                 usvg::Node::Path(path) => self.path(path, &said),
                 usvg::Node::Image(_) if shown => {}
+                // (One that's hidden isn't missed.)
+                usvg::Node::Image(image) if !image.is_visible() => {}
                 usvg::Node::Image(_) => self.pictures += 1,
                 usvg::Node::Text(text) => {
                     let before = self.objects.len();
@@ -656,10 +658,13 @@ mod tests {
                     edge: true,
                     rows: false,
                 }),
+                underlay_inset: Some(0.7),
                 pull: Some(0.1),
                 stagger: Some(3),
                 fade: 40.0,
                 guide: Some(guide),
+                pattern: crate::model::FillPattern::Diamond,
+                turning: false,
             }),
         );
         add(
@@ -678,6 +683,8 @@ mod tests {
                 short_stitches: Some(false),
                 lean: -15.0,
                 even: true,
+                corners: crate::model::SatinCorners::Mitred,
+                colors: vec![Color::rgb(250, 200, 0), Color::rgb(20, 20, 20)],
                 ..SatinStitch::of_width(4.0)
             }),
         );
@@ -804,6 +811,15 @@ mod tests {
             Stitch::Meander(crate::model::MeanderStitch::default()),
         );
         // Two of one name, and what the thread does after each.
+        add(
+            "sweep",
+            square(20.0, 40.0),
+            Stitch::Fill(FillStitch {
+                turning: true,
+                pattern: crate::model::FillPattern::Brick,
+                ..FillStitch::default()
+            }),
+        );
         let first = add("twin", square(-40.0, 20.0), Stitch::Fill(FillStitch::default()));
         let second = add("twin", square(-20.0, 20.0), Stitch::Fill(FillStitch::default()));
         let third = add(
@@ -811,6 +827,19 @@ mod tests {
             square(0.0, 20.0),
             Stitch::Ripple(crate::model::RippleStitch::default()),
         );
+        // One cut to, kept whole under what's over it, and left by a
+        // way drawn.
+        let under = add("under", square(20.0, 20.0), Stitch::Fill(FillStitch::default()));
+        d.object_mut(under).unwrap().trim_before = true;
+        d.object_mut(under).unwrap().keep = true;
+        d.object_mut(under).unwrap().carry_after =
+            Some(Carry::Along(vec![pt(30.0, 30.0), pt(35.0, 32.5), pt(40.0, 30.0)]));
+        // (And its stitches set by hand.)
+        let by_hand = vec![crate::model::StitchRun {
+            points: vec![pt(20.0, 20.0), pt(22.5, 20.0), pt(25.0, 20.5), pt(25.0, 23.25)],
+            layers: vec![(0, crate::stitch::Layer::Underlay), (2, crate::stitch::Layer::Top)],
+        }];
+        d.set_stitches(under, by_hand.clone()).unwrap();
         d.object_mut(first).unwrap().carry_after = Some(Carry::Jump);
         d.object_mut(second).unwrap().trim_after = true;
         d.object_mut(second).unwrap().start = Some(pt(-15.0, 20.0));
@@ -825,22 +854,71 @@ mod tests {
         words.italic = true;
         words.baseline = crate::model::Baseline::Arc { radius: 30.0 };
         words.placement = Transform::translate(pt(20.0, 50.0));
+        words.link(0, Some(crate::model::Link::Jump));
+        words.link(1, Some(crate::model::Link::Trim));
         let words = d.add(crate::text::object(words, &fonts, Color::rgb(90, 0, 90)).unwrap());
+        // (And words made a shape, which keeps what they were.)
+        let shaped = crate::text::object(Lettering::new("OK", "Graduate", 6.0), &fonts, Color::BLACK).unwrap();
+        let shaped = d.add(shaped);
+        d.object_mut(shaped).unwrap().create_outlines();
+        d.object_mut(shaped)
+            .unwrap()
+            .transform(Transform::translate(pt(-30.0, -40.0)));
         let picture = crate::raster::Raster::from_fn(8, 6, |x, y| [(x * 30) as u8, (y * 40) as u8, 128, 255]);
         let photo = d.add_photo("cat", crate::raster::testing::png(&picture), 24.0).unwrap();
         d.object_mut(photo)
             .unwrap()
             .transform(Transform::translate(pt(-30.0, 60.0)));
+        // A sketch it's drawn over, turned a little, and another that's
+        // hidden.
+        let sketch = crate::raster::Raster::from_fn(4, 2, |x, _| [0, 0, (x * 60) as u8, 255]);
+        let sketch = d
+            .add_reference("sketch", crate::raster::testing::png(&sketch), 80.0)
+            .unwrap();
+        let turned = d.reference_mut(sketch).unwrap();
+        turned.transform(Transform::rotate(0.25));
+        turned.locked = true;
+        turned.set_strength(0.35);
+        let hidden = d
+            .add_reference("cat", crate::raster::testing::png(&picture), 40.0)
+            .unwrap();
+        d.reference_mut(hidden).unwrap().hidden = true;
         d.object_mut(first).unwrap().hidden = true;
         let above = d.add_layer("above");
         assert!(d.set_layer(third, Some(above)));
         d.group(&[first, second], "twins").unwrap();
         d.fabric = crate::model::Fabric::Knit;
         d.settings.connect = 3.5;
+        d.settings.blend = 2.0;
+        d.settings.narrow_satin = 1.2;
+        // Who made it and how it's shown, and the spool a thread is.
+        d.author = "Ana".into();
+        d.notes = "For the \"red\" towels <second batch>.\nTwo of them.".into();
+        d.view = crate::model::View {
+            unit: crate::model::Unit::Inch,
+            grid: Some(3.175),
+            cloth: Some(Color::rgb(30, 30, 40)),
+        };
+        d.object_mut(second).unwrap().spool = Some(crate::model::Spool {
+            chart: "Madeira Polyneon".into(),
+            number: "1990".into(),
+            name: String::new(),
+        });
 
         let kept = design_to_svg(&d);
         // The picture is in it once, and shown over its photo's frame.
-        assert_eq!(kept.matches("data:image/png;base64,").count(), 1);
+        assert_eq!(kept.matches("data:image/png;base64,").count(), 2);
+        // What it's drawn over is under everything, as strong as it's
+        // shown.
+        let laid = kept.find(r##"<use id="reference-1" xlink:href="#picture-2" transform="matrix(77.513 19.7923 "##);
+        assert!(laid.is_some_and(|at| at < kept.find("<path").unwrap()), "{kept}");
+        assert!(kept.contains(r#"opacity="0.35" data-broidy="{}"/>"#), "{kept}");
+        assert!(
+            kept.contains(
+                r##"<use id="reference-2" xlink:href="#picture-1" transform="matrix(40 0 0 30 -20 -15)" opacity="0.5" visibility="hidden""##
+            ),
+            "{kept}"
+        );
         assert!(
             kept.contains(r##"<use id="picture-1-1" xlink:href="#picture-1" transform="matrix(24 0 0 18 -42 51)""##),
             "{kept}"
@@ -848,6 +926,14 @@ mod tests {
         assert!(kept.contains(r#"id="twin_fill_a=0_join=jump_hide=1""#), "{kept}");
         assert!(kept.contains(r#"id="twin_fill_a=0_trim_st=0.125_en=0.375""#), "{kept}");
         assert!(kept.contains(r#"id="here_ripple_stop_lock=1""#), "{kept}");
+        assert!(
+            kept.contains(r#"id="under_fill_a=0_trimbefore_keep_via=30:30+35:32.5+40:30""#),
+            "{kept}"
+        );
+        assert!(
+            kept.contains("_colors=fac800+141414_") && kept.contains("_mitred_"),
+            "{kept}"
+        );
         // Opened again it's the design it was (its outlines to the ten
         // thousandth of a millimetre), however it's asked to be placed;
         // and saved again, the same file.
@@ -859,6 +945,13 @@ mod tests {
         }
         assert_eq!(back, rounded);
         assert_eq!(design_to_svg(&back), kept);
+        assert_eq!(back.object(under).unwrap().own_stitches().unwrap().runs, by_hand);
+        assert!(kept.contains("U 2000,2000 2250,2000 T 2500,2050 2500,2325"), "{kept}");
+        assert!(kept.contains(r#"id="sweep_fill_a=0_pattern=brick_turning""#), "{kept}");
+        let was = back.object(shaped).unwrap();
+        assert!(was.lettering.is_none() && was.outlined.as_ref().is_some_and(|words| words.text == "OK"));
+        let links = &back.object(words).unwrap().lettering.as_ref().unwrap().links;
+        assert!(links.len() == 2 && links.iter().all(|link| link.gate.is_some()));
         // Its words can be set again, and it sews the same.
         let mut again = back.clone();
         crate::text::reset(again.object_mut(words).unwrap(), &fonts).unwrap();
@@ -922,7 +1015,8 @@ mod tests {
         assert!(!bare.contains("data-broidy") && bare.contains("<path id=\"leaf_fill"));
         let (plain, notes) = design_from_svg(bare.as_bytes(), "kept", &SvgOptions::default()).unwrap();
         assert_eq!(notes.len(), 2, "{notes:?}");
-        assert!(notes[0].contains("cat is left as its frame") && notes[1].contains("1 picture left out"));
+        // (Its photo's picture, and the one it's drawn over that shows.)
+        assert!(notes[0].contains("cat is left as its frame") && notes[1].contains("2 pictures left out"));
         assert_eq!((plain.hoop, plain.name.as_str()), (d.hoop, "kept"));
         assert_eq!(plain.objects.len(), d.objects.len() - 1);
         for a in d.objects.iter().filter(|o| !o.hidden) {
@@ -949,8 +1043,13 @@ mod tests {
                 assert_eq!(a.fill_rule, b.fill_rule, "{name}");
             }
             assert_eq!(
-                (a.thread, a.trim_after, a.stop_after, a.carry_after, a.locked),
-                (b.thread, b.trim_after, b.stop_after, b.carry_after, b.locked),
+                (a.thread, a.trim_after, a.stop_after, a.carry_after.clone(), a.locked),
+                (b.thread, b.trim_after, b.stop_after, b.carry_after.clone(), b.locked),
+                "{name}"
+            );
+            assert_eq!(
+                (a.trim_before, a.keep, &a.name),
+                (b.trim_before, b.keep, &b.name.replace("here", "stop trim here")),
                 "{name}"
             );
             assert!(b.lettering.is_none());

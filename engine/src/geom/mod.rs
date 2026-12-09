@@ -4,7 +4,9 @@
 //! knows about thread: this is the layer the rest of the engine stands on.
 
 mod area;
+mod corners;
 pub mod delaunay;
+mod distort;
 mod fit;
 mod path;
 mod point;
@@ -12,6 +14,8 @@ pub mod polyline;
 mod transform;
 
 pub use area::{Area, FillRule, Polygon};
+pub use corners::Corner;
+pub use distort::Distort;
 pub use fit::Fit;
 pub use path::{
     Anchor, FLATTEN_TOLERANCE, Flat, Path, PathError, Place, Segment, Subpath, flatten_cubic, flatten_quad,

@@ -6,7 +6,7 @@
 
 use super::color::Color;
 use super::image::ImageId;
-use crate::geom::{Path, Rect, Transform, pt};
+use crate::geom::{Anchor, Path, Point, Rect, Subpath, Transform, pt};
 use serde::{Deserialize, Serialize};
 
 fn is_false(v: &bool) -> bool {
@@ -168,6 +168,31 @@ pub enum SatinColumn {
     Auto,
 }
 
+/// What a satin column does at a sharp corner.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SatinCorners {
+    /// Its stitches turn with it, fanning round the corner.
+    #[default]
+    Auto,
+    /// It's two columns that meet along the line from the inside of the
+    /// corner to the outside: each one's stitches stay square to it,
+    /// shorter and shorter into the corner.
+    Mitred,
+    /// Two columns: the first runs square right out to the corner, and
+    /// the second starts square against its side.
+    Cut,
+    /// Two columns that both run square right out to the corner, the
+    /// second over the first.
+    Overlap,
+}
+
+impl SatinCorners {
+    fn is_auto(&self) -> bool {
+        *self == SatinCorners::Auto
+    }
+}
+
 /// The pattern a satin's top stitches make.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -221,6 +246,10 @@ pub struct SatinStitch {
     /// None: chosen by the column's width.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub underlay: Option<SatinUnderlay>,
+    /// How far inside the column's edges its underlay runs, mm, up to
+    /// 3. None: 0.4.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub underlay_inset: Option<f64>,
     /// How far each end of a stitch is carried past the rail, mm. None:
     /// the cloth's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -243,6 +272,14 @@ pub struct SatinStitch {
     /// apart than asked there, and closer on the inside.
     #[serde(default, skip_serializing_if = "is_false")]
     pub even: bool,
+    /// What the column does at a sharp corner.
+    #[serde(default, skip_serializing_if = "SatinCorners::is_auto")]
+    pub corners: SatinCorners,
+    /// More threads, up to three: the column is sewn in strips side by
+    /// side along it, the first in the object's own thread (on the
+    /// column's first side) and one in each of these.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub colors: Vec<Color>,
 }
 
 impl SatinStitch {
@@ -254,12 +291,25 @@ impl SatinStitch {
             spacing: None,
             style: SatinStyle::Satin,
             underlay: None,
+            underlay_inset: None,
             pull: None,
             split: None,
             short_stitches: None,
             lean: 0.0,
             even: false,
+            corners: SatinCorners::Auto,
+            colors: Vec::new(),
         }
+    }
+
+    /// The most threads a satin is sewn in.
+    pub const MOST_THREADS: usize = 4;
+
+    /// The threads the column's strips are sewn in, from its first side
+    /// to its second, where `own` is the object's.
+    pub fn threads(&self, own: Color) -> Vec<Color> {
+        let more = self.colors.iter().copied().take(SatinStitch::MOST_THREADS - 1);
+        std::iter::once(own).chain(more).collect()
     }
 
     /// A satin between the path's first two subpaths.
@@ -312,6 +362,10 @@ pub struct FillStitch {
     /// None: the cloth's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub underlay: Option<FillUnderlay>,
+    /// How far inside the outline the underlay runs, mm, up to 3. None:
+    /// 0.5 for the edge walk, 0.4 for the rows.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub underlay_inset: Option<f64>,
     /// How far each end of a row is carried past the outline, mm. None:
     /// the cloth's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -331,6 +385,78 @@ pub struct FillStitch {
     /// subpath, from one end to the other.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub guide: Option<Path>,
+    /// The figure the needle points make, row after row. It repeats
+    /// every `stagger` rows; left to the engine, about as far down the
+    /// rows as two stitches are long.
+    #[serde(default, skip_serializing_if = "FillPattern::is_plain")]
+    pub pattern: FillPattern,
+    /// The rows turn with the shape, square to the way through it, as
+    /// a satin's do: for a wide stroke that bends. They're sewn in
+    /// stitches of `length`, and neither fade nor follow a line. A
+    /// shape with no way through it is filled in straight rows, and a
+    /// note says so.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub turning: bool,
+}
+
+/// The figure a fill's needle points make.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FillPattern {
+    /// None to speak of: each row's are a step along from the last's.
+    #[default]
+    Plain,
+    /// Every other row's half a stitch along, as bricks are laid.
+    Brick,
+    /// Lines that zigzag across the rows.
+    Chevron,
+    /// Lines that wave across the rows.
+    Wave,
+    /// Diamonds.
+    Diamond,
+    /// Scattered: no line the eye can follow.
+    Scatter,
+}
+
+impl FillPattern {
+    /// Every one, in the order they're offered.
+    pub const ALL: [FillPattern; 6] = [
+        FillPattern::Plain,
+        FillPattern::Brick,
+        FillPattern::Chevron,
+        FillPattern::Wave,
+        FillPattern::Diamond,
+        FillPattern::Scatter,
+    ];
+
+    pub(crate) fn is_plain(&self) -> bool {
+        *self == FillPattern::Plain
+    }
+
+    /// Where row `k`'s needle points fall, as shares of a stitch along
+    /// the row from where a plain row's would be; `every`: after how
+    /// many rows the figure comes round again.
+    pub fn shifts(self, k: usize, every: usize) -> (f64, Option<f64>) {
+        let every = every.max(1);
+        let t = (k % every) as f64 / every as f64;
+        // Up to 1 and back down, once round.
+        let peak = 1.0 - (2.0 * t - 1.0).abs();
+        match self {
+            FillPattern::Plain => (t, None),
+            FillPattern::Brick => ((k % 2) as f64 * 0.5, None),
+            FillPattern::Chevron => (peak * 0.5, None),
+            FillPattern::Wave => (0.25 * (1.0 - (t * std::f64::consts::TAU).cos()), None),
+            FillPattern::Diamond => (peak * 0.5, Some(1.0 - peak * 0.5)),
+            FillPattern::Scatter => {
+                // (The same for the same row, whatever else is sewn.)
+                let mut x = (k as u64).wrapping_add(1).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+                x = (x ^ (x >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+                x = (x ^ (x >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+                x ^= x >> 31;
+                ((x >> 11) as f64 / (1u64 << 53) as f64, None)
+            }
+        }
+    }
 }
 
 /// The lines a fill's rows can be given to follow, to start from.
@@ -346,6 +472,8 @@ pub enum RowShape {
 }
 
 impl RowShape {
+    pub const ALL: [RowShape; 3] = [RowShape::Arc, RowShape::Peak, RowShape::Wave];
+
     /// How far the line stands off straight, as a share of its length.
     const RISE: f64 = 0.15;
 
@@ -353,31 +481,118 @@ impl RowShape {
     /// `angle` degrees clockwise from level: what `FillStitch::guide`
     /// takes, to be bent further by hand.
     pub fn across(self, bounds: Rect, angle: f64) -> Path {
+        self.laid(bounds, angle, false)
+    }
+
+    /// The same (see [`RowShape::across`]), standing off to the other
+    /// side where it's `over`. It's a line through a few points (an
+    /// arc's and a peak's ends and middle, a wave's ends, middle and two
+    /// crests), so any of them can be dragged (see
+    /// [`FillStitch::drag_guide`]).
+    pub fn laid(self, bounds: Rect, angle: f64, over: bool) -> Path {
         if bounds.is_empty() {
             return Path::new();
         }
         // As long as the box is from corner to corner, so it crosses
         // the shape whichever way it's turned.
         let long = bounds.min.distance(bounds.max).max(1.0);
-        let (half, rise) = (long / 2.0, long * RowShape::RISE);
-        let mut path = Path::new();
-        path.move_to(pt(-half, 0.0));
-        match self {
-            // (A curve through the middle `rise` off the line: its
-            // control point is twice as far.)
-            RowShape::Arc => {
-                path.quad_to(pt(0.0, -2.0 * rise), pt(half, 0.0));
-            }
-            RowShape::Peak => {
-                path.line_to(pt(0.0, -rise)).line_to(pt(half, 0.0));
-            }
-            RowShape::Wave => {
-                path.quad_to(pt(-half / 2.0, -2.0 * rise), pt(0.0, 0.0));
-                path.quad_to(pt(half / 2.0, 2.0 * rise), pt(half, 0.0));
-            }
-        }
+        let (half, rise) = (long / 2.0, long * RowShape::RISE * if over { -1.0 } else { 1.0 });
+        let through = |at: Point| Anchor { at, corner: false };
+        let ends = [through(pt(-half, 0.0)), through(pt(half, 0.0))];
+        let points = match self {
+            RowShape::Arc => vec![ends[0], through(pt(0.0, -rise)), ends[1]],
+            RowShape::Peak => vec![
+                ends[0],
+                Anchor {
+                    at: pt(0.0, -rise),
+                    corner: true,
+                },
+                ends[1],
+            ],
+            RowShape::Wave => vec![
+                ends[0],
+                through(pt(-half / 2.0, -rise)),
+                through(pt(0.0, 0.0)),
+                through(pt(half / 2.0, rise)),
+                ends[1],
+            ],
+        };
         let place = Transform::rotate(angle.to_radians()).then(Transform::translate(bounds.center()));
-        path.transformed(place)
+        Path {
+            subpaths: Subpath::through(&points, false).into_iter().collect(),
+        }
+        .transformed(place)
+    }
+}
+
+impl FillStitch {
+    /// How near a guide's points are to a laid line's, mm, to be it.
+    const SAME_LINE: f64 = 0.01;
+
+    /// Which line the guide is, as [`RowShape::laid`] lays one across
+    /// `bounds` (the fill's own) at the fill's angle, and whether it's
+    /// the other way over. None: no guide, or one bent by hand.
+    pub fn rows(&self, bounds: Rect) -> Option<(RowShape, bool)> {
+        let has = self.guide.as_ref()?.subpaths.first()?.anchors();
+        let last = has.len().saturating_sub(1);
+        // (From either end: rows run neither way along themselves.)
+        let same = |laid: &Path| {
+            laid.subpaths.first().is_some_and(|line| {
+                let laid = line.anchors();
+                let matches = |back: bool| {
+                    (0..laid.len()).all(|i| {
+                        let (a, b) = (&laid[i], &has[if back { last - i } else { i }]);
+                        a.at.distance(b.at) <= FillStitch::SAME_LINE && (i == 0 || i == last || a.corner == b.corner)
+                    })
+                };
+                laid.len() == has.len() && (matches(false) || matches(true))
+            })
+        };
+        RowShape::ALL.into_iter().find_map(|shape| {
+            [false, true]
+                .into_iter()
+                .find(|over| same(&shape.laid(bounds, self.angle, *over)))
+                .map(|over| (shape, over))
+        })
+    }
+
+    /// Has the rows follow a line of `shape` across `bounds` (the fill's
+    /// own); and, where they do already, one the other way over.
+    pub fn lay(&mut self, shape: RowShape, bounds: Rect) {
+        let over = self.rows(bounds) == Some((shape, false));
+        let line = shape.laid(bounds, self.angle, over);
+        self.guide = (!line.is_empty()).then_some(line);
+    }
+
+    /// Turns the rows to run at `angle`, and their guide round with
+    /// them, about the middle of its ends. Rows run neither way along
+    /// themselves, so the guide takes the shorter turn there: a quarter
+    /// turn at the most.
+    pub fn turn_to(&mut self, angle: f64) {
+        let by = (angle - self.angle + 90.0).rem_euclid(180.0) - 90.0;
+        self.angle = angle;
+        if let Some(guide) = &mut self.guide
+            && let Some(line) = guide.subpaths.first()
+        {
+            let middle = line.start.midpoint(line.end());
+            *guide = guide.transformed(Transform::rotate(by.to_radians()).about(middle));
+        }
+    }
+
+    /// Moves point `index` of the guide to `to` (see
+    /// [`Subpath::dragged`]): the rows bend through it. False: there's
+    /// no such point.
+    pub fn drag_guide(&mut self, index: usize, to: Point) -> bool {
+        let Some(line) = self.guide.as_mut().and_then(|guide| guide.subpaths.first_mut()) else {
+            return false;
+        };
+        match line.dragged(index, to) {
+            Some(bent) => {
+                *line = bent;
+                true
+            }
+            None => false,
+        }
     }
 }
 
@@ -667,6 +882,10 @@ pub struct AppliqueStitch {
     /// Between the cover's stitches, mm. None: the cloth's satin spacing.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub spacing: Option<f64>,
+    /// A line of running stitch under the cover, along its middle. None:
+    /// yes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub underlay: Option<bool>,
 }
 
 /// A photograph sewn from its light and dark, in one thread.
@@ -847,6 +1066,8 @@ pub mod defaults {
     pub const APPLIQUE_WIDTH: f64 = 3.0;
     /// How far inside an edge its underlay runs.
     pub const UNDERLAY_INSET: f64 = 0.4;
+    /// The furthest it may be asked to.
+    pub const UNDERLAY_INSET_MOST: f64 = 3.0;
     /// The stitch length of underlay and of thread carried out of sight.
     pub const UNDERLAY_LENGTH: f64 = 2.5;
     /// The closest two rows or stitches may be asked to be.
@@ -858,6 +1079,70 @@ pub mod defaults {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_fills_rows_are_laid_turned_and_bent() {
+        let bounds = Rect::new(pt(0.0, 0.0), pt(40.0, 30.0));
+        let mut fill = FillStitch {
+            angle: 20.0,
+            ..FillStitch::default()
+        };
+        assert_eq!(fill.rows(bounds), None);
+        for shape in RowShape::ALL {
+            fill.lay(shape, bounds);
+            assert_eq!(fill.rows(bounds), Some((shape, false)));
+            // Laid again it's the other way over, and once more as it was.
+            fill.lay(shape, bounds);
+            assert_eq!(fill.rows(bounds), Some((shape, true)));
+            fill.lay(shape, bounds);
+            assert_eq!(fill.rows(bounds), Some((shape, false)));
+        }
+        // It's still that line as a file keeps it.
+        let kept = FillStitch {
+            guide: Some(Path::from_svg(&fill.guide.as_ref().unwrap().to_svg(4)).unwrap()),
+            ..fill.clone()
+        };
+        assert_eq!(kept.rows(bounds), Some((RowShape::Wave, false)));
+
+        // Turned with the rows, it's the same line across at the new angle.
+        fill.lay(RowShape::Arc, bounds);
+        fill.turn_to(65.0);
+        assert_eq!((fill.angle, fill.rows(bounds)), (65.0, Some((RowShape::Arc, false))));
+        let line = fill.guide.as_ref().unwrap().subpaths[0].clone();
+        let along = (line.end() - line.start).angle().to_degrees();
+        assert!((along - 65.0).abs() < 1e-9, "{along}");
+        assert!(line.start.midpoint(line.end()).distance(bounds.center()) < 1e-9);
+        // Past upright the rows are 35° on, not 145° back: the line goes
+        // that way round, and is the arc the other way over.
+        let bulge = line.anchors()[1].at;
+        fill.turn_to(-80.0);
+        assert_eq!(fill.rows(bounds), Some((RowShape::Arc, true)));
+        let turned = fill.guide.as_ref().unwrap().subpaths[0].anchors()[1].at;
+        let by = (turned - bounds.center()).angle() - (bulge - bounds.center()).angle();
+        assert!((by.to_degrees() - 35.0).abs() < 1e-6, "{}", by.to_degrees());
+        // A line of straight rows has nothing to turn.
+        let mut straight = FillStitch::default();
+        straight.turn_to(30.0);
+        assert_eq!((straight.angle, &straight.guide), (30.0, &None));
+
+        // Its middle dragged, the line bends through where it's put, its
+        // ends where they were: no longer an arc as it's laid.
+        let ends = (line.start, line.end());
+        fill.turn_to(65.0);
+        let to = pt(25.0, 2.0);
+        assert!(fill.drag_guide(1, to));
+        assert_eq!(fill.rows(bounds), None);
+        let bent = fill.guide.as_ref().unwrap().subpaths[0].clone();
+        assert_eq!(bent.anchors()[1].at, to);
+        assert!(bent.start.distance(ends.0) < 1e-9 && bent.end().distance(ends.1) < 1e-9);
+        assert!(!fill.drag_guide(3, to) && !straight.drag_guide(0, to));
+        // A peak's point is a corner still, wherever it's put.
+        fill.lay(RowShape::Peak, bounds);
+        assert!(fill.drag_guide(1, pt(10.0, 5.0)));
+        let peak = &fill.guide.as_ref().unwrap().subpaths[0];
+        assert!(peak.anchors()[1].corner && peak.anchors()[1].at == pt(10.0, 5.0));
+        assert!(peak.segments.iter().all(|s| matches!(s, crate::geom::Segment::Line(_))));
+    }
 
     #[test]
     fn unset_settings_stay_out_of_the_file() {

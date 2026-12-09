@@ -163,7 +163,7 @@ fn hull(mut points: Vec<Point>) -> Vec<Point> {
 }
 
 /// A part of next to nothing: a speck, or a thread of a shape.
-fn slight(part: &Polygon) -> bool {
+pub(super) fn slight(part: &Polygon) -> bool {
     let around: f64 = part.rings().map(|ring| polyline::length(&polyline::closed(ring))).sum();
     let area = part.area();
     area < LEAST_AREA || area < around * LEAST_THICK

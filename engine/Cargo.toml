@@ -10,6 +10,12 @@ publish.workspace = true
 [lib]
 name = "broidy_engine"
 
+[features]
+default = ["system-fonts"]
+# Finding the fonts the computer or tablet has, and reading the font
+# files of a folder. Without it an app hands every font file over itself.
+system-fonts = ["usvg/system-fonts", "usvg/memmap-fonts"]
+
 [dependencies]
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -18,5 +24,7 @@ i_overlay = { version = "9", default-features = false }
 # Reading the pictures a photo is sewn from.
 png = "0.18"
 zune-jpeg = "0.5"
+# Unpacking the files of a zip archive (the one png unpacks with).
+miniz_oxide = "0.8"
 # Reading SVG drawings, and laying out text in a font.
 usvg = { version = "0.50", default-features = false, features = ["text"] }

@@ -4,9 +4,13 @@
 //! Nothing here knows about thread. It stands beside [`crate::geom`],
 //! under everything else.
 
+mod bmp;
+mod edges;
+mod gif;
 mod picture;
 mod recent;
 
+pub(crate) use edges::edges;
 pub use picture::{Mask, Picture, Tone, Toned};
 pub(crate) use recent::Recent;
 
@@ -22,7 +26,7 @@ pub struct Raster {
 /// Why an image file couldn't be read.
 #[derive(Clone, Debug, PartialEq)]
 pub enum RasterError {
-    /// Neither a PNG nor a JPEG.
+    /// Not a PNG, a JPEG, a BMP or a GIF.
     NotAPicture,
     /// More pixels than [`MOST_PIXELS`].
     TooBig,
@@ -33,7 +37,7 @@ pub enum RasterError {
 impl std::fmt::Display for RasterError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            RasterError::NotAPicture => write!(f, "it's neither a PNG nor a JPEG"),
+            RasterError::NotAPicture => write!(f, "it's not a PNG, a JPEG, a BMP or a GIF"),
             RasterError::TooBig => write!(f, "it has more than {} million pixels", MOST_PIXELS / 1_000_000),
             RasterError::Malformed(why) => write!(f, "the file is damaged ({why})"),
         }
@@ -66,13 +70,18 @@ impl Raster {
         Raster { width, height, rgba }
     }
 
-    /// Reads a PNG or JPEG file. A photo turned in the camera comes out
-    /// the way up it was taken.
+    /// Reads a PNG, JPEG, BMP or GIF file (of a GIF that moves, where
+    /// it starts). A photo turned in the camera comes out the way up it
+    /// was taken.
     pub fn decode(bytes: &[u8]) -> Result<Raster, RasterError> {
         if bytes.starts_with(&[0x89, b'P', b'N', b'G']) {
             decode_png(bytes)
         } else if bytes.starts_with(&[0xFF, 0xD8]) {
             decode_jpeg(bytes)
+        } else if bytes.starts_with(b"BM") {
+            bmp::decode(bytes)
+        } else if bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a") {
+            gif::decode(bytes)
         } else {
             Err(RasterError::NotAPicture)
         }
@@ -219,6 +228,28 @@ fn exif_orientation(tiff: &[u8]) -> Option<u16> {
 #[cfg(test)]
 pub(crate) mod testing {
     use super::Raster;
+
+    /// A picture of seven by five, in five colors striped aslant.
+    pub fn striped() -> Raster {
+        const COLORS: [[u8; 4]; 5] = [
+            [200, 30, 40, 255],
+            [20, 120, 220, 255],
+            [250, 250, 250, 255],
+            [10, 10, 10, 255],
+            [240, 200, 0, 255],
+        ];
+        Raster::from_fn(7, 5, |x, y| COLORS[((x + 2 * y) % 5) as usize])
+    }
+
+    /// A file's bytes, from how they're written out (two letters a
+    /// byte, and room between let pass).
+    pub fn bytes(written: &str) -> Vec<u8> {
+        let digits: Vec<u8> = written.bytes().filter(|b| !b.is_ascii_whitespace()).collect();
+        digits
+            .chunks(2)
+            .map(|pair| u8::from_str_radix(std::str::from_utf8(pair).unwrap(), 16).unwrap())
+            .collect()
+    }
 
     /// A raster as a PNG file's bytes.
     pub fn png(raster: &Raster) -> Vec<u8> {

@@ -13,6 +13,7 @@
 //! along a stroke, are where its stitches lie.
 
 use crate::geom::delaunay::triangles;
+use crate::geom::polyline::{self, Measured};
 use crate::geom::{Area, Point, Polygon};
 use crate::stitch::satin::Rails;
 use std::collections::HashMap;
@@ -20,12 +21,23 @@ use std::collections::HashMap;
 /// How far apart the outline's points are, mm: the finest stroke found
 /// is about this wide.
 const STEP: f64 = 0.35;
+/// Points of an outline nearer each other than this, mm, are one.
+const CLOSE: f64 = 0.02;
 /// The most points an outline is cut into: a bigger shape has them
 /// further apart.
 const MOST_POINTS: usize = 30_000;
 /// A stub is taken back into its stroke when all of it lies within this
 /// many radii of the half circle on the side it joins by.
 const STUB: f64 = 1.15;
+/// How long a blunt end's edge is, in widths of its stroke there, at
+/// the least and at the most: longer, and it's cut off at so much of a
+/// slant that it's a point.
+const BLUNT: (f64, f64) = (0.5, 2.0);
+/// How far back along a stroke's sides from its end a blunt end's
+/// corners are looked for, in widths of the stroke.
+const BLUNT_BACK: f64 = 1.2;
+/// How sharply the outline turns at a corner of a blunt end, radians.
+const BLUNT_TURN: f64 = 0.5;
 /// Two strokes that meet go on as one when their directions' dot
 /// product is under this (they're within about 50° of a straight line).
 const THROUGH: f64 = -0.64;
@@ -123,6 +135,14 @@ impl Shape {
         };
         for ring in polygon.rings() {
             let first = points.len() as u32;
+            // (Points all but on top of each other, as an area cut from
+            // others can have, say nothing of its shape and make
+            // triangles of no width.)
+            let mut ring = ring.clone();
+            crate::geom::polyline::dedupe(&mut ring, CLOSE);
+            if ring.len() > 3 && ring[0].distance(ring[ring.len() - 1]) < CLOSE {
+                ring.pop();
+            }
             for i in 0..ring.len() {
                 let (a, b) = (ring[i], ring[(i + 1) % ring.len()]);
                 let far = a.distance(b);
@@ -395,14 +415,8 @@ impl Shape {
         // the strokes it butts against.
         // (A stroke that goes round in a ring has neither: it's picked up
         // anywhere along it.)
-        let lead = if self.across(from).len() == 2 {
-            Vec::new()
-        } else {
-            self.end(from, a, b)
-        };
-        for &(pa, pb) in lead.iter().rev() {
-            stroke.face(pa, pb, true);
-        }
+        // (They're put on once it's been followed.)
+        let lead = (self.across(from).len() != 2).then(|| self.end(from, a, b));
         stroke.go(&[self.points[a as usize]], &[self.points[b as usize]]);
         stroke.face(self.points[a as usize], self.points[b as usize], true);
         let mut entry = start;
@@ -413,7 +427,7 @@ impl Shape {
             seen.insert(entry);
             steps += 1;
             if cur == NONE || self.gone[cur as usize] || steps > self.tris.len() + 1 {
-                break Vec::new();
+                break None;
             }
             let ways = self.across(cur);
             let exit = match ways.len() {
@@ -427,9 +441,9 @@ impl Shape {
                 3 => match self.through.get(&cur) {
                     Some(&(x, y)) if x == entry => y,
                     Some(&(x, y)) if y == entry => x,
-                    _ => break self.end(cur, a, b),
+                    _ => break Some(self.end(cur, a, b)),
                 },
-                _ => break self.end(cur, a, b),
+                _ => break Some(self.end(cur, a, b)),
             };
             // The side it leaves by shares one corner with the side it
             // came in by: the other corner moves on, along the outline.
@@ -444,7 +458,7 @@ impl Shape {
             stroke.face(self.points[a as usize], self.points[b as usize], false);
             if exit == start {
                 closed = true;
-                break Vec::new();
+                break None;
             }
             entry = exit;
             cur = self.over(exit, cur);
@@ -452,16 +466,20 @@ impl Shape {
         if let Some(last) = stroke.facing.last_mut() {
             last.keep = true;
         }
-        for &(pa, pb) in &tail {
-            stroke.go(&[pa], &[pb]);
-            stroke.face(pa, pb, true);
+        if !closed {
+            stroke.finish(tail);
+            stroke.reverse();
+            stroke.finish(lead);
+            stroke.reverse();
         }
         stroke.rails(closed)
     }
 
     /// What's past a stroke's last side across (`a` to `b`), in the
-    /// triangle `t` it ends in: pairs of facing points, outward.
-    fn end(&self, t: u32, a: u32, b: u32) -> Vec<(Point, Point)> {
+    /// triangle `t` it ends in: pairs of facing points, outward; and,
+    /// of a stroke that ends there, the outline round its end, from the
+    /// one to the other.
+    fn end(&self, t: u32, a: u32, b: u32) -> End {
         let (pa, pb) = (self.points[a as usize], self.points[b as usize]);
         let w = self.apex(t, key(a, b));
         let pw = self.points[w as usize];
@@ -473,7 +491,10 @@ impl Shape {
             } else {
                 MEET
             };
-            return vec![(pa.lerp(pw, share), pb.lerp(pw, share))];
+            return End {
+                cap: vec![(pa.lerp(pw, share), pb.lerp(pw, share))],
+                round: None,
+            };
         }
         // An end: stitches across it, parallel to its last side, out to
         // its tip (square, round or pointed as the outline is).
@@ -511,8 +532,82 @@ impl Shape {
             }
             d += CAP_STEP;
         }
-        cap
+        side_a.extend(side_b.iter().rev().skip(1));
+        End {
+            cap,
+            round: Some(side_a),
+        }
     }
+}
+
+/// What's past the last side across a stroke.
+struct End {
+    /// Places its sides face each other, outward.
+    cap: Vec<(Point, Point)>,
+    /// The outline round the end, from its first side's last point to
+    /// its second's. None, where it butts against other strokes.
+    round: Option<Vec<Point>>,
+}
+
+/// The end of a stroke that's cut off straight, as its two sides are
+/// then to end: each at its own corner of the cut, so the last stitch
+/// lies along the cut's edge. `a` and `b`: its sides as followed,
+/// toward the end; `round`: the outline round the end from the one to
+/// the other; `wide`: how wide the stroke is thereabouts.
+///
+/// However a stroke comes into such an end, it's seldom followed
+/// squarely into it: a stroke that bends on its way there is followed
+/// into one corner, its other side turning the other corner and running
+/// along the edge to meet it. So the corners are looked for on the
+/// outline, a little way back along both sides too: two it turns
+/// inward at, one after the other, with a straight edge between them
+/// that's about as long as the stroke is wide. None, of an end that's
+/// round or pointed.
+fn blunt(a: &[Point], b: &[Point], round: &[Point], wide: f64) -> Option<(Vec<Point>, Vec<Point>)> {
+    let (&end_a, &end_b) = (a.last()?, b.last()?);
+    // All the outline: up the first side, round, and back down the second.
+    let mut all: Vec<Point> = a.to_vec();
+    let from = all.len() - 1;
+    all.extend(
+        round
+            .iter()
+            .copied()
+            .filter(|p| p.distance(end_a) > 1e-9 && p.distance(end_b) > 1e-9),
+    );
+    let to = all.len();
+    all.extend(b.iter().rev());
+    if from == 0 || to >= all.len() {
+        return None;
+    }
+    let along = Measured::new(&all);
+    let near = (along.along(from) - wide * BLUNT_BACK)..=(along.along(to) + wide * BLUNT_BACK);
+    // Which way the outline turns toward the inside of the stroke.
+    let turn = |i: usize| (all[i] - all[i - 1]).cross(all[i + 1] - all[i]);
+    let inward = (all[from] - all[from - 1]).cross(end_b - end_a).signum();
+    let corners: Vec<usize> = (polyline::corners(&all, BLUNT_TURN).into_iter())
+        .filter(|&i| near.contains(&along.along(i)))
+        .collect();
+    let mut best: Option<(f64, usize, usize)> = None;
+    for pair in corners.windows(2) {
+        let (i, j) = (pair[0], pair[1]);
+        if turn(i).signum() != inward || turn(j).signum() != inward {
+            continue;
+        }
+        let edge = all[i].distance(all[j]);
+        if along.along(j) - along.along(i) > edge * 1.02 + 1e-3 {
+            continue;
+        }
+        // How wide the stroke is there: from each corner straight over
+        // to the other side.
+        let over =
+            |corner: Point, side: &[Point]| polyline::nearest(side, corner).map_or(f64::INFINITY, |n| n.distance);
+        let across = over(all[i], &all[j..]).min(over(all[j], &all[..=i]));
+        if edge >= wide * BLUNT.0 && edge <= across * BLUNT.1 && best.is_none_or(|(longest, ..)| edge > longest) {
+            best = Some((edge, i, j));
+        }
+    }
+    let (_, i, j) = best?;
+    Some((all[..=i].to_vec(), all[j..].iter().rev().copied().collect()))
 }
 
 /// A place where the two sides of a stroke face each other.
@@ -564,6 +659,57 @@ impl Stroke {
         });
     }
 
+    /// The stroke's end put on: cut off straight, where it is (see
+    /// [`blunt`]), or with the stitches across it that were found.
+    fn finish(&mut self, end: Option<End>) {
+        let Some(end) = end else { return };
+        // How wide it is coming into its end: as wide as its sides face
+        // each other at their furthest apart, back as far as twice that.
+        // (Followed into a corner, it's nothing wide at its very end.)
+        let mut wide: f64 = 0.0;
+        for f in self.facing.iter().rev() {
+            if (self.long_a - f.a).min(self.long_b - f.b) > wide * 2.0 + 1.0 {
+                break;
+            }
+            wide = wide.max(f.wide);
+        }
+        if let Some((a, b)) = end
+            .round
+            .as_deref()
+            .and_then(|round| blunt(&self.a, &self.b, round, wide))
+        {
+            (self.long_a, self.long_b) = (polyline::length(&a), polyline::length(&b));
+            (self.a, self.b) = (a, b);
+            let (long_a, long_b) = (self.long_a, self.long_b);
+            // (Within its width of the end, what was found facing each
+            // other faces into a corner: from further back to the cut,
+            // the stitches turn evenly.)
+            self.facing.retain(|f| f.a < long_a - wide && f.b < long_b - wide);
+            if let (Some(&pa), Some(&pb)) = (self.a.last(), self.b.last()) {
+                self.facing.push(Facing {
+                    a: long_a,
+                    b: long_b,
+                    wide: pa.distance(pb),
+                    keep: true,
+                });
+            }
+            return;
+        }
+        for (pa, pb) in end.cap {
+            self.face(pa, pb, true);
+        }
+    }
+
+    /// The stroke the other way round: from its end to its start.
+    fn reverse(&mut self) {
+        self.a.reverse();
+        self.b.reverse();
+        self.facing.reverse();
+        for f in &mut self.facing {
+            (f.a, f.b) = (self.long_a - f.a, self.long_b - f.b);
+        }
+    }
+
     fn rails(mut self, closed: bool) -> Option<(Rails, f64)> {
         if self.a.len() < 2 || self.b.len() < 2 || (self.long_a + self.long_b) / 2.0 < 0.5 {
             return None;
@@ -593,15 +739,13 @@ impl Stroke {
                 last = along;
             }
         }
-        Some((
-            Rails {
-                a: self.a,
-                b: self.b,
-                closed,
-                sync,
-            },
-            widest,
-        ))
+        let rails = Rails {
+            a: self.a,
+            b: self.b,
+            closed,
+            sync,
+        };
+        Some((rails, widest))
     }
 }
 
@@ -645,6 +789,39 @@ mod tests {
         // Places that face each other do so straight across.
         assert!(r.sync.len() > 10);
         assert!(r.sync.iter().all(|&(a, b)| (a - b).abs() < 0.4), "{:?}", r.sync);
+    }
+
+    #[test]
+    fn a_stroke_that_bends_into_a_blunt_end_still_ends_square() {
+        // Half a ring, 16 wide, cut off level at its feet; and a band 14
+        // wide that bows a little.
+        let arch = Path::from_svg("M -30 0 C -25 -50 25 -50 30 0 L 14 0 C 10 -28 -10 -28 -14 0 Z").unwrap();
+        let bow = Path::from_svg("M 0 20 C 26 5 56 5 76 20 L 76 34 C 56 20 26 20 0 34 Z").unwrap();
+        for (path, corners) in [
+            (arch, [pt(-30.0, 0.0), pt(-14.0, 0.0), pt(14.0, 0.0), pt(30.0, 0.0)]),
+            (bow, [pt(0.0, 20.0), pt(0.0, 34.0), pt(76.0, 20.0), pt(76.0, 34.0)]),
+        ] {
+            let area = Area::from_path(&path, FillRule::NonZero, 0.02);
+            let found = columns(&area);
+            assert_eq!(found.rails.len(), 1);
+            let r = &found.rails[0];
+            // Each side ends at a corner of the cut, and not both at one.
+            let ends = [r.a[0], r.b[0], r.a[r.a.len() - 1], r.b[r.b.len() - 1]];
+            for corner in corners {
+                assert!(
+                    ends.iter().any(|end| end.distance(corner) < 0.05),
+                    "{corner:?}: {ends:?}"
+                );
+            }
+            let (covered, spilt) = cover(&area, &found);
+            assert!(covered > 0.995 && spilt < 0.005, "{covered} {spilt}");
+            // And the places that face each other go on along both.
+            assert!(
+                r.sync
+                    .windows(2)
+                    .all(|pair| pair[1].0 >= pair[0].0 && pair[1].1 >= pair[0].1)
+            );
+        }
     }
 
     #[test]

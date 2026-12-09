@@ -5,11 +5,12 @@ use crate::geom::{Area, FLATTEN_TOLERANCE, Point, Rect, Segment, polyline};
 use crate::model::defaults::{
     APPLIQUE_WIDTH, AUTO_SATIN_WIDEST, BLANKET_SPACING, BLANKET_WIDTH, BORDER_LENGTH, CONTOUR_SPACING, CROSS_CELL,
     FILL_STAGGER, LETTERS_LENGTH, LETTERS_SHORTEST, LETTERS_TOUCH, LINES_TOUCH, MEANDER_SPACING, MIN_LENGTH,
-    MIN_SPACING, MOTIF_SIZE, RIPPLE_SPACING, SASHIKO_SIZE, SATIN_SPLIT, UNDERLAY_INSET, UNDERLAY_LENGTH,
+    MIN_SPACING, MOTIF_SIZE, RIPPLE_SPACING, SASHIKO_SIZE, SATIN_SPLIT, UNDERLAY_INSET, UNDERLAY_INSET_MOST,
+    UNDERLAY_LENGTH,
 };
 use crate::model::{
-    FabricPreset, FillStitch, FillUnderlay, Image, MotifLayout, Object, PhotoStitch, RunStitch, SatinColumn,
-    SatinStitch, Stitch,
+    Color, FabricPreset, FillPattern, FillStitch, FillUnderlay, Image, MotifLayout, Object, PhotoStitch, RunStitch,
+    SatinColumn, SatinCorners, SatinStitch, SatinUnderlay, Stitch,
 };
 use crate::stitch::applique::{AppliqueParams, applique};
 use crate::stitch::border::border;
@@ -17,7 +18,7 @@ use crate::stitch::fill::{FillParams, fill};
 use crate::stitch::motif::{MotifParams, motif};
 use crate::stitch::photo::{self, PhotoError};
 use crate::stitch::sashiko::{self, SashikoParams};
-use crate::stitch::satin::{Rails, SatinParams, satin, spacing_for_width, underlay_for_width};
+use crate::stitch::satin::{Rails, SPLIT_OVER, SatinParams, satin, spacing_for_width, underlay_for_width};
 use crate::stitch::tartan::{TartanParams, tartan};
 use crate::stitch::{Ends, Group, Piece, blanket, columns, contour, cross, meander, running, strokes};
 
@@ -61,7 +62,7 @@ pub fn sew(object: &Object, area: Option<&Area>, cloth: &FabricPreset, images: &
                     })
                     .collect();
                 // How tall the letters are on the cloth, if it's lettering.
-                let letters = object.lettering.as_ref().map(|l| l.size * l.placement.mean_scale());
+                let letters = object.letters().map(|l| l.size * l.placement.mean_scale());
                 // (A font's strokes stop short of each other by an
                 // amount that grows with the letters.)
                 let reach = letters.map_or(0.0, |size| size * LETTERS_TOUCH);
@@ -93,7 +94,7 @@ pub fn sew(object: &Object, area: Option<&Area>, cloth: &FabricPreset, images: &
                 ..Sewn::default()
             }
         }
-        Stitch::Satin(s) if s.column == SatinColumn::Auto => sew_auto_satin(&own_area(), s, cloth),
+        Stitch::Satin(s) if s.column == SatinColumn::Auto => sew_auto_satin(&own_area(), s, object.thread, cloth),
         Stitch::Satin(s) => sew_satin(object, s, cloth),
         Stitch::Fill(f) => sew_fill(&own_area(), f, cloth),
         Stitch::Contour(c) => {
@@ -268,6 +269,7 @@ pub fn sew(object: &Object, area: Option<&Area>, cloth: &FabricPreset, images: &
                 width,
                 spacing: a.spacing.unwrap_or(cloth.satin_spacing).max(MIN_SPACING),
                 pull: cloth.satin_pull,
+                underlay: a.underlay.unwrap_or(true),
             };
             Sewn {
                 groups: applique(&area, &params),
@@ -412,6 +414,12 @@ fn run_piece(points: &[Point], closed: bool, run: &RunStitch, cloth: &FabricPres
     Piece::top(sewn, if closed && plain { Ends::Ring } else { Ends::Reversible })
 }
 
+/// How far inside an edge underlay runs: as asked, within what may be,
+/// or `usual`.
+fn inset(asked: Option<f64>, usual: f64) -> f64 {
+    asked.map_or(usual, |inset| inset.clamp(0.0, UNDERLAY_INSET_MOST))
+}
+
 /// A satin's settings against the cloth and its own width.
 pub fn satin_params(s: &SatinStitch, width: f64, cloth: &FabricPreset) -> SatinParams {
     SatinParams {
@@ -423,7 +431,7 @@ pub fn satin_params(s: &SatinStitch, width: f64, cloth: &FabricPreset) -> SatinP
         underlay: s
             .underlay
             .unwrap_or_else(|| underlay_for_width(width, cloth.satin_underlay_from)),
-        underlay_inset: UNDERLAY_INSET,
+        underlay_inset: inset(s.underlay_inset, UNDERLAY_INSET),
         pull: s.pull.unwrap_or(cloth.satin_pull).max(0.0),
         split: s.split.unwrap_or(SATIN_SPLIT).max(0.0),
         short_stitches: s.short_stitches.unwrap_or(true),
@@ -432,7 +440,9 @@ pub fn satin_params(s: &SatinStitch, width: f64, cloth: &FabricPreset) -> SatinP
     }
 }
 
-/// The columns a satin object is sewn as.
+/// The columns a satin object is sewn as: one for each stretch between
+/// sharp corners, where its corners aren't left to turn (see
+/// [`crate::model::SatinCorners`]).
 pub fn satin_rails(object: &Object, s: &SatinStitch) -> Result<Vec<Rails>, String> {
     let flat = object.path.flatten(FLATTEN_TOLERANCE);
     match s.column {
@@ -442,7 +452,7 @@ pub fn satin_rails(object: &Object, s: &SatinStitch) -> Result<Vec<Rails>, Strin
             }
             Ok(flat
                 .iter()
-                .filter_map(|f| Rails::from_centerline(&f.points, f.closed, s.width))
+                .flat_map(|f| Rails::legs(&f.points, f.closed, s.width, s.corners))
                 .collect())
         }
         SatinColumn::Rails => {
@@ -452,15 +462,15 @@ pub fn satin_rails(object: &Object, s: &SatinStitch) -> Result<Vec<Rails>, Strin
             // (Any lines after the two sides are rungs across them.)
             let rungs: Vec<Vec<Point>> = flat[2..].iter().map(|f| f.points.clone()).collect();
             Rails::from_pair(&a.points, &b.points, a.closed && b.closed)
-                .map(|r| vec![r.with_rungs(&rungs)])
+                .map(|r| r.with_rungs(&rungs).cornered(s.corners))
                 .ok_or_else(|| "A satin between rails needs two lines: its two sides.".into())
         }
-        SatinColumn::Auto => auto_rails(&object.area()),
+        SatinColumn::Auto => auto_rails(&object.area(), s.corners),
     }
 }
 
 /// The columns found in a shape, when it's one that satin suits.
-fn auto_rails(area: &Area) -> Result<Vec<Rails>, String> {
+fn auto_rails(area: &Area, corners: SatinCorners) -> Result<Vec<Rails>, String> {
     let found = columns::columns(area);
     if found.rails.is_empty() {
         Err("No satin columns were found in this shape".into())
@@ -470,7 +480,7 @@ fn auto_rails(area: &Area) -> Result<Vec<Rails>, String> {
             found.widest
         ))
     } else {
-        Ok(found.rails)
+        Ok(found.rails.iter().flat_map(|r| r.cornered(corners)).collect())
     }
 }
 
@@ -496,10 +506,10 @@ fn satin_pieces(rails: &[Rails], s: &SatinStitch, cloth: &FabricPreset) -> Vec<P
 
 /// A shape's strokes as satin columns; a shape that has none, or is too
 /// wide for them, as a fill (and a note says so).
-fn sew_auto_satin(area: &Area, s: &SatinStitch, cloth: &FabricPreset) -> Sewn {
-    match auto_rails(area) {
+fn sew_auto_satin(area: &Area, s: &SatinStitch, own: Color, cloth: &FabricPreset) -> Sewn {
+    match auto_rails(area, s.corners) {
         Ok(rails) => Sewn {
-            groups: vec![Group::of(satin_pieces(&rails, s, cloth))],
+            groups: satin_groups(&rails, s, own, cloth),
             ground: Some(area.clone()),
             notes: Vec::new(),
         },
@@ -512,30 +522,69 @@ fn sew_auto_satin(area: &Area, s: &SatinStitch, cloth: &FabricPreset) -> Sewn {
 }
 
 fn sew_satin(object: &Object, s: &SatinStitch, cloth: &FabricPreset) -> Sewn {
-    let rails = match satin_rails(object, s) {
-        Ok(rails) => rails,
-        Err(note) => {
-            return Sewn {
-                notes: vec![note],
-                ..Sewn::default()
-            };
-        }
-    };
-    let pieces = satin_pieces(&rails, s, cloth);
-    Sewn {
-        groups: vec![Group::of(pieces)],
-        ..Sewn::default()
+    match satin_rails(object, s) {
+        Ok(rails) => Sewn {
+            groups: satin_groups(&rails, s, object.thread, cloth),
+            ..Sewn::default()
+        },
+        Err(note) => Sewn {
+            notes: vec![note],
+            ..Sewn::default()
+        },
     }
 }
 
+/// Columns sewn: in the object's `own` thread, or, of a satin in
+/// several threads, a strip of every column in each.
+fn satin_groups(rails: &[Rails], s: &SatinStitch, own: Color, cloth: &FabricPreset) -> Vec<Group> {
+    let threads = s.threads(own);
+    if threads.len() == 1 {
+        return vec![Group::of(satin_pieces(rails, s, cloth))];
+    }
+    let share = 1.0 / threads.len() as f64;
+    (threads.iter().enumerate())
+        .map(|(k, &thread)| {
+            let strips: Vec<Rails> = (rails.iter())
+                .filter_map(|r| r.strip(k as f64 * share, (k + 1) as f64 * share))
+                .collect();
+            Group {
+                thread: (k > 0).then_some(thread),
+                ..Group::of(satin_pieces(&strips, s, cloth))
+            }
+        })
+        .collect()
+}
+
 fn sew_fill(area: &Area, f: &FillStitch, cloth: &FabricPreset) -> Sewn {
+    let mut notes = Vec::new();
+    if f.turning {
+        match sew_turning(area, f, cloth) {
+            Some(sewn) => return sewn,
+            None => notes.push(
+                "This shape has no one way through it for a fill's rows to turn with: it's filled in straight rows."
+                    .to_string(),
+            ),
+        }
+    }
+    let (spacing, length) = (
+        f.spacing.unwrap_or(cloth.fill_spacing).max(MIN_SPACING),
+        f.length.unwrap_or(cloth.fill_length).max(MIN_LENGTH),
+    );
+    // After how many rows the needle points line up again, left to the
+    // engine: a figure is about as tall as two stitches are long.
+    let usual_stagger = match f.pattern {
+        FillPattern::Plain => FILL_STAGGER,
+        FillPattern::Brick => 2,
+        _ => ((2.0 * length / spacing).round() as u32).clamp(4, 96),
+    };
     let params = FillParams {
         angle: f.angle.to_radians(),
-        spacing: f.spacing.unwrap_or(cloth.fill_spacing).max(MIN_SPACING),
-        length: f.length.unwrap_or(cloth.fill_length).max(MIN_LENGTH),
+        spacing,
+        length,
         pull: f.pull.unwrap_or(cloth.fill_pull).max(0.0),
         inset: 0.0,
-        stagger: f.stagger.unwrap_or(FILL_STAGGER).max(1),
+        stagger: f.stagger.map_or(usual_stagger, |rows| rows.max(1)),
+        pattern: f.pattern,
         fade: (f.fade / 100.0).clamp(-1.0, 1.0),
         guide: f
             .guide
@@ -559,7 +608,7 @@ fn sew_fill(area: &Area, f: &FillStitch, cloth: &FabricPreset) -> Sewn {
     });
     let mut groups = Vec::new();
     if underlay.edge {
-        let rings = area.offset(-EDGE_WALK_INSET);
+        let rings = area.offset(-inset(f.underlay_inset, EDGE_WALK_INSET));
         let pieces: Vec<Piece> = rings
             .rings()
             .map(|r| Piece::underlay(running::run(&polyline::closed(r), EDGE_WALK_LENGTH), Ends::Ring))
@@ -575,8 +624,9 @@ fn sew_fill(area: &Area, f: &FillStitch, cloth: &FabricPreset) -> Sewn {
             spacing: cloth.fill_underlay_spacing,
             length: UNDERLAY_LENGTH.max(params.length),
             pull: 0.0,
-            inset: UNDERLAY_INSET,
+            inset: inset(f.underlay_inset, UNDERLAY_INSET),
             stagger: 2,
+            pattern: FillPattern::Plain,
             fade: 0.0,
             guide: None,
         };
@@ -598,6 +648,73 @@ fn sew_fill(area: &Area, f: &FillStitch, cloth: &FabricPreset) -> Sewn {
         groups,
         // (Where a fill has faded there's nothing to hide thread under.)
         ground: (params.fade == 0.0).then(|| area.clone()),
-        notes: Vec::new(),
+        notes,
     }
+}
+
+/// A fill whose rows turn with the shape: each way through it a column
+/// sewn across, in stitches of the fill's length. None, of a shape with
+/// no way through it.
+fn sew_turning(area: &Area, f: &FillStitch, cloth: &FabricPreset) -> Option<Sewn> {
+    let rails = columns::columns(area).rails;
+    if rails.is_empty() {
+        return None;
+    }
+    let length = f.length.unwrap_or(cloth.fill_length).max(MIN_LENGTH);
+    let underlay = f.underlay.unwrap_or(FillUnderlay {
+        edge: cloth.fill_edge_walk,
+        rows: true,
+    });
+    let params = SatinParams {
+        spacing: f.spacing.unwrap_or(cloth.fill_spacing).max(MIN_SPACING),
+        underlay: SatinUnderlay {
+            center: false,
+            edge: underlay.edge,
+            zigzag: underlay.rows,
+        },
+        underlay_inset: inset(f.underlay_inset, UNDERLAY_INSET),
+        pull: f.pull.unwrap_or(cloth.fill_pull).max(0.0),
+        // (So that no part of a stitch is longer than the fill's.)
+        split: length / SPLIT_OVER,
+        // (Rows that fan round a bend are all sewn to its inside: there
+        // are stitches enough in each to keep them from piling up.)
+        short_stitches: true,
+        ..SatinParams::default()
+    };
+    // The underlay's stitches across a wide column, no longer than the
+    // top's.
+    let under = UNDERLAY_LENGTH.max(length);
+    let sewn = |r: &Rails, from_end: bool| -> (Vec<Point>, usize) {
+        let made = satin(r, &params, from_end);
+        let mut points: Vec<Point> = Vec::with_capacity(made.points.len());
+        for (i, &to) in made.points.iter().enumerate() {
+            match points.last().copied() {
+                // (And from the last of the underlay over to where the
+                // top begins.)
+                Some(from) if i <= made.underlay && made.underlay > 0 => {
+                    let parts = (from.distance(to) / under - 1e-9).ceil().max(1.0) as usize;
+                    points.extend((1..=parts).map(|j| from.lerp(to, j as f64 / parts as f64)));
+                }
+                _ => points.push(to),
+            }
+        }
+        let added = points.len() - made.points.len();
+        (points, made.underlay + added)
+    };
+    let pieces: Vec<Piece> = (rails.iter())
+        .map(|r| {
+            let (points, underlay) = sewn(r, false);
+            let ends = if r.closed {
+                Ends::Fixed
+            } else {
+                Ends::Flipped(sewn(r, true).0)
+            };
+            Piece { points, underlay, ends }
+        })
+        .collect();
+    Some(Sewn {
+        groups: vec![Group::of(pieces)],
+        ground: Some(area.clone()),
+        notes: Vec::new(),
+    })
 }

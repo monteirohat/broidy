@@ -20,8 +20,10 @@ pub use sew::{Sewn, satin_params, satin_rails, sew};
 pub use travel::{Ground, MAX_TRAVEL, TRAVEL_LENGTH};
 
 use crate::geom::{Area, Point, Rect, polyline};
-use crate::model::{Carry, Color, Design, Object, ObjectId, Settings, Stitch};
-use crate::stitch::{Ends, Layer, Piece};
+use crate::model::{
+    Carry, Color, Design, Link, NoStitchEdit, Object, ObjectId, Settings, Spool, Stitch, StitchRun, Stitches,
+};
+use crate::stitch::{Ends, Layer, Piece, running};
 use std::collections::HashMap;
 
 /// A stretch of a run that belongs to one object and one layer of it.
@@ -65,6 +67,9 @@ impl Run {
 #[derive(Clone, Debug, PartialEq)]
 pub struct ColorBlock {
     pub color: Color,
+    /// Which spool that is, where the design says (see
+    /// [`crate::model::Spool`]).
+    pub spool: Option<Spool>,
     /// The machine pauses before this block without the thread having
     /// changed (an appliqué's steps): `color` is the block before's.
     pub stop_before: bool,
@@ -100,6 +105,15 @@ pub const HOP: f64 = 1.0;
 /// How long the stitches of a run sewn from one object to the next are,
 /// mm (see [`Carry::Run`]).
 pub const RUN_TO_NEXT: f64 = 2.5;
+/// The cloth thread in the open is taken to lie on, where the design
+/// doesn't say what color its cloth is.
+const CLOTH: Color = Color::rgb(244, 241, 234);
+/// How far apart a gap is looked at for what the thread would lie on.
+const BLEND_LOOK: f64 = 0.5;
+/// How unlike two colors are (ΔE 2000) when one can't be told from the
+/// other at a glance, and when one shows on the other in full.
+const BLEND_SAME: f64 = 3.0;
+const BLEND_OTHER: f64 = 40.0;
 /// What's left of a fill after it's cut back is dropped when it's
 /// smaller than this, mm²: too small to hold a stitch.
 const SPECK: f64 = 1.5;
@@ -110,7 +124,20 @@ pub fn plan(design: &Design) -> StitchPlan {
     let objects: Vec<&Object> = design.sewn().collect();
     let areas = uncovered(&objects, &design.settings);
     let mut builder = Builder::new(&design.settings);
+    builder.cloth = design.view.cloth.unwrap_or(CLOTH);
     for (object, area) in objects.iter().zip(&areas) {
+        // Stitches set by hand are sewn as they are; stale ones are
+        // left aside, and it's said.
+        if let Some(stitches) = object.own_stitches() {
+            builder.as_set(object, stitches);
+            continue;
+        }
+        if object.stitches.is_some() {
+            builder.note(
+                object.id,
+                "It's been changed since its stitches were set by hand: it's sewn as it's set now, without them.",
+            );
+        }
         if area.as_ref().is_some_and(Area::is_empty) {
             builder.note(object.id, "Covered by what's sewn over it: nothing of it is sewn.");
             builder.after(object);
@@ -129,6 +156,38 @@ pub fn plan(design: &Design) -> StitchPlan {
     }
 }
 
+/// An object's stitches, to be set by hand: the ones it has already,
+/// or as the engine makes them of it in its design now (its lengths of
+/// thread, and what each stretch of them is for). They're then given
+/// back, changed, with [`Design::set_stitches`].
+pub fn stitches_of(design: &Design, id: ObjectId) -> Result<Vec<StitchRun>, NoStitchEdit> {
+    design.stitches_editable(id)?;
+    if let Some(own) = design.object(id).and_then(Object::own_stitches) {
+        return Ok(own.runs.clone());
+    }
+    let mut runs: Vec<StitchRun> = Vec::new();
+    for run in plan(design).blocks.iter().flat_map(|block| &block.runs) {
+        // Each stretch of the run that's the object's, unbroken.
+        let mut open: Option<StitchRun> = None;
+        for (k, span) in run.spans.iter().enumerate() {
+            let until = run.spans.get(k + 1).map_or(run.points.len(), |next| next.start);
+            if span.object != id {
+                runs.extend(open.take());
+                continue;
+            }
+            let sewn = open.get_or_insert_with(StitchRun::default);
+            sewn.layers.push((sewn.points.len(), span.layer));
+            sewn.points.extend_from_slice(&run.points[span.start..until]);
+        }
+        runs.extend(open);
+    }
+    runs.retain(|run| run.points.len() >= 2);
+    if runs.is_empty() {
+        return Err(NoStitchEdit::NothingSewn);
+    }
+    Ok(runs)
+}
+
 /// For each object, the area it's left to cover once what's sewn over
 /// it is taken away. None: as drawn.
 fn uncovered(objects: &[&Object], settings: &Settings) -> Vec<Option<Area>> {
@@ -139,6 +198,7 @@ fn uncovered(objects: &[&Object], settings: &Settings) -> Vec<Option<Area>> {
     // Only a fill hides what's under it for certain, and only a fill is
     // worth cutting back: lines and columns are sewn whole.
     let is_fill = |o: &Object| matches!(o.stitch, Stitch::Fill(_));
+    let kept: Vec<bool> = objects.iter().map(|o| o.keep).collect();
     let own: Vec<Option<(Area, Rect)>> = objects
         .iter()
         .map(|o| {
@@ -151,6 +211,9 @@ fn uncovered(objects: &[&Object], settings: &Settings) -> Vec<Option<Area>> {
         .collect();
     for i in 0..objects.len() {
         let Some((area, bounds)) = &own[i] else { continue };
+        if kept[i] {
+            continue;
+        }
         let mut cover = Area::empty();
         for later in own[i + 1..].iter().flatten() {
             if later.1.intersects(bounds) {
@@ -173,6 +236,13 @@ fn uncovered(objects: &[&Object], settings: &Settings) -> Vec<Option<Area>> {
 struct Builder {
     min_stitch: f64,
     connect: f64,
+    blend: f64,
+    /// The cloth's color, for what thread in the open lies on.
+    cloth: Color,
+    /// What's been sewn that covers cloth, and in what thread: what
+    /// thread sewn across it lies on. (Kept only where gaps are
+    /// blended.)
+    sewn: Vec<(Rect, Area, Color)>,
     blocks: Vec<ColorBlock>,
     notes: Vec<Note>,
     /// Where the needle is.
@@ -190,6 +260,9 @@ impl Builder {
         Builder {
             min_stitch: settings.min_stitch.max(0.0),
             connect: settings.connect.max(0.0),
+            blend: settings.blend.max(0.0),
+            cloth: CLOTH,
+            sewn: Vec::new(),
             blocks: Vec::new(),
             notes: Vec::new(),
             cursor: None,
@@ -207,10 +280,25 @@ impl Builder {
     }
 
     fn object(&mut self, object: &Object, sewn: Sewn) {
+        self.cut_next |= object.trim_before;
         // Worked out only if a piece turns out to need it.
         let mut ground: Option<Option<Ground>> = None;
         let mut sewn_any = false;
         let sewable = |p: &Piece| p.points.len() >= 2;
+        // Where a lettering says what the thread does between two of
+        // its letters: the line between them, and what.
+        let gates: Vec<(Point, Point, Link)> = (object.letters().into_iter())
+            .flat_map(|lettering| {
+                (lettering.links.iter()).filter_map(|link| {
+                    let (foot, head) = link.gate?;
+                    Some((
+                        lettering.placement.apply(foot),
+                        lettering.placement.apply(head),
+                        link.how,
+                    ))
+                })
+            })
+            .collect();
         let last_group = sewn.groups.iter().rposition(|g| g.pieces.iter().any(sewable));
         for (g, group) in sewn.groups.into_iter().enumerate() {
             if group.stop_before && sewn_any {
@@ -255,9 +343,56 @@ impl Builder {
                         .and_then(|g| g.route(from, points[0])),
                     _ => None,
                 };
+                // From one letter to another the thread does as the
+                // lettering says, where it says: the most that's asked
+                // of the letters it passes.
+                let between = (self.cursor.filter(|_| sewn_any).into_iter())
+                    .flat_map(|from| {
+                        let to = points[0];
+                        (gates.iter())
+                            .filter(move |(foot, head, _)| {
+                                crate::geom::segment_intersection(from, to, *foot, *head).is_some()
+                            })
+                            .map(|(.., how)| *how)
+                    })
+                    .min_by_key(|how| match how {
+                        Link::Trim => 0,
+                        Link::Jump => 1,
+                        Link::Run => 2,
+                    });
+                let way = match between {
+                    Some(Link::Trim) => {
+                        self.cut_next = true;
+                        None
+                    }
+                    Some(Link::Jump) => {
+                        self.carry_next = Some(Carry::Jump);
+                        None
+                    }
+                    Some(Link::Run) => {
+                        self.carry_next = Some(Carry::Run);
+                        None
+                    }
+                    None => way,
+                };
                 self.piece(object, thread, &points, underlay, way);
                 sewn_any = true;
             }
+        }
+        self.after(object);
+    }
+
+    /// An object sewn with the stitches set for it by hand: every run
+    /// as it is, the thread cut between one and the next.
+    fn as_set(&mut self, object: &Object, stitches: &Stitches) {
+        self.cut_next |= object.trim_before;
+        for (k, run) in stitches.runs.iter().enumerate() {
+            let sewn: Vec<(Point, Layer)> = run.sewn().collect();
+            if sewn.len() < 2 {
+                continue;
+            }
+            self.cut_next |= k > 0;
+            self.sew_on(object, object.thread, &sewn, None, 0.0);
         }
         self.after(object);
     }
@@ -266,7 +401,31 @@ impl Builder {
     fn after(&mut self, object: &Object) {
         self.cut_next |= object.trim_after;
         self.stop_next |= object.stop_after;
-        self.carry_next = object.carry_after;
+        self.carry_next = object.carry_after.clone();
+        if self.blend > 0.0
+            && let Some(area) = object.covered()
+        {
+            self.sewn.push((area.bounds(), area, object.thread));
+        }
+    }
+
+    /// How far `thread` may be sewn across the gap from `from` to `to`
+    /// for the way it blends into what it would lie on: the whole of
+    /// the design's `blend` where it can't be told from it, and less
+    /// the more it stands out, down to `connect`.
+    fn blends(&self, thread: Color, from: Point, to: Point) -> f64 {
+        let looks = (from.distance(to) / BLEND_LOOK).ceil().max(1.0) as usize;
+        // The most the thread stands out anywhere on the way.
+        let mut seen: f64 = 0.0;
+        for k in 0..=looks {
+            let at = from.lerp(to, k as f64 / looks as f64);
+            let under = (self.sewn.iter().rev())
+                .find(|(bounds, area, _)| bounds.contains(at) && area.contains(at))
+                .map_or(self.cloth, |(_, _, color)| *color);
+            seen = seen.max(crate::threads::difference(thread, under));
+        }
+        let shows = ((seen - BLEND_SAME) / (BLEND_OTHER - BLEND_SAME)).clamp(0.0, 1.0);
+        self.connect + (self.blend - self.connect).max(0.0) * (1.0 - shows)
     }
 
     /// Whether the next piece, in `thread`, has to start a new run or
@@ -281,7 +440,19 @@ impl Builder {
         let mut top = points[underlay..].to_vec();
         polyline::dedupe(&mut under, self.min_stitch);
         polyline::dedupe(&mut top, self.min_stitch);
-        let start = points[0];
+        let sewn: Vec<(Point, Layer)> = (under.into_iter().map(|p| (p, Layer::Underlay)))
+            .chain(top.into_iter().map(|p| (p, Layer::Top)))
+            .collect();
+        self.sew_on(object, thread, &sewn, way, self.min_stitch);
+    }
+
+    /// Needle points sewn on to what's sewn already: in a new block, a
+    /// new run, or straight on (by `way`, where there's one out of
+    /// sight), as the thread, the gap and what was asked for say.
+    /// `least`: the shortest stitch sewn; a point nearer the last is
+    /// left out.
+    fn sew_on(&mut self, object: &Object, thread: Color, sewn: &[(Point, Layer)], way: Option<Vec<Point>>, least: f64) {
+        let start = sewn[0].0;
         // The stitches of a run sewn here from the object before.
         let mut link: Vec<Point> = Vec::new();
         let new_block = self.stop_next || self.blocks.last().is_none_or(|b| b.color != thread);
@@ -289,6 +460,8 @@ impl Builder {
             let stop_before = self.stop_next && self.blocks.last().is_some_and(|b| b.color == thread);
             self.blocks.push(ColorBlock {
                 color: thread,
+                // (A tartan's other stripes aren't the object's thread.)
+                spool: object.spool.clone().filter(|_| thread == object.thread),
                 stop_before,
                 runs: vec![Run::default()],
             });
@@ -297,12 +470,29 @@ impl Builder {
             let joined = !self.cut_next && (gap <= HOP.max(self.connect) || way.is_some());
             // Too far to sew straight on: as the object before asked,
             // unless it asked for a cut as well.
-            let carry = if self.cut_next { None } else { self.carry_next };
+            let carry = if self.cut_next { None } else { self.carry_next.take() };
+            // A way of running stitches through `through`, from where
+            // the needle is to where the piece starts.
+            let run_through = |from: Point, through: &[Point], length: f64| -> Vec<Point> {
+                let mut line = vec![from];
+                line.extend(through.iter().copied().filter(|p| p.is_finite()));
+                line.push(start);
+                let sewn = running::run(&line, length);
+                sewn[1..sewn.len().saturating_sub(1).max(1)].to_vec()
+            };
             match (joined, carry, self.cursor) {
                 (true, ..) => {}
-                (false, Some(Carry::Run), Some(from)) => {
-                    let steps = (gap / RUN_TO_NEXT).round().max(1.0) as usize;
-                    link = (1..steps).map(|k| from.lerp(start, k as f64 / steps as f64)).collect();
+                (false, Some(Carry::Run), Some(from)) => link = run_through(from, &[], RUN_TO_NEXT),
+                (false, Some(Carry::Along(way)), Some(from)) => link = run_through(from, &way, RUN_TO_NEXT),
+                // Nothing asked: sewn across where the thread blends
+                // into what's there, and cut where it would show.
+                (false, None, Some(from))
+                    if !self.cut_next
+                        && self.blend > 0.0
+                        && gap <= self.blend
+                        && gap <= self.blends(thread, from, start) =>
+                {
+                    link = run_through(from, &[], RUN_TO_NEXT);
                 }
                 (false, carry, _) => self.blocks.last_mut().unwrap().runs.push(Run {
                     carried: carry == Some(Carry::Jump),
@@ -314,7 +504,7 @@ impl Builder {
         self.stop_next = false;
         self.carry_next = None;
         let run = self.blocks.last_mut().unwrap().runs.last_mut().unwrap();
-        let min = self.min_stitch;
+        let min = least;
         let push = |run: &mut Run, p: Point, layer: Layer| {
             if run.points.last().is_some_and(|l| l.distance(p) < min.max(1e-9)) {
                 return;
@@ -337,11 +527,8 @@ impl Builder {
                 push(run, p, Layer::Travel);
             }
         }
-        for p in under {
-            push(run, p, Layer::Underlay);
-        }
-        for p in top {
-            push(run, p, Layer::Top);
+        for &(p, layer) in sewn {
+            push(run, p, layer);
         }
         self.cursor = run.points.last().copied().or(self.cursor);
     }
@@ -627,6 +814,73 @@ mod tests {
     }
 
     #[test]
+    fn underlay_runs_as_far_inside_as_its_asked_to() {
+        // How near the outline of a 30 by 20 fill its underlay comes,
+        // and of a 6 mm satin along a level line, its.
+        let nearest = |stitch: Stitch, path: Path, edge: &dyn Fn(Point) -> f64| {
+            let mut d = Design::new("t");
+            d.add(Object::new(path, stitch, RED));
+            let plan = plan(&d);
+            let under: Vec<f64> = plan
+                .steps()
+                .filter(|s| s.layer == Layer::Underlay)
+                .map(|s| edge(s.point))
+                .collect();
+            assert!(under.len() > 10);
+            under.into_iter().fold(f64::MAX, f64::min)
+        };
+        let filled = |inset: Option<f64>| {
+            let fill = FillStitch {
+                underlay: Some(FillUnderlay { edge: true, rows: true }),
+                underlay_inset: inset,
+                ..FillStitch::default()
+            };
+            let edge = |p: Point| p.x.min(p.y).min(30.0 - p.x).min(20.0 - p.y);
+            nearest(Stitch::Fill(fill), rect(0.0, 0.0, 30.0, 20.0), &edge)
+        };
+        assert!((filled(None) - 0.4).abs() < 0.05, "{}", filled(None));
+        assert!((filled(Some(2.0)) - 2.0).abs() < 0.05, "{}", filled(Some(2.0)));
+        assert!(filled(Some(0.0)).abs() < 0.05);
+        // (No further than may be asked.)
+        assert!((filled(Some(9.0)) - 3.0).abs() < 0.05);
+        let column = |inset: Option<f64>| {
+            let satin = SatinStitch {
+                underlay: Some(crate::model::SatinUnderlay {
+                    center: false,
+                    edge: true,
+                    zigzag: true,
+                }),
+                underlay_inset: inset,
+                ..SatinStitch::of_width(6.0)
+            };
+            let edge = |p: Point| 3.0 - p.y.abs();
+            nearest(Stitch::Satin(satin), Path::line(pt(0.0, 0.0), pt(40.0, 0.0)), &edge)
+        };
+        assert!((column(None) - 0.4).abs() < 0.05, "{}", column(None));
+        assert!((column(Some(1.0)) - 1.0).abs() < 0.05, "{}", column(Some(1.0)));
+    }
+
+    #[test]
+    fn a_threads_spool_goes_into_the_plan_with_it() {
+        let spool = Spool {
+            chart: "Isacord Polyester".into(),
+            number: "1902".into(),
+            name: String::new(),
+        };
+        let mut d = Design::new("t");
+        let mut named = Object::new(Path::line(pt(0.0, 0.0), pt(10.0, 0.0)), run(), RED);
+        named.spool = Some(spool.clone());
+        d.add(named);
+        d.add(Object::new(Path::line(pt(0.0, 5.0), pt(10.0, 5.0)), run(), BLUE));
+        let plan = plan(&d);
+        assert_eq!(plan.blocks.len(), 2);
+        assert_eq!(
+            (plan.blocks[0].spool.as_ref(), plan.blocks[1].spool.as_ref()),
+            (Some(&spool), None)
+        );
+    }
+
+    #[test]
     fn a_thread_is_a_block_and_a_far_object_a_new_run() {
         let mut d = Design::new("t");
         d.add(Object::new(Path::line(pt(0.0, 0.0), pt(10.0, 0.0)), run(), RED));
@@ -743,6 +997,88 @@ mod tests {
     }
 
     #[test]
+    fn the_thread_is_cut_before_an_object_or_sewn_to_it_by_a_way_drawn() {
+        let line = |x: f64| Object::new(Path::line(pt(x, 0.0), pt(x + 10.0, 0.0)), run(), RED);
+        let mut d = Design::new("t");
+        let ids = [d.add(line(0.0)), d.add(line(10.5))];
+        // Half a millimetre on: sewn straight on, unless a cut is asked.
+        assert_eq!(plan(&d).blocks[0].runs.len(), 1);
+        d.object_mut(ids[1]).unwrap().trim_before = true;
+        assert_eq!((plan(&d).blocks[0].runs.len(), plan(&d).stats().trims), (2, 1));
+        // 20 mm on, by a way that goes round by a point 10 mm down.
+        let mut d = Design::new("t");
+        let ids = [d.add(line(0.0)), d.add(line(30.0))];
+        d.object_mut(ids[0]).unwrap().carry_after = Some(Carry::Along(vec![pt(20.0, 10.0)]));
+        let p = plan(&d);
+        let runs = &p.blocks[0].runs;
+        assert_eq!((runs.len(), p.stats().trims), (1, 0));
+        let way: Vec<Point> = (0..runs[0].points.len())
+            .filter(|&i| runs[0].span_at(i).is_some_and(|s| s.layer == Layer::Travel))
+            .map(|i| runs[0].points[i])
+            .collect();
+        assert!(way.contains(&pt(20.0, 10.0)) && way.len() >= 10, "{way:?}");
+        let on = |p: Point, a: Point, b: Point| crate::geom::distance_to_segment(p, a, b).0 < 1e-9;
+        let corner = pt(20.0, 10.0);
+        assert!(
+            way.iter()
+                .all(|&p| on(p, pt(10.0, 0.0), corner) || on(p, corner, pt(30.0, 0.0)))
+        );
+        assert!(longest(&p) <= RUN_TO_NEXT + 1e-9);
+        // The way moves with the object it leaves.
+        d.object_mut(ids[0])
+            .unwrap()
+            .transform(crate::geom::Transform::translate(pt(0.0, 5.0)));
+        assert_eq!(d.objects[0].carry_after, Some(Carry::Along(vec![pt(20.0, 15.0)])));
+    }
+
+    #[test]
+    fn whats_kept_is_sewn_whole_under_the_fill_over_it() {
+        let mut d = Design::new("t");
+        let under = d.add(Object::new(rect(0.0, 0.0, 30.0, 30.0), fill(), RED));
+        d.add(Object::new(rect(10.0, 10.0, 30.0, 30.0), fill(), BLUE));
+        let cut_back = plan(&d).object_stitches()[&under];
+        d.object_mut(under).unwrap().keep = true;
+        let whole = plan(&d).object_stitches()[&under];
+        assert!(whole as f64 > cut_back as f64 * 1.3, "{cut_back} then {whole}");
+        d.settings.remove_overlaps = false;
+        assert_eq!(plan(&d).object_stitches()[&under], whole);
+    }
+
+    #[test]
+    fn a_gap_is_sewn_across_where_the_thread_blends_into_whats_under_it() {
+        // Two lines 10 mm apart on a red fill, in a thread of their own.
+        let on_red = |thread: Color, blend: f64| {
+            let line = |x: f64| Object::new(Path::line(pt(x, 10.0), pt(x + 10.0, 10.0)), run(), thread);
+            let mut d = Design::new("t");
+            d.settings.blend = blend;
+            d.add(Object::new(rect(0.0, 0.0, 60.0, 20.0), fill(), RED));
+            let ids = [d.add(line(10.0)), d.add(line(30.0))];
+            let p = plan(&d);
+            let sewn: usize = ids.iter().map(|id| p.object_stitches()[id]).sum();
+            (p.stats().trims, sewn)
+        };
+        let nearly_red = Color::rgb(205, 36, 34);
+        let (cut, plain) = on_red(nearly_red, 0.0);
+        let (blended, more) = on_red(nearly_red, 15.0);
+        assert_eq!((cut - blended, more - plain), (1, 3));
+        // Too far for what was asked, it's cut as before.
+        assert_eq!(on_red(nearly_red, 8.0), (cut, plain));
+        // Blue shows on red: cut, however far blending may go.
+        assert_eq!(on_red(BLUE, 15.0), on_red(BLUE, 0.0));
+        // And on bare cloth, a thread the cloth's own color is sewn across.
+        let on_cloth = |cloth: Color| {
+            let line = |x: f64| Object::new(Path::line(pt(x, 10.0), pt(x + 10.0, 10.0)), run(), RED);
+            let mut d = Design::new("t");
+            d.settings.blend = 15.0;
+            d.view.cloth = Some(cloth);
+            d.add(line(10.0));
+            d.add(line(30.0));
+            plan(&d).stats().trims
+        };
+        assert_eq!((on_cloth(RED), on_cloth(Color::rgb(250, 250, 250))), (0, 1));
+    }
+
+    #[test]
     fn the_thread_is_carried_or_sewn_on_to_the_next_object_when_its_asked() {
         use crate::formats::{Op, Stream};
         use crate::model::Lock;
@@ -845,6 +1181,50 @@ mod tests {
     }
 
     #[test]
+    fn the_thread_does_as_its_asked_between_two_letters() {
+        use crate::model::{Lettering, Link};
+        let fonts = crate::text::testing::fonts();
+        // An I and an L, a few millimetres apart, in running stitch
+        // round their outlines; then with a word said of the way from
+        // the one to the other.
+        let sewn = |how: Option<Link>, connect: f64| {
+            let mut words = Lettering::new("IL", "Graduate", 20.0);
+            words.link(0, how);
+            let mut letters = crate::text::object(words, &fonts, RED).unwrap();
+            letters.stitch = run();
+            let mut d = Design::new("t");
+            d.settings.connect = connect;
+            d.add(letters);
+            plan(&d)
+        };
+        let boxes = crate::text::letters(&Lettering::new("IL", "Graduate", 20.0), &fonts).unwrap();
+        let gap = boxes[1].corners[0].x - boxes[0].corners[1].x;
+        assert!(gap > HOP && gap < 6.0, "{gap}");
+        // Left to the planner: cut, as it's further than a hop.
+        let usual = sewn(None, 0.0);
+        assert_eq!((usual.blocks[0].runs.len(), usual.blocks[0].cuts()), (2, 1));
+        // Run: sewn across, in one length of thread.
+        let run_over = sewn(Some(Link::Run), 0.0);
+        assert_eq!(run_over.blocks[0].runs.len(), 1);
+        assert!(
+            run_over.blocks[0].runs[0]
+                .spans
+                .iter()
+                .any(|s| s.layer == Layer::Travel)
+        );
+        assert!(run_over.stitch_count() > usual.stitch_count());
+        // Jump: carried over, the thread left to snip by hand.
+        let jumped = sewn(Some(Link::Jump), 0.0);
+        assert_eq!((jumped.blocks[0].runs.len(), jumped.blocks[0].cuts()), (2, 0));
+        assert!(jumped.blocks[0].runs[1].carried);
+        // Trim: cut, even where the planner would sew straight on.
+        let joined = sewn(None, 30.0);
+        assert_eq!(joined.blocks[0].runs.len(), 1);
+        let cut = sewn(Some(Link::Trim), 30.0);
+        assert_eq!((cut.blocks[0].runs.len(), cut.blocks[0].cuts()), (2, 1));
+    }
+
+    #[test]
     fn a_shape_with_no_strokes_asked_for_in_satin_is_filled_and_says_so() {
         let mut d = Design::new("t");
         d.add(Object::new(
@@ -862,6 +1242,206 @@ mod tests {
         let mut filled = Design::new("t");
         filled.add(Object::new(rect(0.0, 0.0, 30.0, 30.0), fill(), RED));
         assert_eq!(p.stitch_count(), plan(&filled).stitch_count());
+    }
+
+    #[test]
+    fn a_satin_in_several_threads_is_a_strip_and_a_block_for_each() {
+        use crate::model::SatinCorners;
+        let (gold, navy) = (Color::rgb(230, 180, 40), Color::rgb(20, 20, 90));
+        let band = |colors: Vec<Color>| {
+            let mut d = Design::new("t");
+            d.add(Object::new(
+                Path::line(pt(0.0, 0.0), pt(40.0, 0.0)),
+                Stitch::Satin(SatinStitch {
+                    colors,
+                    ..SatinStitch::of_width(6.0)
+                }),
+                RED,
+            ));
+            d
+        };
+        let d = band(vec![gold, navy]);
+        // Its own thread first, then the others, each a third across.
+        assert_eq!(d.threads(), vec![RED, gold, navy]);
+        let p = plan(&d);
+        assert!(p.notes.is_empty(), "{:?}", p.notes);
+        assert_eq!(
+            p.blocks.iter().map(|b| b.color).collect::<Vec<_>>(),
+            vec![RED, gold, navy]
+        );
+        for (k, block) in p.blocks.iter().enumerate() {
+            let (low, high) = (-3.0 + 2.0 * k as f64, -1.0 + 2.0 * k as f64);
+            let points: Vec<Point> = block.runs.iter().flat_map(|r| r.points.iter().copied()).collect();
+            assert!(points.len() > 100);
+            // (Pulled a little wider than it's drawn.)
+            assert!(points.iter().all(|p| p.y > low - 0.4 && p.y < high + 0.4), "{k}");
+            let (top, bottom) = points
+                .iter()
+                .fold((f64::INFINITY, f64::NEG_INFINITY), |(t, b), p| (t.min(p.y), b.max(p.y)));
+            assert!(top < low + 0.2 && bottom > high - 0.2, "{k}: {top} {bottom}");
+        }
+        // No more than four; and with none it's the one thread, as ever.
+        let many = band(vec![gold, navy, gold, navy, gold]);
+        assert_eq!(plan(&many).blocks.len(), SatinStitch::MOST_THREADS);
+        assert_eq!(plan(&band(Vec::new())).blocks.len(), 1);
+
+        // Sharp corners cut it into a column for each stretch, all in
+        // the one thread; and each kind of corner covers the corner.
+        let corner = |corners: SatinCorners| {
+            let mut d = Design::new("t");
+            d.add(Object::new(
+                Path::polyline(&[pt(0.0, 0.0), pt(0.0, 30.0), pt(30.0, 30.0)], false),
+                Stitch::Satin(SatinStitch {
+                    corners,
+                    ..SatinStitch::of_width(6.0)
+                }),
+                RED,
+            ));
+            plan(&d)
+        };
+        for how in [
+            SatinCorners::Auto,
+            SatinCorners::Mitred,
+            SatinCorners::Cut,
+            SatinCorners::Overlap,
+        ] {
+            let p = corner(how);
+            assert!(p.notes.is_empty() && p.blocks.len() == 1, "{how:?}");
+            let points: Vec<Point> = p.blocks[0].runs.iter().flat_map(|r| r.points.iter().copied()).collect();
+            let reach = points.iter().map(|p| p.y - p.x).fold(f64::NEG_INFINITY, f64::max);
+            assert!(reach > 34.0, "{how:?}: {reach}");
+            assert!(points.iter().all(|p| p.x > -3.6 && p.y < 33.6), "{how:?}");
+        }
+        // Overlapped, the corner is sewn twice: more stitches than cut.
+        assert!(corner(SatinCorners::Overlap).stitch_count() > corner(SatinCorners::Cut).stitch_count());
+    }
+
+    #[test]
+    fn a_turning_fills_rows_turn_with_the_shape() {
+        use crate::model::FillUnderlay;
+        // Half a ring 16 wide round the origin.
+        let arch = Path::from_svg("M -30 0 A 30 30 0 0 1 30 0 L 14 0 A 14 14 0 0 0 -14 0 Z").unwrap();
+        let sewn = |turning: bool, underlay: Option<FillUnderlay>| {
+            let mut d = Design::new("t");
+            d.add(Object::new(
+                arch.clone(),
+                Stitch::Fill(FillStitch {
+                    turning,
+                    underlay,
+                    ..FillStitch::default()
+                }),
+                RED,
+            ));
+            plan(&d)
+        };
+        let p = sewn(true, Some(FillUnderlay::NONE));
+        assert!(p.notes.is_empty(), "{:?}", p.notes);
+        // No stitch longer than a fill's, though the stroke is 16 wide;
+        // and all of them across it: toward the middle of the ring or
+        // away, whichever part of the arch they're in.
+        assert!(longest(&p) <= 3.0 + 0.5, "{}", longest(&p));
+        let points: Vec<Point> = p.runs().flat_map(|r| r.points.iter().copied()).collect();
+        let (mut across, mut along) = (0, 0);
+        for pair in points.windows(2) {
+            let (step, out) = (pair[1] - pair[0], pair[0].midpoint(pair[1]).normalized());
+            if step.length() > 1.0 && pair[0].y < -10.0 && pair[1].y < -10.0 {
+                if step.normalized().dot(out).abs() > 0.97 {
+                    across += 1;
+                } else {
+                    along += 1;
+                }
+            }
+        }
+        assert!(across > 1500 && along * 50 < across, "{across} {along}");
+        // (Into each end they turn to lie along the cut.)
+        let level = |pair: &[Point]| pair[0].y > -0.6 && pair[1].y > -0.6 && pair[0].distance(pair[1]) > 1.0;
+        assert!(points.windows(2).filter(|pair| level(pair)).count() >= 8);
+        // From its inside edge to its outside, all the way round.
+        let reach = |from: f64, to: f64| points.iter().any(|q| q.length() > from && q.length() < to);
+        assert!(reach(13.5, 14.4) && reach(29.8, 30.6) && !reach(0.0, 13.4) && !reach(30.7, 99.0));
+        // Straight rows don't: they're level everywhere.
+        let level = sewn(false, Some(FillUnderlay::NONE));
+        let slanted = (level.runs().flat_map(|r| r.points.windows(2)))
+            .filter(|pair| pair[0].distance(pair[1]) > 2.0 && (pair[1].y - pair[0].y).abs() > 0.5)
+            .count();
+        assert!(slanted < 20, "{slanted}");
+        // Underlay left to the cloth goes under it, in stitches no longer.
+        let under = sewn(true, None);
+        assert!(under.stitch_count() > p.stitch_count() + 50);
+        assert!(under.runs().any(|r| r.spans.iter().any(|s| s.layer == Layer::Underlay)));
+        assert!(longest(&under) <= 3.0 + 0.5, "{}", longest(&under));
+    }
+
+    #[test]
+    fn stitches_set_by_hand_are_sewn_as_they_are() {
+        let mut d = Design::new("t");
+        let first = d.add(Object::new(rect(0.0, 0.0, 20.0, 10.0), fill(), RED));
+        let second = d.add(Object::new(rect(21.0, 0.0, 20.0, 10.0), fill(), RED));
+        let made = plan(&d);
+        // An object's stitches as the engine makes them: its lengths of
+        // thread, underlay and top told apart.
+        let runs = stitches_of(&d, first).unwrap();
+        assert_eq!(runs.len(), 1);
+        let layers: Vec<Layer> = runs[0].layers.iter().map(|(_, layer)| *layer).collect();
+        assert_eq!(layers, vec![Layer::Underlay, Layer::Top]);
+        let of = |p: &StitchPlan, id: ObjectId| -> usize {
+            (p.runs().flat_map(|r| r.spans.iter().map(move |s| (r, s))))
+                .filter(|(_, s)| s.object == id)
+                .map(|(r, s)| {
+                    let next = r
+                        .spans
+                        .iter()
+                        .find(|n| n.start > s.start)
+                        .map_or(r.points.len(), |n| n.start);
+                    next - s.start
+                })
+                .sum()
+        };
+        assert_eq!(runs[0].points.len(), of(&made, first));
+        // Given back as they are, the design sews as it did.
+        d.set_stitches(first, runs.clone()).unwrap();
+        assert_eq!(plan(&d), made);
+        assert_eq!(stitches_of(&d, first).unwrap(), runs);
+
+        // Set another way, that's what's sewn: three stitches, the
+        // thread cut, two more; and the next object after a cut too,
+        // the needle left far from it.
+        let by_hand = vec![
+            StitchRun {
+                points: vec![pt(0.0, 0.0), pt(0.3, 0.0), pt(3.0, 0.0), pt(3.0, 3.0)],
+                layers: vec![(0, Layer::Underlay), (2, Layer::Top)],
+            },
+            StitchRun::of(vec![pt(0.0, 8.0), pt(2.0, 8.0), pt(4.0, 8.0)], Layer::Top),
+        ];
+        d.set_stitches(first, by_hand.clone()).unwrap();
+        let p = plan(&d);
+        assert!(p.notes.is_empty());
+        let block = &p.blocks[0];
+        assert_eq!(block.runs.len(), 3);
+        // (Not even a stitch shorter than the machine's shortest is
+        // merged away: it was put there.)
+        assert_eq!(block.runs[0].points, by_hand[0].points);
+        assert_eq!(block.runs[1].points, by_hand[1].points);
+        let spans: Vec<(usize, Layer)> = block.runs[0].spans.iter().map(|s| (s.start, s.layer)).collect();
+        assert_eq!(spans, by_hand[0].layers);
+        assert!(block.runs[2].spans.iter().all(|s| s.object == second));
+        assert_eq!(of(&p, second), of(&made, second));
+
+        // Reshaped since, it's sewn as the engine makes it, and says so;
+        // the stale stitches dropped, it says nothing.
+        d.object_mut(first).unwrap().path = rect(0.0, 0.0, 20.0, 12.0);
+        let p = plan(&d);
+        assert_eq!(p.notes.len(), 1);
+        assert!(p.notes[0].object == first && p.notes[0].message.contains("set by hand"));
+        assert!(of(&p, first) > 100);
+        assert_eq!(d.drop_stale_stitches(), vec![first]);
+        assert!(plan(&d).notes.is_empty());
+
+        // What has no stitches of its own to start from says why.
+        let mut tiny = Design::new("t");
+        let speck = tiny.add(Object::new(rect(0.0, 0.0, 0.1, 0.1), fill(), RED));
+        assert_eq!(stitches_of(&tiny, speck), Err(NoStitchEdit::NothingSewn));
+        assert_eq!(stitches_of(&tiny, ObjectId(9)), Err(NoStitchEdit::NoObject));
     }
 
     #[test]
@@ -1204,13 +1784,15 @@ mod tests {
             plan(&d)
         };
         // How far the rows' stitches lean from level, at the most (not
-        // the thread carried from one stretch of rows to the next).
+        // the thread carried from one stretch of rows to the next, nor
+        // a stitch up the side from one row's end to another's).
         let leaning = |p: &StitchPlan| {
             let mut most = 0.0f64;
             for run in p.runs() {
                 for (i, w) in run.points.windows(2).enumerate() {
                     let top = |k: usize| run.span_at(k).is_some_and(|s| s.layer == Layer::Top);
-                    if top(i) && top(i + 1) && w[0].distance(w[1]) > 1.5 {
+                    let inside = w[0].x.max(w[1].x) > 0.5 && w[0].x.min(w[1].x) < 39.5;
+                    if top(i) && top(i + 1) && inside && w[0].distance(w[1]) > 1.5 {
                         most = most.max(((w[1].y - w[0].y) / (w[1].x - w[0].x)).abs());
                     }
                 }

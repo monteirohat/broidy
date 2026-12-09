@@ -12,6 +12,12 @@ use crate::model::{Color, Design, Object, ObjectId, Stitch};
 /// little past their outlines.
 pub const NEAR: f64 = 1.0;
 
+/// On a cap, a millimetre nearer the brim counts for this much of one
+/// nearer the middle, and a change of thread for this share of the
+/// hoop's size.
+const CAP_UP: f64 = 0.5;
+const CAP_CHANGE: f64 = 0.25;
+
 /// What an order is judged by.
 struct Seen {
     id: ObjectId,
@@ -152,6 +158,45 @@ pub fn shortest_travel(design: &Design) -> Vec<ObjectId> {
     order.into_iter().map(|i| all[i].id).collect()
 }
 
+/// The order a cap is sewn in: from the middle out and from the brim
+/// up, so the cloth is pushed away from what's sewn and not into a
+/// pucker against it, with as few changes of thread as that leaves
+/// room for. What's sewn over something stays after it (see
+/// [`fewest_threads`]). The middle is the hoop's, and the brim is the
+/// bottom of the design.
+pub fn for_cap(design: &Design) -> Vec<ObjectId> {
+    let all = seen(design);
+    let held = held_by(&all);
+    let middle = design.hoop.rect().center().x;
+    // How much nearer the middle and the brim an object has to be to be
+    // worth a change of thread.
+    let change = design.hoop.width.max(design.hoop.height) * CAP_CHANGE;
+    let mut placed = vec![false; all.len()];
+    let mut order: Vec<usize> = Vec::with_capacity(all.len());
+    let mut thread: Option<Color> = None;
+    while order.len() < all.len() {
+        let late = |i: usize| {
+            let at = all[i].bounds.center();
+            let other = thread.is_some_and(|t| t != all[i].thread);
+            (at.x - middle).abs() - CAP_UP * at.y + if other { change } else { 0.0 }
+        };
+        let next = (0..all.len())
+            .filter(|&i| !placed[i] && held[i].iter().all(|&j| placed[j]))
+            // (What isn't sewn goes where it comes, holding nothing up.)
+            .min_by(|&a, &b| match (all[a].sewn, all[b].sewn) {
+                (true, true) => late(a).total_cmp(&late(b)).then(a.cmp(&b)),
+                (a_sewn, b_sewn) => a_sewn.cmp(&b_sewn).then(a.cmp(&b)),
+            })
+            .expect("the first object not yet placed is always ready");
+        placed[next] = true;
+        if all[next].sewn {
+            thread = Some(all[next].thread);
+        }
+        order.push(next);
+    }
+    order.into_iter().map(|i| all[i].id).collect()
+}
+
 /// How far the needle at `at` is from where `object` would be started,
 /// and where it would be left once the object is sewn.
 fn entry(object: &Seen, at: Point) -> (f64, Point) {
@@ -216,6 +261,31 @@ mod tests {
             Stitch::Run(RunStitch::default()),
             thread,
         )
+    }
+
+    #[test]
+    fn a_cap_is_sewn_from_the_middle_out_and_the_brim_up() {
+        let mut d = Design::new("cap");
+        d.hoop = crate::model::Hoop {
+            width: 200.0,
+            height: 200.0,
+        };
+        // Sewn as drawn: far right, top, left, and the middle of the
+        // brim last.
+        let right = d.add(square(80.0, 40.0, RED));
+        let top = d.add(square(0.0, -40.0, RED));
+        let left = d.add(square(-50.0, 20.0, RED));
+        let brim = d.add(square(0.0, 40.0, RED));
+        assert_eq!(for_cap(&d), vec![brim, top, left, right]);
+        // Another thread waits for what's nearly as well placed.
+        d.object_mut(top).unwrap().thread = BLUE;
+        assert_eq!(for_cap(&d), vec![brim, left, right, top]);
+        // What's sewn over something stays over it.
+        let over = d.add(square(2.0, 42.0, BLUE));
+        let order = for_cap(&d);
+        let place = |id: ObjectId| order.iter().position(|&o| o == id).unwrap();
+        assert!(place(over) > place(brim));
+        assert!(d.set_order(&order));
     }
 
     #[test]

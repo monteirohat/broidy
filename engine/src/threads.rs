@@ -17,7 +17,7 @@ mod chart_data;
 mod madeira_data;
 
 use crate::formats::{JEF_THREADS, PEC_THREADS};
-use crate::model::Color;
+use crate::model::{Color, Spool};
 
 /// A maker's chart.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -126,6 +126,15 @@ impl ChartThread {
             }
         }
         label
+    }
+
+    /// The spool it is, to be kept with an object sewn in it.
+    pub fn spool(&self) -> Spool {
+        Spool {
+            chart: self.chart.name().to_string(),
+            number: self.number.unwrap_or("").to_string(),
+            name: self.name.to_string(),
+        }
     }
 }
 
@@ -366,6 +375,9 @@ mod tests {
         assert_eq!((sand.label().as_str(), far), ("Sulky Rayon 508 Sand", 0.0));
         let (red, far) = Chart::RobisonAnton.nearest(Color::rgb(230, 20, 30));
         assert!(far < 6.0 && !red.name.is_empty(), "{} {far}", red.label());
+        // A thread's spool says what its label does.
+        assert_eq!(sand.spool().label(), sand.label());
+        assert_eq!(black.spool().name, "");
     }
 
     #[test]

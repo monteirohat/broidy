@@ -156,6 +156,79 @@ impl Fit {
     }
 }
 
+impl Subpath {
+    /// The subpath with the stretches of it that `touched` holds on
+    /// drawn again smoothly: each run of segments with a touched point
+    /// on them becomes as few curves as keep within `fit`'s tolerance of
+    /// where they ran, between the same two ends, and the rest is as it
+    /// was. (A looser tolerance smooths more away; with no corner asked
+    /// for, the corners in the stretch are smoothed too.) None, where
+    /// nothing of it is touched.
+    pub fn smoothed(&self, touched: impl Fn(Point) -> bool, fit: &Fit) -> Option<Subpath> {
+        /// How many places along a segment are tried.
+        const LOOKS: usize = 16;
+        let segments = self.round();
+        let n = segments.len();
+        let hit: Vec<bool> = (0..n)
+            .map(|i| {
+                let from = self.from(&segments, i);
+                (0..=LOOKS).any(|k| touched(segments[i].at(from, k as f64 / LOOKS as f64)))
+            })
+            .collect();
+        if !hit.contains(&true) {
+            return None;
+        }
+        let flat = |from: Point, run: &[Segment]| -> Vec<Point> {
+            let piece = Subpath {
+                start: from,
+                segments: run.to_vec(),
+                closed: false,
+            };
+            piece.flatten(fit.tolerance / 4.0)
+        };
+        if self.closed && !hit.contains(&false) {
+            let mut points = flat(self.start, &segments);
+            points.pop();
+            return fit.line(&points, true).or_else(|| Some(self.clone()));
+        }
+        // A closed one is gone round from a segment that stays, so no
+        // touched stretch runs through where it starts.
+        let first = if self.closed {
+            hit.iter().position(|h| !h).unwrap_or(0)
+        } else {
+            0
+        };
+        let order: Vec<usize> = (0..n).map(|k| (first + k) % n).collect();
+        let start = self.from(&segments, first);
+        let mut out: Vec<Segment> = Vec::with_capacity(n);
+        let mut at = start;
+        let mut k = 0;
+        while k < n {
+            if !hit[order[k]] {
+                out.push(segments[order[k]]);
+                at = segments[order[k]].end();
+                k += 1;
+                continue;
+            }
+            let mut run: Vec<Segment> = Vec::new();
+            while k < n && hit[order[k]] {
+                run.push(segments[order[k]]);
+                k += 1;
+            }
+            match fit.line(&flat(at, &run), false) {
+                Some(smooth) => out.extend(smooth.segments),
+                None => out.extend(run.iter().copied()),
+            }
+            at = out.last().map_or(at, Segment::end);
+        }
+        Some(Subpath {
+            start,
+            segments: out,
+            closed: self.closed,
+        })
+    }
+}
+
 impl Path {
     /// The same path in as few curves as keep within `fit`'s tolerance
     /// of it: each of its subpaths fitted again.
