@@ -856,6 +856,56 @@ impl Session {
         Ok(self.open.last_mut().expect("just put there"))
     }
 
+    /// The objects a call is about: those it names under `key`, those
+    /// of the group it names and, where `layers` says a layer can be
+    /// named too, those of that layer. Each once, in that order. (A
+    /// group or a layer with nothing in it is refused, so that naming
+    /// one is never taken for naming nothing: the whole design.)
+    fn chosen(&mut self, args: &Args, key: &str, layers: bool) -> Result<Vec<ObjectId>, String> {
+        let mut chosen = args::ids(args, key)?;
+        let design = &self.at(args)?.design;
+        if let Some(missing) = chosen.iter().find(|id| design.object(**id).is_none()) {
+            return Err(format!("There's no object {}.", missing.0));
+        }
+        let one = |key: &str, what: &str| match args.get(key) {
+            None | Some(Value::Null) => Ok(None),
+            Some(id) => id.as_u64().map(Some).ok_or_else(|| format!("`{key}` is a {what}'s id")),
+        };
+        if let Some(group) = one("group", "group")?.map(GroupId) {
+            if design.group_info(group).is_none() {
+                return Err(format!("There's no group {}.", group.0));
+            }
+            let held = design.group_objects(group);
+            if held.is_empty() {
+                return Err(format!("There's nothing in group {}.", group.0));
+            }
+            chosen.extend(held);
+        }
+        // (Where a layer can't be named, `layer` is the call's own: the
+        // one the objects go to.)
+        if let Some(layer) = if layers {
+            one("layer", "layer")?.map(LayerId)
+        } else {
+            None
+        } {
+            if design.layer(layer).is_none() {
+                return Err(format!("There's no layer {}.", layer.0));
+            }
+            let held = design.layer_objects(Some(layer));
+            if held.is_empty() {
+                return Err(format!("There's nothing in layer {}.", layer.0));
+            }
+            chosen.extend(held);
+        }
+        let mut once = Vec::with_capacity(chosen.len());
+        for id in chosen {
+            if !once.contains(&id) {
+                once.push(id);
+            }
+        }
+        Ok(once)
+    }
+
     /// Changes a design, and writes it to its file. What can't be done,
     /// or can't be written, leaves it as it was.
     fn change<T>(&mut self, args: &Args, edit: impl FnOnce(&mut Design) -> Result<T, String>) -> Result<T, String> {
@@ -1212,9 +1262,9 @@ impl Session {
     }
 
     pub fn transform_objects(&mut self, args: &Args) -> Said {
-        let ids = args::ids(args, "ids")?;
+        let ids = self.chosen(args, "ids", true)?;
         if ids.is_empty() {
-            return Err("`ids` is needed: the objects to move, turn or resize".into());
+            return Err("Say which objects to move, turn or resize: `ids`, `group` or `layer`".into());
         }
         let by = args::point(args, "move")?.unwrap_or(Point::ZERO);
         let turn = args::number(args, "rotate")?.unwrap_or(0.0);
@@ -1255,9 +1305,9 @@ impl Session {
     }
 
     pub fn remove_objects(&mut self, args: &Args) -> Said {
-        let ids = args::ids(args, "ids")?;
+        let ids = self.chosen(args, "ids", true)?;
         if ids.is_empty() {
-            return Err("`ids` is needed: the objects to remove".into());
+            return Err("Say which objects to remove: `ids`, `group` or `layer`".into());
         }
         let left = self.change(args, |design| {
             for id in &ids {
@@ -1273,9 +1323,9 @@ impl Session {
     }
 
     pub fn duplicate_objects(&mut self, args: &Args) -> Said {
-        let ids = args::ids(args, "ids")?;
+        let ids = self.chosen(args, "ids", true)?;
         if ids.is_empty() {
-            return Err("`ids` is needed: the objects to copy".into());
+            return Err("Say which objects to copy: `ids`, `group` or `layer`".into());
         }
         let offset = args::point(args, "offset")?.unwrap_or(Point::new(5.0, 5.0));
         let copies = self.change(args, |design| {
@@ -1317,7 +1367,7 @@ impl Session {
     }
 
     pub fn arrange_objects(&mut self, args: &Args) -> Said {
-        let ids = args::ids(args, "ids")?;
+        let ids = self.chosen(args, "ids", true)?;
         let by = args::string(args, "align")?;
         let by = by.map(|by| match by {
             "left" => Ok(AlignBy::Left),
@@ -1357,7 +1407,7 @@ impl Session {
             return Err("Say what to do: `align`, `distribute` or `center_in_hoop`.".into());
         }
         if ids.is_empty() && (by.is_some() || spread.is_some()) {
-            return Err("`ids` is needed: the objects to line up or spread out".into());
+            return Err("Say which objects to line up or spread out: `ids`, `group` or `layer`".into());
         }
         let moved = self.change(args, |design| {
             if let Some(missing) = ids.iter().find(|id| design.object(**id).is_none()) {
@@ -1432,7 +1482,7 @@ impl Session {
                 })? as u32
             }
         };
-        let around = args::ids(args, "around")?;
+        let around = self.chosen(args, "around", true)?;
         let asked = match args.get("view") {
             None | Some(Value::Null) => None,
             Some(view) => {
@@ -1626,7 +1676,7 @@ impl Session {
 
     pub fn add_layer(&mut self, args: &Args) -> Said {
         let name = args::need_string(args, "name")?;
-        let ids = args::ids(args, "objects")?;
+        let ids = self.chosen(args, "objects", false)?;
         let layer = self.change(args, |design| {
             if let Some(missing) = ids.iter().find(|id| design.object(**id).is_none()) {
                 return Err(format!("There's no object {}.", missing.0));
@@ -1692,9 +1742,9 @@ impl Session {
     }
 
     pub fn move_to_layer(&mut self, args: &Args) -> Said {
-        let ids = args::ids(args, "ids")?;
+        let ids = self.chosen(args, "ids", false)?;
         if ids.is_empty() {
-            return Err("`ids` is needed: the objects to move".into());
+            return Err("Say which objects to move: `ids` or `group`".into());
         }
         let layer = args.get("layer").filter(|layer| !layer.is_null());
         let layer = layer
@@ -1721,9 +1771,9 @@ impl Session {
     }
 
     pub fn group_objects(&mut self, args: &Args) -> Said {
-        let ids = args::ids(args, "ids")?;
+        let ids = self.chosen(args, "ids", true)?;
         if ids.len() < 2 {
-            return Err("`ids` is needed: the objects to make a group of, two or more".into());
+            return Err("Say which objects to make a group of, two or more: `ids`, `group` or `layer`".into());
         }
         let name = args::string(args, "name")?.unwrap_or_default();
         let group = self.change(args, |design| {

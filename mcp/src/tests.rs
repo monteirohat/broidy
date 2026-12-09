@@ -858,3 +858,153 @@ fn layers_say_what_is_sewn_before_what_and_groups_what_goes_together() {
     fails(&mut agent, "group_objects", json!({"ids": [a, 999]}), "no object 999");
     fails(&mut agent, "ungroup_objects", json!({"group": 999}), "no group 999");
 }
+
+#[test]
+fn a_group_or_a_layer_stands_for_its_objects() {
+    let mut agent = Agent::new("chosen");
+    agent.start("chosen.svg", json!({}));
+    let add = |agent: &mut Agent, x: i32| {
+        let shape = json!({"kind": "circle", "radius": 5, "center": [x, 0]});
+        let added = agent.said(
+            "add_shape",
+            json!({"shape": shape, "stitch": {"kind": "fill"}, "thread": "#444444"}),
+        );
+        added["objects"][0]["id"].as_u64().expect("its id")
+    };
+    let (a, b, c, d) = (
+        add(&mut agent, -30),
+        add(&mut agent, -10),
+        add(&mut agent, 10),
+        add(&mut agent, 30),
+    );
+    let ids = |said: &Value| -> Vec<u64> {
+        let objects = said["objects"].as_array().expect("the objects");
+        objects
+            .iter()
+            .map(|object| object["id"].as_u64().expect("an id"))
+            .collect()
+    };
+    let left = |said: &Value, id: u64| -> f64 {
+        let objects = said["objects"].as_array().expect("the objects");
+        let object = objects.iter().find(|object| object["id"] == id).expect("the object");
+        object["bounds"][0].as_f64().expect("its left edge")
+    };
+
+    let pair = agent.said("group_objects", json!({"ids": [a, b], "name": "pair"}));
+    let pair = pair["group"].as_u64().expect("the group's id");
+    let top = agent.said("add_layer", json!({"name": "Top", "objects": [c, d]}));
+    let top = top["layer"].as_u64().expect("the layer's id");
+
+    // Moved by the group, by the layer, and by both with an object said
+    // twice over: each object once.
+    let moved = agent.said("transform_objects", json!({"group": pair, "move": [0, 20]}));
+    assert_eq!(ids(&moved), [a, b]);
+    assert_eq!(moved["objects"][0]["bounds"][1], 15.0);
+    let moved = agent.said("transform_objects", json!({"layer": top, "move": [0, -20]}));
+    assert_eq!(ids(&moved), [c, d]);
+    assert_eq!(moved["objects"][1]["bounds"][1], -25.0);
+    let moved = agent.said(
+        "transform_objects",
+        json!({"ids": [d, a], "group": pair, "layer": top, "move": [1, 0]}),
+    );
+    assert_eq!(ids(&moved), [d, a, b, c]);
+    assert_eq!((left(&moved, a), left(&moved, d)), (-34.0, 26.0));
+
+    // Lined up, a group is one thing: its objects keep their places in it.
+    let lined = agent.said(
+        "arrange_objects",
+        json!({"group": pair, "layer": top, "align": "left", "to": "hoop"}),
+    );
+    assert_eq!(lined["moved"], true);
+    assert_eq!(left(&lined, c), left(&lined, d));
+    assert_eq!(left(&lined, b) - left(&lined, a), 20.0);
+    assert_eq!(left(&lined, a), left(&lined, c));
+
+    // Seen close up.
+    let seen = agent.said("preview", json!({"layer": top, "pixels": 256}));
+    assert_eq!(seen["view"][1], -27.0);
+    assert_eq!(seen["view"][3], -13.0);
+    let seen = agent.said("preview", json!({"group": pair, "pixels": 256}));
+    assert_eq!(
+        (seen["view"][1].clone(), seen["view"][3].clone()),
+        (json!(13.0), json!(27.0))
+    );
+
+    // A group goes to a layer whole; a layer's objects make a group.
+    let under = agent.said("add_layer", json!({"name": "Under", "group": pair}));
+    let under_id = under["layer"].as_u64().expect("the layer's id");
+    assert_eq!(
+        under["layers"][1],
+        json!({"id": under_id, "name": "Under", "objects": [a, b]})
+    );
+    let out = agent.said("move_to_layer", json!({"group": pair}));
+    assert_eq!(out["layers"][1]["objects"], json!([]));
+    let back = agent.said("move_to_layer", json!({"group": pair, "layer": top}));
+    assert_eq!(back["layers"][0]["objects"], json!([c, d, a, b]));
+    let all = agent.said("group_objects", json!({"layer": top, "name": "all"}));
+    let all_id = all["group"].as_u64().expect("the group's id");
+    let groups = all["groups"].as_array().expect("the groups");
+    assert!(
+        groups.contains(&json!({"id": pair, "name": "pair", "objects": [a, b], "in_group": all_id})),
+        "{all}"
+    );
+
+    // Copied, and the copies taken out again; then the group itself.
+    let copies = agent.said("duplicate_objects", json!({"group": pair}));
+    let copies = ids(&copies);
+    assert_eq!(copies.len(), 2);
+    let gone = agent.said("remove_objects", json!({"ids": copies}));
+    assert_eq!(gone["objects_left"], 4);
+    let gone = agent.said("remove_objects", json!({"group": pair}));
+    assert_eq!(
+        (gone["removed"].clone(), gone["objects_left"].clone()),
+        (json!([a, b]), json!(2))
+    );
+    let design = agent.said("get_design", json!({}));
+    assert_eq!(
+        design["groups"],
+        json!([{"id": all_id, "name": "all", "objects": [c, d]}])
+    );
+    let gone = agent.said("remove_objects", json!({"layer": top}));
+    assert_eq!(gone["objects_left"], 0);
+    assert_eq!(
+        agent.said("get_design", json!({}))["layers"].as_array().map(Vec::len),
+        Some(2)
+    );
+
+    // What isn't there, or holds nothing, is said; never taken for the
+    // whole design.
+    agent.said("undo", json!({}));
+    let fails = |agent: &mut Agent, tool: &str, arguments: Value, why: &str| {
+        let said = agent.call(tool, arguments).expect_err("refused");
+        assert!(said.contains(why), "{tool}: {said}");
+    };
+    fails(
+        &mut agent,
+        "transform_objects",
+        json!({"move": [1, 1]}),
+        "`ids`, `group` or `layer`",
+    );
+    fails(
+        &mut agent,
+        "transform_objects",
+        json!({"group": 999, "move": [1, 1]}),
+        "no group 999",
+    );
+    fails(&mut agent, "remove_objects", json!({"layer": 999}), "no layer 999");
+    fails(
+        &mut agent,
+        "duplicate_objects",
+        json!({"ids": [999], "layer": top}),
+        "no object 999",
+    );
+    fails(&mut agent, "preview", json!({"group": "pair"}), "a group's id");
+    fails(
+        &mut agent,
+        "arrange_objects",
+        json!({"layer": under_id, "center_in_hoop": true}),
+        &format!("nothing in layer {under_id}"),
+    );
+    fails(&mut agent, "move_to_layer", json!({"layer": top}), "`ids` or `group`");
+    fails(&mut agent, "group_objects", json!({"group": 999}), "no group 999");
+}

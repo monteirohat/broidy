@@ -38,6 +38,9 @@ Anywhere a server is set up as a command (Claude Desktop, and others):
 - **Millimetres, from the middle of the hoop**: x to the right, y down.
   Angles are degrees clockwise.
 - **Objects are sewn in the order they're listed**, the last on top.
+- **A group or a layer stands for its objects.** The tools that take
+  objects' ids (move, remove, copy, line up, group, preview) take a group's
+  id as `group` and a layer's as `layer` too, alone or with ids.
 - **What can't be done is said**, in words the agent can act on, and changes
   nothing.
 

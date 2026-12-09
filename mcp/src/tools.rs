@@ -49,6 +49,15 @@ fn ids(what: &str) -> Value {
     json!({"type": "array", "items": {"type": "integer"}, "description": what})
 }
 
+/// A group, or a layer, named in place of its objects.
+fn group() -> Value {
+    json!({"type": "integer", "description": "A group's id: every object in it, and in the groups inside it."})
+}
+
+fn layer() -> Value {
+    json!({"type": "integer", "description": "A layer's id: every object in it."})
+}
+
 fn pair(what: &str) -> Value {
     json!({"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2, "description": what})
 }
@@ -267,13 +276,15 @@ fn tools() -> Vec<Tool> {
             title: "Move, turn or resize objects",
             description: "Resizes, then turns, then moves the objects, together. Stitches aren't stretched: they're worked out again.".into(),
             arguments: json!({
-                "ids": ids("The objects."),
+                "ids": ids("The objects. With `group` or `layer`: those too."),
+                "group": group(),
+                "layer": layer(),
                 "move": pair("How far to move them, mm: [across, down]."),
                 "rotate": {"type": "number", "description": "How far to turn them, degrees clockwise."},
                 "scale": {"description": "How many times as big: a number, or [across, down] (a negative one turns them over)."},
                 "about": pair("The place they're turned and resized about. The middle of them all where it isn't said."),
             }),
-            needed: &["ids"],
+            needed: &[],
             design: true,
             looks: false,
             removes: false,
@@ -282,9 +293,13 @@ fn tools() -> Vec<Tool> {
         Tool {
             name: "remove_objects",
             title: "Remove objects",
-            description: "Takes objects out of the design.".into(),
-            arguments: json!({"ids": ids("The objects.")}),
-            needed: &["ids"],
+            description: "Takes objects out of the design. (A group that's left with nothing goes too; a layer stays.)".into(),
+            arguments: json!({
+                "ids": ids("The objects. With `group` or `layer`: those too."),
+                "group": group(),
+                "layer": layer(),
+            }),
+            needed: &[],
             design: true,
             looks: false,
             removes: true,
@@ -293,12 +308,14 @@ fn tools() -> Vec<Tool> {
         Tool {
             name: "duplicate_objects",
             title: "Copy objects",
-            description: "Copies objects. The copies are sewn last.".into(),
+            description: "Copies objects. The copies are sewn last; a copy of an object in a group is in that group too.".into(),
             arguments: json!({
-                "ids": ids("The objects."),
+                "ids": ids("The objects. With `group` or `layer`: those too."),
+                "group": group(),
+                "layer": layer(),
                 "offset": pair("How far from the first the copies are, mm. [5, 5] where it isn't said."),
             }),
-            needed: &["ids"],
+            needed: &[],
             design: true,
             looks: false,
             removes: false,
@@ -322,9 +339,11 @@ fn tools() -> Vec<Tool> {
         Tool {
             name: "arrange_objects",
             title: "Line up or spread out objects",
-            description: "Lines objects up, spreads them out evenly, or puts them in the middle of the hoop.".into(),
+            description: "Lines objects up, spreads them out evenly, or puts them in the middle of the hoop. A group moves whole, as one thing.".into(),
             arguments: json!({
-                "ids": ids("The objects. With none, center_in_hoop moves the whole design."),
+                "ids": ids("The objects. With `group` or `layer`: those too. With none at all, center_in_hoop moves the whole design."),
+                "group": group(),
+                "layer": layer(),
                 "align": {"type": "string", "enum": ["left", "center", "right", "top", "middle", "bottom"]},
                 "to": {"description": "What `align` lines them up with: \"selection\" (each other), \"hoop\", or an object's id. \"selection\" where it isn't said."},
                 "distribute": {"type": "string", "enum": ["lefts", "centers", "rights", "tops", "middles", "bottoms", "gaps_across", "gaps_down"]},
@@ -343,6 +362,7 @@ fn tools() -> Vec<Tool> {
             arguments: json!({
                 "name": {"type": "string"},
                 "objects": ids("Objects to move to it."),
+                "group": group(),
             }),
             needed: &["name"],
             design: true,
@@ -387,10 +407,11 @@ fn tools() -> Vec<Tool> {
             title: "Move objects to a layer",
             description: "Moves objects to a layer, on top of what's there; or out of any layer.".into(),
             arguments: json!({
-                "ids": ids("The objects."),
+                "ids": ids("The objects. With `group`: those too."),
+                "group": group(),
                 "layer": {"type": ["integer", "null"], "description": "The layer's id. Left out or null: out of any layer."},
             }),
-            needed: &["ids"],
+            needed: &[],
             design: true,
             looks: false,
             removes: false,
@@ -399,12 +420,14 @@ fn tools() -> Vec<Tool> {
         Tool {
             name: "group_objects",
             title: "Group objects",
-            description: "Makes one group of objects, to be kept and moved together. Objects already in groups bring their groups with them, whole. get_design lists the groups, with what's in each: the other tools are called with those objects' ids.".into(),
+            description: "Makes one group of objects, to be kept and moved together. Objects already in groups bring their groups with them, whole. get_design lists the groups, with what's in each: the tools that take objects take a group's id as `group`.".into(),
             arguments: json!({
-                "ids": ids("The objects: two or more."),
+                "ids": ids("The objects: two or more, with those of `group` and `layer`."),
+                "group": group(),
+                "layer": layer(),
                 "name": {"type": "string"},
             }),
-            needed: &["ids"],
+            needed: &[],
             design: true,
             looks: false,
             removes: false,
@@ -452,6 +475,8 @@ fn tools() -> Vec<Tool> {
             description: "A picture of the design as it's sewn: every stitch in its thread's color, the hoop's edge in dashes. The whole hoop, or a part of it seen closer.".into(),
             arguments: json!({
                 "around": ids("Show these objects, close up."),
+                "group": group(),
+                "layer": layer(),
                 "view": {"type": "array", "items": {"type": "number"}, "minItems": 4, "maxItems": 4, "description": "Show this part of the cloth, mm: [left, top, right, bottom]."},
                 "pixels": {"type": "integer", "minimum": 256, "maximum": 2048, "description": "The picture's longer side. 1024 where it isn't said."},
                 "cloth_color": {"type": "string", "description": "The cloth's color in the picture, \"#rrggbb\"."},
