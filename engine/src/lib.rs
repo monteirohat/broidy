@@ -39,7 +39,7 @@
 //! | [`threads`] | makers' thread charts, and the nearest thread to a color           |
 //! | [`checks`]  | what's likely to go wrong when a plan is sewn                      |
 //! | [`io`]      | machine files opened as designs, SVG drawings in, SVG pictures and the worksheet out |
-//! | [`shapes`]  | ready shapes to draw with, and the shapes found in a drawing or a picture |
+//! | [`shapes`]  | ready shapes to draw with, the catalog of more to download, and the shapes found in a drawing or a picture |
 //! | [`weave`]   | the cloth a design is previewed on, as a picture: only to look at   |
 //!
 //! # Units

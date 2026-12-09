@@ -1,5 +1,6 @@
 //! Shapes ready to add to a design, and shapes found in a file someone
-//! has: a drawing, or a picture.
+//! has: a drawing, or a picture. And the catalog of them all, to
+//! download (see [`catalog`]).
 //!
 //! A shape is one line round: the way round its outside, back to where
 //! it starts, in a box one unit a side with its middle at zero, y down,
@@ -7,6 +8,7 @@
 //! shows the shape by and what's sewn.
 
 mod art;
+pub mod catalog;
 mod trace;
 
 pub use trace::{MOST, in_drawing, in_picture};
