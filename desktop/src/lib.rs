@@ -9,6 +9,7 @@
 //! | [`theme`]       | its colors, fonts and corners                             |
 //! | [`icons`]       | its icons, drawn from SVG                                 |
 //! | [`widgets`]     | the buttons and small parts of its bars                   |
+//! | [`unit`]        | the unit sizes are shown in                               |
 //! | [`settings`]    | what's remembered between runs                            |
 //! | [`document`]    | the design in the work area, and its file                 |
 //! | [`canvas`]      | the work area: table, hoop, cloth, thread, rulers         |
@@ -25,5 +26,6 @@ pub mod settings;
 #[cfg(target_os = "macos")]
 pub mod system_menu;
 pub mod theme;
+pub mod unit;
 pub mod widgets;
 pub mod words;

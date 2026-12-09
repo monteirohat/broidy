@@ -308,8 +308,14 @@ and designs are found through the File menu (Open, Open Recent, Gallery: see
 - **The foot**, 30 tall, solid, with a line over it:
   - left: zoom out, the zoom field, zoom in, fit the hoop (the buttons
     icon-only, 24);
-  - middle: the design's name in semibold, the hoop's size and the stitch
-    count, and nothing else: the threads aren't told there.
+  - middle: the design's name in semibold, the hoop's size with the unit
+    box after it, and the stitch count with the time to sew after it in
+    brackets, a tilde before it for its being an estimate ("1,128 stitches
+    (~4 min)"), and nothing else: the threads aren't told there.
+  - The time is the engine's estimate at 600 stitches a minute, allowing
+    for each cut and each change of thread, said as "45 s", "12 min" or
+    "1 h 05 min"; hovered, it says what it's reckoned at. A design with
+    nothing to sew has none.
 
   **The zoom field** is 64 × 22 on `field`, with a line round it and corners
   of 5: the percentage (11 medium, centred) to type over, and joined to its
@@ -321,6 +327,25 @@ and designs are found through the File menu (Open, Open Recent, Gallery: see
   - The arrow opens the sizes over it, largest first: 800, 600, 400, 300,
     200, 150, 100, 50 and 25%, then a rule and Fit the hoop with its keys
     (Ctrl+0).
+
+  **The unit box** is what follows the size's numbers ("100 × 100" and then
+  the box, "mm"): 20 tall on `field`, with a line round it and corners of 5,
+  the unit's symbol in 11 medium and an arrow after it.
+  - It opens the units by name over it, the one in use marked: Millimeters
+    (mm), Centimeters (cm), Inches (in), Points (pt, 72 to the inch) and
+    Pixels (px, 96 to the inch). In Portuguese inches are "pol".
+  - The unit chosen is the app's, not the design's: every tab's size and the
+    gallery's are said in it, and it's remembered between runs. Nothing in
+    a design's file changes with it.
+  - A size is said to about a tenth of a millimetre whichever the unit (mm
+    and pt to one place, cm and in to two, px whole), without the noughts
+    it ends in.
+  - The rulers count in it too, from the hoop's middle as before, a number
+    wherever there's 48 pt of room for one. Centimetres have the
+    millimetre's marks; an inch is halved and halved again down to its
+    sixteenths, its numbers 0.5, 0.25 and 0.125 as the zoom grows; points
+    and pixels go by 5, 10, 20, 50 and on. The grid on the cloth is the
+    design's own and stays in millimetres.
 
 **The gallery** takes the tabs', the work area's and the foot's place while
 it's open:
@@ -429,7 +454,8 @@ above it.
 - **Rulers:**
   - 22 wide, along the hoop's top and left, 3 outside it. On the desktop
     they're docked along the work area's top and left instead, and count
-    millimetres from the hoop's middle; the left one's numbers read upward.
+    from the hoop's middle in the unit chosen in the foot (§7); the left
+    one's numbers read upward.
   - Numbers in 9 medium with figures of equal width.
   - The zero in the accent.
 - **Selection:**

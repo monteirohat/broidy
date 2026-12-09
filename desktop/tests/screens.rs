@@ -4,6 +4,7 @@
 
 use broidy_desktop::app::{App, Command, MenuBar};
 use broidy_desktop::settings::Settings;
+use broidy_desktop::unit::Unit;
 use broidy_engine::formats::{self, Format};
 use broidy_engine::geom::{Path as Outline, Rect, pt};
 use broidy_engine::model::{Color, Design, FillStitch, Object, RunStitch, SatinStitch, Stitch};
@@ -153,16 +154,36 @@ fn the_foot_has_the_zoom_on_the_left_and_the_design_in_the_middle() {
         field.left() > zoom[0] && (field.right() - sizes.left()).abs() < 1.0,
         "{field:?} {sizes:?}"
     );
-    // The name starts what's said, and the stitch count ends it: the two
+    // The name starts what's said, and the time to sew ends it: the two
     // as far from the middle as each other. (Its name is on its tab too:
     // the foot's is the lower of the two.)
     let name = (harness.query_all_by_label("Rose").map(|said| said.rect()))
         .max_by(|a, b| a.top().total_cmp(&b.top()))
         .expect("the foot names the design");
     let stitches = harness.get_by_label("1,128 stitches").rect();
-    let middle = (name.left() + stitches.right()) / 2.0;
+    // After the stitches, in brackets, about how long they take to sew: 1,128
+    // at 600 a minute, with two changes of thread and the cuts between.
+    let seconds = app(&mut harness)
+        .document()
+        .seconds()
+        .expect("there's something to sew");
+    assert!((173.0..600.0).contains(&seconds), "{seconds}");
+    let time = harness
+        .get_by_label(&format!("(~{} min)", (seconds / 60.0).round()))
+        .rect();
+    assert!(
+        stitches.right() < time.left() && time.left() - stitches.right() < 8.0,
+        "{stitches:?} {time:?}"
+    );
+    let middle = (name.left() + time.right()) / 2.0;
     assert!((middle - across / 2.0).abs() < 2.0, "{middle}");
-    harness.get_by_label("100 × 100 mm");
+    // Between them the hoop's size, and the unit it's in as a box of its own.
+    let (sides, unit) = (
+        harness.get_by_label("100 × 100").rect(),
+        harness.get_by_label("mm").rect(),
+    );
+    assert!(name.right() < sides.left() && sides.right() < unit.left() && unit.right() < stitches.left());
+    assert!(unit.left() - sides.right() < 8.0, "{sides:?} {unit:?}");
     // The threads aren't told there.
     assert_eq!(harness.query_all_by_label_contains("threads").count(), 0);
     keep(&mut harness, "foot");
@@ -244,6 +265,71 @@ fn the_zoom_is_typed_in_its_field_or_chosen_from_its_sizes() {
     fit.click();
     harness.run_steps(4);
     assert_eq!(app(&mut harness).zoom_percent(), fitted);
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
+#[test]
+fn the_unit_sizes_are_shown_in_is_chosen_by_the_size() {
+    let folder = folder("unit");
+    let mut harness = harness(egui::Theme::Dark, MenuBar::Systems);
+    harness.run_steps(2);
+    app(&mut harness).open(&folder.join("Rose.pes"));
+    harness.run_steps(4);
+    assert_eq!(app(&mut harness).settings.unit, Unit::Millimeters);
+
+    // The box opens the units by name, in their order, the one in use marked.
+    harness.get_by_label("mm").click();
+    harness.run_steps(4);
+    keep(&mut harness, "units");
+    let named = [
+        "Millimeters (mm)",
+        "Centimeters (cm)",
+        "Inches (in)",
+        "Points (pt)",
+        "Pixels (px)",
+    ];
+    let down: Vec<f32> = (named.iter())
+        .map(|unit| harness.get_by_label(unit).rect().top())
+        .collect();
+    assert!(down.windows(2).all(|two| two[0] < two[1]), "{down:?}");
+
+    // The one in use chosen again changes nothing.
+    harness.get_by_label("Millimeters (mm)").click();
+    harness.run_steps(4);
+    assert_eq!(app(&mut harness).settings.unit, Unit::Millimeters);
+    harness.get_by_label("100 × 100");
+
+    // Another chosen, the size is said in it, there and for every tab.
+    let mut shown = "mm";
+    for (unit, name, sides, symbol) in [
+        (Unit::Inches, "Inches (in)", "3.94 × 3.94", "in"),
+        (Unit::Pixels, "Pixels (px)", "378 × 378", "px"),
+        (Unit::Centimeters, "Centimeters (cm)", "10 × 10", "cm"),
+        (Unit::Points, "Points (pt)", "283.5 × 283.5", "pt"),
+    ] {
+        harness.get_by_label(shown).click();
+        harness.run_steps(4);
+        harness.get_by_label(name).click();
+        harness.run_steps(4);
+        assert_eq!(app(&mut harness).settings.unit, unit);
+        harness.get_by_label(sides);
+        harness.get_by_label(symbol);
+        assert_eq!(harness.query_all_by_label("Millimeters (mm)").count(), 0);
+        shown = symbol;
+        // (The rulers count in it too: seen in the pictures kept.)
+        keep(&mut harness, &format!("rulers-{symbol}"));
+    }
+    app(&mut harness).show_tab(0);
+    harness.run_steps(3);
+    harness.get_by_label("283.5 × 283.5");
+    keep(&mut harness, "foot-points");
+
+    // And the gallery tells each file's size in it.
+    let ctx = harness.ctx.clone();
+    app(&mut harness).settings.gallery_folder = Some(folder.clone());
+    app(&mut harness).run(Command::Gallery, &ctx);
+    settle(&mut harness);
+    keep(&mut harness, "gallery-points");
     std::fs::remove_dir_all(folder).unwrap();
 }
 
@@ -338,6 +424,10 @@ fn a_tab_is_closed_by_its_cross_and_the_last_leaves_a_new_design() {
     harness.run_steps(3);
     assert_eq!(app(&mut harness).tab_names(), ["Untitled"]);
     assert_eq!(app(&mut harness).document().stats.stitches, 0);
+    // With nothing to sew there's no time to tell.
+    harness.get_by_label("0 stitches");
+    assert_eq!(app(&mut harness).document().seconds(), None);
+    assert_eq!(harness.query_all_by_label_contains(" s)").count(), 0);
     std::fs::remove_dir_all(folder).unwrap();
 }
 

@@ -3,6 +3,8 @@
 
 use crate::document::Document;
 use crate::theme::{self, HOOP_EDGE, MEDIUM, Palette, faded};
+use crate::unit::Unit;
+use crate::words::words;
 use broidy_engine::model::Color;
 use eframe::egui::{
     self, Color32, CornerRadius, Key, Modifiers, Painter, PointerButton, Pos2, Rect, Sense, Shape, Stroke, StrokeKind,
@@ -90,24 +92,67 @@ fn rounded_inset(along: f32, corner: f32) -> f32 {
     corner - (corner * corner - short * short).max(0.0).sqrt()
 }
 
-/// How far apart a ruler's numbers are, mm, when a millimetre is
-/// `scale` points: far enough to read, and how many ticks lie between.
-fn ruler_step(scale: f32) -> (f32, u32) {
-    const STEPS: [(f32, u32); 9] = [
-        (1.0, 1),
-        (2.0, 2),
-        (5.0, 5),
-        (10.0, 10),
-        (20.0, 4),
-        (50.0, 5),
-        (100.0, 10),
-        (200.0, 4),
-        (500.0, 5),
-    ];
-    let (step, parts) = STEPS
-        .into_iter()
+/// How far apart a ruler's numbers may be in a unit, the nearest first,
+/// each with how many ticks lie between two of them.
+fn ruler_steps(unit: Unit) -> &'static [(f32, u32)] {
+    match unit {
+        Unit::Millimeters => &[
+            (1.0, 1),
+            (2.0, 2),
+            (5.0, 5),
+            (10.0, 10),
+            (20.0, 4),
+            (50.0, 5),
+            (100.0, 10),
+            (200.0, 4),
+            (500.0, 5),
+        ],
+        // The millimetre's marks, counted in tens.
+        Unit::Centimeters => &[
+            (0.1, 1),
+            (0.2, 2),
+            (0.5, 5),
+            (1.0, 10),
+            (2.0, 4),
+            (5.0, 5),
+            (10.0, 10),
+            (20.0, 4),
+            (50.0, 5),
+        ],
+        // An inch is halved, and halved again, down to its sixteenths.
+        Unit::Inches => &[
+            (0.125, 2),
+            (0.25, 4),
+            (0.5, 4),
+            (1.0, 8),
+            (2.0, 4),
+            (5.0, 5),
+            (10.0, 10),
+            (20.0, 4),
+            (50.0, 5),
+        ],
+        Unit::Points | Unit::Pixels => &[
+            (5.0, 5),
+            (10.0, 10),
+            (20.0, 4),
+            (50.0, 5),
+            (100.0, 10),
+            (200.0, 4),
+            (500.0, 5),
+            (1000.0, 10),
+            (2000.0, 4),
+        ],
+    }
+}
+
+/// How far apart a ruler's numbers are, in its unit, when one of the
+/// unit is `scale` points: far enough to read, and how many ticks lie
+/// between.
+fn ruler_step(scale: f32, unit: Unit) -> (f32, u32) {
+    let steps = ruler_steps(unit);
+    let (step, parts) = (steps.iter().copied())
         .find(|(step, _)| step * scale >= 48.0)
-        .unwrap_or(STEPS[STEPS.len() - 1]);
+        .unwrap_or(steps[steps.len() - 1]);
     // Ticks never closer than 4 apart.
     let parts = if step / parts as f32 * scale >= 4.0 {
         parts
@@ -191,7 +236,9 @@ impl Canvas {
 
     /// Draws the work area in the room there is, and moves and zooms the
     /// cloth as the pointer and the keys ask.
-    pub fn show(&mut self, ui: &mut Ui, document: &Document) {
+    ///
+    /// The rulers count in `unit`.
+    pub fn show(&mut self, ui: &mut Ui, document: &Document, unit: Unit) {
         let colors = theme::palette(ui.ctx());
         let whole = ui.available_rect_before_wrap();
         let response = ui.allocate_rect(whole, Sense::click_and_drag());
@@ -214,7 +261,7 @@ impl Canvas {
         painter.rect_filled(view, 0.0, colors.table);
         self.hoop(&painter, document, hoop);
         self.thread(&painter, document);
-        self.rulers(&ui.painter_at(whole), whole, colors);
+        self.rulers(&ui.painter_at(whole), whole, colors, unit);
     }
 
     fn listen(&mut self, ui: &Ui, response: &egui::Response) {
@@ -338,26 +385,30 @@ impl Canvas {
     }
 
     /// The rulers, in millimetres from the hoop's middle.
-    fn rulers(&self, painter: &Painter, whole: Rect, colors: &Palette) {
-        let scale = self.scale();
+    fn rulers(&self, painter: &Painter, whole: Rect, colors: &Palette, unit: Unit) {
+        // How many millimetres one of the unit is, and how many points.
+        let one = unit.mm() as f32;
+        let scale = self.scale() * one;
         let top = Rect::from_min_max(whole.min, pos2(whole.right(), whole.top() + RULER));
         let left = Rect::from_min_max(whole.min, pos2(whole.left() + RULER, whole.bottom()));
         painter.rect_filled(top, 0.0, colors.ruler);
         painter.rect_filled(left, 0.0, colors.ruler);
         let edge = Stroke::new(1.0, colors.divider);
         let tick = Stroke::new(1.0, faded(colors.text_secondary, 0.7));
-        let (step, parts) = ruler_step(scale);
+        let (step, parts) = ruler_step(scale, unit);
+        // Between two ticks, in the unit and on the cloth.
         let small = step / parts as f32;
+        let apart = small * one;
         let number = |n: f32| if n == 0.0 { colors.accent } else { colors.text_secondary };
+        let figure = |n: f32| words().figure(f64::from(n), 3);
         let figures = theme::font(9.0, MEDIUM);
 
         // Along the top.
-        let first = (self.on_cloth(self.view.min).x / small).floor() as i32;
-        let last = (self.on_cloth(self.view.max).x / small).ceil() as i32;
+        let first = (self.on_cloth(self.view.min).x / apart).floor() as i32;
+        let last = (self.on_cloth(self.view.max).x / apart).ceil() as i32;
         let clipped = painter.with_clip_rect(Rect::from_min_max(pos2(self.view.left(), top.top()), top.max));
         for i in first..=last {
-            let at = i as f32 * small;
-            let x = (self.on_screen(vec2(at, 0.0)).x).round() + 0.5;
+            let x = (self.on_screen(vec2(i as f32 * apart, 0.0)).x).round() + 0.5;
             let whole_step = i.rem_euclid(parts as i32) == 0;
             let long = if whole_step {
                 RULER
@@ -368,11 +419,11 @@ impl Canvas {
             };
             clipped.vline(x, (top.bottom() - long)..=top.bottom(), tick);
             if whole_step {
-                let value = (at / step).round() * step;
+                let value = (i / parts as i32) as f32 * step;
                 clipped.text(
                     pos2(x + 3.0, top.top() + 2.0),
                     egui::Align2::LEFT_TOP,
-                    format!("{value:.0}"),
+                    figure(value),
                     figures.clone(),
                     number(value),
                 );
@@ -380,12 +431,11 @@ impl Canvas {
         }
 
         // Down the left, its numbers reading upward.
-        let first = (self.on_cloth(self.view.min).y / small).floor() as i32;
-        let last = (self.on_cloth(self.view.max).y / small).ceil() as i32;
+        let first = (self.on_cloth(self.view.min).y / apart).floor() as i32;
+        let last = (self.on_cloth(self.view.max).y / apart).ceil() as i32;
         let clipped = painter.with_clip_rect(Rect::from_min_max(pos2(left.left(), self.view.top()), left.max));
         for i in first..=last {
-            let at = i as f32 * small;
-            let y = (self.on_screen(vec2(0.0, at)).y).round() + 0.5;
+            let y = (self.on_screen(vec2(0.0, i as f32 * apart)).y).round() + 0.5;
             let whole_step = i.rem_euclid(parts as i32) == 0;
             let long = if whole_step {
                 RULER
@@ -396,8 +446,8 @@ impl Canvas {
             };
             clipped.hline((left.right() - long)..=left.right(), y, tick);
             if whole_step {
-                let value = (at / step).round() * step;
-                let galley = clipped.layout_no_wrap(format!("{value:.0}"), figures.clone(), number(value));
+                let value = (i / parts as i32) as f32 * step;
+                let galley = clipped.layout_no_wrap(figure(value), figures.clone(), number(value));
                 let text = egui::epaint::TextShape::new(pos2(left.left() + 2.0, y - 3.0), galley, number(value))
                     .with_angle(-std::f32::consts::FRAC_PI_2);
                 clipped.add(text);
@@ -491,13 +541,37 @@ mod tests {
 
     #[test]
     fn a_rulers_numbers_keep_apart_as_the_zoom_changes() {
-        for zoom in STOPS {
-            let scale = zoom * REAL_SIZE;
-            let (step, parts) = ruler_step(scale);
-            assert!(step * scale >= 48.0 || step == 500.0, "{zoom}");
-            assert!(step / parts as f32 * scale >= 4.0 || parts == 1, "{zoom}");
+        for unit in Unit::ALL {
+            let steps = ruler_steps(unit);
+            for zoom in STOPS {
+                // How many points one of the unit is.
+                let scale = zoom * REAL_SIZE * unit.mm() as f32;
+                let (step, parts) = ruler_step(scale, unit);
+                assert!(step * scale >= 48.0, "{unit:?} {zoom}");
+                assert!(step / parts as f32 * scale >= 4.0 || parts == 1, "{unit:?} {zoom}");
+                // And no further than they need be: the step before is too near.
+                let before = steps.iter().rev().find(|(other, _)| *other < step);
+                assert!(before.is_none_or(|(other, _)| other * scale < 48.0), "{unit:?} {zoom}");
+                // At neither end of the zoom is the last step what's left.
+                assert!(step * scale < 400.0, "{unit:?} {zoom}: {step}");
+            }
         }
-        assert_eq!(ruler_step(REAL_SIZE), (20.0, 4));
+        assert_eq!(ruler_step(REAL_SIZE, Unit::Millimeters), (20.0, 4));
+    }
+
+    #[test]
+    fn a_ruler_counts_in_the_unit_chosen() {
+        // At the real size, a number each 20 mm, 2 cm, half an inch, 50 pt and 50 px.
+        let at_real_size: Vec<(f32, u32)> = (Unit::ALL.iter())
+            .map(|unit| ruler_step(REAL_SIZE * unit.mm() as f32, *unit))
+            .collect();
+        assert_eq!(at_real_size, [(20.0, 4), (2.0, 4), (0.5, 4), (50.0, 5), (50.0, 5)]);
+        // The centimetre's marks are the millimetre's.
+        for zoom in STOPS {
+            let (mm, parts) = ruler_step(zoom * REAL_SIZE, Unit::Millimeters);
+            let (cm, same) = ruler_step(zoom * REAL_SIZE * 10.0, Unit::Centimeters);
+            assert!((mm - cm * 10.0).abs() < 1e-4 && parts == same, "{zoom}");
+        }
     }
 
     #[test]

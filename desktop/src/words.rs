@@ -1,5 +1,6 @@
 //! The app's words, in English and in Brazilian Portuguese.
 
+use crate::unit::Unit;
 use std::sync::atomic::{AtomicU8, Ordering};
 
 /// The languages the app speaks.
@@ -61,6 +62,14 @@ pub struct Words {
     pub fit_hoop: &'static str,
     pub zoom: &'static str,
     pub zoom_sizes: &'static str,
+    /// What the time to sew is, to hover for: `{}` is the speed.
+    sewn_at: &'static str,
+    /// What the choice of unit is called.
+    pub unit: &'static str,
+    /// The units' names, in the order of [`Unit::ALL`].
+    units: [&'static str; 5],
+    /// What follows a number of inches.
+    inches: &'static str,
     pub threads: &'static str,
 
     pub places: &'static str,
@@ -117,6 +126,10 @@ const ENGLISH: Words = Words {
     fit_hoop: "Fit the hoop",
     zoom: "Zoom",
     zoom_sizes: "Zoom sizes",
+    sewn_at: "Estimated time to sew, at {} stitches a minute",
+    unit: "Unit",
+    units: ["Millimeters", "Centimeters", "Inches", "Points", "Pixels"],
+    inches: "in",
     threads: "Threads",
 
     places: "PLACES",
@@ -172,6 +185,10 @@ const PORTUGUESE: Words = Words {
     fit_hoop: "Ajustar ao bastidor",
     zoom: "Zoom",
     zoom_sizes: "Tamanhos de zoom",
+    sewn_at: "Tempo estimado de bordado, a {} pontos por minuto",
+    unit: "Unidade",
+    units: ["Milímetros", "Centímetros", "Polegadas", "Pontos", "Pixels"],
+    inches: "pol",
     threads: "Linhas",
 
     places: "LOCAIS",
@@ -232,6 +249,26 @@ impl Words {
         self.counted(n, self.stitch)
     }
 
+    /// A time to sew, as it's said: "45 s", "12 min", "1 h 05 min".
+    pub fn time(&self, seconds: f64) -> String {
+        let seconds = seconds.max(0.0).round() as u64;
+        let minutes = (seconds + 30) / 60;
+        // (By the minutes it rounds to: 59 and a half are an hour, not 60 min.)
+        if seconds < 60 {
+            format!("{seconds} s")
+        } else if minutes < 60 {
+            format!("{minutes} min")
+        } else {
+            format!("{} h {:02} min", minutes / 60, minutes % 60)
+        }
+    }
+
+    /// What a time to sew is reckoned at: "Estimated time to sew, at 600
+    /// stitches a minute".
+    pub fn sewn_at(&self, a_minute: f64) -> String {
+        self.sewn_at.replace("{}", &self.number(a_minute.round() as usize))
+    }
+
     /// "5 threads".
     pub fn thread_count(&self, n: usize) -> String {
         self.counted(n, self.thread)
@@ -242,19 +279,49 @@ impl Words {
         self.counted(n, self.file_found)
     }
 
-    /// A size on the cloth: "100 × 100 mm".
-    pub fn size(&self, width: f64, height: f64) -> String {
-        format!("{} × {} mm", self.length(width), self.length(height))
+    /// What follows a number in a unit: "mm".
+    pub fn unit_symbol(&self, unit: Unit) -> &'static str {
+        match unit {
+            Unit::Millimeters => "mm",
+            Unit::Centimeters => "cm",
+            Unit::Inches => self.inches,
+            Unit::Points => "pt",
+            Unit::Pixels => "px",
+        }
     }
 
-    /// A length in millimetres, to the tenth where it has one.
-    fn length(&self, mm: f64) -> String {
-        let tenths = (mm * 10.0).round() / 10.0;
-        let text = if tenths.fract() == 0.0 {
-            format!("{tenths:.0}")
-        } else {
-            format!("{tenths:.1}")
-        };
+    /// A unit by its name, with what follows a number in it: "Millimeters (mm)".
+    pub fn unit_name(&self, unit: Unit) -> String {
+        let at = Unit::ALL.iter().position(|other| *other == unit).unwrap_or(0);
+        format!("{} ({})", self.units[at], self.unit_symbol(unit))
+    }
+
+    /// A size on the cloth: "100 × 100 mm".
+    pub fn size(&self, width: f64, height: f64, unit: Unit) -> String {
+        format!("{} {}", self.sides(width, height, unit), self.unit_symbol(unit))
+    }
+
+    /// A size on the cloth without its unit, for the unit to follow: "100 × 100".
+    pub fn sides(&self, width: f64, height: f64, unit: Unit) -> String {
+        format!("{} × {}", self.length(width, unit), self.length(height, unit))
+    }
+
+    /// A length of so many millimetres, in a unit: to as many places as
+    /// the unit is shown to, without the noughts it ends in.
+    fn length(&self, mm: f64, unit: Unit) -> String {
+        self.figure(unit.of(mm), unit.places())
+    }
+
+    /// A number to so many places at most, without the noughts it ends
+    /// in: 3.94, 10, 0.5 (in Portuguese 3,94 and 0,5).
+    pub fn figure(&self, number: f64, places: usize) -> String {
+        let mut text = format!("{number:.places$}");
+        if text.contains('.') {
+            text.truncate(text.trim_end_matches('0').trim_end_matches('.').len());
+        }
+        if text == "-0" {
+            text = "0".into();
+        }
         match self.thousands {
             '.' => text.replace('.', ","),
             _ => text,
@@ -283,7 +350,77 @@ mod tests {
 
     #[test]
     fn a_size_drops_a_tenth_it_doesnt_have() {
-        assert_eq!(ENGLISH.size(100.0, 62.46), "100 × 62.5 mm");
-        assert_eq!(PORTUGUESE.size(100.0, 62.46), "100 × 62,5 mm");
+        assert_eq!(ENGLISH.size(100.0, 62.46, Unit::Millimeters), "100 × 62.5 mm");
+        assert_eq!(PORTUGUESE.size(100.0, 62.46, Unit::Millimeters), "100 × 62,5 mm");
+    }
+
+    #[test]
+    fn a_size_is_said_in_the_unit_asked_for() {
+        let said: Vec<String> = Unit::ALL.iter().map(|unit| ENGLISH.size(100.0, 130.0, *unit)).collect();
+        assert_eq!(
+            said,
+            [
+                "100 × 130 mm",
+                "10 × 13 cm",
+                "3.94 × 5.12 in",
+                "283.5 × 368.5 pt",
+                "378 × 491 px"
+            ]
+        );
+        assert_eq!(PORTUGUESE.size(100.0, 130.0, Unit::Inches), "3,94 × 5,12 pol");
+        assert_eq!(ENGLISH.sides(101.6, 200.0, Unit::Inches), "4 × 7.87");
+    }
+
+    #[test]
+    fn a_time_is_said_in_what_its_long_enough_for() {
+        let said: Vec<String> = ([0.0, 45.4, 60.0, 700.0, 3569.0, 3570.0, 3900.0, 36_000.0].iter())
+            .map(|seconds| ENGLISH.time(*seconds))
+            .collect();
+        assert_eq!(
+            said,
+            [
+                "0 s",
+                "45 s",
+                "1 min",
+                "12 min",
+                "59 min",
+                "1 h 00 min",
+                "1 h 05 min",
+                "10 h 00 min"
+            ]
+        );
+        assert_eq!(
+            ENGLISH.sewn_at(600.0),
+            "Estimated time to sew, at 600 stitches a minute"
+        );
+        assert_eq!(
+            PORTUGUESE.sewn_at(1200.0),
+            "Tempo estimado de bordado, a 1.200 pontos por minuto"
+        );
+    }
+
+    #[test]
+    fn a_figure_drops_the_noughts_it_ends_in() {
+        let said: Vec<String> = ([0.125, 0.5, 20.0, -0.25, -0.0001, 100.0].iter())
+            .map(|number| ENGLISH.figure(*number, 3))
+            .collect();
+        assert_eq!(said, ["0.125", "0.5", "20", "-0.25", "0", "100"]);
+        assert_eq!(PORTUGUESE.figure(0.125, 3), "0,125");
+    }
+
+    #[test]
+    fn each_unit_has_its_name_with_what_follows_a_number() {
+        let named: Vec<String> = Unit::ALL.iter().map(|unit| ENGLISH.unit_name(*unit)).collect();
+        assert_eq!(
+            named,
+            [
+                "Millimeters (mm)",
+                "Centimeters (cm)",
+                "Inches (in)",
+                "Points (pt)",
+                "Pixels (px)"
+            ]
+        );
+        assert_eq!(PORTUGUESE.unit_name(Unit::Inches), "Polegadas (pol)");
     }
 }

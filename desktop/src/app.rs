@@ -2,11 +2,12 @@
 //! each command does.
 
 use crate::canvas::{self, Canvas};
-use crate::document::{DESIGN_EXTENSION, Document};
+use crate::document::{self, DESIGN_EXTENSION, Document};
 use crate::gallery::{Gallery, Outcome};
 use crate::icons::{self, Icon};
 use crate::settings::Settings;
 use crate::theme::{self, MEDIUM, SEMIBOLD};
+use crate::unit::Unit;
 use crate::widgets;
 use crate::words::words;
 use broidy_engine::io;
@@ -155,6 +156,52 @@ fn zoom_field(ui: &mut Ui, canvas: &mut Canvas, typed: &mut ZoomTyped) {
             }
         });
     sizes.on_hover_text(said.zoom_sizes);
+}
+
+/// The unit sizes are shown in, as a box to choose another from: what
+/// follows a number in it, and an arrow that opens the units by name.
+/// Gives the one chosen, when one is.
+fn unit_box(ui: &mut Ui, unit: Unit) -> Option<Unit> {
+    let colors = theme::palette(ui.ctx());
+    let said = words();
+    let symbol = said.unit_symbol(unit);
+    let name = widgets::fitted(ui, symbol, theme::font(11.0, MEDIUM), colors.text, 80.0);
+    let (rect, response) = ui.allocate_exact_size(vec2(name.size().x + 29.0, 20.0), egui::Sense::click());
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, symbol));
+    let open = egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(&response));
+    if ui.is_rect_visible(rect) {
+        let corners = egui::CornerRadius::same(5);
+        ui.painter().rect_filled(rect, corners, colors.field);
+        if response.is_pointer_button_down_on() || open {
+            ui.painter().rect_filled(rect, corners, colors.pressed_fill());
+        } else if response.hovered() {
+            ui.painter().rect_filled(rect, corners, colors.quiet_fill());
+        }
+        let edge = if response.has_focus() {
+            Stroke::new(1.5, colors.accent)
+        } else {
+            Stroke::new(1.0, colors.divider)
+        };
+        ui.painter().rect_stroke(rect, corners, edge, egui::StrokeKind::Inside);
+        let at = egui::pos2(rect.left() + 8.0, rect.center().y - name.size().y / 2.0);
+        ui.painter().galley(at, name, colors.text);
+        let picture = Rect::from_center_size(egui::pos2(rect.right() - 11.0, rect.center().y), Vec2::splat(10.0));
+        icons::paint(ui.painter(), Icon::Opened, picture, colors.icon());
+    }
+    let mut chosen = None;
+    egui::Popup::menu(&response)
+        .align(egui::RectAlign::TOP_START)
+        .gap(4.0)
+        .show(|ui| {
+            for each in Unit::ALL {
+                let named = egui::Button::new(said.unit_name(each)).selected(each == unit);
+                if ui.add(named).clicked() {
+                    chosen = Some(each);
+                }
+            }
+        });
+    response.on_hover_text(said.unit);
+    chosen
 }
 
 /// How tall the strip of tabs is.
@@ -443,6 +490,7 @@ impl App {
         self.tell(&ctx);
 
         if let Some(gallery) = &mut self.gallery {
+            gallery.shows_in(self.settings.unit);
             let outcome = gallery.show(ui);
             self.settings.gallery_shows(gallery.folder());
             match outcome {
@@ -453,10 +501,12 @@ impl App {
         } else {
             self.tab_strip(ui);
             self.foot(ui);
+            // (After the foot, where the unit is chosen.)
+            let unit = self.settings.unit;
             let tab = &mut self.tabs[self.current];
             egui::CentralPanel::default()
                 .frame(egui::Frame::new())
-                .show(ui, |ui| tab.canvas.show(ui, &tab.document));
+                .show(ui, |ui| tab.canvas.show(ui, &tab.document, unit));
         }
         for command in commands {
             self.run(command, &ctx);
@@ -716,9 +766,24 @@ impl App {
                             .color(colors.text),
                     );
                     let hoop = document.design.hoop;
-                    widgets::quiet(ui, said.size(hoop.width, hoop.height), 12.0);
+                    let unit = self.settings.unit;
+                    widgets::quiet(ui, said.sides(hoop.width, hoop.height, unit), 12.0);
+                    // The unit it's in, to choose another.
+                    ui.spacing_mut().item_spacing.x = 5.0;
+                    ui.add_space(-3.0);
+                    if let Some(chosen) = unit_box(ui, unit) {
+                        self.settings.shows_in(chosen);
+                    }
+                    ui.spacing_mut().item_spacing.x = 8.0;
+                    ui.add_space(3.0);
                     widgets::quiet(ui, "·", 12.0);
                     widgets::quiet(ui, said.stitches(document.stats.stitches), 12.0);
+                    // After them, about how long they take to sew.
+                    if let Some(seconds) = document.seconds() {
+                        ui.add_space(-4.0);
+                        widgets::quiet(ui, format!("(~{})", said.time(seconds)), 12.0)
+                            .on_hover_text(said.sewn_at(document::SPEED));
+                    }
                 });
                 let wide = drawn.response.rect.width();
                 if (wide - self.said_wide).abs() > 0.5 {

@@ -1,6 +1,8 @@
 //! What the app remembers from one run to the next: the files opened
-//! lately, and the folder the gallery was left in.
+//! lately, the folder the gallery was left in, and the unit sizes are
+//! shown in.
 
+use crate::unit::Unit;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
@@ -15,6 +17,9 @@ pub struct Settings {
     /// The folder the gallery last showed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub gallery_folder: Option<PathBuf>,
+    /// The unit sizes are shown in.
+    #[serde(default)]
+    pub unit: Unit,
     /// The file these are kept in. None: they're kept nowhere.
     #[serde(skip)]
     kept_in: Option<PathBuf>,
@@ -80,6 +85,14 @@ impl Settings {
     pub fn forget(&mut self, file: &Path) {
         self.recent.retain(|other| other != file);
         self.save();
+    }
+
+    /// Sizes are to be shown in this unit from now on.
+    pub fn shows_in(&mut self, unit: Unit) {
+        if self.unit != unit {
+            self.unit = unit;
+            self.save();
+        }
     }
 
     pub fn gallery_shows(&mut self, folder: &Path) {

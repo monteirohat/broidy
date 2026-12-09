@@ -4,6 +4,7 @@
 use crate::document::{self, Kind, Thread};
 use crate::icons::{self, Icon};
 use crate::theme::{self, MEDIUM, SEMIBOLD, TILE, faded};
+use crate::unit::Unit;
 use crate::widgets;
 use crate::words::words;
 use broidy_engine::model::Color;
@@ -351,6 +352,8 @@ pub struct Gallery {
     reveal: bool,
     /// And so is the folder shown, down the left.
     reveal_folder: bool,
+    /// The unit each file's size is told in.
+    unit: Unit,
     places: Vec<Place>,
     /// The folders shown open down the left, and what's in each.
     open: HashSet<PathBuf>,
@@ -378,6 +381,7 @@ impl Gallery {
             chosen: None,
             reveal: false,
             reveal_folder: false,
+            unit: Unit::default(),
             places,
             open: HashSet::new(),
             inside: HashMap::new(),
@@ -479,6 +483,11 @@ impl Gallery {
     }
 
     /// Shows the gallery in the room there is.
+    /// Each file's size is to be told in this unit.
+    pub fn shows_in(&mut self, unit: Unit) {
+        self.unit = unit;
+    }
+
     pub fn show(&mut self, ui: &mut Ui) -> Outcome {
         let colors = theme::palette(ui.ctx());
         self.frame += 1;
@@ -712,7 +721,7 @@ impl Gallery {
                 .font(theme::font(13.0, MEDIUM))
                 .color(colors.text),
         );
-        if let Some(said) = said_of(&found.picture) {
+        if let Some(said) = said_of(&found.picture, self.unit) {
             widgets::quiet(ui, said.join(" · "), 12.0);
         }
     }
@@ -854,7 +863,7 @@ impl Gallery {
                 let name = widgets::fitted(ui, &found.name, theme::font(12.0, MEDIUM), ink, PICTURE - 4.0);
                 ui.painter().galley(picture.left_bottom() + vec2(2.0, 7.0), name, ink);
                 // Under its name, its size, and under that its stitches.
-                for (line, said) in said_of(&found.picture).into_iter().flatten().enumerate() {
+                for (line, said) in said_of(&found.picture, self.unit).into_iter().flatten().enumerate() {
                     let said = widgets::fitted(ui, &said, theme::regular(11.0), colors.text_secondary, PICTURE - 4.0);
                     let down = 25.0 + line as f32 * 15.0;
                     ui.painter()
@@ -867,10 +876,10 @@ impl Gallery {
 }
 
 /// What a file's picture has to say: its size, and how many stitches.
-fn said_of(picture: &Picture) -> Option<Vec<String>> {
+fn said_of(picture: &Picture, unit: Unit) -> Option<Vec<String>> {
     match picture {
         Picture::Ready(details, _) => Some(vec![
-            words().size(details.width, details.height),
+            words().size(details.width, details.height, unit),
             words().stitches(details.stitches),
         ]),
         Picture::Failed => Some(vec![words().unreadable.to_string()]),

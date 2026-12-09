@@ -41,6 +41,10 @@ pub struct Document {
 /// Why a file wasn't opened or saved, in words to show.
 pub type Refusal = String;
 
+/// The speed a design's time is reckoned at, stitches a minute: what
+/// the engine's worksheet takes a machine to sew at.
+pub const SPEED: f64 = 600.0;
+
 /// The extension of a design's own file.
 pub const DESIGN_EXTENSION: &str = "svg";
 
@@ -210,6 +214,12 @@ impl Document {
     /// The name Save as offers.
     pub fn file_name(&self) -> String {
         format!("{}.{DESIGN_EXTENSION}", self.title())
+    }
+
+    /// How long it takes to sew, in seconds, at [`SPEED`]. Nothing where
+    /// there's nothing to sew.
+    pub fn seconds(&self) -> Option<f64> {
+        (self.stats.stitches > 0).then(|| self.stats.seconds(SPEED))
     }
 
     /// The threads in the order they're first sewn, each once.
