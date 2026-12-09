@@ -100,7 +100,7 @@ fn it_opens_in_the_work_area_on_a_new_design() {
     let mut harness = harness(egui::Theme::Light, MenuBar::InWindow);
     harness.run_steps(3);
     assert!(!app(&mut harness).in_gallery());
-    assert_eq!(app(&mut harness).document.title(), "Untitled");
+    assert_eq!(app(&mut harness).document().title(), "Untitled");
     // The File menu, and its commands as buttons.
     harness.get_by_label("File");
     for name in ["New", "Open", "Gallery", "Save", "Zoom in", "Zoom out", "Fit the hoop"] {
@@ -118,13 +118,244 @@ fn a_design_opened_is_shown_on_the_cloth() {
         app(&mut harness).open(&folder.join("Rose.pes"));
         harness.run_steps(3);
         let app = app(&mut harness);
-        assert_eq!(app.document.title(), "Rose");
-        assert!(app.document.stats.stitches > 500);
-        assert_eq!(app.document.colors().len(), 3);
+        assert_eq!(app.document().title(), "Rose");
+        assert!(app.document().stats.stitches > 500);
+        assert_eq!(app.document().colors().len(), 3);
         assert_eq!(app.settings.recent, [folder.join("Rose.pes")]);
         assert_eq!(app.notice(), None);
         keep(&mut harness, name);
     }
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
+#[test]
+fn the_foot_has_the_zoom_on_the_left_and_the_design_in_the_middle() {
+    let folder = folder("foot");
+    let mut harness = harness(egui::Theme::Light, MenuBar::Systems);
+    harness.run_steps(2);
+    app(&mut harness).open(&folder.join("Rose.pes"));
+    harness.run_steps(4);
+    let across = 1180.0;
+    // Zoom out, the percentage with the arrow for its sizes joined to
+    // it, zoom in, fit: from the left edge.
+    let zoom: Vec<f32> = ["Zoom out", "Zoom sizes", "Zoom in", "Fit the hoop"]
+        .iter()
+        .map(|name| harness.get_by_label(name).rect().center().x)
+        .collect();
+    assert!(zoom.windows(2).all(|two| two[0] < two[1]), "{zoom:?}");
+    assert!(zoom[0] < 40.0 && zoom[3] < 180.0, "{zoom:?}");
+    let percent = format!("{}%", app(&mut harness).zoom_percent());
+    let (field, sizes) = (
+        typed_in(&harness, &percent).rect(),
+        harness.get_by_label("Zoom sizes").rect(),
+    );
+    assert!(
+        field.left() > zoom[0] && (field.right() - sizes.left()).abs() < 1.0,
+        "{field:?} {sizes:?}"
+    );
+    // The name starts what's said, and the stitch count ends it: the two
+    // as far from the middle as each other. (Its name is on its tab too:
+    // the foot's is the lower of the two.)
+    let name = (harness.query_all_by_label("Rose").map(|said| said.rect()))
+        .max_by(|a, b| a.top().total_cmp(&b.top()))
+        .expect("the foot names the design");
+    let stitches = harness.get_by_label("1,128 stitches").rect();
+    let middle = (name.left() + stitches.right()) / 2.0;
+    assert!((middle - across / 2.0).abs() < 2.0, "{middle}");
+    harness.get_by_label("100 × 100 mm");
+    // The threads aren't told there.
+    assert_eq!(harness.query_all_by_label_contains("threads").count(), 0);
+    keep(&mut harness, "foot");
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
+#[test]
+fn the_zoom_is_typed_in_its_field_or_chosen_from_its_sizes() {
+    let folder = folder("zoom");
+    let mut harness = harness(egui::Theme::Light, MenuBar::Systems);
+    harness.run_steps(2);
+    app(&mut harness).open(&folder.join("Rose.pes"));
+    harness.run_steps(4);
+    let fitted = app(&mut harness).zoom_percent();
+    let field = |harness: &mut Harness<'_, App>| {
+        let percent = format!("{}%", app(harness).zoom_percent());
+        typed_in(harness, &percent).rect().center()
+    };
+    let click = |harness: &mut Harness<'_, App>, at: egui::Pos2| {
+        harness.hover_at(at);
+        harness.run_steps(2);
+        harness.drag_at(at);
+        harness.run_steps(2);
+        harness.drop_at(at);
+        harness.run_steps(3);
+    };
+
+    // Typed, and Enter: what was there is typed over, with or without the sign.
+    let at = field(&mut harness);
+    click(&mut harness, at);
+    typed_in(&harness, &format!("{fitted}%")).type_text("300");
+    harness.run_steps(2);
+    keep(&mut harness, "zoom-typed");
+    harness.key_press(egui::Key::Enter);
+    harness.run_steps(3);
+    assert_eq!(app(&mut harness).zoom_percent(), 300);
+    typed_in(&harness, "300%");
+
+    // Escape leaves it as it was, and so does what isn't a number.
+    for (typed, key) in [("50", egui::Key::Escape), ("big", egui::Key::Enter)] {
+        let at = field(&mut harness);
+        click(&mut harness, at);
+        typed_in(&harness, "300%").type_text(typed);
+        harness.run_steps(2);
+        harness.key_press(key);
+        harness.run_steps(3);
+        assert_eq!(app(&mut harness).zoom_percent(), 300, "{typed}");
+        typed_in(&harness, "300%");
+    }
+
+    // Past what the zoom goes to, it goes as far as it does.
+    let at = field(&mut harness);
+    click(&mut harness, at);
+    typed_in(&harness, "300%").type_text("5");
+    harness.key_press(egui::Key::Enter);
+    harness.run_steps(3);
+    assert_eq!(app(&mut harness).zoom_percent(), 20);
+
+    // The arrow opens the sizes, largest first, with fitting the hoop under them.
+    harness.get_by_label("Zoom sizes").click();
+    harness.run_steps(4);
+    keep(&mut harness, "zoom-sizes");
+    let down: Vec<f32> = ["800%", "600%", "400%", "300%", "200%", "150%", "100%", "50%", "25%"]
+        .iter()
+        .map(|size| harness.get_by_label(size).rect().top())
+        .collect();
+    assert!(down.windows(2).all(|two| two[0] < two[1]), "{down:?}");
+    harness.get_by_label("150%").click();
+    harness.run_steps(4);
+    assert_eq!(app(&mut harness).zoom_percent(), 150);
+    assert_eq!(harness.query_all_by_label("800%").count(), 0);
+
+    harness.get_by_label("Zoom sizes").click();
+    harness.run_steps(4);
+    let fit = (harness.query_all_by_label_contains("Fit the hoop"))
+        .min_by(|a, b| a.rect().top().total_cmp(&b.rect().top()))
+        .unwrap();
+    assert!(fit.rect().top() > down[8] - 300.0);
+    fit.click();
+    harness.run_steps(4);
+    assert_eq!(app(&mut harness).zoom_percent(), fitted);
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
+/// The field that has this in it. (A field and the words in it are both
+/// told to have them: the field is the first.)
+fn typed_in<'a>(harness: &'a Harness<'_, App>, value: &'a str) -> egui_kittest::Node<'a> {
+    (harness.query_all_by_value(value).next()).expect("there's a field with that in it")
+}
+
+/// The tab with this name on it.
+fn tab(harness: &Harness<'_, App>, name: &str) -> egui::Rect {
+    (harness.query_all_by_label(name).map(|said| said.rect()))
+        .min_by(|a, b| a.top().total_cmp(&b.top()))
+        .expect("there's a tab of that name")
+}
+
+#[test]
+fn new_opens_a_tab_and_so_does_each_file_opened() {
+    let folder = folder("tabs");
+    let mut harness = harness(egui::Theme::Light, MenuBar::Systems);
+    harness.run_steps(2);
+    assert_eq!(app(&mut harness).tab_names(), ["Untitled"]);
+    // The mark isn't in the bar: New is the first thing in it.
+    assert!(harness.get_by_label("New").rect().left() < 24.0);
+
+    harness.get_by_label("New").click();
+    harness.run_steps(3);
+    assert_eq!(app(&mut harness).tab_names(), ["Untitled", "Untitled 2"]);
+    assert_eq!(app(&mut harness).current_tab(), 1);
+
+    app(&mut harness).open(&folder.join("Rose.pes"));
+    app(&mut harness).open(&folder.join("Violet.jef"));
+    harness.run_steps(3);
+    assert_eq!(
+        app(&mut harness).tab_names(),
+        ["Untitled", "Untitled 2", "Rose", "Violet"]
+    );
+    assert_eq!(app(&mut harness).document().title(), "Violet");
+    // A file that's open already is shown, not opened a second time.
+    app(&mut harness).open(&folder.join("Rose.pes"));
+    harness.run_steps(3);
+    assert_eq!(app(&mut harness).tab_names().len(), 4);
+    assert_eq!(app(&mut harness).document().title(), "Rose");
+    keep(&mut harness, "tabs");
+
+    // The tabs are in a row over the work area, in the order opened.
+    let across: Vec<egui::Rect> = (["Untitled", "Untitled 2", "Rose", "Violet"].iter())
+        .map(|name| tab(&harness, name))
+        .collect();
+    assert!(
+        across.windows(2).all(|two| two[0].right() <= two[1].left() + 0.5),
+        "{across:?}"
+    );
+    assert!(
+        across
+            .iter()
+            .all(|tab| tab.top() == across[0].top() && tab.bottom() < 120.0),
+        "{across:?}"
+    );
+
+    // A tab clicked is the one shown, with its own design in the foot.
+    harness.get_by_label("Violet").click();
+    harness.run_steps(3);
+    assert_eq!(app(&mut harness).current_tab(), 3);
+    assert_eq!(harness.query_all_by_label("Violet").count(), 2);
+    assert_eq!(harness.query_all_by_label("Rose").count(), 1);
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
+#[test]
+fn a_tab_is_closed_by_its_cross_and_the_last_leaves_a_new_design() {
+    let folder = folder("closed");
+    let mut harness = harness(egui::Theme::Dark, MenuBar::Systems);
+    harness.run_steps(2);
+    app(&mut harness).open(&folder.join("Rose.pes"));
+    app(&mut harness).open(&folder.join("Violet.jef"));
+    app(&mut harness).show_tab(1);
+    harness.run_steps(3);
+    keep(&mut harness, "tabs-dark");
+    // One before the tab showing: the same design goes on showing.
+    harness.get_by_label("Close Untitled").click();
+    harness.run_steps(3);
+    assert_eq!(app(&mut harness).tab_names(), ["Rose", "Violet"]);
+    assert_eq!(app(&mut harness).document().title(), "Rose");
+    // The one showing: the one after takes its place.
+    harness.get_by_label("Close Rose").click();
+    harness.run_steps(3);
+    assert_eq!(app(&mut harness).tab_names(), ["Violet"]);
+    assert_eq!(app(&mut harness).document().title(), "Violet");
+    // The last: a new design is left, as when Broidy opens.
+    harness.get_by_label("Close Violet").click();
+    harness.run_steps(3);
+    assert_eq!(app(&mut harness).tab_names(), ["Untitled"]);
+    assert_eq!(app(&mut harness).document().stats.stitches, 0);
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
+#[test]
+fn a_new_design_takes_its_files_name_when_its_saved() {
+    let folder = folder("named");
+    let mut harness = harness(egui::Theme::Light, MenuBar::Systems);
+    harness.run_steps(2);
+    let ctx = harness.ctx.clone();
+    app(&mut harness).run(Command::New, &ctx);
+    app(&mut harness).save(&folder.join("Daisy.svg"));
+    harness.run_steps(2);
+    assert_eq!(app(&mut harness).tab_names(), ["Untitled", "Daisy"]);
+    // And it's that file's tab from then on.
+    app(&mut harness).show_tab(0);
+    app(&mut harness).open(&folder.join("Daisy.svg"));
+    assert_eq!(app(&mut harness).tab_names().len(), 2);
+    assert_eq!(app(&mut harness).current_tab(), 1);
     std::fs::remove_dir_all(folder).unwrap();
 }
 
@@ -193,7 +424,7 @@ fn the_gallery_shows_a_folders_embroidery_and_opens_the_one_chosen() {
     harness.key_press(egui::Key::Enter);
     harness.run_steps(3);
     assert!(!app(&mut harness).in_gallery());
-    assert_eq!(app(&mut harness).document.title(), "Peony");
+    assert_eq!(app(&mut harness).document().title(), "Peony");
     std::fs::remove_dir_all(folder).unwrap();
 }
 
@@ -211,7 +442,7 @@ fn the_gallery_is_left_with_escape_and_an_empty_folder_says_so() {
     harness.key_press(egui::Key::Escape);
     harness.run_steps(3);
     assert!(!app(&mut harness).in_gallery());
-    assert_eq!(app(&mut harness).document.title(), "Untitled");
+    assert_eq!(app(&mut harness).document().title(), "Untitled");
     std::fs::remove_dir_all(folder).unwrap();
 }
 
@@ -225,7 +456,7 @@ fn a_file_that_cant_be_read_is_said_and_the_design_is_left() {
     harness.run_steps(3);
     let (title, _) = app(&mut harness).notice().expect("it's said");
     assert_eq!(title, "Couldn't open “Torn.pes”");
-    assert_eq!(app(&mut harness).document.title(), "Rose");
+    assert_eq!(app(&mut harness).document().title(), "Rose");
     keep(&mut harness, "notice");
     harness.get_by_label("OK").click();
     harness.run_steps(3);
@@ -269,11 +500,11 @@ fn a_design_is_saved_to_its_file_and_listed_as_opened_lately() {
     harness.run_steps(2);
     app(&mut harness).open(&folder.join("Marigold.dst"));
     // A machine file has no file to save to until it's saved as a design.
-    assert_eq!(app(&mut harness).document.file, None);
+    assert_eq!(app(&mut harness).document().file, None);
     let file = folder.join("Marigold.svg");
     app(&mut harness).save(&file);
     harness.run_steps(2);
-    assert_eq!(app(&mut harness).document.file.as_deref(), Some(file.as_path()));
+    assert_eq!(app(&mut harness).document().file.as_deref(), Some(file.as_path()));
     assert_eq!(app(&mut harness).settings.recent[0], file);
     assert!(io::is_design_svg(&std::fs::read(&file).unwrap()));
     std::fs::remove_dir_all(folder).unwrap();

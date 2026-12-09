@@ -60,6 +60,7 @@ pub struct Words {
     pub zoom_out: &'static str,
     pub fit_hoop: &'static str,
     pub zoom: &'static str,
+    pub zoom_sizes: &'static str,
     pub threads: &'static str,
 
     pub places: &'static str,
@@ -115,6 +116,7 @@ const ENGLISH: Words = Words {
     zoom_out: "Zoom out",
     fit_hoop: "Fit the hoop",
     zoom: "Zoom",
+    zoom_sizes: "Zoom sizes",
     threads: "Threads",
 
     places: "PLACES",
@@ -169,6 +171,7 @@ const PORTUGUESE: Words = Words {
     zoom_out: "Diminuir",
     fit_hoop: "Ajustar ao bastidor",
     zoom: "Zoom",
+    zoom_sizes: "Tamanhos de zoom",
     threads: "Linhas",
 
     places: "LOCAIS",

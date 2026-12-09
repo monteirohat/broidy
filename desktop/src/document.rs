@@ -30,6 +30,12 @@ pub struct Document {
     pub file: Option<PathBuf>,
     /// The folder its file was opened from, to start Save as in.
     pub folder: Option<PathBuf>,
+    /// The file it was opened from or last saved to, whatever kind it
+    /// is: what it's known by among the designs that are open.
+    pub source: Option<PathBuf>,
+    /// A new design, not yet given a name: it takes its file's when
+    /// it's first saved.
+    unnamed: bool,
 }
 
 /// Why a file wasn't opened or saved, in words to show.
@@ -142,9 +148,11 @@ pub fn read(file: &Path) -> Result<(Design, Kind, Vec<String>), Refusal> {
 }
 
 impl Document {
-    /// A new design, with nothing in it.
+    /// A new design, with nothing in it, called `name` until it's saved.
     pub fn new(name: &str) -> Document {
-        Document::of(Design::new(name))
+        let mut document = Document::of(Design::new(name));
+        document.unnamed = true;
+        document
     }
 
     /// A design, planned and ready to show.
@@ -159,6 +167,8 @@ impl Document {
             threads,
             file: None,
             folder: None,
+            source: None,
+            unnamed: false,
         }
     }
 
@@ -168,6 +178,7 @@ impl Document {
         let (design, kind, notes) = read(file)?;
         let mut document = Document::of(design);
         document.folder = file.parent().map(Path::to_path_buf);
+        document.source = Some(file.to_path_buf());
         // Only a design is saved back where it came from: a machine file
         // and a drawing are left as they are.
         document.file = (kind == Kind::Design).then(|| file.to_path_buf());
@@ -176,14 +187,14 @@ impl Document {
 
     /// Saves the design to a file, which is its file from then on.
     pub fn save(&mut self, file: &Path) -> Result<(), Refusal> {
-        let untitled =
-            self.design.name.is_empty() || self.file.is_none() && self.design.name == crate::words::words().untitled;
-        if untitled {
+        if self.unnamed || self.design.name.is_empty() {
             self.design.name = stem(file);
         }
         std::fs::write(file, io::design_to_svg(&self.design)).map_err(|e| e.to_string())?;
+        self.unnamed = false;
         self.file = Some(file.to_path_buf());
         self.folder = file.parent().map(Path::to_path_buf);
+        self.source = Some(file.to_path_buf());
         Ok(())
     }
 

@@ -119,6 +119,17 @@ fn ruler_step(scale: f32) -> (f32, u32) {
     (step, parts)
 }
 
+/// The sizes offered to zoom to, as percentages of the real size.
+pub const SIZES: [u32; 9] = [800, 600, 400, 300, 200, 150, 100, 50, 25];
+
+/// The percentage someone typed for the zoom: a number, with or without
+/// its sign, and with a comma or a point in it.
+pub fn percent_typed(typed: &str) -> Option<f32> {
+    let figures = typed.trim().trim_end_matches('%').trim_end().replace(',', ".");
+    let percent: f32 = figures.parse().ok()?;
+    (percent.is_finite() && percent > 0.0).then_some(percent)
+}
+
 impl Canvas {
     /// Points to a millimetre, as it's shown now.
     fn scale(&self) -> f32 {
@@ -133,6 +144,12 @@ impl Canvas {
     /// Has the hoop fill the view the next time it's drawn.
     pub fn fit_hoop(&mut self) {
         self.fit = true;
+    }
+
+    /// Zooms to a percentage of the real size, about the middle of the
+    /// view: as near it as the zoom goes.
+    pub fn zoom_to(&mut self, percent: f32) {
+        self.zoom_about(self.view.center(), percent / 100.0);
     }
 
     /// To the next stop up.
@@ -423,6 +440,32 @@ mod tests {
         let mut between = self::canvas(1.1);
         between.zoom_out();
         assert_eq!(between.percent(), 100);
+    }
+
+    #[test]
+    fn a_percentage_typed_is_read_with_or_without_its_sign() {
+        assert_eq!(percent_typed("300"), Some(300.0));
+        assert_eq!(percent_typed(" 62,5 % "), Some(62.5));
+        assert_eq!(percent_typed("147%"), Some(147.0));
+        for typed in ["", "%", "big", "-50", "0", "inf", "1e99"] {
+            assert_eq!(percent_typed(typed), None, "{typed}");
+        }
+    }
+
+    #[test]
+    fn the_zoom_goes_to_a_percentage_and_no_further_than_its_ends() {
+        let mut canvas = canvas(1.0);
+        canvas.zoom_to(300.0);
+        assert_eq!(canvas.percent(), 300);
+        canvas.zoom_to(1.0);
+        assert_eq!(canvas.zoom, STOPS[0]);
+        canvas.zoom_to(90000.0);
+        assert_eq!(canvas.zoom, STOPS[STOPS.len() - 1]);
+        // Each size offered is one it goes to.
+        for size in SIZES {
+            canvas.zoom_to(size as f32);
+            assert_eq!(canvas.percent(), size);
+        }
     }
 
     #[test]

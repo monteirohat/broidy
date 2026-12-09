@@ -284,25 +284,46 @@ it has and what each part is called; the desktop's follows.
 
 It has no start screen: it opens straight in the work area, on a new design,
 and designs are found through the File menu (Open, Open Recent, Gallery: see
-§12). Top to bottom:
+§12). Each design that's open has a tab. Top to bottom:
 
 - **The menu bar**, in the window on Windows and Linux; the Mac's is the
   system's.
-- **The bar**, 52 tall, solid, with a line under it:
-  - the mark, 30 × 30;
-  - a rule;
-  - the File menu's commands as buttons with their names under them (52 × 44,
-    icon 18, name in 10 medium): New, Open, Gallery, Save. The one whose
-    screen is showing (Gallery) is in the accent on the accent wash.
+- **The bar**, 52 tall, solid, with a line under it: the File menu's
+  commands as buttons with their names under them (52 × 44, icon 18, name in
+  10 medium): New, Open, Gallery, Save. The one whose screen is showing
+  (Gallery) is in the accent on the accent wash. The mark isn't in it.
+- **The tabs**, 30 tall, solid, with a line under them: one for each design
+  that's open, in the order opened, at least 110 wide, with its name (12
+  medium, secondary; elided past 170) and a line down its right.
+  - The one showing has the rulers' ground, so it runs into them, a 2 pt
+    line of the accent along its top, and its name in semibold.
+  - The one showing, and one pointed at, has a cross at its right to close
+    it. The last one closed leaves a new design in its place.
+  - New adds a tab ("Untitled", then "Untitled 2", "Untitled 3"), and so
+    does each file opened; a file that's open already is shown, not opened
+    again. Each tab keeps its own zoom and place on the table.
+  - More than fit are scrolled sideways.
 - **The work area:** the table, with the rulers docked along its top and left
   (§8), and the hoop on it.
 - **The foot**, 30 tall, solid, with a line over it:
-  - left: the design's name in semibold, the hoop's size, the stitch count,
-    then a dot for each thread (12 across, at most 12 of them) and how many
-    there are;
-  - right: zoom out, the percentage, zoom in, fit the hoop (icon-only, 24).
+  - left: zoom out, the zoom field, zoom in, fit the hoop (the buttons
+    icon-only, 24);
+  - middle: the design's name in semibold, the hoop's size and the stitch
+    count, and nothing else: the threads aren't told there.
 
-**The gallery** takes the work area's and the foot's place while it's open:
+  **The zoom field** is 64 × 22 on `field`, with a line round it and corners
+  of 5: the percentage (11 medium, centred) to type over, and joined to its
+  right, past a line, an arrow 18 wide.
+  - Chosen, all of it is selected and its edge is the accent. Enter, or
+    leaving it, zooms to what was typed (with or without the %, a comma or
+    a point; past either end, as far as the zoom goes). Escape, or what
+    isn't a number, leaves the zoom as it was.
+  - The arrow opens the sizes over it, largest first: 800, 600, 400, 300,
+    200, 150, 100, 50 and 25%, then a rule and Fit the hoop with its keys
+    (Ctrl+0).
+
+**The gallery** takes the tabs', the work area's and the foot's place while
+it's open:
 
 - **Down the left**, 236 wide (and resizable), solid: PLACES, then the
   person's own folders, what's plugged in, and the whole computer, each a
@@ -524,8 +545,8 @@ and Linux. The File menu (⌘ in place of Ctrl on the Mac):
 
 | Item | Shortcut | What it does |
 |---|---|---|
-| New | Ctrl+N | A new design in the work area |
-| Open | Ctrl+O | The system's dialog, to open a design or a machine file |
+| New | Ctrl+N | A new design, in a tab of its own |
+| Open | Ctrl+O | The system's dialog, to open a design or a machine file, in a tab of its own |
 | Open Recent | | The files opened lately, to open one again |
 | Gallery | | A screen to browse folders and see the embroidery files in each as pictures, to choose one to open |
 | Save | Ctrl+S | Saves the design to its file (asks where, the first time) |

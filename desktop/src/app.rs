@@ -1,7 +1,7 @@
 //! The window: its menu and bars, the work area, the gallery, and what
 //! each command does.
 
-use crate::canvas::Canvas;
+use crate::canvas::{self, Canvas};
 use crate::document::{DESIGN_EXTENSION, Document};
 use crate::gallery::{Gallery, Outcome};
 use crate::icons::{self, Icon};
@@ -10,7 +10,7 @@ use crate::theme::{self, MEDIUM, SEMIBOLD};
 use crate::widgets;
 use crate::words::words;
 use broidy_engine::io;
-use eframe::egui::{self, Align, Key, KeyboardShortcut, Layout, Modifiers, Stroke, Ui, Vec2, vec2};
+use eframe::egui::{self, Align, Key, KeyboardShortcut, Layout, Modifiers, Rect, Stroke, Ui, Vec2, vec2};
 use std::path::{Path, PathBuf};
 
 /// Something the File menu does.
@@ -35,6 +35,131 @@ const OPEN: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::O)
 const SAVE: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::S);
 const SAVE_AS: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::S);
 
+/// The zoom while it's being typed.
+#[derive(Default)]
+struct ZoomTyped {
+    /// What the field has in it.
+    text: String,
+    /// It's being typed in: what's there is the person's, not the zoom.
+    typing: bool,
+    /// All of it is to be selected, once the button that chose the field
+    /// is let go.
+    select: bool,
+}
+
+/// Fits the hoop in the view, from the list of sizes.
+const FIT: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::Num0);
+
+/// The zoom, to read and to type: a field with the percentage in it and,
+/// joined to its right, an arrow that opens the sizes to choose from.
+fn zoom_field(ui: &mut Ui, canvas: &mut Canvas, typed: &mut ZoomTyped) {
+    let colors = theme::palette(ui.ctx());
+    let said = words();
+    let (whole, _) = ui.allocate_exact_size(vec2(64.0, 22.0), egui::Sense::hover());
+    let (field, arrow) = whole.split_left_right_at_x(whole.right() - 18.0);
+    let corners = egui::CornerRadius::same(5);
+    ui.painter().rect_filled(whole, corners, colors.field);
+
+    if !typed.typing {
+        typed.text = format!("{}%", canvas.percent());
+    }
+    let id = ui.scope_id().with("zoom");
+    let within = egui::UiBuilder::new()
+        .max_rect(field)
+        .layout(Layout::left_to_right(Align::Center));
+    // (A child of its own, for the field not to move where the next thing goes.)
+    let mut inside = ui.new_child(within);
+    // (No taller than its box, or its words sit low in it.)
+    inside.spacing_mut().interact_size.y = field.height();
+    let output = egui::TextEdit::singleline(&mut typed.text)
+        .id(id)
+        .font(theme::font(11.0, MEDIUM))
+        .text_color(colors.text)
+        .frame(egui::Frame::NONE)
+        .margin(egui::Margin::symmetric(4, 0))
+        .desired_width(field.width())
+        .min_size(field.size())
+        .align(egui::Align2::CENTER_CENTER)
+        .show(&mut inside);
+    let response = output.response.response.clone().on_hover_text(said.zoom);
+    if response.gained_focus() {
+        typed.typing = true;
+        typed.select = true;
+    }
+    if typed.select && !ui.input(|input| input.pointer.any_down()) {
+        // What's typed takes the place of what's there.
+        let mut state = output.state;
+        let all = egui::text_selection::CCursorRange::select_all_str(&typed.text);
+        state.cursor.set_char_range(Some(all));
+        state.store(ui.ctx(), id);
+        typed.select = false;
+        ui.ctx().request_repaint();
+    }
+    if response.lost_focus() {
+        // Escape leaves the zoom as it was; anything else takes what was typed.
+        let left = ui.input(|input| input.key_pressed(Key::Escape));
+        if let Some(percent) = canvas::percent_typed(&typed.text)
+            && !left
+            && percent.round() as u32 != canvas.percent()
+        {
+            canvas.zoom_to(percent);
+        }
+        typed.typing = false;
+        typed.select = false;
+    }
+
+    let sizes = ui.interact(arrow, id.with("sizes"), egui::Sense::click());
+    sizes.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, said.zoom_sizes));
+    if sizes.hovered() || sizes.is_pointer_button_down_on() {
+        let right = egui::CornerRadius {
+            nw: 0,
+            sw: 0,
+            ..corners
+        };
+        let ground = if sizes.is_pointer_button_down_on() {
+            colors.pressed_fill()
+        } else {
+            colors.quiet_fill()
+        };
+        ui.painter().rect_filled(arrow, right, ground);
+    }
+    let line = Stroke::new(1.0, colors.divider);
+    ui.painter().vline(arrow.left(), whole.y_range(), line);
+    ui.painter().rect_stroke(whole, corners, line, egui::StrokeKind::Inside);
+    if response.has_focus() {
+        ui.painter().rect_stroke(
+            whole,
+            corners,
+            Stroke::new(1.5, colors.accent),
+            egui::StrokeKind::Inside,
+        );
+    }
+    let picture = Rect::from_center_size(arrow.center(), Vec2::splat(10.0));
+    icons::paint(ui.painter(), Icon::Opened, picture, colors.icon());
+
+    egui::Popup::menu(&sizes)
+        .anchor(whole)
+        .align(egui::RectAlign::TOP_START)
+        .gap(4.0)
+        .show(|ui| {
+            ui.set_min_width(132.0);
+            for size in canvas::SIZES {
+                if ui.button(format!("{size}%")).clicked() {
+                    canvas.zoom_to(size as f32);
+                }
+            }
+            ui.separator();
+            let fit = egui::Button::new(said.fit_hoop).shortcut_text(ui.ctx().format_shortcut(&FIT));
+            if ui.add(fit).clicked() {
+                canvas.fit_hoop();
+            }
+        });
+    sizes.on_hover_text(said.zoom_sizes);
+}
+
+/// How tall the strip of tabs is.
+const TAB_TALL: f32 = 30.0;
+
 /// Something to tell the person, that waits for their OK.
 struct Notice {
     title: String,
@@ -51,9 +176,30 @@ pub enum MenuBar {
     Systems,
 }
 
-pub struct App {
-    pub document: Document,
+/// A design open in the work area, with where its cloth was left.
+struct Tab {
+    document: Document,
     canvas: Canvas,
+}
+
+impl Tab {
+    fn of(document: Document) -> Tab {
+        Tab {
+            document,
+            canvas: Canvas::default(),
+        }
+    }
+}
+
+pub struct App {
+    /// The designs that are open, each in a tab: never none.
+    tabs: Vec<Tab>,
+    /// The tab that's showing.
+    current: usize,
+    /// How many new designs have been made, to tell them apart by name.
+    made: usize,
+    /// The tab that's showing is to be scrolled into view among the rest.
+    reveal_tab: bool,
     /// The gallery, while it's showing in place of the work area.
     gallery: Option<Gallery>,
     pub settings: Settings,
@@ -61,6 +207,11 @@ pub struct App {
     menu_bar: MenuBar,
     /// The window's title as it was last set.
     titled: String,
+    /// How wide what the foot says of the design was when last drawn,
+    /// to set it in the middle.
+    said_wide: f32,
+    /// The zoom as it's being typed in the foot.
+    zoom_typed: ZoomTyped,
 }
 
 impl App {
@@ -70,15 +221,78 @@ impl App {
         // The keys that would resize the whole window's contents zoom
         // the cloth instead.
         ctx.options_mut(|options| options.zoom_with_keyboard = false);
-        App {
-            document: Document::new(words().untitled),
-            canvas: Canvas::default(),
+        let mut app = App {
+            tabs: Vec::new(),
+            current: 0,
+            made: 0,
+            reveal_tab: false,
             gallery: None,
             settings,
             notice: None,
             menu_bar,
             titled: String::new(),
+            said_wide: 0.0,
+            zoom_typed: ZoomTyped::default(),
+        };
+        app.new_design();
+        app
+    }
+
+    /// The design in the tab that's showing.
+    pub fn document(&self) -> &Document {
+        &self.tabs[self.current].document
+    }
+
+    /// The zoom of the tab that's showing, as a percentage of the real size.
+    pub fn zoom_percent(&self) -> u32 {
+        self.tabs[self.current].canvas.percent()
+    }
+
+    /// The names on the tabs, left to right.
+    pub fn tab_names(&self) -> Vec<String> {
+        self.tabs.iter().map(|tab| tab.document.title()).collect()
+    }
+
+    /// Which tab is showing, counted from 0.
+    pub fn current_tab(&self) -> usize {
+        self.current
+    }
+
+    /// Shows another tab.
+    pub fn show_tab(&mut self, tab: usize) {
+        if tab < self.tabs.len() {
+            self.current = tab;
+            self.reveal_tab = true;
         }
+    }
+
+    /// A new design in a tab of its own: "Untitled", and from the second
+    /// on "Untitled 2", "Untitled 3".
+    fn new_design(&mut self) {
+        self.made += 1;
+        let name = match self.made {
+            1 => words().untitled.to_string(),
+            n => format!("{} {n}", words().untitled),
+        };
+        self.tabs.push(Tab::of(Document::new(&name)));
+        self.show_tab(self.tabs.len() - 1);
+    }
+
+    /// Closes a tab. The last one closed leaves a new design in its place.
+    pub fn close_tab(&mut self, tab: usize) {
+        if tab >= self.tabs.len() {
+            return;
+        }
+        self.tabs.remove(tab);
+        if self.tabs.is_empty() {
+            self.made = 0;
+            self.new_design();
+        } else if tab < self.current || self.current == self.tabs.len() {
+            // The one showing stays showing; closed itself, its
+            // neighbour takes its place.
+            self.current -= 1;
+        }
+        self.reveal_tab = true;
     }
 
     /// Whether the gallery is showing.
@@ -102,8 +316,8 @@ impl App {
     pub fn run(&mut self, command: Command, ctx: &egui::Context) {
         match command {
             Command::New => {
-                self.document = Document::new(words().untitled);
-                self.show_work_area();
+                self.new_design();
+                self.gallery = None;
             }
             Command::Open => {
                 let said = words();
@@ -113,7 +327,7 @@ impl App {
                     .add_filter(said.embroidery_files, &every)
                     .add_filter(said.designs, &[DESIGN_EXTENSION])
                     .add_filter(said.machine_files, &machine);
-                if let Some(folder) = &self.document.folder {
+                if let Some(folder) = &self.document().folder {
                     dialog = dialog.set_directory(folder);
                 }
                 if let Some(file) = dialog.pick_file() {
@@ -124,19 +338,19 @@ impl App {
             Command::Gallery => match self.gallery {
                 Some(_) => self.gallery = None,
                 None => {
-                    let folder = self.settings.gallery_folder.clone().or(self.document.folder.clone());
+                    let folder = (self.settings.gallery_folder.clone()).or(self.document().folder.clone());
                     self.gallery = Some(Gallery::new(ctx, folder.as_deref()));
                 }
             },
-            Command::Save => match self.document.file.clone() {
+            Command::Save => match self.document().file.clone() {
                 Some(file) => self.save(&file),
                 None => self.run(Command::SaveAs, ctx),
             },
             Command::SaveAs => {
                 let mut dialog = rfd::FileDialog::new()
                     .add_filter(words().designs, &[DESIGN_EXTENSION])
-                    .set_file_name(self.document.file_name());
-                if let Some(folder) = &self.document.folder {
+                    .set_file_name(self.document().file_name());
+                if let Some(folder) = &self.document().folder {
                     dialog = dialog.set_directory(folder);
                 }
                 if let Some(file) = dialog.save_file() {
@@ -151,13 +365,25 @@ impl App {
         }
     }
 
-    /// Opens a file in the work area, and says so if it couldn't.
+    /// Opens a file in a tab of its own, and says so if it couldn't. One
+    /// that's open already is shown, not opened again.
     pub fn open(&mut self, file: &Path) {
+        if let Some(open) = self
+            .tabs
+            .iter()
+            .position(|tab| tab.document.source.as_deref() == Some(file))
+        {
+            self.show_tab(open);
+            self.settings.opened(file);
+            self.gallery = None;
+            return;
+        }
         match Document::open(file) {
             Ok((document, notes)) => {
-                self.document = document;
+                self.tabs.push(Tab::of(document));
+                self.show_tab(self.tabs.len() - 1);
                 self.settings.opened(file);
-                self.show_work_area();
+                self.gallery = None;
                 if !notes.is_empty() {
                     self.notice = Some(Notice {
                         title: words().opened_with_notes.to_string(),
@@ -178,9 +404,10 @@ impl App {
         }
     }
 
-    /// Saves the design to a file, and says so if it couldn't.
+    /// Saves the design that's showing to a file, and says so if it
+    /// couldn't.
     pub fn save(&mut self, file: &Path) {
-        match self.document.save(file) {
+        match self.tabs[self.current].document.save(file) {
             Ok(()) => self.settings.opened(file),
             Err(why) => {
                 self.notice = Some(Notice {
@@ -189,12 +416,6 @@ impl App {
                 });
             }
         }
-    }
-
-    /// Back to the work area, with the hoop filling it.
-    fn show_work_area(&mut self) {
-        self.gallery = None;
-        self.canvas.fit_hoop();
     }
 
     /// Draws the window, and does what's asked in it.
@@ -230,15 +451,17 @@ impl App {
                 Outcome::Open(file) => commands.push(Command::OpenFile(file)),
             }
         } else {
+            self.tab_strip(ui);
             self.foot(ui);
+            let tab = &mut self.tabs[self.current];
             egui::CentralPanel::default()
                 .frame(egui::Frame::new())
-                .show(ui, |ui| self.canvas.show(ui, &self.document));
+                .show(ui, |ui| tab.canvas.show(ui, &tab.document));
         }
         for command in commands {
             self.run(command, &ctx);
         }
-        let title = format!("{} — Broidy", self.document.title());
+        let title = format!("{} — Broidy", self.document().title());
         if title != self.titled {
             ctx.send_viewport_cmd(egui::ViewportCommand::Title(title.clone()));
             self.titled = title;
@@ -299,8 +522,8 @@ impl App {
             });
     }
 
-    /// The bar under the menu: the mark, and the File menu's commands as
-    /// buttons with their names.
+    /// The bar under the menu: the File menu's commands as buttons with
+    /// their names.
     fn bar(&mut self, ui: &mut Ui, commands: &mut Vec<Command>) {
         let colors = theme::palette(ui.ctx());
         let said = words();
@@ -325,11 +548,6 @@ impl App {
                     .hline(room.x_range(), room.bottom() - 0.5, Stroke::new(1.0, colors.divider));
                 ui.horizontal_centered(|ui| {
                     ui.spacing_mut().item_spacing.x = 4.0;
-                    let (mark, _) = ui.allocate_exact_size(Vec2::splat(30.0), egui::Sense::hover());
-                    icons::paint(ui.painter(), Icon::Mark, mark, egui::Color32::WHITE);
-                    ui.add_space(8.0);
-                    widgets::rule(ui, 26.0);
-                    ui.add_space(6.0);
                     if widgets::bar_button(ui, Icon::New, said.new, &hints[0], false).clicked() {
                         commands.push(Command::New);
                     }
@@ -347,10 +565,107 @@ impl App {
             });
     }
 
-    /// The foot of the work area: what the design is, and the zoom.
+    /// The designs that are open, as tabs along the top of the work
+    /// area: each with its name and, on the one showing or pointed at, a
+    /// cross to close it.
+    fn tab_strip(&mut self, ui: &mut Ui) {
+        let colors = theme::palette(ui.ctx());
+        let (mut show, mut close) = (None, None);
+        let reveal = std::mem::take(&mut self.reveal_tab);
+        egui::Panel::top("tabs")
+            .exact_size(TAB_TALL)
+            .show_separator_line(false)
+            .frame(egui::Frame::new().fill(colors.bar))
+            .show(ui, |ui| {
+                let room = ui.max_rect();
+                let line = Stroke::new(1.0, colors.divider);
+                // Under them all but the one showing, the line the bar ends in.
+                ui.painter().hline(room.x_range(), room.bottom() - 0.5, line);
+                egui::ScrollArea::horizontal()
+                    .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
+                    .auto_shrink(false)
+                    .show(ui, |ui| {
+                        ui.spacing_mut().item_spacing.x = 0.0;
+                        ui.horizontal(|ui| {
+                            for (i, tab) in self.tabs.iter().enumerate() {
+                                let is_showing = i == self.current;
+                                let title = tab.document.title();
+                                let weight = if is_showing { SEMIBOLD } else { MEDIUM };
+                                let ink = if is_showing { colors.text } else { colors.text_secondary };
+                                let name = widgets::fitted(ui, &title, theme::font(12.0, weight), ink, 170.0);
+                                // Its name, with room either side and for the cross.
+                                let wide = (name.size().x + 12.0 + 30.0).max(110.0);
+                                let (rect, response) =
+                                    ui.allocate_exact_size(vec2(wide, TAB_TALL), egui::Sense::click());
+                                let cross = Rect::from_center_size(
+                                    egui::pos2(rect.right() - 16.0, rect.center().y),
+                                    Vec2::splat(18.0),
+                                );
+                                let cross_response =
+                                    ui.interact(cross, response.id.with("close"), egui::Sense::click());
+                                if is_showing && reveal {
+                                    ui.scroll_to_rect(rect, None);
+                                }
+                                let said = title.clone();
+                                response.widget_info(move || {
+                                    egui::WidgetInfo::selected(egui::Role::Tab, true, is_showing, &said)
+                                });
+                                let closes = format!("{} {title}", words().close);
+                                cross_response.widget_info({
+                                    let closes = closes.clone();
+                                    move || egui::WidgetInfo::labeled(egui::Role::Button, true, &closes)
+                                });
+                                let pointed_at = response.hovered() || cross_response.hovered();
+                                if ui.is_rect_visible(rect) {
+                                    if is_showing {
+                                        // The one showing is of a piece with the rulers under it,
+                                        // under a line of the accent.
+                                        ui.painter().rect_filled(rect, 0.0, colors.ruler);
+                                        ui.painter().hline(
+                                            rect.x_range(),
+                                            rect.top() + 1.0,
+                                            Stroke::new(2.0, colors.accent),
+                                        );
+                                    } else if pointed_at {
+                                        ui.painter().rect_filled(rect, 0.0, colors.quiet_fill());
+                                    }
+                                    ui.painter().vline(rect.right() - 0.5, rect.y_range(), line);
+                                    let at = egui::pos2(rect.left() + 12.0, rect.center().y - name.size().y / 2.0);
+                                    ui.painter().galley(at, name, ink);
+                                    if is_showing || pointed_at {
+                                        if cross_response.hovered() {
+                                            ui.painter().circle_filled(cross.center(), 9.0, colors.pressed_fill());
+                                        }
+                                        let picture = Rect::from_center_size(cross.center(), Vec2::splat(10.0));
+                                        icons::paint(ui.painter(), Icon::Close, picture, colors.text_secondary);
+                                    }
+                                }
+                                if cross_response.on_hover_text(closes).clicked() {
+                                    close = Some(i);
+                                } else if response.clicked() {
+                                    show = Some(i);
+                                }
+                                // The file it is, to hover for.
+                                if let Some(file) = &tab.document.source {
+                                    response.on_hover_text(file.to_string_lossy());
+                                }
+                            }
+                        });
+                    });
+            });
+        if let Some(tab) = close {
+            self.close_tab(tab);
+        } else if let Some(tab) = show {
+            self.show_tab(tab);
+        }
+    }
+
+    /// The foot of the work area: the zoom on the left, and in the
+    /// middle what the design is.
     fn foot(&mut self, ui: &mut Ui) {
         let colors = theme::palette(ui.ctx());
         let said = words();
+        let Tab { document, canvas } = &mut self.tabs[self.current];
         egui::Panel::bottom("foot")
             .exact_size(30.0)
             .show_separator_line(false)
@@ -363,52 +678,53 @@ impl App {
                 let room = ui.max_rect().expand2(vec2(12.0, 0.0));
                 ui.painter()
                     .hline(room.x_range(), room.top() + 0.5, Stroke::new(1.0, colors.divider));
-                ui.horizontal_centered(|ui| {
+                let whole = ui.max_rect();
+                // On the left, the zoom.
+                let zoom = ui
+                    .horizontal_centered(|ui| {
+                        ui.spacing_mut().item_spacing.x = 2.0;
+                        if widgets::icon_button(ui, Icon::ZoomOut, said.zoom_out, 24.0).clicked() {
+                            canvas.zoom_out();
+                        }
+                        ui.add_space(2.0);
+                        zoom_field(ui, canvas, &mut self.zoom_typed);
+                        ui.add_space(2.0);
+                        if widgets::icon_button(ui, Icon::ZoomIn, said.zoom_in, 24.0).clicked() {
+                            canvas.zoom_in();
+                        }
+                        ui.add_space(4.0);
+                        if widgets::icon_button(ui, Icon::FitHoop, said.fit_hoop, 24.0).clicked() {
+                            canvas.fit_hoop();
+                        }
+                    })
+                    .response
+                    .rect;
+
+                // In the middle, what the design is: as wide as it was
+                // found to be when it was last drawn, and never over the
+                // zoom.
+                let from = (whole.center().x - self.said_wide / 2.0).max(zoom.right() + 16.0);
+                let middle = Rect::from_min_size(egui::pos2(from, whole.top()), vec2(self.said_wide, whole.height()));
+                let within = egui::UiBuilder::new()
+                    .max_rect(middle)
+                    .layout(Layout::left_to_right(Align::Center));
+                let drawn = ui.scope_builder(within, |ui| {
                     ui.spacing_mut().item_spacing.x = 8.0;
                     ui.label(
-                        egui::RichText::new(self.document.title())
+                        egui::RichText::new(document.title())
                             .font(theme::font(12.0, SEMIBOLD))
                             .color(colors.text),
                     );
-                    let hoop = self.document.design.hoop;
+                    let hoop = document.design.hoop;
                     widgets::quiet(ui, said.size(hoop.width, hoop.height), 12.0);
                     widgets::quiet(ui, "·", 12.0);
-                    widgets::quiet(ui, said.stitches(self.document.stats.stitches), 12.0);
-                    let threads = self.document.colors();
-                    if !threads.is_empty() {
-                        widgets::quiet(ui, "·", 12.0);
-                        ui.spacing_mut().item_spacing.x = 3.0;
-                        // As many dots as there's sense in, then the count.
-                        for thread in threads.iter().take(12) {
-                            widgets::swatch(ui, *thread, 12.0);
-                        }
-                        ui.add_space(3.0);
-                        widgets::quiet(ui, said.thread_count(threads.len()), 12.0);
-                    }
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        ui.spacing_mut().item_spacing.x = 2.0;
-                        if widgets::icon_button(ui, Icon::FitHoop, said.fit_hoop, 24.0).clicked() {
-                            self.canvas.fit_hoop();
-                        }
-                        ui.add_space(4.0);
-                        if widgets::icon_button(ui, Icon::ZoomIn, said.zoom_in, 24.0).clicked() {
-                            self.canvas.zoom_in();
-                        }
-                        // The percentage keeps its room as its figures change.
-                        let (percent, _) = ui.allocate_exact_size(vec2(44.0, 20.0), egui::Sense::hover());
-                        widgets::words_at(
-                            ui,
-                            percent.center(),
-                            egui::Align2::CENTER_CENTER,
-                            &format!("{}%", self.canvas.percent()),
-                            theme::font(11.0, MEDIUM),
-                            colors.text,
-                        );
-                        if widgets::icon_button(ui, Icon::ZoomOut, said.zoom_out, 24.0).clicked() {
-                            self.canvas.zoom_out();
-                        }
-                    });
+                    widgets::quiet(ui, said.stitches(document.stats.stitches), 12.0);
                 });
+                let wide = drawn.response.rect.width();
+                if (wide - self.said_wide).abs() > 0.5 {
+                    self.said_wide = wide;
+                    ui.ctx().request_repaint();
+                }
             });
     }
 
