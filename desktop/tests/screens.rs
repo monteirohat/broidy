@@ -1419,3 +1419,47 @@ fn a_line_drawn_with_shift_held_keeps_to_the_angles() {
     assert!((to.y - from.y).abs() < 1e-9 && (to.x - 30.0).abs() < 0.2);
     assert_eq!(objects(&mut harness).len(), 5);
 }
+
+#[test]
+fn the_pen_with_shift_held_keeps_its_points_and_handles_to_the_angles() {
+    let mut harness = at_work(Tool::Pen);
+    click_at(&mut harness, -30.0, -20.0);
+    harness.event(egui::Event::ModifiersChanged(egui::Modifiers::SHIFT));
+    // Nearly level with the point before: level with it. Then nearly
+    // upright from that one: upright.
+    click_at(&mut harness, 10.0, -16.0);
+    click_at(&mut harness, 13.0, 10.0);
+    // Pulled as it's placed, its handles keep to the angles too: half
+    // way between level and upright, here.
+    stroke(&mut harness, &[(-10.0, 12.0), (-5.0, 15.0), (0.0, 18.0)]);
+    keep(&mut harness, "pen-angles");
+    harness.event(egui::Event::ModifiersChanged(egui::Modifiers::NONE));
+    harness.key_press(egui::Key::Enter);
+    harness.run_steps(2);
+    let made = objects(&mut harness);
+    let line = &made[0].path.subpaths[0];
+    assert!(line.start.distance(pt(-30.0, -20.0)) < 0.2);
+    let second = line.segments[0].end();
+    assert!((second.y - line.start.y).abs() < 1e-9 && (second.x - 10.0).abs() < 0.2);
+    let third = line.segments[1].end();
+    assert!((third.x - second.x).abs() < 1e-9 && (third.y - 10.0).abs() < 0.2);
+    // (The last is level with the third; the handle its curve reaches
+    // it by is across from the one that was pulled.)
+    let Segment::Cubic(_, reaches, last) = line.segments[2] else {
+        panic!("a curve into the point that was pulled");
+    };
+    assert!((last.y - third.y).abs() < 1e-9 && (last.x + 10.0).abs() < 0.2);
+    let pulled = last - reaches;
+    assert!(
+        (pulled.x - pulled.y).abs() < 1e-9 && (pulled.x - 9.0).abs() < 0.2,
+        "{pulled:?}"
+    );
+
+    // Without Shift they go where the pointer does.
+    click_at(&mut harness, -30.0, 30.0);
+    click_at(&mut harness, 10.0, 34.0);
+    harness.key_press(egui::Key::Enter);
+    harness.run_steps(2);
+    let made = objects(&mut harness);
+    assert!(made[1].path.subpaths[0].end().distance(pt(10.0, 34.0)) < 0.2);
+}

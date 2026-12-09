@@ -27,8 +27,9 @@ const GRAB: f32 = 7.0;
 const HANDLE: f32 = 8.0;
 /// The room between what's picked and the frame round it.
 const FRAME_ROOM: f32 = 8.0;
-/// The angles a line is kept to with Shift held: an eighth of a turn apart.
-const LINE_ANGLES: f64 = std::f64::consts::FRAC_PI_4;
+/// The angles a line, and the pen's points and handles, are kept to with
+/// Shift held: an eighth of a turn apart.
+const KEPT_ANGLES: f64 = std::f64::consts::FRAC_PI_4;
 /// How far above the frame the knob that turns it is.
 const KNOB_ABOVE: f32 = 24.0;
 /// A side of the frame shorter than this has no handle in its middle.
@@ -285,10 +286,16 @@ impl Placing {
     /// just placed, is made smooth, with one handle where the pointer is
     /// and the other across from it; any other point goes where the
     /// pointer does.
-    fn drag(&mut self, index: usize, to: Point, made: bool) {
+    fn drag(&mut self, index: usize, to: Point, made: bool, straight: bool) {
         match self {
             Placing::Pen { knots, .. } => {
                 if let Some(knot) = knots.get_mut(index).filter(|_| made) {
+                    // (With Shift held, its handles keep to the angles.)
+                    let to = if straight {
+                        to.kept_to_angles(knot.at, KEPT_ANGLES)
+                    } else {
+                        to
+                    };
                     knot.leaves = Some(to);
                     knot.reaches = Some(knot.at * 2.0 - to);
                 }
@@ -343,7 +350,8 @@ pub(crate) struct Work {
     aim: Option<Snip>,
     /// Where the pointer last was while held down.
     last: Pos2,
-    /// Shift is held: a line is kept to the angles.
+    /// Shift is held: a line, and the pen's points and handles, are kept
+    /// to the angles.
     straight: bool,
 }
 
@@ -598,9 +606,10 @@ impl Canvas {
         let shift = ui.input(|input| input.modifiers.shift);
         if shift != self.work.straight {
             self.work.straight = shift;
-            // Shift pressed or let go with the line held: it turns to
-            // where it's kept, or back, without the pointer moving.
-            if tool == Tool::Line && matches!(self.work.gesture, Gesture::Drawing { .. }) {
+            // Shift pressed or let go with a line or a pen's handle held:
+            // it turns to where it's kept, or back, without the pointer
+            // moving.
+            if self.work.gesture != Gesture::None {
                 self.drag(self.work.last, tool);
             }
         }
@@ -792,6 +801,7 @@ impl Canvas {
     /// point placed already, or to place another.
     fn press_point(&mut self, tool: Tool, p: Point, at: Pos2) -> Gesture {
         let reach = self.mm(NEAR_POINT);
+        let straight = self.work.straight;
         let placing = self.work.placing.get_or_insert_with(|| Placing::with(tool));
         let near = placing.near(p, reach);
         let on = |index: usize, made: bool, ends: bool| Gesture::Placed {
@@ -810,8 +820,14 @@ impl Canvas {
                 }
                 Some(i) if i + 1 == knots.len() => on(i, false, true),
                 _ => {
+                    // With Shift held, it keeps to the angles from the
+                    // point before it.
+                    let at = match knots.last() {
+                        Some(before) if straight => p.kept_to_angles(before.at, KEPT_ANGLES),
+                        _ => p,
+                    };
                     knots.push(Knot {
-                        at: p,
+                        at,
                         reaches: None,
                         leaves: None,
                     });
@@ -864,7 +880,7 @@ impl Canvas {
                     // with Shift held, level, upright or half way between.
                     pen.truncate(1);
                     let to = match pen.first() {
-                        Some(first) if straight => p.kept_to_angles(first.at, LINE_ANGLES),
+                        Some(first) if straight => p.kept_to_angles(first.at, KEPT_ANGLES),
                         _ => p,
                     };
                     pen.push(PenPoint::new(to, 1.0));
@@ -893,7 +909,7 @@ impl Canvas {
                     && !*ends
                     && let Some(placing) = &mut self.work.placing
                 {
-                    placing.drag(*index, p, *made);
+                    placing.drag(*index, p, *made, straight);
                     self.work.stale = true;
                 }
             }
@@ -1402,7 +1418,7 @@ mod tests {
             knots: vec![knot(0.0, 0.0), knot(20.0, 0.0)],
             closed: false,
         };
-        placing.drag(1, pt(25.0, 5.0), true);
+        placing.drag(1, pt(25.0, 5.0), true, false);
         let Placing::Pen { knots, .. } = &placing else {
             unreachable!()
         };
@@ -1413,7 +1429,7 @@ mod tests {
         let path = placing.path().unwrap();
         assert!(matches!(path.subpaths[0].segments[0], Segment::Cubic(..)));
         // One placed before isn't bent by a drag on it.
-        placing.drag(0, pt(9.0, 9.0), false);
+        placing.drag(0, pt(9.0, 9.0), false, false);
         let Placing::Pen { knots, .. } = &placing else {
             unreachable!()
         };

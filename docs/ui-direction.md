@@ -343,7 +343,7 @@ and designs are found through the File menu (Open, Open Recent, Gallery: see
   | Line | A straight line from the press to the release. With Shift held it keeps to the nearest of the angles an eighth of a turn apart: level, upright, or half way between. Shift pressed or let go while it's drawn turns it there and back. |
   | Border | A click on an object sews a border round it, and picks the border. |
   | Satin Column | Points placed side to side, a pair at a time, a rung drawn across each pair; the column is sewn between the two sides. |
-  | Pen | A click places a corner; pulled as it's placed, a smooth point with its handles. A press on the first point closes the shape; on the last, ends the line. |
+  | Pen | A click places a corner; pulled as it's placed, a smooth point with its handles. A press on the first point closes the shape; on the last, ends the line. With Shift held a point keeps to the angles from the one before it, and its handles to the angles from it, as a line does. |
   | Curvature | A click places a point and the curve runs through them all. A click on a point makes it a corner or smooth again; a drag moves it; a click on the first closes the shape. |
   | Blob Brush | Paints a fill 4 mm wide, one shape with the fills of its thread it runs onto. A ring round the pointer shows how much it covers. |
   | Eraser | Rubs out 3 mm wide, from what's picked or, with nothing picked, from everything. |
