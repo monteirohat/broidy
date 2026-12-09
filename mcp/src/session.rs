@@ -563,6 +563,24 @@ fn problem(problem: &Problem) -> (&'static str, String) {
                 n(*size)
             ),
         ),
+        Problem::ShortStitch { stitches, shortest } => (
+            "short_stitch",
+            format!(
+                "{stitches} of its stitches are shorter than the design's shortest (down to {} mm): a machine that drops short stitches would drop them.",
+                n(*shortest)
+            ),
+        ),
+        Problem::TinyStitches { stitches, mean } => (
+            "tiny_stitches",
+            format!(
+                "{stitches} stitches one after another that average {} mm: so little thread moves with each that it frays at the needle and breaks.",
+                n(*mean)
+            ),
+        ),
+        Problem::Covered => (
+            "covered",
+            "All of it is under fills sewn after it: none of it shows.".into(),
+        ),
         Problem::Planner(said) => ("planner", said.clone()),
     }
 }

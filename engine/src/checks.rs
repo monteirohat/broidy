@@ -70,6 +70,15 @@ pub enum Problem {
     Knot { stitches: usize },
     /// A motif so small its figure can't be made out in stitches.
     SmallMotif { size: f64 },
+    /// Stitches shorter than the design's shortest, which a machine
+    /// that drops short stitches would drop: how many, and the shortest.
+    ShortStitch { stitches: usize, shortest: f64 },
+    /// So many stitches one after another that average so little: so
+    /// little thread moves with each that it frays at the needle and
+    /// breaks.
+    TinyStitches { stitches: usize, mean: f64 },
+    /// A fill wholly under fills sewn after it: none of it shows.
+    Covered,
     /// Something the planner couldn't do as asked, in its words.
     Planner(String),
 }
@@ -125,15 +134,25 @@ pub const KNOT_STITCHES: usize = 8;
 pub const KNOT_WITHIN: f64 = 0.2;
 /// A motif smaller than this can't be made out.
 pub const SMALLEST_MOTIF: f64 = 1.5;
+/// So many stitches or more in a row that average under [`TINY`] fray
+/// the thread. (The short stitches every design has, at the ends of a
+/// fill's rows and in a narrow satin's tip, are longer than that, and
+/// one short stitch among long ones is nothing.)
+pub const TINY_STITCHES: usize = 10;
+pub const TINY: f64 = 0.3;
+/// A fill with less than this share of it left showing by the fills
+/// sewn after it is covered.
+pub const COVERED: f64 = 0.02;
 
 /// Everything found wrong with a design and its plan, the most serious
 /// first.
 pub fn check(design: &Design, plan: &StitchPlan) -> Vec<Issue> {
     let mut issues = Vec::new();
     hoop(design, plan, &mut issues);
-    stitches(plan, &mut issues);
+    stitches(design, plan, &mut issues);
     density(plan, &mut issues);
     objects(design, &mut issues);
+    covered(design, plan, &mut issues);
     gaps(design, &mut issues);
     travel(plan, &mut issues);
     let threads = plan.blocks.len();
@@ -197,11 +216,48 @@ fn hoop(design: &Design, plan: &StitchPlan, issues: &mut Vec<Issue>) {
     }
 }
 
-fn stitches(plan: &StitchPlan, issues: &mut Vec<Issue>) {
+fn stitches(design: &Design, plan: &StitchPlan, issues: &mut Vec<Issue>) {
     // One issue an object, at its worst stitch: not one a stitch.
     let mut longest: HashMap<ObjectId, (f64, Point)> = HashMap::new();
     let mut knots: HashMap<ObjectId, (usize, Point)> = HashMap::new();
+    // (How many, the shortest, and where that is.)
+    let mut short: HashMap<ObjectId, (usize, f64, Point)> = HashMap::new();
+    // (The longest stretch: its stitches, what they average, its middle.)
+    let mut tiny: HashMap<ObjectId, (usize, f64, Point)> = HashMap::new();
+    // (A hair under the shortest: one that's exactly it is fine.)
+    let shortest = design.settings.min_stitch - 1e-6;
     for run in plan.runs() {
+        // Tiny stitches one after another: each stretch once, as far as
+        // it goes on. (`upto[k]`: the length of the stitches before
+        // stitch `k`.)
+        let mut upto = Vec::with_capacity(run.points.len());
+        upto.push(0.0);
+        for w in run.points.windows(2) {
+            upto.push(upto[upto.len() - 1] + w[0].distance(w[1]));
+        }
+        let count = upto.len() - 1;
+        let tiny_from =
+            |k: usize| k + TINY_STITCHES <= count && upto[k + TINY_STITCHES] - upto[k] < TINY * TINY_STITCHES as f64;
+        let mut k = 0;
+        while k + TINY_STITCHES <= count {
+            if !tiny_from(k) {
+                k += 1;
+                continue;
+            }
+            let mut last = k;
+            while tiny_from(last + 1) {
+                last += 1;
+            }
+            let end = last + TINY_STITCHES;
+            let (stitches, middle) = (end - k, (k + end) / 2);
+            if let Some(span) = run.span_at(middle) {
+                let worst = tiny.entry(span.object).or_insert((0, 0.0, run.points[middle]));
+                if stitches > worst.0 {
+                    *worst = (stitches, (upto[end] - upto[k]) / stitches as f64, run.points[middle]);
+                }
+            }
+            k = end;
+        }
         // Needle holes in a row that are all near the first of them.
         let mut from = 0;
         while from < run.points.len() {
@@ -227,6 +283,15 @@ fn stitches(plan: &StitchPlan, issues: &mut Vec<Issue>) {
                 let worst = longest.entry(span.object).or_insert((0.0, w[0]));
                 if length > worst.0 {
                     *worst = (length, w[0].midpoint(w[1]));
+                }
+            }
+            if length < shortest
+                && let Some(span) = run.span_at(i + 1)
+            {
+                let worst = short.entry(span.object).or_insert((0, f64::MAX, w[1]));
+                worst.0 += 1;
+                if length < worst.1 {
+                    (worst.1, worst.2) = (length, w[1]);
                 }
             }
         }
@@ -260,6 +325,26 @@ fn stitches(plan: &StitchPlan, issues: &mut Vec<Issue>) {
         issues.push(Issue {
             severity: Severity::Warning,
             problem: Problem::Knot { stitches },
+            object: Some(object),
+            at: Some(at),
+        });
+    }
+    let mut short: Vec<_> = short.into_iter().collect();
+    short.sort_by_key(|(id, _)| *id);
+    for (object, (stitches, shortest, at)) in short {
+        issues.push(Issue {
+            severity: Severity::Warning,
+            problem: Problem::ShortStitch { stitches, shortest },
+            object: Some(object),
+            at: Some(at),
+        });
+    }
+    let mut tiny: Vec<_> = tiny.into_iter().collect();
+    tiny.sort_by_key(|(id, _)| *id);
+    for (object, (stitches, mean, at)) in tiny {
+        issues.push(Issue {
+            severity: Severity::Warning,
+            problem: Problem::TinyStitches { stitches, mean },
             object: Some(object),
             at: Some(at),
         });
@@ -338,12 +423,75 @@ fn density(plan: &StitchPlan, issues: &mut Vec<Issue>) {
     if let Some((at, thread)) = density_map(plan).heaviest()
         && thread > DENSE
     {
+        // Whose it is: the object with the most thread there.
+        let inside = |p: Point| (p.x - at.x).abs() <= 0.5 && (p.y - at.y).abs() <= 0.5;
+        let mut theirs: HashMap<ObjectId, f64> = HashMap::new();
+        const PIECE: f64 = 0.5;
+        for run in plan.runs() {
+            for (i, w) in run.points.windows(2).enumerate() {
+                if !inside(w[0]) && !inside(w[1]) && w[0].distance(w[1]) < PIECE {
+                    continue;
+                }
+                let Some(span) = run.span_at(i + 1) else { continue };
+                let length = w[0].distance(w[1]);
+                let pieces = (length / PIECE).ceil().max(1.0) as usize;
+                let within = (0..pieces)
+                    .filter(|&k| inside(w[0].lerp(w[1], (k as f64 + 0.5) / pieces as f64)))
+                    .count();
+                if within > 0 {
+                    *theirs.entry(span.object).or_insert(0.0) += length * within as f64 / pieces as f64;
+                }
+            }
+        }
+        let object = (theirs.into_iter())
+            .max_by(|a, b| a.1.total_cmp(&b.1).then(b.0.cmp(&a.0)))
+            .map(|(id, _)| id);
         issues.push(Issue {
             severity: Severity::Note,
             problem: Problem::Dense { thread_per_mm2: thread },
-            object: None,
+            object,
             at: Some(at),
         });
+    }
+}
+
+/// Fills that none of shows: all of each is under fills sewn after it.
+/// (Not one the planner left out for that, and says so itself.)
+fn covered(design: &Design, plan: &StitchPlan, issues: &mut Vec<Issue>) {
+    let fills: Vec<(ObjectId, Area, Rect)> = (design.sewn())
+        .filter(|object| matches!(object.stitch, Stitch::Fill(_)))
+        .map(|object| {
+            let area = object.area();
+            let bounds = area.bounds();
+            (object.id, area, bounds)
+        })
+        .collect();
+    for (j, (id, area, bounds)) in fills.iter().enumerate() {
+        let whole = area.area();
+        if whole <= 0.0 || plan.notes.iter().any(|note| note.object == *id) {
+            continue;
+        }
+        // What's left of it to see, once each fill after it is sewn.
+        let mut left: Option<Area> = None;
+        for (_, over, others) in &fills[j + 1..] {
+            if !others.intersects(bounds) {
+                continue;
+            }
+            let rest = left.as_ref().unwrap_or(area).difference(over);
+            let gone = rest.is_empty();
+            left = Some(rest);
+            if gone {
+                break;
+            }
+        }
+        if left.is_some_and(|left| left.area() < COVERED * whole) {
+            issues.push(Issue {
+                severity: Severity::Note,
+                problem: Problem::Covered,
+                object: Some(*id),
+                at: Some(bounds.center()),
+            });
+        }
     }
 }
 
@@ -848,6 +996,107 @@ mod tests {
             (issues.iter()).any(|i| i.problem == Problem::Knot { stitches: 9 } && i.object == Some(id)),
             "{issues:?}"
         );
+    }
+
+    #[test]
+    fn stitches_too_short_and_tiny_ones_in_a_row_are_said() {
+        use crate::plan::{ColorBlock, Run, Span, StitchPlan};
+        let d = Design::new("t");
+        let sewn = |points: Vec<Point>| StitchPlan {
+            name: "t".into(),
+            blocks: vec![ColorBlock {
+                color: Color::BLACK,
+                spool: None,
+                stop_before: false,
+                runs: vec![Run {
+                    points,
+                    spans: vec![Span {
+                        start: 0,
+                        object: ObjectId(7),
+                        layer: Layer::Top,
+                    }],
+                    carried: false,
+                }],
+            }],
+            notes: Vec::new(),
+        };
+        // Stitches of 2 mm with two of 0.1 mm among them: those two are
+        // shorter than a machine keeps, and two aren't a stretch.
+        let mut points: Vec<Point> = (0..10).map(|k| pt(2.0 * k as f64, 0.0)).collect();
+        points.extend([pt(18.1, 0.0), pt(18.2, 0.0), pt(20.2, 0.0)]);
+        let issues = check(&d, &sewn(points));
+        let short: Vec<_> = (issues.iter())
+            .filter(|i| matches!(i.problem, Problem::ShortStitch { .. }))
+            .collect();
+        assert_eq!(short.len(), 1);
+        assert_eq!(short[0].object, Some(ObjectId(7)));
+        assert!(
+            matches!(short[0].problem, Problem::ShortStitch { stitches: 2, shortest } if (shortest - 0.1).abs() < 1e-9)
+        );
+        assert!(!issues.iter().any(|i| matches!(i.problem, Problem::TinyStitches { .. })));
+        // Twelve of a quarter of a millimetre, one after another: none
+        // too short to keep, and all of them together fray the thread.
+        let mut points: Vec<Point> = (0..5).map(|k| pt(2.0 * k as f64, 0.0)).collect();
+        points.extend((1..=12).map(|k| pt(8.0 + 0.25 * k as f64, 0.0)));
+        points.extend((1..5).map(|k| pt(11.0 + 2.0 * k as f64, 0.0)));
+        let issues = check(&d, &sewn(points));
+        assert!(!issues.iter().any(|i| matches!(i.problem, Problem::ShortStitch { .. })));
+        let tiny: Vec<_> = (issues.iter())
+            .filter(|i| matches!(i.problem, Problem::TinyStitches { .. }))
+            .collect();
+        assert_eq!(tiny.len(), 1);
+        assert!(
+            matches!(tiny[0].problem, Problem::TinyStitches { stitches: 12, mean } if (mean - 0.25).abs() < 1e-9),
+            "{:?}",
+            tiny[0].problem
+        );
+        assert_eq!(tiny[0].severity, Severity::Warning);
+    }
+
+    #[test]
+    fn a_fill_under_the_fills_sewn_after_it_is_said_to_be_covered() {
+        let mut d = Design::new("t");
+        // (Sewn whole, each of them: or the planner leaves out what's
+        // covered, and says so itself.)
+        d.settings.remove_overlaps = false;
+        let fill = || Stitch::Fill(FillStitch::default());
+        let under = d.add(Object::new(rect(-5.0, -5.0, 10.0, 10.0), fill(), Color::BLACK));
+        // Half over it: half of it still shows.
+        d.add(Object::new(
+            rect(-20.0, -10.0, 20.0, 20.0),
+            fill(),
+            Color::rgb(200, 30, 40),
+        ));
+        let covered = |d: &Design| -> Vec<ObjectId> {
+            (check(d, &plan(d)).iter())
+                .filter(|i| i.problem == Problem::Covered)
+                .filter_map(|i| i.object)
+                .collect()
+        };
+        assert_eq!(covered(&d), vec![]);
+        // And the other half under another: none of it does.
+        d.add(Object::new(
+            rect(0.0, -10.0, 20.0, 20.0),
+            fill(),
+            Color::rgb(30, 60, 200),
+        ));
+        assert_eq!(covered(&d), vec![under]);
+        // Sewn last, it's on top of them.
+        d.reorder(under, 2);
+        assert_eq!(covered(&d), vec![]);
+    }
+
+    #[test]
+    fn thread_piled_up_is_said_of_the_object_with_the_most_there() {
+        let mut d = Design::new("t");
+        d.settings.remove_overlaps = false;
+        let fill = || Stitch::Fill(FillStitch::default());
+        for _ in 0..4 {
+            d.add(Object::new(rect(-10.0, -10.0, 20.0, 20.0), fill(), Color::BLACK));
+        }
+        let issues = check(&d, &plan(&d));
+        let dense = issues.iter().find(|i| matches!(i.problem, Problem::Dense { .. }));
+        assert!(dense.is_some_and(|i| i.object.is_some()), "{issues:?}");
     }
 
     #[test]
