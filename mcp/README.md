@@ -93,6 +93,15 @@ own are built in for the server that stands alone, by the `own-fonts`
 feature: a program that brings its fonts can leave it out
 (`default-features = false`).
 
+## Having an agent connect
+
+`broidy_mcp::connect` says what each of Claude Code, Codex and Antigravity
+is told for it to find the server: a command to run once, or an entry in a
+file of its settings. Either for a server at an address (the one inside an
+app) or for one the agent starts (`broidy-mcp` itself). A program that
+shows a person how to connect an agent asks it, and has no agent's ways to
+keep up with itself.
+
 ## The protocol
 
 The server speaks both forms of the protocol: the revisions that open with

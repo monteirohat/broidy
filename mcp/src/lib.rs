@@ -8,8 +8,12 @@
 //! each design as an SVG file. A program with designs of its own (an
 //! app, with one open on the screen) gives the server those instead:
 //! see [`Host`].
+//!
+//! How an agent's program is told of the server, either way, is in
+//! [`connect`].
 
 mod args;
+pub mod connect;
 mod picture;
 pub mod protocol;
 mod session;
