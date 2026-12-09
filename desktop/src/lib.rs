@@ -14,6 +14,8 @@
 //! | [`document`]    | the design in the work area, and its file                 |
 //! | [`canvas`]      | the work area: table, hoop, cloth, thread, rulers         |
 //! | [`gallery`]     | folders, and their embroidery files as pictures           |
+//! | [`tools`]       | the tools, in their bar down the left of the work area    |
+//! | `work`          | what the tool in hand does on the cloth                   |
 //! | [`app`]         | the window, its menu and bars, and what each command does |
 //! | `system_menu`   | the Mac's own menu bar                                    |
 
@@ -26,6 +28,8 @@ pub mod settings;
 #[cfg(target_os = "macos")]
 pub mod system_menu;
 pub mod theme;
+pub mod tools;
 pub mod unit;
 pub mod widgets;
 pub mod words;
+mod work;

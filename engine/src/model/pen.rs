@@ -7,7 +7,7 @@
 //! pen pressed harder ([`column()`]).
 
 use super::color::Color;
-use super::design::Object;
+use super::design::{Design, Object, ObjectId};
 use super::stitch::{SatinColumn, SatinStitch, Stitch};
 use crate::geom::{Area, FLATTEN_TOLERANCE, FillRule, Fit, Path, Point, polyline};
 
@@ -251,11 +251,57 @@ impl Object {
     }
 }
 
+impl Design {
+    /// Paints with a brush `size` mm across along the pen's line (see
+    /// [`blob`]). Painted onto fills of the same thread, the paint is
+    /// one shape with them: the one sewn last grows to take in the
+    /// paint and the others, which are gone. (Not onto lettering, nor
+    /// what's hidden or locked.) Painted onto none, it's a new object
+    /// sewn as `stitch`. The id of what was painted or grew; None, of no
+    /// pen at all.
+    pub fn brush(&mut self, pen: &[PenPoint], size: f64, stitch: Stitch, thread: Color) -> Option<ObjectId> {
+        let paint = blob(pen, size)?;
+        let mut whole = Area::from_path(&paint, FillRule::EvenOdd, FLATTEN_TOLERANCE / 3.0);
+        // Each fill it takes in may reach another.
+        let mut taken: Vec<ObjectId> = Vec::new();
+        loop {
+            let onto = self.objects.iter().find(|object| {
+                !taken.contains(&object.id)
+                    && matches!(object.stitch, Stitch::Fill(_))
+                    && object.thread == thread
+                    && object.lettering.is_none()
+                    && self.is_sewn(object)
+                    && !self.is_locked(object)
+                    && !whole.intersection(&object.area()).is_empty()
+            });
+            let Some(onto) = onto else { break };
+            whole = whole.union(&onto.area());
+            taken.push(onto.id);
+        }
+        // The one in front of those it took in; or, with none, the paint alone.
+        let Some(grown) = (self.objects.iter().rev())
+            .find(|object| taken.contains(&object.id))
+            .map(|object| object.id)
+        else {
+            let mut painted = Object::new(paint, stitch, thread);
+            painted.fill_rule = FillRule::EvenOdd;
+            return Some(self.add(painted));
+        };
+        for id in taken.into_iter().filter(|id| *id != grown) {
+            self.remove(id);
+        }
+        let object = self.object_mut(grown)?;
+        object.path = Fit::OUTLINE.outline(&whole);
+        object.fill_rule = FillRule::EvenOdd;
+        Some(grown)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::geom::pt;
-    use crate::model::{FillStitch, RunStitch};
+    use crate::model::{Design, FillStitch, RunStitch};
 
     const NAVY: Color = Color::rgb(0x1d, 0x2f, 0x5f);
 
@@ -278,6 +324,39 @@ mod tests {
 
     fn points(path: &Path, k: usize) -> Vec<Point> {
         path.flatten(0.01)[k].points.clone()
+    }
+
+    #[test]
+    fn paint_on_fills_of_its_thread_is_one_shape_with_them() {
+        let across = |y: f64, from: f64, to: f64| -> Vec<PenPoint> {
+            (0..=40)
+                .map(|i| PenPoint::new(pt(from + (to - from) * i as f64 / 40.0, y), 1.0))
+                .collect()
+        };
+        let fill = || Stitch::Fill(FillStitch::default());
+        let mut design = Design::new("");
+        // Two dabs apart, and one in another thread between them.
+        let left = design.brush(&across(0.0, 0.0, 10.0), 4.0, fill(), NAVY).unwrap();
+        let right = design.brush(&across(0.0, 30.0, 40.0), 4.0, fill(), NAVY).unwrap();
+        let red = Color::rgb(200, 16, 46);
+        let other = design.brush(&across(0.0, 18.0, 22.0), 4.0, fill(), red).unwrap();
+        assert_eq!(design.objects.len(), 3);
+        // Paint across all three joins the two of its thread: the one
+        // sewn last is what's left of them, and the other thread's stays.
+        let grown = design.brush(&across(0.5, 5.0, 35.0), 4.0, fill(), NAVY).unwrap();
+        assert_eq!(grown, right);
+        let left_there = design.object(left).is_some();
+        assert!(!left_there && design.object(other).is_some());
+        let round = design.object(grown).unwrap().bounds();
+        assert!(round.min.x < -1.5 && round.max.x > 41.5, "{round:?}");
+        // Paint clear of everything is a new object.
+        let apart = design.brush(&across(20.0, 0.0, 10.0), 4.0, fill(), NAVY).unwrap();
+        assert!(apart != grown && design.objects.len() == 3);
+        // What's locked isn't painted onto.
+        design.object_mut(apart).unwrap().locked = true;
+        let beside = design.brush(&across(21.0, 0.0, 10.0), 4.0, fill(), NAVY).unwrap();
+        assert!(beside != apart && design.objects.len() == 4);
+        assert!(design.brush(&[], 4.0, fill(), NAVY).is_none());
     }
 
     #[test]

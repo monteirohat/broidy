@@ -354,7 +354,7 @@ impl Design {
     /// object that has become nothing is gone. What was asked for after
     /// an object comes after the last of its pieces. The ids of the
     /// pieces, as given.
-    fn put(&mut self, changes: Vec<(ObjectId, Vec<Object>)>) -> Vec<Vec<ObjectId>> {
+    pub(super) fn put(&mut self, changes: Vec<(ObjectId, Vec<Object>)>) -> Vec<Vec<ObjectId>> {
         let mut ids = Vec::with_capacity(changes.len());
         for (id, mut pieces) in changes {
             let Some(place) = self.index_of(id) else {

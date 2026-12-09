@@ -1,11 +1,14 @@
 //! The work area: the table, the hoop on it with its cloth and grid,
 //! the design's thread, and the rulers along the top and the left.
 
-use crate::document::Document;
+use crate::document::{Document, Thread};
 use crate::theme::{self, HOOP_EDGE, MEDIUM, Palette, faded};
+use crate::tools::Tools;
 use crate::unit::Unit;
 use crate::words::words;
-use broidy_engine::model::Color;
+use crate::work::Work;
+use broidy_engine::geom::{Transform, pt};
+use broidy_engine::model::{Color, ObjectId};
 use eframe::egui::{
     self, Color32, CornerRadius, Key, Modifiers, Painter, PointerButton, Pos2, Rect, Sense, Shape, Stroke, StrokeKind,
     Ui, Vec2, pos2, vec2,
@@ -45,7 +48,9 @@ pub struct Canvas {
     /// The hoop is to be fitted to the view when it's next drawn.
     fit: bool,
     /// The view as it was last drawn, to zoom about its middle.
-    view: Rect,
+    pub(crate) view: Rect,
+    /// What the tool in hand is in the middle of.
+    pub(crate) work: Work,
 }
 
 impl Default for Canvas {
@@ -55,6 +60,7 @@ impl Default for Canvas {
             middle: Vec2::ZERO,
             fit: true,
             view: Rect::NOTHING,
+            work: Work::default(),
         }
     }
 }
@@ -177,7 +183,7 @@ pub fn percent_typed(typed: &str) -> Option<f32> {
 
 impl Canvas {
     /// Points to a millimetre, as it's shown now.
-    fn scale(&self) -> f32 {
+    pub(crate) fn scale(&self) -> f32 {
         self.zoom * REAL_SIZE
     }
 
@@ -225,20 +231,21 @@ impl Canvas {
     }
 
     /// The point of the cloth, mm, under a point of the screen.
-    fn on_cloth(&self, at: Pos2) -> Vec2 {
+    pub(crate) fn on_cloth(&self, at: Pos2) -> Vec2 {
         self.middle + (at - self.view.center()) / self.scale()
     }
 
     /// Where on the screen a point of the cloth, mm, is.
-    fn on_screen(&self, at: Vec2) -> Pos2 {
+    pub(crate) fn on_screen(&self, at: Vec2) -> Pos2 {
         self.view.center() + (at - self.middle) * self.scale()
     }
 
-    /// Draws the work area in the room there is, and moves and zooms the
-    /// cloth as the pointer and the keys ask.
+    /// Draws the work area in the room there is, moves and zooms the
+    /// cloth as the pointer and the keys ask, and has the tool in hand
+    /// do its work on the design.
     ///
     /// The rulers count in `unit`.
-    pub fn show(&mut self, ui: &mut Ui, document: &Document, unit: Unit) {
+    pub fn show(&mut self, ui: &mut Ui, document: &mut Document, tools: &Tools, unit: Unit) {
         let colors = theme::palette(ui.ctx());
         let whole = ui.available_rect_before_wrap();
         let response = ui.allocate_rect(whole, Sense::click_and_drag());
@@ -256,12 +263,19 @@ impl Canvas {
         // Never so far that the hoop is lost from view.
         let reach = (hoop + view.size() / self.scale()) / 2.0 - Vec2::splat(24.0 / self.scale());
         self.middle = self.middle.clamp(-reach.max(Vec2::ZERO), reach.max(Vec2::ZERO));
+        self.attend(ui, &response, document, tools);
 
         let painter = ui.painter_at(view);
         painter.rect_filled(view, 0.0, colors.table);
         self.hoop(&painter, document, hoop);
-        self.thread(&painter, document);
+        // What's picked is shown where it's being taken, before it's let go.
+        let moved = self.work.moving().map(|by| (document.selection(), by));
+        self.lay(&painter, &document.threads, moved, self.work.hidden());
+        self.lay(&painter, self.work.preview(), None, None);
+        let hover = response.hover_pos().filter(|at| view.contains(*at));
+        self.overlay(&painter, document, tools, colors, hover);
         self.rulers(&ui.painter_at(whole), whole, colors, unit);
+        self.pieces(ui, document, tools);
     }
 
     fn listen(&mut self, ui: &Ui, response: &egui::Response) {
@@ -282,6 +296,8 @@ impl Canvas {
             }
         }
         // The cloth is moved with the middle button, or with Space held.
+        // (Not while words are typed, when Space is one of them.)
+        let space = space && !self.work.is_typing();
         let moving = response.dragged_by(PointerButton::Middle) || space && response.dragged_by(PointerButton::Primary);
         if moving {
             self.middle -= response.drag_delta() / self.scale();
@@ -353,8 +369,16 @@ impl Canvas {
         painter.rect_stroke(rect, corners, Stroke::new(1.5, HOOP_EDGE), StrokeKind::Outside);
     }
 
-    /// The design's thread, each stitch as it lies.
-    fn thread(&self, painter: &Painter, document: &Document) {
+    /// Thread, each stitch as it lies. That of the objects in `moved`
+    /// lies where their move, turn or resizing takes it, and that of the
+    /// one `hidden` isn't shown.
+    fn lay(
+        &self,
+        painter: &Painter,
+        threads: &[Thread],
+        moved: Option<(&[ObjectId], Transform)>,
+        hidden: Option<ObjectId>,
+    ) {
         let scale = self.scale();
         let width = (THREAD * scale).max(0.75);
         let seen = Rect::from_min_max(
@@ -363,15 +387,27 @@ impl Canvas {
         )
         .expand(THREAD);
         let mut shapes = Vec::new();
-        for thread in &document.threads {
+        for thread in threads {
+            if thread.object.is_some() && thread.object == hidden {
+                continue;
+            }
+            let by = moved
+                .filter(|(ids, _)| thread.object.is_some_and(|object| ids.contains(&object)))
+                .map(|(_, by)| by);
             let bounds = Rect::from_min_max(
                 pos2(thread.bounds.min.x as f32, thread.bounds.min.y as f32),
                 pos2(thread.bounds.max.x as f32, thread.bounds.max.y as f32),
             );
-            if !seen.intersects(bounds) {
+            if by.is_none() && !seen.intersects(bounds) {
                 continue;
             }
-            let points: Vec<Pos2> = thread.points.iter().map(|p| self.on_screen(vec2(p[0], p[1]))).collect();
+            let points: Vec<Pos2> = match by {
+                Some(by) => (thread.points.iter())
+                    .map(|p| by.apply(pt(f64::from(p[0]), f64::from(p[1]))))
+                    .map(|p| self.on_screen(vec2(p.x as f32, p.y as f32)))
+                    .collect(),
+                None => thread.points.iter().map(|p| self.on_screen(vec2(p[0], p[1]))).collect(),
+            };
             // With room for it, the light along the thread's top.
             if width >= 1.6 {
                 let lit: Vec<Pos2> = points.iter().map(|p| *p - Vec2::splat(width * 0.14)).collect();
@@ -472,6 +508,7 @@ mod tests {
             middle: Vec2::ZERO,
             fit: false,
             view: Rect::from_min_size(pos2(0.0, 0.0), vec2(800.0, 600.0)),
+            work: Work::default(),
         }
     }
 

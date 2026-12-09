@@ -303,8 +303,59 @@ and designs are found through the File menu (Open, Open Recent, Gallery: see
     does each file opened; a file that's open already is shown, not opened
     again. Each tab keeps its own zoom and place on the table.
   - More than fit are scrolled sideways.
+- **The tools**, in a bar 44 wide down the left, solid, with a line down its
+  right: from under the bar to the window's foot, the tabs, the work area
+  and the foot beside it. As in a drawing program, each is its icon alone
+  (a button 32 × 32 with corners of 8, icon 18), its name to hover for.
+  - In order, from the top: Select; Running stitch (with Line and Border
+    behind it); Satin stitch (with Satin Column); Fill stitch (with Blob
+    Brush); Pen (with Curvature); Eraser (with Scissors); Shapes; Type;
+    then a line 22 across and the thread a new stroke is sewn in, a dot
+    20 across (navy, `#1D2F5F`, to start with).
+  - The dot opens the threads beside it: thirteen dots, seven to a row
+    (black, gray, white, red, orange, yellow, green, teal, blue, navy,
+    purple, pink, brown), each with its name to hover for, the one in use
+    ringed in the accent. One chosen is what's drawn next and, with
+    something picked, what's picked is sewn in. With something picked the
+    dot shows its thread.
+  - Shapes opens the sixteen usual shapes beside it, four to a row, each
+    drawn by its outline with its name to hover for. One chosen is added
+    as a fill in the middle of the hoop, four tenths of the hoop's smaller
+    side across, picked, with Select in hand.
+  - The tool in hand is white on a solid accent square. It's the app's,
+    whichever tab is showing.
+  - A tool with others behind it has a small corner turned up, bottom
+    right. Held for 0.4 s, or clicked with the other button, it offers
+    them beside it, each with its icon and its name, the one the place
+    shows on the accent wash. One taken is in hand, and is what the place
+    shows from then on. Escape, or a press elsewhere, puts them away.
+  - The gallery has no tools.
 - **The work area:** the table, with the rulers docked along its top and left
-  (§8), and the hoop on it.
+  (§8), and the hoop on it. What the tool in hand does there:
+
+  | Tool | On the cloth |
+  |---|---|
+  | Select | A click picks the object whose thread is under it (the one on top); a drag on one moves what's picked; a press on nothing lets go, and dragged from there bands the objects it reaches. The frame's handles resize, stretch and turn (§8). |
+  | Running stitch, Satin stitch, Fill stitch | Drawn by hand with the button down, sewn as it's drawn. Satin is 4 mm wide; Fill closes what was drawn. |
+  | Line | A straight line from the press to the release. |
+  | Border | A click on an object sews a border round it, and picks the border. |
+  | Satin Column | Points placed side to side, a pair at a time, a rung drawn across each pair; the column is sewn between the two sides. |
+  | Pen | A click places a corner; pulled as it's placed, a smooth point with its handles. A press on the first point closes the shape; on the last, ends the line. |
+  | Curvature | A click places a point and the curve runs through them all. A click on a point makes it a corner or smooth again; a drag moves it; a click on the first closes the shape. |
+  | Blob Brush | Paints a fill 4 mm wide, one shape with the fills of its thread it runs onto. A ring round the pointer shows how much it covers. |
+  | Eraser | Rubs out 3 mm wide, from what's picked or, with nothing picked, from everything. |
+  | Scissors | Pointed at a line, shows where they'd cut; a click cuts it in two there (a closed line is opened), the pieces picked. |
+  | Type | A click opens a field under it to type the words in; Enter, or leaving it, sews them (capitals 8 mm tall, in the thread chosen); Escape gives them up. A click on lettering changes its words. |
+
+  - While points are being placed (Satin Column, Pen, Curvature) a
+    **Finish** capsule, solid accent, sits at the top middle of the work
+    area. Enter, Escape, a double click, or taking another tool finish too.
+    A closed line with room inside is sewn as a fill, an open one as a run.
+    Delete, or Ctrl+Z, takes the last point back.
+  - Ctrl+Z undoes and Ctrl+Shift+Z redoes (⌘ on the Mac), a whole stroke,
+    move or cut at a time, fifty back. Delete or Backspace removes what's
+    picked; Escape lets go of it.
+  - What's being drawn, moved or typed is shown sewn as it will be.
 - **The foot**, 30 tall, solid, with a line over it:
   - left: zoom out, the zoom field, zoom in, fit the hoop (the buttons
     icon-only, 24);
@@ -465,6 +516,11 @@ above it.
     stretch (11, white with an accent edge of 2).
   - An accent knob above, on a stem, to turn it.
   - A locked object gets the frame without handles.
+  - On the desktop the handles are 8 with an edge of 1.5, for a mouse, and
+    the knob 24 above the frame. A side under 30 on the screen has no
+    handle in its middle. A corner keeps the proportions (the longer side
+    from 3 mm to 1 m); a side stretches the one way. The handles show with
+    Select in hand; with another tool, what's picked has the frame alone.
 - **Dragging out a selection:** a solid accent line with the accent at 10%
   inside.
 - **Points** (Nodes, Pen, Curvature):
@@ -588,11 +644,25 @@ drawn: the wheel and the trackpad move the cloth, Ctrl+wheel and a pinch zoom
 it, the middle button or Space held drags it, Ctrl + / − step the zoom and
 Ctrl+0 fits the hoop. The stitches are shown as thread (§8's Thread view).
 
-Not there yet, and set out part by part after this: the tools, the other
-views and the player, layers and the side panels, the design's settings,
-export, the other menus, undo, asking before an unsaved design is left
-(nothing changes a design yet), dropping a file on the window, and the
-installers with their icons and file types.
+The tools draw, pick and change the design on the cloth as §7 says, each
+with the engine's own settings for the cloth (a satin 4 mm wide, an eraser
+of 3 mm, a brush of 4 mm), and the thread's dot chooses among thirteen
+threads.
+
+Not there yet, and set out part by part after this:
+
+- of the tools: their settings (stitch length, satin width, fill angle,
+  the eraser's and the brush's size), a pen's pressure, the points of an
+  object that's already drawn (Nodes, and going on with a pen line),
+  copying, flipping, centring and turning by a number, the thread charts
+  and a color of one's own, lettering's font and size, and the keys that
+  take a tool;
+- asking before an unsaved design is left: a tab closed, or the app quit,
+  loses what wasn't saved without a word;
+- the other views and the player, layers and the side panels, the design's
+  settings, export, the other menus (Edit among them: undo and redo are
+  keys only), dropping a file on the window, and the installers with their
+  icons and file types.
 
 ### Files
 

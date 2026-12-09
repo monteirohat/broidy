@@ -1,0 +1,481 @@
+//! The tools, in a bar down the left of the work area: one in hand at a
+//! time, some sharing a place in the bar with others behind them.
+
+use crate::icons::{self, Icon};
+use crate::theme::{self, MEDIUM};
+use crate::widgets;
+use crate::words::{Language, words};
+use broidy_engine::model::Color;
+use broidy_engine::shapes::{self, Shape};
+use eframe::egui::{self, Color32, CornerRadius, Pos2, Rect, Sense, Stroke, Ui, Vec2, pos2, vec2};
+use std::sync::OnceLock;
+
+/// A tool to work on the cloth with.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Tool {
+    Select,
+    Run,
+    Line,
+    Border,
+    Satin,
+    SatinColumn,
+    Fill,
+    BlobBrush,
+    Pen,
+    Curvature,
+    Eraser,
+    Scissors,
+    Shapes,
+    Type,
+}
+
+/// The places in the bar, top to bottom, each with the tools that share
+/// it: the first is the one it shows until another is taken.
+pub const PLACES: [&[Tool]; 8] = [
+    &[Tool::Select],
+    &[Tool::Run, Tool::Line, Tool::Border],
+    &[Tool::Satin, Tool::SatinColumn],
+    &[Tool::Fill, Tool::BlobBrush],
+    &[Tool::Pen, Tool::Curvature],
+    &[Tool::Eraser, Tool::Scissors],
+    &[Tool::Shapes],
+    &[Tool::Type],
+];
+
+/// The threads to choose from, in the order they're offered: named in
+/// [`crate::words::Words::thread_names`].
+pub const THREADS: [Color; 13] = [
+    Color::rgb(0x1F, 0x1F, 0x1F),
+    Color::rgb(0x8A, 0x8D, 0x91),
+    Color::rgb(0xFA, 0xFA, 0xF7),
+    Color::rgb(0xC8, 0x10, 0x2E),
+    Color::rgb(0xF2, 0x8C, 0x28),
+    Color::rgb(0xF6, 0xC3, 0x24),
+    Color::rgb(0x2E, 0x8B, 0x57),
+    Color::rgb(0x14, 0x8F, 0x8B),
+    Color::rgb(0x2B, 0x6C, 0xC4),
+    FIRST_THREAD,
+    Color::rgb(0x7A, 0x3E, 0x9D),
+    Color::rgb(0xE8, 0x6A, 0x9A),
+    Color::rgb(0x7B, 0x4A, 0x2B),
+];
+
+/// The thread a new stroke is sewn in until another is chosen: navy.
+pub const FIRST_THREAD: Color = Color::rgb(0x1D, 0x2F, 0x5F);
+
+/// Something asked for in the bar, for the design that's showing.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Asked {
+    /// A ready shape, to add in the middle of the hoop.
+    Shape(Shape),
+    /// A thread, for what's drawn from now on and for what's picked.
+    Thread(Color),
+}
+
+/// The shapes offered from the bar.
+fn usual_shapes() -> &'static [Shape] {
+    static USUAL: OnceLock<Vec<Shape>> = OnceLock::new();
+    USUAL.get_or_init(shapes::usual)
+}
+
+/// How wide the bar is, and a tool's button in it.
+pub const WIDE: f32 = 44.0;
+const BUTTON: f32 = 32.0;
+/// How long a tool is held before the ones behind it are offered, seconds.
+const HELD: f64 = 0.4;
+
+impl Tool {
+    pub fn icon(self) -> Icon {
+        match self {
+            Tool::Select => Icon::Select,
+            Tool::Run => Icon::Run,
+            Tool::Line => Icon::Line,
+            Tool::Border => Icon::Border,
+            Tool::Satin => Icon::Satin,
+            Tool::SatinColumn => Icon::SatinColumn,
+            Tool::Fill => Icon::Fill,
+            Tool::BlobBrush => Icon::BlobBrush,
+            Tool::Pen => Icon::Pen,
+            Tool::Curvature => Icon::Curvature,
+            Tool::Eraser => Icon::Eraser,
+            Tool::Scissors => Icon::Scissors,
+            Tool::Shapes => Icon::Shapes,
+            Tool::Type => Icon::Type,
+        }
+    }
+
+    /// What it's called, in the language the app speaks.
+    pub fn name(self) -> &'static str {
+        let said = words();
+        match self {
+            Tool::Select => said.select,
+            Tool::Run => said.run,
+            Tool::Line => said.line,
+            Tool::Border => said.border,
+            Tool::Satin => said.satin,
+            Tool::SatinColumn => said.satin_column,
+            Tool::Fill => said.fill,
+            Tool::BlobBrush => said.blob_brush,
+            Tool::Pen => said.pen,
+            Tool::Curvature => said.curvature,
+            Tool::Eraser => said.eraser,
+            Tool::Scissors => said.scissors,
+            Tool::Shapes => said.shapes,
+            Tool::Type => said.type_tool,
+        }
+    }
+
+    /// Which place in the bar it has.
+    pub fn place(self) -> usize {
+        (PLACES.iter().position(|tools| tools.contains(&self))).expect("every tool has its place")
+    }
+}
+
+/// The bar of tools: which is in hand, and which each place is showing.
+pub struct Tools {
+    in_hand: Tool,
+    /// The tool each place shows: of those that share it, the one taken last.
+    shown: [Tool; PLACES.len()],
+    /// The place whose other tools are being offered.
+    offered: Option<usize>,
+    /// The thread a new stroke is sewn in.
+    thread: Color,
+}
+
+impl Default for Tools {
+    fn default() -> Self {
+        Tools {
+            in_hand: Tool::Select,
+            shown: PLACES.map(|tools| tools[0]),
+            offered: None,
+            thread: FIRST_THREAD,
+        }
+    }
+}
+
+impl Tools {
+    /// The tool in hand.
+    pub fn in_hand(&self) -> Tool {
+        self.in_hand
+    }
+
+    /// The thread a new stroke is sewn in.
+    pub fn thread(&self) -> Color {
+        self.thread
+    }
+
+    /// Sews what's drawn from now on in another thread.
+    pub fn set_thread(&mut self, thread: Color) {
+        self.thread = thread;
+    }
+
+    /// The tool each place in the bar is showing, top to bottom.
+    pub fn shown(&self) -> [Tool; PLACES.len()] {
+        self.shown
+    }
+
+    /// Takes a tool in hand: its place in the bar shows it from now on.
+    pub fn take(&mut self, tool: Tool) {
+        self.in_hand = tool;
+        self.shown[tool.place()] = tool;
+    }
+
+    /// The bar, down the left of the room there is. Its dot shows the
+    /// thread `picked`: that of what's picked in the design, or the one
+    /// a new stroke is sewn in. Gives what's asked for in it, if
+    /// anything is.
+    pub fn show(&mut self, ui: &mut Ui, picked: Color) -> Option<Asked> {
+        let colors = theme::palette(ui.ctx());
+        let mut asked = None;
+        egui::Panel::left("tools")
+            .exact_size(WIDE)
+            .resizable(false)
+            .show_separator_line(false)
+            .frame(egui::Frame::new().fill(colors.bar))
+            .show(ui, |ui| {
+                let room = ui.max_rect();
+                let line = Stroke::new(1.0, colors.divider);
+                ui.painter().vline(room.right() - 0.5, room.y_range(), line);
+                ui.spacing_mut().item_spacing = vec2(0.0, 2.0);
+                ui.vertical_centered(|ui| {
+                    ui.add_space(6.0);
+                    for place in 0..PLACES.len() {
+                        asked = self.button(ui, place).or(asked.take());
+                    }
+                    // A line, then the thread.
+                    ui.add_space(5.0);
+                    let (rule, _) = ui.allocate_exact_size(vec2(22.0, 1.0), Sense::hover());
+                    ui.painter().hline(rule.x_range(), rule.center().y, line);
+                    ui.add_space(7.0);
+                    let (dot, response) = ui.allocate_exact_size(Vec2::splat(BUTTON), Sense::click());
+                    let said = words().thread_color;
+                    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, said));
+                    let open = egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(&response));
+                    if ui.is_rect_visible(dot) {
+                        let ground = if response.is_pointer_button_down_on() {
+                            colors.pressed_fill()
+                        } else if response.hovered() || response.has_focus() || open {
+                            colors.quiet_fill()
+                        } else {
+                            Color32::TRANSPARENT
+                        };
+                        ui.painter().rect_filled(dot, CornerRadius::same(8), ground);
+                        thread_dot(ui, dot.center(), 10.0, picked);
+                    }
+                    // The threads there are, to the right of it.
+                    egui::Popup::menu(&response)
+                        .align(egui::RectAlign::RIGHT_START)
+                        .gap(6.0)
+                        .show(|ui| {
+                            ui.spacing_mut().item_spacing = vec2(2.0, 2.0);
+                            let names = words().thread_names;
+                            for row in 0..THREADS.len().div_ceil(7) {
+                                ui.horizontal(|ui| {
+                                    for (thread, name) in THREADS.iter().zip(names).skip(row * 7).take(7) {
+                                        let (rect, response) =
+                                            ui.allocate_exact_size(Vec2::splat(28.0), Sense::click());
+                                        let chosen = *thread == picked;
+                                        response.widget_info(|| {
+                                            egui::WidgetInfo::selected(egui::Role::Button, true, chosen, name)
+                                        });
+                                        if response.hovered() {
+                                            ui.painter()
+                                                .rect_filled(rect, CornerRadius::same(6), colors.quiet_fill());
+                                        }
+                                        thread_dot(ui, rect.center(), 9.0, *thread);
+                                        if chosen {
+                                            let ring = Stroke::new(2.0, colors.accent);
+                                            ui.painter().circle_stroke(rect.center(), 12.0, ring);
+                                        }
+                                        if response.clicked() {
+                                            asked = Some(Asked::Thread(*thread));
+                                        }
+                                        response.on_hover_text(name);
+                                    }
+                                });
+                            }
+                        });
+                    if !open {
+                        response.on_hover_text(format!("{said}: {}", picked.to_hex().to_uppercase()));
+                    }
+                });
+            });
+        asked
+    }
+
+    /// A place's button: the tool it shows, to take in hand; held, or
+    /// with the other button, the tools behind it. The shapes' button
+    /// opens the shapes there are, to add one: it gives the one chosen.
+    fn button(&mut self, ui: &mut Ui, place: usize) -> Option<Asked> {
+        let colors = theme::palette(ui.ctx());
+        let mut asked = None;
+        let tool = self.shown[place];
+        let more = PLACES[place].len() > 1;
+        let chosen = self.in_hand == tool;
+        let (rect, response) = ui.allocate_exact_size(Vec2::splat(BUTTON), Sense::click());
+        let name = tool.name();
+        response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, chosen, name));
+        if ui.is_rect_visible(rect) {
+            let corners = CornerRadius::same(8);
+            // The one in hand is white on the accent.
+            let (ground, ink) = if chosen {
+                (colors.accent, colors.on_accent)
+            } else if response.is_pointer_button_down_on() {
+                (colors.pressed_fill(), colors.icon())
+            } else if response.hovered() || response.has_focus() || self.offered == Some(place) {
+                (colors.quiet_fill(), colors.icon())
+            } else {
+                (Color32::TRANSPARENT, colors.icon())
+            };
+            ui.painter().rect_filled(rect, corners, ground);
+            if response.has_focus() {
+                let ring = Stroke::new(2.0, colors.accent);
+                ui.painter().rect_stroke(rect, corners, ring, egui::StrokeKind::Outside);
+            }
+            icons::paint(
+                ui.painter(),
+                tool.icon(),
+                Rect::from_center_size(rect.center(), Vec2::splat(18.0)),
+                ink,
+            );
+            if more {
+                // Its corner turned up: there are more behind it.
+                let corner = rect.max - Vec2::splat(4.0);
+                let mark = vec![corner, corner - vec2(5.0, 0.0), corner - vec2(0.0, 5.0)];
+                ui.painter().add(egui::Shape::convex_polygon(mark, ink, Stroke::NONE));
+            }
+        }
+        if response.clicked() {
+            self.take(tool);
+        }
+        let mut listed = false;
+        if tool == Tool::Shapes {
+            listed = egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(&response));
+            egui::Popup::menu(&response)
+                .align(egui::RectAlign::RIGHT_START)
+                .gap(6.0)
+                .show(|ui| asked = shape_list(ui).map(Asked::Shape));
+        }
+        if more {
+            // Held long enough, or asked for with the other button.
+            let held = response.is_pointer_button_down_on()
+                && ui.input(|input| {
+                    input.pointer.primary_down()
+                        && (input.pointer.press_start_time()).is_some_and(|since| input.time - since >= HELD)
+                });
+            if response.is_pointer_button_down_on() && !held {
+                ui.ctx().request_repaint();
+            }
+            if held || response.secondary_clicked() {
+                self.offered = Some(place);
+            }
+            if self.offered == Some(place) {
+                self.offer(ui, place, rect);
+            }
+        }
+        if self.offered != Some(place) && !listed {
+            response.on_hover_text(name);
+        }
+        asked
+    }
+
+    /// The tools that share a place, to the right of it, to take one.
+    fn offer(&mut self, ui: &mut Ui, place: usize, beside: Rect) {
+        let colors = theme::palette(ui.ctx());
+        let mut taken = None;
+        let id = ui.scope_id().with(("tools behind", place));
+        let shown = egui::Popup::new(id, ui.ctx().clone(), beside, ui.layer_id())
+            .open(true)
+            .align(egui::RectAlign::RIGHT_START)
+            .gap(6.0)
+            .close_behavior(egui::PopupCloseBehavior::IgnoreClicks)
+            .show(|ui| {
+                ui.spacing_mut().item_spacing.y = 2.0;
+                let font = theme::font(12.0, MEDIUM);
+                // As wide as the longest of their names.
+                let names: Vec<_> = (PLACES[place].iter())
+                    .map(|tool| widgets::fitted(ui, tool.name(), font.clone(), colors.text, 220.0))
+                    .collect();
+                let wide = names.iter().map(|name| name.size().x).fold(0.0, f32::max) + 52.0;
+                for (tool, name) in PLACES[place].iter().zip(names) {
+                    let (row, response) = ui.allocate_exact_size(vec2(wide, 28.0), Sense::click());
+                    let (said, chosen) = (tool.name(), self.shown[place] == *tool);
+                    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, chosen, said));
+                    if ui.is_rect_visible(row) {
+                        let ground = if chosen {
+                            colors.accent_wash()
+                        } else if response.hovered() {
+                            colors.quiet_fill()
+                        } else {
+                            Color32::TRANSPARENT
+                        };
+                        ui.painter().rect_filled(row, CornerRadius::same(6), ground);
+                        let ink = if chosen { colors.accent } else { colors.icon() };
+                        let picture =
+                            Rect::from_center_size(pos2(row.left() + 16.0, row.center().y), Vec2::splat(16.0));
+                        icons::paint(ui.painter(), tool.icon(), picture, ink);
+                        let at = pos2(row.left() + 34.0, row.center().y - name.size().y / 2.0);
+                        ui.painter().galley(at, name, colors.text);
+                    }
+                    if response.clicked() {
+                        taken = Some(*tool);
+                    }
+                }
+            });
+        if let Some(tool) = taken {
+            self.take(tool);
+            self.offered = None;
+            return;
+        }
+        // Put away by Escape, or by a press anywhere but on them or on
+        // the button they're behind.
+        let over = shown.map(|shown| shown.response.rect);
+        let away = ui.input(|input| {
+            input.key_pressed(egui::Key::Escape)
+                || input.pointer.any_pressed()
+                    && (input.pointer.interact_pos())
+                        .is_some_and(|at| !beside.contains(at) && !over.is_some_and(|over| over.contains(at)))
+        });
+        if away {
+            self.offered = None;
+        }
+    }
+}
+
+/// A thread's dot: its color, with a faint edge for the light ones.
+fn thread_dot(ui: &Ui, middle: Pos2, radius: f32, thread: Color) {
+    let colors = theme::palette(ui.ctx());
+    let fill = Color32::from_rgb(thread.r, thread.g, thread.b);
+    ui.painter().circle_filled(middle, radius, fill);
+    let edge = Stroke::new(1.0, theme::faded(colors.text, 0.3));
+    ui.painter().circle_stroke(middle, radius - 0.5, edge);
+}
+
+/// The ready shapes, four to a row, each drawn by its outline. Gives
+/// the one clicked.
+fn shape_list(ui: &mut Ui) -> Option<Shape> {
+    let colors = theme::palette(ui.ctx());
+    let language = match Language::spoken() {
+        Language::Portuguese => "pt-BR",
+        Language::English => "en",
+    };
+    let mut chosen = None;
+    ui.spacing_mut().item_spacing = vec2(2.0, 2.0);
+    for row in usual_shapes().chunks(4) {
+        ui.horizontal(|ui| {
+            for shape in row {
+                let (rect, response) = ui.allocate_exact_size(Vec2::splat(40.0), Sense::click());
+                let title = shape.title_in(language);
+                response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, title));
+                if ui.is_rect_visible(rect) {
+                    if response.hovered() {
+                        ui.painter()
+                            .rect_filled(rect, CornerRadius::same(6), colors.quiet_fill());
+                    }
+                    // Its outline lies in a box one across, about its middle.
+                    let outline: Vec<Pos2> = (shape.outline.iter())
+                        .map(|p| rect.center() + vec2(p.x as f32, p.y as f32) * 24.0)
+                        .collect();
+                    let ink = if response.hovered() {
+                        colors.accent
+                    } else {
+                        colors.icon()
+                    };
+                    crate::work::stretches(ui.painter(), &outline, true, Stroke::new(1.5, ink));
+                }
+                if response.clicked() {
+                    chosen = Some(shape.clone());
+                }
+                response.on_hover_text(title);
+            }
+        });
+    }
+    chosen
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_tool_has_one_place_in_the_bar() {
+        let all: Vec<Tool> = PLACES.iter().flat_map(|tools| tools.iter().copied()).collect();
+        assert_eq!(all.len(), 14);
+        for (i, tool) in all.iter().enumerate() {
+            assert!(!all[..i].contains(tool), "{tool:?}");
+            assert!(PLACES[tool.place()].contains(tool));
+        }
+    }
+
+    #[test]
+    fn a_place_shows_the_tool_taken_last_of_those_that_share_it() {
+        let mut tools = Tools::default();
+        assert_eq!(tools.in_hand(), Tool::Select);
+        assert_eq!(tools.shown()[1], Tool::Run);
+        tools.take(Tool::Border);
+        assert_eq!((tools.in_hand(), tools.shown()[1]), (Tool::Border, Tool::Border));
+        // Another place's tool in hand, and the border is still what its place shows.
+        tools.take(Tool::Pen);
+        assert_eq!((tools.in_hand(), tools.shown()[1]), (Tool::Pen, Tool::Border));
+    }
+}

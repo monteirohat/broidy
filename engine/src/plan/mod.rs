@@ -13,6 +13,7 @@
 //!    (`plan::travel`), and cut otherwise.
 
 pub mod order;
+mod pick;
 mod sew;
 mod travel;
 

@@ -6,16 +6,19 @@
 
 pub mod arrange;
 mod color;
+pub mod column;
 mod design;
 mod edited;
 mod erase;
 mod fabric;
+mod history;
 mod image;
 mod lettering;
 pub mod pen;
 mod place;
 mod reference;
 mod reshape;
+mod scissors;
 mod shape;
 mod simplify;
 mod stitch;
@@ -30,12 +33,14 @@ pub use design::{
 pub use edited::{NoStitchEdit, StitchRun, Stitches};
 pub use erase::Eraser;
 pub use fabric::{Fabric, FabricPreset};
+pub use history::History;
 pub use image::{Image, ImageId};
 pub use lettering::{Align, Baseline, Case, Kern, LetterLink, Lettering, Link};
 pub use pen::PenPoint;
 pub use place::{AlignBy, AlignTo, Distribute};
 pub use reference::{Reference, ReferenceId};
 pub use reshape::{CleanUp, Cleaned};
+pub use scissors::Snip;
 pub use shape::{Built, Pathfinder, Region};
 pub use simplify::{Simplified, Simplify, Unite};
 pub use stitch::{

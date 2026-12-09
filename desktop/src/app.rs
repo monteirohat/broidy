@@ -7,10 +7,13 @@ use crate::gallery::{Gallery, Outcome};
 use crate::icons::{self, Icon};
 use crate::settings::Settings;
 use crate::theme::{self, MEDIUM, SEMIBOLD};
+use crate::tools::{Asked, Tool, Tools};
 use crate::unit::Unit;
 use crate::widgets;
 use crate::words::words;
+use broidy_engine::geom::Point;
 use broidy_engine::io;
+use broidy_engine::model::{FillStitch, Object, Stitch};
 use eframe::egui::{self, Align, Key, KeyboardShortcut, Layout, Modifiers, Rect, Stroke, Ui, Vec2, vec2};
 use std::path::{Path, PathBuf};
 
@@ -259,6 +262,8 @@ pub struct App {
     said_wide: f32,
     /// The zoom as it's being typed in the foot.
     zoom_typed: ZoomTyped,
+    /// The tools, and the one in hand.
+    pub tools: Tools,
 }
 
 impl App {
@@ -280,6 +285,7 @@ impl App {
             titled: String::new(),
             said_wide: 0.0,
             zoom_typed: ZoomTyped::default(),
+            tools: Tools::default(),
         };
         app.new_design();
         app
@@ -288,6 +294,12 @@ impl App {
     /// The design in the tab that's showing.
     pub fn document(&self) -> &Document {
         &self.tabs[self.current].document
+    }
+
+    /// Where on the screen a place on the cloth of the tab that's
+    /// showing is: millimetres from the hoop's middle.
+    pub fn on_screen(&self, at: Point) -> egui::Pos2 {
+        (self.tabs[self.current].canvas).on_screen(vec2(at.x as f32, at.y as f32))
     }
 
     /// The zoom of the tab that's showing, as a percentage of the real size.
@@ -499,14 +511,19 @@ impl App {
                 Outcome::Open(file) => commands.push(Command::OpenFile(file)),
             }
         } else {
+            // The tools run down the whole left side, the tabs beside them.
+            let picked = (self.document().thread_picked()).unwrap_or(self.tools.thread());
+            if let Some(asked) = self.tools.show(ui, picked) {
+                self.give(asked);
+            }
             self.tab_strip(ui);
             self.foot(ui);
             // (After the foot, where the unit is chosen.)
             let unit = self.settings.unit;
-            let tab = &mut self.tabs[self.current];
+            let (tab, tools) = (&mut self.tabs[self.current], &self.tools);
             egui::CentralPanel::default()
                 .frame(egui::Frame::new())
-                .show(ui, |ui| tab.canvas.show(ui, &tab.document, unit));
+                .show(ui, |ui| tab.canvas.show(ui, &mut tab.document, tools, unit));
         }
         for command in commands {
             self.run(command, &ctx);
@@ -515,6 +532,29 @@ impl App {
         if title != self.titled {
             ctx.send_viewport_cmd(egui::ViewportCommand::Title(title.clone()));
             self.titled = title;
+        }
+    }
+
+    /// Does what was asked for in the tools' bar, in the design that's
+    /// showing.
+    pub fn give(&mut self, asked: Asked) {
+        let document = &mut self.tabs[self.current].document;
+        match asked {
+            // The thread of what's drawn from now on, and of what's picked.
+            Asked::Thread(thread) => {
+                self.tools.set_thread(thread);
+                document.rethread(thread);
+            }
+            // A shape in the middle of the hoop, two fifths of it across,
+            // filled and picked, with Select in hand to move it.
+            Asked::Shape(shape) => {
+                let hoop = document.design.hoop;
+                let side = (0.4 * hoop.width.min(hoop.height)).round();
+                let fill = Stitch::Fill(FillStitch::default());
+                let id = document.add(Object::new(shape.path(side, Point::ZERO), fill, self.tools.thread()));
+                document.select(&[id]);
+                self.tools.take(Tool::Select);
+            }
         }
     }
 

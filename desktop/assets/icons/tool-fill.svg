@@ -1,0 +1,15 @@
+<!-- Broidy's own: the fill tool. -->
+<svg
+  xmlns="http://www.w3.org/2000/svg"
+  width="24"
+  height="24"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <rect x="2.4" y="2.88" width="19.2" height="18.24" rx="4.32" />
+  <path d="M2.4 12.48 L11.04 2.88 M4.8 21.12 L20.64 3.36 M13.44 21.12 L21.6 12" />
+</svg>

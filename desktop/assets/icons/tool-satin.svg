@@ -1,0 +1,14 @@
+<!-- Broidy's own: the satin tool. -->
+<svg
+  xmlns="http://www.w3.org/2000/svg"
+  width="24"
+  height="24"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M1.44 3.36 L4.96 20.64 L8.48 3.36 L12 20.64 L15.52 3.36 L19.04 20.64 L22.56 3.36" />
+</svg>

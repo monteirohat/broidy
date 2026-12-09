@@ -1,0 +1,14 @@
+<!-- Broidy's own: the border tool. -->
+<svg
+  xmlns="http://www.w3.org/2000/svg"
+  width="24"
+  height="24"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M12 2.4 H16.61 A4.99 4.99 0 0 1 21.6 7.39 V16.61 A4.99 4.99 0 0 1 16.61 21.6 H7.39 A4.99 4.99 0 0 1 2.4 16.61 V7.39 A4.99 4.99 0 0 1 7.39 2.4 Z" stroke-dasharray="3.53 2.16" stroke-dashoffset="-1.08" />
+</svg>

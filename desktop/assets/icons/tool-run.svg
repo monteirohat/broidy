@@ -1,0 +1,14 @@
+<!-- Broidy's own: the running stitch tool. -->
+<svg
+  xmlns="http://www.w3.org/2000/svg"
+  width="24"
+  height="24"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M0.96 12 L4.38 6.05 M6.48 4.8 L9.9 7.95 M12 12 L15.42 17.95 M17.52 19.2 L20.94 16.05" />
+</svg>

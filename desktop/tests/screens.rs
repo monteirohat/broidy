@@ -4,11 +4,14 @@
 
 use broidy_desktop::app::{App, Command, MenuBar};
 use broidy_desktop::settings::Settings;
+use broidy_desktop::tools::{self, Asked, Tool};
 use broidy_desktop::unit::Unit;
 use broidy_engine::formats::{self, Format};
-use broidy_engine::geom::{Path as Outline, Rect, pt};
-use broidy_engine::model::{Color, Design, FillStitch, Object, RunStitch, SatinStitch, Stitch};
-use broidy_engine::{io, plan};
+use broidy_engine::geom::{Path as Outline, Rect, Segment, pt};
+use broidy_engine::model::{
+    Carry, Color, Design, FillStitch, Object, ObjectId, RunStitch, SatinColumn, SatinStitch, Stitch,
+};
+use broidy_engine::{io, plan, shapes};
 use eframe::egui;
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable as _;
@@ -138,13 +141,16 @@ fn the_foot_has_the_zoom_on_the_left_and_the_design_in_the_middle() {
     harness.run_steps(4);
     let across = 1180.0;
     // Zoom out, the percentage with the arrow for its sizes joined to
-    // it, zoom in, fit: from the left edge.
+    // it, zoom in, fit: from the foot's left edge, which is the tools' right.
     let zoom: Vec<f32> = ["Zoom out", "Zoom sizes", "Zoom in", "Fit the hoop"]
         .iter()
         .map(|name| harness.get_by_label(name).rect().center().x)
         .collect();
     assert!(zoom.windows(2).all(|two| two[0] < two[1]), "{zoom:?}");
-    assert!(zoom[0] < 40.0 && zoom[3] < 180.0, "{zoom:?}");
+    assert!(
+        zoom[0] < tools::WIDE + 40.0 && zoom[3] < tools::WIDE + 180.0,
+        "{zoom:?}"
+    );
     let percent = format!("{}%", app(&mut harness).zoom_percent());
     let (field, sizes) = (
         typed_in(&harness, &percent).rect(),
@@ -176,7 +182,7 @@ fn the_foot_has_the_zoom_on_the_left_and_the_design_in_the_middle() {
         "{stitches:?} {time:?}"
     );
     let middle = (name.left() + time.right()) / 2.0;
-    assert!((middle - across / 2.0).abs() < 2.0, "{middle}");
+    assert!((middle - (tools::WIDE + across) / 2.0).abs() < 2.0, "{middle}");
     // Between them the hoop's size, and the unit it's in as a box of its own.
     let (sides, unit) = (
         harness.get_by_label("100 × 100").rect(),
@@ -330,6 +336,111 @@ fn the_unit_sizes_are_shown_in_is_chosen_by_the_size() {
     app(&mut harness).run(Command::Gallery, &ctx);
     settle(&mut harness);
     keep(&mut harness, "gallery-points");
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
+#[test]
+fn the_tools_are_in_a_bar_down_the_left_one_of_them_in_hand() {
+    let folder = folder("tools");
+    for (theme, name) in [(egui::Theme::Light, "tools"), (egui::Theme::Dark, "tools-dark")] {
+        let mut harness = harness(theme, MenuBar::Systems);
+        harness.run_steps(2);
+        app(&mut harness).open(&folder.join("Rose.pes"));
+        harness.run_steps(3);
+        // One under another, from under the bar, with the thread after them.
+        let shown = [
+            "Select",
+            "Running stitch",
+            "Satin stitch",
+            "Fill stitch",
+            "Pen",
+            "Eraser",
+            "Shapes",
+            "Type",
+            "Thread color",
+        ];
+        let down: Vec<egui::Rect> = shown.iter().map(|tool| harness.get_by_label(tool).rect()).collect();
+        assert!(down.windows(2).all(|two| two[0].bottom() <= two[1].top()), "{down:?}");
+        assert!(
+            down.iter()
+                .all(|tool| (tool.center().x - tools::WIDE / 2.0).abs() < 0.5),
+            "{down:?}"
+        );
+        assert!(down[0].top() > harness.get_by_label("New").rect().bottom());
+        // The tabs, the rulers and the foot are beside it.
+        assert!(tab(&harness, "Rose").left() >= tools::WIDE);
+        assert!(harness.get_by_label("Zoom out").rect().left() >= tools::WIDE);
+        assert_eq!(app(&mut harness).tools.in_hand(), Tool::Select);
+
+        // One clicked is the one in hand.
+        harness.get_by_label("Pen").click();
+        harness.run_steps(3);
+        assert_eq!(app(&mut harness).tools.in_hand(), Tool::Pen);
+        keep(&mut harness, name);
+    }
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
+#[test]
+fn a_tool_with_others_behind_it_offers_them_to_take_its_place() {
+    let mut harness = harness(egui::Theme::Light, MenuBar::Systems);
+    harness.run_steps(3);
+    // With the other button, the tools that share the place are beside it.
+    let place = harness.get_by_label("Running stitch").rect();
+    harness.get_by_label("Running stitch").click_secondary();
+    harness.run_steps(4);
+    keep(&mut harness, "tools-behind");
+    assert_eq!(app(&mut harness).tools.in_hand(), Tool::Select);
+    let offered: Vec<egui::Rect> = (["Line", "Border"].iter())
+        .map(|tool| harness.get_by_label(tool).rect())
+        .collect();
+    assert!(offered.iter().all(|tool| tool.left() > place.right()), "{offered:?}");
+    assert!(offered[0].bottom() <= offered[1].top(), "{offered:?}");
+    assert_eq!(harness.query_all_by_label("Running stitch").count(), 2);
+
+    // One taken is in hand, and is what the place shows from then on.
+    harness.get_by_label("Border").click();
+    harness.run_steps(4);
+    assert_eq!(app(&mut harness).tools.in_hand(), Tool::Border);
+    assert_eq!(app(&mut harness).tools.shown()[1], Tool::Border);
+    assert_eq!(harness.get_by_label("Border").rect(), place);
+    assert_eq!(harness.query_all_by_label("Line").count(), 0);
+    assert_eq!(harness.query_all_by_label("Running stitch").count(), 0);
+
+    // Another tool in hand, and the border still has its place.
+    harness.get_by_label("Select").click();
+    harness.run_steps(3);
+    assert_eq!(app(&mut harness).tools.in_hand(), Tool::Select);
+    harness.get_by_label("Border");
+
+    // Held, they're offered too; and a press elsewhere puts them away.
+    let at = place.center();
+    harness.hover_at(at);
+    harness.run_steps(2);
+    harness.drag_at(at);
+    harness.run_steps(2);
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    harness.run_steps(3);
+    harness.get_by_label("Line");
+    harness.drop_at(at);
+    harness.run_steps(3);
+    harness.get_by_label("Line");
+    harness.get_by_label("Zoom out").click();
+    harness.run_steps(3);
+    assert_eq!(harness.query_all_by_label("Line").count(), 0);
+
+    // A tool alone in its place offers nothing.
+    harness.get_by_label("Select").click_secondary();
+    harness.run_steps(3);
+    assert_eq!(harness.query_all_by_label("Line").count(), 0);
+
+    // In the gallery there are no tools.
+    let folder = folder("no-tools");
+    let ctx = harness.ctx.clone();
+    app(&mut harness).settings.gallery_folder = Some(folder.clone());
+    app(&mut harness).run(Command::Gallery, &ctx);
+    harness.run_steps(4);
+    assert_eq!(harness.query_all_by_label("Select").count(), 0);
     std::fs::remove_dir_all(folder).unwrap();
 }
 
@@ -598,4 +709,567 @@ fn a_design_is_saved_to_its_file_and_listed_as_opened_lately() {
     assert_eq!(app(&mut harness).settings.recent[0], file);
     assert!(io::is_design_svg(&std::fs::read(&file).unwrap()));
     std::fs::remove_dir_all(folder).unwrap();
+}
+
+/// Presses on the cloth at the first of some places (mm from the hoop's
+/// middle), goes through the rest, and lets go at the last.
+fn stroke(harness: &mut Harness<'_, App>, places: &[(f64, f64)]) {
+    let points: Vec<egui::Pos2> = places.iter().map(|(x, y)| app(harness).on_screen(pt(*x, *y))).collect();
+    press(harness, points[0]);
+    for point in &points[1..] {
+        harness.hover_at(*point);
+        harness.run_steps(1);
+    }
+    harness.drop_at(points[points.len() - 1]);
+    harness.run_steps(2);
+}
+
+/// Presses at a point of the screen, and holds.
+fn press(harness: &mut Harness<'_, App>, at: egui::Pos2) {
+    harness.hover_at(at);
+    harness.run_steps(1);
+    harness.drag_at(at);
+    harness.run_steps(1);
+}
+
+/// Clicks on the cloth at a place, mm from the hoop's middle.
+fn click_at(harness: &mut Harness<'_, App>, x: f64, y: f64) {
+    stroke(harness, &[(x, y)]);
+}
+
+/// From one point of the screen to another, held down.
+fn pull(harness: &mut Harness<'_, App>, from: egui::Pos2, to: egui::Pos2) {
+    press(harness, from);
+    for share in [0.5, 1.0] {
+        harness.hover_at(from + (to - from) * share);
+        harness.run_steps(1);
+    }
+    harness.drop_at(to);
+    harness.run_steps(2);
+}
+
+/// A harness in the work area, with a tool in hand.
+fn at_work<'a>(tool: Tool) -> Harness<'a, App> {
+    let mut harness = harness(egui::Theme::Light, MenuBar::Systems);
+    harness.run_steps(3);
+    app(&mut harness).tools.take(tool);
+    harness.run_steps(1);
+    harness
+}
+
+fn objects(harness: &mut Harness<'_, App>) -> Vec<Object> {
+    app(harness).document().design.objects.clone()
+}
+
+fn picked(harness: &mut Harness<'_, App>) -> Vec<ObjectId> {
+    app(harness).document().selection().to_vec()
+}
+
+/// A ready shape in the middle of the hoop, picked, with Select in hand.
+fn shape(harness: &mut Harness<'_, App>, id: &str) -> ObjectId {
+    app(harness).give(Asked::Shape(shapes::find(id).unwrap()));
+    harness.run_steps(2);
+    picked(harness)[0]
+}
+
+/// A wavy line across the cloth, `down` mm below its middle.
+fn wave(down: f64) -> Vec<(f64, f64)> {
+    (0..=30)
+        .map(|i| {
+            let along = f64::from(i) / 30.0;
+            (-30.0 + 60.0 * along, down + 5.0 * (along * 9.0).sin())
+        })
+        .collect()
+}
+
+const UNDO: egui::Modifiers = egui::Modifiers::COMMAND;
+
+#[test]
+fn drawing_by_hand_sews_what_the_tool_in_hand_draws() {
+    let mut harness = at_work(Tool::Run);
+    stroke(&mut harness, &wave(-34.0));
+    assert_eq!(objects(&mut harness).len(), 1);
+    assert!(app(&mut harness).document().stats.stitches > 10);
+    // (What's drawn isn't picked.)
+    assert!(picked(&mut harness).is_empty());
+
+    app(&mut harness).tools.take(Tool::Line);
+    stroke(&mut harness, &[(-30.0, -20.0), (0.0, -12.0), (30.0, -20.0)]);
+    app(&mut harness).tools.take(Tool::Satin);
+    stroke(&mut harness, &wave(-4.0));
+    app(&mut harness).tools.take(Tool::Fill);
+    let round: Vec<(f64, f64)> = (0..=24)
+        .map(|i| {
+            let turn = f64::from(i) / 24.0 * std::f64::consts::TAU;
+            (14.0 * turn.cos(), 28.0 + 12.0 * turn.sin())
+        })
+        .collect();
+    // (While it's drawn, it's shown sewn already.)
+    let points: Vec<egui::Pos2> = (round.iter())
+        .map(|(x, y)| app(&mut harness).on_screen(pt(*x, *y)))
+        .collect();
+    press(&mut harness, points[0]);
+    for point in &points[1..20] {
+        harness.hover_at(*point);
+        harness.run_steps(1);
+    }
+    keep(&mut harness, "drawing");
+    assert_eq!(objects(&mut harness).len(), 3);
+    for point in &points[20..] {
+        harness.hover_at(*point);
+        harness.run_steps(1);
+    }
+    harness.drop_at(points[24]);
+    harness.run_steps(2);
+
+    let drawn = objects(&mut harness);
+    let names: Vec<&str> = drawn.iter().map(|object| object.name.as_str()).collect();
+    assert_eq!(names, ["Run 1", "Run 2", "Satin 1", "Fill 1"]);
+    assert!(matches!(drawn[0].stitch, Stitch::Run(_)));
+    // A line is straight, from where it was pressed to where it was let go.
+    let line = &drawn[1].path.subpaths[0];
+    assert_eq!(line.segments.len(), 1);
+    assert!(line.start.distance(pt(-30.0, -20.0)) < 0.2 && line.end().distance(pt(30.0, -20.0)) < 0.2);
+    assert!(matches!(&drawn[2].stitch, Stitch::Satin(satin) if satin.column == SatinColumn::Rails));
+    assert!(matches!(drawn[3].stitch, Stitch::Fill(_)));
+    assert!(drawn.iter().all(|object| object.thread == tools::FIRST_THREAD));
+    // A click draws nothing.
+    click_at(&mut harness, 40.0, 40.0);
+    assert_eq!(objects(&mut harness).len(), 4);
+    keep(&mut harness, "drawn");
+
+    // Each stroke is a change to go back over, and to make again.
+    harness.key_press_modifiers(UNDO, egui::Key::Z);
+    harness.run_steps(2);
+    assert_eq!(objects(&mut harness).len(), 3);
+    harness.key_press_modifiers(UNDO | egui::Modifiers::SHIFT, egui::Key::Z);
+    harness.run_steps(2);
+    assert_eq!(objects(&mut harness).len(), 4);
+}
+
+#[test]
+fn select_picks_moves_and_deletes_what_its_pressed_on() {
+    let mut harness = at_work(Tool::Line);
+    stroke(&mut harness, &[(-30.0, -20.0), (30.0, -20.0)]);
+    stroke(&mut harness, &[(-30.0, 10.0), (30.0, 10.0)]);
+    let ids: Vec<ObjectId> = objects(&mut harness).iter().map(|object| object.id).collect();
+    app(&mut harness).tools.take(Tool::Select);
+
+    // A click on its thread picks it, and on another picks that one in its place.
+    click_at(&mut harness, 0.0, -20.0);
+    assert_eq!(picked(&mut harness), [ids[0]]);
+    click_at(&mut harness, 12.0, 10.4);
+    assert_eq!(picked(&mut harness), [ids[1]]);
+    // On nothing, nothing's picked.
+    click_at(&mut harness, 0.0, 35.0);
+    assert!(picked(&mut harness).is_empty());
+
+    // Pressed on and dragged, it's picked and moved.
+    stroke(&mut harness, &[(0.0, -20.0), (5.0, -15.0), (10.0, -10.0)]);
+    assert_eq!(picked(&mut harness), [ids[0]]);
+    let moved = objects(&mut harness)[0].path.subpaths[0].start;
+    assert!(moved.distance(pt(-20.0, -10.0)) < 0.3, "{moved:?}");
+
+    // A band round both picks both, in the order they're sewn.
+    stroke(&mut harness, &[(-45.0, -30.0), (0.0, 0.0), (45.0, 25.0)]);
+    assert_eq!(picked(&mut harness), ids);
+    keep(&mut harness, "select");
+    // And moves them as one.
+    stroke(&mut harness, &[(0.0, 10.0), (0.0, 20.0)]);
+    let starts: Vec<f64> = (objects(&mut harness).iter())
+        .map(|object| object.path.subpaths[0].start.y)
+        .collect();
+    assert!(
+        (starts[0] - 0.0).abs() < 0.3 && (starts[1] - 20.0).abs() < 0.3,
+        "{starts:?}"
+    );
+
+    // Delete takes away what's picked; going back brings it again.
+    harness.key_press(egui::Key::Delete);
+    harness.run_steps(2);
+    assert!(objects(&mut harness).is_empty());
+    harness.key_press_modifiers(UNDO, egui::Key::Z);
+    harness.run_steps(2);
+    assert_eq!(objects(&mut harness).len(), 2);
+    // Escape leaves nothing picked.
+    click_at(&mut harness, 0.0, 20.0);
+    assert_eq!(picked(&mut harness).len(), 1);
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(2);
+    assert!(picked(&mut harness).is_empty());
+}
+
+#[test]
+fn the_frame_round_whats_picked_resizes_stretches_and_turns_it() {
+    let mut harness = at_work(Tool::Select);
+    let id = shape(&mut harness, "rectangle");
+    assert_eq!(app(&mut harness).tools.in_hand(), Tool::Select);
+    let size = |harness: &mut Harness<'_, App>| {
+        let round = objects(harness)[0].path.tight_bounds();
+        (round.width(), round.height())
+    };
+    let (wide, tall) = size(&mut harness);
+    assert!((wide - 40.0).abs() < 0.01 && tall < wide, "{wide} {tall}");
+    assert_eq!(picked(&mut harness), [id]);
+    keep(&mut harness, "frame");
+
+    // The frame is round what's sewn, with a little room.
+    let frame = |harness: &mut Harness<'_, App>| {
+        let round = app(harness).document().extent().unwrap();
+        let (min, max) = (app(harness).on_screen(round.min), app(harness).on_screen(round.max));
+        (egui::Rect::from_min_max(min, max).expand(6.0), round)
+    };
+    // Its bottom right corner taken out as far again: twice the size.
+    let (shown, round) = frame(&mut harness);
+    let to = app(&mut harness).on_screen(pt(round.max.x + round.width(), round.max.y + round.height()));
+    pull(&mut harness, shown.right_bottom(), to + egui::vec2(6.0, 6.0));
+    let (wider, taller) = size(&mut harness);
+    assert!(
+        (wider - 2.0 * wide).abs() < 0.3 && (taller - 2.0 * tall).abs() < 0.3,
+        "{wider} {taller}"
+    );
+    harness.key_press_modifiers(UNDO, egui::Key::Z);
+    harness.run_steps(2);
+    assert!((size(&mut harness).0 - wide).abs() < 1e-6);
+
+    // The middle of its right side taken 10 mm out: wider, and no taller.
+    let (shown, round) = frame(&mut harness);
+    let to = app(&mut harness).on_screen(pt(round.max.x + 10.0, 0.0));
+    pull(&mut harness, shown.right_center(), to + egui::vec2(6.0, 0.0));
+    let (wider, taller) = size(&mut harness);
+    let stretched = wide * (round.width() + 10.0) / round.width();
+    assert!(
+        (wider - stretched).abs() < 0.3 && (taller - tall).abs() < 1e-6,
+        "{wider} {taller}"
+    );
+    harness.key_press_modifiers(UNDO, egui::Key::Z);
+    harness.run_steps(2);
+
+    // The knob above it taken round to its right: a quarter turn.
+    let (shown, _) = frame(&mut harness);
+    let knob = egui::pos2(shown.center().x, shown.top() - 24.0);
+    let far = shown.center().y - knob.y;
+    pull(&mut harness, knob, shown.center() + egui::vec2(far, 0.0));
+    let (wider, taller) = size(&mut harness);
+    assert!(
+        (wider - tall).abs() < 0.3 && (taller - wide).abs() < 0.3,
+        "{wider} {taller}"
+    );
+    assert_eq!(picked(&mut harness), [id]);
+}
+
+#[test]
+fn the_border_tool_sews_round_what_its_clicked_on() {
+    let mut harness = at_work(Tool::Select);
+    let id = shape(&mut harness, "circle");
+    app(&mut harness).tools.take(Tool::Border);
+    click_at(&mut harness, 0.0, 0.0);
+    let there = objects(&mut harness);
+    assert_eq!(there.len(), 2);
+    assert!(matches!(there[1].stitch, Stitch::Border(_)));
+    assert_eq!(there[1].thread, there[0].thread.dark_tone());
+    assert_eq!(picked(&mut harness), [there[1].id]);
+    assert!(there[1].id != id);
+    keep(&mut harness, "border");
+    // Clicked again, the border it has is picked, and not sewn twice.
+    click_at(&mut harness, 3.0, 4.0);
+    assert_eq!(objects(&mut harness).len(), 2);
+    // A click on nothing sews nothing.
+    click_at(&mut harness, 40.0, 40.0);
+    assert_eq!(objects(&mut harness).len(), 2);
+}
+
+#[test]
+fn a_satin_column_is_placed_side_to_side_and_finished() {
+    let mut harness = at_work(Tool::SatinColumn);
+    // The second pair is placed the other way round, and turned about.
+    for (x, y) in [(-25.0, -3.0), (-25.0, 3.0), (0.0, 5.0), (0.0, -5.0), (25.0, -3.0)] {
+        click_at(&mut harness, x, y);
+    }
+    assert!(objects(&mut harness).is_empty());
+    click_at(&mut harness, 25.0, 3.0);
+    harness.get_by_label("Finish");
+    keep(&mut harness, "column");
+    harness.get_by_label("Finish").click();
+    harness.run_steps(2);
+    let made = objects(&mut harness);
+    assert_eq!(made.len(), 1);
+    assert!(matches!(&made[0].stitch, Stitch::Satin(satin) if satin.column == SatinColumn::Rails));
+    // One side through the first of each pair, the other through the second, and a rung between.
+    let sides = &made[0].path.subpaths;
+    assert_eq!(sides.len(), 3);
+    assert!(sides[0].start.distance(pt(-25.0, -3.0)) < 0.2 && sides[0].end().distance(pt(25.0, -3.0)) < 0.2);
+    assert!(sides[1].start.distance(pt(-25.0, 3.0)) < 0.2 && sides[1].end().distance(pt(25.0, 3.0)) < 0.2);
+    assert_eq!(picked(&mut harness), [made[0].id]);
+    assert!(harness.query_by_label("Finish").is_none());
+    assert!(app(&mut harness).document().stats.stitches > 100);
+
+    // The last point placed is taken back; too few make nothing, and
+    // another tool in hand ends the placing.
+    for (x, y) in [(-25.0, 20.0), (-25.0, 26.0), (0.0, 20.0), (0.0, 26.0)] {
+        click_at(&mut harness, x, y);
+    }
+    harness.key_press(egui::Key::Backspace);
+    harness.run_steps(2);
+    app(&mut harness).tools.take(Tool::Select);
+    harness.run_steps(2);
+    assert_eq!(objects(&mut harness).len(), 1);
+    assert!(harness.query_by_label("Finish").is_none());
+}
+
+#[test]
+fn the_pen_places_points_for_a_line_or_a_shape() {
+    let mut harness = at_work(Tool::Pen);
+    click_at(&mut harness, -25.0, -20.0);
+    click_at(&mut harness, 0.0, -30.0);
+    // Dragged as it's placed, a point is smooth.
+    stroke(&mut harness, &[(25.0, -20.0), (28.0, -17.0), (31.0, -14.0)]);
+    keep(&mut harness, "pen");
+    assert!(objects(&mut harness).is_empty());
+    harness.key_press(egui::Key::Enter);
+    harness.run_steps(2);
+    let made = objects(&mut harness);
+    assert_eq!(made.len(), 1);
+    assert!(matches!(made[0].stitch, Stitch::Run(_)));
+    let line = &made[0].path.subpaths[0];
+    assert!(!line.closed);
+    assert!(matches!(line.segments[0], Segment::Line(_)) && matches!(line.segments[1], Segment::Cubic(..)));
+    assert_eq!(picked(&mut harness), [made[0].id]);
+
+    // Back on its first point, the line is closed: a fill.
+    for (x, y) in [(-15.0, 5.0), (15.0, 5.0), (0.0, 30.0), (-15.0, 5.0)] {
+        click_at(&mut harness, x, y);
+    }
+    let made = objects(&mut harness);
+    assert_eq!(made.len(), 2);
+    assert!(matches!(made[1].stitch, Stitch::Fill(_)));
+    assert!((made[1].area().area() - 375.0).abs() < 5.0, "{}", made[1].area().area());
+
+    // A point is taken back as it's placed; one alone makes nothing.
+    click_at(&mut harness, 30.0, 30.0);
+    click_at(&mut harness, 40.0, 40.0);
+    harness.key_press_modifiers(UNDO, egui::Key::Z);
+    harness.run_steps(2);
+    assert_eq!(objects(&mut harness).len(), 2);
+    harness.key_press(egui::Key::Enter);
+    harness.run_steps(2);
+    assert_eq!(objects(&mut harness).len(), 2);
+    // A click on its last point ends a line there.
+    click_at(&mut harness, 30.0, -40.0);
+    click_at(&mut harness, 40.0, -35.0);
+    click_at(&mut harness, 40.0, -35.0);
+    assert_eq!(objects(&mut harness).len(), 3);
+}
+
+#[test]
+fn the_curvature_tool_draws_a_curve_through_its_points() {
+    let mut harness = at_work(Tool::Curvature);
+    for (x, y) in [(-20.0, -10.0), (0.0, -30.0), (20.0, -10.0), (0.0, 10.0)] {
+        click_at(&mut harness, x, y);
+    }
+    keep(&mut harness, "curvature");
+    // Back on its first point, it's closed: a fill, curved all round.
+    click_at(&mut harness, -20.0, -10.0);
+    let made = objects(&mut harness);
+    assert_eq!(made.len(), 1);
+    assert!(matches!(made[0].stitch, Stitch::Fill(_)));
+    let round = &made[0].path.subpaths[0];
+    assert!(round.closed && round.segments.iter().all(|s| matches!(s, Segment::Cubic(..))));
+    // Rounder than the four points joined straight.
+    assert!(made[0].area().area() > 850.0);
+
+    // A point clicked on is a corner; dragged, it's moved.
+    for (x, y) in [(-20.0, 25.0), (0.0, 35.0), (20.0, 25.0)] {
+        click_at(&mut harness, x, y);
+    }
+    click_at(&mut harness, 0.0, 35.0);
+    stroke(&mut harness, &[(20.0, 25.0), (22.0, 28.0), (25.0, 30.0)]);
+    harness.key_press(egui::Key::Enter);
+    harness.run_steps(2);
+    let made = objects(&mut harness);
+    assert_eq!(made.len(), 2);
+    let line = &made[1].path.subpaths[0];
+    assert!(matches!(made[1].stitch, Stitch::Run(_)) && !line.closed);
+    assert!(line.segments.iter().all(|s| matches!(s, Segment::Line(_))));
+    assert!(line.end().distance(pt(25.0, 30.0)) < 0.3);
+}
+
+#[test]
+fn the_blob_brush_paints_a_fill_and_the_eraser_rubs_out() {
+    let mut harness = at_work(Tool::BlobBrush);
+    stroke(&mut harness, &[(-20.0, 0.0), (0.0, 0.0), (20.0, 0.0)]);
+    let painted = objects(&mut harness);
+    assert_eq!(painted.len(), 1);
+    assert!(matches!(painted[0].stitch, Stitch::Fill(_)));
+    assert_eq!(painted[0].name, "Fill 1");
+    let round = painted[0].path.tight_bounds();
+    assert!(
+        (round.width() - 44.0).abs() < 1.0 && (round.height() - 4.0).abs() < 0.5,
+        "{round:?}"
+    );
+    // Paint on it in the same thread is one shape with it.
+    stroke(&mut harness, &[(0.0, -15.0), (0.0, 0.0), (0.0, 15.0)]);
+    let painted = objects(&mut harness);
+    assert_eq!(painted.len(), 1);
+    assert!((painted[0].path.tight_bounds().height() - 34.0).abs() < 1.0);
+    // In another thread, it's a shape of its own.
+    app(&mut harness).give(Asked::Thread(Color::rgb(0xC8, 0x10, 0x2E)));
+    stroke(&mut harness, &[(-20.0, 5.0), (20.0, 5.0)]);
+    assert_eq!(objects(&mut harness).len(), 2);
+    keep(&mut harness, "blob");
+
+    // The eraser across an arm of the first leaves it in two.
+    app(&mut harness).tools.take(Tool::Eraser);
+    let whole = objects(&mut harness)[0].area().area();
+    stroke(&mut harness, &[(-12.0, -8.0), (-12.0, 1.2)]);
+    let left = objects(&mut harness);
+    assert_eq!(left.len(), 3);
+    let now: f64 = left.iter().take(2).map(|object| object.area().area()).sum();
+    assert!(now < whole - 5.0 && now > whole - 20.0, "{whole} {now}");
+    // Rubbed where there's nothing, nothing changes.
+    stroke(&mut harness, &[(30.0, 30.0), (40.0, 40.0)]);
+    assert_eq!(objects(&mut harness).len(), 3);
+    keep(&mut harness, "erased");
+}
+
+#[test]
+fn the_scissors_cut_a_line_in_two_where_theyre_clicked() {
+    let mut harness = at_work(Tool::Line);
+    stroke(&mut harness, &[(-30.0, 0.0), (30.0, 0.0)]);
+    app(&mut harness).tools.take(Tool::Scissors);
+    harness.run_steps(1);
+    // Aimed, it's shown where they'd cut.
+    let aim = app(&mut harness).on_screen(pt(10.0, 0.6));
+    harness.hover_at(aim);
+    harness.run_steps(2);
+    keep(&mut harness, "scissors");
+    click_at(&mut harness, 10.0, 0.6);
+    let pieces = objects(&mut harness);
+    assert_eq!(pieces.len(), 2);
+    let ends: Vec<_> = (pieces.iter())
+        .map(|piece| (piece.path.subpaths[0].start.x, piece.path.subpaths[0].end().x))
+        .collect();
+    assert!(
+        (ends[0].0 + 30.0).abs() < 0.3 && (ends[0].1 - 10.0).abs() < 0.3,
+        "{ends:?}"
+    );
+    assert!(
+        (ends[1].0 - 10.0).abs() < 0.3 && (ends[1].1 - 30.0).abs() < 0.3,
+        "{ends:?}"
+    );
+    // The second is sewn straight after the first, and both are picked.
+    assert_eq!(pieces[0].carry_after, Some(Carry::Jump));
+    assert_eq!(picked(&mut harness), [pieces[0].id, pieces[1].id]);
+    // Away from any line, they cut nothing.
+    click_at(&mut harness, 0.0, 20.0);
+    assert_eq!(objects(&mut harness).len(), 2);
+}
+
+#[test]
+fn a_shape_chosen_from_the_bar_is_added_in_the_middle_of_the_hoop() {
+    let mut harness = harness(egui::Theme::Light, MenuBar::Systems);
+    harness.run_steps(3);
+    harness.get_by_label("Shapes").click();
+    harness.run_steps(3);
+    assert_eq!(app(&mut harness).tools.in_hand(), Tool::Shapes);
+    for name in ["Circle", "Square", "Star", "Heart", "Plus"] {
+        harness.get_by_label(name);
+    }
+    keep(&mut harness, "shapes");
+    harness.get_by_label("Star").click();
+    harness.run_steps(3);
+    let added = objects(&mut harness);
+    assert_eq!(added.len(), 1);
+    assert!(matches!(added[0].stitch, Stitch::Fill(_)));
+    assert_eq!(added[0].name, "Fill 1");
+    // Two fifths of the hoop across, about its middle.
+    let round = added[0].path.tight_bounds();
+    assert!((round.width().max(round.height()) - 40.0).abs() < 0.01, "{round:?}");
+    assert!(round.center().distance(pt(0.0, 0.0)) < 2.5);
+    // It's picked, with Select in hand to move it, and the shapes are put away.
+    assert_eq!(picked(&mut harness), [added[0].id]);
+    assert_eq!(app(&mut harness).tools.in_hand(), Tool::Select);
+    assert!(harness.query_by_label("Heart").is_none());
+    keep(&mut harness, "shape-added");
+}
+
+#[test]
+fn words_are_typed_onto_the_cloth_where_its_clicked() {
+    let mut harness = at_work(Tool::Type);
+    click_at(&mut harness, 5.0, -10.0);
+    harness.run_steps(2);
+    harness.event(egui::Event::Text("Oi".into()));
+    harness.run_steps(3);
+    // (Shown sewn as they're typed, before they're in the design.)
+    assert!(objects(&mut harness).is_empty());
+    keep(&mut harness, "type");
+    harness.key_press(egui::Key::Enter);
+    harness.run_steps(3);
+    let typed = objects(&mut harness);
+    assert_eq!(typed.len(), 1);
+    assert_eq!(typed[0].lettering.as_ref().unwrap().text, "Oi");
+    assert!(typed[0].path.tight_bounds().center().distance(pt(5.0, -10.0)) < 0.2);
+    assert_eq!(picked(&mut harness), [typed[0].id]);
+    assert!(app(&mut harness).document().stats.stitches > 30);
+
+    // Clicked on, its words are typed again.
+    let thread = &app(&mut harness).document().threads[0];
+    let on = thread.points[thread.points.len() / 2];
+    click_at(&mut harness, f64::from(on[0]), f64::from(on[1]));
+    harness.run_steps(2);
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+    harness.run_steps(1);
+    harness.event(egui::Event::Text("Bom dia".into()));
+    harness.run_steps(2);
+    harness.key_press(egui::Key::Enter);
+    harness.run_steps(3);
+    let typed = objects(&mut harness);
+    assert_eq!(typed.len(), 1);
+    assert_eq!(typed[0].lettering.as_ref().unwrap().text, "Bom dia");
+
+    // Escape gives up what's typed, and no words add nothing.
+    click_at(&mut harness, 0.0, 25.0);
+    harness.run_steps(2);
+    harness.event(egui::Event::Text("no".into()));
+    harness.run_steps(2);
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(3);
+    click_at(&mut harness, 0.0, 25.0);
+    harness.run_steps(2);
+    harness.key_press(egui::Key::Enter);
+    harness.run_steps(3);
+    assert_eq!(objects(&mut harness).len(), 1);
+}
+
+#[test]
+fn a_thread_chosen_is_for_whats_drawn_next_and_for_whats_picked() {
+    let mut harness = at_work(Tool::Line);
+    stroke(&mut harness, &[(-30.0, 0.0), (30.0, 0.0)]);
+    stroke(&mut harness, &[(-30.0, 15.0), (30.0, 15.0)]);
+    app(&mut harness).tools.take(Tool::Select);
+    click_at(&mut harness, 0.0, 0.0);
+    harness.get_by_label("Thread color").click();
+    harness.run_steps(3);
+    for name in ["Black", "White", "Navy", "Brown"] {
+        harness.get_by_label(name);
+    }
+    keep(&mut harness, "threads");
+    harness.get_by_label("Red").click();
+    harness.run_steps(3);
+    let red = Color::rgb(0xC8, 0x10, 0x2E);
+    assert_eq!(app(&mut harness).tools.thread(), red);
+    let threads: Vec<Color> = objects(&mut harness).iter().map(|object| object.thread).collect();
+    assert_eq!(threads, [red, tools::FIRST_THREAD]);
+    assert!(harness.query_by_label("Brown").is_none());
+    // What's drawn next is in it.
+    app(&mut harness).tools.take(Tool::Line);
+    stroke(&mut harness, &[(-30.0, 30.0), (30.0, 30.0)]);
+    assert_eq!(objects(&mut harness)[2].thread, red);
+    // Threading what's picked is a change to go back over.
+    harness.key_press_modifiers(UNDO, egui::Key::Z);
+    harness.run_steps(2);
+    harness.key_press_modifiers(UNDO, egui::Key::Z);
+    harness.run_steps(2);
+    let threads: Vec<Color> = objects(&mut harness).iter().map(|object| object.thread).collect();
+    assert_eq!(threads, [tools::FIRST_THREAD, tools::FIRST_THREAD]);
 }

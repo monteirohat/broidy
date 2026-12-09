@@ -174,9 +174,9 @@ The desktop app's icons in `desktop/assets/icons/` are Lucide's
 (<https://lucide.dev>, version 1.89.0), unchanged: ISC License, Copyright
 (c) 2026 Lucide Icons and Contributors, and, for those of them that come
 from Feather, the MIT License, Copyright (c) 2013-present Cole Bemis. Both
-licenses are beside them, in `LICENSE-lucide.txt`. The capybara and the
-mark (`desktop/assets/capybara.svg`, `mark.svg`, `icon.png`) are Broidy's
-own.
+licenses are beside them, in `LICENSE-lucide.txt`. The ones there named
+`tool-*.svg` aren't Lucide's: they, the capybara and the mark
+(`desktop/assets/capybara.svg`, `mark.svg`, `icon.png`) are Broidy's own.
 
 ## Test data
 

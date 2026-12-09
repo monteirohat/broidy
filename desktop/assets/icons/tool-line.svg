@@ -1,0 +1,14 @@
+<!-- Broidy's own: the line tool. -->
+<svg
+  xmlns="http://www.w3.org/2000/svg"
+  width="24"
+  height="24"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M1.92 20.64 L5.04 17.96 M6.96 16.32 L10.08 13.64 M12 12 L15.12 9.32 M17.04 7.68 L20.16 5" />
+</svg>

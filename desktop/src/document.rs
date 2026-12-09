@@ -1,9 +1,9 @@
 //! The design in the work area: what it is, what it sews, and the file
 //! it's kept in.
 
-use broidy_engine::geom::Rect;
+use broidy_engine::geom::{Point, Rect, Transform};
 use broidy_engine::io::{self, SvgOptions};
-use broidy_engine::model::{Color, Design};
+use broidy_engine::model::{Color, Design, History, Object, ObjectId, Stitch};
 use broidy_engine::plan::{self, Stats, StitchPlan};
 use broidy_engine::text::Fonts;
 use std::path::{Path, PathBuf};
@@ -16,6 +16,8 @@ pub struct Thread {
     pub points: Vec<[f32; 2]>,
     /// The box round it.
     pub bounds: Rect,
+    /// The object whose stitches it is, where it's known.
+    pub object: Option<ObjectId>,
 }
 
 /// The design being worked on.
@@ -36,7 +38,14 @@ pub struct Document {
     /// A new design, not yet given a name: it takes its file's when
     /// it's first saved.
     unnamed: bool,
+    /// The objects that are picked, in the order they're sewn.
+    selection: Vec<ObjectId>,
+    /// What the design was before each change, to go back to.
+    history: History,
 }
+
+/// How many changes can be gone back over.
+const REMEMBERED: usize = 50;
 
 /// Why a file wasn't opened or saved, in words to show.
 pub type Refusal = String;
@@ -62,7 +71,7 @@ fn stem(file: &Path) -> String {
 
 /// Broidy's own fonts and the computer's, for the words of a drawing.
 /// Found the first time a drawing is opened.
-fn fonts() -> &'static Fonts {
+pub fn fonts() -> &'static Fonts {
     macro_rules! own {
         ($($file:literal),* $(,)?) => {
             [$(include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../fonts/", $file)).as_slice()),*]
@@ -173,6 +182,168 @@ impl Document {
             folder: None,
             source: None,
             unnamed: false,
+            selection: Vec::new(),
+            history: History::new(REMEMBERED),
+        }
+    }
+
+    /// Works the design's stitches out again, after it's changed. What
+    /// was picked and is gone isn't picked any more.
+    fn replan(&mut self) {
+        self.plan = plan::plan(&self.design);
+        self.stats = self.plan.stats();
+        self.threads = threads(&self.plan);
+        let design = &self.design;
+        self.selection.retain(|id| design.object(*id).is_some());
+    }
+
+    /// Changes the design: one change, to go back over as one. What the
+    /// change gives is handed on; where it gives nothing, nothing was
+    /// changed, and the design is as it was.
+    pub fn change<R>(&mut self, change: impl FnOnce(&mut Design) -> Option<R>) -> Option<R> {
+        let before = self.design.clone();
+        match change(&mut self.design) {
+            Some(done) => {
+                self.history.record(before);
+                self.replan();
+                Some(done)
+            }
+            None => {
+                self.design = before;
+                None
+            }
+        }
+    }
+
+    /// Goes back over the last change. False, with none to go back over.
+    pub fn undo(&mut self) -> bool {
+        let undone = self.history.undo(&mut self.design);
+        if undone {
+            self.replan();
+        }
+        undone
+    }
+
+    /// Makes the change last gone back over again.
+    pub fn redo(&mut self) -> bool {
+        let redone = self.history.redo(&mut self.design);
+        if redone {
+            self.replan();
+        }
+        redone
+    }
+
+    /// The objects that are picked, in the order they're sewn.
+    pub fn selection(&self) -> &[ObjectId] {
+        &self.selection
+    }
+
+    /// Picks these objects, and no others: those of them there are.
+    pub fn select(&mut self, ids: &[ObjectId]) {
+        self.selection = (self.design.objects.iter())
+            .map(|object| object.id)
+            .filter(|id| ids.contains(id))
+            .collect();
+    }
+
+    /// The object a click at a place on the cloth picks, with `reach`
+    /// mm to spare: the one in front of those with thread there.
+    pub fn object_at(&self, at: Point, reach: f64) -> Option<ObjectId> {
+        self.design.object_at(&self.plan, at, reach)
+    }
+
+    /// The objects with thread in a box drawn over the cloth.
+    pub fn objects_within(&self, within: Rect) -> Vec<ObjectId> {
+        self.design.objects_within(&self.plan, within)
+    }
+
+    /// The box round what the picked objects sew. None, with nothing
+    /// picked, or nothing sewn of it.
+    pub fn extent(&self) -> Option<Rect> {
+        let round = self.plan.extent_of(&self.selection);
+        (!self.selection.is_empty() && !round.is_empty()).then_some(round)
+    }
+
+    /// The thread of what's picked: the first of the picked objects'
+    /// that isn't locked.
+    pub fn thread_picked(&self) -> Option<Color> {
+        (self.selection.iter())
+            .filter_map(|id| self.design.object(*id))
+            .find(|object| !self.design.is_locked(object))
+            .map(|object| object.thread)
+    }
+
+    /// Sews what's picked in another thread: one change. False, with
+    /// nothing picked that isn't in it already.
+    pub fn rethread(&mut self, thread: Color) -> bool {
+        let picked = self.selection.clone();
+        self.change(|design| {
+            let mut changed = false;
+            for id in &picked {
+                let locked = design.object(*id).is_none_or(|object| design.is_locked(object));
+                if let Some(object) = design
+                    .object_mut(*id)
+                    .filter(|object| !locked && object.thread != thread)
+                {
+                    object.thread = thread;
+                    object.spool = None;
+                    changed = true;
+                }
+            }
+            changed.then_some(())
+        })
+        .is_some()
+    }
+
+    /// Moves, turns or resizes what's picked: one change.
+    pub fn transform_selection(&mut self, by: Transform) -> bool {
+        let picked = self.selection.clone();
+        self.change(|design| {
+            let mut changed = false;
+            for id in &picked {
+                let locked = design.object(*id).is_none_or(|object| design.is_locked(object));
+                if let Some(object) = design.object_mut(*id).filter(|_| !locked) {
+                    object.transform(by);
+                    changed = true;
+                }
+            }
+            changed.then_some(())
+        })
+        .is_some()
+    }
+
+    /// Takes what's picked out of the design: one change. False, with
+    /// nothing picked.
+    pub fn delete_selection(&mut self) -> bool {
+        let picked = self.selection.clone();
+        self.change(|design| {
+            let gone = picked.iter().filter(|id| design.remove(**id).is_some()).count();
+            (gone > 0).then_some(())
+        })
+        .is_some()
+    }
+
+    /// Adds an object, to be sewn last: one change. It's named after
+    /// its stitch where it has no name: the second satin is "Satin 2".
+    pub fn add(&mut self, mut object: Object) -> ObjectId {
+        if object.name.is_empty() {
+            object.name = self.name_for(&object.stitch);
+        }
+        (self.change(|design| Some(design.add(object)))).expect("an object added is a change")
+    }
+
+    /// What a new object sewn with `stitch` is called: numbered among
+    /// its own kind, past any number still in use.
+    pub fn name_for(&self, stitch: &Stitch) -> String {
+        let said = crate::words::words();
+        let alike = |object: &&Object| object.stitch.kind() == stitch.kind();
+        let mut number = self.design.objects.iter().filter(alike).count() + 1;
+        loop {
+            let name = said.object_name(stitch.kind(), number);
+            if !self.design.objects.iter().any(|object| object.name == name) {
+                return name;
+            }
+            number += 1;
         }
     }
 
@@ -238,32 +409,52 @@ impl Document {
 /// the needle is carried to the next without a cut, the thread between.
 pub fn threads(plan: &StitchPlan) -> Vec<Thread> {
     let mut threads = Vec::new();
+    let mut lay = |color: Color, object: Option<ObjectId>, points: Vec<[f32; 2]>| {
+        if points.len() < 2 {
+            return;
+        }
+        let (mut low, mut high) = ([f32::MAX; 2], [f32::MIN; 2]);
+        for p in &points {
+            low = [low[0].min(p[0]), low[1].min(p[1])];
+            high = [high[0].max(p[0]), high[1].max(p[1])];
+        }
+        threads.push(Thread {
+            color,
+            points,
+            bounds: Rect::new(
+                broidy_engine::geom::pt(f64::from(low[0]), f64::from(low[1])),
+                broidy_engine::geom::pt(f64::from(high[0]), f64::from(high[1])),
+            ),
+            object,
+        });
+    };
+    let place = |p: &Point| [p.x as f32, p.y as f32];
     for block in &plan.blocks {
         let mut last = None;
         for run in &block.runs {
             let carried_from = if run.carried { last } else { None };
-            let points: Vec<[f32; 2]> = carried_from
-                .iter()
-                .chain(&run.points)
-                .map(|p| [p.x as f32, p.y as f32])
-                .collect();
             last = run.points.last().copied().or(last);
-            if points.len() < 2 {
+            // A stretch for each object in the run, as far as the first
+            // stitch of the next: where one object's thread goes on to
+            // another's, it's the first one's.
+            let mut starts: Vec<(usize, ObjectId)> = Vec::new();
+            for span in &run.spans {
+                if starts.last().is_none_or(|(_, object)| *object != span.object) && span.start < run.points.len() {
+                    starts.push((span.start, span.object));
+                }
+            }
+            if starts.is_empty() {
+                let points = carried_from.iter().chain(&run.points).map(place).collect();
+                lay(block.color, None, points);
                 continue;
             }
-            let (mut low, mut high) = ([f32::MAX; 2], [f32::MIN; 2]);
-            for p in &points {
-                low = [low[0].min(p[0]), low[1].min(p[1])];
-                high = [high[0].max(p[0]), high[1].max(p[1])];
+            for (k, (start, object)) in starts.iter().enumerate() {
+                let end = (starts.get(k + 1)).map_or(run.points.len(), |(next, _)| next + 1);
+                let from = if k == 0 { carried_from } else { None };
+                let start = if k == 0 { 0 } else { *start };
+                let points = from.iter().chain(&run.points[start..end]).map(place).collect();
+                lay(block.color, Some(*object), points);
             }
-            threads.push(Thread {
-                color: block.color,
-                points,
-                bounds: Rect::new(
-                    broidy_engine::geom::pt(f64::from(low[0]), f64::from(low[1])),
-                    broidy_engine::geom::pt(f64::from(high[0]), f64::from(high[1])),
-                ),
-            });
         }
     }
     threads
@@ -367,6 +558,79 @@ mod tests {
         named.save(&folder.join("copy.svg")).unwrap();
         assert_eq!(named.design.name, "leaf");
         std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn a_change_is_gone_back_over_and_made_again() {
+        let mut document = Document::of(sample());
+        let stitches = document.stats.stitches;
+        let first = document.design.objects[0].id;
+        document.select(&[first]);
+        assert!(document.delete_selection());
+        assert_eq!(document.design.objects.len(), 1);
+        assert!(document.selection().is_empty());
+        assert!(document.stats.stitches < stitches);
+        // A change that changes nothing isn't one to go back over.
+        assert!(!document.delete_selection());
+        assert!(document.undo());
+        assert_eq!((document.design.objects.len(), document.stats.stitches), (2, stitches));
+        assert!(!document.undo());
+        assert!(document.redo());
+        assert_eq!(document.design.objects.len(), 1);
+        assert!(!document.redo());
+    }
+
+    #[test]
+    fn whats_picked_is_moved_and_threaded_as_one_change_each() {
+        let mut document = Document::of(sample());
+        let ids: Vec<ObjectId> = document.design.objects.iter().map(|o| o.id).collect();
+        assert_eq!(document.object_at(pt(0.0, 0.3), 1.0), Some(ids[0]));
+        assert_eq!(document.object_at(pt(0.0, 5.0), 1.0), None);
+        // (Picked in the order they're sewn, however they're given.)
+        document.select(&[ids[1], ids[0], ObjectId(99)]);
+        assert_eq!(document.selection(), ids);
+        let round = document.extent().unwrap();
+        assert!((round.width() - 40.0).abs() < 0.01 && (round.height() - 10.0).abs() < 0.01);
+        assert!(document.transform_selection(Transform::translate(pt(5.0, 0.0))));
+        assert!((document.extent().unwrap().min.x + 15.0).abs() < 0.01);
+        assert_eq!(document.thread_picked(), Some(Color::rgb(46, 139, 87)));
+        assert!(document.rethread(Color::BLACK));
+        assert_eq!(document.colors(), [Color::BLACK]);
+        assert!(!document.rethread(Color::BLACK));
+        assert!(document.undo() && document.undo());
+        assert_eq!(document.design, sample());
+    }
+
+    #[test]
+    fn a_new_object_is_numbered_among_its_own_kind() {
+        let mut document = Document::new("Untitled");
+        let line = || {
+            Object::new(
+                Outline::line(pt(0.0, 0.0), pt(9.0, 0.0)),
+                Stitch::Run(RunStitch::default()),
+                Color::BLACK,
+            )
+        };
+        let first = document.add(line());
+        let second = document.add(line());
+        let name = |document: &Document, id| document.design.object(id).unwrap().name.clone();
+        assert_eq!(
+            (name(&document, first).as_str(), name(&document, second).as_str()),
+            ("Run 1", "Run 2")
+        );
+        // With the first gone, the next is past the number still in use.
+        document.select(&[first]);
+        document.delete_selection();
+        let third = document.add(line());
+        assert_eq!(name(&document, third), "Run 3");
+    }
+
+    #[test]
+    fn each_objects_thread_is_its_own_to_show() {
+        let document = Document::of(sample());
+        let ids: Vec<Option<ObjectId>> = document.design.objects.iter().map(|o| Some(o.id)).collect();
+        let whose: Vec<Option<ObjectId>> = document.threads.iter().map(|thread| thread.object).collect();
+        assert_eq!(whose, ids);
     }
 
     #[test]

@@ -1,0 +1,16 @@
+<!-- Broidy's own: the satin column tool. -->
+<svg
+  xmlns="http://www.w3.org/2000/svg"
+  width="24"
+  height="24"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M1.92 7.2 Q12 9.6 22.08 3.36" />
+  <path d="M1.92 15.84 Q12 14.88 22.08 20.64" />
+  <path d="M1.92 7.2 L1.92 15.84 M8.64 7.92 L8.64 15.36 M15.36 6.72 L15.36 16.8 M22.08 3.36 L22.08 20.64" />
+</svg>

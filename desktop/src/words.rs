@@ -62,6 +62,31 @@ pub struct Words {
     pub fit_hoop: &'static str,
     pub zoom: &'static str,
     pub zoom_sizes: &'static str,
+    // The tools.
+    pub select: &'static str,
+    pub run: &'static str,
+    pub line: &'static str,
+    pub border: &'static str,
+    pub satin: &'static str,
+    pub satin_column: &'static str,
+    pub fill: &'static str,
+    pub blob_brush: &'static str,
+    pub pen: &'static str,
+    pub curvature: &'static str,
+    pub eraser: &'static str,
+    pub scissors: &'static str,
+    pub shapes: &'static str,
+    pub type_tool: &'static str,
+    pub thread_color: &'static str,
+    /// The threads to choose from, in the order they're offered.
+    pub thread_names: [&'static str; 13],
+    /// Ends the placing of points.
+    pub finish: &'static str,
+    /// What's shown where words are to be typed.
+    pub text: &'static str,
+    /// What new objects are called, before their number: a running
+    /// stitch, a satin, a fill, a border.
+    object_names: [&'static str; 4],
     /// What the time to sew is, to hover for: `{}` is the speed.
     sewn_at: &'static str,
     /// What the choice of unit is called.
@@ -126,6 +151,27 @@ const ENGLISH: Words = Words {
     fit_hoop: "Fit the hoop",
     zoom: "Zoom",
     zoom_sizes: "Zoom sizes",
+    select: "Select",
+    run: "Running stitch",
+    line: "Line",
+    border: "Border",
+    satin: "Satin stitch",
+    satin_column: "Satin Column",
+    fill: "Fill stitch",
+    blob_brush: "Blob Brush",
+    pen: "Pen",
+    curvature: "Curvature",
+    eraser: "Eraser",
+    scissors: "Scissors",
+    shapes: "Shapes",
+    type_tool: "Type",
+    thread_color: "Thread color",
+    thread_names: [
+        "Black", "Gray", "White", "Red", "Orange", "Yellow", "Green", "Teal", "Blue", "Navy", "Purple", "Pink", "Brown",
+    ],
+    finish: "Finish",
+    text: "Text",
+    object_names: ["Run", "Satin", "Fill", "Border"],
     sewn_at: "Estimated time to sew, at {} stitches a minute",
     unit: "Unit",
     units: ["Millimeters", "Centimeters", "Inches", "Points", "Pixels"],
@@ -185,6 +231,39 @@ const PORTUGUESE: Words = Words {
     fit_hoop: "Ajustar ao bastidor",
     zoom: "Zoom",
     zoom_sizes: "Tamanhos de zoom",
+    select: "Selecionar",
+    run: "Ponto corrido",
+    line: "Linha",
+    border: "Borda",
+    satin: "Ponto cetim",
+    satin_column: "Coluna de cetim",
+    fill: "Ponto de preenchimento",
+    blob_brush: "Pincel de bolhas",
+    pen: "Caneta",
+    curvature: "Curvatura",
+    eraser: "Borracha",
+    scissors: "Tesoura",
+    shapes: "Formas",
+    type_tool: "Texto",
+    thread_color: "Cor da linha",
+    thread_names: [
+        "Preto",
+        "Cinza",
+        "Branco",
+        "Vermelho",
+        "Laranja",
+        "Amarelo",
+        "Verde",
+        "Azul-petróleo",
+        "Azul",
+        "Azul-marinho",
+        "Roxo",
+        "Rosa",
+        "Marrom",
+    ],
+    finish: "Concluir",
+    text: "Texto",
+    object_names: ["Corrido", "Cetim", "Preenchimento", "Borda"],
     sewn_at: "Tempo estimado de bordado, a {} pontos por minuto",
     unit: "Unidade",
     units: ["Milímetros", "Centímetros", "Polegadas", "Pontos", "Pixels"],
@@ -277,6 +356,18 @@ impl Words {
     /// "8 designs", of the files found in a folder.
     pub fn files_found(&self, n: usize) -> String {
         self.counted(n, self.file_found)
+    }
+
+    /// What a new object is called: "Satin 2". `kind` is its stitch's,
+    /// as the engine names it.
+    pub fn object_name(&self, kind: &str, number: usize) -> String {
+        let name = match kind {
+            "run" | "manual" => self.object_names[0],
+            "satin" => self.object_names[1],
+            "border" => self.object_names[3],
+            _ => self.object_names[2],
+        };
+        format!("{name} {number}")
     }
 
     /// What follows a number in a unit: "mm".
