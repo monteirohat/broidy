@@ -6,7 +6,7 @@
 //! up. There are no thread colors and no cut command: a cut is said by
 //! three jumps in a row.
 
-use super::stream::{Command, Op, Stream};
+use super::stream::{Command, Op, Stream, moved};
 use super::{ReadError, plain_name};
 
 const HEADER: usize = 512;
@@ -141,8 +141,8 @@ pub fn read(bytes: &[u8]) -> Result<Stream, ReadError> {
             commands.push(Command { op: Op::End, x, y });
             break;
         }
-        x += dx;
-        y -= dy;
+        x = moved(x, dx)?;
+        y = moved(y, -dy)?;
         if b[2] & 0xC3 == 0xC3 {
             commands.push(Command {
                 op: Op::ColorChange,

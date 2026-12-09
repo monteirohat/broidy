@@ -1,15 +1,18 @@
-//! Brother PES, version 1.
+//! Brother PES, written as version 1 and read in any.
 //!
 //! Two designs in one file: first the design as Brother's own software
 //! keeps it (the needle points as lists, a thread to each), then the
 //! PEC block a machine sews from (see [`super::pec`]). The file starts
-//! by saying where the second begins, and that's all a machine or this
-//! engine needs to read one.
+//! by saying where the second begins, and that's nearly all a machine or
+//! this engine needs to read one. From version 5 on, the first part also
+//! lists the threads in the colors the design was made in, where the PEC
+//! block can only give the nearest of Brother's 64.
 
 use super::palettes::{PEC_THREADS, places};
 use super::pec;
 use super::stream::{Op, Stream};
 use super::{Bytes, ReadError};
+use crate::model::Color;
 
 const MAGIC: &[u8; 8] = b"#PES0001";
 
@@ -140,13 +143,77 @@ pub fn read(bytes: &[u8]) -> Result<Stream, ReadError> {
     if pec_at < 12 {
         return Err(ReadError::Malformed("where the stitches start"));
     }
-    pec::read_block(bytes.get(pec_at..).ok_or(ReadError::Truncated)?)
+    let listed = bytes.get(..pec_at).and_then(listed_threads).unwrap_or_default();
+    pec::read_block(bytes.get(pec_at..).ok_or(ReadError::Truncated)?, &listed)
+}
+
+/// The threads the first part of a PES file of version 5 or later lists
+/// (`head`: the file up to its PEC block). None when the file is older,
+/// when the part keeps something this engine doesn't read ahead of its
+/// threads, or when it's cut short.
+fn listed_threads(head: &[u8]) -> Option<Vec<Color>> {
+    let version: u32 = std::str::from_utf8(head.get(4..8)?).ok()?.parse().ok()?;
+    // What lies between the fields each version keeps before its
+    // threads, bytes: before the hoop's name (a version that has one),
+    // before the picture's name, and before the counts.
+    let (hoop, picture, counts) = match version {
+        50 | 55 | 56 => (None, 24, 24),
+        60 | 70 => (None, 36, 24),
+        80 => (None, 38, 26),
+        90 => (Some(14), 30, 34),
+        100 => (Some(14), 38, 34),
+        _ => return None,
+    };
+    let mut r = Bytes::new(head);
+    // A text: its length in a byte, then its letters.
+    let text = |r: &mut Bytes| -> Result<String, ReadError> {
+        let length = r.u8()? as usize;
+        Ok(String::from_utf8_lossy(r.take(length)?).into_owned())
+    };
+    let read = |r: &mut Bytes| -> Result<Option<Vec<Color>>, ReadError> {
+        r.seek(16)?;
+        // The design's name, its category, author, keywords and notes.
+        for _ in 0..5 {
+            text(r)?;
+        }
+        if let Some(gap) = hoop {
+            r.skip(gap)?;
+            text(r)?;
+        }
+        r.skip(picture)?;
+        text(r)?;
+        r.skip(counts)?;
+        // Fill patterns, motifs and feathered edges of the software's
+        // own, each a list of a length this engine can't tell, come
+        // before the threads.
+        for _ in 0..3 {
+            if r.u16_le()? != 0 {
+                return Ok(None);
+            }
+        }
+        let count = r.u16_le()?;
+        let mut threads = Vec::with_capacity(count as usize);
+        for _ in 0..count {
+            // Its number in its maker's chart, its color, then its name,
+            // its maker and the chart.
+            text(r)?;
+            let rgb = r.take(3)?;
+            r.skip(5)?;
+            for _ in 0..3 {
+                text(r)?;
+            }
+            threads.push(Color::rgb(rgb[0], rgb[1], rgb[2]));
+        }
+        Ok(Some(threads))
+    };
+    read(&mut r).ok().flatten()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::formats::Format;
+    use crate::formats::stream::Command;
     use crate::formats::testing::round_trip;
 
     #[test]
@@ -189,5 +256,95 @@ mod tests {
         assert_eq!(moves, written.to_plan().runs().count());
         // Then which section each thread starts at: four of them.
         assert_eq!(u16at(at), 4);
+    }
+
+    /// A version 6 file of `stream`, its first part listing `threads`.
+    fn version_6(stream: &Stream, threads: &[Color]) -> Vec<u8> {
+        let mut out = b"#PES0060".to_vec();
+        out.extend([0u8; 8]);
+        let text = |out: &mut Vec<u8>, text: &str| {
+            out.push(text.len() as u8);
+            out.extend(text.bytes());
+        };
+        // A name, and no category, author, keywords or notes.
+        text(&mut out, "Test");
+        out.extend([0u8; 4]);
+        out.extend([0u8; 36]);
+        // No picture.
+        text(&mut out, "");
+        out.extend([0u8; 24]);
+        // No fill patterns, motifs or feathered edges.
+        out.extend([0u8; 6]);
+        out.extend((threads.len() as u16).to_le_bytes());
+        for (i, thread) in threads.iter().enumerate() {
+            text(&mut out, &format!("{}", 1100 + i));
+            out.extend([thread.r, thread.g, thread.b]);
+            out.extend([0u8; 5]);
+            for said in ["Light Blue", "Madeira", "Rayon 40"] {
+                text(&mut out, said);
+            }
+        }
+        let at = out.len() as u32;
+        out[8..12].copy_from_slice(&at.to_le_bytes());
+        out.extend(pec::write_block(stream));
+        out
+    }
+
+    /// A stitch in each of `colors`, a thread change between them.
+    fn sewn_in(colors: &[Color]) -> Stream {
+        let mut commands = Vec::new();
+        for i in 0..colors.len() as i32 {
+            if i > 0 {
+                commands.push(Command {
+                    op: Op::ColorChange,
+                    x: i * 10,
+                    y: 0,
+                });
+            }
+            commands.push(Command {
+                op: Op::Stitch,
+                x: i * 10 + 5,
+                y: 0,
+            });
+        }
+        commands.push(Command {
+            op: Op::End,
+            x: colors.len() as i32 * 10 - 5,
+            y: 0,
+        });
+        Stream {
+            name: "Test".into(),
+            commands,
+            colors: colors.to_vec(),
+        }
+    }
+
+    #[test]
+    fn a_newer_file_opens_in_the_threads_it_lists() {
+        // Neither is one of Brother's 64.
+        let (blue, navy) = (Color::rgb(0x9a, 0xb8, 0xd8), Color::rgb(0x00, 0x51, 0xb3));
+        let bytes = version_6(&sewn_in(&[blue, navy]), &[blue, navy]);
+        assert_eq!(read(&bytes).unwrap().colors, [blue, navy]);
+        // Without the list, the nearest in Brother's chart.
+        let plain = read(&write(&sewn_in(&[blue, navy]))).unwrap();
+        assert_ne!(plain.colors, [blue, navy]);
+    }
+
+    #[test]
+    fn a_shorter_list_names_each_thread_once() {
+        let (red, blue) = (Color::rgb(0xc0, 0x10, 0x10), Color::rgb(0x10, 0x10, 0xc0));
+        let bytes = version_6(&sewn_in(&[red, blue, red]), &[red, blue]);
+        assert_eq!(read(&bytes).unwrap().colors, [red, blue, red]);
+    }
+
+    #[test]
+    fn a_list_cut_short_is_no_list() {
+        let (blue, navy) = (Color::rgb(0x9a, 0xb8, 0xd8), Color::rgb(0x00, 0x51, 0xb3));
+        let plain = read(&write(&sewn_in(&[blue, navy]))).unwrap();
+        let mut bytes = version_6(&sewn_in(&[blue, navy]), &[blue, navy]);
+        // Says it lists three threads, and lists two.
+        let count = bytes.windows(4).position(|w| w == [0, 0, 2, 0]).unwrap() + 2;
+        bytes[count] = 3;
+        assert_eq!(read(&bytes).unwrap().colors, plain.colors);
     }
 }

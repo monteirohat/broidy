@@ -7,7 +7,7 @@
 //! DST, three jumps in a row are a cut.
 
 use super::palettes::{JEF_THREADS, places};
-use super::stream::{Command, Op, Stream};
+use super::stream::{Command, Op, Stream, moved};
 use super::{Bytes, ReadError};
 
 /// Where the threads are listed.
@@ -138,8 +138,8 @@ pub fn read(bytes: &[u8]) -> Result<Stream, ReadError> {
     while r.left() >= 2 {
         let (a, b) = (r.u8()?, r.u8()?);
         if a != 0x80 {
-            x += a as i8 as i32;
-            y -= b as i8 as i32;
+            x = moved(x, a as i8 as i32)?;
+            y = moved(y, -(b as i8 as i32))?;
             commands.push(Command { op: Op::Stitch, x, y });
             jumps = 0;
             continue;
@@ -152,8 +152,8 @@ pub fn read(bytes: &[u8]) -> Result<Stream, ReadError> {
             break;
         }
         let (dx, dy) = (r.i8()? as i32, r.i8()? as i32);
-        x += dx;
-        y -= dy;
+        x = moved(x, dx)?;
+        y = moved(y, -dy)?;
         match b {
             0x01 => {
                 commands.push(Command {

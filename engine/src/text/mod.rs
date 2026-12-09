@@ -215,6 +215,18 @@ fn escaped(text: &str) -> String {
         .replace('\'', "&apos;")
 }
 
+/// A font's family, quoted as an SVG's font-family is. The reader takes
+/// what's between the quotes as it is, with no way to escape one: a name
+/// with an apostrophe is put in double quotes. (One with both, of which
+/// there's none known, loses its apostrophes.)
+fn family(name: &str) -> String {
+    match (name.contains('\''), name.contains('"')) {
+        (true, false) => format!("\"{name}\""),
+        (true, true) => format!("'{}'", name.replace('\'', "")),
+        _ => format!("'{name}'"),
+    }
+}
+
 /// A family with no italic is slanted this much: sideways, for each
 /// unit of height.
 const SLANT: f64 = 0.2;
@@ -392,7 +404,7 @@ fn lay(
     }
     let svg = format!(
         r#"<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="1000"><g xml:space="preserve" font-family="{}" font-size="{}" font-weight="{}" font-style="{}" letter-spacing="{spacing}" text-anchor="{anchor}" stroke="black" stroke-width="0.01">{texts}</g></svg>"#,
-        escaped(&format!("'{}'", lettering.font.replace('\'', ""))),
+        escaped(&family(&lettering.font)),
         lettering.size,
         if own.0 { "bold" } else { "normal" },
         if own.1 { "italic" } else { "normal" },
@@ -1137,6 +1149,35 @@ mod tests {
         // Both ways in one line: evenly along it.
         let both = stops("aאb", &glyphs(&[(0.0, "a"), (5.0, "b"), (9.0, "א")]), 0.0, 15.0);
         assert_eq!(both, vec![0.0, 5.0, 10.0, 15.0]);
+    }
+
+    #[test]
+    fn a_family_named_with_a_quote_or_a_comma_is_set() {
+        // Graduate, renamed: the same length, so the font is otherwise
+        // as it was.
+        let renamed = |to: &str| {
+            let mut font = include_bytes!("testdata/graduate.ttf").to_vec();
+            let wide = |s: &str| s.encode_utf16().flat_map(u16::to_be_bytes).collect::<Vec<u8>>();
+            for (from, to) in [
+                (b"Graduate".to_vec(), to.as_bytes().to_vec()),
+                (wide("Graduate"), wide(to)),
+            ] {
+                let mut at = 0;
+                while let Some(i) = font[at..].windows(from.len()).position(|w| w == from) {
+                    font[at + i..at + i + to.len()].copy_from_slice(&to);
+                    at += i + to.len();
+                }
+            }
+            font
+        };
+        let plain = outline(&set("HELLO", 10.0), &testing::fonts()).unwrap();
+        for name in ["Gradu'te", "Gradu\"te", "Gradu,te"] {
+            let mut fonts = Fonts::new();
+            assert_eq!(fonts.add(renamed(name)), vec![name.to_string()]);
+            let lettering = Lettering::new("HELLO", name, 10.0);
+            assert_eq!(outline(&lettering, &fonts).as_ref(), Ok(&plain), "{name}");
+            assert_eq!(stand_ins(&lettering, &fonts), Ok(vec![]), "{name}");
+        }
     }
 
     #[test]

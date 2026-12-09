@@ -49,8 +49,11 @@ const MOST_SQUARES: usize = 900;
 /// What's narrower than this isn't an area to fill.
 const THIN: f64 = 0.5;
 /// Two colors this near each other (as the eye measures them) are one
-/// thread.
+/// thread, unless one of them is white and the other isn't.
 const ALIKE: f64 = 9.0;
+/// A color is white when each of its parts is this or more, of 255. A
+/// light gray isn't, however near white it is: it's a thread of its own.
+const WHITE: u8 = 245;
 /// An outline round less than this, mm², is left out.
 const FLECK: f64 = 0.25;
 /// No thread: nothing's there, or it's left as cloth.
@@ -154,12 +157,25 @@ fn threads(squares: &Squares, most: usize) -> Vec<[f64; 3]> {
             .min_by(|a, b| a.1.total_cmp(&b.1))
             .unwrap_or((0, f64::INFINITY))
     };
+    let white = |color: [f64; 3]| {
+        let rgb = Color::from_lab(color);
+        rgb.r.min(rgb.g).min(rgb.b) >= WHITE
+    };
+    // How unlike the colors chosen a color is.
+    let unlike = |chosen: &[[f64; 3]], color: [f64; 3]| {
+        (chosen.iter())
+            .map(|&other| match white(other) == white(color) {
+                true => apart(other, color),
+                false => apart(other, color).max(ALIKE),
+            })
+            .fold(f64::INFINITY, f64::min)
+    };
     let mut chosen = vec![commonest];
     while chosen.len() < most {
         // (A color of a few stray squares isn't one to choose.)
         let furthest = (heaps.iter())
             .filter(|heap| heap.1 >= all / 5000.0)
-            .map(|heap| (heap.0, nearest(&chosen, heap.0).1))
+            .map(|heap| (heap.0, unlike(&chosen, heap.0)))
             .max_by(|a, b| a.1.total_cmp(&b.1));
         match furthest {
             Some((color, far)) if far >= ALIKE => chosen.push(color),
@@ -653,6 +669,32 @@ mod tests {
         // And a picture of nothing is no shapes.
         assert!(trace(&painted(|_, _| None), laid(), &Trace::default()).is_empty());
         assert!(trace(&badge(None), Transform::scale(0.0, 0.0), &Trace::default()).is_empty());
+    }
+
+    #[test]
+    fn a_light_gray_is_a_thread_of_its_own_not_white() {
+        // A gray disc on white, beside a blue square: the gray is sewn,
+        // the white left as cloth.
+        let on_white = |gray: f64| {
+            painted(move |x, y| {
+                Some(if (180.0..260.0).contains(&x) && (60.0..140.0).contains(&y) {
+                    BLUE
+                } else if (x - 90.0).hypot(y - 100.0) <= 50.0 {
+                    [gray; 3]
+                } else {
+                    WHITE
+                })
+            })
+        };
+        for gray in [230.0, 238.0, 244.0] {
+            let found = trace(&on_white(gray), laid(), &Trace::default());
+            assert_eq!(found.len(), 2, "{gray}");
+            assert!(found.iter().any(|o| near(o.thread, [gray; 3])), "{gray}");
+        }
+        // White, to each part: the ground's, and left as cloth.
+        let found = trace(&on_white(248.0), laid(), &Trace::default());
+        assert_eq!(found.len(), 1);
+        assert!(near(found[0].thread, BLUE));
     }
 
     #[test]

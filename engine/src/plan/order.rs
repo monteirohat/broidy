@@ -4,6 +4,9 @@
 //! Neither changes what the finished piece looks like. An object sewn
 //! over another stays after it: two objects whose outlines' boxes come
 //! within [`NEAR`] of each other keep the order they have.
+//!
+//! An object sewn in several threads (a satin in more than one, a
+//! tartan) is begun in its first and leaves its last on the machine.
 
 use crate::geom::{FLATTEN_TOLERANCE, Point, Rect, polyline};
 use crate::model::{Color, Design, Object, ObjectId, Stitch};
@@ -21,8 +24,11 @@ const CAP_CHANGE: f64 = 0.25;
 /// What an order is judged by.
 struct Seen {
     id: ObjectId,
-    /// The thread it's sewn in (a tartan's first).
-    thread: Color,
+    /// The thread it's begun in, and the one it leaves on the machine.
+    first: Color,
+    last: Color,
+    /// Its thread, if it's sewn in only one.
+    only: Option<Color>,
     bounds: Rect,
     /// Whether it's sewn at all: a hidden object keeps its place among
     /// the others without holding any of them back.
@@ -32,8 +38,9 @@ struct Seen {
     ends: Option<(Point, Point)>,
     /// Points round it, to measure how near it is.
     outline: Vec<Point>,
-    /// A cut or a stop is asked for after it, or it has a start or an
-    /// end chosen by hand: it's left where it is among its neighbours.
+    /// A cut or a stop is asked for after it, it stops the machine
+    /// itself (an appliqué, for its cloth), or it has a start or an end
+    /// chosen by hand: it's left where it is among its neighbours.
     pinned: bool,
 }
 
@@ -45,31 +52,36 @@ fn seen(design: &Design) -> Vec<Seen> {
             let flat = o.path.flatten(FLATTEN_TOLERANCE);
             let outline: Vec<Point> = flat.iter().flat_map(|f| f.points.iter().copied()).collect();
             let line = !o.stitch.covers_area() && flat.len() == 1 && !flat[0].closed && flat[0].points.len() >= 2;
+            let threads = o.sewn_in();
+            let first = threads.first().copied().unwrap_or(o.thread);
+            let last = threads.last().copied().unwrap_or(o.thread);
             Seen {
                 id: o.id,
-                thread: thread_of(o),
+                first,
+                last,
+                only: threads.iter().all(|&t| t == first).then_some(first),
                 bounds: o.bounds().inflated(wide(o) / 2.0),
                 sewn: design.is_sewn(o),
                 ends: line.then(|| (flat[0].points[0], flat[0].points[flat[0].points.len() - 1])),
                 outline,
-                pinned: o.trim_after || o.stop_after || o.start.is_some() || o.end.is_some(),
+                pinned: o.trim_after
+                    || o.stop_after
+                    || o.start.is_some()
+                    || o.end.is_some()
+                    || matches!(o.stitch, Stitch::Applique(_)),
             }
         })
         .collect()
 }
 
-fn thread_of(o: &Object) -> Color {
-    match &o.stitch {
-        Stitch::Tartan(t) => t.sett.first().map_or(o.thread, |s| s.color),
-        _ => o.thread,
-    }
-}
-
-/// How far an object's stitches reach either side of its path.
+/// How wide a band of stitches an object's path is in the middle of, mm.
 fn wide(o: &Object) -> f64 {
+    use crate::model::defaults::{APPLIQUE_WIDTH, BLANKET_WIDTH};
     match &o.stitch {
         Stitch::Satin(s) if !o.stitch.covers_area() => s.width,
-        Stitch::Blanket(b) => b.width.unwrap_or(crate::model::defaults::BLANKET_WIDTH) * 2.0,
+        Stitch::Blanket(b) => b.width.unwrap_or(BLANKET_WIDTH) * 2.0,
+        // The satin over the cloth's edge, on its outline.
+        Stitch::Applique(a) => a.width.unwrap_or(APPLIQUE_WIDTH),
         _ => 0.0,
     }
 }
@@ -103,12 +115,12 @@ pub fn fewest_threads(design: &Design) -> Vec<ObjectId> {
         // The earliest that can go next in the thread that's on the
         // machine; none: the earliest of any thread.
         let next = (0..all.len())
-            .find(|&i| ready(i, &placed) && (!all[i].sewn || Some(all[i].thread) == thread))
+            .find(|&i| ready(i, &placed) && (!all[i].sewn || Some(all[i].first) == thread))
             .or_else(|| (0..all.len()).find(|&i| ready(i, &placed)))
             .expect("the first object not yet placed is always ready");
         placed[next] = true;
         if all[next].sewn {
-            thread = Some(all[next].thread);
+            thread = Some(all[next].last);
         }
         order.push(next);
     }
@@ -117,7 +129,8 @@ pub fn fewest_threads(design: &Design) -> Vec<ObjectId> {
 
 /// The order that carries the needle least far: within each stretch of
 /// objects sewn one after another in one thread, each is followed by
-/// the nearest that can be. The threads stay in the order they're in.
+/// the nearest that can be. The threads stay in the order they're in,
+/// and so does an object sewn in several.
 pub fn shortest_travel(design: &Design) -> Vec<ObjectId> {
     let all = seen(design);
     let held = held_by(&all);
@@ -128,9 +141,13 @@ pub fn shortest_travel(design: &Design) -> Vec<ObjectId> {
     while from < all.len() {
         // A stretch: up to the next change of thread. (What isn't sewn
         // goes along with the stretch it's in.)
-        let thread = all[from..].iter().find(|s| s.sewn).map(|s| s.thread);
+        let thread = all[from..].iter().find(|s| s.sewn).and_then(|s| s.only);
         let mut to = from;
-        while to < all.len() && (!all[to].sewn || Some(all[to].thread) == thread) {
+        while to < all.len() && (!all[to].sewn || all[to].only.is_some() && all[to].only == thread) {
+            to += 1;
+        }
+        // One sewn in several threads is a stretch of its own.
+        if to == from {
             to += 1;
         }
         for _ in from..to {
@@ -177,7 +194,7 @@ pub fn for_cap(design: &Design) -> Vec<ObjectId> {
     while order.len() < all.len() {
         let late = |i: usize| {
             let at = all[i].bounds.center();
-            let other = thread.is_some_and(|t| t != all[i].thread);
+            let other = thread.is_some_and(|t| t != all[i].first);
             (at.x - middle).abs() - CAP_UP * at.y + if other { change } else { 0.0 }
         };
         let next = (0..all.len())
@@ -190,7 +207,7 @@ pub fn for_cap(design: &Design) -> Vec<ObjectId> {
             .expect("the first object not yet placed is always ready");
         placed[next] = true;
         if all[next].sewn {
-            thread = Some(all[next].thread);
+            thread = Some(all[next].last);
         }
         order.push(next);
     }
@@ -234,7 +251,7 @@ pub fn travel(design: &Design) -> f64 {
 
 /// How many times the thread is changed, in the order the objects are in.
 pub fn thread_changes(design: &Design) -> usize {
-    let threads: Vec<Color> = design.sewn().map(thread_of).collect();
+    let threads: Vec<Color> = design.sewn().flat_map(|o| o.sewn_in()).collect();
     threads.windows(2).filter(|w| w[0] != w[1]).count()
 }
 
@@ -242,10 +259,12 @@ pub fn thread_changes(design: &Design) -> usize {
 mod tests {
     use super::*;
     use crate::geom::{Path, pt};
-    use crate::model::{FillStitch, RunStitch};
+    use crate::model::{AppliqueStitch, FillStitch, RunStitch, SatinStitch, Stripe, TartanStitch};
 
     const RED: Color = Color::rgb(200, 30, 30);
     const BLUE: Color = Color::rgb(30, 60, 200);
+    const GOLD: Color = Color::rgb(220, 170, 40);
+    const NAVY: Color = Color::rgb(20, 30, 90);
 
     fn square(x: f64, y: f64, thread: Color) -> Object {
         Object::new(
@@ -261,6 +280,80 @@ mod tests {
             Stitch::Run(RunStitch::default()),
             thread,
         )
+    }
+
+    /// A satin sewn in red, then gold, then navy.
+    fn three_threads(x: f64) -> Object {
+        let satin = SatinStitch {
+            colors: vec![GOLD, NAVY],
+            ..SatinStitch::of_width(2.0)
+        };
+        Object::new(Path::line(pt(x, 0.0), pt(x, 20.0)), Stitch::Satin(satin), RED)
+    }
+
+    #[test]
+    fn the_thread_left_on_the_machine_is_the_last_one_sewn() {
+        // The satin leaves navy on: the navy line goes next, not the red.
+        let mut d = Design::new("t");
+        let satin = d.add(three_threads(0.0));
+        let navy = d.add(line(20.0, NAVY));
+        let red = d.add(line(40.0, RED));
+        assert_eq!(thread_changes(&d), 3);
+        assert_eq!(fewest_threads(&d), vec![satin, navy, red]);
+        d.hoop = crate::model::Hoop {
+            width: 200.0,
+            height: 200.0,
+        };
+        let order = for_cap(&d);
+        let place = |id: ObjectId| order.iter().position(|&o| o == id).unwrap();
+        assert!(place(navy) == place(satin) + 1, "{order:?}");
+    }
+
+    #[test]
+    fn an_object_in_several_threads_stays_where_it_is_for_shorter_travel() {
+        // Red lines at 0, 60 and 40, then the satin at 20: the lines are
+        // put in the nearer order, and the satin isn't brought in among
+        // them (it would leave navy on, and red be needed again).
+        let mut d = Design::new("t");
+        let ids: Vec<ObjectId> = [0.0, 60.0, 40.0].iter().map(|&x| d.add(line(x, RED))).collect();
+        let satin = d.add(three_threads(20.0));
+        assert_eq!(shortest_travel(&d), vec![ids[0], ids[2], ids[1], satin]);
+        // A tartan the same.
+        let tartan = TartanStitch {
+            sett: vec![
+                Stripe { color: RED, width: 2.0 },
+                Stripe {
+                    color: NAVY,
+                    width: 2.0,
+                },
+            ],
+            ..TartanStitch::default()
+        };
+        d.object_mut(satin).unwrap().stitch = Stitch::Tartan(tartan);
+        d.object_mut(satin).unwrap().path = Path::rect(Rect::new(pt(15.0, 0.0), pt(25.0, 20.0)));
+        assert_eq!(shortest_travel(&d), vec![ids[0], ids[2], ids[1], satin]);
+    }
+
+    #[test]
+    fn an_applique_counts_its_cover_and_keeps_its_place() {
+        let mut d = Design::new("t");
+        let first = d.add(line(0.0, RED));
+        let applique = d.add(Object::new(
+            Path::rect(Rect::new(pt(40.0, 0.0), pt(60.0, 20.0))),
+            Stitch::Applique(AppliqueStitch {
+                width: Some(5.0),
+                ..AppliqueStitch::default()
+            }),
+            RED,
+        ));
+        let near = d.add(line(20.0, RED));
+        // Its cover, on its outline, reaches 2.5 mm past it.
+        let all = seen(&d);
+        assert!((all[1].bounds.max.x - 62.5).abs() < 1e-9 && (all[1].bounds.min.x - 37.5).abs() < 1e-9);
+        // The machine stops in it for its cloth: nothing is carried past
+        // it, though the line at 20 is nearer the first.
+        assert_eq!(shortest_travel(&d), vec![first, applique, near]);
+        assert_eq!(fewest_threads(&d), vec![first, applique, near]);
     }
 
     #[test]

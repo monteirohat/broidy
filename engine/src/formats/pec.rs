@@ -7,8 +7,9 @@
 //! short and two when it's long or isn't sewn; y is down.
 
 use super::palettes::{PEC_THREADS, places};
-use super::stream::{Command, Op, Stream};
+use super::stream::{Command, Op, Stream, moved};
 use super::{Bytes, ReadError, plain_name};
+use crate::model::Color;
 
 const MAGIC: &[u8; 8] = b"#PEC0001";
 /// The pictures: 48 dots by 38, a bit a dot.
@@ -29,7 +30,7 @@ pub fn read_file(bytes: &[u8]) -> Result<Stream, ReadError> {
     if !bytes.starts_with(b"#PEC") {
         return Err(ReadError::NotThisFormat);
     }
-    read_block(bytes.get(8..).ok_or(ReadError::Truncated)?)
+    read_block(bytes.get(8..).ok_or(ReadError::Truncated)?, &[])
 }
 
 /// One value of a move. `long`: said in two bytes whatever its size,
@@ -170,7 +171,34 @@ fn read_value(r: &mut Bytes) -> Result<(i32, u8), ReadError> {
     Ok((if v & 0x800 != 0 { v - 0x1000 } else { v }, a & 0x70))
 }
 
-pub fn read_block(bytes: &[u8]) -> Result<Stream, ReadError> {
+/// The thread of each color block, from its place in Brother's chart, or
+/// from `listed`: the threads a PES file lists, in the colors the design
+/// was made in. A list as long as the blocks gives each block its thread
+/// in turn. A shorter one names each thread once, so each place in the
+/// chart takes the next listed thread the first time it comes, and the
+/// places past the list keep the chart's.
+fn threads_of(places: &[usize], listed: &[Color]) -> Vec<Color> {
+    if listed.len() >= places.len() {
+        return listed[..places.len()].to_vec();
+    }
+    let mut given: Vec<(usize, Color)> = Vec::new();
+    let mut next = listed.iter();
+    places
+        .iter()
+        .map(|&place| {
+            if let Some(&(_, color)) = given.iter().find(|(p, _)| *p == place) {
+                return color;
+            }
+            let color = next.next().copied().unwrap_or(PEC_THREADS[place.saturating_sub(1)].1);
+            given.push((place, color));
+            color
+        })
+        .collect()
+}
+
+/// A PEC block's design. `listed`: the threads the PES file it's in
+/// lists, if any.
+pub fn read_block(bytes: &[u8], listed: &[Color]) -> Result<Stream, ReadError> {
     let mut r = Bytes::new(bytes);
     if r.take(3)? != b"LA:" {
         return Err(ReadError::NotThisFormat);
@@ -178,11 +206,10 @@ pub fn read_block(bytes: &[u8]) -> Result<Stream, ReadError> {
     let name = String::from_utf8_lossy(r.take(16)?).trim().to_string();
     r.seek(48)?;
     let count = r.u8()? as usize + 1;
-    let mut colors = Vec::with_capacity(count);
-    for _ in 0..count {
-        let place = r.u8()? as usize % (PEC_THREADS.len() + 1);
-        colors.push(PEC_THREADS[place.saturating_sub(1)].1);
-    }
+    let places = (0..count)
+        .map(|_| Ok(r.u8()? as usize % (PEC_THREADS.len() + 1)))
+        .collect::<Result<Vec<_>, ReadError>>()?;
+    let mut colors = threads_of(&places, listed);
     // The corner words read as a move without sewing, and that's what
     // they are: from the design's corner to where it starts. Positions
     // here are counted from the start, so they're passed over. (A file
@@ -217,8 +244,8 @@ pub fn read_block(bytes: &[u8]) -> Result<Stream, ReadError> {
         }
         let (dx, fx) = read_value(&mut r)?;
         let (dy, fy) = read_value(&mut r)?;
-        x += dx;
-        y += dy;
+        x = moved(x, dx)?;
+        y = moved(y, dy)?;
         let flags = fx | fy;
         if flags & (TRIM | JUMP) != 0 {
             if flags & TRIM != 0 && !moving {

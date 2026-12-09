@@ -203,6 +203,10 @@ impl<'a> Bytes<'a> {
         Ok(self.u8()? as i8)
     }
 
+    pub fn u16_le(&mut self) -> Result<u16, ReadError> {
+        Ok(u16::from_le_bytes(self.take(2)?.try_into().unwrap()))
+    }
+
     pub fn u16_be(&mut self) -> Result<u16, ReadError> {
         Ok(u16::from_be_bytes(self.take(2)?.try_into().unwrap()))
     }
@@ -330,6 +334,25 @@ pub(crate) mod testing {
             let back = read(&bytes, format).unwrap_or_else(|e| panic!("{format:?}: {e}"));
             assert!(back.is_empty(), "{format:?}");
         }
+    }
+
+    #[test]
+    fn a_file_sending_the_needle_over_a_metre_away_is_refused() {
+        let far = Some(ReadError::Malformed("a stitch over a metre from the start"));
+        // Melco: a byte each way a stitch, 127 at most.
+        let exp = [0x7F, 0x00].repeat(100);
+        assert_eq!(read_stream(&exp, Format::Exp).err(), far);
+        // Tajima: 121 at most a record.
+        let mut dst = vec![b' '; 512];
+        dst[..3].copy_from_slice(b"LA:");
+        dst.extend([0x05, 0x05, 0x07].repeat(100));
+        assert_eq!(read_stream(&dst, Format::Dst).err(), far);
+        // Brother: 2047 at most, in two bytes, with a byte of nothing up
+        // or down; the stitches start 532 bytes into the block, after the
+        // file's 8.
+        let mut pec = write(&sample(), Format::Pec, Lock::default());
+        pec.splice(540..540, [0x87, 0xFF, 0x00].repeat(6));
+        assert_eq!(read_stream(&pec, Format::Pec).err(), far);
     }
 
     #[test]

@@ -70,7 +70,7 @@ const LINE_WEIGHT: f64 = 0.5;
 
 impl Object {
     /// The threads the object is sewn in.
-    fn sewn_in(&self) -> Vec<Color> {
+    pub(crate) fn sewn_in(&self) -> Vec<Color> {
         match &self.stitch {
             Stitch::Tartan(tartan) => tartan.threads(),
             Stitch::Satin(satin) => satin.threads(self.thread),
@@ -134,14 +134,24 @@ impl Design {
         self.is_sewn(object) && !self.is_locked(object) && object.stitches.is_none()
     }
 
-    /// Whether, of the objects sewn after `from` and before `to`, one in
-    /// another thread lies where `moved` does: sewing `moved` at the
-    /// other end of them would change which is on top.
+    /// Whether sewing `moved` at the other end of the objects sewn after
+    /// `from` and before `to` would change the piece: one of them lies
+    /// where `moved` does and isn't sewn as it is, in its thread (which
+    /// is on top would change), or the machine stops after one of them,
+    /// or in it for an appliqué's cloth (`moved` would be sewn on the
+    /// other side of the pause).
     fn between(&self, from: usize, to: usize, moved: usize) -> bool {
-        let (thread, bounds) = (self.objects[moved].thread, self.objects[moved].bounds());
+        let moved = &self.objects[moved];
+        let bounds = moved.bounds();
         self.objects[from + 1..to]
             .iter()
-            .any(|other| self.is_sewn(other) && other.sewn_in() != vec![thread] && other.bounds().intersects(&bounds))
+            .filter(|other| self.is_sewn(other))
+            .any(|other| {
+                other.stop_after
+                    || matches!(other.stitch, Stitch::Applique(_))
+                    || (other.sewn_in() != vec![moved.thread] || other.stitch != moved.stitch)
+                        && other.bounds().intersects(&bounds)
+            })
     }
 
     /// Makes the design simpler to sew (see [`Simplify`]), and says by
@@ -242,7 +252,7 @@ impl Design {
     /// `reach` of each other, and says how many were joined to another.
     /// A line takes in the one nearest it, sewn later, and is still
     /// where it was in the sewing order; not where that would change
-    /// which of two threads is on top, nor across a pause.
+    /// what's on top, nor across a pause.
     fn join_lines(&mut self, reach: f64) -> usize {
         let mut joined = 0;
         let mut at = 0;
@@ -285,7 +295,7 @@ impl Design {
     /// alike (see [`Unite`]), and says how many were taken into another.
     /// A shape is taken into the first one sewn after it that it
     /// touches, where that one is in the sewing order; not where that
-    /// would change which of two threads is on top, nor across a pause.
+    /// would change what's on top, nor across a pause.
     fn unite_shapes(&mut self, which: Unite) -> usize {
         let united = |object: &Object| {
             (!matches!(object.stitch, Stitch::Satin(_)) && !object.stop_after && !object.keep)
@@ -373,7 +383,7 @@ fn touch(a: &Area, b: &Area) -> bool {
 mod tests {
     use super::*;
     use crate::geom::{Path, Rect, pt};
-    use crate::model::{FillStitch, RunStitch, StitchRun};
+    use crate::model::{FillStitch, RunStitch, SatinStitch, StitchRun};
     use crate::stitch::Layer;
 
     const NAVY: Color = Color::rgb(0x1d, 0x2f, 0x5f);
@@ -459,6 +469,53 @@ mod tests {
         let joined = d.object(a).unwrap();
         assert_eq!(joined.path.subpaths.len(), 1);
         assert_eq!(joined.line_ends(), Some([pt(0.0, 0.0), pt(30.0, 10.0)]));
+    }
+
+    #[test]
+    fn nothing_is_joined_or_united_past_what_it_would_change() {
+        let satin = |points: &[(f64, f64)]| {
+            let mut satin = line(points, NAVY);
+            satin.stitch = Stitch::Satin(SatinStitch::of_width(2.0));
+            satin
+        };
+        let both = Simplify {
+            join: Some(1.0),
+            unite: Unite::Alike,
+            ..Simplify::default()
+        };
+        // A satin in the same thread sewn after the first line and the
+        // first shape, under the second line and over the first shape:
+        // joined or united, what's on top would change.
+        let mut d = Design::new("t");
+        d.add(line(&[(0.0, 0.0), (10.0, 0.0)], NAVY));
+        d.add(satin(&[(15.0, -5.0), (15.0, 5.0)]));
+        d.add(line(&[(10.5, 0.2), (20.0, 0.0)], NAVY));
+        d.add(fill(0.0, 20.0, 20.0, 20.0, NAVY));
+        d.add(satin(&[(5.0, 15.0), (5.0, 45.0)]));
+        d.add(fill(15.0, 25.0, 20.0, 20.0, NAVY));
+        assert!(d.simplify(&both).is_empty());
+        // A stop after something far off between them: joined or united,
+        // what was sewn before the pause would be sewn after it.
+        let mut d = Design::new("t");
+        d.add(line(&[(0.0, 0.0), (10.0, 0.0)], NAVY));
+        let mut paused = line(&[(80.0, 0.0), (90.0, 0.0)], NAVY);
+        paused.stop_after = true;
+        d.add(paused);
+        d.add(line(&[(10.5, 0.2), (20.0, 0.0)], NAVY));
+        d.add(fill(0.0, 20.0, 20.0, 20.0, NAVY));
+        let mut paused = fill(80.0, 20.0, 5.0, 5.0, NAVY);
+        paused.stop_after = true;
+        d.add(paused);
+        d.add(fill(15.0, 25.0, 20.0, 20.0, NAVY));
+        assert!(d.simplify(&both).is_empty());
+        // Neither there: the lines are joined, and the shapes made one.
+        let mut d = Design::new("t");
+        d.add(line(&[(0.0, 0.0), (10.0, 0.0)], NAVY));
+        d.add(line(&[(10.5, 0.2), (20.0, 0.0)], NAVY));
+        d.add(fill(0.0, 20.0, 20.0, 20.0, NAVY));
+        d.add(fill(15.0, 25.0, 20.0, 20.0, NAVY));
+        let done = d.simplify(&both);
+        assert_eq!((done.joined, done.united), (1, 1));
     }
 
     #[test]

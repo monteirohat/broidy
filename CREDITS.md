@@ -9,10 +9,10 @@ was taken or learned from it, and under what license.
 
 <https://github.com/EmbroidePy/pyembroidery>, MIT License, Copyright (c) 2018 Tatarize.
 
-- How the machine files are laid out: DST, EXP, PES, PEC, JEF and VP3
-  (`engine/src/formats/`), and BERNINA's thread list, INF
-  (`engine/src/formats/inf.rs`). The readers and writers here are
-  Broidy's own code, written to those layouts.
+- How the machine files are laid out: DST, EXP, PES (with the threads it
+  lists from version 5 on), PEC, JEF and VP3 (`engine/src/formats/`), and
+  BERNINA's thread list, INF (`engine/src/formats/inf.rs`). The readers
+  and writers here are Broidy's own code, written to those layouts.
 - The Brother (PEC) and Janome (JEF) thread charts: each thread's name and
   color, and the catalog numbers of Janome's
   (`engine/src/formats/palettes.rs`).

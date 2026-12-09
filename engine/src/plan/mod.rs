@@ -117,6 +117,8 @@ const BLEND_OTHER: f64 = 40.0;
 /// What's left of a fill after it's cut back is dropped when it's
 /// smaller than this, mm²: too small to hold a stitch.
 const SPECK: f64 = 1.5;
+/// A piece of a fill this near what's sewn over it was cut by it, mm.
+const TOUCH: f64 = 0.01;
 
 /// Plans a design.
 pub fn plan(design: &Design) -> StitchPlan {
@@ -227,7 +229,20 @@ fn uncovered(objects: &[&Object], settings: &Settings) -> Vec<Option<Area>> {
             continue;
         }
         let mut left = area.difference(&cover);
-        left.polygons.retain(|p| p.area() > SPECK);
+        // Scraps the cover leaves are dropped; a small piece of the
+        // fill's own that the cover never reached (the dot of an i) is
+        // sewn as drawn.
+        if left.polygons.iter().any(|p| p.area() <= SPECK) {
+            let reach = cover.offset(TOUCH);
+            left.polygons.retain(|p| {
+                p.area() > SPECK
+                    || Area {
+                        polygons: vec![p.clone()],
+                    }
+                    .intersection(&reach)
+                    .is_empty()
+            });
+        }
         out[i] = Some(left);
     }
     out
@@ -974,6 +989,35 @@ mod tests {
         assert_eq!(p.blocks.len(), 1);
         assert_eq!(p.notes.len(), 1);
         assert_eq!(p.notes[0].object, hidden);
+    }
+
+    #[test]
+    fn a_small_piece_the_cover_never_reached_is_still_sewn() {
+        // An i: its stem, and a dot of 1.44 mm² over it.
+        let mut i = rect(0.0, 3.0, 1.2, 7.6);
+        i.subpaths.extend(rect(0.0, 0.0, 1.2, 1.2).subpaths);
+        let mut d = Design::new("t");
+        let letter = d.add(Object::new(i, fill(), RED));
+        let dot = Area::rect(Rect::new(pt(0.0, 0.0), pt(1.2, 1.2))).offset(0.2);
+        let dotted = |p: &StitchPlan| {
+            p.steps()
+                .filter(|s| s.object == letter && dot.contains(s.point))
+                .count()
+        };
+        let alone = dotted(&plan(&d));
+        assert!(alone > 0);
+        // A band sewn over the stem near its foot: the dot is as it was,
+        // and the scrap of foot the band leaves (about 1 mm²) is dropped.
+        d.add(Object::new(rect(-1.0, 8.0, 3.2, 2.0), fill(), BLUE));
+        let p = plan(&d);
+        assert_eq!(dotted(&p), alone);
+        let foot = Area::rect(Rect::new(pt(0.0, 9.9), pt(1.2, 10.6)));
+        assert_eq!(
+            p.steps()
+                .filter(|s| s.object == letter && foot.contains(s.point))
+                .count(),
+            0
+        );
     }
 
     #[test]

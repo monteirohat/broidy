@@ -7,6 +7,8 @@ use crate::model::{Color, Lock, LockStyle, ObjectId};
 use crate::plan::{ColorBlock, Run, Span, StitchPlan};
 use crate::stitch::Layer;
 
+use super::ReadError;
+
 /// What a machine can be told to do.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Op {
@@ -46,11 +48,23 @@ pub struct Stream {
 pub const UNITS_PER_MM: f64 = 10.0;
 /// No coordinate goes further than this from the start, units (a
 /// metre): formats keep them in 16 bits or less.
-const LIMIT: f64 = 10_000.0;
+const LIMIT: i32 = 10_000;
 
 fn units(p: Point) -> (i32, i32) {
-    let u = |v: f64| (v * UNITS_PER_MM).round().clamp(-LIMIT, LIMIT) as i32;
+    let u = |v: f64| (v * UNITS_PER_MM).round().clamp(-LIMIT as f64, LIMIT as f64) as i32;
     (u(p.x), u(p.y))
+}
+
+/// Where the needle is after a move of `by` from `at`, units. No hoop
+/// is a metre wide, so a file that takes the needle further than that
+/// from where it started is damaged, and adding up its moves can't
+/// overflow.
+pub(crate) fn moved(at: i32, by: i32) -> Result<i32, ReadError> {
+    let to = at.saturating_add(by);
+    if to.abs() > LIMIT {
+        return Err(ReadError::Malformed("a stitch over a metre from the start"));
+    }
+    Ok(to)
 }
 
 impl Stream {

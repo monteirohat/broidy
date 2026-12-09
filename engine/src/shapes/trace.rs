@@ -88,8 +88,11 @@ pub fn in_picture(picture: &Raster) -> Vec<Vec<Point>> {
                 for x in x0..(x0 + by).min(wide) {
                     let [r, g, b, a] = picture.pixel(x, y);
                     let alpha = f64::from(a) / 255.0;
+                    // Half painted as pale as paint can be, and wholly a
+                    // little darker: a shape's edge, blurred into the
+                    // page, is where it's half and half.
                     let palest = f64::from(r.min(g).min(b)) / 255.0;
-                    let color = ((1.0 - palest - (1.0 - PALE)) / 0.08).clamp(0.0, 1.0);
+                    let color = (0.5 + (PALE - palest) / 0.08).clamp(0.0, 1.0);
                     sum += if white_counts { alpha } else { alpha * color };
                     count += 1.0;
                 }
@@ -245,6 +248,20 @@ mod tests {
         assert_eq!(in_picture(&picture([0, 0, 0, 0], WHITE)).len(), 3);
         assert!(in_picture(&Raster::from_fn(50, 50, |_, _| WHITE)).len() <= 1);
         assert!(in_picture(&Raster::from_fn(50, 50, |_, _| [0, 0, 0, 0])).is_empty());
+    }
+
+    #[test]
+    fn a_light_gray_is_paint_and_white_the_page() {
+        for gray in [230, 240, 244] {
+            assert_eq!(in_picture(&picture(WHITE, [gray, gray, gray, 255])).len(), 3, "{gray}");
+        }
+        // White is each part 245 or more: the page, with nothing on it.
+        for gray in [245, 250] {
+            assert!(
+                in_picture(&picture(WHITE, [gray, gray, gray, 255])).len() <= 1,
+                "{gray}"
+            );
+        }
     }
 
     #[test]

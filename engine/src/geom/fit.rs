@@ -348,14 +348,22 @@ fn least_squares(piece: &[Point], along: &[f64], leaving: Point, arriving: Point
     [first, first + leaving * out, last + arriving * back, last]
 }
 
-/// How far the curve is from the point it's furthest from (squared), and
-/// which point that is.
+/// How far the curve strays (squared), and the point nearest where it
+/// strays most. It's held to each point, and halfway between each two
+/// to the straight between them: a curve made to turn sharply can swing
+/// out in a loop between two points and be back for the next.
 fn furthest(piece: &[Point], along: &[f64], curve: &[Point; 4]) -> (f64, usize) {
     let mut worst = (0.0, piece.len() / 2);
     for (i, (&q, &u)) in piece.iter().zip(along).enumerate() {
         let off = (at(curve, u) - q).length_squared();
         if off > worst.0 {
             worst = (off, i);
+        }
+        if let (Some(&next), Some(&v)) = (piece.get(i + 1), along.get(i + 1)) {
+            let off = distance_to_segment(at(curve, (u + v) / 2.0), q, next).0.powi(2);
+            if off > worst.0 {
+                worst = (off, i);
+            }
         }
     }
     worst
@@ -407,6 +415,42 @@ mod tests {
                 .fold(0.0, f64::max)
         };
         off(&line, &curve).max(off(&curve, &line))
+    }
+
+    #[test]
+    fn a_sharp_turn_between_points_close_together_makes_no_loop() {
+        // A piece cut from an outline: after a corner, a small round
+        // turning back on itself in points less than half a millimetre
+        // apart. Fitted only to its points, a curve through them swung
+        // 2.5 mm out between two and was back for the next.
+        let ring: Vec<Point> = [
+            (-12.9147, 12.2063),
+            (-20.6523, 3.1964),
+            (-19.5093, -6.0649),
+            (-19.2195, -6.1703),
+            (-19.0327, -6.3774),
+            (-18.9663, -6.6371),
+            (-19.0375, -6.9004),
+            (-19.2639, -7.1183),
+            (-10.0785, -16.2168),
+            (1.4938, -23.4151),
+            (8.2854, -11.2182),
+            (-12.7018, 13.0780),
+            (-12.7030, 13.0792),
+            (-12.7044, 13.0802),
+            (-12.7059, 13.0810),
+            (-12.7061, 13.0811),
+            (-12.8794, 12.6820),
+        ]
+        .iter()
+        .map(|&(x, y)| pt(x, y))
+        .collect();
+        let fitted = Fit::OUTLINE.line(&ring, true).unwrap();
+        assert!(
+            apart(&fitted, &ring, true) <= 0.08 + 1e-3,
+            "{}",
+            apart(&fitted, &ring, true)
+        );
     }
 
     #[test]

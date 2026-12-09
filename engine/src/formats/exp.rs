@@ -4,7 +4,7 @@
 //! 0x80, which no move uses, starts every other command.
 
 use super::ReadError;
-use super::stream::{Command, Op, Stream};
+use super::stream::{Command, Op, Stream, moved};
 
 pub fn write(stream: &Stream) -> Vec<u8> {
     let mut out = Vec::new();
@@ -26,13 +26,14 @@ pub fn read(bytes: &[u8]) -> Result<Stream, ReadError> {
     let mut commands: Vec<Command> = Vec::new();
     let (mut x, mut y) = (0i32, 0i32);
     let mut i = 0;
-    let step = |x: &mut i32, y: &mut i32, bx: u8, by: u8| {
-        *x += bx as i8 as i32;
-        *y -= by as i8 as i32;
+    let step = |x: &mut i32, y: &mut i32, bx: u8, by: u8| -> Result<(), ReadError> {
+        *x = moved(*x, bx as i8 as i32)?;
+        *y = moved(*y, -(by as i8 as i32))?;
+        Ok(())
     };
     while i + 1 < bytes.len() {
         if bytes[i] != 0x80 {
-            step(&mut x, &mut y, bytes[i], bytes[i + 1]);
+            step(&mut x, &mut y, bytes[i], bytes[i + 1])?;
             commands.push(Command { op: Op::Stitch, x, y });
             i += 2;
             continue;
@@ -45,7 +46,7 @@ pub fn read(bytes: &[u8]) -> Result<Stream, ReadError> {
         match code {
             0x80 => commands.push(Command { op: Op::Trim, x, y }),
             0x01 => {
-                step(&mut x, &mut y, bx, by);
+                step(&mut x, &mut y, bx, by)?;
                 commands.push(Command {
                     op: Op::ColorChange,
                     x,
@@ -53,12 +54,12 @@ pub fn read(bytes: &[u8]) -> Result<Stream, ReadError> {
                 });
             }
             0x04 => {
-                step(&mut x, &mut y, bx, by);
+                step(&mut x, &mut y, bx, by)?;
                 commands.push(Command { op: Op::Jump, x, y });
             }
             // A stitch written the long way.
             0x02 => {
-                step(&mut x, &mut y, bx, by);
+                step(&mut x, &mut y, bx, by)?;
                 commands.push(Command { op: Op::Stitch, x, y });
             }
             _ => return Err(ReadError::Malformed("a command EXP doesn't have")),

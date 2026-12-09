@@ -6,7 +6,7 @@
 //! of a millimetre with y up; the stitches themselves are moves in
 //! tenths, y down, a byte each way, with 0x80 opening a longer one.
 
-use super::stream::{Command, Op, Stream};
+use super::stream::{Command, Op, Stream, moved};
 use super::{Bytes, ReadError};
 use crate::model::Color;
 
@@ -224,8 +224,8 @@ pub fn read(bytes: &[u8]) -> Result<Stream, ReadError> {
         while r.at + 1 < stop {
             let (a, b) = (r.u8()?, r.u8()?);
             if a != 0x80 {
-                x += a as i8 as i32;
-                y += b as i8 as i32;
+                x = moved(x, a as i8 as i32)?;
+                y = moved(y, b as i8 as i32)?;
                 commands.push(Command { op: Op::Stitch, x, y });
                 lifted = false;
                 continue;
@@ -235,8 +235,8 @@ pub fn read(bytes: &[u8]) -> Result<Stream, ReadError> {
                     if r.at + 4 > stop {
                         break;
                     }
-                    x += r.i16_be()? as i32;
-                    y += r.i16_be()? as i32;
+                    x = moved(x, r.i16_be()? as i32)?;
+                    y = moved(y, r.i16_be()? as i32)?;
                     // The first stitch after the needle was lifted
                     // carries the move to where it comes down.
                     if lifted {
