@@ -4,6 +4,7 @@
 
 use broidy_desktop::app::{App, Command, MenuBar};
 use broidy_desktop::settings::Settings;
+use broidy_desktop::shapes::{self, Source};
 use broidy_desktop::threads::Thread;
 use broidy_desktop::tools::{self, Asked, Tool, ToolSettings};
 use broidy_desktop::unit::Unit;
@@ -12,7 +13,7 @@ use broidy_engine::geom::{Path as Outline, Rect, Segment, pt};
 use broidy_engine::model::{
     Carry, Color, Design, FillStitch, Object, ObjectId, RunStitch, SatinColumn, SatinStitch, SatinStyle, Stitch,
 };
-use broidy_engine::{io, plan, shapes};
+use broidy_engine::{io, plan};
 use eframe::egui;
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT as _, Queryable as _};
@@ -844,7 +845,8 @@ fn picked(harness: &mut Harness<'_, App>) -> Vec<ObjectId> {
 
 /// A ready shape in the middle of the hoop, picked, with Select in hand.
 fn shape(harness: &mut Harness<'_, App>, id: &str) -> ObjectId {
-    app(harness).give(Asked::Shape(shapes::find(id).unwrap()));
+    let shape = shapes::item(id, &Settings::default()).unwrap();
+    app(harness).give(Asked::Shape(shape));
     harness.run_steps(2);
     picked(harness)[0]
 }
@@ -1249,9 +1251,12 @@ fn a_shape_chosen_from_the_bar_is_added_in_the_middle_of_the_hoop() {
     harness.get_by_label("Shapes").click();
     harness.run_steps(3);
     assert_eq!(app(&mut harness).tools.in_hand(), Tool::Shapes);
+    // The usual ones, each once (none has been added yet), and the way
+    // to the rest.
     for name in ["Circle", "Square", "Star", "Heart", "Plus"] {
         harness.get_by_label(name);
     }
+    harness.get_by_label("More shapes…");
     keep(&mut harness, "shapes");
     harness.get_by_label("Star").click();
     harness.run_steps(3);
@@ -1268,6 +1273,293 @@ fn a_shape_chosen_from_the_bar_is_added_in_the_middle_of_the_hoop() {
     assert_eq!(app(&mut harness).tools.in_hand(), Tool::Select);
     assert!(harness.query_by_label("Heart").is_none());
     keep(&mut harness, "shape-added");
+}
+
+#[test]
+fn the_shapes_added_lately_are_offered_again_before_the_usual_ones() {
+    let mut harness = harness(egui::Theme::Light, MenuBar::Systems);
+    harness.run_steps(3);
+    for name in ["Star", "Heart"] {
+        harness.get_by_label("Shapes").click();
+        harness.run_steps(3);
+        harness.get_by_label(name).click();
+        harness.run_steps(3);
+    }
+    assert_eq!(app(&mut harness).settings.recent_shapes, ["heart", "star"]);
+    // Each is there twice now: among the ones added lately, over the
+    // usual ones, the latest first.
+    harness.get_by_label("Shapes").click();
+    harness.run_steps(3);
+    let place = |harness: &Harness<'_, App>, name: &str| {
+        let mut places: Vec<egui::Rect> = harness.query_all_by_label(name).map(|shape| shape.rect()).collect();
+        assert_eq!(places.len(), 2, "{name}");
+        places.sort_by(|one, other| one.top().total_cmp(&other.top()));
+        places[0]
+    };
+    let (heart, star) = (place(&harness, "Heart"), place(&harness, "Star"));
+    assert!(
+        heart.top() == star.top() && heart.left() < star.left(),
+        "{heart:?} {star:?}"
+    );
+    assert_eq!(harness.query_all_by_label("Circle").count(), 1);
+    keep(&mut harness, "shapes-recent");
+    // One of them pressed is added as any other, and they're put away.
+    let lately = (harness.query_all_by_label("Star"))
+        .min_by(|one, other| one.rect().top().total_cmp(&other.rect().top()))
+        .unwrap();
+    lately.click();
+    harness.run_steps(3);
+    assert_eq!(objects(&mut harness).len(), 3);
+    assert_eq!(app(&mut harness).settings.recent_shapes, ["star", "heart"]);
+    assert!(harness.query_by_label("Circle").is_none());
+    // Escape puts them away with nothing added.
+    harness.get_by_label("Shapes").click();
+    harness.run_steps(3);
+    harness.get_by_label("More shapes…");
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(3);
+    assert!(harness.query_by_label("More shapes…").is_none());
+    assert_eq!(objects(&mut harness).len(), 3);
+}
+
+/// The gallery of shapes, opened from the shapes beside their button.
+fn shape_gallery<'a>(theme: egui::Theme) -> Harness<'a, App> {
+    let mut harness = harness(theme, MenuBar::Systems);
+    harness.run_steps(3);
+    harness.get_by_label("Shapes").click();
+    harness.run_steps(3);
+    harness.get_by_label("More shapes…").click();
+    harness.run_steps(3);
+    assert!(app(&mut harness).choosing_shape());
+    assert!(harness.query_by_label("More shapes…").is_none());
+    harness
+}
+
+#[test]
+fn the_gallery_has_every_shape_by_its_group_and_one_pressed_is_added() {
+    let mut harness = shape_gallery(egui::Theme::Light);
+    for name in ["Get shapes", "Add a shape", "Cancel", "Circle", "Heart"] {
+        harness.get_by_label(name);
+    }
+    keep(&mut harness, "shape-gallery");
+    harness.get_by_label("Heart").click();
+    harness.run_steps(3);
+    assert!(!app(&mut harness).choosing_shape());
+    let added = objects(&mut harness);
+    assert_eq!(added.len(), 1);
+    assert_eq!(picked(&mut harness), [added[0].id]);
+    assert_eq!(app(&mut harness).tools.in_hand(), Tool::Select);
+    assert_eq!(app(&mut harness).settings.recent_shapes, ["heart"]);
+
+    // Put away by its button, or by Escape, nothing is added.
+    for leave in ["button", "key"] {
+        harness.get_by_label("Shapes").click();
+        harness.run_steps(3);
+        harness.get_by_label("More shapes…").click();
+        harness.run_steps(3);
+        assert!(app(&mut harness).choosing_shape());
+        match leave {
+            "button" => harness.get_by_label("Cancel").click(),
+            _ => harness.key_press(egui::Key::Escape),
+        }
+        harness.run_steps(3);
+        assert!(!app(&mut harness).choosing_shape(), "{leave}");
+    }
+    assert_eq!(objects(&mut harness).len(), 1);
+
+    let mut dark = shape_gallery(egui::Theme::Dark);
+    keep(&mut dark, "shape-gallery-dark");
+}
+
+/// Has the gallery read files for shapes, and waits for it to have.
+fn add_shapes_from(harness: &mut Harness<'_, App>, files: &[&Path]) {
+    let ctx = harness.ctx.clone();
+    app(harness).add_shapes_from(files.iter().map(|file| file.to_path_buf()).collect(), &ctx);
+    assert!(app(harness).reading_shapes());
+    for _ in 0..1000 {
+        harness.run_steps(1);
+        if !app(harness).reading_shapes() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    assert!(!app(harness).reading_shapes(), "the files were never read");
+    harness.run_steps(2);
+}
+
+#[test]
+fn a_shape_of_ones_own_is_added_from_a_drawing_and_can_be_deleted() {
+    let folder = std::env::temp_dir().join(format!("broidy-screens-shapes-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let leaf = folder.join("leaf.svg");
+    let drawing = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+        <path d="M50 5 C90 30 90 70 50 95 C10 70 10 30 50 5 Z"/></svg>"#;
+    std::fs::write(&leaf, drawing).unwrap();
+    let nothing = folder.join("nothing.png");
+    std::fs::write(&nothing, "not a picture").unwrap();
+
+    let mut harness = shape_gallery(egui::Theme::Light);
+    assert!(harness.query_by_label("leaf").is_none());
+    add_shapes_from(&mut harness, &[&leaf]);
+    // It's the person's own from now on, called by its file's name.
+    let own = app(&mut harness).settings.own_shapes.clone();
+    assert_eq!(own.len(), 1);
+    assert_eq!(own[0].name, "leaf");
+    harness.get_by_label("leaf");
+    keep(&mut harness, "shape-gallery-own");
+
+    // A file with no shape in it is said to have none.
+    add_shapes_from(&mut harness, &[&nothing]);
+    let (title, lines) = app(&mut harness)
+        .notice()
+        .map(|(title, lines)| (title.to_string(), lines.to_vec()))
+        .unwrap();
+    assert_eq!(title, "No shape found");
+    assert!(lines[0].starts_with("Choose a drawing (SVG) or a picture"), "{lines:?}");
+    keep(&mut harness, "shape-none-found");
+    harness.get_by_label("OK").click();
+    harness.run_steps(3);
+    assert!(app(&mut harness).notice().is_none());
+    assert!(app(&mut harness).choosing_shape());
+    assert_eq!(app(&mut harness).settings.own_shapes.len(), 1);
+
+    // Pressed, it's added as any other; and it's among the ones added lately.
+    harness.get_by_label("leaf").click();
+    harness.run_steps(3);
+    let added = objects(&mut harness);
+    assert_eq!(added.len(), 1);
+    let round = added[0].path.tight_bounds();
+    assert!((round.width().max(round.height()) - 40.0).abs() < 0.01, "{round:?}");
+    assert_eq!(app(&mut harness).settings.recent_shapes, [own[0].id.clone()]);
+    harness.get_by_label("Shapes").click();
+    harness.run_steps(3);
+    harness.get_by_label("leaf");
+    harness.get_by_label("More shapes…").click();
+    harness.run_steps(3);
+
+    // With the other button: Delete. It's gone, from the ones added
+    // lately too.
+    harness.get_by_label("leaf").click_secondary();
+    harness.run_steps(3);
+    harness.get_by_label("Delete").click();
+    harness.run_steps(3);
+    assert!(harness.query_by_label("leaf").is_none());
+    assert!(app(&mut harness).settings.own_shapes.is_empty());
+    assert!(app(&mut harness).settings.recent_shapes.is_empty());
+    assert!(app(&mut harness).choosing_shape());
+    // (A ready one has no such thing.)
+    harness.get_by_label("Circle").click_secondary();
+    harness.run_steps(3);
+    assert!(harness.query_by_label("Delete").is_none());
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+/// The catalog of shapes as the repository has it.
+fn catalog() -> Vec<u8> {
+    std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("../shapes/index.json")).unwrap()
+}
+
+#[test]
+fn shapes_the_app_hasnt_are_downloaded_from_the_catalog() {
+    let mut harness = shape_gallery(egui::Theme::Light);
+    app(&mut harness).shape_source = Source::Handed(catalog());
+    harness.get_by_label("Get shapes").click();
+    harness.run_steps(3);
+    // The new ones first: what the app has isn't among them.
+    assert!(ringed(&harness.get_by_label("New shapes")));
+    assert!(!ringed(&harness.get_by_label("All shapes")));
+    assert!(can(&harness, "Fish, Download"));
+    assert!(harness.query_by_label("Circle, In the app").is_none());
+    keep(&mut harness, "shape-catalog");
+
+    // Searched by part of a name, whatever its letters' case.
+    field(&harness).click();
+    harness.run_steps(2);
+    field(&harness).type_text("ROCK");
+    harness.run_steps(3);
+    harness.get_by_label("Rocket, Download");
+    assert!(harness.query_by_label("Fish, Download").is_none());
+    keep(&mut harness, "shape-catalog-searched");
+    field(&harness).type_text("zzz");
+    harness.run_steps(3);
+    assert!(harness.query_by_label("Rocket, Download").is_none());
+    keep(&mut harness, "shape-catalog-none-found");
+    harness.get_by_label("Clear").click();
+    harness.run_steps(3);
+
+    // One pressed is downloaded: kept, and said to be.
+    harness.get_by_label("Fish, Download").click();
+    harness.run_steps(3);
+    assert!(!can(&harness, "Fish, Downloaded"));
+    let downloaded = app(&mut harness).settings.downloaded_shapes.clone();
+    assert_eq!(downloaded.len(), 1);
+    assert_eq!(downloaded[0].id, "fish");
+
+    // All of them: the ones the app has are there, and can't be pressed.
+    harness.get_by_label("All shapes").click();
+    harness.run_steps(3);
+    assert!(ringed(&harness.get_by_label("All shapes")));
+    assert!(!can(&harness, "Circle, In the app"));
+    keep(&mut harness, "shape-catalog-all");
+
+    // Done: back in the gallery, where the one downloaded is with the
+    // rest, to add as any other.
+    harness.get_by_label("Done").click();
+    harness.run_steps(3);
+    assert!(app(&mut harness).choosing_shape());
+    harness.get_by_label("Add a shape");
+    keep(&mut harness, "shape-gallery-downloaded");
+    harness.get_by_label("Fish").click();
+    harness.run_steps(3);
+    assert!(!app(&mut harness).choosing_shape());
+    assert_eq!(objects(&mut harness).len(), 1);
+    assert_eq!(app(&mut harness).settings.recent_shapes, ["fish"]);
+
+    // Deleted from the gallery, it's there to download again.
+    harness.get_by_label("Shapes").click();
+    harness.run_steps(3);
+    assert_eq!(harness.query_all_by_label("Fish").count(), 1);
+    harness.get_by_label("More shapes…").click();
+    harness.run_steps(3);
+    harness.get_by_label("Fish").click_secondary();
+    harness.run_steps(3);
+    harness.get_by_label("Delete").click();
+    harness.run_steps(3);
+    assert!(app(&mut harness).settings.downloaded_shapes.is_empty());
+    assert!(app(&mut harness).settings.recent_shapes.is_empty());
+    harness.get_by_label("Get shapes").click();
+    harness.run_steps(3);
+    assert!(can(&harness, "Fish, Download"));
+    // Escape leaves the catalog for the gallery, and then the gallery.
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(3);
+    harness.get_by_label("Add a shape");
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(3);
+    assert!(!app(&mut harness).choosing_shape());
+}
+
+#[test]
+fn a_catalog_that_cant_be_read_is_said_so_and_asked_for_again() {
+    let mut harness = shape_gallery(egui::Theme::Light);
+    app(&mut harness).shape_source = Source::Handed(b"<html>not the catalog</html>".to_vec());
+    harness.get_by_label("Get shapes").click();
+    harness.run_steps(3);
+    harness.get_by_label("Try again");
+    assert!(harness.query_by_label("New shapes").is_none());
+    keep(&mut harness, "shape-catalog-failed");
+    // Still not there, it's said again; there, it's shown.
+    harness.get_by_label("Try again").click();
+    harness.run_steps(3);
+    harness.get_by_label("Try again");
+    app(&mut harness).shape_source = Source::Handed(catalog());
+    harness.get_by_label("Try again").click();
+    harness.run_steps(3);
+    assert!(harness.query_by_label("Try again").is_none());
+    assert!(can(&harness, "Fish, Download"));
+    harness.get_by_label("Done").click();
+    harness.run_steps(3);
+    harness.get_by_label("Add a shape");
 }
 
 #[test]

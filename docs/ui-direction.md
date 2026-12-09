@@ -227,7 +227,7 @@ never used for the interface).
   | Selection | Nodes `point.3.connected.trianglepath.dotted` · Split `arrow.triangle.branch` · Copy `doc.on.doc` · Center `scope` · Flip ⟷ / ↕ · Turn `rotate.left` / `rotate.right` · Delete `trash` (red) |
   | Layers | Issues `exclamationmark.triangle.fill` · Hide `eye` / `eye.slash` · Lock `lock.fill` / `lock.open` · Check `checkmark.circle.fill` / `circle` · Close `xmark` |
   | Player | Previous/next color `backward.end.fill` / `forward.end.fill` · Play `play.fill` / `pause.fill` · Speed `tortoise.fill` / `hare.fill` · Trims `scissors` · Stops `pause.circle` · Color changes `paintpalette` |
-  | Other | Get shapes `arrow.down.circle` · Search `magnifyingglass` · Note `info.circle.fill` · Pressure `pencil.tip` · Fill direction `angle` |
+  | Other | Get shapes `arrow.down.circle` (Lucide `circle-arrow-down`; in the catalog, `check` for a shape the app has and `circle-check` for one downloaded) · Search `magnifyingglass` · Note `info.circle.fill` · Pressure `pencil.tip` · Fill direction `angle` |
 
 ## 6. Shape, space and depth
 
@@ -381,10 +381,74 @@ and designs are found through the File menu (Open, Open Recent, Gallery: see
     named by its code ("#C81E3A"), and is the thread chosen.
   - The threads chosen lately, the person's own colors and the chart last
     browsed are remembered from one run to the next.
-  - Shapes opens the sixteen usual shapes beside it, four to a row, each
-    drawn by its outline with its name to hover for. One chosen is added
-    as a fill in the middle of the hoop, four tenths of the hoop's smaller
-    side across, picked, with Select in hand.
+  - **Shapes** opens the shapes in a popover beside it, as the thread's
+    dot opens the threads: 330 across with 16 round it, its parts 10
+    apart, closing on a shape chosen, on a press away from it, on the
+    button again, and on Escape. A shape is drawn by its outline in the
+    accent (1.8 wide; 2.2 where it's drawn larger than 48), filled with
+    the accent at 14%. From the top:
+    - "Shapes", 15 semibold.
+    - Once a shape has been added: "Recent" (11, secondary), the four
+      added lately, the latest first, and a line under them. They're the
+      ones there were when the popover opened.
+    - The sixteen usual shapes, four to a row in places 78 × 76 and 6
+      apart: the shape 40 across with its name under it (12; a long one
+      set smaller to fit, down to three quarters). What the pointer's
+      over has the quiet ground.
+    - A line, and "More shapes…" with the grid before it (13 medium, in
+      the accent, 36 tall): it puts the popover away and opens the
+      gallery of shapes.
+
+    One chosen is added as a fill in the middle of the hoop, four tenths
+    of the hoop's smaller side across, picked, with Select in hand; and
+    it's the latest of the ones added lately.
+  - **The gallery of shapes** is a panel over the window (as much of it
+    as 860 × 720, on the `window` color, corners of 14). Its head, 52
+    tall with a line under it: "Shapes" (16 semibold) and, at its right
+    end, Get shapes (Lucide `circle-arrow-down`), Add a shape (`plus`)
+    and the round grey button that closes. Under it, scrolling, the
+    groups 28 apart with 24 round them, each with its name (15 semibold)
+    and its shapes on tiles: My shapes (the ones the person added, the
+    latest first), Downloaded, and then the ready ones by their groups
+    (Basic, Symbols, Nature, Animals and the rest). A tile is a card with
+    corners of 14, at least 112 wide and 122 tall, 12 from the next: the
+    shape 64 across, its name under it (13). The pointer over one edges
+    it in the accent; pressed, its shape is added as from the popover and
+    the gallery closes. The other button on one of the person's own, or
+    on one downloaded, offers Delete. Escape, the round button and a
+    press outside the panel put it away.
+    - **Add a shape** asks for files (the system's dialog: SVG, PNG and
+      JPEG, as many as wanted) and reads them apart from the window's
+      drawing, a spinner in the button's place meanwhile. Each thing
+      drawn apart from the rest in a drawing, or standing out from what's
+      behind it in a picture, is a shape of the person's own, called by
+      its file's name (numbered, where a file has several). Where the
+      files have none: "No shape found", "Choose a drawing (SVG) or a
+      picture with a shape that stands out from what's behind it.", OK.
+    - **Get shapes** turns the panel to the catalog: the shapes in the
+      `shapes` folder of the engine's repository, read as it stands on
+      `main` each time (so a shape added there is there to download with
+      no new version of the app). Its head has "Get shapes" and Done, a
+      capsule in the accent, which goes back to the gallery, as Escape
+      does. While it's read: a spinner and "Loading shapes…". Where it
+      can't be: "Couldn't load the shapes", "Check the connection and try
+      again." and Try again. Read, it has a field to search the shapes'
+      names ("Search shapes", whatever the letters' case or accents) and,
+      at the right, a choice of two in a rail 236 × 30 (the one chosen
+      raised on the card color): New shapes, the ones the app hasn't, and
+      All shapes. It starts on the new ones; on all, where none is new.
+      The shapes are on tiles by the catalog's groups, as in the gallery
+      (at least 128 wide, 146 tall), each saying under its name (12) what
+      it is to the app: "In the app" after a check, in the secondary
+      color, its shape at 55%; "Downloaded" after a ringed check, in the
+      accent; or "Download" after `circle-arrow-down`, in the accent and
+      semibold. Only one still to download can be pressed, and is
+      downloaded by it: kept, and in the gallery's Downloaded from then
+      on. Where nothing's shown: "No new shapes" / "The app has every
+      shape there is.", or, searching, "No shapes found" / "Try another
+      word.".
+    - The shapes added lately, the person's own and the ones downloaded
+      are remembered from one run to the next.
   - The tool in hand is white on a solid accent square. It's the app's,
     whichever tab is showing.
   - A tool with others behind it has a small corner turned up, bottom
@@ -744,7 +808,10 @@ Ctrl+0 fits the hoop. The stitches are shown as thread (§8's Thread view).
 
 The tools draw, pick and change the design on the cloth as §7 says, each
 set in its bar under the cloth, and the thread's dot chooses a thread from
-the app's own colors, the person's and the makers' charts.
+the app's own colors, the person's and the makers' charts. Shapes are
+added from the ones added lately and the usual ones, from the gallery of
+them all (with the person's own, read from drawings and pictures) and
+from the catalog, downloaded.
 
 Not there yet, and set out part by part after this:
 

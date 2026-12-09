@@ -68,6 +68,22 @@ pub fn in_drawing(svg: &[u8], fonts: &Fonts) -> Vec<Vec<Point>> {
     shapes(loops, 0.0)
 }
 
+/// The shapes in a file someone chose, whichever it is: a drawing (SVG,
+/// read as [`in_drawing`] reads it), or a picture (PNG, JPEG, BMP, GIF:
+/// see [`in_picture`]). None, of what's neither or has nothing drawn in
+/// it.
+pub fn in_file(file: &[u8], fonts: &Fonts) -> Vec<Vec<Point>> {
+    // A drawing says so near its start.
+    let start = String::from_utf8_lossy(&file[..file.len().min(2048)]);
+    if start.contains("<svg") || start.contains("<?xml") {
+        in_drawing(file, fonts)
+    } else {
+        (Raster::decode(file))
+            .map(|picture| in_picture(&picture))
+            .unwrap_or_default()
+    }
+}
+
 /// The shapes in a picture, in reading order: what's dark, or colored,
 /// on white or on nothing.
 pub fn in_picture(picture: &Raster) -> Vec<Vec<Point>> {
@@ -224,6 +240,36 @@ mod tests {
                 page
             }
         })
+    }
+
+    #[test]
+    fn a_file_is_read_as_the_drawing_or_the_picture_it_is() {
+        let fonts = Fonts::new();
+        let drawing = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 50">
+            <rect x="5" y="5" width="30" height="30"/><circle cx="75" cy="25" r="20"/></svg>"#;
+        assert_eq!(in_file(drawing.as_bytes(), &fonts).len(), 2);
+        // A picture, as a BMP: a dark square on white.
+        let (wide, tall) = (40u32, 40u32);
+        let mut bmp = Vec::new();
+        bmp.extend(b"BM");
+        bmp.extend((54 + wide * tall * 3).to_le_bytes());
+        bmp.extend([0; 4]);
+        bmp.extend(54u32.to_le_bytes());
+        bmp.extend(40u32.to_le_bytes());
+        bmp.extend(wide.to_le_bytes());
+        bmp.extend(tall.to_le_bytes());
+        bmp.extend(1u16.to_le_bytes());
+        bmp.extend(24u16.to_le_bytes());
+        bmp.extend([0; 24]);
+        for y in 0..tall {
+            for x in 0..wide {
+                let dark = (10..30).contains(&x) && (10..30).contains(&y);
+                bmp.extend(if dark { [90, 30, 20] } else { [255; 3] });
+            }
+        }
+        assert_eq!(in_file(&bmp, &fonts).len(), 1);
+        assert!(in_file(b"neither of them", &fonts).is_empty());
+        assert!(in_file(b"", &fonts).is_empty());
     }
 
     #[test]

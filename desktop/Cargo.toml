@@ -37,6 +37,8 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # Which language the computer is set to.
 sys-locale = "0.3"
+# The catalog of shapes to download, read from the repository.
+ureq = "3"
 
 # The Mac's own menu bar.
 [target.'cfg(target_os = "macos")'.dependencies]

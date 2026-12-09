@@ -16,6 +16,8 @@
 //! | [`gallery`]     | folders, and their embroidery files as pictures           |
 //! | [`threads`]     | the threads to choose from: the app's, one's own, charts  |
 //! | `thread_picker` | where a thread is chosen, and a color of one's own asked  |
+//! | [`shapes`]      | the shapes to add: ready, one's own, downloaded, catalog  |
+//! | `shape_picker`  | where a shape is chosen: the popover, gallery and catalog |
 //! | [`tools`]       | the tools, in their bar down the left of the work area    |
 //! | `work`          | what the tool in hand does on the cloth                   |
 //! | `settings_bar`  | the bar under the cloth, where the tool in hand is set    |
@@ -29,6 +31,8 @@ pub mod gallery;
 pub mod icons;
 pub mod settings;
 mod settings_bar;
+mod shape_picker;
+pub mod shapes;
 #[cfg(target_os = "macos")]
 pub mod system_menu;
 pub mod theme;

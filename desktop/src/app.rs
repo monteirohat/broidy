@@ -6,6 +6,8 @@ use crate::document::{self, DESIGN_EXTENSION, Document};
 use crate::gallery::{Gallery, Outcome};
 use crate::icons::{self, Icon};
 use crate::settings::Settings;
+use crate::shape_picker::{self, ShapeGallery};
+use crate::shapes::Source;
 use crate::theme::{self, MEDIUM, SEMIBOLD};
 use crate::thread_picker::{Answered, NewColor};
 use crate::tools::{Asked, Tool, Tools};
@@ -15,6 +17,7 @@ use crate::words::words;
 use broidy_engine::geom::Point;
 use broidy_engine::io;
 use broidy_engine::model::{FillStitch, Object, Stitch};
+use broidy_engine::shapes;
 use eframe::egui::{self, Align, Key, KeyboardShortcut, Layout, Modifiers, Rect, Stroke, Ui, Vec2, vec2};
 use std::path::{Path, PathBuf};
 
@@ -268,6 +271,10 @@ pub struct App {
     leaving: Option<usize>,
     /// The color of one's own being asked for, while it is.
     new_color: Option<NewColor>,
+    /// The gallery of shapes, while one is being chosen in it.
+    shape_gallery: Option<ShapeGallery>,
+    /// Where the catalog of shapes is read from.
+    pub shape_source: Source,
     menu_bar: MenuBar,
     /// The window's title as it was last set.
     titled: String,
@@ -297,6 +304,8 @@ impl App {
             notice: None,
             leaving: None,
             new_color: None,
+            shape_gallery: None,
+            shape_source: Source::default(),
             menu_bar,
             titled: String::new(),
             said_wide: 0.0,
@@ -563,6 +572,7 @@ impl App {
         self.bar(ui, &mut commands);
         // What's being told is answered first: its keys aren't the
         // gallery's while it's up.
+        self.choose_shape(&ctx);
         self.tell(&ctx);
         self.ask(&ctx);
         self.ask_color(&ctx);
@@ -619,14 +629,18 @@ impl App {
             Asked::NewColor => self.new_color = Some(NewColor::default()),
             // A shape in the middle of the hoop, two fifths of it across,
             // filled and picked, with Select in hand to move it.
+            // (And the latest of the ones added lately.)
             Asked::Shape(shape) => {
+                self.settings.used_shape(&shape.id);
                 let hoop = document.design.hoop;
                 let side = (0.4 * hoop.width.min(hoop.height)).round();
                 let fill = Stitch::Fill(FillStitch::default());
-                let id = document.add(Object::new(shape.path(side, Point::ZERO), fill, self.tools.thread()));
+                let path = shapes::path(&shape.outline, side, Point::ZERO);
+                let id = document.add(Object::new(path, fill, self.tools.thread()));
                 document.select(&[id]);
                 self.tools.take(Tool::Select);
             }
+            Asked::MoreShapes => self.shape_gallery = Some(ShapeGallery::new(&self.settings)),
         }
     }
 
@@ -994,6 +1008,49 @@ impl App {
         if let Answered::Add(thread) = answer {
             self.settings.add_thread(thread.clone());
             self.give(Asked::Thread(thread));
+        }
+    }
+}
+
+impl App {
+    /// Whether the gallery of shapes is showing.
+    pub fn choosing_shape(&self) -> bool {
+        self.shape_gallery.is_some()
+    }
+
+    /// Whether files are being read for the shapes in them.
+    pub fn reading_shapes(&self) -> bool {
+        (self.shape_gallery.as_ref()).is_some_and(ShapeGallery::is_reading)
+    }
+
+    /// Has the gallery of shapes, where it's showing, read files for
+    /// the shapes in them: what Add a shape does with the files chosen.
+    pub fn add_shapes_from(&mut self, files: Vec<PathBuf>, ctx: &egui::Context) {
+        if let Some(gallery) = &mut self.shape_gallery {
+            gallery.read(files, ctx);
+        }
+    }
+
+    /// The gallery of shapes, until it's put away: a shape chosen in it
+    /// is added to the design that's showing.
+    fn choose_shape(&mut self, ctx: &egui::Context) {
+        let Some(gallery) = &mut self.shape_gallery else {
+            return;
+        };
+        let covered = self.notice.is_some();
+        match gallery.show(ctx, &mut self.settings, &self.shape_source, covered) {
+            shape_picker::Outcome::Stay => {}
+            shape_picker::Outcome::Close => self.shape_gallery = None,
+            shape_picker::Outcome::Add(shape) => {
+                self.shape_gallery = None;
+                self.give(Asked::Shape(shape));
+            }
+            shape_picker::Outcome::NoneFound => {
+                self.notice = Some(Notice {
+                    title: words().no_shape_found.to_string(),
+                    lines: vec![words().choose_a_drawing.to_string()],
+                });
+            }
         }
     }
 }

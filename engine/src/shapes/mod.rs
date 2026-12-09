@@ -11,7 +11,7 @@ mod art;
 pub mod catalog;
 mod trace;
 
-pub use trace::{MOST, in_drawing, in_picture};
+pub use trace::{MOST, in_drawing, in_file, in_picture};
 
 use crate::geom::{Path, Point, Transform, pt};
 use catalog::Names;

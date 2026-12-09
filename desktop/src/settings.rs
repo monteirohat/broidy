@@ -1,8 +1,10 @@
 //! What the app remembers from one run to the next: the files opened
 //! lately, the folder the gallery was left in, the unit sizes are shown
-//! in, and of the threads: the ones chosen lately, the person's own
-//! colors and the chart last browsed.
+//! in; of the threads: the ones chosen lately, the person's own colors
+//! and the chart last browsed; and of the shapes: the ones added lately,
+//! the person's own and the ones downloaded.
 
+use crate::shapes::{DownloadedShape, OwnShape};
 use crate::threads::{self, Thread};
 use crate::unit::Unit;
 use serde::{Deserialize, Serialize};
@@ -13,6 +15,9 @@ pub const MOST_RECENT: usize = 10;
 /// How many of the threads chosen lately are kept: a row of the threads'
 /// popover.
 pub const RECENT_THREADS: usize = 8;
+/// How many of the shapes added lately are kept: a row of the shapes'
+/// popover.
+pub const RECENT_SHAPES: usize = 4;
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Settings {
@@ -35,6 +40,16 @@ pub struct Settings {
     /// The chart of threads last browsed. None: the app's own colors.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     thread_chart: Option<String>,
+    /// The shapes added to a design lately (what each goes by), the
+    /// latest first: a few, to offer again before the rest.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub recent_shapes: Vec<String>,
+    /// The shapes the person added, the latest first.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub own_shapes: Vec<OwnShape>,
+    /// The shapes downloaded from the catalog, the latest first.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub downloaded_shapes: Vec<DownloadedShape>,
     /// The file these are kept in. None: they're kept nowhere.
     #[serde(skip)]
     kept_in: Option<PathBuf>,
@@ -153,6 +168,48 @@ impl Settings {
         self.save();
     }
 
+    /// A shape (by what it goes by) was added to a design: it's the
+    /// latest of the few.
+    pub fn used_shape(&mut self, shape: &str) {
+        if self.recent_shapes.first().map(String::as_str) != Some(shape) {
+            self.recent_shapes.retain(|other| other != shape);
+            self.recent_shapes.insert(0, shape.to_string());
+            self.recent_shapes.truncate(RECENT_SHAPES);
+            self.save();
+        }
+    }
+
+    /// Shapes of the person's own to keep.
+    pub fn add_shapes(&mut self, shapes: Vec<OwnShape>) {
+        if !shapes.is_empty() {
+            self.own_shapes.splice(0..0, shapes);
+            self.save();
+        }
+    }
+
+    /// One of the person's own shapes isn't wanted any more.
+    pub fn remove_shape(&mut self, shape: &str) {
+        self.own_shapes.retain(|other| other.id != shape);
+        self.recent_shapes.retain(|other| other != shape);
+        self.save();
+    }
+
+    /// A shape of the catalog to keep, downloaded. (Once: again, it's
+    /// what it is now.)
+    pub fn download(&mut self, shape: DownloadedShape) {
+        self.downloaded_shapes.retain(|other| other.id != shape.id);
+        self.downloaded_shapes.insert(0, shape);
+        self.save();
+    }
+
+    /// A shape downloaded isn't wanted any more: it's there to download
+    /// again.
+    pub fn remove_downloaded(&mut self, shape: &str) {
+        self.downloaded_shapes.retain(|other| other.id != shape);
+        self.recent_shapes.retain(|other| other != shape);
+        self.save();
+    }
+
     pub fn gallery_shows(&mut self, folder: &Path) {
         if self.gallery_folder.as_deref() != Some(folder) {
             self.gallery_folder = Some(folder.to_path_buf());
@@ -164,6 +221,7 @@ impl Settings {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use broidy_engine::geom::pt;
     use broidy_engine::model::Color;
 
     #[test]
@@ -219,6 +277,27 @@ mod tests {
         settings.remove_thread(&rose);
         assert_eq!(settings.own_threads, std::slice::from_ref(&moss));
         assert_eq!(settings.recent_threads, [moss]);
+    }
+
+    #[test]
+    fn the_shapes_added_lately_are_a_few_and_a_shape_removed_isnt_among_them() {
+        let mut settings = Settings::default();
+        for shape in ["circle", "star", "heart", "plus", "moon", "star"] {
+            settings.used_shape(shape);
+        }
+        assert_eq!(settings.recent_shapes, ["star", "moon", "plus", "heart"]);
+        let square = [pt(-0.5, -0.5), pt(0.5, -0.5), pt(0.5, 0.5), pt(-0.5, 0.5)].to_vec();
+        let leaves = OwnShape::named("leaves", &[square.clone(), square.clone()]);
+        let bud = OwnShape::named("bud", &[square]);
+        settings.add_shapes(leaves.clone());
+        settings.add_shapes(bud.clone());
+        settings.add_shapes(Vec::new());
+        let names: Vec<&str> = settings.own_shapes.iter().map(|shape| shape.name.as_str()).collect();
+        assert_eq!(names, ["bud", "leaves 1", "leaves 2"]);
+        settings.used_shape(&bud[0].id);
+        settings.remove_shape(&bud[0].id);
+        assert_eq!(settings.own_shapes, leaves);
+        assert_eq!(settings.recent_shapes, ["star", "moon", "plus"]);
     }
 
     #[test]

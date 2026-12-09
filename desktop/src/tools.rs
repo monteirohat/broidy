@@ -3,15 +3,15 @@
 
 use crate::icons::{self, Icon};
 use crate::settings::Settings;
+use crate::shape_picker::{self, ShapePicker};
+use crate::shapes::ShapeItem;
 use crate::theme::{self, MEDIUM};
 use crate::thread_picker::{Chosen, ThreadPicker};
 use crate::threads::Thread;
 use crate::widgets;
-use crate::words::{Language, words};
+use crate::words::words;
 use broidy_engine::model::{Brush, Color, Eraser, FillStitch, RunStitch, SatinStitch, SatinStyle};
-use broidy_engine::shapes::{self, Shape};
 use eframe::egui::{self, Color32, CornerRadius, Pos2, Rect, Sense, Stroke, Ui, Vec2, pos2, vec2};
-use std::sync::OnceLock;
 
 /// A tool to work on the cloth with.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -51,18 +51,14 @@ pub const FIRST_THREAD: Color = Color::rgb(0x1D, 0x2F, 0x5F);
 /// Something asked for in the bar, for the design that's showing.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Asked {
-    /// A ready shape, to add in the middle of the hoop.
-    Shape(Shape),
+    /// A shape, to add in the middle of the hoop.
+    Shape(ShapeItem),
+    /// The gallery of every shape there is, to choose one from.
+    MoreShapes,
     /// A thread, for what's drawn from now on and for what's picked.
     Thread(Thread),
     /// A color of one's own, to be asked for and then sewn with.
     NewColor,
-}
-
-/// The shapes offered from the bar.
-fn usual_shapes() -> &'static [Shape] {
-    static USUAL: OnceLock<Vec<Shape>> = OnceLock::new();
-    USUAL.get_or_init(shapes::usual)
 }
 
 /// How wide the bar is, and a tool's button in it.
@@ -270,6 +266,8 @@ pub struct Tools {
     thread: Thread,
     /// Where another is chosen, beside the thread's button.
     picker: ThreadPicker,
+    /// Where a shape is chosen, beside the shapes' button.
+    shape_picker: ShapePicker,
     /// How the tools are set.
     pub set: ToolSettings,
 }
@@ -283,6 +281,7 @@ impl Default for Tools {
             in_two: false,
             thread: Thread::first(),
             picker: ThreadPicker::default(),
+            shape_picker: ShapePicker::default(),
             set: ToolSettings::default(),
         }
     }
@@ -378,13 +377,13 @@ impl Tools {
                             ui.allocate_ui_with_layout(row, egui::Layout::left_to_right(egui::Align::Center), |ui| {
                                 ui.spacing_mut().item_spacing = vec2(2.0, 0.0);
                                 for tool in pair {
-                                    asked = self.button(ui, *tool).or(asked.take());
+                                    asked = self.button(ui, *tool, settings).or(asked.take());
                                 }
                             });
                         }
                     } else {
                         for place in 0..PLACES.len() {
-                            asked = self.button(ui, self.shown[place]).or(asked.take());
+                            asked = self.button(ui, self.shown[place], settings).or(asked.take());
                         }
                     }
                     // A line, then the thread.
@@ -461,9 +460,9 @@ impl Tools {
 
     /// A tool's button, to take it in hand. In one column it stands for
     /// its place: held, or with the other button, it offers the tools
-    /// behind it. The shapes' button opens the shapes there are, to add
-    /// one: it gives the one chosen.
-    fn button(&mut self, ui: &mut Ui, tool: Tool) -> Option<Asked> {
+    /// behind it. The shapes' button opens the shapes there are beside
+    /// it, to add one: it gives the one chosen, or the gallery asked for.
+    fn button(&mut self, ui: &mut Ui, tool: Tool, settings: &Settings) -> Option<Asked> {
         let colors = theme::palette(ui.ctx());
         let mut asked = None;
         let place = tool.place();
@@ -507,11 +506,12 @@ impl Tools {
         }
         let mut listed = false;
         if tool == Tool::Shapes {
-            listed = egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(&response));
-            egui::Popup::menu(&response)
-                .align(egui::RectAlign::RIGHT_START)
-                .gap(6.0)
-                .show(|ui| asked = shape_list(ui).map(Asked::Shape));
+            asked = match self.shape_picker.show(&response, settings) {
+                Some(shape_picker::Chosen::Shape(shape)) => Some(Asked::Shape(shape)),
+                Some(shape_picker::Chosen::More) => Some(Asked::MoreShapes),
+                None => None,
+            };
+            listed = self.shape_picker.is_open();
         }
         if more {
             // Held long enough, or asked for with the other button.
@@ -606,48 +606,6 @@ fn thread_dot(ui: &Ui, middle: Pos2, radius: f32, thread: Color) {
     ui.painter().circle_filled(middle, radius, fill);
     let edge = Stroke::new(1.0, theme::faded(colors.text, 0.3));
     ui.painter().circle_stroke(middle, radius - 0.5, edge);
-}
-
-/// The ready shapes, four to a row, each drawn by its outline. Gives
-/// the one clicked.
-fn shape_list(ui: &mut Ui) -> Option<Shape> {
-    let colors = theme::palette(ui.ctx());
-    let language = match Language::spoken() {
-        Language::Portuguese => "pt-BR",
-        Language::English => "en",
-    };
-    let mut chosen = None;
-    ui.spacing_mut().item_spacing = vec2(2.0, 2.0);
-    for row in usual_shapes().chunks(4) {
-        ui.horizontal(|ui| {
-            for shape in row {
-                let (rect, response) = ui.allocate_exact_size(Vec2::splat(40.0), Sense::click());
-                let title = shape.title_in(language);
-                response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, title));
-                if ui.is_rect_visible(rect) {
-                    if response.hovered() {
-                        ui.painter()
-                            .rect_filled(rect, CornerRadius::same(6), colors.quiet_fill());
-                    }
-                    // Its outline lies in a box one across, about its middle.
-                    let outline: Vec<Pos2> = (shape.outline.iter())
-                        .map(|p| rect.center() + vec2(p.x as f32, p.y as f32) * 24.0)
-                        .collect();
-                    let ink = if response.hovered() {
-                        colors.accent
-                    } else {
-                        colors.icon()
-                    };
-                    crate::work::stretches(ui.painter(), &outline, true, Stroke::new(1.5, ink));
-                }
-                if response.clicked() {
-                    chosen = Some(shape.clone());
-                }
-                response.on_hover_text(title);
-            }
-        });
-    }
-    chosen
 }
 
 #[cfg(test)]

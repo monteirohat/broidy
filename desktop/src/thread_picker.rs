@@ -197,7 +197,8 @@ impl ThreadPicker {
         // The app's own colors are browsed; a maker's chart is searched too.
         let basic = chart == threads::BASIC;
         if !basic {
-            search_field(ui, &mut self.search);
+            let hint = said.search_code_or_name;
+            widgets::search_field(ui, "thread-search", &mut self.search, hint, ACROSS, colors.popover);
         }
 
         // The threads to show: the chart's, or of them the ones whose
@@ -367,61 +368,6 @@ fn chart_list(ui: &mut Ui, chart: &str, within: &mut bool) -> Option<&'static st
             }
         });
     chosen
-}
-
-/// Where a maker's chart is searched: a glass, what's typed, and (once
-/// something is) a button that clears it.
-fn search_field(ui: &mut Ui, search: &mut String) {
-    let colors = theme::palette(ui.ctx());
-    let said = words();
-    let (whole, _) = ui.allocate_exact_size(vec2(ACROSS, 38.0), Sense::hover());
-    ui.painter().rect_filled(whole, CornerRadius::same(10), colors.field);
-    // The glass.
-    let pen = Stroke::new(1.5, colors.text_secondary);
-    let glass = pos2(whole.left() + 16.5, whole.center().y - 1.0);
-    ui.painter().circle_stroke(glass, 5.0, pen);
-    ui.painter()
-        .line_segment([glass + vec2(3.6, 3.6), glass + vec2(7.0, 7.0)], pen);
-
-    let clear = Rect::from_center_size(pos2(whole.right() - 18.0, whole.center().y), Vec2::splat(18.0));
-    let field = Rect::from_min_max(
-        pos2(whole.left() + 32.0, whole.top()),
-        pos2(clear.left() - 6.0, whole.bottom()),
-    );
-    let within = egui::UiBuilder::new()
-        .max_rect(field)
-        .layout(Layout::left_to_right(Align::Center));
-    // (A child of its own, for the field not to move where the next thing goes.)
-    let mut inside = ui.new_child(within);
-    inside.spacing_mut().interact_size.y = field.height();
-    egui::TextEdit::singleline(search)
-        .id(egui::Id::unique("thread-search"))
-        .font(theme::regular(13.0))
-        .text_color(colors.text)
-        .hint_text(egui::RichText::new(said.search_code_or_name).color(colors.text_secondary))
-        .frame(egui::Frame::NONE)
-        .margin(egui::Margin::ZERO)
-        .desired_width(field.width())
-        .min_size(field.size())
-        .align(Align2::LEFT_CENTER)
-        .show(&mut inside);
-    if !search.is_empty() {
-        let response = ui.interact(clear, egui::Id::unique("thread-search-clear"), Sense::click());
-        response.widget_info(|| WidgetInfo::labeled(Role::Button, true, said.clear));
-        let share = if response.hovered() { 1.0 } else { 0.75 };
-        ui.painter()
-            .circle_filled(clear.center(), 8.0, faded(colors.text_secondary, share));
-        let pen = Stroke::new(1.5, colors.popover);
-        for turn in [-1.0, 1.0] {
-            let arm = vec2(2.8, 2.8 * turn);
-            ui.painter()
-                .line_segment([clear.center() - arm, clear.center() + arm], pen);
-        }
-        if response.clicked() {
-            search.clear();
-        }
-        response.on_hover_text(said.clear);
-    }
 }
 
 /// A round dab of a thread's color, ringed when it's the one in use.

@@ -112,9 +112,14 @@ Built with these crates, each used under the MIT License (all are offered
 under it, alongside others): `serde`, `serde_json`, `i_overlay`, `png`,
 `zune-jpeg`, `usvg`, `miniz_oxide`, `resvg` (in `mcp` and `desktop`),
 `roxmltree` (in `tools/linefont`), and in `desktop`, `eframe` and `egui`
-(the window and everything drawn in it), `rfd`, `muda`, `sys-locale` and,
-for its tests, `egui_kittest`; and what they in turn depend on, among them
-`tiny-skia` (BSD 3-Clause License), which `resvg` draws with.
+(the window and everything drawn in it), `rfd`, `muda`, `sys-locale`,
+`ureq` (which reads the catalog of shapes) and, for its tests,
+`egui_kittest`; and what they in turn depend on, among them `tiny-skia`
+(BSD 3-Clause License), which `resvg` draws with, and, under `ureq`,
+`rustls` with `aws-lc-rs` (ISC and Apache 2.0 Licenses, with parts under
+the MIT and BSD 3-Clause Licenses), `rustls-webpki` and `untrusted` (ISC
+License), `subtle` (BSD 3-Clause License) and `webpki-roots` (Mozilla's
+root certificates, under the CDLA-Permissive-2.0 License).
 
 ## Fonts
 

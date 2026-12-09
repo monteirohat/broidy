@@ -2,10 +2,11 @@
 
 use crate::icons::{self, Icon};
 use crate::theme::{self, MEDIUM, SEMIBOLD, faded};
+use crate::words::words;
 use broidy_engine::model::Color;
 use eframe::egui::{
-    self, Align2, Color32, CornerRadius, Key, Modifiers, Rect, Response, Role, Sense, Stroke, StrokeKind, Ui, Vec2,
-    WidgetInfo, pos2, vec2,
+    self, Align, Align2, Color32, CornerRadius, Key, Layout, Modifiers, Rect, Response, Role, Sense, Stroke,
+    StrokeKind, Ui, Vec2, WidgetInfo, pos2, vec2,
 };
 use std::ops::RangeInclusive;
 
@@ -256,4 +257,96 @@ pub fn fitted(ui: &Ui, text: &str, font: egui::FontId, ink: Color32, width: f32)
 /// Paints words with one corner at a point.
 pub fn words_at(ui: &Ui, at: egui::Pos2, anchor: Align2, text: &str, font: egui::FontId, ink: Color32) -> Rect {
     ui.painter().text(at, anchor, text, font, ink)
+}
+
+/// Where something is searched for: a glass, what's typed, and (once
+/// something is) a button that clears it. `name` tells it from any
+/// other; `ground` is the color of what it stands on.
+pub fn search_field(ui: &mut Ui, name: &str, search: &mut String, hint: &str, wide: f32, ground: Color32) {
+    let colors = theme::palette(ui.ctx());
+    let said = words();
+    let (whole, _) = ui.allocate_exact_size(vec2(wide, 38.0), Sense::hover());
+    ui.painter().rect_filled(whole, CornerRadius::same(10), colors.field);
+    // The glass.
+    let pen = Stroke::new(1.5, colors.text_secondary);
+    let glass = pos2(whole.left() + 16.5, whole.center().y - 1.0);
+    ui.painter().circle_stroke(glass, 5.0, pen);
+    ui.painter()
+        .line_segment([glass + vec2(3.6, 3.6), glass + vec2(7.0, 7.0)], pen);
+
+    let clear = Rect::from_center_size(pos2(whole.right() - 18.0, whole.center().y), Vec2::splat(18.0));
+    let field = Rect::from_min_max(
+        pos2(whole.left() + 32.0, whole.top()),
+        pos2(clear.left() - 6.0, whole.bottom()),
+    );
+    let within = egui::UiBuilder::new()
+        .max_rect(field)
+        .layout(Layout::left_to_right(Align::Center));
+    // (A child of its own, for the field not to move where the next thing goes.)
+    let mut inside = ui.new_child(within);
+    inside.spacing_mut().interact_size.y = field.height();
+    egui::TextEdit::singleline(search)
+        .id(egui::Id::unique(name))
+        .font(theme::regular(13.0))
+        .text_color(colors.text)
+        .hint_text(egui::RichText::new(hint).color(colors.text_secondary))
+        .frame(egui::Frame::NONE)
+        .margin(egui::Margin::ZERO)
+        .desired_width(field.width())
+        .min_size(field.size())
+        .align(Align2::LEFT_CENTER)
+        .show(&mut inside);
+    if !search.is_empty() {
+        let response = ui.interact(clear, egui::Id::unique((name, "clear")), Sense::click());
+        response.widget_info(|| WidgetInfo::labeled(Role::Button, true, said.clear));
+        let share = if response.hovered() { 1.0 } else { 0.75 };
+        ui.painter()
+            .circle_filled(clear.center(), 8.0, faded(colors.text_secondary, share));
+        let pen = Stroke::new(1.5, ground);
+        for turn in [-1.0, 1.0] {
+            let arm = vec2(2.8, 2.8 * turn);
+            ui.painter()
+                .line_segment([clear.center() - arm, clear.center() + arm], pen);
+        }
+        if response.clicked() {
+            search.clear();
+        }
+        response.on_hover_text(said.clear);
+    }
+}
+
+/// A choice of one among a few, side by side in a rail: the one chosen
+/// stands raised on it. `name` tells the rail from any other. True when
+/// another is chosen.
+pub fn segmented(ui: &mut Ui, name: &str, choices: &[&str], chosen: &mut usize, wide: f32) -> bool {
+    let colors = theme::palette(ui.ctx());
+    let (rail, _) = ui.allocate_exact_size(vec2(wide, 30.0), Sense::hover());
+    ui.painter().rect_filled(rail, CornerRadius::same(8), colors.field);
+    let each = (rail.width() - 4.0) / choices.len().max(1) as f32;
+    let mut changed = false;
+    for (place, choice) in choices.iter().enumerate() {
+        let rect = Rect::from_min_size(
+            pos2(rail.left() + 2.0 + place as f32 * each, rail.top() + 2.0),
+            vec2(each, rail.height() - 4.0),
+        );
+        let response = ui.interact(rect, egui::Id::unique((name, place)), Sense::click());
+        let on = *chosen == place;
+        response.widget_info(|| WidgetInfo::selected(Role::Button, true, on, *choice));
+        let corners = CornerRadius::same(6);
+        if on {
+            ui.painter().rect_filled(rect, corners, colors.card);
+            let edge = Stroke::new(1.0, faded(colors.text, 0.1));
+            ui.painter().rect_stroke(rect, corners, edge, StrokeKind::Inside);
+        } else if response.hovered() {
+            ui.painter().rect_filled(rect, corners, colors.quiet_fill());
+        }
+        focus_ring(ui, &response, rect, corners);
+        let font = theme::font(12.0, if on { SEMIBOLD } else { MEDIUM });
+        words_at(ui, rect.center(), Align2::CENTER_CENTER, choice, font, colors.text);
+        if response.clicked() && !on {
+            *chosen = place;
+            changed = true;
+        }
+    }
+    changed
 }
