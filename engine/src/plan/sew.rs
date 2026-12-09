@@ -437,6 +437,7 @@ pub fn satin_params(s: &SatinStitch, width: f64, cloth: &FabricPreset) -> SatinP
         short_stitches: s.short_stitches.unwrap_or(true),
         lean: s.lean,
         even: s.even,
+        square: s.square,
     }
 }
 

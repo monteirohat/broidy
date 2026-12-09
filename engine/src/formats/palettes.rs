@@ -159,6 +159,16 @@ pub const JEF_THREADS: [(&str, Color); 78] = [
     ("Bamboo", c(227, 172, 129)),
 ];
 
+/// The catalog number of each of Janome's threads, in the chart's order:
+/// what's printed on the spool.
+pub const JEF_NUMBERS: [&str; 78] = [
+    "002", "001", "204", "203", "219", "226", "217", "208", "201", "225", "214", "207", "003", "205", "209", "210",
+    "211", "212", "213", "215", "216", "218", "220", "221", "227", "228", "229", "230", "231", "232", "233", "234",
+    "235", "236", "237", "238", "239", "240", "241", "242", "243", "244", "245", "246", "247", "248", "249", "250",
+    "251", "252", "253", "254", "255", "256", "257", "258", "259", "260", "261", "262", "263", "264", "265", "266",
+    "267", "268", "269", "270", "271", "272", "273", "274", "275", "202", "206", "222", "223", "224",
+];
+
 /// The place in `chart` of the thread nearest `color` (0 is the chart's
 /// first), leaving out the place `not`: so two different threads in a
 /// row never come out as the same one, which a machine would sew

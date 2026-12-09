@@ -16,7 +16,7 @@
 mod chart_data;
 mod madeira_data;
 
-use crate::formats::{JEF_THREADS, PEC_THREADS};
+use crate::formats::{JEF_NUMBERS, JEF_THREADS, PEC_THREADS};
 use crate::model::{Color, Spool};
 
 /// A maker's chart.
@@ -79,7 +79,11 @@ impl Chart {
             .map(|(i, &(name, color))| ChartThread {
                 chart: self,
                 place: i + 1,
-                number: if numbered { brother_number(color) } else { None },
+                number: if numbered {
+                    brother_number(color)
+                } else {
+                    JEF_NUMBERS.get(i).copied()
+                },
                 name,
                 color,
             })
@@ -116,7 +120,7 @@ pub struct ChartThread {
 
 impl ChartThread {
     /// As it's said to someone looking for the spool: "Brother
-    /// Embroidery 800 Red", "Janome Red", "Isacord Polyester 1902".
+    /// Embroidery 800 Red", "Janome 225 Red", "Isacord Polyester 1902".
     pub fn label(&self) -> String {
         let mut label = self.chart.name().to_string();
         for part in [self.number.unwrap_or(""), self.name] {
@@ -338,11 +342,13 @@ mod tests {
         let (black, far) = Chart::Brother.nearest(Color::BLACK);
         assert_eq!((black.name, black.number, far), ("Black", Some("900"), 0.0));
         let (janome, _) = Chart::Janome.nearest(Color::rgb(255, 0, 0));
-        assert_eq!((janome.place, janome.number), (10, None));
-        assert!(janome.label().starts_with("Janome "));
+        assert_eq!((janome.place, janome.number), (10, Some("225")));
+        assert_eq!(janome.label(), "Janome 225 Red");
         // Nearly every Brother thread has its catalog number.
         let numbered = Chart::Brother.threads().iter().filter(|t| t.number.is_some()).count();
         assert!(numbered >= 60, "{numbered}");
+        // And every one of Janome's.
+        assert!(Chart::Janome.threads().iter().all(|t| t.number.is_some()));
         assert_eq!(Chart::Janome.threads().len(), 78);
     }
 

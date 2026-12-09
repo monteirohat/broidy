@@ -52,7 +52,7 @@ const KINDS: [(&str, &str); 25] = [
     ("edging", "border"),
 ];
 /// Words that are a setting with nothing after them.
-const FLAGS: [&str; 12] = [
+const FLAGS: [&str; 13] = [
     "border",
     "trim",
     "trimbefore",
@@ -60,6 +60,7 @@ const FLAGS: [&str; 12] = [
     "spiral",
     "stop",
     "even",
+    "square",
     "overlap",
     "cut",
     "mitred",
@@ -258,6 +259,7 @@ impl Said {
                 "fade" => put(stitch, "fade", number.map(|v| Value::from(v.clamp(-100.0, 100.0)))),
                 "size" => put(stitch, "size", number.filter(|v| *v > 0.0).map(Value::from)),
                 "even" => put(stitch, "even", on.map(Value::from)),
+                "square" => put(stitch, "square", on.map(Value::from)),
                 "ss" => put(stitch, "short_stitches", on.map(Value::from)),
                 "spiral" => put(stitch, "spiral", on.map(Value::from)),
                 "turning" => put(stitch, "turning", on.map(Value::from)),
@@ -605,7 +607,7 @@ pub(crate) fn written(object: &Object) -> String {
             ("width", _) => set("w"),
             ("passes", _) => set("r"),
             ("bean" | "stagger" | "split" | "lean" | "cell" | "fade" | "size", _) => set(what),
-            ("even" | "flip" | "joined", _) => Some(format!("{what}={}", on(value))),
+            ("even" | "square" | "flip" | "joined", _) => Some(format!("{what}={}", on(value))),
             ("short_stitches", _) => Some(format!("ss={}", on(value))),
             ("spiral", _) => (value.as_bool() == Some(true)).then(|| "spiral".to_string()),
             ("turning", _) => (value.as_bool() == Some(true)).then(|| "turning".to_string()),

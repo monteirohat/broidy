@@ -272,6 +272,11 @@ pub struct SatinStitch {
     /// apart than asked there, and closer on the inside.
     #[serde(default, skip_serializing_if = "is_false")]
     pub even: bool,
+    /// Every stitch over goes straight across the column, and the one
+    /// back takes the whole step along it. Left out, the two share the
+    /// step: each leans half as much.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub square: bool,
     /// What the column does at a sharp corner.
     #[serde(default, skip_serializing_if = "SatinCorners::is_auto")]
     pub corners: SatinCorners,
@@ -297,6 +302,7 @@ impl SatinStitch {
             short_stitches: None,
             lean: 0.0,
             even: false,
+            square: false,
             corners: SatinCorners::Auto,
             colors: Vec::new(),
         }

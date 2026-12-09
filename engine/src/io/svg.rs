@@ -683,6 +683,7 @@ mod tests {
                 short_stitches: Some(false),
                 lean: -15.0,
                 even: true,
+                square: true,
                 corners: crate::model::SatinCorners::Mitred,
                 colors: vec![Color::rgb(250, 200, 0), Color::rgb(20, 20, 20)],
                 ..SatinStitch::of_width(4.0)

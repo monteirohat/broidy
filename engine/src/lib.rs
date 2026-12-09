@@ -47,6 +47,9 @@
 //! the middle of the hoop. Only [`formats`] knows a machine's tenth of a
 //! millimetre, and rounds to it last of all.
 
+/// This engine's version, as its package says it: for an app to show.
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+
 pub mod checks;
 pub mod formats;
 pub mod geom;

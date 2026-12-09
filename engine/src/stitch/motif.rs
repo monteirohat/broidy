@@ -6,15 +6,21 @@
 //! hexagons are packed ([`MotifLayout`]).
 
 use super::running;
-use crate::geom::{Area, Point, Rect, Transform, pt};
+use crate::geom::{Area, Point, Rect, Transform, distance_to_segment, polyline, pt};
 use crate::model::{Motif, MotifLayout};
 
 /// The most figures an area is given.
 const MAX_FIGURES: f64 = 200_000.0;
-/// A figure is sewn in stitches no longer than this share of its width,
-/// so its curves stay curves, though never shorter than [`SHORTEST`].
+/// Where a figure curves it's sewn in stitches no longer than this share
+/// of its width, so its curves stay curves, though never shorter than
+/// [`SHORTEST`].
 const FINEST: f64 = 0.2;
 const SHORTEST: f64 = 0.8;
+/// A stretch of a figure that keeps this near the straight line between
+/// its ends, mm, is straight: its stitches are as long as they're let be.
+const STRAIGHT: f64 = 0.05;
+/// A turn of more than this, radians, is a corner: a stretch ends there.
+const CORNER: f64 = std::f64::consts::FRAC_PI_4;
 /// How much closer rows (or columns) are when the figures are packed as
 /// hexagons are: the height of a triangle with sides of one.
 const PACKED: f64 = 0.866_025_403_784_438_6;
@@ -138,7 +144,10 @@ pub fn motif(area: &Area, p: &MotifParams) -> Vec<Vec<Point>> {
                 line.extend(placed);
             } else if !line.is_empty() {
                 line.dedup_by(|b, a| a.distance(*b) < 1e-9);
-                let stitched: Vec<Point> = running::run(&line, length).into_iter().map(|q| back.apply(q)).collect();
+                let stitched: Vec<Point> = sewn(&line, p.length, length)
+                    .into_iter()
+                    .map(|q| back.apply(q))
+                    .collect();
                 pieces.push(stitched);
                 line = Vec::new();
             }
@@ -147,10 +156,56 @@ pub fn motif(area: &Area, p: &MotifParams) -> Vec<Vec<Point>> {
     pieces
 }
 
+/// A row's needle points: each stretch of it between corners sewn in
+/// stitches no longer than `length` where it's straight, and no longer
+/// than `fine` where it curves.
+fn sewn(line: &[Point], length: f64, fine: f64) -> Vec<Point> {
+    let mut cuts = vec![0];
+    cuts.extend(polyline::corners(line, CORNER));
+    cuts.push(line.len() - 1);
+    let mut out: Vec<Point> = vec![line[0]];
+    for w in cuts.windows(2) {
+        let stretch = &line[w[0]..=w[1]];
+        let (from, to) = (stretch[0], stretch[stretch.len() - 1]);
+        let straight = stretch.iter().all(|&q| distance_to_segment(q, from, to).0 <= STRAIGHT);
+        let stitches = running::run(stretch, if straight { length } else { fine });
+        out.extend(stitches.into_iter().skip(1));
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::geom::Rect;
+
+    #[test]
+    fn a_figure_of_straight_lines_is_sewn_in_stitches_as_long_as_theyre_let_be() {
+        // A zigzag 4 mm wide and 2 mm tall: each of its legs 2.83 mm.
+        let area = Area::rect(Rect::new(pt(0.0, 0.0), pt(40.5, 10.5)));
+        let zigzag = |length: f64| MotifParams {
+            figure: vec![vec![pt(0.0, 2.0), pt(2.0, 0.0), pt(4.0, 2.0)]],
+            tile: (4.0, 4.0),
+            layout: MotifLayout::Grid,
+            angle: 0.0,
+            length,
+        };
+        let steps = |length: f64| -> Vec<f64> {
+            let rows = motif(&area, &zigzag(length));
+            assert_eq!(rows.len(), 3);
+            rows[0].windows(2).map(|w| w[0].distance(w[1])).collect()
+        };
+        // Whole legs where they may be that long; halves, where not.
+        assert!(steps(3.0).iter().all(|s| (s - 8f64.sqrt()).abs() < 1e-9));
+        assert!(steps(2.5).iter().all(|s| (s - 2f64.sqrt()).abs() < 1e-9));
+        // A figure that curves keeps its short stitches.
+        let wave = MotifParams {
+            length: 3.0,
+            ..MotifParams::of(Motif::Wave, 4.0, 4.0)
+        };
+        let rows = motif(&area, &wave);
+        assert!(rows[0].windows(2).all(|w| w[0].distance(w[1]) <= 0.8 + 1e-9));
+    }
 
     const ALL: [Motif; 5] = [Motif::Wave, Motif::Chevron, Motif::Scallop, Motif::Loop, Motif::Steps];
 

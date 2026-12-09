@@ -14,7 +14,8 @@ was taken or learned from it, and under what license.
   (`engine/src/formats/inf.rs`). The readers and writers here are
   Broidy's own code, written to those layouts.
 - The Brother (PEC) and Janome (JEF) thread charts: each thread's name and
-  color (`engine/src/formats/palettes.rs`).
+  color, and the catalog numbers of Janome's
+  (`engine/src/formats/palettes.rs`).
 
 > Permission is hereby granted, free of charge, to any person obtaining a copy
 > of this software and associated documentation files (the "Software"), to deal

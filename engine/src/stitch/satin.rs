@@ -720,6 +720,9 @@ pub struct SatinParams {
     /// Stitches spaced evenly along the column's middle, and not along
     /// the outside of each bend.
     pub even: bool,
+    /// Every stitch over straight across, the one back taking the whole
+    /// step; and not the two sharing it.
+    pub square: bool,
 }
 
 impl Default for SatinParams {
@@ -734,6 +737,7 @@ impl Default for SatinParams {
             short_stitches: true,
             lean: 0.0,
             even: false,
+            square: false,
         }
     }
 }
@@ -855,6 +859,9 @@ fn top(col: &Column, closed: bool, p: &SatinParams, backward: bool) -> Vec<Point
     if closed {
         n = (n + n % 2).max(2);
     }
+    // (Square: the point on the second rail faces the one before it on
+    // the first, and doesn't go half a step on.)
+    let facing = |k: usize| if p.square { k - k % 2 } else { k };
     let across = |k: usize| {
         let u = col.length * k as f64 / n as f64;
         col.leaning(col.at(if backward { col.length - u } else { u }), p.lean, closed)
@@ -881,7 +888,7 @@ fn top(col: &Column, closed: bool, p: &SatinParams, backward: bool) -> Vec<Point
     let mut out = Vec::with_capacity(n + 3);
     if closed {
         for k in 0..n {
-            out.push(needle(&across(k), k % 2 == 0, k / 2));
+            out.push(needle(&across(facing(k)), k % 2 == 0, k / 2));
         }
         out.push(out[0]);
     } else {
@@ -890,7 +897,10 @@ fn top(col: &Column, closed: bool, p: &SatinParams, backward: bool) -> Vec<Point
         out.push(needle(&first, true, 0));
         out.push(needle(&first, false, 0));
         for k in 1..=n {
-            out.push(needle(&across(k), k % 2 == 1, k.div_ceil(2)));
+            // (Open, the first rail has the odd points: a point on the
+            // second faces the one before it.)
+            let at = if p.square { (k + k % 2).min(n) } else { k };
+            out.push(needle(&across(at), k % 2 == 1, k.div_ceil(2)));
         }
         let last = across(n);
         out.push(needle(&last, n.is_multiple_of(2), 0));
@@ -1212,6 +1222,52 @@ mod tests {
         let most = lean(89.0);
         let mid = most.len() / 2;
         assert!((most[mid].x - most[mid + 1].x).abs() < 4.0 * 60f64.to_radians().tan() + 0.25);
+    }
+
+    #[test]
+    fn square_stitches_go_straight_across_and_come_back_the_whole_step() {
+        // A column 20 mm long and 4 mm wide, level: its rails 2 mm above
+        // and below.
+        let sewn = |square: bool| {
+            let p = SatinParams {
+                square,
+                ..SatinParams::default()
+            };
+            satin(&straight(4.0), &p, false).points
+        };
+        let (shared, square) = (sewn(false), sewn(true));
+        // As many stitches either way, from end to end of the column.
+        assert_eq!(square.len(), shared.len());
+        assert_eq!((square[0].x, square[square.len() - 1].x), (0.0, 20.0));
+        // Shared, every stitch goes half a step on; square, one stitch
+        // goes straight over and the next a whole step.
+        let steps = |points: &[Point]| -> Vec<f64> { points.windows(2).map(|w| w[1].x - w[0].x).collect() };
+        let inner = |steps: Vec<f64>| steps[1..steps.len() - 1].to_vec();
+        assert!(inner(steps(&shared)).iter().all(|s| (s - 0.2).abs() < 1e-6));
+        let over_and_back = inner(steps(&square));
+        assert!(over_and_back.iter().all(|s| s.abs() < 1e-6 || (s - 0.4).abs() < 1e-6));
+        assert!(over_and_back.windows(2).all(|w| (w[0] - w[1]).abs() > 0.3));
+        // Round a ring too: it closes on its first point.
+        let ring: Vec<Point> = (0..72)
+            .map(|i| Point::from_angle(i as f64 * 5f64.to_radians()) * 10.0)
+            .collect();
+        let round = Rails::from_centerline(&ring, true, 4.0).unwrap();
+        let p = SatinParams {
+            square: true,
+            ..SatinParams::default()
+        };
+        let points = satin(&round, &p, false).points;
+        assert_eq!(points[0], points[points.len() - 1]);
+        // (Straight over: towards or away from the ring's middle.)
+        let straight_over = points
+            .windows(2)
+            .filter(|w| (w[1] - w[0]).normalized().cross(w[0].normalized()).abs() < 1e-3)
+            .count();
+        assert!(
+            straight_over.abs_diff(points.len() / 2) <= 2,
+            "{straight_over} of {}",
+            points.len()
+        );
     }
 
     #[test]

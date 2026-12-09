@@ -20,7 +20,7 @@ mod stream;
 mod vp3;
 
 pub use kept::{read_plan, write_plan};
-pub use palettes::{JEF_THREADS, PEC_THREADS};
+pub use palettes::{JEF_NUMBERS, JEF_THREADS, PEC_THREADS};
 pub use stream::{Command, Op, STAND_INS, Stream, UNITS_PER_MM};
 
 use crate::model::Lock;
