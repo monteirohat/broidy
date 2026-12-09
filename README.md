@@ -1,1 +1,83 @@
-# broidy
+# Broidy
+
+Broidy's embroidery engine, in Rust: shapes in, stitches and machine files
+out. It has no window and draws nothing. An app hands it a design and gets
+back the stitches to show, check and play, and the file a machine sews.
+
+It's what [Broidy for iPad](https://github.com/monteirohat/broidy-app) is
+built on, and what Broidy for Mac, Linux and Windows will be.
+
+```rust
+use broidy_engine::formats::{self, Format};
+use broidy_engine::geom::{Path, Rect, pt};
+use broidy_engine::model::{Color, Design, FillStitch, Object, Stitch};
+use broidy_engine::{checks, plan};
+
+let mut design = Design::new("patch");
+design.add(Object::new(
+    Path::rect(Rect::new(pt(-20.0, -10.0), pt(20.0, 10.0))),
+    Stitch::Fill(FillStitch::default()),
+    Color::rgb(200, 30, 40),
+));
+let stitches = plan::plan(&design);
+assert!(checks::check(&design, &stitches).is_empty());
+let file = formats::write(&stitches, Format::Pes, design.settings.lock);
+```
+
+## What it does
+
+- **Stitches**: running, satin, blanket and manual along a line; fill,
+  contour, appliqué, meander, ripple, cross-stitch, tartan and motif over
+  an area; sashiko in ten patterns; a border round anything; a photo sewn
+  by its light and dark. Each with its own settings.
+- **Sewing order**: the whole design planned as it's sewn, with the joins,
+  travel, cuts and thread changes between pieces.
+- **Lettering**: text set in fonts of shapes (filled or satin) or of single
+  lines (run), straight, on an arc or along a path.
+- **Machine files**: DST, EXP (with BERNINA's INF), PES, PEC, JEF, VP3
+  and PEN, written and opened again as designs; a Coloreel unit's CSE
+  opened too.
+- **Threads**: the charts of six makers, and the nearest thread to a
+  color.
+- **Checks**: what's likely to go wrong when it's sewn: a design bigger
+  than its hoop, stitches too long or too short, thread piled up, a satin
+  too narrow, letters too small.
+- **Its file is an SVG**: a design is kept as a drawing any program opens,
+  that also holds the whole design.
+- **Shapes**: over a hundred ready to draw with, the catalog of more to
+  download, and the shapes found in a drawing or a picture.
+
+Everything is in millimetres, from the middle of the hoop.
+[engine/ARCHITECTURE.md](engine/ARCHITECTURE.md) says how it's put together.
+
+## What's here
+
+| Folder | What's in it |
+|---|---|
+| `engine/` | The engine: the `broidy-engine` crate. |
+| `mcp/` | `broidy-mcp`, an [MCP](https://modelcontextprotocol.io) server over the engine, for an agent to draw designs with: see [mcp/README.md](mcp/README.md). |
+| `shapes/` | The catalog of shapes the apps download from: see [shapes/README.md](shapes/README.md). |
+| `fonts/` | The lettering fonts, and their licenses. |
+| `tools/` | Making the single-line fonts (`linefont`), keeping the shapes' catalog (`shapes`), and the thread charts. |
+
+## Building and testing
+
+With Rust installed:
+
+```sh
+cargo build --release
+cargo test --workspace
+```
+
+## Credits
+
+The engine is Broidy's own code, and stands on other people's work:
+machine file layouts and thread charts from open projects, published
+stitch methods, and open fonts. [CREDITS.md](CREDITS.md) says whose, what
+was taken or learned from each, and under what license.
+
+## License
+
+Broidy is open source under the [MIT License](LICENSE). The fonts and
+the thread charts it includes from other projects stay under their own
+licenses: see [CREDITS.md](CREDITS.md) and [fonts/licenses](fonts/licenses).
