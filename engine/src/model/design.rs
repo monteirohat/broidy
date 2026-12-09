@@ -582,6 +582,14 @@ impl Design {
         id
     }
 
+    /// Has every id up to `id` taken, whether anything goes by it or
+    /// not: what's added from now on is numbered past them. (For a
+    /// design made of another program's objects: an id one of them had
+    /// and lost mustn't come back as another's.)
+    pub fn keep_ids_past(&mut self, id: u64) {
+        self.next_id = self.next_id.max(id.saturating_add(1));
+    }
+
     /// Adds an object, to be sewn last (the last of its layer, if it's
     /// in one), and gives it its id.
     pub fn add(&mut self, mut object: Object) -> ObjectId {

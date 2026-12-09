@@ -38,6 +38,24 @@ Objects are sewn in the order they're listed, the last on top. \
 After drawing, check_design says what would sew badly, preview shows the stitches, \
 and export writes the file a machine reads.";
 
+/// And of one with a host's designs.
+const HOSTS_INSTRUCTIONS: &str = "\
+Broidy makes machine embroidery. The designs here are the app's own: list_designs says which there are, \
+and new_design starts one. Call every other tool with a design's id (or its name) as `design`. \
+Every change shows in the app at once, as one change there (undo takes the last one back). \
+The app keeps what it has a place for: each tool's answer says how the design is afterwards. \
+Lengths are millimetres. Places are measured from the middle of the hoop: x to the right, y down. \
+Objects are sewn in the order they're listed, the last on top. \
+After drawing, check_design says what would sew badly, and preview shows the stitches.";
+
+fn instructions(session: &Session) -> &'static str {
+    if session.is_hosted() {
+        HOSTS_INSTRUCTIONS
+    } else {
+        INSTRUCTIONS
+    }
+}
+
 /// Answers messages until there are no more.
 pub fn serve(input: impl BufRead, mut output: impl Write, session: &mut Session) -> io::Result<()> {
     for line in input.lines() {
@@ -119,11 +137,11 @@ fn legacy(method: &str, params: &Value, session: &mut Session) -> Result<Value, 
                 "protocolVersion": version,
                 "capabilities": {"tools": {"listChanged": false}},
                 "serverInfo": server(),
-                "instructions": INSTRUCTIONS,
+                "instructions": instructions(session),
             }))
         }
         "ping" => Ok(json!({})),
-        "tools/list" => Ok(json!({"tools": tools::list()})),
+        "tools/list" => Ok(json!({"tools": tools::list(session.is_hosted())})),
         "tools/call" => call(params, session),
         // (Asked without its version, this isn't the newer revisions'
         // request either: an agent trying them falls back on this.)
@@ -150,12 +168,12 @@ fn modern(method: &str, params: &Value, version: &Value, session: &mut Session) 
         "server/discover" => json!({
             "supportedVersions": supported,
             "capabilities": {"tools": {}},
-            "instructions": INSTRUCTIONS,
+            "instructions": instructions(session),
             "ttlMs": FRESH_FOR,
             "cacheScope": "public",
         }),
         "ping" => json!({}),
-        "tools/list" => json!({"tools": tools::list(), "ttlMs": FRESH_FOR, "cacheScope": "public"}),
+        "tools/list" => json!({"tools": tools::list(session.is_hosted()), "ttlMs": FRESH_FOR, "cacheScope": "public"}),
         "tools/call" => call(params, session)?,
         // These revisions have no handshake: said in a way an agent
         // that only knows the older ones can show.

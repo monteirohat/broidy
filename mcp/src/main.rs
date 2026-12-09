@@ -1,4 +1,4 @@
-//! Broidy's MCP server: a design's tools for an agent.
+//! Broidy's MCP server, as a program on its own.
 //!
 //! It speaks the Model Context Protocol over its standard input and
 //! output, a JSON-RPC message to a line, and says what goes wrong on its
@@ -7,13 +7,7 @@
 //! written. The design is kept as an SVG: each change is written to
 //! that file at once.
 
-mod args;
-mod picture;
-mod protocol;
-mod session;
-#[cfg(test)]
-mod tests;
-mod tools;
+use broidy_mcp::{Session, protocol};
 
 const HELP: &str = "\
 broidy-mcp: Broidy's embroidery tools for an agent
@@ -44,7 +38,7 @@ fn main() {
             std::process::exit(2);
         }
     }
-    let mut session = session::Session::new();
+    let mut session = Session::new();
     if let Err(e) = protocol::serve(std::io::stdin().lock(), std::io::stdout().lock(), &mut session) {
         eprintln!("broidy-mcp: {e}");
         std::process::exit(1);

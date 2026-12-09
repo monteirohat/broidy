@@ -62,7 +62,8 @@ fn pair(what: &str) -> Value {
     json!({"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2, "description": what})
 }
 
-fn tools() -> Vec<Tool> {
+/// The tools there are with designs kept as files.
+fn of_files() -> Vec<Tool> {
     let hoop = json!({
         "type": "object",
         "properties": {"width": {"type": "number"}, "height": {"type": "number"}},
@@ -545,13 +546,103 @@ fn tools() -> Vec<Tool> {
 /// What a tool about a design is called with, before anything else.
 const DESIGN: &str = "The design: the path of its SVG file (as given to new_design or import_design).";
 
+/// And of a host's designs.
+const HOSTS_DESIGN: &str = "The design: its id, or its name where no other has it (list_designs gives both).";
+
+/// The tools a host's designs do without: those about files, and those
+/// about what only a design kept as a file has.
+const OF_FILES_ONLY: [&str; 10] = [
+    "import_design",
+    "add_photo",
+    "export",
+    "add_layer",
+    "update_layer",
+    "remove_layer",
+    "move_to_layer",
+    "group_objects",
+    "update_group",
+    "ungroup_objects",
+];
+
+/// The tools there are: with designs kept as files, or with a host's.
+fn tools(hosted: bool) -> Vec<Tool> {
+    let mut tools = of_files();
+    if !hosted {
+        return tools;
+    }
+    tools.retain(|tool| !OF_FILES_ONLY.contains(&tool.name));
+    for tool in &mut tools {
+        let mut arguments = tool.arguments.as_object().cloned().unwrap_or_default();
+        match tool.name {
+            "new_design" => {
+                tool.description = "Starts an empty design. Its answer says what it goes by: every other tool is called with that as `design`.".into();
+                arguments.retain(|key, _| matches!(key.as_str(), "name" | "hoop"));
+                arguments["name"] = json!({"type": "string", "description": "What it's called."});
+                tool.needed = &["name"];
+                tool.removes = false;
+                tool.run = Session::start_design;
+            }
+            "set_design" => {
+                tool.description = "Changes the design's hoop.".into();
+                arguments.retain(|key, _| key == "hoop");
+            }
+            "list_fonts" => {
+                tool.description = "The fonts there are to set words in, and which of them are single-line.".into();
+                arguments.clear();
+            }
+            "undo" => {
+                tool.description =
+                    "Takes back the last change made to the design, whoever made it: an agent, or someone drawing."
+                        .into();
+            }
+            // (A host's designs have no layers or groups to name.)
+            "transform_objects" | "remove_objects" | "duplicate_objects" | "arrange_objects" | "preview" => {
+                arguments.retain(|key, _| !matches!(key.as_str(), "group" | "layer"));
+                for said in arguments
+                    .values_mut()
+                    .filter_map(|argument| argument.get_mut("description"))
+                {
+                    if let Some(text) = said.as_str() {
+                        *said = json!(
+                            text.replace(" With `group` or `layer`: those too.", "")
+                                .replace(" With none at all,", " With none,")
+                        );
+                    }
+                }
+                tool.description = tool
+                    .description
+                    .replace(" A group moves whole, as one thing.", "")
+                    .replace(" (A group that's left with nothing goes too; a layer stays.)", "");
+            }
+            _ => {}
+        }
+        tool.arguments = Value::Object(arguments);
+    }
+    tools.insert(
+        0,
+        Tool {
+            name: "list_designs",
+            title: "List designs",
+            description: "The designs there are: what each goes by (`design`, for the other tools), its name, its hoop, how many objects are in it, and which is in front on the screen.".into(),
+            arguments: json!({}),
+            needed: &[],
+            design: false,
+            looks: true,
+            removes: false,
+            run: Session::list_designs,
+        },
+    );
+    tools
+}
+
 impl Tool {
     /// Everything it's called with: its own arguments, and the design
     /// where it's about one.
-    fn arguments(&self) -> serde_json::Map<String, Value> {
+    fn arguments(&self, hosted: bool) -> serde_json::Map<String, Value> {
         let mut arguments = serde_json::Map::new();
         if self.design {
-            arguments.insert("design".into(), json!({"type": "string", "description": DESIGN}));
+            let design = if hosted { HOSTS_DESIGN } else { DESIGN };
+            arguments.insert("design".into(), json!({"type": "string", "description": design}));
         }
         arguments.extend(self.arguments.as_object().cloned().unwrap_or_default());
         arguments
@@ -564,8 +655,27 @@ impl Tool {
 }
 
 /// The tools as an agent is told of them, always in the one order.
-pub fn list() -> Vec<Value> {
-    tools()
+/// A tool, as a person is told of it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Offered {
+    pub name: &'static str,
+    pub title: &'static str,
+    pub description: String,
+}
+
+/// The tools an agent is offered, for a person to read: with designs
+/// kept as files, or with a host's.
+pub fn offered(hosted: bool) -> Vec<Offered> {
+    let said = |tool: Tool| Offered {
+        name: tool.name,
+        title: tool.title,
+        description: tool.description,
+    };
+    tools(hosted).into_iter().map(said).collect()
+}
+
+pub fn list(hosted: bool) -> Vec<Value> {
+    tools(hosted)
         .into_iter()
         .map(|tool| {
             json!({
@@ -574,7 +684,7 @@ pub fn list() -> Vec<Value> {
                 "description": tool.description,
                 "inputSchema": {
                     "type": "object",
-                    "properties": tool.arguments(),
+                    "properties": tool.arguments(hosted),
                     "required": tool.needed(),
                     "additionalProperties": false,
                 },
@@ -591,10 +701,11 @@ pub fn list() -> Vec<Value> {
 
 /// Runs a tool. None: there's no tool by that name.
 pub fn call(session: &mut Session, name: &str, args: &Args) -> Option<Said> {
-    let tool = tools().into_iter().find(|tool| tool.name == name)?;
+    let hosted = session.is_hosted();
+    let tool = tools(hosted).into_iter().find(|tool| tool.name == name)?;
     // An argument the tool doesn't have is a slip of the agent's: said,
     // so it isn't taken as done.
-    let known = tool.arguments();
+    let known = tool.arguments(hosted);
     if let Some(unknown) = args.keys().find(|key| !known.contains_key(*key)) {
         let has: Vec<&str> = known.keys().map(String::as_str).collect();
         let has = if has.is_empty() {

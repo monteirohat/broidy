@@ -130,12 +130,14 @@ const LETTERING: [&str; 9] = [
 
 /// Broidy's own fonts: each file, and whether it's drawn in single
 /// lines, to be sewn along them.
+#[cfg(feature = "own-fonts")]
 macro_rules! own_fonts {
     ($(($file:literal, $lines:literal)),* $(,)?) => {
         [$((include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../fonts/", $file)).as_slice(), $lines)),*]
     };
 }
 
+#[cfg(feature = "own-fonts")]
 const OWN_FONTS: [(&[u8], bool); 17] = own_fonts![
     ("bebas-neue.ttf", false),
     ("cookie.ttf", false),
@@ -171,12 +173,14 @@ struct Library {
 
 impl Library {
     fn new() -> Library {
+        #[allow(unused_mut)]
         let mut library = Library {
             fonts: Fonts::new(),
             own: Vec::new(),
             lines: Vec::new(),
             computers: false,
         };
+        #[cfg(feature = "own-fonts")]
         for (file, lines) in OWN_FONTS {
             let families = library.fonts.add(file.to_vec());
             if lines {
@@ -187,6 +191,21 @@ impl Library {
         library.own.sort();
         library.lines.sort();
         library
+    }
+
+    /// A host's fonts: all there are to set words in, and which of
+    /// them are drawn in single lines.
+    fn of(fonts: Fonts, lines: &[String]) -> Library {
+        let mut own = fonts.families();
+        own.sort();
+        let mut lines: Vec<String> = own.iter().filter(|family| lines.contains(family)).cloned().collect();
+        lines.sort();
+        Library {
+            fonts,
+            own,
+            lines,
+            computers: true,
+        }
     }
 
     /// Adds the computer's fonts, where they aren't there yet.
@@ -217,7 +236,11 @@ impl Library {
 
 /// When a file was last written, and how long it is: what a change made
 /// to it by another program is told by.
+/// (Of a host's design: no time, and the number the host gives it.)
 type Stamp = (Option<std::time::SystemTime>, u64);
+
+/// The stamp nothing has: what's kept under it is read again.
+const UNREAD: Stamp = (None, u64::MAX);
 
 fn stamp(file: &std::path::Path) -> std::io::Result<Stamp> {
     let about = std::fs::metadata(file)?;
@@ -244,20 +267,72 @@ impl Open {
         self.plan.get_or_insert_with(|| plan::plan(design))
     }
 
-    fn save(&mut self) -> Result<(), String> {
+    /// Has the design kept as it is now: written to its file or, of a
+    /// host's, handed to the host. (What a host makes of it is the
+    /// host's to say: it's read again before anything else is done.)
+    fn save(&mut self, host: Option<&dyn Host>) -> Result<(), String> {
+        if let Some(host) = host {
+            host.write(&self.file.to_string_lossy(), &self.design)?;
+            self.stamp = UNREAD;
+            return Ok(());
+        }
         write_whole(&self.file, io::design_to_svg(&self.design).as_bytes())?;
         self.stamp = stamp(&self.file).map_err(|e| format!("{} couldn't be read back: {e}", self.file.display()))?;
         Ok(())
     }
 }
 
+/// A design a host has.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Listed {
+    /// What it goes by, for as long as it's there.
+    pub id: String,
+    pub name: String,
+    /// It's the one on the screen, being worked on.
+    pub in_front: bool,
+    /// How many objects are in it.
+    pub objects: usize,
+    /// Its hoop, mm: across and down.
+    pub hoop: (f64, f64),
+}
+
+/// A program that keeps designs of its own (an app, with one of them on
+/// its screen), for the server to work on in place of files. An agent's
+/// calls then say which design by what it goes by there, or by its
+/// name; each change is handed to the host, to make of it one change
+/// of its own.
+pub trait Host: Send {
+    /// The designs there are.
+    fn designs(&self) -> Vec<Listed>;
+    /// A number that's another whenever the design has changed, by
+    /// anyone. None: there's no such design.
+    fn revision(&self, id: &str) -> Option<u64>;
+    /// The design as it is, and its revision.
+    fn read(&self, id: &str) -> Result<(Design, u64), String>;
+    /// Has the design be this from now on.
+    fn write(&self, id: &str, design: &Design) -> Result<(), String>;
+    /// Starts a design, with what's in this one: what it goes by.
+    fn create(&self, design: &Design) -> Result<String, String>;
+    /// Takes back the last change made to it, whoever made it.
+    fn undo(&self, id: &str) -> Result<(), String>;
+}
+
 /// What the server keeps between one call and the next. Nothing an
 /// agent has to know of: every call says which design it's about, by
-/// the design's file, and the file is the design.
+/// the design's file, and the file is the design. (Or, with a [`Host`],
+/// by what the design goes by there.)
 pub struct Session {
     /// The designs worked on lately, the latest last.
     open: Vec<Open>,
     library: Option<Library>,
+    /// Whose the designs are, where they aren't files.
+    host: Option<Box<dyn Host>>,
+}
+
+impl Default for Session {
+    fn default() -> Session {
+        Session::new()
+    }
 }
 
 // --- files ------------------------------------------------------------------
@@ -786,7 +861,23 @@ impl Session {
         Session {
             open: Vec::new(),
             library: None,
+            host: None,
         }
+    }
+
+    /// A server for a host's designs, with the host's fonts to set
+    /// words in: `lines` are the families of them drawn in single lines.
+    pub fn hosted(host: Box<dyn Host>, fonts: Fonts, lines: &[String]) -> Session {
+        Session {
+            open: Vec::new(),
+            library: Some(Library::of(fonts, lines)),
+            host: Some(host),
+        }
+    }
+
+    /// Whether the designs are a host's, and not files.
+    pub fn is_hosted(&self) -> bool {
+        self.host.is_some()
     }
 
     fn library(&mut self) -> &mut Library {
@@ -803,17 +894,74 @@ impl Session {
             plan: None,
             undo: Vec::new(),
         };
-        open.save()?;
+        open.save(None)?;
+        self.hold(open);
+        Ok(())
+    }
+
+    /// Has a design in hand: the latest worked on.
+    fn hold(&mut self, open: Open) -> &mut Open {
         self.open.push(open);
         if self.open.len() > KEPT {
             self.open.remove(0);
         }
-        Ok(())
+        self.open.last_mut().expect("just put there")
+    }
+
+    /// Which of the host's designs a call is about: what it goes by.
+    /// The call says that, or the design's name.
+    fn held(&self, args: &Args) -> Result<String, String> {
+        let host = self.host.as_deref().ok_or("There are no designs kept here.")?;
+        let said = args::need_string(args, "design")?.trim();
+        let designs = host.designs();
+        if let Some(design) = designs.iter().find(|design| design.id == said) {
+            return Ok(design.id.clone());
+        }
+        let named: Vec<&Listed> = designs.iter().filter(|design| design.name == said).collect();
+        match named.as_slice() {
+            [one] => Ok(one.id.clone()),
+            [] => Err(format!(
+                "There's no design \"{said}\". list_designs says which there are; new_design starts one."
+            )),
+            several => Err(format!(
+                "There are {} designs called \"{said}\". Say which by its id: list_designs gives them.",
+                several.len()
+            )),
+        }
+    }
+
+    /// The host's design a call is about, read again where it has
+    /// changed since.
+    fn at_hosts(&mut self, args: &Args) -> Result<&mut Open, String> {
+        let id = self.held(args)?;
+        let host = self.host.as_deref().ok_or("There are no designs kept here.")?;
+        let gone = format!("The design {id} isn't there any more. list_designs says which there are.");
+        let now: Stamp = (None, host.revision(&id).ok_or(gone)?);
+        let file = PathBuf::from(&id);
+        let kept = self.open.iter().position(|open| open.file == file);
+        let kept = kept.map(|at| self.open.remove(at)).filter(|open| open.stamp == now);
+        let open = match kept {
+            Some(open) => open,
+            None => {
+                let (design, revision) = host.read(&id)?;
+                Open {
+                    file,
+                    design,
+                    stamp: (None, revision),
+                    plan: None,
+                    undo: Vec::new(),
+                }
+            }
+        };
+        Ok(self.hold(open))
     }
 
     /// The design a call is about: the one kept in the file it names,
     /// read again where the file has changed since.
     fn at(&mut self, args: &Args) -> Result<&mut Open, String> {
+        if self.host.is_some() {
+            return self.at_hosts(args);
+        }
         let file = place(args::need_string(args, "design")?)?;
         let unread = |e: std::io::Error| {
             format!(
@@ -849,11 +997,7 @@ impl Session {
                 }
             }
         };
-        self.open.push(open);
-        if self.open.len() > KEPT {
-            self.open.remove(0);
-        }
-        Ok(self.open.last_mut().expect("just put there"))
+        Ok(self.hold(open))
     }
 
     /// The objects a call is about: those it names under `key`, those
@@ -909,13 +1053,15 @@ impl Session {
     /// Changes a design, and writes it to its file. What can't be done,
     /// or can't be written, leaves it as it was.
     fn change<T>(&mut self, args: &Args, edit: impl FnOnce(&mut Design) -> Result<T, String>) -> Result<T, String> {
-        let open = self.at(args)?;
+        self.at(args)?;
+        let host = self.host.as_deref();
+        let open = self.open.last_mut().expect("just put there");
         let before = open.design.clone();
         let done = edit(&mut open.design).and_then(|done| {
             // (A photo taken out, or sewn some other way: its picture goes.)
             open.design.drop_unused_images();
             if open.design != before {
-                open.save()?;
+                open.save(host)?;
             }
             Ok(done)
         });
@@ -1009,6 +1155,45 @@ impl Session {
         }
         self.keep(file, design)?;
         Ok(said(self.design(args)?))
+    }
+
+    /// The host's designs, for an agent to say which.
+    pub fn list_designs(&mut self, _: &Args) -> Said {
+        let host = self.host.as_deref().ok_or("There are no designs kept here.")?;
+        let designs: Vec<Value> = host
+            .designs()
+            .iter()
+            .map(|design| {
+                let mut row = json!({
+                    "design": design.id,
+                    "name": design.name,
+                    "objects": design.objects,
+                    "hoop": {"width": mm(design.hoop.0), "height": mm(design.hoop.1)},
+                });
+                if design.in_front {
+                    row["in_front"] = json!(true);
+                }
+                row
+            })
+            .collect();
+        Ok(said(json!({"designs": designs})))
+    }
+
+    /// Starts a design of the host's.
+    pub fn start_design(&mut self, args: &Args) -> Said {
+        let name = args::need_string(args, "name")?.trim();
+        if name.is_empty() {
+            return Err("`name` is what the design is called: it's empty.".into());
+        }
+        let mut design = Design::new(name);
+        if let Some(asked) = args.get("hoop") {
+            design.hoop = hoop(asked)?;
+        }
+        let host = self.host.as_deref().ok_or("There are no designs kept here.")?;
+        let id = host.create(&design)?;
+        let mut about = Args::new();
+        about.insert("design".into(), json!(id));
+        Ok(said(self.design(&about)?))
     }
 
     pub fn import_design(&mut self, args: &Args) -> Said {
@@ -1812,12 +1997,17 @@ impl Session {
     }
 
     pub fn undo(&mut self, args: &Args) -> Said {
+        // A host's design: the last change there, whoever made it.
+        if let Some(host) = self.host.as_deref() {
+            host.undo(&self.held(args)?)?;
+            return Ok(said(self.design(args)?));
+        }
         let open = self.at(args)?;
         let before = open.undo.pop().ok_or(
             "There's nothing to take back: only changes made here, since the server started and since the file was last changed by another program, can be.",
         )?;
         let now = std::mem::replace(&mut open.design, before);
-        if let Err(why) = open.save() {
+        if let Err(why) = open.save(None) {
             open.undo.push(std::mem::replace(&mut open.design, now));
             return Err(why);
         }

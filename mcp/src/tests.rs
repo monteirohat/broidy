@@ -2,6 +2,7 @@
 
 use crate::protocol::{LEGACY, MODERN, reply};
 use crate::session::Session;
+use broidy_engine::model::Design;
 use serde_json::{Value, json};
 use std::path::PathBuf;
 
@@ -1007,4 +1008,182 @@ fn a_group_or_a_layer_stands_for_its_objects() {
     );
     fails(&mut agent, "move_to_layer", json!({"layer": top}), "`ids` or `group`");
     fails(&mut agent, "group_objects", json!({"group": 999}), "no group 999");
+}
+
+/// A host with its designs in a list, as an app has them: each with a
+/// number that goes up when it changes, and what it was before.
+#[derive(Default)]
+struct Shelf {
+    designs: Vec<(String, Design, u64, Vec<Design>)>,
+    front: Option<String>,
+}
+
+#[derive(Clone, Default)]
+struct App(std::sync::Arc<std::sync::Mutex<Shelf>>);
+
+impl crate::Host for App {
+    fn designs(&self) -> Vec<crate::Listed> {
+        let shelf = self.0.lock().expect("the shelf");
+        let listed = |(id, design, _, _): &(String, Design, u64, Vec<Design>)| crate::Listed {
+            id: id.clone(),
+            name: design.name.clone(),
+            in_front: shelf.front.as_ref() == Some(id),
+            objects: design.objects.len(),
+            hoop: (design.hoop.width, design.hoop.height),
+        };
+        shelf.designs.iter().map(listed).collect()
+    }
+
+    fn revision(&self, id: &str) -> Option<u64> {
+        let shelf = self.0.lock().expect("the shelf");
+        shelf.designs.iter().find(|kept| kept.0 == id).map(|kept| kept.2)
+    }
+
+    fn read(&self, id: &str) -> Result<(Design, u64), String> {
+        let shelf = self.0.lock().expect("the shelf");
+        let kept = shelf.designs.iter().find(|kept| kept.0 == id).ok_or("gone")?;
+        Ok((kept.1.clone(), kept.2))
+    }
+
+    fn write(&self, id: &str, design: &Design) -> Result<(), String> {
+        let mut shelf = self.0.lock().expect("the shelf");
+        let kept = shelf.designs.iter_mut().find(|kept| kept.0 == id).ok_or("gone")?;
+        let before = std::mem::replace(&mut kept.1, design.clone());
+        // (As an app has no place for everything: it keeps no notes.)
+        kept.1.notes.clear();
+        kept.3.push(before);
+        kept.2 += 1;
+        Ok(())
+    }
+
+    fn create(&self, design: &Design) -> Result<String, String> {
+        let mut shelf = self.0.lock().expect("the shelf");
+        let id = format!("d{}", shelf.designs.len() + 1);
+        shelf.designs.push((id.clone(), design.clone(), 1, Vec::new()));
+        Ok(id)
+    }
+
+    fn undo(&self, id: &str) -> Result<(), String> {
+        let mut shelf = self.0.lock().expect("the shelf");
+        let kept = shelf.designs.iter_mut().find(|kept| kept.0 == id).ok_or("gone")?;
+        kept.1 = kept.3.pop().ok_or("There's nothing to take back.")?;
+        kept.2 += 1;
+        Ok(())
+    }
+}
+
+#[test]
+fn a_hosts_designs_are_worked_on_where_they_are() {
+    let app = App::default();
+    let mut agent = Agent::new("hosted");
+    agent.session = Session::hosted(Box::new(app.clone()), broidy_engine::text::Fonts::new(), &[]);
+
+    // What it's told of: designs that are the app's, and no files.
+    let hello = agent.ask("initialize", json!({"protocolVersion": LEGACY[0], "capabilities": {}}));
+    let told = hello["result"]["instructions"].as_str().expect("instructions");
+    assert!(told.contains("list_designs") && !told.contains("SVG file"), "{told}");
+    let listed = agent.ask("tools/list", json!({}));
+    let tools = listed["result"]["tools"].as_array().expect("tools").clone();
+    let names: Vec<&str> = tools.iter().filter_map(|tool| tool["name"].as_str()).collect();
+    assert_eq!(names[0], "list_designs");
+    for gone in ["export", "import_design", "add_photo", "add_layer", "group_objects"] {
+        assert!(!names.contains(&gone), "{gone} is offered");
+    }
+    for tool in &tools {
+        let has = tool["inputSchema"]["properties"].as_object().expect("properties");
+        let text = tool.to_string();
+        assert!(
+            !text.contains("path of its SVG") && !text.contains("`group` or `layer`"),
+            "{text}"
+        );
+        assert!(!has.contains_key("layer") && !has.contains_key("replace"), "{text}");
+    }
+    assert_eq!(crate::offered(true).len(), tools.len());
+    assert!(crate::offered(false).len() > tools.len());
+
+    // A design is started, and goes by what the app says.
+    assert_eq!(agent.said("list_designs", json!({}))["designs"], json!([]));
+    let started = agent.said(
+        "new_design",
+        json!({"name": "Rose", "hoop": {"width": 130, "height": 180}}),
+    );
+    assert_eq!(
+        (started["design"].clone(), started["name"].clone()),
+        (json!("d1"), json!("Rose"))
+    );
+    assert_eq!(started["hoop"], json!({"width": 130.0, "height": 180.0}));
+    app.0.lock().expect("the shelf").front = Some("d1".into());
+    let designs = agent.said("list_designs", json!({}));
+    assert_eq!(
+        designs["designs"],
+        json!([{"design": "d1", "name": "Rose", "objects": 0, "hoop": {"width": 130.0, "height": 180.0}, "in_front": true}])
+    );
+
+    // Drawn in by its name or by what it goes by: the app has each change.
+    let shape = json!({"kind": "circle", "radius": 10});
+    let fill = json!({"shape": shape, "stitch": {"kind": "fill"}, "thread": "#c8102e"});
+    let mut by_name = fill.clone();
+    by_name["design"] = json!("Rose");
+    let added = agent.said("add_shape", by_name);
+    let id = added["objects"][0]["id"].as_u64().expect("its id");
+    let mut by_id = fill.clone();
+    by_id["design"] = json!("d1");
+    agent.said("add_shape", by_id);
+    assert_eq!(app.0.lock().expect("the shelf").designs[0].1.objects.len(), 2);
+    assert_eq!(app.0.lock().expect("the shelf").designs[0].2, 3);
+
+    // What the app changes itself is what the agent is told next.
+    {
+        let mut shelf = app.0.lock().expect("the shelf");
+        shelf.designs[0].1.objects.remove(1);
+        shelf.designs[0].2 += 1;
+    }
+    let seen = agent.said("get_design", json!({"design": "d1"}));
+    assert_eq!(seen["objects"].as_array().map(Vec::len), Some(1));
+    assert!(seen["stitches"].as_u64().expect("stitches") > 100);
+    assert!(agent.call("preview", json!({"design": "d1", "pixels": 256})).is_ok());
+
+    // And what the app has no place for isn't said to be there.
+    let set = agent.said(
+        "set_design",
+        json!({"design": "d1", "hoop": {"width": 100, "height": 100}}),
+    );
+    assert_eq!(set["hoop"], json!({"width": 100.0, "height": 100.0}));
+    let moved = agent.said(
+        "transform_objects",
+        json!({"design": "Rose", "ids": [id], "move": [5, 0]}),
+    );
+    assert_eq!(moved["objects"][0]["bounds"][0], -5.0);
+
+    // The last change is taken back there, whoever made it.
+    let back = agent.said("undo", json!({"design": "d1"}));
+    assert_eq!(back["objects"][0]["bounds"][0], -10.0);
+
+    let fails = |agent: &mut Agent, tool: &str, arguments: Value, why: &str| {
+        let said = agent.call(tool, arguments).expect_err("refused");
+        assert!(said.contains(why), "{tool}: {said}");
+    };
+    fails(
+        &mut agent,
+        "get_design",
+        json!({"design": "Lily"}),
+        "no design \"Lily\"",
+    );
+    fails(&mut agent, "new_design", json!({"name": " "}), "it's empty");
+    fails(
+        &mut agent,
+        "set_design",
+        json!({"design": "d1", "notes": "x"}),
+        "no argument `notes`",
+    );
+    fails(
+        &mut agent,
+        "set_design",
+        json!({"design": "d1", "name": "Rosa"}),
+        "no argument `name`",
+    );
+    agent.said("new_design", json!({"name": "Rose"}));
+    fails(&mut agent, "get_design", json!({"design": "Rose"}), "2 designs called");
+    assert_eq!(agent.said("get_design", json!({"design": "d2"}))["name"], "Rose");
+    assert!(agent.ask("tools/call", json!({"name": "export", "arguments": {}}))["error"].is_object());
 }

@@ -73,6 +73,26 @@ outline; fill, contour, ripple, meander, cross, motif, sashiko, tartan and
 appliqué over what it encloses. Each tool says its arguments in full when
 an agent lists them.
 
+## In a program of its own
+
+The crate is a library too (`broidy_mcp`), for a program that has designs
+of its own and no files to keep them in. It gives the server a `Host`: the
+designs there are, one read, one written back, a new one, the last change
+taken back. `Session::hosted` makes the session, and `protocol::reply`
+answers one message with one, over whatever carries them.
+
+The tools are then the ones that need no file: `list_designs` says which
+designs there are, `new_design` starts one by its name, and every other
+tool takes a design's id (or its name) as `design`. A design is read from
+the program again after each change, so an answer says what the program
+really holds. Importing, exporting, photos, layers and groups aren't
+offered there.
+
+Words are set in the fonts the program gives `Session::hosted`. Broidy's
+own are built in for the server that stands alone, by the `own-fonts`
+feature: a program that brings its fonts can leave it out
+(`default-features = false`).
+
 ## The protocol
 
 The server speaks both forms of the protocol: the revisions that open with
