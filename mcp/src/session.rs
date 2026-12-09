@@ -1,0 +1,1519 @@
+//! The design an agent is working on, and what each tool does to it.
+
+use crate::args::{self, Args, mm};
+use crate::picture;
+use broidy_engine::checks::{self, Issue, Problem, Severity};
+use broidy_engine::formats::{self, Format};
+use broidy_engine::geom::{Path, Point, Rect, Transform};
+use broidy_engine::io::{self, SvgOptions};
+use broidy_engine::model::{
+    AlignBy, AlignTo, Color, Design, Distribute, Fabric, Hoop, Lettering, Object, ObjectId, Spool, Stitch,
+};
+use broidy_engine::plan::{self, StitchPlan};
+use broidy_engine::shapes;
+use broidy_engine::text::{self, Fonts};
+use broidy_engine::threads::Chart;
+use serde_json::{Map, Value, json};
+use std::path::PathBuf;
+
+/// What a tool answers with: the blocks of its result.
+pub type Said = Result<Vec<Value>, String>;
+
+/// How many changes to a design can be taken back.
+const UNDO: usize = 30;
+
+/// How many designs are kept read at once.
+const KEPT: usize = 8;
+
+/// How many objects a design's listing names before it says how many
+/// more there are.
+const LISTED: usize = 300;
+
+/// An outline longer than this, as text, is left out of what's said of
+/// an object unless it's asked for.
+const OUTLINE_SAID: usize = 4000;
+
+/// A satin's width where none is given, mm.
+const SATIN_WIDTH: f64 = 3.0;
+
+/// The settings each kind of stitch has, by the names they're given in.
+const SETTINGS: [(&str, &[&str]); 15] = [
+    ("run", &["length", "passes", "bean", "joined"]),
+    (
+        "satin",
+        &[
+            "column",
+            "width",
+            "spacing",
+            "style",
+            "underlay",
+            "underlay_inset",
+            "pull",
+            "split",
+            "short_stitches",
+            "lean",
+            "even",
+            "square",
+            "corners",
+            "colors",
+        ],
+    ),
+    (
+        "fill",
+        &[
+            "angle",
+            "spacing",
+            "length",
+            "underlay",
+            "underlay_inset",
+            "pull",
+            "stagger",
+            "fade",
+            "guide",
+            "pattern",
+            "turning",
+        ],
+    ),
+    ("contour", &["spacing", "length", "spiral"]),
+    ("blanket", &["spacing", "width", "flip"]),
+    ("cross", &["cell"]),
+    ("applique", &["width", "spacing", "underlay"]),
+    ("photo", &["image", "style", "contrast", "dark_cloth", "background"]),
+    ("meander", &["spacing", "length"]),
+    ("ripple", &["spacing", "length", "spiral"]),
+    ("tartan", &["sett", "angle", "spacing", "length"]),
+    (
+        "motif",
+        &[
+            "motif", "angle", "size", "spacing", "length", "figure", "tile", "layout",
+        ],
+    ),
+    ("border", &["length", "passes"]),
+    ("sashiko", &["pattern", "size", "length", "angle", "bean"]),
+    ("manual", &[]),
+];
+
+/// What of lettering can be set by name.
+const LETTERING: [&str; 9] = [
+    "text",
+    "font",
+    "size",
+    "letter_spacing",
+    "line_spacing",
+    "align",
+    "bold",
+    "italic",
+    "baseline",
+];
+
+/// Broidy's own fonts: each file, and whether it's drawn in single
+/// lines, to be sewn along them.
+macro_rules! own_fonts {
+    ($(($file:literal, $lines:literal)),* $(,)?) => {
+        [$((include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../fonts/", $file)).as_slice(), $lines)),*]
+    };
+}
+
+const OWN_FONTS: [(&[u8], bool); 17] = own_fonts![
+    ("bebas-neue.ttf", false),
+    ("cookie.ttf", false),
+    ("dancing-script.ttf", false),
+    ("fredoka.ttf", false),
+    ("graduate.ttf", false),
+    ("oswald.ttf", false),
+    ("righteous.ttf", false),
+    ("sacramento.ttf", false),
+    ("satisfy.ttf", false),
+    ("staatliches.ttf", false),
+    ("yellowtail.ttf", false),
+    ("ems-allure.ttf", true),
+    ("ems-readability.ttf", true),
+    ("ems-tech.ttf", true),
+    ("hershey-sans.ttf", true),
+    ("hershey-script.ttf", true),
+    ("relief-singleline.ttf", true),
+];
+
+/// The font words are set in where none is asked for.
+const USUAL_FONT: &str = "Oswald";
+
+/// The fonts there are to set words in.
+struct Library {
+    fonts: Fonts,
+    /// Broidy's own families, and those of them drawn in single lines.
+    own: Vec<String>,
+    lines: Vec<String>,
+    /// Whether the computer's fonts have been added.
+    computers: bool,
+}
+
+impl Library {
+    fn new() -> Library {
+        let mut library = Library {
+            fonts: Fonts::new(),
+            own: Vec::new(),
+            lines: Vec::new(),
+            computers: false,
+        };
+        for (file, lines) in OWN_FONTS {
+            let families = library.fonts.add(file.to_vec());
+            if lines {
+                library.lines.extend(families.iter().cloned());
+            }
+            library.own.extend(families);
+        }
+        library.own.sort();
+        library.lines.sort();
+        library
+    }
+
+    /// Adds the computer's fonts, where they aren't there yet.
+    fn with_computers(&mut self) -> &Fonts {
+        if !self.computers {
+            self.fonts.add_system();
+            self.computers = true;
+        }
+        &self.fonts
+    }
+
+    /// The family that goes by `name`, as the fonts have it: Broidy's
+    /// own first, then the computer's.
+    fn family(&mut self, name: &str) -> Result<String, String> {
+        let named = |fonts: &Fonts| {
+            fonts
+                .families()
+                .into_iter()
+                .find(|family| family.eq_ignore_ascii_case(name))
+        };
+        if let Some(family) = named(&self.fonts) {
+            return Ok(family);
+        }
+        named(self.with_computers())
+            .ok_or_else(|| format!("There's no font called \"{name}\". list_fonts says which there are."))
+    }
+}
+
+/// When a file was last written, and how long it is: what a change made
+/// to it by another program is told by.
+type Stamp = (Option<std::time::SystemTime>, u64);
+
+fn stamp(file: &std::path::Path) -> std::io::Result<Stamp> {
+    let about = std::fs::metadata(file)?;
+    Ok((about.modified().ok(), about.len()))
+}
+
+/// A design that's being worked on: what its file holds, read once and
+/// kept until the file changes under it.
+struct Open {
+    /// The SVG it's kept in.
+    file: PathBuf,
+    design: Design,
+    /// The file as it was when it was last read or written here.
+    stamp: Stamp,
+    /// Its stitches, once they've been asked for, until it changes.
+    plan: Option<StitchPlan>,
+    /// The design as it was before each of the last changes made here.
+    undo: Vec<Design>,
+}
+
+impl Open {
+    fn plan(&mut self) -> &StitchPlan {
+        let design = &self.design;
+        self.plan.get_or_insert_with(|| plan::plan(design))
+    }
+
+    fn save(&mut self) -> Result<(), String> {
+        write_whole(&self.file, io::design_to_svg(&self.design).as_bytes())?;
+        self.stamp = stamp(&self.file).map_err(|e| format!("{} couldn't be read back: {e}", self.file.display()))?;
+        Ok(())
+    }
+}
+
+/// What the server keeps between one call and the next. Nothing an
+/// agent has to know of: every call says which design it's about, by
+/// the design's file, and the file is the design.
+pub struct Session {
+    /// The designs worked on lately, the latest last.
+    open: Vec<Open>,
+    library: Option<Library>,
+}
+
+// --- files ------------------------------------------------------------------
+
+/// Where a path an agent gives is: `~` is the home folder, and a path
+/// that doesn't start at the root starts where the server was started.
+fn place(text: &str) -> Result<PathBuf, String> {
+    let text = text.trim();
+    if text.is_empty() {
+        return Err("`path` is empty.".into());
+    }
+    let path = match (text.strip_prefix("~/"), std::env::var_os("HOME")) {
+        (Some(rest), Some(home)) => PathBuf::from(home).join(rest),
+        _ => PathBuf::from(text),
+    };
+    if path.is_absolute() {
+        return Ok(path);
+    }
+    let here = std::env::current_dir().map_err(|e| format!("Give the whole path, from the root: {e}"))?;
+    Ok(here.join(path))
+}
+
+fn extension(path: &std::path::Path) -> String {
+    path.extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or_default()
+        .to_ascii_lowercase()
+}
+
+fn stem(path: &std::path::Path) -> String {
+    path.file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("design")
+        .to_string()
+}
+
+/// Writes a file whole or not at all: beside where it goes, then moved
+/// over what was there.
+fn write_whole(path: &std::path::Path, bytes: &[u8]) -> Result<(), String> {
+    let mut beside = path.as_os_str().to_owned();
+    beside.push(format!(".{}.part", std::process::id()));
+    let beside = PathBuf::from(beside);
+    let written = std::fs::write(&beside, bytes).and_then(|()| std::fs::rename(&beside, path));
+    written.map_err(|e| {
+        let _ = std::fs::remove_file(&beside);
+        format!("{} couldn't be written: {e}", path.display())
+    })
+}
+
+/// Refuses to write over a file that's there unless it was asked for.
+fn free(path: &std::path::Path, replace: bool) -> Result<(), String> {
+    if path.exists() && !replace {
+        return Err(format!(
+            "{} is there already. Say `replace: true` to write over it.",
+            path.display()
+        ));
+    }
+    Ok(())
+}
+
+// --- what's said back ---------------------------------------------------------
+
+fn said(value: Value) -> Vec<Value> {
+    vec![json!({"type": "text", "text": value.to_string()})]
+}
+
+fn bounds(r: Rect) -> Value {
+    if r.is_empty() {
+        return Value::Null;
+    }
+    json!([mm(r.min.x), mm(r.min.y), mm(r.max.x), mm(r.max.y)])
+}
+
+/// An object in a line: enough to tell it from the others and to know
+/// where it is.
+fn row(object: &Object, stitches: Option<usize>) -> Value {
+    let mut row = json!({
+        "id": object.id.0,
+        "kind": object.stitch.kind(),
+        "thread": object.thread.to_hex(),
+        "bounds": bounds(object.bounds()),
+    });
+    let mut put = |key: &str, value: Value| {
+        row[key] = value;
+    };
+    if !object.name.is_empty() {
+        put("name", json!(object.name));
+    }
+    if let Some(spool) = &object.spool {
+        put("spool", json!(spool.label()));
+    }
+    if let Some(lettering) = &object.lettering {
+        put(
+            "text",
+            json!({"text": lettering.text, "font": lettering.font, "size": mm(lettering.size)}),
+        );
+    }
+    for (key, set) in [("hidden", object.hidden), ("locked", object.locked)] {
+        if set {
+            put(key, json!(true));
+        }
+    }
+    if let Some(layer) = object.layer {
+        put("layer", json!(layer.0));
+    }
+    if let Some(group) = object.group {
+        put("group", json!(group.0));
+    }
+    if let Some(stitches) = stitches {
+        put("stitches", json!(stitches));
+    }
+    row
+}
+
+fn severity(severity: Severity) -> &'static str {
+    match severity {
+        Severity::Error => "error",
+        Severity::Warning => "warning",
+        Severity::Note => "note",
+    }
+}
+
+/// What's wrong, by a name to tell it by and in a sentence.
+fn problem(problem: &Problem) -> (&'static str, String) {
+    let n = |v: f64| mm(v).to_string();
+    match problem {
+        Problem::TooBigForHoop {
+            width,
+            height,
+            hoop_width,
+            hoop_height,
+        } => (
+            "too_big_for_hoop",
+            format!(
+                "The design is {} × {} mm: bigger than its {} × {} mm hoop.",
+                n(*width),
+                n(*height),
+                n(*hoop_width),
+                n(*hoop_height)
+            ),
+        ),
+        Problem::OutsideHoop => (
+            "outside_hoop",
+            "The design would fit the hoop, but reaches past its edge where it is.".into(),
+        ),
+        Problem::LongStitch { length } => (
+            "long_stitch",
+            format!("A stitch {} mm long: longer than machines sew.", n(*length)),
+        ),
+        Problem::ShortRun { stitches, length } => (
+            "short_run",
+            format!(
+                "A length of only {stitches} stitches ({} mm): too short to hold, it may pull out.",
+                n(*length)
+            ),
+        ),
+        Problem::Dense { thread_per_mm2 } => (
+            "dense",
+            format!(
+                "Too much thread in one place ({} mm of it to the mm²): the cloth puckers and needles break.",
+                n(*thread_per_mm2)
+            ),
+        ),
+        Problem::NarrowSatin { width } => (
+            "narrow_satin",
+            format!(
+                "A satin {} mm wide: too narrow to sew cleanly. A running stitch does better.",
+                n(*width)
+            ),
+        ),
+        Problem::WideSatin { width } => (
+            "wide_satin",
+            format!(
+                "A satin {} mm wide whose stitches aren't split: they'd snag.",
+                n(*width)
+            ),
+        ),
+        Problem::TinyFill { size } => (
+            "tiny_fill",
+            format!("A fill {} mm across: too small to hold a row of stitches.", n(*size)),
+        ),
+        Problem::TooManyThreads { threads } => (
+            "too_many_threads",
+            format!("{threads} threads: more than a machine file can name."),
+        ),
+        Problem::OffCenter { by } => (
+            "off_center",
+            format!("The design sits {} mm from the middle of the hoop.", n(*by)),
+        ),
+        Problem::SmallLettering { height } => (
+            "small_lettering",
+            format!(
+                "Lettering whose capitals are {} mm tall: too small to read once it's sewn.",
+                n(*height)
+            ),
+        ),
+        Problem::NarrowFill { width } => (
+            "narrow_fill",
+            format!(
+                "A fill of a shape {} mm wide at its widest: satin along it would sew cleaner.",
+                n(*width)
+            ),
+        ),
+        Problem::Gap { width } => (
+            "gap",
+            format!(
+                "A sliver of cloth {} mm wide shows between this fill and one sewn before it.",
+                n(*width)
+            ),
+        ),
+        Problem::TravelShows { length } => (
+            "travel_shows",
+            format!(
+                "{} mm of its thread is sewn across the open, where nothing sewn after covers it.",
+                n(*length)
+            ),
+        ),
+        Problem::Knot { stitches } => (
+            "knot",
+            format!(
+                "{stitches} needle holes in a row in all but the same place: the cloth is cut there and the thread knots."
+            ),
+        ),
+        Problem::SmallMotif { size } => (
+            "small_motif",
+            format!(
+                "A motif {} mm across: too small for its figure to be made out.",
+                n(*size)
+            ),
+        ),
+        Problem::Planner(said) => ("planner", said.clone()),
+    }
+}
+
+fn issue(issue: &Issue) -> Value {
+    let (name, sentence) = problem(&issue.problem);
+    let mut said = json!({"severity": severity(issue.severity), "problem": name, "message": sentence});
+    if let Some(object) = issue.object {
+        said["object"] = json!(object.0);
+    }
+    if let Some(at) = issue.at {
+        said["at"] = json!([mm(at.x), mm(at.y)]);
+    }
+    said
+}
+
+// --- reading what's asked for ---------------------------------------------------
+
+fn positive(args: &Args, key: &str) -> Result<f64, String> {
+    let value = args::need_number(args, key)?;
+    if value > 0.0 {
+        Ok(value)
+    } else {
+        Err(format!("`{key}` is more than nothing"))
+    }
+}
+
+fn count(args: &Args, key: &str) -> Result<usize, String> {
+    let value = args.get(key).and_then(Value::as_u64).filter(|n| (3..=200).contains(n));
+    value
+        .map(|n| n as usize)
+        .ok_or_else(|| format!("`{key}` is needed: a whole number from 3 to 200"))
+}
+
+fn hoop(value: &Value) -> Result<Hoop, String> {
+    let wrong = "`hoop` is its width and height in mm, each from 10 to 2000: {\"width\": 100, \"height\": 100}";
+    let side = |key: &str| {
+        value
+            .get(key)
+            .and_then(Value::as_f64)
+            .filter(|mm| (10.0..=2000.0).contains(mm))
+    };
+    match (side("width"), side("height")) {
+        (Some(width), Some(height)) => Ok(Hoop::new(width, height)),
+        _ => Err(wrong.into()),
+    }
+}
+
+const FABRICS: &str = "woven, light_woven, knit, stretch_knit, cap, soft_cap, pile, leather";
+
+/// A cloth, by the name it's kept under.
+fn fabric(name: &str) -> Result<Fabric, String> {
+    serde_json::from_value(json!(name)).map_err(|_| format!("`{name}` isn't a cloth. There are: {FABRICS}."))
+}
+
+fn chart_key(chart: Chart) -> &'static str {
+    match chart {
+        Chart::Brother => "brother",
+        Chart::Janome => "janome",
+        Chart::Isacord => "isacord",
+        Chart::Sulky => "sulky",
+        Chart::RobisonAnton => "robison_anton",
+        Chart::Madeira => "madeira",
+    }
+}
+
+fn chart(key: &str) -> Result<Chart, String> {
+    let found = Chart::ALL
+        .into_iter()
+        .find(|chart| chart_key(*chart).eq_ignore_ascii_case(key.trim()));
+    found.ok_or_else(|| {
+        let keys: Vec<&str> = Chart::ALL.into_iter().map(chart_key).collect();
+        format!("`{key}` isn't a thread chart. There are: {}.", keys.join(", "))
+    })
+}
+
+fn color(text: &str) -> Result<Color, String> {
+    Color::from_hex(text).ok_or_else(|| format!("`{text}` isn't a color: write it as \"#rrggbb\""))
+}
+
+/// A thread as it's asked for: a color (`"#c8102e"`), or a spool of a
+/// maker's chart, by its number (`{"chart": "madeira", "number": "1838"}`)
+/// or as the nearest to a color (`{"chart": "madeira", "near": "#c8102e"}`).
+fn thread(value: &Value) -> Result<(Color, Option<Spool>), String> {
+    let wrong = "`thread` is a color (\"#rrggbb\"), or a spool of a chart: {\"chart\": \"madeira\", \"number\": \"1838\"} or {\"chart\": \"madeira\", \"near\": \"#rrggbb\"}";
+    match value {
+        Value::String(text) => Ok((color(text)?, None)),
+        Value::Object(spool) => {
+            let chart = chart(spool.get("chart").and_then(Value::as_str).ok_or(wrong)?)?;
+            if let Some(near) = spool.get("near").and_then(Value::as_str) {
+                let (thread, _) = chart.nearest(color(near)?);
+                return Ok((thread.color, Some(thread.spool())));
+            }
+            let number = match spool.get("number") {
+                Some(Value::String(number)) => number.trim().to_string(),
+                Some(Value::Number(number)) => number.to_string(),
+                _ => return Err(wrong.into()),
+            };
+            let plain = |number: &str| number.trim_start_matches('0').to_string();
+            let threads = chart.threads();
+            let found = threads
+                .iter()
+                .find(|t| t.number.is_some_and(|n| n == number || plain(n) == plain(&number)));
+            let found = found.ok_or_else(|| format!("{} has no thread numbered {number}.", chart.name()))?;
+            Ok((found.color, Some(found.spool())))
+        }
+        _ => Err(wrong.into()),
+    }
+}
+
+/// A kind of stitch and its settings, from what's asked: laid over
+/// `now` where it's the same kind (what isn't named stays as it is, and
+/// what's named `null` goes back to the cloth's), and a stitch of its
+/// own where it's another.
+fn stitch(now: Option<&Stitch>, asked: &Value) -> Result<Stitch, String> {
+    let wrong = "`stitch` is a kind and its settings: {\"kind\": \"fill\", \"angle\": 45}";
+    let asked = asked.as_object().ok_or(wrong)?;
+    let kind = match (asked.get("kind"), now) {
+        (Some(Value::String(kind)), _) => kind.as_str(),
+        (None, Some(now)) => now.kind(),
+        _ => return Err(wrong.into()),
+    };
+    let Some((_, settings)) = SETTINGS.iter().find(|(name, _)| *name == kind) else {
+        let kinds: Vec<&str> = SETTINGS
+            .iter()
+            .map(|(name, _)| *name)
+            .filter(|name| *name != "photo")
+            .collect();
+        return Err(format!(
+            "`{kind}` isn't a kind of stitch. There are: {}.",
+            kinds.join(", ")
+        ));
+    };
+    let same = now.is_some_and(|now| now.kind() == kind);
+    if kind == "photo" && !same {
+        return Err("A photo isn't made here yet: only a photo there already can be changed.".into());
+    }
+    if let Some(unknown) = asked
+        .keys()
+        .find(|key| *key != "kind" && !settings.contains(&key.as_str()))
+    {
+        let has = if settings.is_empty() {
+            "none".to_string()
+        } else {
+            settings.join(", ")
+        };
+        return Err(format!(
+            "A {kind} stitch has no setting `{unknown}`. Its settings: {has}."
+        ));
+    }
+    let mut whole = match now.filter(|_| same).map(serde_json::to_value) {
+        Some(Ok(Value::Object(whole))) => whole,
+        _ => Map::new(),
+    };
+    whole.insert("kind".into(), json!(kind));
+    for (key, value) in asked {
+        if value.is_null() {
+            whole.remove(key);
+        } else {
+            whole.insert(key.clone(), value.clone());
+        }
+    }
+    if kind == "satin" && !whole.contains_key("width") {
+        whole.insert("width".into(), json!(SATIN_WIDTH));
+    }
+    serde_json::from_value(Value::Object(whole)).map_err(|e| format!("`stitch`: {e}"))
+}
+
+/// The outline a shape is asked for as.
+fn outline(shape: &Value) -> Result<Path, String> {
+    let wrong =
+        "`shape` is a kind and its measures: {\"kind\": \"rect\", \"center\": [0, 0], \"width\": 40, \"height\": 20}";
+    let shape = shape.as_object().ok_or(wrong)?;
+    let center = args::point(shape, "center")?.unwrap_or(Point::ZERO);
+    let path = match args::need_string(shape, "kind")? {
+        "path" => Path::from_svg(args::need_string(shape, "d")?).map_err(|e| format!("`d`: {e}"))?,
+        "rect" => Path::rect(Rect::centered(
+            center,
+            positive(shape, "width")?,
+            positive(shape, "height")?,
+        )),
+        "ellipse" => Path::ellipse(
+            center,
+            positive(shape, "width")? / 2.0,
+            positive(shape, "height")? / 2.0,
+        ),
+        "circle" => Path::circle(center, positive(shape, "radius")?),
+        "polygon" => {
+            let wrong = "`points` is the corners, two or more: [[0, 0], [10, 0], [5, 8]]";
+            let points = shape
+                .get("points")
+                .and_then(Value::as_array)
+                .filter(|p| p.len() >= 2)
+                .ok_or(wrong)?;
+            let points: Vec<Point> = points
+                .iter()
+                .map(|p| args::point_of(p, "points"))
+                .collect::<Result<_, _>>()?;
+            let open = shape.get("closed").and_then(Value::as_bool) == Some(false);
+            Path::polyline(&points, !open)
+        }
+        "regular_polygon" => Path::regular_polygon(center, positive(shape, "radius")?, count(shape, "sides")?),
+        "star" => Path::star(
+            center,
+            positive(shape, "outer")?,
+            positive(shape, "inner")?,
+            count(shape, "points")?,
+        ),
+        "line" => {
+            let end = |key: &str| args::point(shape, key)?.ok_or_else(|| format!("`{key}` is needed: [x, y]"));
+            Path::line(end("from")?, end("to")?)
+        }
+        "ready" => {
+            let id = args::need_string(shape, "id")?;
+            let ready = shapes::find(id)
+                .ok_or_else(|| format!("There's no ready shape called `{id}`. list_shapes says which there are."))?;
+            ready.path(positive(shape, "size")?, center)
+        }
+        other => {
+            return Err(format!(
+                "`{other}` isn't a kind of shape. There are: path, rect, ellipse, circle, polygon, regular_polygon, star, line, ready."
+            ));
+        }
+    };
+    if path.is_empty() {
+        return Err("That shape has nothing in it.".into());
+    }
+    Ok(path)
+}
+
+/// Lays `asked` over `kept`, a level at a time: what isn't named stays.
+fn merge(kept: &mut Value, asked: &Value) {
+    match (kept, asked) {
+        (Value::Object(kept), Value::Object(asked)) => {
+            for (key, value) in asked {
+                merge(kept.entry(key.clone()).or_insert(Value::Null), value);
+            }
+        }
+        (kept, asked) => *kept = asked.clone(),
+    }
+}
+
+// --- the tools ----------------------------------------------------------------
+
+impl Session {
+    pub fn new() -> Session {
+        Session {
+            open: Vec::new(),
+            library: None,
+        }
+    }
+
+    fn library(&mut self) -> &mut Library {
+        self.library.get_or_insert_with(Library::new)
+    }
+
+    /// Starts on a design just written to its file.
+    fn keep(&mut self, file: PathBuf, design: Design) -> Result<(), String> {
+        self.open.retain(|open| open.file != file);
+        let mut open = Open {
+            file,
+            design,
+            stamp: (None, 0),
+            plan: None,
+            undo: Vec::new(),
+        };
+        open.save()?;
+        self.open.push(open);
+        if self.open.len() > KEPT {
+            self.open.remove(0);
+        }
+        Ok(())
+    }
+
+    /// The design a call is about: the one kept in the file it names,
+    /// read again where the file has changed since.
+    fn at(&mut self, args: &Args) -> Result<&mut Open, String> {
+        let file = place(args::need_string(args, "design")?)?;
+        let unread = |e: std::io::Error| {
+            format!(
+                "{} couldn't be read: {e}. new_design starts a design; import_design makes one of a drawing or of a machine's file.",
+                file.display()
+            )
+        };
+        let now = stamp(&file).map_err(unread)?;
+        let kept = self.open.iter().position(|open| open.file == file);
+        let kept = kept.map(|at| self.open.remove(at)).filter(|open| open.stamp == now);
+        let open = match kept {
+            Some(open) => open,
+            None => {
+                let bytes = std::fs::read(&file).map_err(unread)?;
+                let read = (extension(&file) == "svg").then(|| io::import_svg(&bytes, &SvgOptions::default()));
+                let design = match read {
+                    Some(Ok(drawing)) => drawing.design,
+                    Some(Err(io::SvgError::TooNew(version))) => return Err(io::SvgError::TooNew(version).to_string()),
+                    _ => None,
+                };
+                let design = design.ok_or_else(|| {
+                    format!(
+                        "{} isn't a Broidy design. import_design makes a design of a drawing or of a machine's file.",
+                        file.display()
+                    )
+                })?;
+                Open {
+                    file,
+                    design,
+                    stamp: now,
+                    plan: None,
+                    undo: Vec::new(),
+                }
+            }
+        };
+        self.open.push(open);
+        if self.open.len() > KEPT {
+            self.open.remove(0);
+        }
+        Ok(self.open.last_mut().expect("just put there"))
+    }
+
+    /// Changes a design, and writes it to its file. What can't be done,
+    /// or can't be written, leaves it as it was.
+    fn change<T>(&mut self, args: &Args, edit: impl FnOnce(&mut Design) -> Result<T, String>) -> Result<T, String> {
+        let open = self.at(args)?;
+        let before = open.design.clone();
+        let done = edit(&mut open.design).and_then(|done| {
+            if open.design != before {
+                open.save()?;
+            }
+            Ok(done)
+        });
+        match done {
+            Ok(done) => {
+                if open.design != before {
+                    open.plan = None;
+                    open.undo.push(before);
+                    if open.undo.len() > UNDO {
+                        open.undo.remove(0);
+                    }
+                }
+                Ok(done)
+            }
+            Err(why) => {
+                open.design = before;
+                Err(why)
+            }
+        }
+    }
+
+    /// A design in brief: what it is, and each object in a line.
+    fn design(&mut self, args: &Args) -> Result<Value, String> {
+        let open = self.at(args)?;
+        let stitches = open.plan().object_stitches();
+        let total = open.plan().stitch_count();
+        let design = &open.design;
+        let listed: Vec<Value> = design
+            .objects
+            .iter()
+            .take(LISTED)
+            .map(|object| row(object, Some(stitches.get(&object.id).copied().unwrap_or(0))))
+            .collect();
+        let mut said = json!({
+            "design": open.file.display().to_string(),
+            "name": design.name,
+            "hoop": {"width": mm(design.hoop.width), "height": mm(design.hoop.height)},
+            "fabric": design.fabric,
+            "stitches": total,
+            "threads": design.threads().iter().map(|thread| thread.to_hex()).collect::<Vec<_>>(),
+            "objects": listed,
+        });
+        if design.objects.len() > LISTED {
+            said["more_objects"] = json!(design.objects.len() - LISTED);
+        }
+        for (key, text) in [("author", &design.author), ("notes", &design.notes)] {
+            if !text.is_empty() {
+                said[key] = json!(text);
+            }
+        }
+        if !design.layers.is_empty() {
+            said["layers"] = json!(design.layers);
+        }
+        if !design.groups.is_empty() {
+            said["groups"] = json!(design.groups);
+        }
+        Ok(said)
+    }
+
+    /// The objects that go by `ids`, each in a line.
+    fn rows(&mut self, args: &Args, ids: &[ObjectId]) -> Result<Value, String> {
+        let design = &self.at(args)?.design;
+        let rows: Vec<Value> = ids
+            .iter()
+            .filter_map(|id| design.object(*id))
+            .map(|object| row(object, None))
+            .collect();
+        Ok(json!({"objects": rows}))
+    }
+
+    /// Where a new design is to be kept: an SVG, and not over a file
+    /// that's there unless that's asked for.
+    fn new_file(args: &Args) -> Result<PathBuf, String> {
+        let file = place(args::need_string(args, "design")?)?;
+        if extension(&file) != "svg" {
+            return Err("A design is kept as an SVG: give a path that ends in .svg".into());
+        }
+        free(&file, args::flag(args, "replace")?)?;
+        Ok(file)
+    }
+
+    pub fn new_design(&mut self, args: &Args) -> Said {
+        let file = Session::new_file(args)?;
+        let mut design = Design::new(args::string(args, "name")?.map_or_else(|| stem(&file), str::to_string));
+        if let Some(asked) = args.get("hoop") {
+            design.hoop = hoop(asked)?;
+        }
+        if let Some(asked) = args::string(args, "fabric")? {
+            design.fabric = fabric(asked)?;
+        }
+        self.keep(file, design)?;
+        Ok(said(self.design(args)?))
+    }
+
+    pub fn import_design(&mut self, args: &Args) -> Said {
+        let from = place(args::need_string(args, "from")?)?;
+        let file = Session::new_file(args)?;
+        if file == from {
+            return Err("`design` is where the new design is kept: another file than the one it's made from.".into());
+        }
+        let bytes = std::fs::read(&from).map_err(|e| format!("{} couldn't be read: {e}", from.display()))?;
+        let (design, notes) = if extension(&from) == "svg" {
+            // A drawing's words are set in the fonts there are here.
+            let options = SvgOptions {
+                fonts: self.library().with_computers().clone(),
+                ..SvgOptions::default()
+            };
+            io::design_from_svg(&bytes, &stem(&file), &options).map_err(|e| format!("{}: {e}", from.display()))?
+        } else {
+            let mut design = io::open_machine_file(&bytes, &extension(&from)).map_err(|e| {
+                format!(
+                    "{} couldn't be read: {e}. A design is made of an SVG drawing, or of a machine's file: dst, exp, pes, pec, jef, vp3, pen.",
+                    from.display()
+                )
+            })?;
+            design.name = stem(&file);
+            (design, Vec::new())
+        };
+        self.keep(file, design)?;
+        let mut design = self.design(args)?;
+        if !notes.is_empty() {
+            design["left_out"] = json!(notes);
+        }
+        Ok(said(design))
+    }
+
+    pub fn get_design(&mut self, args: &Args) -> Said {
+        Ok(said(self.design(args)?))
+    }
+
+    pub fn set_design(&mut self, args: &Args) -> Said {
+        self.change(args, |design| {
+            for (key, text) in [("name", &mut design.name), ("author", &mut design.author), ("notes", &mut design.notes)] {
+                if let Some(asked) = args::string(args, key)? {
+                    *text = asked.to_string();
+                }
+            }
+            if let Some(asked) = args.get("hoop") {
+                design.hoop = hoop(asked)?;
+            }
+            if let Some(asked) = args::string(args, "fabric")? {
+                design.fabric = fabric(asked)?;
+            }
+            match args.get("cloth_color") {
+                None => {}
+                Some(Value::Null) => design.view.cloth = None,
+                Some(Value::String(asked)) => design.view.cloth = Some(color(asked)?),
+                Some(_) => return Err("`cloth_color` is a color: \"#rrggbb\"".into()),
+            }
+            if let Some(asked) = args.get("settings") {
+                let mut kept = serde_json::to_value(design.settings).map_err(|e| e.to_string())?;
+                let known = |kept: &Value, asked: &Value| -> Option<String> {
+                    let (kept, asked) = (kept.as_object()?, asked.as_object()?);
+                    asked.keys().find(|key| !kept.contains_key(*key)).cloned()
+                };
+                let unknown = known(&kept, asked).or_else(|| known(&kept["lock"], asked.get("lock")?));
+                if let Some(unknown) = unknown {
+                    return Err(format!(
+                        "There's no setting `{unknown}`. A design's settings: min_stitch, lock (style, length, stitches), remove_overlaps, overlap, connect, blend, narrow_satin."
+                    ));
+                }
+                if !asked.is_object() {
+                    return Err("`settings` is the settings to change: {\"min_stitch\": 0.3}".into());
+                }
+                merge(&mut kept, asked);
+                design.settings = serde_json::from_value(kept).map_err(|e| format!("`settings`: {e}"))?;
+            }
+            Ok(())
+        })?;
+        Ok(said(self.design(args)?))
+    }
+
+    pub fn add_shape(&mut self, args: &Args) -> Said {
+        let path = outline(args.get("shape").ok_or("`shape` is needed: what to draw")?)?;
+        let stitch = stitch(None, args.get("stitch").ok_or("`stitch` is needed: how it's sewn")?)?;
+        let (color, spool) = thread(args.get("thread").ok_or("`thread` is needed: its color")?)?;
+        let mut object = Object::new(path, stitch, color);
+        object.spool = spool;
+        if let Some(name) = args::string(args, "name")? {
+            object.name = name.to_string();
+        }
+        let id = self.change(args, |design| Ok(design.add(object)))?;
+        Ok(said(self.rows(args, &[id])?))
+    }
+
+    pub fn add_text(&mut self, args: &Args) -> Said {
+        let words = args::need_string(args, "text")?;
+        if words.trim().is_empty() {
+            return Err("`text` has no words in it.".into());
+        }
+        let size = positive(args, "size")?;
+        let (color, spool) = thread(args.get("thread").ok_or("`thread` is needed: its color")?)?;
+        let family = self
+            .library()
+            .family(args::string(args, "font")?.unwrap_or(USUAL_FONT))?;
+        let fonts = self.library().fonts.clone();
+        let mut lettering = serde_json::to_value(Lettering::new(words, family, size)).map_err(|e| e.to_string())?;
+        for key in LETTERING {
+            if let (Some(asked), false) = (args.get(key), matches!(key, "text" | "font" | "size")) {
+                lettering[key] = asked.clone();
+            }
+        }
+        let mut lettering: Lettering =
+            serde_json::from_value(lettering).map_err(|e| format!("The text's settings: {e}"))?;
+        let at = args::point(args, "at")?.unwrap_or(Point::ZERO);
+        let turned = args::number(args, "angle")?.unwrap_or(0.0).to_radians();
+        lettering.placement = Transform::rotate(turned).then(Transform::translate(at));
+        let mut object = text::object(lettering, &fonts, color).map_err(|e| e.to_string())?;
+        object.spool = spool;
+        if let Some(asked) = args.get("stitch") {
+            object.stitch = stitch(Some(&object.stitch), asked)?;
+        }
+        if let Some(name) = args::string(args, "name")? {
+            object.name = name.to_string();
+        }
+        let id = self.change(args, |design| Ok(design.add(object)))?;
+        Ok(said(self.rows(args, &[id])?))
+    }
+
+    pub fn list_fonts(&mut self, args: &Args) -> Said {
+        let computers = args::flag(args, "computer")?;
+        let library = self.library();
+        let mut fonts = json!({
+            "broidy": library.own,
+            "single_line": library.lines,
+            "note": "Single-line fonts are drawn in strokes and sewn along them: for small lettering. The others are sewn as fills or satin.",
+        });
+        if computers {
+            let own = library.own.clone();
+            let all = library.with_computers().families();
+            fonts["computer"] = json!(
+                all.into_iter()
+                    .filter(|family| !own.contains(family))
+                    .collect::<Vec<_>>()
+            );
+        }
+        Ok(said(fonts))
+    }
+
+    pub fn get_object(&mut self, args: &Args) -> Said {
+        let id = args::id(args, "id")?;
+        let whole = args::flag(args, "outline")?;
+        let open = self.at(args)?;
+        let stitches = open.plan().object_stitches().get(&id).copied().unwrap_or(0);
+        let object = open
+            .design
+            .object(id)
+            .ok_or_else(|| format!("There's no object {}.", id.0))?;
+        let mut kept = serde_json::to_value(object).map_err(|e| e.to_string())?;
+        let length = kept["path"].as_str().map_or(0, str::len);
+        if length > OUTLINE_SAID && !whole {
+            kept["path"] = json!(format!(
+                "(left out: {length} characters. Ask with `outline: true` to have it.)"
+            ));
+        }
+        // Stitches set by hand are many: how many is enough to know.
+        if let Some(runs) = kept
+            .get("stitches")
+            .and_then(|s| s.get("runs"))
+            .and_then(Value::as_array)
+        {
+            kept["stitches"] = json!(format!("(set by hand: {} runs)", runs.len()));
+        }
+        kept["bounds"] = bounds(object.bounds());
+        kept["closed"] = json!(object.path.is_closed());
+        kept["stitch_count"] = json!(stitches);
+        Ok(said(kept))
+    }
+
+    pub fn update_object(&mut self, args: &Args) -> Said {
+        let id = args::id(args, "id")?;
+        // Its words may be set in another font: the fonts are found first.
+        let mut family = None;
+        if let Some(asked) = args.get("text").and_then(|text| text.get("font")) {
+            let asked = asked.as_str().ok_or("A text's `font` is its family's name")?;
+            family = Some(self.library().family(asked)?);
+        }
+        let fonts = args.get("text").map(|_| self.library().fonts.clone());
+        self.change(args, |design| {
+            let object = design
+                .object_mut(id)
+                .ok_or_else(|| format!("There's no object {}.", id.0))?;
+            if let Some(name) = args::string(args, "name")? {
+                object.name = name.to_string();
+            }
+            if let Some(asked) = args.get("thread") {
+                (object.thread, object.spool) = thread(asked)?;
+            }
+            if let Some(asked) = args.get("stitch") {
+                object.stitch = stitch(Some(&object.stitch), asked)?;
+            }
+            if let Some(d) = args::string(args, "path")? {
+                if object.lettering.is_some() {
+                    return Err("It's lettering: its outline comes from its words. Change those with `text`.".into());
+                }
+                let path = Path::from_svg(d).map_err(|e| format!("`path`: {e}"))?;
+                if path.is_empty() {
+                    return Err("`path` has nothing in it.".into());
+                }
+                object.path = path;
+            }
+            for (key, set) in [
+                ("hidden", &mut object.hidden),
+                ("locked", &mut object.locked),
+                ("trim_before", &mut object.trim_before),
+                ("trim_after", &mut object.trim_after),
+                ("stop_after", &mut object.stop_after),
+                ("keep", &mut object.keep),
+            ] {
+                if args.contains_key(key) {
+                    *set = args::flag(args, key)?;
+                }
+            }
+            if let (Some(asked), Some(fonts)) = (args.get("text"), &fonts) {
+                let wrong = "`text` is what of the lettering to change: {\"text\": \"New words\", \"size\": 12}";
+                let asked = asked.as_object().ok_or(wrong)?;
+                let Some(lettering) = &object.lettering else {
+                    return Err("It isn't lettering: it has no words to change.".into());
+                };
+                if let Some(unknown) = asked.keys().find(|key| !LETTERING.contains(&key.as_str())) {
+                    return Err(format!(
+                        "Lettering has no setting `{unknown}`. Its settings: {}.",
+                        LETTERING.join(", ")
+                    ));
+                }
+                let mut kept = serde_json::to_value(lettering).map_err(|e| e.to_string())?;
+                for (key, value) in asked {
+                    kept[key.as_str()] = value.clone();
+                }
+                if let Some(family) = &family {
+                    kept["font"] = json!(family);
+                }
+                let lettering: Lettering = serde_json::from_value(kept).map_err(|e| format!("`text`: {e}"))?;
+                if lettering.text.trim().is_empty() || lettering.size <= 0.0 {
+                    return Err("Lettering has words, and a size that's more than nothing.".into());
+                }
+                object.lettering = Some(lettering);
+                text::reset(object, fonts).map_err(|e| e.to_string())?;
+            }
+            Ok(())
+        })?;
+        Ok(said(self.rows(args, &[id])?))
+    }
+
+    pub fn transform_objects(&mut self, args: &Args) -> Said {
+        let ids = args::ids(args, "ids")?;
+        if ids.is_empty() {
+            return Err("`ids` is needed: the objects to move, turn or resize".into());
+        }
+        let by = args::point(args, "move")?.unwrap_or(Point::ZERO);
+        let turn = args::number(args, "rotate")?.unwrap_or(0.0);
+        let (wider, taller) = match args.get("scale") {
+            None | Some(Value::Null) => (1.0, 1.0),
+            Some(Value::Number(times)) => (times.as_f64().unwrap_or(1.0), times.as_f64().unwrap_or(1.0)),
+            Some(pair) => {
+                let pair = args::point_of(pair, "scale")
+                    .map_err(|_| "`scale` is how many times as big: 1.5, or [across, down]")?;
+                (pair.x, pair.y)
+            }
+        };
+        if wider == 0.0 || taller == 0.0 {
+            return Err("`scale` can't be nothing: the objects would be gone.".into());
+        }
+        let about = args::point(args, "about")?;
+        self.change(args, |design| {
+            let mut round = Rect::EMPTY;
+            for id in &ids {
+                let object = design
+                    .object(*id)
+                    .ok_or_else(|| format!("There's no object {}.", id.0))?;
+                round = round.union(object.bounds());
+            }
+            let about = about.unwrap_or_else(|| round.center());
+            let t = Transform::scale(wider, taller)
+                .about(about)
+                .then(Transform::rotate(turn.to_radians()).about(about))
+                .then(Transform::translate(by));
+            for id in &ids {
+                if let Some(object) = design.object_mut(*id) {
+                    object.transform(t);
+                }
+            }
+            Ok(())
+        })?;
+        Ok(said(self.rows(args, &ids)?))
+    }
+
+    pub fn remove_objects(&mut self, args: &Args) -> Said {
+        let ids = args::ids(args, "ids")?;
+        if ids.is_empty() {
+            return Err("`ids` is needed: the objects to remove".into());
+        }
+        let left = self.change(args, |design| {
+            for id in &ids {
+                design
+                    .remove(*id)
+                    .ok_or_else(|| format!("There's no object {}.", id.0))?;
+            }
+            Ok(design.objects.len())
+        })?;
+        Ok(said(
+            json!({"removed": ids.iter().map(|id| id.0).collect::<Vec<_>>(), "objects_left": left}),
+        ))
+    }
+
+    pub fn duplicate_objects(&mut self, args: &Args) -> Said {
+        let ids = args::ids(args, "ids")?;
+        if ids.is_empty() {
+            return Err("`ids` is needed: the objects to copy".into());
+        }
+        let offset = args::point(args, "offset")?.unwrap_or(Point::new(5.0, 5.0));
+        let copies = self.change(args, |design| {
+            let copy = |id: &ObjectId| {
+                design
+                    .duplicate(*id, offset)
+                    .ok_or_else(|| format!("There's no object {}.", id.0))
+            };
+            ids.iter().map(copy).collect::<Result<Vec<ObjectId>, String>>()
+        })?;
+        Ok(said(self.rows(args, &copies)?))
+    }
+
+    pub fn reorder_objects(&mut self, args: &Args) -> Said {
+        let order = args::ids(args, "order")?;
+        let one = args.get("id").map(|_| args::id(args, "id")).transpose()?;
+        let to = args.get("to").and_then(Value::as_u64);
+        self.change(args, |design| match (one, to, order.is_empty()) {
+            (Some(id), Some(to), true) => {
+                let moved = design.reorder(id, to as usize);
+                moved
+                    .then_some(())
+                    .ok_or_else(|| format!("There's no object {}.", id.0))
+            }
+            (None, None, false) => {
+                let set = design.set_order(&order);
+                set.then_some(()).ok_or_else(|| {
+                    "`order` is every object's id, each once, in the order they're to be sewn.".to_string()
+                })
+            }
+            _ => Err(
+                "Give `id` and `to` (its place in the sewing order, from 0), or `order` (every object's id).".into(),
+            ),
+        })?;
+        let design = &self.at(args)?.design;
+        Ok(said(
+            json!({"order": design.objects.iter().map(|object| object.id.0).collect::<Vec<_>>()}),
+        ))
+    }
+
+    pub fn arrange_objects(&mut self, args: &Args) -> Said {
+        let ids = args::ids(args, "ids")?;
+        let by = args::string(args, "align")?;
+        let by = by.map(|by| match by {
+            "left" => Ok(AlignBy::Left),
+            "center" => Ok(AlignBy::Center),
+            "right" => Ok(AlignBy::Right),
+            "top" => Ok(AlignBy::Top),
+            "middle" => Ok(AlignBy::Middle),
+            "bottom" => Ok(AlignBy::Bottom),
+            other => Err(format!(
+                "`{other}` isn't a way to line up. There are: left, center, right, top, middle, bottom."
+            )),
+        });
+        let to = match args.get("to") {
+            None | Some(Value::Null) => AlignTo::Selection,
+            Some(Value::String(to)) if to == "selection" => AlignTo::Selection,
+            Some(Value::String(to)) if to == "hoop" => AlignTo::Hoop,
+            Some(Value::Number(id)) if id.is_u64() => AlignTo::Object(ObjectId(id.as_u64().unwrap_or(0))),
+            Some(_) => return Err("`to` is \"selection\", \"hoop\", or an object's id".into()),
+        };
+        let spread = args::string(args, "distribute")?;
+        let spread = spread.map(|spread| match spread {
+            "lefts" => Ok(Distribute::Lefts),
+            "centers" => Ok(Distribute::Centers),
+            "rights" => Ok(Distribute::Rights),
+            "tops" => Ok(Distribute::Tops),
+            "middles" => Ok(Distribute::Middles),
+            "bottoms" => Ok(Distribute::Bottoms),
+            "gaps_across" => Ok(Distribute::GapsAcross),
+            "gaps_down" => Ok(Distribute::GapsDown),
+            other => Err(format!(
+                "`{other}` isn't a way to spread out. There are: lefts, centers, rights, tops, middles, bottoms, gaps_across, gaps_down."
+            )),
+        });
+        let (by, spread) = (by.transpose()?, spread.transpose()?);
+        let center = args::flag(args, "center_in_hoop")?;
+        if by.is_none() && spread.is_none() && !center {
+            return Err("Say what to do: `align`, `distribute` or `center_in_hoop`.".into());
+        }
+        if ids.is_empty() && (by.is_some() || spread.is_some()) {
+            return Err("`ids` is needed: the objects to line up or spread out".into());
+        }
+        let moved = self.change(args, |design| {
+            if let Some(missing) = ids.iter().find(|id| design.object(**id).is_none()) {
+                return Err(format!("There's no object {}.", missing.0));
+            }
+            let mut moved = false;
+            if let Some(by) = by {
+                moved |= design.align(&ids, by, to);
+            }
+            if let Some(spread) = spread {
+                moved |= design.distribute(&ids, spread);
+            }
+            if center {
+                moved |= design.center_in_hoop(&ids);
+            }
+            Ok(moved)
+        })?;
+        let design = &self.at(args)?.design;
+        let ids = if ids.is_empty() {
+            design.objects.iter().map(|object| object.id).collect()
+        } else {
+            ids
+        };
+        let mut rows = self.rows(args, &ids)?;
+        rows["moved"] = json!(moved);
+        Ok(said(rows))
+    }
+
+    pub fn check_design(&mut self, args: &Args) -> Said {
+        let open = self.at(args)?;
+        let plan = open.plan().clone();
+        let design = &open.design;
+        let mut issues = checks::check(design, &plan);
+        issues.sort_by_key(|issue| issue.severity);
+        let stats = plan.stats();
+        let size = stats.bounds;
+        let counts = plan.object_stitches();
+        let objects: Vec<Value> = design
+            .objects
+            .iter()
+            .take(LISTED)
+            .map(|object| json!({"id": object.id.0, "stitches": counts.get(&object.id).copied().unwrap_or(0)}))
+            .collect();
+        let width = if size.is_empty() { 0.0 } else { size.width() };
+        let height = if size.is_empty() { 0.0 } else { size.height() };
+        Ok(said(json!({
+            "stitches": stats.stitches,
+            "size": {"width": mm(width), "height": mm(height)},
+            "bounds": bounds(size),
+            "hoop": {"width": mm(design.hoop.width), "height": mm(design.hoop.height)},
+            "threads": stats.colors.iter().map(|thread| thread.to_hex()).collect::<Vec<_>>(),
+            "thread_changes": stats.color_changes,
+            "trims": stats.trims,
+            "stops": stats.stops,
+            "thread_metres": mm(stats.thread_length / 1000.0),
+            "minutes_at_600_a_minute": mm(stats.seconds(600.0) / 60.0),
+            "issues": issues.iter().map(issue).collect::<Vec<_>>(),
+            "objects": objects,
+        })))
+    }
+
+    pub fn preview(&mut self, args: &Args) -> Said {
+        let (fewest, most, usual) = picture::PIXELS;
+        let pixels = match args.get("pixels") {
+            None | Some(Value::Null) => usual,
+            Some(asked) => {
+                let asked = asked
+                    .as_u64()
+                    .filter(|n| (u64::from(fewest)..=u64::from(most)).contains(n));
+                asked.ok_or_else(|| {
+                    format!("`pixels` is the picture's longer side: a whole number from {fewest} to {most}")
+                })? as u32
+            }
+        };
+        let around = args::ids(args, "around")?;
+        let asked = match args.get("view") {
+            None | Some(Value::Null) => None,
+            Some(view) => {
+                let wrong = "`view` is the part of the cloth to show, mm: [left, top, right, bottom]";
+                let sides = view.as_array().filter(|sides| sides.len() == 4).ok_or(wrong)?;
+                let sides: Vec<f64> = sides.iter().filter_map(Value::as_f64).collect();
+                if sides.len() != 4 || sides[2] <= sides[0] || sides[3] <= sides[1] {
+                    return Err(wrong.into());
+                }
+                Some(Rect::new(
+                    Point::new(sides[0], sides[1]),
+                    Point::new(sides[2], sides[3]),
+                ))
+            }
+        };
+        let cloth = args::string(args, "cloth_color")?.map(color).transpose()?;
+        let open = self.at(args)?;
+        let plan = open.plan().clone();
+        let design = &open.design;
+        let view = match asked {
+            Some(view) => view,
+            None if around.is_empty() => design.hoop.rect(),
+            None => {
+                let mut round = Rect::EMPTY;
+                for id in &around {
+                    let object = design
+                        .object(*id)
+                        .ok_or_else(|| format!("There's no object {}.", id.0))?;
+                    round = round.union(object.bounds());
+                }
+                // A little cloth round them, to tell their edges by.
+                round.inflated(2.0)
+            }
+        };
+        let cloth = cloth.or(design.view.cloth).unwrap_or(picture::CLOTH);
+        let png = picture::png(&plan, design.hoop, view, pixels, cloth)?;
+        let about = json!({
+            "view": bounds(view),
+            "stitches": plan.stitch_count(),
+            "note": "Every stitch as it's sewn, in its thread's color. The dashed line is the hoop's edge.",
+        });
+        Ok(vec![
+            json!({"type": "image", "data": picture::base64(&png), "mimeType": "image/png"}),
+            json!({"type": "text", "text": about.to_string()}),
+        ])
+    }
+
+    pub fn export(&mut self, args: &Args) -> Said {
+        let file = place(args::need_string(args, "path")?)?;
+        let known: Vec<&str> = Format::ALL.into_iter().map(Format::extension).collect();
+        let format = Format::from_extension(&extension(&file)).ok_or_else(|| {
+            format!(
+                "The path's ending says which machine's file to write. There are: {}.",
+                known.join(", ")
+            )
+        })?;
+        free(&file, args::flag(args, "replace")?)?;
+        let open = self.at(args)?;
+        let plan = open.plan().clone();
+        let design = &open.design;
+        if plan.is_empty() {
+            return Err("There's nothing in the design to sew.".into());
+        }
+        write_whole(&file, &formats::write(&plan, format, design.settings.lock))?;
+        let mut written = vec![file.display().to_string()];
+        // An EXP names no threads: they go in the .inf beside it.
+        if format == Format::Exp {
+            let beside = file.with_extension("inf");
+            write_whole(&beside, &formats::inf::write(&formats::inf::threads(&plan, None)))?;
+            written.push(beside.display().to_string());
+        }
+        let stats = plan.stats();
+        let wrong: Vec<Value> = checks::check(design, &plan)
+            .iter()
+            .filter(|issue| issue.severity == Severity::Error)
+            .map(issue)
+            .collect();
+        let mut done = json!({
+            "written": written,
+            "stitches": stats.stitches,
+            "threads": stats.colors.iter().map(|thread| thread.to_hex()).collect::<Vec<_>>(),
+        });
+        if !format.keeps_colors() {
+            done["note"] = json!("This format doesn't say its threads' colors: whoever sews it needs the list above.");
+        }
+        if !wrong.is_empty() {
+            done["errors"] = json!(wrong);
+        }
+        Ok(said(done))
+    }
+
+    pub fn find_thread(&mut self, args: &Args) -> Said {
+        let near = color(args::need_string(args, "color")?)?;
+        let charts = match args::string(args, "chart")? {
+            Some(key) => vec![chart(key)?],
+            None => Chart::ALL.to_vec(),
+        };
+        let nearest: Vec<Value> = charts
+            .into_iter()
+            .map(|chart| {
+                let (thread, far) = chart.nearest(near);
+                json!({
+                    "chart": chart_key(chart),
+                    "number": thread.number,
+                    "name": thread.name,
+                    "label": thread.label(),
+                    "color": thread.color.to_hex(),
+                    "difference": mm(far),
+                })
+            })
+            .collect();
+        Ok(said(json!({
+            "nearest": nearest,
+            "note": "`difference` is how unlike the two colors are (ΔE): under 3 can't be told apart at a glance.",
+        })))
+    }
+
+    pub fn list_shapes(&mut self, args: &Args) -> Said {
+        let asked = args::string(args, "group")?;
+        let mut groups = Map::new();
+        for group in shapes::Group::ALL {
+            if asked.is_some_and(|asked| !asked.eq_ignore_ascii_case(group.title())) {
+                continue;
+            }
+            let ids: Vec<String> = shapes::ready()
+                .into_iter()
+                .filter(|shape| shape.group == group)
+                .map(|shape| shape.id)
+                .collect();
+            groups.insert(group.title().to_ascii_lowercase(), json!(ids));
+        }
+        if groups.is_empty() {
+            let titles: Vec<String> = shapes::Group::ALL
+                .into_iter()
+                .map(|g| g.title().to_ascii_lowercase())
+                .collect();
+            return Err(format!(
+                "There's no such group of shapes. There are: {}.",
+                titles.join(", ")
+            ));
+        }
+        Ok(said(Value::Object(groups)))
+    }
+
+    pub fn undo(&mut self, args: &Args) -> Said {
+        let open = self.at(args)?;
+        let before = open.undo.pop().ok_or(
+            "There's nothing to take back: only changes made here, since the server started and since the file was last changed by another program, can be.",
+        )?;
+        let now = std::mem::replace(&mut open.design, before);
+        if let Err(why) = open.save() {
+            open.undo.push(std::mem::replace(&mut open.design, now));
+            return Err(why);
+        }
+        open.plan = None;
+        Ok(said(self.design(args)?))
+    }
+}

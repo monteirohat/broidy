@@ -1,0 +1,19 @@
+[package]
+name = "broidy-mcp"
+description = "Broidy's MCP server: a design's tools for an agent, over stdio"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "broidy-mcp"
+path = "src/main.rs"
+
+[dependencies]
+broidy-engine = { path = "../engine" }
+# The messages an agent sends and is answered with.
+serde_json = "1"
+# Drawing the picture of a design's stitches an agent is shown.
+resvg = { version = "0.50", default-features = false }

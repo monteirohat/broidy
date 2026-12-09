@@ -110,8 +110,8 @@ threads, for matching a design to them; the makers' names are theirs.
 
 Built with these crates, each used under the MIT License (all are offered
 under it, alongside others): `serde`, `serde_json`, `i_overlay`, `png`,
-`zune-jpeg`, `usvg`, `miniz_oxide`, `roxmltree` (in `tools/linefont`), and
-what they in turn depend on.
+`zune-jpeg`, `usvg`, `miniz_oxide`, `resvg` (in `mcp`), `roxmltree` (in
+`tools/linefont`), and what they in turn depend on.
 
 ## Fonts
 

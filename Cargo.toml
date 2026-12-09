@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["engine", "tools/linefont"]
+members = ["engine", "mcp", "tools/linefont"]
 
 [workspace.package]
 version = "0.1.0"
