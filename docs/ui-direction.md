@@ -1,0 +1,589 @@
+# Broidy for Mac, Windows and Linux: visual identity and UI direction
+
+The desktop app is the same Broidy as the iPad app, but it isn't laid out
+like it: on a desk it looks like the tool it is, with a menu, bars along the
+window's edges and rulers round the work, and it carries the identity in what
+those are made of: the mark, the colors, the type, the icons, the cloth and
+thread, the words. This document sets down that identity, taken from the iPad
+app (`broidy-app`, as of commit `eb56007`), and says how it carries over to a
+desktop, where there's a mouse, a keyboard and a window in place of a pen,
+fingers and a whole screen.
+
+The app is in `desktop/` (the `broidy-desktop` crate), written in Rust with
+egui, the same on all three systems.
+
+It is a working document. Where building the desktop app shows something here
+to be wrong or missing, change it here first. The decisions still open are
+listed at the end.
+
+Values are given as the iPad app has them (points, pt), and where a desktop
+needs something different, a starting value in pixels (px) to tune against
+screenshots.
+
+## 1. What the app feels like
+
+- **The cloth is the work.** The window is a table with the hoop on it. On
+  the iPad everything else floats over it in small frosted bars and panels,
+  away from the middle; on the desktop the bars keep to the window's edges.
+- **One thing to do on an empty screen.** With no designs, the start screen
+  shows a single call to make one, a little above the middle, where the eye
+  rests.
+- **Each button says what it is.** Bar and tool buttons have their name under
+  their icon. Icon-only buttons have a tooltip.
+- **The accent says which is chosen.** Blue marks the tool in hand, the
+  view shown, the thing selected and the one button that goes ahead (New,
+  Create, Export). Everything else is quiet grey. A round grey button closes;
+  a word in blue adds.
+- **Plain sewing words.** Thread, cloth, hoop, stitch, sew. Errors say what
+  was found, why it matters and what to do.
+- **A question is answered Yes or No.**
+- **Nothing gets in the way of drawing.** The canvas never animates; what's
+  drawn is sewn as it's drawn.
+
+## 2. The mark
+
+- **The capybara.** A capybara side-on, facing right, sewn in fill stitch:
+  tan thread on navy cloth. No text, no border.
+- **Colors:**
+
+  | Part | Light | Dark icon |
+  |---|---|---|
+  | Cloth | `#1E3A66` | `#121A26` |
+  | Thread | `#C9945F` | `#C9945F` |
+  | Shade between the stitches | `#9A6A40` | `#8A5E38` |
+  | Eye and nostril | `#1E1610` | `#120D09` |
+
+- **Source.** The icon is drawn by `broidy-app/scripts/make-icon.swift`
+  (outline points, stitch length 30, gap 12, rows 11.5 apart, 9 px thick,
+  round ends, rows leaning −0.30 rad). The desktop icons (`.icns`, `.ico`,
+  PNGs for Linux) are made from the same drawing, not redrawn.
+- **In the app:**
+  - Next to the name on the start screen: the capybara flat (no stitches) in
+    `#C9945F` on a `#1E3A66` rounded square (corner 9), 36 × 36.
+  - In About: the same, 72 × 72.
+  - On the card of an empty design: the capybara alone in black at 18%,
+    76 × 46.
+- **The name** is plain text in the UI font, bold. There is no drawn wordmark.
+- **The empty start screen's picture** is a zigzag stitch line, 34 turns,
+  260 × 64, in the accent at 2.5 wide with round ends.
+
+## 3. Color
+
+### Accent
+
+| Token | Light | Dark | Use |
+|---|---|---|---|
+| `accent` | `#2B6CC4` | `#8FB4EE` | Chosen tool and view, selection on the cloth, the button that goes ahead, links, the ruler's zero |
+| `accent-wash` | accent at 16% | same | Behind a chosen bar button, zoom button or stitch tile |
+| `accent-wash-soft` | accent at 14% | same | Behind a chosen layer row or export tile |
+| `on-accent` | `#FFFFFF` | `#FFFFFF` | Text and icons on a solid accent fill |
+
+The accent is the Blue of the Basic thread chart.
+
+### Surfaces
+
+The iPad app uses Apple's system colors; these are their values.
+
+| Token | Light | Dark | Use |
+|---|---|---|---|
+| `window` | `#F2F2F7` | `#000000` | Start screen, gallery pages |
+| `card` | `#FFFFFF` | `#1C1C1E` | Design cards, gallery tiles |
+| `material` | frosted, see below | frosted | Bars, side panels, the export footer |
+| `material-thick` | frosted, more opaque | | Popovers |
+| `field` | `rgba(118,118,128,0.12)` | `rgba(118,118,128,0.24)` | Text fields, search |
+| `quiet-fill` | text at 7% | | An unchosen chip, a round close button |
+| `divider` | `rgba(60,60,67,0.29)` | `rgba(84,84,88,0.6)` | Lines between rows and inside bars |
+
+**Frosted material.** Where the platform can blur what's behind a window
+part, use a blur of about 30 px under white at 72% (dark: `#1E1E20` at 72%).
+Where it can't, use solid `#F6F6F6` (dark: `#2A2A2C`). The desktop app can't
+(egui has no blur), and its bars don't lie over the cloth anyway: they're the
+solid color, with a `divider` line where they meet the work.
+
+**On the desktop, in dark,** the gallery's page is `#1A1A1C` (the table's
+dark) and its tiles `#242426`: black, as the iPad has it, is too stark on a
+desk's screen.
+
+### Text and icons
+
+| Token | Light | Dark |
+|---|---|---|
+| `text` | `#000000` | `#FFFFFF` |
+| `text-secondary` | `rgba(60,60,67,0.6)` | `rgba(235,235,245,0.6)` |
+| `icon` (an icon not chosen) | text at 78% | text at 78% |
+| disabled | 35% of the normal color | |
+
+### Status
+
+| Token | Light | Dark | Use |
+|---|---|---|---|
+| `error` | `#FF3B30` | `#FF453A` | Error issues, Delete, a failed server |
+| `warning` | `#FF9500` | `#FF9F0A` | Warning issues |
+| `success` | `#34C759` | `#30D158` | Server running, a tool call that worked |
+| note | `text-secondary` | | Note issues |
+
+### The canvas
+
+| Token | Light | Dark | Use |
+|---|---|---|---|
+| `table` | `#E6E3DE` | `#1A1A1C` | Around the hoop |
+| `hoop-edge` | `#8C8C8C` | same | The hoop's outline, 1.5 wide |
+| hoop shadow | black 12%, blur 10, down 3 | same | |
+| `ruler` | `#FBFBFA` at 94% | `#2B2B2E` at 94% | Ruler ground; ticks in `text-secondary` |
+| jump stitch | `#595959` at 90%, dashed 5/4 | | Player, Stitch Lines |
+| needle | `#FF3C3C` | | Player's needle marker |
+| angle guide | `#FFC83C`, black at 45% beneath | | Fill direction tool |
+| eraser | `#464646` at 43% | | The eraser's stamp |
+
+The cloth keeps its own color in dark mode; only the table and the
+window's parts change.
+
+**Cloths.** Natural is the default.
+
+| Cloth | Color | Grid lines |
+|---|---|---|
+| Natural | `#FBF9F4` | black at 7% |
+| White | `#FFFFFF` | black at 9% |
+| Blue | `#D1E6F7` | black at 16% |
+| Pink | `#FADBE6` | black at 16% |
+| Green | `#D6EDDB` | black at 16% |
+| Gray | `#C7C7C9` | black at 22% |
+| Black | `#1C1C1F` | white at 24% |
+
+For a cloth of the person's own color: if its luminance is under 0.45, the
+grid is white at 24%. Otherwise it's black at 8% + (1 − luminance) × 65%,
+between 8% and 30%. Over a fabric texture the grid's opacity is doubled (at
+most 50%). The middle lines are the grid's color at 3.2 times its opacity.
+
+**Threads.** The Basic chart, in this order. Navy is the thread a new design
+starts with.
+
+| Black | Gray | White | Red | Orange | Yellow | Green |
+|---|---|---|---|---|---|---|
+| `#1F1F1F` | `#8A8D91` | `#FAFAF7` | `#C8102E` | `#F28C28` | `#F6C324` | `#2E8B57` |
+
+| Teal | Blue | Navy | Purple | Pink | Brown |
+|---|---|---|---|---|---|
+| `#148F8B` | `#2B6CC4` | `#1D2F5F` | `#7A3E9D` | `#E86A9A` | `#7B4A2B` |
+
+A thread swatch has a black 18% edge. The makers' charts come from the engine.
+
+## 4. Type
+
+The iPad app uses the system font (SF Pro) in Apple's text styles. SF Pro may
+only be used on Apple's systems, so the desktop app bundles **Inter** (SIL Open
+Font License), the nearest to it, and is the same on all three systems. Code
+is set in **JetBrains Mono** (SIL Open Font License). Only the lettering on the
+cloth uses Broidy's own fonts (the 17 in `broidy-app/Broidy/Fonts`, which are
+never used for the interface).
+
+| Role | iPad | Desktop start | Where |
+|---|---|---|---|
+| Screen title | Title, 28 bold | 24 bold | "Your designs", "Draw your first embroidery" |
+| Panel title | Title 3, 20 bold | 16 bold | Layers, Stitch, Sequence, Lettering, Design settings |
+| Name | Headline, 17 semibold | 14 semibold | Card names, layer names, popover titles |
+| Body | Body, 17 | 14 | Lists, the start screen's Open and New |
+| Label | Subheadline, 15 (plain, medium or semibold) | 13 | Setting names and values, chips, panel buttons |
+| Hint | Footnote, 13 | 12 | Hints, helper text, bar hints |
+| Small | Caption, 12 | 11 | Metadata, badges, zoom percentage |
+| Under an icon | 10 medium | 10 medium | Captions of bar and tool buttons |
+| Section heading | Caption, uppercase, secondary | 11 uppercase | Export's MACHINE FILE, IMAGE, ARTWORK |
+| Code | Monospaced | JetBrains Mono, 12–13 | File types (.dst), MCP commands, hex colors |
+
+- Counters, sizes, stitch counts and the zoom percentage use figures of equal
+  width (Inter's tabular figures, `tnum`).
+- The bold and italic buttons in Lettering are a heavy B and a serif italic I.
+- On the iPad only the 10 pt captions are fixed; the rest follow the system's
+  text size. On the desktop, sizes follow the platform's scaling.
+
+## 5. Icons
+
+- **Style.** Outlined, about 1.7–2 wide on a 24 grid, round ends and joins.
+  A filled icon only shows a state (a chosen check, a warning triangle, a
+  playing player).
+- **Two kinds:**
+  - **Broidy's own**, drawn in the iPad app's code. They carry over as SVG
+    drawn from the same points:
+    - the tool icons: Run, Line, Border, Satin, Satin Column, Fill, Pen,
+      Curvature;
+    - the needle (Stitches), the 12 stitch kinds, the fill rows (straight,
+      arc, peak, wave), the sashiko star, the after-object marks, the zigzag
+      wave and the capybara;
+    - the small corner triangle that says a tool has others behind it.
+  - **The rest** are SF Symbols on the iPad. SF Symbols may only be used on
+    Apple's systems, so the desktop uses **Lucide** (ISC license; outlined,
+    2 wide, round ends), each icon chosen to match.
+- **What each icon stands for** (the SF Symbol, to find the match):
+
+  | Where | Role → SF Symbol |
+  |---|---|
+  | Start screen | AI Agents `sparkles` · MCP Server `powerplug` · Settings `gearshape` · Export `square.and.arrow.up` · Open `folder` · New `plus` · Delete `trash` |
+  | Editor, left bar | Designs `chevron.left` · Undo `arrow.uturn.backward` · Redo `arrow.uturn.forward` · Clear design `circle.slash` |
+  | Editor, right bar | Layers `square.3.layers.3d` · Sequence `list.number` · Stitches (own needle) · Design `gearshape` · Export `square.and.arrow.up` |
+  | View bar | Shapes `seal.fill` · Thread `scribble.variable` · Stitch Lines `point.topleft.down.to.point.bottomright.curvepath` · Player `play.circle` |
+  | Tools | Select `cursorarrow` · Blob Brush `paintbrush` · Eraser `eraser` · Scissors `scissors` · Shapes `square.on.circle` · Type `textformat` |
+  | Zoom | In `plus.magnifyingglass` · Out `minus.magnifyingglass` · Fit hoop `arrow.up.left.and.arrow.down.right` · Fit between panels `arrow.right.and.line.vertical.and.arrow.left` · Rulers `ruler` |
+  | Look | Open `eye` · Grid `grid` · Needle points `circle.dotted` · Realistic thread `wand.and.sparkles` |
+  | Selection | Nodes `point.3.connected.trianglepath.dotted` · Split `arrow.triangle.branch` · Copy `doc.on.doc` · Center `scope` · Flip ⟷ / ↕ · Turn `rotate.left` / `rotate.right` · Delete `trash` (red) |
+  | Layers | Issues `exclamationmark.triangle.fill` · Hide `eye` / `eye.slash` · Lock `lock.fill` / `lock.open` · Check `checkmark.circle.fill` / `circle` · Close `xmark` |
+  | Player | Previous/next color `backward.end.fill` / `forward.end.fill` · Play `play.fill` / `pause.fill` · Speed `tortoise.fill` / `hare.fill` · Trims `scissors` · Stops `pause.circle` · Color changes `paintpalette` |
+  | Other | Get shapes `arrow.down.circle` · Search `magnifyingglass` · Note `info.circle.fill` · Pressure `pencil.tip` · Fill direction `angle` |
+
+## 6. Shape, space and depth
+
+- **Corners** are continuous (squircle) wherever the toolkit can draw them,
+  and plain rounded where it can't.
+
+  | Radius | For |
+  |---|---|
+  | 9 | Small controls: chips, fields, thumbnails, the mark |
+  | 14 | Tiles and pictures: export tiles, card thumbnails |
+  | 16 | The start screen's bar; the background of a chosen bar or tool button |
+  | 18 | Cards inside sheets, gallery tiles |
+  | 22 | Floating bars and side panels |
+  | 24 | Design cards |
+  | capsule | Open, New, presets, badges |
+  | circle | Icon-only buttons, the close button, thread swatches |
+
+- **Space.** Mostly multiples of 2 and 4: 4, 6, 8, 10, 12, 16, 20, 24.
+  - Bars keep 16 from the window's edge and 12 from each other.
+  - Panels have 18 inside their left edge.
+  - Bars hold their buttons 4 in from their edge.
+- **Depth.** Two shadows, no more:
+  - a bar: black 10%, blur 10, down 3;
+  - a panel: black 14%, blur 14, down 4.
+
+  The hoop has its own (black 12%, blur 10, down 3).
+- **Lines.** 1 for rules, 1.5 for the canvas's selection lines, 2 for the
+  ring round a chosen tile, 2.5–3 for the ring round a chosen swatch.
+
+### Sizes
+
+A mouse points more finely than a finger, so the desktop can be denser. These
+are the iPad's sizes and a desktop starting point.
+
+| Thing | iPad | Desktop start |
+|---|---|---|
+| Icon-only button | 44 × 44, icon 18 | 32 × 32, icon 16 |
+| Button with its name under | 56 × 50, icon 18 in 26 | 52 × 44, icon 18 |
+| Tool | 56 × 54, icon 19 in 24 | 52 × 48, icon 18 |
+| Close button | 30 circle in 44 | 24 circle |
+| Chip | 32 tall | 26 tall |
+| Setting row | at least 40 tall, name 84 wide | 32 tall, name 84 wide |
+| Side panel | 324 wide | 300 wide |
+| Editor's left bar | 50 tall, at least 330 wide | 44 tall |
+| Design card | at least 230 wide, picture 3:4 | same |
+| Thread popover | 348 wide, swatches 38 | same |
+
+## 7. Layout
+
+The two apps are laid out differently. The iPad's is set down here for what
+it has and what each part is called; the desktop's follows.
+
+### Desktop
+
+It has no start screen: it opens straight in the work area, on a new design,
+and designs are found through the File menu (Open, Open Recent, Gallery: see
+§12). Top to bottom:
+
+- **The menu bar**, in the window on Windows and Linux; the Mac's is the
+  system's.
+- **The bar**, 52 tall, solid, with a line under it:
+  - the mark, 30 × 30;
+  - a rule;
+  - the File menu's commands as buttons with their names under them (52 × 44,
+    icon 18, name in 10 medium): New, Open, Gallery, Save. The one whose
+    screen is showing (Gallery) is in the accent on the accent wash.
+- **The work area:** the table, with the rulers docked along its top and left
+  (§8), and the hoop on it.
+- **The foot**, 30 tall, solid, with a line over it:
+  - left: the design's name in semibold, the hoop's size, the stitch count,
+    then a dot for each thread (12 across, at most 12 of them) and how many
+    there are;
+  - right: zoom out, the percentage, zoom in, fit the hoop (icon-only, 24).
+
+**The gallery** takes the work area's and the foot's place while it's open:
+
+- **Down the left**, 236 wide (and resizable), solid: PLACES, then the
+  person's own folders, what's plugged in, and the whole computer, each a
+  row that opens to show the folders in it. The folder shown has the soft
+  accent wash and its icon in the accent, and is open, for the folders in it
+  to be gone on to.
+- **At the top:** up a folder, the folder's name in bold, how many designs it
+  has, and the round grey button that closes.
+- **The files** as tiles, 152 across and 18 apart: the stitches on the cloth
+  (corner 14), the kind of file in a small badge in code type, and under it
+  the name, the size and the stitch count. The one chosen has a 2-wide
+  accent ring and its name in the accent. A file that can't be read says so
+  on its tile. Only embroidery is shown: machine files, and designs Broidy
+  saved (not any other SVG).
+- **At the bottom:** what's chosen, and **Open**, the one solid accent
+  capsule. A double click, or Enter, opens too; the arrows pick; Escape
+  leaves.
+- **An empty folder** shows the capybara, faint, a little above the middle,
+  over "No embroidery files here".
+
+What's told to the person and waits for an answer (a file that couldn't be
+opened, what was left out of a drawing) is a small panel in the middle, with
+OK as an accent capsule.
+
+### Start screen (iPad only)
+
+- **One bar across the top**, a bar with corners (not a pill), full width.
+  Left to right:
+  - the mark and "Broidy" (opens About);
+  - space;
+  - AI Agents, MCP Server, Settings, Export, all icon-only;
+  - **Open**, a capsule;
+  - **+ New**, a solid accent capsule.
+- **With no designs:** the zigzag line, "Draw your first embroidery", one
+  line of help and a **New design** button, a little above the middle.
+- **With designs:**
+  - "Your designs", and under it "N designs · last edited …";
+  - a grid of cards (2–4 across, 20 apart, at least 230 wide);
+  - each card shows the stitches on the cloth's color, a hoop-size badge, the
+    name and when it was changed;
+  - the last opened has a 2-wide accent ring and a "Last opened" badge.
+
+### Editor (iPad)
+
+The cloth fills the window. Over it:
+
+- **Top left:** a bar with Designs (back), Undo, Redo, Clear design, a line,
+  then the design's name with its size and stitch count under it (which opens
+  its details).
+- **Top right:** a bar of buttons with their names under them: Layers,
+  Sequence, Stitches, Design, Export. On the iPad, Finger comes first.
+- **View bar:** Shapes, Thread, Stitch Lines, Player.
+  - It sits at the top in the middle when there's room.
+  - Otherwise it drops just under the other two.
+- **Tools:** down the left edge, in the middle of it. In order:
+  - Select;
+  - Run (with Line and Border);
+  - Satin (with Satin Column);
+  - Fill (with Blob Brush);
+  - Pen (with Curvature);
+  - Eraser (with Scissors);
+  - Shapes;
+  - Type;
+  - a line, then Color, the thread's dot.
+
+  The chosen tool is white on a solid accent square. A tool with others
+  behind it shows the one used last and a small corner triangle.
+- **Bottom left:** two round buttons. Each opens a bar to its right:
+  - Look: grid, needle points, jump stitches, realistic thread, the fabric
+    to preview on;
+  - Zoom: in, the percentage, out, fit the hoop, fit between the panels,
+    rulers.
+- **Bottom middle:** a bar for what's in hand:
+  - the selection's actions (Nodes, Copy, Center, Flip, Turn, angle, Delete);
+  - or the tool's settings (stitch length, satin presets, fill angle and
+    spacing, eraser size and shape);
+  - or the Pen's Finish;
+  - or a one-line hint;
+  - or the player.
+
+  With the Select tool and nothing selected, there is no bar.
+- **Right:** side panels, each with a bold title and a round grey close:
+  Layers, Sequence, Stitch, Lettering. Several can be open at once, sharing
+  the height. Lettering has the side to itself while the Type tool is in hand.
+- **Sheets:** Export, Details, Issues, Photo, Sashiko, the shape gallery.
+- **Popovers:** the thread chart, shapes, design settings, the angle, fonts.
+
+**When the window is narrow,** the bars give way in the iPad's order: the
+bottom bar moves aside, then the zoom bar rises over it, then the panels end
+above it.
+
+## 8. The canvas
+
+- **Table and hoop:**
+  - The hoop is a rounded rectangle (corner 6 mm, so it scales with zoom) in
+    the cloth's color.
+  - Its edge is `hoop-edge`, with the hoop shadow, on the `table`.
+- **Grid:**
+  - 1 px lines in the cloth's grid color, counted from the hoop's middle.
+  - Every 10 mm by default; off, 1, 5, 10 or 25 mm, or eighths of an inch to
+    inches.
+  - Hidden when its lines would come closer than 6 apart.
+- **Rulers:**
+  - 22 wide, along the hoop's top and left, 3 outside it. On the desktop
+    they're docked along the work area's top and left instead, and count
+    millimetres from the hoop's middle; the left one's numbers read upward.
+  - Numbers in 9 medium with figures of equal width.
+  - The zero in the accent.
+- **Selection:**
+  - A frame 8 outside what's selected, dashed 6/4 in the accent at 1.5, with
+    the accent at 6% inside.
+  - Square handles at the corners to resize, round ones at the sides to
+    stretch (11, white with an accent edge of 2).
+  - An accent knob above, on a stem, to turn it.
+  - A locked object gets the frame without handles.
+- **Dragging out a selection:** a solid accent line with the accent at 10%
+  inside.
+- **Points** (Nodes, Pen, Curvature):
+  - Corners are white squares, smooth points white circles, with an accent
+    edge.
+  - A picked point is a little larger.
+  - The point placed last is solid accent.
+- **Views:**
+  - **Shapes:** each object flat in its thread.
+  - **Thread:** each stitch a line of thread 0.4 mm wide with a lighter shine
+    along it. Or, with Realistic thread on, twisted two-ply yarn lit from the
+    top left, darker where it goes into the cloth (the shader in
+    `broidy-app/Broidy/Canvas/YarnShader.swift`).
+  - **Stitch Lines:** a thin line through the needle points.
+  - **Player:** the stitches sewn so far, a red needle marker, jumps dashed.
+- **Fabric:** a woven texture over the cloth (17, made by the engine).
+- **Zoom:**
+  - 100% is the design at its real size.
+  - Zoom stops: 20, 25, 33, 50, 67, 75, 100, 125, 150, 200, 300, 400, 600,
+    800, 1200 and 1500%.
+
+## 9. Motion
+
+- **Panels and bars move briskly**, 0.2–0.3 s:
+  - side panels slide in from the right as they fade in;
+  - the player rises from the bottom;
+  - the look and zoom bars slide out to the right.
+- **The canvas never animates.** Zoom and fit jump to the new view;
+  stitches appear as they're drawn.
+- **Desktop addition:** respect the system's "reduce motion" setting by
+  fading instead of sliding.
+
+## 10. Words
+
+- **Voice:**
+  - Short, plain, concrete. Contractions are fine ("couldn't", "There's
+    nothing to sew").
+  - Buttons are verbs: Create, Apply, Place, Export, Finish, Download, Try
+    again.
+  - Panels and sheets are nouns: Layers, Shapes, Issues, Details.
+  - Hints are one line: "Tap a shape, a satin or a text to sew a border round
+    it". On a desktop, "Tap" becomes "Click".
+  - Errors and issues say what, why and what to do: "A stitch 13 mm long:
+    more than a machine sews as one. Shorten the stitch length."
+  - Empty places say so plainly: "Nothing drawn yet."
+- **Words:**
+
+  | Say | For | pt-BR |
+  |---|---|---|
+  | design | what's made, as a whole | bordado (see the open decisions) |
+  | thread | the material and its color ("Thread color") | linha |
+  | cloth | what's drawn on | tecido |
+  | fabric | the woven texture shown under the stitches | tecido |
+  | hoop | the frame and its size | bastidor |
+  | stitch / stitches | the kind of stitch, and the needle's points | ponto / pontos |
+  | sew | what the machine does | bordar |
+  | layer / object | one thing drawn, in the Layers list | camada / objeto |
+  | shape | a ready outline | forma |
+  | Lettering / Type | the panel / the tool | Letras / Texto |
+  | Select | pick out | Selecionar |
+
+- **Translations.** Every string has its pt-BR. Portuguese words run longer,
+  so captions and buttons size to their longest translation.
+
+## 11. Access
+
+- **Names and labels:**
+  - Every control has a name the screen reader reads, which is also its
+    tooltip; a shorter caption may show under the icon.
+  - A chosen control says it's chosen.
+  - Values are read out: thread, zoom, angle, issue count.
+- **Identifiers** keep the iPad's: kebab-case, by area (`tool-running`,
+  `view-shapes`, `layers-add`, `export-dst`, `layer-check-3`), so tests read
+  alike on both.
+- **Desktop additions:**
+  - every action reachable from the keyboard;
+  - focus shown with an accent ring;
+  - hover states on everything clickable;
+  - text that stays readable at the platform's largest scaling.
+
+## 12. From touch to desktop
+
+| iPad | Desktop |
+|---|---|
+| Apple Pencil draws; fingers move the cloth | The mouse or pen tablet draws with the tool in hand; the wheel and trackpad move and zoom the cloth; Space held moves it |
+| "Draw with finger" (Finger button) | Not needed: left out |
+| Pencil pressure sets a satin's width | A tablet pen's pressure, where there is one |
+| Long-press a tool for the rest of its group | Click and hold, or right-click, or the corner triangle |
+| Long-press a card, a thread, a shape | Right-click menu |
+| Two-finger tap undoes, three redoes | Ctrl+Z / Ctrl+Shift+Z (⌘ on a Mac), and the Edit menu |
+| Pinch to zoom | Ctrl+wheel, trackpad pinch, Ctrl + / −, Ctrl+0 fits the hoop |
+| Swipe a layer row to delete or copy | Delete key, right-click menu |
+| Double-tap a layer to rename | Double-click, or F2 |
+| Share sheet after Export | A save dialog: choose the folder |
+| Files app and Photos to add | Open dialog, and dropping files on the window |
+| Whole screen, no status bar | A window, 1280 × 820 to start with and never under 800 × 560 (a small laptop at 125% is about 1090 × 610); full screen where the system offers it |
+| No menus | A menu bar: the system's on the Mac, in the window on Windows and Linux |
+| Tooltips only on hold | Tooltips on hover, with the keyboard shortcut |
+
+### Menus
+
+The menu bar is the system's on the Mac and sits in the window on Windows
+and Linux. The File menu (⌘ in place of Ctrl on the Mac):
+
+| Item | Shortcut | What it does |
+|---|---|---|
+| New | Ctrl+N | A new design in the work area |
+| Open | Ctrl+O | The system's dialog, to open a design or a machine file |
+| Open Recent | | The files opened lately, to open one again |
+| Gallery | | A screen to browse folders and see the embroidery files in each as pictures, to choose one to open |
+| Save | Ctrl+S | Saves the design to its file (asks where, the first time) |
+| Save as | Ctrl+Shift+S | Saves it to a new file |
+
+The other menus are still to be set down.
+
+### First version
+
+The desktop app starts with the File menu above, the work area and the
+gallery, laid out as §7 says. In the work area a design is looked at, not yet
+drawn: the wheel and the trackpad move the cloth, Ctrl+wheel and a pinch zoom
+it, the middle button or Space held drags it, Ctrl + / − step the zoom and
+Ctrl+0 fits the hoop. The stitches are shown as thread (§8's Thread view).
+
+Not there yet, and set out part by part after this: the tools, the other
+views and the player, layers and the side panels, the design's settings,
+export, the other menus, undo, asking before an unsaved design is left
+(nothing changes a design yet), dropping a file on the window, and the
+installers with their icons and file types.
+
+### Files
+
+- On the desktop the design's file is an SVG that holds the whole design (the
+  engine's `io::design_to_svg` and `io::design_from_svg`).
+- It's saved with **Save** and **Save as**, not by itself; the file's name
+  shows in the window's title.
+- Machine files (PES, DST and the others) are opened and exported.
+- The iPad app keeps its designs in its own library as JSON, saved by itself;
+  the desktop doesn't follow that.
+
+## 13. Open decisions
+
+Decided (2026-12-09):
+
+- The interface font is Inter, code is set in JetBrains Mono, and the icons
+  are Lucide. Each is credited in `CREDITS.md`, with its license.
+- The app is written in Rust with egui, in `desktop/`.
+- It's laid out as a desktop tool, not as the iPad app, and carries the
+  identity in its mark, colors, type, icons, cloth, thread and words (§7).
+- With no blur to be had, the bars are the solid colors of §3.
+- Windows and Linux have a menu bar in the window.
+- A design is saved with Save and Save as (§12).
+- The app opens in the work area, with no start screen; File › Gallery
+  browses the embroidery files.
+
+Still open:
+
+1. **The other menus** (Edit, View and so on) and their shortcuts.
+2. **pt-BR for "design":** the iPad says "bordado", "projeto", "design" and
+   "desenho" in different places. Pick one, for both apps. (The desktop says
+   "bordado" for now.)
+3. **Capitals in names:** the iPad mixes sentence case ("New design", "Get
+   shapes") and Title Case ("Satin Column", "Use as Motif", "Reset to
+   Defaults"). Pick one, for both apps.
+4. **Where the rulers count from:** the desktop's count from the hoop's
+   middle, as the engine and the grid do. The hoop's top left corner is the
+   other choice.
+5. **Figures of equal width:** egui doesn't turn on Inter's (`tnum`), so the
+   zoom percentage keeps a room of its own width instead. To look at again
+   when numbers are set in columns.

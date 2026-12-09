@@ -1,0 +1,10 @@
+<!-- Broidy's mark: the capybara in its thread on its cloth. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100" viewBox="0 0 100 100">
+  <rect width="100" height="100" rx="25" fill="#1E3A66"/>
+  <g transform="translate(50 50) scale(0.0966) translate(-524 -540)">
+    <path d="M176 540 C172 430 260 356 380 352 C480 348 572 366 612 368 C652 370 740 350 806 366 C846 374 870 396 872 430 C876 476 870 516 842 530 C816 546 776 550 740 548 C704 548 672 566 664 600 C658 640 672 690 672 724 C674 744 606 746 604 730 L602 668 C540 688 470 690 414 672 L410 724 C410 746 332 746 330 730 C282 728 184 660 176 540 Z" fill="#C9945F"/>
+    <ellipse cx="648" cy="354" rx="22" ry="20" fill="#C9945F"/>
+    <ellipse cx="748" cy="407.5" rx="10" ry="7.5" fill="#1E1610"/>
+    <ellipse cx="852.5" cy="422.5" rx="6.5" ry="4.5" fill="#1E1610"/>
+  </g>
+</svg>

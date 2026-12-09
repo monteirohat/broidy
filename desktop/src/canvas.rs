@@ -1,0 +1,477 @@
+//! The work area: the table, the hoop on it with its cloth and grid,
+//! the design's thread, and the rulers along the top and the left.
+
+use crate::document::Document;
+use crate::theme::{self, HOOP_EDGE, MEDIUM, Palette, faded};
+use broidy_engine::model::Color;
+use eframe::egui::{
+    self, Color32, CornerRadius, Key, Modifiers, Painter, PointerButton, Pos2, Rect, Sense, Shape, Stroke, StrokeKind,
+    Ui, Vec2, pos2, vec2,
+};
+
+/// Points on the screen to a millimetre when the design is shown at its
+/// real size: a screen's usual 96 to the inch.
+pub const REAL_SIZE: f32 = 96.0 / 25.4;
+
+/// The zooms the buttons step through: 1 is the real size.
+pub const STOPS: [f32; 16] = [
+    0.2, 0.25, 0.33, 0.5, 0.67, 0.75, 1.0, 1.25, 1.5, 2.0, 3.0, 4.0, 6.0, 8.0, 12.0, 15.0,
+];
+
+/// How wide a ruler is.
+const RULER: f32 = 22.0;
+/// The room left round the hoop when it's fitted to the view.
+const ROOM: f32 = 36.0;
+/// How wide a thread lies, mm.
+const THREAD: f32 = 0.4;
+/// The hoop's corners, mm.
+const HOOP_CORNER: f32 = 6.0;
+/// The grid where the design doesn't say, mm between its lines.
+const USUAL_GRID: f64 = 10.0;
+/// Lines of the grid closer than this aren't drawn.
+const CLOSEST_GRID: f32 = 6.0;
+/// The cloth where the design doesn't say: Natural.
+const NATURAL: Color32 = theme::hex(0xFBF9F4);
+
+/// Where the cloth is in the window, and how large.
+pub struct Canvas {
+    /// How many times the real size it's shown at.
+    zoom: f32,
+    /// The point of the cloth in the middle of the view: millimetres
+    /// from the hoop's middle.
+    middle: Vec2,
+    /// The hoop is to be fitted to the view when it's next drawn.
+    fit: bool,
+    /// The view as it was last drawn, to zoom about its middle.
+    view: Rect,
+}
+
+impl Default for Canvas {
+    fn default() -> Self {
+        Canvas {
+            zoom: 1.0,
+            middle: Vec2::ZERO,
+            fit: true,
+            view: Rect::NOTHING,
+        }
+    }
+}
+
+/// The grid's lines on a cloth: as (color, how much of it shows).
+fn grid_color(cloth: Option<Color>) -> (Color32, f32) {
+    let Some(cloth) = cloth else {
+        return (Color32::BLACK, 0.07);
+    };
+    let luminance = (0.2126 * f32::from(cloth.r) + 0.7152 * f32::from(cloth.g) + 0.0722 * f32::from(cloth.b)) / 255.0;
+    if luminance < 0.45 {
+        (Color32::WHITE, 0.24)
+    } else {
+        (Color32::BLACK, (0.08 + (1.0 - luminance) * 0.65).clamp(0.08, 0.30))
+    }
+}
+
+fn color(of: Color) -> Color32 {
+    Color32::from_rgb(of.r, of.g, of.b)
+}
+
+/// A thread's color where the light catches it.
+fn shine(of: Color) -> Color32 {
+    let lift = |c: u8| (f32::from(c) + (255.0 - f32::from(c)) * 0.32) as u8;
+    Color32::from_rgb(lift(of.r), lift(of.g), lift(of.b))
+}
+
+/// How far in from a rounded rectangle's side a line across it starts,
+/// when it's `along` from the nearer of the two sides it runs beside.
+fn rounded_inset(along: f32, corner: f32) -> f32 {
+    if along >= corner {
+        return 0.0;
+    }
+    let short = corner - along;
+    corner - (corner * corner - short * short).max(0.0).sqrt()
+}
+
+/// How far apart a ruler's numbers are, mm, when a millimetre is
+/// `scale` points: far enough to read, and how many ticks lie between.
+fn ruler_step(scale: f32) -> (f32, u32) {
+    const STEPS: [(f32, u32); 9] = [
+        (1.0, 1),
+        (2.0, 2),
+        (5.0, 5),
+        (10.0, 10),
+        (20.0, 4),
+        (50.0, 5),
+        (100.0, 10),
+        (200.0, 4),
+        (500.0, 5),
+    ];
+    let (step, parts) = STEPS
+        .into_iter()
+        .find(|(step, _)| step * scale >= 48.0)
+        .unwrap_or(STEPS[STEPS.len() - 1]);
+    // Ticks never closer than 4 apart.
+    let parts = if step / parts as f32 * scale >= 4.0 {
+        parts
+    } else if parts % 2 == 0 {
+        2
+    } else {
+        1
+    };
+    (step, parts)
+}
+
+impl Canvas {
+    /// Points to a millimetre, as it's shown now.
+    fn scale(&self) -> f32 {
+        self.zoom * REAL_SIZE
+    }
+
+    /// The zoom, as the percentage shown: 100 is the real size.
+    pub fn percent(&self) -> u32 {
+        (self.zoom * 100.0).round() as u32
+    }
+
+    /// Has the hoop fill the view the next time it's drawn.
+    pub fn fit_hoop(&mut self) {
+        self.fit = true;
+    }
+
+    /// To the next stop up.
+    pub fn zoom_in(&mut self) {
+        let next = STOPS.into_iter().find(|stop| *stop > self.zoom * 1.001);
+        self.zoom_about(self.view.center(), next.unwrap_or(STOPS[STOPS.len() - 1]));
+    }
+
+    /// To the next stop down.
+    pub fn zoom_out(&mut self) {
+        let next = STOPS.into_iter().rev().find(|stop| *stop < self.zoom * 0.999);
+        self.zoom_about(self.view.center(), next.unwrap_or(STOPS[0]));
+    }
+
+    /// Zooms to `zoom`, keeping the point of the cloth under `at` where
+    /// it is on the screen.
+    fn zoom_about(&mut self, at: Pos2, zoom: f32) {
+        let zoom = zoom.clamp(STOPS[0], STOPS[STOPS.len() - 1]);
+        if self.view.is_positive() {
+            let held = self.on_cloth(at);
+            self.zoom = zoom;
+            let now = self.on_cloth(at);
+            self.middle += held - now;
+        } else {
+            self.zoom = zoom;
+        }
+        self.fit = false;
+    }
+
+    /// The point of the cloth, mm, under a point of the screen.
+    fn on_cloth(&self, at: Pos2) -> Vec2 {
+        self.middle + (at - self.view.center()) / self.scale()
+    }
+
+    /// Where on the screen a point of the cloth, mm, is.
+    fn on_screen(&self, at: Vec2) -> Pos2 {
+        self.view.center() + (at - self.middle) * self.scale()
+    }
+
+    /// Draws the work area in the room there is, and moves and zooms the
+    /// cloth as the pointer and the keys ask.
+    pub fn show(&mut self, ui: &mut Ui, document: &Document) {
+        let colors = theme::palette(ui.ctx());
+        let whole = ui.available_rect_before_wrap();
+        let response = ui.allocate_rect(whole, Sense::click_and_drag());
+        // The cloth has the room the rulers leave.
+        let view = Rect::from_min_max(whole.min + vec2(RULER, RULER), whole.max);
+        self.view = view;
+        let hoop = vec2(document.design.hoop.width as f32, document.design.hoop.height as f32);
+        if self.fit && view.is_positive() {
+            let fitted = ((view.width() - 2.0 * ROOM) / hoop.x).min((view.height() - 2.0 * ROOM) / hoop.y);
+            self.zoom = (fitted / REAL_SIZE).clamp(STOPS[0], STOPS[STOPS.len() - 1]);
+            self.middle = Vec2::ZERO;
+            self.fit = false;
+        }
+        self.listen(ui, &response);
+        // Never so far that the hoop is lost from view.
+        let reach = (hoop + view.size() / self.scale()) / 2.0 - Vec2::splat(24.0 / self.scale());
+        self.middle = self.middle.clamp(-reach.max(Vec2::ZERO), reach.max(Vec2::ZERO));
+
+        let painter = ui.painter_at(view);
+        painter.rect_filled(view, 0.0, colors.table);
+        self.hoop(&painter, document, hoop);
+        self.thread(&painter, document);
+        self.rulers(&ui.painter_at(whole), whole, colors);
+    }
+
+    fn listen(&mut self, ui: &Ui, response: &egui::Response) {
+        let (scroll, pinch, pointer, space) = ui.input(|input| {
+            (
+                input.smooth_scroll_delta(),
+                input.zoom_delta(),
+                input.pointer.hover_pos(),
+                input.key_down(Key::Space),
+            )
+        });
+        if response.hovered() {
+            if pinch != 1.0 {
+                self.zoom_about(pointer.unwrap_or(self.view.center()), self.zoom * pinch);
+            } else if scroll != Vec2::ZERO {
+                self.middle -= scroll / self.scale();
+                self.fit = false;
+            }
+        }
+        // The cloth is moved with the middle button, or with Space held.
+        let moving = response.dragged_by(PointerButton::Middle) || space && response.dragged_by(PointerButton::Primary);
+        if moving {
+            self.middle -= response.drag_delta() / self.scale();
+            self.fit = false;
+            ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+        } else if space && response.hovered() {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
+        }
+        let pressed = |key: Key| ui.input_mut(|input| input.consume_key(Modifiers::COMMAND, key));
+        if pressed(Key::Plus) || pressed(Key::Equals) {
+            self.zoom_in();
+        }
+        if pressed(Key::Minus) {
+            self.zoom_out();
+        }
+        if pressed(Key::Num0) {
+            self.fit_hoop();
+            ui.ctx().request_repaint();
+        }
+    }
+
+    /// The hoop on the table, with its cloth and its grid.
+    fn hoop(&self, painter: &Painter, document: &Document, hoop: Vec2) {
+        let scale = self.scale();
+        let rect = Rect::from_min_max(self.on_screen(-hoop / 2.0), self.on_screen(hoop / 2.0));
+        let corner = HOOP_CORNER * scale;
+        let corners = CornerRadius::same(corner.round().min(255.0) as u8);
+        let shadow = egui::Shadow {
+            offset: [0, 3],
+            blur: 10,
+            spread: 0,
+            color: Color32::from_black_alpha(31),
+        };
+        painter.add(shadow.as_shape(rect, corners));
+        let cloth = document.design.view.cloth;
+        painter.rect_filled(rect, corners, cloth.map_or(NATURAL, color));
+
+        let spacing = document.design.view.grid.unwrap_or(USUAL_GRID) as f32;
+        if spacing > 0.0 && spacing * scale >= CLOSEST_GRID {
+            let (ink, share) = grid_color(cloth);
+            let line = |strong: bool| Stroke::new(1.0, faded(ink, if strong { (share * 3.2).min(1.0) } else { share }));
+            let middle = self.on_screen(Vec2::ZERO);
+            // Counted from the hoop's middle, out to each side.
+            let across = (hoop.x / 2.0 / spacing).floor() as i32;
+            for i in -across..=across {
+                let x = middle.x + i as f32 * spacing * scale;
+                let inset = rounded_inset((x - rect.left()).min(rect.right() - x), corner);
+                if x - rect.left() > 0.5 && rect.right() - x > 0.5 {
+                    painter.vline(
+                        x.round() + 0.5,
+                        (rect.top() + inset)..=(rect.bottom() - inset),
+                        line(i == 0),
+                    );
+                }
+            }
+            let down = (hoop.y / 2.0 / spacing).floor() as i32;
+            for i in -down..=down {
+                let y = middle.y + i as f32 * spacing * scale;
+                let inset = rounded_inset((y - rect.top()).min(rect.bottom() - y), corner);
+                if y - rect.top() > 0.5 && rect.bottom() - y > 0.5 {
+                    painter.hline(
+                        (rect.left() + inset)..=(rect.right() - inset),
+                        y.round() + 0.5,
+                        line(i == 0),
+                    );
+                }
+            }
+        }
+        painter.rect_stroke(rect, corners, Stroke::new(1.5, HOOP_EDGE), StrokeKind::Outside);
+    }
+
+    /// The design's thread, each stitch as it lies.
+    fn thread(&self, painter: &Painter, document: &Document) {
+        let scale = self.scale();
+        let width = (THREAD * scale).max(0.75);
+        let seen = Rect::from_min_max(
+            self.on_cloth(self.view.min).to_pos2(),
+            self.on_cloth(self.view.max).to_pos2(),
+        )
+        .expand(THREAD);
+        let mut shapes = Vec::new();
+        for thread in &document.threads {
+            let bounds = Rect::from_min_max(
+                pos2(thread.bounds.min.x as f32, thread.bounds.min.y as f32),
+                pos2(thread.bounds.max.x as f32, thread.bounds.max.y as f32),
+            );
+            if !seen.intersects(bounds) {
+                continue;
+            }
+            let points: Vec<Pos2> = thread.points.iter().map(|p| self.on_screen(vec2(p[0], p[1]))).collect();
+            // With room for it, the light along the thread's top.
+            if width >= 1.6 {
+                let lit: Vec<Pos2> = points.iter().map(|p| *p - Vec2::splat(width * 0.14)).collect();
+                shapes.push(Shape::line(points, Stroke::new(width, color(thread.color))));
+                shapes.push(Shape::line(lit, Stroke::new(width * 0.3, shine(thread.color))));
+            } else {
+                shapes.push(Shape::line(points, Stroke::new(width, color(thread.color))));
+            }
+        }
+        painter.extend(shapes);
+    }
+
+    /// The rulers, in millimetres from the hoop's middle.
+    fn rulers(&self, painter: &Painter, whole: Rect, colors: &Palette) {
+        let scale = self.scale();
+        let top = Rect::from_min_max(whole.min, pos2(whole.right(), whole.top() + RULER));
+        let left = Rect::from_min_max(whole.min, pos2(whole.left() + RULER, whole.bottom()));
+        painter.rect_filled(top, 0.0, colors.ruler);
+        painter.rect_filled(left, 0.0, colors.ruler);
+        let edge = Stroke::new(1.0, colors.divider);
+        let tick = Stroke::new(1.0, faded(colors.text_secondary, 0.7));
+        let (step, parts) = ruler_step(scale);
+        let small = step / parts as f32;
+        let number = |n: f32| if n == 0.0 { colors.accent } else { colors.text_secondary };
+        let figures = theme::font(9.0, MEDIUM);
+
+        // Along the top.
+        let first = (self.on_cloth(self.view.min).x / small).floor() as i32;
+        let last = (self.on_cloth(self.view.max).x / small).ceil() as i32;
+        let clipped = painter.with_clip_rect(Rect::from_min_max(pos2(self.view.left(), top.top()), top.max));
+        for i in first..=last {
+            let at = i as f32 * small;
+            let x = (self.on_screen(vec2(at, 0.0)).x).round() + 0.5;
+            let whole_step = i.rem_euclid(parts as i32) == 0;
+            let long = if whole_step {
+                RULER
+            } else if parts % 2 == 0 && i.rem_euclid(parts as i32 / 2) == 0 {
+                8.0
+            } else {
+                5.0
+            };
+            clipped.vline(x, (top.bottom() - long)..=top.bottom(), tick);
+            if whole_step {
+                let value = (at / step).round() * step;
+                clipped.text(
+                    pos2(x + 3.0, top.top() + 2.0),
+                    egui::Align2::LEFT_TOP,
+                    format!("{value:.0}"),
+                    figures.clone(),
+                    number(value),
+                );
+            }
+        }
+
+        // Down the left, its numbers reading upward.
+        let first = (self.on_cloth(self.view.min).y / small).floor() as i32;
+        let last = (self.on_cloth(self.view.max).y / small).ceil() as i32;
+        let clipped = painter.with_clip_rect(Rect::from_min_max(pos2(left.left(), self.view.top()), left.max));
+        for i in first..=last {
+            let at = i as f32 * small;
+            let y = (self.on_screen(vec2(0.0, at)).y).round() + 0.5;
+            let whole_step = i.rem_euclid(parts as i32) == 0;
+            let long = if whole_step {
+                RULER
+            } else if parts % 2 == 0 && i.rem_euclid(parts as i32 / 2) == 0 {
+                8.0
+            } else {
+                5.0
+            };
+            clipped.hline((left.right() - long)..=left.right(), y, tick);
+            if whole_step {
+                let value = (at / step).round() * step;
+                let galley = clipped.layout_no_wrap(format!("{value:.0}"), figures.clone(), number(value));
+                let text = egui::epaint::TextShape::new(pos2(left.left() + 2.0, y - 3.0), galley, number(value))
+                    .with_angle(-std::f32::consts::FRAC_PI_2);
+                clipped.add(text);
+            }
+        }
+
+        // The corner where they meet, and the line each ends in.
+        let corner = Rect::from_min_size(whole.min, Vec2::splat(RULER));
+        painter.rect_filled(corner, 0.0, colors.ruler);
+        painter.hline(whole.x_range(), top.bottom() - 0.5, edge);
+        painter.vline(left.right() - 0.5, whole.y_range(), edge);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn canvas(zoom: f32) -> Canvas {
+        Canvas {
+            zoom,
+            middle: Vec2::ZERO,
+            fit: false,
+            view: Rect::from_min_size(pos2(0.0, 0.0), vec2(800.0, 600.0)),
+        }
+    }
+
+    #[test]
+    fn the_buttons_step_through_the_stops() {
+        let mut canvas = canvas(1.0);
+        canvas.zoom_in();
+        assert_eq!(canvas.percent(), 125);
+        canvas.zoom_out();
+        canvas.zoom_out();
+        assert_eq!(canvas.percent(), 75);
+        // From between two stops, to the nearest one that way.
+        let mut between = self::canvas(1.1);
+        between.zoom_in();
+        assert_eq!(between.percent(), 125);
+        let mut between = self::canvas(1.1);
+        between.zoom_out();
+        assert_eq!(between.percent(), 100);
+    }
+
+    #[test]
+    fn the_zoom_stops_at_its_ends() {
+        let mut canvas = canvas(15.0);
+        canvas.zoom_in();
+        assert_eq!(canvas.percent(), 1500);
+        let mut canvas = self::canvas(0.2);
+        canvas.zoom_out();
+        assert_eq!(canvas.percent(), 20);
+    }
+
+    #[test]
+    fn zooming_keeps_the_cloth_under_the_pointer_where_it_is() {
+        let mut canvas = canvas(1.0);
+        let pointer = pos2(650.0, 120.0);
+        let held = canvas.on_cloth(pointer);
+        canvas.zoom_about(pointer, 3.0);
+        let now = canvas.on_cloth(pointer);
+        assert!((held - now).length() < 1e-3, "{held:?} {now:?}");
+        assert!((canvas.on_screen(held) - pointer).length() < 1e-2);
+    }
+
+    #[test]
+    fn a_rulers_numbers_keep_apart_as_the_zoom_changes() {
+        for zoom in STOPS {
+            let scale = zoom * REAL_SIZE;
+            let (step, parts) = ruler_step(scale);
+            assert!(step * scale >= 48.0 || step == 500.0, "{zoom}");
+            assert!(step / parts as f32 * scale >= 4.0 || parts == 1, "{zoom}");
+        }
+        assert_eq!(ruler_step(REAL_SIZE), (20.0, 4));
+    }
+
+    #[test]
+    fn the_grid_is_light_on_a_dark_cloth_and_dark_on_a_light_one() {
+        assert_eq!(grid_color(None), (Color32::BLACK, 0.07));
+        assert_eq!(grid_color(Some(Color::rgb(0x1C, 0x1C, 0x1F))).0, Color32::WHITE);
+        let (ink, share) = grid_color(Some(Color::rgb(0xD1, 0xE6, 0xF7)));
+        assert_eq!(ink, Color32::BLACK);
+        assert!((0.08..=0.30).contains(&share));
+    }
+
+    #[test]
+    fn a_grid_line_near_a_corner_starts_where_the_corner_lets_it() {
+        assert_eq!(rounded_inset(10.0, 6.0), 0.0);
+        assert_eq!(rounded_inset(6.0, 6.0), 0.0);
+        assert!((rounded_inset(0.0, 6.0) - 6.0).abs() < 1e-4);
+        let part = rounded_inset(3.0, 6.0);
+        assert!(part > 0.0 && part < 6.0);
+    }
+}

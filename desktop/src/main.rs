@@ -1,0 +1,110 @@
+//! Broidy for Mac, Windows and Linux.
+
+// No console window behind the app on Windows.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+use broidy_desktop::app::{App, MenuBar};
+use broidy_desktop::settings::Settings;
+use broidy_desktop::words::Language;
+use broidy_engine::raster::Raster;
+use eframe::egui;
+
+/// The app's icon: the capybara sewn on its cloth.
+fn icon() -> egui::IconData {
+    let drawn = Raster::decode(include_bytes!("../assets/icon.png")).expect("the icon is a picture");
+    let (width, height) = (drawn.width(), drawn.height());
+    let mut rgba = drawn.rgba().to_vec();
+    if cfg!(target_os = "macos") {
+        rgba = on_a_mac(&drawn);
+    }
+    egui::IconData { rgba, width, height }
+}
+
+/// The icon as the Mac shows its apps': a little smaller than its
+/// square, with the corners rounded off.
+fn on_a_mac(drawn: &Raster) -> Vec<u8> {
+    let side = drawn.width() as f32;
+    // Apple's grid: the body is 824 of 1024, its corners 185.4.
+    let (body, corner) = (side * 824.0 / 1024.0, side * 185.4 / 1024.0);
+    let edge = (side - body) / 2.0;
+    let mut rgba = vec![0; drawn.rgba().len()];
+    for y in 0..drawn.height() {
+        for x in 0..drawn.width() {
+            let (px, py) = (x as f32 + 0.5 - edge, y as f32 + 0.5 - edge);
+            // How far inside the rounded square this pixel is.
+            let (dx, dy) = (
+                (body / 2.0 - px).abs() - (body / 2.0 - corner),
+                (body / 2.0 - py).abs() - (body / 2.0 - corner),
+            );
+            let outside = dx.max(0.0).hypot(dy.max(0.0)) + dx.max(dy).min(0.0) - corner;
+            let cover = (0.5 - outside).clamp(0.0, 1.0);
+            if cover == 0.0 {
+                continue;
+            }
+            let from = |at: f32| ((at / body * side) as u32).min(drawn.width() - 1);
+            let pixel = drawn.pixel(from(px), from(py));
+            let at = ((y * drawn.width() + x) * 4) as usize;
+            rgba[at..at + 3].copy_from_slice(&pixel[..3]);
+            rgba[at + 3] = (cover * 255.0) as u8;
+        }
+    }
+    rgba
+}
+
+/// The app in its window, with the menu bar the system has for it.
+struct Window {
+    app: App,
+    #[cfg(target_os = "macos")]
+    menu: Option<broidy_desktop::system_menu::SystemMenu>,
+}
+
+impl eframe::App for Window {
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        #[cfg(target_os = "macos")]
+        if let Some(menu) = &mut self.menu {
+            for command in menu.commands(&self.app.settings.recent) {
+                self.app.run(command, ui.ctx());
+            }
+        }
+        self.app.show(ui);
+    }
+}
+
+fn main() -> eframe::Result {
+    Language::of_the_computer().speak();
+    let viewport = egui::ViewportBuilder::default()
+        .with_title("Broidy")
+        .with_app_id("broidy")
+        .with_inner_size([1280.0, 820.0])
+        .with_min_inner_size([800.0, 560.0])
+        .with_icon(icon());
+    let options = eframe::NativeOptions {
+        viewport,
+        ..Default::default()
+    };
+    eframe::run_native(
+        "Broidy",
+        options,
+        Box::new(|created| {
+            let ctx = &created.egui_ctx;
+            #[cfg(target_os = "macos")]
+            let window = {
+                let menu = broidy_desktop::system_menu::SystemMenu::new(ctx);
+                let bar = if menu.is_some() {
+                    MenuBar::Systems
+                } else {
+                    MenuBar::InWindow
+                };
+                Window {
+                    app: App::new(ctx, Settings::load(), bar),
+                    menu,
+                }
+            };
+            #[cfg(not(target_os = "macos"))]
+            let window = Window {
+                app: App::new(ctx, Settings::load(), MenuBar::InWindow),
+            };
+            Ok(Box::new(window))
+        }),
+    )
+}

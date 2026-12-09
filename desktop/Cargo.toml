@@ -1,0 +1,47 @@
+[package]
+name = "broidy-desktop"
+description = "Broidy for Mac, Windows and Linux"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# The app's parts, for its tests to show without a window.
+[lib]
+name = "broidy_desktop"
+path = "src/lib.rs"
+
+[[bin]]
+name = "broidy"
+path = "src/main.rs"
+
+[dependencies]
+broidy-engine = { path = "../engine" }
+# The window and everything drawn in it. Without egui's own fonts: the
+# app brings Inter and JetBrains Mono.
+eframe = { version = "0.37", default-features = false, features = [
+    "accesskit",
+    "system_fonts",
+    "wayland",
+    "wgpu",
+    "x11",
+] }
+# The system's dialogs to open and save a file.
+rfd = "0.17"
+# The icons, drawn from SVG at the screen's own sharpness, and the
+# gallery's pictures.
+resvg = { version = "0.50", default-features = false }
+# What's kept between one run and the next.
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# Which language the computer is set to.
+sys-locale = "0.3"
+
+# The Mac's own menu bar.
+[target.'cfg(target_os = "macos")'.dependencies]
+muda = { version = "0.21", default-features = false }
+
+[dev-dependencies]
+# The app's screens as pictures, with no window.
+egui_kittest = { version = "0.37", features = ["eframe", "snapshot", "wgpu"] }

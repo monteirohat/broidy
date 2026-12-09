@@ -1,6 +1,6 @@
 # Credits
 
-Broidy's engine stands on other people's work. This file says whose, what
+Broidy stands on other people's work. This file says whose, what
 was taken or learned from it, and under what license.
 
 ## Projects
@@ -110,8 +110,11 @@ threads, for matching a design to them; the makers' names are theirs.
 
 Built with these crates, each used under the MIT License (all are offered
 under it, alongside others): `serde`, `serde_json`, `i_overlay`, `png`,
-`zune-jpeg`, `usvg`, `miniz_oxide`, `resvg` (in `mcp`), `roxmltree` (in
-`tools/linefont`), and what they in turn depend on.
+`zune-jpeg`, `usvg`, `miniz_oxide`, `resvg` (in `mcp` and `desktop`),
+`roxmltree` (in `tools/linefont`), and in `desktop`, `eframe` and `egui`
+(the window and everything drawn in it), `rfd`, `muda`, `sys-locale` and,
+for its tests, `egui_kittest`; and what they in turn depend on, among them
+`tiny-skia` (BSD 3-Clause License), which `resvg` draws with.
 
 ## Fonts
 
@@ -154,8 +157,26 @@ The Hershey and EMS SVG fonts are the ones distributed with Inkscape
 Fonts' license, with the acknowledgements it asks to be distributed
 with the font data, is `fonts/licenses/hershey.txt`.
 
+The desktop app's own words are set in two more, unchanged, in
+`desktop/assets/fonts/`, each with its license in `licenses/` beside them:
+
+| Typeface       | License   | Copyright                                                        |
+|----------------|-----------|------------------------------------------------------------------|
+| Inter          | OFL 1.1   | 2016 The Inter Project Authors (<https://github.com/rsms/inter>) |
+| JetBrains Mono | OFL 1.1   | 2020 The JetBrains Mono Project Authors (<https://github.com/JetBrains/JetBrainsMono>) |
+
 OFL is the SIL Open Font License. The fonts stay under their own
 licenses: Broidy's MIT License doesn't cover them.
+
+## Icons
+
+The desktop app's icons in `desktop/assets/icons/` are Lucide's
+(<https://lucide.dev>, version 1.89.0), unchanged: ISC License, Copyright
+(c) 2026 Lucide Icons and Contributors, and, for those of them that come
+from Feather, the MIT License, Copyright (c) 2013-present Cole Bemis. Both
+licenses are beside them, in `LICENSE-lucide.txt`. The capybara and the
+mark (`desktop/assets/capybara.svg`, `mark.svg`, `icon.png`) are Broidy's
+own.
 
 ## Test data
 

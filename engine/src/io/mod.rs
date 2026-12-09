@@ -12,7 +12,7 @@ pub mod zip;
 
 pub use bundle::{Bundle, bundle};
 pub use cse::read_cse;
-pub use svg::{Imported, Place, SvgError, SvgOptions, design_from_svg, import_svg};
+pub use svg::{Imported, Place, SvgError, SvgOptions, design_from_svg, import_svg, is_design_svg};
 pub use worksheet::{Job, Paper, Worksheet, proof, worksheet};
 
 use crate::formats::{self, Format, ReadError};
@@ -57,6 +57,13 @@ pub fn design_from_plan(plan: &StitchPlan) -> Design {
         }
     }
     design
+}
+
+/// The extensions of the files [`open_machine_file`] reads, lower case,
+/// without the dot: for an app to offer them, and to pick them out of a
+/// folder.
+pub fn machine_file_extensions() -> Vec<&'static str> {
+    Format::ALL.into_iter().map(Format::extension).chain(["cse"]).collect()
 }
 
 /// Opens a machine file as a design. The format is told by the file's
@@ -390,6 +397,34 @@ mod tests {
             assert!(design.hoop.width >= again.bounds().width());
         }
         assert_eq!(open_machine_file(b"", "txt"), Err(ReadError::NotThisFormat));
+    }
+
+    #[test]
+    fn every_extension_offered_is_one_that_opens() {
+        let offered = machine_file_extensions();
+        assert!(offered.contains(&"pes") && offered.contains(&"cse") && !offered.contains(&"svg"));
+        let first = plan(&sample());
+        for extension in offered {
+            let Some(format) = Format::from_extension(extension) else {
+                assert_eq!(extension, "cse");
+                continue;
+            };
+            let bytes = formats::write(&first, format, Lock::NONE);
+            assert!(open_machine_file(&bytes, extension).is_ok(), "{extension}");
+        }
+    }
+
+    #[test]
+    fn a_design_saved_as_a_drawing_is_told_from_any_other_drawing() {
+        assert!(is_design_svg(design_to_svg(&sample()).as_bytes()));
+        assert!(is_design_svg(design_to_svg(&Design::new("")).as_bytes()));
+        // A picture of the stitches isn't a design, nor is anyone's drawing.
+        let picture = plan_to_svg(&plan(&sample()), Hoop::default());
+        assert!(!is_design_svg(picture.as_bytes()));
+        let drawing = r#"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><path id="a" data-broidy="{}" d="M0 0L5 5"/></svg>"#;
+        assert!(!is_design_svg(drawing.as_bytes()));
+        assert!(!is_design_svg(b"#PES0001"));
+        assert!(!is_design_svg(b""));
     }
 
     #[test]

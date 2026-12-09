@@ -257,6 +257,24 @@ fn hoop_of(root: usvg::roxmltree::Node) -> Option<(f64, f64)> {
     (own && width > 0.0 && height > 0.0).then_some((width, height))
 }
 
+/// Whether an SVG is a design saved as one
+/// ([`crate::io::design_to_svg`]) and not any other drawing: told by
+/// what its first tag keeps, without reading the rest. For picking the
+/// designs out of a folder of files.
+pub fn is_design_svg(data: &[u8]) -> bool {
+    let find = |from: usize, what: &[u8]| {
+        let rest = data.get(from..)?;
+        rest.windows(what.len()).position(|w| w == what).map(|at| from + at)
+    };
+    let Some(tag) = find(0, b"<svg") else {
+        return false;
+    };
+    // (What's kept is written with its every `>` escaped.)
+    let end = find(tag, b">").unwrap_or(data.len());
+    let kept = [b" ", super::KEPT.as_bytes(), b"=\""].concat();
+    data[tag..end].windows(kept.len()).any(|w| w == kept)
+}
+
 /// A design opened from an SVG. One that was saved as an SVG
 /// ([`crate::io::design_to_svg`]) is the design it was. Any other
 /// drawing is a new design, sewn as its shapes and their names say, in

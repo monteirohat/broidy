@@ -5,7 +5,8 @@ out. It has no window and draws nothing. An app hands it a design and gets
 back the stitches to show, check and play, and the file a machine sews.
 
 It's what [Broidy for iPad](https://github.com/monteirohat/broidy-app) is
-built on, and what Broidy for Mac, Linux and Windows will be.
+built on, and Broidy for Mac, Linux and Windows, whose first version is here
+too, in `desktop/`.
 
 ```rust
 use broidy_engine::formats::{self, Format};
@@ -55,6 +56,7 @@ Everything is in millimetres, from the middle of the hoop.
 | Folder | What's in it |
 |---|---|
 | `engine/` | The engine: the `broidy-engine` crate. |
+| `desktop/` | Broidy for Mac, Windows and Linux: the `broidy` app, in its first version. It opens designs and machine files, shows them on the cloth, browses folders of them as pictures, and saves a design as an SVG. How it looks is set down in [docs/ui-direction.md](docs/ui-direction.md). |
 | `mcp/` | `broidy-mcp`, an [MCP](https://modelcontextprotocol.io) server over the engine, for an agent to draw designs with: see [mcp/README.md](mcp/README.md). |
 | `shapes/` | The catalog of shapes the apps download from: see [shapes/README.md](shapes/README.md). |
 | `fonts/` | The lettering fonts, and their licenses. |
@@ -67,6 +69,7 @@ With Rust installed:
 ```sh
 cargo build --release
 cargo test --workspace
+cargo run --release -p broidy-desktop   # the desktop app
 ```
 
 ## Credits

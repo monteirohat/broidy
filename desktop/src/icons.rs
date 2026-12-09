@@ -1,0 +1,171 @@
+//! The icons: Lucide's, and Broidy's own, drawn from SVG at the
+//! screen's own sharpness and tinted as they're painted.
+
+use eframe::egui::{self, Color32, ColorImage, Id, Painter, Rect, TextureHandle, TextureOptions};
+use resvg::{tiny_skia, usvg};
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+
+/// An icon, by what it's for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Icon {
+    New,
+    Open,
+    Gallery,
+    Save,
+    ZoomIn,
+    ZoomOut,
+    FitHoop,
+    Folder,
+    Home,
+    Drive,
+    Shut,
+    Opened,
+    Close,
+    Up,
+    /// Broidy's capybara, flat: the shape alone, to tint.
+    Capybara,
+    /// The mark: the capybara in its thread on its cloth.
+    Mark,
+}
+
+impl Icon {
+    fn drawing(self) -> &'static str {
+        match self {
+            Icon::New => include_str!("../assets/icons/plus.svg"),
+            Icon::Open => include_str!("../assets/icons/folder-open.svg"),
+            Icon::Gallery => include_str!("../assets/icons/layout-grid.svg"),
+            Icon::Save => include_str!("../assets/icons/save.svg"),
+            Icon::ZoomIn => include_str!("../assets/icons/zoom-in.svg"),
+            Icon::ZoomOut => include_str!("../assets/icons/zoom-out.svg"),
+            Icon::FitHoop => include_str!("../assets/icons/maximize-2.svg"),
+            Icon::Folder => include_str!("../assets/icons/folder.svg"),
+            Icon::Home => include_str!("../assets/icons/house.svg"),
+            Icon::Drive => include_str!("../assets/icons/hard-drive.svg"),
+            Icon::Shut => include_str!("../assets/icons/chevron-right.svg"),
+            Icon::Opened => include_str!("../assets/icons/chevron-down.svg"),
+            Icon::Close => include_str!("../assets/icons/x.svg"),
+            Icon::Up => include_str!("../assets/icons/arrow-up.svg"),
+            Icon::Capybara => include_str!("../assets/capybara.svg"),
+            Icon::Mark => include_str!("../assets/mark.svg"),
+        }
+    }
+
+    /// Whether it's painted in its own colors, not tinted.
+    fn in_color(self) -> bool {
+        self == Icon::Mark
+    }
+}
+
+/// An icon's drawing as pixels, `width` across: as it's drawn, or (to
+/// tint) white wherever it has ink.
+pub fn pixels(icon: Icon, width: u32) -> Option<ColorImage> {
+    let tree = usvg::Tree::from_str(icon.drawing(), &usvg::Options::default()).ok()?;
+    let scale = width as f32 / tree.size().width();
+    let height = (tree.size().height() * scale).round().max(1.0) as u32;
+    let mut pixmap = tiny_skia::Pixmap::new(width.max(1), height)?;
+    resvg::render(
+        &tree,
+        tiny_skia::Transform::from_scale(scale, scale),
+        &mut pixmap.as_mut(),
+    );
+    let mut rgba = pixmap.take();
+    if !icon.in_color() {
+        for pixel in rgba.as_chunks_mut::<4>().0 {
+            let ink = pixel[3];
+            pixel.copy_from_slice(&[ink; 4]);
+        }
+    }
+    Some(ColorImage::from_rgba_premultiplied(
+        [width.max(1) as usize, height as usize],
+        &rgba,
+    ))
+}
+
+/// The icons drawn so far, each at the sizes it's been asked for.
+#[derive(Default)]
+struct Drawn {
+    textures: HashMap<(Icon, u32), Option<TextureHandle>>,
+}
+
+fn texture(ctx: &egui::Context, icon: Icon, width: u32) -> Option<TextureHandle> {
+    let drawn = ctx.data_mut(|data| {
+        data.get_temp_mut_or_default::<Arc<Mutex<Drawn>>>(Id::unique("broidy-icons"))
+            .clone()
+    });
+    let mut drawn = drawn.lock().ok()?;
+    drawn
+        .textures
+        .entry((icon, width))
+        .or_insert_with(|| {
+            let image = pixels(icon, width)?;
+            Some(ctx.load_texture(format!("icon-{icon:?}-{width}"), image, TextureOptions::LINEAR))
+        })
+        .clone()
+}
+
+/// Paints an icon to fill `rect`, in `tint` (which an icon in its own
+/// colors takes no notice of, but for how much it lets through).
+pub fn paint(painter: &Painter, icon: Icon, rect: Rect, tint: Color32) {
+    let ctx = painter.ctx();
+    let width = (rect.width() * ctx.pixels_per_point()).round().max(1.0) as u32;
+    let Some(texture) = texture(ctx, icon, width) else {
+        return;
+    };
+    let tint = if icon.in_color() {
+        Color32::WHITE.gamma_multiply(tint.a() as f32 / 255.0)
+    } else {
+        tint
+    };
+    let whole = Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
+    // Kept to the height its drawing has, in the middle of the room.
+    let height = rect.width() * texture.size()[1] as f32 / texture.size()[0] as f32;
+    let fitted = Rect::from_center_size(rect.center(), egui::vec2(rect.width(), height));
+    painter.image(texture.id(), fitted, whole, tint);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_icon_is_a_drawing_with_ink_in_it() {
+        for icon in [
+            Icon::New,
+            Icon::Open,
+            Icon::Gallery,
+            Icon::Save,
+            Icon::ZoomIn,
+            Icon::ZoomOut,
+            Icon::FitHoop,
+            Icon::Folder,
+            Icon::Home,
+            Icon::Drive,
+            Icon::Shut,
+            Icon::Opened,
+            Icon::Close,
+            Icon::Up,
+            Icon::Capybara,
+            Icon::Mark,
+        ] {
+            let image = pixels(icon, 32).unwrap_or_else(|| panic!("{icon:?} isn't a drawing"));
+            assert_eq!(image.size[0], 32, "{icon:?}");
+            assert!(image.pixels.iter().any(|p| p.a() > 200), "{icon:?} has no ink");
+        }
+    }
+
+    #[test]
+    fn an_icon_to_tint_is_white_where_it_has_ink() {
+        let image = pixels(Icon::Save, 48).unwrap();
+        assert!(
+            image
+                .pixels
+                .iter()
+                .all(|p| p.r() == p.a() && p.g() == p.a() && p.b() == p.a())
+        );
+        // The mark keeps its cloth's blue.
+        let mark = pixels(Icon::Mark, 48).unwrap();
+        let middle_left = mark.pixels[24 * 48 + 4];
+        assert!(middle_left.b() > middle_left.r(), "{middle_left:?}");
+    }
+}

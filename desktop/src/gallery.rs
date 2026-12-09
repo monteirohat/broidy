@@ -1,0 +1,974 @@
+//! The gallery: the computer's folders down the left, and the embroidery
+//! files of the one chosen as pictures, to pick one to open.
+
+use crate::document::{self, Kind, Thread};
+use crate::icons::{self, Icon};
+use crate::theme::{self, MEDIUM, SEMIBOLD, TILE, faded};
+use crate::widgets;
+use crate::words::words;
+use broidy_engine::model::Color;
+use broidy_engine::{io, plan};
+use eframe::egui::{
+    self, Align, Align2, Color32, ColorImage, CornerRadius, Key, Layout, Rect, ScrollArea, Sense, Stroke, StrokeKind,
+    TextureHandle, TextureOptions, Ui, Vec2, pos2, vec2,
+};
+use resvg::tiny_skia;
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::{Arc, Mutex};
+
+/// A tile's picture is this wide, and the tile this much taller for the
+/// words under it.
+const PICTURE: f32 = 152.0;
+const WORDS: f32 = 58.0;
+/// Between tiles, and round them all.
+const GAP: f32 = 18.0;
+const EDGE: f32 = 22.0;
+/// A picture is drawn this many pixels across: sharp on any screen.
+const DRAWN: u32 = 304;
+/// How many pictures are kept at once. Past that, the ones looked at
+/// longest ago are let go, to be drawn again if they're come back to.
+const MOST_KEPT: usize = 400;
+/// The cloth a picture is shown on where its design doesn't say.
+const NATURAL: Color32 = theme::hex(0xFBF9F4);
+
+/// What the gallery was left asking for.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Outcome {
+    /// Nothing yet.
+    Stay,
+    /// Back to the work area as it was.
+    Close,
+    /// Open this file in the work area.
+    Open(PathBuf),
+}
+
+/// What a file's picture says of it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Details {
+    /// The size of what's sewn, mm.
+    width: f64,
+    height: f64,
+    stitches: usize,
+    cloth: Option<Color>,
+}
+
+/// A file's picture, as far as it's got.
+enum Picture {
+    /// Not looked at yet.
+    Unasked,
+    /// Being drawn.
+    Asked,
+    /// Drawn. (The picture itself is let go when it's long unseen.)
+    Ready(Details, Option<TextureHandle>),
+    /// The file couldn't be read.
+    Failed,
+}
+
+/// An embroidery file found in the folder.
+struct Found {
+    file: PathBuf,
+    name: String,
+    /// Its extension, as a badge.
+    kind: String,
+    picture: Picture,
+    /// When its tile was last on screen, in frames.
+    seen: u64,
+}
+
+/// A place to start from, down the left.
+struct Place {
+    name: String,
+    icon: Icon,
+    folder: PathBuf,
+}
+
+/// A picture come back from being drawn.
+struct Made {
+    file: PathBuf,
+    /// The folder's turn it was asked in: one from a folder since left
+    /// is dropped.
+    turn: u64,
+    picture: Option<(ColorImage, Details)>,
+}
+
+/// The drawing of pictures, off to the side so the window never waits.
+struct Pictures {
+    ask: Sender<(u64, PathBuf)>,
+    made: Receiver<Made>,
+    turn: Arc<AtomicU64>,
+}
+
+impl Pictures {
+    fn new(ctx: &egui::Context) -> Pictures {
+        let (ask, asked) = channel::<(u64, PathBuf)>();
+        let (make, made) = channel();
+        let asked = Arc::new(Mutex::new(asked));
+        let turn = Arc::new(AtomicU64::new(0));
+        for _ in 0..2 {
+            let (asked, make, turn, ctx) = (asked.clone(), make.clone(), turn.clone(), ctx.clone());
+            std::thread::spawn(move || {
+                loop {
+                    let next = asked.lock().ok().and_then(|asked| asked.recv().ok());
+                    let Some((asked_in, file)) = next else {
+                        return;
+                    };
+                    if asked_in != turn.load(Ordering::Relaxed) {
+                        continue;
+                    }
+                    // A file that trips the reader up is one that couldn't be read.
+                    let picture = std::panic::catch_unwind(|| picture(&file)).ok().flatten();
+                    let made = Made {
+                        file,
+                        turn: asked_in,
+                        picture,
+                    };
+                    if make.send(made).is_err() {
+                        return;
+                    }
+                    ctx.request_repaint();
+                }
+            });
+        }
+        Pictures { ask, made, turn }
+    }
+}
+
+/// A file's stitches as a picture, with what there is to say of them.
+fn picture(file: &Path) -> Option<(ColorImage, Details)> {
+    let (design, _, _) = document::read(file).ok()?;
+    let sewn = plan::plan(&design);
+    let bounds = sewn.bounds();
+    let details = Details {
+        width: bounds.width().max(0.0),
+        height: bounds.height().max(0.0),
+        stitches: sewn.stitch_count(),
+        cloth: design.view.cloth,
+    };
+    let threads = document::threads(&sewn);
+    let middle = bounds.center();
+    let image = drawn(
+        &threads,
+        (middle.x as f32, middle.y as f32),
+        bounds.width().max(bounds.height()) as f32,
+        DRAWN,
+    )?;
+    Some((image, details))
+}
+
+/// Thread drawn as a square picture `side` pixels across: what's
+/// `across` mm wide, round `middle`, fills most of it. Clear wherever
+/// there's no thread.
+fn drawn(threads: &[Thread], middle: (f32, f32), across: f32, side: u32) -> Option<ColorImage> {
+    let mut pixmap = tiny_skia::Pixmap::new(side, side)?;
+    let scale = side as f32 * 0.84 / across.max(1.0);
+    let half = side as f32 / 2.0;
+    let stroke = tiny_skia::Stroke {
+        width: (0.4 * scale).max(1.25),
+        line_cap: tiny_skia::LineCap::Round,
+        line_join: tiny_skia::LineJoin::Round,
+        ..tiny_skia::Stroke::default()
+    };
+    for thread in threads {
+        let mut line = tiny_skia::PathBuilder::new();
+        for (i, p) in thread.points.iter().enumerate() {
+            let (x, y) = (half + (p[0] - middle.0) * scale, half + (p[1] - middle.1) * scale);
+            if i == 0 {
+                line.move_to(x, y);
+            } else {
+                line.line_to(x, y);
+            }
+        }
+        let Some(line) = line.finish() else {
+            continue;
+        };
+        let mut paint = tiny_skia::Paint::default();
+        paint.set_color_rgba8(thread.color.r, thread.color.g, thread.color.b, 255);
+        paint.anti_alias = true;
+        pixmap.stroke_path(&line, &paint, &stroke, tiny_skia::Transform::identity(), None);
+    }
+    Some(ColorImage::from_rgba_premultiplied(
+        [side as usize, side as usize],
+        pixmap.data(),
+    ))
+}
+
+fn file_name(of: &Path) -> String {
+    of.file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default()
+}
+
+/// The folder's own name, or all of it where it has none (`/`, `C:\`).
+fn folder_name(of: &Path) -> String {
+    match of.file_name() {
+        Some(name) => name.to_string_lossy().into_owned(),
+        None => of.to_string_lossy().into_owned(),
+    }
+}
+
+fn by_name(a: &str, b: &str) -> std::cmp::Ordering {
+    a.to_lowercase().cmp(&b.to_lowercase()).then_with(|| a.cmp(b))
+}
+
+/// Whether an SVG is a design of Broidy's, by how it starts.
+fn is_design(file: &Path) -> bool {
+    use std::io::Read as _;
+    let mut start = vec![0; 4096];
+    let Ok(mut opened) = std::fs::File::open(file) else {
+        return false;
+    };
+    let read = opened.read(&mut start).unwrap_or(0);
+    io::is_design_svg(&start[..read])
+}
+
+/// The embroidery files of a folder, by name: machine files, and the
+/// designs Broidy saved. None, for a folder that can't be read.
+fn embroidery_in(folder: &Path) -> Option<Vec<Found>> {
+    let mut found = Vec::new();
+    for entry in std::fs::read_dir(folder).ok()?.flatten() {
+        let file = entry.path();
+        let name = file_name(&file);
+        let is_ours = match Kind::by_name(&file) {
+            _ if name.starts_with('.') => false,
+            Some(Kind::MachineFile) => true,
+            Some(_) => is_design(&file),
+            None => false,
+        };
+        if is_ours && file.is_file() {
+            let kind = file
+                .extension()
+                .map(|e| e.to_string_lossy().to_uppercase())
+                .unwrap_or_default();
+            found.push(Found {
+                file,
+                name,
+                kind,
+                picture: Picture::Unasked,
+                seen: 0,
+            });
+        }
+    }
+    found.sort_by(|a, b| by_name(&a.name, &b.name));
+    Some(found)
+}
+
+/// The folders in a folder, by name, but for the hidden ones.
+fn folders_in(folder: &Path) -> Vec<PathBuf> {
+    let Ok(entries) = std::fs::read_dir(folder) else {
+        return Vec::new();
+    };
+    let mut inside: Vec<PathBuf> = entries
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| !file_name(path).starts_with('.') && path.is_dir())
+        .collect();
+    inside.sort_by(|a, b| by_name(&file_name(a), &file_name(b)));
+    inside
+}
+
+/// Where to start looking from: the person's own folders, then what's
+/// plugged in, then the whole computer.
+fn places() -> Vec<Place> {
+    let said = words();
+    let mut places = Vec::new();
+    let home = ["HOME", "USERPROFILE"]
+        .iter()
+        .find_map(|name| std::env::var_os(name).map(PathBuf::from).filter(|p| p.is_dir()));
+    if let Some(home) = &home {
+        places.push(Place {
+            name: said.home.to_string(),
+            icon: Icon::Home,
+            folder: home.clone(),
+        });
+        for (name, folder) in [
+            (said.desktop, "Desktop"),
+            (said.documents, "Documents"),
+            (said.downloads, "Downloads"),
+        ] {
+            let folder = home.join(folder);
+            if folder.is_dir() {
+                places.push(Place {
+                    name: name.to_string(),
+                    icon: Icon::Folder,
+                    folder,
+                });
+            }
+        }
+    }
+    let user = std::env::var("USER").unwrap_or_default();
+    let mut plugged_in: Vec<PathBuf> = Vec::new();
+    if cfg!(target_os = "windows") {
+        plugged_in.extend(
+            ('A'..='Z')
+                .map(|letter| PathBuf::from(format!("{letter}:\\")))
+                .filter(|d| d.is_dir()),
+        );
+    } else if cfg!(target_os = "macos") {
+        // (But for the startup disk, which is the whole computer below.)
+        let is_startup = |volume: &PathBuf| volume.canonicalize().is_ok_and(|real| real == Path::new("/"));
+        plugged_in.extend(
+            folders_in(Path::new("/Volumes"))
+                .into_iter()
+                .filter(|volume| !is_startup(volume)),
+        );
+    } else {
+        for under in [
+            format!("/media/{user}"),
+            format!("/run/media/{user}"),
+            "/mnt".to_string(),
+        ] {
+            plugged_in.extend(folders_in(Path::new(&under)));
+        }
+    }
+    places.extend(plugged_in.into_iter().map(|folder| Place {
+        name: folder_name(&folder),
+        icon: Icon::Drive,
+        folder,
+    }));
+    if cfg!(not(target_os = "windows")) {
+        places.push(Place {
+            name: said.computer.to_string(),
+            icon: Icon::Drive,
+            folder: PathBuf::from("/"),
+        });
+    }
+    places
+}
+
+/// The gallery, while it's showing.
+pub struct Gallery {
+    /// The folder whose files are shown.
+    folder: PathBuf,
+    files: Vec<Found>,
+    /// The folder couldn't be read.
+    unread: bool,
+    /// The file picked out, to open.
+    chosen: Option<usize>,
+    /// The chosen file is to be scrolled into view.
+    reveal: bool,
+    /// And so is the folder shown, down the left.
+    reveal_folder: bool,
+    places: Vec<Place>,
+    /// The folders shown open down the left, and what's in each.
+    open: HashSet<PathBuf>,
+    inside: HashMap<PathBuf, Vec<PathBuf>>,
+    pictures: Pictures,
+    /// How many tiles go across, as last laid out.
+    across: usize,
+    frame: u64,
+}
+
+impl Gallery {
+    /// The gallery, showing a folder: the one asked for, or the person's
+    /// own where there's none or it's gone.
+    pub fn new(ctx: &egui::Context, folder: Option<&Path>) -> Gallery {
+        let places = places();
+        let start = folder
+            .filter(|folder| folder.is_dir())
+            .map(Path::to_path_buf)
+            .or_else(|| places.first().map(|place| place.folder.clone()))
+            .unwrap_or_else(|| PathBuf::from("/"));
+        let mut gallery = Gallery {
+            folder: PathBuf::new(),
+            files: Vec::new(),
+            unread: false,
+            chosen: None,
+            reveal: false,
+            reveal_folder: false,
+            places,
+            open: HashSet::new(),
+            inside: HashMap::new(),
+            pictures: Pictures::new(ctx),
+            across: 1,
+            frame: 0,
+        };
+        gallery.go(start);
+        gallery
+    }
+
+    /// The folder being shown.
+    pub fn folder(&self) -> &Path {
+        &self.folder
+    }
+
+    /// How many embroidery files it has.
+    pub fn count(&self) -> usize {
+        self.files.len()
+    }
+
+    /// Shows another folder.
+    pub fn go(&mut self, folder: PathBuf) {
+        // Pictures still being drawn for the folder left are dropped.
+        self.pictures.turn.fetch_add(1, Ordering::Relaxed);
+        let found = embroidery_in(&folder);
+        self.unread = found.is_none();
+        self.files = found.unwrap_or_default();
+        self.chosen = None;
+        // Shown down the left, under the nearest place it's in: every
+        // folder on the way to it is opened, and so is it, for the
+        // folders in it to be gone on to.
+        let under = (self.places.iter())
+            .filter(|place| folder.starts_with(&place.folder))
+            .max_by_key(|place| place.folder.components().count())
+            .map(|place| place.folder.clone());
+        if let Some(under) = under {
+            for above in folder.ancestors() {
+                if above.starts_with(&under) {
+                    self.open.insert(above.to_path_buf());
+                }
+            }
+        }
+        self.folder = folder;
+        self.reveal_folder = true;
+    }
+
+    /// Picks out a file, by its place in the list.
+    pub fn choose(&mut self, index: usize) {
+        if index < self.files.len() {
+            self.chosen = Some(index);
+            self.reveal = true;
+        }
+    }
+
+    /// The file picked out.
+    pub fn chosen(&self) -> Option<&Path> {
+        self.chosen.map(|i| self.files[i].file.as_path())
+    }
+
+    /// Takes in the pictures drawn since the last frame.
+    fn collect(&mut self, ctx: &egui::Context) {
+        let turn = self.pictures.turn.load(Ordering::Relaxed);
+        while let Ok(made) = self.pictures.made.try_recv() {
+            if made.turn != turn {
+                continue;
+            }
+            let Some(found) = self.files.iter_mut().find(|found| found.file == made.file) else {
+                continue;
+            };
+            found.picture = match made.picture {
+                Some((image, details)) => {
+                    let name = format!("gallery-{}", made.file.display());
+                    Picture::Ready(details, Some(ctx.load_texture(name, image, TextureOptions::LINEAR)))
+                }
+                None => Picture::Failed,
+            };
+        }
+        // Long unseen pictures are let go.
+        let kept = |found: &Found| matches!(found.picture, Picture::Ready(_, Some(_)));
+        let count = self.files.iter().filter(|found| kept(found)).count();
+        if count > MOST_KEPT {
+            let mut seen: Vec<u64> = self
+                .files
+                .iter()
+                .filter(|found| kept(found))
+                .map(|found| found.seen)
+                .collect();
+            seen.sort_unstable();
+            let oldest_kept = seen[count - MOST_KEPT];
+            for found in &mut self.files {
+                if let Picture::Ready(_, picture) = &mut found.picture
+                    && found.seen < oldest_kept
+                {
+                    *picture = None;
+                }
+            }
+        }
+    }
+
+    /// Shows the gallery in the room there is.
+    pub fn show(&mut self, ui: &mut Ui) -> Outcome {
+        let colors = theme::palette(ui.ctx());
+        self.frame += 1;
+        self.collect(ui.ctx());
+        let mut outcome = Outcome::Stay;
+        let line = Stroke::new(1.0, colors.divider);
+
+        egui::Panel::left("gallery-places")
+            .default_size(236.0)
+            .size_range(180.0..=480.0)
+            .resizable(true)
+            .show_separator_line(false)
+            .frame(egui::Frame::new().fill(colors.bar))
+            .show(ui, |ui| {
+                let room = ui.max_rect();
+                ScrollArea::vertical()
+                    .auto_shrink(false)
+                    .show(ui, |ui| self.down_the_left(ui));
+                ui.painter().vline(room.right() - 0.5, room.y_range(), line);
+            });
+
+        egui::Panel::top("gallery-head")
+            .exact_size(52.0)
+            .show_separator_line(false)
+            .frame(
+                egui::Frame::new()
+                    .fill(colors.window)
+                    .inner_margin(egui::Margin::symmetric(16, 0)),
+            )
+            .show(ui, |ui| {
+                ui.horizontal_centered(|ui| {
+                    if widgets::icon_button(ui, Icon::Up, words().up, 28.0).clicked()
+                        && let Some(above) = self.folder.parent()
+                    {
+                        self.go(above.to_path_buf());
+                    }
+                    ui.add_space(2.0);
+                    ui.label(
+                        egui::RichText::new(folder_name(&self.folder))
+                            .font(theme::font(16.0, theme::BOLD))
+                            .color(colors.text),
+                    );
+                    if !self.unread {
+                        widgets::quiet(ui, words().files_found(self.files.len()), 12.0);
+                    }
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if widgets::close_button(ui, words().close).clicked() {
+                            outcome = Outcome::Close;
+                        }
+                    });
+                });
+            });
+
+        egui::Panel::bottom("gallery-foot")
+            .exact_size(52.0)
+            .show_separator_line(false)
+            .frame(
+                egui::Frame::new()
+                    .fill(colors.bar)
+                    .inner_margin(egui::Margin::symmetric(16, 0)),
+            )
+            .show(ui, |ui| {
+                let room = ui.max_rect().expand2(vec2(16.0, 0.0));
+                ui.painter().hline(room.x_range(), room.top() + 0.5, line);
+                ui.horizontal_centered(|ui| {
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if widgets::capsule(ui, words().open, true, self.chosen.is_some()).clicked()
+                            && let Some(file) = self.chosen()
+                        {
+                            outcome = Outcome::Open(file.to_path_buf());
+                        }
+                        ui.add_space(8.0);
+                        ui.with_layout(Layout::left_to_right(Align::Center), |ui| self.said_of_the_chosen(ui));
+                    });
+                });
+            });
+
+        egui::CentralPanel::default()
+            .frame(egui::Frame::new().fill(colors.window))
+            .show(ui, |ui| {
+                if self.files.is_empty() {
+                    self.nothing_here(ui);
+                } else if let Some(file) = self.tiles(ui) {
+                    outcome = Outcome::Open(file);
+                }
+            });
+
+        // The keyboard: Escape leaves, Enter opens, the arrows pick.
+        let key = |key: Key| ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, key));
+        if key(Key::Escape) {
+            outcome = Outcome::Close;
+        }
+        if key(Key::Enter)
+            && let Some(file) = self.chosen()
+        {
+            outcome = Outcome::Open(file.to_path_buf());
+        }
+        let across = self.across as isize;
+        for (arrow, by) in [
+            (Key::ArrowRight, 1),
+            (Key::ArrowLeft, -1),
+            (Key::ArrowDown, across),
+            (Key::ArrowUp, -across),
+        ] {
+            if key(arrow) && !self.files.is_empty() {
+                let to = match self.chosen {
+                    Some(at) => at as isize + by,
+                    None => 0,
+                };
+                if (0..self.files.len() as isize).contains(&to) {
+                    self.choose(to as usize);
+                }
+            }
+        }
+        outcome
+    }
+
+    /// The places, and under each the folders opened in it.
+    fn down_the_left(&mut self, ui: &mut Ui) {
+        let colors = theme::palette(ui.ctx());
+        ui.spacing_mut().item_spacing.y = 1.0;
+        ui.add_space(12.0);
+        let (heading, _) = ui.allocate_exact_size(vec2(ui.available_width(), 20.0), Sense::hover());
+        widgets::words_at(
+            ui,
+            heading.left_center() + vec2(16.0, 0.0),
+            Align2::LEFT_CENTER,
+            words().places,
+            theme::font(11.0, MEDIUM),
+            colors.text_secondary,
+        );
+        let mut go = None;
+        for i in 0..self.places.len() {
+            let (name, icon, folder) = (
+                self.places[i].name.clone(),
+                self.places[i].icon,
+                self.places[i].folder.clone(),
+            );
+            self.row(ui, &folder, &name, icon, 0, &mut go);
+        }
+        ui.add_space(12.0);
+        self.reveal_folder = false;
+        if let Some(folder) = go {
+            self.go(folder);
+            // (Clicked where it is: there's nowhere to scroll to.)
+            self.reveal_folder = false;
+        }
+    }
+
+    /// A folder's row, and the rows of what's in it while it's open.
+    fn row(&mut self, ui: &mut Ui, folder: &Path, name: &str, icon: Icon, depth: usize, go: &mut Option<PathBuf>) {
+        let colors = theme::palette(ui.ctx());
+        let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 26.0), Sense::click());
+        let is_shown = folder == self.folder;
+        let is_open = self.open.contains(folder);
+        // Nothing to open in a folder known to have no folders in it.
+        let has_more = self.inside.get(folder).is_none_or(|inside| !inside.is_empty());
+        let arrow = Rect::from_center_size(
+            pos2(rect.left() + 16.0 + depth as f32 * 14.0, rect.center().y),
+            Vec2::splat(18.0),
+        );
+        let arrow_response = ui.interact(arrow, response.id.with("arrow"), Sense::click());
+        if is_shown && self.reveal_folder {
+            ui.scroll_to_rect(rect, Some(Align::Center));
+        }
+        if ui.is_rect_visible(rect) {
+            let inner = rect.shrink2(vec2(8.0, 0.0));
+            let fill = if is_shown {
+                colors.accent_wash_soft()
+            } else if response.hovered() || arrow_response.hovered() {
+                colors.quiet_fill()
+            } else {
+                Color32::TRANSPARENT
+            };
+            ui.painter().rect_filled(inner, CornerRadius::same(6), fill);
+            if has_more {
+                let picture = Rect::from_center_size(arrow.center(), Vec2::splat(12.0));
+                let which = if is_open { Icon::Opened } else { Icon::Shut };
+                icons::paint(ui.painter(), which, picture, colors.text_secondary);
+            }
+            let ink = if is_shown { colors.accent } else { colors.icon() };
+            let picture = Rect::from_center_size(pos2(arrow.right() + 10.0, rect.center().y), Vec2::splat(15.0));
+            icons::paint(ui.painter(), icon, picture, ink);
+            let from = picture.right() + 7.0;
+            let weight = if is_shown {
+                theme::font(13.0, MEDIUM)
+            } else {
+                theme::regular(13.0)
+            };
+            let said = widgets::fitted(ui, name, weight, colors.text, (inner.right() - 6.0 - from).max(0.0));
+            ui.painter()
+                .galley(pos2(from, rect.center().y - said.size().y / 2.0), said, colors.text);
+        }
+        let (name_said, enabled) = (name.to_string(), true);
+        response.widget_info(move || egui::WidgetInfo::selected(egui::Role::Button, enabled, is_shown, &name_said));
+        if arrow_response.clicked() && has_more {
+            if is_open {
+                self.open.remove(folder);
+                // Looked into afresh the next time it's opened.
+                self.inside.remove(folder);
+            } else {
+                self.open.insert(folder.to_path_buf());
+            }
+        } else if response.clicked() {
+            *go = Some(folder.to_path_buf());
+        }
+        if self.open.contains(folder) {
+            let inside = self
+                .inside
+                .entry(folder.to_path_buf())
+                .or_insert_with(|| folders_in(folder))
+                .clone();
+            for folder in inside {
+                let name = folder_name(&folder);
+                self.row(ui, &folder, &name, Icon::Folder, depth + 1, go);
+            }
+        }
+    }
+
+    /// Down in the foot: what the chosen file is, or what to do.
+    fn said_of_the_chosen(&self, ui: &mut Ui) {
+        let colors = theme::palette(ui.ctx());
+        let Some(found) = self.chosen.map(|i| &self.files[i]) else {
+            if !self.files.is_empty() {
+                widgets::quiet(ui, words().choose_a_file, 12.0);
+            }
+            return;
+        };
+        ui.label(
+            egui::RichText::new(&found.name)
+                .font(theme::font(13.0, MEDIUM))
+                .color(colors.text),
+        );
+        if let Some(said) = said_of(&found.picture) {
+            widgets::quiet(ui, said.join(" · "), 12.0);
+        }
+    }
+
+    /// A folder with no embroidery in it says so.
+    fn nothing_here(&self, ui: &mut Ui) {
+        let colors = theme::palette(ui.ctx());
+        let room = ui.available_rect_before_wrap();
+        // A little above the middle, where the eye rests.
+        let middle = room.center() - vec2(0.0, room.height() * 0.08);
+        let capybara = Rect::from_center_size(middle - vec2(0.0, 44.0), vec2(76.0, 46.0));
+        icons::paint(ui.painter(), Icon::Capybara, capybara, faded(colors.text, 0.18));
+        let (said, hint) = if self.unread {
+            (words().folder_unread, "")
+        } else {
+            (words().no_files_here, words().no_files_hint)
+        };
+        widgets::words_at(
+            ui,
+            middle,
+            Align2::CENTER_TOP,
+            said,
+            theme::font(14.0, SEMIBOLD),
+            colors.text,
+        );
+        widgets::words_at(
+            ui,
+            middle + vec2(0.0, 24.0),
+            Align2::CENTER_TOP,
+            hint,
+            theme::regular(12.0),
+            colors.text_secondary,
+        );
+    }
+
+    /// The files as tiles. Gives the one opened by a double click.
+    fn tiles(&mut self, ui: &mut Ui) -> Option<PathBuf> {
+        let colors = theme::palette(ui.ctx());
+        let mut opened = None;
+        let frame = self.frame;
+        let reveal = std::mem::take(&mut self.reveal);
+        let turn = self.pictures.turn.load(Ordering::Relaxed);
+        ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
+            let width = ui.available_width();
+            let across = (((width - 2.0 * EDGE + GAP) / (PICTURE + GAP)).floor() as usize).max(1);
+            self.across = across;
+            let rows = self.files.len().div_ceil(across);
+            let tall = PICTURE + WORDS;
+            let height = 2.0 * EDGE + rows as f32 * tall + rows.saturating_sub(1) as f32 * GAP;
+            let (area, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
+            for (i, found) in self.files.iter_mut().enumerate() {
+                let (row, column) = (i / across, i % across);
+                let tile = Rect::from_min_size(
+                    area.min + vec2(EDGE + column as f32 * (PICTURE + GAP), EDGE + row as f32 * (tall + GAP)),
+                    vec2(PICTURE, tall),
+                );
+                let is_chosen = self.chosen == Some(i);
+                if is_chosen && reveal {
+                    ui.scroll_to_rect(tile.expand(EDGE), None);
+                }
+                if !ui.is_rect_visible(tile) {
+                    continue;
+                }
+                found.seen = frame;
+                // Its picture is asked for when it first comes into view.
+                let needs_drawing = matches!(found.picture, Picture::Unasked | Picture::Ready(_, None));
+                if needs_drawing
+                    && self.pictures.ask.send((turn, found.file.clone())).is_ok()
+                    && let Picture::Unasked = found.picture
+                {
+                    found.picture = Picture::Asked;
+                }
+                let response = ui.interact(tile, ui.scope_id().with(("tile", i)), Sense::click());
+                let (name, enabled) = (found.name.clone(), true);
+                response.widget_info(move || egui::WidgetInfo::selected(egui::Role::Button, enabled, is_chosen, &name));
+                if response.clicked() {
+                    self.chosen = Some(i);
+                }
+                if response.double_clicked() {
+                    opened = Some(found.file.clone());
+                }
+
+                let picture = Rect::from_min_size(tile.min, Vec2::splat(PICTURE));
+                let corners = CornerRadius::same(TILE as u8);
+                let cloth = match &found.picture {
+                    Picture::Ready(details, _) => details.cloth.map_or(NATURAL, |c| Color32::from_rgb(c.r, c.g, c.b)),
+                    _ => colors.card,
+                };
+                ui.painter().rect_filled(picture, corners, cloth);
+                match &found.picture {
+                    Picture::Ready(_, Some(texture)) => {
+                        let whole = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
+                        ui.painter().image(texture.id(), picture, whole, Color32::WHITE);
+                    }
+                    Picture::Failed => {
+                        widgets::words_at(
+                            ui,
+                            picture.center(),
+                            Align2::CENTER_CENTER,
+                            words().unreadable,
+                            theme::regular(11.0),
+                            colors.text_secondary,
+                        );
+                    }
+                    // Still to come: the capybara, faint.
+                    _ => {
+                        let capybara = Rect::from_center_size(picture.center(), vec2(56.0, 34.0));
+                        icons::paint(ui.painter(), Icon::Capybara, capybara, faded(colors.text, 0.10));
+                    }
+                }
+                let edge = if is_chosen {
+                    Stroke::new(2.0, colors.accent)
+                } else if response.hovered() {
+                    Stroke::new(1.0, faded(colors.text, 0.30))
+                } else {
+                    Stroke::new(1.0, faded(colors.text, 0.10))
+                };
+                let kind = if is_chosen {
+                    StrokeKind::Outside
+                } else {
+                    StrokeKind::Inside
+                };
+                ui.painter().rect_stroke(picture, corners, edge, kind);
+
+                // The kind of file, in the picture's corner.
+                let badge = ui
+                    .painter()
+                    .layout_no_wrap(found.kind.clone(), theme::code(10.0), colors.text);
+                let chip = Rect::from_min_size(
+                    picture.left_bottom() + vec2(8.0, -8.0 - 18.0),
+                    vec2(badge.size().x + 10.0, 18.0),
+                );
+                ui.painter()
+                    .rect_filled(chip, CornerRadius::same(5), faded(colors.bar, 0.92));
+                ui.painter()
+                    .galley(chip.center() - badge.size() / 2.0, badge, colors.text);
+
+                let ink = if is_chosen { colors.accent } else { colors.text };
+                let name = widgets::fitted(ui, &found.name, theme::font(12.0, MEDIUM), ink, PICTURE - 4.0);
+                ui.painter().galley(picture.left_bottom() + vec2(2.0, 7.0), name, ink);
+                // Under its name, its size, and under that its stitches.
+                for (line, said) in said_of(&found.picture).into_iter().flatten().enumerate() {
+                    let said = widgets::fitted(ui, &said, theme::regular(11.0), colors.text_secondary, PICTURE - 4.0);
+                    let down = 25.0 + line as f32 * 15.0;
+                    ui.painter()
+                        .galley(picture.left_bottom() + vec2(2.0, down), said, colors.text_secondary);
+                }
+            }
+        });
+        opened
+    }
+}
+
+/// What a file's picture has to say: its size, and how many stitches.
+fn said_of(picture: &Picture) -> Option<Vec<String>> {
+    match picture {
+        Picture::Ready(details, _) => Some(vec![
+            words().size(details.width, details.height),
+            words().stitches(details.stitches),
+        ]),
+        Picture::Failed => Some(vec![words().unreadable.to_string()]),
+        Picture::Unasked | Picture::Asked => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use broidy_engine::formats::{self, Format};
+    use broidy_engine::geom::{Path as Outline, pt};
+    use broidy_engine::model::{Design, Lock, Object, RunStitch, Stitch};
+
+    fn design() -> Design {
+        let mut design = Design::new("line");
+        design.add(Object::new(
+            Outline::line(pt(-20.0, -5.0), pt(20.0, 5.0)),
+            Stitch::Run(RunStitch::default()),
+            Color::rgb(200, 16, 46),
+        ));
+        design
+    }
+
+    fn folder(name: &str) -> PathBuf {
+        let folder = std::env::temp_dir().join(format!("broidy-gallery-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        std::fs::create_dir_all(&folder).unwrap();
+        folder
+    }
+
+    #[test]
+    fn only_embroidery_is_found_in_a_folder_and_by_name() {
+        let folder = folder("found");
+        let sewn = plan::plan(&design());
+        std::fs::write(
+            folder.join("b.pes"),
+            formats::write(&sewn, Format::Pes, design().settings.lock),
+        )
+        .unwrap();
+        std::fs::write(
+            folder.join("A.DST"),
+            formats::write(&sewn, Format::Dst, design().settings.lock),
+        )
+        .unwrap();
+        std::fs::write(folder.join("c.svg"), io::design_to_svg(&design())).unwrap();
+        // A drawing that isn't a design, a note, a hidden file, a folder.
+        std::fs::write(folder.join("logo.svg"), r#"<svg xmlns="http://www.w3.org/2000/svg"/>"#).unwrap();
+        std::fs::write(folder.join("notes.txt"), "hello").unwrap();
+        std::fs::write(folder.join(".hidden.pes"), "").unwrap();
+        std::fs::create_dir(folder.join("more.pes")).unwrap();
+
+        let found = embroidery_in(&folder).unwrap();
+        let names: Vec<&str> = found.iter().map(|f| f.name.as_str()).collect();
+        assert_eq!(names, ["A.DST", "b.pes", "c.svg"]);
+        assert_eq!(found[0].kind, "DST");
+        assert_eq!(folders_in(&folder), [folder.join("more.pes")]);
+        assert!(embroidery_in(&folder.join("missing")).is_none());
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn a_files_picture_shows_its_thread_and_says_its_size() {
+        let folder = folder("picture");
+        let file = folder.join("line.pes");
+        let sewn = plan::plan(&design());
+        // (Written without ties, which would be read back as stitches.)
+        std::fs::write(&file, formats::write(&sewn, Format::Pes, Lock::NONE)).unwrap();
+
+        let (image, details) = picture(&file).unwrap();
+        assert_eq!(image.size, [DRAWN as usize; 2]);
+        assert_eq!(details.stitches, sewn.stitch_count());
+        assert!(
+            (details.width - 40.0).abs() < 0.5 && (details.height - 10.0).abs() < 0.5,
+            "{details:?}"
+        );
+        // Red thread across the middle, clear cloth in the corners.
+        let red = image
+            .pixels
+            .iter()
+            .filter(|p| p.a() > 200 && p.r() > 150 && p.g() < 80)
+            .count();
+        assert!(red > 200, "{red}");
+        assert_eq!(image.pixels[0].a(), 0);
+
+        std::fs::write(folder.join("broken.pes"), "not a pes").unwrap();
+        assert!(picture(&folder.join("broken.pes")).is_none());
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn a_design_with_nothing_sewn_has_an_empty_picture() {
+        let folder = folder("empty");
+        let file = folder.join("empty.svg");
+        std::fs::write(&file, io::design_to_svg(&Design::new("empty"))).unwrap();
+        let (image, details) = picture(&file).unwrap();
+        assert_eq!(details.stitches, 0);
+        assert!(image.pixels.iter().all(|p| p.a() == 0));
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+}
