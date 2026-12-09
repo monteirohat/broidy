@@ -692,6 +692,10 @@ impl Canvas {
         if self.work.typing.is_some() || ui.ctx().memory(|memory| memory.focused().is_some()) {
             return;
         }
+        // (Nor are they the cloth's while something waits for an answer.)
+        if ui.ctx().memory(|memory| memory.top_modal_layer().is_some()) {
+            return;
+        }
         let pressed = |modifiers: Modifiers, key: Key| ui.input_mut(|input| input.consume_key(modifiers, key));
         // (The one with Shift first: without it, it's the other's too.)
         let redo = pressed(Modifiers::COMMAND | Modifiers::SHIFT, Key::Z);

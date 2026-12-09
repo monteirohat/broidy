@@ -42,6 +42,9 @@ pub struct Document {
     selection: Vec<ObjectId>,
     /// What the design was before each change, to go back to.
     history: History,
+    /// The design as it was opened or last saved: what's different
+    /// from it would be lost.
+    kept: Design,
 }
 
 /// How many changes can be gone back over.
@@ -174,6 +177,7 @@ impl Document {
         let stats = plan.stats();
         let threads = threads(&plan);
         Document {
+            kept: design.clone(),
             design,
             plan,
             stats,
@@ -185,6 +189,13 @@ impl Document {
             selection: Vec::new(),
             history: History::new(REMEMBERED),
         }
+    }
+
+    /// Whether the design has changed since it was opened or last saved,
+    /// so that leaving it would lose something. A change gone back over
+    /// isn't one.
+    pub fn unsaved(&self) -> bool {
+        self.design != self.kept
     }
 
     /// Works the design's stitches out again, after it's changed. What
@@ -366,6 +377,7 @@ impl Document {
             self.design.name = stem(file);
         }
         std::fs::write(file, io::design_to_svg(&self.design)).map_err(|e| e.to_string())?;
+        self.kept = self.design.clone();
         self.unnamed = false;
         self.file = Some(file.to_path_buf());
         self.folder = file.parent().map(Path::to_path_buf);
@@ -655,5 +667,29 @@ mod tests {
         assert_eq!(threads.len(), 3);
         assert_eq!(threads[1].points, vec![[2.0, 0.0], [10.0, 0.0], [12.0, 0.0]]);
         assert_eq!(threads[2].points, vec![[30.0, 0.0], [32.0, 0.0]]);
+    }
+
+    #[test]
+    fn a_design_is_unsaved_while_it_differs_from_what_was_opened_or_saved() {
+        let mut document = Document::of(sample());
+        assert!(!document.unsaved());
+        // (What's picked is no part of the design.)
+        let first = document.design.objects[0].id;
+        document.select(&[first]);
+        assert!(!document.unsaved());
+        assert!(document.delete_selection());
+        assert!(document.unsaved());
+        // A change gone back over leaves nothing to lose.
+        assert!(document.undo());
+        assert!(!document.unsaved());
+        assert!(document.redo());
+        assert!(document.unsaved());
+        let file = std::env::temp_dir().join(format!("broidy-unsaved-{}.svg", std::process::id()));
+        document.save(&file).unwrap();
+        assert!(!document.unsaved());
+        // (Back to before it was saved is a change from what's in the file.)
+        assert!(document.undo());
+        assert!(document.unsaved());
+        std::fs::remove_file(file).unwrap();
     }
 }

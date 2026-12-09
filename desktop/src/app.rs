@@ -254,6 +254,9 @@ pub struct App {
     gallery: Option<Gallery>,
     pub settings: Settings,
     notice: Option<Notice>,
+    /// The tab being closed with changes that aren't saved, while it's
+    /// asked whether to save them.
+    leaving: Option<usize>,
     menu_bar: MenuBar,
     /// The window's title as it was last set.
     titled: String,
@@ -281,6 +284,7 @@ impl App {
             gallery: None,
             settings,
             notice: None,
+            leaving: None,
             menu_bar,
             titled: String::new(),
             said_wide: 0.0,
@@ -337,11 +341,30 @@ impl App {
         self.show_tab(self.tabs.len() - 1);
     }
 
-    /// Closes a tab. The last one closed leaves a new design in its place.
+    /// Closes a tab. One with changes that aren't saved is shown, and
+    /// it's asked first whether to save them.
     pub fn close_tab(&mut self, tab: usize) {
         if tab >= self.tabs.len() {
             return;
         }
+        if self.tabs[tab].document.unsaved() {
+            self.show_tab(tab);
+            self.leaving = Some(tab);
+        } else {
+            self.drop_tab(tab);
+        }
+    }
+
+    /// The name of the design it's being asked whether to save, while
+    /// it's asked.
+    pub fn asking_to_save(&self) -> Option<String> {
+        let tab = self.tabs.get(self.leaving?)?;
+        Some(tab.document.title())
+    }
+
+    /// Takes a tab away, whatever's in it. The last one taken leaves a
+    /// new design in its place.
+    fn drop_tab(&mut self, tab: usize) {
         self.tabs.remove(tab);
         if self.tabs.is_empty() {
             self.made = 0;
@@ -401,27 +424,42 @@ impl App {
                     self.gallery = Some(Gallery::new(ctx, folder.as_deref()));
                 }
             },
-            Command::Save => match self.document().file.clone() {
-                Some(file) => self.save(&file),
-                None => self.run(Command::SaveAs, ctx),
-            },
+            Command::Save => {
+                self.save_showing();
+            }
             Command::SaveAs => {
-                let mut dialog = rfd::FileDialog::new()
-                    .add_filter(words().designs, &[DESIGN_EXTENSION])
-                    .set_file_name(self.document().file_name());
-                if let Some(folder) = &self.document().folder {
-                    dialog = dialog.set_directory(folder);
-                }
-                if let Some(file) = dialog.save_file() {
-                    // (A name typed without its ending gets it.)
-                    let file = match file.extension() {
-                        Some(_) => file,
-                        None => file.with_extension(DESIGN_EXTENSION),
-                    };
-                    self.save(&file);
-                }
+                self.save_as();
             }
         }
+    }
+
+    /// Saves the design that's showing to its file, asking where the
+    /// first time. False if it wasn't saved.
+    fn save_showing(&mut self) -> bool {
+        match self.document().file.clone() {
+            Some(file) => self.save(&file),
+            None => self.save_as(),
+        }
+    }
+
+    /// Asks for a file, and saves the design that's showing to it. False
+    /// if none was given, or it wasn't saved.
+    fn save_as(&mut self) -> bool {
+        let mut dialog = rfd::FileDialog::new()
+            .add_filter(words().designs, &[DESIGN_EXTENSION])
+            .set_file_name(self.document().file_name());
+        if let Some(folder) = &self.document().folder {
+            dialog = dialog.set_directory(folder);
+        }
+        let Some(file) = dialog.save_file() else {
+            return false;
+        };
+        // (A name typed without its ending gets it.)
+        let file = match file.extension() {
+            Some(_) => file,
+            None => file.with_extension(DESIGN_EXTENSION),
+        };
+        self.save(&file)
     }
 
     /// Opens a file in a tab of its own, and says so if it couldn't. One
@@ -464,15 +502,19 @@ impl App {
     }
 
     /// Saves the design that's showing to a file, and says so if it
-    /// couldn't.
-    pub fn save(&mut self, file: &Path) {
+    /// couldn't. False if it wasn't saved.
+    pub fn save(&mut self, file: &Path) -> bool {
         match self.tabs[self.current].document.save(file) {
-            Ok(()) => self.settings.opened(file),
+            Ok(()) => {
+                self.settings.opened(file);
+                true
+            }
             Err(why) => {
                 self.notice = Some(Notice {
                     title: format!("{} “{}”", words().couldnt_save, name_of(file)),
                     lines: vec![why],
                 });
+                false
             }
         }
     }
@@ -500,6 +542,7 @@ impl App {
         // What's being told is answered first: its keys aren't the
         // gallery's while it's up.
         self.tell(&ctx);
+        self.ask(&ctx);
 
         if let Some(gallery) = &mut self.gallery {
             gallery.shows_in(self.settings.unit);
@@ -873,6 +916,84 @@ impl App {
             .any(|key| ctx.input_mut(|input| input.consume_key(Modifiers::NONE, key)));
         if answered || keyed || shown.should_close() {
             self.notice = None;
+        }
+    }
+}
+
+/// What's answered when it's asked whether to save a design's changes.
+#[derive(Clone, Copy)]
+enum Answer {
+    Save,
+    DontSave,
+    Cancel,
+}
+
+impl App {
+    /// Asks whether to save the changes of the tab being closed, until
+    /// it's answered: saved and closed, closed as it is, or left open.
+    /// One that couldn't be saved, or wasn't given a file, is left open.
+    fn ask(&mut self, ctx: &egui::Context) {
+        let Some(tab) = self.leaving else {
+            return;
+        };
+        let Some(name) = self.asking_to_save() else {
+            self.leaving = None;
+            return;
+        };
+        let colors = theme::palette(ctx);
+        let said = words();
+        let mut answer = None;
+        let shown = egui::Modal::new(egui::Id::unique("save-changes"))
+            .frame(
+                egui::Frame::popup(&ctx.global_style())
+                    .inner_margin(egui::Margin::same(20))
+                    .corner_radius(theme::TILE),
+            )
+            .show(ctx, |ui| {
+                ui.set_width(380.0);
+                ui.label(
+                    egui::RichText::new(format!("{} “{name}”?", said.save_changes_to))
+                        .font(theme::font(14.0, SEMIBOLD))
+                        .color(colors.text),
+                );
+                ui.add_space(4.0);
+                ui.label(
+                    egui::RichText::new(said.changes_would_be_lost)
+                        .font(theme::regular(13.0))
+                        .color(colors.text_secondary),
+                );
+                ui.add_space(14.0);
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if widgets::capsule(ui, said.save, true, true).clicked() {
+                        answer = Some(Answer::Save);
+                    }
+                    if widgets::capsule(ui, said.cancel, false, true).clicked() {
+                        answer = Some(Answer::Cancel);
+                    }
+                    if widgets::capsule(ui, said.dont_save, false, true).clicked() {
+                        answer = Some(Answer::DontSave);
+                    }
+                });
+            });
+        let pressed = |key: Key| ctx.input_mut(|input| input.consume_key(Modifiers::NONE, key));
+        if pressed(Key::Enter) {
+            answer = Some(Answer::Save);
+        } else if pressed(Key::Escape) || shown.should_close() {
+            answer = answer.or(Some(Answer::Cancel));
+        }
+        let Some(answer) = answer else {
+            return;
+        };
+        self.leaving = None;
+        match answer {
+            Answer::Save => {
+                self.show_tab(tab);
+                if self.save_showing() {
+                    self.drop_tab(tab);
+                }
+            }
+            Answer::DontSave => self.drop_tab(tab),
+            Answer::Cancel => {}
         }
     }
 }

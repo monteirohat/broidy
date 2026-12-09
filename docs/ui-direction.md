@@ -299,6 +299,9 @@ and designs are found through the File menu (Open, Open Recent, Gallery: see
     line of the accent along its top, and its name in semibold.
   - The one showing, and one pointed at, has a cross at its right to close
     it. The last one closed leaves a new design in its place.
+  - One with changes that aren't saved is shown, and asks before it
+    closes (below). What was changed and gone back over, or hasn't
+    changed since it was opened or saved, closes without a word.
   - New adds a tab ("Untitled", then "Untitled 2", "Untitled 3"), and so
     does each file opened; a file that's open already is shown, not opened
     again. Each tab keeps its own zoom and place on the table.
@@ -423,6 +426,15 @@ it's open:
 What's told to the person and waits for an answer (a file that couldn't be
 opened, what was left out of a drawing) is a small panel in the middle, with
 OK as an accent capsule.
+
+What's asked is the same panel: closing a tab whose changes aren't saved
+asks "Save the changes to “Name”?", with "They'll be lost if you don't
+save them." under it, and three capsules at the right: Don't save, Cancel,
+and Save in the accent. Save writes the design to its file (asking where,
+the first time) and closes the tab; if it isn't saved (no file given, or it
+couldn't be written) the tab stays. Don't save closes it as it is. Cancel
+leaves it open. Enter saves; Escape, or a press outside, cancels. While
+something waits for an answer, the keys aren't the cloth's.
 
 ### Start screen (iPad only)
 
@@ -657,8 +669,8 @@ Not there yet, and set out part by part after this:
   copying, flipping, centring and turning by a number, the thread charts
   and a color of one's own, lettering's font and size, and the keys that
   take a tool;
-- asking before an unsaved design is left: a tab closed, or the app quit,
-  loses what wasn't saved without a word;
+- asking before the app is quit with designs that aren't saved: it's
+  asked for a tab that's closed (§7), not yet for the window;
 - the other views and the player, layers and the side panels, the design's
   settings, export, the other menus (Edit among them: undo and redo are
   keys only), dropping a file on the window, and the installers with their

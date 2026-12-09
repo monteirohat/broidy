@@ -1273,3 +1273,89 @@ fn a_thread_chosen_is_for_whats_drawn_next_and_for_whats_picked() {
     let threads: Vec<Color> = objects(&mut harness).iter().map(|object| object.thread).collect();
     assert_eq!(threads, [tools::FIRST_THREAD, tools::FIRST_THREAD]);
 }
+
+#[test]
+fn a_tab_with_changes_that_arent_saved_asks_before_its_closed() {
+    let folder = folder("leaving");
+    let mut harness = at_work(Tool::Run);
+    stroke(&mut harness, &wave(-20.0));
+    harness.get_by_label("Close Untitled").click();
+    harness.run_steps(3);
+    assert_eq!(app(&mut harness).asking_to_save().as_deref(), Some("Untitled"));
+    assert_eq!(app(&mut harness).tab_names(), ["Untitled"]);
+    harness.get_by_label("Save the changes to “Untitled”?");
+    keep(&mut harness, "leaving");
+    // (While it's asked, the keys aren't the cloth's.)
+    harness.key_press_modifiers(UNDO, egui::Key::Z);
+    harness.run_steps(2);
+    assert_eq!(objects(&mut harness).len(), 1);
+
+    // Cancel, or Escape, leaves it open as it was.
+    harness.get_by_label("Cancel").click();
+    harness.run_steps(3);
+    assert_eq!(app(&mut harness).asking_to_save(), None);
+    assert_eq!(objects(&mut harness).len(), 1);
+    harness.get_by_label("Close Untitled").click();
+    harness.run_steps(3);
+    assert!(app(&mut harness).asking_to_save().is_some());
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(3);
+    assert_eq!(app(&mut harness).asking_to_save(), None);
+    assert_eq!(objects(&mut harness).len(), 1);
+
+    // Don't save closes it as it is: the last, so a new design is left.
+    harness.get_by_label("Close Untitled").click();
+    harness.run_steps(3);
+    harness.get_by_label("Don't save").click();
+    harness.run_steps(3);
+    assert_eq!(app(&mut harness).asking_to_save(), None);
+    assert_eq!(app(&mut harness).tab_names(), ["Untitled"]);
+    assert!(objects(&mut harness).is_empty());
+
+    // What was drawn and gone back over isn't asked about.
+    stroke(&mut harness, &wave(-20.0));
+    harness.key_press_modifiers(UNDO, egui::Key::Z);
+    harness.run_steps(2);
+    assert!(objects(&mut harness).is_empty());
+    harness.get_by_label("Close Untitled").click();
+    harness.run_steps(3);
+    assert_eq!(app(&mut harness).asking_to_save(), None);
+
+    // Save (Enter) writes it to its file, and closes it.
+    stroke(&mut harness, &wave(-20.0));
+    let file = folder.join("Mine.svg");
+    assert!(app(&mut harness).save(&file));
+    stroke(&mut harness, &wave(10.0));
+    harness.get_by_label("Close Mine").click();
+    harness.run_steps(3);
+    assert_eq!(app(&mut harness).asking_to_save().as_deref(), Some("Mine"));
+    harness.key_press(egui::Key::Enter);
+    harness.run_steps(3);
+    assert_eq!(app(&mut harness).asking_to_save(), None);
+    assert_eq!(app(&mut harness).tab_names(), ["Untitled"]);
+    let (saved, _) = io::design_from_svg(&std::fs::read(&file).unwrap(), "Mine", &io::SvgOptions::default()).unwrap();
+    assert_eq!(saved.objects.len(), 2);
+
+    // Saved, and not changed since, it closes without a word.
+    app(&mut harness).open(&file);
+    harness.run_steps(3);
+    harness.get_by_label("Close Mine").click();
+    harness.run_steps(3);
+    assert_eq!(app(&mut harness).asking_to_save(), None);
+    assert_eq!(app(&mut harness).tab_names(), ["Untitled"]);
+
+    // One that isn't showing is shown, for what's asked about to be seen.
+    stroke(&mut harness, &wave(-20.0));
+    let ctx = harness.ctx.clone();
+    app(&mut harness).run(Command::New, &ctx);
+    harness.run_steps(3);
+    assert_eq!(app(&mut harness).current_tab(), 1);
+    harness.get_by_label("Close Untitled").click();
+    harness.run_steps(3);
+    assert_eq!(app(&mut harness).asking_to_save().as_deref(), Some("Untitled"));
+    assert_eq!(app(&mut harness).current_tab(), 0);
+    harness.get_by_label("Don't save").click();
+    harness.run_steps(3);
+    assert_eq!(app(&mut harness).tab_names(), ["Untitled 2"]);
+    std::fs::remove_dir_all(folder).unwrap();
+}
