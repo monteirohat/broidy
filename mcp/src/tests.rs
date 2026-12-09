@@ -640,3 +640,221 @@ fn threads_and_ready_shapes_are_found() {
         json!({"width": 130.0, "height": 180.0})
     );
 }
+
+/// A picture to sew a photo from: dark at the left, light at the right,
+/// a dark disc in the middle. Its file's bytes.
+fn picture() -> Vec<u8> {
+    use resvg::tiny_skia::{Color, Pixmap};
+    let (width, height) = (120u32, 80u32);
+    let mut picture = Pixmap::new(width, height).expect("a picture");
+    picture.fill(Color::WHITE);
+    let pixels = picture.pixels_mut();
+    for y in 0..height {
+        for x in 0..width {
+            let (dx, dy) = (f64::from(x) - 60.0, f64::from(y) - 40.0);
+            let light = if dx.hypot(dy) < 22.0 {
+                20
+            } else {
+                (x * 255 / width) as u8
+            };
+            let shade = resvg::tiny_skia::ColorU8::from_rgba(light, light, light, 255);
+            pixels[(y * width + x) as usize] = shade.premultiply();
+        }
+    }
+    picture.encode_png().expect("a PNG")
+}
+
+#[test]
+fn a_photo_is_sewn_from_a_picture_kept_in_the_design() {
+    let mut agent = Agent::new("photo");
+    agent.start("photo.svg", json!({}));
+    let file = agent.path("face.png");
+    std::fs::write(&file, picture()).expect("the picture");
+
+    let added = agent.said("add_photo", json!({"picture": file, "width": 60, "center": [5, -10]}));
+    let photo = added["objects"][0].clone();
+    assert_eq!(photo["kind"], "photo");
+    assert_eq!(photo["name"], "face");
+    // As wide as asked, as tall as the picture makes it, where it was put.
+    assert_eq!(photo["bounds"], json!([-25.0, -30.0, 35.0, 10.0]));
+    let id = photo["id"].clone();
+    let stitches = |agent: &mut Agent| {
+        agent.said("get_design", json!({}))["objects"][0]["stitches"]
+            .as_u64()
+            .unwrap_or(0)
+    };
+    let rows = stitches(&mut agent);
+    assert!(rows > 500, "{rows}");
+    assert_eq!(agent.said("get_object", json!({"id": id}))["stitch"]["style"], "flash");
+
+    // Sewn another way, it starts from that way's own settings: the rows' spacing isn't the line's.
+    agent.said("update_object", json!({"id": id, "stitch": {"spacing": 2.4}}));
+    agent.said(
+        "update_object",
+        json!({"id": id, "stitch": {"style": "reef", "contrast": 20}}),
+    );
+    let object = agent.said("get_object", json!({"id": id}));
+    assert_eq!(object["stitch"]["style"], "reef");
+    assert_eq!(object["stitch"]["spacing"], 0.8);
+    assert_eq!(object["stitch"]["contrast"], 20.0);
+    assert_ne!(stitches(&mut agent), rows);
+    let why = agent
+        .call("update_object", json!({"id": id, "stitch": {"density": 0.5}}))
+        .expect_err("a row's setting");
+    assert!(why.contains("no setting `density`"), "{why}");
+
+    // The picture is in the design's file: to another server, the photo is all there.
+    let design = agent.said("get_design", json!({}));
+    std::fs::remove_file(&file).expect("the picture, gone");
+    let mut other = Agent::new("photo-again");
+    assert_eq!(
+        other.said("get_design", json!({"design": agent.path("photo.svg")})),
+        design
+    );
+    let with_picture = std::fs::metadata(agent.path("photo.svg")).expect("the design").len();
+
+    // On dark cloth it's sewn in a light thread, where none is asked for.
+    std::fs::write(&file, picture()).expect("the picture");
+    let light = agent.said(
+        "add_photo",
+        json!({"picture": file, "width": 30, "stitch": {"dark_cloth": true}}),
+    );
+    assert_eq!(light["objects"][0]["thread"], "#f0f0f0");
+    // Taken out, a photo takes its picture with it.
+    agent.said("remove_objects", json!({"ids": [id, light["objects"][0]["id"]]}));
+    assert!(std::fs::metadata(agent.path("photo.svg")).expect("the design").len() < with_picture / 2);
+
+    std::fs::write(agent.path("notes.png"), "not a picture").expect("a file");
+    let why = agent
+        .call("add_photo", json!({"picture": agent.path("notes.png"), "width": 30}))
+        .expect_err("refused");
+    assert!(why.contains("can't be sewn as a photo"), "{why}");
+    let circle = json!({"shape": {"kind": "circle", "radius": 12}, "stitch": {"kind": "photo"}, "thread": "#000000"});
+    assert!(
+        agent
+            .call("add_shape", circle)
+            .expect_err("no picture")
+            .contains("add_photo")
+    );
+}
+
+#[test]
+fn layers_say_what_is_sewn_before_what_and_groups_what_goes_together() {
+    let mut agent = Agent::new("layers");
+    agent.start("layers.svg", json!({}));
+    let add = |agent: &mut Agent, x: i32| {
+        let shape = json!({"kind": "circle", "radius": 5, "center": [x, 0]});
+        let added = agent.said(
+            "add_shape",
+            json!({"shape": shape, "stitch": {"kind": "fill"}, "thread": "#444444"}),
+        );
+        added["objects"][0]["id"].as_u64().expect("its id")
+    };
+    let (a, b, c, d) = (
+        add(&mut agent, -30),
+        add(&mut agent, -10),
+        add(&mut agent, 10),
+        add(&mut agent, 30),
+    );
+
+    // A layer's objects are sewn after those in no layer, and layers bottom up.
+    let ground = agent.said("add_layer", json!({"name": "Ground", "objects": [a]}));
+    let ground_id = ground["layer"].as_u64().expect("the layer's id");
+    assert_eq!(ground["order"], json!([b, c, d, a]));
+    let top = agent.said("add_layer", json!({"name": "Top", "objects": [b, c]}));
+    let top_id = top["layer"].as_u64().expect("the layer's id");
+    assert_eq!(top["order"], json!([d, a, b, c]));
+    assert_eq!(
+        top["layers"][1],
+        json!({"id": top_id, "name": "Top", "objects": [b, c]})
+    );
+    let moved = agent.said("update_layer", json!({"id": top_id, "to": 0, "name": "Under"}));
+    assert_eq!(moved["order"], json!([d, b, c, a]));
+    assert_eq!(moved["layers"][0]["name"], "Under");
+
+    // A hidden layer isn't sewn.
+    let all = agent.said("check_design", json!({}))["stitches"]
+        .as_u64()
+        .expect("stitches");
+    agent.said("update_layer", json!({"id": top_id, "hidden": true}));
+    let fewer = agent.said("check_design", json!({}))["stitches"]
+        .as_u64()
+        .expect("stitches");
+    assert!(fewer < all * 3 / 4 && fewer > all / 4, "{fewer} of {all}");
+    agent.said("update_layer", json!({"id": top_id, "hidden": false}));
+
+    let out = agent.said("move_to_layer", json!({"ids": [c]}));
+    assert_eq!(out["order"], json!([d, c, b, a]));
+    let design = agent.said("get_design", json!({}));
+    assert_eq!(design["layers"].as_array().map(Vec::len), Some(2));
+    assert_eq!(design["objects"][2]["layer"], top_id);
+
+    // A layer goes, and its objects stay; or they go with it.
+    let merged = agent.said("remove_layer", json!({"id": top_id, "into": ground_id}));
+    assert_eq!(
+        merged["layers"],
+        json!([{"id": ground_id, "name": "Ground", "objects": [a, b]}])
+    );
+    let gone = agent.said("remove_layer", json!({"id": ground_id, "with_objects": true}));
+    assert_eq!(gone["removed_objects"], json!([a, b]));
+    assert_eq!(
+        (gone["layers"].clone(), gone["order"].clone()),
+        (json!([]), json!([d, c]))
+    );
+    agent.said("undo", json!({}));
+
+    // Groups, one inside another.
+    let pair = agent.said("group_objects", json!({"ids": [c, d], "name": "pair"}));
+    let pair_id = pair["group"].as_u64().expect("the group's id");
+    let all = agent.said("group_objects", json!({"ids": [a, c]}));
+    let all_id = all["group"].as_u64().expect("the group's id");
+    let groups = all["groups"].as_array().expect("the groups").clone();
+    assert!(
+        groups.contains(&json!({"id": pair_id, "name": "pair", "objects": [d, c], "in_group": all_id})),
+        "{all}"
+    );
+    assert!(
+        groups
+            .iter()
+            .any(|group| group["id"] == all_id && group["objects"] == json!([d, c, a])),
+        "{all}"
+    );
+    let renamed = agent.said("update_group", json!({"id": all_id, "name": "all"}));
+    assert!(
+        renamed["groups"]
+            .as_array()
+            .is_some_and(|groups| groups.iter().any(|group| group["name"] == "all"))
+    );
+    let undone = agent.said("ungroup_objects", json!({"group": all_id}));
+    assert_eq!(
+        undone["groups"],
+        json!([{"id": pair_id, "name": "pair", "objects": [d, c]}])
+    );
+    assert_eq!(agent.said("get_design", json!({}))["objects"][0]["group"], pair_id);
+
+    let fails = |agent: &mut Agent, tool: &str, arguments: Value, why: &str| {
+        let said = agent.call(tool, arguments).expect_err("refused");
+        assert!(said.contains(why), "{tool}: {said}");
+    };
+    fails(
+        &mut agent,
+        "update_layer",
+        json!({"id": 999, "name": "x"}),
+        "no layer 999",
+    );
+    fails(
+        &mut agent,
+        "move_to_layer",
+        json!({"ids": [a], "layer": 999}),
+        "no layer 999",
+    );
+    fails(
+        &mut agent,
+        "add_layer",
+        json!({"name": "x", "objects": [999]}),
+        "no object 999",
+    );
+    fails(&mut agent, "group_objects", json!({"ids": [a]}), "two or more");
+    fails(&mut agent, "group_objects", json!({"ids": [a, 999]}), "no object 999");
+    fails(&mut agent, "ungroup_objects", json!({"group": 999}), "no group 999");
+}

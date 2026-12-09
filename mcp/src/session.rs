@@ -7,7 +7,8 @@ use broidy_engine::formats::{self, Format};
 use broidy_engine::geom::{Path, Point, Rect, Transform};
 use broidy_engine::io::{self, SvgOptions};
 use broidy_engine::model::{
-    AlignBy, AlignTo, Color, Design, Distribute, Fabric, Hoop, Lettering, Object, ObjectId, Spool, Stitch,
+    AlignBy, AlignTo, Color, Design, Distribute, Fabric, GroupId, Hoop, LayerId, Lettering, Object, ObjectId,
+    PhotoStitch, Spool, Stitch,
 };
 use broidy_engine::plan::{self, StitchPlan};
 use broidy_engine::shapes;
@@ -78,7 +79,7 @@ const SETTINGS: [(&str, &[&str]); 15] = [
     ("blanket", &["spacing", "width", "flip"]),
     ("cross", &["cell"]),
     ("applique", &["width", "spacing", "underlay"]),
-    ("photo", &["image", "style", "contrast", "dark_cloth", "background"]),
+    ("photo", &["style", "contrast", "dark_cloth", "background"]),
     ("meander", &["spacing", "length"]),
     ("ripple", &["spacing", "length", "spiral"]),
     ("tartan", &["sett", "angle", "spacing", "length"]),
@@ -92,6 +93,27 @@ const SETTINGS: [(&str, &[&str]); 15] = [
     ("sashiko", &["pattern", "size", "length", "angle", "bean"]),
     ("manual", &[]),
 ];
+
+/// The settings each way of sewing a photo has, besides those every
+/// photo has.
+const PHOTO_STYLES: [(&str, &[&str]); 2] = [
+    (
+        "flash",
+        &[
+            "angle",
+            "spacing",
+            "density",
+            "run",
+            "min_width",
+            "thread_width",
+            "gamma",
+        ],
+    ),
+    ("reef", &["spacing", "open", "stitch", "detail", "winding", "seed"]),
+];
+
+/// The biggest picture file a photo is made of.
+const MOST_PICTURE: u64 = 40 * 1024 * 1024;
 
 /// What of lettering can be set by name.
 const LETTERING: [&str; 9] = [
@@ -482,6 +504,38 @@ fn issue(issue: &Issue) -> Value {
     said
 }
 
+/// A design's layers, bottom up, and its groups: each with what's in it.
+fn arrangement(design: &Design) -> (Value, Value) {
+    let ids = |ids: Vec<ObjectId>| ids.into_iter().map(|id| id.0).collect::<Vec<_>>();
+    let layers: Vec<Value> = design
+        .layers
+        .iter()
+        .map(|layer| {
+            let mut said =
+                json!({"id": layer.id.0, "name": layer.name, "objects": ids(design.layer_objects(Some(layer.id)))});
+            for (key, set) in [("hidden", layer.hidden), ("locked", layer.locked)] {
+                if set {
+                    said[key] = json!(true);
+                }
+            }
+            said
+        })
+        .collect();
+    let groups: Vec<Value> = design
+        .groups
+        .iter()
+        .map(|group| {
+            let mut said =
+                json!({"id": group.id.0, "name": group.name, "objects": ids(design.group_objects(group.id))});
+            if let Some(parent) = group.parent {
+                said["in_group"] = json!(parent.0);
+            }
+            said
+        })
+        .collect();
+    (json!(layers), json!(groups))
+}
+
 // --- reading what's asked for ---------------------------------------------------
 
 fn positive(args: &Args, key: &str) -> Result<f64, String> {
@@ -601,7 +655,28 @@ fn stitch(now: Option<&Stitch>, asked: &Value) -> Result<Stitch, String> {
     };
     let same = now.is_some_and(|now| now.kind() == kind);
     if kind == "photo" && !same {
-        return Err("A photo isn't made here yet: only a photo there already can be changed.".into());
+        return Err("A photo is sewn from a picture: add_photo brings one in.".into());
+    }
+    let mut whole = match now.filter(|_| same).map(serde_json::to_value) {
+        Some(Ok(Value::Object(whole))) => whole,
+        _ => Map::new(),
+    };
+    // A photo has the settings of the way it's sewn, too; sewn another
+    // way, it starts from that way's own.
+    let mut settings = settings.to_vec();
+    if kind == "photo" {
+        let style = asked.get("style").or(whole.get("style")).and_then(Value::as_str);
+        let Some((style, its)) = PHOTO_STYLES.iter().find(|(name, _)| Some(*name) == style) else {
+            return Err(
+                "A photo's `style` is \"flash\" (rows, wide where it's dark) or \"reef\" (one wandering line).".into(),
+            );
+        };
+        if whole.get("style").and_then(Value::as_str) != Some(style) {
+            for (_, others) in PHOTO_STYLES {
+                whole.retain(|key, _| !others.contains(&key.as_str()));
+            }
+        }
+        settings.extend(its.iter());
     }
     if let Some(unknown) = asked
         .keys()
@@ -616,10 +691,6 @@ fn stitch(now: Option<&Stitch>, asked: &Value) -> Result<Stitch, String> {
             "A {kind} stitch has no setting `{unknown}`. Its settings: {has}."
         ));
     }
-    let mut whole = match now.filter(|_| same).map(serde_json::to_value) {
-        Some(Ok(Value::Object(whole))) => whole,
-        _ => Map::new(),
-    };
     whole.insert("kind".into(), json!(kind));
     for (key, value) in asked {
         if value.is_null() {
@@ -791,6 +862,8 @@ impl Session {
         let open = self.at(args)?;
         let before = open.design.clone();
         let done = edit(&mut open.design).and_then(|done| {
+            // (A photo taken out, or sewn some other way: its picture goes.)
+            open.design.drop_unused_images();
             if open.design != before {
                 open.save()?;
             }
@@ -843,11 +916,12 @@ impl Session {
                 said[key] = json!(text);
             }
         }
+        let (layers, groups) = arrangement(design);
         if !design.layers.is_empty() {
-            said["layers"] = json!(design.layers);
+            said["layers"] = layers;
         }
         if !design.groups.is_empty() {
-            said["groups"] = json!(design.groups);
+            said["groups"] = groups;
         }
         Ok(said)
     }
@@ -1501,6 +1575,190 @@ impl Session {
             ));
         }
         Ok(said(Value::Object(groups)))
+    }
+
+    pub fn add_photo(&mut self, args: &Args) -> Said {
+        let picture = place(args::need_string(args, "picture")?)?;
+        let width = positive(args, "width")?;
+        let center = args::point(args, "center")?.unwrap_or(Point::ZERO);
+        let asked = args.get("thread").map(thread).transpose()?;
+        let unread = |e: std::io::Error| format!("{} couldn't be read: {e}", picture.display());
+        if std::fs::metadata(&picture).map_err(unread)?.len() > MOST_PICTURE {
+            return Err(format!(
+                "{} is bigger than {} MB: too big a file to sew a photo from.",
+                picture.display(),
+                MOST_PICTURE / (1024 * 1024)
+            ));
+        }
+        let file = std::fs::read(&picture).map_err(unread)?;
+        let name = args::string(args, "name")?.map_or_else(|| stem(&picture), str::to_string);
+        let id = self.change(args, |design| {
+            let id = design
+                .add_photo(name, file, width)
+                .map_err(|e| format!("{} can't be sewn as a photo: {e}.", picture.display()))?;
+            let object = design.object_mut(id).ok_or("The photo wasn't added.")?;
+            object.transform(Transform::translate(center));
+            if let Some(settings) = args.get("stitch") {
+                object.stitch = stitch(Some(&object.stitch), settings)?;
+            }
+            match asked {
+                Some((color, spool)) => (object.thread, object.spool) = (color, spool),
+                // On dark cloth it's the photo's light that's sewn.
+                None if matches!(&object.stitch, Stitch::Photo(photo) if photo.dark_cloth) => {
+                    object.thread = PhotoStitch::LIGHT_THREAD;
+                }
+                None => {}
+            }
+            Ok(id)
+        })?;
+        Ok(said(self.rows(args, &[id])?))
+    }
+
+    /// The layers and groups, as they are after a change to them.
+    fn arranged(&mut self, args: &Args, mut said: Value) -> Said {
+        let design = &self.at(args)?.design;
+        let (layers, groups) = arrangement(design);
+        said["layers"] = layers;
+        said["groups"] = groups;
+        said["order"] = json!(design.objects.iter().map(|object| object.id.0).collect::<Vec<_>>());
+        Ok(vec![json!({"type": "text", "text": said.to_string()})])
+    }
+
+    pub fn add_layer(&mut self, args: &Args) -> Said {
+        let name = args::need_string(args, "name")?;
+        let ids = args::ids(args, "objects")?;
+        let layer = self.change(args, |design| {
+            if let Some(missing) = ids.iter().find(|id| design.object(**id).is_none()) {
+                return Err(format!("There's no object {}.", missing.0));
+            }
+            let layer = design.add_layer(name);
+            for id in &ids {
+                design.set_layer(*id, Some(layer));
+            }
+            Ok(layer)
+        })?;
+        self.arranged(args, json!({"layer": layer.0}))
+    }
+
+    pub fn update_layer(&mut self, args: &Args) -> Said {
+        let id = LayerId(args::id(args, "id")?.0);
+        let to = match args.get("to") {
+            None | Some(Value::Null) => None,
+            Some(to) => Some(
+                to.as_u64()
+                    .ok_or("`to` is the layer's place among the layers: 0 is the bottom")? as usize,
+            ),
+        };
+        self.change(args, |design| {
+            let layer = design
+                .layer_mut(id)
+                .ok_or_else(|| format!("There's no layer {}.", id.0))?;
+            if let Some(name) = args::string(args, "name")? {
+                layer.name = name.to_string();
+            }
+            for (key, set) in [("hidden", &mut layer.hidden), ("locked", &mut layer.locked)] {
+                if args.contains_key(key) {
+                    *set = args::flag(args, key)?;
+                }
+            }
+            if let Some(to) = to {
+                design.move_layer(id, to);
+            }
+            Ok(())
+        })?;
+        self.arranged(args, json!({"layer": id.0}))
+    }
+
+    pub fn remove_layer(&mut self, args: &Args) -> Said {
+        let id = LayerId(args::id(args, "id")?.0);
+        let with = args::flag(args, "with_objects")?;
+        let into = args.get("into").filter(|into| !into.is_null());
+        let into = into
+            .map(|into| into.as_u64().map(LayerId).ok_or("`into` is a layer's id"))
+            .transpose()?;
+        let removed = self.change(args, |design| {
+            if design.layer(id).is_none() {
+                return Err(format!("There's no layer {}.", id.0));
+            }
+            if with {
+                return Ok(design.remove_layer(id).into_iter().map(|object| object.id.0).collect());
+            }
+            let merged = design.merge_layer(id, into);
+            merged
+                .then(Vec::new)
+                .ok_or_else(|| "`into` is another layer there is, or left out.".to_string())
+        })?;
+        self.arranged(args, json!({"removed_layer": id.0, "removed_objects": removed}))
+    }
+
+    pub fn move_to_layer(&mut self, args: &Args) -> Said {
+        let ids = args::ids(args, "ids")?;
+        if ids.is_empty() {
+            return Err("`ids` is needed: the objects to move".into());
+        }
+        let layer = args.get("layer").filter(|layer| !layer.is_null());
+        let layer = layer
+            .map(|layer| {
+                layer
+                    .as_u64()
+                    .map(LayerId)
+                    .ok_or("`layer` is a layer's id, or null for none")
+            })
+            .transpose()?;
+        self.change(args, |design| {
+            if let Some(missing) = ids.iter().find(|id| design.object(**id).is_none()) {
+                return Err(format!("There's no object {}.", missing.0));
+            }
+            if let Some(layer) = layer.filter(|layer| design.layer(*layer).is_none()) {
+                return Err(format!("There's no layer {}.", layer.0));
+            }
+            for id in &ids {
+                design.set_layer(*id, layer);
+            }
+            Ok(())
+        })?;
+        self.arranged(args, json!({"layer": layer.map(|layer| layer.0)}))
+    }
+
+    pub fn group_objects(&mut self, args: &Args) -> Said {
+        let ids = args::ids(args, "ids")?;
+        if ids.len() < 2 {
+            return Err("`ids` is needed: the objects to make a group of, two or more".into());
+        }
+        let name = args::string(args, "name")?.unwrap_or_default();
+        let group = self.change(args, |design| {
+            if let Some(missing) = ids.iter().find(|id| design.object(**id).is_none()) {
+                return Err(format!("There's no object {}.", missing.0));
+            }
+            design
+                .group(&ids, name)
+                .ok_or_else(|| "The group couldn't be made.".to_string())
+        })?;
+        self.arranged(args, json!({"group": group.0}))
+    }
+
+    pub fn update_group(&mut self, args: &Args) -> Said {
+        let id = GroupId(args::id(args, "id")?.0);
+        let name = args::need_string(args, "name")?;
+        self.change(args, |design| {
+            let group = design
+                .group_info_mut(id)
+                .ok_or_else(|| format!("There's no group {}.", id.0))?;
+            group.name = name.to_string();
+            Ok(())
+        })?;
+        self.arranged(args, json!({"group": id.0}))
+    }
+
+    pub fn ungroup_objects(&mut self, args: &Args) -> Said {
+        let id = GroupId(args::id(args, "group")?.0);
+        self.change(args, |design| {
+            let undone = design.ungroup(id);
+            undone
+                .then_some(())
+                .ok_or_else(|| format!("There's no group {}.", id.0))
+        })?;
+        self.arranged(args, json!({"ungrouped": id.0}))
     }
 
     pub fn undo(&mut self, args: &Args) -> Said {

@@ -51,10 +51,13 @@ Anywhere a server is set up as a command (Claude Desktop, and others):
 | `set_design` | its name, hoop, cloth and settings |
 | `add_shape` | a rectangle, ellipse, circle, polygon, star, line, SVG path or ready shape, and how it's sewn |
 | `add_text` | lettering: level, round an arc or along a line |
+| `add_photo` | a picture (PNG, JPEG, BMP, GIF) sewn from its light and dark, in rows or in one wandering line |
 | `get_object` | everything about one object |
 | `update_object` | its stitch, thread, outline, words, and what the thread does round it |
 | `transform_objects` | moves, turns, resizes |
 | `remove_objects`, `duplicate_objects`, `reorder_objects`, `arrange_objects` | what they say |
+| `add_layer`, `update_layer`, `remove_layer`, `move_to_layer` | layers: what's sewn before what, hidden or locked together |
+| `group_objects`, `update_group`, `ungroup_objects` | groups: what's kept together |
 | `check_design` | stitches, size, threads, time, and what's likely to sew badly |
 | `preview` | a picture of the stitches: the whole hoop, or a part seen closer |
 | `export` | the machine's file: dst, exp, pes, pec, jef, vp3, pen |
