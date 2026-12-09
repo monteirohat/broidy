@@ -106,6 +106,18 @@ pub struct Words {
     pub up: &'static str,
     pub close: &'static str,
     pub cancel: &'static str,
+    // What's set of the tool in hand, in the bar under the cloth.
+    pub stitch_length: &'static str,
+    pub width: &'static str,
+    pub spacing: &'static str,
+    pub angle: &'static str,
+    pub size: &'static str,
+    pub smoothness: &'static str,
+    pub square_eraser: &'static str,
+    pub round_eraser: &'static str,
+    /// Before its width, of a satin ready to pick: "Satin 2 mm".
+    pub satin_of: &'static str,
+    pub open_zigzag: &'static str,
     pub dont_save: &'static str,
     /// Before the design's name, in asking.
     pub save_changes_to: &'static str,
@@ -191,6 +203,16 @@ const ENGLISH: Words = Words {
     up: "Up a folder",
     close: "Close",
     cancel: "Cancel",
+    stitch_length: "Stitch length",
+    width: "Width",
+    spacing: "Spacing",
+    angle: "Angle",
+    size: "Size",
+    smoothness: "Smoothness",
+    square_eraser: "Square eraser",
+    round_eraser: "Round eraser",
+    satin_of: "Satin",
+    open_zigzag: "Open Zigzag",
     dont_save: "Don't save",
     save_changes_to: "Save the changes to",
     changes_would_be_lost: "They'll be lost if you don't save them.",
@@ -286,6 +308,16 @@ const PORTUGUESE: Words = Words {
     up: "Subir uma pasta",
     close: "Fechar",
     cancel: "Cancelar",
+    stitch_length: "Comprimento do ponto",
+    width: "Largura",
+    spacing: "Espaçamento",
+    angle: "Ângulo",
+    size: "Tamanho",
+    smoothness: "Suavidade",
+    square_eraser: "Borracha quadrada",
+    round_eraser: "Borracha redonda",
+    satin_of: "Cetim",
+    open_zigzag: "Zigue-zague aberto",
     dont_save: "Não salvar",
     save_changes_to: "Salvar as alterações em",
     changes_would_be_lost: "Elas serão perdidas se você não salvar.",
@@ -411,6 +443,26 @@ impl Words {
     /// the unit is shown to, without the noughts it ends in.
     fn length(&self, mm: f64, unit: Unit) -> String {
         self.figure(unit.of(mm), unit.places())
+    }
+
+    /// A length the tool in hand is set to, in a unit: finer than a size
+    /// is said, by as much as the unit is larger than a millimetre.
+    /// `places` is how many it has in millimetres: "2.5 mm", "0.098 in".
+    pub fn setting(&self, mm: f64, places: usize, unit: Unit) -> String {
+        let places = match unit {
+            Unit::Millimeters | Unit::Points | Unit::Pixels => places,
+            Unit::Centimeters => places + 1,
+            Unit::Inches => places + 2,
+        };
+        format!("{} {}", self.figure(unit.of(mm), places), self.unit_symbol(unit))
+    }
+
+    /// What a satin ready to pick is called, after its width: "Satin 2 mm",
+    /// "Satin 0.08 in".
+    pub fn satin_named(&self, width: f64, unit: Unit) -> String {
+        let places = if unit == Unit::Millimeters { 0 } else { unit.places() };
+        let width = self.figure(unit.of(width), places);
+        format!("{} {width} {}", self.satin_of, self.unit_symbol(unit))
     }
 
     /// A number to so many places at most, without the noughts it ends

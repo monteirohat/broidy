@@ -362,6 +362,32 @@ and designs are found through the File menu (Open, Open Recent, Gallery: see
     move or cut at a time, fifty back. Delete or Backspace removes what's
     picked; Escape lets go of it.
   - What's being drawn, moved or typed is shown sewn as it will be.
+- **The tool's bar**, floating over the foot of the work area, in the
+  middle, 16 from its edge: how the tool in hand is set. Solid, with a line
+  round it, corners of 22 and a bar's shadow; 16 inside its ends.
+  - Each thing to set is its name (13, secondary), a slider, and what it's
+    set to (13 medium), 20 from the next. Lengths are said in the unit
+    chosen in the foot, and kept in millimetres.
+
+    | Tool | What's set |
+    |---|---|
+    | Running stitch, Line | Stitch length, 1 to 5 mm by 0.5 (2.5 to start with) |
+    | Satin stitch | Width, 1 to 8 mm by 0.5 (4); Spacing, 0.3 to 1 mm by 0.05 (0.4). Over them, satins ready to pick as capsules: Satin 2 mm, Satin 3 mm, Satin 5 mm, Open Zigzag; the one it's set as is solid accent |
+    | Fill stitch | Angle of its rows, −90° to 90° by 5 (0°); Spacing, 0.2 to 0.8 mm by 0.05 (0.25) |
+    | Blob Brush | Size, 1 to 40 mm by 0.5 (4); Smoothness, 0 to 100% by 5 (40%): how much of the hand's tremor is taken out |
+    | Eraser | Size, 1 to 40 mm by 0.5 (3); then a rule and two round buttons, Square eraser and Round eraser, the one it is solid accent on the accent's wash |
+
+  - **A slider** is a rail 4 tall with a white knob 16 across, the rail in
+    the accent as far as the knob. Pressed or dragged, it's set to where
+    the pointer is; with the keys on it (Tab), the arrows step it.
+  - The ring round the pointer, and what's shown rubbed or painted, are as
+    wide as the tool is set; a square eraser's are square.
+  - The tools with nothing to set (Select, Border, Satin Column, Pen,
+    Curvature, Scissors, Shapes, Type) have no bar. A pen's line is sewn
+    with the stitch length set, and a satin column with the satin's
+    spacing and look.
+  - The settings are the app's, whichever tab is showing, and start as
+    above each time it's opened.
 - **The foot**, 30 tall, solid, with a line over it:
   - left: zoom out, the zoom field, zoom in, fit the hoop (the buttons
     icon-only, 24);
@@ -660,14 +686,13 @@ it, the middle button or Space held drags it, Ctrl + / − step the zoom and
 Ctrl+0 fits the hoop. The stitches are shown as thread (§8's Thread view).
 
 The tools draw, pick and change the design on the cloth as §7 says, each
-with the engine's own settings for the cloth (a satin 4 mm wide, an eraser
-of 3 mm, a brush of 4 mm), and the thread's dot chooses among thirteen
+set in its bar under the cloth, and the thread's dot chooses among thirteen
 threads.
 
 Not there yet, and set out part by part after this:
 
-- of the tools: their settings (stitch length, satin width, fill angle,
-  the eraser's and the brush's size), a pen's pressure, the points of an
+- of the tools: a pen's pressure (and the button that has it set a satin's
+  width), their settings remembered between runs, the points of an
   object that's already drawn (Nodes, and going on with a pen line),
   copying, flipping, centring and turning by a number, the thread charts
   and a color of one's own, lettering's font and size, and the keys that

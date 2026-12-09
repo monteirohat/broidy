@@ -4,13 +4,12 @@
 use crate::canvas::Canvas;
 use crate::document::{self, Document, Thread};
 use crate::theme::{self, MEDIUM, Palette, faded};
-use crate::tools::{Tool, Tools};
+use crate::tools::{Tool, ToolSettings, Tools};
 use crate::widgets;
 use crate::words::words;
 use broidy_engine::geom::{Anchor, FLATTEN_TOLERANCE, Path, Point, Rect, Segment, Subpath, Transform, pt};
 use broidy_engine::model::{
-    Color, Design, Eraser, FillStitch, Lettering, Object, ObjectId, PenPoint, RunStitch, SatinStitch, Snip, Stitch,
-    column,
+    Color, Design, FillStitch, Lettering, Object, ObjectId, PenPoint, SatinStitch, Snip, Stitch, column,
 };
 use broidy_engine::{plan, text};
 use eframe::egui::{
@@ -54,12 +53,6 @@ const LEAST_PICK: f64 = 0.75;
 const LEAST_MOVE: f64 = 0.2;
 /// The pen's path is taken where it moves at least this far.
 const LEAST_SAMPLE: f64 = 0.05;
-/// How wide a satin is drawn.
-const SATIN_WIDTH: f64 = 4.0;
-/// The eraser, across.
-const ERASER: f64 = 3.0;
-/// The blob brush, across.
-const BLOB: f64 = 4.0;
 /// What's picked is resized to no smaller and no larger than this, its
 /// longer side.
 const SIZES: (f64, f64) = (3.0, 1000.0);
@@ -235,10 +228,10 @@ impl Placing {
     /// What the points make, finished: a closed line a fill (a running
     /// stitch, where it goes round nothing), an open one a running
     /// stitch, and a column a satin between its sides. None, of too few.
-    fn object(&self, thread: Color) -> Option<Object> {
+    fn object(&self, thread: Color, set: &ToolSettings) -> Option<Object> {
         let closed = match self {
             Placing::Column { points } => {
-                return Object::column(&Placing::pairs(points), SatinStitch::of_width(SATIN_WIDTH), thread);
+                return Object::column(&Placing::pairs(points), set.satin(), thread);
             }
             Placing::Pen { closed, .. } | Placing::Curve { closed, .. } => *closed,
         };
@@ -249,7 +242,7 @@ impl Placing {
                 return Some(fill);
             }
         }
-        Some(Object::new(path, Stitch::Run(RunStitch::default()), thread))
+        Some(Object::new(path, Stitch::Run(set.run()), thread))
     }
 
     /// Takes the point placed last away. False, where there's none left.
@@ -353,6 +346,8 @@ pub(crate) struct Work {
     /// Shift is held: a line, and the pen's points and handles, are kept
     /// to the angles.
     straight: bool,
+    /// How the tools are set, as of when the tool in hand was last shown.
+    set: ToolSettings,
 }
 
 impl Work {
@@ -442,17 +437,41 @@ pub(crate) fn shaping(handle: Handle, frame: Rect, from: Point, to: Point) -> Tr
 
 /// What a tool that draws by hand makes of the pen's path. None, of a
 /// tap, or of a tool that doesn't draw.
-fn drawn(tool: Tool, pen: &[PenPoint], thread: Color) -> Option<Object> {
+fn drawn(tool: Tool, pen: &[PenPoint], thread: Color, set: &ToolSettings) -> Option<Object> {
     match tool {
-        Tool::Run => Object::drawn(pen, Stitch::Run(RunStitch::default()), thread),
+        Tool::Run => Object::drawn(pen, Stitch::Run(set.run()), thread),
         Tool::Line => {
             let (from, to) = (pen.first()?.at, pen.last()?.at);
             (from.distance(to) > LEAST_SAMPLE)
-                .then(|| Object::new(Path::line(from, to), Stitch::Run(RunStitch::default()), thread))
+                .then(|| Object::new(Path::line(from, to), Stitch::Run(set.run()), thread))
         }
-        Tool::Satin => Object::pressed(pen, SatinStitch::of_width(SATIN_WIDTH), thread),
-        Tool::Fill => Object::drawn(pen, Stitch::Fill(FillStitch::default()), thread),
+        Tool::Satin => Object::pressed(pen, set.satin(), thread),
+        Tool::Fill => Object::drawn(pen, Stitch::Fill(set.fill()), thread),
         _ => None,
+    }
+}
+
+/// The points round the outside of some points of the screen, in order
+/// (a gift wrapping: they're few).
+fn hull(points: Vec<Pos2>) -> Vec<Pos2> {
+    let Some(start) = (points.iter().copied()).min_by(|a, b| a.x.total_cmp(&b.x).then(a.y.total_cmp(&b.y))) else {
+        return points;
+    };
+    let mut round = vec![start];
+    loop {
+        let from = round[round.len() - 1];
+        let mut next = points[0];
+        for &other in &points {
+            let turn = (next - from).x * (other - from).y - (next - from).y * (other - from).x;
+            let further = (other - from).length_sq() > (next - from).length_sq();
+            if next == from || turn < 0.0 || (turn == 0.0 && further) {
+                next = other;
+            }
+        }
+        if next == start || round.len() > points.len() {
+            return round;
+        }
+        round.push(next);
     }
 }
 
@@ -596,6 +615,11 @@ impl Canvas {
     /// Does what the pointer and the keys ask of the tool in hand.
     pub(crate) fn attend(&mut self, ui: &Ui, response: &Response, document: &mut Document, tools: &Tools) {
         let (tool, thread) = (tools.in_hand(), tools.thread());
+        if self.work.set != tools.set {
+            // Set another way: what's being made is shown as it'll be now.
+            self.work.set = tools.set;
+            self.work.stale = true;
+        }
         if self.work.tool != Some(tool) {
             // Another tool in hand: what the last was at is finished.
             self.put_down(document, thread);
@@ -924,7 +948,7 @@ impl Canvas {
             Gesture::None => {}
             Gesture::Drawing { pen } => {
                 self.work.preview.clear();
-                if let Some(mut object) = drawn(tool, &pen, thread) {
+                if let Some(mut object) = drawn(tool, &pen, thread, &self.work.set) {
                     // Sewn from where the pen went down. (Less than a stitch isn't kept.)
                     object.start = pen.first().map(|first| first.at);
                     let stitches: usize = (sewn_alone(document, object.clone()).iter())
@@ -940,10 +964,11 @@ impl Canvas {
                 if tool == Tool::BlobBrush {
                     let pen: Vec<PenPoint> = line.iter().map(|at| PenPoint::new(*at, 1.0)).collect();
                     let fill = Stitch::Fill(FillStitch::default());
+                    let brush = self.work.set.brush(f64::from(self.scale()));
                     let name = document.name_for(&fill);
                     let painted = document.change(|design| {
                         let had = design.objects.len();
-                        let id = design.brush(&pen, BLOB, fill, thread)?;
+                        let id = design.brush(&pen, &brush, fill, thread)?;
                         // (Named, where it's new and not paint on another.)
                         if design.objects.len() > had {
                             design.object_mut(id)?.name = name;
@@ -955,10 +980,7 @@ impl Canvas {
                     }
                 } else {
                     // What's picked is rubbed, or everything, with nothing picked.
-                    let eraser = Eraser {
-                        least: self.mm(LEAST_LEFT),
-                        ..Eraser::round(ERASER)
-                    };
+                    let eraser = self.work.set.eraser(self.mm(LEAST_LEFT));
                     let only = document.selection().to_vec();
                     if let Some(left) = document.change(|design| design.erase(&line, &eraser, &only))
                         && !only.is_empty()
@@ -1064,8 +1086,8 @@ impl Canvas {
     /// Works the preview out again, of what's being made now.
     fn refresh(&mut self, tool: Tool, thread: Color, document: &Document) {
         let object = match (&self.work.gesture, &self.work.placing, &self.work.typing) {
-            (Gesture::Drawing { pen }, _, _) => drawn(tool, pen, thread),
-            (_, Some(placing), _) => placing.object(thread),
+            (Gesture::Drawing { pen }, _, _) => drawn(tool, pen, thread, &self.work.set),
+            (_, Some(placing), _) => placing.object(thread, &self.work.set),
             (_, _, Some(typing)) => typing.object(document, thread),
             _ => None,
         };
@@ -1081,7 +1103,7 @@ impl Canvas {
         };
         self.work.gesture = Gesture::None;
         self.work.preview.clear();
-        if let Some(object) = placing.object(thread) {
+        if let Some(object) = placing.object(thread, &self.work.set) {
             let id = document.add(object);
             document.select(&[id]);
         }
@@ -1214,25 +1236,60 @@ impl Canvas {
             }
         }
 
+        // (As wide as it's set, and the eraser square where it's set so.)
         let brush = match tool {
-            Tool::BlobBrush => Some((BLOB, faded(color(tools.thread()), 0.55))),
-            Tool::Eraser => Some((ERASER, faded(colors.text_secondary, 0.35))),
+            Tool::BlobBrush => Some((tools.set.brush_size, false, faded(color(tools.thread()), 0.55))),
+            Tool::Eraser => Some((
+                tools.set.eraser_size,
+                tools.set.eraser_square,
+                faded(colors.text_secondary, 0.35),
+            )),
             _ => None,
         };
-        if let Some((size, ink)) = brush {
+        if let Some((size, square, ink)) = brush {
             let wide = size as f32 * self.scale();
+            let upright = |at: Pos2| egui::Rect::from_center_size(at, Vec2::splat(wide));
             if let Gesture::Painting { line } = &self.work.gesture {
                 let points: Vec<Pos2> = line.iter().map(|p| self.spot(*p)).collect();
-                for end in [points.first(), points.last()].into_iter().flatten() {
-                    painter.circle_filled(*end, wide / 2.0, ink);
-                }
-                if points.len() > 1 {
-                    painter.add(Shape::line(points, Stroke::new(wide, ink)));
+                if square {
+                    // An upright square taken along the line covers, from
+                    // one place to the next, the two squares and all
+                    // between them.
+                    if let [only] = points.as_slice() {
+                        painter.rect_filled(upright(*only), 0.0, ink);
+                    }
+                    for pair in points.windows(2) {
+                        let corners: Vec<Pos2> = pair
+                            .iter()
+                            .flat_map(|at| {
+                                let square = upright(*at);
+                                [
+                                    square.left_top(),
+                                    square.right_top(),
+                                    square.right_bottom(),
+                                    square.left_bottom(),
+                                ]
+                            })
+                            .collect();
+                        painter.add(Shape::convex_polygon(hull(corners), ink, Stroke::NONE));
+                    }
+                } else {
+                    for end in [points.first(), points.last()].into_iter().flatten() {
+                        painter.circle_filled(*end, wide / 2.0, ink);
+                    }
+                    if points.len() > 1 {
+                        painter.add(Shape::line(points, Stroke::new(wide, ink)));
+                    }
                 }
             }
             // How much it covers, round the pointer.
             if let Some(at) = hover {
-                painter.circle_stroke(at, wide / 2.0, Stroke::new(1.0, colors.text_secondary));
+                let edge = Stroke::new(1.0, colors.text_secondary);
+                if square {
+                    painter.rect_stroke(upright(at), 0.0, edge, StrokeKind::Middle);
+                } else {
+                    painter.circle_stroke(at, wide / 2.0, edge);
+                }
             }
         }
 
@@ -1254,7 +1311,7 @@ impl Canvas {
         let colors = theme::palette(ui.ctx());
         let thread = tools.thread();
         if let Some(placing) = &self.work.placing {
-            let ready = placing.object(thread).is_some();
+            let ready = placing.object(thread, &tools.set).is_some();
             let room =
                 egui::Rect::from_center_size(pos2(self.view.center().x, self.view.top() + 26.0), vec2(160.0, 28.0));
             let within = egui::UiBuilder::new()
@@ -1395,19 +1452,19 @@ mod tests {
             knots: vec![knot(0.0, 0.0)],
             closed: false,
         };
-        assert!(placing.object(NAVY).is_none());
+        assert!(placing.object(NAVY, &ToolSettings::default()).is_none());
         let Placing::Pen { knots, .. } = &mut placing else {
             unreachable!()
         };
         knots.extend([knot(20.0, 0.0), knot(20.0, 20.0)]);
-        let open = placing.object(NAVY).unwrap();
+        let open = placing.object(NAVY, &ToolSettings::default()).unwrap();
         assert!(matches!(open.stitch, Stitch::Run(_)));
         assert!(!open.path.subpaths[0].closed);
         let Placing::Pen { closed, .. } = &mut placing else {
             unreachable!()
         };
         *closed = true;
-        let shut = placing.object(NAVY).unwrap();
+        let shut = placing.object(NAVY, &ToolSettings::default()).unwrap();
         assert!(matches!(shut.stitch, Stitch::Fill(_)));
         assert!((shut.area().area() - 200.0).abs() < 1e-6);
     }
@@ -1446,12 +1503,15 @@ mod tests {
             points: vec![at(0.0, -2.0), at(0.0, 2.0), at(20.0, -2.0)],
         };
         // The third point has none across from it yet.
-        assert!(placing.object(NAVY).is_none());
+        assert!(placing.object(NAVY, &ToolSettings::default()).is_none());
         let Placing::Column { points } = &mut placing else {
             unreachable!()
         };
         points.push(at(20.0, 2.0));
-        assert!(matches!(placing.object(NAVY).unwrap().stitch, Stitch::Satin(_)));
+        assert!(matches!(
+            placing.object(NAVY, &ToolSettings::default()).unwrap().stitch,
+            Stitch::Satin(_)
+        ));
         assert_eq!(placing.near(pt(19.5, 2.2), 1.0), Some(3));
         assert_eq!(placing.near(pt(10.0, 0.0), 1.0), None);
         placing.turn(3);
@@ -1471,19 +1531,25 @@ mod tests {
                 PenPoint::new(Point::from_angle(turn) * 15.0, 1.0)
             })
             .collect();
-        assert!(matches!(drawn(Tool::Run, &pen, NAVY).unwrap().stitch, Stitch::Run(_)));
-        assert!(matches!(drawn(Tool::Fill, &pen, NAVY).unwrap().stitch, Stitch::Fill(_)));
         assert!(matches!(
-            drawn(Tool::Satin, &pen, NAVY).unwrap().stitch,
+            drawn(Tool::Run, &pen, NAVY, &ToolSettings::default()).unwrap().stitch,
+            Stitch::Run(_)
+        ));
+        assert!(matches!(
+            drawn(Tool::Fill, &pen, NAVY, &ToolSettings::default()).unwrap().stitch,
+            Stitch::Fill(_)
+        ));
+        assert!(matches!(
+            drawn(Tool::Satin, &pen, NAVY, &ToolSettings::default()).unwrap().stitch,
             Stitch::Satin(_)
         ));
         // A line is straight from where the pen went down to where it is.
-        let line = drawn(Tool::Line, &pen[..20], NAVY).unwrap();
+        let line = drawn(Tool::Line, &pen[..20], NAVY, &ToolSettings::default()).unwrap();
         assert_eq!(line.path, Path::line(pen[0].at, pen[19].at));
         // A tap draws nothing, and the other tools don't draw.
-        assert!(drawn(Tool::Run, &pen[..1], NAVY).is_none());
-        assert!(drawn(Tool::Line, &pen[..1], NAVY).is_none());
-        assert!(drawn(Tool::Select, &pen, NAVY).is_none());
+        assert!(drawn(Tool::Run, &pen[..1], NAVY, &ToolSettings::default()).is_none());
+        assert!(drawn(Tool::Line, &pen[..1], NAVY, &ToolSettings::default()).is_none());
+        assert!(drawn(Tool::Select, &pen, NAVY, &ToolSettings::default()).is_none());
     }
 
     #[test]

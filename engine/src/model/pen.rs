@@ -172,6 +172,107 @@ pub fn blob(pen: &[PenPoint], size: f64) -> Option<Path> {
     (!outline.is_empty()).then_some(outline)
 }
 
+/// A brush to paint with: how wide, and how much of the hand's tremor
+/// it takes out of the line it's painted along.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Brush {
+    /// How wide it paints, mm.
+    pub size: f64,
+    /// How far the line may be moved from where the hand went to
+    /// steady it, mm.
+    pub tolerance: f64,
+    /// How many times over its tremor is taken out.
+    pub passes: u32,
+}
+
+impl Brush {
+    /// A brush `size` mm across that steadies the hand a little.
+    pub fn new(size: f64) -> Brush {
+        Brush {
+            size,
+            tolerance: 0.3,
+            passes: 2,
+        }
+    }
+
+    /// The brush taking out so much of the hand's tremor: none of it at
+    /// 0, all it can at 1. `per_mm` is how many points of the screen a
+    /// millimetre is where it's painted: a hand is steadied by what the
+    /// eye sees, as much zoomed in as out.
+    pub fn steadying(self, smoothness: f64, per_mm: f64) -> Brush {
+        let share = if smoothness.is_finite() {
+            smoothness.clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        let per_mm = if per_mm.is_finite() && per_mm > 1e-6 {
+            per_mm
+        } else {
+            1.0
+        };
+        Brush {
+            tolerance: (0.6 + 7.4 * share) / per_mm,
+            passes: (share * 4.0).round() as u32,
+            ..self
+        }
+    }
+
+    /// What it covers, painted along the pen's line: the outline of it
+    /// all, in curves, round at its ends, with a hole where the line went
+    /// round one (filled by the even-odd rule). A tap is a dot the size
+    /// of the brush. None, of no pen at all.
+    pub fn paint(&self, pen: &[PenPoint]) -> Option<Path> {
+        let size = if self.size.is_finite() { self.size.max(0.1) } else { 0.1 };
+        let mut places: Vec<Point> = pen.iter().map(|q| q.at).filter(|at| at.is_finite()).collect();
+        polyline::dedupe(&mut places, 1e-6);
+        let mut line = places.clone();
+        if places.len() >= 3 {
+            // Steadied, then drawn as curves through what's left, its
+            // sharp turns kept: those were meant.
+            let fit = Fit {
+                tolerance: self.tolerance.clamp(0.01, 10.0),
+                corner: Some(60.0),
+            };
+            if let Some(curves) = fit.line(&steadied(&places, self.passes), false) {
+                let smooth = curves.flatten(FLATTEN_TOLERANCE);
+                if smooth.len() >= 2 {
+                    line = smooth;
+                }
+            }
+        }
+        let painted = match line.as_slice() {
+            [] => return None,
+            [dab] => return Some(Path::circle(*dab, size / 2.0)),
+            _ => Area::stroke(&[(line, false)], size),
+        };
+        let outline = Fit::OUTLINE.outline(&painted);
+        (!outline.is_empty()).then_some(outline)
+    }
+}
+
+/// A line with its tremor taken out, `passes` times over: each point
+/// drawn towards the middle of its neighbours, but for its ends and
+/// for a point where the line turns sharply.
+fn steadied(line: &[Point], passes: u32) -> Vec<Point> {
+    let n = line.len();
+    let mut line = line.to_vec();
+    if n < 3 {
+        return line;
+    }
+    // (A turn this sharp is one that was meant.)
+    let sharp = |a: Point, b: Point, c: Point| (b - a).normalized().dot((c - b).normalized()) < 0.5;
+    for _ in 0..passes.min(16) {
+        let before = line.clone();
+        for i in 1..n - 1 {
+            let (a, b, c) = (before[i - 1], before[i], before[i + 1]);
+            if !sharp(a, b, c) {
+                line[i] = (a + b * 2.0 + c) * 0.25;
+            }
+        }
+    }
+    line
+}
+
 /// Two outlines as one: round all that either goes round (each filled
 /// by the even-odd rule, as [`blob`] draws them, and so is the answer).
 /// What a brush adds to a shape it's painted onto.
@@ -252,15 +353,15 @@ impl Object {
 }
 
 impl Design {
-    /// Paints with a brush `size` mm across along the pen's line (see
-    /// [`blob`]). Painted onto fills of the same thread, the paint is
+    /// Paints with a brush along the pen's line (see [`Brush::paint`]).
+    /// Painted onto fills of the same thread, the paint is
     /// one shape with them: the one sewn last grows to take in the
     /// paint and the others, which are gone. (Not onto lettering, nor
     /// what's hidden or locked.) Painted onto none, it's a new object
     /// sewn as `stitch`. The id of what was painted or grew; None, of no
     /// pen at all.
-    pub fn brush(&mut self, pen: &[PenPoint], size: f64, stitch: Stitch, thread: Color) -> Option<ObjectId> {
-        let paint = blob(pen, size)?;
+    pub fn brush(&mut self, pen: &[PenPoint], brush: &Brush, stitch: Stitch, thread: Color) -> Option<ObjectId> {
+        let paint = brush.paint(pen)?;
         let mut whole = Area::from_path(&paint, FillRule::EvenOdd, FLATTEN_TOLERANCE / 3.0);
         // Each fill it takes in may reach another.
         let mut taken: Vec<ObjectId> = Vec::new();
@@ -334,29 +435,62 @@ mod tests {
                 .collect()
         };
         let fill = || Stitch::Fill(FillStitch::default());
+        let brush = Brush::new(4.0);
         let mut design = Design::new("");
         // Two dabs apart, and one in another thread between them.
-        let left = design.brush(&across(0.0, 0.0, 10.0), 4.0, fill(), NAVY).unwrap();
-        let right = design.brush(&across(0.0, 30.0, 40.0), 4.0, fill(), NAVY).unwrap();
+        let left = design.brush(&across(0.0, 0.0, 10.0), &brush, fill(), NAVY).unwrap();
+        let right = design.brush(&across(0.0, 30.0, 40.0), &brush, fill(), NAVY).unwrap();
         let red = Color::rgb(200, 16, 46);
-        let other = design.brush(&across(0.0, 18.0, 22.0), 4.0, fill(), red).unwrap();
+        let other = design.brush(&across(0.0, 18.0, 22.0), &brush, fill(), red).unwrap();
         assert_eq!(design.objects.len(), 3);
         // Paint across all three joins the two of its thread: the one
         // sewn last is what's left of them, and the other thread's stays.
-        let grown = design.brush(&across(0.5, 5.0, 35.0), 4.0, fill(), NAVY).unwrap();
+        let grown = design.brush(&across(0.5, 5.0, 35.0), &brush, fill(), NAVY).unwrap();
         assert_eq!(grown, right);
         let left_there = design.object(left).is_some();
         assert!(!left_there && design.object(other).is_some());
         let round = design.object(grown).unwrap().bounds();
         assert!(round.min.x < -1.5 && round.max.x > 41.5, "{round:?}");
         // Paint clear of everything is a new object.
-        let apart = design.brush(&across(20.0, 0.0, 10.0), 4.0, fill(), NAVY).unwrap();
+        let apart = design.brush(&across(20.0, 0.0, 10.0), &brush, fill(), NAVY).unwrap();
         assert!(apart != grown && design.objects.len() == 3);
         // What's locked isn't painted onto.
         design.object_mut(apart).unwrap().locked = true;
-        let beside = design.brush(&across(21.0, 0.0, 10.0), 4.0, fill(), NAVY).unwrap();
+        let beside = design.brush(&across(21.0, 0.0, 10.0), &brush, fill(), NAVY).unwrap();
         assert!(beside != apart && design.objects.len() == 4);
-        assert!(design.brush(&[], 4.0, fill(), NAVY).is_none());
+        assert!(design.brush(&[], &brush, fill(), NAVY).is_none());
+    }
+
+    #[test]
+    fn a_brush_steadies_the_hand_as_much_as_its_asked_to() {
+        // A line that wavers 0.4 mm either side of level, 40 mm long.
+        let shaky: Vec<PenPoint> = (0..=160)
+            .map(|i| {
+                let x = f64::from(i) * 0.25;
+                PenPoint::new(pt(x, 0.4 * (x * std::f64::consts::TAU / 4.0).sin()), 1.0)
+            })
+            .collect();
+        let tall = |brush: Brush| brush.paint(&shaky).unwrap().bounds().height();
+        let rough = tall(Brush::new(4.0).steadying(0.0, 4.0));
+        let smooth = tall(Brush::new(4.0).steadying(1.0, 4.0));
+        // Not steadied, it's as tall as the brush and the wavering (and
+        // more: its outline's curves are measured by their handles);
+        // steadied all it can be, little more than the brush alone.
+        assert!(rough > 4.7 && smooth < 4.5, "{rough} {smooth}");
+        // The same hand is steadied less in millimetres zoomed in.
+        let near = Brush::new(4.0).steadying(0.5, 20.0);
+        let far = Brush::new(4.0).steadying(0.5, 2.0);
+        assert!(near.tolerance < far.tolerance && near.passes == far.passes);
+        // Its size is how wide it paints, and a tap is a dot of it.
+        let line = [PenPoint::new(pt(0.0, 0.0), 1.0), PenPoint::new(pt(20.0, 0.0), 1.0)];
+        let wide = Brush::new(10.0).paint(&line).unwrap().bounds();
+        assert!(
+            (wide.height() - 10.0).abs() < 0.5 && (wide.width() - 30.0).abs() < 0.8,
+            "{wide:?}"
+        );
+        let dab = Brush::new(6.0).paint(&line[..1]).unwrap().bounds();
+        assert!((dab.width() - 6.0).abs() < 0.05 && (dab.height() - 6.0).abs() < 0.05);
+        assert!(Brush::new(6.0).paint(&[]).is_none());
     }
 
     #[test]

@@ -36,7 +36,7 @@ pub use fabric::{Fabric, FabricPreset};
 pub use history::History;
 pub use image::{Image, ImageId};
 pub use lettering::{Align, Baseline, Case, Kern, LetterLink, Lettering, Link};
-pub use pen::PenPoint;
+pub use pen::{Brush, PenPoint};
 pub use place::{AlignBy, AlignTo, Distribute};
 pub use reference::{Reference, ReferenceId};
 pub use reshape::{CleanUp, Cleaned};

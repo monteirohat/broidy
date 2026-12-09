@@ -16,6 +16,7 @@
 //! | [`gallery`]     | folders, and their embroidery files as pictures           |
 //! | [`tools`]       | the tools, in their bar down the left of the work area    |
 //! | `work`          | what the tool in hand does on the cloth                   |
+//! | `settings_bar`  | the bar under the cloth, where the tool in hand is set    |
 //! | [`app`]         | the window, its menu and bars, and what each command does |
 //! | `system_menu`   | the Mac's own menu bar                                    |
 
@@ -25,6 +26,7 @@ pub mod document;
 pub mod gallery;
 pub mod icons;
 pub mod settings;
+mod settings_bar;
 #[cfg(target_os = "macos")]
 pub mod system_menu;
 pub mod theme;

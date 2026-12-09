@@ -4,8 +4,10 @@ use crate::icons::{self, Icon};
 use crate::theme::{self, MEDIUM, SEMIBOLD, faded};
 use broidy_engine::model::Color;
 use eframe::egui::{
-    self, Align2, Color32, CornerRadius, Rect, Response, Role, Sense, Stroke, StrokeKind, Ui, Vec2, WidgetInfo, vec2,
+    self, Align2, Color32, CornerRadius, Key, Modifiers, Rect, Response, Role, Sense, Stroke, StrokeKind, Ui, Vec2,
+    WidgetInfo, pos2, vec2,
 };
+use std::ops::RangeInclusive;
 
 /// Says what a button is to a screen reader, and to a test.
 fn named(response: &Response, enabled: bool, name: &str) {
@@ -122,6 +124,80 @@ pub fn capsule(ui: &mut Ui, word: &str, goes_ahead: bool, enabled: bool) -> Resp
         let at = rect.center() - words.size() / 2.0;
         ui.painter()
             .galley_with_override_text_color(at, words, faded(ink, share));
+    }
+    response
+}
+
+/// A slider: a rail with a white knob on it, the rail in the accent as
+/// far as the knob. Pressed or dragged, the value goes where the pointer
+/// is, to the nearest `step`; with the keys on it (Tab), the arrows step
+/// it. `shown` is what it's set to, in words, for a screen reader.
+pub fn slider(
+    ui: &mut Ui,
+    name: &str,
+    value: &mut f64,
+    range: RangeInclusive<f64>,
+    step: f64,
+    wide: f32,
+    shown: &str,
+) -> Response {
+    const KNOB: f32 = 8.0;
+    let colors = theme::palette(ui.ctx());
+    let (rect, mut response) = ui.allocate_exact_size(vec2(wide, 22.0), Sense::click_and_drag());
+    let (low, high) = (*range.start(), *range.end());
+    let stepped = |to: f64| (((to - low) / step).round() * step + low).clamp(low, high);
+    // (The knob's middle stops its own half short of each end.)
+    let rail = rect.shrink2(vec2(KNOB, 0.0));
+    let before = *value;
+    if response.is_pointer_button_down_on()
+        && let Some(at) = response.interact_pointer_pos()
+    {
+        let share = ((at.x - rail.left()) / rail.width()).clamp(0.0, 1.0);
+        *value = stepped(low + (high - low) * f64::from(share));
+    }
+    if response.has_focus() {
+        // The arrows are the slider's while the keys are on it: they
+        // don't take the keys on to the next thing.
+        ui.memory_mut(|memory| {
+            memory.set_focus_lock_filter(
+                response.id,
+                egui::EventFilter {
+                    horizontal_arrows: true,
+                    vertical_arrows: true,
+                    ..Default::default()
+                },
+            );
+        });
+        // (Each press of an arrow is a step, however many come at once.)
+        let pressed = |key: Key| ui.input_mut(|input| input.count_and_consume_key(Modifiers::NONE, key)) as f64;
+        let steps =
+            pressed(Key::ArrowRight) + pressed(Key::ArrowUp) - pressed(Key::ArrowLeft) - pressed(Key::ArrowDown);
+        if steps != 0.0 {
+            *value = stepped(*value + steps * step);
+        }
+    }
+    if *value != before {
+        response.mark_changed();
+    }
+    let (said, set_to) = (format!("{name}: {shown}"), *value);
+    response.widget_info(move || WidgetInfo::slider(true, set_to, &said));
+    if ui.is_rect_visible(rect) {
+        let share = if high > low {
+            ((*value - low) / (high - low)).clamp(0.0, 1.0) as f32
+        } else {
+            0.0
+        };
+        let knob = pos2(rail.left() + rail.width() * share, rect.center().y);
+        let line = |from: f32, to: f32| Rect::from_min_max(pos2(from, knob.y - 2.0), pos2(to, knob.y + 2.0));
+        let painter = ui.painter();
+        painter.rect_filled(line(rect.left(), rect.right()), 2.0, colors.pressed_fill());
+        painter.rect_filled(line(rect.left(), knob.x), 2.0, colors.accent);
+        painter.circle_filled(knob + vec2(0.0, 1.0), KNOB, Color32::from_black_alpha(36));
+        painter.circle_filled(knob, KNOB, Color32::WHITE);
+        painter.circle_stroke(knob, KNOB - 0.5, Stroke::new(1.0, Color32::from_black_alpha(46)));
+        if response.has_focus() {
+            painter.circle_stroke(knob, KNOB + 2.0, Stroke::new(2.0, colors.accent));
+        }
     }
     response
 }

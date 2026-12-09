@@ -569,6 +569,9 @@ impl App {
             egui::CentralPanel::default()
                 .frame(egui::Frame::new())
                 .show(ui, |ui| tab.canvas.show(ui, &mut tab.document, tools, unit));
+            // Under the cloth, in the middle: how the tool in hand is set.
+            let view = tab.canvas.view;
+            crate::settings_bar::show(&ctx, view, self.tools.in_hand(), &mut self.tools.set, unit);
         }
         for command in commands {
             self.run(command, &ctx);

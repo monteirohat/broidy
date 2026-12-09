@@ -4,17 +4,17 @@
 
 use broidy_desktop::app::{App, Command, MenuBar};
 use broidy_desktop::settings::Settings;
-use broidy_desktop::tools::{self, Asked, Tool};
+use broidy_desktop::tools::{self, Asked, Tool, ToolSettings};
 use broidy_desktop::unit::Unit;
 use broidy_engine::formats::{self, Format};
 use broidy_engine::geom::{Path as Outline, Rect, Segment, pt};
 use broidy_engine::model::{
-    Carry, Color, Design, FillStitch, Object, ObjectId, RunStitch, SatinColumn, SatinStitch, Stitch,
+    Carry, Color, Design, FillStitch, Object, ObjectId, RunStitch, SatinColumn, SatinStitch, SatinStyle, Stitch,
 };
 use broidy_engine::{io, plan, shapes};
 use eframe::egui;
 use egui_kittest::Harness;
-use egui_kittest::kittest::Queryable as _;
+use egui_kittest::kittest::{NodeT as _, Queryable as _};
 use std::path::{Path, PathBuf};
 
 /// A flower of sorts: a filled middle, satin petals, a running stem.
@@ -1496,4 +1496,214 @@ fn a_design_with_changes_that_arent_saved_has_a_dot_on_its_tab() {
     assert!(!app(&mut harness).document().unsaved());
     keep(&mut harness, "tab-saved");
     std::fs::remove_dir_all(folder).unwrap();
+}
+
+/// The slider a setting of the tool in hand is set along, by its name.
+fn slider<'a>(harness: &'a Harness<'_, App>, name: &str) -> egui_kittest::Node<'a> {
+    (harness.query_all_by_role(egui::accesskit::Role::Slider))
+        .find(|node| {
+            node.accesskit_node()
+                .label()
+                .is_some_and(|label| label.starts_with(name))
+        })
+        .unwrap_or_else(|| panic!("a slider for {name}"))
+}
+
+/// What a setting of the tool in hand is set to, as its slider says it.
+fn set_to(harness: &Harness<'_, App>, name: &str) -> String {
+    let said = slider(harness, name).accesskit_node().label().unwrap_or_default();
+    said.split_once(": ")
+        .map(|(_, value)| value.to_string())
+        .unwrap_or(said)
+}
+
+#[test]
+fn the_tool_in_hand_is_set_in_a_bar_under_the_cloth() {
+    // Select has nothing to set: no bar.
+    let mut harness = at_work(Tool::Select);
+    assert_eq!(app(&mut harness).tools.set, ToolSettings::default());
+    assert_eq!(harness.query_all_by_role(egui::accesskit::Role::Slider).count(), 0);
+
+    // The eraser: how wide, and square or round.
+    app(&mut harness).tools.take(Tool::Eraser);
+    harness.run_steps(3);
+    harness.get_by_label("Size");
+    assert_eq!(set_to(&harness, "Size"), "3 mm");
+    keep(&mut harness, "settings-eraser");
+    harness.get_by_label("Square eraser").click();
+    harness.run_steps(2);
+    assert!(app(&mut harness).tools.set.eraser_square);
+    harness.get_by_label("Round eraser").click();
+    harness.run_steps(2);
+    assert!(!app(&mut harness).tools.set.eraser_square);
+    // With the keys on its slider, the arrows step it.
+    slider(&harness, "Size").focus();
+    harness.run_steps(2);
+    harness.key_press(egui::Key::ArrowRight);
+    harness.run_steps(2);
+    assert_eq!(app(&mut harness).tools.set.eraser_size, 3.5);
+    assert_eq!(set_to(&harness, "Size"), "3.5 mm");
+    harness.key_press(egui::Key::ArrowLeft);
+    harness.key_press(egui::Key::ArrowLeft);
+    harness.run_steps(2);
+    assert_eq!(app(&mut harness).tools.set.eraser_size, 2.5);
+    // Pressed along it, it's set to where it's pressed: its far end here.
+    let far = slider(&harness, "Size").rect().right_center() - egui::vec2(1.0, 0.0);
+    harness.hover_at(far);
+    harness.run_steps(1);
+    harness.drag_at(far);
+    harness.run_steps(1);
+    harness.drop_at(far);
+    harness.run_steps(2);
+    assert_eq!(app(&mut harness).tools.set.eraser_size, 40.0);
+    // (A press on the bar is no press on the cloth under it.)
+    assert!(objects(&mut harness).is_empty());
+
+    // Each tool that draws has its own: the running stitch and the line
+    // their stitch's length, in the unit sizes are shown in.
+    app(&mut harness).tools.take(Tool::Line);
+    harness.run_steps(3);
+    harness.get_by_label("Stitch length");
+    assert_eq!(set_to(&harness, "Stitch length"), "2.5 mm");
+    app(&mut harness).settings.unit = Unit::Inches;
+    harness.run_steps(2);
+    assert_eq!(set_to(&harness, "Stitch length"), "0.098 in");
+    app(&mut harness).settings.unit = Unit::Millimeters;
+    // The satin, satins ready to pick over its width and spacing.
+    app(&mut harness).tools.take(Tool::Satin);
+    harness.run_steps(3);
+    for name in [
+        "Satin 2 mm",
+        "Satin 3 mm",
+        "Satin 5 mm",
+        "Open Zigzag",
+        "Width",
+        "Spacing",
+    ] {
+        harness.get_by_label(name);
+    }
+    harness.get_by_label("Open Zigzag").click();
+    harness.run_steps(3);
+    let set = app(&mut harness).tools.set;
+    assert_eq!(
+        (set.satin_width, set.satin_spacing, set.satin_style),
+        (3.0, 0.65, SatinStyle::Zigzag)
+    );
+    assert_eq!(set.satin_preset(), Some(3));
+    keep(&mut harness, "settings-satin");
+    harness.get_by_label("Satin 5 mm").click();
+    harness.run_steps(2);
+    let set = app(&mut harness).tools.set;
+    assert_eq!(
+        (set.satin_width, set.satin_spacing, set.satin_style),
+        (5.0, 0.4, SatinStyle::Satin)
+    );
+    // (Set to a width of its own, it's none of them.)
+    slider(&harness, "Width").focus();
+    harness.run_steps(2);
+    harness.key_press(egui::Key::ArrowRight);
+    harness.run_steps(2);
+    assert_eq!(app(&mut harness).tools.set.satin_width, 5.5);
+    assert_eq!(app(&mut harness).tools.set.satin_preset(), None);
+    // The fill, its rows' angle and spacing; the blob brush, its size
+    // and how much it steadies the hand.
+    app(&mut harness).tools.take(Tool::Fill);
+    harness.run_steps(3);
+    harness.get_by_label("Angle");
+    assert_eq!(set_to(&harness, "Angle"), "0°");
+    assert_eq!(set_to(&harness, "Spacing"), "0.25 mm");
+    keep(&mut harness, "settings-fill");
+    app(&mut harness).tools.take(Tool::BlobBrush);
+    harness.run_steps(3);
+    harness.get_by_label("Smoothness");
+    assert_eq!(set_to(&harness, "Smoothness"), "40%");
+    assert_eq!(set_to(&harness, "Size"), "4 mm");
+    keep(&mut harness, "settings-blob");
+    // The pen has none.
+    app(&mut harness).tools.take(Tool::Pen);
+    harness.run_steps(3);
+    assert_eq!(harness.query_all_by_role(egui::accesskit::Role::Slider).count(), 0);
+}
+
+#[test]
+fn what_a_tool_is_set_to_is_how_it_draws() {
+    let mut harness = at_work(Tool::Run);
+    // A running stitch, and a line, by the stitch length.
+    stroke(&mut harness, &[(-30.0, -40.0), (0.0, -40.0), (30.0, -40.0)]);
+    let short = app(&mut harness).document().stats.stitches;
+    app(&mut harness).tools.set.stitch_length = 5.0;
+    app(&mut harness).tools.take(Tool::Line);
+    stroke(&mut harness, &[(-30.0, -34.0), (30.0, -34.0)]);
+    let drawn = objects(&mut harness);
+    assert!(matches!(&drawn[0].stitch, Stitch::Run(run) if run.length == Some(2.5)));
+    assert!(matches!(&drawn[1].stitch, Stitch::Run(run) if run.length == Some(5.0)));
+    let long = app(&mut harness).document().stats.stitches - short;
+    assert!(long * 3 < short * 2, "{long} {short}");
+
+    // A satin, by its width, spacing and the one ready to pick.
+    app(&mut harness).tools.take(Tool::Satin);
+    harness.run_steps(2);
+    harness.get_by_label("Open Zigzag").click();
+    harness.run_steps(2);
+    app(&mut harness).tools.set.satin_width = 6.0;
+    stroke(&mut harness, &[(-30.0, -20.0), (0.0, -20.0), (30.0, -20.0)]);
+    let drawn = objects(&mut harness);
+    let Stitch::Satin(satin) = &drawn[2].stitch else {
+        panic!("a satin");
+    };
+    assert_eq!((satin.spacing, satin.style), (Some(0.65), SatinStyle::Zigzag));
+    let tall = drawn[2].bounds().height();
+    assert!((tall - 6.0).abs() < 0.5, "{tall}");
+
+    // A fill, by its rows' angle and spacing.
+    app(&mut harness).tools.take(Tool::Fill);
+    let set = &mut app(&mut harness).tools.set;
+    (set.fill_angle, set.fill_spacing) = (45.0, 0.6);
+    let round: Vec<(f64, f64)> = (0..=24)
+        .map(|i| {
+            let turn = f64::from(i) / 24.0 * std::f64::consts::TAU;
+            (10.0 * turn.cos(), 4.0 + 10.0 * turn.sin())
+        })
+        .collect();
+    stroke(&mut harness, &round);
+    let drawn = objects(&mut harness);
+    assert!(matches!(&drawn[3].stitch, Stitch::Fill(fill) if fill.angle == 45.0 && fill.spacing == Some(0.6)));
+
+    // The blob brush paints as wide as it's set.
+    app(&mut harness).tools.take(Tool::BlobBrush);
+    app(&mut harness).tools.set.brush_size = 8.0;
+    stroke(&mut harness, &[(-30.0, 30.0), (0.0, 30.0), (30.0, 30.0)]);
+    let drawn = objects(&mut harness);
+    let painted = drawn[4].area().bounds();
+    assert!(
+        (painted.height() - 8.0).abs() < 0.4 && (painted.width() - 68.0).abs() < 0.6,
+        "{painted:?}"
+    );
+
+    // The eraser rubs out as wide as it's set, and square where it's
+    // set so: straight down across what was painted, a square 10 wide
+    // takes 10 of its length, corners and all.
+    let before = drawn[4].area().area();
+    app(&mut harness).tools.take(Tool::Eraser);
+    let set = &mut app(&mut harness).tools.set;
+    (set.eraser_size, set.eraser_square) = (10.0, true);
+    harness.run_steps(2);
+    let above = app_on_screen(&mut harness, 0.0, 20.0);
+    press(&mut harness, above);
+    let below = app_on_screen(&mut harness, 0.0, 40.0);
+    harness.hover_at(below);
+    harness.run_steps(2);
+    keep(&mut harness, "erasing-square");
+    harness.drop_at(below);
+    harness.run_steps(2);
+    let left: f64 = (objects(&mut harness).iter())
+        .filter(|object| matches!(object.stitch, Stitch::Fill(_)) && object.bounds().center().y > 20.0)
+        .map(|object| object.area().area())
+        .sum();
+    assert!((before - left - 80.0).abs() < 2.0, "{before} {left}");
+}
+
+/// Where on the screen a place on the cloth is, mm from the hoop's middle.
+fn app_on_screen(harness: &mut Harness<'_, App>, x: f64, y: f64) -> egui::Pos2 {
+    app(harness).on_screen(pt(x, y))
 }

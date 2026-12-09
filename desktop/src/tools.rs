@@ -5,7 +5,7 @@ use crate::icons::{self, Icon};
 use crate::theme::{self, MEDIUM};
 use crate::widgets;
 use crate::words::{Language, words};
-use broidy_engine::model::Color;
+use broidy_engine::model::{Brush, Color, Eraser, FillStitch, RunStitch, SatinStitch, SatinStyle};
 use broidy_engine::shapes::{self, Shape};
 use eframe::egui::{self, Color32, CornerRadius, Pos2, Rect, Sense, Stroke, Ui, Vec2, pos2, vec2};
 use std::sync::OnceLock;
@@ -131,6 +131,142 @@ impl Tool {
     }
 }
 
+/// A satin ready to pick, in the satin tool's bar.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SatinPreset {
+    pub width: f64,
+    pub spacing: f64,
+    pub style: SatinStyle,
+}
+
+/// The ones there are: three solid satins, narrow to wide, and a column
+/// left open, as a zigzag. (A zigzag is sewn three times as far apart as
+/// it's set: this one's peaks are about 2 mm apart.)
+pub const SATINS: [SatinPreset; 4] = [
+    SatinPreset {
+        width: 2.0,
+        spacing: 0.4,
+        style: SatinStyle::Satin,
+    },
+    SatinPreset {
+        width: 3.0,
+        spacing: 0.4,
+        style: SatinStyle::Satin,
+    },
+    SatinPreset {
+        width: 5.0,
+        spacing: 0.4,
+        style: SatinStyle::Satin,
+    },
+    SatinPreset {
+        width: 3.0,
+        spacing: 0.65,
+        style: SatinStyle::Zigzag,
+    },
+];
+
+/// How the tools are set: what the bar under the cloth sets of the one
+/// in hand. Lengths are millimetres whatever unit they're shown in.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ToolSettings {
+    /// Of a running stitch, and of a line.
+    pub stitch_length: f64,
+    pub satin_width: f64,
+    /// Between a satin's stitches, along it.
+    pub satin_spacing: f64,
+    /// What a satin's stitches look like: one ready to pick sets it.
+    pub satin_style: SatinStyle,
+    /// Which way a fill's rows run, degrees the way a clock's hands go
+    /// from level, and how far apart they are.
+    pub fill_angle: f64,
+    pub fill_spacing: f64,
+    /// How wide the eraser rubs out, and whether it's a square that
+    /// stays upright on the cloth: not, a disc.
+    pub eraser_size: f64,
+    pub eraser_square: bool,
+    /// How wide the blob brush paints, and how much of the hand's tremor
+    /// it takes out, 0 to 100.
+    pub brush_size: f64,
+    pub brush_smoothness: f64,
+}
+
+impl Default for ToolSettings {
+    fn default() -> Self {
+        ToolSettings {
+            stitch_length: 2.5,
+            satin_width: 4.0,
+            satin_spacing: 0.4,
+            satin_style: SatinStyle::Satin,
+            fill_angle: 0.0,
+            fill_spacing: 0.25,
+            eraser_size: 3.0,
+            eraser_square: false,
+            brush_size: 4.0,
+            brush_smoothness: 40.0,
+        }
+    }
+}
+
+impl ToolSettings {
+    /// How a line drawn next is sewn.
+    pub fn run(&self) -> RunStitch {
+        RunStitch {
+            length: Some(self.stitch_length),
+            ..RunStitch::default()
+        }
+    }
+
+    /// How a satin drawn next is sewn.
+    pub fn satin(&self) -> SatinStitch {
+        SatinStitch {
+            spacing: Some(self.satin_spacing),
+            style: self.satin_style,
+            ..SatinStitch::of_width(self.satin_width)
+        }
+    }
+
+    /// How a fill drawn next is sewn.
+    pub fn fill(&self) -> FillStitch {
+        FillStitch {
+            angle: self.fill_angle,
+            spacing: Some(self.fill_spacing),
+            ..FillStitch::default()
+        }
+    }
+
+    /// The eraser as it's set, leaving nothing of a line shorter than `least`.
+    pub fn eraser(&self, least: f64) -> Eraser {
+        Eraser {
+            size: self.eraser_size,
+            square: self.eraser_square,
+            least,
+        }
+    }
+
+    /// The blob brush as it's set, where `per_mm` points of the screen
+    /// are a millimetre.
+    pub fn brush(&self, per_mm: f64) -> Brush {
+        Brush::new(self.brush_size).steadying(self.brush_smoothness / 100.0, per_mm)
+    }
+
+    /// The satin ready to pick the satin tool is set as, if it's set as
+    /// one of them: none, once its width or spacing is set to another.
+    pub fn satin_preset(&self) -> Option<usize> {
+        SATINS.iter().position(|preset| {
+            preset.style == self.satin_style
+                && (preset.width - self.satin_width).abs() < 0.001
+                && (preset.spacing - self.satin_spacing).abs() < 0.001
+        })
+    }
+
+    /// Sets the satin tool as a satin ready to pick.
+    pub fn use_satin(&mut self, preset: &SatinPreset) {
+        self.satin_width = preset.width;
+        self.satin_spacing = preset.spacing;
+        self.satin_style = preset.style;
+    }
+}
+
 /// The bar of tools: which is in hand, and which each place is showing.
 pub struct Tools {
     in_hand: Tool,
@@ -140,6 +276,8 @@ pub struct Tools {
     offered: Option<usize>,
     /// The thread a new stroke is sewn in.
     thread: Color,
+    /// How the tools are set.
+    pub set: ToolSettings,
 }
 
 impl Default for Tools {
@@ -149,6 +287,7 @@ impl Default for Tools {
             shown: PLACES.map(|tools| tools[0]),
             offered: None,
             thread: FIRST_THREAD,
+            set: ToolSettings::default(),
         }
     }
 }
