@@ -27,6 +27,8 @@ const GRAB: f32 = 7.0;
 const HANDLE: f32 = 8.0;
 /// The room between what's picked and the frame round it.
 const FRAME_ROOM: f32 = 8.0;
+/// The angles a line is kept to with Shift held: an eighth of a turn apart.
+const LINE_ANGLES: f64 = std::f64::consts::FRAC_PI_4;
 /// How far above the frame the knob that turns it is.
 const KNOB_ABOVE: f32 = 24.0;
 /// A side of the frame shorter than this has no handle in its middle.
@@ -341,6 +343,8 @@ pub(crate) struct Work {
     aim: Option<Snip>,
     /// Where the pointer last was while held down.
     last: Pos2,
+    /// Shift is held: a line is kept to the angles.
+    straight: bool,
 }
 
 impl Work {
@@ -591,6 +595,15 @@ impl Canvas {
         }
         self.keys(ui, document, thread);
 
+        let shift = ui.input(|input| input.modifiers.shift);
+        if shift != self.work.straight {
+            self.work.straight = shift;
+            // Shift pressed or let go with the line held: it turns to
+            // where it's kept, or back, without the pointer moving.
+            if tool == Tool::Line && matches!(self.work.gesture, Gesture::Drawing { .. }) {
+                self.drag(self.work.last, tool);
+            }
+        }
         let (stream, down, twice, space) = ui.input(|input| {
             let stream: Vec<Did> = (input.events.iter())
                 .filter_map(|event| match event {
@@ -843,12 +856,18 @@ impl Canvas {
         self.work.last = at;
         let p = self.place(at);
         let apart = self.mm(PAINT_STEP);
+        let straight = self.work.straight;
         match &mut self.work.gesture {
             Gesture::Drawing { pen } => {
                 if tool == Tool::Line {
-                    // From where it was pressed, straight to where it is.
+                    // From where it was pressed, straight to where it is:
+                    // with Shift held, level, upright or half way between.
                     pen.truncate(1);
-                    pen.push(PenPoint::new(p, 1.0));
+                    let to = match pen.first() {
+                        Some(first) if straight => p.kept_to_angles(first.at, LINE_ANGLES),
+                        _ => p,
+                    };
+                    pen.push(PenPoint::new(to, 1.0));
                 } else if (pen.last()).is_none_or(|last| {
                     (last.at.x - p.x).abs() >= LEAST_SAMPLE || (last.at.y - p.y).abs() >= LEAST_SAMPLE
                 }) {

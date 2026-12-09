@@ -96,6 +96,26 @@ impl Point {
         self.y.atan2(self.x)
     }
 
+    /// Where a line from `from` to this point ends when it's kept to the
+    /// directions `step` radians apart, counted from the x axis: on the
+    /// one nearest the way it was going, at the point of it nearest this
+    /// one. (An eighth of a turn keeps it level, upright, or half way
+    /// between.)
+    pub fn kept_to_angles(self, from: Point, step: f64) -> Point {
+        let way = self - from;
+        if step <= 0.0 || way.length_squared() < 1e-18 {
+            return self;
+        }
+        let steps = (way.angle() / step).round();
+        let along = Point::new(1.0, 0.0).rotated(steps * step);
+        // (Level and upright are exactly so, not to a rounding.)
+        let along = Point::new(
+            if along.x.abs() < 1e-12 { 0.0 } else { along.x },
+            if along.y.abs() < 1e-12 { 0.0 } else { along.y },
+        );
+        from + along * way.dot(along)
+    }
+
     pub fn is_finite(self) -> bool {
         self.x.is_finite() && self.y.is_finite()
     }
@@ -178,6 +198,25 @@ pub fn segment_intersection(a0: Point, a1: Point, b0: Point, b1: Point) -> Optio
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_line_is_kept_to_the_nearest_of_the_angles() {
+        let eighth = std::f64::consts::FRAC_PI_4;
+        let from = pt(10.0, 10.0);
+        // Nearly level: level, as far along as it had gone.
+        assert_eq!(pt(50.0, 16.0).kept_to_angles(from, eighth), pt(50.0, 10.0));
+        assert_eq!(pt(-30.0, 4.0).kept_to_angles(from, eighth), pt(-30.0, 10.0));
+        // Nearly upright: upright.
+        assert_eq!(pt(13.0, -40.0).kept_to_angles(from, eighth), pt(10.0, -40.0));
+        // Between the two: half way, at the point of it nearest.
+        let end = pt(45.0, 48.0).kept_to_angles(from, eighth);
+        assert!((end.x - 46.5).abs() < 1e-9 && (end.y - 46.5).abs() < 1e-9);
+        let end = pt(-20.0, 42.0).kept_to_angles(from, eighth);
+        assert!((end.x + 21.0).abs() < 1e-9 && (end.y - 41.0).abs() < 1e-9);
+        // (Nowhere to go, and no angles to keep to, leave it be.)
+        assert_eq!(from.kept_to_angles(from, eighth), from);
+        assert_eq!(pt(50.0, 16.0).kept_to_angles(from, 0.0), pt(50.0, 16.0));
+    }
 
     #[test]
     fn perp_is_a_quarter_turn() {

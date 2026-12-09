@@ -340,7 +340,7 @@ and designs are found through the File menu (Open, Open Recent, Gallery: see
   |---|---|
   | Select | A click picks the object whose thread is under it (the one on top); a drag on one moves what's picked; a press on nothing lets go, and dragged from there bands the objects it reaches. The frame's handles resize, stretch and turn (§8). |
   | Running stitch, Satin stitch, Fill stitch | Drawn by hand with the button down, sewn as it's drawn. Satin is 4 mm wide; Fill closes what was drawn. |
-  | Line | A straight line from the press to the release. |
+  | Line | A straight line from the press to the release. With Shift held it keeps to the nearest of the angles an eighth of a turn apart: level, upright, or half way between. Shift pressed or let go while it's drawn turns it there and back. |
   | Border | A click on an object sews a border round it, and picks the border. |
   | Satin Column | Points placed side to side, a pair at a time, a rung drawn across each pair; the column is sewn between the two sides. |
   | Pen | A click places a corner; pulled as it's placed, a smooth point with its handles. A press on the first point closes the shape; on the last, ends the line. |

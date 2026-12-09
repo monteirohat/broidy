@@ -1359,3 +1359,63 @@ fn a_tab_with_changes_that_arent_saved_asks_before_its_closed() {
     assert_eq!(app(&mut harness).tab_names(), ["Untitled 2"]);
     std::fs::remove_dir_all(folder).unwrap();
 }
+
+#[test]
+fn a_line_drawn_with_shift_held_keeps_to_the_angles() {
+    let mut harness = at_work(Tool::Line);
+    let on_screen = |harness: &mut Harness<'_, App>, x: f64, y: f64| app(harness).on_screen(pt(x, y));
+    let ends = |harness: &mut Harness<'_, App>| {
+        let drawn = objects(harness);
+        let line = &drawn[drawn.len() - 1].path.subpaths[0];
+        (line.start, line.end())
+    };
+    harness.event(egui::Event::ModifiersChanged(egui::Modifiers::SHIFT));
+    // Nearly level: level.
+    stroke(&mut harness, &[(-30.0, -30.0), (0.0, -27.0), (30.0, -25.0)]);
+    let (from, to) = ends(&mut harness);
+    assert!(from.distance(pt(-30.0, -30.0)) < 0.2);
+    assert!((to.y - from.y).abs() < 1e-9 && (to.x - 30.0).abs() < 0.2);
+    // Nearly upright: upright.
+    stroke(&mut harness, &[(-35.0, -20.0), (-32.0, 30.0)]);
+    let (from, to) = ends(&mut harness);
+    assert!((to.x - from.x).abs() < 1e-9 && (to.y - 30.0).abs() < 0.2);
+    // Between the two: half way.
+    let at = on_screen(&mut harness, -20.0, -10.0);
+    press(&mut harness, at);
+    let at = on_screen(&mut harness, 15.0, 20.0);
+    harness.hover_at(at);
+    harness.run_steps(2);
+    keep(&mut harness, "line-angles");
+    let at = on_screen(&mut harness, 15.0, 20.0);
+    harness.drop_at(at);
+    harness.run_steps(2);
+    let (from, to) = ends(&mut harness);
+    let way = to - from;
+    assert!((way.x - way.y).abs() < 1e-9 && (way.x - 32.5).abs() < 0.2);
+
+    // Shift let go with the line held: it goes to the pointer, and back
+    // to its angle when Shift is pressed again, the pointer where it was.
+    let pointer = on_screen(&mut harness, 30.0, 6.0);
+    let at = on_screen(&mut harness, -30.0, 0.0);
+    press(&mut harness, at);
+    harness.hover_at(pointer);
+    harness.event(egui::Event::ModifiersChanged(egui::Modifiers::NONE));
+    harness.run_steps(2);
+    harness.drop_at(pointer);
+    harness.run_steps(2);
+    let (_, to) = ends(&mut harness);
+    assert!(to.distance(pt(30.0, 6.0)) < 0.2);
+    let at = on_screen(&mut harness, -30.0, 10.0);
+    press(&mut harness, at);
+    let at = on_screen(&mut harness, 30.0, 16.0);
+    harness.hover_at(at);
+    harness.run_steps(2);
+    harness.event(egui::Event::ModifiersChanged(egui::Modifiers::SHIFT));
+    harness.run_steps(2);
+    let at = on_screen(&mut harness, 30.0, 16.0);
+    harness.drop_at(at);
+    harness.run_steps(2);
+    let (from, to) = ends(&mut harness);
+    assert!((to.y - from.y).abs() < 1e-9 && (to.x - 30.0).abs() < 0.2);
+    assert_eq!(objects(&mut harness).len(), 5);
+}
