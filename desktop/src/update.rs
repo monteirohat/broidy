@@ -16,6 +16,9 @@ pub const TAG: &str = "v";
 /// Where a release is read about and downloaded: its tag follows.
 const PAGE: &str = "https://github.com/monteirohat/broidy/releases/tag/";
 
+/// Where every release is read about.
+pub const ALL_RELEASES: &str = "https://github.com/monteirohat/broidy/releases";
+
 /// A version of the app newer than this one.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Release {
@@ -56,6 +59,85 @@ pub fn newest(json: &[u8], than: &str) -> Option<Release> {
             version: version.to_string(),
             page: format!("{PAGE}{TAG}{version}"),
         })
+}
+
+/// What the release of `version` says of itself, in GitHub's list of
+/// the releases: its notes, as they were written (Markdown). None where
+/// there's no such release, it says nothing, or the list can't be read.
+pub fn notes(json: &[u8], version: &str) -> Option<String> {
+    let listed: serde_json::Value = serde_json::from_slice(json).ok()?;
+    let tag = format!("{TAG}{version}");
+    (listed.as_array()?.iter())
+        .find(|release| release["tag_name"].as_str() == Some(tag.as_str()))
+        .and_then(|release| release["body"].as_str())
+        .map(str::trim)
+        .filter(|notes| !notes.is_empty())
+        .map(str::to_string)
+}
+
+/// A line of a release's notes, read enough to show.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Noted {
+    /// What a part of them is about.
+    Heading(String),
+    /// One of a list, and how far in it is: 0, or 1 for one of a list
+    /// under another's.
+    Point(usize, String),
+    /// Anything else: a paragraph.
+    Words(String),
+}
+
+/// Words as they're read, without what Markdown marks them with: a
+/// link is what it says, and what's strong or code is itself alone.
+fn plain(marked: &str) -> String {
+    let mut read = String::new();
+    let mut rest = marked;
+    while let Some(open) = rest.find('[') {
+        let link = rest[open..].find("](").map(|shut| open + shut);
+        let end = link.and_then(|shut| rest[shut..].find(')').map(|end| shut + end));
+        match (link, end) {
+            (Some(shut), Some(end)) => {
+                read.push_str(&rest[..open]);
+                read.push_str(&rest[open + 1..shut]);
+                rest = &rest[end + 1..];
+            }
+            _ => {
+                read.push_str(&rest[..=open]);
+                rest = &rest[open + 1..];
+            }
+        }
+    }
+    read.push_str(rest);
+    read.replace("**", "").replace('`', "")
+}
+
+/// A release's notes, a line at a time: its headings, the points of its
+/// lists and its paragraphs (each on one line, however it was broken).
+pub fn read_notes(markdown: &str) -> Vec<Noted> {
+    let mut read: Vec<Noted> = Vec::new();
+    // (A paragraph goes on until an empty line, or something else.)
+    let mut going = false;
+    for line in markdown.lines() {
+        let inside = line.trim_start();
+        let depth = usize::from(line.len() - inside.len() >= 2);
+        let text = inside.trim_end();
+        if text.is_empty() {
+            going = false;
+        } else if let Some(heading) = text.strip_prefix('#') {
+            read.push(Noted::Heading(plain(heading.trim_start_matches('#').trim())));
+            going = false;
+        } else if let Some(point) = text.strip_prefix("- ").or(text.strip_prefix("* ")) {
+            read.push(Noted::Point(depth, plain(point.trim())));
+            going = false;
+        } else if let (true, Some(Noted::Words(words))) = (going, read.last_mut()) {
+            words.push(' ');
+            words.push_str(&plain(text));
+        } else {
+            read.push(Noted::Words(plain(text)));
+            going = true;
+        }
+    }
+    read
 }
 
 /// Shows a page in the browser the system opens pages with. (Asked of
@@ -102,7 +184,7 @@ pub enum Source {
 impl Source {
     /// The list of releases as it is now. (It waits for the answer: not
     /// to be asked for where the window is drawn.)
-    fn list(&self) -> Option<Vec<u8>> {
+    pub fn list(&self) -> Option<Vec<u8>> {
         match self {
             Source::Handed(json) => Some(json.clone()),
             Source::Repository => {
@@ -203,5 +285,34 @@ mod tests {
         assert_eq!(newest(b"[]", "1.0.0"), None);
         assert_eq!(newest(b"{\"message\": \"Not Found\"}", "1.0.0"), None);
         assert_eq!(newest(b"not a list", "1.0.0"), None);
+    }
+
+    #[test]
+    fn a_releases_notes_are_found_by_its_version_and_read_a_line_at_a_time() {
+        let listed = br#"[
+            {"tag_name": "v1.0.1", "body": "Small things.\n"},
+            {"tag_name": "v1.0.0", "body": "The **first** one, built on\nthe [engine](https://example.com/e).\n\n## In it\n\n- `broidy`, the app:\n  - draws\n  - sews\n* and [more\n\nSee [CREDITS.md](https://example.com/c)."},
+            {"tag_name": "v0.9.0", "body": "  "},
+            {"tag_name": "v0.8.0"}
+        ]"#;
+        assert_eq!(notes(listed, "1.0.1").as_deref(), Some("Small things."));
+        // None of a release that says nothing, nor of one there isn't.
+        assert_eq!(notes(listed, "0.9.0"), None);
+        assert_eq!(notes(listed, "0.8.0"), None);
+        assert_eq!(notes(listed, "2.0.0"), None);
+        assert_eq!(notes(b"not a list", "1.0.0"), None);
+        let said = |words: &str| words.to_string();
+        assert_eq!(
+            read_notes(&notes(listed, "1.0.0").unwrap()),
+            [
+                Noted::Words(said("The first one, built on the engine.")),
+                Noted::Heading(said("In it")),
+                Noted::Point(0, said("broidy, the app:")),
+                Noted::Point(1, said("draws")),
+                Noted::Point(1, said("sews")),
+                Noted::Point(0, said("and [more")),
+                Noted::Words(said("See CREDITS.md.")),
+            ]
+        );
     }
 }

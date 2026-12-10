@@ -18,6 +18,8 @@ path = "src/main.rs"
 
 [dependencies]
 broidy-engine = { path = "../engine" }
+# The MCP server an agent draws through, run inside the app.
+broidy-mcp = { path = "../mcp" }
 # The window and everything drawn in it. Without egui's own fonts: the
 # app brings Inter and JetBrains Mono.
 eframe = { version = "0.37", default-features = false, features = [

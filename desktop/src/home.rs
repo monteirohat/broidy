@@ -314,10 +314,10 @@ impl Home {
     }
 }
 
-/// The start screen's own bar, across the top: the mark and the app's
-/// name; and at its right end the way to a newer version of the app,
-/// where there's one, the gallery, and a new design. It gives what was
-/// asked for in it.
+/// The start screen's own bar, across the top: at its left end a new
+/// design, then the gallery; and at its right end the mark and the
+/// app's name, with the way to a newer version of the app before them,
+/// where there's one. It gives what was asked for in it.
 fn bar(ui: &mut Ui, newer: Option<&Release>) -> Outcome {
     let colors = theme::palette(ui.ctx());
     let said = words();
@@ -335,23 +335,26 @@ fn bar(ui: &mut Ui, newer: Option<&Release>) -> Outcome {
             ui.painter()
                 .hline(room.x_range(), room.bottom() - 0.5, Stroke::new(1.0, colors.divider));
             ui.horizontal_centered(|ui| {
-                ui.spacing_mut().item_spacing.x = 10.0;
-                let (mark, _) = ui.allocate_exact_size(vec2(30.0, 30.0), Sense::hover());
-                icons::paint(ui.painter(), Icon::Mark, mark, Color32::WHITE);
-                ui.label(
-                    egui::RichText::new("Broidy")
-                        .font(theme::font(16.0, BOLD))
-                        .color(colors.text),
-                );
+                ui.spacing_mut().item_spacing.x = 8.0;
+                if widgets::capsule(ui, said.new, true, true).clicked() {
+                    outcome = Outcome::New;
+                }
+                if widgets::capsule(ui, said.gallery, false, true).clicked() {
+                    outcome = Outcome::Gallery;
+                }
+                // (From the right: the name, the mark before it, and
+                // before them the newer version.)
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    ui.spacing_mut().item_spacing.x = 8.0;
-                    if widgets::capsule(ui, said.new, true, true).clicked() {
-                        outcome = Outcome::New;
-                    }
-                    if widgets::capsule(ui, said.gallery, false, true).clicked() {
-                        outcome = Outcome::Gallery;
-                    }
+                    ui.spacing_mut().item_spacing.x = 10.0;
+                    ui.label(
+                        egui::RichText::new("Broidy")
+                            .font(theme::font(16.0, BOLD))
+                            .color(colors.text),
+                    );
+                    let (mark, _) = ui.allocate_exact_size(vec2(30.0, 30.0), Sense::hover());
+                    icons::paint(ui.painter(), Icon::Mark, mark, Color32::WHITE);
                     if let Some(release) = newer {
+                        ui.add_space(6.0);
                         update::button(ui, release);
                     }
                 });

@@ -79,7 +79,10 @@ The crate is a library too (`broidy_mcp`), for a program that has designs
 of its own and no files to keep them in. It gives the server a `Host`: the
 designs there are, one read, one written back, a new one, the last change
 taken back. `Session::hosted` makes the session, and `protocol::reply`
-answers one message with one, over whatever carries them.
+answers one message with one, over whatever carries them. Broidy's apps
+are such programs: in the desktop app, the plug at the end of the tools'
+bar turns the server on, and it answers at an address on the computer
+(`http://127.0.0.1:7265/mcp/` and a code), each message a POST.
 
 The tools are then the ones that need no file: `list_designs` says which
 designs there are, `new_design` starts one by its name, and every other

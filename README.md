@@ -56,7 +56,7 @@ Everything is in millimetres, from the middle of the hoop.
 | Folder | What's in it |
 |---|---|
 | `engine/` | The engine: the `broidy-engine` crate. |
-| `desktop/` | Broidy for Mac, Windows and Linux: the `broidy` app, in its first version. It opens designs and machine files, shows them on the cloth, browses folders of them as pictures, and saves a design as an SVG. How it looks is set down in [docs/ui-direction.md](docs/ui-direction.md). |
+| `desktop/` | Broidy for Mac, Windows and Linux: the `broidy` app, in its first version. It opens designs and machine files, shows them on the cloth, browses folders of them as pictures, and saves a design as an SVG. It can run the MCP server itself, for an agent on the same computer to draw in the designs that are open. How it looks is set down in [docs/ui-direction.md](docs/ui-direction.md). |
 | `mcp/` | `broidy-mcp`, an [MCP](https://modelcontextprotocol.io) server over the engine, for an agent to draw designs with: see [mcp/README.md](mcp/README.md). |
 | `shapes/` | The catalog of shapes the apps download from: see [shapes/README.md](shapes/README.md). |
 | `fonts/` | The lettering fonts, and their licenses. |
@@ -79,8 +79,8 @@ The engine is Broidy's own code, and stands on other people's work:
 machine file layouts and thread charts from open projects, published
 stitch methods, and open fonts. A picture's outlines are found by
 [VectorCraft](https://github.com/storytold/vectorcraft)'s Image Trace,
-whose code is in `vendor/`, under the MIT License. The list of machines and part of the
-Brazilian Portuguese are from [ZigZag](https://github.com/simpsoka/zigzag),
+whose code is in `vendor/`, under the MIT License. The list of machines, part of
+Madeira's thread chart and part of the Brazilian Portuguese are from [ZigZag](https://github.com/simpsoka/zigzag),
 under the Apache License 2.0. [CREDITS.md](CREDITS.md) says whose, what
 was taken or learned from each, and under what license.
 

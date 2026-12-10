@@ -5,7 +5,7 @@
 //! the person's own and the ones downloaded.
 
 use crate::shapes::{DownloadedShape, OwnShape};
-use crate::threads::{self, Thread};
+use crate::threads::{self, NoTable, OwnChart, Thread};
 use crate::unit::Unit;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -44,6 +44,11 @@ pub struct Settings {
     /// The chart of threads last browsed. None: the app's own colors.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     thread_chart: Option<String>,
+    /// The color tables the person added, each a chart: the files in
+    /// the folder beside the settings, as they were last read (and,
+    /// with no such folder, the ones added since the app was opened).
+    #[serde(skip)]
+    own_charts: Vec<OwnChart>,
     /// The shapes added to a design lately (what each goes by), the
     /// latest first: a few, to offer again before the rest.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -94,6 +99,13 @@ pub struct Settings {
     /// come after those that are, in their own order.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub panel_order: Vec<String>,
+    /// The MCP server is to run while the app is open.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub mcp_server: bool,
+    /// What its address ends in: what only an agent told the address
+    /// knows. None: it never ran.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mcp_code: Option<String>,
     /// The file these are kept in. None: they're kept nowhere.
     #[serde(skip)]
     kept_in: Option<PathBuf>,
@@ -206,7 +218,64 @@ impl Settings {
             .and_then(|text| serde_json::from_str(&text).ok())
             .unwrap_or_default();
         settings.kept_in = Some(file);
+        settings.read_charts();
         settings
+    }
+
+    /// The folder the person's color tables are kept in, beside the
+    /// settings: a GIMP palette put there is a chart of threads. None
+    /// where the settings aren't kept anywhere.
+    pub fn charts_folder(&self) -> Option<PathBuf> {
+        Some(self.kept_in.as_ref()?.parent()?.join("palettes"))
+    }
+
+    /// Reads the color tables there are in their folder now: one put
+    /// there since is a chart from here on, and one taken away isn't.
+    pub fn read_charts(&mut self) {
+        if let Some(folder) = self.charts_folder() {
+            self.own_charts = threads::read_tables(&folder);
+        }
+    }
+
+    /// The person's color tables, each a chart.
+    pub fn own_charts(&self) -> &[OwnChart] {
+        &self.own_charts
+    }
+
+    /// Adds a color table from its file: it's copied to the folder of
+    /// them (over one of the same file name), and is the chart browsed.
+    /// Gives what it goes by.
+    pub fn add_chart(&mut self, file: &Path) -> Result<String, NoTable> {
+        // (Read first: what isn't a table isn't copied.)
+        threads::read_table(file, &[])?;
+        let kept = match (self.charts_folder(), file.file_name()) {
+            (Some(folder), Some(name)) => {
+                let kept = folder.join(name);
+                let there = kept
+                    .canonicalize()
+                    .ok()
+                    .is_some_and(|there| Some(there) == file.canonicalize().ok());
+                if !there {
+                    std::fs::create_dir_all(&folder).map_err(|_| NoTable::NotOne)?;
+                    std::fs::copy(file, &kept).map_err(|_| NoTable::NotOne)?;
+                }
+                self.read_charts();
+                kept
+            }
+            // (Nowhere to keep it: it's a chart until the app is closed.)
+            _ => {
+                self.own_charts.retain(|chart| chart.file != file);
+                let table = threads::read_table(file, &self.own_charts)?;
+                self.own_charts.push(table);
+                file.to_path_buf()
+            }
+        };
+        let name = (self.own_charts.iter())
+            .find(|chart| chart.file == kept)
+            .map(|chart| chart.name.clone())
+            .ok_or(NoTable::NotOne)?;
+        self.browses(&name);
+        Ok(name)
     }
 
     /// Writes them down. Not being able to isn't worth stopping for.
@@ -247,6 +316,22 @@ impl Settings {
     pub fn shows_rulers(&mut self, shown: bool) {
         if self.rulers_hidden == shown {
             self.rulers_hidden = !shown;
+            self.save();
+        }
+    }
+
+    /// The MCP server is to run, or not, from now on.
+    pub fn runs_mcp(&mut self, on: bool) {
+        if self.mcp_server != on {
+            self.mcp_server = on;
+            self.save();
+        }
+    }
+
+    /// The MCP server's address ends in this from now on.
+    pub fn mcp_coded(&mut self, code: &str) {
+        if self.mcp_code.as_deref() != Some(code) {
+            self.mcp_code = Some(code.to_string());
             self.save();
         }
     }
@@ -406,12 +491,18 @@ impl Settings {
 
     /// The chart of threads to browse: the one last browsed, if it's
     /// still one there is, or the app's own colors.
-    pub fn thread_chart(&self) -> &'static str {
+    pub fn thread_chart(&self) -> &str {
         let last = self.thread_chart.as_deref().unwrap_or(threads::BASIC);
-        (threads::charts().iter())
-            .map(|(name, _)| *name)
+        let own = self.own_charts.iter().map(|chart| chart.name.as_str());
+        (threads::charts().iter().map(|(name, _)| *name))
+            .chain(own)
             .find(|name| *name == last)
             .unwrap_or(threads::BASIC)
+    }
+
+    /// The one of the person's color tables that goes by `chart`.
+    pub fn own_chart(&self, chart: &str) -> Option<&OwnChart> {
+        self.own_charts.iter().find(|own| own.name == chart)
     }
 
     /// Another chart of threads is browsed from now on.

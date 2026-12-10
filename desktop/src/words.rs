@@ -563,6 +563,86 @@ pub struct Words {
     color_block: (&'static str, &'static str),
     /// What sets a number's thousands apart.
     thousands: char,
+    /// The Help menu, and what it has.
+    pub help: &'static str,
+    pub whats_new: &'static str,
+    pub contact_support: &'static str,
+    /// "Version 1.0.1".
+    version_is: &'static str,
+    /// What the app is, in a line.
+    pub about_line: &'static str,
+    pub about_rights: &'static str,
+    pub credits: &'static str,
+    pub on_github: &'static str,
+    /// "What's new in Broidy 1.0.1".
+    whats_new_in: &'static str,
+    pub reading_notes: &'static str,
+    pub notes_elsewhere: &'static str,
+    pub all_release_notes: &'static str,
+    /// A message to support.
+    pub support_title: &'static str,
+    pub support_about: &'static str,
+    pub support_topic: &'static str,
+    pub support_topics: [&'static str; 4],
+    pub message: &'static str,
+    pub message_hint: &'static str,
+    /// "Goes with it: Broidy 1.0.1 on macOS (aarch64)".
+    sent_with: &'static str,
+    pub continue_on_github: &'static str,
+    /// The plus in the threads' popover, and what it offers: a color table
+    /// (a GIMP palette) added to the charts of threads.
+    pub add_color_table: &'static str,
+    pub import_color_table: &'static str,
+    pub show_color_tables: &'static str,
+    pub color_tables_hint: &'static str,
+    /// The kind of file a color table is, where one is asked for.
+    pub color_tables: &'static str,
+    pub couldnt_add: &'static str,
+    pub not_a_color_table: &'static str,
+    pub color_table_empty: &'static str,
+    /// The server an agent draws through, its button and its window.
+    pub mcp_server: &'static str,
+    /// The server's state, said under its name and on its button.
+    pub mcp_stopped: &'static str,
+    pub mcp_running: &'static str,
+    /// "Couldn't start: " and why.
+    pub mcp_couldnt_start: &'static str,
+    /// Why, where another program listens there already.
+    pub mcp_port_taken: &'static str,
+    /// What the server is for, under its switch.
+    pub mcp_about: &'static str,
+    /// Where an agent reaches the server.
+    pub mcp_address: &'static str,
+    pub mcp_address_about: &'static str,
+    /// Has the address end in another code.
+    pub mcp_new_code: &'static str,
+    /// Asked before it does.
+    pub mcp_new_code_ask: &'static str,
+    pub mcp_new_code_about: &'static str,
+    pub mcp_change_code: &'static str,
+    /// How an agent is told of the server.
+    pub mcp_connect: &'static str,
+    /// A program that isn't one of those named.
+    pub mcp_other: &'static str,
+    pub mcp_run_this: &'static str,
+    /// "Add this to " a file ":".
+    pub mcp_add_to: &'static str,
+    pub mcp_beside: &'static str,
+    pub mcp_other_entry: &'static str,
+    /// The agents that have called.
+    pub mcp_clients: &'static str,
+    pub mcp_no_clients: &'static str,
+    /// The tools agents have called.
+    pub mcp_activity: &'static str,
+    /// "3 calls · 12 requests".
+    pub mcp_counts: &'static str,
+    pub mcp_no_calls: &'static str,
+    /// "Tools (27)": the tools an agent is offered.
+    pub mcp_tools: &'static str,
+    /// Of a call that didn't do what was asked.
+    pub mcp_failed: &'static str,
+    /// On a Copy button, for a moment after it's pressed.
+    pub copied: &'static str,
 }
 
 const ENGLISH: Words = Words {
@@ -1117,6 +1197,60 @@ const ENGLISH: Words = Words {
     layer: ("layer", "layers"),
     color_block: ("color", "colors"),
     thousands: ',',
+    help: "Help",
+    whats_new: "What's New in Broidy",
+    contact_support: "Contact Support…",
+    version_is: "Version {}",
+    about_line: "Draw embroidery, see it sewn, and make the file your machine sews.",
+    about_rights: "© The Broidy authors. MIT License.",
+    credits: "Credits",
+    on_github: "GitHub",
+    whats_new_in: "What's new in Broidy {}",
+    reading_notes: "Reading the release notes…",
+    notes_elsewhere: "This version's changes are in its release notes.",
+    all_release_notes: "All Release Notes",
+    support_title: "Contact Support",
+    support_about: "A message to the people who make Broidy. It's posted as an issue on Broidy's page on GitHub, which opens in your browser with the message filled in: you send it there, signed in to GitHub.",
+    support_topic: "What it's about",
+    support_topics: ["Bug", "Feature request", "Question", "Something else"],
+    message: "Message",
+    message_hint: "What happened, or what's on your mind",
+    sent_with: "Goes with it: {}",
+    continue_on_github: "Continue on GitHub",
+    add_color_table: "Add color table",
+    import_color_table: "Import Color Table…",
+    show_color_tables: "Open Color Tables Folder",
+    color_tables_hint: "A GIMP palette (.gpl) put in this folder is a color table the next time this is opened",
+    color_tables: "Color tables (GIMP palettes)",
+    couldnt_add: "Couldn't add",
+    not_a_color_table: "It isn't a color table Broidy reads: a GIMP palette (.gpl), as Inkscape and GIMP keep their colors in.",
+    color_table_empty: "The color table has no colors in it.",
+    mcp_server: "MCP Server",
+    mcp_stopped: "Stopped",
+    mcp_running: "Running",
+    mcp_couldnt_start: "Couldn't start: {}",
+    mcp_port_taken: "port {} is in use by another program",
+    mcp_about: "Lets an agent on this computer draw in the designs open here, while Broidy is open. Every call is one undo step.",
+    mcp_address: "Address",
+    mcp_address_about: "Streamable HTTP, answered on this computer only. Whoever has the address can change your designs: give it only to your own agent.",
+    mcp_new_code: "New Code",
+    mcp_new_code_ask: "Change the address's code?",
+    mcp_new_code_about: "An agent that has this address stops reaching Broidy until it's given the new one.",
+    mcp_change_code: "Change",
+    mcp_connect: "Connect",
+    mcp_other: "Other",
+    mcp_run_this: "Run this in a terminal:",
+    mcp_add_to: "Add this to {}:",
+    mcp_beside: "If the file has servers already, put this one in beside them.",
+    mcp_other_entry: "Most other clients take this entry in their settings:",
+    mcp_clients: "Clients",
+    mcp_no_clients: "No agent has connected since Broidy opened.",
+    mcp_activity: "Activity",
+    mcp_counts: "{} calls · {} requests",
+    mcp_no_calls: "No tool calls yet.",
+    mcp_tools: "Tools ({})",
+    mcp_failed: "Failed",
+    copied: "Copied",
 };
 
 const PORTUGUESE: Words = Words {
@@ -1686,6 +1820,60 @@ const PORTUGUESE: Words = Words {
     layer: ("camada", "camadas"),
     color_block: ("cor", "cores"),
     thousands: '.',
+    help: "Ajuda",
+    whats_new: "Novidades do Broidy",
+    contact_support: "Contatar o suporte…",
+    version_is: "Versão {}",
+    about_line: "Desenhe bordados, veja como são bordados e gere o arquivo que a sua máquina borda.",
+    about_rights: "© Os autores do Broidy. Licença MIT.",
+    credits: "Créditos",
+    on_github: "GitHub",
+    whats_new_in: "Novidades do Broidy {}",
+    reading_notes: "Lendo as notas da versão…",
+    notes_elsewhere: "As mudanças desta versão estão nas notas da versão.",
+    all_release_notes: "Todas as notas de versão",
+    support_title: "Contatar o suporte",
+    support_about: "Uma mensagem para quem faz o Broidy. Ela é publicada como uma issue na página do Broidy no GitHub, que abre no seu navegador com a mensagem preenchida: você a envia por lá, com a sua conta do GitHub.",
+    support_topic: "Assunto",
+    support_topics: ["Problema", "Sugestão", "Dúvida", "Outro assunto"],
+    message: "Mensagem",
+    message_hint: "O que aconteceu, ou o que você tem em mente",
+    sent_with: "Vai junto: {}",
+    continue_on_github: "Continuar no GitHub",
+    add_color_table: "Adicionar tabela de cores",
+    import_color_table: "Importar tabela de cores…",
+    show_color_tables: "Abrir pasta das tabelas de cores",
+    color_tables_hint: "Uma paleta do GIMP (.gpl) colocada nesta pasta vira uma tabela de cores na próxima vez que isto for aberto",
+    color_tables: "Tabelas de cores (paletas do GIMP)",
+    couldnt_add: "Não foi possível adicionar",
+    not_a_color_table: "Não é uma tabela de cores que o Broidy lê: uma paleta do GIMP (.gpl), como as que o Inkscape e o GIMP usam.",
+    color_table_empty: "A tabela de cores não tem nenhuma cor.",
+    mcp_server: "Servidor MCP",
+    mcp_stopped: "Parado",
+    mcp_running: "Em execução",
+    mcp_couldnt_start: "Não foi possível iniciar: {}",
+    mcp_port_taken: "a porta {} está em uso por outro programa",
+    mcp_about: "Permite que um agente neste computador desenhe nos bordados abertos aqui, enquanto o Broidy estiver aberto. Cada chamada é um passo de desfazer.",
+    mcp_address: "Endereço",
+    mcp_address_about: "Streamable HTTP, atendido só neste computador. Quem tiver o endereço pode alterar seus bordados: passe-o somente ao seu próprio agente.",
+    mcp_new_code: "Novo código",
+    mcp_new_code_ask: "Trocar o código do endereço?",
+    mcp_new_code_about: "Um agente que tenha este endereço deixa de alcançar o Broidy até receber o novo.",
+    mcp_change_code: "Trocar",
+    mcp_connect: "Conectar",
+    mcp_other: "Outro",
+    mcp_run_this: "Execute isto em um terminal:",
+    mcp_add_to: "Adicione isto a {}:",
+    mcp_beside: "Se o arquivo já tiver servidores, coloque este ao lado deles.",
+    mcp_other_entry: "A maioria dos outros clientes aceita esta entrada nas configurações:",
+    mcp_clients: "Clientes",
+    mcp_no_clients: "Nenhum agente se conectou desde que o Broidy foi aberto.",
+    mcp_activity: "Atividade",
+    mcp_counts: "{} chamadas · {} requisições",
+    mcp_no_calls: "Nenhuma chamada de ferramenta ainda.",
+    mcp_tools: "Ferramentas ({})",
+    mcp_failed: "Falhou",
+    copied: "Copiado",
 };
 
 /// The words of the language the app is speaking.
@@ -1799,6 +1987,47 @@ impl Words {
         } else {
             many.replace("{}", &self.number(n as usize))
         }
+    }
+
+    /// "Version 1.0.1".
+    pub fn version_is(&self, version: &str) -> String {
+        self.version_is.replace("{}", version)
+    }
+
+    /// "What's new in Broidy 1.0.1".
+    pub fn whats_new_in(&self, version: &str) -> String {
+        self.whats_new_in.replace("{}", version)
+    }
+
+    /// "Goes with it: Broidy 1.0.1 on macOS (aarch64)", of a message to
+    /// support.
+    pub fn sent_with(&self, app: &str) -> String {
+        self.sent_with.replace("{}", app)
+    }
+
+    /// "Couldn't start: " and why, of the MCP server.
+    pub fn mcp_couldnt_start(&self, why: &str) -> String {
+        self.mcp_couldnt_start.replace("{}", why)
+    }
+
+    /// "port 7265 is in use by another program".
+    pub fn mcp_port_taken(&self, port: u16) -> String {
+        self.mcp_port_taken.replace("{}", &port.to_string())
+    }
+
+    /// "Add this to ~/.gemini/config/mcp_config.json:".
+    pub fn mcp_add_to(&self, file: &str) -> String {
+        self.mcp_add_to.replace("{}", file)
+    }
+
+    /// "3 calls · 12 requests".
+    pub fn mcp_counts(&self, calls: usize, requests: usize) -> String {
+        (self.mcp_counts.replacen("{}", &calls.to_string(), 1)).replacen("{}", &requests.to_string(), 1)
+    }
+
+    /// "Tools (27)".
+    pub fn mcp_tools(&self, count: usize) -> String {
+        self.mcp_tools.replace("{}", &count.to_string())
     }
 
     /// "Broidy 1.0.1 is available".

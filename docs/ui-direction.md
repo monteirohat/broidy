@@ -221,7 +221,7 @@ never used for the interface).
   | Editor, left bar | Designs `chevron.left` · Undo `arrow.uturn.backward` (Lucide `undo-2`) · Redo `arrow.uturn.forward` (Lucide `redo-2`) · Clear design `circle.slash` |
   | Editor, right bar | Layers `square.3.layers.3d` · Sequence `list.number` · Stitches (own needle) · Design `gearshape` · Export `square.and.arrow.up` |
   | View bar | Shapes `seal.fill` (Lucide `badge`) · Thread `scribble.variable` (Lucide `line-squiggle`) · Stitch Lines `point.topleft.down.to.point.bottomright.curvepath` (Lucide `spline`) · Player `play.circle` (Lucide `circle-play`) |
-  | Tools | Select `cursorarrow` · Hand `hand.raised` (Lucide `hand`; the desktop's alone) · Blob Brush `paintbrush` · Eraser `eraser` · Scissors `scissors` · Shapes `square.on.circle` · Type `textformat` |
+  | Tools | Select `cursorarrow` · Hand `hand.raised` (Lucide `hand`; the desktop's alone) · Blob Brush `paintbrush` · Eraser `eraser` · Scissors `scissors` · Shapes `square.on.circle` · Type `textformat` · on the desktop, at the bar's end, MCP Server `powerplug` (Lucide `plug`) · in the threads' popover, Add color table `plus` (Lucide `plus`) |
   | Zoom | In `plus.magnifyingglass` · Out `minus.magnifyingglass` · Fit hoop `arrow.up.left.and.arrow.down.right` · Fit between panels `arrow.right.and.line.vertical.and.arrow.left` · Rulers `ruler` |
   | Look | Open `eye` (Lucide `eye`) · Grid `grid` (Lucide `grid-3x3`) · Rulers (the desktop's alone, Lucide `ruler`) · Needle points `circle.dotted` (Lucide `circle-dot-dashed`) · Jump stitches `point.topleft.down.to.point.bottomright.curvepath` (Lucide `spline`) · Realistic thread `wand.and.sparkles` (Lucide `wand-sparkles`) · Sewing order (the desktop's alone, Lucide `arrow-down-0-1`) |
   | Selection | Nodes `point.3.connected.trianglepath.dotted` (Lucide `waypoints`) · Split `arrow.triangle.branch` (Lucide `split`) · Copy `doc.on.doc` (Lucide `copy`) · Center `scope` (Lucide `crosshair`) · Flip ⟷ / ↕ (Lucide `flip-vertical-2` / `flip-horizontal-2`: Lucide names them by the line they mirror across, so the one with a shape either side of an upright line is the flip left to right) · Turn `rotate.left` / `rotate.right` (Lucide `rotate-ccw-square` / `rotate-cw-square`) · Delete `trash` (Lucide `trash-2`; red) |
@@ -393,7 +393,8 @@ has a tab. Top to bottom:
     behind it); Satin stitch (with Satin Column); Fill stitch (with Blob
     Brush); Pen (with Curvature); Eraser (with Scissors); Shapes; Type;
     then a line 22 across and the thread a new stroke is sewn in, a dot
-    20 across (navy, `#1D2F5F`, to start with).
+    20 across (navy, `#1D2F5F`, to start with). At the bar's end, 6
+    above the window's foot, the MCP server's plug (below).
   - The dot opens the threads beside it, in a popover laid out as the
     iPad's is: 348 wide with 16 of room round it, its parts 10 apart, its
     top at the dot's (higher, where it wouldn't all be in the window from
@@ -401,7 +402,19 @@ has a tab. Top to bottom:
     picked, what's picked is sewn in; the popover closes on it, as it does
     on a press away from it, on the dot again, and on Escape. With
     something picked the dot shows its thread. From the top:
-    - "Thread color", 15 semibold.
+    - "Thread color", 15 semibold; and at the right end of its line a
+      plus (`plus`, icon-only, 26), **Add color table**. It opens a menu
+      of two: **Import Color Table…**, which asks for a file with the
+      system's dialog and adds it; and **Open Color Tables Folder**,
+      which shows the folder the tables are kept in (made, where there's
+      none yet). A color table is a GIMP palette (`.gpl`), the kind
+      Inkscape, GIMP and Krita keep swatches in and makers' charts are
+      passed around as. The tables are the `.gpl` files in `palettes`,
+      beside the app's settings: a file put there by hand is a table
+      too, found the next time the popover opens (the folder is read
+      each time it does), and a file taken out of it is one no more.
+      A file that isn't a palette, or has no colors in it, isn't added,
+      and a notice says why.
     - Once a thread has been chosen: "Recent" (11, secondary), the eight
       chosen lately as dots 30 across, the latest first, 8 apart (closer,
       for them all to fit across), and a line under them. They're the
@@ -410,7 +423,12 @@ has a tab. Top to bottom:
       it, a button the popover's width and 32 tall: it opens the charts
       there are, the one being browsed marked. Basic is the app's own
       colors; then Madeira Polyneon, Sulky Rayon, Brother, Isacord
-      Polyester, Robison-Anton Rayon and Janome, from the engine.
+      Polyester, Robison-Anton Rayon and Janome, from the engine; then,
+      under a line, the person's color tables, each by its name (the
+      palette's `Name:`, or its file's), in the order of their files.
+      A table is browsed and searched as a maker's chart is: each color
+      a swatch with its number under it, or its name, or (with neither)
+      its hex code.
     - In a maker's chart, a field to search it by number or name: 38
       tall, corners of 10, a glass, "Search code or name", and (once
       something's typed) a round button that clears it. "No threads
@@ -430,6 +448,57 @@ has a tab. Top to bottom:
       - The one in use is ringed in the accent (2.5 round a dab, 3 round
         a swatch), its name in bold. What the pointer's over has a faint
         ring.
+  - **The MCP server's plug**, the last thing in the bar: a button as a
+    tool's (32 × 32, corners of 8, the icon `plug` 18). The icon says
+    how the server is: plain (the icons' own color) while it's off;
+    `success` green while it runs; `error` red where it's on and
+    couldn't start. On and failed alike have a dot of the same color
+    (6 across, ringed in the bar's color) at the button's top right.
+    Its name to hover for says it too: "MCP Server: Stopped", "MCP
+    Server: Running", "MCP Server: Couldn't start: …". Pressed, it
+    brings up the server's window. (The clean view, which has no tools,
+    has no plug.)
+  - **The MCP server's window** is a panel over the rest, 480 wide with
+    20 of room round it, as the iPad's sheet is laid out:
+    - the plug (plain) and "MCP Server" (14 semibold), and at the right
+      end of that line the switch that turns the server on and off;
+      under it how it is (12 semibold): "Stopped" (secondary),
+      "Running" (`success`), "Couldn't start: …" and why (`error`); and
+      what it's for (12, secondary). The app remembers whether it's on,
+      and starts it again as it opens.
+    - While it runs, under a line, as much as 420 tall and scrolling
+      past that, each part under its name (11 semibold, secondary, in
+      capitals):
+      - **Address**: where an agent reaches it
+        (`http://127.0.0.1:7265/mcp/` and a code of sixteen letters and
+        digits), in code type on a field, with **Copy** beside it
+        ("Copied" for a moment after); what it is and who to give it
+        to; and **New Code**, which asks first ("Change the address's
+        code?", Cancel and Change) and then has the server answer at
+        the new address alone.
+      - **Connect**: a rail of four (Claude Code, Codex, Antigravity,
+        Other) and, for the one chosen, what to do: a command to run in
+        a terminal, or an entry to add to a file of the agent's
+        settings, each to copy.
+      - **Clients**: the agents that have called since the app opened,
+        the latest first, as each says it's called.
+      - **Activity**, with "5 calls · 7 requests" at the right of its
+        name: the last hundred tool calls, the latest first, each a
+        check (`circle-check`, `success`) or a warning
+        (`triangle-alert`, `error`, and "Failed" at the row's right),
+        the tool in code type and the design it was about.
+      - **Tools**, with how many there are in brackets after it:
+        pressed, the tools an agent is offered, each by its name and
+        what it does.
+    - **Done**, in the accent, at the bottom right; Escape and a press
+      outside close it too.
+    The server answers on this computer alone (it listens at
+    `127.0.0.1`), only at its address, and never a page in a browser.
+    An agent works on the designs that are open, each a tab: it's told
+    which there are and which is in front, what it draws shows on the
+    cloth as it's drawn, and each of its calls is one change of the
+    design's, taken back by Undo like any other. A design an agent
+    starts is a new tab beside the rest; the one showing stays showing.
   - **New color** is a panel like the one that asks about saving: the
     color as it stands, a round dab 120 across; a field 280 × 140 of the
     hue's every strength and lightness, to press or drag on, and under it
@@ -1691,11 +1760,12 @@ iPad's start screen, in place of the bar, the tabs, the work area and the
 foot, under the menu. The window's title is "Broidy" alone while it shows.
 
 - **A bar of its own** across the top, 52 tall, solid, with a line under
-  it, as the iPad's start screen has: at the left, 16 in, the mark (30) and
-  "Broidy" (16 bold); at the right end, right to left, **New**, a solid
-  accent capsule (a new design, in the work area), **Gallery**, a quiet
-  capsule (the gallery, in this screen's place until it's left) and, once
-  there's a newer version, Update. Nothing of the work area's bar is in it.
+  it, as the iPad's start screen has: at the left, 16 in, **New**, a solid
+  accent capsule (a new design, in the work area), and 8 after it
+  **Gallery**, a quiet capsule (the gallery, in this screen's place until
+  it's left); at the right end, 16 in, the mark (30) and "Broidy" (16
+  bold), and before them, once there's a newer version, Update. Nothing
+  of the work area's bar is in it.
 
 - **With no designs:** the zigzag line in the accent (260 × 64, 2.5 thick),
   "Draw your first embroidery" (24 bold), one line of help (14, secondary,
@@ -1993,6 +2063,51 @@ The Window menu, after that:
 
 On the Mac this is the system's own item, which names itself as the
 window is, and it's in the Window menu alone: the View menu has none.
+
+The Help menu, the last:
+
+| Item | Shortcut | What it does |
+|---|---|---|
+| About Broidy | | The app's mark, its name and version, what it is and whose, and the ways to its credits and its repository |
+| What's New in Broidy | | This version's release notes |
+| *(a line)* | | |
+| Contact Support… | | A message to the people who make the app |
+
+On the Mac it's the system's Help menu (with the system's own search at
+its head), and About Broidy is in the Broidy menu too, where the Mac
+has it. Each of the three brings up a panel over the rest (corners of
+14, 20 of room round what's in it), closed by its button, by Escape and
+by a press outside:
+
+- **About Broidy**, 320 wide, everything centred: the mark, 64 across;
+  "Broidy" (20 bold); "Version 0.1.0" (13, secondary); "Draw
+  embroidery, see it sewn, and make the file your machine sews." (13);
+  "© The Broidy authors. MIT License." (11.5, secondary); **Credits** and **GitHub**, quiet capsules
+  side by side, which show the repository's `CREDITS.md` and the
+  repository in the browser; and **OK**, in the accent. Enter closes it
+  too.
+- **What's New in Broidy**, 460 wide: "What's new in Broidy 0.1.0" (14
+  semibold) and the notes of the release tagged with the version, read
+  from the repository's releases off to the side ("Reading the release
+  notes…" meanwhile): its headings in semibold, its points each after a
+  dot and set in as deep as they're nested, the rest as paragraphs, as
+  much as 320 tall and scrolling past that. Where there are none to
+  read (no such release, or the list can't be reached), "This version's
+  changes are in its release notes." Under them, **All Release Notes**
+  at the left, which shows the repository's releases in the browser,
+  and **OK** at the right.
+- **Contact Support**, 460 wide: "Contact Support" (14 semibold) and
+  what happens to the message (13, secondary): it's posted as an issue
+  on Broidy's page on GitHub, which opens in the browser with the
+  message filled in, for the person to send, signed in there. Then
+  "What it's about" and a rail of four (Bug, Feature request,
+  Question, Something else); "Message" and a field of seven lines to
+  write in, the keys on it as the panel comes up; "Goes with it: Broidy
+  0.1.0 on macOS (aarch64)", what's added under the message (the app's
+  version and the system it's on, nothing else); and **Cancel** and
+  **Continue on GitHub**, the latter in the accent once there's a
+  message. The issue is titled with what it's about and the message's
+  first line.
 
 In the window's own menu a row is 26 tall, its name 28 from the left
 (13 regular), the check (`check`, 13) in the room before it, and its

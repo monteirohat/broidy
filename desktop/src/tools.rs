@@ -1,6 +1,7 @@
 //! The tools, in a bar down the left of the work area: one in hand at a
 //! time, some sharing a place in the bar with others behind them.
 
+use crate::agents;
 use crate::icons::{self, Icon};
 use crate::settings::Settings;
 use crate::shape_picker::{self, ShapePicker};
@@ -62,6 +63,13 @@ pub enum Asked {
     Thread(Thread),
     /// A color of one's own, to be asked for and then sewn with.
     NewColor,
+    /// A color table, to be asked for as a file and added to the charts
+    /// of threads.
+    ColorTable,
+    /// The folder the color tables are kept in, to be shown.
+    ColorTables,
+    /// The MCP server's window, to be brought up.
+    Agents,
 }
 
 /// How wide the bar is, and a tool's button in it.
@@ -378,8 +386,16 @@ impl Tools {
     /// The bar, down the left of the room there is. Its dot shows the
     /// thread `picked`: that of what's picked in the design, or the one
     /// a new stroke is sewn in; pressed, it opens the threads to choose
-    /// from. Gives what's asked for in the bar, if anything is.
-    pub fn show(&mut self, ui: &mut Ui, picked: Color, settings: &mut Settings) -> Option<Asked> {
+    /// from. At the bar's end, the MCP server's plug, which says how
+    /// the `server` is and brings its window up. Gives what's asked for
+    /// in the bar, if anything is.
+    pub fn show(
+        &mut self,
+        ui: &mut Ui,
+        picked: Color,
+        settings: &mut Settings,
+        server: &agents::State,
+    ) -> Option<Asked> {
         let colors = theme::palette(ui.ctx());
         let mut asked = None;
         egui::Panel::left("tools")
@@ -444,11 +460,36 @@ impl Tools {
                     match self.picker.show(&response, &in_use, settings) {
                         Some(Chosen::Thread(thread)) => asked = Some(Asked::Thread(thread)),
                         Some(Chosen::NewColor) => asked = Some(Asked::NewColor),
+                        Some(Chosen::AddTable) => asked = Some(Asked::ColorTable),
+                        Some(Chosen::ShowTables) => asked = Some(Asked::ColorTables),
                         None => {}
                     }
                     if !self.picker.is_open() {
                         response.on_hover_text(format!("{said}: {}", in_use.title()));
                     }
+                    // At the bar's end, the MCP server: its plug says
+                    // how it is.
+                    let end = room.bottom() - 6.0 - BUTTON;
+                    ui.add_space((end - ui.cursor().top()).max(7.0));
+                    let (plug, response) = ui.allocate_exact_size(Vec2::splat(BUTTON), Sense::click());
+                    let (how, _) = agents::said_of(server, ui);
+                    let said = format!("{}: {how}", words().mcp_server);
+                    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &said));
+                    if ui.is_rect_visible(plug) {
+                        let ground = if response.is_pointer_button_down_on() {
+                            colors.pressed_fill()
+                        } else if response.hovered() || response.has_focus() {
+                            colors.quiet_fill()
+                        } else {
+                            Color32::TRANSPARENT
+                        };
+                        ui.painter().rect_filled(plug, CornerRadius::same(8), ground);
+                        agents::plug(ui, plug, server);
+                    }
+                    if response.clicked() {
+                        asked = Some(Asked::Agents);
+                    }
+                    response.on_hover_text(said);
                 });
             });
         asked

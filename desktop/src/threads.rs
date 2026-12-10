@@ -1,11 +1,14 @@
 //! The threads there are to choose from: the app's own few colors, the
-//! ones a person adds, and the makers' charts the engine has.
+//! ones a person adds, the makers' charts the engine has, and the color
+//! tables a person adds: GIMP palettes (`.gpl`), each a chart of its
+//! own, read from a folder the app keeps beside its settings.
 
 use crate::words::words;
 use broidy_engine::model::Color;
 use broidy_engine::threads::Chart;
 use serde::{Deserialize, Serialize};
-use std::sync::OnceLock;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, OnceLock};
 
 /// A color of thread: one of the app's own few, one of the person's, or
 /// a thread of a maker's chart.
@@ -168,6 +171,101 @@ pub fn charts() -> &'static [(&'static str, Vec<Thread>)] {
         }
         charts
     })
+}
+
+/// What a color table's file is called after its name: a GIMP palette.
+pub const TABLE_EXTENSION: &str = "gpl";
+
+/// A color table of the person's own, as a chart.
+#[derive(Clone, Debug, PartialEq)]
+pub struct OwnChart {
+    /// What it goes by: what its file calls it, or its file's name; and
+    /// no other chart's name.
+    pub name: String,
+    /// Its file.
+    pub file: PathBuf,
+    pub threads: Arc<Vec<Thread>>,
+}
+
+/// Why a file wasn't taken as a color table.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NoTable {
+    /// It couldn't be read, or isn't a GIMP palette.
+    NotOne,
+    /// It's one, with no colors in it.
+    Empty,
+}
+
+/// A name no chart in `taken` has: `wanted`, or that with a number
+/// after it.
+fn free_name(wanted: &str, taken: &[OwnChart]) -> String {
+    let is_taken = |name: &str| {
+        name == BASIC || MAKERS.iter().any(|(_, maker)| *maker == name) || taken.iter().any(|chart| chart.name == name)
+    };
+    if !is_taken(wanted) {
+        return wanted.to_string();
+    }
+    (2..)
+        .map(|n| format!("{wanted} {n}"))
+        .find(|name| !is_taken(name))
+        .unwrap_or_default()
+}
+
+/// Reads a color table's file as a chart, named so as to be told from
+/// those in `others`.
+pub fn read_table(file: &Path, others: &[OwnChart]) -> Result<OwnChart, NoTable> {
+    let text = std::fs::read(file).map_err(|_| NoTable::NotOne)?;
+    let text = String::from_utf8_lossy(&text);
+    let palette = broidy_engine::threads::read_palette(&text).ok_or(NoTable::NotOne)?;
+    if palette.threads.is_empty() {
+        return Err(NoTable::Empty);
+    }
+    let stem = file.file_stem().map(|stem| stem.to_string_lossy().into_owned());
+    let wanted = match palette.name.trim() {
+        "" => stem.unwrap_or_default(),
+        name => name.to_string(),
+    };
+    let name = free_name(&wanted, others);
+    let threads = (palette.threads.into_iter())
+        .map(|thread| Thread {
+            chart: name.clone(),
+            code: thread.number,
+            // (One with neither a number nor a name goes by its color.)
+            name: match thread.name.is_empty() {
+                true => thread.color.to_hex().to_uppercase(),
+                false => thread.name,
+            },
+            color: thread.color,
+        })
+        .collect();
+    Ok(OwnChart {
+        name,
+        file: file.to_path_buf(),
+        threads: Arc::new(threads),
+    })
+}
+
+/// The color tables in a folder, by their files' names: every GIMP
+/// palette there that has colors in it.
+pub fn read_tables(folder: &Path) -> Vec<OwnChart> {
+    let Ok(listed) = std::fs::read_dir(folder) else {
+        return Vec::new();
+    };
+    let mut files: Vec<PathBuf> = (listed.flatten())
+        .map(|entry| entry.path())
+        .filter(|file| {
+            let kind = file.extension().and_then(|kind| kind.to_str());
+            kind.is_some_and(|kind| kind.eq_ignore_ascii_case(TABLE_EXTENSION)) && file.is_file()
+        })
+        .collect();
+    files.sort_by_key(|file| file.file_name().map(|name| name.to_string_lossy().to_lowercase()));
+    let mut tables: Vec<OwnChart> = Vec::new();
+    for file in files {
+        if let Ok(table) = read_table(&file, &tables) {
+            tables.push(table);
+        }
+    }
+    tables
 }
 
 /// A chart's threads: the app's own colors, for one there isn't.

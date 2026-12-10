@@ -81,6 +81,8 @@ was taken or learned from it, and under what license.
   `tools/madeira-chart.swift` from the shade card Madeira publishes
   ("Shade Card No. 86, Digital Version",
   <https://www.madeira.com/fileadmin/user_upload/Downloads/Shade_Cards/MADEIRA_POLYNEON.pdf>).
+  The numbers the card shows in a color another number has too are from
+  ZigZag's table of the same card (below).
 
 The colors of a chart are approximations for the screen of its maker's
 threads, for matching a design to them; the makers' names are theirs.
@@ -104,6 +106,14 @@ threads, for matching a design to them; the makers' names are theirs.
 - The list of machines: `engine/src/machines/profiles.json`, the machines
   a design can be made for (each one's maker, name, hoops and the file it
   reads), is ZigZag's `src/machine/profiles.json`, unchanged.
+- Part of the thread chart of Madeira Polyneon:
+  `engine/src/threads/madeira_shared.rs`, the 43 numbers that Madeira's
+  shade card shows in a color another number has too, each with its
+  color as ZigZag's `src/formats/madeira_data.rs` has it (where the
+  card gives two numbers one color, the second a step off the first, so
+  that each is found again by its color). With them the chart has 428
+  threads. ZigZag's Brother and Janome charts are the ones Broidy had
+  already, from the same sources (pyembroidery and Respira, above).
 - Part of the Brazilian Portuguese: where a text of the desktop app in
   Portuguese (`desktop/src/words.rs`) is word for word the same as in
   ZigZag's translation (`po/pt_BR.po`), it's ZigZag's. That's about 230
@@ -112,7 +122,7 @@ threads, for matching a design to them; the makers' names are theirs.
   bolhas", "Linha realista", "Ponto corrido até o próximo" and "Malha
   furadinha".
 
-Both stay under the Apache License 2.0: Broidy's MIT License doesn't
+All three stay under the Apache License 2.0: Broidy's MIT License doesn't
 cover them. The rest of Broidy, the engine included, is its own code and
 isn't taken from ZigZag.
 

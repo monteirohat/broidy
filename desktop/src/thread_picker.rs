@@ -3,8 +3,10 @@
 //!
 //! The popover has the threads chosen lately (once there are any), a
 //! line, and the threads of a chart, to browse or to search: the app's
-//! own few colors (and the person's, with the way to add one), or a
-//! maker's chart, chosen from the list over them.
+//! own few colors (and the person's, with the way to add one), a
+//! maker's chart, or a color table the person added, chosen from the
+//! list over them. The plus at the right of its title adds a color
+//! table: from a file, or by putting one in the folder they're kept in.
 
 use crate::icons::{self, Icon};
 use crate::settings::Settings;
@@ -44,6 +46,10 @@ pub enum Chosen {
     Thread(Thread),
     /// A color of one's own, to be asked for once the popover has gone.
     NewColor,
+    /// A color table, to be asked for as a file and added to the charts.
+    AddTable,
+    /// The folder the color tables are kept in, to be shown.
+    ShowTables,
 }
 
 /// The popover of threads, beside the thread's button.
@@ -87,6 +93,8 @@ impl ThreadPicker {
         if button.clicked() {
             self.open = !self.open;
             if self.open {
+                // (A color table put in their folder since is a chart now.)
+                settings.read_charts();
                 self.recent = settings.recent_threads.clone();
                 self.search.clear();
                 self.settle = true;
@@ -160,6 +168,26 @@ impl ThreadPicker {
         let at = title.left_center() + vec2(4.0, 0.0);
         let font = theme::font(15.0, SEMIBOLD);
         widgets::words_at(ui, at, Align2::LEFT_CENTER, said.thread_color, font, colors.text);
+        // At the title's right, the plus: a color table added from a
+        // file, or the folder they're kept in shown, to put one there.
+        let plus = Rect::from_center_size(pos2(title.right() - 13.0, title.center().y), Vec2::splat(26.0));
+        let within_plus = egui::UiBuilder::new().max_rect(plus);
+        let add = widgets::icon_button(&mut ui.new_child(within_plus), Icon::Add, said.add_color_table, 26.0);
+        *within |= egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(&add));
+        let has_folder = settings.charts_folder().is_some();
+        egui::Popup::menu(&add)
+            .align(egui::RectAlign::BOTTOM_END)
+            .gap(2.0)
+            .show(|ui| {
+                ui.set_min_width(220.0);
+                if ui.button(said.import_color_table).clicked() {
+                    chosen = Some(Chosen::AddTable);
+                }
+                let show = ui.add_enabled(has_folder, egui::Button::new(said.show_color_tables));
+                if show.on_hover_text(said.color_tables_hint).clicked() {
+                    chosen = Some(Chosen::ShowTables);
+                }
+            });
 
         if !self.recent.is_empty() {
             let (named, _) = ui.allocate_exact_size(vec2(ACROSS, 14.0), Sense::hover());
@@ -188,12 +216,15 @@ impl ThreadPicker {
         }
 
         // The chart to browse.
-        if let Some(chart) = chart_list(ui, settings.thread_chart(), within) {
-            settings.browses(chart);
+        if let Some(chart) = chart_list(ui, settings, within) {
+            settings.browses(&chart);
             self.search.clear();
             self.settle = true;
         }
-        let chart = settings.thread_chart();
+        let chart = settings.thread_chart().to_string();
+        let chart = chart.as_str();
+        // (One of the person's color tables is listed as a maker's is.)
+        let table = settings.own_chart(chart).map(|own| own.threads.clone());
         // The app's own colors are browsed; a maker's chart is searched too.
         let basic = chart == threads::BASIC;
         if !basic {
@@ -212,7 +243,11 @@ impl ThreadPicker {
         let listed: Vec<&Thread> = if basic {
             own.iter().chain(threads::basic()).collect()
         } else {
-            (threads::threads_of(chart).iter())
+            let all: &[Thread] = match &table {
+                Some(table) => table,
+                None => threads::threads_of(chart),
+            };
+            (all.iter())
                 .filter(|thread| {
                     sought.is_empty()
                         || thread.code.to_lowercase().contains(&sought)
@@ -324,10 +359,13 @@ impl ThreadPicker {
 }
 
 /// The chart being browsed, as a button the width of the popover that
-/// opens the charts there are. Gives the one chosen, when one is.
-fn chart_list(ui: &mut Ui, chart: &str, within: &mut bool) -> Option<&'static str> {
+/// opens the charts there are: the app's own colors and the makers',
+/// and under a line the person's color tables, where there are any.
+/// Gives the one chosen, when one is.
+fn chart_list(ui: &mut Ui, settings: &Settings, within: &mut bool) -> Option<String> {
     let colors = theme::palette(ui.ctx());
     let said = words();
+    let chart = settings.thread_chart();
     let (rect, response) = ui.allocate_exact_size(vec2(ACROSS, 32.0), Sense::click());
     response.widget_info(|| WidgetInfo::labeled(Role::Button, true, said.thread_chart));
     let open = egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(&response));
@@ -363,7 +401,16 @@ fn chart_list(ui: &mut Ui, chart: &str, within: &mut bool) -> Option<&'static st
             for (name, _) in threads::charts() {
                 let item = egui::Button::new(threads::chart_title(name)).selected(*name == chart);
                 if ui.add(item).clicked() {
-                    chosen = Some(*name);
+                    chosen = Some(name.to_string());
+                }
+            }
+            if !settings.own_charts().is_empty() {
+                ui.separator();
+            }
+            for own in settings.own_charts() {
+                let item = egui::Button::new(&own.name).selected(own.name == chart);
+                if ui.add(item).clicked() {
+                    chosen = Some(own.name.clone());
                 }
             }
         });

@@ -178,19 +178,21 @@ fn it_opens_on_the_designs_there_are_and_one_clicked_is_in_the_work_area() {
         assert!(cards[0].height() > cards[0].width() * 1.3, "{cards:?}");
         assert_eq!(harness.query_all_by_label_contains("Gone").count(), 0);
         keep(&mut harness, name);
-        // Its bar is its own: the app's name, and at its right end the
-        // gallery and a new design. Nothing of the work area's bar,
-        // which is for the design that's showing.
+        // Its bar is its own: at its left end a new design, then the
+        // gallery; and at its right end the app's name, its mark
+        // before it. Nothing of the work area's bar, which is for the
+        // design that's showing.
         let (name, gallery, new) = (
             harness.get_by_label("Broidy").rect(),
             harness.get_by_label("Gallery").rect(),
             harness.get_by_label("New").rect(),
         );
+        assert!((new.left() - 16.0).abs() < 0.5, "{new:?}");
         assert!(
-            name.left() < 70.0 && gallery.right() < new.left(),
+            (gallery.left() - new.right() - 8.0).abs() < 0.5 && gallery.right() < name.left() - 40.0,
             "{name:?} {gallery:?} {new:?}"
         );
-        assert!((new.right() - (1180.0 - 16.0)).abs() < 0.5, "{new:?}");
+        assert!((name.right() - (1180.0 - 16.0)).abs() < 0.5, "{name:?}");
         assert!((name.center().y - new.center().y).abs() < 2.0, "{name:?} {new:?}");
         for theirs in [
             "Designs",
@@ -2662,16 +2664,21 @@ fn a_newer_version_puts_update_in_the_bar_before_the_clean_view() {
         }
         assert_eq!(asked, ["https://github.com/monteirohat/broidy/releases/tag/v1.2.0"]);
 
-        // It's in the start screen's bar as well, before the gallery
-        // and New; and in the gallery's, at its right end.
+        // It's in the start screen's bar as well, before the mark and
+        // the app's name at its right end; and in the gallery's, at
+        // its right end.
         harness.get_by_label("Designs").click();
         harness.run_steps(3);
         assert!(app(&mut harness).at_home());
-        let (update, gallery) = (
+        let (update, gallery, name) = (
             harness.get_by_label("Update").rect(),
             harness.get_by_label("Gallery").rect(),
+            harness.get_by_label("Broidy").rect(),
         );
-        assert!(update.right() < gallery.left(), "{update:?} {gallery:?}");
+        assert!(
+            gallery.right() < update.left() && update.right() < name.left() - 40.0,
+            "{gallery:?} {update:?} {name:?}"
+        );
         harness.get_by_label("Gallery").click();
         harness.run_steps(3);
         assert!(app(&mut harness).in_gallery());
@@ -10721,4 +10728,554 @@ fn a_file_thats_no_picture_is_said_to_be_none_and_the_window_cancelled_leaves_th
         Some(portrait.as_path())
     );
     std::fs::remove_dir_all(folder).unwrap();
+}
+
+/// The pages asked to be shown in the browser at the frame just drawn.
+fn pages_asked(harness: &Harness<'_, App>) -> Vec<String> {
+    (harness.output().platform_output.commands.iter())
+        .filter_map(|command| match command {
+            egui::OutputCommand::OpenUrl(open) => Some(open.url.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn the_help_menu_says_what_the_app_is_whats_new_in_it_and_takes_a_message_to_support() {
+    use broidy_desktop::help;
+    let mut harness = harness(egui::Theme::Light, MenuBar::InWindow);
+    harness.run_steps(3);
+    let ctx = harness.ctx.clone();
+    // The last of the menus, after Window: what the app is and what's
+    // new in it, a line, and a message to support.
+    let (window, help_menu) = (
+        harness.get_by_label("Window").rect(),
+        harness.get_by_label("Help").rect(),
+    );
+    assert!(help_menu.left() >= window.right() && (help_menu.center().y - window.center().y).abs() < 1.0);
+    harness.get_by_label("Help").click();
+    harness.run_steps(2);
+    let down: Vec<f32> = ["About Broidy", "What's New in Broidy", "Contact Support…"]
+        .iter()
+        .map(|name| in_menu(&harness, name).rect().top())
+        .collect();
+    assert!(down.windows(2).all(|two| two[0] < two[1]), "{down:?}");
+    assert!(down[2] - down[1] > down[1] - down[0], "{down:?}");
+    keep(&mut harness, "help-menu");
+
+    // About: the app's name and version, whose it is, and the ways to
+    // its credits and its repository.
+    in_menu(&harness, "About Broidy").click();
+    harness.run_steps(3);
+    harness.get_by_label(&format!("Version {}", update::VERSION));
+    harness.get_by_label("© The Broidy authors. MIT License.");
+    keep(&mut harness, "about");
+    harness.get_by_label("Credits").click();
+    harness.run_steps(1);
+    assert_eq!(pages_asked(&harness), [help::CREDITS]);
+    harness.get_by_label("GitHub").click();
+    harness.run_steps(1);
+    assert_eq!(pages_asked(&harness), [help::REPOSITORY]);
+    harness.get_by_label("OK").click();
+    harness.run_steps(3);
+    assert!(harness.query_by_label("© The Broidy authors. MIT License.").is_none());
+
+    // What's new: this version's release notes, read a line at a time.
+    let listed = format!(
+        r###"[{{"tag_name": "v9.9.9", "body": "Not this one."}},
+            {{"tag_name": "v{}", "body": "The **first** one.\n\n## In it\n\n- draws\n  - and [sews](https://example.com)\n"}}]"###,
+        update::VERSION
+    );
+    let read = |harness: &mut Harness<'_, App>| {
+        for _ in 0..10 {
+            harness.run_steps(2);
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+    };
+    app(&mut harness).notes_source = update::Source::Handed(listed.into_bytes());
+    app(&mut harness).run(Command::WhatsNew, &ctx);
+    read(&mut harness);
+    harness.get_by_label(&format!("What's new in Broidy {}", update::VERSION));
+    let down: Vec<f32> = ["The first one.", "In it", "draws", "and sews"]
+        .iter()
+        .map(|said| harness.get_by_label(said).rect().top())
+        .collect();
+    assert!(down.windows(2).all(|two| two[0] < two[1]), "{down:?}");
+    assert!(harness.query_by_label("Not this one.").is_none());
+    keep(&mut harness, "whats-new");
+    harness.get_by_label("All Release Notes").click();
+    harness.run_steps(1);
+    assert_eq!(pages_asked(&harness), [update::ALL_RELEASES]);
+    harness.key_press(egui::Key::Enter);
+    harness.run_steps(3);
+    assert!(harness.query_by_label("All Release Notes").is_none());
+    // Where there are none to show, it says where they're read.
+    app(&mut harness).notes_source = update::Source::Handed(b"[]".to_vec());
+    app(&mut harness).run(Command::WhatsNew, &ctx);
+    read(&mut harness);
+    harness.get_by_label("This version's changes are in its release notes.");
+    harness.get_by_label("All Release Notes");
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(3);
+    assert!(harness.query_by_label("All Release Notes").is_none());
+
+    // A message to support: what it's about and the message; nothing
+    // goes on while there's no message.
+    app(&mut harness).run(Command::ContactSupport, &ctx);
+    harness.run_steps(3);
+    harness.get_by_label("Contact Support");
+    for topic in ["Bug", "Feature request", "Question", "Something else"] {
+        harness.get_by_role_and_label(egui::accesskit::Role::Button, topic);
+    }
+    harness.get_by_label(&format!("Goes with it: {}", help::this_app()));
+    assert!(
+        harness
+            .get_by_label("Continue on GitHub")
+            .accesskit_node()
+            .is_disabled()
+    );
+    harness.get_by_label("Continue on GitHub").click();
+    harness.run_steps(2);
+    assert!(pages_asked(&harness).is_empty());
+    keep(&mut harness, "contact-support");
+    // Written, it goes on to the page that takes it, filled in; and
+    // the window is gone.
+    harness.get_by_label("Feature request").click();
+    harness.run_steps(2);
+    (harness.query_all_by_role(egui::accesskit::Role::TextInput))
+        .find(|node| node.accesskit_node().label().as_deref() == Some("Message"))
+        .expect("the field of the message")
+        .click();
+    harness.run_steps(2);
+    harness.event(egui::Event::Text("A hoop of 200 × 300".into()));
+    harness.run_steps(2);
+    assert!(
+        !harness
+            .get_by_label("Continue on GitHub")
+            .accesskit_node()
+            .is_disabled()
+    );
+    keep(&mut harness, "contact-support-written");
+    harness.get_by_label("Continue on GitHub").click();
+    harness.run_steps(1);
+    assert_eq!(
+        pages_asked(&harness),
+        [help::issue_page(1, "A hoop of 200 × 300", &help::this_app())]
+    );
+    harness.run_steps(2);
+    assert!(harness.query_by_label("Continue on GitHub").is_none());
+    // Cancelled, nothing is asked for; and it's begun anew the next time.
+    app(&mut harness).run(Command::ContactSupport, &ctx);
+    harness.run_steps(3);
+    harness.event(egui::Event::Text("Never mind".into()));
+    harness.run_steps(2);
+    harness.get_by_label("Cancel").click();
+    harness.run_steps(2);
+    assert!(pages_asked(&harness).is_empty() && harness.query_by_label("Continue on GitHub").is_none());
+    app(&mut harness).run(Command::ContactSupport, &ctx);
+    harness.run_steps(3);
+    assert!(
+        harness
+            .get_by_label("Continue on GitHub")
+            .accesskit_node()
+            .is_disabled()
+    );
+}
+
+#[test]
+fn a_color_table_added_from_a_file_or_put_in_their_folder_is_a_chart_of_threads() {
+    // (The settings are kept in a folder of their own: the color
+    // tables go in one beside them.)
+    let home = std::env::temp_dir().join(format!("broidy-screens-color-tables-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&home);
+    std::fs::create_dir_all(home.join("elsewhere")).unwrap();
+    let settings = Settings::kept_in(home.join("settings.json"));
+    let tables = settings.charts_folder().unwrap();
+    assert_eq!(tables, home.join("palettes"));
+    let mut harness = harness_remembering(egui::Theme::Light, MenuBar::Systems, 0.25, settings);
+    harness.run_steps(3);
+
+    // At the right of the popover's title, a plus: a color table from a
+    // file, or the folder they're kept in.
+    harness.get_by_label("Thread color").click();
+    harness.run_steps(3);
+    let (plus, chart) = (
+        harness.get_by_label("Add color table").rect(),
+        harness.get_by_label("Thread chart").rect(),
+    );
+    assert!(
+        (plus.right() - chart.right()).abs() < 5.0 && plus.bottom() <= chart.top() + 1.0,
+        "{plus:?} {chart:?}"
+    );
+    harness.get_by_label("Add color table").click();
+    harness.run_steps(3);
+    harness.get_by_label("Import Color Table…");
+    harness.get_by_label("Open Color Tables Folder");
+    assert!(app(&mut harness).tools.choosing_thread());
+    keep(&mut harness, "color-table-add");
+    // (Escape puts both away.)
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(3);
+    assert!(!app(&mut harness).tools.choosing_thread());
+    // No table yet: the charts are the app's own colors and the makers'.
+    harness.get_by_label("Thread color").click();
+    harness.run_steps(3);
+    harness.get_by_label("Thread chart").click();
+    harness.run_steps(3);
+    in_menu(&harness, "Janome");
+    assert!(harness.query_by_label("My threads").is_none());
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(3);
+    assert!(!app(&mut harness).tools.choosing_thread());
+
+    // A GIMP palette added from its file: it's copied to the folder,
+    // and is the chart browsed, by the name the file gives it.
+    let file = home.join("elsewhere/Box of spools.gpl");
+    let palette =
+        "GIMP Palette\nName: My threads\nColumns: 4\n#\n200 30 58\tRed\t1147\n29 47 95\tNavy\t1643\n250 250 247\n";
+    std::fs::write(&file, palette).unwrap();
+    app(&mut harness).add_color_table(&file);
+    assert_eq!(app(&mut harness).notice(), None);
+    assert_eq!(app(&mut harness).settings.thread_chart(), "My threads");
+    assert_eq!(
+        std::fs::read_to_string(tables.join("Box of spools.gpl")).unwrap(),
+        palette
+    );
+    harness.get_by_label("Thread color").click();
+    harness.run_steps(3);
+    // Its threads, each by its number, or its name, or its color; and
+    // it's searched as a maker's chart is.
+    for thread in ["My threads 1147 Red", "My threads 1643 Navy", "My threads #FAFAF7"] {
+        harness.get_by_label(thread);
+    }
+    assert!(harness.query_by_label("New color").is_none());
+    keep(&mut harness, "color-table");
+    let search = field(&harness);
+    search.focus();
+    search.type_text("navy");
+    harness.run_steps(3);
+    assert!(harness.query_by_label("My threads 1147 Red").is_none());
+    harness.get_by_label("My threads 1643 Navy").click();
+    harness.run_steps(3);
+    // One chosen is the thread to sew with, known by its table.
+    assert_eq!(app(&mut harness).tools.thread(), Color::rgb(29, 47, 95));
+    assert_eq!(
+        app(&mut harness).settings.recent_threads[0].title(),
+        "My threads 1643 Navy"
+    );
+
+    // One put in the folder is a chart the next time the popover is
+    // opened: after the makers' in the list, under a line. (Its file's
+    // name, where it gives itself none.)
+    std::fs::write(tables.join("Offcuts.gpl"), "GIMP Palette\n10 20 30 Dusk\n").unwrap();
+    std::fs::write(tables.join("notes.txt"), "not a table").unwrap();
+    harness.get_by_label("Thread color").click();
+    harness.run_steps(3);
+    harness.get_by_label("Thread chart").click();
+    harness.run_steps(3);
+    let down: Vec<f32> = ["Janome", "My threads", "Offcuts"]
+        .iter()
+        .map(|name| in_menu(&harness, name).rect().top())
+        .collect();
+    assert!(down.windows(2).all(|two| two[0] < two[1]), "{down:?}");
+    assert!(harness.query_by_label("notes").is_none());
+    keep(&mut harness, "color-table-charts");
+    in_menu(&harness, "Offcuts").click();
+    harness.run_steps(3);
+    harness.get_by_label("Offcuts Dusk");
+    // Taken out of the folder, it's gone the next time; and the chart
+    // browsed is the app's own colors again.
+    std::fs::remove_file(tables.join("Offcuts.gpl")).unwrap();
+    harness.get_by_label("Thread color").click();
+    harness.run_steps(3);
+    harness.get_by_label("Thread color").click();
+    harness.run_steps(3);
+    assert_eq!(app(&mut harness).settings.thread_chart(), "Basic");
+    harness.get_by_label("New color");
+    harness.get_by_label("Thread color").click();
+    harness.run_steps(3);
+
+    // What isn't a color table is said so, and isn't kept; nor is one
+    // with no colors.
+    let not = home.join("elsewhere/Drawing.gpl");
+    std::fs::write(&not, "<svg/>").unwrap();
+    app(&mut harness).add_color_table(&not);
+    harness.run_steps(3);
+    let (title, lines) = app(&mut harness)
+        .notice()
+        .map(|(t, l)| (t.to_string(), l.to_vec()))
+        .unwrap();
+    assert_eq!(title, "Couldn't add “Drawing.gpl”");
+    assert!(lines[0].contains("GIMP palette (.gpl)"), "{lines:?}");
+    assert!(!tables.join("Drawing.gpl").exists());
+    keep(&mut harness, "color-table-refused");
+    harness.key_press(egui::Key::Enter);
+    harness.run_steps(2);
+    let bare = home.join("elsewhere/Bare.gpl");
+    std::fs::write(&bare, "GIMP Palette\nName: Bare\n").unwrap();
+    app(&mut harness).add_color_table(&bare);
+    harness.run_steps(3);
+    assert_eq!(
+        app(&mut harness).notice().map(|(_, lines)| lines.to_vec()),
+        Some(vec!["The color table has no colors in it.".to_string()])
+    );
+    assert!(!tables.join("Bare.gpl").exists());
+
+    // The app opened again has the table that was added.
+    let again = Settings::kept_in(home.join("settings.json"));
+    let names: Vec<&str> = again.own_charts().iter().map(|chart| chart.name.as_str()).collect();
+    assert_eq!(names, ["My threads"]);
+    std::fs::remove_dir_all(home).unwrap();
+}
+
+/// What the MCP server says back to a message posted at `address`: the
+/// status it's answered with, and what comes with it. The app is drawn
+/// meanwhile, as it answers for its designs between one frame and the
+/// next. `headers` are sent with it, each ended as a line.
+fn posted(harness: &mut Harness<'_, App>, address: &str, headers: &str, message: &str) -> (String, String) {
+    use std::io::{Read as _, Write as _};
+    let (host, path) = (address.strip_prefix("http://").unwrap()).split_once('/').unwrap();
+    let (host, path) = (host.to_string(), format!("/{path}"));
+    let (headers, message) = (headers.to_string(), message.to_string());
+    let asked = std::thread::spawn(move || {
+        let mut stream = std::net::TcpStream::connect(&host).unwrap();
+        let long = message.len();
+        write!(
+            stream,
+            "POST {path} HTTP/1.1\r\nHost: {host}\r\nUser-Agent: some-agent/2\r\n{headers}Content-Length: {long}\r\nConnection: close\r\n\r\n{message}"
+        )
+        .unwrap();
+        let mut said = String::new();
+        stream.read_to_string(&mut said).unwrap();
+        said
+    });
+    while !asked.is_finished() {
+        harness.run_steps(1);
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    let said = asked.join().unwrap();
+    let (head, body) = said.split_once("\r\n\r\n").unwrap();
+    (head.lines().next().unwrap().to_string(), body.to_string())
+}
+
+/// What a tool of the MCP server's says, called at `address` with
+/// these arguments.
+fn called(
+    harness: &mut Harness<'_, App>,
+    address: &str,
+    tool: &str,
+    arguments: serde_json::Value,
+) -> serde_json::Value {
+    let message = serde_json::json!({
+        "jsonrpc": "2.0", "id": 7, "method": "tools/call",
+        "params": {"name": tool, "arguments": arguments},
+    });
+    let (status, body) = posted(harness, address, "", &message.to_string());
+    assert_eq!(status, "HTTP/1.1 200 OK", "{body}");
+    let said: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert_ne!(said["result"]["isError"], true, "{said}");
+    let blocks = said["result"]["content"].as_array().expect("what it says");
+    let text = (blocks.iter())
+        .find(|block| block["type"] == "text")
+        .expect("something said");
+    serde_json::from_str(text["text"].as_str().expect("text")).expect("said as JSON")
+}
+
+/// The MCP server's switch, in its window.
+fn server_switch<'a>(harness: &'a Harness<'_, App>) -> egui_kittest::Node<'a> {
+    (harness.query_all_by_label("MCP Server"))
+        .find(|node| node.accesskit_node().role() == egui::accesskit::Role::Button)
+        .expect("the server's switch")
+}
+
+#[test]
+fn the_plug_at_the_tools_end_says_how_the_mcp_server_is_and_an_agent_draws_through_it() {
+    use broidy_desktop::agents::State;
+    let mut harness = at_work(Tool::Select);
+    // The plug stands at the end of the tools' bar, under the thread:
+    // plain, while the server is off.
+    let plug = harness.get_by_label("MCP Server: Stopped").rect();
+    let thread = harness.get_by_label("Thread color").rect();
+    assert!(plug.top() > thread.bottom() + 40.0, "{plug:?} {thread:?}");
+    assert!((plug.center().x - thread.center().x).abs() < 1.0);
+    assert!((760.0 - 6.0 - plug.bottom()).abs() < 1.0, "{plug:?}");
+    assert_eq!(app(&mut harness).agents.state(), State::Off);
+    keep(&mut harness, "mcp-off");
+
+    // Its window: the switch, off, how the server is and what it's for;
+    // and nothing of an address yet.
+    harness.get_by_label("MCP Server: Stopped").click();
+    harness.run_steps(3);
+    assert!(app(&mut harness).agents.is_open());
+    harness.get_by_label("Stopped");
+    assert!(harness.query_by_label("ADDRESS").is_none());
+    keep(&mut harness, "mcp-window-off");
+
+    // Where another program listens already, it says why it couldn't
+    // start, and so does the plug, in red.
+    let taken = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let port = taken.local_addr().unwrap().port();
+    app(&mut harness).agents.listen_at(port);
+    server_switch(&harness).click();
+    harness.run_steps(3);
+    let why = format!("Couldn't start: port {port} is in use by another program");
+    assert_eq!(
+        app(&mut harness).agents.state(),
+        State::Failed(why["Couldn't start: ".len()..].to_string())
+    );
+    harness.get_by_label(&why);
+    harness.get_by_label(&format!("MCP Server: {why}"));
+    assert!(app(&mut harness).settings.mcp_server);
+    keep(&mut harness, "mcp-failed");
+    server_switch(&harness).click();
+    harness.run_steps(3);
+    assert_eq!(app(&mut harness).agents.state(), State::Off);
+    drop(taken);
+
+    // Turned on, it runs: the plug says so, in green, and the window
+    // gives the address, which ends in a code, and how to connect.
+    app(&mut harness).agents.listen_at(0);
+    server_switch(&harness).click();
+    harness.run_steps(3);
+    assert_eq!(app(&mut harness).agents.state(), State::Running);
+    harness.get_by_label("Running");
+    harness.get_by_label("MCP Server: Running");
+    let address = app(&mut harness).agents.address().expect("its address");
+    let code = app(&mut harness).settings.mcp_code.clone().expect("its code");
+    assert!(
+        address.starts_with("http://127.0.0.1:") && address.ends_with(&format!("/mcp/{code}")),
+        "{address}"
+    );
+    assert_eq!(code.len(), 16);
+    harness.get_by_label(&address);
+    harness.get_by_label(&format!("claude mcp add --transport http broidy {address}"));
+    keep(&mut harness, "mcp-running");
+    harness.get_by_label("Codex").click();
+    harness.run_steps(2);
+    harness.get_by_label(&format!("codex mcp add broidy --url {address}"));
+    harness.get_by_label("Antigravity").click();
+    harness.run_steps(2);
+    harness.get_by_label("Add this to ~/.gemini/config/mcp_config.json:");
+    harness.get_by_label("Other").click();
+    harness.run_steps(2);
+    harness.get_by_label(&format!(
+        r#"{{"mcpServers":{{"broidy":{{"type":"http","url":"{address}"}}}}}}"#
+    ));
+    harness.get_by_label("No agent has connected since Broidy opened.");
+    harness.get_by_label("No tool calls yet.");
+
+    // It answers only at its address, and not a page in a browser.
+    let hello = r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"an-agent","version":"1.2"}}}"#;
+    let elsewhere = format!("{}x", address);
+    assert_eq!(posted(&mut harness, &elsewhere, "", hello).0, "HTTP/1.1 404 Not Found");
+    assert_eq!(
+        posted(&mut harness, &address, "Origin: https://example.com\r\n", hello).0,
+        "HTTP/1.1 403 Forbidden"
+    );
+    let (status, said) = posted(&mut harness, &address, "", hello);
+    assert_eq!(status, "HTTP/1.1 200 OK");
+    assert!(said.contains(r#""name":"broidy""#), "{said}");
+    let (status, said) = posted(
+        &mut harness,
+        &address,
+        "",
+        r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#,
+    );
+    assert_eq!((status.as_str(), said.as_str()), ("HTTP/1.1 202 Accepted", ""));
+
+    // An agent is told of the designs that are open, and draws in the
+    // one in front: one change of the design's, to go back over.
+    let listed = called(&mut harness, &address, "list_designs", serde_json::json!({}));
+    let designs = listed["designs"].as_array().expect("the designs").clone();
+    assert_eq!(designs.len(), 1, "{listed}");
+    assert_eq!(designs[0]["name"], "Untitled");
+    assert_eq!(designs[0]["in_front"], true);
+    let design = designs[0]["design"].as_str().expect("what it goes by").to_string();
+    called(
+        &mut harness,
+        &address,
+        "add_shape",
+        serde_json::json!({
+            "design": design,
+            "shape": {"kind": "circle", "radius": 12},
+            "stitch": {"kind": "fill"},
+            "thread": "#1d4ed8",
+            "name": "From an agent",
+        }),
+    );
+    harness.run_steps(2);
+    let drawn = objects(&mut harness);
+    assert_eq!(drawn.len(), 1);
+    assert_eq!(drawn[0].name, "From an agent");
+    assert!(app(&mut harness).document().unsaved() && app(&mut harness).document().can_undo());
+    // (By its name too, and what the person draws is there for it.)
+    shape(&mut harness, "star");
+    let told = called(
+        &mut harness,
+        &address,
+        "get_design",
+        serde_json::json!({"design": "Untitled"}),
+    );
+    assert_eq!(told["objects"].as_array().map(Vec::len), Some(2), "{told}");
+    // Undo, asked by the agent, takes back the last change, whoever
+    // made it; and the person's own takes back the agent's.
+    called(&mut harness, &address, "undo", serde_json::json!({"design": design}));
+    assert_eq!(objects(&mut harness).len(), 1);
+    let ctx = harness.ctx.clone();
+    app(&mut harness).run(Command::Undo, &ctx);
+    harness.run_steps(2);
+    assert!(objects(&mut harness).is_empty());
+
+    // A design an agent starts is a tab beside the rest, and the one
+    // showing stays showing.
+    called(
+        &mut harness,
+        &address,
+        "new_design",
+        serde_json::json!({"name": "Made by an agent"}),
+    );
+    harness.run_steps(2);
+    assert_eq!(app(&mut harness).tab_names(), ["Untitled", "Made by an agent"]);
+    assert_eq!(app(&mut harness).current_tab(), 0);
+
+    // The window says who has called and what they've done.
+    harness.get_by_label("an-agent 1.2");
+    harness.get_by_label("5 calls · 7 requests");
+    assert_eq!(app(&mut harness).agents.clients(), ["an-agent 1.2"]);
+    let calls = app(&mut harness).agents.calls();
+    let tools: Vec<&str> = calls.iter().map(|call| call.tool.as_str()).collect();
+    assert_eq!(tools, ["new_design", "undo", "get_design", "add_shape", "list_designs"]);
+    assert_eq!(calls[3].design.as_deref(), Some("Untitled"));
+    assert!(calls.iter().all(|call| !call.failed));
+    keep(&mut harness, "mcp-activity");
+
+    // Another code: asked first, and then the old address isn't
+    // answered any more.
+    harness.get_by_label("New Code").click();
+    harness.run_steps(2);
+    harness.get_by_label("Change the address's code?");
+    harness.get_by_label("Change").click();
+    harness.run_steps(2);
+    let renewed = app(&mut harness).agents.address().expect("its address");
+    assert_ne!(renewed, address);
+    assert_eq!(posted(&mut harness, &address, "", hello).0, "HTTP/1.1 404 Not Found");
+    assert_eq!(posted(&mut harness, &renewed, "", hello).0, "HTTP/1.1 200 OK");
+
+    // Turned off, nothing listens there; and the plug is plain again.
+    server_switch(&harness).click();
+    harness.run_steps(3);
+    assert_eq!(app(&mut harness).agents.state(), State::Off);
+    assert!(!app(&mut harness).settings.mcp_server);
+    let at = renewed
+        .strip_prefix("http://")
+        .unwrap()
+        .split('/')
+        .next()
+        .unwrap()
+        .to_string();
+    assert!(std::net::TcpStream::connect(&at).is_err());
+    harness.get_by_label("Done").click();
+    harness.run_steps(3);
+    assert!(!app(&mut harness).agents.is_open());
+    harness.get_by_label("MCP Server: Stopped");
 }

@@ -496,6 +496,7 @@ name = "broidy-desktop"
 version = "0.1.0"
 dependencies = [
  "broidy-engine",
+ "broidy-mcp",
  "eframe",
  "egui_kittest",
  "muda",

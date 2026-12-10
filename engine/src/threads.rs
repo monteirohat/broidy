@@ -6,7 +6,12 @@
 //! (JEF's). Four are makers' own: Isacord Polyester, Sulky Rayon and
 //! Robison-Anton Rayon, from libembroidery (see `chart_data`), and
 //! Madeira Polyneon, read from Madeira's shade card (see
-//! `madeira_data`).
+//! `madeira_data`), with the numbers the card shows in a color another
+//! number has too as ZigZag's table of the card has them (see
+//! `madeira_shared`).
+//!
+//! Beside the makers' charts, a table of colors of a person's own is
+//! read from a file: a GIMP palette (see `palette`).
 //!
 //! The Brother catalog numbers (the number printed on a spool of
 //! Brother Embroidery thread) are from Respira's `BrotherColor.json`
@@ -15,6 +20,10 @@
 
 mod chart_data;
 mod madeira_data;
+mod madeira_shared;
+mod palette;
+
+pub use palette::{Palette, PaletteThread, read_palette};
 
 use crate::formats::{JEF_NUMBERS, JEF_THREADS, PEC_THREADS};
 use crate::model::{Color, Spool};
@@ -72,7 +81,7 @@ impl Chart {
             Chart::Isacord => return made(&chart_data::ISACORD_POLYESTER),
             Chart::Sulky => return made(&chart_data::SULKY_RAYON),
             Chart::RobisonAnton => return made(&chart_data::ROBISON_ANTON_RAYON),
-            Chart::Madeira => return made(&madeira_data::MADEIRA_POLYNEON),
+            Chart::Madeira => return made(madeira()),
         };
         list.iter()
             .enumerate()
@@ -116,6 +125,23 @@ impl Chart {
             .map(|(far, t)| (t, far))
             .expect("a chart has threads")
     }
+}
+
+/// Madeira Polyneon whole, in number order: the card's threads, and the
+/// numbers that share a color with another, each as `madeira_shared`
+/// has it.
+fn madeira() -> &'static [(u32, &'static str, &'static str)] {
+    static WHOLE: std::sync::OnceLock<Vec<(u32, &'static str, &'static str)>> = std::sync::OnceLock::new();
+    WHOLE.get_or_init(|| {
+        let shared = &madeira_shared::MADEIRA_SHARED;
+        let mut whole: Vec<_> = (madeira_data::MADEIRA_POLYNEON.iter())
+            .filter(|thread| shared.iter().all(|other| other.1 != thread.1))
+            .chain(shared.iter())
+            .copied()
+            .collect();
+        whole.sort_by_key(|thread| thread.1);
+        whole
+    })
 }
 
 /// One thread of a chart.
@@ -391,7 +417,7 @@ mod tests {
     #[test]
     fn the_makers_own_charts_number_every_thread() {
         let counts: Vec<usize> = Chart::ALL.iter().map(|chart| chart.threads().len()).collect();
-        assert_eq!(counts[2..], [318, 333, 420, 405]);
+        assert_eq!(counts[2..], [318, 333, 420, 428]);
         for chart in [Chart::Isacord, Chart::Sulky, Chart::RobisonAnton, Chart::Madeira] {
             let threads = chart.threads();
             assert!(threads.iter().all(|t| t.number.is_some_and(|n| !n.is_empty())));
@@ -436,5 +462,23 @@ mod tests {
         assert_eq!(grey.number, Some("1886"));
         // A multicolor thread is no one color, and isn't in the chart.
         assert!(!numbers.contains(&"1510"));
+        // They're in their numbers' order; and the numbers the card
+        // shows in one color are each a thread, a step apart that isn't
+        // seen, so that each is found again by its color.
+        assert!(numbers.windows(2).all(|two| two[0] < two[1]));
+        let of = |number: &str| threads.iter().find(|t| t.number == Some(number)).unwrap().color;
+        assert_eq!(
+            (of("1518"), of("1599")),
+            (Color::rgb(113, 251, 70), Color::rgb(113, 251, 71))
+        );
+        assert!(difference(of("1518"), of("1599")) < 1.0);
+        for number in ["1511", "1607", "1972", "1640"] {
+            let (found, far) = Chart::Madeira.nearest(of(number));
+            assert_eq!((found.number, far), (Some(number), 0.0));
+        }
+        let mut colors: Vec<Color> = threads.iter().map(|t| t.color).collect();
+        colors.sort_by_key(|color| (color.r, color.g, color.b));
+        colors.dedup();
+        assert_eq!(colors.len(), threads.len());
     }
 }

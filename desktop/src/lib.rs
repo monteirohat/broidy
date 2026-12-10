@@ -29,15 +29,20 @@
 //! | `references`    | the pictures laid on the cloth to draw over, as pictures  |
 //! | [`layers`]      | the panel of what's in the design, down the side          |
 //! | [`player`]      | the design sewn a stitch at a time, and the bar it's in   |
+//! | [`update`]      | whether there's a newer version, and a version's notes    |
+//! | [`help`]        | the Help menu's windows: about, what's new, support       |
+//! | [`agents`]      | the MCP server inside the app, its plug and its window    |
 //! | [`app`]         | the window, its menu and bars, and what each command does |
 //! | `system_menu`   | the Mac's own menu bar                                    |
 
+pub mod agents;
 pub mod app;
 pub mod canvas;
 pub mod document;
 pub mod document_panel;
 pub mod fabric;
 pub mod gallery;
+pub mod help;
 pub mod home;
 pub mod icons;
 pub mod issues;

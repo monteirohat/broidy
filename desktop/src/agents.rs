@@ -1,0 +1,1170 @@
+//! Broidy's MCP server, inside the app: while it's on (and the app is
+//! open), an agent on this computer works on the designs open here.
+//!
+//! The server itself is the engine's (`broidy-mcp`): this is what's
+//! round it. It listens for the agent (HTTP, each message a request,
+//! from this computer alone), has the app asked for its designs, and
+//! keeps what there is to show of it: where it's reached, who has
+//! reached it, and what they've done.
+//!
+//! An agent's message is answered on a thread of its own. What it asks
+//! of a design goes to the app as an [`Ask`], which the app answers
+//! between one frame and the next ([`Agents::asked`]), where the
+//! designs are: so a change an agent makes is one change of the
+//! design's, to go back over like any other.
+
+use crate::document;
+use crate::icons::{self, Icon};
+use crate::settings::Settings;
+use crate::theme::{self, SEMIBOLD};
+use crate::widgets;
+use crate::words::words;
+use broidy_engine::model::Design;
+use broidy_mcp::connect::{self, Agent, Reached, Step};
+use broidy_mcp::{Host, Listed, Session, protocol};
+use eframe::egui::{self, Align, Color32, Key, Layout, Modifiers, Rect, Sense, Ui, WidgetInfo, vec2};
+use serde_json::{Value, json};
+use std::collections::{HashMap, VecDeque};
+use std::io::{Read as _, Write as _};
+use std::net::{Ipv4Addr, Shutdown, SocketAddr, TcpListener, TcpStream};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
+
+/// Where it listens.
+pub const PORT: u16 = 7265;
+/// How many of the latest calls are kept to show.
+const CALLS_KEPT: usize = 100;
+/// The most there may be of a request before what it carries, and of
+/// what it carries.
+const MOST_HEAD: usize = 16 * 1024;
+const MOST_BODY: usize = 32 * 1024 * 1024;
+/// How long the app is waited for to answer for a design: longer, and
+/// it's busy (a dialog of the system's is up), and the agent is told so.
+const PATIENCE: Duration = Duration::from_secs(15);
+/// How long a connection nothing comes over is kept.
+const IDLE: Duration = Duration::from_secs(300);
+/// How wide the server's window is.
+const WIDE: f32 = 480.0;
+
+/// A lock's hold, whatever became of whoever held it last.
+fn held<T>(lock: &Mutex<T>) -> MutexGuard<'_, T> {
+    lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+// --- HTTP ---------------------------------------------------------------------
+
+/// A request, as HTTP/1.1 writes one.
+#[derive(Debug, PartialEq)]
+struct Request {
+    method: String,
+    /// Where it's sent, without what's asked after a `?`.
+    path: String,
+    /// Its headers, their names in small letters.
+    headers: HashMap<String, String>,
+    body: Vec<u8>,
+    /// The sender wants no more said on this connection.
+    closes: bool,
+}
+
+#[derive(Debug, PartialEq)]
+enum Read {
+    /// A whole request, and how many bytes it was.
+    Whole(Request, usize),
+    /// Not all there yet. (And whether the sender is waiting to be told
+    /// to send the rest.)
+    More { go_ahead: bool },
+    /// Not a request to answer: the status to refuse it with.
+    Bad(u16),
+}
+
+/// Where `what` first is in `data`, from `from` on.
+fn find(data: &[u8], what: &[u8], from: usize) -> Option<usize> {
+    let rest = data.get(from..)?;
+    rest.windows(what.len())
+        .position(|part| part == what)
+        .map(|at| at + from)
+}
+
+/// The request `data` begins with, if all of it is there.
+fn read(data: &[u8]) -> Read {
+    let Some(head) = find(data, b"\r\n\r\n", 0) else {
+        return if data.len() > MOST_HEAD {
+            Read::Bad(431)
+        } else {
+            Read::More { go_ahead: false }
+        };
+    };
+    if head > MOST_HEAD {
+        return Read::Bad(431);
+    }
+    let text = String::from_utf8_lossy(&data[..head]);
+    let mut lines = text.split("\r\n");
+    let first: Vec<&str> = lines
+        .next()
+        .unwrap_or("")
+        .split(' ')
+        .filter(|part| !part.is_empty())
+        .collect();
+    let [method, target, version] = first.as_slice() else {
+        return Read::Bad(400);
+    };
+    if !version.starts_with("HTTP/1.") {
+        return Read::Bad(400);
+    }
+    let mut headers = HashMap::new();
+    for line in lines {
+        if let Some((name, value)) = line.split_once(':') {
+            headers.insert(name.trim().to_ascii_lowercase(), value.trim().to_string());
+        }
+    }
+    let rest = &data[head + 4..];
+    let says = |name: &str| headers.get(name).map(|value| value.to_ascii_lowercase());
+    let go_ahead = says("expect").as_deref() == Some("100-continue");
+    let closes = says("connection").as_deref() == Some("close") || *version == "HTTP/1.0";
+    let (body, length) = if says("transfer-encoding").is_some_and(|how| how.contains("chunked")) {
+        match unchunked(rest) {
+            Chunks::Whole(body, used) => (body, used),
+            Chunks::More => return Read::More { go_ahead },
+            Chunks::Bad => return Read::Bad(400),
+        }
+    } else {
+        let Ok(said) = headers
+            .get("content-length")
+            .map_or(Ok(0), |said| said.parse::<usize>())
+        else {
+            return Read::Bad(400);
+        };
+        if said > MOST_BODY {
+            return Read::Bad(413);
+        }
+        if rest.len() < said {
+            return Read::More { go_ahead };
+        }
+        (rest[..said].to_vec(), said)
+    };
+    let request = Request {
+        method: method.to_string(),
+        path: target.split('?').next().unwrap_or("").to_string(),
+        headers,
+        body,
+        closes,
+    };
+    Read::Whole(request, head + 4 + length)
+}
+
+enum Chunks {
+    Whole(Vec<u8>, usize),
+    More,
+    Bad,
+}
+
+/// What's sent in chunks, each with its length (in hex) before it, put
+/// together; and how many bytes that took.
+fn unchunked(data: &[u8]) -> Chunks {
+    let mut body = Vec::new();
+    let mut at = 0;
+    loop {
+        let Some(end) = find(data, b"\r\n", at) else {
+            return Chunks::More;
+        };
+        let size = String::from_utf8_lossy(&data[at..end]);
+        let size = size.split(';').next().unwrap_or("").trim();
+        let Ok(count) = usize::from_str_radix(size, 16) else {
+            return Chunks::Bad;
+        };
+        if body.len() + count > MOST_BODY {
+            return Chunks::Bad;
+        }
+        at = end + 2;
+        if count == 0 {
+            // (Whatever is said after the last chunk, to the empty line.)
+            let Some(last) = find(data, b"\r\n", at) else {
+                return Chunks::More;
+            };
+            if last == at {
+                return Chunks::Whole(body, last + 2);
+            }
+            let Some(trailers) = find(data, b"\r\n\r\n", at) else {
+                return Chunks::More;
+            };
+            return Chunks::Whole(body, trailers + 4);
+        }
+        if data.len() - at < count + 2 {
+            return Chunks::More;
+        }
+        body.extend_from_slice(&data[at..at + count]);
+        at += count + 2;
+    }
+}
+
+/// What's said back to a request, as it's sent.
+fn answer(status: u16, headers: &[(&str, &str)], body: &[u8], closing: bool) -> Vec<u8> {
+    let reason = match status {
+        200 => "OK",
+        202 => "Accepted",
+        400 => "Bad Request",
+        403 => "Forbidden",
+        404 => "Not Found",
+        405 => "Method Not Allowed",
+        413 => "Content Too Large",
+        431 => "Request Header Fields Too Large",
+        _ => "Error",
+    };
+    let mut head = format!("HTTP/1.1 {status} {reason}\r\nCache-Control: no-store\r\n");
+    if closing {
+        head += "Connection: close\r\n";
+    }
+    head += &format!("Content-Length: {}\r\n", body.len());
+    for (name, value) in headers {
+        head += &format!("{name}: {value}\r\n");
+    }
+    head += "\r\n";
+    let mut all = head.into_bytes();
+    all.extend_from_slice(body);
+    all
+}
+
+// --- the app's designs ----------------------------------------------------------
+
+/// What the server asks of the app, for the app to answer where its
+/// designs are. Each says which design by what it goes by here.
+pub enum What {
+    /// The designs there are.
+    Designs(Sender<Vec<Listed>>),
+    /// A design's revision. None: there's no such design.
+    Revision(String, Sender<Option<u64>>),
+    /// A design as it is, and its revision.
+    Read(String, Sender<Option<(Design, u64)>>),
+    /// Has the design be this from now on: one change. False: there's
+    /// no such design.
+    Write(String, Box<Design>, Sender<bool>),
+    /// Starts a design with what's in this one: what it goes by.
+    Create(Box<Design>, Sender<String>),
+    /// Takes back the last change made to a design. False: there's
+    /// none. None: there's no such design.
+    Undo(String, Sender<Option<bool>>),
+}
+
+/// Something asked of the app, and when.
+pub struct Ask {
+    at: Instant,
+    pub what: What,
+}
+
+/// The app's designs, as the server has them: asked for, and waited for.
+struct Shelf {
+    asking: Sender<Ask>,
+    /// What each design is called, by what it goes by: as last listed.
+    names: Arc<Mutex<HashMap<String, String>>>,
+    ctx: egui::Context,
+}
+
+impl Shelf {
+    fn asked<T>(&self, what: impl FnOnce(Sender<T>) -> What) -> Result<T, String> {
+        let busy = || "Broidy didn't answer: it's busy just now. Try again in a moment.".to_string();
+        let (answer, answered) = channel();
+        let ask = Ask {
+            at: Instant::now(),
+            what: what(answer),
+        };
+        self.asking.send(ask).map_err(|_| busy())?;
+        self.ctx.request_repaint();
+        answered.recv_timeout(PATIENCE).map_err(|_| busy())
+    }
+}
+
+fn gone(id: &str) -> String {
+    format!("The design {id} isn't there any more. list_designs says which there are.")
+}
+
+impl Host for Shelf {
+    fn designs(&self) -> Vec<Listed> {
+        let designs = self.asked(What::Designs).unwrap_or_default();
+        let mut names = held(&self.names);
+        names.clear();
+        names.extend(designs.iter().map(|design| (design.id.clone(), design.name.clone())));
+        designs
+    }
+
+    fn revision(&self, id: &str) -> Option<u64> {
+        self.asked(|answer| What::Revision(id.to_string(), answer))
+            .ok()
+            .flatten()
+    }
+
+    fn read(&self, id: &str) -> Result<(Design, u64), String> {
+        self.asked(|answer| What::Read(id.to_string(), answer))?
+            .ok_or_else(|| gone(id))
+    }
+
+    fn write(&self, id: &str, design: &Design) -> Result<(), String> {
+        let written = self.asked(|answer| What::Write(id.to_string(), Box::new(design.clone()), answer))?;
+        written.then_some(()).ok_or_else(|| gone(id))
+    }
+
+    fn create(&self, design: &Design) -> Result<String, String> {
+        self.asked(|answer| What::Create(Box::new(design.clone()), answer))
+    }
+
+    fn undo(&self, id: &str) -> Result<(), String> {
+        match self.asked(|answer| What::Undo(id.to_string(), answer))? {
+            Some(true) => Ok(()),
+            Some(false) => Err("There's nothing to take back in it.".to_string()),
+            None => Err(gone(id)),
+        }
+    }
+}
+
+// --- what's kept to show ----------------------------------------------------------
+
+/// A tool an agent called.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Call {
+    pub tool: String,
+    /// The design it was about, by its name.
+    pub design: Option<String>,
+    pub failed: bool,
+}
+
+/// What agents have done since the app opened.
+#[derive(Default)]
+struct Told {
+    /// The agents that have called, the latest first.
+    clients: Vec<String>,
+    /// The latest calls, the latest first.
+    calls: VecDeque<Call>,
+    call_count: usize,
+    request_count: usize,
+    /// Who each sender said it is, by what its requests say of it.
+    named: HashMap<String, String>,
+}
+
+/// What the listener and the window both have.
+struct Shared {
+    /// The end of the address: only there is an agent answered.
+    path: Mutex<String>,
+    /// The server, once a message has come for it.
+    session: Mutex<Option<Session>>,
+    asking: Sender<Ask>,
+    names: Arc<Mutex<HashMap<String, String>>>,
+    told: Mutex<Told>,
+    ctx: egui::Context,
+}
+
+/// Who an agent says it is, where a message says.
+fn client(message: &Value) -> Option<String> {
+    let params = message.get("params")?;
+    let info = (params.get("clientInfo")).or_else(|| params.get("_meta")?.get("io.modelcontextprotocol/clientInfo"))?;
+    let name = info.get("name")?.as_str()?.trim();
+    let version = info.get("version").and_then(Value::as_str).unwrap_or("").trim();
+    (!name.is_empty()).then(|| format!("{name} {version}").trim().to_string())
+}
+
+impl Shared {
+    /// Answers a message (or several at once, in a list): what's said
+    /// back, who the agent says it is, and the tools it called.
+    fn reply(&self, message: &str) -> (Option<String>, Option<String>, Vec<Call>) {
+        let mut session = held(&self.session);
+        let session = session.get_or_insert_with(|| {
+            let shelf = Shelf {
+                asking: self.asking.clone(),
+                names: self.names.clone(),
+                ctx: self.ctx.clone(),
+            };
+            Session::hosted(Box::new(shelf), document::fonts().clone(), document::line_fonts())
+        });
+        // (Whatever goes wrong in there, the app goes on.)
+        let answered = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| protocol::reply(message, session)));
+        let answer = answered.unwrap_or_else(|_| {
+            let id = serde_json::from_str::<Value>(message)
+                .ok()
+                .and_then(|asked| asked.get("id").cloned());
+            Some(json!({
+                "jsonrpc": "2.0",
+                "id": id,
+                "error": {"code": -32603, "message": "Internal error: that couldn't be done."},
+            }))
+        });
+        let asked = serde_json::from_str::<Value>(message).unwrap_or(Value::Null);
+        let asked: Vec<&Value> = asked
+            .as_array()
+            .map_or_else(|| vec![&asked], |several| several.iter().collect());
+        let answers: Vec<&Value> = match &answer {
+            Some(Value::Array(several)) => several.iter().collect(),
+            Some(one) => vec![one],
+            None => Vec::new(),
+        };
+        let names = held(&self.names);
+        let mut calls = Vec::new();
+        for message in asked.iter().filter(|message| message["method"] == "tools/call") {
+            let Some(tool) = message["params"]["name"].as_str() else {
+                continue;
+            };
+            let answer =
+                (answers.iter()).find(|answer| message.get("id").is_some() && answer.get("id") == message.get("id"));
+            let failed =
+                answer.is_none_or(|answer| answer.get("error").is_some() || answer["result"]["isError"] == true);
+            let design = message["params"]["arguments"]["design"].as_str();
+            let design = design.map(|said| names.get(said).cloned().unwrap_or_else(|| said.to_string()));
+            calls.push(Call {
+                tool: tool.to_string(),
+                design,
+                failed,
+            });
+        }
+        let client = asked.iter().find_map(|message| client(message));
+        (answer.map(|answer| answer.to_string()), client, calls)
+    }
+
+    /// What's said back to a request.
+    fn answer(&self, request: &Request) -> Vec<u8> {
+        let closing = request.closes;
+        // Only at its address, which is what only its own agent is told.
+        let path = held(&self.path).clone();
+        if request.path != path && request.path != format!("{path}/") {
+            return answer(404, &[], b"", closing);
+        }
+        // A page in a browser says where it's from: it isn't an agent.
+        if request.headers.contains_key("origin") {
+            return answer(403, &[], b"", closing);
+        }
+        if request.method != "POST" {
+            return answer(405, &[("Allow", "POST")], b"", closing);
+        }
+        let (body, said, calls) = self.reply(&String::from_utf8_lossy(&request.body));
+        {
+            // Who it is: as it said when it began, or as its requests say.
+            let mut told = held(&self.told);
+            let sender = request.headers.get("user-agent").cloned().unwrap_or_default();
+            if let Some(said) = said {
+                told.named.insert(sender.clone(), said);
+            }
+            let client = told
+                .named
+                .get(&sender)
+                .cloned()
+                .or((!sender.is_empty()).then_some(sender));
+            told.request_count += 1;
+            if let Some(client) = client {
+                told.clients.retain(|known| *known != client);
+                told.clients.insert(0, client);
+            }
+            for call in calls {
+                told.call_count += 1;
+                told.calls.push_front(call);
+            }
+            told.calls.truncate(CALLS_KEPT);
+        }
+        self.ctx.request_repaint();
+        match body {
+            None => answer(202, &[], b"", closing),
+            Some(body) => answer(200, &[("Content-Type", "application/json")], body.as_bytes(), closing),
+        }
+    }
+}
+
+// --- listening ----------------------------------------------------------------------
+
+/// Reads what comes over a connection, and answers each whole request.
+fn serve(mut stream: TcpStream, shared: &Shared, stop: &AtomicBool) {
+    let _ = stream.set_read_timeout(Some(IDLE));
+    let mut kept = Vec::new();
+    let mut continued = false;
+    let mut part = vec![0u8; 1 << 16];
+    'connection: loop {
+        loop {
+            match read(&kept) {
+                Read::Whole(request, length) => {
+                    kept.drain(..length);
+                    continued = false;
+                    if stop.load(Ordering::SeqCst) {
+                        break 'connection;
+                    }
+                    let sent = stream.write_all(&shared.answer(&request));
+                    if sent.is_err() || request.closes {
+                        break 'connection;
+                    }
+                }
+                Read::More { go_ahead } => {
+                    // (curl waits to be told to go on, with a long message.)
+                    if go_ahead && !continued {
+                        continued = true;
+                        let _ = stream.write_all(b"HTTP/1.1 100 Continue\r\n\r\n");
+                    }
+                    break;
+                }
+                Read::Bad(status) => {
+                    let _ = stream.write_all(&answer(status, &[], b"", true));
+                    break 'connection;
+                }
+            }
+        }
+        match stream.read(&mut part) {
+            Ok(0) | Err(_) => break,
+            Ok(count) => kept.extend_from_slice(&part[..count]),
+        }
+    }
+    let _ = stream.shutdown(Shutdown::Both);
+}
+
+/// The server while it listens: dropped, it stops.
+struct Listening {
+    at: SocketAddr,
+    stop: Arc<AtomicBool>,
+    /// The connections there are, to close them as it stops.
+    connections: Arc<Mutex<HashMap<u64, TcpStream>>>,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl Listening {
+    /// Listens at `port` of this computer, for this computer alone.
+    fn start(port: u16, shared: Arc<Shared>) -> std::io::Result<Listening> {
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, port))?;
+        let at = listener.local_addr()?;
+        let stop = Arc::new(AtomicBool::new(false));
+        let connections: Arc<Mutex<HashMap<u64, TcpStream>>> = Arc::default();
+        let (stopped, open) = (stop.clone(), connections.clone());
+        let thread = std::thread::Builder::new().name("mcp".into()).spawn(move || {
+            let mut taken = 0;
+            for stream in listener.incoming() {
+                if stopped.load(Ordering::SeqCst) {
+                    break;
+                }
+                let Ok(stream) = stream else {
+                    std::thread::sleep(Duration::from_millis(50));
+                    continue;
+                };
+                taken += 1;
+                let id = taken;
+                if let Ok(kept) = stream.try_clone() {
+                    held(&open).insert(id, kept);
+                }
+                let (shared, stop, connections) = (shared.clone(), stopped.clone(), open.clone());
+                let served = std::thread::Builder::new().name("mcp-agent".into()).spawn(move || {
+                    serve(stream, &shared, &stop);
+                    held(&connections).remove(&id);
+                });
+                // (No thread for it: it's let go.)
+                if served.is_err() {
+                    held(&open).remove(&id);
+                }
+            }
+        })?;
+        Ok(Listening {
+            at,
+            stop,
+            connections,
+            thread: Some(thread),
+        })
+    }
+}
+
+impl Drop for Listening {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::SeqCst);
+        // (It's waiting for someone to connect: someone does.)
+        let _ = TcpStream::connect_timeout(&self.at, Duration::from_secs(1));
+        for (_, connection) in held(&self.connections).drain() {
+            let _ = connection.shutdown(Shutdown::Both);
+        }
+        // Its address is free again once it's through: waited for a
+        // moment, so that it can be listened at again straight away.
+        if let Some(thread) = self.thread.take() {
+            let until = Instant::now() + Duration::from_secs(1);
+            while !thread.is_finished() && Instant::now() < until {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        }
+    }
+}
+
+// --- the server, as the app has it ---------------------------------------------------
+
+/// How the server is.
+#[derive(Clone, Debug, PartialEq)]
+pub enum State {
+    Off,
+    Running,
+    /// On, and not running: why.
+    Failed(String),
+}
+
+/// What was copied just now, to say so on its button for a moment.
+#[derive(Clone, Copy, PartialEq)]
+enum Copied {
+    Address,
+    Step,
+}
+
+/// The server's window, while it's up.
+#[derive(Default)]
+struct Window {
+    /// Which agent it's shown how to connect: one of those there are,
+    /// or (past them) any other.
+    agent: usize,
+    /// It's being asked whether the address is to end in another code.
+    confirming: bool,
+    copied: Option<(Copied, f64)>,
+    tools_shown: bool,
+}
+
+/// A code for the address to end in: what only someone told the address
+/// knows.
+fn new_code() -> String {
+    use std::hash::{BuildHasher, Hasher};
+    const LETTERS: &[u8] = b"abcdefghijkmnpqrstuvwxyz23456789";
+    let mut code = String::new();
+    while code.len() < 16 {
+        // (Each of these is keyed with what the system gives at random.)
+        let mut hasher = std::collections::hash_map::RandomState::new().build_hasher();
+        hasher.write_u128(
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |since| since.as_nanos()),
+        );
+        let mut drawn = hasher.finish();
+        for _ in 0..8 {
+            code.push(LETTERS[(drawn & 31) as usize] as char);
+            drawn >>= 5;
+        }
+    }
+    code
+}
+
+/// The MCP server: whether it runs, where, and what it has to show.
+pub struct Agents {
+    shared: Arc<Shared>,
+    asks: Receiver<Ask>,
+    listening: Option<Listening>,
+    /// Why it isn't running, where it's on and isn't.
+    failed: Option<String>,
+    /// Where it's to listen. (0: wherever there's room, for a test.)
+    port: u16,
+    /// Each design as an agent last had it, by its tab, and the number
+    /// it went by then: another once the design is different.
+    known: HashMap<u64, (Design, u64)>,
+    window: Option<Window>,
+}
+
+/// The next number a design's state goes by: never one there was.
+fn next_revision() -> u64 {
+    static LAST: AtomicU64 = AtomicU64::new(0);
+    LAST.fetch_add(1, Ordering::Relaxed) + 1
+}
+
+impl Agents {
+    /// The server as the app starts: running, where it was left on.
+    pub fn new(ctx: &egui::Context, settings: &mut Settings) -> Agents {
+        let (asking, asks) = channel();
+        let code = settings.mcp_code.clone().unwrap_or_default();
+        let shared = Arc::new(Shared {
+            path: Mutex::new(format!("/mcp/{code}")),
+            session: Mutex::new(None),
+            asking,
+            names: Arc::default(),
+            told: Mutex::default(),
+            ctx: ctx.clone(),
+        });
+        let mut agents = Agents {
+            shared,
+            asks,
+            listening: None,
+            failed: None,
+            port: PORT,
+            known: HashMap::new(),
+            window: None,
+        };
+        if settings.mcp_server {
+            agents.start(settings);
+        }
+        agents
+    }
+
+    /// Listens somewhere else from now on: wherever there's room, at 0.
+    pub fn listen_at(&mut self, port: u16) {
+        self.port = port;
+    }
+
+    pub fn state(&self) -> State {
+        match (&self.listening, &self.failed) {
+            (Some(_), _) => State::Running,
+            (None, Some(why)) => State::Failed(why.clone()),
+            (None, None) => State::Off,
+        }
+    }
+
+    /// Where an agent reaches it, while it runs.
+    pub fn address(&self) -> Option<String> {
+        let at = self.listening.as_ref()?.at;
+        Some(format!("http://{at}{}", held(&self.shared.path)))
+    }
+
+    /// Turns it on or off, from now on.
+    pub fn turn(&mut self, on: bool, settings: &mut Settings) {
+        settings.runs_mcp(on);
+        if on {
+            self.start(settings);
+        } else {
+            self.listening = None;
+            self.failed = None;
+        }
+    }
+
+    fn start(&mut self, settings: &mut Settings) {
+        if self.listening.is_some() {
+            return;
+        }
+        // (Its address ends in a code from the first time it runs.)
+        if settings.mcp_code.is_none() {
+            self.code(&new_code(), settings);
+        }
+        match Listening::start(self.port, self.shared.clone()) {
+            Ok(listening) => (self.listening, self.failed) = (Some(listening), None),
+            Err(why) if why.kind() == std::io::ErrorKind::AddrInUse => {
+                self.failed = Some(words().mcp_port_taken(self.port));
+            }
+            Err(why) => self.failed = Some(why.to_string()),
+        }
+    }
+
+    fn code(&mut self, code: &str, settings: &mut Settings) {
+        settings.mcp_coded(code);
+        *held(&self.shared.path) = format!("/mcp/{code}");
+    }
+
+    /// Another code, for an address that got to someone it shouldn't
+    /// have: it's answered at the new one alone from now on.
+    pub fn renew_code(&mut self, settings: &mut Settings) {
+        self.code(&new_code(), settings);
+    }
+
+    /// The agents that have called, the latest first.
+    pub fn clients(&self) -> Vec<String> {
+        held(&self.shared.told).clients.clone()
+    }
+
+    /// The latest calls, the latest first.
+    pub fn calls(&self) -> Vec<Call> {
+        held(&self.shared.told).calls.iter().cloned().collect()
+    }
+
+    /// How many tools were called, and how many requests there were.
+    pub fn counts(&self) -> (usize, usize) {
+        let told = held(&self.shared.told);
+        (told.call_count, told.request_count)
+    }
+
+    /// What's next asked of the app, if anything is. (What was asked
+    /// too long ago for its answer to be waited for still is let go.)
+    pub fn asked(&mut self) -> Option<What> {
+        loop {
+            let ask = self.asks.try_recv().ok()?;
+            if ask.at.elapsed() < PATIENCE {
+                return Some(ask.what);
+            }
+        }
+    }
+
+    /// The number a design's state goes by, for an agent to tell
+    /// whether it's the one it had: `tab` is the design's, wherever it
+    /// stands among the rest.
+    pub fn revision(&mut self, tab: u64, design: &Design) -> u64 {
+        match self.known.get(&tab) {
+            Some((had, revision)) if had == design => *revision,
+            _ => {
+                let revision = next_revision();
+                self.known.insert(tab, (design.clone(), revision));
+                revision
+            }
+        }
+    }
+
+    /// Only these tabs are there still: what's known of any other goes.
+    pub fn keep_only(&mut self, tabs: &[u64]) {
+        if self.known.len() > tabs.len() {
+            self.known.retain(|tab, _| tabs.contains(tab));
+        }
+    }
+
+    /// Brings its window up.
+    pub fn open(&mut self) {
+        self.window = Some(Window::default());
+    }
+
+    pub fn is_open(&self) -> bool {
+        self.window.is_some()
+    }
+}
+
+// --- its window -------------------------------------------------------------------------
+
+/// The plug that stands for the server, tinted by how it is: green
+/// while it runs, red where it couldn't start, plain while it's off;
+/// and, on or failed, a dot of the same at its corner.
+pub fn plug(ui: &Ui, rect: Rect, state: &State) {
+    let colors = theme::palette(ui.ctx());
+    let ink = match state {
+        State::Off => colors.icon(),
+        State::Running => colors.success,
+        State::Failed(_) => colors.error,
+    };
+    let picture = Rect::from_center_size(rect.center(), vec2(18.0, 18.0));
+    icons::paint(ui.painter(), Icon::Plug, picture, ink);
+    if *state != State::Off {
+        let at = rect.right_top() + vec2(-7.0, 7.0);
+        ui.painter().circle_filled(at, 4.5, colors.bar);
+        ui.painter().circle_filled(at, 3.0, ink);
+    }
+}
+
+/// How the server is, in words, and the color they're said in.
+pub fn said_of(state: &State, ui: &Ui) -> (String, Color32) {
+    let colors = theme::palette(ui.ctx());
+    let words = words();
+    match state {
+        State::Off => (words.mcp_stopped.to_string(), colors.text_secondary),
+        State::Running => (words.mcp_running.to_string(), colors.success),
+        State::Failed(why) => (words.mcp_couldnt_start(why), colors.error),
+    }
+}
+
+fn section(ui: &mut Ui, name: &str) {
+    let colors = theme::palette(ui.ctx());
+    ui.add_space(14.0);
+    ui.label(
+        egui::RichText::new(name.to_uppercase())
+            .font(theme::font(11.0, SEMIBOLD))
+            .color(colors.text_secondary),
+    );
+    ui.add_space(4.0);
+}
+
+fn quiet(ui: &mut Ui, text: &str) {
+    let colors = theme::palette(ui.ctx());
+    ui.label(
+        egui::RichText::new(text)
+            .font(theme::regular(12.0))
+            .color(colors.text_secondary),
+    );
+}
+
+/// Something to give an agent, as it's typed; and a button that copies
+/// it, and says so for a moment.
+fn copyable(ui: &mut Ui, text: &str, which: Copied, copied: &mut Option<(Copied, f64)>) {
+    let colors = theme::palette(ui.ctx());
+    let words = words();
+    let now = ui.input(|input| input.time);
+    let just = copied.is_some_and(|(what, when)| what == which && now - when < 1.5);
+    ui.horizontal(|ui| {
+        let wide = ui.available_width() - 80.0 - 8.0;
+        egui::Frame::new()
+            .fill(colors.field)
+            .corner_radius(8)
+            .inner_margin(egui::Margin::symmetric(8, 6))
+            .show(ui, |ui| {
+                ui.set_width(wide - 16.0);
+                let typed = egui::RichText::new(text).font(theme::code(11.5)).color(colors.text);
+                ui.add(egui::Label::new(typed).wrap().selectable(true));
+            });
+        if widgets::capsule(ui, if just { words.copied } else { words.copy }, false, true).clicked() {
+            ui.ctx().copy_text(text.to_string());
+            *copied = Some((which, now));
+        }
+    });
+    if just {
+        ui.ctx().request_repaint_after(Duration::from_millis(200));
+    }
+}
+
+impl Agents {
+    /// The server's window: whether it's on, where an agent reaches it
+    /// and how to have one connect, who has, what they've done, and the
+    /// tools they're offered.
+    pub fn show(&mut self, ctx: &egui::Context, settings: &mut Settings) {
+        if self.window.is_none() {
+            return;
+        }
+        let colors = theme::palette(ctx);
+        let words = words();
+        let state = self.state();
+        let address = self.address();
+        let (clients, calls, counts) = (self.clients(), self.calls(), self.counts());
+        let on = settings.mcp_server;
+        let (mut turn, mut renew, mut done) = (None, false, false);
+        let window = self.window.get_or_insert_with(Window::default);
+        let frame = egui::Frame::popup(&ctx.global_style())
+            .inner_margin(egui::Margin::same(20))
+            .corner_radius(theme::TILE);
+        let shown = egui::Modal::new(egui::Id::unique("mcp-server"))
+            .frame(frame)
+            .show(ctx, |ui| {
+                ui.set_width(WIDE);
+                ui.horizontal(|ui| {
+                    let (mark, _) = ui.allocate_exact_size(vec2(26.0, 26.0), Sense::hover());
+                    plug(ui, mark, &State::Off);
+                    ui.label(
+                        egui::RichText::new(words.mcp_server)
+                            .font(theme::font(14.0, SEMIBOLD))
+                            .color(colors.text),
+                    );
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if widgets::switch(ui, words.mcp_server, on).clicked() {
+                            turn = Some(!on);
+                        }
+                    });
+                });
+                ui.add_space(2.0);
+                let (said, ink) = said_of(&state, ui);
+                let told = ui.label(egui::RichText::new(&said).font(theme::font(12.0, SEMIBOLD)).color(ink));
+                told.widget_info(|| WidgetInfo::labeled(egui::Role::Label, true, &said));
+                ui.add_space(4.0);
+                quiet(ui, words.mcp_about);
+                if let Some(address) = &address {
+                    ui.add_space(10.0);
+                    let (line, _) = ui.allocate_exact_size(vec2(WIDE, 1.0), Sense::hover());
+                    ui.painter()
+                        .hline(line.x_range(), line.center().y, egui::Stroke::new(1.0, colors.divider));
+                    // (As tall as there's room for in the window.)
+                    let tall = (ctx.content_rect().height() - 280.0).clamp(160.0, 420.0);
+                    egui::ScrollArea::vertical()
+                        .id_salt("mcp-server")
+                        .max_height(tall)
+                        .min_scrolled_height(tall)
+                        .auto_shrink([false, true])
+                        .show(ui, |ui| {
+                            ui.set_width(WIDE - 12.0);
+                            section(ui, words.mcp_address);
+                            copyable(ui, address, Copied::Address, &mut window.copied);
+                            ui.add_space(4.0);
+                            quiet(ui, words.mcp_address_about);
+                            ui.add_space(6.0);
+                            if window.confirming {
+                                ui.label(
+                                    egui::RichText::new(words.mcp_new_code_ask)
+                                        .font(theme::font(13.0, SEMIBOLD))
+                                        .color(colors.text),
+                                );
+                                quiet(ui, words.mcp_new_code_about);
+                                ui.add_space(4.0);
+                                ui.horizontal(|ui| {
+                                    if widgets::capsule(ui, words.cancel, false, true).clicked() {
+                                        window.confirming = false;
+                                    }
+                                    if widgets::capsule(ui, words.mcp_change_code, true, true).clicked() {
+                                        window.confirming = false;
+                                        renew = true;
+                                    }
+                                });
+                            } else if widgets::capsule(ui, words.mcp_new_code, false, true).clicked() {
+                                window.confirming = true;
+                            }
+
+                            section(ui, words.mcp_connect);
+                            let mut choices: Vec<&str> = Agent::ALL.iter().map(|agent| agent.name()).collect();
+                            choices.push(words.mcp_other);
+                            widgets::segmented(ui, "mcp-agent", &choices, &mut window.agent, WIDE - 12.0);
+                            ui.add_space(8.0);
+                            let reached = Reached::At(address);
+                            match Agent::ALL.get(window.agent) {
+                                Some(agent) => {
+                                    for step in connect::steps(*agent, reached) {
+                                        match step {
+                                            Step::Run(command) => {
+                                                quiet(ui, words.mcp_run_this);
+                                                ui.add_space(2.0);
+                                                copyable(ui, &command, Copied::Step, &mut window.copied);
+                                            }
+                                            Step::Write { file, text } => {
+                                                quiet(ui, &words.mcp_add_to(file));
+                                                ui.add_space(2.0);
+                                                copyable(ui, &text, Copied::Step, &mut window.copied);
+                                                ui.add_space(2.0);
+                                                quiet(ui, words.mcp_beside);
+                                            }
+                                        }
+                                    }
+                                }
+                                None => {
+                                    quiet(ui, words.mcp_other_entry);
+                                    ui.add_space(2.0);
+                                    copyable(ui, &connect::entry(reached), Copied::Step, &mut window.copied);
+                                }
+                            }
+
+                            section(ui, words.mcp_clients);
+                            if clients.is_empty() {
+                                quiet(ui, words.mcp_no_clients);
+                            }
+                            for client in &clients {
+                                ui.label(
+                                    egui::RichText::new(client)
+                                        .font(theme::regular(13.0))
+                                        .color(colors.text),
+                                );
+                            }
+
+                            ui.add_space(14.0);
+                            ui.horizontal(|ui| {
+                                ui.label(
+                                    egui::RichText::new(words.mcp_activity.to_uppercase())
+                                        .font(theme::font(11.0, SEMIBOLD))
+                                        .color(colors.text_secondary),
+                                );
+                                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                    quiet(ui, &words.mcp_counts(counts.0, counts.1));
+                                });
+                            });
+                            ui.add_space(4.0);
+                            if calls.is_empty() {
+                                quiet(ui, words.mcp_no_calls);
+                            }
+                            for call in &calls {
+                                ui.horizontal(|ui| {
+                                    let (mark, _) = ui.allocate_exact_size(vec2(16.0, 16.0), Sense::hover());
+                                    let (icon, ink) = if call.failed {
+                                        (Icon::Issue, colors.error)
+                                    } else {
+                                        (Icon::CheckCircle, colors.success)
+                                    };
+                                    icons::paint(ui.painter(), icon, mark.shrink(1.0), ink);
+                                    ui.label(
+                                        egui::RichText::new(&call.tool)
+                                            .font(theme::code(12.0))
+                                            .color(colors.text),
+                                    );
+                                    if let Some(design) = &call.design {
+                                        quiet(ui, design);
+                                    }
+                                    if call.failed {
+                                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                            ui.label(
+                                                egui::RichText::new(words.mcp_failed)
+                                                    .font(theme::regular(12.0))
+                                                    .color(colors.error),
+                                            );
+                                        });
+                                    }
+                                });
+                            }
+
+                            ui.add_space(14.0);
+                            let tools = broidy_mcp::offered(true);
+                            let folded = widgets::quiet(ui, words.mcp_tools(tools.len()), 12.0);
+                            if folded.clicked() {
+                                window.tools_shown = !window.tools_shown;
+                            }
+                            if window.tools_shown {
+                                ui.add_space(4.0);
+                                for tool in &tools {
+                                    ui.horizontal(|ui| {
+                                        ui.label(
+                                            egui::RichText::new(tool.name)
+                                                .font(theme::code(12.0))
+                                                .color(colors.text),
+                                        );
+                                        quiet(ui, tool.title);
+                                    });
+                                }
+                            }
+                        });
+                }
+                ui.add_space(14.0);
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    done = widgets::capsule(ui, words.done, true, true).clicked();
+                });
+            });
+        let escaped = ctx.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Escape));
+        if let Some(on) = turn {
+            self.turn(on, settings);
+        }
+        if renew {
+            self.renew_code(settings);
+        }
+        if done || escaped || shown.should_close() {
+            self.window = None;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn whole(data: &[u8]) -> (Request, usize) {
+        match read(data) {
+            Read::Whole(request, length) => (request, length),
+            other => panic!("not a whole request: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_request_is_read_once_all_of_it_is_there() {
+        let sent = b"POST /mcp/abc?x=1 HTTP/1.1\r\nHost: here\r\nContent-Length: 7\r\nUser-Agent: curl/8\r\n\r\n{\"a\"";
+        assert_eq!(read(sent), Read::More { go_ahead: false });
+        // (No more than it says it's long: what's next is another's.)
+        let mut longer = sent.to_vec();
+        longer.extend_from_slice(b":1}POST");
+        let (request, length) = whole(&longer);
+        assert_eq!((request.method.as_str(), request.path.as_str()), ("POST", "/mcp/abc"));
+        assert_eq!(request.body, b"{\"a\":1}");
+        assert_eq!(request.headers["user-agent"], "curl/8");
+        assert!(!request.closes);
+        assert_eq!(length, longer.len() - 4);
+        // It waits to be told to go on, where it says it does.
+        let waiting = b"POST /mcp/abc HTTP/1.1\r\nExpect: 100-continue\r\nContent-Length: 9\r\n\r\n";
+        assert_eq!(read(waiting), Read::More { go_ahead: true });
+        // And it's the last on its connection, where it says so.
+        let (last, _) = whole(b"GET / HTTP/1.1\r\nConnection: close\r\n\r\n");
+        assert!(last.closes && last.body.is_empty());
+        assert!(whole(b"GET / HTTP/1.0\r\n\r\n").0.closes);
+    }
+
+    #[test]
+    fn what_isnt_a_request_is_refused() {
+        assert_eq!(read(b"hello\r\n\r\n"), Read::Bad(400));
+        assert_eq!(read(b"GET / SPDY/3\r\n\r\n"), Read::Bad(400));
+        assert_eq!(read(b"POST / HTTP/1.1\r\nContent-Length: lots\r\n\r\n"), Read::Bad(400));
+        let long = format!("POST / HTTP/1.1\r\nContent-Length: {}\r\n\r\n", MOST_BODY + 1);
+        assert_eq!(read(long.as_bytes()), Read::Bad(413));
+        assert_eq!(read(&vec![b'a'; MOST_HEAD + 1]), Read::Bad(431));
+    }
+
+    #[test]
+    fn what_comes_in_chunks_is_put_together() {
+        let head = b"POST /mcp/abc HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n".to_vec();
+        let mut sent = head.clone();
+        sent.extend_from_slice(b"4\r\n{\"a\"\r\n3;last\r\n:1}\r\n");
+        assert_eq!(read(&sent), Read::More { go_ahead: false });
+        sent.extend_from_slice(b"0\r\n\r\n");
+        let (request, length) = whole(&sent);
+        assert_eq!(request.body, b"{\"a\":1}");
+        assert_eq!(length, sent.len());
+        let mut bad = head;
+        bad.extend_from_slice(b"four\r\n");
+        assert_eq!(read(&bad), Read::Bad(400));
+    }
+
+    #[test]
+    fn an_answer_says_how_long_it_is_and_whether_its_the_last() {
+        let said = String::from_utf8(answer(200, &[("Content-Type", "application/json")], b"{}", false)).unwrap();
+        assert!(said.starts_with("HTTP/1.1 200 OK\r\n"));
+        assert!(said.contains("Content-Length: 2\r\n") && said.contains("Content-Type: application/json\r\n"));
+        assert!(said.ends_with("\r\n\r\n{}") && !said.contains("Connection"));
+        let refused = String::from_utf8(answer(404, &[], b"", true)).unwrap();
+        assert!(refused.starts_with("HTTP/1.1 404 Not Found\r\n") && refused.contains("Connection: close\r\n"));
+    }
+
+    #[test]
+    fn a_code_is_sixteen_letters_and_another_each_time() {
+        let (one, other) = (new_code(), new_code());
+        assert_eq!(one.len(), 16);
+        assert!(
+            one.chars()
+                .all(|letter| letter.is_ascii_lowercase() || letter.is_ascii_digit())
+        );
+        assert_ne!(one, other);
+    }
+}

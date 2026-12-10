@@ -1,10 +1,12 @@
 //! The window: its menu and bars, the start screen, the work area, the
 //! gallery, and what each command does.
 
+use crate::agents::{self, Agents};
 use crate::canvas::{self, Canvas, ClothView, NATURAL_CLOTH, Played, Seen};
 use crate::document::{self, DESIGN_EXTENSION, Document};
 use crate::fabric::Fabrics;
 use crate::gallery::{Gallery, Outcome};
+use crate::help::Help;
 use crate::home::{self, Home, Which};
 use crate::icons::{self, Icon};
 use crate::issues::{self, Listed};
@@ -20,6 +22,7 @@ use crate::shape_picker::{self, ShapeGallery};
 use crate::shapes::Source;
 use crate::theme::{self, MEDIUM, SEMIBOLD};
 use crate::thread_picker::{Answered, NewColor};
+use crate::threads;
 use crate::tools::{Asked, Tool, Tools};
 use crate::unit::Unit;
 use crate::update::{self, Updates};
@@ -32,6 +35,7 @@ use broidy_engine::raster;
 use broidy_engine::shapes;
 use eframe::egui::{self, Align, Key, KeyboardShortcut, Layout, Modifiers, Rect, Stroke, Ui, Vec2, vec2};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 /// Something the menus do: the File menu, and the View menu.
 #[derive(Clone, Debug, PartialEq)]
@@ -71,6 +75,12 @@ pub enum Command {
     SewingOrder,
     /// Has the window fill the screen, or takes it back out of that.
     FullScreen,
+    /// Says what the app is: its version, whose it is.
+    About,
+    /// Shows what's new in this version of the app.
+    WhatsNew,
+    /// Begins a message to the people who make the app.
+    ContactSupport,
 }
 
 const NEW: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::N);
@@ -281,6 +291,9 @@ pub enum MenuBar {
 
 /// A design open in the work area, with where its cloth was left.
 struct Tab {
+    /// What tells it from every other there has been, wherever it
+    /// stands among the rest.
+    id: u64,
     document: Document,
     canvas: Canvas,
     /// The player, while it's open on the design.
@@ -289,11 +302,18 @@ struct Tab {
 
 impl Tab {
     fn of(document: Document) -> Tab {
+        static LAST: AtomicU64 = AtomicU64::new(0);
         Tab {
+            id: LAST.fetch_add(1, Ordering::Relaxed) + 1,
             document,
             canvas: Canvas::default(),
             player: None,
         }
+    }
+
+    /// What its design goes by, for an agent to say which.
+    fn goes_by(&self) -> String {
+        format!("design-{}", self.id)
     }
 }
 
@@ -324,6 +344,12 @@ pub struct App {
     last_shown: Option<Which>,
     /// Whether there's a newer version of the app to get.
     pub updates: Updates,
+    /// What the Help menu has up; and where this version's notes are
+    /// read from.
+    help: Help,
+    pub notes_source: update::Source,
+    /// The MCP server, an agent's way to the designs that are open.
+    pub agents: Agents,
     pub settings: Settings,
     notice: Option<Notice>,
     /// The tab being closed with changes that aren't saved, while it's
@@ -387,6 +413,8 @@ impl App {
         // Two clicks are a double click as far apart as the systems
         // have them by default: half a second, not egui's three tenths.
         ctx.options_mut(|options| options.input_options.max_double_click_delay = 0.5);
+        let mut settings = settings;
+        let agents = Agents::new(ctx, &mut settings);
         let mut app = App {
             tabs: Vec::new(),
             current: 0,
@@ -399,6 +427,9 @@ impl App {
             spare: true,
             last_shown: settings.recent.first().cloned().map(Which::File),
             updates: Updates::default(),
+            help: Help::default(),
+            notes_source: update::Source::default(),
+            agents,
             settings,
             notice: None,
             leaving: None,
@@ -604,6 +635,85 @@ impl App {
         self.reveal_tab = true;
     }
 
+    /// Answers what the MCP server asks of the designs that are open,
+    /// for an agent: which there are, one as it is, and what an agent
+    /// made of one, which is one change of the design's to go back
+    /// over. (Asked from the server's own threads, which wait: this is
+    /// where the designs are.)
+    pub fn answer_agents(&mut self) {
+        use agents::What;
+        let mut asked = false;
+        while let Some(what) = self.agents.asked() {
+            asked = true;
+            let found = |tabs: &[Tab], id: &str| tabs.iter().position(|tab| tab.goes_by() == id);
+            // (Whoever asked may have stopped waiting: nothing to do
+            // about it here.)
+            match what {
+                What::Designs(answer) => {
+                    let in_front = self.at_work().then_some(self.current);
+                    let listed = |(place, tab): (usize, &Tab)| broidy_mcp::Listed {
+                        id: tab.goes_by(),
+                        name: tab.document.title(),
+                        in_front: in_front == Some(place),
+                        objects: tab.document.design.objects.len(),
+                        hoop: (tab.document.design.hoop.width, tab.document.design.hoop.height),
+                    };
+                    let _ = answer.send(self.tabs.iter().enumerate().map(listed).collect());
+                }
+                What::Revision(id, answer) => {
+                    let tab = found(&self.tabs, &id).map(|place| &self.tabs[place]);
+                    let _ = answer.send(tab.map(|tab| self.agents.revision(tab.id, &tab.document.design)));
+                }
+                What::Read(id, answer) => {
+                    let tab = found(&self.tabs, &id).map(|place| &self.tabs[place]);
+                    let read = tab.map(|tab| {
+                        let design = tab.document.design.clone();
+                        let revision = self.agents.revision(tab.id, &design);
+                        (design, revision)
+                    });
+                    let _ = answer.send(read);
+                }
+                What::Write(id, design, answer) => {
+                    let place = found(&self.tabs, &id);
+                    if let Some(place) = place {
+                        let document = &mut self.tabs[place].document;
+                        if document.design != *design {
+                            document.change(|was| {
+                                *was = *design;
+                                Some(())
+                            });
+                            // (It's a design someone drew in now.)
+                            self.spare = false;
+                        }
+                    }
+                    let _ = answer.send(place.is_some());
+                }
+                What::Create(design, answer) => {
+                    // Beside the rest, without leaving the one that's
+                    // showing; but for the one that was only there for
+                    // there to be one, whose place it takes.
+                    let tab = Tab::of(Document::of(*design));
+                    let id = tab.goes_by();
+                    self.tabs.push(tab);
+                    if std::mem::take(&mut self.spare) {
+                        self.tabs.remove(0);
+                        (self.made, self.current) = (0, 0);
+                    }
+                    self.reveal_tab = true;
+                    let _ = answer.send(id);
+                }
+                What::Undo(id, answer) => {
+                    let document = found(&self.tabs, &id).map(|place| &mut self.tabs[place].document);
+                    let _ = answer.send(document.map(Document::undo));
+                }
+            }
+        }
+        if asked {
+            let tabs: Vec<u64> = self.tabs.iter().map(|tab| tab.id).collect();
+            self.agents.keep_only(&tabs);
+        }
+    }
+
     /// Whether the gallery is showing.
     pub fn in_gallery(&self) -> bool {
         self.gallery.is_some()
@@ -741,6 +851,9 @@ impl App {
                 let full = ctx.input(|input| input.viewport().fullscreen.unwrap_or(false));
                 ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(!full));
             }
+            Command::About => self.help.about(),
+            Command::WhatsNew => (self.help).whats_new(ctx, self.notes_source.clone(), update::VERSION),
+            Command::ContactSupport => self.help.contact(),
         }
     }
 
@@ -876,6 +989,7 @@ impl App {
     /// as an `eframe::App`: there it learns what draws the window.)
     fn show(&mut self, ui: &mut Ui) {
         let ctx = ui.ctx().clone();
+        self.answer_agents();
         let mut commands = Vec::new();
         let mut adding = None;
         if self.menu_bar == MenuBar::InWindow {
@@ -902,6 +1016,8 @@ impl App {
         // What's being told is answered first: its keys aren't the
         // gallery's while it's up.
         self.choose_shape(&ctx);
+        self.help.show(&ctx);
+        self.agents.show(&ctx, &mut self.settings);
         self.tell(&ctx);
         self.ask(&ctx);
         self.ask_color(&ctx);
@@ -962,7 +1078,8 @@ impl App {
             // nor the panels.
             if !self.clean {
                 let picked = (self.document().thread_picked()).unwrap_or(self.tools.thread());
-                if let Some(asked) = self.tools.show(ui, picked, &mut self.settings) {
+                let server = self.agents.state();
+                if let Some(asked) = self.tools.show(ui, picked, &mut self.settings, &server) {
                     self.give(asked);
                 }
             }
@@ -1111,6 +1228,22 @@ impl App {
         }
     }
 
+    /// Adds a color table from its file (a GIMP palette) to the charts
+    /// of threads, and has it be the one browsed. One that isn't a
+    /// table, or has no colors, is said so.
+    pub fn add_color_table(&mut self, file: &Path) {
+        let said = words();
+        let why = match self.settings.add_chart(file) {
+            Ok(_) => return,
+            Err(threads::NoTable::NotOne) => said.not_a_color_table,
+            Err(threads::NoTable::Empty) => said.color_table_empty,
+        };
+        self.notice = Some(Notice {
+            title: format!("{} “{}”", said.couldnt_add, name_of(file)),
+            lines: vec![why.to_string()],
+        });
+    }
+
     /// Does what was asked for in the tools' bar, in the design that's
     /// showing.
     pub fn give(&mut self, asked: Asked) {
@@ -1124,6 +1257,26 @@ impl App {
                 self.tools.set_thread(thread);
             }
             Asked::NewColor => self.new_color = Some(NewColor::default()),
+            Asked::Agents => self.agents.open(),
+            // A color table's file is asked for, and added to the
+            // charts of threads.
+            Asked::ColorTable => {
+                let said = words();
+                let asked = rfd::FileDialog::new()
+                    .add_filter(said.color_tables, &[threads::TABLE_EXTENSION])
+                    .pick_file();
+                if let Some(file) = asked {
+                    self.add_color_table(&file);
+                }
+            }
+            // The folder they're kept in, made where there's none yet,
+            // in the system's own window of files.
+            Asked::ColorTables => {
+                if let Some(folder) = self.settings.charts_folder() {
+                    let _ = std::fs::create_dir_all(&folder);
+                    update::show_page(&folder.to_string_lossy());
+                }
+            }
             // A shape in the middle of the hoop, two fifths of it across,
             // filled and picked, with Select in hand to move it.
             // (And the latest of the ones added lately.)
@@ -1270,6 +1423,26 @@ impl App {
                         let keys = ui.ctx().format_shortcut(&FULL_SCREEN);
                         if widgets::menu_row(ui, name, Some(&keys), None).clicked() {
                             commands.push(Command::FullScreen);
+                        }
+                    });
+                    // About the app: what it is, what's new in this
+                    // version of it and, under a line, a message to
+                    // the people who make it.
+                    ui.menu_button(words().help, |ui| {
+                        let said = words();
+                        ui.set_width(230.0);
+                        ui.spacing_mut().item_spacing.y = 0.0;
+                        if widgets::menu_row(ui, said.about, None, None).clicked() {
+                            commands.push(Command::About);
+                        }
+                        if widgets::menu_row(ui, said.whats_new, None, None).clicked() {
+                            commands.push(Command::WhatsNew);
+                        }
+                        ui.add_space(3.0);
+                        ui.separator();
+                        ui.add_space(3.0);
+                        if widgets::menu_row(ui, said.contact_support, None, None).clicked() {
+                            commands.push(Command::ContactSupport);
                         }
                     });
                 });
@@ -1971,6 +2144,12 @@ fn sentence(of: &str) -> String {
 }
 
 impl eframe::App for App {
+    /// (Run before each drawing, and with nothing drawn while the
+    /// window is hidden or covered: an agent is answered then too.)
+    fn logic(&mut self, _ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.answer_agents();
+    }
+
     fn ui(&mut self, ui: &mut Ui, frame: &mut eframe::Frame) {
         // (Thread is drawn as yarn where the window is drawn by the
         // graphics card, as it is wherever eframe says so.)

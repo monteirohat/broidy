@@ -1236,6 +1236,8 @@ impl LetteringPanel {
         match self.threads.show(&response, &in_use, settings) {
             Some(Chosen::Thread(thread)) => self.asked = Some(Asked::Thread(thread)),
             Some(Chosen::NewColor) => self.asked = Some(Asked::NewColor),
+            Some(Chosen::AddTable) => self.asked = Some(Asked::ColorTable),
+            Some(Chosen::ShowTables) => self.asked = Some(Asked::ColorTables),
             None => {}
         }
         if !self.threads.is_open() {

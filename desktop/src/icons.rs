@@ -154,6 +154,8 @@ pub enum Icon {
     /// cloth to draw over shows.
     Add,
     Opacity,
+    /// The MCP server, an agent's way in.
+    Plug,
     /// Something's likely to go wrong when the design is sewn; and
     /// something's worth knowing of it.
     Issue,
@@ -277,6 +279,7 @@ impl Icon {
             Icon::Locked => include_str!("../assets/icons/lock.svg"),
             Icon::Unlocked => include_str!("../assets/icons/lock-open.svg"),
             Icon::Add => include_str!("../assets/icons/plus.svg"),
+            Icon::Plug => include_str!("../assets/icons/plug.svg"),
             Icon::Opacity => include_str!("../assets/icons/blend.svg"),
             Icon::Issue => include_str!("../assets/icons/triangle-alert.svg"),
             Icon::Note => include_str!("../assets/icons/info.svg"),
@@ -470,6 +473,7 @@ mod tests {
             Icon::Unlocked,
             Icon::Add,
             Icon::Opacity,
+            Icon::Plug,
             Icon::Issue,
             Icon::Note,
             Icon::Capybara,

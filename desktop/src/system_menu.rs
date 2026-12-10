@@ -37,7 +37,7 @@ impl SystemMenu {
             "Broidy",
             true,
             &[
-                &PredefinedMenuItem::about(Some(said.about), None),
+                &item("about", said.about, None),
                 &line(),
                 &PredefinedMenuItem::hide(Some(said.hide)),
                 &PredefinedMenuItem::hide_others(Some(said.hide_others)),
@@ -101,8 +101,24 @@ impl SystemMenu {
             view.append(&shown).ok()?;
             panels.push((panel, shown));
         }
-        let menu = Menu::with_items(&[&own, &file, &view, &window]).ok()?;
+        // About the app: what it is (as the app's own menu has it),
+        // what's new in this version and, under a line, a message to
+        // the people who make it.
+        let help = Submenu::with_items(
+            said.help,
+            true,
+            &[
+                &item("about-in-help", said.about, None),
+                &item("whats-new", said.whats_new, None),
+                &line(),
+                &item("contact-support", said.contact_support, None),
+            ],
+        )
+        .ok()?;
+        let menu = Menu::with_items(&[&own, &file, &view, &window, &help]).ok()?;
         menu.init_for_nsapp();
+        #[cfg(target_os = "macos")]
+        help.set_as_help_menu_for_nsapp();
 
         // What's chosen wakes the window, which then asks what it was.
         let (choose, chosen) = channel();
@@ -161,6 +177,9 @@ impl SystemMenu {
                 "actual-size" => Some(Command::ActualSize),
                 "rulers" => Some(Command::Rulers),
                 "sewing-order" => Some(Command::SewingOrder),
+                "about" | "about-in-help" => Some(Command::About),
+                "whats-new" => Some(Command::WhatsNew),
+                "contact-support" => Some(Command::ContactSupport),
                 panel if panel.starts_with("panel-") => (self.panels.iter())
                     .find(|(_, shown)| shown.id().0 == panel)
                     .map(|(panel, _)| Command::Panel(*panel)),
