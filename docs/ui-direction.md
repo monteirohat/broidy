@@ -384,15 +384,16 @@ has a tab. Top to bottom:
     every tool in it, two to a row in the order below, none behind
     another: Select and Hand, Running stitch and Line, Border and Satin
     stitch, Satin Column and Fill stitch, Blob Brush and Pen, Curvature
-    and Eraser, Scissors and Shapes, and Type on its own under the left
-    of them. They then point left
+    and Eraser, Scissors and Shapes, Type and Type on a Path. They then
+    point left
     (`chevrons-left`), and put the bar back to one column, each place
     showing the tool last taken of those that share it. The work area
     gives the bar its room. It starts as one column.
   - In order, from the top: Select; Hand; Running stitch (with Line and Border
     behind it); Satin stitch (with Satin Column); Fill stitch (with Blob
-    Brush); Pen (with Curvature); Eraser (with Scissors); Shapes; Type;
-    then a line 22 across and the thread a new stroke is sewn in, a dot
+    Brush); Pen (with Curvature); Eraser (with Scissors); Shapes; Type
+    (with Type on a Path, whose icon is Broidy's own: a T over a wavy
+    line); then a line 22 across and the thread a new stroke is sewn in, a dot
     20 across (navy, `#1D2F5F`, to start with). At the bar's end, 6
     above the window's foot, the MCP server's plug (below).
   - The dot opens the threads beside it, in a popover laid out as the
@@ -1068,7 +1069,8 @@ has a tab. Top to bottom:
   with anything else picked or nothing, the **next words**, the ones
   the Type tool types onto the cloth and Add to Design adds. Setting
   the next words isn't a change to go back over: there's nothing of
-  them in the design yet. Taking the Type tool in hand shows the
+  them in the design yet. Taking the Type tool in hand (or Type on a
+  Path, from anything but the other of the two) shows the
   panel, where it was closed, beside whatever else is shown; closed
   again in the View menu, it stays closed until the tool is taken
   again. Its foot says the font in hand and how tall its capitals are
@@ -1334,6 +1336,7 @@ has a tab. Top to bottom:
   | Eraser | Rubs out 3 mm wide, from what's picked or, with nothing picked, from everything. |
   | Scissors | Pointed at a line, shows where they'd cut; a click cuts it in two there (a closed line is opened), the pieces picked. |
   | Type | A click starts words there, typed in place: a box that's nothing but its edge (1 px, accent, no fill; 6 px of room at the sides and 3 over and under; at least three times as wide as it's tall, growing with the words) with the caret blinking in it (1.5 px, accent, half a second on and half off, steady while typing), and the words shown sewn as they're typed, in the thread chosen, set as the Lettering panel has the next words (their font, bold and italic, the height of their capitals, their tracking and leading, their arc, and the stitch they're sewn in). The click is where their line is lined up: its middle while they're centred, as they are to begin with, its start or its end otherwise. New words begin as the ones typed for the next in the panel, where some were (the caret after them), and with nothing picked, so the panel has the next words in hand while they're typed. The arrows, Home, End, the selecting and the clipboard keys work as in any field; what's chosen is washed in the accent at 25%. A click in the box puts the caret there. Enter, or a click anywhere else, sews them; Escape gives them up. A click on lettering types its words again, in the same box, lying as the lettering lies. |
+  | Type on a Path | Over something that was drawn (not lettering, nor a photo; sewn, and not locked), within a click's reach of its line, the line lights up: its outline, 1.5 px in the accent. The line is the edge of a shape, not what's inside it; of something with several lines, the one nearest; of two things as near, the one in front. A click there starts words along it, typed in place as Type's are and set as the Lettering panel has the next words, but lined up at their start, which is where the line was clicked: on along an open line (straight on past its end), round a closed one from there, the letters outside it whichever way it was drawn. While they're typed what was drawn isn't shown sewn, only its line lit, and the box is round the words as they are. Enter, or a click anywhere else, sews them, and they're in the design in the place of what was drawn, which is the path they're on from then on (as Put on a Path leaves it, in the Lettering panel: On a path, with Straighten, Start, End and Flip): one change, the words picked. Escape, or no words typed, leaves what was drawn as it was. A click on lettering types its words again, as with Type, its line lit while they're typed if it's on one; a click on nothing does nothing. |
 
   - While points are being placed (Satin Column, Pen, Curvature) a
     **Finish** capsule, solid accent, sits at the top middle of the work

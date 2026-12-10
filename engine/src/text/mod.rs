@@ -8,7 +8,7 @@
 
 pub mod names;
 
-use crate::geom::polyline::Measured;
+use crate::geom::polyline::{self, Measured};
 use crate::geom::{Area, FillRule, Fit, Path, Point, Rect, Transform};
 use crate::model::{Align, Baseline, Color, FillStitch, Lettering, Object, RunStitch, Stitch};
 use std::sync::Arc;
@@ -634,6 +634,53 @@ impl Along {
         };
         (self.at(d), facing)
     }
+}
+
+/// What words typed along something that was drawn stand on, from a
+/// place clicked on it: the line of `path` nearest `at`, from where it's
+/// nearest. Round a closed line the letters stand outside it. With how
+/// far from `at` the line is. None, of a path with no line of any
+/// length.
+pub fn baseline_at(path: &Path, at: Point) -> Option<(Baseline, f64)> {
+    // (The nearest line: which, how far along it, how far off, and
+    // whether it's a ring that goes round against the clock.)
+    let mut best: Option<(usize, f64, f64, bool)> = None;
+    for (i, line) in path.subpaths.iter().enumerate() {
+        if line.segments.is_empty() {
+            continue;
+        }
+        let mut points = line.flatten(FINE);
+        if line.closed && points.first() != points.last() {
+            points.push(points[0]);
+        }
+        let length = polyline::length(&points);
+        let Some(near) = polyline::nearest(&points, at).filter(|_| length > 1e-6) else {
+            continue;
+        };
+        if best.is_none_or(|(_, _, far, _)| near.distance < far) {
+            let against = line.closed && polyline::signed_area(&points) < 0.0;
+            best = Some((i, near.along / length, near.distance, against));
+        }
+    }
+    let (i, start, far, flip) = best?;
+    let line = Path {
+        subpaths: vec![path.subpaths[i].clone()],
+    };
+    // (All the way round a ring is where it starts.)
+    let start = if path.subpaths[i].closed && start >= 1.0 {
+        0.0
+    } else {
+        start
+    };
+    Some((
+        Baseline::Along {
+            line,
+            start,
+            end: None,
+            flip,
+        },
+        far,
+    ))
 }
 
 /// A letter of a lettering, where it stands: for a caret between
@@ -1994,6 +2041,54 @@ mod tests {
         let kept = serde_json::to_string(&round).unwrap();
         assert!(kept.contains(r#""baseline":{"kind":"arc","radius":-25.0}"#), "{kept}");
         assert_eq!(serde_json::from_str::<Lettering>(&kept).unwrap(), round);
+    }
+
+    #[test]
+    fn words_typed_along_a_ring_start_where_its_clicked_and_stand_outside_it() {
+        let fonts = testing::fonts();
+        // A ring 40 mm across about the middle, clicked at its top; and
+        // the same ring drawn the other way round.
+        let ring = Path::circle(pt(0.0, 0.0), 20.0);
+        let back = Path {
+            subpaths: vec![ring.subpaths[0].reversed()],
+        };
+        for path in [ring, back] {
+            let (baseline, far) = baseline_at(&path, pt(0.0, -20.5)).unwrap();
+            assert!((far - 0.5).abs() < 0.01, "{far}");
+            let words = Lettering {
+                align: Align::Start,
+                baseline,
+                ..set("HI", 8.0)
+            };
+            let stand = carets(&words, &fonts).unwrap();
+            // The first caret is where it was clicked, across the ring
+            // (its foot as far under the line as letters hang) with its
+            // head further out; the words go on to the right of there,
+            // round the way a clock's hands go.
+            let first = stand[0];
+            assert!(first.foot.x.abs() < 0.05 && first.head.x.abs() < 0.05, "{first:?}");
+            assert!(
+                (-20.0..-17.0).contains(&first.foot.y) && first.head.y < -24.0,
+                "{first:?}"
+            );
+            assert!(stand[2].foot.x > 5.0 && stand[2].foot.y < 0.0, "{stand:?}");
+            let round = outline(&words, &fonts).unwrap().tight_bounds();
+            assert!(round.min.y < -24.0 && round.min.x > -2.0, "{round:?}");
+        }
+        // Of two lines, the one nearer; and none of a path with no line.
+        let mut two = Path::line(pt(0.0, 0.0), pt(10.0, 0.0));
+        two.subpaths.extend(Path::line(pt(0.0, 5.0), pt(20.0, 5.0)).subpaths);
+        let (baseline, _) = baseline_at(&two, pt(15.0, 4.0)).unwrap();
+        assert_eq!(
+            baseline,
+            Baseline::Along {
+                line: Path::line(pt(0.0, 5.0), pt(20.0, 5.0)),
+                start: 0.75,
+                end: None,
+                flip: false,
+            }
+        );
+        assert_eq!(baseline_at(&Path::new(), pt(0.0, 0.0)), None);
     }
 
     #[test]

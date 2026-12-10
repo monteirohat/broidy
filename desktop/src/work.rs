@@ -10,7 +10,7 @@ use crate::widgets;
 use crate::words::words;
 use broidy_engine::geom::{Anchor, FLATTEN_TOLERANCE, Nodes, Path, Point, Rect, Segment, Subpath, Transform, pt};
 use broidy_engine::model::{
-    self, Color, Design, FillStitch, Lettering, Object, ObjectId, PenPoint, Snip, Stitch, column,
+    self, Baseline, Color, Design, FillStitch, Lettering, Object, ObjectId, PenPoint, Snip, Stitch, column,
 };
 use broidy_engine::text::Caret;
 use broidy_engine::{plan, text};
@@ -348,6 +348,10 @@ struct Typing {
     text: String,
     /// The lettering whose words they are, where it's there already.
     editing: Option<ObjectId>,
+    /// What new ones are typed along, with the Type on a Path tool:
+    /// something that was drawn, and what they stand on, its line from
+    /// where it was clicked. They take its place in the design.
+    on: Option<(ObjectId, Baseline)>,
     /// They haven't been given the keys yet.
     fresh: bool,
     /// Where the caret stands among them, and where what's chosen of
@@ -375,7 +379,10 @@ impl Typing {
                 lettering.text = self.text.clone();
                 Some(lettering)
             }
-            None => next.set_at(&self.text, self.at),
+            None => match &self.on {
+                Some((_, baseline)) => Some(next.set_along(&self.text, baseline)),
+                None => next.set_at(&self.text, self.at),
+            },
         }
     }
 
@@ -389,7 +396,10 @@ impl Typing {
                 let mut object = document.design.object(id)?.clone();
                 worded(&mut object, &self.text).then_some(object)
             }
-            None => lettered(&self.text, self.at, thread, next),
+            None => match &self.on {
+                Some((_, baseline)) => next.object(next.set_along(&self.text, baseline), thread),
+                None => lettered(&self.text, self.at, thread, next),
+            },
         }
     }
 }
@@ -433,7 +443,13 @@ impl Written {
             high = (high.0.max(x), high.1.max(y));
         }
         let tall = high.1 - low.1;
-        let wide = (high.0 - low.0).max(tall * LEAST_TYPING);
+        // (Along a line the words go where it goes: the box is round
+        // them as they are, with no room kept for more.)
+        let least = match lettering.baseline {
+            Baseline::Along { .. } => 0.0,
+            _ => tall * LEAST_TYPING,
+        };
+        let wide = (high.0 - low.0).max(least);
         // (What it's wider by than the words is on the side they grow to.)
         let more = wide - (high.0 - low.0);
         let from = match lettering.align {
@@ -488,6 +504,9 @@ pub(crate) struct Work {
     tool: Option<Tool>,
     /// Where the scissors would cut.
     aim: Option<Snip>,
+    /// The line words are typed along, lit up: the one a click with the
+    /// Type on a Path tool would take, or the one being typed on.
+    lit: Option<Path>,
     /// Where the pointer last was while held down.
     last: Pos2,
     /// Shift is held: a line, and the pen's points and handles, are kept
@@ -535,6 +554,7 @@ impl Work {
         self.preview.clear();
         self.sketch = None;
         self.written = None;
+        self.lit = None;
     }
 
     /// How what's picked is being moved, turned or resized, to show it
@@ -544,9 +564,11 @@ impl Work {
     }
 
     /// The object not to show: the lettering whose words are being typed
-    /// again, which what's typed stands in for.
+    /// again, which what's typed stands in for; or what words are being
+    /// typed along, which is theirs once they're typed.
     pub(crate) fn hidden(&self) -> Option<ObjectId> {
-        self.typing.as_ref().and_then(|typing| typing.editing)
+        let typing = self.typing.as_ref()?;
+        typing.editing.or(typing.on.as_ref().map(|(line, _)| *line))
     }
 
     /// Whether words are being typed.
@@ -662,6 +684,14 @@ fn sewn_alone(document: &Document, object: Object) -> Vec<Thread> {
     alone.settings = document.design.settings;
     alone.add(object);
     document::threads(&plan::plan(&alone))
+}
+
+/// The line a baseline along one is along. None, of any other.
+fn line_of(baseline: &Baseline) -> Option<Path> {
+    match baseline {
+        Baseline::Along { line, .. } => Some(line.clone()),
+        _ => None,
+    }
 }
 
 /// New words to sew, set from `at` as the `next` are set in the
@@ -888,6 +918,15 @@ impl Canvas {
         if self.work.stale {
             self.refresh(tool, thread, document);
         }
+        if self.work.typing.is_none() {
+            // (While words are typed, it's the line they're on.)
+            self.work.lit = match (tool, hover) {
+                (Tool::TypeOnPath, Some(at)) if !self.work.lettering.picking_path => {
+                    (self.line_to_type_on(self.place(at), document)).and_then(|(_, baseline)| line_of(&baseline))
+                }
+                _ => None,
+            };
+        }
         if let Some(at) = hover.filter(|_| !space) {
             ui.ctx().set_cursor_icon(self.cursor(tool, at, document));
         }
@@ -925,7 +964,7 @@ impl Canvas {
                 }
             }
             Tool::Shapes => CursorIcon::Default,
-            Tool::Type => CursorIcon::Text,
+            Tool::Type | Tool::TypeOnPath => CursorIcon::Text,
             Tool::Border => CursorIcon::PointingHand,
             _ => CursorIcon::Crosshair,
         }
@@ -939,6 +978,7 @@ impl Canvas {
         self.work.held = None;
         self.work.forget_preview();
         self.work.aim = None;
+        self.work.lit = None;
     }
 
     /// Whether there's something to go back over: a change to the
@@ -1041,8 +1081,8 @@ impl Canvas {
             // (With the words of the lettering in hand being typed in the
             // Lettering panel, a press on the cloth is done typing them:
             // it isn't a place for other words.)
-            Tool::Type if self.work.lettering.typing => Gesture::None,
-            Tool::Border | Tool::Type => Gesture::Pressing,
+            Tool::Type | Tool::TypeOnPath if self.work.lettering.typing => Gesture::None,
+            Tool::Border | Tool::Type | Tool::TypeOnPath => Gesture::Pressing,
             Tool::Scissors => Gesture::Aiming,
             Tool::Pen | Tool::Curvature | Tool::SatinColumn => self.press_point(tool, p, at),
             Tool::Shapes | Tool::Hand => Gesture::None,
@@ -1373,7 +1413,7 @@ impl Canvas {
                             document.select(&[border]);
                         }
                     }
-                    (Tool::Type, under) if self.work.lettering.picking_path => {
+                    (Tool::Type | Tool::TypeOnPath, under) if self.work.lettering.picking_path => {
                         // The lettering in hand waited for its path: what's
                         // clicked is it, where it's something that was drawn.
                         // Whatever's clicked, it waits no more.
@@ -1382,49 +1422,86 @@ impl Canvas {
                             document.put_lettering_along(line);
                         }
                     }
-                    (Tool::Type, under) => {
-                        // On lettering, its words are typed again; anywhere
-                        // else, new ones.
-                        let words = under.and_then(|id| {
-                            let lettering = document.design.object(id)?.lettering.as_ref()?;
-                            Some((id, lettering.text.clone()))
+                    // On lettering, its words are typed again; anywhere
+                    // else, new ones.
+                    (Tool::Type, under) => self.begin_typing(p, under, None, document),
+                    (Tool::TypeOnPath, under) => {
+                        // On lettering, its words are typed again, as with
+                        // the Type tool; on a line that was drawn, new ones
+                        // along it. Anywhere else there's nothing to type on.
+                        let words = under.filter(|id| {
+                            (document.design.object(*id)).is_some_and(|object| object.lettering.is_some())
                         });
-                        match &words {
-                            Some((id, _)) => document.select(&[*id]),
-                            // (New words: the Lettering panel has how the
-                            // next are set in hand, not what was picked.)
-                            None => document.select(&[]),
+                        let on = self.line_to_type_on(p, document);
+                        if words.is_some() || on.is_some() {
+                            self.begin_typing(p, words, on, document);
                         }
-                        // (The caret's where it was clicked among them.)
-                        let aim = words.as_ref().and_then(|(id, _)| {
-                            let lettering = document.design.object(*id)?.lettering.as_ref()?;
-                            text::caret_near(&text::carets(lettering, document::fonts()).ok()?, p)
-                        });
-                        // (New ones begin as the words typed for them in the
-                        // panel, where some were.)
-                        let begun = self.next().map(|next| next.begun().to_string());
-                        let text = match &words {
-                            Some((_, text)) => text.clone(),
-                            None => begun.unwrap_or_default(),
-                        };
-                        let end = text.chars().count();
-                        // (After the last of the ones they begin as.)
-                        let aim = aim.or((end > 0).then_some(end));
-                        self.work.typing = Some(Typing {
-                            at: p,
-                            editing: words.map(|(id, _)| id),
-                            text,
-                            fresh: true,
-                            caret: (end, end),
-                            aim,
-                            held: false,
-                            stirred: self.work.now,
-                        });
                     }
                     _ => {}
                 }
             }
         }
+    }
+
+    /// What a click at `p` with the Type on a Path tool types new words
+    /// along: something that was drawn whose line is there, and what
+    /// the words stand on. None, where lettering is clicked (its words
+    /// are typed again), or no line is.
+    fn line_to_type_on(&self, p: Point, document: &Document) -> Option<(ObjectId, Baseline)> {
+        let reach = self.pick_reach();
+        let words = (document.object_at(p, reach))
+            .and_then(|id| document.design.object(id))
+            .is_some_and(|object| object.lettering.is_some());
+        if words { None } else { document.line_at(p, reach) }
+    }
+
+    /// Begins the typing of words where the cloth was clicked, at `p`:
+    /// those of the lettering `under` there, again; or new ones, along
+    /// the line of `on` where one was clicked for them, else from `p`.
+    fn begin_typing(
+        &mut self,
+        p: Point,
+        under: Option<ObjectId>,
+        on: Option<(ObjectId, Baseline)>,
+        document: &mut Document,
+    ) {
+        let words = under.and_then(|id| {
+            let lettering = document.design.object(id)?.lettering.as_ref()?;
+            Some((id, lettering.text.clone()))
+        });
+        match &words {
+            Some((id, _)) => document.select(&[*id]),
+            // (New words: the Lettering panel has how the next are set
+            // in hand, not what was picked.)
+            None => document.select(&[]),
+        }
+        // (The caret's where it was clicked among them.)
+        let aim = words.as_ref().and_then(|(id, _)| {
+            let lettering = document.design.object(*id)?.lettering.as_ref()?;
+            text::caret_near(&text::carets(lettering, document::fonts()).ok()?, p)
+        });
+        // (New ones begin as the words typed for them in the panel,
+        // where some were.)
+        let begun = self.next().map(|next| next.begun().to_string());
+        let text = match &words {
+            Some((_, text)) => text.clone(),
+            None => begun.unwrap_or_default(),
+        };
+        let end = text.chars().count();
+        // (After the last of the ones they begin as.)
+        let aim = aim.or((end > 0).then_some(end));
+        self.work.stale = true;
+        self.work.typing = Some(Typing {
+            at: p,
+            on: on.filter(|_| words.is_none()),
+            editing: words.map(|(id, _)| id),
+            text,
+            fresh: true,
+            caret: (end, end),
+            aim,
+            held: false,
+            stirred: self.work.now,
+        });
     }
 
     /// Told what the Lettering panel has to say to the cloth: how the
@@ -1640,10 +1717,15 @@ impl Canvas {
         };
         self.work.sketch = object.as_ref().map(document::flat);
         self.work.preview = object.map(|object| sewn_alone(document, object)).unwrap_or_default();
-        self.work.written = (self.work.typing.as_ref())
+        let lettering = (self.work.typing.as_ref())
             .zip(next.as_ref())
-            .and_then(|(typing, next)| typing.lettering(document, next))
-            .and_then(|lettering| Written::of(&lettering));
+            .and_then(|(typing, next)| typing.lettering(document, next));
+        if self.work.typing.is_some() {
+            // (The line the words being typed are on, where it lies.)
+            self.work.lit = (lettering.as_ref())
+                .and_then(|lettering| Some(line_of(&lettering.baseline)?.transformed(lettering.placement)));
+        }
+        self.work.written = lettering.and_then(|lettering| Written::of(&lettering));
         self.work.stale = false;
     }
 
@@ -1683,10 +1765,22 @@ impl Canvas {
                 document.select(&[id]);
             }
             None => {
-                let object = (self.next()).and_then(|next| lettered(typing.text.trim(), typing.at, thread, &next));
-                if let Some(object) = object {
-                    let id = document.add(object);
-                    document.select(&[id]);
+                let words = typing.text.trim();
+                let object = (self.next()).and_then(|next| match &typing.on {
+                    Some(_) if words.is_empty() => None,
+                    Some((_, baseline)) => next.object(next.set_along(words, baseline), thread),
+                    None => lettered(words, typing.at, thread, &next),
+                });
+                match (object, &typing.on) {
+                    // (Typed along something that was drawn: it's theirs.)
+                    (Some(object), Some((line, _))) => {
+                        document.add_along(object, *line);
+                    }
+                    (Some(object), None) => {
+                        let id = document.add(object);
+                        document.select(&[id]);
+                    }
+                    (None, _) => {}
                 }
             }
         }
@@ -1925,6 +2019,15 @@ impl Canvas {
                 }
             }
             painter.circle(self.spot(aim.at), 6.0, paper, line);
+        }
+
+        // The line words are typed along: the one a click would take,
+        // or the one they're being typed on.
+        if let Some(lit) = &self.work.lit {
+            for flat in lit.flatten(FLATTEN_TOLERANCE) {
+                let points: Vec<Pos2> = flat.points.iter().map(|p| self.spot(*p)).collect();
+                stretches(painter, &points, flat.closed, line);
+            }
         }
     }
 

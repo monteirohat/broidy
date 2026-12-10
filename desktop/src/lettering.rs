@@ -484,6 +484,18 @@ impl Next {
         Some(lettering)
     }
 
+    /// The next words as they're set, but along a line that was drawn:
+    /// on `baseline` (see [`text::baseline_at`]), from where it starts,
+    /// the line where it lies.
+    pub fn set_along(&self, words: &str, baseline: &Baseline) -> Lettering {
+        let mut lettering = self.set.clone();
+        lettering.text = words.to_string();
+        lettering.placement = Transform::IDENTITY;
+        lettering.align = Align::Start;
+        lettering.baseline = baseline.clone();
+        lettering
+    }
+
     /// What's typed onto the cloth begins as: the words typed for the
     /// next ones in the panel, where some were; none, until then (they're
     /// typed where they go).
@@ -891,18 +903,18 @@ impl LetteringPanel {
     }
 
     /// Told before the panels are drawn: the tool in hand, and the
-    /// thread new words are sewn in. The Type tool taken in hand shows
-    /// the panel, where it was closed; put down, there's no more
-    /// waiting for a path.
+    /// thread new words are sewn in. A tool that types taken in hand
+    /// (Type, or Type on a Path) shows the panel, where it was closed;
+    /// put down, there's no more waiting for a path.
     pub fn attend(&mut self, tool: Tool, thread: Color, settings: &mut Settings) {
-        if tool == Tool::Type && self.tool.is_some_and(|was| was != Tool::Type) {
+        if tool.types() && self.tool.is_some_and(|was| !was.types()) {
             settings.closes_panel(panels::Panel::Lettering.name(), false);
         }
-        if tool == Tool::Type && self.next.is_none() {
+        if tool.types() && self.next.is_none() {
             // (The words typed onto the cloth are set as the next are.)
             self.next = Next::usual();
         }
-        if tool != Tool::Type && !self.type_asked {
+        if !tool.types() && !self.type_asked {
             self.picking_path = false;
         }
         self.tool = Some(tool);

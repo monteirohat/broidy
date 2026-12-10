@@ -81,6 +81,7 @@ pub enum Icon {
     Fill,
     Pen,
     Curvature,
+    TypeOnPath,
     /// What's done to what's picked, in the bar under the cloth: its
     /// outline's points shown, and one of them made a corner; another
     /// of it made; into the middle of the hoop; turned over, left to
@@ -228,6 +229,7 @@ impl Icon {
             Icon::Fill => include_str!("../assets/icons/tool-fill.svg"),
             Icon::Pen => include_str!("../assets/icons/tool-pen.svg"),
             Icon::Curvature => include_str!("../assets/icons/tool-curvature.svg"),
+            Icon::TypeOnPath => include_str!("../assets/icons/tool-type-on-path.svg"),
             Icon::Nodes => include_str!("../assets/icons/waypoints.svg"),
             Icon::Split => include_str!("../assets/icons/split.svg"),
             Icon::Copy => include_str!("../assets/icons/copy.svg"),
@@ -427,6 +429,7 @@ mod tests {
             Icon::Fill,
             Icon::Pen,
             Icon::Curvature,
+            Icon::TypeOnPath,
             Icon::Nodes,
             Icon::Split,
             Icon::Copy,

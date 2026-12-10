@@ -1117,7 +1117,7 @@ impl App {
             if let Some(asked) = self.panels.lettering.asked() {
                 self.give(asked);
             }
-            if self.panels.lettering.takes_type() {
+            if self.panels.lettering.takes_type() && !self.tools.in_hand().types() {
                 self.tools.take(Tool::Type);
             }
             if self.clean || !self.panel_shown(Panel::Lettering) {

@@ -1,0 +1,16 @@
+<!-- Broidy's own: the type on a path tool. -->
+<svg
+  xmlns="http://www.w3.org/2000/svg"
+  width="24"
+  height="24"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M7.5 3h9" />
+  <path d="M12 3v10.5" />
+  <path d="M2 18.5c3.4-3.9 6.6-3.9 10 0s6.6 3.9 10 0" />
+</svg>

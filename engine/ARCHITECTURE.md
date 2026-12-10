@@ -397,6 +397,15 @@ lettering's own (its size, or its stretch, with its spacing, its arc
 and its line), leaving the placement to move and turn it: so a size
 set afterwards is the size that's seen.
 
+For words typed along something that was drawn, `Design::line_at` finds
+what a click takes: of what's sewn and not locked (not lettering, nor a
+photo), the one whose line is nearest, within the click's reach, and of
+two as near the one in front. A shape's line is its edge, so inside it
+isn't on it. With it comes what the words stand on,
+`text::baseline_at`: the line of the path that's nearest (alone, of a
+path with several), from where it's nearest, and round a closed line
+on the side that's outside it, whichever way it was drawn.
+
 `text::letters` gives each letter's box where it stands (`LetterBox`,
 as tall as its line), for picking a letter. `text::carets` gives where
 a caret stands before each character and after the last of each line

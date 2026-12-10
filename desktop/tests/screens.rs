@@ -668,8 +668,7 @@ fn the_arrows_over_the_tools_show_them_all_in_two_columns_and_back() {
     harness.get_by_label("Show the tools in two columns").click();
     harness.run_steps(3);
     assert!(app(&mut harness).tools.in_two_columns());
-    // Every tool is in the bar, two to a row, none behind another:
-    // the last on its own, under the left of the two.
+    // Every tool is in the bar, two to a row, none behind another.
     let every = [
         ["Select", "Hand"],
         ["Running stitch", "Line"],
@@ -678,6 +677,7 @@ fn the_arrows_over_the_tools_show_them_all_in_two_columns_and_back() {
         ["Blob Brush", "Pen"],
         ["Curvature", "Eraser"],
         ["Scissors", "Shapes"],
+        ["Type", "Type on a Path"],
     ];
     let rows: Vec<[egui::Rect; 2]> = (every.iter())
         .map(|row| row.map(|tool| harness.get_by_label(tool).rect()))
@@ -695,10 +695,7 @@ fn the_arrows_over_the_tools_show_them_all_in_two_columns_and_back() {
     assert!(tab(&harness, "Rose").left() >= tools::WIDE_IN_TWO);
     let wider = tools::WIDE_IN_TWO - tools::WIDE;
     assert_eq!(harness.get_by_label("Zoom out").rect().left(), beside + wider);
-    let last = harness.get_by_label("Type").rect();
-    assert!(last.top() >= rows[6][0].bottom());
-    assert_eq!(last.left(), rows[0][0].left());
-    assert!(harness.get_by_label("Thread color").rect().top() >= last.bottom());
+    assert!(harness.get_by_label("Thread color").rect().top() >= rows[7][0].bottom());
     keep(&mut harness, "tools-two-columns");
     // One clicked is in hand; with the other button, it has none to offer.
     harness.get_by_label("Border").click();
@@ -723,6 +720,7 @@ fn the_arrows_over_the_tools_show_them_all_in_two_columns_and_back() {
         "Blob Brush",
         "Curvature",
         "Scissors",
+        "Type on a Path",
     ] {
         assert!(harness.query_by_label(hidden).is_none(), "{hidden}");
     }
@@ -9032,6 +9030,188 @@ fn words_typed_onto_the_cloth_are_set_as_the_panel_has_the_next() {
     harness.key_press(egui::Key::Escape);
     harness.run_steps(3);
     assert_eq!(objects(&mut harness).len(), 2);
+}
+
+#[test]
+fn type_on_a_path_is_behind_type_and_shows_the_lettering_panel() {
+    let mut harness = at_work(Tool::Select);
+    for other in [Panel::Layers, Panel::Sequence, Panel::Stitch] {
+        app(&mut harness).settings.closes_panel(other.name(), true);
+    }
+    harness.run_steps(2);
+    // It shares Type's place, the last in the bar, and is behind it.
+    assert_eq!(tools::PLACES.last().unwrap(), &[Tool::Type, Tool::TypeOnPath]);
+    assert!(harness.query_by_label("Type on a Path").is_none());
+    let place = harness.get_by_label("Type").rect();
+    harness.get_by_label("Type").click_secondary();
+    harness.run_steps(4);
+    let offered = harness.get_by_label("Type on a Path").rect();
+    assert!(offered.left() > place.right(), "{offered:?}");
+    keep(&mut harness, "type-on-a-path-behind");
+    // Taken, it's in hand and in the place, and the Lettering panel
+    // shows, as it does for Type.
+    assert!(!app(&mut harness).panel_shown(Panel::Lettering));
+    harness.get_by_label("Type on a Path").click();
+    harness.run_steps(4);
+    assert_eq!(app(&mut harness).tools.in_hand(), Tool::TypeOnPath);
+    assert_eq!(app(&mut harness).tools.shown()[Tool::Type.place()], Tool::TypeOnPath);
+    assert_eq!(harness.get_by_label("Type on a Path").rect(), place);
+    assert!(app(&mut harness).panel_shown(Panel::Lettering));
+    harness.get_by_label("Add to Design");
+    // From one to the other the panel stays as it is.
+    app(&mut harness).settings.closes_panel(Panel::Lettering.name(), true);
+    app(&mut harness).tools.take(Tool::Type);
+    harness.run_steps(3);
+    assert!(!app(&mut harness).panel_shown(Panel::Lettering));
+}
+
+/// What the lettering of the `i`th object stands on, where that's a
+/// line: the line, where along it the words start, and whether they're
+/// on its other side.
+fn along(harness: &mut Harness<'_, App>, i: usize) -> (Outline, f64, bool) {
+    match set_of(harness, i).baseline {
+        Baseline::Along {
+            line,
+            start,
+            end: None,
+            flip,
+        } => (line, start, flip),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn type_on_a_path_types_words_along_the_line_thats_clicked() {
+    let mut harness = at_work(Tool::Line);
+    stroke(&mut harness, &[(-30.0, 10.0), (30.0, 10.0)]);
+    let drawn = objects(&mut harness);
+    assert_eq!(drawn.len(), 1);
+    let line = drawn[0].clone();
+    app(&mut harness).tools.take(Tool::TypeOnPath);
+    harness.run_steps(2);
+
+    // Off any line there's nothing to type on.
+    click_at(&mut harness, 0.0, -20.0);
+    harness.run_steps(2);
+    harness.event(egui::Event::Text("no".into()));
+    harness.key_press(egui::Key::Enter);
+    harness.run_steps(3);
+    assert_eq!(objects(&mut harness), drawn);
+
+    // Over the line, it lights up; clicked, the words are typed along
+    // it from there, shown sewn before they're in the design.
+    let over = app(&mut harness).on_screen(pt(-15.0, 10.2));
+    harness.hover_at(over);
+    harness.run_steps(2);
+    keep(&mut harness, "type-on-a-path-over");
+    click_at(&mut harness, -15.0, 10.2);
+    harness.run_steps(2);
+    harness.event(egui::Event::Text("Oi".into()));
+    harness.run_steps(2);
+    assert_eq!(objects(&mut harness), drawn);
+    keep(&mut harness, "type-on-a-path");
+    // Escape gives them up, and the line is as it was.
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(3);
+    assert_eq!(objects(&mut harness), drawn);
+    // And so do no words at all.
+    click_at(&mut harness, -15.0, 10.2);
+    harness.run_steps(2);
+    harness.key_press(egui::Key::Enter);
+    harness.run_steps(3);
+    assert_eq!(objects(&mut harness), drawn);
+
+    // Typed and left, they're in the design in the line's place: it's
+    // what they stand on, from where it was clicked.
+    click_at(&mut harness, -15.0, 10.2);
+    harness.run_steps(2);
+    harness.event(egui::Event::Text("Oi".into()));
+    harness.run_steps(2);
+    harness.key_press(egui::Key::Enter);
+    harness.run_steps(3);
+    let typed = objects(&mut harness);
+    assert_eq!(typed.len(), 1);
+    assert_eq!(picked(&mut harness), [typed[0].id]);
+    assert_eq!(set_of(&mut harness, 0).text, "Oi");
+    assert_eq!(set_of(&mut harness, 0).align, Align::Start);
+    let (on, start, flip) = along(&mut harness, 0);
+    assert_eq!(on, line.path);
+    assert!((start - 0.25).abs() < 0.01 && !flip, "{start} {flip}");
+    let round = typed[0].path.tight_bounds();
+    assert!((round.min.x + 15.0).abs() < 1.5, "{round:?}");
+    assert!(round.max.y < 10.6 && round.min.y < 6.0, "{round:?}");
+    assert!(app(&mut harness).document().stats.stitches > 10);
+    harness.get_by_label("On a path");
+    keep(&mut harness, "type-on-a-path-typed");
+
+    // Clicked on, their words are typed again, where they are.
+    let thread = &app(&mut harness).document().threads[0];
+    let on_words = thread.points[thread.points.len() / 2];
+    click_at(&mut harness, f64::from(on_words[0]), f64::from(on_words[1]));
+    harness.run_steps(2);
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+    harness.run_steps(1);
+    harness.event(egui::Event::Text("Ana".into()));
+    harness.run_steps(2);
+    harness.key_press(egui::Key::Enter);
+    harness.run_steps(3);
+    assert_eq!(objects(&mut harness).len(), 1);
+    assert_eq!(set_of(&mut harness, 0).text, "Ana");
+    assert_eq!(along(&mut harness, 0).0, line.path);
+
+    // One change each: back over them, the words as they were first
+    // typed, then the line with no words.
+    let ctx = harness.ctx.clone();
+    app(&mut harness).run(Command::Undo, &ctx);
+    harness.run_steps(2);
+    assert_eq!(set_of(&mut harness, 0).text, "Oi");
+    app(&mut harness).run(Command::Undo, &ctx);
+    harness.run_steps(2);
+    assert_eq!(objects(&mut harness), drawn);
+}
+
+#[test]
+fn type_on_a_path_goes_round_a_shape_from_where_its_edge_is_clicked() {
+    let mut harness = at_work(Tool::Select);
+    let circle = shape(&mut harness, "circle");
+    let ring = objects(&mut harness)[0].clone();
+    assert_eq!(ring.id, circle);
+    let round = ring.path.tight_bounds();
+    app(&mut harness).tools.take(Tool::TypeOnPath);
+    harness.run_steps(2);
+    // Inside it, away from its edge, isn't on its line.
+    click_at(&mut harness, round.center().x, round.center().y);
+    harness.run_steps(2);
+    harness.event(egui::Event::Text("no".into()));
+    harness.key_press(egui::Key::Enter);
+    harness.run_steps(3);
+    assert_eq!(objects(&mut harness), std::slice::from_ref(&ring));
+    // On its top: round it from there, the letters outside it.
+    click_at(&mut harness, round.center().x, round.min.y);
+    harness.run_steps(2);
+    harness.event(egui::Event::Text("BROIDY".into()));
+    harness.run_steps(2);
+    keep(&mut harness, "type-on-a-path-round");
+    harness.key_press(egui::Key::Enter);
+    harness.run_steps(3);
+    let typed = objects(&mut harness);
+    assert_eq!(typed.len(), 1);
+    assert_eq!(set_of(&mut harness, 0).text, "BROIDY");
+    let (on, _, _) = along(&mut harness, 0);
+    assert_eq!(on, ring.path);
+    let words = typed[0].path.tight_bounds();
+    assert!(words.min.y < round.min.y - 2.0, "{words:?} {round:?}");
+    assert!(words.min.x > round.center().x - 2.0, "{words:?} {round:?}");
+    // Every letter is outside the ring. (Capitals: none hangs under
+    // the line.)
+    let middle = round.center();
+    let within = round.width() / 2.0 - 0.6;
+    assert!(
+        (typed[0].path.flatten(0.1).iter())
+            .flat_map(|flat| flat.points.iter())
+            .all(|point| point.distance(middle) > within),
+        "{words:?}"
+    );
 }
 
 use broidy_engine::machines;

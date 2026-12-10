@@ -6,7 +6,8 @@ use crate::transform::Spot;
 use broidy_engine::geom::{Point, Rect, Transform, pt};
 use broidy_engine::io::{self, SvgOptions};
 use broidy_engine::model::{
-    After, AsDrawn, Color, Design, History, Object, ObjectId, Pathfinder, Reference, ReferenceId, SashikoStitch, Stitch,
+    After, AsDrawn, Baseline, Color, Design, History, Object, ObjectId, Pathfinder, Reference, ReferenceId,
+    SashikoStitch, Stitch,
 };
 use broidy_engine::plan::{self, Event, Stats, StitchPlan};
 use broidy_engine::text::Fonts;
@@ -601,6 +602,30 @@ impl Document {
     /// mm to spare: the one in front of those with thread there.
     pub fn object_at(&self, at: Point, reach: f64) -> Option<ObjectId> {
         self.design.object_at(&self.plan, at, reach)
+    }
+
+    /// What a click at a place on the cloth takes to type words along,
+    /// with `reach` mm to spare: something that was drawn whose line is
+    /// there, and what the words stand on, from there along it (see
+    /// [`Design::line_at`]).
+    pub fn line_at(&self, at: Point, reach: f64) -> Option<(ObjectId, Baseline)> {
+        self.design.line_at(at, reach)
+    }
+
+    /// Puts new words in the design in the place of what they were
+    /// typed along, which is theirs from then on: one change. They're
+    /// what's picked.
+    pub fn add_along(&mut self, mut words: Object, line: ObjectId) -> ObjectId {
+        if words.name.is_empty() {
+            words.name = self.name_for(&words.stitch);
+        }
+        let id = (self.change(|design| {
+            design.remove(line);
+            Some(design.add(words))
+        }))
+        .expect("an object added is a change");
+        self.select(&[id]);
+        id
     }
 
     /// The objects with thread in a box drawn over the cloth.

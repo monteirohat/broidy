@@ -3,7 +3,7 @@
 
 use super::StitchPlan;
 use crate::geom::{Point, Rect, distance_to_segment, pt, segment_intersection};
-use crate::model::{Design, ObjectId};
+use crate::model::{Baseline, Design, ObjectId, Stitch};
 use crate::stitch::Layer;
 
 impl StitchPlan {
@@ -84,6 +84,37 @@ impl Design {
             .map(|object| object.id)
     }
 
+    /// What a click at `at` takes to type words along: of what was drawn
+    /// that's sewn and not locked (not lettering, nor a photo), the one
+    /// with a line no further than `reach` from there, the nearest of
+    /// them, and of two as near the one in front. With what the words
+    /// stand on (see [`crate::text::baseline_at`]): that line, from
+    /// where it was clicked. Inside a shape, away from its edge, isn't
+    /// on its line.
+    pub fn line_at(&self, at: Point, reach: f64) -> Option<(ObjectId, Baseline)> {
+        let mut best: Option<(ObjectId, Baseline, f64)> = None;
+        for object in self.objects.iter().rev() {
+            let drawn = object.lettering.is_none() && !matches!(object.stitch, Stitch::Photo(_));
+            if !drawn || !self.is_sewn(object) || self.is_locked(object) {
+                continue;
+            }
+            // (Its box first: most of what's drawn is nowhere near.)
+            let round = object.path.bounds();
+            let near = (round.min.x - reach..=round.max.x + reach).contains(&at.x)
+                && (round.min.y - reach..=round.max.y + reach).contains(&at.y);
+            if !near {
+                continue;
+            }
+            let Some((baseline, far)) = crate::text::baseline_at(&object.path, at) else {
+                continue;
+            };
+            if far <= reach && best.as_ref().is_none_or(|(_, _, nearest)| far < *nearest - 1e-9) {
+                best = Some((object.id, baseline, far));
+            }
+        }
+        best.map(|(id, baseline, _)| (id, baseline))
+    }
+
     /// The objects a box drawn over the cloth picks: those with thread
     /// in it or across it, in the order they're sewn, leaving out
     /// what's locked. `plan` is this design's.
@@ -99,7 +130,7 @@ impl Design {
 #[cfg(test)]
 mod tests {
     use crate::geom::{Path, Rect, pt};
-    use crate::model::{Color, Design, FillStitch, Object, ObjectId, RunStitch, Stitch};
+    use crate::model::{Baseline, Color, Design, FillStitch, Object, ObjectId, RunStitch, Stitch};
     use crate::plan::plan;
 
     /// A square of fill 20 mm across about the middle, with a line of
@@ -136,6 +167,56 @@ mod tests {
         design.object_mut(line).unwrap().locked = true;
         assert_eq!(design.object_at(&sewn, pt(0.0, 0.2), 0.5), Some(square));
         assert_eq!(design.object_at(&sewn, pt(30.0, 0.3), 0.5), None);
+    }
+
+    #[test]
+    fn a_click_takes_the_line_under_it_to_type_along() {
+        let (mut design, square, line) = design();
+        let along = |design: &Design, at, reach| {
+            let (id, baseline) = design.line_at(at, reach)?;
+            let Baseline::Along { line, start, end, flip } = baseline else {
+                panic!("{baseline:?}");
+            };
+            assert_eq!(end, None);
+            Some((id, line, start, flip))
+        };
+        // On the line clear of the square, a quarter of the way along it
+        // from where it was clicked.
+        let (id, on, start, flip) = along(&design, pt(4.0, 0.3), 0.5).unwrap();
+        assert_eq!((id, flip), (line, false));
+        assert_eq!(on, Path::line(pt(-8.0, 0.0), pt(40.0, 0.0)));
+        assert!((start - 0.25).abs() < 1e-9, "{start}");
+        // The square's edge, not what's inside it: its top, which goes
+        // from its first corner to the right, so the letters stand
+        // outside it as it is.
+        let (id, on, start, flip) = along(&design, pt(-5.0, -10.2), 0.5).unwrap();
+        assert_eq!((id, flip), (square, false));
+        assert!(on.subpaths[0].closed);
+        assert!((start - 5.0 / 80.0).abs() < 1e-9, "{start}");
+        assert_eq!(along(&design, pt(5.0, 5.0), 0.5), None);
+        // Where the line crosses the square's edge, whichever is nearer;
+        // and the one in front, of the two as near.
+        assert_eq!(along(&design, pt(10.2, 0.3), 0.5).unwrap().0, square);
+        assert_eq!(along(&design, pt(10.3, 0.2), 0.5).unwrap().0, line);
+        assert_eq!(along(&design, pt(10.2, 0.2), 0.5).unwrap().0, line);
+        // Off them both, and within a longer reach.
+        assert_eq!(along(&design, pt(30.0, 6.0), 0.5), None);
+        assert_eq!(along(&design, pt(30.0, 6.0), 6.5).unwrap().0, line);
+        // A ring drawn the other way round has its letters outside it
+        // too: on its other side, as it goes.
+        let ring = Path::polyline(&[pt(60.0, 0.0), pt(60.0, 10.0), pt(70.0, 10.0), pt(70.0, 0.0)], true);
+        let ring = design.add(Object::new(ring, Stitch::Run(RunStitch::default()), Color::BLACK));
+        let (id, _, start, flip) = along(&design, pt(60.0, 5.0), 0.5).unwrap();
+        assert_eq!((id, flip), (ring, true));
+        assert!((start - 0.125).abs() < 1e-9, "{start}");
+        // Not what's locked, hidden, or words already.
+        design.object_mut(line).unwrap().locked = true;
+        assert_eq!(along(&design, pt(30.0, 0.3), 0.5), None);
+        design.object_mut(ring).unwrap().hidden = true;
+        assert_eq!(along(&design, pt(60.0, 5.0), 0.5), None);
+        let words = crate::model::Lettering::new("HI", "Graduate", 10.0);
+        design.object_mut(square).unwrap().lettering = Some(words);
+        assert_eq!(along(&design, pt(-5.0, -10.2), 0.5), None);
     }
 
     #[test]

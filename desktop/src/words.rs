@@ -230,6 +230,7 @@ pub struct Words {
     pub scissors: &'static str,
     pub shapes: &'static str,
     pub type_tool: &'static str,
+    pub type_on_a_path: &'static str,
     /// What the arrows over the tools do.
     pub tools_in_two_columns: &'static str,
     pub tools_in_one_column: &'static str,
@@ -853,6 +854,7 @@ const ENGLISH: Words = Words {
     scissors: "Scissors",
     shapes: "Shapes",
     type_tool: "Type",
+    type_on_a_path: "Type on a Path",
     tools_in_two_columns: "Show the tools in two columns",
     tools_in_one_column: "Show the tools in one column",
     thread_color: "Thread color",
@@ -1458,6 +1460,7 @@ const PORTUGUESE: Words = Words {
     scissors: "Tesoura",
     shapes: "Formas",
     type_tool: "Texto",
+    type_on_a_path: "Texto no demarcador",
     tools_in_two_columns: "Mostrar as ferramentas em duas colunas",
     tools_in_one_column: "Mostrar as ferramentas em uma coluna",
     thread_color: "Cor da linha",

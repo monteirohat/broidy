@@ -33,6 +33,8 @@ pub enum Tool {
     Scissors,
     Shapes,
     Type,
+    /// Types words along something that was drawn: the line clicked.
+    TypeOnPath,
 }
 
 /// The places in the bar, top to bottom, each with the tools that share
@@ -46,7 +48,7 @@ pub const PLACES: [&[Tool]; 9] = [
     &[Tool::Pen, Tool::Curvature],
     &[Tool::Eraser, Tool::Scissors],
     &[Tool::Shapes],
-    &[Tool::Type],
+    &[Tool::Type, Tool::TypeOnPath],
 ];
 
 /// The thread a new stroke is sewn in until another is chosen: navy.
@@ -98,6 +100,7 @@ impl Tool {
             Tool::Scissors => Icon::Scissors,
             Tool::Shapes => Icon::Shapes,
             Tool::Type => Icon::Type,
+            Tool::TypeOnPath => Icon::TypeOnPath,
         }
     }
 
@@ -120,6 +123,7 @@ impl Tool {
             Tool::Scissors => said.scissors,
             Tool::Shapes => said.shapes,
             Tool::Type => said.type_tool,
+            Tool::TypeOnPath => said.type_on_a_path,
         }
     }
 
@@ -137,6 +141,12 @@ impl Tool {
             Some(key) => format!("{} ({})", self.name(), key.name()),
             None => self.name().to_string(),
         }
+    }
+
+    /// Whether words are typed onto the cloth with it: where they're
+    /// clicked for, or along the line that's clicked.
+    pub fn types(self) -> bool {
+        matches!(self, Tool::Type | Tool::TypeOnPath)
     }
 
     /// Which place in the bar it has.
@@ -689,9 +699,13 @@ mod tests {
     #[test]
     fn every_tool_has_one_place_in_the_bar() {
         let all: Vec<Tool> = PLACES.iter().flat_map(|tools| tools.iter().copied()).collect();
-        assert_eq!(all.len(), 15);
-        // Select first, and the hand under it.
+        assert_eq!(all.len(), 16);
+        // Select first, and the hand under it; and Type on a Path last,
+        // behind Type.
         assert_eq!(all[..2], [Tool::Select, Tool::Hand]);
+        assert_eq!(all[14..], [Tool::Type, Tool::TypeOnPath]);
+        assert_eq!(Tool::Type.place(), Tool::TypeOnPath.place());
+        assert!(Tool::Type.types() && Tool::TypeOnPath.types() && !Tool::Select.types());
         for (i, tool) in all.iter().enumerate() {
             assert!(!all[..i].contains(tool), "{tool:?}");
             assert!(PLACES[tool.place()].contains(tool));
