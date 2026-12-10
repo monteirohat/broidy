@@ -1,0 +1,18 @@
+# From https://github.com/storytold/vectorcraft (crates/geom) at commit
+# 9c11c47f75cf870de92b7f8883fc8f89aab43793. MIT OR Apache-2.0: the license
+# files are here. What differs from upstream is in ../README.md.
+[package]
+name = "vectorcraft-geom"
+version = "0.25.1"
+edition = "2024"
+rust-version = "1.95"
+license = "MIT OR Apache-2.0"
+description = "VectorCraft geom"
+publish = false
+
+[lints.rust]
+unsafe_code = "deny"
+
+[dependencies]
+kurbo = { version = "0.13", features = ["serde"] }
+serde = { version = "1", features = ["derive", "rc"] }

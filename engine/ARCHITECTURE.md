@@ -45,7 +45,7 @@ of the ones below.
 |-----------|-------------------------------------------------------------------------------|
 | `geom`    | `Point`, `Transform`, `Rect`, `Path` (lines and Béziers, SVG path data in and out), polyline tools (measure, resample, offset, simplify), `Area` (polygons with holes: union, difference, intersection, offset, stroke, scanline spans) |
 | `raster`  | `Raster` (PNG, JPEG, BMP and GIF read into pixels, EXIF orientation applied; the last two by readers of the engine's own), `Picture` (a picture as stitches read it), `Tone` (how dark, at the size it's sewn), `Mask` (which of it is the subject) |
-| `model`   | `Design` (with who made it, its notes, and the `View` it's shown in), `Object`, `Stitch` and each kind's settings, `Color` and the `Spool` a thread is, `Fabric` and its presets, `Hoop`, `Lock`, `Settings`, `Image`, `Lettering`, layers and groups (`arrange`); a line drawn by hand made into an object (`pen`), the `Eraser`, a whole design made simpler (`Simplify`) and the swatch for a cloth; pictures laid on the page to draw over (`Reference`), and a picture made shapes to fill (`trace`) |
+| `model`   | `Design` (with who made it, its notes, and the `View` it's shown in), `Object`, `Stitch` and each kind's settings, `Color` and the `Spool` a thread is, `Fabric` and its presets, `Hoop`, `Lock`, `Settings`, `Image`, `Lettering`, layers and groups (`arrange`); a line drawn by hand made into an object (`pen`), the `Eraser`, a whole design made simpler (`Simplify`) and the swatch for a cloth; pictures laid on the page to draw over (`Reference`), and a picture made shapes to fill and lines to sew (`trace`) |
 | `text`    | `Fonts` (the font files an app hands over, those of a folder, and the computer's own) and lettering: words set in a font as an outline, and set again when they change; carets, letters a font lacks, and a design made for each of a list of names (`names`) |
 | `stitch`  | One generator per kind: `running`, `satin`, `fill`, `contour`, `blanket`, `cross`, `applique`, `meander`, `motif`, `tartan`, `sashiko`, `border`, `photo` (`flash`, `reef`); `columns` finds the satin columns of a filled shape |
 | `plan`    | `plan(&Design) -> StitchPlan`: resolves settings against the cloth, removes fill under fill, orders and joins pieces, hides travel under an object's own stitches, cuts where it can't (or, where the design asks, sews over a fill that's there), splits into threads and stops. `plan::order` is the order a design is sewn in (`sewing`: as listed, its threads grouped, or as a cap is), and betters the order its objects are listed in |
@@ -750,28 +750,39 @@ SVG it's drawn first, as faint as it's shown. Fitting or centring the
 whole design in the hoop takes the references along, so what was drawn
 over a picture stays over it.
 
-`model::trace` makes a picture shapes to fill (`Design::trace_reference`
-does it to a reference, where it lies, and groups what it makes):
+`model::trace` makes a picture shapes to sew (`Design::trace_reference`
+does it to a reference, where it lies, and groups what it makes). The
+picture's regions and their outlines are found by VectorCraft's Image
+Trace (`vendor/vectorcraft-trace`: other people's code, see Other
+people's work). What's made of them for sewing is the engine's own:
 
-1. The picture is looked at in squares a fifth of a millimetre across
-   (never more than 900 a side, nor finer than its pixels).
-2. **Threads**: at most as many colors as asked are chosen, those
-   furthest apart to the eye (CIE L\*a\*b\*) first and none nearer
-   another than a thread could tell apart, each then moved to the middle
-   of the colors nearest it. Each square is given the nearest.
-3. **Areas**: a piece smaller than `Trace::smallest`, or nowhere three
-   squares thick (the blend along a soft edge, a hairline), is given
-   back: the threads beside it take it up, each spreading first through
-   the squares nearest its own color. A square that sticks out of its
-   thread into another goes to the other.
-4. **Ground**: the thread most of the picture's edge is, where it's
-   joined to the edge, is left as cloth unless `Trace::ground` asks for
-   it. The same color shut inside a shape is sewn.
-5. **Outlines**: each thread's squares are outlined (`raster::edges`),
-   the steps smoothed away, a corner put back where the lines either
-   side of it meet, and curves fitted (`geom::Fit`). The largest area is
-   sewn first, and each runs `Trace::overlap` under those sewn over it,
-   so no cloth shows between two threads.
+1. **Regions**: flat art (a logo, a drawing) is traced by its own
+   colors, at most ten: its edges placed to a fraction of a pixel, its
+   corners put back, a straight run a line and a round one a circle.
+   Anything else (a photograph, a painting) is traced in as many colors
+   as `Trace::threads`. A region under `Trace::smallest` is left to
+   what's round it. A picture of more than 16 million pixels is looked
+   at coarser.
+2. **Threads**: each color is a thread. Two nearer each other than a
+   thread could tell apart (CIE L\*a\*b\*) are one, never white with
+   what isn't; and the nearest two are made one until there are no more
+   than `Trace::threads`. A thread's regions that touch are one area.
+3. **Ground**: the thread most of the picture's edge is, where it
+   reaches the edge, is left as cloth unless `Trace::ground` asks for
+   it, whatever its color. The same color shut inside a shape is sewn.
+4. **Lines**: an area nowhere wider than `Trace::lines` is a satin
+   column (`SatinColumn::Auto`), unless it's a dot, which is filled.
+   One under `trace::RUN` wide (0.8 mm) is a running stitch down its
+   middle, which `stitch::columns` finds. A narrow part that runs 4 mm
+   or more off a wider area is a running stitch of its own, and the
+   area's points and corners stay its own. With no lines asked for (0),
+   what's too thin to fill is left out.
+5. **Order and overlap**: what's filled is sewn first, the largest
+   area first, then the columns, then the lines: an object for each
+   thread of each. Each fill runs `Trace::overlap` under what's sewn
+   after it, so no cloth shows between two threads. The outlines are
+   fitted in curves again (`geom::Fit`), within a twentieth of a
+   millimetre of where the tracer drew them.
 
 ## Ready shapes, and shapes found in a file
 
@@ -809,6 +820,13 @@ programs wrote.
 
 `CREDITS.md`, at the repository's root, lists what the engine learned or
 took from other projects, and under what license.
+
+One part of it is other people's code kept as it came: VectorCraft's
+Image Trace and its geometry (`vendor/vectorcraft-trace`,
+`vendor/vectorcraft-geom`), which `model::trace` calls. `vendor/README.md`
+says which commit they're from and what differs. They're built with the
+engine and aren't in the workspace: `cargo fmt`, `cargo clippy` and
+`cargo test --workspace` leave them alone.
 
 ## Not here yet
 

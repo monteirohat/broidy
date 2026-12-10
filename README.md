@@ -60,6 +60,7 @@ Everything is in millimetres, from the middle of the hoop.
 | `mcp/` | `broidy-mcp`, an [MCP](https://modelcontextprotocol.io) server over the engine, for an agent to draw designs with: see [mcp/README.md](mcp/README.md). |
 | `shapes/` | The catalog of shapes the apps download from: see [shapes/README.md](shapes/README.md). |
 | `fonts/` | The lettering fonts, and their licenses. |
+| `vendor/` | Other people's code kept as it came: VectorCraft's Image Trace, which the engine finds a picture's outlines with. See [vendor/README.md](vendor/README.md). |
 | `tools/` | Making the single-line fonts (`linefont`), keeping the shapes' catalog (`shapes`), and the thread charts. |
 
 ## Building and testing
@@ -76,13 +77,16 @@ cargo run --release -p broidy-desktop   # the desktop app
 
 The engine is Broidy's own code, and stands on other people's work:
 machine file layouts and thread charts from open projects, published
-stitch methods, and open fonts. The list of machines and part of the
+stitch methods, and open fonts. A picture's outlines are found by
+[VectorCraft](https://github.com/storytold/vectorcraft)'s Image Trace,
+whose code is in `vendor/`, under the MIT License. The list of machines and part of the
 Brazilian Portuguese are from [ZigZag](https://github.com/simpsoka/zigzag),
 under the Apache License 2.0. [CREDITS.md](CREDITS.md) says whose, what
 was taken or learned from each, and under what license.
 
 ## License
 
-Broidy is open source under the [MIT License](LICENSE). The fonts and
-the thread charts it includes from other projects stay under their own
-licenses: see [CREDITS.md](CREDITS.md) and [fonts/licenses](fonts/licenses).
+Broidy is open source under the [MIT License](LICENSE). The fonts, the
+thread charts and the code in `vendor/` it includes from other projects
+stay under their own licenses: see [CREDITS.md](CREDITS.md),
+[fonts/licenses](fonts/licenses) and [vendor/README.md](vendor/README.md).

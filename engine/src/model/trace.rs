@@ -1,20 +1,26 @@
-//! A picture made shapes to sew: its colors made a few threads, and
-//! what's of each color an area to fill.
+//! A picture made shapes to sew: its colors made a few threads, what's
+//! of each color an area to fill, and what's too narrow to fill a line.
 //!
-//! The picture is looked at in squares a fifth of a millimetre across.
-//! Each is given the thread nearest its color; what's then too small or
-//! too thin to fill is left to the threads beside it; and each thread's
-//! squares are outlined in curves, the larger areas sewn first and run a
-//! little way under the smaller, so that no cloth shows between them.
+//! The picture's regions and their outlines are found by VectorCraft's
+//! Image Trace (`vendor/vectorcraft-trace`), which places an edge to a
+//! fraction of a pixel: flat art by its own colors, anything else in as
+//! many colors as there are threads to sew it in. What's made of them
+//! for sewing is done here. Colors too near each other are one thread,
+//! and there are no more threads than asked for. The ground the picture
+//! is on is left as cloth, whatever its color, and that color shut
+//! inside a shape is sewn. Each thread's areas are sewn the larger
+//! first and run a little way under what's sewn after them, so that no
+//! cloth shows between them. And what's nowhere wide enough to fill is
+//! a satin column, or narrower still a running stitch down its middle.
 
 use super::color::Color;
 use super::design::{Design, Object, ObjectId};
 use super::reference::ReferenceId;
-use super::stitch::{FillStitch, Stitch};
-use crate::geom::{Area, FillRule, Fit, Path, Point, Subpath, Transform, polyline, pt};
-use crate::raster::{Raster, RasterError, edges};
-use std::cmp::Reverse;
-use std::collections::{BinaryHeap, HashMap};
+use super::stitch::{FillStitch, RunStitch, SatinStitch, Stitch};
+use crate::geom::{Area, FillRule, Fit, Path, Point, Polygon, Subpath, Transform, polyline, pt};
+use crate::raster::{Raster, RasterError};
+use crate::stitch::columns::columns;
+use vectorcraft_trace as tracer;
 
 /// How a picture is made shapes. Millimetres.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -29,6 +35,11 @@ pub struct Trace {
     /// Sewn too: the ground the picture is on (the color most of its
     /// edge is). Else that's left as cloth.
     pub ground: bool,
+    /// What's nowhere wider than this is sewn as a line: a satin
+    /// column, or a running stitch down its middle where it's under
+    /// [`RUN`] wide. Nothing (0): what's too narrow to fill is left
+    /// out.
+    pub lines: f64,
 }
 
 impl Default for Trace {
@@ -38,14 +49,15 @@ impl Default for Trace {
             smallest: 2.0,
             overlap: 0.3,
             ground: false,
+            lines: 2.0,
         }
     }
 }
 
-/// The picture is looked at in squares this far across, or coarser.
-const SQUARE: f64 = 0.2;
-/// And in no more of them than this, across or down.
-const MOST_SQUARES: usize = 900;
+/// A line narrower than this is a running stitch, not a satin column.
+pub const RUN: f64 = 0.8;
+/// A picture of more pixels than this is looked at coarser.
+const MOST_PIXELS: u64 = 16_000_000;
 /// What's narrower than this isn't an area to fill.
 const THIN: f64 = 0.5;
 /// Two colors this near each other (as the eye measures them) are one
@@ -56,384 +68,294 @@ const ALIKE: f64 = 9.0;
 const WHITE: u8 = 245;
 /// An outline round less than this, mm², is left out.
 const FLECK: f64 = 0.25;
-/// No thread: nothing's there, or it's left as cloth.
-const NONE: u8 = u8::MAX;
-/// Not yet given a thread.
-const OPEN: u8 = u8::MAX - 1;
+/// A running stitch shorter than this is left out.
+const SHORT: f64 = 1.5;
+/// A narrow part of a wider area is a line of its own when it's this
+/// long: shorter, it's the area's point or corner.
+const LONG: f64 = 4.0;
+/// How much wider than itself a line is cut off the area it runs from.
+const CUT: f64 = 0.02;
+/// A narrow area is a satin column when its strokes are this many times
+/// as long as they're wide: else it's a dot, and filled.
+const SLENDER: f64 = 2.0;
+/// The most points the outlines may have: more, and the smallest areas
+/// are left to what's round them until there are fewer.
+const MOST_ANCHORS: usize = 60_000;
+/// How near the outlines are kept to where the tracer drew them.
+const FINE: f64 = 0.01;
+/// How areas' outlines are drawn in curves, and lines down the middle
+/// of what's narrow.
+const OUTLINE: Fit = Fit {
+    tolerance: 0.05,
+    corner: Some(40.0),
+};
+const LINE: Fit = Fit {
+    tolerance: 0.06,
+    corner: Some(40.0),
+};
 
 fn apart(a: [f64; 3], b: [f64; 3]) -> f64 {
     ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2)).sqrt()
 }
 
-/// The picture in squares: each one's color as the eye measures it, or
-/// None where nothing's there.
-struct Squares {
-    wide: usize,
-    tall: usize,
-    colors: Vec<Option<[f64; 3]>>,
+fn white(color: [f64; 3]) -> bool {
+    let rgb = Color::from_lab(color);
+    rgb.r.min(rgb.g).min(rgb.b) >= WHITE
 }
 
-impl Squares {
-    fn of(picture: &Raster, wide: usize, tall: usize) -> Squares {
-        let (across, down) = (picture.width() as usize, picture.height() as usize);
-        // (The same color is measured once.)
-        let mut measured: HashMap<[u8; 3], [f64; 3]> = HashMap::new();
-        let mut colors = Vec::with_capacity(wide * tall);
-        for y in 0..tall {
-            let (y0, y1) = (y * down / tall, ((y + 1) * down / tall).max(y * down / tall + 1));
-            for x in 0..wide {
-                let (x0, x1) = (x * across / wide, ((x + 1) * across / wide).max(x * across / wide + 1));
-                let (mut sum, mut solid) = ([0.0f64; 3], 0.0);
-                for py in y0..y1 {
-                    for px in x0..x1 {
-                        let [r, g, b, a] = picture.pixel(px as u32, py as u32);
-                        let a = f64::from(a);
-                        for (sum, part) in sum.iter_mut().zip([r, g, b]) {
-                            *sum += f64::from(part) * a;
-                        }
-                        solid += a;
-                    }
-                }
-                let count = ((x1 - x0) * (y1 - y0)) as f64;
-                colors.push((solid >= 127.5 * count).then(|| {
-                    let color = sum.map(|part| (part / solid).round() as u8);
-                    *measured
-                        .entry(color)
-                        .or_insert_with(|| Color::rgb(color[0], color[1], color[2]).lab())
-                }));
-            }
-        }
-        Squares { wide, tall, colors }
-    }
-
-    /// The squares beside square `at`: left, right, above, below.
-    fn beside(&self, at: usize) -> impl Iterator<Item = usize> {
-        let (x, y) = (at % self.wide, at / self.wide);
-        [
-            (x > 0).then(|| at - 1),
-            (x + 1 < self.wide).then(|| at + 1),
-            (y > 0).then(|| at - self.wide),
-            (y + 1 < self.tall).then(|| at + self.wide),
-        ]
-        .into_iter()
-        .flatten()
-    }
-
-    fn on_the_edge(&self, at: usize) -> bool {
-        let (x, y) = (at % self.wide, at / self.wide);
-        x == 0 || y == 0 || x + 1 == self.wide || y + 1 == self.tall
+/// How unlike two colors are: white is never like what isn't.
+fn unlike(a: [f64; 3], b: [f64; 3]) -> f64 {
+    match white(a) == white(b) {
+        true => apart(a, b),
+        false => apart(a, b).max(ALIKE),
     }
 }
 
-/// At most `most` colors that stand for all of `squares`' colors: those
-/// furthest from each other (none of them alike), each then moved to
-/// the middle of the colors nearest it.
-fn threads(squares: &Squares, most: usize) -> Vec<[f64; 3]> {
-    // Colors that are nearly the same, counted together.
-    let mut heaps: HashMap<[i32; 3], ([f64; 3], f64)> = HashMap::new();
-    for color in squares.colors.iter().flatten() {
-        let heap = heaps.entry(color.map(|part| (part / 2.0).round() as i32)).or_default();
-        for (sum, part) in heap.0.iter_mut().zip(color) {
-            *sum += part;
-        }
-        heap.1 += 1.0;
-    }
-    let mut heaps: Vec<([f64; 3], f64)> = (heaps.into_values())
-        .map(|(sum, count)| (sum.map(|part| part / count), count))
-        .collect();
-    // (In the same order every time.)
-    heaps.sort_by(|a, b| {
-        b.1.total_cmp(&a.1)
-            .then(a.0[0].total_cmp(&b.0[0]))
-            .then(a.0[1].total_cmp(&b.0[1]))
-    });
-    let Some(&(commonest, _)) = heaps.first() else {
-        return Vec::new();
-    };
-    let all: f64 = heaps.iter().map(|heap| heap.1).sum();
-    let nearest = |chosen: &[[f64; 3]], color: [f64; 3]| {
-        (0..chosen.len())
-            .map(|k| (k, apart(chosen[k], color)))
-            .min_by(|a, b| a.1.total_cmp(&b.1))
-            .unwrap_or((0, f64::INFINITY))
-    };
-    let white = |color: [f64; 3]| {
-        let rgb = Color::from_lab(color);
-        rgb.r.min(rgb.g).min(rgb.b) >= WHITE
-    };
-    // How unlike the colors chosen a color is.
-    let unlike = |chosen: &[[f64; 3]], color: [f64; 3]| {
-        (chosen.iter())
-            .map(|&other| match white(other) == white(color) {
-                true => apart(other, color),
-                false => apart(other, color).max(ALIKE),
-            })
-            .fold(f64::INFINITY, f64::min)
-    };
-    let mut chosen = vec![commonest];
-    while chosen.len() < most {
-        // (A color of a few stray squares isn't one to choose.)
-        let furthest = (heaps.iter())
-            .filter(|heap| heap.1 >= all / 5000.0)
-            .map(|heap| (heap.0, unlike(&chosen, heap.0)))
-            .max_by(|a, b| a.1.total_cmp(&b.1));
-        match furthest {
-            Some((color, far)) if far >= ALIKE => chosen.push(color),
-            _ => break,
-        }
-    }
-    for _ in 0..12 {
-        let mut sums = vec![([0.0f64; 3], 0.0f64); chosen.len()];
-        for &(color, count) in &heaps {
-            let (k, _) = nearest(&chosen, color);
-            for (sum, part) in sums[k].0.iter_mut().zip(color) {
-                *sum += part * count;
+/// The picture's regions as the tracer finds them, in the order they're
+/// painted, and whether they lie over each other (flat art's do: a
+/// shape inside another lies on it whole). `speck` is the smallest
+/// region kept, in pixels. None, of a picture it can't make regions of.
+fn regions(picture: &tracer::Raster, threads: usize, speck: f64) -> Option<(tracer::TraceResult, bool)> {
+    let mut noise = speck.max(0.0);
+    for _ in 0..3 {
+        // (Flat art drops what's under a tenth of its noise.)
+        let flat = tracer::TraceParams {
+            mode: tracer::Mode::Logo,
+            colors: threads.clamp(2, 10) as u32,
+            paths: 60.0,
+            corners: 50.0,
+            noise: (noise * 10.0).round().clamp(0.0, 1e7) as u32,
+            snap_curves_to_lines: true,
+            ..tracer::TraceParams::default()
+        };
+        let toned = tracer::TraceParams {
+            mode: tracer::Mode::Color,
+            palette: tracer::Palette::Limited,
+            colors: threads as u32,
+            paths: 60.0,
+            corners: 60.0,
+            noise: noise.round().clamp(0.0, 1e6) as u32,
+            snap_curves_to_lines: true,
+            ..tracer::TraceParams::default()
+        };
+        let found = match tracer::trace_within(picture, &flat, MOST_ANCHORS) {
+            Err(tracer::TraceError::NotFlat { .. }) => {
+                tracer::trace_within(picture, &toned, MOST_ANCHORS).map(|found| (found, false))
             }
-            sums[k].1 += count;
-        }
-        for (chosen, (sum, count)) in chosen.iter_mut().zip(sums) {
-            if count > 0.0 {
-                *chosen = sum.map(|part| part / count);
-            }
+            found => found.map(|found| (found, true)),
+        };
+        match found {
+            Ok(found) => return Some(found),
+            Err(tracer::TraceError::TooComplex { .. }) => noise = noise.max(4.0) * 4.0,
+            Err(_) => return None,
         }
     }
-    chosen
+    None
 }
 
-/// Which squares are joined to `from` through squares of its thread.
-fn joined(squares: &Squares, given: &[u8], from: usize, seen: &mut [bool]) -> Vec<usize> {
-    let mut found = vec![from];
-    seen[from] = true;
-    let mut next = 0;
-    while let Some(&at) = found.get(next) {
-        next += 1;
-        for beside in squares.beside(at) {
-            if !seen[beside] && given[beside] == given[from] {
-                seen[beside] = true;
-                found.push(beside);
-            }
-        }
-    }
-    found
+/// One thread: its color as the eye measures it, and what's sewn in it.
+struct Thread {
+    color: [f64; 3],
+    area: Area,
 }
 
-/// Each square's thread (its place in `threads`), with what's too
-/// small or too thin to fill left to the threads beside it, nearest in
-/// color first; and what has none beside it left out.
-fn given(squares: &Squares, threads: &[[f64; 3]], least: usize, thin: bool) -> Vec<u8> {
-    let nearest = |color: [f64; 3], among: &mut dyn Iterator<Item = u8>| {
-        among
-            .map(|k| (k, apart(threads[usize::from(k)], color)))
-            .min_by(|a, b| a.1.total_cmp(&b.1))
-            .map(|(k, _)| k)
-    };
-    let mut given: Vec<u8> = (squares.colors.iter())
-        .map(|color| {
-            color
-                .and_then(|color| nearest(color, &mut (0..threads.len() as u8)))
-                .unwrap_or(NONE)
-        })
-        .collect();
-    // A square in the thick of its thread: all eight round it the same.
-    let (wide, tall) = (squares.wide as i64, squares.tall as i64);
-    let thick = |given: &[u8], at: usize| {
-        let (x, y) = ((at % squares.wide) as i64, (at / squares.wide) as i64);
-        (-1..=1).all(|dy| {
-            (-1..=1).all(|dx| {
-                let (nx, ny) = (x + dx, y + dy);
-                nx < 0 || ny < 0 || nx >= wide || ny >= tall || given[(ny * wide + nx) as usize] == given[at]
-            })
-        })
-    };
-    let mut seen = vec![false; given.len()];
-    let mut open: Vec<usize> = Vec::new();
-    for at in 0..given.len() {
-        if seen[at] || given[at] == NONE {
+/// The threads the regions are sewn in: each region's color a thread,
+/// then those too alike made one, and the nearest two made one until
+/// there are no more than `most`.
+fn threads(regions: Vec<([u8; 3], Area)>, most: usize) -> Vec<Thread> {
+    let mut threads: Vec<([u8; 3], Thread)> = Vec::new();
+    for (rgb, area) in regions {
+        if area.is_empty() {
             continue;
         }
-        let piece = joined(squares, &given, at, &mut seen);
-        if piece.len() < least || (thin && !piece.iter().any(|&at| thick(&given, at))) {
-            open.extend(piece);
+        match threads.iter_mut().find(|(known, _)| *known == rgb) {
+            Some((_, thread)) => thread.area = thread.area.union(&area),
+            None => {
+                let color = Color::rgb(rgb[0], rgb[1], rgb[2]).lab();
+                threads.push((rgb, Thread { color, area }));
+            }
         }
     }
-    for &at in &open {
-        given[at] = OPEN;
-    }
-    // Taken up by the threads beside them, the squares nearest a
-    // thread's color first: so a thread spreads through what's like it
-    // before another gets a square of it.
-    let cost = |at: usize, thread: u8| {
-        squares.colors[at].map(|color| (apart(threads[usize::from(thread)], color) * 1000.0) as u64)
-    };
-    let mut wanted: BinaryHeap<Reverse<(u64, usize, u8)>> = BinaryHeap::new();
-    for &at in &open {
-        for thread in squares.beside(at).map(|b| given[b]).filter(|&k| k < OPEN) {
-            wanted.extend(cost(at, thread).map(|cost| Reverse((cost, at, thread))));
-        }
-    }
-    while let Some(Reverse((_, at, thread))) = wanted.pop() {
-        if given[at] != OPEN {
-            continue;
-        }
-        given[at] = thread;
-        for beside in squares.beside(at).filter(|&b| given[b] == OPEN) {
-            wanted.extend(cost(beside, thread).map(|cost| Reverse((cost, beside, thread))));
-        }
-    }
-    open.retain(|&at| given[at] == OPEN);
-    for at in open {
-        given[at] = NONE;
-    }
-    // A square that sticks out of its thread into another (two or fewer
-    // of the eight round it its own) is the other's: an edge isn't
-    // ragged for a square's sake.
-    for _ in 0..2 {
-        let changed: Vec<(usize, u8)> = (0..given.len())
-            .filter(|&at| given[at] != NONE)
-            .filter_map(|at| {
-                let (x, y) = ((at % squares.wide) as i64, (at / squares.wide) as i64);
-                let round: Vec<u8> = (-1..=1)
-                    .flat_map(|dy| (-1..=1).map(move |dx| (x + dx, y + dy)))
-                    .filter(|&(nx, ny)| (nx, ny) != (x, y) && nx >= 0 && ny >= 0 && nx < wide && ny < tall)
-                    .map(|(nx, ny)| given[(ny * wide + nx) as usize])
-                    .collect();
-                let own = round.iter().filter(|&&k| k == given[at]).count() + (8 - round.len());
-                let commonest = (round.iter().copied())
-                    .filter(|&k| k != given[at])
-                    .max_by_key(|&k| (round.iter().filter(|&&other| other == k).count(), Reverse(k)))?;
-                (own <= 2).then_some((at, commonest))
-            })
-            .collect();
-        if changed.is_empty() {
+    let mut threads: Vec<Thread> = threads.into_iter().map(|(_, thread)| thread).collect();
+    loop {
+        let nearest = (0..threads.len())
+            .flat_map(|a| (a + 1..threads.len()).map(move |b| (a, b)))
+            .map(|(a, b)| (unlike(threads[a].color, threads[b].color), a, b))
+            .min_by(|a, b| a.0.total_cmp(&b.0));
+        let Some((far, a, b)) = nearest else {
+            break;
+        };
+        if far >= ALIKE && threads.len() <= most {
             break;
         }
-        for (at, thread) in changed {
-            given[at] = thread;
+        let other = threads.remove(b);
+        let thread = &mut threads[a];
+        let (own, more) = (thread.area.area(), other.area.area());
+        if own + more > 0.0 {
+            for (part, other) in thread.color.iter_mut().zip(other.color) {
+                *part = (*part * own + other * more) / (own + more);
+            }
         }
+        thread.area = thread.area.union(&other.area);
     }
-    given
+    threads
+}
+
+fn piece(polygon: &Polygon) -> Area {
+    Area {
+        polygons: vec![polygon.clone()],
+    }
 }
 
 /// Takes away the ground: the thread most of the picture's edge is,
-/// where it's joined to the edge. (The same color shut inside a shape
-/// is part of the picture.)
-fn without_ground(squares: &Squares, given: &mut [u8], threads: usize) {
-    let edge: Vec<usize> = (0..given.len()).filter(|&at| squares.on_the_edge(at)).collect();
-    let mut counts = vec![0usize; threads];
-    for &at in &edge {
-        if let Some(count) = counts.get_mut(usize::from(given[at])) {
-            *count += 1;
-        }
-    }
-    let Some((ground, &count)) = counts.iter().enumerate().max_by_key(|(_, count)| **count) else {
+/// where it reaches the edge. (The same color shut inside a shape is
+/// part of the picture.) `edge` is how far in from the picture's sides
+/// counts as its edge.
+fn without_ground(threads: &mut Vec<Thread>, place: Transform, edge: f64) {
+    let corners = [pt(0.0, 0.0), pt(1.0, 0.0), pt(1.0, 1.0), pt(0.0, 1.0)].map(|p| place.apply(p));
+    let frame = Area::from_rings(&[corners.to_vec()], FillRule::NonZero);
+    let round = frame.difference(&frame.offset(-edge));
+    let on_edge = |area: &Area| area.intersection(&round).area();
+    let ground = (threads.iter().enumerate())
+        .map(|(k, thread)| (k, on_edge(&thread.area)))
+        .max_by(|a, b| a.1.total_cmp(&b.1));
+    let Some((ground, most)) = ground else {
         return;
     };
-    if count * 2 < edge.len() {
+    if most * 2.0 < round.area() {
         return;
     }
-    let mut seen = vec![false; given.len()];
-    for at in edge {
-        if !seen[at] && usize::from(given[at]) == ground {
-            for at in joined(squares, given, at, &mut seen) {
-                given[at] = NONE;
+    (threads[ground].area.polygons).retain(|polygon| on_edge(&piece(polygon)) <= edge * edge * 0.01);
+    if threads[ground].area.is_empty() {
+        threads.remove(ground);
+    }
+}
+
+/// How a part of the picture is sewn. In the order they're sewn in:
+/// what's filled, then the columns, then the lines over them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Sewn {
+    Fill,
+    Satin,
+    Run,
+}
+
+/// What's sewn one way in one thread: the cloth it covers and, of a
+/// running stitch, the lines it goes along (each closed or not).
+struct Part {
+    thread: usize,
+    sewn: Sewn,
+    area: Area,
+    lines: Vec<(Vec<Point>, bool)>,
+}
+
+/// The lines down the middle of each stroke of `area`, with how wide
+/// its widest is.
+fn middles(area: &Area) -> (Vec<(Vec<Point>, bool)>, f64) {
+    let found = columns(area);
+    let lines = (found.rails.iter())
+        .map(|rails| (rails.middle(), rails.closed))
+        .filter(|(line, _)| line.len() >= 2)
+        .collect();
+    (lines, found.widest)
+}
+
+fn length(lines: &[(Vec<Point>, bool)]) -> f64 {
+    lines.iter().map(|(line, _)| polyline::length(line)).sum()
+}
+
+/// Whether `area` is nowhere as wide as `wide`.
+fn narrower(area: &Area, wide: f64) -> bool {
+    area.offset(-wide / 2.0).is_empty()
+}
+
+/// Sorts one thread's areas by how they're sewn. With `lines`: what's
+/// nowhere that wide is a satin column, and under [`RUN`] a running
+/// stitch; and a narrow part that runs a long way off a wider area is a
+/// running stitch of its own. Without: what's too thin to fill is left
+/// out. `least` is the smallest area sewn at all.
+fn sorted(thread: usize, area: &Area, lines: f64, least: f64) -> Vec<Part> {
+    let run = RUN.min(lines);
+    let mut fill = Area::empty();
+    let mut satin = Area::empty();
+    let mut ran: (Area, Vec<(Vec<Point>, bool)>) = (Area::empty(), Vec::new());
+    for polygon in &area.polygons {
+        let mut whole = piece(polygon);
+        if whole.area() < least {
+            continue;
+        }
+        if lines <= 0.0 {
+            if !narrower(&whole, THIN) {
+                fill = fill.union(&whole);
+            }
+            continue;
+        }
+        if narrower(&whole, run) {
+            let (middles, _) = middles(&whole);
+            if length(&middles) >= SHORT {
+                ran.0 = ran.0.union(&whole);
+                ran.1.extend(middles);
+            }
+            continue;
+        }
+        if narrower(&whole, lines) {
+            let (middles, widest) = middles(&whole);
+            match length(&middles) >= SLENDER * widest && widest > 0.0 {
+                true => satin = satin.union(&whole),
+                false => fill = fill.union(&whole),
+            }
+            continue;
+        }
+        // What's left of it when the narrow parts are taken off: each
+        // of those that's long is a line.
+        let wide = whole.offset(-run / 2.0).offset(run / 2.0 + 0.05);
+        for narrow in &whole.difference(&wide).polygons {
+            let narrow = piece(narrow);
+            let (middles, _) = middles(&narrow);
+            if length(&middles) >= LONG {
+                // (Cut off a little wide: cut along its own edge, it
+                // leaves slivers of that edge behind.)
+                whole = whole.difference(&narrow.offset(CUT));
+                ran.0 = ran.0.union(&narrow);
+                ran.1.extend(middles);
             }
         }
+        fill = fill.union(&whole);
+    }
+    [
+        (Sewn::Fill, fill, Vec::new()),
+        (Sewn::Satin, satin, Vec::new()),
+        (Sewn::Run, ran.0, ran.1),
+    ]
+    .into_iter()
+    .filter(|(_, area, _)| !area.is_empty())
+    .map(|(sewn, area, lines)| Part {
+        thread,
+        sewn,
+        area,
+        lines,
+    })
+    .collect()
+}
+
+/// An area's outline in curves: round each of its pieces and each hole.
+fn outline(area: &Area) -> Path {
+    Path {
+        // (A fleck where three areas meet is nothing to sew, nor a
+        // hole to leave.)
+        subpaths: (area.rings())
+            .filter(|ring| polyline::signed_area(ring).abs() >= FLECK)
+            .filter_map(|ring| OUTLINE.line(ring, true))
+            .collect(),
     }
 }
 
-/// Where the line through `a` and `b` meets the line through `c` and
-/// `d`. None, of lines that run the same way.
-fn crossing(a: Point, b: Point, c: Point, d: Point) -> Option<Point> {
-    let (along, other) = (b - a, d - c);
-    let across = along.cross(other);
-    (across.abs() > 1e-9).then(|| a + along * ((c - a).cross(other) / across))
-}
-
-/// A closed line of points a square apart, drawn in curves: its corners
-/// kept, and the steps the squares made of it smoothed away.
-fn drawn(ring: &[Point], square: f64) -> Option<Subpath> {
-    // Where it turns sharply is seen from three squares off either way
-    // (nearer, every step would be a corner).
-    const REACH: usize = 3;
-    let mut round = ring.to_vec();
-    round.push(ring[0]);
-    let mut points = polyline::resample(&round, square);
-    points.pop();
-    let n = points.len();
-    let fit = Fit {
-        tolerance: (0.4 * square).max(0.08),
-        corner: None,
-    };
-    if n < 6 * REACH {
-        return fit.line(&points, true);
-    }
-    let eased = |points: &[Point], fixed: &[bool]| -> Vec<Point> {
-        (0..n)
-            .map(|i| {
-                if fixed[i] {
-                    points[i]
-                } else {
-                    (points[(i + n - 1) % n] + points[i] * 2.0 + points[(i + 1) % n]) * 0.25
-                }
-            })
-            .collect()
-    };
-    let none = vec![false; n];
-    let smooth = eased(&eased(&points, &none), &none);
-    let turn = |i: usize| {
-        let (before, after) = (
-            smooth[i] - smooth[(i + n - REACH) % n],
-            smooth[(i + REACH) % n] - smooth[i],
-        );
-        before.cross(after).atan2(before.dot(after)).to_degrees().abs()
-    };
-    let turns: Vec<f64> = (0..n).map(turn).collect();
-    let sharp: Vec<bool> = (0..n)
-        .map(|i| {
-            turns[i] >= 50.0 && (1..=REACH).all(|k| turns[i] > turns[(i + n - k) % n] && turns[i] >= turns[(i + k) % n])
-        })
-        .collect();
-    // (Where it turns and turns again, it's a ragged edge and not a
-    // corner: smoothed, like the steps.)
-    let corner: Vec<bool> = (0..n)
-        .map(|i| sharp[i] && (1..=2 * REACH).all(|k| !sharp[(i + n - k) % n] && !sharp[(i + k) % n]))
-        .collect();
-    let mut points = eased(&eased(&points, &corner), &corner);
-    let corners: Vec<usize> = (0..n).filter(|&i| corner[i]).collect();
-    // A corner is where the lines either side of it meet: the squares
-    // cut it off short.
-    for &i in &corners {
-        let at = |by: isize| (i as isize + by).rem_euclid(n as isize) as usize;
-        let (r, far) = (REACH as isize, 2 * REACH as isize);
-        let meet = crossing(smooth[at(-far)], smooth[at(-r)], smooth[at(far)], smooth[at(r)]);
-        let Some(meet) = meet.filter(|meet| meet.distance(points[i]) <= 0.75 * square) else {
-            continue;
-        };
-        points[i] = meet;
-        for k in 1..r {
-            let along = k as f64 / r as f64;
-            points[at(-k)] = meet.lerp(smooth[at(-r)], along);
-            points[at(k)] = meet.lerp(smooth[at(r)], along);
-        }
-    }
-    let Some(&first) = corners.first() else {
-        return fit.line(&points, true);
-    };
-    // From each corner to the next, a smooth line.
-    let mut whole = Subpath::new(points[first]);
-    for (k, &from) in corners.iter().enumerate() {
-        let to = corners.get(k + 1).copied().unwrap_or(first + n);
-        let stretch: Vec<Point> = (from..=to).map(|i| points[i % n]).collect();
-        whole.segments.extend(fit.line(&stretch, false)?.segments);
-    }
-    whole.closed = true;
-    Some(whole)
-}
-
-/// The shapes a picture is sewn as: an object to fill for each of its
-/// colors, the largest first. `place` is where the picture lies: what
-/// takes it as a square of one by one (its top left at nothing) to the
-/// page. None, of a picture with nothing in it, or laid nowhere.
+/// The shapes a picture is sewn as, in the order they're sewn: what's
+/// filled, the largest first, then the satin columns, then the running
+/// stitches; an object for each thread of each. `place` is where the
+/// picture lies: what takes it as a square of one by one (its top left
+/// at nothing) to the page. None, of a picture with nothing in it, or
+/// laid nowhere.
 pub fn trace(picture: &Raster, place: Transform, how: &Trace) -> Vec<Object> {
     let (across, down) = (
         place.apply_vector(pt(1.0, 0.0)).length(),
@@ -442,61 +364,100 @@ pub fn trace(picture: &Raster, place: Transform, how: &Trace) -> Vec<Object> {
     if !(across.is_finite() && down.is_finite() && across > 1e-6 && down > 1e-6) {
         return Vec::new();
     }
-    let most = |pixels: u32| MOST_SQUARES.min(pixels as usize);
-    let wide = ((across / SQUARE).round() as usize).clamp(1, most(picture.width()));
-    let tall = ((down / SQUARE).round() as usize).clamp(1, most(picture.height()));
-    // (How far across a square is, on the page.)
-    let square = ((across / wide as f64) * (down / tall as f64)).sqrt();
-    let squares = Squares::of(picture, wide, tall);
-    let threads = threads(&squares, how.threads.clamp(2, 16));
+    let Ok(pixels) = tracer::Raster::new(picture.width(), picture.height(), picture.rgba().to_vec()) else {
+        return Vec::new();
+    };
+    let pixels = match u64::from(pixels.width) * u64::from(pixels.height) > MOST_PIXELS {
+        true => tracer::Raster::fitted(&pixels, MOST_PIXELS),
+        false => pixels,
+    };
+    let (wide, tall) = (f64::from(pixels.width.max(1)), f64::from(pixels.height.max(1)));
+    // (How far across a pixel is, on the page.)
+    let pixel = ((across / wide) * (down / tall)).sqrt();
+    let most = how.threads.clamp(2, 16);
+    let Some((found, stacked)) = regions(&pixels, most, how.smallest.max(0.0) / (pixel * pixel)) else {
+        return Vec::new();
+    };
+    // Each region as the cloth it covers, on the page: of those that
+    // lie over each other, what shows of it.
+    let on_page = |p: kurbo::Point| place.apply(pt(p.x / wide, p.y / tall));
+    let mut over = Area::empty();
+    let mut seen: Vec<([u8; 3], Area)> = Vec::new();
+    for region in found.paths.iter().rev().filter(|region| region.stroke.is_none()) {
+        let mut rings: Vec<Vec<Point>> = Vec::new();
+        let curves = region.path.to_bezpath();
+        kurbo::flatten(
+            curves.elements().iter().copied(),
+            (FINE / pixel).max(0.002),
+            |piece| match piece {
+                kurbo::PathEl::MoveTo(p) => rings.push(vec![on_page(p)]),
+                kurbo::PathEl::LineTo(p) => {
+                    if let Some(ring) = rings.last_mut() {
+                        ring.push(on_page(p));
+                    }
+                }
+                _ => {}
+            },
+        );
+        let whole = Area::from_rings(&rings, FillRule::NonZero);
+        if stacked {
+            seen.push((region.color, whole.difference(&over)));
+            over = over.union(&whole);
+        } else {
+            seen.push((region.color, whole));
+        }
+    }
+    seen.reverse();
+    let mut threads = threads(seen, most);
+    if !how.ground {
+        without_ground(&mut threads, place, 1.5 * pixel);
+    }
     if threads.is_empty() {
         return Vec::new();
     }
-    let least = (how.smallest.max(0.0) / (square * square)).ceil().max(1.0) as usize;
-    let mut given = given(&squares, &threads, least, square < THIN);
-    if !how.ground {
-        without_ground(&squares, &mut given, threads.len());
-    }
-    // Each thread's squares as an area on the page.
-    let on_page = |p: Point| place.apply(pt((p.x + 0.5) / wide as f64, (p.y + 0.5) / tall as f64));
-    let mut areas: Vec<(usize, Area, usize)> = (0..threads.len())
-        .filter_map(|k| {
-            let ink: Vec<f32> = given
-                .iter()
-                .map(|&g| if usize::from(g) == k { 1.0 } else { 0.0 })
-                .collect();
-            let count = ink.iter().filter(|&&v| v > 0.5).count();
-            let rings: Vec<Vec<Point>> = (edges(&ink, wide, tall).into_iter())
-                .map(|ring| ring.into_iter().map(on_page).collect())
-                .collect();
-            let area = Area::from_rings(&rings, FillRule::EvenOdd);
-            (!area.is_empty()).then_some((k, area, count))
+    let least = how.smallest.max(FLECK);
+    let mut parts: Vec<(Part, f64)> = (threads.iter().enumerate())
+        .flat_map(|(k, thread)| sorted(k, &thread.area, how.lines.max(0.0), least))
+        .map(|part| {
+            let size = part.area.area();
+            (part, size)
         })
         .collect();
-    // The largest sewn first; each run a little way under those over it.
-    areas.sort_by(|a, b| b.2.cmp(&a.2).then(a.0.cmp(&b.0)));
+    // What's filled, the largest first; then the columns; then the
+    // lines. Each fill runs a little way under what's sewn after it.
+    parts.sort_by(|(a, a_size), (b, b_size)| {
+        (a.sewn.cmp(&b.sewn))
+            .then(b_size.total_cmp(a_size))
+            .then(a.thread.cmp(&b.thread))
+    });
     let mut over = Area::empty();
     let mut objects: Vec<Object> = Vec::new();
-    for (k, own, _) in areas.into_iter().rev() {
-        let area = if how.overlap > 0.0 && !over.is_empty() {
-            own.union(&own.offset(how.overlap).intersection(&over))
-        } else {
-            own.clone()
+    for (part, _) in parts.into_iter().rev() {
+        let thread = Color::from_lab(threads[part.thread].color);
+        let (path, stitch) = match part.sewn {
+            Sewn::Fill => {
+                let area = match how.overlap > 0.0 && !over.is_empty() {
+                    true => (part.area).union(&part.area.offset(how.overlap).intersection(&over)),
+                    false => part.area.clone(),
+                };
+                (outline(&area), Stitch::Fill(FillStitch::default()))
+            }
+            Sewn::Satin => (outline(&part.area), Stitch::Satin(SatinStitch::auto())),
+            Sewn::Run => {
+                let subpaths: Vec<Subpath> = (part.lines.iter())
+                    .filter_map(|(line, closed)| LINE.line(line, *closed))
+                    .collect();
+                (Path { subpaths }, Stitch::Run(RunStitch::default()))
+            }
         };
-        over = over.union(&own);
-        let path = Path {
-            // (A fleck where three areas meet is nothing to sew, nor a
-            // hole to leave.)
-            subpaths: (area.rings())
-                .filter(|ring| polyline::signed_area(ring).abs() >= FLECK)
-                .filter_map(|ring| drawn(ring, square))
-                .collect(),
-        };
+        over = over.union(&part.area);
         if path.subpaths.is_empty() {
             continue;
         }
-        let mut object = Object::new(path, Stitch::Fill(FillStitch::default()), Color::from_lab(threads[k]));
-        object.fill_rule = FillRule::EvenOdd;
+        let mut object = Object::new(path, stitch, thread);
+        if part.sewn != Sewn::Run {
+            object.fill_rule = FillRule::EvenOdd;
+        }
         objects.push(object);
     }
     objects.reverse();
@@ -532,11 +493,13 @@ impl Design {
 mod tests {
     use super::*;
     use crate::geom::Rect;
+    use crate::model::SatinColumn;
 
     const WHITE: [f64; 3] = [255.0, 255.0, 255.0];
     const RED: [f64; 3] = [200.0, 30.0, 40.0];
     const BLUE: [f64; 3] = [20.0, 60.0, 160.0];
     const DARK: [f64; 3] = [20.0, 20.0, 20.0];
+    const SKY: [f64; 3] = [170.0, 205.0, 235.0];
 
     /// A picture 300 by 200 drawn by `at` (which gives a color for a
     /// place, or None for nothing there), its edges softened as a
@@ -601,32 +564,51 @@ mod tests {
         Area::from_path(&object.path, object.fill_rule, 0.02)
     }
 
+    fn filled(found: &[Object]) -> Vec<&Object> {
+        (found.iter())
+            .filter(|object| matches!(object.stitch, Stitch::Fill(_)))
+            .collect()
+    }
+
+    /// How many threads they're sewn in.
+    fn spools(found: &[Object]) -> usize {
+        let mut threads: Vec<(u8, u8, u8)> = (found.iter())
+            .map(|object| (object.thread.r, object.thread.g, object.thread.b))
+            .collect();
+        threads.sort();
+        threads.dedup();
+        threads.len()
+    }
+
+    fn within(b: Rect, want: Rect, by: f64) -> bool {
+        (b.min - want.min).length() < by && (b.max - want.max).length() < by
+    }
+
     #[test]
-    fn a_picture_s_colors_are_areas_to_fill_the_largest_first() {
+    fn a_picture_s_colors_are_areas_to_fill_the_largest_first_and_a_hairline_is_a_line() {
         let found = trace(&badge(Some(WHITE)), laid(), &Trace::default());
-        // The disc, then the square over it: not the white it's on, the
-        // hairline or the speck.
+        // The disc, then the square over it, then the hairline: not the
+        // white it's on, or the speck.
         assert_eq!(
             found.len(),
-            2,
+            3,
             "{:?}",
             found.iter().map(|o| o.thread).collect::<Vec<_>>()
         );
-        let (disc, square) = (&found[0], &found[1]);
+        let (disc, square, hairline) = (&found[0], &found[1], &found[2]);
         assert!(
             near(disc.thread, RED) && near(square.thread, BLUE),
             "{:?} {:?}",
             disc.thread,
             square.thread
         );
-        assert!(found.iter().all(|o| matches!(o.stitch, Stitch::Fill(_))));
-        // Where they were drawn, to a tenth of a millimetre.
-        let within = |b: Rect, want: Rect| (b.min - want.min).length() < 0.15 && (b.max - want.max).length() < 0.15;
+        assert!(matches!(disc.stitch, Stitch::Fill(_)) && matches!(square.stitch, Stitch::Fill(_)));
+        // Where they were drawn, to a twentieth of a millimetre.
         let b = square.path.tight_bounds();
-        assert!(within(b, Rect::new(pt(0.0, -4.0), pt(16.0, 12.0))), "{b:?}");
+        assert!(within(b, Rect::new(pt(0.0, -4.0), pt(16.0, 12.0)), 0.05), "{b:?}");
         let b = disc.path.tight_bounds();
         assert!(
-            (b.min - pt(-22.0, -14.0)).length() < 0.15 && (b.max.y - 14.0).abs() < 0.15,
+            (b.min - pt(-22.0, -14.0)).length() < 0.05 && (b.max.y - 14.0).abs() < 0.05,
             "{b:?}"
         );
         // The square is its four corners and four sides, not a line of
@@ -636,7 +618,7 @@ mod tests {
             "{:?}",
             square.path
         );
-        assert!((area_of(square).area() - 256.0).abs() < 3.0);
+        assert!((area_of(square).area() - 256.0).abs() < 1.0);
         assert!(
             disc.path.subpaths[0].segments.len() <= 24,
             "{}",
@@ -647,6 +629,37 @@ mod tests {
         let under = area_of(disc).intersection(&area_of(square));
         assert!((5.0..7.5).contains(&under.area()), "{}", under.area());
         assert!(under.intersection(&area_of(square).offset(-0.45)).is_empty());
+        // The hairline, a quarter of a millimetre wide, is a running
+        // stitch along it.
+        assert!(matches!(hairline.stitch, Stitch::Run(_)), "{:?}", hairline.stitch);
+        let b = hairline.path.tight_bounds();
+        assert!(within(b, Rect::new(pt(14.0, -16.0), pt(28.0, -16.0)), 0.4), "{b:?}");
+        // With no lines asked for, it's left out.
+        let plain = Trace {
+            lines: 0.0,
+            ..Trace::default()
+        };
+        assert_eq!(trace(&badge(Some(WHITE)), laid(), &plain).len(), 2);
+    }
+
+    #[test]
+    fn a_round_outline_is_kept_within_a_tenth_of_a_millimetre() {
+        let found = trace(&badge(Some(WHITE)), laid(), &Trace::default());
+        // The disc's edge, away from the square over it: 14 mm from
+        // its middle, all the way round.
+        let (middle, edge) = (pt(-8.0, 0.0), area_of(&found[0]));
+        let rings: Vec<&Vec<Point>> = edge.rings().collect();
+        let mut worst = 0.0f64;
+        for turn in (60..300).step_by(5) {
+            let turn = f64::from(turn).to_radians();
+            let at = middle + pt(turn.cos(), turn.sin()) * 14.0;
+            let off = (rings.iter())
+                .filter_map(|ring| polyline::nearest(&polyline::closed(ring), at))
+                .map(|nearest| nearest.point.distance(at))
+                .fold(f64::INFINITY, f64::min);
+            worst = worst.max(off);
+        }
+        assert!(worst < 0.08, "{worst}");
     }
 
     #[test]
@@ -656,19 +669,50 @@ mod tests {
             ..Trace::default()
         };
         let found = trace(&badge(Some(WHITE)), laid(), &with);
-        assert_eq!(found.len(), 3);
+        assert_eq!((found.len(), filled(&found).len()), (4, 3));
         // The largest first: the ground, with the shapes run under.
         assert!(near(found[0].thread, WHITE) && near(found[1].thread, RED));
         assert!((area_of(&found[0]).bounds().width() - 60.0).abs() < 0.2);
         // On nothing, there's no ground to take away or to sew.
         for how in [Trace::default(), with] {
             let found = trace(&badge(None), laid(), &how);
-            assert_eq!(found.len(), 2);
+            assert_eq!(filled(&found).len(), 2);
             assert!(near(found[0].thread, RED) && near(found[1].thread, BLUE));
         }
         // And a picture of nothing is no shapes.
         assert!(trace(&painted(|_, _| None), laid(), &Trace::default()).is_empty());
         assert!(trace(&badge(None), Transform::scale(0.0, 0.0), &Trace::default()).is_empty());
+    }
+
+    #[test]
+    fn the_ground_is_left_whatever_its_color_and_white_inside_a_shape_is_sewn() {
+        // A blue sign with a white bar on it, on a sky-blue ground.
+        let sign = painted(|x, y| {
+            Some(if (140.0..160.0).contains(&x) && (60.0..140.0).contains(&y) {
+                WHITE
+            } else if (100.0..200.0).contains(&x) && (40.0..160.0).contains(&y) {
+                BLUE
+            } else {
+                SKY
+            })
+        });
+        let found = trace(&sign, laid(), &Trace::default());
+        assert_eq!(
+            found.len(),
+            2,
+            "{:?}",
+            found.iter().map(|o| o.thread).collect::<Vec<_>>()
+        );
+        assert!(near(found[0].thread, BLUE) && near(found[1].thread, WHITE));
+        assert!((area_of(&found[1]).area() - 64.0).abs() < 1.0);
+        // Sewn too, when asked: the sky under them.
+        let with = Trace {
+            ground: true,
+            ..Trace::default()
+        };
+        let found = trace(&sign, laid(), &with);
+        assert_eq!(found.len(), 3);
+        assert!(near(found[0].thread, SKY));
     }
 
     #[test]
@@ -695,6 +739,28 @@ mod tests {
         let found = trace(&on_white(248.0), laid(), &Trace::default());
         assert_eq!(found.len(), 1);
         assert!(near(found[0].thread, BLUE));
+    }
+
+    #[test]
+    fn colors_too_alike_are_one_thread_in_one_piece() {
+        // A disc, half of it one red and half a shade off it.
+        let disc = painted(|x, y| {
+            Some(match ((x - 150.0).hypot(y - 100.0) <= 60.0, x < 150.0) {
+                (true, true) => RED,
+                (true, false) => [212.0, 42.0, 50.0],
+                _ => WHITE,
+            })
+        });
+        let found = trace(&disc, laid(), &Trace::default());
+        assert_eq!(
+            found.len(),
+            1,
+            "{:?}",
+            found.iter().map(|o| o.thread).collect::<Vec<_>>()
+        );
+        assert_eq!(found[0].path.subpaths.len(), 1);
+        let area = area_of(&found[0]).area();
+        assert!((area - std::f64::consts::PI * 144.0).abs() < 2.0, "{area}");
     }
 
     #[test]
@@ -727,20 +793,197 @@ mod tests {
             ground: true,
             ..Trace::default()
         };
-        assert_eq!(trace(&badge(Some(WHITE)), laid(), &two).len(), 2);
+        assert_eq!(spools(&trace(&badge(Some(WHITE)), laid(), &two)), 2);
         let many = Trace {
             threads: 16,
             ground: true,
             ..Trace::default()
         };
         // (The blends along its soft edges aren't colors of its own.)
-        assert_eq!(trace(&badge(Some(WHITE)), laid(), &many).len(), 3);
+        assert_eq!(filled(&trace(&badge(Some(WHITE)), laid(), &many)).len(), 3);
         // A speck is sewn when nothing's too small to be.
         let fine = Trace {
             smallest: 0.0,
             ..Trace::default()
         };
-        assert_eq!(trace(&badge(Some(WHITE)), laid(), &fine).len(), 3);
+        assert_eq!(filled(&trace(&badge(Some(WHITE)), laid(), &fine)).len(), 3);
+    }
+
+    #[test]
+    fn a_photograph_is_sewn_in_no_more_threads_than_asked() {
+        // A glow, its tones running into each other.
+        let glow = Raster::from_fn(240, 160, |x, y| {
+            let far = (f64::from(x) - 120.0).hypot(f64::from(y) - 80.0) / 144.0;
+            let light = (1.0 - far).clamp(0.0, 1.0);
+            [
+                (40.0 + 200.0 * light) as u8,
+                (30.0 + 150.0 * light) as u8,
+                (60.0 + 90.0 * light) as u8,
+                255,
+            ]
+        });
+        for most in [3, 6] {
+            let how = Trace {
+                threads: most,
+                ground: true,
+                ..Trace::default()
+            };
+            let found = trace(&glow, laid(), &how);
+            assert!((2..=most).contains(&spools(&found)), "{} of {most}", spools(&found));
+            // Nearly all of it filled (a narrow band of a tone is a
+            // line), each tone run a little under the next.
+            let mut sewn = Area::empty();
+            let mut each = 0.0;
+            for object in filled(&found) {
+                sewn = sewn.union(&area_of(object));
+                each += area_of(object).area();
+            }
+            assert!(sewn.area() > 2400.0 * 0.97 && sewn.area() < 2401.0, "{}", sewn.area());
+            assert!(each > sewn.area() * 1.005 && each < sewn.area() * 1.2, "{each}");
+        }
+    }
+
+    /// A block, a bar 1.6 mm wide, and a line under half a millimetre
+    /// wide: dark, on white.
+    fn bars() -> Raster {
+        painted(|x, y| {
+            let along = (40.0..260.0).contains(&x);
+            Some(
+                if (100.0..200.0).contains(&x) && (120.0..180.0).contains(&y)
+                    || along && (40.0..48.0).contains(&y)
+                    || along && (80.0..82.0).contains(&y)
+                {
+                    DARK
+                } else {
+                    WHITE
+                },
+            )
+        })
+    }
+
+    #[test]
+    fn whats_narrow_is_a_satin_column_and_narrower_still_a_running_stitch() {
+        let bars = bars();
+        let found = trace(&bars, laid(), &Trace::default());
+        assert_eq!(
+            found.len(),
+            3,
+            "{:?}",
+            found.iter().map(|o| &o.stitch).collect::<Vec<_>>()
+        );
+        let (block, bar, line) = (&found[0], &found[1], &found[2]);
+        assert_eq!(spools(&found), 1);
+        assert!(matches!(block.stitch, Stitch::Fill(_)));
+        assert!((area_of(block).area() - 240.0).abs() < 1.0);
+        let Stitch::Satin(satin) = &bar.stitch else {
+            panic!("the bar is a satin column: {:?}", bar.stitch);
+        };
+        assert_eq!(satin.column, SatinColumn::Auto);
+        assert!((area_of(bar).area() - 70.4).abs() < 1.0);
+        assert!(matches!(line.stitch, Stitch::Run(_)));
+        let b = line.path.tight_bounds();
+        assert!(within(b, Rect::new(pt(-22.0, -3.8), pt(22.0, -3.8)), 0.5), "{b:?}");
+        // Lines asked for only up to a millimetre wide: the bar is
+        // filled with the block.
+        let fine = Trace {
+            lines: 1.0,
+            ..Trace::default()
+        };
+        let found = trace(&bars, laid(), &fine);
+        assert_eq!(found.len(), 2);
+        assert!((area_of(&found[0]).area() - 310.4).abs() < 2.0);
+        assert!(matches!(found[1].stitch, Stitch::Run(_)));
+        // And none: it's filled too, and the line left out.
+        let none = Trace {
+            lines: 0.0,
+            ..Trace::default()
+        };
+        let found = trace(&bars, laid(), &none);
+        assert_eq!(found.len(), 1);
+        assert!((area_of(&found[0]).area() - 310.4).abs() < 2.0);
+    }
+
+    #[test]
+    fn a_long_tail_off_an_area_is_a_line_and_a_shape_s_points_stay_its_own() {
+        // A balloon on its string, and a star.
+        let star: Vec<(f64, f64)> = (0..10)
+            .map(|k| {
+                let far = if k % 2 == 0 { 60.0 } else { 24.0 };
+                let turn = (f64::from(k) * 36.0 - 90.0).to_radians();
+                (220.0 + far * turn.cos(), 100.0 + far * turn.sin())
+            })
+            .collect();
+        let in_star = move |x: f64, y: f64| {
+            (0..10).fold(false, |inside, k| {
+                let (a, b) = (star[k], star[(k + 1) % 10]);
+                inside ^ ((a.1 > y) != (b.1 > y) && x < a.0 + (y - a.1) / (b.1 - a.1) * (b.0 - a.0))
+            })
+        };
+        let drawn = painted(move |x, y| {
+            let balloon = (x - 80.0).hypot(y - 60.0) <= 40.0;
+            let string = (79.0..81.0).contains(&x) && (95.0..190.0).contains(&y);
+            Some(if balloon || string || in_star(x, y) {
+                DARK
+            } else {
+                WHITE
+            })
+        });
+        let found = trace(&drawn, laid(), &Trace::default());
+        assert_eq!(
+            found.len(),
+            2,
+            "{:?}",
+            found.iter().map(|o| &o.stitch).collect::<Vec<_>>()
+        );
+        let (shapes, string) = (&found[0], &found[1]);
+        // The balloon and the star are filled, the star to its points
+        // (the one furthest right is 25.4 mm from the middle).
+        assert!(matches!(shapes.stitch, Stitch::Fill(_)));
+        assert_eq!(shapes.path.subpaths.len(), 2);
+        let b = shapes.path.tight_bounds();
+        assert!((b.max.x - 25.41).abs() < 0.3, "{b:?}");
+        // The string is a running stitch from the balloon down: the
+        // balloon ends 8 mm below its middle, at 0, and the string at 18.
+        assert!(matches!(string.stitch, Stitch::Run(_)));
+        let b = string.path.tight_bounds();
+        assert!(within(b, Rect::new(pt(-14.0, 0.0), pt(-14.0, 18.0)), 0.6), "{b:?}");
+        assert!(b.max.y - area_of(shapes).bounds().max.y > 5.0);
+    }
+
+    #[test]
+    fn whats_traced_is_sewn_each_part_of_it_as_its_kind() {
+        let mut d = Design::new("sewn");
+        let id = d
+            .add_reference("bars", crate::raster::testing::png(&bars()), 60.0)
+            .unwrap();
+        let ids = d.trace_reference(id, &Trace::default()).unwrap();
+        assert_eq!(ids.len(), 3);
+        let plan = crate::plan::plan(&d);
+        assert!(plan.notes.is_empty(), "{:?}", plan.notes);
+        // The block's rows, the bar's stitches from side to side, and
+        // the line's along it: each has its own.
+        let sewn = |id: ObjectId| -> usize {
+            (plan.blocks.iter())
+                .flat_map(|block| &block.runs)
+                .map(|run| {
+                    (run.spans.iter().enumerate())
+                        .filter(|(_, span)| span.object == id)
+                        .map(|(k, span)| run.spans.get(k + 1).map_or(run.points.len(), |next| next.start) - span.start)
+                        .sum::<usize>()
+                })
+                .sum()
+        };
+        let counts: Vec<usize> = ids.iter().map(|&id| sewn(id)).collect();
+        assert!(counts[0] > 300 && counts[1] > 100 && counts[2] > 10, "{counts:?}");
+        // One thread, and nothing a machine can't sew.
+        assert_eq!(plan.blocks.len(), 1);
+        let issues = crate::checks::check(&d, &plan);
+        assert!(
+            !issues
+                .iter()
+                .any(|issue| issue.severity == crate::checks::Severity::Error),
+            "{issues:?}"
+        );
     }
 
     #[test]
@@ -752,13 +995,10 @@ mod tests {
             .unwrap()
             .transform(Transform::translate(pt(10.0, 5.0)));
         let ids = d.trace_reference(id, &Trace::default()).unwrap();
-        assert_eq!((ids.len(), d.objects.len(), d.references.len()), (2, 2, 1));
+        assert_eq!((ids.len(), d.objects.len(), d.references.len()), (3, 3, 1));
         let square = d.object(ids[1]).unwrap();
         let b = square.path.tight_bounds();
-        assert!(
-            (b.min - pt(10.0, 1.0)).length() < 0.15 && (b.max - pt(26.0, 17.0)).length() < 0.15,
-            "{b:?}"
-        );
+        assert!(within(b, Rect::new(pt(10.0, 1.0), pt(26.0, 17.0)), 0.05), "{b:?}");
         // One group, named as the picture is.
         let group = square.group.and_then(|g| d.group_info(g)).unwrap();
         assert_eq!((group.name.as_str(), square.name.as_str()), ("badge", "badge"));

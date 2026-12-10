@@ -116,6 +116,37 @@ Both stay under the Apache License 2.0: Broidy's MIT License doesn't
 cover them. The rest of Broidy, the engine included, is its own code and
 isn't taken from ZigZag.
 
+### VectorCraft
+
+<https://github.com/storytold/vectorcraft>, MIT License (it's offered under that or the Apache License 2.0), Copyright (c) 2026 ArtCraft Team and the VectorCraft contributors.
+
+- Image Trace: how the regions of a picture and their outlines are found
+  where a picture is made shapes to sew (`engine/src/model/trace.rs`). Its
+  `crates/trace` and `crates/geom`, at commit `9c11c47`, are in
+  `vendor/vectorcraft-trace` and `vendor/vectorcraft-geom` with their
+  license files, changed only as `vendor/README.md` says (reading picture
+  files is taken out). What's made of those regions for sewing (the
+  threads, the ground left as cloth, the overlaps, the satin columns and
+  running stitches) is Broidy's own code.
+
+> Permission is hereby granted, free of charge, to any person obtaining a copy
+> of this software and associated documentation files (the "Software"), to deal
+> in the Software without restriction, including without limitation the rights
+> to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+> copies of the Software, and to permit persons to whom the Software is
+> furnished to do so, subject to the following conditions:
+>
+> The above copyright notice and this permission notice shall be included in all
+> copies or substantial portions of the Software.
+>
+> THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+> IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+> FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+> AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+> LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+> OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+> SOFTWARE.
+
 ## Published methods
 
 - **Chordal axis transform** (L. Prasad, 1997): how the strokes of a
@@ -135,7 +166,8 @@ isn't taken from ZigZag.
 Built with these crates, each used under the MIT License (all are offered
 under it, alongside others): `serde`, `serde_json`, `i_overlay`,
 `i_triangle` (an area as triangles, to draw it filled), `png`,
-`zune-jpeg`, `usvg`, `miniz_oxide`, `resvg` (in `mcp` and `desktop`),
+`zune-jpeg`, `usvg`, `miniz_oxide`, `kurbo` and `thiserror` (which
+VectorCraft's tracer is built with), `resvg` (in `mcp` and `desktop`),
 `roxmltree` (in `tools/linefont`), and in `desktop`, `eframe` and `egui`
 (the window and everything drawn in it), `rfd`, `muda`, `sys-locale`,
 `ureq` (which reads the catalog of shapes) and, for its tests,

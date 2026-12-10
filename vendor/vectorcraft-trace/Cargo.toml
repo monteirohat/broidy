@@ -1,0 +1,25 @@
+# From https://github.com/storytold/vectorcraft (crates/trace) at commit
+# 9c11c47f75cf870de92b7f8883fc8f89aab43793. MIT OR Apache-2.0: the license
+# files are here. What differs from upstream is in ../README.md.
+[package]
+name = "vectorcraft-trace"
+version = "0.25.1"
+edition = "2024"
+rust-version = "1.95"
+license = "MIT OR Apache-2.0"
+description = "VectorCraft Image Trace: raster to vector tracing (quantize, boundary follow, polygon, Bezier fit)"
+publish = false
+
+[lints.rust]
+unsafe_code = "deny"
+
+[dependencies]
+vectorcraft-geom = { path = "../vectorcraft-geom" }
+kurbo = { version = "0.13", features = ["serde"] }
+serde = { version = "1", features = ["derive", "rc"] }
+thiserror = "2"
+
+[dev-dependencies]
+serde_json = { version = "1", features = ["float_roundtrip"] }
+# Test fixtures only: the JPEG-block test needs the block artifacts of the encoder it was tuned on.
+image = { version = "0.25", default-features = false, features = ["jpeg"] }

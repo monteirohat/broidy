@@ -28,5 +28,9 @@ png = "0.18"
 zune-jpeg = "0.5"
 # Unpacking the files of a zip archive (the one png unpacks with).
 miniz_oxide = "0.8"
+# A picture's regions and their outlines, for making shapes of it:
+# VectorCraft's Image Trace, and the curves it hands them over in.
+vectorcraft-trace = { path = "../vendor/vectorcraft-trace" }
+kurbo = "0.13"
 # Reading SVG drawings, and laying out text in a font.
 usvg = { version = "0.50", default-features = false, features = ["text"] }
