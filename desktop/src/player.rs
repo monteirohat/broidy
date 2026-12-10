@@ -3,9 +3,10 @@
 //! [`Player`] is how far it's got, whether it's sewing on and how fast;
 //! [`show`] is its bar, under the cloth in the middle where a tool's
 //! settings are otherwise: the threads the design is sewn in, one after
-//! another, with where the needle is; back and on by a stitch or a
-//! thread, play and pause, how far it's got and how fast it sews, a way
-//! out; and what else there is to see as it's sewn.
+//! another, with where the needle is; back to the first stitch, back
+//! and on by a stitch or a thread, play and pause, how far it's got and
+//! how fast it sews, the cloth with nothing beside it, a way out; and
+//! what else there is to see as it's sewn.
 
 use crate::document::Document;
 use crate::icons::{self, Icon};
@@ -114,6 +115,13 @@ impl Player {
         }
     }
 
+    /// Back to the first stitch: sewing on from there, if it was
+    /// sewing; waiting there, if it was waiting.
+    pub fn restart(&mut self) {
+        self.at = 0;
+        self.part = 0.0;
+    }
+
     /// Goes to needle point `at` of them all, and waits there.
     pub fn go_to(&mut self, at: usize, total: usize) {
         self.at = at.min(total);
@@ -165,22 +173,33 @@ impl Player {
     }
 }
 
+/// What's asked for in the player's bar that's the window's to do: the
+/// player closed; or the tools and the panels put out of the cloth's
+/// way, or brought back.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Asked {
+    Close,
+    HidePanels,
+}
+
 /// Shows the player's bar over the foot of the work area (`view`), and
-/// does what's asked in it. True when it's asked to close.
+/// does what's asked in it; what's the window's to do, it gives.
+/// `clean`: the tools and the panels are out of the cloth's way.
 pub(crate) fn show(
     ctx: &egui::Context,
     view: Rect,
     player: &mut Player,
     shows: &mut Shows,
     document: &Document,
-) -> bool {
+    clean: bool,
+) -> Option<Asked> {
     if !view.is_positive() {
-        return false;
+        return None;
     }
     let colors = theme::palette(ctx);
     let total = document.stats.stitches;
     let threads = document.plan.threads();
-    let mut close = false;
+    let mut asked = None;
     egui::Area::new(Id::unique("player"))
         .order(egui::Order::Middle)
         .pivot(Align2::CENTER_BOTTOM)
@@ -201,7 +220,7 @@ pub(crate) fn show(
                 ui.add_space(8.0);
                 centered(ui, "player-buttons", wide, BUTTON, |ui| {
                     ui.spacing_mut().item_spacing.x = 6.0;
-                    close = controls(ui, player, &threads, total);
+                    asked = controls(ui, player, &threads, total, clean);
                 });
                 ui.add_space(8.0);
                 // What else there is to see as it's sewn, each on or off.
@@ -221,7 +240,7 @@ pub(crate) fn show(
                 });
             });
         });
-    close
+    asked
 }
 
 /// Lays `row` out side by side in the middle of a room `wide` across
@@ -241,13 +260,17 @@ fn centered(ui: &mut Ui, name: &str, wide: f32, tall: f32, row: impl FnOnce(&mut
     }
 }
 
-/// Back to the thread before, a stitch back, play or pause, a stitch
-/// on, on to the next thread; how far it's got; how fast it sews; and
-/// the way out (true when it's taken).
-fn controls(ui: &mut Ui, player: &mut Player, threads: &[(Color, usize)], total: usize) -> bool {
+/// Back to the first stitch, back to the thread before, a stitch back,
+/// play or pause, a stitch on, on to the next thread; how far it's got;
+/// how fast it sews; the panels hidden, lit while they are (`clean`);
+/// and the way out. Gives which of the last two was asked for.
+fn controls(ui: &mut Ui, player: &mut Player, threads: &[(Color, usize)], total: usize, clean: bool) -> Option<Asked> {
     let colors = theme::palette(ui.ctx());
     let said = words();
     let at = player.at;
+    if widgets::icon_button_when(ui, Icon::BackToStart, said.back_to_start, BUTTON, at > 0).clicked() {
+        player.restart();
+    }
     if widgets::icon_button_when(ui, Icon::PreviousColor, said.previous_color, BUTTON, at > 0).clicked() {
         player.previous_thread(threads, total);
     }
@@ -301,7 +324,13 @@ fn controls(ui: &mut Ui, player: &mut Player, threads: &[(Color, usize)], total:
         colors.text_secondary,
     );
     widgets::rule(ui, 22.0);
-    widgets::icon_button(ui, Icon::Close, said.close_player, BUTTON).clicked()
+    let hide = widgets::icon_button_chosen(ui, Icon::CleanView, said.hide_panels, BUTTON, clean);
+    let close = widgets::icon_button(ui, Icon::Close, said.close_player, BUTTON);
+    if close.clicked() {
+        Some(Asked::Close)
+    } else {
+        hide.clicked().then_some(Asked::HidePanels)
+    }
 }
 
 /// A small picture beside something, in the quieter color.
@@ -551,6 +580,34 @@ mod tests {
         player.go_to(30, 100);
         player.toggle(100);
         assert_eq!((player.at, player.on), (30, true));
+    }
+
+    #[test]
+    fn back_at_the_first_stitch_it_sews_on_or_waits_as_it_was() {
+        // Sewing, it sews on from the first.
+        let mut player = Player::open(100);
+        player.set_speed(40.0);
+        player.advance(0.2, 100);
+        assert_eq!((player.at, player.on), (8, true));
+        player.restart();
+        assert_eq!((player.at, player.on), (0, true));
+        player.advance(0.1, 100);
+        assert_eq!(player.at, 4);
+        // Waiting, it waits there: and so it does from the last, where
+        // it stopped.
+        player.go_to(60, 100);
+        player.restart();
+        assert_eq!((player.at, player.on), (0, false));
+        player.go_to(100, 100);
+        player.restart();
+        assert_eq!((player.at, player.on), (0, false));
+        // No part of a stitch is left over from where it was.
+        let mut player = Player::open(100);
+        player.set_speed(40.0);
+        player.advance(0.24, 100);
+        player.restart();
+        player.advance(0.024, 100);
+        assert_eq!(player.at, 0);
     }
 
     #[test]

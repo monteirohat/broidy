@@ -84,6 +84,29 @@ impl Design {
     ) -> Result<ReferenceId, RasterError> {
         let image = Image::new(name, file);
         let aspect = image.picture()?.aspect();
+        Ok(self.lay_reference(image, width, aspect))
+    }
+
+    /// Lays a picture on the page as [`Design::add_reference`] does,
+    /// as large as goes whole in the hoop at its proportions, with
+    /// `spare` mm to spare at each side.
+    pub fn add_reference_in_hoop(
+        &mut self,
+        name: impl Into<String>,
+        file: Vec<u8>,
+        spare: f64,
+    ) -> Result<ReferenceId, RasterError> {
+        let image = Image::new(name, file);
+        let aspect = image.picture()?.aspect();
+        // (Something of it, in a hoop with no room to spare.)
+        let room = |side: f64| (side - 2.0 * spare).max(1.0);
+        let width = room(self.hoop.width).min(room(self.hoop.height) / aspect);
+        Ok(self.lay_reference(image, width, aspect))
+    }
+
+    /// A picture that's been read, laid in the middle of the hoop
+    /// `width` mm wide, and `aspect` times as tall.
+    fn lay_reference(&mut self, image: Image, width: f64, aspect: f64) -> ReferenceId {
         // (Kept as it was read: its file isn't read again.)
         let image = self.keep_image(image);
         let id = ReferenceId(self.references.iter().map(|r| r.id.0).max().unwrap_or(0) + 1);
@@ -96,7 +119,7 @@ impl Design {
             hidden: false,
             locked: false,
         });
-        Ok(id)
+        id
     }
 
     pub fn reference(&self, id: ReferenceId) -> Option<&Reference> {
@@ -153,6 +176,36 @@ mod tests {
         // What isn't a picture is refused, and nothing kept of it.
         assert!(d.add_reference("notes", b"not a picture".to_vec(), 60.0).is_err());
         assert_eq!((d.references.len(), d.images.len()), (1, 1));
+    }
+
+    #[test]
+    fn a_reference_laid_in_the_hoop_is_as_large_as_goes_in_it() {
+        let mut d = Design::new("traced");
+        d.hoop.width = 100.0;
+        d.hoop.height = 130.0;
+        // Twice as wide as it's tall: the hoop's width is what it fills.
+        let wide = d.add_reference_in_hoop("sketch", sketch(), 5.0).unwrap();
+        let round = d.reference(wide).unwrap().bounds();
+        assert!((round.width() - 90.0).abs() < 1e-9 && (round.height() - 45.0).abs() < 1e-9);
+        assert!(round.center().length() < 1e-9);
+        // Taller than the hoop is for its width: its height is.
+        let tall = png(&Raster::from_fn(4, 8, |_, y| [0, y as u8 * 30, 0, 255]));
+        let tall = d.add_reference_in_hoop("stem", tall, 0.0).unwrap();
+        let round = d.reference(tall).unwrap().bounds();
+        assert!((round.width() - 65.0).abs() < 1e-9 && (round.height() - 130.0).abs() < 1e-9);
+        assert!(round.center().length() < 1e-9);
+        // Laid over the one before, as pale as any is at first.
+        assert_eq!(d.references.iter().map(|r| r.id).collect::<Vec<_>>(), [wide, tall]);
+        assert_eq!(d.reference(tall).unwrap().strength, Reference::USUAL_STRENGTH);
+        // What isn't a picture is refused, and nothing kept of it.
+        assert!(
+            d.add_reference_in_hoop("notes", b"not a picture".to_vec(), 5.0)
+                .is_err()
+        );
+        assert_eq!((d.references.len(), d.images.len()), (2, 2));
+        // With no room to spare, there's something of it still.
+        let small = d.add_reference_in_hoop("sketch", sketch(), 80.0).unwrap();
+        assert!((d.reference(small).unwrap().bounds().width() - 1.0).abs() < 1e-9);
     }
 
     #[test]

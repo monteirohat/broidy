@@ -59,6 +59,8 @@ pub enum Icon {
     Stops,
     Colors,
     Drop,
+    /// And back to its first stitch.
+    BackToStart,
     /// The tools' bar, to two columns and back to one.
     TwoColumns,
     OneColumn,
@@ -121,6 +123,10 @@ pub enum Icon {
     Hidden,
     Locked,
     Unlocked,
+    /// To add to the layers; and how strongly a picture laid on the
+    /// cloth to draw over shows.
+    Add,
+    Opacity,
     /// Something's likely to go wrong when the design is sewn; and
     /// something's worth knowing of it.
     Issue,
@@ -174,6 +180,7 @@ impl Icon {
             Icon::Stops => include_str!("../assets/icons/circle-pause.svg"),
             Icon::Colors => include_str!("../assets/icons/palette.svg"),
             Icon::Drop => include_str!("../assets/icons/droplet.svg"),
+            Icon::BackToStart => include_str!("../assets/icons/rotate-ccw.svg"),
             Icon::TwoColumns => include_str!("../assets/icons/chevrons-right.svg"),
             Icon::OneColumn => include_str!("../assets/icons/chevrons-left.svg"),
             Icon::Select => include_str!("../assets/icons/mouse-pointer-2.svg"),
@@ -219,6 +226,8 @@ impl Icon {
             Icon::Hidden => include_str!("../assets/icons/eye-off.svg"),
             Icon::Locked => include_str!("../assets/icons/lock.svg"),
             Icon::Unlocked => include_str!("../assets/icons/lock-open.svg"),
+            Icon::Add => include_str!("../assets/icons/plus.svg"),
+            Icon::Opacity => include_str!("../assets/icons/blend.svg"),
             Icon::Issue => include_str!("../assets/icons/triangle-alert.svg"),
             Icon::Note => include_str!("../assets/icons/info.svg"),
             Icon::Capybara => include_str!("../assets/capybara.svg"),
@@ -346,6 +355,7 @@ mod tests {
             Icon::Stops,
             Icon::Colors,
             Icon::Drop,
+            Icon::BackToStart,
             Icon::TwoColumns,
             Icon::OneColumn,
             Icon::Select,
@@ -388,6 +398,8 @@ mod tests {
             Icon::Hidden,
             Icon::Locked,
             Icon::Unlocked,
+            Icon::Add,
+            Icon::Opacity,
             Icon::Issue,
             Icon::Note,
             Icon::Capybara,

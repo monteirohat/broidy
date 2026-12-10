@@ -226,8 +226,8 @@ never used for the interface).
   | Look | Open `eye` (Lucide `eye`) · Grid `grid` (Lucide `grid-3x3`) · Needle points `circle.dotted` (Lucide `circle-dot-dashed`) · Jump stitches `point.topleft.down.to.point.bottomright.curvepath` (Lucide `spline`) · Realistic thread `wand.and.sparkles` (Lucide `wand-sparkles`) |
   | Selection | Nodes `point.3.connected.trianglepath.dotted` (Lucide `waypoints`) · Split `arrow.triangle.branch` (Lucide `split`) · Copy `doc.on.doc` (Lucide `copy`) · Center `scope` (Lucide `crosshair`) · Flip ⟷ / ↕ (Lucide `flip-vertical-2` / `flip-horizontal-2`: Lucide names them by the line they mirror across, so the one with a shape either side of an upright line is the flip left to right) · Turn `rotate.left` / `rotate.right` (Lucide `rotate-ccw-square` / `rotate-cw-square`) · Delete `trash` (Lucide `trash-2`; red) |
   | Layers | Issues `exclamationmark.triangle.fill` (Lucide `triangle-alert`; in the list, a note is `info.circle.fill`, Lucide `info`) · Hide `eye` / `eye.slash` (Lucide `eye` / `eye-off`) · Lock `lock.fill` / `lock.open` (Lucide `lock` / `lock-open`) · Check `checkmark.circle.fill` / `circle` (Lucide `circle-check` / `circle`) · Close `xmark` |
-  | Panels (the desktop's alone) | Hide / show the panels down the side: Lucide `panel-right-close` / `panel-right-open`, or `panel-left-close` / `panel-left-open` where they're docked at the left · Clean view `scan` · Pin `pin` · Layers `layers` and Sequence `list-ordered` (each in its panel's head, and in the bar of icons) · List in Sewing Order `arrow-down-0-1` · Panel options `menu` · the handle a row of the sequence is dragged by `grip-vertical` · after an object: a cut `scissors`, and drawn in lines of 1.7: an arc with a dot at each end (carried over), three dashes (sewn along), a square of 10 with corners of 2 (a stop) |
-  | Player | Previous/next color `backward.end.fill` / `forward.end.fill` (Lucide `skip-back` / `skip-forward`) · Previous/next stitch `minus` / `plus` (Lucide the same) · Play `play.fill` / `pause.fill` (Lucide `play` / `pause`) · Speed `tortoise.fill` / `hare.fill` (Lucide `turtle` / `rabbit`) · Jump stitches as in Look · Trims `scissors` (Lucide `scissors`) · Stops `pause.circle` (Lucide `circle-pause`) · Color changes `paintpalette` (Lucide `palette`) · Close `xmark` (Lucide `x`) · over the timeline: a cut `scissors`, a stop `pause.fill` (Lucide `pause`), another thread `drop.fill` (Lucide `droplet`) |
+  | Panels (the desktop's alone) | Hide / show the panels down the side: Lucide `panel-right-close` / `panel-right-open`, or `panel-left-close` / `panel-left-open` where they're docked at the left · Clean view `scan` · Pin `pin` · Layers `layers` and Sequence `list-ordered` (each in its panel's head, and in the bar of icons) · List in Sewing Order `arrow-down-0-1` · Add `plus` · how strongly a reference picture shows `blend` · Panel options `menu` · the handle a row of the sequence is dragged by `grip-vertical` · after an object: a cut `scissors`, and drawn in lines of 1.7: an arc with a dot at each end (carried over), three dashes (sewn along), a square of 10 with corners of 2 (a stop) |
+  | Player | Previous/next color `backward.end.fill` / `forward.end.fill` (Lucide `skip-back` / `skip-forward`) · Previous/next stitch `minus` / `plus` (Lucide the same) · Play `play.fill` / `pause.fill` (Lucide `play` / `pause`) · Speed `tortoise.fill` / `hare.fill` (Lucide `turtle` / `rabbit`) · Jump stitches as in Look · Trims `scissors` (Lucide `scissors`) · Stops `pause.circle` (Lucide `circle-pause`) · Color changes `paintpalette` (Lucide `palette`) · Close `xmark` (Lucide `x`) · on the desktop alone, Back to start (Lucide `rotate-ccw`) and Hide panels (the clean view's `scan`) · over the timeline: a cut `scissors`, a stop `pause.fill` (Lucide `pause`), another thread `drop.fill` (Lucide `droplet`) |
   | Other | Get shapes `arrow.down.circle` (Lucide `circle-arrow-down`; in the catalog, `check` for a shape the app has and `circle-check` for one downloaded) · Search `magnifyingglass` · Note `info.circle.fill` · Pressure `pencil.tip` · Fill direction `angle` |
 
 ## 6. Shape, space and depth
@@ -521,8 +521,8 @@ and designs are found through the File menu (Open, Open Recent, Gallery: see
     from the left, and its name (16 bold) 8 after it; and at its right,
     8 from the edge and 2 apart, buttons that are their icons alone
     (28 × 28): the pin; then the panel's own, if it has any (the
-    layers' order); then the menu. It has no close of its own: the
-    bar's button puts the panels away.
+    layers' order, and their Add); then the menu. It has no close of
+    its own: the bar's button puts the panels away.
   - **Put away**, the docked panels are a bar of their icons: 44 wide,
     solid, down the side they're docked at (beside the tools, at the
     left), from under the bar to the foot, with a line down the side
@@ -554,11 +554,14 @@ and designs are found through the File menu (Open, Open Recent, Gallery: see
     docked at (the right, if it never was docked at the left), there
     to see. The app remembers that side.
   - **List in Sewing Order** (`arrow-down-0-1`), the layers' own,
-    between the pin and the menu: off, as it is when the app is first opened, the layers are listed
+    after the pin: off, as it is when the app is first opened, the layers are listed
     the last sewn at the top, as they lie on the cloth. Pressed, it's on
     (in the accent on the accent wash), and they're listed in the order
     they're sewn, the first at the top; pressed again, it's off. Each
     keeps the number it's sewn at either way. The app remembers which.
+  - **Add** (`plus`), the layers' own too, between their order and the
+    menu: pressed, a menu under it with what there is to add to the
+    design, which is **Reference Image…** (below).
   - **Panel options** (`menu`), the last: a menu under it with where
     the panel can be: **Dock Left**, **Dock Right**, **Float**, in
     that order. Where it is already isn't offered: the other two
@@ -616,8 +619,8 @@ and designs are found through the File menu (Open, Open Recent, Gallery: see
     for. The panel's head has none: the sign for them all, the whole
     design's among them, is at the right end of the window's foot
     (below), and opens the list.
-  - With nothing in the design: "Nothing drawn yet." (13, secondary),
-    in the middle, 20 under the head.
+  - With nothing in the design, sewn or to draw over: "Nothing drawn
+    yet." (13, secondary), in the middle, 20 under the head.
   - A row for each layer, 48 tall, with a line under it from 14 in (not
     the last); more than fit are scrolled. From the left: its thread, a
     strip 4 × 34 with corners of 2; where it comes in the sewing (12,
@@ -650,6 +653,51 @@ and designs are found through the File menu (Open, Open Recent, Gallery: see
   - Right-clicked, a menu: Rename; Copy (another of it, sewn after it, a little
     down and to the right, and picked) and Delete (not for one that's
     locked).
+  - **Pressed and dragged**, anywhere on it but its buttons, a row is
+    taken to be sewn earlier or later, as a row of the sequence is by
+    its handle (below): once it's pulled further than 6, with no
+    waiting, the pointer is the closed hand, the row is on the soft
+    accent wash, and a line in the accent (2, with a dot at its left
+    end) shows between which rows it would go; near the list's top or
+    bottom, the list scrolls. Let go, the layer is sewn there: as far
+    down the order as it's down the list where they're listed as
+    they're sewn, as far up it where the last sewn is listed first. One
+    change to go back over. Let go where it was, nothing changes;
+    pressed and let go within the 6, it's a click, and picks.
+  - **Reference Image…**, in Add: the system's dialog asks for a
+    picture (PNG, JPEG, BMP or GIF), and it's laid on the cloth to draw
+    over: in the middle of the hoop, as large as goes in it with 5 mm
+    to spare all round, at half its strength, called by its file's
+    name. It's on the cloth under everything that's sewn (§8), is no
+    part of the sewing, and is kept in the design's file. A file that
+    isn't a picture is said to be none, with why, and nothing is laid.
+  - **A reference picture's row**, under the layers' rows whichever way
+    they're listed (the one over the others first), 48 tall as theirs
+    are: no thread and no number; a small picture of it, where a
+    layer's picture is (36 across with corners of 7 on `#F1EFEA`, the
+    picture whole within it, 3 in); its file's name (14 semibold, cut
+    short with an ellipsis) over "Reference image" (11, secondary);
+    then, under the layers' eyes, its eye, and where they have their
+    lock, the button of how strongly it shows (`blend`, 15). It isn't
+    picked, isn't dragged and isn't counted in the foot; nor is it in
+    the sequence.
+    - Its eye takes it off the cloth and puts it back, as a layer's
+      does: off, `eye-off` in the accent, its picture and its words at
+      40%.
+    - **Opacity** (the button, in the accent while its slider is open):
+      pressed, a popover under it (the tile's corners, 16 in) with
+      "Opacity 50%" (15 semibold) over a slider 150 wide between "0%"
+      and "100%" (11, secondary), from not at all to the picture as it
+      is, a step for each hundredth. The cloth shows it as the slider
+      goes; however far it's dragged, it's one change to go back over.
+      The button pressed again, Escape (which then leaves what's picked
+      picked) or a press elsewhere (which does what it does there
+      besides) puts the slider away.
+    - Right-clicked, a menu: Delete. The picture's file goes from the
+      design with it.
+    - Laid, shown or hidden, shown more strongly or less, and deleted:
+      each is a change to go back over, and one the design isn't saved
+      without. None of them has the stitches worked out again.
 - **Sequence.** In its panel, the order the design is sewn in, a color
   block at a time: what the machine sews in one thread before it stops
   for the next.
@@ -684,7 +732,8 @@ and designs are found through the File menu (Open, Open Recent, Gallery: see
     along to it; **Stop**, the machine stopped, which makes what's sewn
     after a block of its own. One chosen is a change to go back over.
   - **Dragged by its handle** (the hand open over it, closed while it's
-    dragged), a row is on the soft accent wash and a line in the accent
+    dragged), or pressed anywhere else on it but its button and pulled
+    further than 6, as a layer's row is, a row is on the soft accent wash and a line in the accent
     (2, with a dot at its left end) shows between which rows the object
     would be sewn; near the list's top or bottom, the list scrolls. Let
     go, it's sewn there, and the blocks are what that order makes them:
@@ -948,17 +997,29 @@ and designs are found through the File menu (Open, Open Recent, Gallery: see
     cut and a stop a stop before another thread as before more of the
     same: there the drop stands beside what ended the thread before, the
     two 7 either side of the place.
-  - **The buttons** (icon-only, 28): Previous color, Previous stitch,
-    Play or Pause, Next stitch, Next color; then how many stitches are
-    sewn of how many ("243 / 2,440", 13 medium); a rule; a turtle, the
-    speed's slider (110 wide) and a rabbit, with the speed after them
-    ("163/s", secondary); a rule; Close player. A button with nowhere to
-    go (back at the first stitch, on at the last) is at 35%.
+  - **The buttons** (icon-only, 28): Back to start, Previous color,
+    Previous stitch, Play or Pause, Next stitch, Next color; then how
+    many stitches are sewn of how many ("243 / 2,440", 13 medium); a
+    rule; a turtle, the speed's slider (110 wide) and a rabbit, with
+    the speed after them ("163/s", secondary); a rule; Hide panels and
+    Close player. A button with nowhere to go (back at the first
+    stitch, on at the last) is at 35%.
+    - Back to start (`rotate-ccw`) goes to the first stitch, and leaves
+      the sewing as it was: sewing on from there, or waiting there.
     - Previous color goes back to where the thread being sewn began,
       and from there to where the one before did; Next color on to
       where the next begins, and from the last to the end. Either one,
       like a stitch back or on, pauses the sewing.
     - Play at the last stitch sews from the first again.
+    - Hide panels (`scan`) is the bar's Clean view (above), from the
+      player: pressed, the tools and the panels are out of the cloth's
+      way, and the player's bar has the width they had; in the accent
+      on the accent wash while the view is clean, however it came to
+      be; pressed again, they're back. Where it was this button that
+      turned the clean view on, it's off again once the player is
+      closed (by Close player, by the bar's Player, or with its tab);
+      one turned on at the bar, or turned off and on again there while
+      the player is open, stays as the bar left it.
     - The speed is 5 to 2,000 stitches a second, each step along the
       slider as many times as fast as the last. It opens at the speed
       that sews the whole design in about a quarter of a minute, no
@@ -1185,6 +1246,13 @@ above it.
   - Every 10 mm by default; off, 1, 5, 10 or 25 mm, or eighths of an inch to
     inches.
   - Hidden when its lines would come closer than 6 apart.
+- **Reference pictures** (the desktop's, added in the layers' panel,
+  §7): each lies on the cloth where it was laid, over the cloth and its
+  grid and under everything that's sewn, the first laid under the
+  others, as strongly as its opacity has it (not at all at 0%, the
+  picture as it is at 100%); one whose eye is off isn't drawn. They show
+  in all three views and while the player sews. A picture is read once
+  and kept as it's drawn, no more than 2,048 across.
 - **Rulers:**
   - 22 wide, along the hoop's top and left, 3 outside it. On the desktop
     they're docked along the work area's top and left instead, and count
@@ -1366,11 +1434,13 @@ The tools draw, pick and change the design on the cloth as §7 says, each
 set in its bar under the cloth; what Select has picked is copied, centred,
 turned over, turned and deleted from its own, and reshaped by its nodes.
 The layers are in their panel down the side (§7): picked, checked,
-hidden, locked, named, copied and deleted there, listed the last sewn
+hidden, locked, named, copied and deleted there, dragged to be sewn
+earlier or later, listed the last sewn
 first or as they're sewn, docked at either side or floating, each with
 the sign of what's likely to go wrong
 with it when the design is sewn; the sign for it all, in the foot,
-opens the list.
+opens the list. A picture to draw over is added there too, and shown
+more strongly or less, hidden and deleted from its row.
 How what's picked is sewn is in the Stitch panel (§7): its kind, what
 there is to set of it, a sashiko chosen for it, a line used as a
 shape's motif, and the way a fill's rows run, set on the cloth.
@@ -1390,7 +1460,8 @@ Not there yet, and set out part by part after this:
   Hand's, H);
 - asking before the app is quit with designs that aren't saved: it's
   asked for a tab that's closed (§7), not yet for the window;
-- of the layers' panel: Add (a photo, a file);
+- of the layers' panel: Add (a photo, a file), and a reference picture
+  picked, moved, resized or turned on the cloth, locked, or named anew;
 - of the panels: a line between two at a side to give one more of it
   than the other, and a panel dragged to a side to dock it there;
 - of the stitch panel: Pressure sets width, a satin's, which waits for

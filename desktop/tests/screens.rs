@@ -1838,6 +1838,15 @@ fn a_makers_chart_of_threads_is_browsed_and_searched() {
     keep(&mut harness, "threads-chart-in-use");
 }
 
+/// The Add that adds the color being asked for. (The layers' panel
+/// has an Add of its own, in its head: it's not that one.)
+fn adds_color<'a>(harness: &'a Harness<'_, App>) -> egui_kittest::Node<'a> {
+    let layers = in_head(harness, "Layers", "Add").rect();
+    (harness.query_all_by_label("Add"))
+        .find(|node| node.rect() != layers)
+        .expect("Add, where the color is asked for")
+}
+
 #[test]
 fn a_color_of_ones_own_is_added_to_the_apps_and_can_be_deleted() {
     let mut harness = at_work(Tool::Line);
@@ -1866,11 +1875,11 @@ fn a_color_of_ones_own_is_added_to_the_apps_and_can_be_deleted() {
     harness.run_steps(4);
     field(&harness).type_text("c81e");
     harness.run_steps(3);
-    assert!(harness.get_by_label("Add").accesskit_node().is_disabled());
+    assert!(adds_color(&harness).accesskit_node().is_disabled());
     field(&harness).type_text("3a");
     harness.run_steps(3);
     keep(&mut harness, "new-color-typed");
-    harness.get_by_label("Add").click();
+    adds_color(&harness).click();
     harness.run_steps(3);
     // It's kept with the app's own, and the one to sew with: what's
     // picked is sewn in it.
@@ -2783,7 +2792,7 @@ fn the_player_sews_the_design_a_stitch_at_a_time() {
         "{across:?} in {window:?}"
     );
     assert!((across.left() - (44.0 + 22.0 + 33.0)).abs() < 1.0, "{across:?}");
-    let (first, last) = (harness.get_by_label("Previous color").rect(), bar);
+    let (first, last) = (harness.get_by_label("Back to start").rect(), bar);
     let middle = (first.left() + last.right()) / 2.0;
     assert!((middle - across.center().x).abs() < 1.0, "{middle} {across:?}");
     // Time goes by: more is sewn at each look, as fast as it's set to.
@@ -5528,4 +5537,754 @@ fn a_drawing_picked_with_shapes_is_used_as_their_motif() {
     }
     assert_eq!(objects(&mut harness).len(), 2);
     assert_eq!(sewn(&mut harness, id).kind(), "fill");
+}
+
+/// The order the design is sewn in, by its objects' ids.
+fn order(harness: &mut Harness<'_, App>) -> Vec<ObjectId> {
+    objects(harness).iter().map(|object| object.id).collect()
+}
+
+/// Presses at a point of the screen, drags by way of a point between to
+/// another, and holds there.
+fn drag_to(harness: &mut Harness<'_, App>, from: egui::Pos2, to: egui::Pos2) {
+    press(harness, from);
+    for share in [0.5, 1.0] {
+        harness.hover_at(from + (to - from) * share);
+        harness.run_steps(1);
+    }
+    harness.run_steps(1);
+}
+
+#[test]
+fn a_layers_row_dragged_up_or_down_the_list_has_it_sewn_earlier_or_later() {
+    let mut harness = at_work(Tool::Line);
+    // (The panels under the layers folded, for the four to be in sight.)
+    for under in [Panel::Sequence, Panel::Stitch] {
+        app(&mut harness).settings.collapses(under.name(), true);
+    }
+    for down in [-15.0, -5.0, 5.0, 15.0] {
+        stroke(&mut harness, &[(-30.0, down), (30.0, down)]);
+    }
+    harness.run_steps(2);
+    let drawn = objects(&mut harness);
+    let ids: Vec<ObjectId> = drawn.iter().map(|object| object.id).collect();
+    let rows = |harness: &Harness<'_, App>| -> Vec<egui::Rect> {
+        (drawn.iter())
+            .map(|object| harness.get_by_label(&object.name).rect())
+            .collect()
+    };
+    let ctx = harness.ctx.clone();
+
+    // The last sewn is at the top. Pressed and pulled no further than
+    // a click's unsteady hand goes, its row isn't taken: let go there,
+    // it's a click, which picks it.
+    let at = rows(&harness);
+    assert!(at[3].top() < at[2].top() && at[1].top() < at[0].top(), "{at:?}");
+    press(&mut harness, at[3].center());
+    harness.hover_at(at[3].center() + egui::vec2(0.0, 4.0));
+    harness.run_steps(1);
+    harness.drop_at(at[3].center() + egui::vec2(0.0, 4.0));
+    harness.run_steps(2);
+    assert_eq!(picked(&mut harness), [ids[3]]);
+    assert_eq!(order(&mut harness), ids);
+
+    // Pulled down the list past the two under it, it's held: nothing
+    // is changed until it's let go, and a line shows where it would go.
+    let to = egui::pos2(at[3].center().x, at[1].center().y + 10.0);
+    drag_to(&mut harness, at[3].center(), to);
+    assert_eq!(order(&mut harness), ids);
+    keep(&mut harness, "layers-dragging");
+    // Let go, it's sewn there: before the two it was sewn after, the
+    // further down the list the earlier.
+    harness.drop_at(to);
+    harness.run_steps(3);
+    assert_eq!(order(&mut harness), [ids[0], ids[3], ids[1], ids[2]]);
+    let at = rows(&harness);
+    assert!(
+        at[2].top() < at[1].top() && at[1].top() < at[3].top() && at[3].top() < at[0].top(),
+        "{at:?}"
+    );
+    // (Dragged, it isn't clicked: what was picked stays picked.)
+    assert_eq!(picked(&mut harness), [ids[3]]);
+    keep(&mut harness, "layers-moved");
+    // One change, to go back over.
+    app(&mut harness).run(Command::Undo, &ctx);
+    harness.run_steps(3);
+    assert_eq!(order(&mut harness), ids);
+
+    // Taken and let go where it was, nothing changes: the change gone
+    // back over is still there to make again.
+    let at = rows(&harness);
+    let near = at[2].center() + egui::vec2(0.0, 12.0);
+    drag_to(&mut harness, at[2].center(), near);
+    harness.drop_at(near);
+    harness.run_steps(3);
+    assert_eq!(order(&mut harness), ids);
+    assert!(can(&harness, "Redo"));
+
+    // Up the list: the first sewn, from the bottom to the top, is the
+    // last sewn.
+    let above = egui::pos2(at[0].center().x, at[3].top() + 4.0);
+    drag_to(&mut harness, at[0].center(), above);
+    harness.drop_at(above);
+    harness.run_steps(3);
+    assert_eq!(order(&mut harness), [ids[1], ids[2], ids[3], ids[0]]);
+    app(&mut harness).run(Command::Undo, &ctx);
+    harness.run_steps(3);
+    assert_eq!(order(&mut harness), ids);
+
+    // Listed in the order they're sewn, the first at the top, a row
+    // pulled down is sewn later: as far down the order as down the list.
+    harness.get_by_label("List in Sewing Order").click();
+    harness.run_steps(3);
+    let at = rows(&harness);
+    assert!(at[0].top() < at[1].top() && at[2].top() < at[3].top(), "{at:?}");
+    let to = egui::pos2(at[0].center().x, at[2].center().y + 10.0);
+    drag_to(&mut harness, at[0].center(), to);
+    keep(&mut harness, "layers-dragging-sewing-order");
+    harness.drop_at(to);
+    harness.run_steps(3);
+    assert_eq!(order(&mut harness), [ids[1], ids[2], ids[0], ids[3]]);
+    let at = rows(&harness);
+    assert!(
+        at[1].top() < at[2].top() && at[2].top() < at[0].top() && at[0].top() < at[3].top(),
+        "{at:?}"
+    );
+    // And pulled up, earlier.
+    let to = egui::pos2(at[3].center().x, at[1].top() + 4.0);
+    drag_to(&mut harness, at[3].center(), to);
+    harness.drop_at(to);
+    harness.run_steps(3);
+    assert_eq!(order(&mut harness), [ids[3], ids[1], ids[2], ids[0]]);
+
+    // A row's buttons and its menu are its own still, and a click on
+    // it picks it as it did, with Ctrl held too.
+    harness.get_by_label(&drawn[1].name).click();
+    harness.run_steps(2);
+    (harness.get_by_label(&drawn[2].name)).click_modifiers(egui::Modifiers::COMMAND);
+    harness.run_steps(2);
+    assert_eq!(picked(&mut harness), [ids[1], ids[2]]);
+    harness.get_by_label(&format!("Hide {}", drawn[0].name)).click();
+    harness.run_steps(2);
+    assert!(objects(&mut harness)[3].hidden);
+    harness.get_by_label(&drawn[0].name).click_secondary();
+    harness.run_steps(3);
+    harness.get_by_label("Rename");
+    harness.get_by_label("Delete").click();
+    harness.run_steps(3);
+    assert_eq!(order(&mut harness), [ids[3], ids[1], ids[2]]);
+}
+
+#[test]
+fn an_objects_row_dragged_in_the_sequence_is_sewn_elsewhere_as_by_its_handle() {
+    let mut harness = at_work(Tool::Line);
+    // (The panels over and under the sequence folded, for it to have
+    // the room.)
+    for other in [Panel::Layers, Panel::Stitch] {
+        app(&mut harness).settings.collapses(other.name(), true);
+    }
+    for down in [-10.0, 0.0, 10.0] {
+        stroke(&mut harness, &[(-30.0, down), (30.0, down)]);
+    }
+    harness.run_steps(2);
+    let drawn = objects(&mut harness);
+    let ids: Vec<ObjectId> = drawn.iter().map(|object| object.id).collect();
+    let ctx = harness.ctx.clone();
+    // A row, by its handle: and a place on it well before its buttons,
+    // on its name.
+    let grips = |harness: &Harness<'_, App>| -> Vec<egui::Rect> {
+        (drawn.iter())
+            .map(|object| harness.get_by_label(&format!("Move {}", object.name)).rect())
+            .collect()
+    };
+    let on_name = |grip: egui::Rect| egui::pos2(grip.left() - 150.0, grip.center().y);
+
+    // Pressed on its name and let go there, nothing happens: a row of
+    // the sequence isn't picked from.
+    let rows = grips(&harness);
+    press(&mut harness, on_name(rows[0]));
+    harness.drop_at(on_name(rows[0]));
+    harness.run_steps(2);
+    assert_eq!(order(&mut harness), ids);
+    assert!(picked(&mut harness).is_empty());
+
+    // Pulled down past the last, it's held, with the line where it
+    // would go; let go, it's sewn last.
+    let to = egui::pos2(on_name(rows[0]).x, rows[2].bottom() + 8.0);
+    drag_to(&mut harness, on_name(rows[0]), to);
+    assert_eq!(order(&mut harness), ids);
+    keep(&mut harness, "sequence-row-dragging");
+    harness.drop_at(to);
+    harness.run_steps(3);
+    assert_eq!(order(&mut harness), [ids[1], ids[2], ids[0]]);
+    let rows = grips(&harness);
+    assert!(
+        rows[1].top() < rows[2].top() && rows[2].top() < rows[0].top(),
+        "{rows:?}"
+    );
+    // One change, to go back over.
+    app(&mut harness).run(Command::Undo, &ctx);
+    harness.run_steps(3);
+    assert_eq!(order(&mut harness), ids);
+    // Taken and let go where it was, it stays where it's sewn.
+    let rows = grips(&harness);
+    let near = on_name(rows[1]) + egui::vec2(0.0, 12.0);
+    drag_to(&mut harness, on_name(rows[1]), near);
+    harness.drop_at(near);
+    harness.run_steps(3);
+    assert_eq!(order(&mut harness), ids);
+    assert!(can(&harness, "Redo"));
+
+    // Up the list, from the last to before the first: sewn first.
+    let to = egui::pos2(on_name(rows[2]).x, rows[0].top() + 4.0);
+    drag_to(&mut harness, on_name(rows[2]), to);
+    harness.drop_at(to);
+    harness.run_steps(3);
+    assert_eq!(order(&mut harness), [ids[2], ids[0], ids[1]]);
+
+    // Its handle moves it still, and the button of what the thread
+    // does after it is pressed as it was: a drag from the button
+    // doesn't take the row.
+    let rows = grips(&harness);
+    let to = egui::pos2(rows[2].center().x, rows[1].bottom() + 8.0);
+    drag_to(&mut harness, rows[2].center(), to);
+    harness.drop_at(to);
+    harness.run_steps(3);
+    assert_eq!(order(&mut harness), [ids[0], ids[1], ids[2]]);
+    let after = format!("After {}", drawn[0].name);
+    let button = harness.get_by_label(&after).rect();
+    let rows = grips(&harness);
+    drag_to(
+        &mut harness,
+        button.center(),
+        egui::pos2(button.center().x, rows[2].bottom() + 8.0),
+    );
+    harness.drop_at(egui::pos2(button.center().x, rows[2].bottom() + 8.0));
+    harness.run_steps(3);
+    assert_eq!(order(&mut harness), ids);
+    harness.get_by_label(&after).click();
+    harness.run_steps(3);
+    harness.get_by_label("Run to Next").click();
+    harness.run_steps(3);
+    assert_eq!(objects(&mut harness)[0].carry_after, Some(Carry::Run));
+}
+
+/// A picture as a BMP file's bytes: so many pixels across and down,
+/// all of one color.
+fn bmp(across: u32, down: u32, color: [u8; 3]) -> Vec<u8> {
+    let row = (across as usize * 3).div_ceil(4) * 4;
+    let mut file = b"BM".to_vec();
+    file.extend_from_slice(&((54 + row * down as usize) as u32).to_le_bytes());
+    file.extend_from_slice(&[0; 4]);
+    file.extend_from_slice(&54u32.to_le_bytes());
+    file.extend_from_slice(&40u32.to_le_bytes());
+    file.extend_from_slice(&(across as i32).to_le_bytes());
+    file.extend_from_slice(&(down as i32).to_le_bytes());
+    file.extend_from_slice(&1u16.to_le_bytes());
+    file.extend_from_slice(&24u16.to_le_bytes());
+    file.extend_from_slice(&[0; 24]);
+    let [red, green, blue] = color;
+    for _ in 0..down {
+        for _ in 0..across {
+            file.extend_from_slice(&[blue, green, red]);
+        }
+        file.resize(file.len() + row - across as usize * 3, 0);
+    }
+    file
+}
+
+/// The color on the screen at a place on the cloth, mm from the hoop's
+/// middle.
+fn color_at(harness: &mut Harness<'_, App>, x: f64, y: f64) -> [u8; 4] {
+    let at = app(harness).on_screen(pt(x, y)) * 2.0;
+    let picture = harness.render().expect("the screen is drawn");
+    picture.get_pixel(at.x as u32, at.y as u32).0
+}
+
+/// How much red there is in a color, against its blue.
+fn redness(color: [u8; 4]) -> i32 {
+    i32::from(color[0]) - i32::from(color[2])
+}
+
+#[test]
+fn a_reference_image_is_added_from_the_layers_and_lies_under_whats_sewn() {
+    let folder = std::env::temp_dir().join(format!("broidy-screens-reference-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&folder);
+    std::fs::create_dir_all(&folder).unwrap();
+    // A picture twice as wide as it's tall, all red.
+    let sketch = folder.join("sketch.bmp");
+    std::fs::write(&sketch, bmp(60, 30, [220, 30, 30])).unwrap();
+    let notes = folder.join("notes.png");
+    std::fs::write(&notes, "not a picture").unwrap();
+
+    let mut harness = at_work(Tool::Select);
+    // (The panels under the layers folded, for its rows to be in sight.)
+    for under in [Panel::Sequence, Panel::Stitch] {
+        app(&mut harness).settings.collapses(under.name(), true);
+    }
+    // Something sewn in the middle of the hoop, in the thread a new
+    // design starts with, which is no red.
+    let circle = shape(&mut harness, "circle");
+    click_at(&mut harness, -45.0, -45.0);
+    assert!(picked(&mut harness).is_empty());
+    let name = objects(&mut harness)[0].name.clone();
+    let ctx = harness.ctx.clone();
+
+    // In the head of the layers, between their order and the menu:
+    // Add, as wide and as tall as they are.
+    let (listed, add, menu) = (
+        harness.get_by_label("List in Sewing Order").rect(),
+        in_head(&harness, "Layers", "Add").rect(),
+        in_head(&harness, "Layers", "Panel options").rect(),
+    );
+    assert!(
+        listed.right() <= add.left() && add.left() - listed.right() < 4.0 && add.right() <= menu.left(),
+        "{listed:?} {add:?} {menu:?}"
+    );
+    assert!(add.size() == menu.size() && (add.center().y - menu.center().y).abs() < 0.5);
+    // Pressed, a menu under it with what there is to add.
+    assert!(harness.query_by_label("Reference Image…").is_none());
+    in_head(&harness, "Layers", "Add").click();
+    harness.run_steps(3);
+    let offered = harness.get_by_label("Reference Image…").rect();
+    assert!(offered.top() >= add.bottom(), "{offered:?} {add:?}");
+    keep(&mut harness, "layers-add");
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(3);
+    assert!(harness.query_by_label("Reference Image…").is_none());
+
+    // The cloth beside what's sewn, and what's sewn, before there's a
+    // picture: neither is red.
+    let (cloth, thread) = (color_at(&mut harness, 36.0, 0.0), color_at(&mut harness, 0.0, 0.0));
+    assert!(redness(cloth) < 20 && redness(thread) < 20, "{cloth:?} {thread:?}");
+
+    // A file chosen: its picture is laid on the cloth, in the middle of
+    // the hoop and as large as goes in it with 5 to spare, half as
+    // strongly as it is. The design has a change that isn't saved.
+    app(&mut harness).add_reference_image(&sketch);
+    harness.run_steps(3);
+    let laid = app(&mut harness).document().design.references.clone();
+    assert_eq!(laid.len(), 1);
+    let round = laid[0].bounds();
+    assert!(
+        (round.width() - 90.0).abs() < 1e-6 && (round.height() - 45.0).abs() < 1e-6 && round.center().length() < 1e-6,
+        "{round:?}"
+    );
+    assert_eq!((laid[0].strength, laid[0].hidden), (0.5, false));
+    assert!(app(&mut harness).document().unsaved());
+    // The cloth shows it, beside what's sewn and not past its edge;
+    // what's sewn is over it, as it was.
+    let tinted = color_at(&mut harness, 36.0, 0.0);
+    assert!(redness(tinted) > 60, "{tinted:?}");
+    assert_eq!(color_at(&mut harness, 36.0, 30.0), color_at(&mut harness, -36.0, 30.0));
+    assert!(redness(color_at(&mut harness, 36.0, 30.0)) < 20);
+    assert_eq!(color_at(&mut harness, 0.0, 0.0), thread);
+    // It isn't sewn, nor an object: the layers are as many as they
+    // were, and the sequence has no row for it.
+    assert_eq!(objects(&mut harness).len(), 1);
+    harness.get_by_label("1 layer");
+    assert!(harness.query_by_label("Move sketch").is_none());
+    // It has a row of its own under the layers that are sewn, called
+    // by its file's name, with its eye under theirs and, after it, the
+    // button of how strongly it shows.
+    let (layer, row) = (
+        harness.get_by_label(&name).rect(),
+        harness.get_by_label("sketch").rect(),
+    );
+    assert!(
+        row.top() >= layer.bottom() - 0.5 && row.left() == layer.left(),
+        "{layer:?} {row:?}"
+    );
+    let (eyes, eye, opacity) = (
+        harness.get_by_label(&format!("Hide {name}")).rect(),
+        harness.get_by_label("Hide sketch").rect(),
+        harness.get_by_label("Opacity sketch").rect(),
+    );
+    assert!(
+        (eye.center().x - eyes.center().x).abs() < 0.5 && (eye.center().y - row.center().y).abs() < 0.5,
+        "{eye:?} {eyes:?}"
+    );
+    assert!(
+        eye.right() <= opacity.left() + 0.5 && (opacity.center().y - row.center().y).abs() < 0.5,
+        "{eye:?} {opacity:?}"
+    );
+    keep(&mut harness, "reference-image");
+    // Listed in the order they're sewn, it's under them still.
+    harness.get_by_label("List in Sewing Order").click();
+    harness.run_steps(3);
+    assert!(harness.get_by_label("sketch").rect().top() >= harness.get_by_label(&name).rect().bottom() - 0.5);
+    harness.get_by_label("List in Sewing Order").click();
+    harness.run_steps(3);
+    // A click on its row picks nothing, and a pull on it moves nothing.
+    harness.get_by_label("sketch").click();
+    harness.run_steps(2);
+    assert!(picked(&mut harness).is_empty());
+    drag_to(&mut harness, row.center(), layer.center() - egui::vec2(0.0, 30.0));
+    harness.drop_at(layer.center() - egui::vec2(0.0, 30.0));
+    harness.run_steps(3);
+    assert_eq!(app(&mut harness).document().design.references, laid);
+    assert_eq!(order(&mut harness), [circle]);
+
+    // It shows under the design as shapes and as the lines of its
+    // stitches too, and while the player sews it.
+    for view in ["Shapes view", "Stitch Lines view", "Player"] {
+        view_button(&harness, view).click();
+        harness.run_steps(2);
+        assert_eq!(color_at(&mut harness, 36.0, 0.0), tinted, "{view}");
+    }
+    keep(&mut harness, "reference-image-player");
+    harness.get_by_label("Close player").click();
+    harness.run_steps(2);
+    view_button(&harness, "Thread view").click();
+    harness.run_steps(2);
+
+    // The button of how strongly it shows opens a slider under it,
+    // from not at all to as it is, set where it's shown at.
+    assert!(harness.query_all_by_role(egui::accesskit::Role::Slider).count() == 0);
+    harness.get_by_label("Opacity sketch").click();
+    harness.run_steps(3);
+    assert_eq!(set_to(&harness, "Opacity"), "50%");
+    let rail = slider(&harness, "Opacity").rect();
+    assert!(rail.top() >= opacity.bottom(), "{rail:?} {opacity:?}");
+    keep(&mut harness, "reference-image-opacity");
+    // Dragged, the picture on the cloth is shown as strongly as the
+    // slider has it, as it goes.
+    let along = |share: f32| egui::pos2(rail.left() + rail.width() * share, rail.center().y);
+    press(&mut harness, along(0.7));
+    let strength = |harness: &mut Harness<'_, App>| app(harness).document().design.references[0].strength;
+    let held = strength(&mut harness);
+    assert!((0.6..0.8).contains(&held), "{held}");
+    let stronger = color_at(&mut harness, 36.0, 0.0);
+    assert!(redness(stronger) > redness(tinted) + 20, "{stronger:?} {tinted:?}");
+    harness.hover_at(along(0.9));
+    harness.run_steps(1);
+    harness.hover_at(along(1.2));
+    harness.run_steps(2);
+    assert_eq!(strength(&mut harness), 1.0);
+    // As it is, it's the picture's own color.
+    let whole = color_at(&mut harness, 36.0, 0.0);
+    assert!(
+        whole[0].abs_diff(220) <= 2 && whole[1].abs_diff(30) <= 2 && whole[2].abs_diff(30) <= 2,
+        "{whole:?}"
+    );
+    assert_eq!(set_to(&harness, "Opacity"), "100%");
+    keep(&mut harness, "reference-image-whole");
+    harness.drop_at(along(1.2));
+    harness.run_steps(3);
+    // However far it was dragged, it was one change.
+    app(&mut harness).run(Command::Undo, &ctx);
+    harness.run_steps(3);
+    assert_eq!(strength(&mut harness), 0.5);
+    assert_eq!(color_at(&mut harness, 36.0, 0.0), tinted);
+    assert_eq!(app(&mut harness).document().design.references.len(), 1);
+    // Not at all, at the slider's left end: the cloth is as it was
+    // without it.
+    let rail = slider(&harness, "Opacity").rect();
+    press(&mut harness, egui::pos2(rail.left() + 1.0, rail.center().y));
+    harness.drop_at(egui::pos2(rail.left() + 1.0, rail.center().y));
+    harness.run_steps(3);
+    assert_eq!(strength(&mut harness), 0.0);
+    assert_eq!(color_at(&mut harness, 36.0, 0.0), cloth);
+    app(&mut harness).run(Command::Undo, &ctx);
+    harness.run_steps(3);
+    assert_eq!(strength(&mut harness), 0.5);
+    // A press elsewhere puts the slider away, and does what it does
+    // there besides: on a layer's row, it picks the layer.
+    harness.get_by_label(&name).click();
+    harness.run_steps(3);
+    assert_eq!(picked(&mut harness), [circle]);
+    assert!(harness.query_all_by_role(egui::accesskit::Role::Slider).count() == 0);
+    // Escape puts it away too, and what's picked stays picked.
+    harness.get_by_label("Opacity sketch").click();
+    harness.run_steps(3);
+    slider(&harness, "Opacity");
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(3);
+    assert!(harness.query_all_by_role(egui::accesskit::Role::Slider).count() == 0);
+    assert_eq!(picked(&mut harness), [circle]);
+    // And so does its button pressed again.
+    harness.get_by_label("Opacity sketch").click();
+    harness.run_steps(3);
+    slider(&harness, "Opacity");
+    harness.get_by_label("Opacity sketch").click();
+    harness.run_steps(3);
+    assert!(harness.query_all_by_role(egui::accesskit::Role::Slider).count() == 0);
+
+    // Its eye takes it off the cloth and puts it back: a change each.
+    harness.get_by_label("Hide sketch").click();
+    harness.run_steps(3);
+    assert!(app(&mut harness).document().design.references[0].hidden);
+    assert_eq!(color_at(&mut harness, 36.0, 0.0), cloth);
+    keep(&mut harness, "reference-image-hidden");
+    harness.get_by_label("Show sketch").click();
+    harness.run_steps(3);
+    assert_eq!(color_at(&mut harness, 36.0, 0.0), tinted);
+    app(&mut harness).run(Command::Undo, &ctx);
+    harness.run_steps(3);
+    assert!(app(&mut harness).document().design.references[0].hidden);
+    app(&mut harness).run(Command::Redo, &ctx);
+    harness.run_steps(3);
+
+    // Saved, it's in the design's file: opened again, it's there as
+    // strongly as it was shown.
+    let rail_of = |harness: &Harness<'_, App>| slider(harness, "Opacity").rect();
+    harness.get_by_label("Opacity sketch").click();
+    harness.run_steps(3);
+    let rail = rail_of(&harness);
+    press(
+        &mut harness,
+        egui::pos2(rail.left() + rail.width() * 0.3, rail.center().y),
+    );
+    harness.drop_at(egui::pos2(rail.left() + rail.width() * 0.3, rail.center().y));
+    harness.run_steps(3);
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(3);
+    let kept = strength(&mut harness);
+    assert!((0.2..0.4).contains(&kept), "{kept}");
+    let saved = folder.join("traced.svg");
+    assert!(app(&mut harness).save(&saved));
+    harness.run_steps(2);
+    assert!(!app(&mut harness).document().unsaved());
+    let (opened, said) = broidy_desktop::document::Document::open(&saved).unwrap();
+    assert!(said.is_empty(), "{said:?}");
+    assert_eq!(opened.design.references, app(&mut harness).document().design.references);
+    assert_eq!(opened.reference_name(opened.design.references[0].id), "sketch");
+    // No machine file has it: what's written for a machine is what's
+    // sewn, the same with it as without.
+    let with = formats::write(&plan::plan(&opened.design), Format::Dst, opened.design.settings.lock);
+    let mut without = opened.design.clone();
+    without.references.clear();
+    without.drop_unused_images();
+    assert_eq!(
+        with,
+        formats::write(&plan::plan(&without), Format::Dst, without.settings.lock)
+    );
+
+    // Its menu deletes it: one change, and it's back gone back over.
+    harness.get_by_label("sketch").click_secondary();
+    harness.run_steps(3);
+    // (Nothing else is in it: it isn't named anew.)
+    assert!(harness.query_by_label("Rename").is_none());
+    // (Its menu's Delete: the one by the row, not the bar's under the
+    // cloth.)
+    let by = |harness: &Harness<'_, App>, row: egui::Rect| {
+        (harness.query_all_by_label("Delete"))
+            .map(|node| node.rect().center())
+            .min_by(|a, b| a.distance(row.center()).total_cmp(&b.distance(row.center())))
+            .expect("Delete, in the menu")
+    };
+    let deletes = by(&harness, harness.get_by_label("sketch").rect());
+    assert!(deletes.distance(row.center()) < 80.0, "{deletes:?} {row:?}");
+    harness.hover_at(deletes);
+    harness.run_steps(1);
+    harness.drag_at(deletes);
+    harness.drop_at(deletes);
+    harness.run_steps(3);
+    assert!(app(&mut harness).document().design.references.is_empty());
+    assert!(app(&mut harness).document().design.images.is_empty());
+    assert!(harness.query_by_label("sketch").is_none());
+    assert_eq!(color_at(&mut harness, 36.0, 0.0), cloth);
+    assert_eq!(objects(&mut harness).len(), 1);
+    app(&mut harness).run(Command::Undo, &ctx);
+    harness.run_steps(3);
+    assert_eq!(app(&mut harness).document().design.references.len(), 1);
+    harness.get_by_label("sketch");
+
+    // A file that's no picture is said to be none, and nothing's laid.
+    app(&mut harness).add_reference_image(&notes);
+    harness.run_steps(3);
+    let (title, lines) = app(&mut harness).notice().expect("it's said");
+    assert!(title.contains("notes.png"), "{title}");
+    assert!(lines[0].contains("PNG"), "{lines:?}");
+    assert_eq!(app(&mut harness).document().design.references.len(), 1);
+    harness.key_press(egui::Key::Enter);
+    harness.run_steps(3);
+
+    // With nothing sewn, the picture alone has a row; with neither,
+    // the panel says there's nothing.
+    harness.get_by_label(&name).click_secondary();
+    harness.run_steps(3);
+    let at = by(&harness, layer);
+    harness.hover_at(at);
+    harness.run_steps(1);
+    harness.drag_at(at);
+    harness.drop_at(at);
+    harness.run_steps(3);
+    assert!(objects(&mut harness).is_empty());
+    harness.get_by_label("sketch");
+    harness.get_by_label("0 layers");
+    keep(&mut harness, "reference-image-alone");
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
+#[test]
+fn the_player_goes_back_to_its_first_stitch_and_hides_the_panels() {
+    // (Enough to sew that it's still sewing a good while on.)
+    let mut harness = at_work(Tool::Run);
+    for down in [-30.0, -18.0, -6.0, 6.0, 18.0, 30.0] {
+        stroke(&mut harness, &wave(down));
+    }
+    harness.run_steps(2);
+    let total = app(&mut harness).document().stats.stitches;
+    view_button(&harness, "Player").click();
+    harness.run_steps(2);
+
+    // Its buttons, in a row in the middle of its bar: Back to start
+    // the first of them, before Previous color; Hide panels before
+    // Close player, the last. All of them within the bar.
+    let across = timeline(&harness).rect();
+    let (back, previous, hide, close) = (
+        harness.get_by_label("Back to start").rect(),
+        harness.get_by_label("Previous color").rect(),
+        harness.get_by_label("Hide panels").rect(),
+        harness.get_by_label("Close player").rect(),
+    );
+    assert!(
+        back.right() <= previous.left() && previous.left() - back.right() < 8.0 && back.size() == previous.size(),
+        "{back:?} {previous:?}"
+    );
+    assert!(
+        hide.right() <= close.left() && close.left() - hide.right() < 8.0 && hide.size() == close.size(),
+        "{hide:?} {close:?}"
+    );
+    assert!(
+        back.left() >= across.left() && close.right() <= across.right(),
+        "{back:?} {close:?} in {across:?}"
+    );
+    let middle = (back.left() + close.right()) / 2.0;
+    assert!((middle - across.center().x).abs() < 1.0, "{middle} {across:?}");
+    // The shows under them are within it too.
+    for name in ["Jump stitches", "Color changes"] {
+        let show = look_row(&harness, name).rect();
+        assert!(
+            show.left() >= across.left() && show.right() <= across.right(),
+            "{show:?}"
+        );
+    }
+
+    // Back to start, while it's sewing: it sews on, from the first.
+    harness.run_steps(4);
+    let far = played(&mut harness);
+    assert!(
+        far > 0 && far < total / 2 && app(&mut harness).player().unwrap().on,
+        "{far} of {total}"
+    );
+    harness.get_by_label("Back to start").click();
+    harness.run_steps(1);
+    let again = *app(&mut harness).player().unwrap();
+    assert!(again.on && again.at < far, "{again:?} from {far}");
+    harness.run_steps(2);
+    assert!(played(&mut harness) > again.at);
+    // Paused part way, it goes back to the first and waits there:
+    // where it has nowhere to go back to.
+    harness.get_by_label("Pause").click();
+    harness.run_steps(2);
+    assert!(played(&mut harness) > 0);
+    harness.get_by_label("Back to start").click();
+    harness.run_steps(3);
+    let waiting = *app(&mut harness).player().unwrap();
+    assert_eq!((waiting.at, waiting.on), (0, false));
+    assert!(!can(&harness, "Back to start") && !can(&harness, "Previous color"));
+    keep(&mut harness, "player-back-at-start");
+    // From the last stitch too.
+    for _ in 0..2 {
+        harness.get_by_label("Next color").click();
+        harness.run_steps(2);
+    }
+    assert_eq!(played(&mut harness), total);
+    harness.get_by_label("Back to start").click();
+    harness.run_steps(2);
+    assert_eq!(played(&mut harness), 0);
+
+    // Hide panels: the tools and the panels are gone, the cloth and
+    // the player have their room, and the button is lit. It's the
+    // clean view, on.
+    let (select, layers) = (
+        harness.get_by_label("Select").rect(),
+        harness.get_by_label("Layers").rect(),
+    );
+    assert!(!app(&mut harness).clean);
+    harness.get_by_label("Hide panels").click();
+    harness.run_steps(3);
+    assert!(app(&mut harness).clean);
+    assert!(harness.query_by_label("Select").is_none() && harness.query_by_label("Layers").is_none());
+    let wider = timeline(&harness).rect();
+    let window = harness.ctx.content_rect();
+    assert!(
+        wider.left() < across.left() && wider.right() > window.right() - 60.0,
+        "{wider:?} {across:?}"
+    );
+    keep(&mut harness, "player-panels-hidden");
+    // Pressed again, they're back as they were.
+    harness.get_by_label("Hide panels").click();
+    harness.run_steps(3);
+    assert!(!app(&mut harness).clean);
+    assert_eq!(harness.get_by_label("Select").rect(), select);
+    assert_eq!(harness.get_by_label("Layers").rect(), layers);
+    assert_eq!(timeline(&harness).rect(), across);
+
+    // Hidden by the player's button, they're back when the player is
+    // closed: by its own Close, or by the bar's button.
+    harness.get_by_label("Hide panels").click();
+    harness.run_steps(3);
+    harness.get_by_label("Close player").click();
+    harness.run_steps(3);
+    assert!(app(&mut harness).player().is_none() && !app(&mut harness).clean);
+    assert_eq!(harness.get_by_label("Layers").rect(), layers);
+    view_button(&harness, "Player").click();
+    harness.run_steps(2);
+    harness.get_by_label("Hide panels").click();
+    harness.run_steps(3);
+    assert!(app(&mut harness).clean);
+    view_button(&harness, "Player").click();
+    harness.run_steps(3);
+    assert!(app(&mut harness).player().is_none() && !app(&mut harness).clean);
+
+    // The clean view on before the player is opened is left on when
+    // it's closed; and the player's button, lit, turns it off.
+    harness.get_by_label("Clean view").click();
+    harness.run_steps(3);
+    view_button(&harness, "Player").click();
+    harness.run_steps(3);
+    assert!(app(&mut harness).clean && app(&mut harness).player().is_some());
+    harness.get_by_label("Close player").click();
+    harness.run_steps(3);
+    assert!(app(&mut harness).clean && harness.query_by_label("Layers").is_none());
+    view_button(&harness, "Player").click();
+    harness.run_steps(3);
+    harness.get_by_label("Hide panels").click();
+    harness.run_steps(3);
+    assert!(!app(&mut harness).clean);
+    assert_eq!(harness.get_by_label("Layers").rect(), layers);
+    // Turned on by the player's button and then off and on by the
+    // bar's own, it's the bar's: left on when the player is closed.
+    harness.get_by_label("Hide panels").click();
+    harness.run_steps(3);
+    for _ in 0..2 {
+        harness.get_by_label("Clean view").click();
+        harness.run_steps(3);
+    }
+    assert!(app(&mut harness).clean);
+    harness.get_by_label("Close player").click();
+    harness.run_steps(3);
+    assert!(app(&mut harness).clean);
+    harness.get_by_label("Clean view").click();
+    harness.run_steps(3);
+
+    // A tab closed with its player open and the panels hidden by it
+    // has them back too.
+    view_button(&harness, "Player").click();
+    harness.run_steps(2);
+    harness.get_by_label("Hide panels").click();
+    harness.run_steps(3);
+    assert!(app(&mut harness).clean);
+    let showing = app(&mut harness).current_tab();
+    app(&mut harness).close_tab(showing);
+    harness.run_steps(2);
+    if app(&mut harness).asking_to_save().is_some() {
+        harness.get_by_label("Don't save").click();
+        harness.run_steps(3);
+    }
+    assert!(!app(&mut harness).clean);
+    harness.get_by_label("Layers");
 }

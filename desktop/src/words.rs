@@ -165,6 +165,8 @@ pub struct Words {
     pub next_stitch: &'static str,
     pub next_color: &'static str,
     pub close_player: &'static str,
+    pub back_to_start: &'static str,
+    pub hide_panels: &'static str,
     pub timeline: &'static str,
     pub speed: &'static str,
     stitches_a_second: &'static str,
@@ -230,6 +232,14 @@ pub struct Words {
     pub show_layer: &'static str,
     pub lock_layer: &'static str,
     pub unlock_layer: &'static str,
+    // A picture laid on the cloth to draw over: what the layers' Add
+    // offers; the files it's chosen among; what its row says it is;
+    // and what goes before its name at the button it's shown more
+    // strongly or less by.
+    pub reference_image: &'static str,
+    pub pictures: &'static str,
+    pub a_reference_image: &'static str,
+    pub opacity: &'static str,
     // The sequence the design is sewn in: what its panel is called;
     // what the thread does once an object is sewn, to choose (a stop
     // is the player's `stop`); what the button that chooses is, and
@@ -470,6 +480,8 @@ const ENGLISH: Words = Words {
     next_stitch: "Next stitch",
     next_color: "Next color",
     close_player: "Close player",
+    back_to_start: "Back to start",
+    hide_panels: "Hide panels",
     timeline: "Timeline",
     speed: "Speed",
     stitches_a_second: "{} stitches a second",
@@ -545,6 +557,10 @@ const ENGLISH: Words = Words {
     show_layer: "Show",
     lock_layer: "Lock",
     unlock_layer: "Unlock",
+    reference_image: "Reference Image…",
+    pictures: "Pictures",
+    a_reference_image: "Reference image",
+    opacity: "Opacity",
     sequence: "Sequence",
     trim_after: "Trim After",
     jump_to_next: "Jump to Next",
@@ -835,6 +851,8 @@ const PORTUGUESE: Words = Words {
     next_stitch: "Próximo ponto",
     next_color: "Próxima cor",
     close_player: "Fechar o player",
+    back_to_start: "Voltar ao início",
+    hide_panels: "Ocultar painéis",
     timeline: "Linha do tempo",
     speed: "Velocidade",
     stitches_a_second: "{} pontos por segundo",
@@ -910,6 +928,10 @@ const PORTUGUESE: Words = Words {
     show_layer: "Mostrar",
     lock_layer: "Bloquear",
     unlock_layer: "Desbloquear",
+    reference_image: "Imagem de referência…",
+    pictures: "Imagens",
+    a_reference_image: "Imagem de referência",
+    opacity: "Opacidade",
     sequence: "Sequência",
     trim_after: "Cortar depois",
     jump_to_next: "Saltar para o próximo",

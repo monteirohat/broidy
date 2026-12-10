@@ -35,7 +35,7 @@ use crate::theme::{self, BOLD};
 use crate::widgets;
 use crate::words::words;
 use broidy_engine::model::ObjectId;
-use eframe::egui::{self, Align, Layout, Pos2, Rect, Response, Sense, Stroke, Ui, Vec2, pos2, vec2};
+use eframe::egui::{self, Align, Layout, PointerButton, Pos2, Rect, Response, Sense, Stroke, Ui, Vec2, pos2, vec2};
 
 /// How wide a panel is.
 pub const WIDE: f32 = 300.0;
@@ -56,6 +56,14 @@ const EDGE: f32 = 5.0;
 /// and how far from it a panel is that's out beside its icon.
 pub const STRIP: f32 = 44.0;
 const BESIDE: f32 = 6.0;
+/// How far something pressed is dragged before it's taken somewhere
+/// else: a panel's head, to float; a row of a list, to another place
+/// in it.
+const TAKEN_PAST: f32 = 6.0;
+/// How near a list's ends a row is dragged before the list scrolls,
+/// and how far it does at each drawing.
+const SCROLL_WITHIN: f32 = 24.0;
+const SCROLL_BY: f32 = 8.0;
 
 /// How a panel is shown: docked down a side of the work area, floating
 /// over the window, or out beside its icon in the bar the docked
@@ -580,7 +588,7 @@ impl Panels {
             // not held where it is.)
             let pointer = grip.interact_pointer_pos().filter(|_| grip.dragged());
             if let (Some(taken), Some(pointer)) = (taken, pointer)
-                && taken.distance(pointer) > 6.0
+                && taken.distance(pointer) > TAKEN_PAST
             {
                 self.held = Some((panel, taken - head.min));
                 settings.docks_panel(name, Dock::Float);
@@ -652,7 +660,7 @@ impl Panels {
         }
         if collapsed {
             if panel == Panel::Layers {
-                self.layers.put_by();
+                self.layers.put_by(document);
             }
             return;
         }
@@ -699,4 +707,66 @@ pub fn list(ui: &mut Ui, room: Rect) -> Ui {
     list.set_clip_rect(room.intersect(ui.clip_rect()));
     list.spacing_mut().item_spacing = Vec2::ZERO;
     list
+}
+
+/// Where a row that's moved by dragging it is in its list: its top,
+/// with what stands over it and goes where it goes, and the row itself.
+pub struct Placed {
+    pub id: ObjectId,
+    pub top: f32,
+    pub row: Rect,
+}
+
+/// Whether a row that was pressed on has been dragged far enough to be
+/// taken, to be put elsewhere in its list: no waiting, but further
+/// than a click's unsteady hand goes.
+pub fn pulled(ui: &Ui, row: &Response) -> bool {
+    let from = ui.input(|input| input.pointer.press_origin());
+    let pointer = (row.interact_pointer_pos()).filter(|_| row.dragged_by(PointerButton::Primary));
+    from.zip(pointer)
+        .is_some_and(|(from, pointer)| from.distance(pointer) > TAKEN_PAST)
+}
+
+/// A row of a list that's `held`, to be put where it's let go: a line
+/// shows where that would be, between the rows the pointer is between;
+/// near the list's ends, the list scrolls; and the pointer is a closed
+/// hand. Let go at another place than its own, gives the row and that
+/// place, counted from none down the list.
+pub fn held_row(ui: &mut Ui, held: &mut Option<ObjectId>, placed: &[Placed]) -> Option<(ObjectId, usize)> {
+    let id = (*held)?;
+    let colors = theme::palette(ui.ctx());
+    let (pointer, down) = ui.input(|input| (input.pointer.latest_pos(), input.pointer.primary_down()));
+    let from = placed.iter().position(|placed| placed.id == id);
+    let (Some(pointer), Some(from)) = (pointer, from) else {
+        *held = None;
+        return None;
+    };
+    // Before the first row whose middle is under the pointer: which,
+    // with the row taken from where it is, is the place it comes to.
+    let before = (placed.iter())
+        .filter(|placed| placed.row.center().y < pointer.y)
+        .count();
+    let to = if before > from { before - 1 } else { before };
+    if !down {
+        *held = None;
+        return (to != from).then_some((id, to));
+    }
+    ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+    if to != from {
+        let y = placed
+            .get(before)
+            .map_or(placed[placed.len() - 1].row.bottom(), |next| next.top);
+        let (left, right) = (placed[from].row.left() + 8.0, placed[from].row.right() - 8.0);
+        let painter = ui.painter();
+        painter.hline(left..=right, y, Stroke::new(2.0, colors.accent));
+        painter.circle_filled(pos2(left, y), 3.0, colors.accent);
+    }
+    let shown = ui.clip_rect();
+    if pointer.y < shown.top() + SCROLL_WITHIN {
+        ui.scroll_with_delta(vec2(0.0, SCROLL_BY));
+    } else if pointer.y > shown.bottom() - SCROLL_WITHIN {
+        ui.scroll_with_delta(vec2(0.0, -SCROLL_BY));
+    }
+    ui.ctx().request_repaint();
+    None
 }

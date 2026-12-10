@@ -7,9 +7,11 @@ use crate::fabric::Fabrics;
 use crate::gallery::{Gallery, Outcome};
 use crate::icons::{self, Icon};
 use crate::issues::{self, Listed};
+use crate::layers::Addition;
 use crate::look::{self, LookMenu};
 use crate::panels::{Panel, Panels};
-use crate::player::{Player, Shows};
+use crate::player::{self, Player, Shows};
+use crate::references;
 use crate::selection_bar::SelectionBar;
 use crate::settings::{Dock, Settings};
 use crate::shape_picker::{self, ShapeGallery};
@@ -66,6 +68,10 @@ struct ZoomTyped {
     /// is let go.
     select: bool,
 }
+
+/// What a picture to lay on the cloth is chosen among: the files the
+/// engine reads as pictures.
+const REFERENCE_EXTENSIONS: [&str; 5] = ["png", "jpg", "jpeg", "bmp", "gif"];
 
 /// Fits the hoop in the view, from the list of sizes.
 const FIT: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::Num0);
@@ -308,6 +314,9 @@ pub struct App {
     /// The clean view is on: the cloth without the tools or the
     /// panels, which are back as they were once it's off.
     pub clean: bool,
+    /// It was the player's own button that turned it on: it's off
+    /// again once the player is closed.
+    clean_for_player: bool,
     /// What the player shows besides the stitches.
     pub player_shows: Shows,
     /// The bar for what the arrow has picked, and what's open of it.
@@ -358,6 +367,7 @@ impl App {
             issue_check: issues::Check::default(),
             listing_issues: false,
             clean: false,
+            clean_for_player: false,
         };
         app.new_design();
         app
@@ -377,10 +387,11 @@ impl App {
     /// the first stitch. Nothing's picked or drawn while it's open. Or,
     /// open, closes it.
     pub fn toggle_player(&mut self) {
-        let tab = &mut self.tabs[self.current];
-        if tab.player.take().is_some() {
+        if self.tabs[self.current].player.is_some() {
+            self.close_player();
             return;
         }
+        let tab = &mut self.tabs[self.current];
         tab.document.select(&[]);
         self.tools.take(Tool::Select);
         // (It's stitches it sews: shapes have none to show.)
@@ -388,6 +399,30 @@ impl App {
             self.view = ClothView::Thread;
         }
         tab.player = Some(Player::open(tab.document.stats.stitches));
+    }
+
+    /// Closes the player on the design that's showing. The tools and
+    /// the panels are back, where it was its own button that hid them.
+    fn close_player(&mut self) {
+        self.tabs[self.current].player = None;
+        self.players_panels_are_back();
+    }
+
+    /// A player is gone: where it was its button that turned the clean
+    /// view on, the clean view is off again.
+    fn players_panels_are_back(&mut self) {
+        if std::mem::take(&mut self.clean_for_player) {
+            self.clean = false;
+        }
+    }
+
+    /// Hides the tools and the panels for the player, or brings them
+    /// back: the clean view, turned on or off by the player's button.
+    /// Turned on by it, it's off again once the player is closed; on
+    /// already, it's left as it is then.
+    fn toggle_players_panels(&mut self) {
+        self.clean = !self.clean;
+        self.clean_for_player = self.clean;
     }
 
     /// Where on the screen a place on the cloth of the tab that's
@@ -455,7 +490,10 @@ impl App {
     /// Takes a tab away, whatever's in it. The last one taken leaves a
     /// new design in its place.
     fn drop_tab(&mut self, tab: usize) {
-        self.tabs.remove(tab);
+        // (Its player goes with it.)
+        if self.tabs.remove(tab).player.is_some() {
+            self.players_panels_are_back();
+        }
         if self.tabs.is_empty() {
             self.made = 0;
             self.new_design();
@@ -601,6 +639,36 @@ impl App {
         }
     }
 
+    /// Asks for a picture's file, and lays it on the cloth of the
+    /// design that's showing, to draw over.
+    fn ask_for_reference_image(&mut self) {
+        let mut dialog = rfd::FileDialog::new().add_filter(words().pictures, &REFERENCE_EXTENSIONS);
+        if let Some(folder) = &self.document().folder {
+            dialog = dialog.set_directory(folder);
+        }
+        if let Some(file) = dialog.pick_file() {
+            self.add_reference_image(&file);
+        }
+    }
+
+    /// Lays a picture (a PNG, JPEG, BMP or GIF file) on the cloth of
+    /// the design that's showing, to draw over: called by its file's
+    /// name, in the middle of the hoop, under everything that's sewn.
+    /// It says so if it couldn't.
+    pub fn add_reference_image(&mut self, file: &Path) {
+        let name = (file.file_stem()).map_or_else(String::new, |stem| stem.to_string_lossy().into_owned());
+        let document = &mut self.tabs[self.current].document;
+        let added = std::fs::read(file)
+            .map_err(|why| why.to_string())
+            .and_then(|bytes| document.add_reference(&name, bytes));
+        if let Err(why) = added {
+            self.notice = Some(Notice {
+                title: format!("{} “{}”", words().couldnt_open, name_of(file)),
+                lines: vec![why],
+            });
+        }
+    }
+
     /// Saves the design that's showing to a file, and says so if it
     /// couldn't. False if it wasn't saved.
     pub fn save(&mut self, file: &Path) -> bool {
@@ -624,6 +692,7 @@ impl App {
     fn show(&mut self, ui: &mut Ui) {
         let ctx = ui.ctx().clone();
         let mut commands = Vec::new();
+        let mut adding = None;
         if self.menu_bar == MenuBar::InWindow {
             // Where the menu is the system's, the keys are its too.
             let pressed = |shortcut: &KeyboardShortcut| ctx.input_mut(|input| input.consume_shortcut(shortcut));
@@ -693,6 +762,9 @@ impl App {
             // taken in hand as the tool is turned on, and another tool
             // taken turns it off).
             (self.panels.stitch).ask(&ctx, document, self.settings.unit);
+            // (What the layers' Add was asked for is done once the
+            // window is drawn.)
+            adding = self.panels.layers.asked_to_add();
             if self.panels.stitch.takes_arrow() {
                 self.tools.take(Tool::Select);
             }
@@ -742,8 +814,11 @@ impl App {
             let view = tab.canvas.view;
             if let Some(player) = &mut tab.player {
                 self.selection_bar.shut(&mut tab.document);
-                if crate::player::show(&ctx, view, player, &mut self.player_shows, &tab.document) {
-                    tab.player = None;
+                let shows = &mut self.player_shows;
+                match player::show(&ctx, view, player, shows, &tab.document, self.clean) {
+                    Some(player::Asked::Close) => self.close_player(),
+                    Some(player::Asked::HidePanels) => self.toggle_players_panels(),
+                    None => {}
                 }
             } else if self.panels.stitch.aiming {
                 // (The fill angle tool has the bar while it's on.)
@@ -761,6 +836,13 @@ impl App {
         for command in commands {
             self.run(command, &ctx);
         }
+        match adding {
+            Some(Addition::ReferenceImage) => self.ask_for_reference_image(),
+            None => {}
+        }
+        // The pictures laid on the cloths of the designs that are open
+        // are the ones kept to draw.
+        references::keep_only(&ctx, self.tabs.iter().map(|tab| &tab.document.design));
         let title = format!("{} — Broidy", self.document().title());
         if title != self.titled {
             ctx.send_viewport_cmd(egui::ViewportCommand::Title(title.clone()));
@@ -989,7 +1071,9 @@ impl App {
                             at_work,
                         );
                         if pressed.clicked() {
+                            // (Its own from now on, not the player's.)
                             self.clean = !clean;
+                            self.clean_for_player = false;
                         }
                     });
                 });

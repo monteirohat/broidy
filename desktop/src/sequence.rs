@@ -7,15 +7,15 @@
 //! Every object but the last has a button that says what the thread
 //! does once it's sewn, before the next, and offers the others: cut;
 //! carried over to the next, as a jump; sewn along to it; or the
-//! machine stopped. An object dragged by the handle at the end of its
-//! row is sewn elsewhere in the order.
+//! machine stopped. An object's row dragged, anywhere on it or by the
+//! handle at its end, has it sewn elsewhere in the order.
 //!
 //! The panel's foot says the whole of it in a line: how many color
 //! blocks, how many stitches, and about how long at the machine.
 
 use crate::document::Document;
 use crate::icons::{self, Icon};
-use crate::panels;
+use crate::panels::{self, Placed};
 use crate::pictures::{self, Pictures};
 use crate::theme::{self, BOLD, SEMIBOLD, faded};
 use crate::threads::Thread;
@@ -37,10 +37,6 @@ const BAR_ROOM: f32 = 8.0;
 /// how wide the handle a row is dragged by.
 const AFTER: f32 = 28.0;
 const GRIP: f32 = 22.0;
-/// How near the list's ends a row is dragged before the list scrolls,
-/// and how far it does at each drawing.
-const SCROLL_WITHIN: f32 = 24.0;
-const SCROLL_BY: f32 = 8.0;
 
 /// What the thread can do after an object, in the order it's offered.
 const WAYS: [After; 4] = [After::Trim, After::Jump, After::Run, After::Stop];
@@ -63,14 +59,6 @@ enum Ask {
     Move(ObjectId, usize),
 }
 
-/// Where an object's row is in the list: its top, with the bar of the
-/// block it begins if it begins one, and the row itself.
-struct Placed {
-    id: ObjectId,
-    top: f32,
-    row: Rect,
-}
-
 /// The sequence, and what its list keeps from one drawing to the next.
 #[derive(Default)]
 pub struct Sequence {
@@ -78,8 +66,7 @@ pub struct Sequence {
     /// (see [`Document::planned`]).
     planned: Option<u64>,
     steps: Vec<SequenceStep>,
-    /// The object whose row is held by its handle, to be sewn where
-    /// it's let go.
+    /// The object whose row is held, to be sewn where it's let go.
     dragging: Option<ObjectId>,
 }
 
@@ -122,6 +109,8 @@ impl Sequence {
                     self.dragging = Some(object.id);
                 }
                 ask = row.ask.or(ask.take());
+                // (Its top: with the bar of the block it begins, if it
+                // begins one.)
                 placed.push(Placed {
                     id: object.id,
                     top,
@@ -129,8 +118,9 @@ impl Sequence {
                 });
             }
             ui.add_space(6.0);
-            if let Some(to) = self.dragged(ui, &placed) {
-                ask = Some(to);
+            // A row that's held is sewn where it's let go.
+            if let Some((id, to)) = panels::held_row(ui, &mut self.dragging, &placed) {
+                ask = Some(Ask::Move(id, to));
             }
         });
 
@@ -143,49 +133,6 @@ impl Sequence {
             }
             None => {}
         }
-    }
-
-    /// A row held by its handle: a line shows where in the order the
-    /// object would be sewn, between the rows the pointer is between;
-    /// near the list's ends, the list scrolls. Let go, it's sewn there.
-    fn dragged(&mut self, ui: &mut Ui, placed: &[Placed]) -> Option<Ask> {
-        let id = self.dragging?;
-        let colors = theme::palette(ui.ctx());
-        let (pointer, down) = ui.input(|input| (input.pointer.latest_pos(), input.pointer.primary_down()));
-        let from = placed.iter().position(|placed| placed.id == id);
-        let (Some(pointer), Some(from)) = (pointer, from) else {
-            self.dragging = None;
-            return None;
-        };
-        // Before the first row whose middle is under the pointer:
-        // which, with the object taken from where it is, is the place
-        // it comes to.
-        let before = (placed.iter())
-            .filter(|placed| placed.row.center().y < pointer.y)
-            .count();
-        let to = if before > from { before - 1 } else { before };
-        if !down {
-            self.dragging = None;
-            return (to != from).then_some(Ask::Move(id, to));
-        }
-        ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
-        if to != from {
-            let y = placed
-                .get(before)
-                .map_or(placed[placed.len() - 1].row.bottom(), |next| next.top);
-            let (left, right) = (placed[from].row.left() + 8.0, placed[from].row.right() - 8.0);
-            let painter = ui.painter();
-            painter.hline(left..=right, y, Stroke::new(2.0, colors.accent));
-            painter.circle_filled(pos2(left, y), 3.0, colors.accent);
-        }
-        let shown = ui.clip_rect();
-        if pointer.y < shown.top() + SCROLL_WITHIN {
-            ui.scroll_with_delta(vec2(0.0, SCROLL_BY));
-        } else if pointer.y > shown.bottom() - SCROLL_WITHIN {
-            ui.scroll_with_delta(vec2(0.0, -SCROLL_BY));
-        }
-        ui.ctx().request_repaint();
-        None
     }
 }
 
@@ -294,7 +241,8 @@ fn bar(ui: &mut Ui, block: &SequenceBlock) {
 }
 
 /// What came of an object's row: where it is, what was asked for in
-/// it, and whether its handle was taken just now.
+/// it, and whether it was taken just now, by its handle or by itself
+/// dragged.
 struct Row {
     rect: Rect,
     ask: Option<Ask>,
@@ -304,7 +252,8 @@ struct Row {
 /// An object's row: its thread, where it comes in the sewing, a
 /// picture of it, its name and how many stitches it is; then what the
 /// thread does after it, unless it's the last; and the handle it's
-/// dragged by. Faded while it's off the cloth.
+/// dragged by, as it is by the rest of itself. Faded while it's off
+/// the cloth.
 fn row(ui: &mut Ui, pictures: &Pictures, object: &Object, number: usize, last: bool, held: bool) -> Row {
     let colors = theme::palette(ui.ctx());
     let said = words();
@@ -323,7 +272,7 @@ fn row(ui: &mut Ui, pictures: &Pictures, object: &Object, number: usize, last: b
         .interact(handle, within.with("grip"), Sense::drag())
         .on_hover_cursor(egui::CursorIcon::Grab);
     grip.widget_info(|| WidgetInfo::labeled(Role::Button, true, format!("{} {name}", said.move_layer)));
-    let taken = grip.drag_started();
+    let mut taken = grip.drag_started();
 
     // Before it, what the thread does once this is sewn: said of
     // every object but the last.
@@ -347,6 +296,12 @@ fn row(ui: &mut Ui, pictures: &Pictures, object: &Object, number: usize, last: b
             });
         pressed
     });
+    // The rest of the row, before them, is dragged as the handle is:
+    // once it's pulled from where it was pressed.
+    let before = pressed.as_ref().map_or(handle.left(), |_| button.left());
+    let body = Rect::from_min_max(rect.min, pos2(before, rect.bottom()));
+    let body = ui.interact(body, within.with("row"), Sense::drag());
+    taken |= !held && panels::pulled(ui, &body);
     if !ui.is_rect_visible(rect) {
         return Row { rect, ask, taken };
     }

@@ -1,9 +1,11 @@
 //! The work area: the table, the hoop on it with its cloth and grid,
-//! the design on it (as shapes, as thread or as the lines of its
-//! stitches), and the rulers along the top and the left.
+//! the pictures laid on it to draw over, the design on it (as shapes,
+//! as thread or as the lines of its stitches), and the rulers along
+//! the top and the left.
 
 use crate::document::{Document, Flat, Thread};
 use crate::fabric::{self, Fabrics};
+use crate::references;
 use crate::settings::Look;
 use crate::theme::{self, HOOP_EDGE, MEDIUM, Palette, faded};
 use crate::tools::{Tool, Tools};
@@ -399,6 +401,7 @@ impl Canvas {
         let painter = ui.painter_at(view);
         painter.rect_filled(view, 0.0, colors.table);
         self.hoop(&painter, document, hoop, seen.fabrics);
+        self.references(&painter, document);
         // What's picked is shown where it's being taken, before it's let go.
         let moved = (self.work.moving().filter(|_| played.is_none())).map(|by| (document.selection(), by));
         let hidden = self.work.hidden().filter(|_| played.is_none());
@@ -550,6 +553,35 @@ impl Canvas {
             }
         }
         painter.rect_stroke(rect, corners, Stroke::new(1.5, HOOP_EDGE), StrokeKind::Outside);
+    }
+
+    /// The pictures laid on the cloth to draw over, the first under the
+    /// rest: over the cloth and its grid, under everything that's sewn,
+    /// however the design is shown, each as strongly as it's set to
+    /// show and where it's been put. One that's off the cloth isn't
+    /// drawn.
+    fn references(&self, painter: &Painter, document: &Document) {
+        let design = &document.design;
+        // (The picture's corners, as its texture has them.)
+        let within = [pos2(0.0, 0.0), pos2(1.0, 0.0), pos2(1.0, 1.0), pos2(0.0, 1.0)];
+        for reference in design.references.iter().filter(|reference| !reference.hidden) {
+            let image = design.image(reference.image);
+            let Some(drawn) = image.and_then(|image| references::drawn(painter.ctx(), image)) else {
+                continue;
+            };
+            let strength = (reference.strength.clamp(0.0, 1.0) * 255.0).round() as u8;
+            let ink = Color32::from_white_alpha(strength);
+            let mut laid = Mesh::with_texture(drawn.whole);
+            for (corner, uv) in reference.corners().iter().zip(within) {
+                laid.vertices.push(Vertex {
+                    pos: self.placed(&[corner.x as f32, corner.y as f32], None),
+                    uv,
+                    color: ink,
+                });
+            }
+            laid.indices = vec![0, 1, 2, 0, 2, 3];
+            painter.add(Shape::mesh(laid));
+        }
     }
 
     /// Whether any of what's within `bounds` on the cloth is in view.

@@ -26,6 +26,7 @@
 //! | `settings_bar`  | the bar under the cloth, where the tool in hand is set    |
 //! | `selection_bar` | the bar under the cloth, for what the arrow has picked    |
 //! | [`issues`]      | what's likely to go wrong when it's sewn, and how it's said |
+//! | `references`    | the pictures laid on the cloth to draw over, as pictures  |
 //! | [`layers`]      | the panel of what's in the design, down the side          |
 //! | [`player`]      | the design sewn a stitch at a time, and the bar it's in   |
 //! | [`app`]         | the window, its menu and bars, and what each command does |
@@ -43,6 +44,7 @@ mod look;
 pub mod panels;
 mod pictures;
 pub mod player;
+mod references;
 mod rows;
 mod sashiko;
 mod selection_bar;

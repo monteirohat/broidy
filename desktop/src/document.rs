@@ -4,7 +4,9 @@
 use crate::issues::Issue;
 use broidy_engine::geom::{Point, Rect, Transform, pt};
 use broidy_engine::io::{self, SvgOptions};
-use broidy_engine::model::{After, AsDrawn, Color, Design, History, Object, ObjectId, SashikoStitch, Stitch};
+use broidy_engine::model::{
+    After, AsDrawn, Color, Design, History, Object, ObjectId, ReferenceId, SashikoStitch, Stitch,
+};
 use broidy_engine::plan::{self, Event, Stats, StitchPlan};
 use broidy_engine::text::Fonts;
 use broidy_engine::weave::Weave;
@@ -111,6 +113,9 @@ const REMEMBERED: usize = 50;
 /// How far from an object its copy is put, mm each way: down and to the
 /// right, so it shows.
 const COPY_ASIDE: f64 = 5.0;
+
+/// How far inside the hoop's sides a reference picture is laid, mm.
+const REFERENCE_SPARE: f64 = 5.0;
 
 /// Why a file wasn't opened or saved, in words to show.
 pub type Refusal = String;
@@ -830,6 +835,86 @@ impl Document {
         name_among(&self.design, stitch, None)
     }
 
+    /// Changes the pictures laid on the cloth to draw over: one change,
+    /// to go back over as one. They aren't sewn, so the stitches are
+    /// left as they are. Where the change gives nothing, nothing was
+    /// changed, and the design is as it was.
+    fn change_references<R>(&mut self, change: impl FnOnce(&mut Design) -> Option<R>) -> Option<R> {
+        self.settle();
+        let before = self.design.clone();
+        match change(&mut self.design) {
+            Some(done) => {
+                self.history.record(before);
+                self.unsaved = self.design != self.kept;
+                Some(done)
+            }
+            None => {
+                self.design = before;
+                None
+            }
+        }
+    }
+
+    /// Lays a picture (a PNG, JPEG, BMP or GIF file's bytes) on the
+    /// cloth to draw over, called `name`: in the middle of the hoop, as
+    /// large as goes in it, under everything that's sewn and over the
+    /// pictures there already. One change. It isn't sewn, and no
+    /// machine file has it. A file that isn't a picture is refused.
+    pub fn add_reference(&mut self, name: &str, file: Vec<u8>) -> Result<ReferenceId, Refusal> {
+        let mut refused = None;
+        let added = self.change_references(|design| {
+            (design.add_reference_in_hoop(name, file, REFERENCE_SPARE))
+                .map_err(|why| refused = Some(why.to_string()))
+                .ok()
+        });
+        added.ok_or_else(|| refused.unwrap_or_default())
+    }
+
+    /// What a reference picture is called: its file's name.
+    pub fn reference_name(&self, id: ReferenceId) -> &str {
+        (self.design.reference(id))
+            .and_then(|reference| self.design.image(reference.image))
+            .map_or("", |image| image.name.as_str())
+    }
+
+    /// Takes a reference picture off the cloth, or puts it back: one
+    /// change. It stays in the design.
+    pub fn set_reference_hidden(&mut self, id: ReferenceId, hidden: bool) -> bool {
+        self.change_references(|design| {
+            let reference = (design.reference_mut(id)).filter(|reference| reference.hidden != hidden)?;
+            reference.hidden = hidden;
+            Some(())
+        })
+        .is_some()
+    }
+
+    /// Shows a reference picture more strongly or less, from 0 (not at
+    /// all) to 1 (as it is). A strength tried out: called over and over
+    /// as one is chosen, it's one change once it's settled
+    /// ([`Document::settle`]).
+    pub fn try_reference_strength(&mut self, id: ReferenceId, strength: f64) {
+        if self.design.reference(id).is_none() {
+            return;
+        }
+        self.trying.get_or_insert_with(|| self.design.clone());
+        if let Some(reference) = self.design.reference_mut(id) {
+            reference.set_strength(strength);
+        }
+        self.unsaved = self.design != self.kept;
+    }
+
+    /// Takes a reference picture out of the design, and its file with
+    /// it where nothing else is made from that: one change. False, of
+    /// one that isn't there.
+    pub fn remove_reference(&mut self, id: ReferenceId) -> bool {
+        self.change_references(|design| {
+            design.remove_reference(id)?;
+            design.drop_unused_images();
+            Some(())
+        })
+        .is_some()
+    }
+
     /// Opens a file: a design, a machine file, or a drawing to make a
     /// design of. With it comes what was left out in the reading.
     pub fn open(file: &Path) -> Result<(Document, Vec<String>), Refusal> {
@@ -1099,6 +1184,134 @@ mod tests {
             Color::rgb(27, 42, 73),
         ));
         (document, square, line)
+    }
+
+    /// A picture as a BMP file's bytes: so many pixels across and
+    /// down, red at its left going to blue at its right.
+    fn picture(across: u32, down: u32) -> Vec<u8> {
+        let row = (across as usize * 3).div_ceil(4) * 4;
+        let mut file = b"BM".to_vec();
+        file.extend_from_slice(&((54 + row * down as usize) as u32).to_le_bytes());
+        file.extend_from_slice(&[0; 4]);
+        file.extend_from_slice(&54u32.to_le_bytes());
+        file.extend_from_slice(&40u32.to_le_bytes());
+        file.extend_from_slice(&(across as i32).to_le_bytes());
+        // (Less than nothing tall: its top row first.)
+        file.extend_from_slice(&(-(down as i32)).to_le_bytes());
+        file.extend_from_slice(&1u16.to_le_bytes());
+        file.extend_from_slice(&24u16.to_le_bytes());
+        file.extend_from_slice(&[0; 24]);
+        for _ in 0..down {
+            for x in 0..across {
+                let along = (x * 255 / across.max(2).saturating_sub(1)) as u8;
+                file.extend_from_slice(&[along, 0, 255 - along]);
+            }
+            file.resize(file.len() + row - across as usize * 3, 0);
+        }
+        file
+    }
+
+    #[test]
+    fn a_picture_is_laid_on_the_cloth_to_draw_over_and_isnt_sewn() {
+        let (mut document, ..) = square_and_line();
+        let file = std::env::temp_dir().join(format!("broidy-reference-{}.svg", std::process::id()));
+        document.save(&file).unwrap();
+        let (sewn, planned) = (document.stats.stitches, document.planned());
+        let steps = document.can_undo();
+        // In the middle of the hoop, as large as goes in it with 5 to
+        // spare: pale enough to draw over, called by its file's name.
+        let id = document.add_reference("sketch", picture(8, 4)).unwrap();
+        let laid = document.design.reference(id).unwrap().clone();
+        let round = laid.bounds();
+        assert!((round.width() - 90.0).abs() < 1e-9 && (round.height() - 45.0).abs() < 1e-9);
+        assert!(round.center().length() < 1e-9);
+        assert_eq!((laid.strength, laid.hidden), (0.5, false));
+        assert_eq!(document.reference_name(id), "sketch");
+        // It's a change to the design, and none to what's sewn: the
+        // stitches are the ones there were.
+        assert!(document.unsaved() && document.can_undo());
+        assert_eq!((document.stats.stitches, document.planned()), (sewn, planned));
+        assert_eq!(document.design.objects.len(), 2);
+        // One change, to go back over: nothing of it is left then.
+        assert!(document.undo());
+        assert!(document.design.references.is_empty() && document.design.images.is_empty());
+        assert!(!document.unsaved());
+        assert_eq!(document.can_undo(), steps);
+        assert!(document.redo());
+        assert_eq!(document.design.reference(id), Some(&laid));
+
+        // What isn't a picture is refused in words, and nothing changes.
+        let before = document.design.clone();
+        let refused = document.add_reference("notes", b"not a picture".to_vec()).unwrap_err();
+        assert!(refused.contains("PNG"), "{refused}");
+        assert_eq!(document.design, before);
+
+        // Saved and opened again, it's there as it was.
+        document.set_reference_hidden(id, true);
+        document.try_reference_strength(id, 0.8);
+        document.save(&file).unwrap();
+        let (opened, notes) = Document::open(&file).unwrap();
+        assert!(notes.is_empty(), "{notes:?}");
+        assert_eq!(opened.design.references, document.design.references);
+        assert_eq!(opened.reference_name(id), "sketch");
+        assert_eq!(
+            (opened.design.references[0].strength, opened.design.references[0].hidden),
+            (0.8, true)
+        );
+        assert_eq!(opened.stats.stitches, sewn);
+        std::fs::remove_file(file).unwrap();
+    }
+
+    #[test]
+    fn a_reference_picture_is_shown_hidden_faded_and_taken_out_as_one_change_each() {
+        let mut document = Document::new("t");
+        let id = document.add_reference("sketch", picture(8, 4)).unwrap();
+        let strength = |document: &Document| document.design.reference(id).map(|reference| reference.strength);
+        let hidden = |document: &Document| document.design.reference(id).map(|reference| reference.hidden);
+
+        // Off the cloth and back: a change each, and none where it's
+        // there already.
+        assert!(document.set_reference_hidden(id, true));
+        assert!(!document.set_reference_hidden(id, true));
+        assert_eq!(hidden(&document), Some(true));
+        assert!(document.undo());
+        assert_eq!(hidden(&document), Some(false));
+
+        // How strongly it shows, tried out over and over: it's seen at
+        // each, and it's one change once it's settled.
+        for tried in [0.6, 0.75, 0.9] {
+            document.try_reference_strength(id, tried);
+            assert_eq!(strength(&document), Some(tried));
+        }
+        assert!(document.settle() && !document.settle());
+        assert!(document.undo());
+        assert_eq!(strength(&document), Some(0.5));
+        assert!(document.redo());
+        assert_eq!(strength(&document), Some(0.9));
+        // No further than not at all, nor than as it is; and tried and
+        // left as it was, it's no change.
+        document.try_reference_strength(id, 7.0);
+        assert_eq!(strength(&document), Some(1.0));
+        assert!(document.settle());
+        document.try_reference_strength(id, 0.2);
+        document.try_reference_strength(id, 1.0);
+        assert!(!document.settle());
+        // What comes after settles it first.
+        document.try_reference_strength(id, 0.3);
+        assert!(document.set_reference_hidden(id, true));
+        assert!(document.undo() && document.undo());
+        assert_eq!((strength(&document), hidden(&document)), (Some(1.0), Some(false)));
+        // (Of one that isn't there, nothing's tried.)
+        document.try_reference_strength(ReferenceId(99), 0.1);
+        assert!(!document.settle());
+
+        // Taken out, it's gone with its file; and back, gone back over.
+        assert!(document.remove_reference(id));
+        assert!(document.design.references.is_empty() && document.design.images.is_empty());
+        assert!(!document.remove_reference(id));
+        assert!(document.undo());
+        assert_eq!(strength(&document), Some(1.0));
+        assert_eq!(document.design.images.len(), 1);
     }
 
     #[test]

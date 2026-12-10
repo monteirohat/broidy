@@ -4,16 +4,20 @@
 //! panels that list the objects.
 
 use crate::document::{self, Document, Thread};
+use crate::references::Drawn;
 use crate::theme::{self, faded, hex};
 use broidy_engine::model::{Design, Object, ObjectId};
 use broidy_engine::plan;
+use eframe::egui::epaint::RectShape;
 use eframe::egui::{Align2, Color32, CornerRadius, Pos2, Rect, Shape, Stroke, StrokeKind, Ui, Vec2, pos2};
 use std::collections::HashMap;
 
 /// How far across an object's picture is.
 pub const ACROSS: f32 = 36.0;
-/// The room round what's drawn in a picture.
+/// The room round what's drawn in a picture, and round a picture
+/// that's laid on the cloth to draw over.
 const ROOM: f32 = 5.0;
+const REFERENCE_ROOM: f32 = 3.0;
 /// What a picture is drawn on, light or dark: a cloth's color.
 const GROUND: Color32 = hex(0xF1EFEA);
 /// How much of itself an object that's off the cloth is shown at.
@@ -166,4 +170,27 @@ impl Pictures {
         }
         picture.right() + 10.0
     }
+}
+
+/// What the row of a picture laid on the cloth to draw over begins
+/// with, in `rect`: the picture, small, where an object's picture is,
+/// whole in its room at its proportions; nothing but the ground, of
+/// one that couldn't be read. Shown at `share` of itself. Gives where
+/// the row's words go from.
+pub fn reference(ui: &Ui, rect: Rect, drawn: Option<Drawn>, share: f32) -> f32 {
+    let painter = ui.painter();
+    let picture = Rect::from_center_size(
+        pos2(rect.left() + 46.0 + ACROSS / 2.0, rect.center().y),
+        Vec2::splat(ACROSS),
+    );
+    painter.rect_filled(picture, CornerRadius::same(7), faded(GROUND, share));
+    if let Some(drawn) = drawn {
+        let room = ACROSS - 2.0 * REFERENCE_ROOM;
+        let size = drawn.size * (room / drawn.size.max_elem().max(1.0));
+        let laid = Rect::from_center_size(picture.center(), size);
+        let whole = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
+        let tint = Color32::WHITE.gamma_multiply(share);
+        painter.add(RectShape::filled(laid, CornerRadius::same(4), tint).with_texture(drawn.small, whole));
+    }
+    picture.right() + 10.0
 }
