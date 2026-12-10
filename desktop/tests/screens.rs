@@ -1607,16 +1607,34 @@ fn words_are_typed_onto_the_cloth_where_its_clicked() {
     click_at(&mut harness, 5.0, -10.0);
     harness.run_steps(2);
     harness.event(egui::Event::Text("Oi".into()));
-    harness.run_steps(3);
-    // (Shown sewn as they're typed, before they're in the design.)
+    harness.run_steps(2);
+    // (Shown sewn as they're typed, in their box, before they're in
+    // the design.)
     assert!(objects(&mut harness).is_empty());
     keep(&mut harness, "type");
+    // A click among them puts the caret there, and they go on being
+    // typed: here before the first, then past the one after.
+    click_at(&mut harness, 5.3, -10.0);
+    harness.run_steps(2);
+    assert!(objects(&mut harness).is_empty());
+    harness.event(egui::Event::Text("A".into()));
+    harness.run_steps(2);
+    harness.key_press(egui::Key::ArrowRight);
+    harness.run_steps(2);
+    harness.event(egui::Event::Text("b".into()));
+    harness.run_steps(2);
+    assert!(objects(&mut harness).is_empty());
     harness.key_press(egui::Key::Enter);
     harness.run_steps(3);
     let typed = objects(&mut harness);
     assert_eq!(typed.len(), 1);
-    assert_eq!(typed[0].lettering.as_ref().unwrap().text, "Oi");
-    assert!(typed[0].path.tight_bounds().center().distance(pt(5.0, -10.0)) < 0.2);
+    assert_eq!(typed[0].lettering.as_ref().unwrap().text, "AObi");
+    // They start where it was clicked, as far above it as below.
+    let round = typed[0].path.tight_bounds();
+    assert!(
+        (round.min.x - 5.0).abs() < 1.0 && (round.center().y + 10.0).abs() < 1.0,
+        "{round:?}"
+    );
     assert_eq!(picked(&mut harness), [typed[0].id]);
     assert!(app(&mut harness).document().stats.stitches > 30);
 

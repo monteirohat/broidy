@@ -9,8 +9,9 @@ use crate::widgets;
 use crate::words::words;
 use broidy_engine::geom::{Anchor, FLATTEN_TOLERANCE, Nodes, Path, Point, Rect, Segment, Subpath, Transform, pt};
 use broidy_engine::model::{
-    Color, Design, FillStitch, Lettering, Object, ObjectId, PenPoint, SatinStitch, Snip, Stitch, column,
+    self, Color, Design, FillStitch, Lettering, Object, ObjectId, PenPoint, SatinStitch, Snip, Stitch, column,
 };
+use broidy_engine::text::Caret;
 use broidy_engine::{plan, text};
 use eframe::egui::{
     self, Align, Color32, CursorIcon, Key, Layout, Modifiers, Painter, PointerButton, Pos2, Response, Shape, Stroke,
@@ -44,6 +45,15 @@ const NEAR_HANDLE: f32 = 9.0;
 /// Two clicks no further apart than this, on the screen and in seconds,
 /// are one place clicked twice.
 const TWICE: (f32, f64) = (6.0, 0.4);
+/// The room between words being typed and the box round them: across,
+/// and up and down.
+const TYPING_ROOM: (f32, f32) = (6.0, 3.0);
+/// The box round words being typed is never narrower than so many
+/// times as it's tall: there's a box to see before there's a word in it.
+const LEAST_TYPING: f64 = 3.0;
+/// The caret among them shows for this long, seconds, and is gone for
+/// as long.
+const BLINK: f64 = 0.5;
 /// How near an outline the scissors cut it.
 const SNIP: f32 = 10.0;
 /// Paint and rubbing are taken this far apart.
@@ -342,28 +352,135 @@ impl Placing {
     }
 }
 
-/// Words being typed onto the cloth.
+/// Words being typed onto the cloth, where they're to be.
 #[derive(Clone, Debug, PartialEq)]
 struct Typing {
-    /// Where they're to be, their middle.
+    /// Where new ones start: the left end of their line, as far above
+    /// the place as below it.
     at: Point,
     text: String,
     /// The lettering whose words they are, where it's there already.
     editing: Option<ObjectId>,
-    /// The field hasn't been given the keys yet.
+    /// They haven't been given the keys yet.
     fresh: bool,
+    /// Where the caret stands among them, and where what's chosen of
+    /// them was begun: how many characters come before each. The same,
+    /// with nothing chosen.
+    caret: (usize, usize),
+    /// Where the caret is to be put: a press among the words asked for
+    /// it there.
+    aim: Option<usize>,
+    /// A press among the words is down, or just let go: the keys stay
+    /// with them, though a click anywhere takes the keys away.
+    held: bool,
+    /// When the words or the caret last changed, seconds: the caret
+    /// shows then, and blinks from there.
+    stirred: f64,
 }
 
 impl Typing {
-    /// What's typed, as it would be sewn.
+    /// What's typed so far as it's set, spaces and all.
+    fn lettering(&self, document: &Document) -> Option<Lettering> {
+        match self.editing {
+            Some(id) => {
+                let mut lettering = document.design.object(id)?.lettering.clone()?;
+                lettering.text = self.text.clone();
+                Some(lettering)
+            }
+            None => set_at(&self.text, self.at),
+        }
+    }
+
+    /// What's typed, as it would be sewn. None, of no words.
     fn object(&self, document: &Document, thread: Color) -> Option<Object> {
+        if self.text.trim().is_empty() {
+            return None;
+        }
         match self.editing {
             Some(id) => {
                 let mut object = document.design.object(id)?.clone();
-                reworded(&mut object, &self.text).then_some(object)
+                worded(&mut object, &self.text).then_some(object)
             }
             None => lettered(&self.text, self.at, thread),
         }
+    }
+}
+
+/// Where words being typed stand on the cloth: each place a caret can
+/// stand among them, and the box round them all, lying as they lie.
+#[derive(Clone, Debug, PartialEq)]
+struct Written {
+    carets: Vec<Caret>,
+    /// The box's corner over where the first line starts.
+    corner: Point,
+    /// The way the lines run, and the way from one down to the next:
+    /// each a millimetre long.
+    along: Point,
+    down: Point,
+    /// How far the box goes each of those ways, mm.
+    size: (f64, f64),
+}
+
+impl Written {
+    fn of(lettering: &Lettering) -> Option<Written> {
+        let carets = text::carets(lettering, document::fonts()).ok()?;
+        let first = *carets.first()?;
+        let along = pt(lettering.placement.a, lettering.placement.b);
+        let along = if along.length() > 1e-9 {
+            along / along.length()
+        } else {
+            pt(1.0, 0.0)
+        };
+        // (Down is the way a caret goes from its head to its foot.)
+        let across = pt(-along.y, along.x);
+        let down = if (first.foot - first.head).dot(across) < 0.0 {
+            across * -1.0
+        } else {
+            across
+        };
+        let (mut low, mut high) = ((f64::MAX, f64::MAX), (f64::MIN, f64::MIN));
+        for end in carets.iter().flat_map(|caret| [caret.foot, caret.head]) {
+            let (x, y) = (end.dot(along), end.dot(down));
+            low = (low.0.min(x), low.1.min(y));
+            high = (high.0.max(x), high.1.max(y));
+        }
+        let tall = high.1 - low.1;
+        let wide = (high.0 - low.0).max(tall * LEAST_TYPING);
+        // (What it's wider by than the words is on the side they grow to.)
+        let more = wide - (high.0 - low.0);
+        let from = match lettering.align {
+            model::Align::Start => low.0,
+            model::Align::Middle => low.0 - more / 2.0,
+            model::Align::End => low.0 - more,
+        };
+        Some(Written {
+            carets,
+            corner: along * from + down * low.1,
+            along,
+            down,
+            size: (wide, tall),
+        })
+    }
+
+    /// The box's corners, with so much room more each way: from over
+    /// where the first line starts, round the way a clock's hands go.
+    fn corners(&self, room: (f64, f64)) -> [Point; 4] {
+        let (left, top) = (self.along * -room.0, self.down * -room.1);
+        let (right, bottom) = (self.along * (self.size.0 + room.0), self.down * (self.size.1 + room.1));
+        [left + top, right + top, right + bottom, left + bottom].map(|corner| self.corner + corner)
+    }
+
+    /// Whether a place is in the box, with so much room more each way.
+    fn holds(&self, p: Point, room: (f64, f64)) -> bool {
+        let (x, y) = ((p - self.corner).dot(self.along), (p - self.corner).dot(self.down));
+        (-room.0..=self.size.0 + room.0).contains(&x) && (-room.1..=self.size.1 + room.1).contains(&y)
+    }
+
+    /// Where the caret stands with so many characters before it.
+    fn caret(&self, at: usize) -> Option<Caret> {
+        (self.carets.iter().find(|caret| caret.at == at))
+            .or(self.carets.last())
+            .copied()
     }
 }
 
@@ -390,6 +507,8 @@ pub(crate) struct Work {
     straight: bool,
     /// How the tools are set, as of when the tool in hand was last shown.
     set: ToolSettings,
+    /// Where the words being typed stand.
+    written: Option<Written>,
     /// Nodes are on: the one object picked shows the points of its
     /// outline, to reshape it by, in place of the frame that resizes it.
     nodes: bool,
@@ -420,6 +539,7 @@ impl Work {
     fn forget_preview(&mut self) {
         self.preview.clear();
         self.sketch = None;
+        self.written = None;
     }
 
     /// How what's picked is being moved, turned or resized, to show it
@@ -429,11 +549,9 @@ impl Work {
     }
 
     /// The object not to show: the lettering whose words are being typed
-    /// again, which the preview stands in for.
+    /// again, which what's typed stands in for.
     pub(crate) fn hidden(&self) -> Option<ObjectId> {
-        (self.typing.as_ref())
-            .filter(|typing| !typing.text.trim().is_empty())
-            .and_then(|typing| typing.editing)
+        self.typing.as_ref().and_then(|typing| typing.editing)
     }
 
     /// Whether words are being typed.
@@ -559,34 +677,41 @@ fn capitals(family: &str) -> f64 {
         .unwrap_or(0.7)
 }
 
-/// New words to sew, their middle at `at`: in bold, their capitals
-/// [`TEXT_TALL`] tall, in satin where the font has strokes to sew across.
-/// None, of no words.
-fn lettered(words: &str, at: Point, thread: Color) -> Option<Object> {
+/// New words as they're set: in bold, their capitals [`TEXT_TALL`] tall,
+/// their line starting at `at`, as far above that place as below it, and
+/// going on to the right from there. None, with no font to set them in.
+fn set_at(words: &str, at: Point) -> Option<Lettering> {
     let fonts = document::fonts();
     let family = fonts.first_of(&LIKED)?;
     let tall = capitals(&family);
-    let mut lettering = Lettering::new(words.trim(), family, TEXT_TALL / tall);
+    let mut lettering = Lettering::new(words, family, TEXT_TALL / tall);
+    lettering.align = model::Align::Start;
     lettering.letter_spacing = LETTER_SPACING;
     lettering.line_spacing = LEADING * tall;
     lettering.bold = true;
-    let mut object = text::object(lettering, fonts, thread).ok()?;
-    let round = object.path.tight_bounds();
-    if round.is_empty() {
+    // (Where a caret stands before the first of them is where they start.)
+    let start = *text::carets(&lettering, fonts).ok()?.first()?;
+    lettering.placement = Transform::translate(at - (start.foot + start.head) / 2.0);
+    Some(lettering)
+}
+
+/// New words to sew, starting at `at` (see [`set_at`]): in satin where
+/// the font has strokes to sew across. None, of no words.
+fn lettered(words: &str, at: Point, thread: Color) -> Option<Object> {
+    let mut object = text::object(set_at(words, at)?, document::fonts(), thread).ok()?;
+    if object.path.tight_bounds().is_empty() {
         return None;
     }
-    object.transform(Transform::translate(at - round.center()));
     if matches!(object.stitch, Stitch::Fill(_)) {
         object.stitch = Stitch::Satin(SatinStitch::auto());
     }
     Some(object)
 }
 
-/// Sets a lettering's words anew. False, with the object as it was,
-/// where it isn't lettering or the words are none.
-fn reworded(object: &mut Object, words: &str) -> bool {
-    let words = words.trim();
-    let Some(lettering) = object.lettering.as_mut().filter(|_| !words.is_empty()) else {
+/// Sets a lettering's words anew, just as they're given. False, with the
+/// object as it was, where it isn't lettering or they can't be set.
+fn worded(object: &mut Object, words: &str) -> bool {
+    let Some(lettering) = object.lettering.as_mut() else {
         return false;
     };
     let was = std::mem::replace(&mut lettering.text, words.to_string());
@@ -594,6 +719,17 @@ fn reworded(object: &mut Object, words: &str) -> bool {
         if let Some(lettering) = object.lettering.as_mut() {
             lettering.text = was;
         }
+        return false;
+    }
+    true
+}
+
+/// Sets a lettering's words anew, without the room before and after
+/// them, and calls it by them. False, with the object as it was, where
+/// it isn't lettering or the words are none.
+fn reworded(object: &mut Object, words: &str) -> bool {
+    let words = words.trim();
+    if words.is_empty() || !worded(object, words) {
         return false;
     }
     object.name = words.lines().next().unwrap_or_default().to_string();
@@ -894,9 +1030,20 @@ impl Canvas {
 
     fn press(&mut self, at: Pos2, tool: Tool, thread: Color, document: &mut Document) {
         self.work.last = at;
-        // A press on the cloth ends the typing: what's typed is kept.
+        // A press among the words being typed puts the caret there;
+        // anywhere else on the cloth ends the typing: what's typed is kept.
         if self.work.typing.is_some() {
-            self.commit_typing(document, thread);
+            let (p, room) = (self.place(at), self.typing_room());
+            let among = (self.work.written.as_ref())
+                .filter(|written| written.holds(p, room))
+                .and_then(|written| text::caret_near(&written.carets, p));
+            match (among, &mut self.work.typing) {
+                (Some(caret), Some(typing)) => {
+                    typing.aim = Some(caret);
+                    typing.held = true;
+                }
+                _ => self.commit_typing(document, thread),
+            }
             return;
         }
         let p = self.place(at);
@@ -1237,11 +1384,22 @@ impl Canvas {
                         if let Some((id, _)) = &words {
                             document.select(&[*id]);
                         }
+                        // (The caret's where it was clicked among them.)
+                        let aim = words.as_ref().and_then(|(id, _)| {
+                            let lettering = document.design.object(*id)?.lettering.as_ref()?;
+                            text::caret_near(&text::carets(lettering, document::fonts()).ok()?, p)
+                        });
+                        let text = words.as_ref().map(|(_, text)| text.clone()).unwrap_or_default();
+                        let end = text.chars().count();
                         self.work.typing = Some(Typing {
                             at: p,
-                            editing: words.as_ref().map(|(id, _)| *id),
-                            text: words.map(|(_, text)| text).unwrap_or_default(),
+                            editing: words.map(|(id, _)| id),
+                            text,
                             fresh: true,
+                            caret: (end, end),
+                            aim,
+                            held: false,
+                            stirred: self.work.now,
                         });
                     }
                     _ => {}
@@ -1418,7 +1576,15 @@ impl Canvas {
         };
         self.work.sketch = object.as_ref().map(document::flat);
         self.work.preview = object.map(|object| sewn_alone(document, object)).unwrap_or_default();
+        self.work.written = (self.work.typing.as_ref())
+            .and_then(|typing| typing.lettering(document))
+            .and_then(|lettering| Written::of(&lettering));
         self.work.stale = false;
+    }
+
+    /// The room between words being typed and the box round them, mm.
+    fn typing_room(&self) -> (f64, f64) {
+        (self.mm(TYPING_ROOM.0), self.mm(TYPING_ROOM.1))
     }
 
     /// Ends the placing of points: what they make is in the design,
@@ -1452,7 +1618,7 @@ impl Canvas {
                 document.select(&[id]);
             }
             None => {
-                if let Some(object) = lettered(&typing.text, typing.at, thread) {
+                if let Some(object) = lettered(typing.text.trim(), typing.at, thread) {
                     let id = document.add(object);
                     document.select(&[id]);
                 }
@@ -1535,6 +1701,32 @@ impl Canvas {
                         }
                     }
                 }
+            }
+        }
+
+        if let (Some(typing), Some(written)) = (&self.work.typing, &self.work.written) {
+            // The words being typed are in a box that's nothing but its
+            // edge, the caret blinking among them where the next goes;
+            // what's chosen of them is washed in the accent.
+            let round: Vec<Pos2> = (written.corners(self.typing_room()).iter())
+                .map(|corner| self.spot(*corner))
+                .collect();
+            stretches(painter, &round, true, Stroke::new(1.0, accent));
+            let (caret, from) = typing.caret;
+            let ends = (written.caret(caret.min(from)), written.caret(caret.max(from)));
+            if let (Some(a), Some(b)) = ends
+                && caret != from
+                && a.line == b.line
+            {
+                let chosen = [a.foot, b.foot, b.head, a.head].map(|p| self.spot(p)).to_vec();
+                painter.add(Shape::convex_polygon(chosen, faded(accent, 0.25), Stroke::NONE));
+            }
+            let shown = (self.work.now - typing.stirred).rem_euclid(2.0 * BLINK) < BLINK;
+            if let Some(stands) = written.caret(caret).filter(|_| shown) {
+                painter.line_segment(
+                    [self.spot(stands.foot), self.spot(stands.head)],
+                    Stroke::new(1.5, accent),
+                );
             }
         }
 
@@ -1669,7 +1861,6 @@ impl Canvas {
     /// button that ends the placing of points, and the field words are
     /// typed in.
     pub(crate) fn pieces(&mut self, ui: &mut Ui, document: &mut Document, tools: &Tools) {
-        let colors = theme::palette(ui.ctx());
         let thread = tools.thread();
         if let Some(placing) = &self.work.placing {
             let ready = placing.object(thread, &tools.set).is_some();
@@ -1684,45 +1875,63 @@ impl Canvas {
             }
         }
 
-        let Some(at) = self.work.typing.as_ref().map(|typing| typing.at) else {
+        // The words are typed where they're to be: they show on the
+        // cloth, sewn, in their box (see the overlay). The keys go to a
+        // field with nothing of it to see, where the caret stands.
+        let Some(caret) = self.work.typing.as_ref().map(|typing| typing.caret.0) else {
             return;
         };
-        // Under where the words are to be, and never out of the view.
-        let size = vec2(200.0, 28.0);
-        let under = self.spot(at) + vec2(-size.x / 2.0, TEXT_TALL as f32 * self.scale() / 2.0 + 14.0);
-        let room = self.view.shrink(6.0);
-        let min = pos2(
-            under.x.min(room.right() - size.x).max(room.left()),
-            under.y.min(room.bottom() - size.y).max(room.top()),
-        );
-        let field = egui::Rect::from_min_size(min, size);
-        let corners = egui::CornerRadius::same(6);
-        ui.painter().rect_filled(field, corners, colors.field);
-        ui.painter()
-            .rect_stroke(field, corners, Stroke::new(1.5, colors.accent), StrokeKind::Inside);
+        let stands = (self.work.written.as_ref())
+            .and_then(|written| written.caret(caret))
+            .map(|stands| egui::Rect::from_two_pos(self.spot(stands.foot), self.spot(stands.head)))
+            .unwrap_or(egui::Rect::from_center_size(self.view.center(), Vec2::ZERO));
+        let field = egui::Rect::from_center_size(stands.center(), vec2(2.0, stands.height().max(8.0)));
         let id = ui.scope_id().with("typing");
-        // (With room either side of the words.)
-        let words_in = field.shrink2(vec2(8.0, 0.0));
         let within = egui::UiBuilder::new()
-            .max_rect(words_in)
+            .max_rect(field)
             .layout(Layout::left_to_right(Align::Center));
         let mut inside = ui.new_child(within);
+        inside.set_clip_rect(field.intersect(self.view));
         inside.spacing_mut().interact_size.y = field.height();
+        let visuals = inside.visuals_mut();
+        visuals.selection.bg_fill = Color32::TRANSPARENT;
+        visuals.selection.stroke = Stroke::NONE;
+        visuals.text_cursor.stroke = Stroke::NONE;
+        let now = self.work.now;
         let Some(typing) = &mut self.work.typing else {
             return;
         };
+        if let Some(aim) = typing.aim.take() {
+            // The caret, put where it was pressed for among the words.
+            let mut state = egui::text_edit::TextEditState::load(ui.ctx(), id).unwrap_or_default();
+            let there = egui::text::CCursorRange::one(egui::text::CCursor::new(aim));
+            state.cursor.set_char_range(Some(there));
+            state.store(ui.ctx(), id);
+        }
         let output = egui::TextEdit::singleline(&mut typing.text)
             .id(id)
-            .hint_text(words().text)
             .font(theme::font(13.0, MEDIUM))
-            .text_color(colors.text)
+            .text_color(Color32::TRANSPARENT)
             .frame(egui::Frame::NONE)
             .margin(egui::Margin::ZERO)
-            .desired_width(words_in.width())
-            .min_size(words_in.size())
-            .align(egui::Align2::LEFT_CENTER)
+            .desired_width(field.width())
+            .min_size(field.size())
             .show(&mut inside);
         let response = output.response.response.clone();
+        // (Pressed on itself, the field has put its caret where its own
+        // words are, which aren't the ones that show.)
+        let on_field = (response.is_pointer_button_down_on())
+            .then(|| response.interact_pointer_pos())
+            .flatten();
+        let end = typing.text.chars().count();
+        let caret = match output.cursor_range {
+            Some(range) => (range.primary.index.0.min(end), range.secondary.index.0.min(end)),
+            None => (typing.caret.0.min(end), typing.caret.1.min(end)),
+        };
+        if caret != typing.caret || response.changed() {
+            typing.caret = caret;
+            typing.stirred = now;
+        }
         if typing.fresh {
             response.request_focus();
             typing.fresh = false;
@@ -1731,14 +1940,28 @@ impl Canvas {
             self.work.stale = true;
             ui.ctx().request_repaint();
         }
+        // The caret blinks.
+        let left = BLINK - (now - typing.stirred).rem_euclid(BLINK);
+        (ui.ctx()).request_repaint_after(std::time::Duration::from_secs_f64(left.max(0.01)));
+        let pointer = ui.input(|input| input.pointer.any_down() || input.pointer.any_released());
         if response.lost_focus() {
-            // Escape gives the words up; anything else keeps them.
+            // Escape gives the words up; a press among them keeps the
+            // keys with them; anything else keeps what's typed.
             if ui.input(|input| input.key_pressed(Key::Escape)) {
                 self.work.typing = None;
                 self.work.forget_preview();
+            } else if std::mem::take(&mut typing.held) {
+                typing.aim = Some(typing.caret.0);
+                response.request_focus();
             } else {
                 self.commit_typing(document, thread);
             }
+        } else if !pointer {
+            typing.held = false;
+        }
+        let pressed = on_field.map(|at| self.place(at));
+        if let (Some(at), Some(written), Some(typing)) = (pressed, &self.work.written, &mut self.work.typing) {
+            typing.aim = text::caret_near(&written.carets, at);
         }
     }
 }
@@ -1914,11 +2137,27 @@ mod tests {
     }
 
     #[test]
-    fn new_words_are_set_about_where_they_were_asked_for() {
+    fn new_words_start_where_they_were_asked_for() {
         let words = lettered("Oi", pt(12.0, -7.0), NAVY).unwrap();
         assert_eq!(words.lettering.as_ref().unwrap().text, "Oi");
+        // From there to the right, as far above it as below.
         let round = words.path.tight_bounds();
-        assert!(near(round.center(), pt(12.0, -7.0)), "{round:?}");
+        assert!(
+            (round.min.x - 12.0).abs() < 1.0 && (round.center().y + 7.0).abs() < 1.0,
+            "{round:?}"
+        );
+        // The caret stands there before any are typed, and the box
+        // round them is there to be seen, wider than it's tall.
+        let none = Written::of(&set_at("", pt(12.0, -7.0)).unwrap()).unwrap();
+        let stands = none.caret(0).unwrap();
+        assert!(near((stands.foot + stands.head) / 2.0, pt(12.0, -7.0)), "{stands:?}");
+        assert!(none.size.0 > 2.0 * none.size.1 && none.size.1 > TEXT_TALL);
+        assert!(none.holds(pt(13.0, -7.0), (0.0, 0.0)) && !none.holds(pt(11.0, -7.0), (0.0, 0.0)));
+        // Among words, the box holds them all and the carets run along them.
+        let some = Written::of(words.lettering.as_ref().unwrap()).unwrap();
+        assert_eq!(some.carets.len(), 3);
+        assert!(some.holds(round.center(), (0.0, 0.0)));
+        assert!(some.caret(2).unwrap().foot.x > round.max.x - 1.0);
         // Capitals 8 mm tall, more or less: the O reaches a little past the line.
         assert!((round.height() - TEXT_TALL).abs() < 1.5, "{}", round.height());
         assert!(lettered("  ", pt(0.0, 0.0), NAVY).is_none());

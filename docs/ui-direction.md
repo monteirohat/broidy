@@ -492,7 +492,7 @@ and designs are found through the File menu (Open, Open Recent, Gallery: see
   | Blob Brush | Paints a fill 4 mm wide, one shape with the fills of its thread it runs onto. A ring round the pointer shows how much it covers. |
   | Eraser | Rubs out 3 mm wide, from what's picked or, with nothing picked, from everything. |
   | Scissors | Pointed at a line, shows where they'd cut; a click cuts it in two there (a closed line is opened), the pieces picked. |
-  | Type | A click opens a field under it to type the words in; Enter, or leaving it, sews them (capitals 8 mm tall, in the thread chosen); Escape gives them up. A click on lettering changes its words. |
+  | Type | A click starts words there, typed in place: a box that's nothing but its edge (1 px, accent, no fill; 6 px of room at the sides and 3 over and under; at least three times as wide as it's tall, growing with the words) with the caret blinking in it (1.5 px, accent, half a second on and half off, steady while typing), and the words shown sewn as they're typed (capitals 8 mm tall, in the thread chosen), running to the right from the click. The arrows, Home, End, the selecting and the clipboard keys work as in any field; what's chosen is washed in the accent at 25%. A click in the box puts the caret there. Enter, or a click anywhere else, sews them; Escape gives them up. A click on lettering types its words again, in the same box, lying as the lettering lies. |
 
   - While points are being placed (Satin Column, Pen, Curvature) a
     **Finish** capsule, solid accent, sits at the top middle of the work
