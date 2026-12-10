@@ -76,7 +76,9 @@ cargo run --release -p broidy-desktop   # the desktop app
 
 The engine is Broidy's own code, and stands on other people's work:
 machine file layouts and thread charts from open projects, published
-stitch methods, and open fonts. [CREDITS.md](CREDITS.md) says whose, what
+stitch methods, and open fonts. The list of machines and part of the
+Brazilian Portuguese are from [ZigZag](https://github.com/simpsoka/zigzag),
+under the Apache License 2.0. [CREDITS.md](CREDITS.md) says whose, what
 was taken or learned from each, and under what license.
 
 ## License

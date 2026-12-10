@@ -92,13 +92,29 @@ threads, for matching a design to them; the makers' names are theirs.
   (`engine/src/io/cse.rs`). The reader here is Broidy's own code, written
   to that layout; Coloreel is its maker's name.
 
-### The list of machines
+### ZigZag
 
-- `engine/src/machines/profiles.json`, the machines a design can be made
-  for (each one's maker, name, hoops and the file it reads), is zigzag's
-  (<https://github.com/simpsoka/zigzag>), unchanged: Apache License 2.0,
-  its text beside the file in `LICENSE-APACHE.txt`. The file stays under
-  that license: Broidy's MIT License doesn't cover it.
+<https://github.com/simpsoka/zigzag>, Apache License 2.0. Its text is in
+`engine/src/machines/LICENSE-APACHE.txt`. ZigZag's NOTICE says:
+
+> zigzag
+>
+> Licensed under the Apache License, Version 2.0.
+
+- The list of machines: `engine/src/machines/profiles.json`, the machines
+  a design can be made for (each one's maker, name, hoops and the file it
+  reads), is ZigZag's `src/machine/profiles.json`, unchanged.
+- Part of the Brazilian Portuguese: where a text of the desktop app in
+  Portuguese (`desktop/src/words.rs`) is word for word the same as in
+  ZigZag's translation (`po/pt_BR.po`), it's ZigZag's. That's about 230
+  of its 510 texts in Portuguese, mostly the names of menus, tools,
+  stitches, settings and fabrics, such as "Num demarcador", "Pincel de
+  bolhas", "Linha realista", "Ponto corrido até o próximo" and "Malha
+  furadinha".
+
+Both stay under the Apache License 2.0: Broidy's MIT License doesn't
+cover them. The rest of Broidy, the engine included, is its own code and
+isn't taken from ZigZag.
 
 ## Published methods
 
