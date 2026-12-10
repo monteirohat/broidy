@@ -89,15 +89,22 @@ fn bar_button_drawn(ui: &mut Ui, icon: Icon, name: &str, chosen: bool, enabled: 
 
 /// A button that's its icon alone, with its name to hover for.
 pub fn icon_button(ui: &mut Ui, icon: Icon, name: &str, side: f32) -> Response {
+    icon_button_chosen(ui, icon, name, side, false)
+}
+
+/// A button that's its icon alone, in the accent on the accent wash
+/// while what it brings up is `chosen`.
+pub fn icon_button_chosen(ui: &mut Ui, icon: Icon, name: &str, side: f32, chosen: bool) -> Response {
     let colors = theme::palette(ui.ctx());
     let (rect, response) = ui.allocate_exact_size(Vec2::splat(side), Sense::click());
     named(&response, true, name);
     if ui.is_rect_visible(rect) {
         let corners = CornerRadius::same(6);
-        ui.painter().rect_filled(rect, corners, ground(ui, &response, false));
+        ui.painter().rect_filled(rect, corners, ground(ui, &response, chosen));
         focus_ring(ui, &response, rect, corners);
         let picture = Rect::from_center_size(rect.center(), Vec2::splat((side * 0.58).round()));
-        icons::paint(ui.painter(), icon, picture, colors.icon());
+        let ink = if chosen { colors.accent } else { colors.icon() };
+        icons::paint(ui.painter(), icon, picture, ink);
     }
     response.on_hover_text(name)
 }

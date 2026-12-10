@@ -3,14 +3,18 @@
 //! stitches), and the rulers along the top and the left.
 
 use crate::document::{Document, Flat, Thread};
+use crate::fabric::{self, Fabrics};
+use crate::settings::Look;
 use crate::theme::{self, HOOP_EDGE, MEDIUM, Palette, faded};
 use crate::tools::Tools;
 use crate::unit::Unit;
 use crate::words::words;
 use crate::work::Work;
+use crate::yarn;
 use broidy_engine::geom::{self, Transform, pt};
 use broidy_engine::model::{Color, ObjectId};
-use eframe::egui::epaint::{Mesh, Vertex, WHITE_UV};
+use broidy_engine::weave;
+use eframe::egui::epaint::{Mesh, RectShape, Vertex, WHITE_UV};
 use eframe::egui::{
     self, Color32, CornerRadius, Key, Modifiers, Painter, PointerButton, Pos2, Rect, Sense, Shape, Stroke, StrokeKind,
     Ui, Vec2, pos2, vec2,
@@ -54,6 +58,38 @@ const NEEDLE: f32 = 1.7;
 /// The needle points are marked from this many points to a millimetre:
 /// closer, they run together.
 const NEEDLES_FROM: f32 = 3.0;
+/// The way the needle goes without sewing: a dashed line, so wide, so
+/// long its dashes and so far apart.
+const JUMP: Color32 = Color32::from_rgba_premultiplied(80, 80, 80, 230);
+const JUMP_WIDE: f32 = 1.5;
+const JUMP_DASH: (f32, f32) = (5.0, 4.0);
+
+/// How the cloth is shown, for one drawing of it.
+pub struct Seen<'a> {
+    pub view: ClothView,
+    /// What the eye in the foot has on. (Thread is drawn as yarn only
+    /// where the window can: see [`crate::yarn::ready`].)
+    pub look: Look,
+    pub fabrics: &'a mut Fabrics,
+}
+
+/// What of a thread is laid: itself, as thread or as a thin line, and a
+/// dot at each of its needle points.
+#[derive(Clone, Copy)]
+struct Laid {
+    body: Option<ClothView>,
+    needles: bool,
+}
+
+/// The stitches last drawn as yarn: of which plan, with what moved and
+/// hidden, as the shader has them, and the number they go by.
+struct Spun {
+    planned: u64,
+    moved: Option<(Vec<ObjectId>, Transform)>,
+    hidden: Option<ObjectId>,
+    stitches: std::sync::Arc<Vec<u8>>,
+    version: u64,
+}
 /// The hoop's corners, mm.
 const HOOP_CORNER: f32 = 6.0;
 /// The grid where the design doesn't say, mm between its lines.
@@ -61,6 +97,7 @@ const USUAL_GRID: f64 = 10.0;
 /// Lines of the grid closer than this aren't drawn.
 const CLOSEST_GRID: f32 = 6.0;
 /// The cloth where the design doesn't say: Natural.
+pub const NATURAL_CLOTH: Color = Color::rgb(0xFB, 0xF9, 0xF4);
 const NATURAL: Color32 = theme::hex(0xFBF9F4);
 
 /// Where the cloth is in the window, and how large.
@@ -76,6 +113,8 @@ pub struct Canvas {
     pub(crate) view: Rect,
     /// What the tool in hand is in the middle of.
     pub(crate) work: Work,
+    /// The design's stitches as yarn, as they were last drawn.
+    spun: Option<Spun>,
 }
 
 impl Default for Canvas {
@@ -86,6 +125,7 @@ impl Default for Canvas {
             fit: true,
             view: Rect::NOTHING,
             work: Work::default(),
+            spun: None,
         }
     }
 }
@@ -105,6 +145,32 @@ fn grid_color(cloth: Option<Color>) -> (Color32, f32) {
 
 fn color(of: Color) -> Color32 {
     Color32::from_rgb(of.r, of.g, of.b)
+}
+
+/// Thread as the shader that draws it as yarn has it: a stitch from each
+/// needle point to the next. That of the objects in `moved` where their
+/// move, turn or resizing takes it, and none of the one `hidden`.
+fn spun(threads: &[Thread], moved: Option<(&[ObjectId], Transform)>, hidden: Option<ObjectId>) -> Vec<u8> {
+    let mut stitches = Vec::new();
+    for thread in threads {
+        if thread.object.is_some() && thread.object == hidden {
+            continue;
+        }
+        let by = moved
+            .filter(|(ids, _)| thread.object.is_some_and(|object| ids.contains(&object)))
+            .map(|(_, by)| by);
+        let place = |p: &[f32; 2]| match by {
+            Some(by) => {
+                let p = by.apply(pt(f64::from(p[0]), f64::from(p[1])));
+                [p.x as f32, p.y as f32]
+            }
+            None => *p,
+        };
+        for ends in thread.points.windows(2) {
+            yarn::stitch(&mut stitches, place(&ends[0]), place(&ends[1]), thread.color, THREAD);
+        }
+    }
+    stitches
 }
 
 /// A thread's color for the dots at its needle points: darker, to tell
@@ -276,10 +342,10 @@ impl Canvas {
     /// cloth as the pointer and the keys ask, and has the tool in hand
     /// do its work on the design.
     ///
-    /// The rulers count in `unit`, and the design is shown as `view`
+    /// The rulers count in `unit`, and the design is shown as `seen`
     /// has it.
-    pub fn show(&mut self, ui: &mut Ui, document: &mut Document, tools: &Tools, unit: Unit, view: ClothView) {
-        let shown = view;
+    pub fn show(&mut self, ui: &mut Ui, document: &mut Document, tools: &Tools, unit: Unit, seen: Seen<'_>) {
+        let (shown, look) = (seen.view, seen.look);
         let colors = theme::palette(ui.ctx());
         let whole = ui.available_rect_before_wrap();
         let response = ui.allocate_rect(whole, Sense::click_and_drag());
@@ -301,15 +367,28 @@ impl Canvas {
 
         let painter = ui.painter_at(view);
         painter.rect_filled(view, 0.0, colors.table);
-        self.hoop(&painter, document, hoop);
+        self.hoop(&painter, document, hoop, seen.fabrics);
         // What's picked is shown where it's being taken, before it's let go.
         let moved = self.work.moving().map(|by| (document.selection(), by));
+        let hidden = self.work.hidden();
         if shown == ClothView::Shapes {
-            self.flat(&painter, document.flat(), moved, self.work.hidden());
+            self.flat(&painter, document.flat(), moved, hidden);
             self.flat(&painter, self.work.sketch(), None, None);
         } else {
-            self.lay(&painter, &document.threads, moved, self.work.hidden(), shown);
-            self.lay(&painter, self.work.preview(), None, None, shown);
+            // As yarn, the thread itself is the shader's to draw.
+            let yarn = shown == ClothView::Thread && look.realistic_thread;
+            let laid = Laid {
+                body: (!yarn).then_some(shown),
+                needles: shown == ClothView::Lines || look.needle_points,
+            };
+            if yarn {
+                self.spin(&painter, document, moved, hidden);
+            }
+            self.lay(&painter, &document.threads, moved, hidden, laid);
+            self.lay(&painter, self.work.preview(), None, None, laid);
+        }
+        if look.jumps {
+            self.jumps(&painter, document);
         }
         let hover = response.hover_pos().filter(|at| view.contains(*at));
         self.overlay(&painter, document, tools, colors, hover);
@@ -359,7 +438,7 @@ impl Canvas {
     }
 
     /// The hoop on the table, with its cloth and its grid.
-    fn hoop(&self, painter: &Painter, document: &Document, hoop: Vec2) {
+    fn hoop(&self, painter: &Painter, document: &Document, hoop: Vec2, fabrics: &mut Fabrics) {
         let scale = self.scale();
         let rect = Rect::from_min_max(self.on_screen(-hoop / 2.0), self.on_screen(hoop / 2.0));
         let corner = HOOP_CORNER * scale;
@@ -373,10 +452,26 @@ impl Canvas {
         painter.add(shadow.as_shape(rect, corners));
         let cloth = document.design.view.cloth;
         painter.rect_filled(rect, corners, cloth.map_or(NATURAL, color));
+        // The cloth's weave, at its true size: tiles as fine as there's
+        // any seeing at the size the cloth is shown.
+        let woven = document.design.view.weave.and_then(|weave| {
+            let across = weave::REPEAT as f32 * scale * painter.ctx().pixels_per_point();
+            let side = (fabric::SIDES.into_iter()).find(|side| *side as f32 >= 0.75 * across);
+            let side = side.unwrap_or(fabric::SIDES[fabric::SIDES.len() - 1]);
+            fabrics.tile(painter.ctx(), weave, cloth.unwrap_or(NATURAL_CLOTH), side)
+        });
+        if let Some(tile) = woven {
+            let repeats = hoop / weave::REPEAT as f32;
+            let laid = RectShape::filled(rect, corners, Color32::WHITE)
+                .with_texture(tile, Rect::from_min_max(Pos2::ZERO, repeats.to_pos2()));
+            painter.add(laid);
+        }
 
         let spacing = document.design.view.grid.unwrap_or(USUAL_GRID) as f32;
         if spacing > 0.0 && spacing * scale >= CLOSEST_GRID {
             let (ink, share) = grid_color(cloth);
+            // (Stronger over a weave, which has lines of its own.)
+            let share = if woven.is_some() { (2.0 * share).min(0.5) } else { share };
             let line = |strong: bool| Stroke::new(1.0, faded(ink, if strong { (share * 3.2).min(1.0) } else { share }));
             let middle = self.on_screen(Vec2::ZERO);
             // Counted from the hoop's middle, out to each side.
@@ -481,20 +576,79 @@ impl Canvas {
         painter.extend(shapes);
     }
 
-    /// Thread, each stitch as it lies; or, where `view` is the lines of
-    /// the stitches, a thin line through the needle points and a dot at
-    /// each. That of the objects in `moved` lies where their move, turn
-    /// or resizing takes it, and that of the one `hidden` isn't shown.
+    /// The design's thread as yarn: its stitches handed to the shader,
+    /// worked out again only when they aren't the ones it has. What's
+    /// being made is drawn over it, afresh each time.
+    fn spin(
+        &mut self,
+        painter: &Painter,
+        document: &Document,
+        moved: Option<(&[ObjectId], Transform)>,
+        hidden: Option<ObjectId>,
+    ) {
+        let same = self.spun.as_ref().is_some_and(|spun| {
+            spun.planned == document.planned()
+                && spun.hidden == hidden
+                && spun.moved.as_ref().map(|(ids, by)| (ids.as_slice(), *by)) == moved
+        });
+        if !same {
+            self.spun = Some(Spun {
+                planned: document.planned(),
+                moved: moved.map(|(ids, by)| (ids.to_vec(), by)),
+                hidden,
+                stitches: std::sync::Arc::new(spun(&document.threads, moved, hidden)),
+                version: yarn::version(),
+            });
+        }
+        let placed = |of: u64, stitches: std::sync::Arc<Vec<u8>>, version: u64| yarn::Drawn {
+            of,
+            stitches,
+            version,
+            origin: self.on_screen(Vec2::ZERO) - self.view.min,
+            scale: self.scale(),
+            size: self.view.size(),
+        };
+        if let Some(spun) = &self.spun {
+            painter.add(placed(0, spun.stitches.clone(), spun.version).shape(self.view));
+        }
+        let preview = self.work.preview();
+        if !preview.is_empty() {
+            let stitches = std::sync::Arc::new(spun(preview, None, None));
+            painter.add(placed(1, stitches, yarn::version()).shape(self.view));
+        }
+    }
+
+    /// Where the needle goes without sewing, from one piece of thread
+    /// to the next: a dashed line each.
+    fn jumps(&self, painter: &Painter, document: &Document) {
+        let stroke = Stroke::new(JUMP_WIDE, JUMP);
+        let near = self.view.expand(JUMP_WIDE);
+        for [from, to] in &document.jumps {
+            let ends = [self.placed(from, None), self.placed(to, None)];
+            if near.intersects(Rect::from_two_pos(ends[0], ends[1])) {
+                painter.extend(Shape::dashed_line(&ends, stroke, JUMP_DASH.0, JUMP_DASH.1));
+            }
+        }
+    }
+
+    /// Thread, as `laid` has it: each stitch as it lies, or a thin line
+    /// through the needle points, and a dot at each of them or none.
+    /// That of the objects in `moved` lies where their move, turn or
+    /// resizing takes it, and that of the one `hidden` isn't shown.
     fn lay(
         &self,
         painter: &Painter,
         threads: &[Thread],
         moved: Option<(&[ObjectId], Transform)>,
         hidden: Option<ObjectId>,
-        view: ClothView,
+        laid: Laid,
     ) {
         let scale = self.scale();
-        let lines = view == ClothView::Lines;
+        // The needle points, once they can be told apart.
+        let needles = laid.needles && scale >= NEEDLES_FROM;
+        if laid.body.is_none() && !needles {
+            return;
+        }
         let width = (THREAD * scale).max(0.75);
         let mut shapes = Vec::new();
         for thread in threads {
@@ -508,27 +662,27 @@ impl Canvas {
                 continue;
             }
             let points: Vec<Pos2> = thread.points.iter().map(|p| self.placed(p, by)).collect();
-            if lines {
-                // The needle points, once they can be told apart.
-                let needles: Vec<Pos2> = if scale >= NEEDLES_FROM {
-                    let near = self.view.expand(NEEDLE);
-                    points.iter().copied().filter(|p| near.contains(*p)).collect()
-                } else {
-                    Vec::new()
-                };
-                shapes.push(Shape::line(points, Stroke::new(THIN, color(thread.color))));
-                let ink = shade(thread.color);
-                shapes.extend(needles.into_iter().map(|at| Shape::circle_filled(at, NEEDLE, ink)));
-                continue;
-            }
-            // With room for it, the light along the thread's top.
-            if width >= 1.6 {
-                let lit: Vec<Pos2> = points.iter().map(|p| *p - Vec2::splat(width * 0.14)).collect();
-                shapes.push(Shape::line(points, Stroke::new(width, color(thread.color))));
-                shapes.push(Shape::line(lit, Stroke::new(width * 0.3, shine(thread.color))));
+            let dots: Vec<Pos2> = if needles {
+                let near = self.view.expand(NEEDLE);
+                points.iter().copied().filter(|p| near.contains(*p)).collect()
             } else {
-                shapes.push(Shape::line(points, Stroke::new(width, color(thread.color))));
+                Vec::new()
+            };
+            match laid.body {
+                Some(ClothView::Lines) => {
+                    shapes.push(Shape::line(points, Stroke::new(THIN, color(thread.color))));
+                }
+                // With room for it, the light along the thread's top.
+                Some(_) if width >= 1.6 => {
+                    let lit: Vec<Pos2> = points.iter().map(|p| *p - Vec2::splat(width * 0.14)).collect();
+                    shapes.push(Shape::line(points, Stroke::new(width, color(thread.color))));
+                    shapes.push(Shape::line(lit, Stroke::new(width * 0.3, shine(thread.color))));
+                }
+                Some(_) => shapes.push(Shape::line(points, Stroke::new(width, color(thread.color)))),
+                None => {}
             }
+            let ink = shade(thread.color);
+            shapes.extend(dots.into_iter().map(|at| Shape::circle_filled(at, NEEDLE, ink)));
         }
         painter.extend(shapes);
     }
@@ -621,7 +775,7 @@ mod tests {
             middle: Vec2::ZERO,
             fit: false,
             view: Rect::from_min_size(pos2(0.0, 0.0), vec2(800.0, 600.0)),
-            work: Work::default(),
+            ..Canvas::default()
         }
     }
 

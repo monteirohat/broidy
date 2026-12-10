@@ -11,6 +11,7 @@ use super::reference::Reference;
 use super::stitch::{BorderStitch, PhotoStitch, SatinColumn, Stitch};
 use crate::geom::{Area, FLATTEN_TOLERANCE, FillRule, Flat, Path, Point, Rect, Transform, polyline};
 use crate::raster::RasterError;
+use crate::weave::Weave;
 use serde::{Deserialize, Serialize};
 
 fn is_false(v: &bool) -> bool {
@@ -526,12 +527,32 @@ pub enum Unit {
 pub struct View {
     #[serde(default)]
     pub unit: Unit,
-    /// Between the lines of the grid it's drawn on, mm. None: no grid.
+    /// Between the lines of the grid it's drawn on, mm. None: as far as
+    /// the app rules one where nothing's said. Nothing between them (0):
+    /// no grid.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub grid: Option<f64>,
     /// The color of the cloth it's shown on. None: the app's own.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cloth: Option<Color>,
+    /// The weave of the cloth it's shown on (see [`crate::weave`]).
+    /// None: a cloth of its color and nothing more. Kept as the weave's
+    /// key; one this version hasn't is read as none.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        serialize_with = "weave_kept",
+        deserialize_with = "weave_read"
+    )]
+    pub weave: Option<Weave>,
+}
+
+fn weave_kept<S: serde::Serializer>(weave: &Option<Weave>, to: S) -> Result<S::Ok, S::Error> {
+    weave.map(Weave::key).serialize(to)
+}
+
+fn weave_read<'de, D: serde::Deserializer<'de>>(from: D) -> Result<Option<Weave>, D::Error> {
+    Ok(Option::<String>::deserialize(from)?.and_then(|key| Weave::of(&key)))
 }
 
 impl View {
@@ -881,6 +902,23 @@ mod tests {
             Color::BLACK,
         ));
         d
+    }
+
+    #[test]
+    fn the_cloth_a_design_is_shown_on_is_kept_with_it() {
+        let mut d = sample();
+        d.view.grid = Some(0.0);
+        d.view.cloth = Some(Color::rgb(209, 230, 247));
+        d.view.weave = Some(Weave::Denim);
+        let kept = serde_json::to_string(&d).unwrap();
+        assert!(kept.contains(r#""weave":"denim""#), "{kept}");
+        let read: Design = serde_json::from_str(&kept).unwrap();
+        assert_eq!(read.view, d.view);
+        // A weave this version hasn't is none, and the rest is read.
+        let read: Design = serde_json::from_str(&kept.replace("denim", "tweed")).unwrap();
+        assert_eq!((read.view.weave, read.view.cloth), (None, d.view.cloth));
+        // With no weave, nothing's said of one.
+        assert!(!serde_json::to_string(&sample()).unwrap().contains("weave"));
     }
 
     #[test]

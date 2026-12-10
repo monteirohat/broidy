@@ -59,14 +59,16 @@ struct Window {
 }
 
 impl eframe::App for Window {
-    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+    fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         #[cfg(target_os = "macos")]
         if let Some(menu) = &mut self.menu {
             for command in menu.commands(&self.app.settings.recent) {
                 self.app.run(command, ui.ctx());
             }
         }
-        self.app.show(ui);
+        // (As the app is shown wherever it is: it's told what draws the
+        // window, to draw thread as yarn with it.)
+        eframe::App::ui(&mut self.app, ui, frame);
     }
 }
 

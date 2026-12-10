@@ -6,9 +6,11 @@ use broidy_engine::io::{self, SvgOptions};
 use broidy_engine::model::{AsDrawn, Color, Design, History, Object, ObjectId, Stitch};
 use broidy_engine::plan::{self, Stats, StitchPlan};
 use broidy_engine::text::Fonts;
+use broidy_engine::weave::Weave;
 use std::cell::OnceCell;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 /// A length of thread lying on the cloth, as it's shown: millimetres
 /// from the hoop's middle.
@@ -47,6 +49,15 @@ pub struct Document {
     /// The design's objects as shapes, to draw: worked out when they're
     /// first asked for, and again after the design has changed.
     flat: OnceCell<Vec<Flat>>,
+    /// Where the needle goes without sewing, from one piece of thread to
+    /// the next: from where, to where.
+    pub jumps: Vec<[[f32; 2]; 2]>,
+    /// How far apart the grid was ruled when it was taken off the cloth:
+    /// what it's ruled at when it's put back.
+    grid_shown: Option<f64>,
+    /// Which working out of its stitches this is, of all there have been
+    /// of any design: another number whenever they're worked out again.
+    planned: u64,
     /// The file Save writes to: none for a new design, and none for one
     /// opened from a machine file, which is saved as a design first.
     pub file: Option<PathBuf>,
@@ -199,6 +210,7 @@ impl Document {
         let plan = plan::plan(&design);
         let stats = plan.stats();
         let threads = threads(&plan);
+        let jumps = jumps(&plan);
         Document {
             kept: design.clone(),
             unsaved: false,
@@ -207,6 +219,9 @@ impl Document {
             stats,
             threads,
             flat: OnceCell::new(),
+            jumps,
+            grid_shown: None,
+            planned: planning(),
             file: None,
             folder: None,
             source: None,
@@ -230,6 +245,8 @@ impl Document {
         self.stats = self.plan.stats();
         self.threads = threads(&self.plan);
         self.flat = OnceCell::new();
+        self.jumps = jumps(&self.plan);
+        self.planned = planning();
         let design = &self.design;
         self.selection.retain(|id| design.object(*id).is_some());
         self.unsaved = self.design != self.kept;
@@ -264,9 +281,13 @@ impl Document {
     }
 
     /// Goes back over the last change. False, with none to go back over.
+    /// (How the design is shown isn't a change to go back over: it stays
+    /// as it is.)
     pub fn undo(&mut self) -> bool {
+        let view = self.design.view;
         let undone = self.history.undo(&mut self.design);
         if undone {
+            self.design.view = view;
             self.replan();
         }
         undone
@@ -274,11 +295,54 @@ impl Document {
 
     /// Makes the change last gone back over again.
     pub fn redo(&mut self) -> bool {
+        let view = self.design.view;
         let redone = self.history.redo(&mut self.design);
         if redone {
+            self.design.view = view;
             self.replan();
         }
         redone
+    }
+
+    /// Which working out of the design's stitches the ones there are
+    /// come from: to tell whether they're the ones last looked at.
+    pub fn planned(&self) -> u64 {
+        self.planned
+    }
+
+    /// Whether a grid is ruled on the cloth.
+    pub fn has_grid(&self) -> bool {
+        self.design.view.grid != Some(0.0)
+    }
+
+    /// Takes the grid off the cloth, or rules it again as far apart as
+    /// it was. It's kept with the design, and isn't a change to go back
+    /// over.
+    pub fn toggle_grid(&mut self) {
+        if self.has_grid() {
+            self.grid_shown = self.design.view.grid;
+            self.design.view.grid = Some(0.0);
+        } else {
+            self.design.view.grid = self.grid_shown.take();
+        }
+        self.unsaved = self.design != self.kept;
+    }
+
+    /// Shows the design on a cloth of another color; none, the app's
+    /// own. What's sewn stays as it is, but for the thread that's
+    /// blended with what it lies on.
+    pub fn set_cloth(&mut self, cloth: Option<Color>) {
+        if self.design.view.cloth != cloth {
+            self.design.view.cloth = cloth;
+            self.replan();
+        }
+    }
+
+    /// Shows the design on a cloth of another weave; none, a cloth of
+    /// its color and nothing more. What's sewn stays as it is.
+    pub fn set_weave(&mut self, weave: Option<Weave>) {
+        self.design.view.weave = weave;
+        self.unsaved = self.design != self.kept;
     }
 
     /// The objects that are picked, in the order they're sewn.
@@ -490,6 +554,22 @@ pub fn flat(object: &Object) -> Flat {
         lines,
         bounds,
     }
+}
+
+/// A number for a working out of a design's stitches that none before
+/// had.
+fn planning() -> u64 {
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    NEXT.fetch_add(1, Ordering::Relaxed)
+}
+
+/// Where a plan's needle goes without sewing, to draw.
+fn jumps(plan: &StitchPlan) -> Vec<[[f32; 2]; 2]> {
+    let place = |p: Point| [p.x as f32, p.y as f32];
+    plan.jumps()
+        .into_iter()
+        .map(|(from, to)| [place(from), place(to)])
+        .collect()
 }
 
 /// A plan's thread as it lies on the cloth: each run a line, and where

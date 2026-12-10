@@ -917,6 +917,7 @@ mod tests {
             unit: crate::model::Unit::Inch,
             grid: Some(3.175),
             cloth: Some(Color::rgb(30, 30, 40)),
+            weave: Some(crate::weave::Weave::Denim),
         };
         d.object_mut(second).unwrap().spool = Some(crate::model::Spool {
             chart: "Madeira Polyneon".into(),

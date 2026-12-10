@@ -14,6 +14,7 @@ use broidy_engine::geom::{Path as Outline, Rect, Segment, pt};
 use broidy_engine::model::{
     Carry, Color, Design, FillStitch, Object, ObjectId, RunStitch, SatinColumn, SatinStitch, SatinStyle, Stitch,
 };
+use broidy_engine::weave::Weave;
 use broidy_engine::{io, plan};
 use eframe::egui;
 use egui_kittest::Harness;
@@ -2009,6 +2010,212 @@ fn the_design_is_shown_as_shapes_as_thread_or_as_the_lines_of_its_stitches() {
         assert!(view_button(&harness, called).accesskit_node().is_disabled());
         assert!(!ringed(&view_button(&harness, called)));
     }
+}
+
+/// A row of what the eye in the foot brings up.
+fn look_row<'a>(harness: &'a Harness<'_, App>, name: &'a str) -> egui_kittest::Node<'a> {
+    harness.get_by_role_and_label(egui::accesskit::Role::Button, name)
+}
+
+/// The whole screen, as it's drawn now.
+fn seen(harness: &mut Harness<'_, App>) -> Vec<u8> {
+    harness.render().expect("the screen is drawn").into_raw()
+}
+
+#[test]
+fn the_eye_in_the_foot_turns_on_and_off_how_the_cloth_is_looked_at() {
+    let mut harness = at_work(Tool::Select);
+    shape(&mut harness, "circle");
+    app(&mut harness).tools.take(Tool::Run);
+    stroke(&mut harness, &wave(35.0));
+    app(&mut harness).tools.take(Tool::Select);
+    click_at(&mut harness, -40.0, -40.0);
+    assert!(picked(&mut harness).is_empty());
+
+    // Beside Fit the hoop, the eye: shut, to begin with.
+    let fit = harness.get_by_label("Fit the hoop").rect();
+    let eye = harness.get_by_label("Show view options").rect();
+    assert!(fit.right() <= eye.left() && eye.left() - fit.right() < 12.0);
+    assert!(harness.query_by_label("Grid").is_none());
+    harness.get_by_label("Show view options").click();
+    harness.run_steps(3);
+    harness.get_by_label("Hide view options");
+    // The grid is on the cloth, and nothing else is on.
+    assert!(ringed(&look_row(&harness, "Grid")));
+    for name in ["Needle points", "Jump stitches", "Realistic thread"] {
+        assert!(!ringed(&look_row(&harness, name)), "{name}");
+    }
+    look_row(&harness, "Fabric color");
+    assert_eq!(
+        look_row(&harness, "Preview fabric").accesskit_node().value(),
+        Some("No Fabric".to_string())
+    );
+    keep(&mut harness, "look");
+    let plain = seen(&mut harness);
+
+    // The grid: off the cloth, and back as it was. It's the design's,
+    // and nothing to go back over.
+    look_row(&harness, "Grid").click();
+    harness.run_steps(2);
+    assert!(!app(&mut harness).document().has_grid());
+    assert!(!ringed(&look_row(&harness, "Grid")));
+    assert!(app(&mut harness).document().unsaved());
+    keep(&mut harness, "look-no-grid");
+    assert_ne!(seen(&mut harness), plain);
+    let ctx = harness.ctx.clone();
+    app(&mut harness).run(Command::Undo, &ctx);
+    harness.run_steps(2);
+    assert_eq!(objects(&mut harness).len(), 1);
+    assert!(!app(&mut harness).document().has_grid());
+    app(&mut harness).run(Command::Redo, &ctx);
+    look_row(&harness, "Grid").click();
+    harness.run_steps(2);
+    assert!(app(&mut harness).document().has_grid());
+    assert_eq!(objects(&mut harness).len(), 2);
+
+    // A dot at each needle point, the way from one piece of thread to
+    // the next, and thread as yarn: each kept by the app, whatever the
+    // design.
+    let mut before = seen(&mut harness);
+    for (name, picture) in [
+        ("Needle points", "look-needle-points"),
+        ("Jump stitches", "look-jumps"),
+        ("Realistic thread", "look-realistic"),
+    ] {
+        look_row(&harness, name).click();
+        harness.run_steps(2);
+        assert!(ringed(&look_row(&harness, name)), "{name}");
+        keep(&mut harness, picture);
+        let now = seen(&mut harness);
+        assert_ne!(now, before, "{name}");
+        before = now;
+    }
+    let look = app(&mut harness).settings.look;
+    assert!(look.needle_points && look.jumps && look.realistic_thread);
+    assert_eq!(app(&mut harness).document().jumps.len(), 1);
+    // As shapes there are no stitches to show as yarn, nor needle
+    // points; the jumps still show.
+    app(&mut harness).view = ClothView::Shapes;
+    harness.run_steps(2);
+    keep(&mut harness, "look-shapes");
+    app(&mut harness).view = ClothView::Thread;
+
+    // Escape puts it away.
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(2);
+    assert!(harness.query_by_label("Grid").is_none());
+    harness.get_by_label("Show view options");
+    keep(&mut harness, "look-all");
+    // Closer, the yarn's plies show.
+    for _ in 0..6 {
+        harness.get_by_label("Zoom in").click();
+        harness.run_steps(2);
+    }
+    keep(&mut harness, "look-yarn-close");
+}
+
+#[test]
+fn a_design_is_previewed_on_a_cloth_of_a_color_and_a_weave() {
+    let mut harness = at_work(Tool::Select);
+    shape(&mut harness, "heart");
+    click_at(&mut harness, -40.0, -40.0);
+    harness.get_by_label("Show view options").click();
+    harness.run_steps(3);
+
+    // The weaves, each a tile in the cloth's color: none, to begin with.
+    look_row(&harness, "Preview fabric").click();
+    harness.run_steps(3);
+    assert!(ringed(&look_row(&harness, "No Fabric")));
+    for name in ["T-shirt", "Polo", "Denim", "Canvas", "Towel"] {
+        assert!(!ringed(&look_row(&harness, name)), "{name}");
+    }
+    look_row(&harness, "Denim").click();
+    harness.run_steps(2);
+    assert_eq!(app(&mut harness).document().design.view.weave, Some(Weave::Denim));
+    assert!(ringed(&look_row(&harness, "Denim")) && !ringed(&look_row(&harness, "No Fabric")));
+    assert!(app(&mut harness).document().unsaved());
+    // (A tile takes a moment to work out, the first time.)
+    for _ in 0..600 {
+        harness.run_steps(2);
+        if !app(&mut harness).making_fabrics() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    assert!(!app(&mut harness).making_fabrics());
+    harness.run_steps(2);
+    keep(&mut harness, "look-fabrics");
+    // The cloth under the hoop is woven now: not all of one color.
+    let colors = seen_across_at(&mut harness, -40.0);
+    assert!(colors.iter().any(|color| *color != colors[0]));
+
+    // Back to the rest, where the weave is named.
+    harness.get_by_label("Back").click();
+    harness.run_steps(3);
+    assert_eq!(
+        look_row(&harness, "Preview fabric").accesskit_node().value(),
+        Some("Denim".to_string())
+    );
+
+    // The cloth's color: asked for in a panel of its own, the eye's put
+    // away.
+    keep(&mut harness, "look-back");
+    look_row(&harness, "Fabric color").click();
+    harness.run_steps(4);
+    assert!(harness.query_by_label("Grid").is_none());
+    assert!(app(&mut harness).asking_for_fabric_color());
+    harness.get_by_label("Choose a color, or type its hex code.");
+    field(&harness).type_text("d1e6f7");
+    harness.run_steps(3);
+    keep(&mut harness, "look-fabric-color");
+    harness.get_by_label("OK").click();
+    harness.run_steps(3);
+    assert!(!app(&mut harness).asking_for_fabric_color());
+    assert_eq!(
+        app(&mut harness).document().design.view.cloth,
+        Some(Color::rgb(0xD1, 0xE6, 0xF7))
+    );
+    for _ in 0..600 {
+        harness.run_steps(2);
+        if !app(&mut harness).making_fabrics() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    keep(&mut harness, "look-denim-blue");
+
+    // No weave again: a cloth of its color and nothing more.
+    harness.get_by_label("Show view options").click();
+    harness.run_steps(3);
+    look_row(&harness, "Preview fabric").click();
+    harness.run_steps(3);
+    look_row(&harness, "No Fabric").click();
+    harness.run_steps(3);
+    assert_eq!(app(&mut harness).document().design.view.weave, None);
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(2);
+    let colors = seen_across_at(&mut harness, -40.0);
+    assert!(
+        colors.iter().all(|color| *color == [0xD1, 0xE6, 0xF7, 255]),
+        "{:?}",
+        colors[0]
+    );
+}
+
+/// The colors on the screen along a short slant of the cloth round a
+/// place `down` mm under the hoop's middle and as far to its left,
+/// between the lines of the grid.
+fn seen_across_at(harness: &mut Harness<'_, App>, down: f64) -> Vec<[u8; 4]> {
+    let from = app(harness).on_screen(pt(down + 2.0, down + 2.0));
+    let to = app(harness).on_screen(pt(down + 8.0, down + 8.0));
+    let picture = harness.render().expect("the screen is drawn");
+    let steps = ((to.x - from.x) * 2.0) as u32;
+    (0..steps)
+        .map(|step| {
+            let at = (from + (to - from) * (step as f32 / steps as f32)) * 2.0;
+            picture.get_pixel(at.x as u32, at.y as u32).0
+        })
+        .collect()
 }
 
 #[test]

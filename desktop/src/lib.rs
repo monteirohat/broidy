@@ -13,6 +13,9 @@
 //! | [`settings`]    | what's remembered between runs                            |
 //! | [`document`]    | the design in the work area, and its file                 |
 //! | [`canvas`]      | the work area: table, hoop, cloth, thread, rulers         |
+//! | [`fabric`]      | the weaves a design is previewed on, as pictures          |
+//! | `yarn`          | thread drawn as yarn, by a shader of the app's own        |
+//! | `look`          | how the cloth is looked at: what the foot's eye brings up |
 //! | [`gallery`]     | folders, and their embroidery files as pictures           |
 //! | [`threads`]     | the threads to choose from: the app's, one's own, charts  |
 //! | `thread_picker` | where a thread is chosen, and a color of one's own asked  |
@@ -27,8 +30,10 @@
 pub mod app;
 pub mod canvas;
 pub mod document;
+pub mod fabric;
 pub mod gallery;
 pub mod icons;
+mod look;
 pub mod settings;
 mod settings_bar;
 mod shape_picker;
@@ -43,3 +48,4 @@ pub mod unit;
 pub mod widgets;
 pub mod words;
 mod work;
+mod yarn;

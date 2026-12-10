@@ -739,6 +739,19 @@ impl StitchPlan {
         self.runs().map(|r| r.points.len()).sum()
     }
 
+    /// Where the needle goes without sewing, from one piece of thread
+    /// to the next: from the last stitch of each run to the first of
+    /// the one after it, whether the thread is cut between them, changed
+    /// for another or carried across. In the order they're sewn.
+    pub fn jumps(&self) -> Vec<(Point, Point)> {
+        let ends = (self.runs()).filter_map(|run| Some((*run.points.first()?, *run.points.last()?)));
+        let ends: Vec<(Point, Point)> = ends.collect();
+        (ends.windows(2))
+            .map(|pair| (pair[0].1, pair[1].0))
+            .filter(|(from, to)| from != to)
+            .collect()
+    }
+
     pub fn bounds(&self) -> Rect {
         self.runs().fold(Rect::EMPTY, |r, run| r.union(Rect::of(&run.points)))
     }
@@ -1037,8 +1050,17 @@ mod tests {
         let stats = p.stats();
         assert_eq!((stats.trims, stats.color_changes, stats.stops), (1, 0, 1));
         assert_eq!(stats.colors, vec![RED]);
+        // Without sewing, the needle goes from the end of each to the
+        // start of the next: over the cut, and over the stop.
+        let jumps = p.jumps();
+        assert_eq!(jumps.len(), 2);
+        let near =
+            |jump: (Point, Point), from: Point, to: Point| jump.0.distance(from) < 0.3 && jump.1.distance(to) < 0.3;
+        assert!(near(jumps[0], pt(10.0, 0.0), pt(10.0, 0.5)), "{jumps:?}");
+        assert!(near(jumps[1], pt(10.0, 10.0), pt(10.0, 10.5)), "{jumps:?}");
         d.object_mut(c).unwrap().hidden = true;
         assert_eq!(plan(&d).blocks.len(), 1);
+        assert_eq!(plan(&d).jumps().len(), 1);
     }
 
     #[test]

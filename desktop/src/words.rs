@@ -153,6 +153,21 @@ pub struct Words {
     pub shapes_view: (&'static str, &'static str),
     pub thread_view: (&'static str, &'static str),
     pub lines_view: (&'static str, &'static str),
+    // How the cloth is looked at, from the eye in the foot: what the eye
+    // is called while it's shut and while it's open, what it turns on
+    // and off, and what the design is previewed on.
+    pub view_options: (&'static str, &'static str),
+    pub grid: &'static str,
+    pub needle_points: &'static str,
+    pub jump_stitches: &'static str,
+    pub realistic_thread: &'static str,
+    pub preview_on: &'static str,
+    pub fabric_color: &'static str,
+    pub preview_fabric: &'static str,
+    pub no_fabric: &'static str,
+    /// The weaves, in the order the engine has them.
+    pub fabrics: [&'static str; 17],
+    pub back: &'static str,
     // What's set of the tool in hand, in the bar under the cloth.
     pub stitch_length: &'static str,
     pub width: &'static str,
@@ -292,6 +307,35 @@ const ENGLISH: Words = Words {
     shapes_view: ("Shapes", "Shapes view"),
     thread_view: ("Thread", "Thread view"),
     lines_view: ("Stitch Lines", "Stitch Lines view"),
+    view_options: ("Show view options", "Hide view options"),
+    grid: "Grid",
+    needle_points: "Needle points",
+    jump_stitches: "Jump stitches",
+    realistic_thread: "Realistic thread",
+    preview_on: "Preview on",
+    fabric_color: "Fabric color",
+    preview_fabric: "Preview fabric",
+    no_fabric: "No Fabric",
+    fabrics: [
+        "T-shirt",
+        "Polo",
+        "Mesh",
+        "Sweatshirt",
+        "Sweater",
+        "Beanie",
+        "Denim",
+        "Corduroy",
+        "Twill",
+        "Canvas",
+        "Linen",
+        "Wool",
+        "Felt",
+        "Nylon",
+        "Satin",
+        "Leather",
+        "Towel",
+    ],
+    back: "Back",
     stitch_length: "Stitch length",
     width: "Width",
     spacing: "Spacing",
@@ -439,6 +483,35 @@ const PORTUGUESE: Words = Words {
     shapes_view: ("Formas", "Ver formas"),
     thread_view: ("Linha", "Ver linha"),
     lines_view: ("Linhas de ponto", "Ver linhas de ponto"),
+    view_options: ("Mostrar opções de visualização", "Ocultar opções de visualização"),
+    grid: "Grade",
+    needle_points: "Pontos da agulha",
+    jump_stitches: "Pontos de salto",
+    realistic_thread: "Linha realista",
+    preview_on: "Visualizar sobre",
+    fabric_color: "Cor do tecido",
+    preview_fabric: "Tecido da prévia",
+    no_fabric: "Sem tecido",
+    fabrics: [
+        "Camiseta",
+        "Polo",
+        "Malha furadinha",
+        "Moletom",
+        "Suéter",
+        "Gorro",
+        "Jeans",
+        "Veludo cotelê",
+        "Sarja",
+        "Lona",
+        "Linho",
+        "Lã",
+        "Feltro",
+        "Náilon",
+        "Cetim",
+        "Couro",
+        "Toalha",
+    ],
+    back: "Voltar",
     stitch_length: "Comprimento do ponto",
     width: "Largura",
     spacing: "Espaçamento",
@@ -479,6 +552,13 @@ pub fn words() -> &'static Words {
 }
 
 impl Words {
+    /// What a weave to preview a design on is called; or none.
+    pub fn fabric(&self, weave: Option<broidy_engine::weave::Weave>) -> &'static str {
+        use broidy_engine::weave::Weave;
+        let at = weave.and_then(|weave| Weave::ALL.iter().position(|other| *other == weave));
+        at.map_or(self.no_fabric, |at| self.fabrics[at])
+    }
+
     /// A whole number with its thousands set apart: 12,480.
     pub fn number(&self, n: usize) -> String {
         let digits = n.to_string();

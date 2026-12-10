@@ -130,7 +130,7 @@ desk's screen.
 | `hoop-edge` | `#8C8C8C` | same | The hoop's outline, 1.5 wide |
 | hoop shadow | black 12%, blur 10, down 3 | same | |
 | `ruler` | `#FBFBFA` at 94% | `#2B2B2E` at 94% | Ruler ground; ticks in `text-secondary` |
-| jump stitch | `#595959` at 90%, dashed 5/4 | | Player, Stitch Lines |
+| jump stitch | `#595959` at 90%, 1.5 wide, dashed 5/4 | | Player, and wherever Jump stitches is on |
 | needle | `#FF3C3C` | | Player's needle marker |
 | angle guide | `#FFC83C`, black at 45% beneath | | Fill direction tool |
 | eraser | `#464646` at 43% | | The eraser's stamp |
@@ -223,7 +223,7 @@ never used for the interface).
   | View bar | Shapes `seal.fill` (Lucide `badge`) · Thread `scribble.variable` (Lucide `line-squiggle`) · Stitch Lines `point.topleft.down.to.point.bottomright.curvepath` (Lucide `spline`) · Player `play.circle` |
   | Tools | Select `cursorarrow` · Blob Brush `paintbrush` · Eraser `eraser` · Scissors `scissors` · Shapes `square.on.circle` · Type `textformat` |
   | Zoom | In `plus.magnifyingglass` · Out `minus.magnifyingglass` · Fit hoop `arrow.up.left.and.arrow.down.right` · Fit between panels `arrow.right.and.line.vertical.and.arrow.left` · Rulers `ruler` |
-  | Look | Open `eye` · Grid `grid` · Needle points `circle.dotted` · Realistic thread `wand.and.sparkles` |
+  | Look | Open `eye` (Lucide `eye`) · Grid `grid` (Lucide `grid-3x3`) · Needle points `circle.dotted` (Lucide `circle-dot-dashed`) · Jump stitches `point.topleft.down.to.point.bottomright.curvepath` (Lucide `spline`) · Realistic thread `wand.and.sparkles` (Lucide `wand-sparkles`) |
   | Selection | Nodes `point.3.connected.trianglepath.dotted` · Split `arrow.triangle.branch` · Copy `doc.on.doc` · Center `scope` · Flip ⟷ / ↕ · Turn `rotate.left` / `rotate.right` · Delete `trash` (red) |
   | Layers | Issues `exclamationmark.triangle.fill` · Hide `eye` / `eye.slash` · Lock `lock.fill` / `lock.open` · Check `checkmark.circle.fill` / `circle` · Close `xmark` |
   | Player | Previous/next color `backward.end.fill` / `forward.end.fill` · Play `play.fill` / `pause.fill` · Speed `tortoise.fill` / `hare.fill` · Trims `scissors` · Stops `pause.circle` · Color changes `paintpalette` |
@@ -518,8 +518,8 @@ and designs are found through the File menu (Open, Open Recent, Gallery: see
   - The settings are the app's, whichever tab is showing, and start as
     above each time it's opened.
 - **The foot**, 30 tall, solid, with a line over it:
-  - left: zoom out, the zoom field, zoom in, fit the hoop (the buttons
-    icon-only, 24);
+  - left: zoom out, the zoom field, zoom in, fit the hoop, and the eye
+    (the buttons icon-only, 24);
   - middle: the design's name in semibold, the hoop's size with the unit
     box after it, and the stitch count with the time to sew after it in
     brackets, a tilde before it for its being an estimate ("1,128 stitches
@@ -539,6 +539,41 @@ and designs are found through the File menu (Open, Open Recent, Gallery: see
   - The arrow opens the sizes over it, largest first: 800, 600, 400, 300,
     200, 150, 100, 50 and 25%, then a rule and Fit the hoop with its keys
     (Ctrl+0).
+
+  **The eye** brings up, over itself, how the cloth is looked at: what
+  the iPad's eye has in its bar, as a popover of rows (30 tall, 236 wide,
+  corners of 14). While it's up the eye is in the accent on the accent
+  wash, and called "Hide view options". Escape, or a press anywhere else,
+  puts it away.
+  - Four rows to turn on and off, each its icon and its name, in the
+    accent with a check at its right while it's on:
+    - **Grid**: the grid on the cloth, or off it and back as far apart as
+      it was. It's the design's, kept in its file, and isn't a change to
+      go back over.
+    - **Needle points**: in the Thread view, a dot at each needle point
+      as the Stitch Lines view has them (§8).
+    - **Jump stitches**: the way the needle goes without sewing, from the
+      last stitch of each piece of thread to the first of the next
+      (over a cut, a change of thread or a carry), in every view.
+    - **Realistic thread**: the Thread view's thread as yarn (§8).
+    The last three are the app's, the same for every design, and
+    remembered between runs.
+  - A line, then **Preview on** (11 medium, secondary) over two rows:
+    - **Fabric color**, with a dab of the cloth's color at its right: it
+      puts the popover away and asks for a color in the panel a color of
+      one's own is asked for in (hue, strength, lightness or hex code),
+      called "Fabric color", with OK. The design is previewed on the one
+      chosen.
+    - **Preview fabric**, with the weave's name and its tile at its
+      right: it turns the popover to the weaves, four to a row under a
+      back arrow and the title, each a tile 64 across (corners of 10) in
+      the cloth's color with its name under it (10 medium). The first is
+      No Fabric: the color, with a red line across it. The one the
+      design is on has an accent ring of 2.5, and pressing another puts
+      the design on it at once, the popover staying up.
+    Both are the design's, kept in its file, and not changes to go back
+    over. Neither changes what's sewn (but for thread blended with the
+    cloth it lies on, which follows the cloth's color).
 
   **The unit box** is what follows the size's numbers ("100 × 100" and then
   the box, "mm"): 20 tall on `field`, with a line round it and corners of 5,
@@ -707,15 +742,25 @@ above it.
     pattern of lines, a photo's frame) is its outline as a line 1.5
     wide.
   - **Thread:** each stitch a line of thread 0.4 mm wide with a lighter shine
-    along it. Or, with Realistic thread on, twisted two-ply yarn lit from the
-    top left, darker where it goes into the cloth (the shader in
-    `broidy-app/Broidy/Canvas/YarnShader.swift`).
+    along it. Or, with Realistic thread on, twisted two-ply yarn, darker
+    where it goes into the cloth (the shader in
+    `broidy-app/Broidy/Canvas/YarnShader.swift`, and the desktop's in
+    `desktop/src/yarn.wgsl`). On the desktop the yarn is the thread's own
+    color along its middle, with no shine whitening it, darker to its
+    edges and darkest in a thin rim at each, which tells a fill's rows
+    apart; the furrow between its plies slants across it. With Needle points on, the
+    Stitch Lines view's dots over either.
   - **Stitch Lines:** a line 1 wide through the needle points, in the
     thread's color with no shine, and from 3 points to a millimetre a
     dot at each needle point (1.7 across its half, in the thread's
     color at 45% of its light, 90% solid).
   - **Player:** the stitches sewn so far, a red needle marker, jumps dashed.
-- **Fabric:** a woven texture over the cloth (17, made by the engine).
+- **Fabric:** a woven texture over the cloth (17, made by the engine),
+  at its true size: a tile 8 mm across laid side by side from the hoop's
+  top left corner, within its round corners, as fine as there's any
+  seeing at the zoom (16 to 512 places a side). A tile not worked out yet
+  is worked out aside, and the nearest there is of the weave shows until
+  it is.
 - **Zoom:**
   - 100% is the design at its real size.
   - Zoom stops: 20, 25, 33, 50, 67, 75, 100, 125, 150, 200, 300, 400, 600,
@@ -823,7 +868,9 @@ drawn: the wheel and the trackpad move the cloth, Ctrl+wheel and a pinch zoom
 it, the middle button or Space held drags it, Ctrl + / − step the zoom and
 Ctrl+0 fits the hoop. The design is shown as thread, as shapes or as the
 lines of its stitches (§8's Thread, Shapes and Stitch Lines views), chosen
-in the bar.
+in the bar, and the eye in the foot turns on and off the grid, the needle
+points, the jump stitches and realistic thread, and chooses the color and
+the weave of the cloth it's previewed on.
 
 The tools draw, pick and change the design on the cloth as §7 says, each
 set in its bar under the cloth, and the thread's dot chooses a thread from
@@ -842,7 +889,7 @@ Not there yet, and set out part by part after this:
   worksheet), lettering's font and size, and the keys that take a tool;
 - asking before the app is quit with designs that aren't saved: it's
   asked for a tab that's closed (§7), not yet for the window;
-- realistic thread and the player, layers and the side panels, the design's
+- the player, layers and the side panels, the design's
   settings, export, the other menus (Edit among them: undo and redo are
   keys and the bar's buttons), dropping a file on the window, and the
   installers with their icons and file types.

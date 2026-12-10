@@ -50,9 +50,36 @@ pub struct Settings {
     /// The shapes downloaded from the catalog, the latest first.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub downloaded_shapes: Vec<DownloadedShape>,
+    /// How the cloth is looked at, whatever the design.
+    #[serde(default, skip_serializing_if = "Look::is_usual")]
+    pub look: Look,
     /// The file these are kept in. None: they're kept nowhere.
     #[serde(skip)]
     kept_in: Option<PathBuf>,
+}
+
+/// How the cloth is looked at: what the eye in the foot turns on and off
+/// that isn't the design's own.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Look {
+    /// A dot shows where the needle goes down, at each stitch.
+    #[serde(default)]
+    pub needle_points: bool,
+    /// The way the needle goes without sewing, from one piece of thread
+    /// to the next, shows on the cloth.
+    #[serde(default)]
+    pub jumps: bool,
+    /// Thread is drawn as yarn: each stitch a length of it, with its
+    /// plies, darker where it goes down into the cloth. Off, it's a
+    /// line with the light along it.
+    #[serde(default)]
+    pub realistic_thread: bool,
+}
+
+impl Look {
+    fn is_usual(&self) -> bool {
+        *self == Look::default()
+    }
 }
 
 /// The folder the app keeps its own files in, as each system has it.
@@ -115,6 +142,14 @@ impl Settings {
     pub fn forget(&mut self, file: &Path) {
         self.recent.retain(|other| other != file);
         self.save();
+    }
+
+    /// The cloth is looked at this way from now on.
+    pub fn looks(&mut self, look: Look) {
+        if self.look != look {
+            self.look = look;
+            self.save();
+        }
     }
 
     /// Sizes are to be shown in this unit from now on.

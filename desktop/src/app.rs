@@ -1,10 +1,12 @@
 //! The window: its menu and bars, the work area, the gallery, and what
 //! each command does.
 
-use crate::canvas::{self, Canvas, ClothView};
+use crate::canvas::{self, Canvas, ClothView, NATURAL_CLOTH, Seen};
 use crate::document::{self, DESIGN_EXTENSION, Document};
+use crate::fabric::Fabrics;
 use crate::gallery::{Gallery, Outcome};
 use crate::icons::{self, Icon};
+use crate::look::{self, LookMenu};
 use crate::settings::Settings;
 use crate::shape_picker::{self, ShapeGallery};
 use crate::shapes::Source;
@@ -287,6 +289,15 @@ pub struct App {
     pub tools: Tools,
     /// How the design is shown on the cloth.
     pub view: ClothView,
+    /// What comes up from the eye in the foot: how the cloth is looked
+    /// at.
+    look_menu: LookMenu,
+    /// The color of the cloth being asked for, while it is.
+    fabric_color: Option<NewColor>,
+    /// The weaves a design is previewed on, as pictures.
+    fabrics: Fabrics,
+    /// The window can draw thread as yarn.
+    yarn: bool,
 }
 
 impl App {
@@ -314,6 +325,10 @@ impl App {
             zoom_typed: ZoomTyped::default(),
             tools: Tools::default(),
             view: ClothView::default(),
+            look_menu: LookMenu::default(),
+            fabric_color: None,
+            fabrics: Fabrics::default(),
+            yarn: false,
         };
         app.new_design();
         app
@@ -553,8 +568,9 @@ impl App {
         }
     }
 
-    /// Draws the window, and does what's asked in it.
-    pub fn show(&mut self, ui: &mut Ui) {
+    /// Draws the window, and does what's asked in it. (Shown by eframe,
+    /// as an `eframe::App`: there it learns what draws the window.)
+    fn show(&mut self, ui: &mut Ui) {
         let ctx = ui.ctx().clone();
         let mut commands = Vec::new();
         if self.menu_bar == MenuBar::InWindow {
@@ -579,6 +595,7 @@ impl App {
         self.tell(&ctx);
         self.ask(&ctx);
         self.ask_color(&ctx);
+        self.ask_fabric_color(&ctx);
 
         if let Some(gallery) = &mut self.gallery {
             gallery.shows_in(self.settings.unit);
@@ -598,11 +615,18 @@ impl App {
             self.tab_strip(ui);
             self.foot(ui);
             // (After the foot, where the unit is chosen.)
-            let (unit, shown) = (self.settings.unit, self.view);
+            let unit = self.settings.unit;
+            let mut look = self.settings.look;
+            look.realistic_thread &= self.yarn;
+            let seen = Seen {
+                view: self.view,
+                look,
+                fabrics: &mut self.fabrics,
+            };
             let (tab, tools) = (&mut self.tabs[self.current], &self.tools);
             egui::CentralPanel::default()
                 .frame(egui::Frame::new())
-                .show(ui, |ui| tab.canvas.show(ui, &mut tab.document, tools, unit, shown));
+                .show(ui, |ui| tab.canvas.show(ui, &mut tab.document, tools, unit, seen));
             // Under the cloth, in the middle: how the tool in hand is set.
             let view = tab.canvas.view;
             crate::settings_bar::show(&ctx, view, self.tools.in_hand(), &mut self.tools.set, unit);
@@ -916,6 +940,20 @@ impl App {
                         if widgets::icon_button(ui, Icon::FitHoop, said.fit_hoop, 24.0).clicked() {
                             canvas.fit_hoop();
                         }
+                        // Beside it, the eye: how the cloth is looked at.
+                        let open = self.look_menu.is_open();
+                        let name = if open { said.view_options.1 } else { said.view_options.0 };
+                        let eye = widgets::icon_button_chosen(ui, Icon::Eye, name, 24.0, open);
+                        match (self.look_menu).show(&eye, self.settings.look, document, &mut self.fabrics) {
+                            Some(look::Asked::Grid) => document.toggle_grid(),
+                            Some(look::Asked::Look(look)) => self.settings.looks(look),
+                            Some(look::Asked::Weave(weave)) => document.set_weave(weave),
+                            Some(look::Asked::FabricColor) => {
+                                let cloth = document.design.view.cloth.unwrap_or(NATURAL_CLOTH);
+                                self.fabric_color = Some(NewColor::of(cloth, said.fabric_color, said.ok));
+                            }
+                            None => {}
+                        }
                     })
                     .response
                     .rect;
@@ -1031,6 +1069,31 @@ impl App {
 }
 
 impl App {
+    /// The panel that asks for the cloth's color, until it's answered:
+    /// the design that's showing is previewed on the one chosen.
+    fn ask_fabric_color(&mut self, ctx: &egui::Context) {
+        let Some(asked) = &mut self.fabric_color else {
+            return;
+        };
+        let Some(answer) = asked.show(ctx) else {
+            return;
+        };
+        self.fabric_color = None;
+        if let Answered::Add(thread) = answer {
+            self.tabs[self.current].document.set_cloth(Some(thread.color));
+        }
+    }
+
+    /// Whether the color of the cloth is being asked for.
+    pub fn asking_for_fabric_color(&self) -> bool {
+        self.fabric_color.is_some()
+    }
+
+    /// Whether a weave's picture is still being worked out.
+    pub fn making_fabrics(&self) -> bool {
+        self.fabrics.is_making()
+    }
+
     /// Whether the gallery of shapes is showing.
     pub fn choosing_shape(&self) -> bool {
         self.shape_gallery.is_some()
@@ -1172,7 +1235,13 @@ fn sentence(of: &str) -> String {
 }
 
 impl eframe::App for App {
-    fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
+    fn ui(&mut self, ui: &mut Ui, frame: &mut eframe::Frame) {
+        // (Thread is drawn as yarn where the window is drawn by the
+        // graphics card, as it is wherever eframe says so.)
+        if let Some(state) = frame.wgpu_render_state() {
+            crate::yarn::ready(state);
+            self.yarn = true;
+        }
         self.show(ui);
     }
 }

@@ -503,16 +503,14 @@ pub struct NewColor {
     hex: String,
     /// It has just come up: what's typed goes in the hex code's place.
     fresh: bool,
+    /// What the panel is called, and the button that takes the color.
+    title: &'static str,
+    take: &'static str,
 }
 
 impl Default for NewColor {
     fn default() -> Self {
-        let grey = Color::rgb(0x99, 0x99, 0x99);
-        NewColor {
-            set: hsv_of(grey),
-            hex: hex_of(grey),
-            fresh: true,
-        }
+        NewColor::of(Color::rgb(0x99, 0x99, 0x99), words().new_color, words().add)
     }
 }
 
@@ -520,6 +518,18 @@ impl Default for NewColor {
 const PANEL: f32 = 280.0;
 
 impl NewColor {
+    /// The panel called `title`, starting from a color, with `take` on
+    /// the button that takes the one chosen.
+    pub fn of(color: Color, title: &'static str, take: &'static str) -> NewColor {
+        NewColor {
+            set: hsv_of(color),
+            hex: hex_of(color),
+            fresh: true,
+            title,
+            take,
+        }
+    }
+
     /// The color typed, if all six digits of it are there.
     fn typed(&self) -> Option<Color> {
         (self.hex.len() == 6).then(|| Color::from_hex(&self.hex)).flatten()
@@ -546,7 +556,7 @@ impl NewColor {
                 ui.set_width(PANEL);
                 ui.spacing_mut().item_spacing = vec2(8.0, 0.0);
                 ui.label(
-                    egui::RichText::new(said.new_color)
+                    egui::RichText::new(self.title)
                         .font(theme::font(14.0, SEMIBOLD))
                         .color(colors.text),
                 );
@@ -567,7 +577,7 @@ impl NewColor {
                 widgets::quiet(ui, said.choose_a_color, 11.0);
                 ui.add_space(16.0);
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if widgets::capsule(ui, said.add, true, self.typed().is_some()).clicked() {
+                    if widgets::capsule(ui, self.take, true, self.typed().is_some()).clicked() {
                         answer = self.typed().map(|color| Answered::Add(Thread::own(color)));
                     }
                     if widgets::capsule(ui, said.cancel, false, true).clicked() {
