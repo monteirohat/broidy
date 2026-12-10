@@ -64,6 +64,7 @@ pub struct Words {
     pub zoom_sizes: &'static str,
     // The tools.
     pub select: &'static str,
+    pub hand: &'static str,
     pub run: &'static str,
     pub line: &'static str,
     pub border: &'static str,
@@ -250,6 +251,7 @@ const ENGLISH: Words = Words {
     zoom: "Zoom",
     zoom_sizes: "Zoom sizes",
     select: "Select",
+    hand: "Hand",
     run: "Running stitch",
     line: "Line",
     border: "Border",
@@ -431,6 +433,7 @@ const PORTUGUESE: Words = Words {
     zoom: "Zoom",
     zoom_sizes: "Tamanhos de zoom",
     select: "Selecionar",
+    hand: "Mão",
     run: "Ponto corrido",
     line: "Linha",
     border: "Borda",

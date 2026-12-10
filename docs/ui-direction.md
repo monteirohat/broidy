@@ -221,7 +221,7 @@ never used for the interface).
   | Editor, left bar | Designs `chevron.left` · Undo `arrow.uturn.backward` (Lucide `undo-2`) · Redo `arrow.uturn.forward` (Lucide `redo-2`) · Clear design `circle.slash` |
   | Editor, right bar | Layers `square.3.layers.3d` · Sequence `list.number` · Stitches (own needle) · Design `gearshape` · Export `square.and.arrow.up` |
   | View bar | Shapes `seal.fill` (Lucide `badge`) · Thread `scribble.variable` (Lucide `line-squiggle`) · Stitch Lines `point.topleft.down.to.point.bottomright.curvepath` (Lucide `spline`) · Player `play.circle` (Lucide `circle-play`) |
-  | Tools | Select `cursorarrow` · Blob Brush `paintbrush` · Eraser `eraser` · Scissors `scissors` · Shapes `square.on.circle` · Type `textformat` |
+  | Tools | Select `cursorarrow` · Hand `hand.raised` (Lucide `hand`; the desktop's alone) · Blob Brush `paintbrush` · Eraser `eraser` · Scissors `scissors` · Shapes `square.on.circle` · Type `textformat` |
   | Zoom | In `plus.magnifyingglass` · Out `minus.magnifyingglass` · Fit hoop `arrow.up.left.and.arrow.down.right` · Fit between panels `arrow.right.and.line.vertical.and.arrow.left` · Rulers `ruler` |
   | Look | Open `eye` (Lucide `eye`) · Grid `grid` (Lucide `grid-3x3`) · Needle points `circle.dotted` (Lucide `circle-dot-dashed`) · Jump stitches `point.topleft.down.to.point.bottomright.curvepath` (Lucide `spline`) · Realistic thread `wand.and.sparkles` (Lucide `wand-sparkles`) |
   | Selection | Nodes `point.3.connected.trianglepath.dotted` · Split `arrow.triangle.branch` · Copy `doc.on.doc` · Center `scope` · Flip ⟷ / ↕ · Turn `rotate.left` / `rotate.right` · Delete `trash` (red) |
@@ -335,13 +335,14 @@ and designs are found through the File menu (Open, Open Recent, Gallery: see
     tall with corners of 5) and a line under them. Pointing right, they
     widen the bar to two columns (78 wide, the buttons 2 apart) with
     every tool in it, two to a row in the order below, none behind
-    another: Select and Running stitch, Line and Border, Satin stitch and
-    Satin Column, Fill stitch and Blob Brush, Pen and Curvature, Eraser
-    and Scissors, Shapes and Type. They then point left
+    another: Select and Hand, Running stitch and Line, Border and Satin
+    stitch, Satin Column and Fill stitch, Blob Brush and Pen, Curvature
+    and Eraser, Scissors and Shapes, and Type on its own under the left
+    of them. They then point left
     (`chevrons-left`), and put the bar back to one column, each place
     showing the tool last taken of those that share it. The work area
     gives the bar its room. It starts as one column.
-  - In order, from the top: Select; Running stitch (with Line and Border
+  - In order, from the top: Select; Hand; Running stitch (with Line and Border
     behind it); Satin stitch (with Satin Column); Fill stitch (with Blob
     Brush); Pen (with Curvature); Eraser (with Scissors); Shapes; Type;
     then a line 22 across and the thread a new stroke is sewn in, a dot
@@ -393,6 +394,13 @@ and designs are found through the File menu (Open, Open Recent, Gallery: see
     named by its code ("#C81E3A"), and is the thread chosen.
   - The threads chosen lately, the person's own colors and the chart last
     browsed are remembered from one run to the next.
+  - **Hand** drags the cloth about, as Space held does with any tool:
+    the pointer is an open hand over the cloth, and a closed one while
+    it's dragged. Nothing of the design is picked, moved or drawn with
+    it, and what's picked stays picked. H takes it in hand, whatever
+    the tool, while the keys are the cloth's (not while words are typed
+    onto it, or into a field); its name to hover for says so:
+    "Hand (H)".
   - **Shapes** opens the shapes in a popover beside it, as the thread's
     dot opens the threads: 330 across with 16 round it, its parts 10
     apart, closing on a shape chosen, on a press away from it, on the
@@ -515,8 +523,8 @@ and designs are found through the File menu (Open, Open Recent, Gallery: see
     the pointer is; with the keys on it (Tab), the arrows step it.
   - The ring round the pointer, and what's shown rubbed or painted, are as
     wide as the tool is set; a square eraser's are square.
-  - The tools with nothing to set (Select, Border, Satin Column, Pen,
-    Curvature, Scissors, Shapes, Type) have no bar. A pen's line is sewn
+  - The tools with nothing to set (Select, Hand, Border, Satin Column,
+    Pen, Curvature, Scissors, Shapes, Type) have no bar. A pen's line is sewn
     with the stitch length set, and a satin column with the satin's
     spacing and look.
   - The settings are the app's, whichever tab is showing, and start as
@@ -879,7 +887,7 @@ above it.
 
 | iPad | Desktop |
 |---|---|
-| Apple Pencil draws; fingers move the cloth | The mouse or pen tablet draws with the tool in hand; the wheel and trackpad move and zoom the cloth; Space held moves it |
+| Apple Pencil draws; fingers move the cloth | The mouse or pen tablet draws with the tool in hand; the wheel and trackpad move and zoom the cloth; Space held moves it, and so does the Hand tool |
 | "Draw with finger" (Finger button) | Not needed: left out |
 | Pencil pressure sets a satin's width | A tablet pen's pressure, where there is one |
 | Long-press a tool for the rest of its group | Click and hold, or right-click, or the corner triangle |
@@ -915,7 +923,7 @@ The other menus are still to be set down.
 The desktop app starts with the File menu above, the work area and the
 gallery, laid out as §7 says. In the work area a design is looked at, not yet
 drawn: the wheel and the trackpad move the cloth, Ctrl+wheel and a pinch zoom
-it, the middle button or Space held drags it, Ctrl + / − step the zoom and
+it, the middle button, Space held or the Hand tool drags it, Ctrl + / − step the zoom and
 Ctrl+0 fits the hoop. The design is shown as thread, as shapes or as the
 lines of its stitches (§8's Thread, Shapes and Stitch Lines views), chosen
 in the bar, and the eye in the foot turns on and off the grid, the needle
@@ -937,7 +945,8 @@ Not there yet, and set out part by part after this:
   object that's already drawn (Nodes, and going on with a pen line),
   copying, flipping, centring and turning by a number, the spool a
   thread of a maker's chart is (kept with what's sewn in it, for the
-  worksheet), lettering's font and size, and the keys that take a tool;
+  worksheet), lettering's font and size, and the keys that take a tool (but for the
+  Hand's, H);
 - asking before the app is quit with designs that aren't saved: it's
   asked for a tab that's closed (§7), not yet for the window;
 - layers and the side panels, the design's

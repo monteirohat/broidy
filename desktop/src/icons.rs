@@ -64,6 +64,7 @@ pub enum Icon {
     OneColumn,
     // The tools: Lucide's, and (from Run on) Broidy's own.
     Select,
+    Hand,
     BlobBrush,
     Eraser,
     Scissors,
@@ -129,6 +130,7 @@ impl Icon {
             Icon::TwoColumns => include_str!("../assets/icons/chevrons-right.svg"),
             Icon::OneColumn => include_str!("../assets/icons/chevrons-left.svg"),
             Icon::Select => include_str!("../assets/icons/mouse-pointer-2.svg"),
+            Icon::Hand => include_str!("../assets/icons/hand.svg"),
             Icon::BlobBrush => include_str!("../assets/icons/paintbrush.svg"),
             Icon::Eraser => include_str!("../assets/icons/eraser.svg"),
             Icon::Scissors => include_str!("../assets/icons/scissors.svg"),
@@ -270,6 +272,7 @@ mod tests {
             Icon::TwoColumns,
             Icon::OneColumn,
             Icon::Select,
+            Icon::Hand,
             Icon::BlobBrush,
             Icon::Eraser,
             Icon::Scissors,

@@ -636,6 +636,14 @@ impl App {
                 Outcome::Open(file) => commands.push(Command::OpenFile(file)),
             }
         } else {
+            // A tool's key takes it in hand while the keys are the
+            // cloth's: not a field's, nor those of words typed onto it,
+            // nor while something waits for an answer.
+            let typing = self.tabs[self.current].canvas.work.is_typing();
+            let elsewhere = ctx.memory(|memory| memory.focused().is_some() || memory.top_modal_layer().is_some());
+            if !typing && !elsewhere {
+                self.tools.take_by_key(&ctx);
+            }
             // The tools run down the whole left side, the tabs beside them.
             let picked = (self.document().thread_picked()).unwrap_or(self.tools.thread());
             if let Some(asked) = self.tools.show(ui, picked, &mut self.settings) {

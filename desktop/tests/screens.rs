@@ -401,15 +401,16 @@ fn the_arrows_over_the_tools_show_them_all_in_two_columns_and_back() {
     harness.get_by_label("Show the tools in two columns").click();
     harness.run_steps(3);
     assert!(app(&mut harness).tools.in_two_columns());
-    // Every tool is in the bar, two to a row, none behind another.
+    // Every tool is in the bar, two to a row, none behind another:
+    // the last on its own, under the left of the two.
     let every = [
-        ["Select", "Running stitch"],
-        ["Line", "Border"],
-        ["Satin stitch", "Satin Column"],
-        ["Fill stitch", "Blob Brush"],
-        ["Pen", "Curvature"],
-        ["Eraser", "Scissors"],
-        ["Shapes", "Type"],
+        ["Select", "Hand"],
+        ["Running stitch", "Line"],
+        ["Border", "Satin stitch"],
+        ["Satin Column", "Fill stitch"],
+        ["Blob Brush", "Pen"],
+        ["Curvature", "Eraser"],
+        ["Scissors", "Shapes"],
     ];
     let rows: Vec<[egui::Rect; 2]> = (every.iter())
         .map(|row| row.map(|tool| harness.get_by_label(tool).rect()))
@@ -427,7 +428,10 @@ fn the_arrows_over_the_tools_show_them_all_in_two_columns_and_back() {
     assert!(tab(&harness, "Rose").left() >= tools::WIDE_IN_TWO);
     let wider = tools::WIDE_IN_TWO - tools::WIDE;
     assert_eq!(harness.get_by_label("Zoom out").rect().left(), beside + wider);
-    assert!(harness.get_by_label("Thread color").rect().top() >= rows[6][0].bottom());
+    let last = harness.get_by_label("Type").rect();
+    assert!(last.top() >= rows[6][0].bottom());
+    assert_eq!(last.left(), rows[0][0].left());
+    assert!(harness.get_by_label("Thread color").rect().top() >= last.bottom());
     keep(&mut harness, "tools-two-columns");
     // One clicked is in hand; with the other button, it has none to offer.
     harness.get_by_label("Border").click();
@@ -482,7 +486,7 @@ fn a_tool_with_others_behind_it_offers_them_to_take_its_place() {
     harness.get_by_label("Border").click();
     harness.run_steps(4);
     assert_eq!(app(&mut harness).tools.in_hand(), Tool::Border);
-    assert_eq!(app(&mut harness).tools.shown()[1], Tool::Border);
+    assert_eq!(app(&mut harness).tools.shown()[2], Tool::Border);
     assert_eq!(harness.get_by_label("Border").rect(), place);
     assert_eq!(harness.query_all_by_label("Line").count(), 0);
     assert_eq!(harness.query_all_by_label("Running stitch").count(), 0);
@@ -2867,4 +2871,84 @@ fn the_player_sews_the_design_a_stitch_at_a_time() {
 /// A number as the app says it.
 fn words_number(n: usize) -> String {
     broidy_desktop::words::words().number(n)
+}
+
+#[test]
+fn the_hand_drags_the_cloth_about_as_space_held_does() {
+    let mut harness = at_work(Tool::Select);
+    let circle = shape(&mut harness, "circle");
+    // Under Select in the bar, with its key to hover for.
+    let (select, hand) = (
+        harness.get_by_label("Select").rect(),
+        harness.get_by_label("Hand").rect(),
+    );
+    assert_eq!(hand.left(), select.left());
+    assert!(
+        select.bottom() <= hand.top() && hand.top() - select.bottom() < 4.0,
+        "{select:?} {hand:?}"
+    );
+    assert!(hand.bottom() <= harness.get_by_label("Running stitch").rect().top());
+    assert_eq!(Tool::Hand.key(), Some(egui::Key::H));
+    harness.get_by_label("Hand").hover();
+    harness.run_steps(40);
+    harness.get_by_label("Hand (H)");
+    let away = app(&mut harness).on_screen(pt(40.0, 40.0));
+    harness.hover_at(away);
+    harness.run_steps(3);
+
+    // Pressed, it's the tool in hand.
+    harness.get_by_label("Hand").click();
+    harness.run_steps(2);
+    assert_eq!(app(&mut harness).tools.in_hand(), Tool::Hand);
+    assert!(ringed(&harness.get_by_label("Hand")));
+    // Dragged over the cloth, even from on an object, it takes the
+    // cloth with it and does nothing to the design.
+    let design = objects(&mut harness);
+    let before = app(&mut harness).on_screen(pt(0.0, 0.0));
+    pull(&mut harness, before, before + egui::vec2(60.0, -35.0));
+    let after = app(&mut harness).on_screen(pt(0.0, 0.0));
+    assert!(
+        (after - before - egui::vec2(60.0, -35.0)).length() < 1.0,
+        "{before:?} {after:?}"
+    );
+    assert_eq!(objects(&mut harness), design);
+    assert_eq!(picked(&mut harness), [circle]);
+    // A click picks nothing, and lets go of nothing.
+    click_at(&mut harness, 40.0, 40.0);
+    assert_eq!(picked(&mut harness), [circle]);
+    keep(&mut harness, "hand");
+
+    // With Select, the same drag moves the object, not the cloth.
+    harness.get_by_label("Select").click();
+    harness.run_steps(2);
+    pull(&mut harness, after, after + egui::vec2(30.0, 0.0));
+    assert_eq!(app(&mut harness).on_screen(pt(0.0, 0.0)), after);
+    assert_ne!(objects(&mut harness), design);
+    let design = objects(&mut harness);
+
+    // H takes the hand, whatever tool was in hand.
+    harness.key_press(egui::Key::H);
+    harness.run_steps(2);
+    assert_eq!(app(&mut harness).tools.in_hand(), Tool::Hand);
+    pull(&mut harness, after, after + egui::vec2(-20.0, 10.0));
+    let moved = app(&mut harness).on_screen(pt(0.0, 0.0));
+    assert!((moved - after - egui::vec2(-20.0, 10.0)).length() < 1.0);
+    assert_eq!(objects(&mut harness), design);
+
+    // But not while words are typed onto the cloth: there it's a letter.
+    app(&mut harness).tools.take(Tool::Type);
+    harness.run_steps(1);
+    click_at(&mut harness, -30.0, -30.0);
+    harness.run_steps(2);
+    harness.key_press(egui::Key::H);
+    harness.event(egui::Event::Text("h".into()));
+    harness.run_steps(3);
+    assert_eq!(app(&mut harness).tools.in_hand(), Tool::Type);
+    harness.key_press(egui::Key::Enter);
+    harness.run_steps(3);
+    assert_eq!(objects(&mut harness).len(), 2);
+    // Nor with a command's key held.
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::H);
+    harness.run_steps(2);
+    assert_eq!(app(&mut harness).tools.in_hand(), Tool::Type);
 }

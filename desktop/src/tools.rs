@@ -11,12 +11,14 @@ use crate::threads::Thread;
 use crate::widgets;
 use crate::words::words;
 use broidy_engine::model::{Brush, Color, Eraser, FillStitch, RunStitch, SatinStitch, SatinStyle};
-use eframe::egui::{self, Color32, CornerRadius, Pos2, Rect, Sense, Stroke, Ui, Vec2, pos2, vec2};
+use eframe::egui::{self, Color32, CornerRadius, Key, Modifiers, Pos2, Rect, Sense, Stroke, Ui, Vec2, pos2, vec2};
 
 /// A tool to work on the cloth with.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Tool {
     Select,
+    /// Drags the cloth about, and does nothing to the design.
+    Hand,
     Run,
     Line,
     Border,
@@ -34,8 +36,9 @@ pub enum Tool {
 
 /// The places in the bar, top to bottom, each with the tools that share
 /// it: the first is the one it shows until another is taken.
-pub const PLACES: [&[Tool]; 8] = [
+pub const PLACES: [&[Tool]; 9] = [
     &[Tool::Select],
+    &[Tool::Hand],
     &[Tool::Run, Tool::Line, Tool::Border],
     &[Tool::Satin, Tool::SatinColumn],
     &[Tool::Fill, Tool::BlobBrush],
@@ -73,6 +76,7 @@ impl Tool {
     pub fn icon(self) -> Icon {
         match self {
             Tool::Select => Icon::Select,
+            Tool::Hand => Icon::Hand,
             Tool::Run => Icon::Run,
             Tool::Line => Icon::Line,
             Tool::Border => Icon::Border,
@@ -94,6 +98,7 @@ impl Tool {
         let said = words();
         match self {
             Tool::Select => said.select,
+            Tool::Hand => said.hand,
             Tool::Run => said.run,
             Tool::Line => said.line,
             Tool::Border => said.border,
@@ -107,6 +112,22 @@ impl Tool {
             Tool::Scissors => said.scissors,
             Tool::Shapes => said.shapes,
             Tool::Type => said.type_tool,
+        }
+    }
+
+    /// The key that takes it in hand, where it has one.
+    pub fn key(self) -> Option<Key> {
+        match self {
+            Tool::Hand => Some(Key::H),
+            _ => None,
+        }
+    }
+
+    /// Its name to hover for: with its key, where it has one.
+    fn hint(self) -> String {
+        match self.key() {
+            Some(key) => format!("{} ({})", self.name(), key.name()),
+            None => self.name().to_string(),
         }
     }
 
@@ -342,6 +363,18 @@ impl Tools {
         self.shown[tool.place()] = tool;
     }
 
+    /// Takes the tool whose key is pressed, if one is: a key of its own
+    /// with nothing held. (Asked for only while the keys are the
+    /// cloth's: not a field's, nor those of words being typed.)
+    pub fn take_by_key(&mut self, ctx: &egui::Context) {
+        let every = PLACES.iter().flat_map(|tools| tools.iter().copied());
+        for (tool, key) in every.filter_map(|tool| Some((tool, tool.key()?))) {
+            if ctx.input_mut(|input| input.consume_key(Modifiers::NONE, key)) {
+                self.take(tool);
+            }
+        }
+    }
+
     /// The bar, down the left of the room there is. Its dot shows the
     /// thread `picked`: that of what's picked in the design, or the one
     /// a new stroke is sewn in; pressed, it opens the threads to choose
@@ -531,7 +564,7 @@ impl Tools {
             }
         }
         if self.offered != Some(place) && !listed {
-            response.on_hover_text(name);
+            response.on_hover_text(tool.hint());
         }
         asked
     }
@@ -615,7 +648,9 @@ mod tests {
     #[test]
     fn every_tool_has_one_place_in_the_bar() {
         let all: Vec<Tool> = PLACES.iter().flat_map(|tools| tools.iter().copied()).collect();
-        assert_eq!(all.len(), 14);
+        assert_eq!(all.len(), 15);
+        // Select first, and the hand under it.
+        assert_eq!(all[..2], [Tool::Select, Tool::Hand]);
         for (i, tool) in all.iter().enumerate() {
             assert!(!all[..i].contains(tool), "{tool:?}");
             assert!(PLACES[tool.place()].contains(tool));
@@ -626,11 +661,20 @@ mod tests {
     fn a_place_shows_the_tool_taken_last_of_those_that_share_it() {
         let mut tools = Tools::default();
         assert_eq!(tools.in_hand(), Tool::Select);
-        assert_eq!(tools.shown()[1], Tool::Run);
+        assert_eq!(tools.shown()[2], Tool::Run);
         tools.take(Tool::Border);
-        assert_eq!((tools.in_hand(), tools.shown()[1]), (Tool::Border, Tool::Border));
+        assert_eq!((tools.in_hand(), tools.shown()[2]), (Tool::Border, Tool::Border));
         // Another place's tool in hand, and the border is still what its place shows.
         tools.take(Tool::Pen);
-        assert_eq!((tools.in_hand(), tools.shown()[1]), (Tool::Pen, Tool::Border));
+        assert_eq!((tools.in_hand(), tools.shown()[2]), (Tool::Pen, Tool::Border));
+    }
+
+    #[test]
+    fn the_hand_has_a_key_and_says_so_to_hover_for() {
+        assert_eq!(Tool::Hand.key(), Some(Key::H));
+        assert_eq!(Tool::Hand.hint(), "Hand (H)");
+        // The others have none yet, and are called by their names alone.
+        assert_eq!(Tool::Select.key(), None);
+        assert_eq!(Tool::Select.hint(), "Select");
     }
 }

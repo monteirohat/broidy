@@ -6,7 +6,7 @@ use crate::document::{Document, Flat, Thread};
 use crate::fabric::{self, Fabrics};
 use crate::settings::Look;
 use crate::theme::{self, HOOP_EDGE, MEDIUM, Palette, faded};
-use crate::tools::Tools;
+use crate::tools::{Tool, Tools};
 use crate::unit::Unit;
 use crate::words::words;
 use crate::work::Work;
@@ -383,7 +383,7 @@ impl Canvas {
             self.middle = Vec2::ZERO;
             self.fit = false;
         }
-        self.listen(ui, &response);
+        self.listen(ui, &response, tools.in_hand() == Tool::Hand);
         // Never so far that the hoop is lost from view.
         let reach = (hoop + view.size() / self.scale()) / 2.0 - Vec2::splat(24.0 / self.scale());
         self.middle = self.middle.clamp(-reach.max(Vec2::ZERO), reach.max(Vec2::ZERO));
@@ -438,7 +438,9 @@ impl Canvas {
         }
     }
 
-    fn listen(&mut self, ui: &Ui, response: &egui::Response) {
+    /// `hand`: the Hand is the tool in hand, which drags the cloth as
+    /// Space held does.
+    fn listen(&mut self, ui: &Ui, response: &egui::Response, hand: bool) {
         let (scroll, pinch, pointer, space) = ui.input(|input| {
             (
                 input.smooth_scroll_delta(),
@@ -455,15 +457,16 @@ impl Canvas {
                 self.fit = false;
             }
         }
-        // The cloth is moved with the middle button, or with Space held.
-        // (Not while words are typed, when Space is one of them.)
-        let space = space && !self.work.is_typing();
-        let moving = response.dragged_by(PointerButton::Middle) || space && response.dragged_by(PointerButton::Primary);
+        // The cloth is moved with the middle button, or with Space held,
+        // or with the Hand. (Not with Space while words are typed, when
+        // it's one of them.)
+        let hand = hand || space && !self.work.is_typing();
+        let moving = response.dragged_by(PointerButton::Middle) || hand && response.dragged_by(PointerButton::Primary);
         if moving {
             self.middle -= response.drag_delta() / self.scale();
             self.fit = false;
             ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
-        } else if space && response.hovered() {
+        } else if hand && response.hovered() {
             ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
         }
         let pressed = |key: Key| ui.input_mut(|input| input.consume_key(Modifiers::COMMAND, key));

@@ -669,6 +669,9 @@ impl Canvas {
                 input.key_down(Key::Space),
             )
         });
+        // (The Hand drags the cloth, as Space held does: nothing of the
+        // design is pressed on.)
+        let space = space || tool == Tool::Hand;
         // (Pressed and let go within the one frame, it's a click.)
         let ours = response.is_pointer_button_down_on() || response.clicked();
         for did in stream {
@@ -831,7 +834,7 @@ impl Canvas {
             Tool::Border | Tool::Type => Gesture::Pressing,
             Tool::Scissors => Gesture::Aiming,
             Tool::Pen | Tool::Curvature | Tool::SatinColumn => self.press_point(tool, p, at),
-            Tool::Shapes => Gesture::None,
+            Tool::Shapes | Tool::Hand => Gesture::None,
         };
         self.work.stale = true;
     }
