@@ -153,6 +153,9 @@ pub struct Drawn {
     /// whenever they are (see [`version`]).
     pub stitches: Arc<Vec<u8>>,
     pub version: u64,
+    /// No more than so many of them, the first, are drawn: all, with
+    /// none said.
+    pub only: Option<usize>,
     /// Where the hoop's middle is from the corner of what's drawn in,
     /// points, how many points a millimetre is, and how large what's
     /// drawn in is, points.
@@ -250,11 +253,12 @@ impl CallbackTrait for Drawn {
         }) else {
             return;
         };
-        if place.count == 0 {
+        let count = self.only.map_or(place.count, |only| only.min(place.count));
+        if count == 0 {
             return;
         }
         pass.set_bind_group(0, &place.bound, &[]);
-        pass.set_vertex_buffer(0, place.stitches.slice(..(place.count * STITCH) as u64));
-        pass.draw(0..4, 0..place.count as u32);
+        pass.set_vertex_buffer(0, place.stitches.slice(..(count * STITCH) as u64));
+        pass.draw(0..4, 0..count as u32);
     }
 }

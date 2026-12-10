@@ -220,13 +220,13 @@ never used for the interface).
   | Start screen | AI Agents `sparkles` · MCP Server `powerplug` · Settings `gearshape` · Export `square.and.arrow.up` · Open `folder` · New `plus` · Delete `trash` |
   | Editor, left bar | Designs `chevron.left` · Undo `arrow.uturn.backward` (Lucide `undo-2`) · Redo `arrow.uturn.forward` (Lucide `redo-2`) · Clear design `circle.slash` |
   | Editor, right bar | Layers `square.3.layers.3d` · Sequence `list.number` · Stitches (own needle) · Design `gearshape` · Export `square.and.arrow.up` |
-  | View bar | Shapes `seal.fill` (Lucide `badge`) · Thread `scribble.variable` (Lucide `line-squiggle`) · Stitch Lines `point.topleft.down.to.point.bottomright.curvepath` (Lucide `spline`) · Player `play.circle` |
+  | View bar | Shapes `seal.fill` (Lucide `badge`) · Thread `scribble.variable` (Lucide `line-squiggle`) · Stitch Lines `point.topleft.down.to.point.bottomright.curvepath` (Lucide `spline`) · Player `play.circle` (Lucide `circle-play`) |
   | Tools | Select `cursorarrow` · Blob Brush `paintbrush` · Eraser `eraser` · Scissors `scissors` · Shapes `square.on.circle` · Type `textformat` |
   | Zoom | In `plus.magnifyingglass` · Out `minus.magnifyingglass` · Fit hoop `arrow.up.left.and.arrow.down.right` · Fit between panels `arrow.right.and.line.vertical.and.arrow.left` · Rulers `ruler` |
   | Look | Open `eye` (Lucide `eye`) · Grid `grid` (Lucide `grid-3x3`) · Needle points `circle.dotted` (Lucide `circle-dot-dashed`) · Jump stitches `point.topleft.down.to.point.bottomright.curvepath` (Lucide `spline`) · Realistic thread `wand.and.sparkles` (Lucide `wand-sparkles`) |
   | Selection | Nodes `point.3.connected.trianglepath.dotted` · Split `arrow.triangle.branch` · Copy `doc.on.doc` · Center `scope` · Flip ⟷ / ↕ · Turn `rotate.left` / `rotate.right` · Delete `trash` (red) |
   | Layers | Issues `exclamationmark.triangle.fill` · Hide `eye` / `eye.slash` · Lock `lock.fill` / `lock.open` · Check `checkmark.circle.fill` / `circle` · Close `xmark` |
-  | Player | Previous/next color `backward.end.fill` / `forward.end.fill` · Play `play.fill` / `pause.fill` · Speed `tortoise.fill` / `hare.fill` · Trims `scissors` · Stops `pause.circle` · Color changes `paintpalette` |
+  | Player | Previous/next color `backward.end.fill` / `forward.end.fill` (Lucide `skip-back` / `skip-forward`) · Previous/next stitch `minus` / `plus` (Lucide the same) · Play `play.fill` / `pause.fill` (Lucide `play` / `pause`) · Speed `tortoise.fill` / `hare.fill` (Lucide `turtle` / `rabbit`) · Jump stitches as in Look · Trims `scissors` (Lucide `scissors`) · Stops `pause.circle` (Lucide `circle-pause`) · Color changes `paintpalette` (Lucide `palette`) · Close `xmark` (Lucide `x`) · over the timeline: a cut `scissors`, a stop `pause.fill` (Lucide `pause`), another thread `drop.fill` (Lucide `droplet`) |
   | Other | Get shapes `arrow.down.circle` (Lucide `circle-arrow-down`; in the catalog, `check` for a shape the app has and `circle-check` for one downloaded) · Search `magnifyingglass` · Note `info.circle.fill` · Pressure `pencil.tip` · Fill direction `angle` |
 
 ## 6. Shape, space and depth
@@ -306,6 +306,10 @@ and designs are found through the File menu (Open, Open Recent, Gallery: see
     in full to hover for and to a screen reader ("Shapes view": the
     Shapes tool is "Shapes"). In the gallery all three are at 35% and
     none is chosen.
+  - Beside Stitch Lines, **Player**: it opens the player on the design
+    that's showing (§8), and is in the accent on the accent wash while
+    it's open; pressed again, it closes it. While it's open the Shapes
+    view is at 35% and can't be chosen. At 35% itself in the gallery.
 - **The tabs**, 30 tall, solid, with a line under them: one for each design
   that's open, in the order opened, at least 110 wide, with its name (12
   medium, secondary; elided past 170) and a line down its right.
@@ -517,6 +521,47 @@ and designs are found through the File menu (Open, Open Recent, Gallery: see
     spacing and look.
   - The settings are the app's, whichever tab is showing, and start as
     above each time it's opened.
+- **The player's bar**, in the tool's bar's place and its look while the
+  player is open on the design, whatever the tool: right across the work
+  area, 16 from its sides as from its foot, so the timeline is as long as
+  there's room for, with the buttons and the capsules in the middle under
+  it. From the top:
+  - **The timeline:** the design's threads side by side in a capsule 14
+    tall, each as long as its stitches are many, with a thin line between
+    one and the next; what isn't sewn yet is faint, and a dark mark 4 × 26
+    stands where the needle has got to. Pressed or dragged, it goes
+    there (and the sewing pauses); with the keys on it (Tab), the arrows
+    go a stitch back and a stitch on. Over it, 14 tall, small pictures
+    where things happen, of those turned on below: scissors where the
+    thread is cut, a pause where the machine is stopped, a drop where
+    another thread begins, each with its name to hover for. A cut is a
+    cut and a stop a stop before another thread as before more of the
+    same: there the drop stands beside what ended the thread before, the
+    two 7 either side of the place.
+  - **The buttons** (icon-only, 28): Previous color, Previous stitch,
+    Play or Pause, Next stitch, Next color; then how many stitches are
+    sewn of how many ("243 / 2,440", 13 medium); a rule; a turtle, the
+    speed's slider (110 wide) and a rabbit, with the speed after them
+    ("163/s", secondary); a rule; Close player. A button with nowhere to
+    go (back at the first stitch, on at the last) is at 35%.
+    - Previous color goes back to where the thread being sewn began,
+      and from there to where the one before did; Next color on to
+      where the next begins, and from the last to the end. Either one,
+      like a stitch back or on, pauses the sewing.
+    - Play at the last stitch sews from the first again.
+    - The speed is 5 to 2,000 stitches a second, each step along the
+      slider as many times as fast as the last. It opens at the speed
+      that sews the whole design in about a quarter of a minute, no
+      slower than 20 a second.
+  - **What else to see**, four capsules (26 tall, icon and name; solid
+    accent when on, all off to begin with): Jump stitches (on the cloth,
+    §8), and Trims, Stops and Color changes (over the timeline). They're
+    the app's, whichever tab is showing.
+
+  Each tab has its own player: one left open on a design is there when
+  its tab is come back to. Opened, it sews from the first stitch, with
+  Select in hand; nothing is picked or drawn on the cloth until it's
+  closed.
 - **The foot**, 30 tall, solid, with a line over it:
   - left: zoom out, the zoom field, zoom in, fit the hoop, and the eye
     (the buttons icon-only, 24);
@@ -754,7 +799,11 @@ above it.
     thread's color with no shine, and from 3 points to a millimetre a
     dot at each needle point (1.7 across its half, in the thread's
     color at 45% of its light, 90% solid).
-  - **Player:** the stitches sewn so far, a red needle marker, jumps dashed.
+  - **Player:** the stitches sewn so far, as Thread or as Stitch Lines
+    (Shapes gives way to Thread), and where the needle is: a red ring 9
+    in radius with a cross through it, its arms from 4 to 16 out, 2
+    wide. With Jump stitches on in its bar, the ways the needle has
+    gone without sewing so far, dashed.
 - **Fabric:** a woven texture over the cloth (17, made by the engine),
   at its true size: a tile 8 mm across laid side by side from the hoop's
   top left corner, within its round corners, as fine as there's any
@@ -871,7 +920,8 @@ Ctrl+0 fits the hoop. The design is shown as thread, as shapes or as the
 lines of its stitches (§8's Thread, Shapes and Stitch Lines views), chosen
 in the bar, and the eye in the foot turns on and off the grid, the needle
 points, the jump stitches and realistic thread, and chooses the color and
-the weave of the cloth it's previewed on.
+the weave of the cloth it's previewed on. The player, beside the three
+views, sews the design a stitch at a time in its bar under the cloth (§7).
 
 The tools draw, pick and change the design on the cloth as §7 says, each
 set in its bar under the cloth, and the thread's dot chooses a thread from
@@ -890,7 +940,7 @@ Not there yet, and set out part by part after this:
   worksheet), lettering's font and size, and the keys that take a tool;
 - asking before the app is quit with designs that aren't saved: it's
   asked for a tab that's closed (§7), not yet for the window;
-- the player, layers and the side panels, the design's
+- layers and the side panels, the design's
   settings, export, the other menus (Edit among them: undo and redo are
   keys and the bar's buttons), dropping a file on the window, and the
   installers with their icons and file types.

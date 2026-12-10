@@ -24,6 +24,7 @@
 //! | [`tools`]       | the tools, in their bar down the left of the work area    |
 //! | `work`          | what the tool in hand does on the cloth                   |
 //! | `settings_bar`  | the bar under the cloth, where the tool in hand is set    |
+//! | [`player`]      | the design sewn a stitch at a time, and the bar it's in   |
 //! | [`app`]         | the window, its menu and bars, and what each command does |
 //! | `system_menu`   | the Mac's own menu bar                                    |
 
@@ -34,6 +35,7 @@ pub mod fabric;
 pub mod gallery;
 pub mod icons;
 mod look;
+pub mod player;
 pub mod settings;
 mod settings_bar;
 mod shape_picker;

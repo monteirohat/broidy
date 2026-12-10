@@ -63,6 +63,13 @@ const NEEDLES_FROM: f32 = 3.0;
 const JUMP: Color32 = Color32::from_rgba_premultiplied(80, 80, 80, 230);
 const JUMP_WIDE: f32 = 1.5;
 const JUMP_DASH: (f32, f32) = (5.0, 4.0);
+/// Where the player's needle is: a ring round it and a cross through
+/// it, so wide a line, the ring so far across its half, and the arms of
+/// the cross from so far out to so far.
+const PLAYED: Color32 = Color32::from_rgb(255, 60, 60);
+const PLAYED_WIDE: f32 = 2.0;
+const PLAYED_RING: f32 = 9.0;
+const PLAYED_ARMS: (f32, f32) = (4.0, 16.0);
 
 /// How the cloth is shown, for one drawing of it.
 pub struct Seen<'a> {
@@ -71,6 +78,17 @@ pub struct Seen<'a> {
     /// where the window can: see [`crate::yarn::ready`].)
     pub look: Look,
     pub fabrics: &'a mut Fabrics,
+    /// The player is sewing the design: how far it's got.
+    pub played: Option<Played>,
+}
+
+/// How far the player has got with a design: how many of its needle
+/// points are sewn, and whether the ways the needle went without sewing
+/// are shown.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Played {
+    pub sewn: usize,
+    pub jumps: bool,
 }
 
 /// What of a thread is laid: itself, as thread or as a thin line, and a
@@ -345,7 +363,13 @@ impl Canvas {
     /// The rulers count in `unit`, and the design is shown as `seen`
     /// has it.
     pub fn show(&mut self, ui: &mut Ui, document: &mut Document, tools: &Tools, unit: Unit, seen: Seen<'_>) {
-        let (shown, look) = (seen.view, seen.look);
+        let (shown, look, played) = (seen.view, seen.look, seen.played);
+        // (It's stitches the player sews: shapes have none to show.)
+        let shown = if played.is_some() && shown == ClothView::Shapes {
+            ClothView::Thread
+        } else {
+            shown
+        };
         let colors = theme::palette(ui.ctx());
         let whole = ui.available_rect_before_wrap();
         let response = ui.allocate_rect(whole, Sense::click_and_drag());
@@ -363,14 +387,18 @@ impl Canvas {
         // Never so far that the hoop is lost from view.
         let reach = (hoop + view.size() / self.scale()) / 2.0 - Vec2::splat(24.0 / self.scale());
         self.middle = self.middle.clamp(-reach.max(Vec2::ZERO), reach.max(Vec2::ZERO));
-        self.attend(ui, &response, document, tools);
+        // (While the player sews the design, the tools do nothing to it.)
+        if played.is_none() {
+            self.attend(ui, &response, document, tools);
+        }
 
         let painter = ui.painter_at(view);
         painter.rect_filled(view, 0.0, colors.table);
         self.hoop(&painter, document, hoop, seen.fabrics);
         // What's picked is shown where it's being taken, before it's let go.
-        let moved = self.work.moving().map(|by| (document.selection(), by));
-        let hidden = self.work.hidden();
+        let moved = (self.work.moving().filter(|_| played.is_none())).map(|by| (document.selection(), by));
+        let hidden = self.work.hidden().filter(|_| played.is_none());
+        let sewn = played.map(|played| played.sewn);
         if shown == ClothView::Shapes {
             self.flat(&painter, document.flat(), moved, hidden);
             self.flat(&painter, self.work.sketch(), None, None);
@@ -382,18 +410,32 @@ impl Canvas {
                 needles: shown == ClothView::Lines || look.needle_points,
             };
             if yarn {
-                self.spin(&painter, document, moved, hidden);
+                self.spin(&painter, document, moved, hidden, sewn);
             }
-            self.lay(&painter, &document.threads, moved, hidden, laid);
-            self.lay(&painter, self.work.preview(), None, None, laid);
+            self.lay(&painter, &document.threads, moved, hidden, laid, sewn);
+            if played.is_none() {
+                self.lay(&painter, self.work.preview(), None, None, laid, None);
+            }
         }
-        if look.jumps {
-            self.jumps(&painter, document);
+        match played {
+            // The player's own, as far as it's got; and its needle.
+            Some(played) => {
+                if played.jumps {
+                    self.jumped(&painter, document, played.sewn);
+                }
+                self.needle(&painter, document, played.sewn);
+            }
+            None if look.jumps => self.jumps(&painter, document),
+            None => {}
         }
-        let hover = response.hover_pos().filter(|at| view.contains(*at));
-        self.overlay(&painter, document, tools, colors, hover);
+        if played.is_none() {
+            let hover = response.hover_pos().filter(|at| view.contains(*at));
+            self.overlay(&painter, document, tools, colors, hover);
+        }
         self.rulers(&ui.painter_at(whole), whole, colors, unit);
-        self.pieces(ui, document, tools);
+        if played.is_none() {
+            self.pieces(ui, document, tools);
+        }
     }
 
     fn listen(&mut self, ui: &Ui, response: &egui::Response) {
@@ -579,12 +621,16 @@ impl Canvas {
     /// The design's thread as yarn: its stitches handed to the shader,
     /// worked out again only when they aren't the ones it has. What's
     /// being made is drawn over it, afresh each time.
+    ///
+    /// With `sewn` said, only the stitches there are once so many of the
+    /// design's needle points are sewn.
     fn spin(
         &mut self,
         painter: &Painter,
         document: &Document,
         moved: Option<(&[ObjectId], Transform)>,
         hidden: Option<ObjectId>,
+        sewn: Option<usize>,
     ) {
         let same = self.spun.as_ref().is_some_and(|spun| {
             spun.planned == document.planned()
@@ -600,21 +646,28 @@ impl Canvas {
                 version: yarn::version(),
             });
         }
-        let placed = |of: u64, stitches: std::sync::Arc<Vec<u8>>, version: u64| yarn::Drawn {
+        // (A stitch between each of a thread's points and the next, in
+        // the order they're sewn: the first so many are the ones sewn.)
+        let only = sewn.map(|sewn| {
+            let stitches = |thread: &Thread| thread.sewn(sewn).saturating_sub(1);
+            document.threads.iter().map(stitches).sum()
+        });
+        let placed = |of: u64, stitches: std::sync::Arc<Vec<u8>>, version: u64, only: Option<usize>| yarn::Drawn {
             of,
             stitches,
             version,
+            only,
             origin: self.on_screen(Vec2::ZERO) - self.view.min,
             scale: self.scale(),
             size: self.view.size(),
         };
         if let Some(spun) = &self.spun {
-            painter.add(placed(0, spun.stitches.clone(), spun.version).shape(self.view));
+            painter.add(placed(0, spun.stitches.clone(), spun.version, only).shape(self.view));
         }
         let preview = self.work.preview();
-        if !preview.is_empty() {
+        if !preview.is_empty() && sewn.is_none() {
             let stitches = std::sync::Arc::new(spun(preview, None, None));
-            painter.add(placed(1, stitches, yarn::version()).shape(self.view));
+            painter.add(placed(1, stitches, yarn::version(), None).shape(self.view));
         }
     }
 
@@ -631,10 +684,49 @@ impl Canvas {
         }
     }
 
+    /// The ways the needle has gone without sewing, once `sewn` of the
+    /// design's needle points are sewn: a dashed line each, from where
+    /// the thread was to where it's sewn next.
+    fn jumped(&self, painter: &Painter, document: &Document, sewn: usize) {
+        let stroke = Stroke::new(JUMP_WIDE, JUMP);
+        let near = self.view.expand(JUMP_WIDE);
+        let place = |p: geom::Point| self.placed(&[p.x as f32, p.y as f32], None);
+        for event in &document.events {
+            let past = event.at < sewn || (event.at == sewn && sewn > 0);
+            if !past || event.from == event.to {
+                continue;
+            }
+            let ends = [place(event.from), place(event.to)];
+            if near.intersects(Rect::from_two_pos(ends[0], ends[1])) {
+                painter.extend(Shape::dashed_line(&ends, stroke, JUMP_DASH.0, JUMP_DASH.1));
+            }
+        }
+    }
+
+    /// Where the player's needle is, once `sewn` of the design's needle
+    /// points are sewn: a ring round the last of them, and a cross
+    /// through it. Nowhere, before the first.
+    fn needle(&self, painter: &Painter, document: &Document, sewn: usize) {
+        let Some(at) = document.plan.needle(sewn) else {
+            return;
+        };
+        let at = self.placed(&[at.x as f32, at.y as f32], None);
+        let stroke = Stroke::new(PLAYED_WIDE, PLAYED);
+        painter.circle_stroke(at, PLAYED_RING, stroke);
+        for way in [vec2(1.0, 0.0), vec2(0.0, 1.0)] {
+            for side in [-1.0, 1.0] {
+                let arm = [at + way * side * PLAYED_ARMS.0, at + way * side * PLAYED_ARMS.1];
+                painter.line_segment(arm, stroke);
+            }
+        }
+    }
+
     /// Thread, as `laid` has it: each stitch as it lies, or a thin line
     /// through the needle points, and a dot at each of them or none.
     /// That of the objects in `moved` lies where their move, turn or
     /// resizing takes it, and that of the one `hidden` isn't shown.
+    /// With `sewn` said, only what there is of it once so many of the
+    /// design's needle points are sewn.
     fn lay(
         &self,
         painter: &Painter,
@@ -642,6 +734,7 @@ impl Canvas {
         moved: Option<(&[ObjectId], Transform)>,
         hidden: Option<ObjectId>,
         laid: Laid,
+        sewn: Option<usize>,
     ) {
         let scale = self.scale();
         // The needle points, once they can be told apart.
@@ -661,7 +754,11 @@ impl Canvas {
             if by.is_none() && !self.in_view(thread.bounds) {
                 continue;
             }
-            let points: Vec<Pos2> = thread.points.iter().map(|p| self.placed(p, by)).collect();
+            let so_far = sewn.map_or(thread.points.len(), |sewn| thread.sewn(sewn));
+            if so_far < 2 {
+                continue;
+            }
+            let points: Vec<Pos2> = (thread.points[..so_far].iter()).map(|p| self.placed(p, by)).collect();
             let dots: Vec<Pos2> = if needles {
                 let near = self.view.expand(NEEDLE);
                 points.iter().copied().filter(|p| near.contains(*p)).collect()

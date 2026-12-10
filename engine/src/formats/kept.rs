@@ -46,7 +46,7 @@ pub fn write_plan(plan: &StitchPlan) -> Vec<u8> {
     count(&mut out, plan.blocks.len());
     for block in &plan.blocks {
         out.extend([block.color.r, block.color.g, block.color.b]);
-        out.push(u8::from(block.stop_before) | u8::from(block.spool.is_some()) << 1);
+        out.push(u8::from(block.stop_before) | u8::from(block.spool.is_some()) << 1 | u8::from(block.stop_asked) << 2);
         if let Some(spool) = &block.spool {
             text(&mut out, &spool.chart);
             text(&mut out, &spool.number);
@@ -163,6 +163,8 @@ pub fn read_plan(bytes: &[u8]) -> Result<StitchPlan, ReadError> {
             color,
             spool,
             stop_before: flags & 1 != 0,
+            // (A stop the machine makes was asked for, whatever the file says.)
+            stop_asked: flags & 0b101 != 0,
             runs,
         });
     }

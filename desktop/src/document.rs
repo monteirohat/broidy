@@ -4,7 +4,7 @@
 use broidy_engine::geom::{Point, Rect, Transform};
 use broidy_engine::io::{self, SvgOptions};
 use broidy_engine::model::{AsDrawn, Color, Design, History, Object, ObjectId, Stitch};
-use broidy_engine::plan::{self, Stats, StitchPlan};
+use broidy_engine::plan::{self, Event, Stats, StitchPlan};
 use broidy_engine::text::Fonts;
 use broidy_engine::weave::Weave;
 use std::cell::OnceCell;
@@ -21,6 +21,18 @@ pub struct Thread {
     pub bounds: Rect,
     /// The object whose stitches it is, where it's known.
     pub object: Option<ObjectId>,
+    /// Which of the design's needle points its first point is, counted
+    /// from none in the order they're sewn: the rest follow it one by
+    /// one.
+    pub first: usize,
+}
+
+impl Thread {
+    /// How many of its points are in, once `sewn` of the design's
+    /// needle points are sewn.
+    pub fn sewn(&self, sewn: usize) -> usize {
+        sewn.saturating_sub(self.first).min(self.points.len())
+    }
 }
 
 /// An object as a shape, flat, as it's shown without its stitches:
@@ -52,6 +64,9 @@ pub struct Document {
     /// Where the needle goes without sewing, from one piece of thread to
     /// the next: from where, to where.
     pub jumps: Vec<[[f32; 2]; 2]>,
+    /// What happens between one piece of thread and the next, and once
+    /// how many needle points are sewn: for the player.
+    pub events: Vec<Event>,
     /// How far apart the grid was ruled when it was taken off the cloth:
     /// what it's ruled at when it's put back.
     grid_shown: Option<f64>,
@@ -211,6 +226,7 @@ impl Document {
         let stats = plan.stats();
         let threads = threads(&plan);
         let jumps = jumps(&plan);
+        let events = plan.events();
         Document {
             kept: design.clone(),
             unsaved: false,
@@ -220,6 +236,7 @@ impl Document {
             threads,
             flat: OnceCell::new(),
             jumps,
+            events,
             grid_shown: None,
             planned: planning(),
             file: None,
@@ -246,6 +263,7 @@ impl Document {
         self.threads = threads(&self.plan);
         self.flat = OnceCell::new();
         self.jumps = jumps(&self.plan);
+        self.events = self.plan.events();
         self.planned = planning();
         let design = &self.design;
         self.selection.retain(|id| design.object(*id).is_some());
@@ -576,7 +594,7 @@ fn jumps(plan: &StitchPlan) -> Vec<[[f32; 2]; 2]> {
 /// the needle is carried to the next without a cut, the thread between.
 pub fn threads(plan: &StitchPlan) -> Vec<Thread> {
     let mut threads = Vec::new();
-    let mut lay = |color: Color, object: Option<ObjectId>, points: Vec<[f32; 2]>| {
+    let mut lay = |color: Color, object: Option<ObjectId>, points: Vec<[f32; 2]>, first: usize| {
         if points.len() < 2 {
             return;
         }
@@ -593,13 +611,20 @@ pub fn threads(plan: &StitchPlan) -> Vec<Thread> {
                 broidy_engine::geom::pt(f64::from(high[0]), f64::from(high[1])),
             ),
             object,
+            first,
         });
     };
     let place = |p: &Point| [p.x as f32, p.y as f32];
+    // How many needle points are sewn before the run.
+    let mut sewn = 0;
     for block in &plan.blocks {
         let mut last = None;
         for run in &block.runs {
+            let before = sewn;
+            sewn += run.points.len();
             let carried_from = if run.carried { last } else { None };
+            // (The point it's carried from is the one sewn just before.)
+            let lead = usize::from(carried_from.is_some());
             last = run.points.last().copied().or(last);
             // A stretch for each object in the run, as far as the first
             // stitch of the next: where one object's thread goes on to
@@ -612,7 +637,7 @@ pub fn threads(plan: &StitchPlan) -> Vec<Thread> {
             }
             if starts.is_empty() {
                 let points = carried_from.iter().chain(&run.points).map(place).collect();
-                lay(block.color, None, points);
+                lay(block.color, None, points, before - lead);
                 continue;
             }
             for (k, (start, object)) in starts.iter().enumerate() {
@@ -620,7 +645,8 @@ pub fn threads(plan: &StitchPlan) -> Vec<Thread> {
                 let from = if k == 0 { carried_from } else { None };
                 let start = if k == 0 { 0 } else { *start };
                 let points = from.iter().chain(&run.points[start..end]).map(place).collect();
-                lay(block.color, Some(*object), points);
+                let lead = if k == 0 { lead } else { 0 };
+                lay(block.color, Some(*object), points, before + start - lead);
             }
         }
     }
@@ -840,6 +866,7 @@ mod tests {
                 color: Color::BLACK,
                 spool: None,
                 stop_before: false,
+                stop_asked: false,
                 runs: vec![run(0.0, false), run(10.0, true), run(30.0, false)],
             }],
             notes: Vec::new(),
@@ -848,6 +875,32 @@ mod tests {
         assert_eq!(threads.len(), 3);
         assert_eq!(threads[1].points, vec![[2.0, 0.0], [10.0, 0.0], [12.0, 0.0]]);
         assert_eq!(threads[2].points, vec![[30.0, 0.0], [32.0, 0.0]]);
+        // Where each falls in the sewing: the thread carried across is
+        // in once the stitch it's carried to is.
+        let first: Vec<usize> = threads.iter().map(|thread| thread.first).collect();
+        assert_eq!(first, [0, 1, 4]);
+        let sewn = |so_far: usize| -> Vec<usize> { threads.iter().map(|thread| thread.sewn(so_far)).collect() };
+        assert_eq!(sewn(0), [0, 0, 0]);
+        assert_eq!(sewn(2), [2, 1, 0]);
+        assert_eq!(sewn(3), [2, 2, 0]);
+        assert_eq!(sewn(4), [2, 3, 0]);
+        assert_eq!(sewn(6), [2, 3, 2]);
+    }
+
+    #[test]
+    fn the_threads_of_a_design_follow_one_another_in_the_sewing() {
+        let document = Document::of(sample());
+        // Each thread's last point is the needle point before the next's
+        // first, and the last of them all is the last of the design.
+        let mut sewn = 0;
+        for thread in &document.threads {
+            assert_eq!(thread.first, sewn);
+            sewn += thread.points.len();
+        }
+        assert_eq!(sewn, document.stats.stitches);
+        // Between the two, another thread.
+        assert_eq!(document.events.len(), 1);
+        assert_eq!(document.events[0].at, document.threads[0].points.len());
     }
 
     #[test]

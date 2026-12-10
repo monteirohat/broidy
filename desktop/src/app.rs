@@ -1,12 +1,13 @@
 //! The window: its menu and bars, the work area, the gallery, and what
 //! each command does.
 
-use crate::canvas::{self, Canvas, ClothView, NATURAL_CLOTH, Seen};
+use crate::canvas::{self, Canvas, ClothView, NATURAL_CLOTH, Played, Seen};
 use crate::document::{self, DESIGN_EXTENSION, Document};
 use crate::fabric::Fabrics;
 use crate::gallery::{Gallery, Outcome};
 use crate::icons::{self, Icon};
 use crate::look::{self, LookMenu};
+use crate::player::{Player, Shows};
 use crate::settings::Settings;
 use crate::shape_picker::{self, ShapeGallery};
 use crate::shapes::Source;
@@ -244,6 +245,8 @@ pub enum MenuBar {
 struct Tab {
     document: Document,
     canvas: Canvas,
+    /// The player, while it's open on the design.
+    player: Option<Player>,
 }
 
 impl Tab {
@@ -251,6 +254,7 @@ impl Tab {
         Tab {
             document,
             canvas: Canvas::default(),
+            player: None,
         }
     }
 }
@@ -298,6 +302,8 @@ pub struct App {
     fabrics: Fabrics,
     /// The window can draw thread as yarn.
     yarn: bool,
+    /// What the player shows besides the stitches.
+    pub player_shows: Shows,
 }
 
 impl App {
@@ -329,6 +335,7 @@ impl App {
             fabric_color: None,
             fabrics: Fabrics::default(),
             yarn: false,
+            player_shows: Shows::default(),
         };
         app.new_design();
         app
@@ -337,6 +344,28 @@ impl App {
     /// The design in the tab that's showing.
     pub fn document(&self) -> &Document {
         &self.tabs[self.current].document
+    }
+
+    /// The player, while it's open on the design that's showing.
+    pub fn player(&self) -> Option<&Player> {
+        self.tabs[self.current].player.as_ref()
+    }
+
+    /// Opens the player on the design that's showing: it sews it from
+    /// the first stitch. Nothing's picked or drawn while it's open. Or,
+    /// open, closes it.
+    pub fn toggle_player(&mut self) {
+        let tab = &mut self.tabs[self.current];
+        if tab.player.take().is_some() {
+            return;
+        }
+        tab.document.select(&[]);
+        self.tools.take(Tool::Select);
+        // (It's stitches it sews: shapes have none to show.)
+        if self.view == ClothView::Shapes {
+            self.view = ClothView::Thread;
+        }
+        tab.player = Some(Player::open(tab.document.stats.stitches));
     }
 
     /// Where on the screen a place on the cloth of the tab that's
@@ -618,18 +647,41 @@ impl App {
             let unit = self.settings.unit;
             let mut look = self.settings.look;
             look.realistic_thread &= self.yarn;
+            let (tab, tools) = (&mut self.tabs[self.current], &self.tools);
+            // Time goes by while the player's sewing.
+            let total = tab.document.stats.stitches;
+            let shows = self.player_shows;
+            let played = tab.player.as_mut().map(|player| {
+                player.keep_within(total);
+                if player.on {
+                    player.advance(f64::from(ctx.input(|input| input.stable_dt)), total);
+                    ctx.request_repaint();
+                }
+                Played {
+                    sewn: player.at,
+                    jumps: shows.jumps,
+                }
+            });
             let seen = Seen {
                 view: self.view,
                 look,
                 fabrics: &mut self.fabrics,
+                played,
             };
-            let (tab, tools) = (&mut self.tabs[self.current], &self.tools);
             egui::CentralPanel::default()
                 .frame(egui::Frame::new())
                 .show(ui, |ui| tab.canvas.show(ui, &mut tab.document, tools, unit, seen));
-            // Under the cloth, in the middle: how the tool in hand is set.
+            // Under the cloth, in the middle: the player's bar while
+            // it's open, whatever the tool; or how the tool in hand is
+            // set.
             let view = tab.canvas.view;
-            crate::settings_bar::show(&ctx, view, self.tools.in_hand(), &mut self.tools.set, unit);
+            if let Some(player) = &mut tab.player {
+                if crate::player::show(&ctx, view, player, &mut self.player_shows, &tab.document) {
+                    tab.player = None;
+                }
+            } else {
+                crate::settings_bar::show(&ctx, view, self.tools.in_hand(), &mut self.tools.set, unit);
+            }
         }
         for command in commands {
             self.run(command, &ctx);
@@ -787,15 +839,22 @@ impl App {
                     ui.add_space(4.0);
                     widgets::rule(ui, 28.0);
                     ui.add_space(4.0);
+                    let playing = at_work && self.tabs[self.current].player.is_some();
                     for (view, icon, (name, called)) in [
                         (ClothView::Shapes, Icon::ViewShapes, said.shapes_view),
                         (ClothView::Thread, Icon::ViewThread, said.thread_view),
                         (ClothView::Lines, Icon::ViewLines, said.lines_view),
                     ] {
                         let chosen = at_work && self.view == view;
-                        if widgets::bar_choice(ui, icon, name, called, chosen, at_work).clicked() {
+                        // (Not shapes while the player's open: it sews stitches.)
+                        let enabled = at_work && !(playing && view == ClothView::Shapes);
+                        if widgets::bar_choice(ui, icon, name, called, chosen, enabled).clicked() {
                             self.view = view;
                         }
+                    }
+                    // And the design sewn a stitch at a time, to watch.
+                    if widgets::bar_choice(ui, Icon::Player, said.player, said.player, playing, at_work).clicked() {
+                        self.toggle_player();
                     }
                 });
             });
@@ -909,7 +968,7 @@ impl App {
     fn foot(&mut self, ui: &mut Ui) {
         let colors = theme::palette(ui.ctx());
         let said = words();
-        let Tab { document, canvas } = &mut self.tabs[self.current];
+        let Tab { document, canvas, .. } = &mut self.tabs[self.current];
         egui::Panel::bottom("foot")
             .exact_size(30.0)
             .show_separator_line(false)

@@ -95,18 +95,63 @@ pub fn icon_button(ui: &mut Ui, icon: Icon, name: &str, side: f32) -> Response {
 /// A button that's its icon alone, in the accent on the accent wash
 /// while what it brings up is `chosen`.
 pub fn icon_button_chosen(ui: &mut Ui, icon: Icon, name: &str, side: f32, chosen: bool) -> Response {
+    icon_button_drawn(ui, icon, name, side, chosen, true)
+}
+
+/// A button that's its icon alone and can't always be pressed: where it
+/// can't, it's shown at 35% and does nothing.
+pub fn icon_button_when(ui: &mut Ui, icon: Icon, name: &str, side: f32, enabled: bool) -> Response {
+    icon_button_drawn(ui, icon, name, side, false, enabled)
+}
+
+fn icon_button_drawn(ui: &mut Ui, icon: Icon, name: &str, side: f32, chosen: bool, enabled: bool) -> Response {
     let colors = theme::palette(ui.ctx());
-    let (rect, response) = ui.allocate_exact_size(Vec2::splat(side), Sense::click());
-    named(&response, true, name);
+    let sense = if enabled { Sense::click() } else { Sense::hover() };
+    let (rect, response) = ui.allocate_exact_size(Vec2::splat(side), sense);
+    named(&response, enabled, name);
     if ui.is_rect_visible(rect) {
         let corners = CornerRadius::same(6);
-        ui.painter().rect_filled(rect, corners, ground(ui, &response, chosen));
+        if enabled {
+            ui.painter().rect_filled(rect, corners, ground(ui, &response, chosen));
+        }
         focus_ring(ui, &response, rect, corners);
         let picture = Rect::from_center_size(rect.center(), Vec2::splat((side * 0.58).round()));
         let ink = if chosen { colors.accent } else { colors.icon() };
+        let ink = if enabled { ink } else { faded(ink, 0.35) };
         icons::paint(ui.painter(), icon, picture, ink);
     }
     response.on_hover_text(name)
+}
+
+/// A capsule with an icon and a name, for something to show or not:
+/// solid accent while it's `on`, quiet grey while it's off.
+pub fn show_capsule(ui: &mut Ui, icon: Icon, name: &str, on: bool) -> Response {
+    let colors = theme::palette(ui.ctx());
+    let ink = if on { colors.on_accent } else { colors.icon() };
+    let words = ui
+        .painter()
+        .layout_no_wrap(name.to_string(), theme::font(12.0, MEDIUM), ink);
+    let size = vec2(12.0 + 14.0 + 6.0 + words.size().x + 12.0, 26.0);
+    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+    let label = name.to_string();
+    response.widget_info(move || WidgetInfo::selected(Role::Button, true, on, &label));
+    if ui.is_rect_visible(rect) {
+        let corners = CornerRadius::same(13);
+        let fill = match (on, response.is_pointer_button_down_on(), response.hovered()) {
+            (true, true, _) => faded(colors.accent, 0.8),
+            (true, _, true) => faded(colors.accent, 0.9),
+            (true, _, _) => colors.accent,
+            (false, _, true) => colors.pressed_fill(),
+            (false, _, _) => colors.quiet_fill(),
+        };
+        ui.painter().rect_filled(rect, corners, fill);
+        focus_ring(ui, &response, rect.expand(1.0), CornerRadius::same(14));
+        let picture = Rect::from_center_size(pos2(rect.left() + 12.0 + 7.0, rect.center().y), Vec2::splat(14.0));
+        icons::paint(ui.painter(), icon, picture, ink);
+        let at = pos2(picture.right() + 6.0, rect.center().y - words.size().y / 2.0);
+        ui.painter().galley(at, words, ink);
+    }
+    response
 }
 
 /// The round grey button that closes.

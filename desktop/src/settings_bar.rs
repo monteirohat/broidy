@@ -1,6 +1,6 @@
 //! The bar under the cloth, in the middle: how the tool in hand is set.
 
-use crate::theme::{self, MEDIUM};
+use crate::theme::{self, MEDIUM, Palette};
 use crate::tools::{SATINS, Tool, ToolSettings};
 use crate::unit::Unit;
 use crate::widgets;
@@ -28,6 +28,23 @@ pub(crate) fn has(tool: Tool) -> bool {
     )
 }
 
+/// What a bar under the cloth stands on: solid, with a line round it,
+/// round corners and a shadow.
+pub(crate) fn frame(colors: &Palette) -> egui::Frame {
+    egui::Frame::new()
+        .fill(colors.bar)
+        .stroke(Stroke::new(1.0, colors.divider))
+        .corner_radius(CornerRadius::same(22))
+        .inner_margin(Margin::symmetric(16, 6))
+        // A bar's shadow: black 10%, blur 10, down 3.
+        .shadow(egui::Shadow {
+            offset: [0, 3],
+            blur: 10,
+            spread: 0,
+            color: Color32::from_black_alpha(26),
+        })
+}
+
 /// Shows the bar for the tool in hand over the foot of the work area
 /// (`view`), and sets what's set in it. Lengths are shown in `unit`.
 pub(crate) fn show(ctx: &egui::Context, view: Rect, tool: Tool, set: &mut ToolSettings, unit: Unit) {
@@ -41,32 +58,20 @@ pub(crate) fn show(ctx: &egui::Context, view: Rect, tool: Tool, set: &mut ToolSe
         .fixed_pos(pos2(view.center().x, view.bottom() - FROM_EDGE))
         .constrain_to(view)
         .show(ctx, |ui| {
-            egui::Frame::new()
-                .fill(colors.bar)
-                .stroke(Stroke::new(1.0, colors.divider))
-                .corner_radius(CornerRadius::same(22))
-                .inner_margin(Margin::symmetric(16, 6))
-                // A bar's shadow: black 10%, blur 10, down 3.
-                .shadow(egui::Shadow {
-                    offset: [0, 3],
-                    blur: 10,
-                    spread: 0,
-                    color: Color32::from_black_alpha(26),
-                })
-                .show(ui, |ui| {
-                    ui.spacing_mut().item_spacing = vec2(0.0, 4.0);
-                    if tool == Tool::Satin {
-                        presets(ui, set, unit);
-                    }
-                    let row = ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing.x = BETWEEN;
-                        settings(ui, tool, set, unit);
-                    });
-                    // (How wide the settings came out, for what's over
-                    // them to be set in the middle next time.)
-                    let wide = row.response.rect.width();
-                    ui.data_mut(|data| data.insert_temp(egui::Id::unique("tool-settings-wide"), wide));
+            frame(colors).show(ui, |ui| {
+                ui.spacing_mut().item_spacing = vec2(0.0, 4.0);
+                if tool == Tool::Satin {
+                    presets(ui, set, unit);
+                }
+                let row = ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = BETWEEN;
+                    settings(ui, tool, set, unit);
                 });
+                // (How wide the settings came out, for what's over
+                // them to be set in the middle next time.)
+                let wide = row.response.rect.width();
+                ui.data_mut(|data| data.insert_temp(egui::Id::unique("tool-settings-wide"), wide));
+            });
         });
 }
 

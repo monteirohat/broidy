@@ -1008,6 +1008,7 @@ mod tests {
                 color: Color::BLACK,
                 spool: None,
                 stop_before: false,
+                stop_asked: false,
                 runs: vec![Run {
                     points,
                     spans: vec![Span {

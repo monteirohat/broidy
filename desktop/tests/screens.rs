@@ -2651,3 +2651,220 @@ fn what_a_tool_is_set_to_is_how_it_draws() {
 fn app_on_screen(harness: &mut Harness<'_, App>, x: f64, y: f64) -> egui::Pos2 {
     app(harness).on_screen(pt(x, y))
 }
+
+/// The player's bar of threads.
+fn timeline<'a>(harness: &'a Harness<'_, App>) -> egui_kittest::Node<'a> {
+    (harness.query_all_by_role(egui::accesskit::Role::Slider))
+        .find(|slider| {
+            slider
+                .accesskit_node()
+                .label()
+                .is_some_and(|name| name.starts_with("Timeline"))
+        })
+        .expect("the player's bar of threads")
+}
+
+/// How many needle points the player has sewn.
+fn played(harness: &mut Harness<'_, App>) -> usize {
+    app(harness).player().expect("the player is open").at
+}
+
+#[test]
+fn the_player_sews_the_design_a_stitch_at_a_time() {
+    // A circle, then a wave in another thread, then one more in that.
+    let mut harness = at_work(Tool::Select);
+    shape(&mut harness, "circle");
+    click_at(&mut harness, -45.0, -45.0);
+    app(&mut harness).give(Asked::Thread(Thread::of(Color::rgb(200, 16, 46))));
+    app(&mut harness).tools.take(Tool::Run);
+    stroke(&mut harness, &wave(35.0));
+    stroke(&mut harness, &wave(-35.0));
+    harness.run_steps(2);
+    let total = app(&mut harness).document().stats.stitches;
+    let threads = app(&mut harness).document().plan.threads();
+    assert_eq!(threads.len(), 2);
+    assert_eq!(threads[0].1 + threads[1].1, total);
+    let whole = seen_across(&mut harness);
+
+    // Beside Stitch Lines, the player: shut, to begin with.
+    let lines = view_button(&harness, "Stitch Lines view").rect();
+    let button = view_button(&harness, "Player").rect();
+    assert!(lines.right() <= button.left() && button.left() - lines.right() < 8.0);
+    assert!(!ringed(&view_button(&harness, "Player")));
+    assert!(app(&mut harness).player().is_none());
+    assert!(harness.query_by_label("Close player").is_none());
+
+    // Opened, it sews from the first stitch: nothing's picked, Select is
+    // in hand, and there are no shapes to show.
+    view_button(&harness, "Player").click();
+    harness.run_steps(2);
+    assert!(ringed(&view_button(&harness, "Player")));
+    assert!(!can(&harness, "Shapes view") && can(&harness, "Thread view"));
+    assert!(picked(&mut harness).is_empty());
+    assert_eq!(app(&mut harness).tools.in_hand(), Tool::Select);
+    let player = *app(&mut harness).player().unwrap();
+    assert!(player.on);
+    assert_eq!(player.speed, (total as f64 / 15.0).clamp(20.0, 2000.0));
+    // Its bar is under the cloth, over the foot.
+    let foot = harness.get_by_label("Fit the hoop").rect();
+    let bar = harness.get_by_label("Close player").rect();
+    assert!(bar.bottom() < foot.top());
+    // It runs right across the cloth's room, from beside the ruler to
+    // the window's edge, but for what it keeps from them (16, and its
+    // line and 16 inside itself), its buttons in the middle of it.
+    let window = harness.ctx.content_rect();
+    let across = timeline(&harness).rect();
+    assert!(
+        (across.right() - (window.right() - 33.0)).abs() < 1.0,
+        "{across:?} in {window:?}"
+    );
+    assert!((across.left() - (44.0 + 22.0 + 33.0)).abs() < 1.0, "{across:?}");
+    let (first, last) = (harness.get_by_label("Previous color").rect(), bar);
+    let middle = (first.left() + last.right()) / 2.0;
+    assert!((middle - across.center().x).abs() < 1.0, "{middle} {across:?}");
+    // Time goes by: more is sewn at each look, as fast as it's set to.
+    let before = played(&mut harness);
+    harness.run_steps(4);
+    let after = played(&mut harness);
+    assert!(after > before && after < total, "{before} then {after} of {total}");
+    assert!(
+        ((after - before) as f64 - player.speed).abs() <= 2.0,
+        "{before} then {after}"
+    );
+    keep(&mut harness, "player-playing");
+
+    // Paused, it waits; and what's sewn so far is all that shows.
+    harness.get_by_label("Pause").click();
+    harness.run_steps(2);
+    let waiting = played(&mut harness);
+    harness.run_steps(4);
+    assert_eq!(played(&mut harness), waiting);
+    harness.get_by_label("Play");
+    assert_ne!(seen_across(&mut harness), whole);
+
+    // On to where the next thread begins, and to the end; back to
+    // where the thread being sewn begins, and to the one before.
+    for to in [threads[0].1, total] {
+        harness.get_by_label("Next color").click();
+        harness.run_steps(2);
+        assert_eq!(played(&mut harness), to);
+    }
+    assert!(!can(&harness, "Next color") && !can(&harness, "Next stitch"));
+    // With it all sewn, the cloth is as it was with the player shut
+    // (but for the needle, which is at the last stitch: off this slant).
+    assert_eq!(seen_across(&mut harness), whole);
+    keep(&mut harness, "player-end");
+    for to in [threads[0].1, 0] {
+        harness.get_by_label("Previous color").click();
+        harness.run_steps(2);
+        assert_eq!(played(&mut harness), to);
+    }
+    assert!(!can(&harness, "Previous color") && !can(&harness, "Previous stitch"));
+    // A stitch on, and a stitch back.
+    for (name, to) in [("Next stitch", 1), ("Next stitch", 2), ("Previous stitch", 1)] {
+        harness.get_by_label(name).click();
+        harness.run_steps(2);
+        assert_eq!(played(&mut harness), to);
+    }
+    // How far it's got, of how many.
+    harness.get_by_label(&format!("1 / {}", words_number(total)));
+    keep(&mut harness, "player-start");
+
+    // A press on the bar of threads goes there: its middle, half way.
+    timeline(&harness).click();
+    harness.run_steps(2);
+    let half = played(&mut harness);
+    assert!(half.abs_diff(total / 2) <= total / 100 + 1, "{half} of {total}");
+    assert!(!app(&mut harness).player().unwrap().on);
+
+    // What else there is to see as it's sewn: each off, to begin with.
+    for name in ["Jump stitches", "Trims", "Stops", "Color changes"] {
+        assert!(!ringed(&look_row(&harness, name)), "{name}");
+    }
+    assert!(harness.query_by_label("Trim").is_none() && harness.query_by_label("Color change").is_none());
+    // Where the thread is cut, over the bar: where another begins, and
+    // between the two waves in the one thread.
+    look_row(&harness, "Trims").click();
+    harness.run_steps(2);
+    assert!(ringed(&look_row(&harness, "Trims")));
+    let events = app(&mut harness).document().events.clone();
+    let kinds: Vec<(plan::Between, bool)> = events.iter().map(|event| (event.kind, event.another)).collect();
+    assert_eq!(kinds, [(plan::Between::Trim, true), (plan::Between::Trim, false)]);
+    let bar = timeline(&harness).rect();
+    let along = |event: &plan::Event| bar.left() + bar.width() * event.at as f32 / total as f32;
+    let cuts: Vec<egui::Rect> = harness.query_all_by_label("Trim").map(|mark| mark.rect()).collect();
+    assert_eq!(cuts.len(), 2);
+    for (mark, event) in cuts.iter().zip(&events) {
+        assert!((mark.center().x - along(event)).abs() < 1.0, "{mark:?}");
+        assert!(mark.bottom() <= bar.top() + 1.0);
+    }
+    // And where another thread begins: beside the cut that ended the
+    // one before, the two either side of the place.
+    look_row(&harness, "Color changes").click();
+    harness.run_steps(2);
+    assert!(ringed(&look_row(&harness, "Color changes")));
+    let change = harness.get_by_label("Color change").rect();
+    let cuts: Vec<egui::Rect> = harness.query_all_by_label("Trim").map(|mark| mark.rect()).collect();
+    assert!((cuts[0].center().x - (along(&events[0]) - 7.0)).abs() < 1.0, "{cuts:?}");
+    assert!(
+        (change.center().x - (along(&events[0]) + 7.0)).abs() < 1.0,
+        "{change:?}"
+    );
+    assert!((cuts[1].center().x - along(&events[1])).abs() < 1.0, "{cuts:?}");
+    // No stop was asked for in this design: none is marked.
+    look_row(&harness, "Stops").click();
+    harness.run_steps(2);
+    assert!(harness.query_by_label("Stop").is_none());
+    look_row(&harness, "Stops").click();
+    harness.run_steps(2);
+    // The ways the needle went without sewing, on the cloth: those it's
+    // past.
+    harness.get_by_label("Next color").click();
+    harness.run_steps(2);
+    let without = seen(&mut harness);
+    look_row(&harness, "Jump stitches").click();
+    harness.run_steps(2);
+    assert!(app(&mut harness).player_shows.jumps);
+    assert_ne!(seen(&mut harness), without);
+    keep(&mut harness, "player-marks");
+
+    // Faster, by the slider's keys.
+    let speed = app(&mut harness).player().unwrap().speed;
+    let slider = (harness.query_all_by_role(egui::accesskit::Role::Slider))
+        .find(|slider| {
+            slider
+                .accesskit_node()
+                .label()
+                .is_some_and(|name| name.starts_with("Speed"))
+        })
+        .unwrap();
+    slider.focus();
+    harness.run_steps(2);
+    harness.key_press(egui::Key::ArrowRight);
+    harness.run_steps(2);
+    assert!(app(&mut harness).player().unwrap().speed > speed);
+
+    // Closed, the design is whole again, and the tools are back.
+    harness.get_by_label("Close player").click();
+    harness.run_steps(2);
+    assert!(app(&mut harness).player().is_none());
+    assert!(harness.query_by_label("Close player").is_none());
+    assert!(can(&harness, "Shapes view"));
+    assert_eq!(seen_across(&mut harness), whole);
+
+    // From the shapes, it opens on the thread.
+    view_button(&harness, "Shapes view").click();
+    harness.run_steps(2);
+    view_button(&harness, "Player").click();
+    harness.run_steps(2);
+    assert_eq!(app(&mut harness).view, ClothView::Thread);
+    // And its button closes it.
+    view_button(&harness, "Player").click();
+    harness.run_steps(2);
+    assert!(app(&mut harness).player().is_none());
+}
+
+/// A number as the app says it.
+fn words_number(n: usize) -> String {
+    broidy_desktop::words::words().number(n)
+}

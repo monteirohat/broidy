@@ -74,6 +74,12 @@ pub struct ColorBlock {
     /// The machine pauses before this block without the thread having
     /// changed (an appliqué's steps): `color` is the block before's.
     pub stop_before: bool,
+    /// A stop was asked for before this block (see
+    /// [`Object::stop_after`]), whether or not the thread changes
+    /// there. Where it doesn't, `stop_before` has the machine make it;
+    /// where it does, the machine stops for the other thread anyway,
+    /// and this is what's left to say it was asked for.
+    pub stop_asked: bool,
     pub runs: Vec<Run>,
 }
 
@@ -473,12 +479,14 @@ impl Builder {
         let mut link: Vec<Point> = Vec::new();
         let new_block = self.stop_next || self.blocks.last().is_none_or(|b| b.color != thread);
         if new_block {
-            let stop_before = self.stop_next && self.blocks.last().is_some_and(|b| b.color == thread);
+            let stop_asked = self.stop_next && !self.blocks.is_empty();
+            let stop_before = stop_asked && self.blocks.last().is_some_and(|b| b.color == thread);
             self.blocks.push(ColorBlock {
                 color: thread,
                 // (A tartan's other stripes aren't the object's thread.)
                 spool: object.spool.clone().filter(|_| thread == object.thread),
                 stop_before,
+                stop_asked,
                 runs: vec![Run::default()],
             });
         } else {
@@ -560,7 +568,7 @@ impl Builder {
         let mut stop = false;
         for mut block in blocks {
             if block.runs.is_empty() {
-                stop |= block.stop_before;
+                stop |= block.stop_asked;
                 continue;
             }
             match out.last_mut() {
@@ -569,7 +577,8 @@ impl Builder {
                     last.runs.append(&mut block.runs)
                 }
                 last => {
-                    block.stop_before = (block.stop_before || stop) && last.is_some_and(|l| l.color == block.color);
+                    block.stop_asked = (block.stop_asked || stop) && last.is_some();
+                    block.stop_before = block.stop_asked && last.is_some_and(|l| l.color == block.color);
                     out.push(block);
                 }
             }
@@ -680,6 +689,34 @@ fn ending_nearest(pieces: &[Piece], end: Point) -> (usize, Vec<Point>) {
     }
 }
 
+/// What happens between one piece of thread and the next, as a design
+/// is sewn.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Between {
+    /// The thread is cut: asked for, or because the next piece is too
+    /// far to sew on to, or in another thread.
+    Trim,
+    /// The machine is stopped, as asked (see [`ColorBlock::stop_asked`]).
+    Stop,
+    /// The thread isn't cut: the needle is carried on (see
+    /// [`Run::carried`]).
+    Jump,
+}
+
+/// Something that happens between two pieces of thread: once `at`
+/// needle points are sewn, the needle goes `from` one place `to`
+/// another without sewing. `another` says the thread sewn from there on
+/// isn't the one sewn before: a cut is a cut, and a stop a stop, before
+/// another thread as before more of the same.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Event {
+    pub at: usize,
+    pub kind: Between,
+    pub another: bool,
+    pub from: Point,
+    pub to: Point,
+}
+
 /// One needle point of a plan, with where it falls in it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Step {
@@ -744,11 +781,70 @@ impl StitchPlan {
     /// the one after it, whether the thread is cut between them, changed
     /// for another or carried across. In the order they're sewn.
     pub fn jumps(&self) -> Vec<(Point, Point)> {
-        let ends = (self.runs()).filter_map(|run| Some((*run.points.first()?, *run.points.last()?)));
-        let ends: Vec<(Point, Point)> = ends.collect();
-        (ends.windows(2))
-            .map(|pair| (pair[0].1, pair[1].0))
+        (self.events().into_iter())
+            .map(|event| (event.from, event.to))
             .filter(|(from, to)| from != to)
+            .collect()
+    }
+
+    /// What happens between one piece of thread and the next, in the
+    /// order it's sewn: for playing a design back, and for marking
+    /// where its cuts, stops and changes of thread fall.
+    pub fn events(&self) -> Vec<Event> {
+        let mut events = Vec::new();
+        let mut sewn = 0;
+        let mut last: Option<(Point, Color)> = None;
+        for block in &self.blocks {
+            let mut first = true;
+            for run in &block.runs {
+                let Some(&to) = run.points.first() else {
+                    continue;
+                };
+                if let Some((from, thread)) = last {
+                    let stopped = block.stop_asked || block.stop_before;
+                    let kind = match (first, run.carried) {
+                        (true, _) if stopped => Between::Stop,
+                        (false, true) => Between::Jump,
+                        (_, _) => Between::Trim,
+                    };
+                    events.push(Event {
+                        at: sewn,
+                        kind,
+                        another: thread != block.color,
+                        from,
+                        to,
+                    });
+                }
+                first = false;
+                sewn += run.points.len();
+                last = run.points.last().map(|&point| (point, block.color));
+            }
+        }
+        events
+    }
+
+    /// Where the needle is once `sewn` needle points are sewn: nowhere
+    /// yet with none, and at the last with them all or more.
+    pub fn needle(&self, sewn: usize) -> Option<Point> {
+        let mut left = sewn.checked_sub(1)?;
+        let mut last = None;
+        for run in self.runs() {
+            if let Some(point) = run.points.get(left) {
+                return Some(*point);
+            }
+            left -= run.points.len();
+            last = run.points.last().or(last);
+        }
+        last.copied()
+    }
+
+    /// The threads the design is sewn in, one after another, and how
+    /// many needle points each is: a block of the machine's each (a
+    /// thread comes again after a stop, and may come round again later).
+    pub fn threads(&self) -> Vec<(Color, usize)> {
+        (self.blocks.iter())
+            .map(|block| (block.color, block.runs.iter().map(|run| run.points.len()).sum()))
+            .filter(|(_, stitches)| *stitches > 0)
             .collect()
     }
 
@@ -1058,9 +1154,58 @@ mod tests {
             |jump: (Point, Point), from: Point, to: Point| jump.0.distance(from) < 0.3 && jump.1.distance(to) < 0.3;
         assert!(near(jumps[0], pt(10.0, 0.0), pt(10.0, 0.5)), "{jumps:?}");
         assert!(near(jumps[1], pt(10.0, 10.0), pt(10.0, 10.5)), "{jumps:?}");
+        // What happens at each, and after how many needle points: the
+        // cut after the first object's, the stop after the second's.
+        let events = p.events();
+        let kinds: Vec<Between> = events.iter().map(|event| event.kind).collect();
+        assert_eq!(kinds, [Between::Trim, Between::Stop]);
+        assert!(events.iter().all(|event| !event.another), "one thread all through");
+        assert!(p.blocks[1].stop_asked);
+        let sewn: Vec<usize> = p.runs().map(|run| run.points.len()).collect();
+        assert_eq!(events[0].at, sewn[0]);
+        assert_eq!(events[1].at, sewn[0] + sewn[1]);
+        assert_eq!((events[1].from, events[1].to), jumps[1]);
+        // One thread, in two of the machine's blocks.
+        assert_eq!(p.threads(), [(RED, sewn[0] + sewn[1]), (RED, sewn[2])]);
+        // The needle is where the last point sewn is.
+        assert_eq!(p.needle(0), None);
+        assert_eq!(p.needle(1), Some(p.blocks[0].runs[0].points[0]));
+        assert_eq!(p.needle(sewn[0]), Some(events[0].from));
+        assert_eq!(p.needle(sewn[0] + 1), Some(events[0].to));
+        let last = p.blocks[1].runs[0].points.last().copied();
+        assert_eq!(p.needle(p.stitch_count()), last);
+        assert_eq!(p.needle(p.stitch_count() + 5), last);
         d.object_mut(c).unwrap().hidden = true;
         assert_eq!(plan(&d).blocks.len(), 1);
         assert_eq!(plan(&d).jumps().len(), 1);
+        // Another thread from the second object on: the first's is cut
+        // there, asked for or not.
+        d.object_mut(b).unwrap().thread = BLUE;
+        d.object_mut(a).unwrap().trim_after = false;
+        let between = |d: &Design| -> Vec<(Between, bool)> {
+            (plan(d).events().iter())
+                .map(|event| (event.kind, event.another))
+                .collect()
+        };
+        assert_eq!(between(&d), [(Between::Trim, true)]);
+        // A stop is a stop before another thread as before more of the
+        // same: the machine stops for the thread anyway, and the plan
+        // still says it was asked to.
+        d.object_mut(c).unwrap().hidden = false;
+        assert_eq!(between(&d), [(Between::Trim, true), (Between::Stop, true)]);
+        let p = plan(&d);
+        assert!(!p.blocks[2].stop_before && p.blocks[2].stop_asked && !p.blocks[1].stop_asked);
+        let stats = p.stats();
+        assert_eq!((stats.color_changes, stats.stops), (2, 0));
+        // And kept in a plan's file.
+        let kept = crate::formats::read_plan(&crate::formats::write_plan(&p)).unwrap();
+        assert_eq!(kept.blocks, p.blocks);
+        // A stop with nothing sewn before it isn't one.
+        d.object_mut(a).unwrap().hidden = true;
+        assert_eq!(between(&d), [(Between::Stop, true)]);
+        d.object_mut(b).unwrap().hidden = true;
+        assert!(between(&d).is_empty());
+        assert!(!plan(&d).blocks[0].stop_asked);
     }
 
     #[test]

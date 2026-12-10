@@ -141,6 +141,7 @@ impl Stream {
                         color: color(thread),
                         spool: None,
                         stop_before,
+                        stop_asked: stop_before,
                         runs: Vec::new(),
                     });
                     last_thread = Some(thread);
@@ -331,6 +332,7 @@ mod tests {
                     color: RED,
                     spool: None,
                     stop_before: false,
+                    stop_asked: false,
                     runs: vec![
                         run(&[(1.0, 1.0), (4.0, 1.0), (7.0, 1.0)]),
                         run(&[(20.0, 5.0), (23.0, 5.0)]),
@@ -340,6 +342,7 @@ mod tests {
                     color: BLUE,
                     spool: None,
                     stop_before: false,
+                    stop_asked: false,
                     runs: vec![run(&[(0.0, 10.0), (3.0, 10.0)])],
                 },
             ],
@@ -379,6 +382,7 @@ mod tests {
                 color: RED,
                 spool: None,
                 stop_before: false,
+                stop_asked: false,
                 runs: vec![run(&[(0.0, 0.0), (30.05, 12.0), (-41.0, 12.3)])],
             }],
             notes: Vec::new(),

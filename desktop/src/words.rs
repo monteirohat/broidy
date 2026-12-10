@@ -153,6 +153,26 @@ pub struct Words {
     pub shapes_view: (&'static str, &'static str),
     pub thread_view: (&'static str, &'static str),
     pub lines_view: (&'static str, &'static str),
+    // The player: the design sewn a stitch at a time. Its button, what's
+    // in its bar, what it shows besides the stitches, and what it marks
+    // along its bar.
+    pub player: &'static str,
+    pub previous_color: &'static str,
+    pub previous_stitch: &'static str,
+    pub play: &'static str,
+    pub pause: &'static str,
+    pub next_stitch: &'static str,
+    pub next_color: &'static str,
+    pub close_player: &'static str,
+    pub timeline: &'static str,
+    pub speed: &'static str,
+    stitches_a_second: &'static str,
+    pub trims: &'static str,
+    pub stops: &'static str,
+    pub color_changes: &'static str,
+    pub trim: &'static str,
+    pub stop: &'static str,
+    pub color_change: &'static str,
     // How the cloth is looked at, from the eye in the foot: what the eye
     // is called while it's shut and while it's open, what it turns on
     // and off, and what the design is previewed on.
@@ -307,6 +327,23 @@ const ENGLISH: Words = Words {
     shapes_view: ("Shapes", "Shapes view"),
     thread_view: ("Thread", "Thread view"),
     lines_view: ("Stitch Lines", "Stitch Lines view"),
+    player: "Player",
+    previous_color: "Previous color",
+    previous_stitch: "Previous stitch",
+    play: "Play",
+    pause: "Pause",
+    next_stitch: "Next stitch",
+    next_color: "Next color",
+    close_player: "Close player",
+    timeline: "Timeline",
+    speed: "Speed",
+    stitches_a_second: "{} stitches a second",
+    trims: "Trims",
+    stops: "Stops",
+    color_changes: "Color changes",
+    trim: "Trim",
+    stop: "Stop",
+    color_change: "Color change",
     view_options: ("Show view options", "Hide view options"),
     grid: "Grid",
     needle_points: "Needle points",
@@ -483,6 +520,23 @@ const PORTUGUESE: Words = Words {
     shapes_view: ("Formas", "Ver formas"),
     thread_view: ("Linha", "Ver linha"),
     lines_view: ("Linhas de ponto", "Ver linhas de ponto"),
+    player: "Player",
+    previous_color: "Cor anterior",
+    previous_stitch: "Ponto anterior",
+    play: "Tocar",
+    pause: "Pausar",
+    next_stitch: "Próximo ponto",
+    next_color: "Próxima cor",
+    close_player: "Fechar o player",
+    timeline: "Linha do tempo",
+    speed: "Velocidade",
+    stitches_a_second: "{} pontos por segundo",
+    trims: "Cortes",
+    stops: "Paradas",
+    color_changes: "Trocas de cor",
+    trim: "Corte",
+    stop: "Parada",
+    color_change: "Troca de cor",
     view_options: ("Mostrar opções de visualização", "Ocultar opções de visualização"),
     grid: "Grade",
     needle_points: "Pontos da agulha",
@@ -593,6 +647,12 @@ impl Words {
         } else {
             format!("{} h {:02} min", minutes / 60, minutes % 60)
         }
+    }
+
+    /// How fast the player sews: "40 stitches a second".
+    pub fn stitches_a_second(&self, a_second: f64) -> String {
+        self.stitches_a_second
+            .replace("{}", &self.number(a_second.round() as usize))
     }
 
     /// What a time to sew is reckoned at: "Estimated time to sew, at 600
