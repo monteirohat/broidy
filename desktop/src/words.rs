@@ -490,6 +490,12 @@ pub struct Words {
     /// In the gallery's bar, the kinds of file it shows: before the
     /// embroidery's, and before the pictures'.
     gallery_opens: (&'static str, &'static str),
+    /// And which of a folder's files it shows: what that choice is
+    /// called, and its three ways, all, the embroidery, the pictures.
+    pub gallery_show: &'static str,
+    gallery_filters: [&'static str; 3],
+    pub no_embroidery_here: &'static str,
+    pub no_pictures_here: &'static str,
     pub reset_to_defaults: &'static str,
     pub pick_a_fill: &'static str,
     pub aim_hint: &'static str,
@@ -985,6 +991,10 @@ const ENGLISH: Words = Words {
     place: "Place",
     sewn_as_photo: "Opens to sew as a photo",
     gallery_opens: ("Opens", "Pictures, sewn as a photo"),
+    gallery_show: "Show",
+    gallery_filters: ["All", "Embroidery", "Pictures"],
+    no_embroidery_here: "No embroidery files here",
+    no_pictures_here: "No pictures here",
     reset_to_defaults: "Reset to Defaults",
     pick_a_fill: "Pick a fill to set which way its stitches run",
     aim_hint: "Drag across the fill to set its angle. Drag a point of the line to bend it, or click the line for another point.",
@@ -1535,6 +1545,10 @@ const PORTUGUESE: Words = Words {
     place: "Colocar",
     sewn_as_photo: "Abre para bordar como foto",
     gallery_opens: ("Abre", "Imagens, bordadas como foto"),
+    gallery_show: "Mostrar",
+    gallery_filters: ["Tudo", "Bordados", "Imagens"],
+    no_embroidery_here: "Nenhum arquivo de bordado aqui",
+    no_pictures_here: "Nenhuma imagem aqui",
     reset_to_defaults: "Restaurar padrões",
     pick_a_fill: "Selecione um preenchimento para definir a direção dos pontos",
     aim_hint: "Arraste sobre o preenchimento para definir o ângulo. Arraste um ponto da linha para curvá-la ou clique na linha para criar outro ponto.",
@@ -1774,14 +1788,27 @@ impl Words {
     }
 
     /// The kinds of file the gallery shows, as their names end: "Opens:
-    /// SVG, DST, PES · Pictures, sewn as a photo: PNG, JPG".
+    /// SVG, DST, PES · Pictures, sewn as a photo: PNG, JPG". Either
+    /// part alone, where the other's kinds aren't shown.
     pub fn gallery_opens(&self, embroidery: &[String], pictures: &[String]) -> String {
         let (opens, as_photo) = self.gallery_opens;
-        format!(
-            "{opens}: {} · {as_photo}: {}",
-            embroidery.join(", "),
-            pictures.join(", ")
-        )
+        let parts = [(opens, embroidery), (as_photo, pictures)];
+        let said: Vec<String> = (parts.iter())
+            .filter(|(_, kinds)| !kinds.is_empty())
+            .map(|(before, kinds)| format!("{before}: {}", kinds.join(", ")))
+            .collect();
+        said.join(" · ")
+    }
+
+    /// What one of the gallery's ways of showing a folder is called:
+    /// "All", "Embroidery", "Pictures".
+    pub fn gallery_filter(&self, filter: crate::gallery::Filter) -> &'static str {
+        use crate::gallery::Filter;
+        match filter {
+            Filter::All => self.gallery_filters[0],
+            Filter::Embroidery => self.gallery_filters[1],
+            Filter::Pictures => self.gallery_filters[2],
+        }
     }
 
     /// What a new object is called: "Satin 2". `kind` is its stitch's,

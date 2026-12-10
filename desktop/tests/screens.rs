@@ -10076,6 +10076,61 @@ fn a_picture_opened_from_the_gallery_is_set_in_a_window_and_placed_as_a_photo_in
     harness.run_steps(3);
     keep(&mut harness, "gallery-picture");
 
+    // The files shown can be fewer: the pictures alone, or the
+    // embroidery alone, the bar saying how many and of which kinds; and
+    // the one picked out stays so while it's among them.
+    for name in ["All", "Embroidery", "Pictures"] {
+        harness.get_by_role_and_label(egui::accesskit::Role::Button, name);
+    }
+    harness
+        .get_by_role_and_label(egui::accesskit::Role::Button, "Pictures")
+        .click();
+    harness.run_steps(3);
+    harness.get_by_label("1 file");
+    harness.get_by_label("Pictures, sewn as a photo: PNG, JPG, BMP, GIF");
+    harness.get_by_role_and_label(egui::accesskit::Role::Button, "Portrait.bmp");
+    assert_eq!(harness.query_all_by_label("Rose.pes").count(), 0);
+    assert_eq!(
+        app(&mut harness).gallery_mut().unwrap().chosen(),
+        Some(folder.join("Portrait.bmp").as_path())
+    );
+    keep(&mut harness, "gallery-pictures-only");
+    harness
+        .get_by_role_and_label(egui::accesskit::Role::Button, "Embroidery")
+        .click();
+    harness.run_steps(3);
+    harness.get_by_label("6 files");
+    harness.get_by_label("Opens: SVG, DST, EXP, PES, PEC, JEF, VP3, PEN, CSE");
+    harness.get_by_label("Rose.pes");
+    assert_eq!(harness.query_all_by_label("Portrait.bmp").count(), 0);
+    assert_eq!(app(&mut harness).gallery_mut().unwrap().chosen(), None);
+    keep(&mut harness, "gallery-embroidery-only");
+    // A folder with none of the kind shown says so; and the gallery
+    // opened again shows that kind still.
+    {
+        let gallery = app(&mut harness).gallery_mut().unwrap();
+        gallery.go(folder.join("Patches"));
+        assert_eq!(gallery.count(), 0);
+    }
+    settle(&mut harness);
+    harness.get_by_label("0 files");
+    keep(&mut harness, "gallery-no-embroidery");
+    app(&mut harness).run(Command::Gallery, &ctx);
+    harness.run_steps(2);
+    assert!(!app(&mut harness).in_gallery());
+    app(&mut harness).settings.gallery_folder = Some(folder.clone());
+    app(&mut harness).run(Command::Gallery, &ctx);
+    settle(&mut harness);
+    assert_eq!(app(&mut harness).gallery_mut().unwrap().count(), 6);
+    harness
+        .get_by_role_and_label(egui::accesskit::Role::Button, "Pictures")
+        .click();
+    harness.run_steps(3);
+    harness
+        .get_by_role_and_label(egui::accesskit::Role::Button, "Portrait.bmp")
+        .click();
+    harness.run_steps(3);
+
     // Opened, it's no design yet: it's set first in a window of its
     // own, over the gallery, which shows it sewn.
     harness.key_press(egui::Key::Enter);

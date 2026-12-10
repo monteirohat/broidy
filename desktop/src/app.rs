@@ -4,7 +4,7 @@
 use crate::canvas::{self, Canvas, ClothView, NATURAL_CLOTH, Played, Seen};
 use crate::document::{self, DESIGN_EXTENSION, Document};
 use crate::fabric::Fabrics;
-use crate::gallery::{Gallery, Outcome};
+use crate::gallery::{self, Gallery, Outcome};
 use crate::home::{self, Home, Which};
 use crate::icons::{self, Icon};
 use crate::issues::{self, Listed};
@@ -321,6 +321,9 @@ pub struct App {
     last_shown: Option<Which>,
     /// Whether there's a newer version of the app to get.
     pub updates: Updates,
+    /// Which of a folder's files the gallery last showed: it shows
+    /// those again the next time it's opened, until the app is closed.
+    gallery_filter: gallery::Filter,
     pub settings: Settings,
     notice: Option<Notice>,
     /// The tab being closed with changes that aren't saved, while it's
@@ -395,6 +398,7 @@ impl App {
             spare: true,
             last_shown: settings.recent.first().cloned().map(Which::File),
             updates: Updates::default(),
+            gallery_filter: gallery::Filter::default(),
             settings,
             notice: None,
             leaving: None,
@@ -662,7 +666,9 @@ impl App {
                 Some(_) => self.gallery = None,
                 None => {
                     let folder = (self.settings.gallery_folder.clone()).or(self.document().folder.clone());
-                    self.gallery = Some(Gallery::new(ctx, folder.as_deref()));
+                    let mut gallery = Gallery::new(ctx, folder.as_deref());
+                    gallery.show_only(self.gallery_filter);
+                    self.gallery = Some(gallery);
                 }
             },
             // The design that was showing is the one the start screen
@@ -897,6 +903,7 @@ impl App {
             gallery.shows_in(self.settings.unit);
             let outcome = gallery.show(ui, self.updates.found());
             self.settings.gallery_shows(gallery.folder());
+            self.gallery_filter = gallery.filter();
             match outcome {
                 Outcome::Stay => {}
                 Outcome::Close => self.gallery = None,

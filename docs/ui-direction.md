@@ -1548,7 +1548,13 @@ place while it's open:
   shown here (12, secondary, cut short where there isn't room for it
   all): "Opens: SVG, DST, EXP, PES, PEC, JEF, VP3, PEN, CSE · Pictures,
   sewn as a photo: PNG, JPG, BMP, GIF", said from what the engine reads;
-  and after it Update, once there's a newer version.
+  then which of them to show, a rail of three, **All**, **Embroidery**,
+  **Pictures**; and after it Update, once there's a newer version. With
+  Embroidery or Pictures the files are that kind alone: the count is of
+  them, the line before the rail says that kind's files alone, and the
+  one chosen stays chosen while it's among them. What's shown is kept
+  from folder to folder, and from one opening of the gallery to the
+  next, until the app is closed, which starts at All again.
 - **Down the left**, 236 wide (and resizable), solid: PLACES, then the
   person's own folders, what's plugged in, and the whole computer, each a
   row that opens to show the folders in it. The folder shown has the soft
@@ -1567,7 +1573,9 @@ place while it's open:
   capsule. A double click, or Enter, opens too; the arrows pick; Escape
   leaves.
 - **An empty folder** shows the capybara, faint, a little above the middle,
-  over "No embroidery files or pictures here".
+  over "No embroidery files or pictures here"; with one kind shown, "No
+  embroidery files here" or "No pictures here", though the folder has the
+  other kind.
 
 **A picture opened** (from the gallery, from Open…, or the app started
 with its file) is no design yet: what a file is decides what opening it

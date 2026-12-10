@@ -77,12 +77,38 @@ enum Picture {
     Failed,
 }
 
+/// Which of a folder's files the gallery shows: all the app opens, or
+/// the embroidery alone, or the pictures alone, for a shorter list.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Filter {
+    #[default]
+    All,
+    Embroidery,
+    Pictures,
+}
+
+impl Filter {
+    /// In the order they're offered.
+    pub const ALL: [Filter; 3] = [Filter::All, Filter::Embroidery, Filter::Pictures];
+
+    /// Whether a file is shown: a picture's, or one of embroidery.
+    fn shows(self, is_picture: bool) -> bool {
+        match self {
+            Filter::All => true,
+            Filter::Embroidery => !is_picture,
+            Filter::Pictures => is_picture,
+        }
+    }
+}
+
 /// A file found in the folder that the app opens.
 struct Found {
     file: PathBuf,
     name: String,
     /// Its extension, as a badge.
     kind: String,
+    /// A picture's file, to sew as a photo: not embroidery.
+    is_picture: bool,
     picture: Picture,
     /// When its tile was last on screen, in frames.
     seen: u64,
@@ -288,6 +314,7 @@ fn embroidery_in(folder: &Path) -> Option<Vec<Found>> {
                 .map(|e| e.to_string_lossy().to_uppercase())
                 .unwrap_or_default();
             found.push(Found {
+                is_picture: photo::is_picture(&file),
                 file,
                 name,
                 kind,
@@ -388,6 +415,10 @@ pub struct Gallery {
     /// The folder whose files are shown.
     folder: PathBuf,
     files: Vec<Found>,
+    /// Which of the folder's files those are, and the rest of them,
+    /// which aren't shown.
+    filter: Filter,
+    hidden: Vec<Found>,
     /// The folder couldn't be read.
     unread: bool,
     /// The file picked out, to open.
@@ -421,6 +452,8 @@ impl Gallery {
         let mut gallery = Gallery {
             folder: PathBuf::new(),
             files: Vec::new(),
+            filter: Filter::All,
+            hidden: Vec::new(),
             unread: false,
             chosen: None,
             reveal: false,
@@ -442,9 +475,27 @@ impl Gallery {
         &self.folder
     }
 
-    /// How many embroidery files it has.
+    /// How many of its files are shown.
     pub fn count(&self) -> usize {
         self.files.len()
+    }
+
+    /// Which of the folder's files are shown.
+    pub fn filter(&self) -> Filter {
+        self.filter
+    }
+
+    /// Shows all of the folder's files, or its embroidery alone, or its
+    /// pictures alone. The one picked out stays so, if it's still shown.
+    pub fn show_only(&mut self, filter: Filter) {
+        let chosen = self.chosen().map(Path::to_path_buf);
+        self.filter = filter;
+        let mut all = std::mem::take(&mut self.files);
+        all.append(&mut self.hidden);
+        all.sort_by(|a, b| by_name(&a.name, &b.name));
+        (self.files, self.hidden) = all.into_iter().partition(|found| filter.shows(found.is_picture));
+        self.chosen = chosen.and_then(|file| self.files.iter().position(|found| found.file == file));
+        self.reveal = self.chosen.is_some();
     }
 
     /// Shows another folder.
@@ -454,7 +505,9 @@ impl Gallery {
         let found = embroidery_in(&folder);
         self.unread = found.is_none();
         self.files = found.unwrap_or_default();
+        self.hidden = Vec::new();
         self.chosen = None;
+        self.show_only(self.filter);
         // Shown down the left, under the nearest place it's in: every
         // folder on the way to it is opened, and so is it, for the
         // folders in it to be gone on to.
@@ -493,7 +546,9 @@ impl Gallery {
             if made.turn != turn {
                 continue;
             }
-            let Some(found) = self.files.iter_mut().find(|found| found.file == made.file) else {
+            // (One that's not shown now may be shown again.)
+            let mut all = self.files.iter_mut().chain(&mut self.hidden);
+            let Some(found) = all.find(|found| found.file == made.file) else {
                 continue;
             };
             found.picture = match made.picture {
@@ -578,16 +633,40 @@ impl Gallery {
                     if !self.unread {
                         widgets::quiet(ui, said.files_found(self.files.len()), 12.0);
                     }
-                    // At its right end, the way to a newer version, and
-                    // which kinds of file are shown here to open: in
-                    // what room there is, cut short where it's not all.
+                    // At its right end, the way to a newer version;
+                    // which of the folder's files are shown, all of
+                    // them, the embroidery or the pictures; and which
+                    // kinds of file those are, in what room there is,
+                    // cut short where it's not all.
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         ui.add_space(2.0);
                         if let Some(release) = newer {
                             update::button(ui, release);
                             ui.add_space(8.0);
                         }
-                        let (embroidery, pictures) = kinds();
+                        let names = Filter::ALL.map(|filter| said.gallery_filter(filter));
+                        let widest = (names.iter())
+                            .map(|name| {
+                                let font = theme::font(12.0, SEMIBOLD);
+                                let laid = ui.painter().layout_no_wrap(name.to_string(), font, colors.text);
+                                laid.size().x
+                            })
+                            .fold(0.0, f32::max);
+                        let wide = (widest + 24.0) * names.len() as f32 + 4.0;
+                        let mut shown = Filter::ALL
+                            .iter()
+                            .position(|filter| *filter == self.filter)
+                            .unwrap_or(0);
+                        if widgets::segmented(ui, said.gallery_show, &names, &mut shown, wide) {
+                            self.show_only(Filter::ALL[shown]);
+                        }
+                        ui.add_space(10.0);
+                        let (mut embroidery, mut pictures) = kinds();
+                        match self.filter {
+                            Filter::All => {}
+                            Filter::Embroidery => pictures.clear(),
+                            Filter::Pictures => embroidery.clear(),
+                        }
                         let opens = egui::RichText::new(said.gallery_opens(&embroidery, &pictures))
                             .font(theme::regular(12.0))
                             .color(colors.text_secondary);
@@ -806,7 +885,12 @@ impl Gallery {
         let (said, hint) = if self.unread {
             (words().folder_unread, "")
         } else {
-            (words().no_files_here, words().no_files_hint)
+            let none = match self.filter {
+                Filter::All => words().no_files_here,
+                Filter::Embroidery => words().no_embroidery_here,
+                Filter::Pictures => words().no_pictures_here,
+            };
+            (none, words().no_files_hint)
         };
         widgets::words_at(
             ui,
@@ -1057,6 +1141,43 @@ mod tests {
     }
 
     #[test]
+    fn a_folders_files_are_shown_all_or_the_embroidery_or_the_pictures_alone() {
+        let folder = folder("filter");
+        let sewn = plan::plan(&design());
+        for name in ["b.pes", "D.dst"] {
+            let format = Format::from_extension(name.rsplit('.').next().unwrap()).unwrap();
+            std::fs::write(folder.join(name), formats::write(&sewn, format, Lock::NONE)).unwrap();
+        }
+        for name in ["a.png", "c.JPG", "e.gif"] {
+            std::fs::write(folder.join(name), "").unwrap();
+        }
+        let mut gallery = Gallery::new(&egui::Context::default(), Some(&folder));
+        let names = |gallery: &Gallery| -> Vec<String> { gallery.files.iter().map(|f| f.name.clone()).collect() };
+        assert_eq!((gallery.filter(), gallery.count()), (Filter::All, 5));
+        assert_eq!(names(&gallery), ["a.png", "b.pes", "c.JPG", "D.dst", "e.gif"]);
+        // The pictures alone: the one picked out, a picture, stays so.
+        gallery.choose(2);
+        gallery.show_only(Filter::Pictures);
+        assert_eq!(names(&gallery), ["a.png", "c.JPG", "e.gif"]);
+        assert_eq!(gallery.chosen(), Some(folder.join("c.JPG").as_path()));
+        // The embroidery alone: it's not among them, and nothing is.
+        gallery.show_only(Filter::Embroidery);
+        assert_eq!(names(&gallery), ["b.pes", "D.dst"]);
+        assert_eq!((gallery.chosen(), gallery.count()), (None, 2));
+        // Another folder is shown the same way; and all again, by name.
+        let inside = folder.join("inside");
+        std::fs::create_dir(&inside).unwrap();
+        std::fs::write(inside.join("only.bmp"), "").unwrap();
+        gallery.go(inside.clone());
+        assert_eq!((gallery.filter(), gallery.count()), (Filter::Embroidery, 0));
+        gallery.show_only(Filter::All);
+        assert_eq!(names(&gallery), ["only.bmp"]);
+        gallery.go(folder.clone());
+        assert_eq!(names(&gallery), ["a.png", "b.pes", "c.JPG", "D.dst", "e.gif"]);
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
     fn a_pictures_file_is_shown_as_it_is_and_says_its_pixels() {
         let folder = folder("photo");
         let file = folder.join("halves.bmp");
@@ -1090,6 +1211,15 @@ mod tests {
         assert_eq!(
             words().gallery_opens(&embroidery, &pictures),
             "Opens: SVG, DST, EXP, PES, PEC, JEF, VP3, PEN, CSE · Pictures, sewn as a photo: PNG, JPG, BMP, GIF"
+        );
+        // (Either alone, where the other's aren't shown.)
+        assert_eq!(
+            words().gallery_opens(&embroidery, &[]),
+            "Opens: SVG, DST, EXP, PES, PEC, JEF, VP3, PEN, CSE"
+        );
+        assert_eq!(
+            words().gallery_opens(&[], &pictures),
+            "Pictures, sewn as a photo: PNG, JPG, BMP, GIF"
         );
     }
 
