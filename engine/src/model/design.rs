@@ -65,6 +65,25 @@ pub enum Carry {
     Along(Vec<crate::geom::Point>),
 }
 
+/// What the thread does once an object is sewn, on its way to the next:
+/// the one thing said of it, of all an object can say (see
+/// [`Object::after`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum After {
+    /// It's cut.
+    Trim,
+    /// It isn't cut: the needle is carried to the next object without
+    /// sewing, a loose thread across the cloth to snip by hand.
+    Jump,
+    /// It isn't cut: it's sewn on to the next object, in running
+    /// stitches.
+    Run,
+    /// The machine stops there, though the next object is in the same
+    /// thread.
+    Stop,
+}
+
 /// An object's name within its design: it stays the same however the
 /// object is moved, reshaped or reordered, and is never given to another.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
@@ -162,6 +181,34 @@ pub struct Object {
 }
 
 impl Object {
+    /// What the thread does once this object is sewn: the machine
+    /// stops, where that's asked; or else the thread is cut, where
+    /// that is; or else it's carried or sewn on to the next. With
+    /// nothing asked, it's a cut (but for a next object a hop away,
+    /// which is sewn straight on to: see [`Object::carry_after`]).
+    pub fn after(&self) -> After {
+        match (self.stop_after, self.trim_after, &self.carry_after) {
+            (true, _, _) => After::Stop,
+            (false, true, _) | (false, false, None) => After::Trim,
+            (false, false, Some(Carry::Jump)) => After::Jump,
+            (false, false, Some(Carry::Run | Carry::Along(_))) => After::Run,
+        }
+    }
+
+    /// Says what the thread does once this object is sewn, in place of
+    /// whatever was said. (A way drawn by hand to the next is kept
+    /// where it's still sewn on to.)
+    pub fn set_after(&mut self, after: After) {
+        self.stop_after = after == After::Stop;
+        self.trim_after = after == After::Trim;
+        self.carry_after = match (after, self.carry_after.take()) {
+            (After::Jump, _) => Some(Carry::Jump),
+            (After::Run, Some(along @ Carry::Along(_))) => Some(along),
+            (After::Run, _) => Some(Carry::Run),
+            (After::Trim | After::Stop, _) => None,
+        };
+    }
+
     /// An object not yet in a design: [`Design::add`] gives it its id.
     pub fn new(path: Path, stitch: Stitch, thread: Color) -> Object {
         Object {

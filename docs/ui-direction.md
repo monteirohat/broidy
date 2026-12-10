@@ -226,7 +226,7 @@ never used for the interface).
   | Look | Open `eye` (Lucide `eye`) · Grid `grid` (Lucide `grid-3x3`) · Needle points `circle.dotted` (Lucide `circle-dot-dashed`) · Jump stitches `point.topleft.down.to.point.bottomright.curvepath` (Lucide `spline`) · Realistic thread `wand.and.sparkles` (Lucide `wand-sparkles`) |
   | Selection | Nodes `point.3.connected.trianglepath.dotted` (Lucide `waypoints`) · Split `arrow.triangle.branch` (Lucide `split`) · Copy `doc.on.doc` (Lucide `copy`) · Center `scope` (Lucide `crosshair`) · Flip ⟷ / ↕ (Lucide `flip-vertical-2` / `flip-horizontal-2`: Lucide names them by the line they mirror across, so the one with a shape either side of an upright line is the flip left to right) · Turn `rotate.left` / `rotate.right` (Lucide `rotate-ccw-square` / `rotate-cw-square`) · Delete `trash` (Lucide `trash-2`; red) |
   | Layers | Issues `exclamationmark.triangle.fill` (Lucide `triangle-alert`; in the list, a note is `info.circle.fill`, Lucide `info`) · Hide `eye` / `eye.slash` (Lucide `eye` / `eye-off`) · Lock `lock.fill` / `lock.open` (Lucide `lock` / `lock-open`) · Check `checkmark.circle.fill` / `circle` (Lucide `circle-check` / `circle`) · Close `xmark` |
-  | Panels (the desktop's alone) | Hide / show the panels down the side: Lucide `panel-right-close` / `panel-right-open`, or `panel-left-close` / `panel-left-open` where they're docked at the left · Clean view `scan` · Pin `pin` · Layers `layers` (in the panel's head, and in the bar of icons) · List in Sewing Order `arrow-down-0-1` · Panel options `menu` |
+  | Panels (the desktop's alone) | Hide / show the panels down the side: Lucide `panel-right-close` / `panel-right-open`, or `panel-left-close` / `panel-left-open` where they're docked at the left · Clean view `scan` · Pin `pin` · Layers `layers` and Sequence `list-ordered` (each in its panel's head, and in the bar of icons) · List in Sewing Order `arrow-down-0-1` · Panel options `menu` · the handle a row of the sequence is dragged by `grip-vertical` · after an object: a cut `scissors`, and drawn in lines of 1.7: an arc with a dot at each end (carried over), three dashes (sewn along), a square of 10 with corners of 2 (a stop) |
   | Player | Previous/next color `backward.end.fill` / `forward.end.fill` (Lucide `skip-back` / `skip-forward`) · Previous/next stitch `minus` / `plus` (Lucide the same) · Play `play.fill` / `pause.fill` (Lucide `play` / `pause`) · Speed `tortoise.fill` / `hare.fill` (Lucide `turtle` / `rabbit`) · Jump stitches as in Look · Trims `scissors` (Lucide `scissors`) · Stops `pause.circle` (Lucide `circle-pause`) · Color changes `paintpalette` (Lucide `palette`) · Close `xmark` (Lucide `x`) · over the timeline: a cut `scissors`, a stop `pause.fill` (Lucide `pause`), another thread `drop.fill` (Lucide `droplet`) |
   | Other | Get shapes `arrow.down.circle` (Lucide `circle-arrow-down`; in the catalog, `check` for a shape the app has and `circle-check` for one downloaded) · Search `magnifyingglass` · Note `info.circle.fill` · Pressure `pencil.tip` · Fill direction `angle` |
 
@@ -315,12 +315,13 @@ and designs are found through the File menu (Open, Open Recent, Gallery: see
     its icon alone (32 × 32): **Hide panel** (`panel-right-close`) puts
     the panels down the side of the work area away, to a bar of their
     icons (below), and the cloth has the room that leaves; it's then
-    **Show panel** (`panel-right-open`), which brings them back. With the panels docked at the left its icons are
+    **Show panel** (`panel-right-open`), which brings them back. With the panels docked at the left alone (none at the right) its icons are
     `panel-left-close` and `panel-left-open`; it stays where it is. It
-    puts away the docked panels alone, not one that floats: while they
-    float, and while the view is clean, it's at 35% and does nothing.
-    The app remembers which from one run to the next; docking the
-    panels from their menu brings them back. At 35% in the gallery.
+    puts away the docked panels alone, at both sides, not one that
+    floats: while they all float, and while the view is clean, it's at
+    35% and does nothing.
+    The app remembers which from one run to the next; docking a
+    panel from its menu brings them back. At 35% in the gallery.
   - Beside it, to its left, **Clean view** (`scan`, 32 × 32): the cloth
     without the tools or any of the panels, docked or floating; the
     work area has their room, from the window's left edge to its
@@ -496,26 +497,37 @@ and designs are found through the File menu (Open, Open Recent, Gallery: see
     shows on the accent wash. One taken is in hand, and is what the place
     shows from then on. Escape, or a press elsewhere, puts them away.
   - The gallery has no tools.
-- **The panels**, 300 wide down one side of the work area, solid, with a
+- **The panels**, 300 wide down a side of the work area, solid, with a
   line down the side the cloth is at: from under the bar to the foot, on
   which they stand (never over it, nor behind it), the tabs and the work
-  area beside them. They're at the right when the app opens, and can be
-  docked at the left, where they stand beside the tools, or let float
-  (below); the button at the bar's right end puts them away. The app
-  remembers where they are, and whether they're put away. The first of
-  them is **Layers**: what's in the design.
-  - Its head, 40 tall with a line under it: its icon (`layers`, 18, in
-    the text's color), 14 from the left, and "Layers" (16 bold) 8 after
-    it; and at its right, 8 from the edge and 2 apart, three buttons
-    that are their icons alone (28 × 28): the pin, the order, the
-    menu. It has no close of its own:
-    the bar's button puts the panels away.
+  area beside them. There are two: **Layers**, what's in the design,
+  and **Sequence**, the order it's sewn in. What's said here of a panel
+  is so of both, and of each there'll be: it's what a panel does. Each
+  is where it was put, on its own: at the right when the app first
+  opens, the layers over the sequence; docked at the left, where it
+  stands beside the tools; or let float (below). The button at the
+  bar's right end puts those that are docked away. The app remembers
+  where each is, and whether they're put away.
+  - **Two at a side** stand one over the other, in the order Layers,
+    Sequence, with a line between: they share the side's height alike,
+    and one that's folded takes its head's alone and leaves the rest to
+    the other. A side with none docked at it has no column, and the
+    cloth has its room.
+  - A panel's head, 40 tall with a line under it: its icon (`layers`,
+    or `list-ordered` for the sequence; 18, in the text's color), 14
+    from the left, and its name (16 bold) 8 after it; and at its right,
+    8 from the edge and 2 apart, buttons that are their icons alone
+    (28 × 28): the pin; then the panel's own, if it has any (the
+    layers' order); then the menu. It has no close of its own: the
+    bar's button puts the panels away.
   - **Put away**, the docked panels are a bar of their icons: 44 wide,
     solid, down the side they're docked at (beside the tools, at the
     left), from under the bar to the foot, with a line down the side
-    the cloth is at. Each panel has its icon there, a button 32 × 32
-    that's the icon alone, the first 6 from the top: for now, the
-    layers'. Pressed, it brings its panel out beside it, at the side
+    the cloth is at; one at each side that has panels docked at it.
+    Each panel has its icon there, a button 32 × 32 that's the icon
+    alone, the first 6 from the top and 4 apart, in the order Layers,
+    Sequence. One panel is out at a time: another's icon pressed puts
+    the first back. Pressed, it brings its panel out beside it, at the side
     that's the cloth's (its left, where the bar is at the right), 6
     from the bar: over the work area, which keeps its room, with the
     tile's corners, a line round it and the panel's shadow, 300 wide
@@ -532,22 +544,22 @@ and designs are found through the File menu (Open, Open Recent, Gallery: see
     is worked on. Its menu docks it again, or lets it float; an issue
     chosen in the list brings it out, to show its layer. It's not out
     when the panels are next put away, nor when the app is opened.
-  - **Pin** (`pin`), the first of the three: on (in the accent on the
+  - **Pin** (`pin`), the first of the head's buttons: on (in the accent on the
     accent wash) while the panel is docked, shown or put away; off
     while it floats. Pressed off, it lets the panel float, as Float in
     the menu does; pressed on, it docks it at the side it was last
     docked at (the right, if it never was docked at the left), there
     to see. The app remembers that side.
-  - **List in Sewing Order** (`arrow-down-0-1`), the second:
-    off, as it is when the app is first opened, the layers are listed
+  - **List in Sewing Order** (`arrow-down-0-1`), the layers' own,
+    between the pin and the menu: off, as it is when the app is first opened, the layers are listed
     the last sewn at the top, as they lie on the cloth. Pressed, it's on
     (in the accent on the accent wash), and they're listed in the order
     they're sewn, the first at the top; pressed again, it's off. Each
     keeps the number it's sewn at either way. The app remembers which.
-  - **Panel options** (`menu`), the third: a menu under it with where
-    the panels can be: **Dock Left**, **Dock Right**, **Float**, in
-    that order. Where they are already isn't offered: the other two
-    are.
+  - **Panel options** (`menu`), the last: a menu under it with where
+    the panel can be: **Dock Left**, **Dock Right**, **Float**, in
+    that order. Where it is already isn't offered: the other two
+    are. It moves that panel alone.
   - **Dragged by its head**, the docked panel is let float, as Float
     in its menu does, and follows the pointer from where the head was
     taken until it's let go: there it's left, floating. It takes
@@ -557,37 +569,41 @@ and designs are found through the File menu (Open, Open Recent, Gallery: see
     area: 300 wide and 440 tall (less where the work area hasn't the
     room), solid, with the tile's corners (14), a line round it and the
     panel's shadow. It's first at the work area's top right, 12 from
-    its edges, and is dragged about by its head (the hand open over it,
+    its edges (the sequence 24 to the left of that and 40 down, so the
+    layers' head shows over it), and is dragged about by its head (the hand open over it,
     closed while it's dragged) anywhere in the window: over the bar,
     the tabs, the tools and the foot too, but never past the window's
     edges, where it's kept whole. The cloth has the whole work area
     under it, and the panel is over whatever it's dragged onto, the
     bars under the cloth too; what's pressed or scrolled on the panel
-    is the panel's alone.
+    is the panel's alone. Of two that float, the one last pressed is
+    over the other.
     - The lower edge of its foot (its last 5, and the line under it)
       makes it taller or shorter: the pointer is the up-and-down arrow
       over it, and dragged, the foot follows it, the head staying where
-      it is. No shorter than its head, two layers and its foot (162),
+      it is. No shorter than its head, two rows and its foot (162),
       nor past the window's lower edge.
     - Where it floats and how tall it is are the app's to remember, by
-      the panel's name ("layers"), as each panel there'll be has its
-      own: written down when it's let go, and as the app closes, so
+      the panel's name ("layers", "sequence"), each with its own: written down when it's let go, and as the app closes, so
       it's there the next time however the app was closed. A window
       that's smaller then shows it whole inside, and keeps what was
       remembered.
   - **Folded.** Its head clicked twice (anywhere but on its buttons),
     or **Collapse** in its menu (under a line, after the places; it's
     **Expand** while the panel is folded), folds the panel to the head
-    alone: the layers and the foot are
-    gone, the head's two buttons stay. Clicked twice again, it's open
+    alone: what it lists and the foot are
+    gone, the head's buttons stay. Clicked twice again, it's open
     as it was. Floating, it's the head and no more (300 × 40, no line
     under it, no edge to make it taller by; what was under the rest is
     the cloth's again), dragged about by it still, and as tall as it
-    was when it's opened. Docked, the column stays, with the head at
-    its top and nothing under it. An issue chosen in the list opens it,
-    to show its layer. The app remembers which panels are folded.
-  - Its foot, 26 tall with a line over it: how many layers there are
-    ("3 layers", 11, secondary), 14 from the left.
+    was when it's opened. Docked, the column stays, with the head in
+    its place and nothing under it but the panel that shares the side.
+    An issue chosen in the list opens the layers, to show its layer.
+    The app remembers which panels are folded.
+  - A panel's foot, 26 tall with a line over it, says the whole of
+    what it lists (11, secondary), 14 from the left.
+- **Layers.** In its panel:
+  - Its foot: how many layers there are ("3 layers").
   - **Issues.** What's likely to go wrong when the design is sewn is
     found a moment after each change to it (the engine's checks, where
     they don't hold the window up; not while something's held down).
@@ -631,6 +647,45 @@ and designs are found through the File menu (Open, Open Recent, Gallery: see
   - Right-clicked, a menu: Rename; Copy (another of it, sewn after it, a little
     down and to the right, and picked) and Delete (not for one that's
     locked).
+- **Sequence.** In its panel, the order the design is sewn in, a color
+  block at a time: what the machine sews in one thread before it stops
+  for the next.
+  - Its foot, the whole of it in a line: how many color blocks, how
+    many stitches, and about how long at the machine ("3 colors · 4,210
+    stitches · ~12 min"; no time while there's nothing to sew).
+  - With nothing in the design: "Nothing drawn yet.", as the layers
+    have it.
+  - A bar for each block, over the first object it sews: 30 tall, 6 in
+    from the panel's sides and 8 under what's over it, on the quiet
+    fill with corners of 8. From the left: its number at the machine
+    (12 bold, white on an accent capsule 20 tall and at least 24 wide;
+    "3–4" for an object that sews several threads, which is a block to
+    itself); its thread, a dot 14 across with a faint line round it,
+    and what it's called (13 semibold, cut short with an ellipsis);
+    "Stop" (11, secondary, after `pause` at 12) where the machine stops
+    for it with the thread it has; and at the right, how many stitches
+    the block is (11, secondary).
+  - A row for each object under its block's bar, 48 tall, as a layer's
+    is: its thread, where it comes in the sewing, its picture, its name
+    over its stitches, at 40% while it's off the cloth. It isn't picked
+    from here. At its right end, a handle (`grip-vertical`, 16, in a
+    room 22 wide) and, before it, for every object but the last, the
+    button of what the thread does once the object is sewn.
+  - **After an object** (28 × 28, on the quiet fill with corners of 7,
+    its picture in the text's color for a cut and in the accent for
+    anything else; "After this object" and which it is to hover for):
+    pressed, a menu under it with the four there are, each its picture
+    and its name, the one chosen in the accent with a check: **Trim
+    After**, the thread cut (as it is until told otherwise); **Jump to
+    Next**, carried over to the next object; **Run to Next**, sewn
+    along to it; **Stop**, the machine stopped, which makes what's sewn
+    after a block of its own. One chosen is a change to go back over.
+  - **Dragged by its handle** (the hand open over it, closed while it's
+    dragged), a row is on the soft accent wash and a line in the accent
+    (2, with a dot at its left end) shows between which rows the object
+    would be sewn; near the list's top or bottom, the list scrolls. Let
+    go, it's sewn there, and the blocks are what that order makes them:
+    one change to go back over. Let go where it was, nothing changes.
 
 - **The work area:** the table, with the rulers docked along its top and left
   (§8), and the hoop on it. What the tool in hand does there:
@@ -1209,7 +1264,9 @@ Not there yet, and set out part by part after this:
 - asking before the app is quit with designs that aren't saved: it's
   asked for a tab that's closed (§7), not yet for the window;
 - of the layers' panel: Add (a photo, a file);
-- the other side panels (Sequence, Stitch, Lettering), the design's
+- of the panels: a line between two at a side to give one more of it
+  than the other, and a panel dragged to a side to dock it there;
+- the other side panels (Stitch, Lettering), the design's
   settings, export, the other menus (Edit among them: undo and redo are
   keys and the bar's buttons), dropping a file on the window, and the
   installers with their icons and file types.

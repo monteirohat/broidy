@@ -230,6 +230,18 @@ pub struct Words {
     pub show_layer: &'static str,
     pub lock_layer: &'static str,
     pub unlock_layer: &'static str,
+    // The sequence the design is sewn in: what its panel is called;
+    // what the thread does once an object is sewn, to choose (a stop
+    // is the player's `stop`); what the button that chooses is, and
+    // what goes before an object's name at it; and what goes before
+    // the name at the handle its row is dragged by.
+    pub sequence: &'static str,
+    pub trim_after: &'static str,
+    pub jump_to_next: &'static str,
+    pub run_to_next: &'static str,
+    pub after_this_object: &'static str,
+    after_object: &'static str,
+    pub move_layer: &'static str,
     // What's likely to go wrong when the design is sewn: the list, and
     // what each kind is called and all there is to say of it (what's
     // measured of it goes where the numbers in braces are), in the
@@ -264,6 +276,7 @@ pub struct Words {
     thread: (&'static str, &'static str),
     file_found: (&'static str, &'static str),
     layer: (&'static str, &'static str),
+    color_block: (&'static str, &'static str),
     /// What sets a number's thousands apart.
     thousands: char,
 }
@@ -456,6 +469,13 @@ const ENGLISH: Words = Words {
     show_layer: "Show",
     lock_layer: "Lock",
     unlock_layer: "Unlock",
+    sequence: "Sequence",
+    trim_after: "Trim After",
+    jump_to_next: "Jump to Next",
+    run_to_next: "Run to Next",
+    after_this_object: "After this object",
+    after_object: "After {}",
+    move_layer: "Move",
     issues: "Issues",
     no_issues: "No issues",
     whole_design: "The whole design",
@@ -522,6 +542,7 @@ const ENGLISH: Words = Words {
     thread: ("thread", "threads"),
     file_found: ("design", "designs"),
     layer: ("layer", "layers"),
+    color_block: ("color", "colors"),
     thousands: ',',
 };
 
@@ -725,6 +746,13 @@ const PORTUGUESE: Words = Words {
     show_layer: "Mostrar",
     lock_layer: "Bloquear",
     unlock_layer: "Desbloquear",
+    sequence: "Sequência",
+    trim_after: "Cortar depois",
+    jump_to_next: "Saltar para o próximo",
+    run_to_next: "Ponto corrido até o próximo",
+    after_this_object: "Depois deste objeto",
+    after_object: "Depois de {}",
+    move_layer: "Mover",
     issues: "Problemas",
     no_issues: "Nenhum problema",
     whole_design: "O bordado inteiro",
@@ -791,6 +819,7 @@ const PORTUGUESE: Words = Words {
     thread: ("linha", "linhas"),
     file_found: ("bordado", "bordados"),
     layer: ("camada", "camadas"),
+    color_block: ("cor", "cores"),
     thousands: '.',
 };
 
@@ -873,6 +902,17 @@ impl Words {
     /// "3 layers".
     pub fn layer_count(&self, n: usize) -> String {
         self.counted(n, self.layer)
+    }
+
+    /// "4 colors", of the color blocks a design is sewn in.
+    pub fn color_count(&self, n: usize) -> String {
+        self.counted(n, self.color_block)
+    }
+
+    /// What the button that says what the thread does after an object
+    /// is called: "After Rose".
+    pub fn after_object(&self, name: &str) -> String {
+        self.after_object.replace("{}", name)
     }
 
     /// "8 designs", of the files found in a folder.

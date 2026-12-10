@@ -58,14 +58,11 @@ pub struct Settings {
     /// (Those that float aren't.)
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub panels_hidden: bool,
-    /// Where they are: docked down a side of the work area, or
-    /// floating over it.
-    #[serde(default, skip_serializing_if = "Dock::is_usual")]
-    pub panels_at: Dock,
-    /// The side they were last docked at was the left: where the pin
-    /// in a panel's head puts them back from floating.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub panels_last_left: bool,
+    /// Where each panel is, by the panel's name: docked down a side
+    /// of the work area, or floating over it. One that isn't here is
+    /// docked at the right, and never was anywhere else.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub placed: BTreeMap<String, Placed>,
     /// The layers are listed in the order they're sewn, not the last
     /// sewn first, as they lie on the cloth.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -110,8 +107,8 @@ impl Look {
     }
 }
 
-/// Where the panels are: docked down the work area's right, or its
-/// left, or floating over it, to be dragged about.
+/// Where a panel is: docked down the work area's right, or its left,
+/// or floating over it, to be dragged about.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Dock {
@@ -125,6 +122,16 @@ impl Dock {
     fn is_usual(&self) -> bool {
         *self == Dock::default()
     }
+}
+
+/// Where a panel is, and the side it was last docked at: where the pin
+/// in its head puts it back from floating.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Placed {
+    #[serde(default, skip_serializing_if = "Dock::is_usual")]
+    pub at: Dock,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub last_left: bool,
 }
 
 /// Where a panel floats, and how tall it is there. What's None hasn't
@@ -217,28 +224,39 @@ impl Settings {
         }
     }
 
-    /// The panels are docked at the window's left, or at its right,
-    /// or float, from now on: and there to see, where they're put.
-    pub fn docks_panels(&mut self, at: Dock) {
-        if self.panels_at != at || self.panels_hidden {
-            self.panels_at = at;
-            self.panels_hidden = false;
+    /// Where a panel is: docked at the window's left or at its right,
+    /// or floating.
+    pub fn at(&self, panel: &str) -> Dock {
+        self.placed.get(panel).map_or(Dock::default(), |placed| placed.at)
+    }
+
+    /// A panel is docked at the window's left, or at its right, or
+    /// floats, from now on. Docked, it's there to see: the docked
+    /// panels aren't put away any more.
+    pub fn docks_panel(&mut self, panel: &str, at: Dock) {
+        let mut placed = self.placed.get(panel).copied().unwrap_or_default();
+        let shown = at != Dock::Float && self.panels_hidden;
+        if placed.at != at || shown {
+            placed.at = at;
             if at != Dock::Float {
-                self.panels_last_left = at == Dock::Left;
+                placed.last_left = at == Dock::Left;
+                self.panels_hidden = false;
             }
+            self.placed.insert(panel.to_owned(), placed);
             self.save();
         }
     }
 
-    /// The panels are pinned, docked at the side they were last docked
-    /// at (the right, if they never were), or let float, from now on.
-    pub fn pins_panels(&mut self, pinned: bool) {
-        let at = match (pinned, self.panels_last_left) {
+    /// A panel is pinned, docked at the side it was last docked at
+    /// (the right, if it never was), or let float, from now on.
+    pub fn pins_panel(&mut self, panel: &str, pinned: bool) {
+        let last_left = self.placed.get(panel).is_some_and(|placed| placed.last_left);
+        let at = match (pinned, last_left) {
             (false, _) => Dock::Float,
             (true, true) => Dock::Left,
             (true, false) => Dock::Right,
         };
-        self.docks_panels(at);
+        self.docks_panel(panel, at);
     }
 
     /// Where a panel floats, and how tall: as it was last dragged.
@@ -491,7 +509,7 @@ mod tests {
         let file = folder.join("settings.json");
         let mut settings = Settings::kept_in(file.clone());
         assert_eq!(settings.floating("layers"), Floating::default());
-        settings.docks_panels(Dock::Float);
+        settings.docks_panel("layers", Dock::Float);
         // Dragged, it's where it is, but not written down at each move.
         let dragged = Floating {
             at: Some([120.0, 64.5]),
@@ -508,19 +526,29 @@ mod tests {
         settings.floats("layers", taller);
         settings.keep();
         let again = Settings::kept_in(file.clone());
-        assert_eq!(again.panels_at, Dock::Float);
+        assert_eq!(again.at("layers"), Dock::Float);
         assert_eq!(again.floating("layers"), taller);
+        // (Each panel is where it is: another isn't moved with it.)
+        assert_eq!(again.at("sequence"), Dock::Right);
         assert_eq!(again.floating("sequence"), Floating::default());
-        // Pinned, the panels are docked where they last were: at the
-        // right at first, then at the left once they've been there.
-        settings.pins_panels(true);
-        assert_eq!(settings.panels_at, Dock::Right);
-        settings.docks_panels(Dock::Left);
-        settings.pins_panels(false);
-        assert_eq!(Settings::kept_in(file.clone()).panels_at, Dock::Float);
-        settings.pins_panels(true);
-        assert_eq!(Settings::kept_in(file.clone()).panels_at, Dock::Left);
-        settings.docks_panels(Dock::Float);
+        // Pinned, a panel is docked where it last was: at the right
+        // at first, then at the left once it's been there.
+        settings.pins_panel("layers", true);
+        assert_eq!(settings.at("layers"), Dock::Right);
+        settings.docks_panel("layers", Dock::Left);
+        settings.pins_panel("layers", false);
+        assert_eq!(Settings::kept_in(file.clone()).at("layers"), Dock::Float);
+        settings.pins_panel("layers", true);
+        assert_eq!(Settings::kept_in(file.clone()).at("layers"), Dock::Left);
+        assert_eq!(Settings::kept_in(file.clone()).at("sequence"), Dock::Right);
+        settings.docks_panel("layers", Dock::Float);
+        // Put away, the docked panels are back once one is docked;
+        // one let float leaves them away.
+        settings.hides_panels(true);
+        settings.docks_panel("sequence", Dock::Float);
+        assert!(settings.panels_hidden);
+        settings.docks_panel("sequence", Dock::Left);
+        assert!(!settings.panels_hidden);
         // Folded to its head, it's folded the next time too.
         assert!(!again.is_collapsed("layers"));
         settings.collapses("layers", true);

@@ -7,8 +7,8 @@ use crate::fabric::Fabrics;
 use crate::gallery::{Gallery, Outcome};
 use crate::icons::{self, Icon};
 use crate::issues::{self, Listed};
-use crate::layers::{self, Layers, Shown};
 use crate::look::{self, LookMenu};
+use crate::panels::{Panel, Panels};
 use crate::player::{Player, Shows};
 use crate::selection_bar::SelectionBar;
 use crate::settings::{Dock, Settings};
@@ -308,15 +308,12 @@ pub struct App {
     /// The clean view is on: the cloth without the tools or the
     /// panels, which are back as they were once it's off.
     pub clean: bool,
-    /// The layers' panel is out beside its icon, in the bar the docked
-    /// panels are put away into.
-    pub layers_out: bool,
     /// What the player shows besides the stitches.
     pub player_shows: Shows,
     /// The bar for what the arrow has picked, and what's open of it.
     selection_bar: SelectionBar,
-    /// The panel of layers, down the side of the work area.
-    layers: Layers,
+    /// The panels of the work area: the layers, and the sequence.
+    pub panels: Panels,
     /// The finding of what's likely to go wrong when the design that's
     /// showing is sewn; and the list of it, while it's open.
     issue_check: issues::Check,
@@ -357,11 +354,10 @@ impl App {
             yarn: false,
             player_shows: Shows::default(),
             selection_bar: SelectionBar::default(),
-            layers: Layers::default(),
+            panels: Panels::default(),
             issue_check: issues::Check::default(),
             listing_issues: false,
             clean: false,
-            layers_out: false,
         };
         app.new_design();
         app
@@ -687,11 +683,11 @@ impl App {
             // unless they're put away, the tabs beside them; or they
             // float over what's left, the work area.
             self.foot(ui);
-            let docked = self.side(ui);
+            let document = &mut self.tabs[self.current].document;
+            (self.panels).docked(ui, document, &mut self.settings, self.clean);
             self.tab_strip(ui);
-            if !docked {
-                self.floating(ui);
-            }
+            let document = &mut self.tabs[self.current].document;
+            (self.panels).floating(ui, document, &mut self.settings, self.clean);
             // (After the foot, where the unit is chosen.)
             let unit = self.settings.unit;
             let mut look = self.settings.look;
@@ -791,107 +787,13 @@ impl App {
             Some(Listed::Layer(id)) => {
                 document.select(&[id]);
                 self.tools.take(Tool::Select);
-                self.layers.reveal(id);
                 // (Out beside its icon, where the panels are put away.)
-                self.layers_out = self.settings.panels_hidden;
+                self.panels.reveal(id, &mut self.settings);
                 self.listing_issues = false;
             }
             Some(Listed::Done) => self.listing_issues = false,
             None => {}
         }
-    }
-
-    /// The panels down the side of the work area they're docked at,
-    /// from under the bar to the foot: the layers; or, put away, the
-    /// bar of their icons. Says whether they're docked there, shown or
-    /// put away: not floating, nor out of a clean view.
-    fn side(&mut self, ui: &mut Ui) -> bool {
-        if self.clean {
-            return false;
-        }
-        let colors = theme::palette(ui.ctx());
-        let left = match self.settings.panels_at {
-            Dock::Left => true,
-            Dock::Right => false,
-            Dock::Float => {
-                self.layers_out = false;
-                return false;
-            }
-        };
-        if self.settings.panels_hidden {
-            self.strip(ui, left);
-            return true;
-        }
-        self.layers_out = false;
-        let panel = if left {
-            egui::Panel::left("side-left")
-        } else {
-            egui::Panel::right("side")
-        };
-        panel
-            .exact_size(layers::WIDE)
-            .resizable(false)
-            .show_separator_line(false)
-            .frame(egui::Frame::new().fill(colors.bar))
-            .show(ui, |ui| {
-                // (A line down the side the cloth is at.)
-                let room = ui.max_rect();
-                let line = Stroke::new(1.0, colors.divider);
-                let edge = if left { room.right() - 0.5 } else { room.left() + 0.5 };
-                ui.painter().vline(edge, room.y_range(), line);
-                let document = &mut self.tabs[self.current].document;
-                (self.layers).show(ui, document, &mut self.settings, Shown::Docked);
-            });
-        true
-    }
-
-    /// The docked panels put away: a bar of their icons down the side
-    /// they're docked at, from under the bar to the foot. An icon
-    /// brings its panel out beside it, over the work area, and puts it
-    /// back.
-    fn strip(&mut self, ui: &mut Ui, left: bool) {
-        let colors = theme::palette(ui.ctx());
-        let panel = if left {
-            egui::Panel::left("side-strip-left")
-        } else {
-            egui::Panel::right("side-strip")
-        };
-        let out = self.layers_out;
-        let shown = panel
-            .exact_size(layers::STRIP)
-            .resizable(false)
-            .show_separator_line(false)
-            .frame(egui::Frame::new().fill(colors.bar))
-            .show(ui, |ui| {
-                let room = ui.max_rect();
-                let line = Stroke::new(1.0, colors.divider);
-                let edge = if left { room.right() - 0.5 } else { room.left() + 0.5 };
-                ui.painter().vline(edge, room.y_range(), line);
-                ui.add_space(6.0);
-                let icon =
-                    ui.vertical_centered(|ui| widgets::icon_button_chosen(ui, Icon::Layers, words().layers, 32.0, out));
-                (room, icon.inner)
-            });
-        let (strip, icon) = shown.inner;
-        if icon.clicked() {
-            self.layers_out = !out;
-        }
-        if self.layers_out {
-            let document = &mut self.tabs[self.current].document;
-            (self.layers).beside(ui.ctx(), icon.rect, strip, document, &mut self.settings);
-        }
-    }
-
-    /// The panels floating over the window, where they're let float:
-    /// the bar's button doesn't put them away, as it does those that
-    /// are docked; the clean view does.
-    fn floating(&mut self, ui: &mut Ui) {
-        if self.clean || self.settings.panels_at != Dock::Float {
-            return;
-        }
-        let within = ui.available_rect_before_wrap();
-        let document = &mut self.tabs[self.current].document;
-        (self.layers).float(ui.ctx(), within, document, &mut self.settings);
     }
 
     /// The menu bar, where it's in the window.
@@ -1032,9 +934,13 @@ impl App {
                     // (Not those that float: there's nothing for it to
                     // do while they do, nor while the view is clean.)
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        let docked = self.settings.panels_at != Dock::Float;
+                        let at = Panel::ALL.map(|panel| self.settings.at(panel.name()));
+                        let docked = at.iter().any(|at| *at != Dock::Float);
                         let hidden = self.settings.panels_hidden && docked;
-                        let (icon, name) = match (hidden, self.settings.panels_at == Dock::Left) {
+                        // (Its picture is of the side they're at: the
+                        // left, where none is at the right.)
+                        let left = docked && !at.contains(&Dock::Right);
+                        let (icon, name) = match (hidden, left) {
                             (true, false) => (Icon::ShowPanel, said.show_panel),
                             (false, false) => (Icon::HidePanel, said.hide_panel),
                             (true, true) => (Icon::ShowPanelLeft, said.show_panel),

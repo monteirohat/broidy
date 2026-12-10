@@ -731,6 +731,39 @@ pub struct Step {
     pub starts_run: bool,
 }
 
+/// A color block of the sewing, as the machine counts them and as a
+/// design's sequence lists them: what's sewn in one thread before the
+/// machine stops for the next.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SequenceBlock {
+    /// Which of the machine's blocks it is, counted from 1: the first
+    /// and the last (the same, but for an object that sews several
+    /// threads: a tartan, an appliqué's steps).
+    pub first: usize,
+    pub last: usize,
+    /// Its thread (the first, of several), and which spool that is.
+    pub color: Color,
+    pub spool: Option<Spool>,
+    /// The machine stops before it though the thread is the block
+    /// before's.
+    pub stop: bool,
+    /// How many needle points it is, and how many objects.
+    pub stitches: usize,
+    pub objects: usize,
+}
+
+/// An object in the order it's sewn, and the color block it begins, if
+/// it begins one.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SequenceStep {
+    pub object: ObjectId,
+    /// Where it comes in the sewing, counted from 1.
+    pub number: usize,
+    /// The block it's the first object of, as it is once all its
+    /// objects are counted.
+    pub block: Option<SequenceBlock>,
+}
+
 /// A plan's figures.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Stats {
@@ -865,6 +898,62 @@ impl StitchPlan {
         }
     }
 
+    /// The design in the order it's sewn (the order of its objects), a
+    /// color block at a time: objects one after another in the same
+    /// block are listed under it; an object that sews several threads
+    /// is a block to itself, numbered for all of them. What isn't sewn
+    /// (hidden, or with nothing to sew) is listed where it falls, in
+    /// no block.
+    pub fn sequence(&self, design: &Design) -> Vec<SequenceStep> {
+        // The blocks each object is sewn in, the first and the last.
+        let mut blocks: HashMap<ObjectId, (usize, usize)> = HashMap::new();
+        for (b, block) in self.blocks.iter().enumerate() {
+            for span in block.runs.iter().flat_map(|run| &run.spans) {
+                let of = blocks.entry(span.object).or_insert((b, b));
+                *of = (of.0.min(b), of.1.max(b));
+            }
+        }
+        let stitches = self.object_stitches();
+        let mut steps: Vec<SequenceStep> = Vec::new();
+        // The step the block being counted began at, and which block
+        // it is: none once an object of several blocks has closed it.
+        let mut open: Option<(usize, usize)> = None;
+        for (index, object) in design.objects.iter().enumerate() {
+            let mut step = SequenceStep {
+                object: object.id,
+                number: index + 1,
+                block: None,
+            };
+            if let Some(&(first, last)) = blocks.get(&object.id) {
+                let sewn = stitches.get(&object.id).copied().unwrap_or(0);
+                match open.filter(|(_, block)| first == last && *block == first) {
+                    // More of the block that's open.
+                    Some((at, _)) => {
+                        if let Some(block) = &mut steps[at].block {
+                            block.stitches += sewn;
+                            block.objects += 1;
+                        }
+                    }
+                    None => {
+                        let begun = &self.blocks[first];
+                        step.block = Some(SequenceBlock {
+                            first: first + 1,
+                            last: last + 1,
+                            color: begun.color,
+                            spool: begun.spool.clone(),
+                            stop: begun.stop_before,
+                            stitches: sewn,
+                            objects: 1,
+                        });
+                        open = (first == last).then_some((steps.len(), first));
+                    }
+                }
+            }
+            steps.push(step);
+        }
+        steps
+    }
+
     /// How many needle points each object has, carried thread included.
     pub fn object_stitches(&self) -> HashMap<ObjectId, usize> {
         let mut out = HashMap::new();
@@ -914,7 +1003,7 @@ impl StitchPlan {
 mod tests {
     use super::*;
     use crate::geom::{Path, pt};
-    use crate::model::{AppliqueStitch, FillStitch, FillUnderlay, RunStitch, SatinStitch};
+    use crate::model::{After, AppliqueStitch, FillStitch, FillUnderlay, RunStitch, SatinStitch};
 
     const RED: Color = Color::rgb(200, 30, 30);
     const BLUE: Color = Color::rgb(30, 60, 200);
@@ -1128,6 +1217,77 @@ mod tests {
                 .count(),
             0
         );
+    }
+
+    #[test]
+    fn the_sequence_lists_the_objects_a_color_block_at_a_time() {
+        let mut d = Design::new("t");
+        let a = d.add(Object::new(Path::line(pt(0.0, 0.0), pt(10.0, 0.0)), run(), RED));
+        let b = d.add(Object::new(Path::line(pt(0.0, 5.0), pt(10.0, 5.0)), run(), RED));
+        let c = d.add(Object::new(Path::line(pt(0.0, 10.0), pt(10.0, 10.0)), run(), BLUE));
+        let hidden = d.add(Object::new(Path::line(pt(0.0, 15.0), pt(10.0, 15.0)), run(), BLUE));
+        let e = d.add(Object::new(Path::line(pt(0.0, 20.0), pt(10.0, 20.0)), run(), BLUE));
+        let f = d.add(Object::new(Path::line(pt(0.0, 25.0), pt(10.0, 25.0)), run(), BLUE));
+        d.object_mut(hidden).unwrap().hidden = true;
+        d.object_mut(e).unwrap().set_after(After::Stop);
+        let p = plan(&d);
+        let steps = p.sequence(&d);
+        // Every object, in the order they're sewn, counted from 1.
+        let listed: Vec<(ObjectId, usize)> = steps.iter().map(|step| (step.object, step.number)).collect();
+        assert_eq!(listed, [(a, 1), (b, 2), (c, 3), (hidden, 4), (e, 5), (f, 6)]);
+        // Two in red are the first block; the blue after them the
+        // second, with the one after what's hidden (which is in none);
+        // and the last is a block of its own, the same blue, after the
+        // stop asked for.
+        let counted = p.object_stitches();
+        let block = |at: usize| steps[at].block.clone();
+        let first = block(0).unwrap();
+        assert_eq!((first.first, first.last, first.color, first.stop), (1, 1, RED, false));
+        assert_eq!((first.objects, first.stitches), (2, counted[&a] + counted[&b]));
+        assert_eq!(block(1), None);
+        let second = block(2).unwrap();
+        assert_eq!(
+            (second.first, second.last, second.color, second.stop),
+            (2, 2, BLUE, false)
+        );
+        assert_eq!((second.objects, second.stitches), (2, counted[&c] + counted[&e]));
+        assert_eq!((block(3), block(4)), (None, None));
+        let third = block(5).unwrap();
+        assert_eq!((third.first, third.last, third.color, third.stop), (3, 3, BLUE, true));
+        assert_eq!((third.objects, third.stitches), (1, counted[&f]));
+        // All the plan's stitches are in one block or another.
+        let all: usize = steps
+            .iter()
+            .filter_map(|step| step.block.as_ref())
+            .map(|block| block.stitches)
+            .sum();
+        assert_eq!(all, p.stitch_count());
+        // Nothing drawn: nothing listed.
+        assert!(plan(&Design::new("t")).sequence(&Design::new("t")).is_empty());
+    }
+
+    #[test]
+    fn what_the_thread_does_after_an_object_is_one_thing_said_of_it() {
+        let mut object = Object::new(Path::line(pt(0.0, 0.0), pt(10.0, 0.0)), run(), RED);
+        // Nothing asked: a cut.
+        assert_eq!(object.after(), After::Trim);
+        for after in [After::Jump, After::Run, After::Stop, After::Trim] {
+            object.set_after(after);
+            assert_eq!(object.after(), after);
+            // (One of them at a time.)
+            let said = [object.trim_after, object.stop_after, object.carry_after.is_some()];
+            assert_eq!(said.iter().filter(|said| **said).count(), 1, "{after:?}");
+        }
+        // A way drawn by hand to the next is a way sewn on to it, and
+        // kept while it's that still.
+        let along = Carry::Along(vec![pt(10.0, 0.0), pt(12.0, 3.0)]);
+        object.set_after(After::Run);
+        object.carry_after = Some(along.clone());
+        assert_eq!(object.after(), After::Run);
+        object.set_after(After::Run);
+        assert_eq!(object.carry_after, Some(along));
+        object.set_after(After::Jump);
+        assert_eq!(object.carry_after, Some(Carry::Jump));
     }
 
     #[test]

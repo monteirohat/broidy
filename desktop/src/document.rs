@@ -4,7 +4,7 @@
 use crate::issues::Issue;
 use broidy_engine::geom::{Point, Rect, Transform, pt};
 use broidy_engine::io::{self, SvgOptions};
-use broidy_engine::model::{AsDrawn, Color, Design, History, Object, ObjectId, Stitch};
+use broidy_engine::model::{After, AsDrawn, Color, Design, History, Object, ObjectId, Stitch};
 use broidy_engine::plan::{self, Event, Stats, StitchPlan};
 use broidy_engine::text::Fonts;
 use broidy_engine::weave::Weave;
@@ -474,6 +474,28 @@ impl Document {
             let object = design.object_mut(id).filter(|object| object.hidden != hidden)?;
             object.hidden = hidden;
             Some(())
+        })
+        .is_some()
+    }
+
+    /// What the thread does once an object is sewn, before the next:
+    /// one change.
+    pub fn set_after(&mut self, id: ObjectId, after: After) -> bool {
+        self.change(|design| {
+            let object = design.object_mut(id).filter(|object| object.after() != after)?;
+            object.set_after(after);
+            Some(())
+        })
+        .is_some()
+    }
+
+    /// Sews an object at another place in the order, counted from
+    /// none: one change, where that's another order than there was.
+    pub fn resequence(&mut self, id: ObjectId, to: usize) -> bool {
+        self.change(|design| {
+            let order = |design: &Design| design.objects.iter().map(|object| object.id).collect::<Vec<_>>();
+            let before = order(design);
+            (design.reorder(id, to) && order(design) != before).then_some(())
         })
         .is_some()
     }

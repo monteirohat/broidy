@@ -1,0 +1,694 @@
+//! The panels of the work area, and what every one of them does: the
+//! layers, and the sequence the design is sewn in.
+//!
+//! A panel has a head, with its icon, its title and its buttons, and
+//! under it what it shows, down to its foot. Each is where it was last
+//! put, on its own:
+//!
+//! - **Docked** down the work area's right, or its left, from under
+//!   the bar to the foot: the pin in its head is on. Those docked at
+//!   the same side stand one over the other, sharing the side's height.
+//! - **Floating** over the window, once its pin is pressed off, Float
+//!   is chosen in its menu, or its head is dragged from where it's
+//!   docked: it's dragged about by its head, whole inside the window,
+//!   and made taller or shorter by its foot's lower edge. Pressed, it
+//!   comes over the others that float. Where it is and how tall are
+//!   the settings', which have them the next time the app is opened.
+//! - **Folded** to its head alone, by its head clicked twice, or by
+//!   Collapse in its menu; and opened again the same ways.
+//! - **Put away**, with the others that are docked, by the bar's
+//!   button: they're a bar of their icons down the same side, and an
+//!   icon there brings its panel out beside it, over the work area,
+//!   and puts it back. One is out at a time.
+//!
+//! The clean view has none of them, wherever they are.
+
+use crate::document::Document;
+use crate::icons::{self, Icon};
+use crate::layers::Layers;
+use crate::pictures::Pictures;
+use crate::sequence::Sequence;
+use crate::settings::{Dock, Settings};
+use crate::theme::{self, BOLD};
+use crate::widgets;
+use crate::words::words;
+use broidy_engine::model::ObjectId;
+use eframe::egui::{self, Align, Layout, Pos2, Rect, Response, Sense, Stroke, Ui, Vec2, pos2, vec2};
+
+/// How wide a panel is.
+pub const WIDE: f32 = 300.0;
+/// How tall a panel's head is, with its title, and its foot.
+pub const HEAD: f32 = 40.0;
+pub const FOOT: f32 = 26.0;
+/// How tall a panel is while it floats, where there's the room and
+/// until it's made another height, and how far from the work area's
+/// edges it is until it's dragged.
+const FLOAT_TALL: f32 = 440.0;
+const FLOAT_ROOM: f32 = 12.0;
+/// The least it's made: its head, its foot, and two rows between.
+pub const LEAST: f32 = HEAD + FOOT + 96.0;
+/// How much of the foot's lower edge is held to make it taller or
+/// shorter: this far up into the foot, and the line under it.
+const EDGE: f32 = 5.0;
+/// How wide the bar of icons the docked panels are put away into is,
+/// and how far from it a panel is that's out beside its icon.
+pub const STRIP: f32 = 44.0;
+const BESIDE: f32 = 6.0;
+
+/// How a panel is shown: docked down a side of the work area, floating
+/// over the window, or out beside its icon in the bar the docked
+/// panels are put away into.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Shown {
+    Docked,
+    Floating,
+    Beside,
+}
+
+/// The panels there are, in the order they stand in down a side.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Panel {
+    Layers,
+    Sequence,
+}
+
+impl Panel {
+    pub const ALL: [Panel; 2] = [Panel::Layers, Panel::Sequence];
+
+    /// What the settings keep where it is under.
+    pub fn name(self) -> &'static str {
+        match self {
+            Panel::Layers => "layers",
+            Panel::Sequence => "sequence",
+        }
+    }
+
+    /// What it's called, in its head and at its icon.
+    pub fn title(self) -> &'static str {
+        match self {
+            Panel::Layers => words().layers,
+            Panel::Sequence => words().sequence,
+        }
+    }
+
+    pub fn icon(self) -> Icon {
+        match self {
+            Panel::Layers => Icon::Layers,
+            Panel::Sequence => Icon::Sequence,
+        }
+    }
+
+    /// What it's drawn in while it floats.
+    pub fn float_id(self) -> egui::Id {
+        egui::Id::unique(("panel-float", self.name()))
+    }
+
+    fn float_layer(self) -> egui::LayerId {
+        egui::LayerId::new(egui::Order::Middle, self.float_id())
+    }
+
+    /// And while it's out beside its icon.
+    fn beside_id(self) -> egui::Id {
+        egui::Id::unique(("panel-beside", self.name()))
+    }
+
+    fn beside_layer(self) -> egui::LayerId {
+        egui::LayerId::new(egui::Order::Middle, self.beside_id())
+    }
+}
+
+/// A panel out beside its icon: where the icon is, in the bar the
+/// docked panels are put away into, which bar that is, and whether
+/// it's down the window's left.
+#[derive(Clone, Copy)]
+struct Flyout {
+    panel: Panel,
+    icon: Rect,
+    strip: Rect,
+    left: bool,
+}
+
+/// The panels, and what they keep from one drawing to the next.
+#[derive(Default)]
+pub struct Panels {
+    pub layers: Layers,
+    pub sequence: Sequence,
+    /// What each object sews, for their rows.
+    pictures: Pictures,
+    /// A panel's head is held, to drag it about while it floats (taken
+    /// docked, it's let float): how far from the head's corner it was
+    /// taken. It follows the pointer until the button's let go.
+    held: Option<(Panel, Vec2)>,
+    /// A panel's foot's lower edge is held, to make it taller or
+    /// shorter: how far under the edge it was taken.
+    sizing: Option<(Panel, f32)>,
+    /// One was let go, where it was dragged to or as tall as it was
+    /// made: that's to be written down.
+    let_go: bool,
+    /// The panel that's out beside its icon, in the bar the docked
+    /// panels are put away into.
+    pub out: Option<Panel>,
+    /// Where it's to be drawn, once those that float are.
+    flyout: Option<Flyout>,
+    /// Where each was as this drawing began: one moved in the middle
+    /// of it is shown where it's moved to from the next.
+    at: [Dock; 2],
+}
+
+impl Panels {
+    /// An issue chosen in the list was about this layer: the layers
+    /// are opened, out beside their icon where they're put away, and
+    /// the layer's row is brought into sight.
+    pub fn reveal(&mut self, id: ObjectId, settings: &mut Settings) {
+        let name = Panel::Layers.name();
+        self.layers.reveal(id);
+        settings.collapses(name, false);
+        if settings.panels_hidden && settings.at(name) != Dock::Float {
+            self.out = Some(Panel::Layers);
+        }
+    }
+
+    /// The panels down the sides of the work area they're docked at,
+    /// from under the bar to the foot; or, put away, the bars of their
+    /// icons. None in a clean view.
+    pub fn docked(&mut self, ui: &mut Ui, document: &mut Document, settings: &mut Settings, clean: bool) {
+        self.pictures.refresh(document);
+        self.at = Panel::ALL.map(|panel| settings.at(panel.name()));
+        self.flyout = None;
+        if clean {
+            return;
+        }
+        let hidden = settings.panels_hidden;
+        // (A panel is out beside its icon only while it's put away.)
+        if self
+            .out
+            .is_some_and(|out| !hidden || self.at[out as usize] == Dock::Float)
+        {
+            self.out = None;
+        }
+        for (side, left) in [(Dock::Left, true), (Dock::Right, false)] {
+            let here: Vec<Panel> = (Panel::ALL.into_iter())
+                .filter(|panel| self.at[*panel as usize] == side)
+                .collect();
+            if here.is_empty() {
+                continue;
+            }
+            if hidden {
+                self.strip(ui, left, &here);
+            } else {
+                self.column(ui, left, &here, document, settings);
+            }
+        }
+    }
+
+    /// The panels docked at a side, one over the other down it: those
+    /// that are folded as tall as their heads, the others sharing
+    /// what's left alike.
+    fn column(&mut self, ui: &mut Ui, left: bool, here: &[Panel], document: &mut Document, settings: &mut Settings) {
+        let colors = theme::palette(ui.ctx());
+        let side = if left {
+            egui::Panel::left("side-left")
+        } else {
+            egui::Panel::right("side")
+        };
+        side.exact_size(WIDE)
+            .resizable(false)
+            .show_separator_line(false)
+            .frame(egui::Frame::new().fill(colors.bar))
+            .show(ui, |ui| {
+                let room = ui.max_rect();
+                let line = Stroke::new(1.0, colors.divider);
+                let folded: Vec<bool> = (here.iter()).map(|panel| settings.is_collapsed(panel.name())).collect();
+                let open = folded.iter().filter(|folded| !**folded).count();
+                let heads = (here.len() - open) as f32 * HEAD;
+                let share = ((room.height() - heads) / open.max(1) as f32).floor();
+                let mut top = room.top();
+                let mut still_open = open;
+                for (place, panel) in here.iter().enumerate() {
+                    // (The last that's open has what the others left.)
+                    let tall = match (folded[place], still_open) {
+                        (true, _) => HEAD,
+                        (false, 1) => room.bottom() - top - folded[place + 1..].len() as f32 * HEAD,
+                        (false, _) => share,
+                    };
+                    still_open -= usize::from(!folded[place]);
+                    let rect = Rect::from_min_size(pos2(room.left(), top), vec2(room.width(), tall));
+                    let within = egui::UiBuilder::new()
+                        .id_salt(panel.name())
+                        .max_rect(rect)
+                        .layout(Layout::top_down(Align::Min));
+                    let mut inside = ui.new_child(within);
+                    inside.set_clip_rect(rect.intersect(ui.clip_rect()));
+                    self.show(*panel, &mut inside, document, settings, Shown::Docked);
+                    // (A line over each but the first: under one that's
+                    // folded, its head's own is that line.)
+                    if place > 0 && !folded[place - 1] {
+                        ui.painter().hline(rect.x_range(), rect.top() + 0.5, line);
+                    }
+                    top += tall;
+                }
+                // (A line down the side the cloth is at.)
+                let edge = if left { room.right() - 0.5 } else { room.left() + 0.5 };
+                ui.painter().vline(edge, room.y_range(), line);
+            });
+    }
+
+    /// The panels docked at a side, put away: a bar of their icons down
+    /// it, from under the bar to the foot. An icon brings its panel
+    /// out beside it, over the work area, and puts it back.
+    fn strip(&mut self, ui: &mut Ui, left: bool, here: &[Panel]) {
+        let colors = theme::palette(ui.ctx());
+        let side = if left {
+            egui::Panel::left("side-strip-left")
+        } else {
+            egui::Panel::right("side-strip")
+        };
+        let out = self.out;
+        let shown = side
+            .exact_size(STRIP)
+            .resizable(false)
+            .show_separator_line(false)
+            .frame(egui::Frame::new().fill(colors.bar))
+            .show(ui, |ui| {
+                let room = ui.max_rect();
+                let line = Stroke::new(1.0, colors.divider);
+                let edge = if left { room.right() - 0.5 } else { room.left() + 0.5 };
+                ui.painter().vline(edge, room.y_range(), line);
+                ui.add_space(6.0);
+                ui.spacing_mut().item_spacing = vec2(0.0, 4.0);
+                let icons: Vec<Response> = (here.iter())
+                    .map(|panel| {
+                        let chosen = out == Some(*panel);
+                        let icon = ui.vertical_centered(|ui| {
+                            widgets::icon_button_chosen(ui, panel.icon(), panel.title(), 32.0, chosen)
+                        });
+                        icon.inner
+                    })
+                    .collect();
+                (room, icons)
+            });
+        let (strip, icons) = shown.inner;
+        for (panel, icon) in here.iter().zip(&icons) {
+            if icon.clicked() {
+                self.out = (out != Some(*panel)).then_some(*panel);
+            }
+        }
+        for (panel, icon) in here.iter().zip(&icons) {
+            if self.out == Some(*panel) {
+                self.flyout = Some(Flyout {
+                    panel: *panel,
+                    icon: icon.rect,
+                    strip,
+                    left,
+                });
+            }
+        }
+    }
+
+    /// The panels floating over the window, and the one that's out
+    /// beside its icon, over them: the bar's button doesn't put those
+    /// that float away, as it does those that are docked; the clean
+    /// view does. What's left of the window once the bars and the
+    /// docked panels have their room is the work area, where a panel
+    /// that was never dragged floats.
+    pub fn floating(&mut self, ui: &mut Ui, document: &mut Document, settings: &mut Settings, clean: bool) {
+        if clean {
+            return;
+        }
+        let ctx = ui.ctx().clone();
+        let within = ui.available_rect_before_wrap();
+        let floats: Vec<Panel> = (Panel::ALL.into_iter())
+            .filter(|panel| self.at[*panel as usize] == Dock::Float)
+            .collect();
+        // They're over the bars under the cloth, wherever they are, and
+        // the one that's pressed is over the others from then on.
+        // (Of those that ask to be on top at a drawing, each stays
+        // over what it was over: so as one is pressed, it alone asks.)
+        let pressed = ctx.input(|input| {
+            (input.pointer.any_pressed())
+                .then(|| input.pointer.interact_pos())
+                .flatten()
+        });
+        let pressed = pressed.and_then(|at| ctx.layer_id_at(at));
+        let out = self.flyout.map(|flyout| flyout.panel.beside_layer());
+        let pressed = pressed.filter(|layer| {
+            let floating = floats.iter().any(|panel| panel.float_layer() == *layer);
+            floating || out == Some(*layer)
+        });
+        let over = |layer: egui::LayerId| {
+            if pressed.is_none_or(|pressed| pressed == layer) {
+                ctx.move_to_top(layer);
+            }
+        };
+        for panel in floats {
+            over(panel.float_layer());
+            self.float(&ctx, within, panel, document, settings);
+        }
+        if let Some(flyout) = self.flyout.take() {
+            over(flyout.panel.beside_layer());
+            self.beside(&ctx, flyout, document, settings);
+        }
+        if std::mem::take(&mut self.let_go) {
+            settings.keep();
+        }
+    }
+
+    /// A panel floating: where it was dragged to by its head, and as
+    /// tall as it was made by its foot's lower edge, kept whole inside
+    /// the window; until it's dragged, at the top right of the work
+    /// area, which is `within`, each a little down and to the left of
+    /// the one before.
+    fn float(
+        &mut self,
+        ctx: &egui::Context,
+        within: Rect,
+        panel: Panel,
+        document: &mut Document,
+        settings: &mut Settings,
+    ) {
+        let name = panel.name();
+        let (window, room) = (ctx.content_rect(), within.shrink(FLOAT_ROOM));
+        let mut kept = settings.floating(name);
+        // (The line round it is outside its size. Folded, it's its
+        // head alone, and as tall as it was when it's opened again.)
+        let collapsed = settings.is_collapsed(name);
+        let most = (window.height() - 2.0).max(LEAST);
+        let tall = kept.tall.unwrap_or(FLOAT_TALL.min(room.height()));
+        let tall = if collapsed { HEAD } else { tall.clamp(LEAST, most) };
+        let size = vec2(WIDE, tall);
+        let whole = size + Vec2::splat(2.0);
+        let (low, high) = (window.min, (window.max - whole).max(window.min));
+        let in_window = |at: Pos2| pos2(at.x.clamp(low.x, high.x), at.y.clamp(low.y, high.y));
+        // Held by its head, it follows the pointer from where the head
+        // was taken, until it's let go: whether it was taken floating,
+        // or docked, which let it float.
+        let pointer = ctx.input(|input| input.pointer.latest_pos());
+        let led = |held: Vec2| {
+            pointer.map(|pointer| {
+                let to = in_window(pointer - held - Vec2::splat(1.0));
+                [to.x, to.y]
+            })
+        };
+        let held = |panels: &Panels| panels.held.filter(|(of, _)| *of == panel).map(|(_, held)| held);
+        if let Some(to) = held(self).and_then(led) {
+            kept.at = Some(to);
+        }
+        let step = (panel as usize) as f32;
+        let first = pos2(room.right() - whole.x - step * 24.0, room.top() + step * HEAD);
+        let at = in_window(kept.at.map_or(first, |[x, y]| pos2(x, y)));
+        let id = panel.float_id();
+        egui::Area::new(id)
+            .order(egui::Order::Middle)
+            .fixed_pos(at)
+            .constrain(false)
+            .show(ctx, |ui| {
+                let rect = self.framed(ui, size, panel, Shown::Floating, document, settings);
+                // Its foot's lower edge makes it taller or shorter, no
+                // further than the window's lower edge. (Not while
+                // it's folded: it has no foot.)
+                if !collapsed && let Some(tall) = self.edge(ui, id, panel, rect, window.bottom() - 1.0) {
+                    kept.tall = Some(tall);
+                }
+            });
+        // (Its head may have been taken just now.)
+        if let Some(held) = held(self) {
+            if let Some(to) = led(held) {
+                kept.at = Some(to);
+            }
+            if ctx.input(|input| input.pointer.primary_down()) {
+                ctx.set_cursor_icon(egui::CursorIcon::Grabbing);
+            } else {
+                (self.held, self.let_go) = (None, true);
+            }
+        }
+        settings.floats(name, kept);
+    }
+
+    /// A panel out beside its icon in the bar the docked panels are
+    /// put away into: at the side of the bar that's the cloth's, its
+    /// top at the icon's, whole between the bar's ends. It's as tall
+    /// as it's made by its foot's lower edge, there or floating: the
+    /// settings have that.
+    fn beside(&mut self, ctx: &egui::Context, flyout: Flyout, document: &mut Document, settings: &mut Settings) {
+        let Flyout {
+            panel,
+            icon,
+            strip,
+            left,
+        } = flyout;
+        let name = panel.name();
+        let mut kept = settings.floating(name);
+        // (Folded, it's its head alone, and as tall as it was when
+        // it's opened again.)
+        let collapsed = settings.is_collapsed(name);
+        let most = (strip.height() - 2.0 * BESIDE - 2.0).max(LEAST);
+        let tall = kept.tall.unwrap_or(FLOAT_TALL).clamp(LEAST, most);
+        let size = vec2(WIDE, if collapsed { HEAD } else { tall });
+        let x = if left {
+            strip.right() + BESIDE
+        } else {
+            strip.left() - BESIDE - size.x - 2.0
+        };
+        let lowest = (strip.bottom() - BESIDE - size.y - 2.0).max(strip.top() + BESIDE);
+        let y = icon.top().clamp(strip.top() + BESIDE, lowest);
+        let id = panel.beside_id();
+        egui::Area::new(id)
+            .order(egui::Order::Middle)
+            .fixed_pos(pos2(x, y))
+            .constrain(false)
+            .show(ctx, |ui| {
+                let rect = self.framed(ui, size, panel, Shown::Beside, document, settings);
+                // Its foot's lower edge makes it taller or shorter, no
+                // further than the bar's lower end. (Not while it's
+                // folded: it has no foot.)
+                if !collapsed && let Some(tall) = self.edge(ui, id, panel, rect, strip.bottom() - BESIDE - 1.0) {
+                    kept.tall = Some(tall);
+                }
+            });
+        settings.floats(name, kept);
+    }
+
+    /// The lower edge of a panel's foot, where the panel is in a frame
+    /// of its own at `rect`: held, it makes the panel taller or
+    /// shorter, its head staying where it is, and the pointer says so
+    /// over it. No shorter than two rows, nor lower than `lowest`.
+    /// Gives how tall the panel is made, while the edge is held.
+    fn edge(&mut self, ui: &mut Ui, id: egui::Id, panel: Panel, rect: Rect, lowest: f32) -> Option<f32> {
+        let edge = Rect::from_min_max(
+            pos2(rect.left(), rect.bottom() - EDGE),
+            pos2(rect.right(), rect.bottom() + 1.0),
+        );
+        let held = ui
+            .interact(edge, id.with("tall"), Sense::drag())
+            .on_hover_and_drag_cursor(egui::CursorIcon::ResizeVertical);
+        let pointer = held.interact_pointer_pos();
+        if held.drag_started() {
+            self.sizing = pointer.map(|pointer| (panel, pointer.y - rect.bottom()));
+        }
+        let under = self.sizing.filter(|(of, _)| *of == panel).map(|(_, under)| under);
+        let tall = under.zip(pointer).map(|(under, pointer)| {
+            let most = (lowest - rect.top()).max(LEAST);
+            (pointer.y - under - rect.top()).clamp(LEAST, most)
+        });
+        if held.drag_stopped() {
+            (self.sizing, self.let_go) = (None, true);
+        }
+        tall
+    }
+
+    /// A panel in a frame of its own, over what's under it: solid,
+    /// with the tile's corners, a line round it and the panel's
+    /// shadow. Gives the room it has inside the line.
+    fn framed(
+        &mut self,
+        ui: &mut Ui,
+        size: Vec2,
+        panel: Panel,
+        how: Shown,
+        document: &mut Document,
+        settings: &mut Settings,
+    ) -> Rect {
+        let colors = theme::palette(ui.ctx());
+        let shadow = ui.ctx().global_style().visuals.window_shadow;
+        let framed = egui::Frame::new()
+            .fill(colors.bar)
+            .stroke(Stroke::new(1.0, colors.divider))
+            .corner_radius(theme::TILE)
+            .shadow(shadow)
+            .show(ui, |ui| {
+                // (A press anywhere on it is its own, not the cloth's
+                // under it.)
+                let (rect, _) = ui.allocate_exact_size(size, Sense::click());
+                let inside = egui::UiBuilder::new()
+                    .max_rect(rect)
+                    .layout(Layout::top_down(Align::Min));
+                let mut inside = ui.new_child(inside);
+                inside.set_clip_rect(rect);
+                self.show(panel, &mut inside, document, settings, how);
+                rect
+            });
+        framed.inner
+    }
+
+    /// A panel, in the room it's given: its head, with its icon, its
+    /// title and its buttons, and under it what it shows, down to its
+    /// foot. While it floats, its head is what it's dragged about by;
+    /// docked, its head dragged lets it float. Folded, it's its head
+    /// alone.
+    fn show(&mut self, panel: Panel, ui: &mut Ui, document: &mut Document, settings: &mut Settings, how: Shown) {
+        let colors = theme::palette(ui.ctx());
+        let said = words();
+        let name = panel.name();
+        ui.spacing_mut().item_spacing = Vec2::ZERO;
+        let whole = ui.max_rect();
+        let line = Stroke::new(1.0, colors.divider);
+
+        let (floats, docked) = (how == Shown::Floating, how == Shown::Docked);
+        let collapsed = settings.is_collapsed(name);
+        let grip = if floats || docked {
+            Sense::click_and_drag()
+        } else {
+            Sense::click()
+        };
+        let (head, grip) = ui.allocate_exact_size(vec2(ui.available_width(), HEAD), grip);
+        let taken = ui.input(|input| input.pointer.press_origin());
+        // Clicked twice, the head folds the panel to itself alone, or
+        // opens it again.
+        if grip.double_clicked() {
+            settings.collapses(name, !collapsed);
+        }
+        let held = self.held.is_some_and(|(of, _)| of == panel);
+        if floats {
+            // It follows the pointer from where the head was taken
+            // (see [`Panels::float`]).
+            if grip.drag_started() {
+                self.held = taken.map(|taken| (panel, taken - head.min));
+            }
+            if !held && grip.hovered() {
+                ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
+            }
+        } else if docked {
+            // Docked, its head dragged lets it float, and it follows
+            // the pointer from there. (Dragged: taken somewhere else,
+            // not held where it is.)
+            let pointer = grip.interact_pointer_pos().filter(|_| grip.dragged());
+            if let (Some(taken), Some(pointer)) = (taken, pointer)
+                && taken.distance(pointer) > 6.0
+            {
+                self.held = Some((panel, taken - head.min));
+                settings.docks_panel(name, Dock::Float);
+            }
+        } else if held {
+            self.held = None;
+        }
+        let titled = egui::UiBuilder::new()
+            .max_rect(head.shrink2(vec2(14.0, 0.0)))
+            .layout(Layout::left_to_right(Align::Center));
+        ui.scope_builder(titled, |ui| {
+            // Its icon, then its name 8 after it.
+            let (sign, _) = ui.allocate_exact_size(Vec2::splat(18.0), Sense::hover());
+            icons::paint(ui.painter(), panel.icon(), sign, colors.text);
+            ui.add_space(8.0);
+            // (Not to be picked out as text: a drag on it is the head's.)
+            let title = egui::RichText::new(panel.title())
+                .font(theme::font(16.0, BOLD))
+                .color(colors.text);
+            ui.add(egui::Label::new(title).selectable(false));
+        });
+        // (Folded in a frame of its own, the head has the frame's line
+        // under it.)
+        if !collapsed || docked {
+            ui.painter().hline(head.x_range(), head.bottom() - 0.5, line);
+        }
+        // At the head's right, the panel's menu: where it is, docked
+        // at the window's left or its right, or floating, of which it
+        // offers the two it isn't at; and Collapse, or Expand.
+        let buttons = egui::UiBuilder::new()
+            .max_rect(head.shrink2(vec2(8.0, 0.0)))
+            .layout(Layout::right_to_left(Align::Center));
+        let mut inside = ui.new_child(buttons);
+        inside.spacing_mut().item_spacing = vec2(2.0, 0.0);
+        let menu = widgets::icon_button(&mut inside, Icon::Menu, said.panel_options, 28.0);
+        egui::Popup::menu(&menu)
+            .align(egui::RectAlign::BOTTOM_END)
+            .gap(4.0)
+            .show(|ui| {
+                let places = [
+                    (said.dock_left, Dock::Left),
+                    (said.dock_right, Dock::Right),
+                    (said.float, Dock::Float),
+                ];
+                for (place, at) in places {
+                    if at != settings.at(name) && ui.button(place).clicked() {
+                        settings.docks_panel(name, at);
+                    }
+                }
+                // Under a line, what the head clicked twice does too:
+                // the panel folded to its head, or opened again.
+                ui.separator();
+                let fold = if collapsed { said.expand } else { said.collapse };
+                if ui.button(fold).clicked() {
+                    settings.collapses(name, !collapsed);
+                }
+            });
+        // Before it, the buttons that are the panel's own.
+        match panel {
+            Panel::Layers => self.layers.head(&mut inside, settings),
+            Panel::Sequence => {}
+        }
+        // And before those, the pin: on while the panel is docked, off
+        // while it floats. Pressed off, it lets the panel float;
+        // pressed on, it docks it at the side it was last docked at.
+        let pinned = !floats;
+        if widgets::icon_button_chosen(&mut inside, Icon::Pin, said.pin, 28.0, pinned).clicked() {
+            settings.pins_panel(name, !pinned);
+        }
+        if collapsed {
+            if panel == Panel::Layers {
+                self.layers.put_by();
+            }
+            return;
+        }
+
+        // Under the head, what the panel shows.
+        let room = Rect::from_min_max(head.left_bottom(), whole.max);
+        let under = egui::UiBuilder::new()
+            .max_rect(room)
+            .layout(Layout::top_down(Align::Min));
+        let mut body = ui.new_child(under);
+        body.set_clip_rect(room.intersect(ui.clip_rect()));
+        body.spacing_mut().item_spacing = Vec2::ZERO;
+        match panel {
+            Panel::Layers => (self.layers).show(&mut body, document, settings, &self.pictures),
+            Panel::Sequence => (self.sequence).show(&mut body, document, &self.pictures),
+        }
+    }
+}
+
+/// A panel's foot, at the bottom of the room the panel has under its
+/// head, with what's said in it. Gives the room that's left over it.
+pub fn foot(ui: &mut Ui, said: String) -> Rect {
+    let colors = theme::palette(ui.ctx());
+    let whole = ui.max_rect();
+    let foot = Rect::from_min_max(pos2(whole.left(), whole.bottom() - FOOT), whole.max);
+    let line = Stroke::new(1.0, colors.divider);
+    ui.painter().hline(foot.x_range(), foot.top() + 0.5, line);
+    let within = egui::UiBuilder::new()
+        .max_rect(foot.shrink2(vec2(14.0, 0.0)))
+        .layout(Layout::left_to_right(Align::Center));
+    let mut inside = ui.new_child(within);
+    widgets::quiet(&mut inside, said, 11.0);
+    Rect::from_min_max(whole.min, foot.right_top())
+}
+
+/// Where a panel lists what it shows: in `room`, between its head and
+/// its foot, and no further.
+pub fn list(ui: &mut Ui, room: Rect) -> Ui {
+    let within = egui::UiBuilder::new()
+        .max_rect(room)
+        .layout(Layout::top_down(Align::Min));
+    let mut list = ui.new_child(within);
+    list.set_clip_rect(room.intersect(ui.clip_rect()));
+    list.spacing_mut().item_spacing = Vec2::ZERO;
+    list
+}

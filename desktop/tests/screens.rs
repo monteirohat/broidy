@@ -4,7 +4,7 @@
 
 use broidy_desktop::app::{App, Command, MenuBar};
 use broidy_desktop::canvas::ClothView;
-use broidy_desktop::layers;
+use broidy_desktop::panels::{self, Panel};
 use broidy_desktop::settings::{Dock, Floating, Settings};
 use broidy_desktop::shapes::{self, Source};
 use broidy_desktop::threads::Thread;
@@ -545,6 +545,23 @@ fn a_tool_with_others_behind_it_offers_them_to_take_its_place() {
 /// told to have them: the field is the first.)
 fn typed_in<'a>(harness: &'a Harness<'_, App>, value: &'a str) -> egui_kittest::Node<'a> {
     (harness.query_all_by_value(value).next()).expect("there's a field with that in it")
+}
+
+/// One of the buttons in a panel's head: the one so called that's in a
+/// line with the panel's title, after it.
+fn in_head<'a>(harness: &'a Harness<'_, App>, panel: &str, button: &'a str) -> egui_kittest::Node<'a> {
+    let title = (harness.query_all_by_label(panel))
+        .find(|node| node.accesskit_node().role() == egui::accesskit::Role::Label)
+        .unwrap_or_else(|| panic!("the head of {panel}"))
+        .rect();
+    (harness.query_all_by_label(button))
+        .find(|node| {
+            let at = node.rect();
+            (at.center().y - title.center().y).abs() < 14.0
+                && at.left() > title.right()
+                && at.left() < title.left() + panels::WIDE
+        })
+        .unwrap_or_else(|| panic!("{button} in the head of {panel}"))
 }
 
 /// The tab with this name on it.
@@ -2762,7 +2779,7 @@ fn the_player_sews_the_design_a_stitch_at_a_time() {
     let window = harness.ctx.content_rect();
     let across = timeline(&harness).rect();
     assert!(
-        (across.right() - (window.right() - layers::WIDE - 33.0)).abs() < 1.0,
+        (across.right() - (window.right() - panels::WIDE - 33.0)).abs() < 1.0,
         "{across:?} in {window:?}"
     );
     assert!((across.left() - (44.0 + 22.0 + 33.0)).abs() < 1.0, "{across:?}");
@@ -3295,20 +3312,27 @@ fn the_layers_are_in_a_panel_down_the_right_that_the_bar_puts_away() {
     let mut harness = at_work(Tool::Line);
     // Nothing in the design yet: the panel says so, under its title.
     let window = harness.ctx.content_rect();
-    let panel = window.right() - layers::WIDE;
+    let panel = window.right() - panels::WIDE;
     let title = harness.get_by_label("Layers").rect();
     assert!(
         title.left() > panel && (52.0..92.0).contains(&title.center().y),
         "{title:?}"
     );
-    assert!(harness.get_by_label("Nothing drawn yet.").rect().left() > panel);
+    // (So does the sequence, under the layers.)
+    let nothing: Vec<egui::Rect> = (harness.query_all_by_label("Nothing drawn yet."))
+        .map(|said| said.rect())
+        .collect();
+    assert!(
+        nothing.len() == 2 && nothing.iter().all(|said| said.left() > panel),
+        "{nothing:?}"
+    );
 
     stroke(&mut harness, &[(-30.0, -10.0), (30.0, -10.0)]);
     stroke(&mut harness, &[(-30.0, 10.0), (30.0, 10.0)]);
     harness.run_steps(2);
     let drawn = objects(&mut harness);
     let (first, second) = (drawn[0].name.clone(), drawn[1].name.clone());
-    assert!(harness.query_by_label("Nothing drawn yet.").is_none());
+    assert_eq!(harness.query_all_by_label("Nothing drawn yet.").count(), 0);
     // A row each under the title, the last sewn at the top.
     let rows = [
         harness.get_by_label(&first).rect(),
@@ -3660,14 +3684,21 @@ fn whats_likely_to_go_wrong_is_signed_on_its_layer_and_listed() {
 fn the_layers_panel_has_its_order_its_menu_and_its_foot() {
     let mut harness = at_work(Tool::Line);
     let window = harness.ctx.content_rect();
-    // Its foot says how many layers there are, and stands on the
-    // window's foot: neither over it nor behind it.
+    // Its foot says how many layers there are, and stands on the head
+    // of the sequence, docked under it at the same side: whose own
+    // foot stands on the window's, neither over it nor behind it.
     let foot = harness.get_by_label("Fit the hoop").rect();
     let none = harness.get_by_label("0 layers").rect();
-    assert!(none.left() > window.right() - layers::WIDE, "{none:?}");
+    assert!(none.left() > window.right() - panels::WIDE, "{none:?}");
+    let under = harness.get_by_label("Sequence").rect();
     assert!(
-        none.bottom() <= foot.top() - 1.0 && none.bottom() > foot.top() - 26.0,
-        "{none:?} {foot:?}"
+        none.bottom() <= under.top() && none.bottom() > under.top() - 26.0,
+        "{none:?} {under:?}"
+    );
+    let whole = harness.get_by_label("0 colors · 0 stitches").rect();
+    assert!(
+        whole.bottom() <= foot.top() - 1.0 && whole.bottom() > foot.top() - 26.0,
+        "{whole:?} {foot:?}"
     );
     stroke(&mut harness, &[(-30.0, -10.0), (30.0, -10.0)]);
     harness.run_steps(2);
@@ -3695,9 +3726,9 @@ fn the_layers_panel_has_its_order_its_menu_and_its_foot() {
     // after them.
     let (order, menu) = (
         harness.get_by_label("List in Sewing Order").rect(),
-        harness.get_by_label("Panel options").rect(),
+        in_head(&harness, "Layers", "Panel options").rect(),
     );
-    let pin = harness.get_by_label("Pin").rect();
+    let pin = in_head(&harness, "Layers", "Pin").rect();
     assert!(
         pin.left() > title.right() && pin.right() <= order.left() && pin.right() > order.left() - 4.0,
         "{pin:?} {order:?}"
@@ -3732,23 +3763,23 @@ fn the_layers_panel_has_its_order_its_menu_and_its_foot() {
 
     // Its menu docks the panels at the window's other side: it offers
     // the left while they're at the right, and nothing of the right.
-    harness.get_by_label("Panel options").click();
+    in_head(&harness, "Layers", "Panel options").click();
     harness.run_steps(3);
     assert!(harness.query_by_label("Dock Right").is_none());
     harness.get_by_label("Float");
     keep(&mut harness, "layers-menu");
     harness.get_by_label("Dock Left").click();
     harness.run_steps(3);
-    assert_eq!(app(&mut harness).settings.panels_at, Dock::Left);
+    assert_eq!(app(&mut harness).settings.at("layers"), Dock::Left);
     assert!(harness.query_by_label("Dock Left").is_none());
     // At the left they're beside the tools, the cloth to their right,
     // and still stand on the foot.
     let title = harness.get_by_label("Layers").rect();
     assert!(
-        title.left() > tools::WIDE && title.right() < tools::WIDE + layers::WIDE,
+        title.left() > tools::WIDE && title.right() < tools::WIDE + panels::WIDE,
         "{title:?}"
     );
-    assert!(app(&mut harness).on_screen(pt(-50.0, 0.0)).x > tools::WIDE + layers::WIDE);
+    assert!(app(&mut harness).on_screen(pt(-50.0, 0.0)).x > tools::WIDE + panels::WIDE);
     let counted = harness.get_by_label("3 layers").rect();
     assert!(
         counted.left() > tools::WIDE && counted.bottom() <= foot.top() - 1.0,
@@ -3761,15 +3792,15 @@ fn the_layers_panel_has_its_order_its_menu_and_its_foot() {
     assert!(harness.query_by_label("3 layers").is_none());
     harness.get_by_label("Show panel").click();
     harness.run_steps(3);
-    assert!(harness.get_by_label("Layers").rect().left() < tools::WIDE + layers::WIDE);
+    assert!(harness.get_by_label("Layers").rect().left() < tools::WIDE + panels::WIDE);
     // There, the menu offers the right, and nothing of the left.
-    harness.get_by_label("Panel options").click();
+    in_head(&harness, "Layers", "Panel options").click();
     harness.run_steps(3);
     assert!(harness.query_by_label("Dock Left").is_none());
     harness.get_by_label("Dock Right").click();
     harness.run_steps(3);
-    assert_eq!(app(&mut harness).settings.panels_at, Dock::Right);
-    assert!(harness.get_by_label("Layers").rect().left() > window.right() - layers::WIDE);
+    assert_eq!(app(&mut harness).settings.at("layers"), Dock::Right);
+    assert!(harness.get_by_label("Layers").rect().left() > window.right() - panels::WIDE);
 }
 
 #[test]
@@ -3861,7 +3892,7 @@ fn put_away_the_docked_panels_are_a_bar_of_icons_that_bring_them_out_beside_it()
     // after it, 14 + 18 + 8 from the panel's edge.
     let title = harness.get_by_label("Layers").rect();
     assert!(
-        (title.left() - (window.right() - layers::WIDE + 40.0)).abs() < 1.5,
+        (title.left() - (window.right() - panels::WIDE + 40.0)).abs() < 1.5,
         "{title:?}"
     );
     // Where each "Layers" is: the panel's title, and the bar's icon.
@@ -3886,7 +3917,7 @@ fn put_away_the_docked_panels_are_a_bar_of_icons_that_bring_them_out_beside_it()
     let icon = harness.get_by_label("Layers").rect();
     assert_eq!(icon.size(), egui::vec2(32.0, 32.0));
     assert!(
-        (icon.center().x - (window.right() - layers::STRIP / 2.0)).abs() < 1.0,
+        (icon.center().x - (window.right() - panels::STRIP / 2.0)).abs() < 1.0,
         "{icon:?}"
     );
     assert!(
@@ -3895,21 +3926,21 @@ fn put_away_the_docked_panels_are_a_bar_of_icons_that_bring_them_out_beside_it()
     );
     assert!(harness.query_by_label("1 layer").is_none() && harness.query_by_label(&drawn[0].name).is_none());
     let middle = app(&mut harness).on_screen(pt(0.0, 0.0));
-    assert!(app(&mut harness).on_screen(pt(50.0, 0.0)).x < window.right() - layers::STRIP);
+    assert!(app(&mut harness).on_screen(pt(50.0, 0.0)).x < window.right() - panels::STRIP);
     keep(&mut harness, "layers-strip");
 
     // Its icon brings the panel out at its left, over the work area:
     // its top at the icon's, whole above the foot, the cloth where it
     // was.
     press(&mut harness, icon.center());
-    assert!(app(&mut harness).layers_out);
+    assert_eq!(app(&mut harness).panels.out, Some(Panel::Layers));
     let both = named(&harness);
     assert_eq!(both.len(), 2);
     let (title, counted) = (both[0], harness.get_by_label("1 layer").rect());
     let row = harness.get_by_label(&drawn[0].name).rect();
-    let edge = icon.center().x - layers::STRIP / 2.0;
+    let edge = icon.center().x - panels::STRIP / 2.0;
     assert!(
-        row.right() < edge - 6.0 && row.left() > edge - 6.0 - layers::WIDE - 2.0,
+        row.right() < edge - 6.0 && row.left() > edge - 6.0 - panels::WIDE - 2.0,
         "{row:?}"
     );
     assert!(
@@ -3970,7 +4001,7 @@ fn put_away_the_docked_panels_are_a_bar_of_icons_that_bring_them_out_beside_it()
     pull(&mut harness, low - egui::vec2(0.0, 2.0), 80.0);
     assert!((lower(&harness).y - low.y - 80.0).abs() < 1.5, "{:?}", lower(&harness));
     assert_eq!(named(&harness)[0], title);
-    let tall = app(&mut harness).settings.floating(layers::NAME).tall.unwrap();
+    let tall = app(&mut harness).settings.floating(Panel::Layers.name()).tall.unwrap();
     assert!((tall - 520.0).abs() < 1.5, "{tall}");
     keep(&mut harness, "layers-strip-out-taller");
     let low = lower(&harness);
@@ -3986,7 +4017,7 @@ fn put_away_the_docked_panels_are_a_bar_of_icons_that_bring_them_out_beside_it()
     pull(&mut harness, low - egui::vec2(0.0, 2.0), 150.0);
     // The icon again puts it back.
     press(&mut harness, icon.center());
-    assert!(!app(&mut harness).layers_out);
+    assert!(app(&mut harness).panels.out.is_none());
     assert!(harness.query_by_label("2 layers").is_none());
     assert_eq!(named(&harness), [icon]);
 
@@ -3997,10 +4028,14 @@ fn put_away_the_docked_panels_are_a_bar_of_icons_that_bring_them_out_beside_it()
     harness.get_by_label("Show panel").click();
     harness.run_steps(3);
     assert_eq!(named(&harness).len(), 1);
-    assert!(harness.get_by_label("2 layers").rect().bottom() > foot.top() - 26.0);
+    let whole = harness.get_by_label_contains("stitches ·").rect();
+    assert!(
+        harness.get_by_label("2 layers").rect().bottom() < whole.top() && whole.bottom() > foot.top() - 26.0,
+        "{whole:?}"
+    );
     // Docked at the left, the bar of icons is beside the tools, and
     // the panel comes out at its right.
-    harness.get_by_label("Panel options").click();
+    in_head(&harness, "Layers", "Panel options").click();
     harness.run_steps(3);
     harness.get_by_label("Dock Left").click();
     harness.run_steps(3);
@@ -4009,25 +4044,25 @@ fn put_away_the_docked_panels_are_a_bar_of_icons_that_bring_them_out_beside_it()
     assert!(harness.query_by_label("2 layers").is_none());
     let icon = harness.get_by_label("Layers").rect();
     assert!(
-        (icon.center().x - (tools::WIDE + layers::STRIP / 2.0)).abs() < 1.0,
+        (icon.center().x - (tools::WIDE + panels::STRIP / 2.0)).abs() < 1.0,
         "{icon:?}"
     );
     press(&mut harness, icon.center());
     let row = harness.get_by_label(&drawn[0].name).rect();
-    let edge = tools::WIDE + layers::STRIP;
+    let edge = tools::WIDE + panels::STRIP;
     assert!(
-        row.left() > edge + 6.0 && row.right() < edge + 6.0 + layers::WIDE + 2.0,
+        row.left() > edge + 6.0 && row.right() < edge + 6.0 + panels::WIDE + 2.0,
         "{row:?}"
     );
     keep(&mut harness, "layers-strip-out-left");
     // From its menu, the panel is docked again, where it's chosen.
-    harness.get_by_label("Panel options").click();
+    in_head(&harness, "Layers", "Panel options").click();
     harness.run_steps(3);
     assert!(harness.query_by_label("Dock Left").is_none());
     harness.get_by_label("Dock Right").click();
     harness.run_steps(3);
-    assert!(!app(&mut harness).settings.panels_hidden && !app(&mut harness).layers_out);
-    assert!(harness.get_by_label("Layers").rect().left() > window.right() - layers::WIDE);
+    assert!(!app(&mut harness).settings.panels_hidden && app(&mut harness).panels.out.is_none());
+    assert!(harness.get_by_label("Layers").rect().left() > window.right() - panels::WIDE);
 }
 
 #[test]
@@ -4063,7 +4098,7 @@ fn the_panels_head_clicked_twice_folds_it_to_the_head_alone_and_opens_it_again()
     harness.run_steps(8);
     harness.get_by_label("1 layer");
     twice(&mut harness, beside(title));
-    assert!(app(&mut harness).settings.is_collapsed(layers::NAME));
+    assert!(app(&mut harness).settings.is_collapsed(Panel::Layers.name()));
     assert!(harness.query_by_label("1 layer").is_none() && harness.query_by_label(&drawn[0].name).is_none());
     assert_eq!(harness.get_by_label("Layers").rect(), title);
     harness.get_by_label("List in Sewing Order");
@@ -4071,12 +4106,12 @@ fn the_panels_head_clicked_twice_folds_it_to_the_head_alone_and_opens_it_again()
     keep(&mut harness, "layers-folded");
     // Twice again, on the title itself, it's open as it was.
     twice(&mut harness, title.center());
-    assert!(!app(&mut harness).settings.is_collapsed(layers::NAME));
+    assert!(!app(&mut harness).settings.is_collapsed(Panel::Layers.name()));
     let counted = harness.get_by_label("1 layer").rect();
     harness.get_by_label(&drawn[0].name);
     // Its menu does the same: Collapse under the places it can be,
     // and Expand once it's folded.
-    harness.get_by_label("Panel options").click();
+    in_head(&harness, "Layers", "Panel options").click();
     harness.run_steps(3);
     assert!(harness.query_by_label("Expand").is_none());
     let (place, fold) = (
@@ -4087,27 +4122,30 @@ fn the_panels_head_clicked_twice_folds_it_to_the_head_alone_and_opens_it_again()
     keep(&mut harness, "layers-menu-collapse");
     harness.get_by_label("Collapse").click();
     harness.run_steps(3);
-    assert!(app(&mut harness).settings.is_collapsed(layers::NAME));
+    assert!(app(&mut harness).settings.is_collapsed(Panel::Layers.name()));
     assert!(harness.query_by_label("1 layer").is_none() && harness.query_by_label("Collapse").is_none());
-    harness.get_by_label("Panel options").click();
+    in_head(&harness, "Layers", "Panel options").click();
     harness.run_steps(3);
     assert!(harness.query_by_label("Collapse").is_none());
     harness.get_by_label("Expand").click();
     harness.run_steps(3);
-    assert!(!app(&mut harness).settings.is_collapsed(layers::NAME));
+    assert!(!app(&mut harness).settings.is_collapsed(Panel::Layers.name()));
     assert_eq!(harness.get_by_label("1 layer").rect(), counted);
 
     // Floating, it folds to its head too: nothing under the head, and
     // no edge to make it taller by.
-    harness.get_by_label("Panel options").click();
+    in_head(&harness, "Layers", "Panel options").click();
     harness.run_steps(3);
     harness.get_by_label("Float").click();
     harness.run_steps(3);
     let title = harness.get_by_label("Layers").rect();
     let foot = harness.get_by_label("1 layer").rect();
-    assert!(foot.top() < counted.top());
+    assert!(
+        foot.top() > counted.top() && foot.top() - title.top() > 400.0,
+        "{title:?} {foot:?}"
+    );
     twice(&mut harness, beside(title));
-    assert!(app(&mut harness).settings.is_collapsed(layers::NAME));
+    assert!(app(&mut harness).settings.is_collapsed(Panel::Layers.name()));
     assert!(harness.query_by_label("1 layer").is_none() && harness.query_by_label(&drawn[0].name).is_none());
     assert_eq!(harness.get_by_label("Layers").rect(), title);
     let under = egui::pos2(title.left() + 100.0, title.center().y + 19.0);
@@ -4144,10 +4182,10 @@ fn the_panels_head_clicked_twice_folds_it_to_the_head_alone_and_opens_it_again()
         (moved.left() - title.left() + 200.0).abs() < 1.5 && (moved.top() - title.top() - 100.0).abs() < 1.5,
         "{title:?} {moved:?}"
     );
-    assert!(app(&mut harness).settings.is_collapsed(layers::NAME));
+    assert!(app(&mut harness).settings.is_collapsed(Panel::Layers.name()));
     // Opened again, it's as tall as it was.
     twice(&mut harness, beside(moved));
-    assert!(!app(&mut harness).settings.is_collapsed(layers::NAME));
+    assert!(!app(&mut harness).settings.is_collapsed(Panel::Layers.name()));
     let again = harness.get_by_label("2 layers").rect();
     assert!(
         ((again.top() - moved.top()) - (foot.top() - title.top())).abs() < 1.5,
@@ -4156,7 +4194,7 @@ fn the_panels_head_clicked_twice_folds_it_to_the_head_alone_and_opens_it_again()
 
     // Out beside its icon, where the docked panels are put away, its
     // head folds it and opens it the same.
-    harness.get_by_label("Panel options").click();
+    in_head(&harness, "Layers", "Panel options").click();
     harness.run_steps(3);
     harness.get_by_label("Dock Right").click();
     harness.run_steps(3);
@@ -4175,11 +4213,11 @@ fn the_panels_head_clicked_twice_folds_it_to_the_head_alone_and_opens_it_again()
     let (out, foot) = (title(&harness), harness.get_by_label("2 layers").rect());
     assert!(out.right() < icon.left());
     twice(&mut harness, beside(out));
-    assert!(app(&mut harness).settings.is_collapsed(layers::NAME));
+    assert!(app(&mut harness).settings.is_collapsed(Panel::Layers.name()));
     assert!(harness.query_by_label("2 layers").is_none() && harness.query_by_label(&drawn[0].name).is_none());
     assert_eq!(title(&harness), out);
-    assert!(app(&mut harness).layers_out);
-    harness.get_by_label("Panel options");
+    assert_eq!(app(&mut harness).panels.out, Some(Panel::Layers));
+    in_head(&harness, "Layers", "Panel options");
     let under = egui::pos2(out.left() + 100.0, out.center().y + 19.0);
     harness.hover_at(under);
     harness.run_steps(2);
@@ -4189,7 +4227,7 @@ fn the_panels_head_clicked_twice_folds_it_to_the_head_alone_and_opens_it_again()
     );
     keep(&mut harness, "layers-strip-out-folded");
     twice(&mut harness, beside(out));
-    assert!(!app(&mut harness).settings.is_collapsed(layers::NAME));
+    assert!(!app(&mut harness).settings.is_collapsed(Panel::Layers.name()));
     assert_eq!(harness.get_by_label("2 layers").rect(), foot);
     assert_eq!(title(&harness), out);
 }
@@ -4211,7 +4249,7 @@ fn the_docked_panels_head_dragged_lets_it_float_and_follow_the_pointer() {
     harness.run_steps(2);
     harness.drop_at(from + egui::vec2(3.0, 2.0));
     harness.run_steps(3);
-    assert_eq!(app(&mut harness).settings.panels_at, Dock::Right);
+    assert_eq!(app(&mut harness).settings.at("layers"), Dock::Right);
     assert_eq!(harness.get_by_label("Layers").rect(), title);
 
     // Dragged by its head, it floats: it follows the pointer from
@@ -4220,13 +4258,17 @@ fn the_docked_panels_head_dragged_lets_it_float_and_follow_the_pointer() {
     press(&mut harness, from);
     harness.hover_at(from + egui::vec2(-200.0, 100.0));
     harness.run_steps(3);
-    assert_eq!(app(&mut harness).settings.panels_at, Dock::Float);
+    assert_eq!(app(&mut harness).settings.at("layers"), Dock::Float);
     let taken = harness.get_by_label("Layers").rect();
     assert!(
         (taken.left() - title.left() + 200.0).abs() < 1.5 && (taken.top() - title.top() - 100.0).abs() < 1.5,
         "{title:?} {taken:?}"
     );
-    assert!(app(&mut harness).on_screen(pt(0.0, 0.0)).x > middle.x + 100.0);
+    // The sequence, docked under it, has the side to itself from
+    // there, its head where the layers' was: the cloth stays where it
+    // is.
+    assert!((app(&mut harness).on_screen(pt(0.0, 0.0)).x - middle.x).abs() < 1.0);
+    assert_eq!(harness.get_by_label("Sequence").rect().top(), title.top());
     harness.get_by_label("1 layer");
     keep(&mut harness, "layers-torn-off");
     harness.hover_at(from + egui::vec2(-350.0, 160.0));
@@ -4243,7 +4285,7 @@ fn the_docked_panels_head_dragged_lets_it_float_and_follow_the_pointer() {
     harness.hover_at(from + egui::vec2(-100.0, 300.0));
     harness.run_steps(3);
     assert_eq!(harness.get_by_label("Layers").rect(), further);
-    let [x, y] = app(&mut harness).settings.floating(layers::NAME).at.unwrap();
+    let [x, y] = app(&mut harness).settings.floating(Panel::Layers.name()).at.unwrap();
     assert!(
         (x - further.left() + 41.0).abs() < 1.5 && y < further.top(),
         "{x} {y} {further:?}"
@@ -4271,9 +4313,9 @@ fn the_pin_in_the_panels_head_lets_it_float_and_docks_it_where_it_last_was() {
     let docked = harness.get_by_label("Layers").rect();
     // Docked, the pin is on: pressed, it lets the panel float, with
     // the pin in its head still.
-    harness.get_by_label("Pin").click();
+    in_head(&harness, "Layers", "Pin").click();
     harness.run_steps(3);
-    assert_eq!(app(&mut harness).settings.panels_at, Dock::Float);
+    assert_eq!(app(&mut harness).settings.at("layers"), Dock::Float);
     let floating = harness.get_by_label("Layers").rect();
     assert!(
         floating.left() < docked.left() && floating.top() > docked.top(),
@@ -4281,32 +4323,32 @@ fn the_pin_in_the_panels_head_lets_it_float_and_docks_it_where_it_last_was() {
     );
     keep(&mut harness, "layers-pin-off");
     // Pressed again, the panel is docked where it was: at the right.
-    harness.get_by_label("Pin").click();
+    in_head(&harness, "Layers", "Pin").click();
     harness.run_steps(3);
-    assert_eq!(app(&mut harness).settings.panels_at, Dock::Right);
+    assert_eq!(app(&mut harness).settings.at("layers"), Dock::Right);
     assert_eq!(harness.get_by_label("Layers").rect(), docked);
     keep(&mut harness, "layers-pin-on");
 
     // Docked at the left and let float, by the pin, by its menu or by
     // its head dragged, it's the left the pin puts it back at.
-    harness.get_by_label("Panel options").click();
+    in_head(&harness, "Layers", "Panel options").click();
     harness.run_steps(3);
     harness.get_by_label("Dock Left").click();
     harness.run_steps(3);
     let left = harness.get_by_label("Layers").rect();
-    assert!(left.right() < tools::WIDE + layers::WIDE);
-    harness.get_by_label("Pin").click();
+    assert!(left.right() < tools::WIDE + panels::WIDE);
+    in_head(&harness, "Layers", "Pin").click();
     harness.run_steps(3);
-    assert_eq!(app(&mut harness).settings.panels_at, Dock::Float);
-    harness.get_by_label("Pin").click();
+    assert_eq!(app(&mut harness).settings.at("layers"), Dock::Float);
+    in_head(&harness, "Layers", "Pin").click();
     harness.run_steps(3);
-    assert_eq!(app(&mut harness).settings.panels_at, Dock::Left);
+    assert_eq!(app(&mut harness).settings.at("layers"), Dock::Left);
     assert_eq!(harness.get_by_label("Layers").rect(), left);
-    harness.get_by_label("Panel options").click();
+    in_head(&harness, "Layers", "Panel options").click();
     harness.run_steps(3);
     harness.get_by_label("Float").click();
     harness.run_steps(3);
-    harness.get_by_label("Pin").click();
+    in_head(&harness, "Layers", "Pin").click();
     harness.run_steps(3);
     assert_eq!(harness.get_by_label("Layers").rect(), left);
     let from = egui::pos2(left.right() + 40.0, left.center().y);
@@ -4315,16 +4357,16 @@ fn the_pin_in_the_panels_head_lets_it_float_and_docks_it_where_it_last_was() {
     harness.run_steps(2);
     harness.drop_at(from + egui::vec2(300.0, 120.0));
     harness.run_steps(3);
-    assert_eq!(app(&mut harness).settings.panels_at, Dock::Float);
-    harness.get_by_label("Pin").click();
+    assert_eq!(app(&mut harness).settings.at("layers"), Dock::Float);
+    in_head(&harness, "Layers", "Pin").click();
     harness.run_steps(3);
-    assert_eq!(app(&mut harness).settings.panels_at, Dock::Left);
+    assert_eq!(app(&mut harness).settings.at("layers"), Dock::Left);
     assert_eq!(harness.get_by_label("Layers").rect(), left);
 
     // Out beside its icon, where the docked panels are put away, it's
     // docked still: the pin lets it float from there, and brings it
     // back docked, there to see.
-    harness.get_by_label("Panel options").click();
+    in_head(&harness, "Layers", "Panel options").click();
     harness.run_steps(3);
     harness.get_by_label("Dock Right").click();
     harness.run_steps(3);
@@ -4332,15 +4374,15 @@ fn the_pin_in_the_panels_head_lets_it_float_and_docks_it_where_it_last_was() {
     harness.run_steps(3);
     harness.get_by_label("Layers").click();
     harness.run_steps(3);
-    harness.get_by_label("Pin").click();
+    in_head(&harness, "Layers", "Pin").click();
     harness.run_steps(3);
-    assert_eq!(app(&mut harness).settings.panels_at, Dock::Float);
-    harness.get_by_label("Pin").click();
+    assert_eq!(app(&mut harness).settings.at("layers"), Dock::Float);
+    in_head(&harness, "Layers", "Pin").click();
     harness.run_steps(3);
-    assert_eq!(app(&mut harness).settings.panels_at, Dock::Right);
+    assert_eq!(app(&mut harness).settings.at("layers"), Dock::Right);
     assert!(!app(&mut harness).settings.panels_hidden);
     assert_eq!(harness.get_by_label("Layers").rect(), docked);
-    assert!(docked.left() > window.right() - layers::WIDE);
+    assert!(docked.left() > window.right() - panels::WIDE);
 }
 
 #[test]
@@ -4348,12 +4390,12 @@ fn a_floating_panel_is_where_it_was_left_and_as_tall_the_next_time() {
     let folder = std::env::temp_dir().join(format!("broidy-screens-floating-{}", std::process::id()));
     let file = folder.join("settings.json");
     let mut settings = Settings::kept_in(file.clone());
-    settings.docks_panels(Dock::Float);
+    settings.docks_panel("layers", Dock::Float);
     let left = Floating {
         at: Some([200.0, 150.0]),
         tall: Some(300.0),
     };
-    settings.floats(layers::NAME, left);
+    settings.floats(Panel::Layers.name(), left);
     settings.keep();
     let mut harness = harness_remembering(egui::Theme::Light, MenuBar::Systems, 0.25, settings);
     harness.run_steps(3);
@@ -4366,7 +4408,7 @@ fn a_floating_panel_is_where_it_was_left_and_as_tall_the_next_time() {
         "{title:?}"
     );
     assert!((counted.center().y + 13.0 - 451.0).abs() < 1.5, "{counted:?}");
-    assert_eq!(app(&mut harness).settings.floating(layers::NAME), left);
+    assert_eq!(app(&mut harness).settings.floating(Panel::Layers.name()), left);
     keep(&mut harness, "layers-float-remembered");
 
     // Dragged elsewhere and let go, where it is then is written down:
@@ -4375,12 +4417,12 @@ fn a_floating_panel_is_where_it_was_left_and_as_tall_the_next_time() {
     press(&mut harness, from);
     harness.hover_at(from + egui::vec2(50.0, 40.0));
     harness.run_steps(1);
-    assert_eq!(Settings::kept_in(file.clone()).floating(layers::NAME), left);
+    assert_eq!(Settings::kept_in(file.clone()).floating(Panel::Layers.name()), left);
     harness.drop_at(from + egui::vec2(50.0, 40.0));
     harness.run_steps(3);
     let written = Settings::kept_in(file.clone());
-    assert_eq!(written.panels_at, Dock::Float);
-    assert_eq!(written.floating(layers::NAME).at, Some([250.0, 190.0]));
+    assert_eq!(written.at("layers"), Dock::Float);
+    assert_eq!(written.floating(Panel::Layers.name()).at, Some([250.0, 190.0]));
     // And as tall as it's made by its foot's lower edge.
     let from = egui::pos2(counted.left() + 150.0, counted.center().y + 40.0 + 11.0);
     press(&mut harness, from);
@@ -4388,7 +4430,7 @@ fn a_floating_panel_is_where_it_was_left_and_as_tall_the_next_time() {
     harness.run_steps(1);
     harness.drop_at(from + egui::vec2(0.0, 60.0));
     harness.run_steps(3);
-    let written = Settings::kept_in(file).floating(layers::NAME);
+    let written = Settings::kept_in(file).floating(Panel::Layers.name());
     assert_eq!(written.at, Some([250.0, 190.0]));
     assert!((written.tall.unwrap() - 360.0).abs() < 0.01, "{written:?}");
     let _ = std::fs::remove_dir_all(folder);
@@ -4405,18 +4447,18 @@ fn the_layers_panel_floats_over_the_work_area_and_is_dragged_by_its_head() {
     let head = harness.get_by_label("Layers").rect().top();
 
     // Its menu lets it float.
-    harness.get_by_label("Panel options").click();
+    in_head(&harness, "Layers", "Panel options").click();
     harness.run_steps(3);
     harness.get_by_label("Float").click();
     harness.run_steps(3);
-    assert_eq!(app(&mut harness).settings.panels_at, Dock::Float);
-    // The cloth has the room it stood in; it's over the work area's
-    // top right, 12 from its edges, under the tabs and clear of the
-    // foot.
-    assert!(app(&mut harness).on_screen(pt(0.0, 0.0)).x > docked.x + 100.0);
+    assert_eq!(app(&mut harness).settings.at("layers"), Dock::Float);
+    // The sequence has the side to itself, and the cloth stays where
+    // it is; the layers are over the work area's top right, 12 from
+    // its edges, under the tabs and clear of the foot.
+    assert!((app(&mut harness).on_screen(pt(0.0, 0.0)).x - docked.x).abs() < 1.0);
     let title = harness.get_by_label("Layers").rect();
     let counted = harness.get_by_label("1 layer").rect();
-    let left = window.right() - 12.0 - layers::WIDE;
+    let left = window.right() - panels::WIDE - 12.0 - panels::WIDE;
     assert!(title.left() > left && title.left() < left + 46.0, "{title:?}");
     assert!(
         title.top() > head + 12.0 && counted.bottom() < foot.top() - 12.0,
@@ -4451,7 +4493,7 @@ fn the_layers_panel_floats_over_the_work_area_and_is_dragged_by_its_head() {
     );
     keep(&mut harness, "layers-float-dragged");
     // (Where it was dragged to is the settings', for the next time.)
-    let there = app(&mut harness).settings.floating(layers::NAME);
+    let there = app(&mut harness).settings.floating(Panel::Layers.name());
     let [x, y] = there.at.unwrap();
     assert!(
         (x - again.left() + 41.0).abs() < 1.5 && y < again.top() && y > again.top() - 20.0,
@@ -4464,13 +4506,13 @@ fn the_layers_panel_floats_over_the_work_area_and_is_dragged_by_its_head() {
         let top = (harness.ctx).memory(|memory| memory.areas().top_layer_id(egui::Order::Middle));
         top.map(|layer| layer.id)
     };
-    assert_eq!(top(&harness), Some(egui::Id::unique("layers-float")));
+    assert_eq!(top(&harness), Some(Panel::Layers.float_id()));
     let under = harness.get_by_label("Stitch length").rect();
     drag(&mut harness, under.center(), egui::vec2(0.0, 0.0));
-    assert_eq!(top(&harness), Some(egui::Id::unique("layers-float")));
+    assert_eq!(top(&harness), Some(Panel::Layers.float_id()));
     let to = egui::pos2(under.left() - 60.0, under.center().y - 420.0);
     drag(&mut harness, again.center(), to - again.left_top());
-    assert_eq!(top(&harness), Some(egui::Id::unique("layers-float")));
+    assert_eq!(top(&harness), Some(Panel::Layers.float_id()));
     keep(&mut harness, "layers-float-over-bar");
     let again = harness.get_by_label("Layers").rect();
     // A press on it is its own, not the cloth's under it: nothing's
@@ -4492,7 +4534,7 @@ fn the_layers_panel_floats_over_the_work_area_and_is_dragged_by_its_head() {
         counted.bottom() > foot.top() && counted.bottom() <= window.bottom(),
         "{counted:?}"
     );
-    let right = window.right() - layers::WIDE;
+    let right = window.right() - panels::WIDE;
     assert!(title.left() > right && title.left() < right + 46.0, "{title:?}");
     keep(&mut harness, "layers-float-over-foot");
     let select = harness.get_by_label("Select").rect();
@@ -4539,7 +4581,7 @@ fn the_layers_panel_floats_over_the_work_area_and_is_dragged_by_its_head() {
     drag(&mut harness, low - egui::vec2(0.0, 2.0), egui::vec2(0.0, 80.0));
     assert!((lower(&harness).y - low.y - 80.0).abs() < 1.5, "{:?}", lower(&harness));
     assert_eq!(harness.get_by_label("Layers").rect(), title);
-    let tall = app(&mut harness).settings.floating(layers::NAME).tall.unwrap();
+    let tall = app(&mut harness).settings.floating(Panel::Layers.name()).tall.unwrap();
     assert!((tall - 520.0).abs() < 1.5, "{tall}");
     keep(&mut harness, "layers-float-taller");
     // No shorter than its head, two layers and its foot; nor past the
@@ -4558,12 +4600,20 @@ fn the_layers_panel_floats_over_the_work_area_and_is_dragged_by_its_head() {
     assert!((lower(&harness).y - low.y + 200.0).abs() < 1.5);
 
     // The bar's button puts away the panels that are docked, not one
-    // that floats: there's nothing for it to do.
+    // that floats: the sequence is its icon in the bar down the side,
+    // and the layers stay where they are.
     harness.get_by_label("Hide panel").click();
     harness.run_steps(3);
     assert_eq!(harness.get_by_label("Layers").rect(), title);
+    assert!(app(&mut harness).settings.panels_hidden);
+    let icon = harness
+        .get_by_role_and_label(egui::accesskit::Role::Button, "Sequence")
+        .rect();
+    assert!(icon.left() > window.right() - panels::STRIP, "{icon:?}");
+    harness.get_by_label("Show panel").click();
+    harness.run_steps(3);
     assert!(!app(&mut harness).settings.panels_hidden);
-    harness.get_by_label("Hide panel");
+    assert_eq!(harness.get_by_label("Layers").rect(), title);
     // The clean view does, and brings it back where it was.
     harness.get_by_label("Clean view").click();
     harness.run_steps(3);
@@ -4572,13 +4622,350 @@ fn the_layers_panel_floats_over_the_work_area_and_is_dragged_by_its_head() {
     harness.run_steps(3);
     assert_eq!(harness.get_by_label("Layers").rect(), title);
     // Floating, its menu offers the two sides, and nothing of floating.
-    harness.get_by_label("Panel options").click();
+    in_head(&harness, "Layers", "Panel options").click();
     harness.run_steps(3);
     assert!(harness.query_by_label("Float").is_none());
     harness.get_by_label("Dock Left");
     keep(&mut harness, "layers-float-menu");
     harness.get_by_label("Dock Right").click();
     harness.run_steps(3);
-    assert_eq!(app(&mut harness).settings.panels_at, Dock::Right);
-    assert!(harness.get_by_label("Layers").rect().left() > window.right() - layers::WIDE);
+    assert_eq!(app(&mut harness).settings.at("layers"), Dock::Right);
+    assert!(harness.get_by_label("Layers").rect().left() > window.right() - panels::WIDE);
+}
+
+#[test]
+fn the_sequence_lists_the_sewing_a_color_block_at_a_time_and_whats_done_after_each_object() {
+    let mut harness = at_work(Tool::Line);
+    let window = harness.ctx.content_rect();
+    // Docked under the layers, at the same side: its head, with the
+    // pin and the menu every panel has and no button of its own; and
+    // nothing to list yet.
+    let (layers, title) = (
+        harness.get_by_label("Layers").rect(),
+        harness.get_by_label("Sequence").rect(),
+    );
+    assert!(
+        (title.left() - layers.left()).abs() < 0.5 && title.top() > layers.bottom() + 200.0,
+        "{layers:?} {title:?}"
+    );
+    let (pin, menu) = (
+        in_head(&harness, "Sequence", "Pin").rect(),
+        in_head(&harness, "Sequence", "Panel options").rect(),
+    );
+    assert!(
+        pin.right() <= menu.left() && menu.left() - pin.right() < 4.0,
+        "{pin:?} {menu:?}"
+    );
+    harness.get_by_label("0 colors · 0 stitches");
+
+    // Two lines in one thread, then one in another: a bar for each
+    // block, with its number, its thread and its stitches, and under
+    // each the objects it sews, in the order they're sewn.
+    stroke(&mut harness, &[(-30.0, -10.0), (30.0, -10.0)]);
+    stroke(&mut harness, &[(-30.0, 0.0), (30.0, 0.0)]);
+    let red = (broidy_desktop::threads::basic().iter())
+        .find(|thread| thread.name == "Red")
+        .expect("a red among the app's own")
+        .clone();
+    app(&mut harness).tools.set_thread(red);
+    stroke(&mut harness, &[(-30.0, 10.0), (30.0, 10.0)]);
+    harness.run_steps(2);
+    let drawn = objects(&mut harness);
+    let names: Vec<String> = drawn.iter().map(|object| object.name.clone()).collect();
+    let grips = |harness: &Harness<'_, App>| -> Vec<egui::Rect> {
+        (names.iter())
+            .map(|name| harness.get_by_label(&format!("Move {name}")).rect())
+            .collect()
+    };
+    let bars = [
+        harness.get_by_label("1 · Navy · 52 stitches").rect(),
+        harness.get_by_label("2 · Red · 26 stitches").rect(),
+    ];
+    let rows = grips(&harness);
+    let down = [bars[0], rows[0], rows[1], bars[1], rows[2]];
+    assert!(
+        down[0].top() > title.bottom() && down.windows(2).all(|pair| pair[0].bottom() <= pair[1].top() + 0.5),
+        "{down:?}"
+    );
+    assert!(down.iter().all(|part| part.left() > window.right() - panels::WIDE));
+    // Its foot has the whole of it in a line, on the window's foot.
+    let whole = harness.get_by_label_contains("2 colors · 78 stitches · ~").rect();
+    let foot = harness.get_by_label("Fit the hoop").rect();
+    assert!(
+        whole.bottom() <= foot.top() - 1.0 && whole.bottom() > foot.top() - 26.0,
+        "{whole:?}"
+    );
+    keep(&mut harness, "sequence");
+
+    // Every object but the last has the button of what the thread
+    // does after it, before the handle: a cut, until it's told
+    // otherwise.
+    let after = format!("After {}", names[0]);
+    assert!(harness.query_by_label(&format!("After {}", names[2])).is_none());
+    let button = harness.get_by_label(&after).rect();
+    assert!(
+        button.right() <= rows[0].left() && (button.center().y - rows[0].center().y).abs() < 1.0,
+        "{button:?} {:?}",
+        rows[0]
+    );
+    harness.get_by_label(&after).click();
+    harness.run_steps(3);
+    let ways = ["Trim After", "Jump to Next", "Run to Next", "Stop"];
+    let offered = ways.map(|way| harness.get_by_label(way).rect());
+    assert!(offered.windows(2).all(|pair| pair[0].bottom() <= pair[1].top()));
+    let chosen = |harness: &Harness<'_, App>| ways.map(|way| ringed(&harness.get_by_label(way)));
+    assert_eq!(chosen(&harness), [true, false, false, false]);
+    keep(&mut harness, "sequence-after");
+    // One chosen is what the thread does from then on, and the others
+    // are put away.
+    harness.get_by_label("Jump to Next").click();
+    harness.run_steps(3);
+    assert_eq!(objects(&mut harness)[0].carry_after, Some(Carry::Jump));
+    assert!(harness.query_by_label("Jump to Next").is_none());
+    harness.get_by_label(&after).click();
+    harness.run_steps(3);
+    assert_eq!(chosen(&harness), [false, true, false, false]);
+    // A stop: the machine stops there, and what's sewn after is a
+    // block of its own, though the thread is the same.
+    harness.get_by_label("Stop").click();
+    harness.run_steps(3);
+    let first = objects(&mut harness)[0].clone();
+    assert!(first.stop_after && first.carry_after.is_none());
+    harness.get_by_label("1 · Navy · 26 stitches");
+    harness.get_by_label("2 · Navy · Stop · 26 stitches");
+    harness.get_by_label("3 · Red · 26 stitches");
+    harness.get_by_label_contains("3 colors · 78 stitches · ~");
+    keep(&mut harness, "sequence-stop");
+    // Each is one change, to go back over.
+    let ctx = harness.ctx.clone();
+    app(&mut harness).run(Command::Undo, &ctx);
+    harness.run_steps(3);
+    let first = objects(&mut harness)[0].clone();
+    assert!(!first.stop_after && first.carry_after == Some(Carry::Jump));
+    harness.get_by_label("1 · Navy · 52 stitches");
+
+    // Dragged by its handle, an object is sewn elsewhere in the
+    // order: a line shows where, and let go past the last it's the
+    // last, in a block of its own after the other thread's.
+    let rows = grips(&harness);
+    let to = egui::pos2(rows[0].center().x, rows[2].bottom() + 8.0);
+    press(&mut harness, rows[0].center());
+    harness.hover_at(rows[0].center() + egui::vec2(0.0, 30.0));
+    harness.run_steps(1);
+    harness.hover_at(to);
+    harness.run_steps(2);
+    assert_eq!(objects(&mut harness), drawn_with(&drawn, &first));
+    keep(&mut harness, "sequence-dragging");
+    harness.drop_at(to);
+    harness.run_steps(3);
+    let order: Vec<String> = objects(&mut harness).into_iter().map(|object| object.name).collect();
+    assert_eq!(order, [names[1].clone(), names[2].clone(), names[0].clone()]);
+    harness.get_by_label("1 · Navy · 26 stitches");
+    harness.get_by_label("2 · Red · 26 stitches");
+    harness.get_by_label("3 · Navy · 26 stitches");
+    let rows = grips(&harness);
+    assert!(
+        rows[1].top() < rows[2].top() && rows[2].top() < rows[0].top(),
+        "{rows:?}"
+    );
+    keep(&mut harness, "sequence-moved");
+    // Taken and let go where it is, it stays where it's sewn.
+    press(&mut harness, rows[1].center());
+    harness.hover_at(rows[1].center() + egui::vec2(0.0, 9.0));
+    harness.run_steps(2);
+    harness.drop_at(rows[1].center() + egui::vec2(0.0, 9.0));
+    harness.run_steps(3);
+    let still: Vec<String> = objects(&mut harness).into_iter().map(|object| object.name).collect();
+    assert_eq!(still, order);
+    // And that's one change too.
+    app(&mut harness).run(Command::Undo, &ctx);
+    harness.run_steps(3);
+    let back: Vec<String> = objects(&mut harness).into_iter().map(|object| object.name).collect();
+    assert_eq!(back, names);
+}
+
+/// The objects as they were drawn, the first as it is now.
+fn drawn_with(drawn: &[Object], first: &Object) -> Vec<Object> {
+    let mut all = drawn.to_vec();
+    all[0] = first.clone();
+    all
+}
+
+#[test]
+fn each_panel_is_docked_let_float_folded_and_put_away_on_its_own() {
+    let mut harness = harness_stepping(egui::Theme::Light, MenuBar::Systems, 0.1);
+    harness.run_steps(3);
+    app(&mut harness).tools.take(Tool::Line);
+    harness.run_steps(1);
+    let window = harness.ctx.content_rect();
+    stroke(&mut harness, &[(-30.0, -10.0), (30.0, -10.0)]);
+    harness.run_steps(2);
+    let foot = harness.get_by_label("Fit the hoop").rect();
+    let middle = app(&mut harness).on_screen(pt(0.0, 0.0));
+    let title = |harness: &Harness<'_, App>, panel: &str| {
+        (harness.query_all_by_label(panel))
+            .find(|node| node.accesskit_node().role() == egui::accesskit::Role::Label)
+            .map(|node| node.rect())
+    };
+    let whole = |harness: &Harness<'_, App>| harness.get_by_label_contains("1 color · 26 stitches · ~").rect();
+    let twice = |harness: &mut Harness<'_, App>, at: egui::Pos2| {
+        harness.hover_at(at);
+        harness.run_steps(1);
+        for _ in 0..2 {
+            harness.drag_at(at);
+            harness.drop_at(at);
+        }
+        harness.run_steps(4);
+    };
+    let click = |harness: &mut Harness<'_, App>, at: egui::Pos2| {
+        harness.hover_at(at);
+        harness.run_steps(1);
+        harness.drag_at(at);
+        harness.drop_at(at);
+        harness.run_steps(3);
+    };
+    let beside = |title: egui::Rect| egui::pos2(title.right() + 40.0, title.center().y);
+    let at = |harness: &mut Harness<'_, App>| {
+        let settings = &app(harness).settings;
+        (settings.at("layers"), settings.at("sequence"))
+    };
+
+    // Docked at the same side, the two share its height alike: the
+    // layers over the sequence, whose foot is on the window's.
+    let (layers, sequence) = (title(&harness, "Layers").unwrap(), title(&harness, "Sequence").unwrap());
+    let (counted, summed) = (harness.get_by_label("1 layer").rect(), whole(&harness));
+    let tall = [counted.bottom() - layers.top(), summed.bottom() - sequence.top()];
+    assert!((tall[0] - tall[1]).abs() < 2.0 && tall[0] > 300.0, "{tall:?}");
+    assert!(summed.bottom() > foot.top() - 26.0);
+
+    // Folded, the layers are their head alone, and the sequence has
+    // the rest of the side; opened again, they share it as before.
+    twice(&mut harness, beside(layers));
+    let settings = &app(&mut harness).settings;
+    assert!(settings.is_collapsed("layers") && !settings.is_collapsed("sequence"));
+    assert_eq!(title(&harness, "Layers"), Some(layers));
+    let under = title(&harness, "Sequence").unwrap();
+    assert!((under.top() - layers.top() - 40.0).abs() < 1.0, "{layers:?} {under:?}");
+    assert_eq!(whole(&harness), summed);
+    assert!(harness.query_by_label("1 layer").is_none());
+    keep(&mut harness, "panels-one-folded");
+    twice(&mut harness, beside(layers));
+    assert_eq!(title(&harness, "Sequence"), Some(sequence));
+    assert_eq!(harness.get_by_label("1 layer").rect(), counted);
+
+    // The sequence's menu docks it at the left, alone: the layers
+    // have the right to themselves, down to the window's foot.
+    in_head(&harness, "Sequence", "Panel options").click();
+    harness.run_steps(3);
+    harness.get_by_label("Dock Left").click();
+    harness.run_steps(3);
+    assert_eq!(at(&mut harness), (Dock::Right, Dock::Left));
+    let moved = title(&harness, "Sequence").unwrap();
+    assert!(
+        moved.left() > tools::WIDE && moved.right() < tools::WIDE + panels::WIDE && moved.top() == layers.top(),
+        "{moved:?}"
+    );
+    assert_eq!(title(&harness, "Layers"), Some(layers));
+    assert!(harness.get_by_label("1 layer").rect().bottom() > foot.top() - 26.0);
+    assert!(whole(&harness).left() > tools::WIDE && whole(&harness).right() < tools::WIDE + panels::WIDE);
+    keep(&mut harness, "panels-both-sides");
+
+    // Put away, there's a bar of icons at each side; one panel is out
+    // beside its icon at a time.
+    harness.get_by_label("Hide panel").click();
+    harness.run_steps(3);
+    assert!(title(&harness, "Layers").is_none() && title(&harness, "Sequence").is_none());
+    let icon = |harness: &Harness<'_, App>, panel: &str| {
+        (harness.get_by_role_and_label(egui::accesskit::Role::Button, panel)).rect()
+    };
+    let (right, left) = (icon(&harness, "Layers"), icon(&harness, "Sequence"));
+    assert!(right.left() > window.right() - panels::STRIP, "{right:?}");
+    assert!(
+        left.left() >= tools::WIDE && left.right() <= tools::WIDE + panels::STRIP,
+        "{left:?}"
+    );
+    click(&mut harness, left.center());
+    assert_eq!(app(&mut harness).panels.out, Some(Panel::Sequence));
+    let out = title(&harness, "Sequence").unwrap();
+    assert!(
+        out.left() > tools::WIDE + panels::STRIP && out.left() < tools::WIDE + panels::STRIP + 60.0,
+        "{out:?}"
+    );
+    keep(&mut harness, "panels-strips");
+    click(&mut harness, right.center());
+    assert_eq!(app(&mut harness).panels.out, Some(Panel::Layers));
+    assert!(title(&harness, "Sequence").is_none());
+    let out = title(&harness, "Layers").unwrap();
+    assert!(out.right() < window.right() - panels::STRIP, "{out:?}");
+    harness.get_by_label("Show panel").click();
+    harness.run_steps(3);
+    assert!(app(&mut harness).panels.out.is_none());
+    assert_eq!(title(&harness, "Layers"), Some(layers));
+
+    // Their pins let them float, each where it's put: the one that's
+    // pressed is over the other, and with none docked the cloth has
+    // the whole work area, and the bar's button nothing to put away.
+    in_head(&harness, "Layers", "Pin").click();
+    harness.run_steps(3);
+    assert_eq!(at(&mut harness), (Dock::Float, Dock::Left));
+    in_head(&harness, "Sequence", "Pin").click();
+    harness.run_steps(3);
+    assert_eq!(at(&mut harness), (Dock::Float, Dock::Float));
+    assert!(!can(&harness, "Hide panel"));
+    let top = |harness: &Harness<'_, App>| {
+        let top = (harness.ctx).memory(|memory| memory.areas().top_layer_id(egui::Order::Middle));
+        top.map(|layer| layer.id)
+    };
+    let (over, under) = (title(&harness, "Layers").unwrap(), title(&harness, "Sequence").unwrap());
+    assert!(
+        under.top() > over.top() + 30.0 && under.left() < over.left(),
+        "{over:?} {under:?}"
+    );
+    keep(&mut harness, "panels-floating");
+    click(&mut harness, beside(over));
+    assert_eq!(top(&harness), Some(Panel::Layers.float_id()));
+    keep(&mut harness, "panels-floating-layers-over");
+    // (What shows of the sequence beside the layers: its left edge.)
+    click(&mut harness, egui::pos2(under.left() - 30.0, under.center().y + 100.0));
+    assert_eq!(top(&harness), Some(Panel::Sequence.float_id()));
+    assert_eq!(title(&harness, "Layers"), Some(over));
+    assert_eq!(title(&harness, "Sequence"), Some(under));
+
+    // The clean view has neither, and brings both back.
+    harness.get_by_label("Clean view").click();
+    harness.run_steps(3);
+    assert!(title(&harness, "Layers").is_none() && title(&harness, "Sequence").is_none());
+    harness.get_by_label("Clean view").click();
+    harness.run_steps(3);
+    assert_eq!(title(&harness, "Sequence"), Some(under));
+
+    // Pinned again, each is docked at the side it was last docked at.
+    in_head(&harness, "Sequence", "Pin").click();
+    harness.run_steps(3);
+    assert_eq!(at(&mut harness), (Dock::Float, Dock::Left));
+    assert_eq!(title(&harness, "Sequence"), Some(moved));
+    in_head(&harness, "Layers", "Pin").click();
+    harness.run_steps(3);
+    assert_eq!(at(&mut harness), (Dock::Right, Dock::Left));
+    assert_eq!(title(&harness, "Layers"), Some(layers));
+
+    // And the sequence's head dragged lets it float as the layers'
+    // does: the cloth has the room it stood in.
+    let cloth = app(&mut harness).on_screen(pt(0.0, 0.0));
+    assert!(cloth.x > middle.x + 100.0, "{middle:?} {cloth:?}");
+    let from = beside(moved);
+    press(&mut harness, from);
+    harness.hover_at(from + egui::vec2(200.0, 120.0));
+    harness.run_steps(3);
+    assert_eq!(at(&mut harness), (Dock::Right, Dock::Float));
+    let taken = title(&harness, "Sequence").unwrap();
+    assert!(
+        (taken.left() - moved.left() - 200.0).abs() < 1.5 && (taken.top() - moved.top() - 120.0).abs() < 1.5,
+        "{moved:?} {taken:?}"
+    );
+    harness.drop_at(from + egui::vec2(200.0, 120.0));
+    harness.run_steps(3);
+    assert!((app(&mut harness).on_screen(pt(0.0, 0.0)).x - middle.x).abs() < 1.0);
+    assert_eq!(title(&harness, "Layers"), Some(layers));
+    keep(&mut harness, "panels-sequence-torn-off");
 }

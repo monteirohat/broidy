@@ -28,7 +28,8 @@ mod trace;
 pub use arrange::{GroupId, Layer, LayerId, ObjectGroup};
 pub use color::{Color, Spool};
 pub use design::{
-    AsDrawn, Carry, Design, DesignError, FILE_VERSION, Hoop, Lock, LockStyle, Object, ObjectId, Settings, Unit, View,
+    After, AsDrawn, Carry, Design, DesignError, FILE_VERSION, Hoop, Lock, LockStyle, Object, ObjectId, Settings, Unit,
+    View,
 };
 pub use edited::{NoStitchEdit, StitchRun, Stitches};
 pub use erase::Eraser;
