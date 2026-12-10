@@ -389,7 +389,7 @@ impl Canvas {
             self.middle = Vec2::ZERO;
             self.fit = false;
         }
-        self.listen(ui, &response, tools.in_hand() == Tool::Hand);
+        self.listen(ui, &response, tools.in_hand() == Tool::Hand, played.is_some());
         // Never so far that the hoop is lost from view.
         let reach = (hoop + view.size() / self.scale()) / 2.0 - Vec2::splat(24.0 / self.scale());
         self.middle = self.middle.clamp(-reach.max(Vec2::ZERO), reach.max(Vec2::ZERO));
@@ -446,8 +446,9 @@ impl Canvas {
     }
 
     /// `hand`: the Hand is the tool in hand, which drags the cloth as
-    /// Space held does.
-    fn listen(&mut self, ui: &Ui, response: &egui::Response, hand: bool) {
+    /// Space held does. `played`: the player is open, and Space is its
+    /// own, to play and to pause.
+    fn listen(&mut self, ui: &Ui, response: &egui::Response, hand: bool, played: bool) {
         let (scroll, pinch, pointer, space) = ui.input(|input| {
             (
                 input.smooth_scroll_delta(),
@@ -467,7 +468,7 @@ impl Canvas {
         // The cloth is moved with the middle button, or with Space held,
         // or with the Hand. (Not with Space while words are typed, when
         // it's one of them.)
-        let hand = hand || space && !self.work.is_typing();
+        let hand = hand || space && !played && !self.work.is_typing();
         let moving = response.dragged_by(PointerButton::Middle) || hand && response.dragged_by(PointerButton::Primary);
         if moving {
             self.middle -= response.drag_delta() / self.scale();
@@ -486,6 +487,9 @@ impl Canvas {
         if pressed(Key::Num0) {
             self.fit_hoop();
             ui.ctx().request_repaint();
+        }
+        if pressed(Key::Num1) {
+            self.zoom_to(100.0);
         }
     }
 

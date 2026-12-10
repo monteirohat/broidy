@@ -38,6 +38,12 @@ impl Language {
 /// Everything the app says, in one language.
 pub struct Words {
     pub file: &'static str,
+    pub view: &'static str,
+    pub view_zoom_in: &'static str,
+    pub view_zoom_out: &'static str,
+    pub zoom_to_fit: &'static str,
+    pub actual_size: &'static str,
+    pub new_design: &'static str,
     pub new: &'static str,
     pub open: &'static str,
     pub open_recent: &'static str,
@@ -369,6 +375,12 @@ pub struct Words {
 
 const ENGLISH: Words = Words {
     file: "File",
+    view: "View",
+    view_zoom_in: "Zoom In",
+    view_zoom_out: "Zoom Out",
+    zoom_to_fit: "Zoom to Fit",
+    actual_size: "Actual Size",
+    new_design: "New design",
     new: "New",
     open: "Open",
     open_recent: "Open Recent",
@@ -728,6 +740,12 @@ const ENGLISH: Words = Words {
 
 const PORTUGUESE: Words = Words {
     file: "Arquivo",
+    view: "Visualizar",
+    view_zoom_in: "Ampliar",
+    view_zoom_out: "Reduzir",
+    zoom_to_fit: "Ajustar à janela",
+    actual_size: "Tamanho real",
+    new_design: "Novo desenho",
     new: "Novo",
     open: "Abrir",
     open_recent: "Abrir recente",

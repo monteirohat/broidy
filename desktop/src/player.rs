@@ -122,6 +122,20 @@ impl Player {
         self.part = 0.0;
     }
 
+    /// The keys, while they're the cloth's: Space plays, or pauses;
+    /// the arrows to the left and the right go a stitch back and a
+    /// stitch on, as many as they're pressed, and wait there.
+    pub fn hear(&mut self, ctx: &egui::Context, total: usize) {
+        let pressed = |key: Key| ctx.input_mut(|input| input.count_and_consume_key(Modifiers::NONE, key));
+        if pressed(Key::Space) % 2 == 1 {
+            self.toggle(total);
+        }
+        let (back, on) = (pressed(Key::ArrowLeft), pressed(Key::ArrowRight));
+        if back + on > 0 {
+            self.go_to((self.at + on).saturating_sub(back), total);
+        }
+    }
+
     /// Goes to needle point `at` of them all, and waits there.
     pub fn go_to(&mut self, at: usize, total: usize) {
         self.at = at.min(total);

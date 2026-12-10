@@ -347,6 +347,13 @@ and designs are found through the File menu (Open, Open Recent, Gallery: see
     does each file opened; a file that's open already is shown, not opened
     again. Each tab keeps its own zoom and place on the table.
   - More than fit are scrolled sideways.
+  - One pressed and dragged along (6 or more from where it was pressed)
+    is held, and showing: as the pointer passes the middle of the tab
+    beside it, it takes that one's place, and so on to where it's let
+    go. The pointer is a closed hand meanwhile. Each tab stays the
+    design it was.
+  - After the last, 4 from it, a plus (`plus`, icon-only, 24): New
+    design, a new design in a tab of its own, as the bar's New.
 - **The tools**, in a bar 44 wide down the left, solid, with a line down its
   right: from under the bar to the window's foot, the tabs, the work area
   and the foot beside it. As in a drawing program, each is its icon alone
@@ -522,7 +529,15 @@ and designs are found through the File menu (Open, Open Recent, Gallery: see
     8 from the edge and 2 apart, buttons that are their icons alone
     (28 × 28): the pin; then the panel's own, if it has any (the
     layers' order, and their Add); then the menu. It has no close of
-    its own: the bar's button puts the panels away.
+    its own: the bar's button puts the panels away, and the View menu
+    closes one.
+  - **Closed** in the View menu (§12), a panel is nowhere: not at its
+    side, where the others have its room, not among the icons of
+    those put away, not floating. Chosen there again, it's back where
+    and as it was (docked, floating, folded), and there to see: the
+    docked panels are brought back if it's one of them, and the clean
+    view is turned off. The app remembers which are closed. With all
+    of them closed there's nothing for the bar's button to put away.
   - **Put away**, the docked panels are a bar of their icons: 44 wide,
     solid, down the side they're docked at (beside the tools, at the
     left), from under the bar to the foot, with a line down the side
@@ -990,7 +1005,8 @@ and designs are found through the File menu (Open, Open Recent, Gallery: see
     one and the next; what isn't sewn yet is faint, and a dark mark 4 × 26
     stands where the needle has got to. Pressed or dragged, it goes
     there (and the sewing pauses); with the keys on it (Tab), the arrows
-    go a stitch back and a stitch on. Over it, 14 tall, small pictures
+    go a stitch back and a stitch on, as they do with the keys on
+    nothing (below). Over it, 14 tall, small pictures
     where things happen, of those turned on below: scissors where the
     thread is cut, a pause where the machine is stopped, a drop where
     another thread begins, each with its name to hover for. A cut is a
@@ -1028,6 +1044,13 @@ and designs are found through the File menu (Open, Open Recent, Gallery: see
     accent when on, all off to begin with): Jump stitches (on the cloth,
     §8), and Trims, Stops and Color changes (over the timeline). They're
     the app's, whichever tab is showing.
+  - **The keys**, while they're the cloth's (not a field's, nor a
+    button's or a slider's the keys are on, nor an answer's): Space
+    plays and pauses, as the button does; the arrow to the right goes a
+    stitch on and the arrow to the left a stitch back, once for each
+    time it's pressed, and the sewing waits there. (Space held doesn't
+    drag the cloth while the player's open: the middle button and the
+    Hand do.)
 
   Each tab has its own player: one left open on a design is there when
   its tab is come back to. Opened, it sews from the first stitch, with
@@ -1415,6 +1438,23 @@ and Linux. The File menu (⌘ in place of Ctrl on the Mac):
 | Save | Ctrl+S | Saves the design to its file (asks where, the first time) |
 | Save as | Ctrl+Shift+S | Saves it to a new file |
 
+The View menu, after it:
+
+| Item | Shortcut | What it does |
+|---|---|---|
+| Zoom In | Ctrl++ | The cloth of the design that's showing a stop nearer |
+| Zoom Out | Ctrl+− | A stop further off |
+| Zoom to Fit | Ctrl+0 | Its hoop whole in the view |
+| Actual Size | Ctrl+1 | The cloth at the size it is: 100% |
+| *(a line)* | | |
+| Layers, Sequence, Stitch… | | Every panel there is, in the order they stand in, with a check before those that are shown: chosen, one that's shown is closed, and one that's closed is shown (§7) |
+
+In the window's own menu a row is 26 tall, its name 28 from the left
+(13 regular), the check (`check`, 13) in the room before it, and its
+keys at the right in the secondary color. The Mac's menu has the same
+items, with its own checks. The zoom's items do nothing in the
+gallery, which has no cloth.
+
 The other menus are still to be set down.
 
 ### First version
@@ -1428,7 +1468,12 @@ lines of its stitches (§8's Thread, Shapes and Stitch Lines views), chosen
 in the bar, and the eye in the foot turns on and off the grid, the needle
 points, the jump stitches and realistic thread, and chooses the color and
 the weave of the cloth it's previewed on. The player, beside the three
-views, sews the design a stitch at a time in its bar under the cloth (§7).
+views, sews the design a stitch at a time in its bar under the cloth (§7),
+played and paused with Space and taken a stitch back or on with the
+arrows. The View menu has the zoom (with Ctrl+1 for the real size) and
+the panels, each shown or closed there. A design's tab is dragged to
+another place among the rest, and a plus after the last makes a new
+design.
 
 The tools draw, pick and change the design on the cloth as §7 says, each
 set in its bar under the cloth; what Select has picked is copied, centred,

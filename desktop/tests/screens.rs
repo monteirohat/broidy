@@ -6288,3 +6288,310 @@ fn the_player_goes_back_to_its_first_stitch_and_hides_the_panels() {
     assert!(!app(&mut harness).clean);
     harness.get_by_label("Layers");
 }
+
+#[test]
+fn the_players_keys_play_and_pause_it_and_go_a_stitch_back_and_on() {
+    let mut harness = at_work(Tool::Run);
+    for down in [-30.0, -18.0, -6.0, 6.0, 18.0, 30.0] {
+        stroke(&mut harness, &wave(down));
+    }
+    harness.run_steps(2);
+    let total = app(&mut harness).document().stats.stitches;
+    view_button(&harness, "Player").click();
+    harness.run_steps(3);
+    assert!(app(&mut harness).player().unwrap().on);
+
+    // Space pauses: nothing more is sewn as time goes by.
+    harness.key_press(egui::Key::Space);
+    harness.run_steps(1);
+    let at = played(&mut harness);
+    assert!(!app(&mut harness).player().unwrap().on);
+    assert!(at > 0 && at < total, "{at} of {total}");
+    harness.run_steps(3);
+    assert_eq!(played(&mut harness), at);
+    harness.get_by_label("Play");
+
+    // The arrow to the right goes a stitch on, and the one to the left
+    // a stitch back, each as many times as it's pressed; and waits.
+    harness.key_press(egui::Key::ArrowRight);
+    harness.key_press(egui::Key::ArrowRight);
+    harness.run_steps(2);
+    assert_eq!(played(&mut harness), at + 2);
+    harness.key_press(egui::Key::ArrowLeft);
+    harness.run_steps(2);
+    assert_eq!(played(&mut harness), at + 1);
+    assert!(!app(&mut harness).player().unwrap().on);
+    // (No further back than the first stitch.)
+    app(&mut harness).player().unwrap();
+    for _ in 0..3 {
+        harness.key_press(egui::Key::ArrowLeft);
+    }
+    harness.run_steps(2);
+    assert_eq!(played(&mut harness), at - 2);
+
+    // Space again, and it sews on from there.
+    harness.key_press(egui::Key::Space);
+    harness.run_steps(1);
+    assert!(app(&mut harness).player().unwrap().on);
+    harness.run_steps(2);
+    assert!(played(&mut harness) > at - 2);
+    harness.get_by_label("Pause");
+
+    // Sewing, an arrow stops it where it goes.
+    harness.key_press(egui::Key::ArrowRight);
+    harness.run_steps(1);
+    assert!(!app(&mut harness).player().unwrap().on);
+    // And Space held doesn't take the cloth along with the pointer,
+    // as it does while the player's shut.
+    let middle = app(&mut harness).on_screen(pt(0.0, 0.0));
+    harness.key_down(egui::Key::Space);
+    harness.run_steps(1);
+    pull(&mut harness, middle, middle + egui::vec2(60.0, 0.0));
+    harness.key_up(egui::Key::Space);
+    harness.run_steps(1);
+    assert_eq!(app(&mut harness).on_screen(pt(0.0, 0.0)), middle);
+}
+
+#[test]
+fn a_plus_after_the_tabs_opens_a_new_design() {
+    let mut harness = harness(egui::Theme::Light, MenuBar::Systems);
+    harness.run_steps(2);
+    // It's after the last tab, in a line with it.
+    let (last, plus) = (tab(&harness, "Untitled"), harness.get_by_label("New design").rect());
+    assert!(
+        plus.left() >= last.right() && plus.left() < last.right() + 12.0,
+        "{plus:?} {last:?}"
+    );
+    assert!((plus.center().y - last.center().y).abs() < 1.0);
+    harness.get_by_label("New design").click();
+    harness.run_steps(3);
+    assert_eq!(app(&mut harness).tab_names(), ["Untitled", "Untitled 2"]);
+    assert_eq!(app(&mut harness).current_tab(), 1);
+    let (last, plus) = (tab(&harness, "Untitled 2"), harness.get_by_label("New design").rect());
+    assert!(
+        plus.left() >= last.right() && plus.left() < last.right() + 12.0,
+        "{plus:?} {last:?}"
+    );
+    keep(&mut harness, "tabs-plus");
+}
+
+/// Presses on a tab, drags it to where another is and past its middle,
+/// a little at a time, and lets go there.
+fn drag_tab(harness: &mut Harness<'_, App>, name: &str, to: &str, picture: Option<&str>) {
+    let (from, to) = (tab(harness, name).center(), tab(harness, to).center());
+    let to = to + egui::vec2(10.0f32.copysign(to.x - from.x), 0.0);
+    press(harness, from);
+    for part in 1..=12 {
+        harness.hover_at(from + (to - from) * (part as f32 / 12.0));
+        harness.run_steps(1);
+        if let (9, Some(picture)) = (part, picture) {
+            keep(harness, picture);
+        }
+    }
+    harness.drop_at(to);
+    harness.run_steps(3);
+}
+
+#[test]
+fn a_tab_dragged_along_is_put_among_the_rest_where_its_dragged_to() {
+    let folder = folder("tabs-dragged");
+    let mut harness = harness(egui::Theme::Light, MenuBar::Systems);
+    harness.run_steps(2);
+    app(&mut harness).open(&folder.join("Rose.pes"));
+    app(&mut harness).open(&folder.join("Violet.jef"));
+    harness.run_steps(3);
+    assert_eq!(app(&mut harness).tab_names(), ["Untitled", "Rose", "Violet"]);
+    assert_eq!(app(&mut harness).current_tab(), 2);
+
+    // The first, dragged to where the last is, is the last: and it's
+    // the one showing, as a tab pressed is.
+    drag_tab(&mut harness, "Untitled", "Violet", Some("tabs-dragging"));
+    assert_eq!(app(&mut harness).tab_names(), ["Rose", "Violet", "Untitled"]);
+    assert_eq!(app(&mut harness).document().title(), "Untitled");
+    let across: Vec<f32> = (["Rose", "Violet", "Untitled"].iter())
+        .map(|name| tab(&harness, name).left())
+        .collect();
+    assert!(across[0] < across[1] && across[1] < across[2], "{across:?}");
+    keep(&mut harness, "tabs-dragged");
+
+    // The middle one, dragged to the first's place, is the first.
+    drag_tab(&mut harness, "Violet", "Rose", None);
+    assert_eq!(app(&mut harness).tab_names(), ["Violet", "Rose", "Untitled"]);
+    assert_eq!(app(&mut harness).document().title(), "Violet");
+    // Each is still the design it was.
+    harness.get_by_label("Rose").click();
+    harness.run_steps(3);
+    assert_eq!(app(&mut harness).current_tab(), 1);
+    assert_eq!(app(&mut harness).document().title(), "Rose");
+
+    // Pressed and let go where it is, or pulled a little, a tab is
+    // shown and stays where it is.
+    let at = tab(&harness, "Untitled").center();
+    pull(&mut harness, at, at + egui::vec2(20.0, 0.0));
+    assert_eq!(app(&mut harness).tab_names(), ["Violet", "Rose", "Untitled"]);
+    assert_eq!(app(&mut harness).document().title(), "Untitled");
+    // Its cross still closes it.
+    harness.get_by_label("Close Untitled").click();
+    harness.run_steps(3);
+    assert_eq!(app(&mut harness).tab_names(), ["Violet", "Rose"]);
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
+/// A row of the menu that's open in the window's own menu bar.
+fn in_menu<'a>(harness: &'a Harness<'_, App>, name: &'a str) -> egui_kittest::Node<'a> {
+    (harness.query_all_by_label(name))
+        .filter(|node| node.accesskit_node().role() == egui::accesskit::Role::Button)
+        .min_by(|one, other| one.rect().left().total_cmp(&other.rect().left()))
+        .unwrap_or_else(|| panic!("{name} in the menu"))
+}
+
+#[test]
+fn the_view_menu_zooms_the_cloth_and_shows_and_closes_each_panel() {
+    let mut harness = harness(egui::Theme::Light, MenuBar::InWindow);
+    harness.run_steps(3);
+    let fitted = app(&mut harness).zoom_percent();
+    let choose = |harness: &mut Harness<'_, App>, name: &str| {
+        harness.get_by_label("View").click();
+        harness.run_steps(2);
+        in_menu(harness, name).click();
+        harness.run_steps(3);
+    };
+
+    // After File, in the bar of menus.
+    let (file, view) = (harness.get_by_label("File").rect(), harness.get_by_label("View").rect());
+    assert!(view.left() >= file.right() && (view.center().y - file.center().y).abs() < 1.0);
+    harness.get_by_label("View").click();
+    harness.run_steps(2);
+    // What it has, down it: the zoom's four, then the panels, each
+    // with its check, in the order they stand in.
+    let rows = [
+        "Zoom In",
+        "Zoom Out",
+        "Zoom to Fit",
+        "Actual Size",
+        "Layers",
+        "Sequence",
+        "Stitch",
+    ];
+    let down: Vec<f32> = rows.iter().map(|name| in_menu(&harness, name).rect().top()).collect();
+    assert!(down.windows(2).all(|two| two[0] < two[1]), "{down:?}");
+    assert!(down[4] - down[3] > down[1] - down[0] + 4.0, "a line between: {down:?}");
+    for panel in ["Layers", "Sequence", "Stitch"] {
+        assert!(ringed(&in_menu(&harness, panel)), "{panel}");
+    }
+    assert_eq!(in_menu(&harness, "Zoom In").accesskit_node().toggled(), None);
+    keep(&mut harness, "view-menu");
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(2);
+
+    // The zoom: a stop nearer, the real size, a stop further off, and
+    // the hoop whole in the view again.
+    choose(&mut harness, "Zoom In");
+    let nearer = app(&mut harness).zoom_percent();
+    assert!(nearer > fitted, "{nearer} from {fitted}");
+    choose(&mut harness, "Actual Size");
+    assert_eq!(app(&mut harness).zoom_percent(), 100);
+    choose(&mut harness, "Zoom Out");
+    assert!(app(&mut harness).zoom_percent() < 100);
+    choose(&mut harness, "Zoom to Fit");
+    assert_eq!(app(&mut harness).zoom_percent(), fitted);
+    // (And its key: the real size.)
+    harness.key_press_modifiers(UNDO, egui::Key::Num1);
+    harness.run_steps(3);
+    assert_eq!(app(&mut harness).zoom_percent(), 100);
+
+    // A panel chosen is closed: it's nowhere, the others have its
+    // room, and it has no check in the menu.
+    let stitch = in_head(&harness, "Stitch", "Panel options").rect();
+    choose(&mut harness, "Sequence");
+    assert!(!app(&mut harness).panel_shown(Panel::Sequence));
+    assert!(app(&mut harness).settings.is_closed("sequence"));
+    assert!(harness.query_by_label("Sequence").is_none());
+    assert!(in_head(&harness, "Stitch", "Panel options").rect().top() < stitch.top());
+    harness.get_by_label("View").click();
+    harness.run_steps(2);
+    assert!(!ringed(&in_menu(&harness, "Sequence")) && ringed(&in_menu(&harness, "Layers")));
+    keep(&mut harness, "view-menu-panel-closed");
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(2);
+
+    // All of them closed, the cloth has the side to itself, and there
+    // are none for the bar's button to put away.
+    let window = harness.ctx.content_rect();
+    choose(&mut harness, "Layers");
+    choose(&mut harness, "Stitch");
+    assert_eq!(app(&mut harness).panels_shown(), [false; 3]);
+    assert!(!can(&harness, "Hide panel"));
+    let right = app(&mut harness).on_screen(pt(0.0, 0.0)).x;
+    assert!(right > window.center().x - 20.0, "{right}");
+    keep(&mut harness, "view-menu-panels-closed");
+
+    // Chosen again, a panel is back where and as it was.
+    choose(&mut harness, "Sequence");
+    assert!(app(&mut harness).panel_shown(Panel::Sequence));
+    let head = in_head(&harness, "Sequence", "Panel options").rect();
+    assert!(head.right() > window.right() - 16.0, "{head:?}");
+    assert!(can(&harness, "Hide panel"));
+
+    // One that's put away with the docked ones, shown, is there to see;
+    // and so is one shown from a clean view.
+    choose(&mut harness, "Layers");
+    harness.get_by_label("Hide panel").click();
+    harness.run_steps(2);
+    choose(&mut harness, "Layers");
+    choose(&mut harness, "Layers");
+    assert!(!app(&mut harness).settings.panels_hidden);
+    in_head(&harness, "Layers", "Panel options");
+    harness.get_by_label("Clean view").click();
+    harness.run_steps(2);
+    assert!(app(&mut harness).clean);
+    choose(&mut harness, "Stitch");
+    assert!(!app(&mut harness).clean);
+    assert_eq!(app(&mut harness).panels_shown(), [true; 3]);
+    in_head(&harness, "Stitch", "Panel options");
+}
+
+#[test]
+fn the_systems_view_menu_does_the_same_by_its_commands() {
+    let mut harness = harness(egui::Theme::Light, MenuBar::Systems);
+    harness.run_steps(3);
+    // (No View in the window: it's along the top of the screen.)
+    assert!(harness.query_by_label("View").is_none());
+    let ctx = harness.ctx.clone();
+    let fitted = app(&mut harness).zoom_percent();
+    app(&mut harness).run(Command::ActualSize, &ctx);
+    harness.run_steps(2);
+    assert_eq!(app(&mut harness).zoom_percent(), 100);
+    app(&mut harness).run(Command::ZoomIn, &ctx);
+    harness.run_steps(2);
+    assert!(app(&mut harness).zoom_percent() > 100);
+    app(&mut harness).run(Command::ZoomOut, &ctx);
+    app(&mut harness).run(Command::ZoomOut, &ctx);
+    harness.run_steps(2);
+    assert!(app(&mut harness).zoom_percent() < 100);
+    app(&mut harness).run(Command::ZoomToFit, &ctx);
+    harness.run_steps(2);
+    assert_eq!(app(&mut harness).zoom_percent(), fitted);
+
+    app(&mut harness).run(Command::Panel(Panel::Layers), &ctx);
+    harness.run_steps(2);
+    assert_eq!(app(&mut harness).panels_shown(), [false, true, true]);
+    assert!(harness.query_by_label("Layers").is_none());
+    app(&mut harness).run(Command::Panel(Panel::Layers), &ctx);
+    harness.run_steps(2);
+    assert_eq!(app(&mut harness).panels_shown(), [true; 3]);
+    harness.get_by_label("Layers");
+    // An issue's layer, chosen in the list, shows the layers again
+    // where they were closed: see the list's own test for the rest.
+    // And what's closed is remembered.
+    app(&mut harness).run(Command::Panel(Panel::Stitch), &ctx);
+    let settings = app(&mut harness).settings.clone();
+    assert!(settings.closed.contains("stitch") && settings.closed.len() == 1);
+    // (The zoom's commands are the cloth's: the gallery has none.)
+    app(&mut harness).run(Command::Gallery, &ctx);
+    harness.run_steps(2);
+    app(&mut harness).run(Command::ActualSize, &ctx);
+    app(&mut harness).run(Command::Gallery, &ctx);
+    harness.run_steps(2);
+    assert_eq!(app(&mut harness).zoom_percent(), fitted);
+}

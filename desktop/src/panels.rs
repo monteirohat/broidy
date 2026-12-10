@@ -22,6 +22,10 @@
 //!   icon there brings its panel out beside it, over the work area,
 //!   and puts it back. One is out at a time.
 //!
+//! - **Closed**, in the View menu, which lists them all with a check
+//!   at those that are shown: it's nowhere, until it's chosen there
+//!   again, and then it's where and as it was.
+//!
 //! The clean view has none of them, wherever they are.
 
 use crate::document::Document;
@@ -165,9 +169,10 @@ pub struct Panels {
     pub out: Option<Panel>,
     /// Where it's to be drawn, once those that float are.
     flyout: Option<Flyout>,
-    /// Where each was as this drawing began: one moved in the middle
-    /// of it is shown where it's moved to from the next.
-    at: [Dock; 3],
+    /// Where each was as this drawing began, those that are shown at
+    /// all: one moved in the middle of it is shown where it's moved to
+    /// from the next.
+    at: [Option<Dock>; Panel::ALL.len()],
 }
 
 impl Panels {
@@ -177,6 +182,7 @@ impl Panels {
     pub fn reveal(&mut self, id: ObjectId, settings: &mut Settings) {
         let name = Panel::Layers.name();
         self.layers.reveal(id);
+        settings.closes_panel(name, false);
         settings.collapses(name, false);
         if settings.panels_hidden && settings.at(name) != Dock::Float {
             self.out = Some(Panel::Layers);
@@ -188,22 +194,27 @@ impl Panels {
     /// icons. None in a clean view.
     pub fn docked(&mut self, ui: &mut Ui, document: &mut Document, settings: &mut Settings, clean: bool) {
         self.pictures.refresh(document);
-        self.at = Panel::ALL.map(|panel| settings.at(panel.name()));
+        self.at = Panel::ALL.map(|panel| {
+            let name = panel.name();
+            (!settings.is_closed(name)).then(|| settings.at(name))
+        });
         self.flyout = None;
+        // (What the layers were in the middle of is put by with them.)
+        if self.at[Panel::Layers as usize].is_none() {
+            self.layers.put_by(document);
+        }
         if clean {
             return;
         }
         let hidden = settings.panels_hidden;
         // (A panel is out beside its icon only while it's put away.)
-        if self
-            .out
-            .is_some_and(|out| !hidden || self.at[out as usize] == Dock::Float)
-        {
+        let docked = |at: Option<Dock>| matches!(at, Some(Dock::Left | Dock::Right));
+        if self.out.is_some_and(|out| !hidden || !docked(self.at[out as usize])) {
             self.out = None;
         }
         for (side, left) in [(Dock::Left, true), (Dock::Right, false)] {
             let here: Vec<Panel> = (Panel::ALL.into_iter())
-                .filter(|panel| self.at[*panel as usize] == side)
+                .filter(|panel| self.at[*panel as usize] == Some(side))
                 .collect();
             if here.is_empty() {
                 continue;
@@ -333,7 +344,7 @@ impl Panels {
         let ctx = ui.ctx().clone();
         let within = ui.available_rect_before_wrap();
         let floats: Vec<Panel> = (Panel::ALL.into_iter())
-            .filter(|panel| self.at[*panel as usize] == Dock::Float)
+            .filter(|panel| self.at[*panel as usize] == Some(Dock::Float))
             .collect();
         // They're over the bars under the cloth, wherever they are, and
         // the one that's pressed is over the others from then on.

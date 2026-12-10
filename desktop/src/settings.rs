@@ -74,6 +74,10 @@ pub struct Settings {
     /// The panels folded to their heads alone, by name.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub collapsed: BTreeSet<String>,
+    /// The panels that aren't shown at all, by name: closed in the
+    /// View menu, which shows them again.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub closed: BTreeSet<String>,
     /// The file these are kept in. None: they're kept nowhere.
     #[serde(skip)]
     kept_in: Option<PathBuf>,
@@ -290,6 +294,29 @@ impl Settings {
             }
             self.save();
         }
+    }
+
+    /// Whether a panel isn't shown at all: closed in the View menu.
+    pub fn is_closed(&self, panel: &str) -> bool {
+        self.closed.contains(panel)
+    }
+
+    /// A panel is closed, or shown again, from now on. Shown again
+    /// where it's docked, it's there to see: the docked panels aren't
+    /// put away any more.
+    pub fn closes_panel(&mut self, panel: &str, closed: bool) {
+        if self.is_closed(panel) == closed {
+            return;
+        }
+        if closed {
+            self.closed.insert(panel.to_owned());
+        } else {
+            self.closed.remove(panel);
+            if self.at(panel) != Dock::Float {
+                self.panels_hidden = false;
+            }
+        }
+        self.save();
     }
 
     /// Writes down what was changed and isn't written down yet.

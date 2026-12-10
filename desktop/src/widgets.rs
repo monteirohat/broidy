@@ -151,6 +151,36 @@ fn icon_button_drawn(
     response.on_hover_text(name)
 }
 
+/// A row of a menu: what it does, by name; at its right end, the keys
+/// that do it too; and before its name, in a menu where some rows are
+/// on or off, a check while this one is on (`on`: none where it's
+/// neither, in a menu that has such rows).
+pub fn menu_row(ui: &mut Ui, name: &str, keys: Option<&str>, on: Option<bool>) -> Response {
+    let colors = theme::palette(ui.ctx());
+    let font = theme::regular(13.0);
+    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 26.0), Sense::click());
+    match on {
+        Some(on) => response.widget_info(|| WidgetInfo::selected(Role::Button, true, on, name)),
+        None => named(&response, true, name),
+    }
+    if ui.is_rect_visible(rect) {
+        let corners = CornerRadius::same(5);
+        ui.painter().rect_filled(rect, corners, ground(ui, &response, false));
+        focus_ring(ui, &response, rect, corners);
+        if on == Some(true) {
+            let check = Rect::from_center_size(pos2(rect.left() + 14.0, rect.center().y), Vec2::splat(13.0));
+            icons::paint(ui.painter(), Icon::Check, check, colors.text);
+        }
+        let at = rect.left_center() + vec2(28.0, 0.0);
+        words_at(ui, at, Align2::LEFT_CENTER, name, font.clone(), colors.text);
+        if let Some(keys) = keys {
+            let at = rect.right_center() - vec2(10.0, 0.0);
+            words_at(ui, at, Align2::RIGHT_CENTER, keys, font, colors.text_secondary);
+        }
+    }
+    response
+}
+
 /// A capsule with an icon and a name, for something to show or not:
 /// solid accent while it's `on`, quiet grey while it's off.
 pub fn show_capsule(ui: &mut Ui, icon: Icon, name: &str, on: bool) -> Response {

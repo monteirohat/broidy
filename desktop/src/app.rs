@@ -9,7 +9,7 @@ use crate::icons::{self, Icon};
 use crate::issues::{self, Listed};
 use crate::layers::Addition;
 use crate::look::{self, LookMenu};
-use crate::panels::{Panel, Panels};
+use crate::panels::{self, Panel, Panels};
 use crate::player::{self, Player, Shows};
 use crate::references;
 use crate::selection_bar::SelectionBar;
@@ -29,7 +29,7 @@ use broidy_engine::shapes;
 use eframe::egui::{self, Align, Key, KeyboardShortcut, Layout, Modifiers, Rect, Stroke, Ui, Vec2, vec2};
 use std::path::{Path, PathBuf};
 
-/// Something the File menu does.
+/// Something the menus do: the File menu, and the View menu.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Command {
     /// A new design in the work area.
@@ -48,6 +48,16 @@ pub enum Command {
     Undo,
     /// Makes the change last gone back over again.
     Redo,
+    /// The cloth of the design that's showing a stop nearer, or a stop
+    /// further off.
+    ZoomIn,
+    ZoomOut,
+    /// Its hoop whole in the view.
+    ZoomToFit,
+    /// The cloth at the size it is: 100%.
+    ActualSize,
+    /// Shows a panel, or closes it.
+    Panel(Panel),
 }
 
 const NEW: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::N);
@@ -73,8 +83,13 @@ struct ZoomTyped {
 /// engine reads as pictures.
 const REFERENCE_EXTENSIONS: [&str; 5] = ["png", "jpg", "jpeg", "bmp", "gif"];
 
-/// Fits the hoop in the view, from the list of sizes.
+/// Fits the hoop in the view, from the list of sizes and from the
+/// View menu; and what else the View menu does to the zoom. (The keys
+/// are the cloth's own to hear: see [`Canvas::show`].)
 const FIT: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::Num0);
+const ZOOM_IN: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::Plus);
+const ZOOM_OUT: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::Minus);
+const ACTUAL_SIZE: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::Num1);
 
 /// The zoom, to read and to type: a field with the percentage in it and,
 /// joined to its right, an arrow that opens the sizes to choose from.
@@ -277,6 +292,9 @@ pub struct App {
     made: usize,
     /// The tab that's showing is to be scrolled into view among the rest.
     reveal_tab: bool,
+    /// The tab that's held, to be dragged to another place among the
+    /// rest: where it is now.
+    tab_held: Option<usize>,
     /// The gallery, while it's showing in place of the work area.
     gallery: Option<Gallery>,
     pub settings: Settings,
@@ -344,6 +362,7 @@ impl App {
             current: 0,
             made: 0,
             reveal_tab: false,
+            tab_held: None,
             gallery: None,
             settings,
             notice: None,
@@ -452,6 +471,37 @@ impl App {
             self.current = tab;
             self.reveal_tab = true;
         }
+    }
+
+    /// Puts a tab at another place among the rest, counted from 0 as
+    /// they'll stand: the one showing stays showing.
+    pub fn move_tab(&mut self, from: usize, to: usize) {
+        if from == to || from.max(to) >= self.tabs.len() {
+            return;
+        }
+        let tab = self.tabs.remove(from);
+        self.tabs.insert(to, tab);
+        // (Where each of the rest is, once it's gone from one place to
+        // the other.)
+        let moved = |at: usize| match at {
+            at if at == from => to,
+            at if from < at && at <= to => at - 1,
+            at if to <= at && at < from => at + 1,
+            at => at,
+        };
+        (self.current, self.leaving) = (moved(self.current), self.leaving.map(moved));
+        self.reveal_tab = true;
+    }
+
+    /// Whether a panel is shown: not closed in the View menu. (Where
+    /// it's docked, floating or put away is another matter.)
+    pub fn panel_shown(&self, panel: Panel) -> bool {
+        !self.settings.is_closed(panel.name())
+    }
+
+    /// Which of the panels are shown, in their order.
+    pub fn panels_shown(&self) -> [bool; Panel::ALL.len()] {
+        Panel::ALL.map(|panel| self.panel_shown(panel))
     }
 
     /// A new design in a tab of its own: "Untitled", and from the second
@@ -568,6 +618,28 @@ impl App {
                 tab.canvas.redo(&mut tab.document);
             }
             Command::Undo | Command::Redo => {}
+            // (Of the cloth that's showing: the gallery has none.)
+            Command::ZoomIn | Command::ZoomOut | Command::ZoomToFit | Command::ActualSize if self.gallery.is_none() => {
+                let canvas = &mut self.tabs[self.current].canvas;
+                match command {
+                    Command::ZoomIn => canvas.zoom_in(),
+                    Command::ZoomOut => canvas.zoom_out(),
+                    Command::ZoomToFit => canvas.fit_hoop(),
+                    _ => canvas.zoom_to(100.0),
+                }
+                ctx.request_repaint();
+            }
+            Command::ZoomIn | Command::ZoomOut | Command::ZoomToFit | Command::ActualSize => {}
+            // A panel that's shown is closed; one that's closed is
+            // shown where and as it was, and to be seen: out of the
+            // clean view, if that was on.
+            Command::Panel(panel) => {
+                let shown = self.panel_shown(panel);
+                self.settings.closes_panel(panel.name(), shown);
+                if !shown {
+                    (self.clean, self.clean_for_player) = (false, false);
+                }
+            }
         }
     }
 
@@ -768,7 +840,7 @@ impl App {
             if self.panels.stitch.takes_arrow() {
                 self.tools.take(Tool::Select);
             }
-            if self.tools.in_hand() != Tool::Select || self.clean {
+            if self.tools.in_hand() != Tool::Select || self.clean || !self.panel_shown(Panel::Stitch) {
                 self.panels.stitch.aiming = false;
             }
             // (After the foot, where the unit is chosen.)
@@ -781,6 +853,11 @@ impl App {
             let shows = self.player_shows;
             let played = tab.player.as_mut().map(|player| {
                 player.keep_within(total);
+                // (Its keys, while they're the cloth's: not a field's,
+                // nor a button's the keys are on, nor an answer's.)
+                if !elsewhere {
+                    player.hear(&ctx, total);
+                }
                 if player.on {
                     player.advance(f64::from(ctx.input(|input| input.stable_dt)), total);
                     ctx.request_repaint();
@@ -953,6 +1030,33 @@ impl App {
                             commands.push(Command::SaveAs);
                         }
                     });
+                    // What the cloth is seen at, and which of the
+                    // panels are shown: each with a check while it is.
+                    ui.menu_button(words().view, |ui| {
+                        let said = words();
+                        ui.set_width(230.0);
+                        ui.spacing_mut().item_spacing.y = 0.0;
+                        for (name, keys, command) in [
+                            (said.view_zoom_in, &ZOOM_IN, Command::ZoomIn),
+                            (said.view_zoom_out, &ZOOM_OUT, Command::ZoomOut),
+                            (said.zoom_to_fit, &FIT, Command::ZoomToFit),
+                            (said.actual_size, &ACTUAL_SIZE, Command::ActualSize),
+                        ] {
+                            let keys = ui.ctx().format_shortcut(keys);
+                            if widgets::menu_row(ui, name, Some(&keys), None).clicked() {
+                                commands.push(command);
+                            }
+                        }
+                        ui.add_space(3.0);
+                        ui.separator();
+                        ui.add_space(3.0);
+                        for panel in Panel::ALL {
+                            let shown = self.panel_shown(panel);
+                            if widgets::menu_row(ui, panel.title(), None, Some(shown)).clicked() {
+                                commands.push(Command::Panel(panel));
+                            }
+                        }
+                    });
                 });
             });
     }
@@ -1041,7 +1145,11 @@ impl App {
                     // (Not those that float: there's nothing for it to
                     // do while they do, nor while the view is clean.)
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        let at = Panel::ALL.map(|panel| self.settings.at(panel.name()));
+                        // (Of the panels that are shown at all.)
+                        let at: Vec<Dock> = (Panel::ALL.into_iter())
+                            .filter(|panel| self.panel_shown(*panel))
+                            .map(|panel| self.settings.at(panel.name()))
+                            .collect();
                         let docked = at.iter().any(|at| *at != Dock::Float);
                         let hidden = self.settings.panels_hidden && docked;
                         // (Its picture is of the side they're at: the
@@ -1082,10 +1190,14 @@ impl App {
 
     /// The designs that are open, as tabs along the top of the work
     /// area: each with its name and, on the one showing or pointed at, a
-    /// cross to close it.
+    /// cross to close it. One pressed and dragged along is put where
+    /// it's dragged to among the rest, as it goes. After the last, a
+    /// plus: a new design, in a tab of its own.
     fn tab_strip(&mut self, ui: &mut Ui) {
         let colors = theme::palette(ui.ctx());
-        let (mut show, mut close) = (None, None);
+        let (mut show, mut close, mut new) = (None, None, false);
+        let mut held = self.tab_held.filter(|held| *held < self.tabs.len());
+        let mut places = Vec::with_capacity(self.tabs.len());
         let reveal = std::mem::take(&mut self.reveal_tab);
         egui::Panel::top("tabs")
             .exact_size(TAB_TALL)
@@ -1113,7 +1225,14 @@ impl App {
                                 // Its name, with room either side and for the cross.
                                 let wide = (dot + name.size().x + 12.0 + 30.0).max(110.0);
                                 let (rect, response) =
-                                    ui.allocate_exact_size(vec2(wide, TAB_TALL), egui::Sense::click());
+                                    ui.allocate_exact_size(vec2(wide, TAB_TALL), egui::Sense::click_and_drag());
+                                places.push(rect);
+                                // Pulled from where it was pressed, it's
+                                // held, and showing.
+                                if held.is_none() && panels::pulled(ui, &response) {
+                                    held = Some(i);
+                                    show = Some(i);
+                                }
                                 let cross = Rect::from_center_size(
                                     egui::pos2(rect.right() - 16.0, rect.center().y),
                                     Vec2::splat(18.0),
@@ -1132,7 +1251,7 @@ impl App {
                                     let closes = closes.clone();
                                     move || egui::WidgetInfo::labeled(egui::Role::Button, true, &closes)
                                 });
-                                let pointed_at = response.hovered() || cross_response.hovered();
+                                let pointed_at = held == Some(i) || response.hovered() || cross_response.hovered();
                                 if ui.is_rect_visible(rect) {
                                     if is_showing {
                                         // The one showing is of a piece with the rulers under it,
@@ -1173,6 +1292,11 @@ impl App {
                                     response.on_hover_text(file.to_string_lossy());
                                 }
                             }
+                            ui.add_space(4.0);
+                            let hint = format!("{} ({})", words().new_design, ui.ctx().format_shortcut(&NEW));
+                            let plus = widgets::icon_button(ui, Icon::Add, words().new_design, 24.0);
+                            new = plus.on_hover_text(hint).clicked();
+                            ui.add_space(4.0);
                         });
                     });
             });
@@ -1180,6 +1304,28 @@ impl App {
             self.close_tab(tab);
         } else if let Some(tab) = show {
             self.show_tab(tab);
+        }
+        // The tab that's held goes where the pointer takes it: past
+        // the middle of the one beside it, it's at that one's place.
+        let (pointer, down) = ui.input(|input| (input.pointer.latest_pos(), input.pointer.primary_down()));
+        self.tab_held = held
+            .zip(pointer)
+            .filter(|_| down && close.is_none())
+            .map(|(held, pointer)| {
+                ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+                ui.ctx().request_repaint();
+                let to = if held > 0 && pointer.x < places[held - 1].center().x {
+                    held - 1
+                } else if held + 1 < places.len() && pointer.x > places[held + 1].center().x {
+                    held + 1
+                } else {
+                    held
+                };
+                self.move_tab(held, to);
+                to
+            });
+        if new {
+            self.new_design();
         }
     }
 

@@ -1,10 +1,11 @@
 //! The Mac's own menu bar, along the top of the screen.
 
 use crate::app::Command;
+use crate::panels::Panel;
 use crate::words::words;
 use eframe::egui;
 use muda::accelerator::{Accelerator, CMD_OR_CTRL, Code, Modifiers};
-use muda::{Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu};
+use muda::{CheckMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu};
 use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, channel};
 
@@ -15,6 +16,8 @@ pub struct SystemMenu {
     recent: Submenu,
     /// The files Open Recent lists now.
     listed: Vec<PathBuf>,
+    /// The panels in the View menu, each with a check while it's shown.
+    panels: Vec<(Panel, CheckMenuItem)>,
     chosen: Receiver<String>,
 }
 
@@ -59,7 +62,27 @@ impl SystemMenu {
             ],
         )
         .ok()?;
-        let menu = Menu::with_items(&[&own, &file]).ok()?;
+        // What the cloth is seen at; and, under a line, the panels,
+        // each with a check while it's shown.
+        let view = Submenu::with_items(
+            said.view,
+            true,
+            &[
+                &item("zoom-in", said.view_zoom_in, key(CMD_OR_CTRL, Code::Equal)),
+                &item("zoom-out", said.view_zoom_out, key(CMD_OR_CTRL, Code::Minus)),
+                &item("zoom-to-fit", said.zoom_to_fit, key(CMD_OR_CTRL, Code::Digit0)),
+                &item("actual-size", said.actual_size, key(CMD_OR_CTRL, Code::Digit1)),
+                &line(),
+            ],
+        )
+        .ok()?;
+        let mut panels = Vec::new();
+        for panel in Panel::ALL {
+            let shown = CheckMenuItem::with_id(format!("panel-{}", panel.name()), panel.title(), true, true, None);
+            view.append(&shown).ok()?;
+            panels.push((panel, shown));
+        }
+        let menu = Menu::with_items(&[&own, &file, &view]).ok()?;
         menu.init_for_nsapp();
 
         // What's chosen wakes the window, which then asks what it was.
@@ -73,6 +96,7 @@ impl SystemMenu {
             _menu: menu,
             recent,
             listed: Vec::new(),
+            panels,
             chosen,
         };
         menu.list(&[]);
@@ -110,6 +134,13 @@ impl SystemMenu {
                 "gallery" => Some(Command::Gallery),
                 "save" => Some(Command::Save),
                 "save-as" => Some(Command::SaveAs),
+                "zoom-in" => Some(Command::ZoomIn),
+                "zoom-out" => Some(Command::ZoomOut),
+                "zoom-to-fit" => Some(Command::ZoomToFit),
+                "actual-size" => Some(Command::ActualSize),
+                panel if panel.starts_with("panel-") => (self.panels.iter())
+                    .find(|(_, shown)| shown.id().0 == panel)
+                    .map(|(panel, _)| Command::Panel(*panel)),
                 other => (other.strip_prefix("recent-"))
                     .and_then(|i| self.listed.get(i.parse::<usize>().ok()?))
                     .map(|file| Command::OpenFile(file.clone())),
@@ -119,5 +150,15 @@ impl SystemMenu {
             self.list(recent);
         }
         commands
+    }
+
+    /// Has the View menu check the panels that are shown, in their
+    /// order, and no others.
+    pub fn shows(&self, shown: &[bool]) {
+        for ((_, item), shown) in self.panels.iter().zip(shown) {
+            if item.is_checked() != *shown {
+                item.set_checked(*shown);
+            }
+        }
     }
 }

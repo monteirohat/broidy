@@ -65,6 +65,7 @@ impl eframe::App for Window {
             for command in menu.commands(&self.app.settings.recent) {
                 self.app.run(command, ui.ctx());
             }
+            menu.shows(&self.app.panels_shown());
         }
         // (As the app is shown wherever it is: it's told what draws the
         // window, to draw thread as yarn with it.)
