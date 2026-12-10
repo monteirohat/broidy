@@ -13,7 +13,8 @@ use broidy_desktop::unit::Unit;
 use broidy_engine::formats::{self, Format};
 use broidy_engine::geom::{Path as Outline, Rect, Segment, pt};
 use broidy_engine::model::{
-    Carry, Color, Design, FillStitch, Object, ObjectId, RunStitch, SatinColumn, SatinStitch, SatinStyle, Stitch,
+    Carry, Color, Design, FillStitch, Object, ObjectId, Reference, ReferenceId, RunStitch, SatinColumn, SatinStitch,
+    SatinStyle, Stitch,
 };
 use broidy_engine::weave::Weave;
 use broidy_engine::{io, plan};
@@ -1637,8 +1638,10 @@ fn words_are_typed_onto_the_cloth_where_its_clicked() {
     assert!(objects(&mut harness).is_empty());
     keep(&mut harness, "type");
     // A click among them puts the caret there, and they go on being
-    // typed: here before the first, then past the one after.
-    click_at(&mut harness, 5.3, -10.0);
+    // typed: here before the first (they're centred on where it was
+    // clicked, as the next words are set to be in the Lettering panel),
+    // then past the one after.
+    click_at(&mut harness, 0.0, -10.0);
     harness.run_steps(2);
     assert!(objects(&mut harness).is_empty());
     harness.event(egui::Event::Text("A".into()));
@@ -1653,10 +1656,11 @@ fn words_are_typed_onto_the_cloth_where_its_clicked() {
     let typed = objects(&mut harness);
     assert_eq!(typed.len(), 1);
     assert_eq!(typed[0].lettering.as_ref().unwrap().text, "AObi");
-    // They start where it was clicked, as far above it as below.
+    // They're centred on where it was clicked, as far above it as
+    // below.
     let round = typed[0].path.tight_bounds();
     assert!(
-        (round.min.x - 5.0).abs() < 1.0 && (round.center().y + 10.0).abs() < 1.0,
+        (round.center().x - 5.0).abs() < 1.0 && (round.center().y + 10.0).abs() < 1.0,
         "{round:?}"
     );
     assert_eq!(picked(&mut harness), [typed[0].id]);
@@ -3751,22 +3755,28 @@ fn the_layers_panel_has_its_order_its_menu_and_its_foot() {
         "{listed:?}"
     );
 
-    // In its head, at the right: the pin, the order, and its menu
-    // after them.
-    let (order, menu) = (
+    // In its head, at the right, side by side: Add first, then the
+    // order, its menu, and last of all the pin.
+    let (add, order, menu) = (
+        in_head(&harness, "Layers", "Add").rect(),
         harness.get_by_label("List in Sewing Order").rect(),
         in_head(&harness, "Layers", "Panel options").rect(),
     );
     let pin = in_head(&harness, "Layers", "Pin").rect();
     assert!(
-        pin.left() > title.right() && pin.right() <= order.left() && pin.right() > order.left() - 4.0,
-        "{pin:?} {order:?}"
+        add.left() > title.right() && add.right() <= order.left() && add.right() > order.left() - 4.0,
+        "{add:?} {order:?}"
     );
-    assert!((pin.center().y - order.center().y).abs() < 0.5 && pin.size() == order.size());
     assert!(
-        order.left() > title.right() && order.right() <= menu.left() && menu.right() > window.right() - 12.0,
+        order.right() <= menu.left() && order.right() > menu.left() - 4.0,
         "{order:?} {menu:?}"
     );
+    assert!(
+        menu.right() <= pin.left() && menu.right() > pin.left() - 4.0 && pin.right() > window.right() - 12.0,
+        "{menu:?} {pin:?}"
+    );
+    assert!((pin.center().y - order.center().y).abs() < 0.5 && pin.size() == order.size());
+    assert!(add.size() == order.size() && (add.center().y - order.center().y).abs() < 0.5);
     assert!((order.center().y - title.center().y).abs() < 2.0 && (menu.center().y - title.center().y).abs() < 2.0);
     // The button's off at first: the last sewn is at the top. On,
     // they're listed in the order they're sewn, the first at the top.
@@ -4337,6 +4347,35 @@ fn the_docked_panels_head_dragged_lets_it_float_and_follow_the_pointer() {
     );
 }
 
+/// Whether the pin in a panel's head is on: the panel docked.
+fn pinned(harness: &Harness<'_, App>, panel: &str) -> bool {
+    in_head(harness, panel, "Pin").accesskit_node().toggled() == Some(egui::accesskit::Toggled::True)
+}
+
+/// How much of the pin in a panel's head is inked, and whether any of
+/// it is in the accent's blue: the picture's pixels in the middle of
+/// its button that aren't the bar's own color, counted.
+fn pin_ink(harness: &mut Harness<'_, App>, panel: &str) -> (usize, bool) {
+    let button = in_head(harness, panel, "Pin").rect();
+    let picture = harness.render().expect("the screen is drawn");
+    // (The bar's color: the button's corner, which nothing's drawn on.)
+    let ground = picture
+        .get_pixel((button.left() * 2.0) as u32, (button.top() * 2.0) as u32)
+        .0;
+    let (mut inked, mut blue) = (0, false);
+    for y in (button.top() * 2.0) as u32..(button.bottom() * 2.0) as u32 {
+        for x in (button.left() * 2.0) as u32..(button.right() * 2.0) as u32 {
+            let [r, g, b, _] = picture.get_pixel(x, y).0;
+            let far = |a: u8, b: u8| i32::from(a).abs_diff(i32::from(b));
+            if far(r, ground[0]) + far(g, ground[1]) + far(b, ground[2]) > 150 {
+                inked += 1;
+                blue |= i32::from(b) > i32::from(r) + 60;
+            }
+        }
+    }
+    (inked, blue)
+}
+
 #[test]
 fn the_pin_in_the_panels_head_lets_it_float_and_docks_it_where_it_last_was() {
     let mut harness = at_work(Tool::Line);
@@ -4344,21 +4383,44 @@ fn the_pin_in_the_panels_head_lets_it_float_and_docks_it_where_it_last_was() {
     stroke(&mut harness, &[(-30.0, -10.0), (30.0, -10.0)]);
     harness.run_steps(2);
     let docked = harness.get_by_label("Layers").rect();
-    // Docked, the pin is on: pressed, it lets the panel float, with
-    // the pin in its head still.
+    // Docked, the pin is on, and filled: in the color the other icons
+    // of the head are in, on no ground of its own. It's the last of the
+    // head's buttons, at the panel's right.
+    assert!(pinned(&harness, "Layers"));
+    let at = in_head(&harness, "Layers", "Pin").rect();
+    assert!(
+        at.right() > window.right() - 12.0 && at.left() >= in_head(&harness, "Layers", "Panel options").rect().right()
+    );
+    // (The pointer away from it: hovered, it has the quiet ground.)
+    let away = app(&mut harness).on_screen(pt(0.0, 30.0));
+    harness.hover_at(away);
+    harness.run_steps(2);
+    let (filled, blue) = pin_ink(&mut harness, "Layers");
+    assert!(!blue, "the pin is in the accent");
+    keep(&mut harness, "panel-head-pin");
+    // Pressed, it lets the panel float, with the pin in its head
+    // still: only its outline now.
     in_head(&harness, "Layers", "Pin").click();
     harness.run_steps(3);
     assert_eq!(app(&mut harness).settings.at("layers"), Dock::Float);
+    assert!(!pinned(&harness, "Layers"));
     let floating = harness.get_by_label("Layers").rect();
     assert!(
         floating.left() < docked.left() && floating.top() > docked.top(),
         "{floating:?}"
     );
+    harness.hover_at(away);
+    harness.run_steps(2);
+    let (outline, blue) = pin_ink(&mut harness, "Layers");
+    assert!(!blue && outline > 20 && filled > outline * 3 / 2, "{filled} {outline}");
+    // (The others, docked still, have theirs filled.)
+    assert!(pinned(&harness, "Sequence") && pinned(&harness, "Stitch"));
     keep(&mut harness, "layers-pin-off");
     // Pressed again, the panel is docked where it was: at the right.
     in_head(&harness, "Layers", "Pin").click();
     harness.run_steps(3);
     assert_eq!(app(&mut harness).settings.at("layers"), Dock::Right);
+    assert!(pinned(&harness, "Layers"));
     assert_eq!(harness.get_by_label("Layers").rect(), docked);
     keep(&mut harness, "layers-pin-on");
 
@@ -4685,8 +4747,9 @@ fn the_sequence_lists_the_sewing_a_color_block_at_a_time_and_whats_done_after_ea
         in_head(&harness, "Sequence", "Pin").rect(),
         in_head(&harness, "Sequence", "Panel options").rect(),
     );
+    // (The pin is the last of its head's buttons, after its menu.)
     assert!(
-        pin.right() <= menu.left() && menu.left() - pin.right() < 4.0,
+        menu.right() <= pin.left() && pin.left() - menu.right() < 4.0,
         "{pin:?} {menu:?}"
     );
     harness.get_by_label("0 colors · 0 stitches");
@@ -5112,7 +5175,7 @@ fn the_stitch_panel_sews_whats_picked_as_the_kind_pressed() {
         in_head(&harness, "Stitch", "Pin").rect(),
         in_head(&harness, "Stitch", "Panel options").rect(),
     );
-    assert!(pin.right() <= menu.left() && menu.right() > window.right() - 12.0);
+    assert!(menu.right() <= pin.left() && pin.right() > window.right() - 12.0);
     let names = [
         "Fill",
         "Satin",
@@ -5830,15 +5893,15 @@ fn a_reference_image_is_added_from_the_layers_and_lies_under_whats_sewn() {
     let name = objects(&mut harness)[0].name.clone();
     let ctx = harness.ctx.clone();
 
-    // In the head of the layers, between their order and the menu:
-    // Add, as wide and as tall as they are.
+    // In the head of the layers, the first of its buttons, before
+    // their order and the menu: Add, as wide and as tall as they are.
     let (listed, add, menu) = (
         harness.get_by_label("List in Sewing Order").rect(),
         in_head(&harness, "Layers", "Add").rect(),
         in_head(&harness, "Layers", "Panel options").rect(),
     );
     assert!(
-        listed.right() <= add.left() && add.left() - listed.right() < 4.0 && add.right() <= menu.left(),
+        add.right() <= listed.left() && listed.left() - add.right() < 4.0 && listed.right() <= menu.left(),
         "{listed:?} {add:?} {menu:?}"
     );
     assert!(add.size() == menu.size() && (add.center().y - menu.center().y).abs() < 0.5);
@@ -5885,8 +5948,9 @@ fn a_reference_image_is_added_from_the_layers_and_lies_under_whats_sewn() {
     harness.get_by_label("1 layer");
     assert!(harness.query_by_label("Move sketch").is_none());
     // It has a row of its own under the layers that are sewn, called
-    // by its file's name, with its eye under theirs and, after it, the
-    // button of how strongly it shows.
+    // by its file's name, with its eye under theirs; and, at the row's
+    // left, where theirs have their thread, the button of how strongly
+    // it shows.
     let (layer, row) = (
         harness.get_by_label(&name).rect(),
         harness.get_by_label("sketch").rect(),
@@ -5905,9 +5969,10 @@ fn a_reference_image_is_added_from_the_layers_and_lies_under_whats_sewn() {
         "{eye:?} {eyes:?}"
     );
     assert!(
-        eye.right() <= opacity.left() + 0.5 && (opacity.center().y - row.center().y).abs() < 0.5,
-        "{eye:?} {opacity:?}"
+        opacity.left() >= row.left() && opacity.right() < row.left() + 46.0,
+        "{row:?} {opacity:?}"
     );
+    assert!((opacity.center().y - row.center().y).abs() < 0.5);
     keep(&mut harness, "reference-image");
     // Listed in the order they're sewn, it's under them still.
     harness.get_by_label("List in Sewing Order").click();
@@ -5915,15 +5980,21 @@ fn a_reference_image_is_added_from_the_layers_and_lies_under_whats_sewn() {
     assert!(harness.get_by_label("sketch").rect().top() >= harness.get_by_label(&name).rect().bottom() - 0.5);
     harness.get_by_label("List in Sewing Order").click();
     harness.run_steps(3);
-    // A click on its row picks nothing, and a pull on it moves nothing.
+    // A click on its row picks it, and no object; a pull on it up
+    // among the layers that are sewn moves nothing: it lies under them.
     harness.get_by_label("sketch").click();
     harness.run_steps(2);
     assert!(picked(&mut harness).is_empty());
+    assert_eq!(app(&mut harness).document().picked_references(), [laid[0].id]);
     drag_to(&mut harness, row.center(), layer.center() - egui::vec2(0.0, 30.0));
     harness.drop_at(layer.center() - egui::vec2(0.0, 30.0));
     harness.run_steps(3);
     assert_eq!(app(&mut harness).document().design.references, laid);
     assert_eq!(order(&mut harness), [circle]);
+    // (Let go, for the cloth to show it without its frame.)
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(2);
+    assert!(!app(&mut harness).document().has_picked());
 
     // It shows under the design as shapes and as the lines of its
     // stitches too, and while the player sews it.
@@ -6063,8 +6134,8 @@ fn a_reference_image_is_added_from_the_layers_and_lies_under_whats_sewn() {
     // Its menu deletes it: one change, and it's back gone back over.
     harness.get_by_label("sketch").click_secondary();
     harness.run_steps(3);
-    // (Nothing else is in it: it isn't named anew.)
-    assert!(harness.query_by_label("Rename").is_none());
+    // (A layer's menu: it's named anew and copied there too.)
+    harness.get_by_label("Rename");
     // (Its menu's Delete: the one by the row, not the bar's under the
     // cloth.)
     let by = |harness: &Harness<'_, App>, row: egui::Rect| {
@@ -6074,7 +6145,7 @@ fn a_reference_image_is_added_from_the_layers_and_lies_under_whats_sewn() {
             .expect("Delete, in the menu")
     };
     let deletes = by(&harness, harness.get_by_label("sketch").rect());
-    assert!(deletes.distance(row.center()) < 80.0, "{deletes:?} {row:?}");
+    assert!(deletes.distance(row.center()) < 140.0, "{deletes:?} {row:?}");
     harness.hover_at(deletes);
     harness.run_steps(1);
     harness.drag_at(deletes);
@@ -6289,6 +6360,1032 @@ fn the_player_goes_back_to_its_first_stitch_and_hides_the_panels() {
     harness.get_by_label("Layers");
 }
 
+/// The pictures laid on the cloth to draw over, and those of them that
+/// are picked.
+fn laid(harness: &mut Harness<'_, App>) -> Vec<Reference> {
+    app(harness).document().design.references.clone()
+}
+
+fn pictures_picked(harness: &mut Harness<'_, App>) -> Vec<ReferenceId> {
+    app(harness).document().picked_references().to_vec()
+}
+
+#[test]
+fn a_reference_images_row_is_a_layers_row_with_how_strongly_it_shows_where_the_thread_is() {
+    let folder = std::env::temp_dir().join(format!("broidy-screens-reference-row-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&folder);
+    std::fs::create_dir_all(&folder).unwrap();
+    let sketch = folder.join("sketch.bmp");
+    std::fs::write(&sketch, bmp(60, 30, [220, 30, 30])).unwrap();
+
+    // (Two clicks four tenths of a second apart, for a row clicked
+    // twice: each step here is a tenth.)
+    let mut harness = harness_stepping(egui::Theme::Light, MenuBar::Systems, 0.1);
+    harness.run_steps(3);
+    app(&mut harness).tools.take(Tool::Select);
+    for under in [Panel::Sequence, Panel::Stitch] {
+        app(&mut harness).settings.collapses(under.name(), true);
+    }
+    harness.run_steps(1);
+    let circle = shape(&mut harness, "circle");
+    let name = objects(&mut harness)[0].name.clone();
+    app(&mut harness).add_reference_image(&sketch);
+    harness.run_steps(3);
+    let id = laid(&mut harness)[0].id;
+    let ctx = harness.ctx.clone();
+    let place = |harness: &Harness<'_, App>, of: &str| harness.get_by_label(of).rect();
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(2);
+    assert!(!app(&mut harness).document().has_picked());
+
+    // Its row is a layer's row: as tall and as wide, from the same
+    // left, with its check, its eye and its lock under theirs.
+    let (layer, row) = (place(&harness, &name), place(&harness, "sketch"));
+    assert!(
+        row.size() == layer.size() && row.left() == layer.left() && row.top() >= layer.bottom() - 0.5,
+        "{layer:?} {row:?}"
+    );
+    for does in ["Select", "Hide", "Lock"] {
+        let (theirs, its) = (
+            place(&harness, &format!("{does} {name}")),
+            place(&harness, &format!("{does} sketch")),
+        );
+        assert!(
+            (theirs.center().x - its.center().x).abs() < 0.5 && theirs.size() == its.size(),
+            "{does}: {theirs:?} {its:?}"
+        );
+        assert!((its.center().y - row.center().y).abs() < 0.5, "{does}");
+    }
+    // Where theirs begin with their thread, how strongly it shows.
+    let opacity = place(&harness, "Opacity sketch");
+    assert!(
+        opacity.left() >= row.left() && opacity.right() < row.left() + 46.0,
+        "{row:?} {opacity:?}"
+    );
+
+    // (Pressed with the pointer, that button is what's pressed, and
+    // not the row under it: its slider opens, and nothing's picked.)
+    harness.hover_at(opacity.center());
+    harness.run_steps(1);
+    harness.drag_at(opacity.center());
+    harness.drop_at(opacity.center());
+    harness.run_steps(4);
+    slider(&harness, "Opacity");
+    assert!(!app(&mut harness).document().has_picked());
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(3);
+    assert!(harness.query_all_by_role(egui::accesskit::Role::Slider).count() == 0);
+
+    // A click picks it, alone: on the cloth too, where the arrow's bar
+    // is under it.
+    harness.get_by_label(&name).click();
+    harness.run_steps(2);
+    assert_eq!(picked(&mut harness), [circle]);
+    harness.get_by_label("sketch").click();
+    harness.run_steps(2);
+    assert!(picked(&mut harness).is_empty());
+    assert_eq!(pictures_picked(&mut harness), [id]);
+    assert!(ringed(&harness.get_by_label("sketch")) && !ringed(&harness.get_by_label(&name)));
+    harness.get_by_label("Deselect sketch");
+    harness.get_by_label("Center in hoop");
+    // With Ctrl held, with the others picked; and let go again.
+    let (ctrl, shift) = (egui::Modifiers::COMMAND, egui::Modifiers::SHIFT);
+    harness.get_by_label(&name).click_modifiers(ctrl);
+    harness.run_steps(2);
+    assert_eq!(
+        (picked(&mut harness), pictures_picked(&mut harness)),
+        (vec![circle], vec![id])
+    );
+    keep(&mut harness, "reference-layer-picked-with");
+    harness.get_by_label("sketch").click_modifiers(ctrl);
+    harness.run_steps(2);
+    assert_eq!(
+        (picked(&mut harness), pictures_picked(&mut harness)),
+        (vec![circle], vec![])
+    );
+    // With Shift held, all from the one last clicked through to it.
+    harness.get_by_label(&name).click();
+    harness.run_steps(2);
+    harness.get_by_label("sketch").click_modifiers(shift);
+    harness.run_steps(2);
+    assert_eq!(
+        (picked(&mut harness), pictures_picked(&mut harness)),
+        (vec![circle], vec![id])
+    );
+    // A plain click on a layer that's sewn lets it go.
+    harness.get_by_label(&name).click();
+    harness.run_steps(2);
+    assert_eq!(
+        (picked(&mut harness), pictures_picked(&mut harness)),
+        (vec![circle], vec![])
+    );
+    // Its check picks it with what's picked, and lets it go.
+    harness.get_by_label("Select sketch").click();
+    harness.run_steps(2);
+    assert_eq!(
+        (picked(&mut harness), pictures_picked(&mut harness)),
+        (vec![circle], vec![id])
+    );
+    harness.get_by_label("Deselect sketch").click();
+    harness.run_steps(2);
+    assert_eq!(
+        (picked(&mut harness), pictures_picked(&mut harness)),
+        (vec![circle], vec![])
+    );
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(2);
+
+    // Its lock: a change. Locked, it isn't picked on the cloth, and
+    // its menu names and copies it, and doesn't delete it.
+    harness.get_by_label("Lock sketch").click();
+    harness.run_steps(2);
+    assert!(laid(&mut harness)[0].locked);
+    harness.get_by_label("Unlock sketch");
+    click_at(&mut harness, 36.0, 0.0);
+    assert!(!app(&mut harness).document().has_picked());
+    harness.get_by_label("sketch").click_secondary();
+    harness.run_steps(3);
+    harness.get_by_label("Rename");
+    harness.get_by_label("Copy");
+    assert!(harness.query_by_label("Delete").is_none());
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(3);
+    app(&mut harness).run(Command::Undo, &ctx);
+    harness.run_steps(3);
+    assert!(!laid(&mut harness)[0].locked);
+    harness.get_by_label("Lock sketch");
+
+    // Clicked twice, it's given another name, typed in its row: it
+    // alone, its file keeping its own.
+    let at = place(&harness, "sketch").center();
+    harness.hover_at(at);
+    harness.run_steps(1);
+    for _ in 0..2 {
+        harness.drag_at(at);
+        harness.drop_at(at);
+    }
+    harness.run_steps(4);
+    assert_eq!(pictures_picked(&mut harness), [id]);
+    let typed = field(&harness).rect();
+    assert!(typed.contains(at), "{typed:?} {at:?}");
+    harness.event(egui::Event::Text("Tracing".into()));
+    harness.run_steps(2);
+    keep(&mut harness, "reference-layer-named");
+    harness.key_press(egui::Key::Enter);
+    harness.run_steps(3);
+    assert_eq!(app(&mut harness).document().reference_name(id), "Tracing");
+    assert_eq!(app(&mut harness).document().design.images[0].name, "sketch");
+    harness.get_by_label("Hide Tracing");
+    assert!(harness.query_by_label("sketch").is_none());
+    // F2 names the one that's picked, as it does a layer that's sewn.
+    harness.key_press(egui::Key::F2);
+    harness.run_steps(4);
+    harness.event(egui::Event::Text("Cat".into()));
+    harness.run_steps(2);
+    harness.key_press(egui::Key::Enter);
+    harness.run_steps(3);
+    assert_eq!(app(&mut harness).document().reference_name(id), "Cat");
+    app(&mut harness).run(Command::Undo, &ctx);
+    harness.run_steps(3);
+    assert_eq!(app(&mut harness).document().reference_name(id), "Tracing");
+
+    // Its menu copies it: the copy lies right over it, a little down
+    // and to the right, from the same file, and is what's picked.
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(2);
+    harness.get_by_label("Tracing").click_secondary();
+    harness.run_steps(3);
+    harness.get_by_label("Copy").click();
+    harness.run_steps(3);
+    let both = laid(&mut harness);
+    assert_eq!((both.len(), both[0].id), (2, id));
+    let copy = both[1].id;
+    assert_eq!(pictures_picked(&mut harness), [copy]);
+    assert!((both[1].bounds().center() - pt(5.0, 5.0)).length() < 1e-6);
+    assert_eq!(app(&mut harness).document().design.images.len(), 1);
+    assert_eq!(objects(&mut harness).len(), 1);
+    harness.get_by_label("1 layer");
+    harness.key_press(egui::Key::F2);
+    harness.run_steps(4);
+    harness.event(egui::Event::Text("Over".into()));
+    harness.run_steps(2);
+    harness.key_press(egui::Key::Enter);
+    harness.run_steps(3);
+    // The one over the others is listed first of them, under the
+    // layers that are sewn.
+    let (over, under) = (place(&harness, "Over"), place(&harness, "Tracing"));
+    assert!(
+        over.top() >= layer.bottom() - 0.5 && under.top() >= over.bottom() - 0.5,
+        "{over:?} {under:?}"
+    );
+    // The other hidden and locked: faded, its eye and its lock on.
+    harness.get_by_label("Hide Tracing").click();
+    harness.run_steps(2);
+    harness.get_by_label("Lock Tracing").click();
+    harness.run_steps(2);
+    keep(&mut harness, "reference-layer-row");
+    for _ in 0..2 {
+        app(&mut harness).run(Command::Undo, &ctx);
+        harness.run_steps(3);
+    }
+
+    // Its row pulled down under the other's, it lies under it: one
+    // change. They're under what's sewn still.
+    let lie = |harness: &mut Harness<'_, App>| laid(harness).iter().map(|r| r.id).collect::<Vec<_>>();
+    let to = under.center() + egui::vec2(0.0, 30.0);
+    drag_to(&mut harness, over.center(), to);
+    harness.drop_at(to);
+    harness.run_steps(3);
+    assert_eq!(lie(&mut harness), [copy, id]);
+    assert_eq!(order(&mut harness), [circle]);
+    assert!(place(&harness, "Tracing").top() < place(&harness, "Over").top());
+    assert!(place(&harness, "Tracing").top() >= place(&harness, &name).bottom() - 0.5);
+    app(&mut harness).run(Command::Undo, &ctx);
+    harness.run_steps(3);
+    assert_eq!(lie(&mut harness), [id, copy]);
+
+    // Delete takes the one that's picked out, as it does an object.
+    assert_eq!(pictures_picked(&mut harness), [copy]);
+    harness.key_press(egui::Key::Delete);
+    harness.run_steps(3);
+    assert_eq!(lie(&mut harness), [id]);
+    assert!(!app(&mut harness).document().has_picked());
+    assert!(harness.query_by_label("Over").is_none());
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
+#[test]
+fn a_reference_image_is_picked_on_the_cloth_and_the_arrows_bar_works_on_it() {
+    let folder = std::env::temp_dir().join(format!("broidy-screens-reference-picked-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&folder);
+    std::fs::create_dir_all(&folder).unwrap();
+    let sketch = folder.join("sketch.bmp");
+    std::fs::write(&sketch, bmp(60, 30, [220, 30, 30])).unwrap();
+
+    let mut harness = at_work(Tool::Select);
+    app(&mut harness).settings.collapses(Panel::Sequence.name(), true);
+    let circle = shape(&mut harness, "circle");
+    app(&mut harness).add_reference_image(&sketch);
+    harness.run_steps(3);
+    let id = laid(&mut harness)[0].id;
+    let of = |harness: &mut Harness<'_, App>, id: ReferenceId| {
+        (laid(harness).into_iter())
+            .find(|reference| reference.id == id)
+            .expect("the picture's there")
+    };
+    let round = |harness: &mut Harness<'_, App>| of(harness, id).bounds();
+    let sized =
+        |round: Rect, wide: f64, tall: f64| (round.width() - wide).abs() < 0.5 && (round.height() - tall).abs() < 0.5;
+    assert!(sized(round(&mut harness), 90.0, 45.0));
+
+    // With the arrow, a click on what's sewn picks that; on the picture
+    // beside it, the picture, which has the frame round it.
+    click_at(&mut harness, 0.0, 0.0);
+    assert_eq!(
+        (picked(&mut harness), pictures_picked(&mut harness)),
+        (vec![circle], vec![])
+    );
+    click_at(&mut harness, 36.0, 0.0);
+    assert_eq!(
+        (picked(&mut harness), pictures_picked(&mut harness)),
+        (vec![], vec![id])
+    );
+    assert_eq!(app(&mut harness).document().extent(), Some(round(&mut harness)));
+    // Under the cloth, the arrow's bar, for it: all of it but what
+    // needs an outline.
+    for does in [
+        "Copy",
+        "Center in hoop",
+        "Flip horizontal",
+        "Flip vertical",
+        "Turn left",
+        "Turn right",
+        "Delete",
+    ] {
+        assert!(can(&harness, does), "{does}");
+    }
+    assert!(!can(&harness, "Nodes"));
+    assert!(harness.query_by_label("Split").is_none());
+    angle_field(&harness, "0°");
+    // (And the Stitch panel has nothing to set for it.)
+    harness.get_by_label("Select an object to change its stitch.");
+    keep(&mut harness, "reference-picked");
+
+    // Dragged, it's moved: one change. What's sewn stays.
+    let sewn = objects(&mut harness);
+    stroke(&mut harness, &[(36.0, 0.0), (40.0, 4.0), (46.0, 10.0)]);
+    assert!((round(&mut harness).center() - pt(10.0, 10.0)).length() < 0.3);
+    assert_eq!(objects(&mut harness), sewn);
+    assert_eq!(pictures_picked(&mut harness), [id]);
+    harness.key_press_modifiers(UNDO, egui::Key::Z);
+    harness.run_steps(2);
+    assert!(round(&mut harness).center().length() < 1e-6);
+    assert_eq!(pictures_picked(&mut harness), [id]);
+
+    // The frame's bottom right corner taken out a fifth as far again:
+    // larger by as much, at its proportions, its top left where it was.
+    let frame = |harness: &mut Harness<'_, App>| {
+        let round = app(harness).document().extent().unwrap();
+        let (min, max) = (app(harness).on_screen(round.min), app(harness).on_screen(round.max));
+        (egui::Rect::from_min_max(min, max).expand(6.0), round)
+    };
+    let (shown, was) = frame(&mut harness);
+    let to = app(&mut harness).on_screen(pt(was.max.x + was.width() / 5.0, was.max.y + was.height() / 5.0));
+    pull(&mut harness, shown.right_bottom(), to + egui::vec2(6.0, 6.0));
+    let larger = round(&mut harness);
+    assert!(
+        sized(larger, 108.0, 54.0) && (larger.min - was.min).length() < 0.3,
+        "{larger:?}"
+    );
+    keep(&mut harness, "reference-resized");
+    harness.key_press_modifiers(UNDO, egui::Key::Z);
+    harness.run_steps(2);
+    assert!(sized(round(&mut harness), 90.0, 45.0));
+    // It has no handle in the middle of a side: a picture isn't
+    // stretched. A pull from there is a pull on the bare cloth.
+    let (shown, was) = frame(&mut harness);
+    pull(
+        &mut harness,
+        shown.right_center(),
+        shown.right_center() + egui::vec2(30.0, 0.0),
+    );
+    assert_eq!(round(&mut harness), was);
+    assert!(!app(&mut harness).document().has_picked());
+    click_at(&mut harness, 36.0, 0.0);
+    assert_eq!(pictures_picked(&mut harness), [id]);
+
+    // The knob above it taken round to its right: a quarter turn, and
+    // the bar says so.
+    let (shown, _) = frame(&mut harness);
+    let knob = egui::pos2(shown.center().x, shown.top() - 24.0);
+    let far = shown.center().y - knob.y;
+    pull(&mut harness, knob, shown.center() + egui::vec2(far, 0.0));
+    assert!(sized(round(&mut harness), 45.0, 90.0), "{:?}", round(&mut harness));
+    angle_field(&harness, "90°");
+    keep(&mut harness, "reference-turned");
+    harness.key_press_modifiers(UNDO, egui::Key::Z);
+    harness.run_steps(2);
+    angle_field(&harness, "0°");
+
+    // The bar's quarter turns, and its angle set by its slider:
+    // however far it's dragged, one change.
+    harness.get_by_label("Turn right").click();
+    harness.run_steps(2);
+    assert!(sized(round(&mut harness), 45.0, 90.0));
+    angle_field(&harness, "90°");
+    harness.get_by_label("Turn left").click();
+    harness.run_steps(2);
+    assert!(sized(round(&mut harness), 90.0, 45.0));
+    angle_field(&harness, "0°").click();
+    harness.run_steps(3);
+    let rail = slider(&harness, "Angle").rect();
+    let at = |share: f32| egui::pos2(rail.left() + rail.width() * share, rail.center().y);
+    press(&mut harness, at(0.6));
+    for share in [0.65, 0.7, 0.75] {
+        harness.hover_at(at(share));
+        harness.run_steps(1);
+    }
+    let turned = app(&mut harness).document().selection_angle().unwrap();
+    assert!((80.0..100.0).contains(&turned), "{turned}");
+    assert_eq!(of(&mut harness, id).angle, turned);
+    harness.drop_at(at(0.75));
+    harness.run_steps(2);
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(3);
+    assert_eq!(pictures_picked(&mut harness), [id]);
+    harness.key_press_modifiers(UNDO, egui::Key::Z);
+    harness.run_steps(2);
+    assert_eq!(of(&mut harness, id).angle, 0.0);
+    assert!(sized(round(&mut harness), 90.0, 45.0));
+
+    // Turned over, the picture's left is at its right, where it lay.
+    let left = of(&mut harness, id).corners()[0];
+    harness.get_by_label("Flip horizontal").click();
+    harness.run_steps(2);
+    assert!((of(&mut harness, id).corners()[1] - left).length() < 1e-6);
+    harness.get_by_label("Flip vertical").click();
+    harness.run_steps(2);
+    assert!((of(&mut harness, id).corners()[2] - left).length() < 1e-6);
+    assert!(round(&mut harness).center().length() < 1e-6);
+    // Moved aside, and into the middle of the hoop again.
+    stroke(&mut harness, &[(36.0, 0.0), (30.0, -6.0), (26.0, -10.0)]);
+    assert!((round(&mut harness).center() - pt(-10.0, -10.0)).length() < 0.3);
+    harness.get_by_label("Center in hoop").click();
+    harness.run_steps(2);
+    assert!(round(&mut harness).center().length() < 1e-6);
+
+    // Copy: another, right over it, a little down and to the right,
+    // picked in its place. Delete takes that away.
+    harness.get_by_label("Copy").click();
+    harness.run_steps(2);
+    let both = laid(&mut harness);
+    assert_eq!((both.len(), both[0].id), (2, id));
+    let copy = both[1].id;
+    assert_eq!(pictures_picked(&mut harness), [copy]);
+    assert!((both[1].bounds().center() - pt(5.0, 5.0)).length() < 1e-6);
+    harness.get_by_label("Delete").click();
+    harness.run_steps(2);
+    assert_eq!(laid(&mut harness).len(), 1);
+    assert!(harness.query_by_label("Copy").is_none());
+    assert_eq!(app(&mut harness).document().design.images.len(), 1);
+
+    // Picked with something sewn, in the layers, they're turned as
+    // one thing: and the two are let go together.
+    click_at(&mut harness, 0.0, 0.0);
+    harness.get_by_label("sketch").click_modifiers(egui::Modifiers::COMMAND);
+    harness.run_steps(2);
+    assert_eq!(
+        (picked(&mut harness), pictures_picked(&mut harness)),
+        (vec![circle], vec![id])
+    );
+    assert!(!can(&harness, "Nodes"));
+    harness.get_by_label("Turn right").click();
+    harness.run_steps(2);
+    assert_eq!(
+        (objects(&mut harness)[0].angle, of(&mut harness, id).angle),
+        (90.0, 90.0)
+    );
+    assert!(sized(round(&mut harness), 45.0, 90.0));
+    keep(&mut harness, "reference-picked-with");
+    harness.key_press_modifiers(UNDO, egui::Key::Z);
+    harness.run_steps(2);
+    assert_eq!((objects(&mut harness)[0].angle, of(&mut harness, id).angle), (0.0, 0.0));
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(2);
+    assert!(!app(&mut harness).document().has_picked());
+
+    // Locked, or off the cloth, a click on it picks nothing; and
+    // what's picked in the layers isn't moved by the keys nor the bar.
+    harness.get_by_label("Lock sketch").click();
+    harness.run_steps(2);
+    click_at(&mut harness, 36.0, 0.0);
+    assert!(!app(&mut harness).document().has_picked());
+    harness.get_by_label("sketch").click();
+    harness.run_steps(2);
+    assert_eq!(pictures_picked(&mut harness), [id]);
+    assert!(can(&harness, "Copy") && !can(&harness, "Turn right") && !can(&harness, "Delete"));
+    harness.key_press(egui::Key::Delete);
+    harness.run_steps(2);
+    assert_eq!(laid(&mut harness).len(), 1);
+    harness.get_by_label("Unlock sketch").click();
+    harness.run_steps(2);
+    harness.get_by_label("Hide sketch").click();
+    harness.run_steps(2);
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(2);
+    click_at(&mut harness, 36.0, 0.0);
+    assert!(!app(&mut harness).document().has_picked());
+    harness.get_by_label("Show sketch").click();
+    harness.run_steps(2);
+
+    // With another tool in hand, a press on it is that tool's.
+    app(&mut harness).tools.take(Tool::Line);
+    harness.run_steps(1);
+    stroke(&mut harness, &[(30.0, 15.0), (40.0, 15.0)]);
+    assert_eq!(objects(&mut harness).len(), 2);
+    assert!(pictures_picked(&mut harness).is_empty());
+    assert!(sized(round(&mut harness), 90.0, 45.0) && round(&mut harness).center().length() < 1e-6);
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
+/// A harness in the work area with the Transform panel alone down the
+/// side, and a tool in hand.
+fn at_transform<'a>(tool: Tool) -> Harness<'a, App> {
+    let mut harness = at_work(tool);
+    for other in [Panel::Layers, Panel::Sequence, Panel::Stitch] {
+        app(&mut harness).settings.closes_panel(other.name(), true);
+    }
+    app(&mut harness).settings.closes_panel(Panel::Transform.name(), false);
+    harness.run_steps(3);
+    harness
+}
+
+/// What's so called in the panels down the window's right: the
+/// Transform panel's own, and not the one in the bar under the cloth
+/// that's called the same.
+fn in_transform<'a>(harness: &'a Harness<'_, App>, name: &'a str) -> egui_kittest::Node<'a> {
+    let left = harness.ctx.content_rect().right() - panels::WIDE;
+    (harness.query_all_by_label(name))
+        .find(|node| node.rect().left() >= left)
+        .unwrap_or_else(|| panic!("{name} in the Transform panel"))
+}
+
+/// One of the Transform panel's fields, by what it's the field of.
+fn transform_field<'a>(harness: &'a Harness<'_, App>, name: &str) -> egui_kittest::Node<'a> {
+    (harness.query_all_by_role(egui::accesskit::Role::TextInput))
+        .find(|node| node.accesskit_node().label().as_deref() == Some(name))
+        .unwrap_or_else(|| panic!("the field of {name}"))
+}
+
+/// What one of them has in it.
+fn transform_says(harness: &Harness<'_, App>, name: &str) -> String {
+    let field = transform_field(harness, name);
+    field.accesskit_node().value().unwrap_or_default()
+}
+
+/// Types in one of them, in place of what's there, and leaves the keys
+/// in it.
+fn type_in_transform(harness: &mut Harness<'_, App>, name: &str, typed: &str) {
+    transform_field(harness, name).click();
+    harness.run_steps(3);
+    harness.event(egui::Event::Text(typed.into()));
+    harness.run_steps(2);
+}
+
+/// Types in one of them, and Enter.
+fn enter_in_transform(harness: &mut Harness<'_, App>, name: &str, typed: &str) {
+    type_in_transform(harness, name, typed);
+    harness.key_press(egui::Key::Enter);
+    harness.run_steps(3);
+}
+
+#[test]
+fn the_transform_panel_says_where_whats_picked_is_and_how_large_and_takes_them_typed() {
+    let mut harness = at_transform(Tool::Select);
+    let said = broidy_desktop::words::words();
+    let mm = |mm: f64| said.setting(mm, 1, Unit::Millimeters);
+    let round = |harness: &mut Harness<'_, App>| app(harness).document().extent().unwrap();
+    let undo = |harness: &mut Harness<'_, App>| {
+        harness.key_press_modifiers(UNDO, egui::Key::Z);
+        harness.run_steps(3);
+    };
+    // With nothing picked, it says to pick something, and its foot
+    // says nothing.
+    harness.get_by_label("Select something to move, resize or turn it.");
+    assert!(harness.query_by_label("Position").is_none());
+    keep(&mut harness, "transform-nothing-picked");
+
+    // With something: where its middle is, from the hoop's middle, how
+    // wide and how tall the box round it is, and an angle to turn it by.
+    let id = shape(&mut harness, "rectangle");
+    harness.run_steps(2);
+    let was = round(&mut harness);
+    let middle = was.center();
+    let down: Vec<f32> = [
+        "Position",
+        "Size",
+        "Rotate",
+        "Flip horizontal",
+        "Center in hoop",
+        "Copy",
+    ]
+    .iter()
+    .map(|name| in_transform(&harness, name).rect().top())
+    .collect();
+    assert!(down.windows(2).all(|two| two[0] < two[1]), "{down:?}");
+    assert_eq!(
+        ["X", "Y", "Width", "Height", "Rotate by"].map(|name| transform_says(&harness, name)),
+        [
+            mm(was.center().x),
+            mm(was.center().y),
+            mm(was.width()),
+            mm(was.height()),
+            "0°".to_string()
+        ]
+    );
+    harness.get_by_label(&format!(
+        "1 layer · {}",
+        said.size(was.width(), was.height(), Unit::Millimeters)
+    ));
+    assert!(ringed(&in_transform(&harness, "Reference point: center")));
+    assert!(ringed(&in_transform(&harness, "Keep proportions")));
+    // (With one shape picked, there are no shapes to make of it.)
+    assert!(harness.query_by_label("Shape Modes").is_none());
+    keep(&mut harness, "transform-picked");
+
+    // X typed, with a comma and its unit, and Enter: its middle is
+    // there. One change; and it's still what's picked.
+    type_in_transform(&mut harness, "X", "12,5 mm");
+    keep(&mut harness, "transform-typing");
+    harness.key_press(egui::Key::Enter);
+    harness.run_steps(3);
+    assert!((round(&mut harness).center() - pt(12.5, middle.y)).length() < 0.02);
+    assert_eq!(transform_says(&harness, "X"), "12.5 mm");
+    assert_eq!(picked(&mut harness), [id]);
+    undo(&mut harness);
+    assert!((round(&mut harness).center() - middle).length() < 1e-6);
+    // Escape gives up what was typed, and isn't the cloth's to let go
+    // of what's picked by; and what isn't a length is nothing.
+    type_in_transform(&mut harness, "Y", "33");
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(3);
+    enter_in_transform(&mut harness, "Y", "down a bit");
+    assert!((round(&mut harness).center() - middle).length() < 1e-6);
+    assert_eq!(picked(&mut harness), [id]);
+    assert_eq!(transform_says(&harness, "Y"), mm(middle.y));
+    // (Nothing was changed by either: what was undone is still there
+    // to redo.)
+    assert!(app(&mut harness).document().can_redo());
+    // Further than it goes, it goes as far as it does.
+    enter_in_transform(&mut harness, "X", "-9999");
+    assert!((round(&mut harness).center().x + 500.0).abs() < 0.02);
+    undo(&mut harness);
+    // The keys taken elsewhere, what was typed is taken too.
+    type_in_transform(&mut harness, "Y", "-8");
+    transform_field(&harness, "X").click();
+    harness.run_steps(3);
+    assert!((round(&mut harness).center() - pt(middle.x, -8.0)).length() < 0.02);
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(3);
+    assert_eq!(picked(&mut harness), [id]);
+
+    // Another of the nine points chosen: X and Y are that point's.
+    in_transform(&harness, "Reference point: top left").click();
+    harness.run_steps(3);
+    assert!(ringed(&in_transform(&harness, "Reference point: top left")));
+    assert!(!ringed(&in_transform(&harness, "Reference point: center")));
+    let now = round(&mut harness);
+    assert_eq!(
+        (transform_says(&harness, "X"), transform_says(&harness, "Y")),
+        (mm(now.min.x), mm(now.min.y))
+    );
+    // A width typed: that wide, as much taller, and that corner where
+    // it was. One change.
+    enter_in_transform(&mut harness, "Width", "80");
+    let wider = round(&mut harness);
+    assert!((wider.width() - 80.0).abs() < 0.05, "{}", wider.width());
+    assert!((wider.height() / wider.width() - now.height() / now.width()).abs() < 0.02);
+    assert!((wider.min - now.min).length() < 0.05);
+    assert_eq!(transform_says(&harness, "Width"), "80 mm");
+    undo(&mut harness);
+    assert!((round(&mut harness).width() - now.width()).abs() < 1e-6);
+    // Let go of each other, the height typed leaves the width.
+    in_transform(&harness, "Keep proportions").click();
+    harness.run_steps(3);
+    assert!(!ringed(&in_transform(&harness, "Keep proportions")));
+    enter_in_transform(&mut harness, "Height", "1 cm");
+    let shorter = round(&mut harness);
+    assert!((shorter.height() - 10.0).abs() < 0.05 && (shorter.width() - now.width()).abs() < 0.05);
+    assert!((shorter.min - now.min).length() < 0.05);
+    undo(&mut harness);
+
+    // An angle typed, and Enter: turned by that much, and the field is
+    // at nothing again. Typed and left, it waits for Apply.
+    enter_in_transform(&mut harness, "Rotate by", "90");
+    assert_eq!(app(&mut harness).document().selection_angle(), Some(90.0));
+    assert_eq!(transform_says(&harness, "Rotate by"), "0°");
+    type_in_transform(&mut harness, "Rotate by", "-45°");
+    in_transform(&harness, "Apply").click();
+    harness.run_steps(3);
+    assert_eq!(app(&mut harness).document().selection_angle(), Some(45.0));
+    assert_eq!(transform_says(&harness, "Rotate by"), "0°");
+    assert!(in_transform(&harness, "Apply").accesskit_node().is_disabled());
+    // The quarter turns, as the bar under the cloth has them.
+    in_transform(&harness, "Turn left").click();
+    harness.run_steps(3);
+    assert_eq!(app(&mut harness).document().selection_angle(), Some(-45.0));
+    in_transform(&harness, "Turn right").click();
+    harness.run_steps(3);
+    assert_eq!(app(&mut harness).document().selection_angle(), Some(45.0));
+    keep(&mut harness, "transform-turned");
+}
+
+/// What's so called in the bar under the cloth, and not in the panels
+/// down the window's right.
+fn under_cloth<'a>(harness: &'a Harness<'_, App>, name: &'a str) -> egui_kittest::Node<'a> {
+    let left = harness.ctx.content_rect().right() - panels::WIDE;
+    (harness.query_all_by_label(name))
+        .find(|node| node.rect().left() < left)
+        .unwrap_or_else(|| panic!("{name} under the cloth"))
+}
+
+#[test]
+fn the_transform_panels_buttons_flip_center_fit_and_copy_whats_picked_as_the_bar_does() {
+    let mut harness = at_transform(Tool::Line);
+    let said = broidy_desktop::words::words();
+    let mm = |mm: f64| said.setting(mm, 1, Unit::Millimeters);
+    let round = |harness: &mut Harness<'_, App>| app(harness).document().extent().unwrap();
+    let undo = |harness: &mut Harness<'_, App>| {
+        harness.key_press_modifiers(UNDO, egui::Key::Z);
+        harness.run_steps(3);
+    };
+    stroke(&mut harness, &[(-10.0, -15.0), (20.0, 0.0)]);
+    app(&mut harness).tools.take(Tool::Select);
+    harness.run_steps(2);
+    click_at(&mut harness, 5.0, -7.5);
+    let line = picked(&mut harness)[0];
+    let ends = |harness: &mut Harness<'_, App>, id: ObjectId| {
+        let all = objects(harness);
+        let outline = &all.iter().find(|object| object.id == id).unwrap().path.subpaths[0];
+        (outline.start, outline.end())
+    };
+    let near =
+        |(start, end): (broidy_engine::geom::Point, broidy_engine::geom::Point), a: (f64, f64), b: (f64, f64)| {
+            start.distance(pt(a.0, a.1)) < 0.3 && end.distance(pt(b.0, b.1)) < 0.3
+        };
+    assert!(near(ends(&mut harness, line), (-10.0, -15.0), (20.0, 0.0)));
+
+    // Each of the two flips, as the bar under the cloth does it: the
+    // same line of it, from the panel or from the bar. One change each.
+    for (name, a, b) in [
+        ("Flip horizontal", (20.0, -15.0), (-10.0, 0.0)),
+        ("Flip vertical", (-10.0, 0.0), (20.0, -15.0)),
+    ] {
+        in_transform(&harness, name).click();
+        harness.run_steps(3);
+        let flipped = ends(&mut harness, line);
+        assert!(near(flipped, a, b), "{name}: {flipped:?}");
+        undo(&mut harness);
+        assert!(near(ends(&mut harness, line), (-10.0, -15.0), (20.0, 0.0)));
+        under_cloth(&harness, name).click();
+        harness.run_steps(3);
+        assert_eq!(ends(&mut harness, line), flipped, "{name}");
+        undo(&mut harness);
+    }
+
+    // Into the middle of the hoop; then the size that just goes in it,
+    // 2 mm to spare at each side of the 100 there are, still in the
+    // middle: as wide as that, and as much taller. One change.
+    in_transform(&harness, "Center in hoop").click();
+    harness.run_steps(3);
+    assert!(near(ends(&mut harness, line), (-15.0, -7.5), (15.0, 7.5)));
+    in_transform(&harness, "Fit to hoop").click();
+    harness.run_steps(3);
+    let fitted = ends(&mut harness, line);
+    assert!(near(fitted, (-48.0, -24.0), (48.0, 24.0)), "{fitted:?}");
+    assert_eq!(picked(&mut harness), [line]);
+    assert_eq!(
+        ["X", "Y", "Width", "Height"].map(|name| transform_says(&harness, name)),
+        [mm(0.0), mm(0.0), mm(96.0), mm(48.0)]
+    );
+    keep(&mut harness, "transform-fitted");
+    // (There already, it's nothing to go back over.)
+    in_transform(&harness, "Fit to hoop").click();
+    harness.run_steps(3);
+    undo(&mut harness);
+    assert!(near(ends(&mut harness, line), (-15.0, -7.5), (15.0, 7.5)));
+
+    // Copy: another over it, a little down and to the right, picked in
+    // its place, as the bar's Copy leaves it.
+    in_transform(&harness, "Copy").click();
+    harness.run_steps(3);
+    let both = objects(&mut harness);
+    assert_eq!(both.len(), 2);
+    let copy = both[1].id;
+    assert_eq!(picked(&mut harness), [copy]);
+    assert!(near(ends(&mut harness, copy), (-10.0, -2.5), (20.0, 12.5)));
+
+    // Dragged on the cloth, the fields say where it is as it goes, and
+    // where it's let go.
+    let was = round(&mut harness);
+    let from = app(&mut harness).on_screen(pt(5.0, 5.0));
+    press(&mut harness, from);
+    for along in [4.0, 8.0, 12.0] {
+        let at = app(&mut harness).on_screen(pt(5.0 + along, 5.0));
+        harness.hover_at(at);
+        harness.run_steps(1);
+    }
+    harness.run_steps(2);
+    let going: f64 = transform_says(&harness, "X").trim_end_matches(" mm").parse().unwrap();
+    assert!((going - (was.center().x + 12.0)).abs() < 0.35, "{going}");
+    assert_eq!(transform_says(&harness, "Width"), mm(was.width()));
+    keep(&mut harness, "transform-dragging");
+    let to = app(&mut harness).on_screen(pt(17.0, 5.0));
+    harness.drop_at(to);
+    harness.run_steps(3);
+    let now = round(&mut harness);
+    assert!((now.center().x - (was.center().x + 12.0)).abs() < 0.35);
+    assert_eq!(transform_says(&harness, "X"), mm(now.center().x));
+}
+
+#[test]
+fn what_cant_be_changed_is_only_said_and_copied_by_the_transform_panel() {
+    let mut harness = at_transform(Tool::Select);
+    let round = |harness: &mut Harness<'_, App>| app(harness).document().extent().unwrap();
+    // The layers are beside it, for the lock in their rows.
+    app(&mut harness).settings.closes_panel(Panel::Layers.name(), false);
+    let id = shape(&mut harness, "rectangle");
+    harness.run_steps(3);
+    let name = objects(&mut harness)[0].name.clone();
+    harness.get_by_label(&format!("Lock {name}")).click();
+    harness.run_steps(3);
+    assert!(objects(&mut harness)[0].locked);
+    assert_eq!(picked(&mut harness), [id]);
+    let was = round(&mut harness);
+    let outline = objects(&mut harness)[0].path.subpaths.clone();
+
+    // Where it is and how large is still said; nothing of it is typed,
+    // and what would move, resize or turn it can't be pressed.
+    for name in ["X", "Y", "Width", "Height", "Rotate by"] {
+        assert!(transform_field(&harness, name).accesskit_node().is_disabled(), "{name}");
+    }
+    for name in [
+        "Apply",
+        "Turn left",
+        "Turn right",
+        "Flip horizontal",
+        "Flip vertical",
+        "Center in hoop",
+        "Fit to hoop",
+    ] {
+        assert!(in_transform(&harness, name).accesskit_node().is_disabled(), "{name}");
+        in_transform(&harness, name).click();
+        harness.run_steps(2);
+    }
+    assert_eq!(round(&mut harness), was);
+    assert_eq!(objects(&mut harness)[0].path.subpaths, outline);
+    keep(&mut harness, "transform-locked");
+    // The point X and Y are of is still chosen: it's said of, not done to.
+    in_transform(&harness, "Reference point: bottom right").click();
+    harness.run_steps(3);
+    assert!(ringed(&in_transform(&harness, "Reference point: bottom right")));
+    let said = broidy_desktop::words::words();
+    assert_eq!(
+        transform_says(&harness, "X"),
+        said.setting(was.max.x, 1, Unit::Millimeters)
+    );
+    // And it can be copied: the copy is free.
+    assert!(!in_transform(&harness, "Copy").accesskit_node().is_disabled());
+    in_transform(&harness, "Copy").click();
+    harness.run_steps(3);
+    let both = objects(&mut harness);
+    assert_eq!(both.len(), 2);
+    assert_eq!(picked(&mut harness), [both[1].id]);
+}
+
+#[test]
+fn two_shapes_picked_are_made_into_others_from_the_transform_panel() {
+    use broidy_engine::model::Pathfinder;
+    let mut harness = at_transform(Tool::Select);
+    let undo = |harness: &mut Harness<'_, App>| {
+        harness.key_press_modifiers(UNDO, egui::Key::Z);
+        harness.run_steps(3);
+    };
+    let both = |harness: &mut Harness<'_, App>| {
+        stroke(harness, &[(-49.0, -49.5), (0.0, 0.0), (49.0, 49.0)]);
+        harness.run_steps(3);
+    };
+    // One shape picked: there's nothing to make of it with another.
+    let back = shape(&mut harness, "rectangle");
+    enter_in_transform(&mut harness, "X", "-12");
+    assert!(harness.query_by_label("Shape Modes").is_none());
+    assert!(harness.query_by_label("Pathfinders").is_none());
+    // Two, one over the other: the four shape modes, and under them the
+    // six pathfinders, each a button with its name to hover for.
+    let front = shape(&mut harness, "circle");
+    both(&mut harness);
+    assert_eq!(picked(&mut harness).len(), 2);
+    let modes = ["Unite", "Minus Front", "Intersect", "Exclude"];
+    let finders = ["Divide", "Trim", "Merge", "Crop", "Outline", "Minus Back"];
+    for (title, row) in [("Shape Modes", &modes[..]), ("Pathfinders", &finders[..])] {
+        let title = in_transform(&harness, title).rect();
+        let places: Vec<egui::Rect> = row.iter().map(|name| in_transform(&harness, name).rect()).collect();
+        assert!(places.windows(2).all(|two| two[0].right() <= two[1].left()));
+        assert!(
+            places
+                .iter()
+                .all(|place| place.top() >= title.bottom() - 0.5 && place.top() < title.bottom() + 12.0)
+        );
+    }
+    assert!(in_transform(&harness, "Shape Modes").rect().top() > in_transform(&harness, "Copy").rect().bottom());
+    assert!(in_transform(&harness, "Pathfinders").rect().top() > in_transform(&harness, "Unite").rect().bottom());
+    keep(&mut harness, "transform-shapes");
+    in_transform(&harness, "Minus Front").hover();
+    harness.run_steps(40);
+    harness.get_by_label("The one at the back, less what the others cover.");
+    keep(&mut harness, "transform-shapes-hover");
+    let away = app(&mut harness).on_screen(pt(40.0, 40.0));
+    harness.hover_at(away);
+    harness.run_steps(3);
+
+    // Each pressed makes what the engine makes of the two, which is
+    // what's picked then; and it's one change to go back over.
+    let ways = [
+        ("Unite", Pathfinder::Unite),
+        ("Minus Front", Pathfinder::MinusFront),
+        ("Intersect", Pathfinder::Intersect),
+        ("Exclude", Pathfinder::Exclude),
+        ("Divide", Pathfinder::Divide),
+        ("Trim", Pathfinder::Trim),
+        ("Merge", Pathfinder::Merge),
+        ("Crop", Pathfinder::Crop),
+        ("Outline", Pathfinder::Outline),
+        ("Minus Back", Pathfinder::MinusBack),
+    ];
+    let mut counts = Vec::new();
+    for (name, how) in ways {
+        let mut expected = app(&mut harness).document().design.clone();
+        let mut made = expected.pathfinder(&[back, front], how).expect(name);
+        in_transform(&harness, name).click();
+        harness.run_steps(3);
+        let now = objects(&mut harness);
+        let outlines = |objects: &[Object]| -> Vec<_> {
+            objects
+                .iter()
+                .map(|object| (object.id, object.path.subpaths.clone()))
+                .collect()
+        };
+        assert_eq!(outlines(&now), outlines(&expected.objects), "{name}");
+        let mut chosen = picked(&mut harness);
+        chosen.sort();
+        made.sort();
+        assert_eq!(chosen, made, "{name}");
+        // Each has a name of its own.
+        let mut names: Vec<&str> = now.iter().map(|object| object.name.as_str()).collect();
+        assert!(names.iter().all(|name| !name.is_empty()), "{name}: {names:?}");
+        names.sort_unstable();
+        names.dedup();
+        assert_eq!(names.len(), now.len(), "{name}");
+        counts.push(now.len());
+        if how == Pathfinder::Divide {
+            keep(&mut harness, "transform-divided");
+        }
+        undo(&mut harness);
+        assert_eq!(
+            objects(&mut harness).iter().map(|object| object.id).collect::<Vec<_>>(),
+            [back, front],
+            "{name}"
+        );
+        both(&mut harness);
+        assert_eq!(picked(&mut harness).len(), 2, "{name}");
+    }
+    // (One shape of the two, but for the three parts they're divided
+    // into, and the two that are trimmed.)
+    assert_eq!(counts[..6], [1, 1, 1, 1, 3, 2], "{counts:?}");
+
+    // Apart, there's nothing where they overlap: nothing's changed.
+    click_at(&mut harness, -45.0, -45.0);
+    click_at(&mut harness, 12.0, 0.0);
+    assert_eq!(picked(&mut harness), [front]);
+    enter_in_transform(&mut harness, "X", "38");
+    both(&mut harness);
+    assert_eq!(picked(&mut harness).len(), 2);
+    let before = objects(&mut harness).len();
+    in_transform(&harness, "Intersect").click();
+    harness.run_steps(3);
+    assert_eq!(objects(&mut harness).len(), before);
+    assert_eq!(picked(&mut harness).len(), 2);
+}
+
+#[test]
+fn a_reference_image_picked_is_placed_and_resized_whole_from_the_transform_panel() {
+    let folder = std::env::temp_dir().join(format!("broidy-screens-transform-reference-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&folder);
+    std::fs::create_dir_all(&folder).unwrap();
+    let sketch = folder.join("sketch.bmp");
+    std::fs::write(&sketch, bmp(60, 30, [220, 30, 30])).unwrap();
+
+    let mut harness = at_transform(Tool::Select);
+    let said = broidy_desktop::words::words();
+    let mm = |mm: f64| said.setting(mm, 1, Unit::Millimeters);
+    let undo = |harness: &mut Harness<'_, App>| {
+        harness.key_press_modifiers(UNDO, egui::Key::Z);
+        harness.run_steps(3);
+    };
+    app(&mut harness).add_reference_image(&sketch);
+    harness.run_steps(3);
+    let id = laid(&mut harness)[0].id;
+    let round = |harness: &mut Harness<'_, App>| laid(harness)[0].bounds();
+    let sized =
+        |round: Rect, wide: f64, tall: f64| (round.width() - wide).abs() < 0.05 && (round.height() - tall).abs() < 0.05;
+    click_at(&mut harness, 36.0, 0.0);
+    assert_eq!(pictures_picked(&mut harness), [id]);
+
+    // Where it lies and how large, as of an object; and the two sides
+    // are linked, which can't be undone for a picture: it says why.
+    assert_eq!(
+        ["X", "Y", "Width", "Height"].map(|name| transform_says(&harness, name)),
+        [mm(0.0), mm(0.0), mm(90.0), mm(45.0)]
+    );
+    harness.get_by_label(&format!("1 layer · {}", said.size(90.0, 45.0, Unit::Millimeters)));
+    let link = in_transform(&harness, "Keep proportions");
+    assert!(ringed(&link) && link.accesskit_node().is_disabled());
+    link.hover();
+    harness.run_steps(40);
+    harness.get_by_label("Proportions locked: a reference image is always resized whole");
+    keep(&mut harness, "transform-reference");
+    in_transform(&harness, "Keep proportions").click();
+    harness.run_steps(3);
+    assert!(ringed(&in_transform(&harness, "Keep proportions")));
+
+    // A height typed: as much narrower, about its middle. One change.
+    enter_in_transform(&mut harness, "Height", "30");
+    assert!(sized(round(&mut harness), 60.0, 30.0), "{:?}", round(&mut harness));
+    assert!(round(&mut harness).center().length() < 1e-6);
+    assert_eq!(transform_says(&harness, "Width"), mm(60.0));
+    undo(&mut harness);
+    assert!(sized(round(&mut harness), 90.0, 45.0));
+    // Its left side typed: there, the same size.
+    in_transform(&harness, "Reference point: left").click();
+    harness.run_steps(3);
+    assert_eq!(transform_says(&harness, "X"), mm(-45.0));
+    enter_in_transform(&mut harness, "X", "-30");
+    assert!((round(&mut harness).min.x + 30.0).abs() < 1e-6 && sized(round(&mut harness), 90.0, 45.0));
+    // Turned by an angle typed, and sized to the hoop, in its middle.
+    enter_in_transform(&mut harness, "Rotate by", "90");
+    assert!(sized(round(&mut harness), 45.0, 90.0), "{:?}", round(&mut harness));
+    in_transform(&harness, "Fit to hoop").click();
+    harness.run_steps(3);
+    assert!(sized(round(&mut harness), 48.0, 96.0), "{:?}", round(&mut harness));
+    assert!(round(&mut harness).center().length() < 1e-6);
+    assert_eq!(pictures_picked(&mut harness), [id]);
+    undo(&mut harness);
+    assert!(sized(round(&mut harness), 45.0, 90.0));
+    // (A picture is nothing to make shapes of.)
+    assert!(harness.query_by_label("Shape Modes").is_none());
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
 #[test]
 fn the_players_keys_play_and_pause_it_and_go_a_stitch_back_and_on() {
     let mut harness = at_work(Tool::Run);
@@ -6341,6 +7438,39 @@ fn the_players_keys_play_and_pause_it_and_go_a_stitch_back_and_on() {
     harness.key_press(egui::Key::ArrowRight);
     harness.run_steps(1);
     assert!(!app(&mut harness).player().unwrap().on);
+
+    // Plus sews faster and minus slower, a step of the slider each (a
+    // quarter of a doubling), as many as they're pressed; `=`, the key
+    // plus is on, does as plus does. Neither starts the sewing, nor
+    // moves it.
+    let speed = |harness: &mut Harness<'_, App>| app(harness).player().unwrap().speed;
+    let (was, at) = (speed(&mut harness), played(&mut harness));
+    harness.key_press(egui::Key::Plus);
+    harness.key_press(egui::Key::Equals);
+    harness.run_steps(2);
+    assert!((speed(&mut harness) / was - 2f64.sqrt()).abs() < 1e-9);
+    harness.key_press(egui::Key::Minus);
+    harness.run_steps(2);
+    assert!((speed(&mut harness) / was - 2f64.powf(0.25)).abs() < 1e-9);
+    harness.key_press(egui::Key::Minus);
+    harness.run_steps(2);
+    assert!((speed(&mut harness) / was - 1.0).abs() < 1e-9);
+    assert_eq!(played(&mut harness), at);
+    assert!(!app(&mut harness).player().unwrap().on);
+    // With ⌘ held they're the zoom's still, and the speed stays.
+    let zoom = app(&mut harness).zoom_percent();
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Plus);
+    harness.run_steps(2);
+    assert!(app(&mut harness).zoom_percent() > zoom);
+    assert!((speed(&mut harness) / was - 1.0).abs() < 1e-9);
+    // Sewing, they change how fast and it sews on.
+    harness.key_press(egui::Key::Space);
+    harness.run_steps(1);
+    harness.key_press(egui::Key::Plus);
+    harness.run_steps(2);
+    assert!(app(&mut harness).player().unwrap().on && speed(&mut harness) > was);
+    harness.key_press(egui::Key::Space);
+    harness.run_steps(1);
     // And Space held doesn't take the cloth along with the pointer,
     // as it does while the player's shut.
     let middle = app(&mut harness).on_screen(pt(0.0, 0.0));
@@ -6472,12 +7602,19 @@ fn the_view_menu_zooms_the_cloth_and_shows_and_closes_each_panel() {
         "Layers",
         "Sequence",
         "Stitch",
+        "Lettering",
+        "Transform",
+        "Document",
     ];
     let down: Vec<f32> = rows.iter().map(|name| in_menu(&harness, name).rect().top()).collect();
     assert!(down.windows(2).all(|two| two[0] < two[1]), "{down:?}");
     assert!(down[4] - down[3] > down[1] - down[0] + 4.0, "a line between: {down:?}");
+    // (Three of them are closed until they're asked for.)
     for panel in ["Layers", "Sequence", "Stitch"] {
         assert!(ringed(&in_menu(&harness, panel)), "{panel}");
+    }
+    for panel in ["Lettering", "Transform", "Document"] {
+        assert!(!ringed(&in_menu(&harness, panel)), "{panel}");
     }
     assert_eq!(in_menu(&harness, "Zoom In").accesskit_node().toggled(), None);
     keep(&mut harness, "view-menu");
@@ -6520,7 +7657,7 @@ fn the_view_menu_zooms_the_cloth_and_shows_and_closes_each_panel() {
     let window = harness.ctx.content_rect();
     choose(&mut harness, "Layers");
     choose(&mut harness, "Stitch");
-    assert_eq!(app(&mut harness).panels_shown(), [false; 3]);
+    assert_eq!(app(&mut harness).panels_shown(), [false; 6]);
     assert!(!can(&harness, "Hide panel"));
     let right = app(&mut harness).on_screen(pt(0.0, 0.0)).x;
     assert!(right > window.center().x - 20.0, "{right}");
@@ -6529,7 +7666,7 @@ fn the_view_menu_zooms_the_cloth_and_shows_and_closes_each_panel() {
     // Chosen again, a panel is back where and as it was.
     choose(&mut harness, "Sequence");
     assert!(app(&mut harness).panel_shown(Panel::Sequence));
-    let head = in_head(&harness, "Sequence", "Panel options").rect();
+    let head = in_head(&harness, "Sequence", "Pin").rect();
     assert!(head.right() > window.right() - 16.0, "{head:?}");
     assert!(can(&harness, "Hide panel"));
 
@@ -6547,8 +7684,28 @@ fn the_view_menu_zooms_the_cloth_and_shows_and_closes_each_panel() {
     assert!(app(&mut harness).clean);
     choose(&mut harness, "Stitch");
     assert!(!app(&mut harness).clean);
-    assert_eq!(app(&mut harness).panels_shown(), [true; 3]);
+    assert_eq!(
+        app(&mut harness).panels_shown(),
+        [true, true, true, false, false, false]
+    );
     in_head(&harness, "Stitch", "Panel options");
+
+    // One that's closed until it's asked for is shown as the rest are,
+    // under them at the side, and closed again the same way; and it's
+    // remembered that it was asked for.
+    choose(&mut harness, "Transform");
+    assert!(app(&mut harness).panel_shown(Panel::Transform));
+    assert!(app(&mut harness).settings.opened.contains("transform"));
+    let (over, head) = (
+        in_head(&harness, "Stitch", "Panel options").rect(),
+        in_head(&harness, "Transform", "Panel options").rect(),
+    );
+    assert!(head.top() > over.bottom() && (head.right() - over.right()).abs() < 0.5);
+    keep(&mut harness, "view-menu-panel-opened");
+    choose(&mut harness, "Transform");
+    assert!(!app(&mut harness).panel_shown(Panel::Transform));
+    assert!(app(&mut harness).settings.opened.is_empty() && app(&mut harness).settings.closed.is_empty());
+    assert!(harness.query_by_label("Transform").is_none());
 }
 
 #[test]
@@ -6575,11 +7732,17 @@ fn the_systems_view_menu_does_the_same_by_its_commands() {
 
     app(&mut harness).run(Command::Panel(Panel::Layers), &ctx);
     harness.run_steps(2);
-    assert_eq!(app(&mut harness).panels_shown(), [false, true, true]);
+    assert_eq!(
+        app(&mut harness).panels_shown(),
+        [false, true, true, false, false, false]
+    );
     assert!(harness.query_by_label("Layers").is_none());
     app(&mut harness).run(Command::Panel(Panel::Layers), &ctx);
+    app(&mut harness).run(Command::Panel(Panel::Document), &ctx);
     harness.run_steps(2);
-    assert_eq!(app(&mut harness).panels_shown(), [true; 3]);
+    assert_eq!(app(&mut harness).panels_shown(), [true, true, true, false, false, true]);
+    harness.get_by_label("Document");
+    app(&mut harness).run(Command::Panel(Panel::Document), &ctx);
     harness.get_by_label("Layers");
     // An issue's layer, chosen in the list, shows the layers again
     // where they were closed: see the list's own test for the rest.
@@ -6594,4 +7757,1566 @@ fn the_systems_view_menu_does_the_same_by_its_commands() {
     app(&mut harness).run(Command::Gallery, &ctx);
     harness.run_steps(2);
     assert_eq!(app(&mut harness).zoom_percent(), fitted);
+}
+
+// The Lettering panel.
+use broidy_desktop::lettering;
+use broidy_engine::model::{Align, Baseline, Lettering};
+
+/// A harness in the work area with the Type tool in hand, which shows
+/// the Lettering panel: alone down the side, the other panels closed.
+fn at_lettering<'a>() -> Harness<'a, App> {
+    let mut harness = at_work(Tool::Select);
+    for other in [Panel::Layers, Panel::Sequence, Panel::Stitch] {
+        app(&mut harness).settings.closes_panel(other.name(), true);
+    }
+    assert!(!app(&mut harness).panel_shown(Panel::Lettering));
+    app(&mut harness).tools.take(Tool::Type);
+    harness.run_steps(3);
+    assert!(app(&mut harness).panel_shown(Panel::Lettering));
+    harness
+}
+
+/// What's called so in the Lettering panel, under its head and between
+/// its sides, from the top down. (The tools are called Satin, Fill and
+/// Run too, and the thread's button in their bar is Thread color.)
+fn in_lettering<'a>(harness: &'a Harness<'_, App>, name: &'a str) -> Vec<egui_kittest::Node<'a>> {
+    let title = (harness.query_all_by_label("Lettering"))
+        .find(|node| node.accesskit_node().role() == egui::accesskit::Role::Label)
+        .expect("the head of Lettering")
+        .rect();
+    let mut found: Vec<_> = (harness.query_all_by_label(name))
+        .filter(|node| {
+            let at = node.rect();
+            at.top() > title.bottom() && at.left() > title.left() - 40.0 && at.left() < title.left() + panels::WIDE
+        })
+        .collect();
+    found.sort_by(|one, other| one.rect().top().total_cmp(&other.rect().top()));
+    found
+}
+
+/// Presses what's called so in the Lettering panel: the lowest of them,
+/// scrolled to if it's out of sight.
+fn tap_lettering(harness: &mut Harness<'_, App>, name: &str) {
+    let lowest = |harness: &Harness<'_, App>| {
+        let found = in_lettering(harness, name);
+        found.last().unwrap_or_else(|| panic!("{name} in Lettering")).rect()
+    };
+    if let Some(node) = in_lettering(harness, name).last() {
+        node.scroll_to_me();
+    }
+    harness.run_steps(6);
+    let at = lowest(harness).center();
+    harness.hover_at(at);
+    harness.run_steps(1);
+    harness.drag_at(at);
+    harness.run_steps(1);
+    harness.drop_at(at);
+    harness.run_steps(3);
+}
+
+/// The panel's field of words.
+fn words_field<'a>(harness: &'a Harness<'_, App>) -> egui_kittest::Node<'a> {
+    (harness.query_all_by_role(egui::accesskit::Role::TextInput))
+        .find(|node| node.accesskit_node().label().as_deref() == Some("Text"))
+        .expect("the field of words")
+}
+
+/// Where the fonts to pick from are searched, while they're open.
+fn font_search<'a>(harness: &'a Harness<'_, App>) -> egui_kittest::Node<'a> {
+    (harness.query_all_by_role(egui::accesskit::Role::TextInput))
+        .find(|node| node.accesskit_node().placeholder() == Some("Search fonts"))
+        .expect("the search of the fonts")
+}
+
+/// Types words in the panel's field in place of the ones there, a
+/// stretch at a time, and leaves the keys in it.
+fn word(harness: &mut Harness<'_, App>, stretches: &[&str]) {
+    words_field(harness).click();
+    harness.run_steps(2);
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+    harness.run_steps(1);
+    for stretch in stretches {
+        match *stretch {
+            "\n" => harness.key_press(egui::Key::Enter),
+            typed => harness.event(egui::Event::Text(typed.into())),
+        }
+        harness.run_steps(2);
+    }
+}
+
+/// Takes the keys from the panel's field: a press on the panel's head.
+fn leave_words(harness: &mut Harness<'_, App>) {
+    let head = (harness.query_all_by_label("Lettering"))
+        .find(|node| node.accesskit_node().role() == egui::accesskit::Role::Label)
+        .expect("the head of Lettering")
+        .rect();
+    let at = head.center();
+    harness.hover_at(at);
+    harness.run_steps(1);
+    harness.drag_at(at);
+    harness.run_steps(1);
+    harness.drop_at(at);
+    harness.run_steps(3);
+}
+
+/// The lettering of the object sewn at a place in the order.
+fn set_of(harness: &mut Harness<'_, App>, at: usize) -> Lettering {
+    objects(harness)[at].lettering.clone().expect("lettering")
+}
+
+fn undo(harness: &mut Harness<'_, App>) {
+    harness.key_press_modifiers(UNDO, egui::Key::Z);
+    harness.run_steps(3);
+}
+
+#[test]
+fn the_type_tool_shows_the_lettering_panel_which_sets_the_next_words() {
+    // Closed until it's asked for; the Type tool taken in hand shows
+    // it, beside whatever else is shown.
+    let mut harness = at_work(Tool::Select);
+    assert!(!app(&mut harness).panel_shown(Panel::Lettering));
+    app(&mut harness).tools.take(Tool::Type);
+    harness.run_steps(3);
+    assert_eq!(app(&mut harness).panels_shown(), [true, true, true, true, false, false]);
+    keep(&mut harness, "lettering-with-the-rest");
+    // Closed from the View menu, it stays closed with the tool still in
+    // hand; and the tool taken again shows it again.
+    let ctx = harness.ctx.clone();
+    app(&mut harness).run(Command::Panel(Panel::Lettering), &ctx);
+    harness.run_steps(3);
+    assert!(!app(&mut harness).panel_shown(Panel::Lettering));
+    app(&mut harness).tools.take(Tool::Select);
+    harness.run_steps(2);
+    assert!(!app(&mut harness).panel_shown(Panel::Lettering));
+    app(&mut harness).tools.take(Tool::Type);
+    harness.run_steps(3);
+    assert!(app(&mut harness).panel_shown(Panel::Lettering));
+
+    // With nothing picked it has the next words in hand: "Text", in the
+    // usual font, bold, their capitals 8 mm tall, centred, in satin.
+    let mut harness = at_lettering();
+    let usual = lettering::usual_font().expect("a font");
+    assert_eq!(words_field(&harness).accesskit_node().value().as_deref(), Some("Text"));
+    harness.get_by_label(&format!("Font: {usual}"));
+    harness.get_by_label(&format!("{usual} · 8 mm"));
+    assert!(ringed(&in_lettering(&harness, "Bold")[0]) && !ringed(&in_lettering(&harness, "Italic")[0]));
+    assert!(ringed(&in_lettering(&harness, "Align Center")[0]) && !ringed(&in_lettering(&harness, "Align Left")[0]));
+    assert!(ringed(&in_lettering(&harness, "Straight")[0]) && ringed(&in_lettering(&harness, "Satin")[0]));
+    assert_eq!(
+        (
+            set_to(&harness, "Height"),
+            set_to(&harness, "Tracking"),
+            set_to(&harness, "Kern")
+        ),
+        ("8 mm".to_string(), "0.4 mm".to_string(), "0 mm".to_string())
+    );
+    harness.get_by_label("T e");
+    // (One line: no leading. Not stretched: no width. Not picked: no path.)
+    for none in ["Leading", "Width", "Reset", "Put on a Path", "Radius"] {
+        assert!(harness.query_by_label_contains(none).is_none(), "{none}");
+    }
+    harness.get_by_label("Add to Design");
+    harness.get_by_label("Or click the cloth where the text goes.");
+    keep(&mut harness, "lettering-next");
+
+    // Set otherwise, they aren't a change to go back over: there's no
+    // lettering yet.
+    tap_lettering(&mut harness, "Italic");
+    tap_lettering(&mut harness, "Bold");
+    tap_lettering(&mut harness, "Align Right");
+    slide(&mut harness, "Height", 0.25);
+    slide(&mut harness, "Tracking", 0.5);
+    tap_lettering(&mut harness, "Arc Over");
+    assert_eq!(set_to(&harness, "Radius"), "20 mm");
+    slide(&mut harness, "Radius", 0.5);
+    tap_lettering(&mut harness, "Fill");
+    word(&mut harness, &["Bom dia", "\n", "mundo"]);
+    leave_words(&mut harness);
+    assert_eq!(set_to(&harness, "Leading"), "1.50 ×");
+    slide(&mut harness, "Leading", 0.5);
+    assert!(!can(&harness, "Undo") && objects(&mut harness).is_empty());
+    keep(&mut harness, "lettering-next-set");
+
+    // Add to Design puts them in the middle of the hoop, picked: one
+    // change. They're what the panel has in hand then, and the way to
+    // add them is gone.
+    tap_lettering(&mut harness, "Add to Design");
+    let added = objects(&mut harness);
+    assert_eq!(added.len(), 1);
+    assert_eq!(picked(&mut harness), [added[0].id]);
+    let set = set_of(&mut harness, 0);
+    assert_eq!(set.text, "Bom dia\nmundo");
+    assert_eq!(added[0].name, "Bom dia");
+    assert_eq!((set.bold, set.italic, set.align), (false, true, Align::End));
+    assert_eq!(set.font, usual);
+    let tall = lettering::height(&set);
+    assert!((10.0..=14.0).contains(&tall) && (tall * 2.0).fract() == 0.0, "{tall}");
+    assert!((1.5..=2.5).contains(&set.letter_spacing), "{}", set.letter_spacing);
+    assert!(matches!(set.baseline, Baseline::Arc { radius } if (40.0..=48.0).contains(&radius)));
+    let apart = lettering::leading(&set);
+    assert!((2.5..=3.0).contains(&apart), "{apart}");
+    assert!(matches!(added[0].stitch, Stitch::Fill(_)));
+    assert!(added[0].path.tight_bounds().center().distance(pt(0.0, 0.0)) < 1e-6);
+    assert!(harness.query_by_label("Add to Design").is_none());
+    harness.get_by_label("Put on a Path");
+    keep(&mut harness, "lettering-added");
+    undo(&mut harness);
+    assert!(objects(&mut harness).is_empty() && !can(&harness, "Undo"));
+    // No words, nothing to add.
+    word(&mut harness, &[" "]);
+    leave_words(&mut harness);
+    assert!(harness.get_by_label("Add to Design").accesskit_node().is_disabled());
+}
+
+#[test]
+fn the_lettering_panel_sets_the_lettering_picked() {
+    let mut harness = at_lettering();
+    tap_lettering(&mut harness, "Add to Design");
+    let id = picked(&mut harness)[0];
+    let was = objects(&mut harness)[0].clone();
+    assert_eq!(was.name, "Text");
+
+    // Its words: sewn again at each key, and called by them; all that's
+    // typed while the keys stay in the field is one change.
+    word(&mut harness, &["Bom", " dia"]);
+    assert_eq!(set_of(&mut harness, 0).text, "Bom dia");
+    assert_eq!(objects(&mut harness)[0].name, "Bom dia");
+    assert!(objects(&mut harness)[0].path != was.path);
+    // (None typed: it stays as it was until there are some.)
+    word(&mut harness, &[" "]);
+    assert_eq!(set_of(&mut harness, 0).text, "Text");
+    word(&mut harness, &["Oi", "\n", "Ana"]);
+    leave_words(&mut harness);
+    assert_eq!(set_of(&mut harness, 0).text, "Oi\nAna");
+    assert_eq!(objects(&mut harness)[0].name, "Oi");
+    assert_eq!(picked(&mut harness), [id]);
+    undo(&mut harness);
+    assert_eq!(objects(&mut harness)[0], was);
+    harness.key_press_modifiers(UNDO | egui::Modifiers::SHIFT, egui::Key::Z);
+    harness.run_steps(3);
+    assert_eq!(set_of(&mut harness, 0).text, "Oi\nAna");
+
+    // Bold and italic; where the lines line up: a change each.
+    tap_lettering(&mut harness, "Bold");
+    tap_lettering(&mut harness, "Italic");
+    tap_lettering(&mut harness, "Align Left");
+    let set = set_of(&mut harness, 0);
+    assert_eq!((set.bold, set.italic, set.align), (false, true, Align::Start));
+    undo(&mut harness);
+    assert_eq!(set_of(&mut harness, 0).align, Align::Middle);
+
+    // The height of its capitals, the room between its letters and
+    // between its lines: however far a slider's dragged, one change.
+    slide(&mut harness, "Height", 0.5);
+    let tall = lettering::height(&set_of(&mut harness, 0));
+    assert!((20.0..=23.0).contains(&tall), "{tall}");
+    assert_eq!(set_to(&harness, "Height"), format!("{tall} mm"));
+    harness.get_by_label(&format!("{} · {tall} mm", set.font));
+    let round = objects(&mut harness)[0].path.tight_bounds();
+    // (Larger from where its first line stands: its lines stay centred.)
+    assert!(round.height() > 2.0 * tall && round.center().x.abs() < 3.0, "{round:?}");
+    undo(&mut harness);
+    assert_eq!(lettering::height(&set_of(&mut harness, 0)), 8.0);
+    slide(&mut harness, "Tracking", 0.0);
+    assert_eq!(set_of(&mut harness, 0).letter_spacing, -1.0);
+    slide(&mut harness, "Leading", 1.0);
+    assert_eq!(lettering::leading(&set_of(&mut harness, 0)), 5.0);
+    assert_eq!(set_to(&harness, "Leading"), "5.00 ×");
+
+    // The room between one pair of letters: the pair is gone through
+    // with the arrows, what can't be seen shown by a sign.
+    harness.get_by_label("O i");
+    tap_lettering(&mut harness, "Next pair");
+    harness.get_by_label("i ⏎");
+    tap_lettering(&mut harness, "Previous pair");
+    tap_lettering(&mut harness, "Previous pair");
+    harness.get_by_label("n a");
+    slide(&mut harness, "Kern", 0.75);
+    let kerned = set_of(&mut harness, 0).kerning;
+    assert_eq!(kerned.len(), 1);
+    assert!(kerned[0].at == 5 && (1.3..=1.7).contains(&kerned[0].by), "{kerned:?}");
+    tap_lettering(&mut harness, "Previous pair");
+    assert_eq!(set_to(&harness, "Kern"), "0 mm");
+    tap_lettering(&mut harness, "Next pair");
+    keep(&mut harness, "lettering-picked");
+    undo(&mut harness);
+    assert!(set_of(&mut harness, 0).kerning.is_empty());
+
+    // What its letters stand on: an arc over, with its radius, or
+    // under; and a straight line again.
+    tap_lettering(&mut harness, "Arc Over");
+    assert_eq!(set_of(&mut harness, 0).baseline, Baseline::Arc { radius: 20.0 });
+    slide(&mut harness, "Radius", 1.0);
+    assert_eq!(set_of(&mut harness, 0).baseline, Baseline::Arc { radius: 80.0 });
+    tap_lettering(&mut harness, "Arc Under");
+    assert_eq!(set_of(&mut harness, 0).baseline, Baseline::Arc { radius: -80.0 });
+    assert_eq!(set_to(&harness, "Radius"), "80 mm");
+    keep(&mut harness, "lettering-arc");
+    tap_lettering(&mut harness, "Straight");
+    assert_eq!(set_of(&mut harness, 0).baseline, Baseline::Level);
+    assert!(harness.query_by_label_contains("Radius").is_none());
+
+    // The stitch its letters are sewn in.
+    assert!(matches!(sewn(&mut harness, id), Stitch::Satin(_)));
+    tap_lettering(&mut harness, "Fill");
+    assert!(matches!(sewn(&mut harness, id), Stitch::Fill(_)));
+    tap_lettering(&mut harness, "Run");
+    assert!(matches!(sewn(&mut harness, id), Stitch::Run(run) if !run.joined));
+    undo(&mut harness);
+    assert!(matches!(sewn(&mut harness, id), Stitch::Fill(_)));
+    tap_lettering(&mut harness, "Satin");
+    assert_eq!(objects(&mut harness)[0].name, "Oi");
+
+    // Its thread: the dot opens the threads there are, and the one
+    // chosen is what it's sewn in, and what's drawn next.
+    tap_lettering(&mut harness, "Thread color");
+    assert!(in_use(&harness, "Navy"));
+    keep(&mut harness, "lettering-threads");
+    harness.get_by_label("Red").click();
+    harness.run_steps(3);
+    let red = Color::rgb(0xC8, 0x10, 0x2E);
+    assert_eq!(objects(&mut harness)[0].thread, red);
+    assert_eq!(app(&mut harness).tools.thread(), red);
+    assert!(harness.query_by_label("Brown").is_none());
+
+    // The next words are set as it is now, but for what they say.
+    let next = app(&mut harness)
+        .panels
+        .lettering
+        .next()
+        .cloned()
+        .expect("the next words");
+    assert_eq!(next.set.text, "Text");
+    assert_eq!((next.set.bold, next.set.italic), (false, true));
+    assert_eq!(lettering::leading(&next.set), 5.0);
+    assert!(next.set.kerning.is_empty());
+}
+
+#[test]
+fn the_fonts_are_picked_from_a_list_thats_searched_and_the_stitch_follows_the_font() {
+    let mut harness = at_lettering();
+    tap_lettering(&mut harness, "Add to Design");
+    let id = picked(&mut harness)[0];
+    let usual = lettering::usual_font().expect("a font");
+    assert!(matches!(sewn(&mut harness, id), Stitch::Satin(_)));
+
+    // The font's box opens the fonts there are, the one in use checked:
+    // the computer's and Broidy's own, in the order of their names.
+    tap_lettering(&mut harness, &format!("Font: {usual}"));
+    assert!(ringed(&in_lettering(&harness, usual)[0]));
+    for kinds in ["All", "Run", "Satin"] {
+        assert!(!in_lettering(&harness, kinds).is_empty(), "{kinds}");
+    }
+    assert!(ringed(&in_lettering(&harness, "All")[0]));
+    keep(&mut harness, "lettering-fonts");
+    // Searched by some of a name, whatever its letters' case: the ones
+    // made for embroidery say so.
+    font_search(&harness).click();
+    harness.run_steps(2);
+    harness.event(egui::Event::Text("hershey".into()));
+    harness.run_steps(3);
+    assert!(harness.query_by_label(usual).is_none());
+    let found = (
+        in_lettering(&harness, "Hershey Sans")[0].rect(),
+        in_lettering(&harness, "Hershey Script")[0].rect(),
+    );
+    assert!(found.1.top() >= found.0.bottom() - 0.5);
+    assert_eq!(harness.query_all_by_label("Made for embroidery").count(), 2);
+    keep(&mut harness, "lettering-fonts-searched");
+    // One chosen is the font, and the list has gone. Changed to one
+    // drawn in single lines, a satin is a running stitch along them,
+    // its capitals as tall as they were: one change.
+    in_lettering(&harness, "Hershey Sans")[0].click();
+    harness.run_steps(3);
+    assert!(harness.query_by_label("Hershey Script").is_none());
+    let set = set_of(&mut harness, 0);
+    assert_eq!((set.font.as_str(), lettering::height(&set)), ("Hershey Sans", 8.0));
+    assert!(matches!(sewn(&mut harness, id), Stitch::Run(run) if run.joined));
+    harness.get_by_label("Font: Hershey Sans");
+    harness.get_by_label("Hershey Sans · 8 mm");
+    assert!(ringed(in_lettering(&harness, "Run").last().unwrap()));
+    // Along its lines, a satin is as thin as one is sewn; and what would
+    // fill them is the running stitch.
+    tap_lettering(&mut harness, "Satin");
+    assert!(matches!(sewn(&mut harness, id), Stitch::Satin(satin) if satin.width == 1.0));
+    keep(&mut harness, "lettering-line-font");
+    tap_lettering(&mut harness, "Fill");
+    assert!(matches!(sewn(&mut harness, id), Stitch::Run(run) if run.joined));
+
+    // Only the fonts of a kind: the ones made for embroidery are Run's.
+    tap_lettering(&mut harness, "Font: Hershey Sans");
+    in_lettering(&harness, "Run")[0].click();
+    harness.run_steps(3);
+    assert!(ringed(&in_lettering(&harness, "Hershey Sans")[0]));
+    for (family, listed) in [("EMS Allure", true), ("Relief SingleLine", true), ("Graduate", false)] {
+        assert_eq!(!in_lettering(&harness, family).is_empty(), listed, "{family}");
+    }
+    in_lettering(&harness, "Satin")[0].click();
+    harness.run_steps(3);
+    assert!(in_lettering(&harness, "Hershey Sans").is_empty() && in_lettering(&harness, "EMS Tech").is_empty());
+    font_search(&harness).click();
+    harness.run_steps(2);
+    harness.event(egui::Event::Text("GRAD".into()));
+    harness.run_steps(3);
+    keep(&mut harness, "lettering-fonts-satin");
+    // Back in a font of outlines, the running stitch is a satin again.
+    in_lettering(&harness, "Graduate")[0].click();
+    harness.run_steps(3);
+    assert_eq!(set_of(&mut harness, 0).font, "Graduate");
+    assert!(matches!(sewn(&mut harness, id), Stitch::Satin(_)));
+    undo(&mut harness);
+    assert_eq!(set_of(&mut harness, 0).font, "Hershey Sans");
+    assert!(matches!(sewn(&mut harness, id), Stitch::Run(run) if run.joined));
+    // A press away from the list puts it away, and nothing's chosen.
+    tap_lettering(&mut harness, "Font: Hershey Sans");
+    assert!(!in_lettering(&harness, "All").is_empty());
+    click_at(&mut harness, -40.0, -40.0);
+    harness.run_steps(2);
+    assert!(harness.query_by_label("All").is_none());
+    assert_eq!(set_of(&mut harness, 0).font, "Hershey Sans");
+
+    // The next words are in the font last chosen, sewn as it was sewn
+    // then. (Going back over a change isn't choosing.)
+    let next = app(&mut harness)
+        .panels
+        .lettering
+        .next()
+        .cloned()
+        .expect("the next words");
+    assert_eq!(
+        (next.set.font.as_str(), next.kind),
+        ("Graduate", lettering::Kind::Satin)
+    );
+}
+
+#[test]
+fn lettering_stretched_by_its_frame_says_how_wide_and_is_reset() {
+    let mut harness = at_lettering();
+    tap_lettering(&mut harness, "Add to Design");
+    assert!(harness.query_by_label_contains("Width").is_none());
+    let was = objects(&mut harness)[0].path.tight_bounds();
+    // The middle of the frame's right side taken out, with the arrow:
+    // wider, and no taller.
+    app(&mut harness).tools.take(Tool::Select);
+    harness.run_steps(2);
+    let round = app(&mut harness).document().extent().unwrap();
+    let (min, max) = (
+        app(&mut harness).on_screen(round.min),
+        app(&mut harness).on_screen(round.max),
+    );
+    let shown = egui::Rect::from_min_max(min, max).expand(6.0);
+    let to = app(&mut harness).on_screen(pt(round.max.x + round.width() / 2.0, 0.0));
+    pull(&mut harness, shown.right_center(), to + egui::vec2(6.0, 0.0));
+    let wide = objects(&mut harness)[0].path.tight_bounds();
+    assert!((wide.width() / was.width() - 1.5).abs() < 0.05 && (wide.height() - was.height()).abs() < 1e-6);
+    // The panel says how wide its letters are now, and that they're as
+    // tall as they were.
+    let said = set_to(&harness, "Width");
+    let percent: f64 = said.trim_end_matches('%').parse().expect("a share");
+    assert!((145.0..=155.0).contains(&percent), "{said}");
+    assert_eq!(set_to(&harness, "Height"), "8 mm");
+    harness.get_by_label("Reset");
+    keep(&mut harness, "lettering-width");
+    // Set along its slider: one change, and it's the lettering's own.
+    slide(&mut harness, "Width", 0.0);
+    let set = set_of(&mut harness, 0);
+    assert_eq!(set.stretch, (0.5, 1.0));
+    assert_eq!(lettering::height(&set), 8.0);
+    let narrow = objects(&mut harness)[0].path.tight_bounds();
+    // (Its letters half as wide; the room between them is as it was.)
+    assert!((narrow.width() / was.width() - 0.5).abs() < 0.1, "{narrow:?}");
+    undo(&mut harness);
+    assert!((objects(&mut harness)[0].path.tight_bounds().width() - wide.width()).abs() < 1e-6);
+    // Reset: the font's own shape again, and nothing more to say of it.
+    tap_lettering(&mut harness, "Reset");
+    let set = set_of(&mut harness, 0);
+    assert_eq!(set.stretch, (1.0, 1.0));
+    let again = objects(&mut harness)[0].path.tight_bounds();
+    // (The room between its letters is what the stretch made of it,
+    // as Tracking says: the frame stretched that too.)
+    assert!((again.width() - was.width()).abs() < 1.0 && (again.height() - was.height()).abs() < 0.01);
+    assert!((set.letter_spacing - 0.6).abs() < 0.01 && set_to(&harness, "Tracking") == "0.6 mm");
+    assert!(harness.query_by_label_contains("Width").is_none() && harness.query_by_label("Reset").is_none());
+    // Made larger by a corner, it's its height that's said.
+    let round = app(&mut harness).document().extent().unwrap();
+    let (min, max) = (
+        app(&mut harness).on_screen(round.min),
+        app(&mut harness).on_screen(round.max),
+    );
+    let shown = egui::Rect::from_min_max(min, max).expand(6.0);
+    let to = app(&mut harness).on_screen(pt(round.max.x + round.width(), round.max.y + round.height()));
+    pull(&mut harness, shown.right_bottom(), to + egui::vec2(6.0, 6.0));
+    let said = set_to(&harness, "Height");
+    let tall: f64 = said.trim_end_matches(" mm").parse().expect("a height");
+    assert!((15.5..=16.5).contains(&tall), "{said}");
+    assert!(harness.query_by_label_contains("Width").is_none());
+}
+
+#[test]
+fn lettering_is_put_on_a_path_thats_clicked_and_straightened_again() {
+    let mut harness = at_lettering();
+    let circle = shape(&mut harness, "circle");
+    app(&mut harness).tools.take(Tool::Type);
+    harness.run_steps(3);
+    // (A shape picked isn't lettering: the panel has the next words.)
+    tap_lettering(&mut harness, "Add to Design");
+    let id = picked(&mut harness)[0];
+    assert_eq!(objects(&mut harness).len(), 2);
+
+    // Put on a Path waits for the path, and says so; Escape gives the
+    // wait up, and so does the button pressed again.
+    app(&mut harness).tools.take(Tool::Select);
+    harness.run_steps(2);
+    tap_lettering(&mut harness, "Put on a Path");
+    assert_eq!(app(&mut harness).tools.in_hand(), Tool::Type);
+    harness.get_by_label("Click the path it should follow");
+    keep(&mut harness, "lettering-path-waiting");
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(3);
+    assert!(harness.query_by_label("Click the path it should follow").is_none());
+    assert_eq!(picked(&mut harness), [id]);
+    tap_lettering(&mut harness, "Put on a Path");
+    tap_lettering(&mut harness, "Put on a Path");
+    assert!(harness.query_by_label("Click the path it should follow").is_none());
+    // A click on nothing while it waits is no path, and no place for
+    // other words either: it waits no more.
+    tap_lettering(&mut harness, "Put on a Path");
+    click_at(&mut harness, 40.0, -40.0);
+    harness.run_steps(2);
+    assert!(harness.query_by_label("Click the path it should follow").is_none());
+    harness.event(egui::Event::Text("no".into()));
+    harness.key_press(egui::Key::Enter);
+    harness.run_steps(3);
+    assert_eq!(objects(&mut harness).len(), 2);
+    assert_eq!(set_of(&mut harness, 1).baseline, Baseline::Level);
+
+    // The shape clicked is the path: the letters stand round it, and
+    // it's gone from the design. One change.
+    click_at(&mut harness, 40.0, 40.0);
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(2);
+    click_at(&mut harness, 0.0, 0.0);
+    harness.key_press(egui::Key::Enter);
+    harness.run_steps(3);
+    assert_eq!(picked(&mut harness), [id]);
+    tap_lettering(&mut harness, "Put on a Path");
+    click_at(&mut harness, 0.0, 15.0);
+    harness.run_steps(3);
+    let all = objects(&mut harness);
+    assert_eq!(all.len(), 1);
+    assert!(all[0].id == id && all[0].id != circle);
+    let set = set_of(&mut harness, 0);
+    assert!(
+        matches!(&set.baseline, Baseline::Along { line, start, end: None, flip: false } if *start == 0.0 && line.is_closed())
+    );
+    // (Round a closed path its lines stay as they were lined up.)
+    assert_eq!(set.align, Align::Middle);
+    let round = all[0].path.tight_bounds();
+    assert!(
+        round.width() > 15.0 && round.center().distance(pt(0.0, 0.0)) > 15.0,
+        "{round:?}"
+    );
+    assert_eq!(picked(&mut harness), [id]);
+    // The panel says it's on a path: the way off it, where on it its
+    // room is, and its side.
+    for there in ["On a path", "Straighten", "Flip"] {
+        harness.get_by_label(there);
+    }
+    assert_eq!(
+        (set_to(&harness, "Start"), set_to(&harness, "End")),
+        ("0%".to_string(), "100%".to_string())
+    );
+    for gone in ["Put on a Path", "Straight", "Arc Over", "Width"] {
+        assert!(harness.query_by_label(gone).is_none(), "{gone}");
+    }
+    keep(&mut harness, "lettering-on-a-path");
+
+    // Its room on the path, from its start to its end: the lines are
+    // lined up in it.
+    let started = |harness: &mut Harness<'_, App>| match set_of(harness, 0).baseline {
+        Baseline::Along { start, flip, .. } => (start, flip),
+        other => panic!("on a path: {other:?}"),
+    };
+    slide(&mut harness, "Start", 0.25);
+    let (from, _) = started(&mut harness);
+    assert!((0.2..=0.3).contains(&from), "{from}");
+    slide(&mut harness, "End", 0.75);
+    let (middle, _) = started(&mut harness);
+    assert!((0.45..=0.55).contains(&middle), "{middle}");
+    tap_lettering(&mut harness, "Align Left");
+    assert_eq!(started(&mut harness).0, from);
+    tap_lettering(&mut harness, "Align Right");
+    let (to, _) = started(&mut harness);
+    assert!((0.7..=0.8).contains(&to), "{to}");
+    assert_eq!(set_to(&harness, "Start"), format!("{:.0}%", from * 100.0));
+    // The other side of the path: the letters over on it.
+    let before = objects(&mut harness)[0].path.clone();
+    tap_lettering(&mut harness, "Flip");
+    assert!(started(&mut harness).1);
+    assert!(objects(&mut harness)[0].path != before);
+    keep(&mut harness, "lettering-path-flipped");
+    // Straighten: on a straight line again, where it was. The path
+    // isn't drawn again.
+    let round = objects(&mut harness)[0].path.tight_bounds();
+    tap_lettering(&mut harness, "Straighten");
+    assert_eq!(set_of(&mut harness, 0).baseline, Baseline::Level);
+    assert!(
+        objects(&mut harness)[0]
+            .path
+            .tight_bounds()
+            .center()
+            .distance(round.center())
+            < 1e-6
+    );
+    assert_eq!(objects(&mut harness).len(), 1);
+    harness.get_by_label("Put on a Path");
+    // Each was a change: gone back over, it's on its path again, and
+    // then the shape is back under words on a straight line.
+    undo(&mut harness);
+    assert!(started(&mut harness).1);
+    for _ in 0..6 {
+        undo(&mut harness);
+    }
+    assert_eq!(objects(&mut harness).len(), 2);
+    assert_eq!(set_of(&mut harness, 1).baseline, Baseline::Level);
+
+    // Along a line that's open, it starts where the line does: lined up
+    // at its left. Lettering itself is no path for lettering.
+    let mut harness = at_lettering();
+    app(&mut harness).tools.take(Tool::Line);
+    harness.run_steps(2);
+    stroke(&mut harness, &[(-30.0, 20.0), (30.0, 20.0)]);
+    app(&mut harness).tools.take(Tool::Type);
+    harness.run_steps(3);
+    click_at(&mut harness, 40.0, -40.0);
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(3);
+    assert!(picked(&mut harness).is_empty());
+    tap_lettering(&mut harness, "Add to Design");
+    let id = picked(&mut harness)[0];
+    tap_lettering(&mut harness, "Put on a Path");
+    click_at(&mut harness, 0.0, 0.0);
+    harness.run_steps(3);
+    assert_eq!(objects(&mut harness).len(), 2);
+    assert!(harness.query_by_label("Click the path it should follow").is_none());
+    tap_lettering(&mut harness, "Put on a Path");
+    click_at(&mut harness, 10.0, 20.0);
+    harness.run_steps(3);
+    let all = objects(&mut harness);
+    assert_eq!(all.len(), 1);
+    assert_eq!(all[0].id, id);
+    assert_eq!(set_of(&mut harness, 0).align, Align::Start);
+    let round = all[0].path.tight_bounds();
+    assert!(
+        (round.min.x + 30.0).abs() < 2.0 && (round.max.y - 20.0).abs() < 1.0,
+        "{round:?}"
+    );
+    keep(&mut harness, "lettering-on-a-line");
+}
+
+#[test]
+fn words_typed_onto_the_cloth_are_set_as_the_panel_has_the_next() {
+    let mut harness = at_lettering();
+    tap_lettering(&mut harness, "Italic");
+    tap_lettering(&mut harness, "Align Left");
+    slide(&mut harness, "Height", 0.25);
+    tap_lettering(&mut harness, "Run");
+    let tall = lettering::height(&app(&mut harness).panels.lettering.next().expect("the next words").set);
+    assert!((10.0..=14.0).contains(&tall), "{tall}");
+
+    // Typed where the cloth is clicked, they're set so: here from the
+    // click on to the right, in italics, that tall, in a running stitch.
+    click_at(&mut harness, -20.0, -10.0);
+    harness.run_steps(2);
+    harness.event(egui::Event::Text("Oi".into()));
+    harness.run_steps(2);
+    keep(&mut harness, "lettering-typed-on-the-cloth");
+    harness.key_press(egui::Key::Enter);
+    harness.run_steps(3);
+    let typed = objects(&mut harness);
+    assert_eq!(typed.len(), 1);
+    let set = set_of(&mut harness, 0);
+    assert_eq!(
+        (set.text.as_str(), set.italic, set.bold, set.align),
+        ("Oi", true, true, Align::Start)
+    );
+    assert_eq!(lettering::height(&set), tall);
+    assert!(matches!(typed[0].stitch, Stitch::Run(_)));
+    let round = typed[0].path.tight_bounds();
+    assert!(
+        (round.min.x + 20.0).abs() < 2.5 && (round.center().y + 10.0).abs() < 1.5,
+        "{round:?}"
+    );
+    // They're picked: the panel has them in hand now, by their words.
+    assert_eq!(picked(&mut harness), [typed[0].id]);
+    assert_eq!(words_field(&harness).accesskit_node().value().as_deref(), Some("Oi"));
+    assert!(harness.query_by_label("Add to Design").is_none());
+
+    // With their words being typed in the panel, a click on the cloth
+    // is done typing them: it isn't a place for other words.
+    word(&mut harness, &["Olá"]);
+    click_at(&mut harness, 30.0, 30.0);
+    harness.run_steps(2);
+    harness.event(egui::Event::Text("no".into()));
+    harness.key_press(egui::Key::Enter);
+    harness.run_steps(3);
+    assert_eq!(objects(&mut harness).len(), 1);
+    assert_eq!(set_of(&mut harness, 0).text, "Olá");
+    undo(&mut harness);
+    assert_eq!(set_of(&mut harness, 0).text, "Oi");
+
+    // With nothing picked, the words typed in the panel are the next:
+    // the cloth clicked, they're there to go on typing, or to keep.
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(3);
+    assert!(picked(&mut harness).is_empty());
+    assert_eq!(words_field(&harness).accesskit_node().value().as_deref(), Some("Text"));
+    word(&mut harness, &["Ana"]);
+    click_at(&mut harness, 10.0, 25.0);
+    harness.run_steps(2);
+    assert_eq!(objects(&mut harness).len(), 1);
+    harness.event(egui::Event::Text("!".into()));
+    harness.run_steps(2);
+    harness.key_press(egui::Key::Enter);
+    harness.run_steps(3);
+    let typed = objects(&mut harness);
+    assert_eq!(typed.len(), 2);
+    assert_eq!(set_of(&mut harness, 1).text, "Ana!");
+    assert_eq!(typed[1].name, "Ana!");
+    assert!((typed[1].path.tight_bounds().min.x - 10.0).abs() < 2.5);
+    // New words begun on the cloth with others picked: the panel has
+    // the next in hand while they're typed.
+    click_at(&mut harness, -30.0, 35.0);
+    harness.run_steps(2);
+    assert!(picked(&mut harness).is_empty());
+    harness.get_by_label("Add to Design");
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(3);
+    assert_eq!(objects(&mut harness).len(), 2);
+}
+
+use broidy_engine::machines;
+use broidy_engine::model::{After, Fabric, Hoop};
+
+/// A harness in the work area with the Document panel chosen in the
+/// View menu: alone down the side, the other panels closed.
+fn at_document<'a>(tool: Tool) -> Harness<'a, App> {
+    let mut harness = harness(egui::Theme::Light, MenuBar::InWindow);
+    harness.run_steps(3);
+    app(&mut harness).tools.take(tool);
+    for other in [Panel::Layers, Panel::Sequence, Panel::Stitch] {
+        app(&mut harness).settings.closes_panel(other.name(), true);
+    }
+    harness.run_steps(1);
+    assert!(!app(&mut harness).panel_shown(Panel::Document));
+    harness.get_by_label("View").click();
+    harness.run_steps(2);
+    in_menu(&harness, "Document").click();
+    harness.run_steps(3);
+    assert!(app(&mut harness).panel_shown(Panel::Document));
+    harness
+}
+
+/// What's called so in the Document panel, or in what it has open over
+/// it: under its head and between its sides, from the top down.
+fn in_document<'a>(harness: &'a Harness<'_, App>, name: &'a str) -> Vec<egui_kittest::Node<'a>> {
+    let title = (harness.query_all_by_label("Document"))
+        .find(|node| node.accesskit_node().role() == egui::accesskit::Role::Label)
+        .expect("the head of Document")
+        .rect();
+    let mut found: Vec<_> = (harness.query_all_by_label(name))
+        .filter(|node| {
+            let at = node.rect();
+            at.top() > title.bottom() && at.left() > title.left() - 40.0 && at.left() < title.left() + panels::WIDE
+        })
+        .collect();
+    found.sort_by(|one, other| one.rect().top().total_cmp(&other.rect().top()));
+    found
+}
+
+/// Presses what's called so in the Document panel: the highest of them,
+/// scrolled to if it's out of sight.
+fn tap_document(harness: &mut Harness<'_, App>, name: &str) {
+    let first = |harness: &Harness<'_, App>| {
+        let found = in_document(harness, name);
+        found.first().unwrap_or_else(|| panic!("{name} in Document")).rect()
+    };
+    if let Some(node) = in_document(harness, name).first() {
+        node.scroll_to_me();
+    }
+    harness.run_steps(6);
+    let at = first(harness).center();
+    harness.hover_at(at);
+    harness.run_steps(1);
+    harness.drag_at(at);
+    harness.run_steps(1);
+    harness.drop_at(at);
+    harness.run_steps(3);
+}
+
+/// Where the machines to pick from are searched, while they're open.
+fn machine_search<'a>(harness: &'a Harness<'_, App>) -> egui_kittest::Node<'a> {
+    (harness.query_all_by_role(egui::accesskit::Role::TextInput))
+        .find(|node| node.accesskit_node().placeholder() == Some("Search machines"))
+        .expect("the search of the machines")
+}
+
+/// The field one side of the hoop is typed in, by its name.
+fn hoop_side<'a>(harness: &'a Harness<'_, App>, name: &str) -> egui_kittest::Node<'a> {
+    (harness.query_all_by_role(egui::accesskit::Role::TextInput))
+        .find(|node| node.accesskit_node().label().as_deref() == Some(name))
+        .unwrap_or_else(|| panic!("the field of the {name}"))
+}
+
+/// Types a side of the hoop in its field, in place of what's there, and
+/// leaves the keys in it.
+fn type_side(harness: &mut Harness<'_, App>, name: &str, typed: &str) {
+    hoop_side(harness, name).click();
+    harness.run_steps(3);
+    harness.event(egui::Event::Text(typed.into()));
+    harness.run_steps(2);
+}
+
+#[test]
+fn the_document_panel_says_what_the_design_is_made_for_and_chooses_its_machine() {
+    let mut harness = at_document(Tool::Select);
+    let made_for = |harness: &mut Harness<'_, App>| {
+        let design = &app(harness).document().design;
+        (design.machine().map(|machine| machine.id.clone()), design.hoop)
+    };
+    // Down it: the machine (any, to begin with), the cloth, the hoop,
+    // and how it's all sewn: fills cut back under what covers them, and
+    // nothing else, until it's asked for.
+    let down: Vec<f32> = [
+        "Machine: Any machine",
+        "Fabric: Woven",
+        "Hoop: 100 × 100 mm",
+        "SEWING",
+        "Remove overlaps",
+        "Group threads",
+        "Cap order",
+        "Sew over fill",
+    ]
+    .iter()
+    .map(|name| {
+        let found = in_document(&harness, name);
+        found.first().unwrap_or_else(|| panic!("{name}")).rect().top()
+    })
+    .collect();
+    assert!(down.windows(2).all(|two| two[0] < two[1]), "{down:?}");
+    assert!(ringed(&in_document(&harness, "Remove overlaps")[0]));
+    for off in ["Group threads", "Cap order", "Sew over fill"] {
+        assert!(!ringed(&in_document(&harness, off)[0]), "{off}");
+    }
+    assert_eq!(set_to(&harness, "Narrow satin"), "1 mm");
+    assert!(slider(&harness, "Narrow satin").rect().top() > down[7]);
+    // Its foot: for any machine, the hoop's size.
+    assert_eq!(in_document(&harness, "100 × 100 mm").len(), 1);
+    keep(&mut harness, "document-panel");
+
+    // The machine's box opens the machines there are: any machine
+    // first, checked, then each maker's under its name; and a search.
+    tap_document(&mut harness, "Machine: Any machine");
+    assert!(ringed(&in_document(&harness, "Any machine")[0]));
+    let (any, maker, first) = (
+        in_document(&harness, "Any machine")[0].rect(),
+        in_document(&harness, "Brother")[0].rect(),
+        in_document(&harness, "Brother Skitch (PP1)")[0].rect(),
+    );
+    assert!(any.bottom() <= maker.top() + 0.5 && maker.bottom() <= first.top() + 0.5);
+    assert!(
+        in_document(&harness, "Janome Memory Craft 550E").is_empty(),
+        "further down"
+    );
+    keep(&mut harness, "document-machines");
+    // Searched by some of a name, whatever its letters' case: the
+    // machines that have it, each under its maker.
+    machine_search(&harness).click();
+    harness.run_steps(2);
+    harness.event(egui::Event::Text("memory craft 5".into()));
+    harness.run_steps(3);
+    assert!(harness.query_by_label("Any machine").is_none() && harness.query_by_label("Brother").is_none());
+    let found = (
+        in_document(&harness, "Janome")[0].rect(),
+        in_document(&harness, "Janome Memory Craft 550E")[0].rect(),
+        in_document(&harness, "Janome Memory Craft 500E")[0].rect(),
+    );
+    assert!(found.0.bottom() <= found.1.top() + 0.5 && found.1.bottom() <= found.2.top() + 0.5);
+    keep(&mut harness, "document-machines-searched");
+
+    // One chosen is the machine, and the list has gone: a design with
+    // nothing in it takes the machine's usual hoop. Its foot says the
+    // file the machine reads and the shortest stitch sewn.
+    in_document(&harness, "Janome Memory Craft 550E")[0].click();
+    harness.run_steps(3);
+    assert!(harness.query_by_label("Janome Memory Craft 500E").is_none());
+    assert_eq!(
+        made_for(&mut harness),
+        (Some("janome-550e".to_string()), Hoop::new(200.0, 360.0))
+    );
+    assert_eq!(in_document(&harness, "Machine: Janome Memory Craft 550E").len(), 1);
+    assert_eq!(in_document(&harness, "Hoop: 200 × 360 mm").len(), 1);
+    assert_eq!(in_document(&harness, "JEF · shortest stitch 0.2 mm").len(), 1);
+    keep(&mut harness, "document-machine-chosen");
+    // One change: gone back over, it's for any machine again, in the
+    // hoop it had.
+    undo(&mut harness);
+    assert_eq!(made_for(&mut harness), (None, Hoop::default()));
+    harness.key_press_modifiers(UNDO.plus(egui::Modifiers::SHIFT), egui::Key::Z);
+    harness.run_steps(3);
+    assert_eq!(made_for(&mut harness).0.as_deref(), Some("janome-550e"));
+
+    // Opened again, the one chosen is in sight, checked; and any
+    // machine, chosen, leaves the hoop as it is.
+    tap_document(&mut harness, "Machine: Janome Memory Craft 550E");
+    assert!(ringed(&in_document(&harness, "Janome Memory Craft 550E")[0]));
+    assert!(in_document(&harness, "Any machine").is_empty(), "scrolled past");
+    // A press away from the list puts it away, and nothing's chosen.
+    click_at(&mut harness, -40.0, -40.0);
+    harness.run_steps(2);
+    assert!(harness.query_by_label("Janome Memory Craft 500E").is_none());
+    assert_eq!(made_for(&mut harness).0.as_deref(), Some("janome-550e"));
+    tap_document(&mut harness, "Machine: Janome Memory Craft 550E");
+    machine_search(&harness).click();
+    harness.run_steps(2);
+    harness.event(egui::Event::Text("no such machine".into()));
+    harness.run_steps(3);
+    assert_eq!(in_document(&harness, "No machines found").len(), 1);
+    harness.get_by_label("Clear").click();
+    harness.run_steps(3);
+    in_document(&harness, "Any machine")[0].click();
+    harness.run_steps(3);
+    assert_eq!(made_for(&mut harness), (None, Hoop::new(200.0, 360.0)));
+    assert_eq!(in_document(&harness, "200 × 360 mm").len(), 1);
+}
+
+#[test]
+fn the_cloth_and_the_hoop_are_chosen_in_the_document_panel_and_a_hoop_of_ones_own_is_typed() {
+    let mut harness = at_document(Tool::Select);
+    let hoop = |harness: &mut Harness<'_, App>| app(harness).document().design.hoop;
+    let fabric = |harness: &mut Harness<'_, App>| app(harness).document().design.fabric;
+
+    // The cloth's box opens the kinds of cloth there are, the one it's
+    // sewn on checked; another chosen is the cloth: one change.
+    tap_document(&mut harness, "Fabric: Woven");
+    let kinds = [
+        "Woven",
+        "Light woven",
+        "Knit",
+        "Stretch knit",
+        "Cap",
+        "Soft cap",
+        "Towel and pile",
+        "Leather and vinyl",
+    ];
+    let down: Vec<f32> = (kinds.iter())
+        .map(|kind| in_document(&harness, kind)[0].rect().top())
+        .collect();
+    assert!(down.windows(2).all(|two| two[0] < two[1]), "{down:?}");
+    assert!(ringed(&in_document(&harness, "Woven")[0]) && !ringed(&in_document(&harness, "Knit")[0]));
+    keep(&mut harness, "document-fabrics");
+    in_document(&harness, "Knit")[0].click();
+    harness.run_steps(3);
+    assert_eq!(fabric(&mut harness), Fabric::Knit);
+    assert_eq!(in_document(&harness, "Fabric: Knit").len(), 1);
+    assert!(
+        in_document(&harness, "Leather and vinyl").is_empty(),
+        "the kinds have gone"
+    );
+    undo(&mut harness);
+    assert_eq!(fabric(&mut harness), Fabric::Woven);
+
+    // The hoop's box, for any machine: the sizes hoops usually come
+    // in, smallest first, the one it has checked; and one of a size of
+    // its own, last.
+    tap_document(&mut harness, "Hoop: 100 × 100 mm");
+    let sizes: Vec<String> = (Hoop::SIZES.iter())
+        .map(|size| format!("{} × {} mm", size.width, size.height))
+        .collect();
+    let mut down: Vec<f32> = (sizes.iter())
+        .map(|size| in_document(&harness, size)[0].rect().top())
+        .collect();
+    down.push(in_document(&harness, "Custom")[0].rect().top());
+    assert!(down.windows(2).all(|two| two[0] < two[1]), "{down:?}");
+    assert!(ringed(&in_document(&harness, "100 × 100 mm")[0]) && !ringed(&in_document(&harness, "Custom")[0]));
+    keep(&mut harness, "document-hoops");
+    in_document(&harness, "130 × 180 mm")[0].click();
+    harness.run_steps(3);
+    assert_eq!(hoop(&mut harness), Hoop::new(130.0, 180.0));
+    assert_eq!(in_document(&harness, "Hoop: 130 × 180 mm").len(), 1);
+    // (The foot of the window says it too, and the panel's.)
+    assert_eq!(in_document(&harness, "130 × 180 mm").len(), 1);
+    assert!(harness.query_by_label("Hoop width").is_none());
+    undo(&mut harness);
+    assert_eq!(hoop(&mut harness), Hoop::default());
+
+    // One of a size of its own: its two sides are there to type, as
+    // they are. Nothing's changed by asking.
+    tap_document(&mut harness, "Hoop: 100 × 100 mm");
+    in_document(&harness, "Custom")[0].click();
+    harness.run_steps(3);
+    assert_eq!(in_document(&harness, "Hoop: Custom").len(), 1);
+    let (box_of, across, down) = (
+        in_document(&harness, "Hoop: Custom")[0].rect(),
+        hoop_side(&harness, "Hoop width").rect(),
+        hoop_side(&harness, "Hoop height").rect(),
+    );
+    assert!(
+        across.top() > box_of.bottom() && (across.left() - box_of.left()).abs() < 10.0 && across.right() < down.left(),
+        "{box_of:?} {across:?} {down:?}"
+    );
+    assert!((across.center().y - down.center().y).abs() < 0.5 && (across.width() - down.width()).abs() < 0.5);
+    assert_eq!(
+        hoop_side(&harness, "Hoop width").accesskit_node().value().as_deref(),
+        Some("100")
+    );
+    assert_eq!(hoop(&mut harness), Hoop::default());
+    // Typed, and Enter pressed: that side is the hoop's. One change.
+    type_side(&mut harness, "Hoop width", "150");
+    assert_eq!(hoop(&mut harness), Hoop::default(), "not until it's entered");
+    harness.key_press(egui::Key::Enter);
+    harness.run_steps(3);
+    assert_eq!(hoop(&mut harness), Hoop::new(150.0, 100.0));
+    keep(&mut harness, "document-hoop-custom");
+    // The other, with a comma in it, and the keys taken elsewhere.
+    type_side(&mut harness, "Hoop height", "62,5");
+    tap_document(&mut harness, "SEWING");
+    assert_eq!(hoop(&mut harness), Hoop::new(150.0, 62.5));
+    assert_eq!(
+        hoop_side(&harness, "Hoop height").accesskit_node().value().as_deref(),
+        Some("62.5")
+    );
+    assert_eq!(in_document(&harness, "150 × 62.5 mm").len(), 1);
+    // Escape leaves the side as it was, and so does what's no number.
+    type_side(&mut harness, "Hoop width", "999");
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(3);
+    assert_eq!(hoop(&mut harness), Hoop::new(150.0, 62.5));
+    assert_eq!(
+        hoop_side(&harness, "Hoop width").accesskit_node().value().as_deref(),
+        Some("150")
+    );
+    type_side(&mut harness, "Hoop width", "wide");
+    harness.key_press(egui::Key::Enter);
+    harness.run_steps(3);
+    assert_eq!(hoop(&mut harness), Hoop::new(150.0, 62.5));
+    // No shorter than 10 mm, and no longer than 1000.
+    type_side(&mut harness, "Hoop width", "3");
+    harness.key_press(egui::Key::Enter);
+    harness.run_steps(3);
+    type_side(&mut harness, "Hoop height", "5000");
+    harness.key_press(egui::Key::Enter);
+    harness.run_steps(3);
+    assert_eq!(hoop(&mut harness), Hoop::new(10.0, 1000.0));
+    // Each side entered was a change: gone back over one at a time, to
+    // the hoop there was, which is one of the usual sizes again.
+    undo(&mut harness);
+    assert_eq!(hoop(&mut harness), Hoop::new(10.0, 62.5));
+    undo(&mut harness);
+    undo(&mut harness);
+    assert_eq!(hoop(&mut harness), Hoop::new(150.0, 100.0));
+    assert_eq!(
+        in_document(&harness, "Hoop: Custom").len(),
+        1,
+        "it's none of the sizes listed"
+    );
+    undo(&mut harness);
+    assert_eq!(hoop(&mut harness), Hoop::default());
+    assert_eq!(in_document(&harness, "Hoop: 100 × 100 mm").len(), 1);
+    assert!(harness.query_by_label("Hoop width").is_none());
+
+    // Made for a machine, its hoops come first, the usual one at the
+    // top, then the usual sizes it hasn't.
+    tap_document(&mut harness, "Machine: Any machine");
+    machine_search(&harness).click();
+    harness.run_steps(2);
+    harness.event(egui::Event::Text("550e".into()));
+    harness.run_steps(3);
+    in_document(&harness, "Janome Memory Craft 550E")[0].click();
+    harness.run_steps(3);
+    assert_eq!(hoop(&mut harness), Hoop::new(200.0, 360.0));
+    tap_document(&mut harness, "Hoop: 200 × 360 mm");
+    let janome = machines::find("janome-550e").unwrap();
+    let mut down: Vec<f32> = (janome.hoops.iter())
+        .map(|size| {
+            let named = format!("{} × {} mm", size.width, size.height);
+            let found = in_document(&harness, &named);
+            assert_eq!(found.len(), 1, "{named}: once");
+            found[0].rect().top()
+        })
+        .collect();
+    down.push(in_document(&harness, "20 × 60 mm")[0].rect().top());
+    down.push(in_document(&harness, "Custom")[0].rect().top());
+    assert!(down.windows(2).all(|two| two[0] < two[1]), "{down:?}");
+    assert!(down[4] - down[3] > down[1] - down[0] + 2.0, "a line between: {down:?}");
+    assert!(ringed(&in_document(&harness, "200 × 360 mm")[0]));
+    keep(&mut harness, "document-hoops-of-a-machine");
+    in_document(&harness, "140 × 200 mm")[0].click();
+    harness.run_steps(3);
+    assert_eq!(hoop(&mut harness), Hoop::new(140.0, 200.0));
+
+    // In another unit, the sizes are said in it, and a side is typed in
+    // it.
+    app(&mut harness).settings.unit = Unit::Inches;
+    harness.run_steps(2);
+    tap_document(&mut harness, "Hoop: 5.51 × 7.87 in");
+    keep(&mut harness, "document-hoops-inches");
+    in_document(&harness, "Custom")[0].click();
+    harness.run_steps(3);
+    assert_eq!(
+        hoop_side(&harness, "Hoop width").accesskit_node().value().as_deref(),
+        Some("5.51")
+    );
+    type_side(&mut harness, "Hoop width", "4");
+    harness.key_press(egui::Key::Enter);
+    harness.run_steps(3);
+    assert_eq!(hoop(&mut harness), Hoop::new(101.6, 200.0));
+}
+
+#[test]
+fn how_the_whole_design_is_sewn_is_switched_in_the_document_panel_and_the_sequence_follows() {
+    let mut harness = at_work(Tool::Line);
+    // (The sequence and the document's panel alone, down the side.)
+    for other in [Panel::Layers, Panel::Stitch] {
+        app(&mut harness).settings.closes_panel(other.name(), true);
+    }
+    app(&mut harness).settings.closes_panel(Panel::Document.name(), false);
+    harness.run_steps(3);
+    let ctx = harness.ctx.clone();
+    let said = broidy_desktop::words::words();
+    // Four lines clear of each other, navy, red, navy and red.
+    let thread = |name: &str| {
+        let found = broidy_desktop::threads::basic()
+            .iter()
+            .find(|thread| thread.name == name);
+        found.expect("one of the app's own").clone()
+    };
+    for (down, color) in [(-15.0, "Navy"), (-5.0, "Red"), (5.0, "Navy"), (15.0, "Red")] {
+        app(&mut harness).tools.set_thread(thread(color));
+        stroke(&mut harness, &[(-30.0, down), (30.0, down)]);
+    }
+    harness.run_steps(2);
+    let drawn = objects(&mut harness);
+    let ids: Vec<ObjectId> = drawn.iter().map(|object| object.id).collect();
+    let set = |harness: &mut Harness<'_, App>| app(harness).document().design.settings;
+    let changes = |harness: &mut Harness<'_, App>| app(harness).document().stats.color_changes;
+    let stitches = app(&mut harness).document().stats.stitches;
+    // The rows of the sequence, from the top down, by their objects.
+    let rows = |harness: &Harness<'_, App>| -> Vec<ObjectId> {
+        let mut rows: Vec<(f32, ObjectId)> = (drawn.iter())
+            .map(|object| {
+                let top = harness.get_by_label(&format!("Move {}", object.name)).rect().top();
+                (top, object.id)
+            })
+            .collect();
+        rows.sort_by(|one, other| one.0.total_cmp(&other.0));
+        rows.into_iter().map(|(_, id)| id).collect()
+    };
+    let grip = |harness: &Harness<'_, App>, at: usize| harness.get_by_label(&format!("Move {}", drawn[at].name)).rect();
+    let folds = |harness: &mut Harness<'_, App>, folded: bool| {
+        app(harness).settings.collapses(Panel::Document.name(), folded);
+        harness.run_steps(3);
+    };
+
+    // Sewn as it's listed: a thread change between each line and the
+    // next.
+    assert_eq!((changes(&mut harness), rows(&harness)), (3, ids.clone()));
+    harness.get_by_label_contains(&format!("4 colors · {stitches} stitches"));
+
+    // Its threads grouped, each is sewn once: the sequence lists the
+    // lines as they're sewn now, and the layers stay listed as they
+    // were. What it does is there to hover for.
+    tap_document(&mut harness, "Group threads");
+    assert!(set(&mut harness).group_threads && ringed(&in_document(&harness, "Group threads")[0]));
+    assert_eq!(changes(&mut harness), 1);
+    assert_eq!(app(&mut harness).document().stats.stitches, stitches);
+    assert_eq!(order(&mut harness), ids);
+    assert_eq!(rows(&harness), [ids[0], ids[2], ids[1], ids[3]]);
+    harness.get_by_label_contains(&format!("2 colors · {stitches} stitches"));
+    in_document(&harness, "Group threads")[0].hover();
+    harness.run_steps(40);
+    harness.get_by_label(said.sewing_options[1].2);
+    keep(&mut harness, "document-group-threads");
+    let away = app(&mut harness).on_screen(pt(-40.0, 40.0));
+    harness.hover_at(away);
+    harness.run_steps(3);
+    // One change: gone back over, it's sewn as listed again.
+    app(&mut harness).run(Command::Undo, &ctx);
+    harness.run_steps(3);
+    assert_eq!((changes(&mut harness), rows(&harness)), (3, ids.clone()));
+    app(&mut harness).run(Command::Redo, &ctx);
+    harness.run_steps(3);
+    assert_eq!(rows(&harness), [ids[0], ids[2], ids[1], ids[3]]);
+
+    // A row dragged goes before the object whose row it's let go over,
+    // whatever place that has in the list: the second red line, pulled
+    // over the first, is listed before it.
+    folds(&mut harness, true);
+    let (from, to) = (grip(&harness, 3).center(), grip(&harness, 1));
+    let to = egui::pos2(from.x, to.top() + 4.0);
+    drag_to(&mut harness, from, to);
+    harness.drop_at(to);
+    harness.run_steps(3);
+    assert_eq!(order(&mut harness), [ids[0], ids[3], ids[1], ids[2]]);
+    assert_eq!(rows(&harness), [ids[0], ids[2], ids[3], ids[1]]);
+    app(&mut harness).run(Command::Undo, &ctx);
+    harness.run_steps(3);
+    assert_eq!(order(&mut harness), ids);
+    // What the thread does after an object is that object's, wherever
+    // its row stands: the first navy line's row is over the second's.
+    harness.get_by_label(&format!("After {}", drawn[0].name)).click();
+    harness.run_steps(2);
+    harness.get_by_label("Jump to Next").click();
+    harness.run_steps(3);
+    let after: Vec<After> = objects(&mut harness).iter().map(|object| object.after()).collect();
+    assert_eq!(after, [After::Jump, After::Trim, After::Trim, After::Trim]);
+    app(&mut harness).run(Command::Undo, &ctx);
+    harness.run_steps(3);
+    folds(&mut harness, false);
+
+    // Sewn as a cap is: the order is the cap's, a note over the rows
+    // says so, and the rows aren't dragged.
+    assert!(harness.query_by_label(said.cap_order_note).is_none());
+    tap_document(&mut harness, "Cap order");
+    assert!(set(&mut harness).cap_order && !set(&mut harness).order_by_hand());
+    let note = harness.get_by_label(said.cap_order_note).rect();
+    let sewn = rows(&harness);
+    assert!(note.bottom() <= grip(&harness, 0).top().min(grip(&harness, 3).top()));
+    assert_eq!(order(&mut harness), ids);
+    for object in &drawn {
+        let handle = format!("Move {}", object.name);
+        assert!(harness.get_by_label(&handle).accesskit_node().is_disabled(), "{handle}");
+    }
+    keep(&mut harness, "document-cap-order");
+    folds(&mut harness, true);
+    let first = objects(&mut harness)
+        .iter()
+        .position(|object| object.id == sewn[0])
+        .unwrap();
+    let (from, to) = (
+        grip(&harness, first).center(),
+        grip(&harness, first).center() + egui::vec2(0.0, 120.0),
+    );
+    drag_to(&mut harness, from, to);
+    keep(&mut harness, "sequence-cap-order-not-dragged");
+    harness.drop_at(to);
+    harness.run_steps(3);
+    assert_eq!((order(&mut harness), rows(&harness)), (ids.clone(), sewn));
+    let on_name = egui::pos2(from.x - 150.0, from.y);
+    drag_to(&mut harness, on_name, on_name + egui::vec2(0.0, 120.0));
+    harness.drop_at(on_name + egui::vec2(0.0, 120.0));
+    harness.run_steps(3);
+    assert_eq!(order(&mut harness), ids);
+    folds(&mut harness, false);
+    // Turned off, the order is the person's again, with its threads
+    // grouped still.
+    tap_document(&mut harness, "Cap order");
+    assert!(!set(&mut harness).cap_order && set(&mut harness).group_threads);
+    assert!(harness.query_by_label(said.cap_order_note).is_none());
+    assert_eq!(rows(&harness), [ids[0], ids[2], ids[1], ids[3]]);
+    let handle = format!("Move {}", drawn[0].name);
+    assert!(!harness.get_by_label(&handle).accesskit_node().is_disabled());
+
+    // Thread sewn over a fill, and how narrow a satin passes: each set
+    // is one change.
+    tap_document(&mut harness, "Sew over fill");
+    assert!(set(&mut harness).sew_over_fill);
+    app(&mut harness).run(Command::Undo, &ctx);
+    harness.run_steps(3);
+    assert!(!set(&mut harness).sew_over_fill && set(&mut harness).group_threads);
+    assert_eq!(set(&mut harness).narrow_satin, 1.0);
+    slide(&mut harness, "Narrow satin", 0.5);
+    assert_eq!(set(&mut harness).narrow_satin, 1.5);
+    assert_eq!(set_to(&harness, "Narrow satin"), "1.5 mm");
+    slider(&harness, "Narrow satin").hover();
+    app(&mut harness).run(Command::Undo, &ctx);
+    harness.run_steps(3);
+    assert_eq!(set(&mut harness).narrow_satin, 1.0);
+    assert!(
+        set(&mut harness).group_threads,
+        "one change, however far it was dragged"
+    );
+}
+
+#[test]
+fn fills_are_sewn_whole_once_overlaps_arent_removed() {
+    let mut harness = at_document(Tool::Select);
+    // A circle over a rectangle, both fills in the middle of the hoop:
+    // the rectangle isn't filled where the circle covers it.
+    shape(&mut harness, "rectangle");
+    shape(&mut harness, "circle");
+    let stitches = |harness: &mut Harness<'_, App>| app(harness).document().stats.stitches;
+    let cut_back = stitches(&mut harness);
+    assert!(app(&mut harness).document().design.settings.remove_overlaps);
+    // Switched off, each is sewn whole, one over the other: more
+    // stitches, which the window's foot counts.
+    tap_document(&mut harness, "Remove overlaps");
+    assert!(!app(&mut harness).document().design.settings.remove_overlaps);
+    assert!(!ringed(&in_document(&harness, "Remove overlaps")[0]));
+    let whole = stitches(&mut harness);
+    assert!(whole > cut_back + 100, "{whole} from {cut_back}");
+    harness.get_by_label_contains(&format!("{} stitches", words_number(whole)));
+    keep(&mut harness, "document-overlaps-kept");
+    // One change.
+    undo(&mut harness);
+    assert!(app(&mut harness).document().design.settings.remove_overlaps);
+    assert_eq!(stitches(&mut harness), cut_back);
+}
+
+#[test]
+fn the_layers_listed_as_theyre_sewn_follow_the_order_the_design_is_really_sewn_in() {
+    let mut harness = at_work(Tool::Line);
+    // (The layers and the document's panel alone, down the side.)
+    for other in [Panel::Sequence, Panel::Stitch] {
+        app(&mut harness).settings.closes_panel(other.name(), true);
+    }
+    app(&mut harness).settings.closes_panel(Panel::Document.name(), false);
+    harness.run_steps(3);
+    let ctx = harness.ctx.clone();
+    let said = broidy_desktop::words::words();
+    // Four lines clear of each other, navy, red, navy and red.
+    let thread = |name: &str| {
+        let found = broidy_desktop::threads::basic()
+            .iter()
+            .find(|thread| thread.name == name);
+        found.expect("one of the app's own").clone()
+    };
+    for (down, color) in [(-15.0, "Navy"), (-5.0, "Red"), (5.0, "Navy"), (15.0, "Red")] {
+        app(&mut harness).tools.set_thread(thread(color));
+        stroke(&mut harness, &[(-30.0, down), (30.0, down)]);
+    }
+    harness.run_steps(2);
+    let drawn = objects(&mut harness);
+    let ids: Vec<ObjectId> = drawn.iter().map(|object| object.id).collect();
+    let row = |harness: &Harness<'_, App>, at: usize| harness.get_by_label(&drawn[at].name).rect();
+    // The rows of the layers, from the top down, by their objects.
+    let rows = |harness: &Harness<'_, App>| -> Vec<ObjectId> {
+        let mut rows: Vec<(f32, ObjectId)> = (0..drawn.len())
+            .map(|at| (row(harness, at).top(), drawn[at].id))
+            .collect();
+        rows.sort_by(|one, other| one.0.total_cmp(&other.0));
+        rows.into_iter().map(|(_, id)| id).collect()
+    };
+    let folds = |harness: &mut Harness<'_, App>, folded: bool| {
+        app(harness).settings.collapses(Panel::Document.name(), folded);
+        harness.run_steps(3);
+    };
+    let back: Vec<ObjectId> = ids.iter().rev().copied().collect();
+
+    // As they lie on the cloth, the last listed at the top; listed as
+    // they're sewn, the first.
+    assert_eq!(rows(&harness), back);
+    harness.get_by_label("List in Sewing Order").click();
+    harness.run_steps(3);
+    assert_eq!(rows(&harness), ids);
+
+    // Its threads grouped, the rows are in the order sewn now, the two
+    // navy lines and then the two red; the design lists them as it did.
+    tap_document(&mut harness, "Group threads");
+    assert!(app(&mut harness).document().design.settings.group_threads);
+    assert_eq!(rows(&harness), [ids[0], ids[2], ids[1], ids[3]]);
+    assert_eq!(order(&mut harness), ids);
+    keep(&mut harness, "layers-as-sewn-grouped");
+
+    // A row dragged goes before the object whose row it's let go over:
+    // the second red line, pulled over the first, is sewn before it.
+    folds(&mut harness, true);
+    let from = row(&harness, 3).center();
+    let to = egui::pos2(from.x, row(&harness, 1).top() + 4.0);
+    drag_to(&mut harness, from, to);
+    harness.drop_at(to);
+    harness.run_steps(3);
+    assert_eq!(order(&mut harness), [ids[0], ids[3], ids[1], ids[2]]);
+    assert_eq!(rows(&harness), [ids[0], ids[2], ids[3], ids[1]]);
+    app(&mut harness).run(Command::Undo, &ctx);
+    harness.run_steps(3);
+    assert_eq!(order(&mut harness), ids);
+    folds(&mut harness, false);
+
+    // As they lie on the cloth, they're listed as the design lists
+    // them, however it's sewn.
+    harness.get_by_label("List in Sewing Order").click();
+    harness.run_steps(3);
+    assert_eq!(rows(&harness), back);
+    harness.get_by_label("List in Sewing Order").click();
+    harness.run_steps(3);
+
+    // Sewn as a cap is, the order is the cap's: a note over the rows
+    // says so, and a row pulled stays where it is.
+    assert!(harness.query_by_label(said.cap_order_note).is_none());
+    tap_document(&mut harness, "Cap order");
+    assert!(!app(&mut harness).document().design.settings.order_by_hand());
+    let note = harness.get_by_label(said.cap_order_note).rect();
+    let sewn = rows(&harness);
+    assert!(note.bottom() <= row(&harness, 0).top().min(row(&harness, 3).top()));
+    keep(&mut harness, "layers-as-sewn-cap");
+    folds(&mut harness, true);
+    let (first, last) = (sewn[0], sewn[3]);
+    let at = |id: ObjectId| ids.iter().position(|other| *other == id).expect("one of the four");
+    let from = row(&harness, at(last)).center();
+    let to = egui::pos2(from.x, row(&harness, at(first)).top() + 4.0);
+    drag_to(&mut harness, from, to);
+    harness.drop_at(to);
+    harness.run_steps(3);
+    assert_eq!((order(&mut harness), rows(&harness)), (ids.clone(), sewn));
+    // As they lie on the cloth, there's no such note, and a row is
+    // dragged as ever.
+    harness.get_by_label("List in Sewing Order").click();
+    harness.run_steps(3);
+    assert!(harness.query_by_label(said.cap_order_note).is_none());
+    assert_eq!(rows(&harness), back);
+}
+
+#[test]
+fn the_players_arrows_up_and_down_go_a_thread_on_and_a_thread_back() {
+    let mut harness = at_work(Tool::Line);
+    // Three lines, navy, red and navy: three threads, one after another.
+    let thread = |name: &str| {
+        let found = broidy_desktop::threads::basic()
+            .iter()
+            .find(|thread| thread.name == name);
+        found.expect("one of the app's own").clone()
+    };
+    for (down, color) in [(-15.0, "Navy"), (0.0, "Red"), (15.0, "Navy")] {
+        app(&mut harness).tools.set_thread(thread(color));
+        stroke(&mut harness, &[(-30.0, down), (30.0, down)]);
+    }
+    harness.run_steps(2);
+    let total = app(&mut harness).document().stats.stitches;
+    let threads = app(&mut harness).document().plan.threads();
+    let begins: Vec<usize> = (threads.iter())
+        .scan(0, |sewn, (_, stitches)| {
+            *sewn += stitches;
+            Some(*sewn - stitches)
+        })
+        .collect();
+    assert_eq!((threads.len(), begins[0]), (3, 0));
+    view_button(&harness, "Player").click();
+    harness.run_steps(3);
+    harness.key_press(egui::Key::Space);
+    harness.run_steps(1);
+    harness.get_by_label("Back to start").click();
+    harness.run_steps(2);
+    assert_eq!(played(&mut harness), 0);
+
+    // Up goes on to where the next thread begins, and waits there; from
+    // the last thread, to the end.
+    for to in [begins[1], begins[2], total, total] {
+        harness.key_press(egui::Key::ArrowUp);
+        harness.run_steps(2);
+        assert_eq!(played(&mut harness), to);
+        assert!(!app(&mut harness).player().unwrap().on);
+    }
+    // Down goes back to where the thread being sewn begins, and from
+    // there to where the one before it does: no further than the first.
+    for to in [begins[2], begins[1], 0, 0] {
+        harness.key_press(egui::Key::ArrowDown);
+        harness.run_steps(2);
+        assert_eq!(played(&mut harness), to);
+    }
+    // From within a thread, down is to where that thread begins.
+    harness.key_press(egui::Key::ArrowUp);
+    harness.key_press(egui::Key::ArrowRight);
+    harness.key_press(egui::Key::ArrowRight);
+    harness.run_steps(2);
+    assert_eq!(played(&mut harness), begins[1] + 2);
+    harness.key_press(egui::Key::ArrowDown);
+    harness.run_steps(2);
+    assert_eq!(played(&mut harness), begins[1]);
+    // Sewing, an arrow up stops it where it goes.
+    harness.key_press(egui::Key::Space);
+    harness.run_steps(1);
+    assert!(app(&mut harness).player().unwrap().on);
+    harness.key_press(egui::Key::ArrowUp);
+    harness.run_steps(1);
+    assert!(!app(&mut harness).player().unwrap().on);
+    assert_eq!(played(&mut harness), begins[2]);
+}
+
+#[test]
+fn a_docked_panels_head_dragged_down_the_side_puts_it_over_or_under_the_others() {
+    let mut harness = at_work(Tool::Line);
+    stroke(&mut harness, &[(-30.0, -10.0), (30.0, -10.0)]);
+    harness.run_steps(2);
+    let head = |harness: &Harness<'_, App>, panel: &str| {
+        (harness.query_all_by_label(panel))
+            .find(|node| node.accesskit_node().role() == egui::accesskit::Role::Label)
+            .unwrap_or_else(|| panic!("the head of {panel}"))
+            .rect()
+    };
+    // The panels down the side, from the top.
+    let down = |harness: &Harness<'_, App>| -> Vec<&'static str> {
+        let mut heads: Vec<(f32, &str)> = (["Layers", "Sequence", "Stitch"].into_iter())
+            .map(|panel| (head(harness, panel).top(), panel))
+            .collect();
+        heads.sort_by(|one, other| one.0.total_cmp(&other.0));
+        heads.into_iter().map(|(_, panel)| panel).collect()
+    };
+    let grip = |harness: &Harness<'_, App>, panel: &str| {
+        let title = head(harness, panel);
+        egui::pos2(title.right() + 40.0, title.center().y)
+    };
+    let docked = |harness: &mut Harness<'_, App>| {
+        let settings = &app(harness).settings;
+        ["layers", "sequence", "stitch"].map(|panel| settings.at(panel))
+    };
+    assert_eq!(down(&harness), ["Layers", "Sequence", "Stitch"]);
+    let side = head(&harness, "Layers").left();
+
+    // The sequence's head, pulled up over the layers' middle: it's held,
+    // docked still and where it was, and a line over the layers shows
+    // where it would go.
+    let from = grip(&harness, "Sequence");
+    let to = egui::pos2(from.x - 10.0, head(&harness, "Layers").bottom() + 30.0);
+    drag_to(&mut harness, from, to);
+    assert_eq!(docked(&mut harness), [Dock::Right; 3]);
+    assert_eq!(down(&harness), ["Layers", "Sequence", "Stitch"]);
+    keep(&mut harness, "panels-moving");
+    // Let go, it's put there, over the layers; and the app remembers.
+    harness.drop_at(to);
+    harness.run_steps(3);
+    assert_eq!(down(&harness), ["Sequence", "Layers", "Stitch"]);
+    assert_eq!(docked(&mut harness), [Dock::Right; 3]);
+    assert_eq!(head(&harness, "Sequence").left(), side);
+    let kept = app(&mut harness).settings.panel_order.clone();
+    assert_eq!(kept[..3], ["sequence", "layers", "stitch"]);
+    keep(&mut harness, "panels-moved");
+
+    // The layers' head, pulled down under the stitch panel's middle, is
+    // put under it: the last down the side.
+    let from = grip(&harness, "Layers");
+    let to = egui::pos2(from.x, harness.ctx.content_rect().bottom() - 60.0);
+    drag_to(&mut harness, from, to);
+    harness.drop_at(to);
+    harness.run_steps(3);
+    assert_eq!(down(&harness), ["Sequence", "Stitch", "Layers"]);
+
+    // Let go no further than its own place, it stays where it was.
+    let from = grip(&harness, "Stitch");
+    let to = from + egui::vec2(-20.0, 30.0);
+    drag_to(&mut harness, from, to);
+    harness.drop_at(to);
+    harness.run_steps(3);
+    assert_eq!(down(&harness), ["Sequence", "Stitch", "Layers"]);
+    assert_eq!(docked(&mut harness), [Dock::Right; 3]);
+
+    // Dragged out past the side, it's let float, and follows the
+    // pointer from there; the others keep their order.
+    let (from, was) = (grip(&harness, "Stitch"), head(&harness, "Stitch"));
+    let to = from + egui::vec2(-300.0, 40.0);
+    drag_to(&mut harness, from, to);
+    assert_eq!(app(&mut harness).settings.at("stitch"), Dock::Float);
+    let floats = head(&harness, "Stitch");
+    assert!(
+        (floats.left() - was.left() + 300.0).abs() < 1.5 && (floats.top() - was.top() - 40.0).abs() < 1.5,
+        "{was:?} {floats:?}"
+    );
+    harness.drop_at(to);
+    harness.run_steps(3);
+    assert!(head(&harness, "Sequence").top() < head(&harness, "Layers").top());
+    // Docked again, it's where it was among them.
+    app(&mut harness).settings.docks_panel("stitch", Dock::Right);
+    harness.run_steps(3);
+    assert_eq!(down(&harness), ["Sequence", "Stitch", "Layers"]);
 }

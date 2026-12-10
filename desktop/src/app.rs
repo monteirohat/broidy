@@ -807,6 +807,17 @@ impl App {
             if !typing && !elsewhere {
                 self.tools.take_by_key(&ctx);
             }
+            // The Lettering panel is told the tool in hand (the Type
+            // tool taken shows it) and the thread new words are sewn
+            // in; and what was typed in its field is one change, before
+            // a press elsewhere does anything.
+            let (tool, thread) = (self.tools.in_hand(), self.tools.thread());
+            (self.panels.lettering).attend(tool, thread, &mut self.settings);
+            (self.panels.lettering).settle_words(&ctx, &mut self.tabs[self.current].document);
+            // The Transform panel is told how what's picked is being
+            // moved or resized on the cloth, to say where it is and how
+            // large as it goes.
+            (self.panels.transform).follow(self.tabs[self.current].canvas.work.moving());
             // The tools run down the whole left side, the tabs beside
             // them: unless the view is clean, which has neither them
             // nor the panels.
@@ -843,6 +854,19 @@ impl App {
             if self.tools.in_hand() != Tool::Select || self.clean || !self.panel_shown(Panel::Stitch) {
                 self.panels.stitch.aiming = false;
             }
+            // The Lettering panel's own: the thread chosen there is the
+            // app's to sew with, as one chosen in the tools' bar is; and
+            // lettering told to wait for its path is clicked onto it
+            // with the Type tool, taken in hand then.
+            if let Some(asked) = self.panels.lettering.asked() {
+                self.give(asked);
+            }
+            if self.panels.lettering.takes_type() {
+                self.tools.take(Tool::Type);
+            }
+            if self.clean || !self.panel_shown(Panel::Lettering) {
+                self.panels.lettering.path_picked();
+            }
             // (After the foot, where the unit is chosen.)
             let unit = self.settings.unit;
             let mut look = self.settings.look;
@@ -856,7 +880,7 @@ impl App {
                 // (Its keys, while they're the cloth's: not a field's,
                 // nor a button's the keys are on, nor an answer's.)
                 if !elsewhere {
-                    player.hear(&ctx, total);
+                    player.hear(&ctx, &tab.document.plan.threads(), total);
                 }
                 if player.on {
                     player.advance(f64::from(ctx.input(|input| input.stable_dt)), total);
@@ -882,9 +906,22 @@ impl App {
             }
             *aiming &= tab.player.is_none();
             tab.canvas.set_aiming(*aiming);
+            // (And Escape gives up the wait for a path, the same way.)
+            let lettering = &mut self.panels.lettering;
+            if lettering.picking_path()
+                && !typing
+                && !elsewhere
+                && ctx.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Escape))
+            {
+                lettering.path_picked();
+            }
+            tab.canvas.set_lettering(lettering.on_cloth());
             egui::CentralPanel::default()
                 .frame(egui::Frame::new())
                 .show(ui, |ui| tab.canvas.show(ui, &mut tab.document, tools, unit, seen));
+            if tab.canvas.path_clicked() {
+                lettering.path_picked();
+            }
             // Under the cloth, in the middle: the player's bar while
             // it's open, whatever the tool; or how the tool in hand is
             // set; or, with the arrow, what's done to what it has picked.

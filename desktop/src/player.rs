@@ -124,8 +124,14 @@ impl Player {
 
     /// The keys, while they're the cloth's: Space plays, or pauses;
     /// the arrows to the left and the right go a stitch back and a
-    /// stitch on, as many as they're pressed, and wait there.
-    pub fn hear(&mut self, ctx: &egui::Context, total: usize) {
+    /// stitch on, as many as they're pressed, and wait there; the arrow
+    /// up goes on to where the next thread begins and the arrow down
+    /// back to where this one does (from there, to where the one before
+    /// it does), as the buttons either side of the count do; and plus
+    /// and minus sew faster and slower, a step of the slider each, and
+    /// neither stops the sewing nor starts it. (Plus is `=` too, the
+    /// key it's on, whether Shift is held or not.)
+    pub fn hear(&mut self, ctx: &egui::Context, threads: &[(Color, usize)], total: usize) {
         let pressed = |key: Key| ctx.input_mut(|input| input.count_and_consume_key(Modifiers::NONE, key));
         if pressed(Key::Space) % 2 == 1 {
             self.toggle(total);
@@ -133,6 +139,18 @@ impl Player {
         let (back, on) = (pressed(Key::ArrowLeft), pressed(Key::ArrowRight));
         if back + on > 0 {
             self.go_to((self.at + on).saturating_sub(back), total);
+        }
+        for _ in 0..pressed(Key::ArrowUp) {
+            self.next_thread(threads, total);
+        }
+        for _ in 0..pressed(Key::ArrowDown) {
+            self.previous_thread(threads, total);
+        }
+        let faster = pressed(Key::Plus) + pressed(Key::Equals);
+        let slower = pressed(Key::Minus);
+        if faster != slower {
+            let steps = faster as f64 - slower as f64;
+            self.set_speed((self.speed.log2() + steps * SPEED_STEP).exp2());
         }
     }
 

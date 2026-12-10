@@ -117,6 +117,16 @@ pub fn icon_button_chosen_when(
     icon_button_drawn(ui, icon, name, side, chosen, enabled, None)
 }
 
+/// A button that's its icon alone and says whether what it does is
+/// `on` by the icon it's drawn with, in the ordinary icon's color either
+/// way: `icon` while it's on, `off` while it isn't.
+pub fn icon_button_switched(ui: &mut Ui, icon: Icon, off: Icon, name: &str, side: f32, on: bool) -> Response {
+    let response = icon_button_drawn(ui, if on { icon } else { off }, name, side, false, true, None);
+    let name = name.to_string();
+    response.widget_info(move || WidgetInfo::selected(Role::Button, true, on, &name));
+    response
+}
+
 /// A button that's its icon alone, in a color of its own (what takes
 /// something away is in red), and can't always be pressed.
 pub fn icon_button_tinted(ui: &mut Ui, icon: Icon, name: &str, side: f32, ink: Color32, enabled: bool) -> Response {

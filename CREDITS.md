@@ -92,6 +92,14 @@ threads, for matching a design to them; the makers' names are theirs.
   (`engine/src/io/cse.rs`). The reader here is Broidy's own code, written
   to that layout; Coloreel is its maker's name.
 
+### The list of machines
+
+- `engine/src/machines/profiles.json`, the machines a design can be made
+  for (each one's maker, name, hoops and the file it reads), is zigzag's
+  (<https://github.com/simpsoka/zigzag>), unchanged: Apache License 2.0,
+  its text beside the file in `LICENSE-APACHE.txt`. The file stays under
+  that license: Broidy's MIT License doesn't cover it.
+
 ## Published methods
 
 - **Chordal axis transform** (L. Prasad, 1997): how the strokes of a
@@ -180,7 +188,10 @@ The desktop app's icons in `desktop/assets/icons/` are Lucide's
 (<https://lucide.dev>, version 1.89.0), unchanged: ISC License, Copyright
 (c) 2026 Lucide Icons and Contributors, and, for those of them that come
 from Feather, the MIT License, Copyright (c) 2013-present Cole Bemis. Both
-licenses are beside them, in `LICENSE-lucide.txt`. The ones there named
+licenses are beside them, in `LICENSE-lucide.txt`. Two are made from
+Lucide's, and stay under its license: `pin-filled.svg` (its `pin`, the
+body filled) and `squares-subtract-back.svg` (its `squares-subtract`,
+turned half round). The ones there named
 `tool-*.svg` aren't Lucide's: they, the capybara and the mark
 (`desktop/assets/capybara.svg`, `mark.svg`, `icon.png`) are Broidy's own.
 

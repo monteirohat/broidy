@@ -348,6 +348,15 @@ impl Design {
             .collect()
     }
 
+    /// The objects among `ids` that are shapes [`Design::pathfinder`]
+    /// can work on, from the back to the front: not lettering, nor a
+    /// photo, nor what's sewn along a line, nor what's hidden or locked.
+    pub fn shapes_of(&self, ids: &[ObjectId]) -> Vec<ObjectId> {
+        (self.shapes(ids).iter())
+            .map(|(place, _)| self.objects[*place].id)
+            .collect()
+    }
+
     /// Puts what each object has become in its place: in the sewing
     /// order, in its layer and its group. The first of its pieces is
     /// the object still (it keeps its id), the rest are new, and an
@@ -1084,6 +1093,24 @@ mod tests {
         );
         let ids: Vec<ObjectId> = d.objects.iter().map(|o| o.id).collect();
         assert_eq!(ids, vec![line, words, far]);
+    }
+
+    #[test]
+    fn the_shapes_there_are_to_work_on_are_said_from_the_back() {
+        let (mut d, back, front) = two();
+        let line = d.add(run(Path::line(pt(0.0, 5.0), pt(40.0, 5.0))));
+        let mut words = fill(square(5.0, 5.0, 20.0), RED);
+        words.lettering = Some(Lettering::new("words", "a font", 10.0));
+        let words = d.add(words);
+        let far = d.add(fill(square(100.0, 0.0, 5.0), RED));
+        // Not the line, nor the lettering; in the order they're sewn,
+        // however they're given.
+        assert_eq!(d.shapes_of(&[far, words, line, front, back]), vec![back, front, far]);
+        assert_eq!(d.shapes_of(&[line, words, ObjectId(99)]), vec![]);
+        // Nor what's locked, nor what's hidden.
+        d.object_mut(front).unwrap().locked = true;
+        d.object_mut(far).unwrap().hidden = true;
+        assert_eq!(d.shapes_of(&[back, front, far]), vec![back]);
     }
 
     #[test]

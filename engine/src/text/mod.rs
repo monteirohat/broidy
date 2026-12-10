@@ -740,6 +740,20 @@ pub fn stand_ins(lettering: &Lettering, fonts: &Fonts) -> Result<Vec<StandIn>, T
     Ok(set_all(lettering, fonts)?.lacking)
 }
 
+/// How tall a family's capital letters are, as a share of the font's
+/// size: lettering is asked for by the height of its capitals, and set
+/// by the size of its font. Measured on its plain capital H; what most
+/// fonts' are (0.7), of a family that isn't there or has no H.
+pub fn capitals(family: &str, fonts: &Fonts) -> f64 {
+    /// What most fonts' are.
+    const USUAL: f64 = 0.7;
+    outline(&Lettering::new("H", family, 100.0), fonts)
+        .ok()
+        .map(|outline| outline.tight_bounds())
+        .filter(|bounds| !bounds.is_empty() && bounds.height() > 1.0)
+        .map_or(USUAL, |bounds| bounds.height() / 100.0)
+}
+
 /// A lettering's outlines and its letters, set but not yet put in
 /// place.
 fn set(lettering: &Lettering, fonts: &Fonts) -> Result<(Path, Vec<LetterBox>), TextError> {
@@ -1980,5 +1994,107 @@ mod tests {
         let kept = serde_json::to_string(&round).unwrap();
         assert!(kept.contains(r#""baseline":{"kind":"arc","radius":-25.0}"#), "{kept}");
         assert_eq!(serde_json::from_str::<Lettering>(&kept).unwrap(), round);
+    }
+
+    #[test]
+    fn capitals_are_measured_as_a_share_of_the_fonts_size() {
+        let fonts = testing::fonts();
+        let tall = capitals("Graduate", &fonts);
+        assert!((0.6..0.8).contains(&tall), "{tall}");
+        // Set at a size that makes them so tall, they're that tall.
+        let round = outline(&set("H", 8.0 / tall), &fonts).unwrap().tight_bounds();
+        assert!((round.height() - 8.0).abs() < 1e-6, "{round:?}");
+        // What most fonts' are, of a family that isn't there.
+        assert_eq!(capitals("Nowhere", &fonts), 0.7);
+    }
+
+    #[test]
+    fn room_before_a_character_is_asked_and_given() {
+        let mut words = set("HIM", 10.0);
+        assert_eq!(words.kern(1), 0.0);
+        words.set_kern(2, 0.754);
+        words.set_kern(1, -1.5);
+        assert_eq!(words.kerning, vec![Kern { at: 1, by: -1.5 }, Kern { at: 2, by: 0.75 }]);
+        assert_eq!((words.kern(1), words.kern(2)), (-1.5, 0.75));
+        // Given again, it's in place of what there was; next to none
+        // takes it away, and the first character has none to take.
+        words.set_kern(2, 0.3);
+        words.set_kern(1, 0.004);
+        words.set_kern(0, 2.0);
+        assert_eq!(words.kerning, vec![Kern { at: 2, by: 0.3 }]);
+    }
+
+    #[test]
+    fn what_its_placement_made_of_its_size_is_taken_into_the_lettering() {
+        let fonts = testing::fonts();
+        let near = |a: &Path, b: &Path| {
+            let (a, b) = (a.tight_bounds(), b.tight_bounds());
+            a.min.distance(b.min) < 1e-4 && a.max.distance(b.max) < 1e-4
+        };
+        // Where it's only been moved and turned, there's nothing to take.
+        let mut words = set("HI\nYOU", 10.0);
+        words.letter_spacing = 0.4;
+        words.kerning = vec![Kern { at: 1, by: 1.0 }];
+        words.placement = Transform::rotate(0.5).then(Transform::translate(pt(12.0, -7.0)));
+        assert!(!words.take_size());
+
+        // Made twice as large, it's a font twice the size with twice
+        // the room between its letters, where and as it was.
+        words.placement = words.placement.then(Transform::scale(2.0, 2.0).about(pt(3.0, 4.0)));
+        let before = outline(&words, &fonts).unwrap();
+        assert!(words.take_size());
+        assert_eq!(
+            (words.size, words.letter_spacing, words.stretch),
+            (20.0, 0.8, (1.0, 1.0))
+        );
+        assert_eq!(words.kerning, vec![Kern { at: 1, by: 2.0 }]);
+        assert!((words.placement.mean_scale() - 1.0).abs() < 1e-9);
+        assert!(near(&outline(&words, &fonts).unwrap(), &before));
+        assert!(!words.take_size());
+
+        // Round an arc, the arc is as much larger; along a line, the
+        // line is.
+        for baseline in [
+            Baseline::Arc { radius: 30.0 },
+            Baseline::Along {
+                line: Path::line(pt(0.0, 0.0), pt(40.0, 10.0)),
+                start: 0.2,
+                end: None,
+                flip: false,
+            },
+        ] {
+            let mut round = Lettering {
+                baseline,
+                placement: Transform::scale(1.5, 1.5).then(Transform::translate(pt(5.0, 5.0))),
+                ..set("HIM", 10.0)
+            };
+            let before = outline(&round, &fonts).unwrap();
+            assert!(round.take_size());
+            assert_eq!(round.size, 15.0);
+            match &round.baseline {
+                Baseline::Arc { radius } => assert_eq!(*radius, 45.0),
+                Baseline::Along { line, .. } => assert_eq!(*line, Path::line(pt(0.0, 0.0), pt(60.0, 15.0))),
+                Baseline::Level => unreachable!(),
+            }
+            assert!(near(&outline(&round, &fonts).unwrap(), &before));
+        }
+
+        // Stretched one way, its letters are that much wider: the font
+        // stays the size it was. Turned over too, it still reads as in
+        // a mirror.
+        let mut wide = set("HIM", 10.0);
+        wide.letter_spacing = 0.5;
+        wide.placement = Transform::scale(-1.5, 1.0).then(Transform::rotate(0.3));
+        let before = outline(&wide, &fonts).unwrap();
+        assert!(wide.take_size());
+        assert_eq!((wide.size, wide.stretch, wide.letter_spacing), (10.0, (1.5, 1.0), 0.75));
+        assert!(wide.placement.determinant() < 0.0);
+        assert!(near(&outline(&wide, &fonts).unwrap(), &before));
+
+        // Past the sizes there are, it's left as it is.
+        let mut huge = set("HI", 400.0);
+        huge.placement = Transform::scale(2.0, 2.0);
+        assert!(!huge.take_size());
+        assert_eq!((huge.size, huge.placement), (400.0, Transform::scale(2.0, 2.0)));
     }
 }

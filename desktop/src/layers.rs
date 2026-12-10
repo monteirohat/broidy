@@ -13,15 +13,19 @@
 //! sewn has the sign of it after its stitches (see [`crate::issues`]).
 //!
 //! Under the layers that are sewn, the pictures laid on the cloth to
-//! draw over, which aren't: a row each, with a small picture of it,
-//! its file's name, its eye, and a button that opens the slider it's
-//! shown more strongly or less by. Its menu deletes it.
+//! draw over, which aren't: a row each, and a layer like the others in
+//! all a row does. It's picked, checked, hidden, locked, named, copied
+//! and deleted as they are, and dragged up or down among the pictures
+//! it lies over another of them or under it. Where a layer that's sewn
+//! has its thread, down the row's left, it has the button that opens
+//! the slider it's shown more strongly or less by; and it has no place
+//! in the sewing to say.
 //!
-//! The panel's head has two buttons of the layers' own, between its
-//! pin and its menu. The first lists the layers in the order they're
-//! sewn (off, as it is at first, the last sewn is first, as they lie
-//! on the cloth). The other, Add, offers what there is to bring into
-//! the design from elsewhere: a reference image. Its foot says how
+//! The panel's head has two buttons of the layers' own, before its
+//! menu and its pin. The first, Add, offers what there is to bring
+//! into the design from elsewhere: a reference image. The other lists
+//! the layers in the order they're sewn (off, as it is at first, the
+//! last sewn is first, as they lie on the cloth). Its foot says how
 //! many layers there are.
 
 use crate::document::Document;
@@ -30,11 +34,13 @@ use crate::issues::{self, Issue};
 use crate::panels::{self, Placed};
 use crate::pictures::{self, Pictures};
 use crate::references;
+use crate::sequence;
 use crate::settings::Settings;
 use crate::theme::{self, MEDIUM, SEMIBOLD, faded};
 use crate::widgets;
 use crate::words::words;
 use broidy_engine::model::{Object, ObjectId, Reference, ReferenceId};
+use broidy_engine::plan::order;
 use eframe::egui::{
     self, Align, Align2, Color32, CornerRadius, Key, Layout, Margin, Modifiers, Rect, Response, Role, Sense, Stroke,
     StrokeKind, Ui, Vec2, WidgetInfo, pos2, vec2,
@@ -46,9 +52,11 @@ const ROW: f32 = 48.0;
 /// How wide each of a row's three buttons is.
 const SWITCH: f32 = 28.0;
 /// How wide the slider a reference picture is shown more strongly or
-/// less by is, and what's said at each of its ends.
+/// less by is, and what's said at each of its ends; and how far from
+/// its row's left the button that opens it is.
 const OPACITY: f32 = 150.0;
 const OPACITY_ENDS: f32 = 40.0;
+const OPACITY_FROM: f32 = 10.0;
 
 /// Something to bring into the design from elsewhere, asked for with
 /// Add in the panel's head.
@@ -58,9 +66,17 @@ pub enum Addition {
     ReferenceImage,
 }
 
+/// What a row of the panel is of: an object, which is sewn, or a
+/// picture laid on the cloth to draw over, which isn't.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Layer {
+    Object(ObjectId),
+    Picture(ReferenceId),
+}
+
 /// A layer being given another name.
 struct Renaming {
-    id: ObjectId,
+    id: Layer,
     typed: String,
     /// It hasn't been given the keys yet.
     fresh: bool,
@@ -70,7 +86,8 @@ struct Renaming {
 /// the last, whether its row is held to be moved, and the issues that
 /// are about it.
 struct Place<'a> {
-    index: usize,
+    /// Where it comes in the sewing, counted from 1.
+    number: usize,
     last: bool,
     held: bool,
     flagged: &'a [&'a Issue],
@@ -86,26 +103,35 @@ struct Row {
 
 /// What was asked for in the panel.
 enum Ask {
-    Pick(ObjectId),
-    Toggle(ObjectId),
+    Pick(Layer),
+    Toggle(Layer),
     /// All from the one last clicked through to this one: and with
     /// what's picked already, or in its place.
-    Through(ObjectId, bool),
-    Hide(ObjectId, bool),
-    Lock(ObjectId, bool),
-    Rename(ObjectId),
-    Name(ObjectId, String),
-    Copy(ObjectId),
-    Delete(ObjectId),
+    Through(Layer, bool),
+    Hide(Layer, bool),
+    Lock(Layer, bool),
+    Rename(Layer),
+    Name(Layer, String),
+    Copy(Layer),
+    Delete(Layer),
     /// A layer, sewn at another place in the order, counted from none.
     Move(ObjectId, usize),
-    /// Of a reference picture: taken off the cloth or put back; the
-    /// slider it's shown more strongly or less by opened, or put away;
-    /// shown this strongly, tried out; and taken out of the design.
-    HideReference(ReferenceId, bool),
+    /// Sewn just before another, or (before none) last.
+    Before(ObjectId, Option<ObjectId>),
+    /// A reference picture, laid at another place among the pictures,
+    /// counted from none, the one under the others first.
+    Lay(ReferenceId, usize),
+    /// Of a reference picture: the slider it's shown more strongly or
+    /// less by opened, or put away; and shown this strongly, tried out.
     Opacity(Option<ReferenceId>),
     Fade(ReferenceId, f64),
-    DeleteReference(ReferenceId),
+}
+
+/// One of the three buttons at a row's right.
+enum Switch {
+    Check,
+    Eye,
+    Lock,
 }
 
 /// The layers, and what their list keeps from one drawing to the next.
@@ -114,17 +140,24 @@ pub struct Layers {
     renaming: Option<Renaming>,
     /// The layer last clicked, or checked: where a click with Shift
     /// held picks from.
-    from: Option<ObjectId>,
+    from: Option<Layer>,
     /// The layer an issue was about, to bring into sight.
     reveal: Option<ObjectId>,
     /// The layer whose row is held, to be sewn where it's let go.
     dragging: Option<ObjectId>,
+    /// The reference picture whose row is held, to lie where it's let
+    /// go among the pictures.
+    laying: Option<ReferenceId>,
     /// What Add in the panel's head was asked for, until it's heard.
     adding: Option<Addition>,
     /// The reference picture whose slider is open.
     opacity_of: Option<ReferenceId>,
     /// How strongly it shows is being tried out with the slider.
     fading: bool,
+    /// The order the design is sewn in, where that isn't the order its
+    /// objects are listed in (its threads grouped, or sewn as a cap
+    /// is), and which working out of its stitches that's of.
+    sewing: Option<(u64, Vec<ObjectId>)>,
 }
 
 impl Layers {
@@ -132,14 +165,14 @@ impl Layers {
     /// brought into sight, and it's where a click with Shift held
     /// picks from.
     pub fn reveal(&mut self, id: ObjectId) {
-        (self.reveal, self.from) = (Some(id), Some(id));
+        (self.reveal, self.from) = (Some(id), Some(Layer::Object(id)));
     }
 
     /// The panel is folded to its head: a name being typed is given
     /// up, a row that was held is let go where it was, and a slider
     /// that was open is put away.
     pub fn put_by(&mut self, document: &mut Document) {
-        (self.renaming, self.dragging) = (None, None);
+        (self.renaming, self.dragging, self.laying) = (None, None, None);
         self.shut_opacity(document);
     }
 
@@ -158,13 +191,19 @@ impl Layers {
         }
     }
 
-    /// The layers' own buttons in the panel's head, from the menu back
-    /// to the pin. Add: a menu under it of what there is to bring into
-    /// the design from elsewhere. And the order the layers are listed
-    /// in: as they're sewn, the first at the top; or, off, the last at
-    /// the top, as they lie on the cloth.
+    /// The layers' own buttons in the panel's head, laid from the
+    /// panel's menu back toward its title: so the first of them, read
+    /// from the left, is Add, and after it the order the layers are
+    /// listed in: as they're sewn, the first at the top; or, off, the
+    /// last at the top, as they lie on the cloth. Add has a menu under
+    /// it of what there is to bring into the design from elsewhere.
     pub fn head(&mut self, ui: &mut Ui, settings: &mut Settings) {
         let said = words();
+        let ordered = settings.layers_in_sewing_order;
+        let order = widgets::icon_button_chosen(ui, Icon::SewingOrder, said.list_in_sewing_order, 28.0, ordered);
+        if order.clicked() {
+            settings.lists_layers(!ordered);
+        }
         let add = widgets::icon_button(ui, Icon::Add, said.add, 28.0);
         egui::Popup::menu(&add)
             .align(egui::RectAlign::BOTTOM_END)
@@ -174,11 +213,6 @@ impl Layers {
                     self.adding = Some(Addition::ReferenceImage);
                 }
             });
-        let ordered = settings.layers_in_sewing_order;
-        let order = widgets::icon_button_chosen(ui, Icon::SewingOrder, said.list_in_sewing_order, 28.0, ordered);
-        if order.clicked() {
-            settings.lists_layers(!ordered);
-        }
     }
 
     /// What the panel shows under its head: the layers, and under them
@@ -191,12 +225,46 @@ impl Layers {
         let mut list = panels::list(ui, room);
         let ui = &mut list;
         if document.design.objects.is_empty() && document.design.references.is_empty() {
-            (self.renaming, self.dragging) = (None, None);
+            (self.renaming, self.dragging, self.laying) = (None, None, None);
             self.shut_opacity(document);
             ui.add_space(20.0);
             ui.vertical_centered(|ui| widgets::quiet(ui, said.nothing_drawn, 13.0));
             return;
         }
+        // Where each comes in the sewing: where it's listed, unless the
+        // design is sewn in another order than its objects are listed
+        // in. That order is worked out once for each working out of the
+        // stitches, and again if the objects aren't the ones it's of.
+        let design = &document.design;
+        if design.settings.sewn_as_listed() {
+            self.sewing = None;
+        } else {
+            let of = |(planned, sewing): &(u64, Vec<ObjectId>)| {
+                *planned == document.planned()
+                    && sewing.len() == design.objects.len()
+                    && (design.objects.iter()).all(|object| sewing.contains(&object.id))
+            };
+            if !self.sewing.as_ref().is_some_and(of) {
+                self.sewing = Some((document.planned(), order::sewing(design)));
+            }
+        }
+        let sewing: Vec<usize> = match &self.sewing {
+            Some((_, sewing)) => (sewing.iter())
+                .filter_map(|id| design.objects.iter().position(|object| object.id == *id))
+                .collect(),
+            None => (0..design.objects.len()).collect(),
+        };
+        let mut numbers = vec![0; sewing.len()];
+        for (at, index) in sewing.iter().enumerate() {
+            numbers[*index] = at + 1;
+        }
+        // (Sewn as a cap is, the order isn't the person's to change:
+        // listed as they're sewn, the rows stay where they are.)
+        let by_hand = !ordered || design.settings.order_by_hand();
+        if !by_hand {
+            self.dragging = None;
+        }
+
         // (What each layer's issues are, for its row.)
         let mut flags: HashMap<ObjectId, Vec<&Issue>> = HashMap::new();
         for issue in document.issues() {
@@ -208,12 +276,17 @@ impl Layers {
         // F2 names the one that's picked, while the keys are no field's.
         let elsewhere = ui.memory(|memory| memory.focused().is_some() || memory.top_modal_layer().is_some());
         let mut ask = None;
-        if let [one] = document.selection()
+        let one = match (document.selection(), document.picked_references()) {
+            ([one], []) => Some(Layer::Object(*one)),
+            ([], [one]) => Some(Layer::Picture(*one)),
+            _ => None,
+        };
+        if let Some(one) = one
             && self.renaming.is_none()
             && !elsewhere
             && ui.input_mut(|input| input.consume_key(Modifiers::NONE, Key::F2))
         {
-            ask = Some(Ask::Rename(*one));
+            ask = Some(Ask::Rename(one));
         }
         // Escape puts the slider away, where one is open. (Heard before
         // the cloth is: there, Escape lets go of what's picked.)
@@ -222,15 +295,18 @@ impl Layers {
         }
 
         let mut renaming = self.renaming.take();
-        let mut dragging = self.dragging;
+        let (mut dragging, mut laying) = (self.dragging, self.laying);
         // (Whether the picture whose slider is open still has a row, and
         // whether the slider is to be put away for a press elsewhere.)
         let (mut sliding, mut away) = (false, false);
         egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
             let (objects, references) = (&document.design.objects, &document.design.references);
             let rows = objects.len() + references.len();
+            if !by_hand {
+                sequence::set_for_you(ui);
+            }
             let listed: Vec<usize> = if ordered {
-                (0..objects.len()).collect()
+                sewing
             } else {
                 (0..objects.len()).rev().collect()
             };
@@ -238,13 +314,13 @@ impl Layers {
             for (row, index) in listed.into_iter().enumerate() {
                 let object = &objects[index];
                 let place = Place {
-                    index,
+                    number: numbers[index],
                     last: row + 1 == rows,
                     held: dragging == Some(object.id),
                     flagged: flags.get(&object.id).map_or(&[][..], |flagged| &flagged[..]),
                 };
                 let row = self.row(ui, document, pictures, object, place, &mut renaming);
-                if row.taken {
+                if row.taken && by_hand {
                     dragging = Some(object.id);
                 }
                 ask = row.ask.or(ask.take());
@@ -254,31 +330,48 @@ impl Layers {
                     row: row.rect,
                 });
             }
-            // A row that's held is sewn where it's let go: as far down
-            // the order as it's down the list, or (the last sewn
-            // listed first) as far up it.
+            // A row that's held is sewn where it's let go: listed as
+            // they're sewn, before the object whose row it's let go
+            // over; or (the last listed first) as far up the list as
+            // it's let go up the rows.
             if let Some((id, to)) = panels::held_row(ui, &mut dragging, &placed) {
-                let to = if ordered { to } else { placed.len() - 1 - to };
-                ask = Some(Ask::Move(id, to));
+                ask = Some(if ordered {
+                    let mut others = placed.iter().map(|placed| placed.id).filter(|other| *other != id);
+                    Ask::Before(id, others.nth(to))
+                } else {
+                    Ask::Move(id, placed.len() - 1 - to)
+                });
             }
             // Under them, whichever way they're listed, what lies under
             // them all: the pictures to draw over, the one over the
             // others first.
+            let mut lie: Vec<Placed<ReferenceId>> = Vec::with_capacity(references.len());
             for (row, reference) in references.iter().rev().enumerate() {
                 let last = objects.len() + row + 1 == rows;
+                let held = laying == Some(reference.id);
                 sliding |= self.opacity_of == Some(reference.id);
-                let asked = self.reference_row(ui, document, reference, last);
+                let (row, press_elsewhere) = self.reference_row(ui, document, reference, last, held, &mut renaming);
+                if row.taken {
+                    laying = Some(reference.id);
+                }
                 // (A press elsewhere puts the slider away, and does
                 // what it does where it is besides.)
-                if matches!(asked, Some(Ask::Opacity(None))) && ask.is_some() {
-                    away = true;
-                } else {
-                    ask = asked.or(ask.take());
-                }
+                away |= press_elsewhere;
+                ask = row.ask.or(ask.take());
+                lie.push(Placed {
+                    id: reference.id,
+                    top: row.rect.top(),
+                    row: row.rect,
+                });
+            }
+            // One that's held lies where it's let go among them: as far
+            // up from the one under them all as it's up the list.
+            if let Some((id, to)) = panels::held_row(ui, &mut laying, &lie) {
+                ask = Some(Ask::Lay(id, lie.len() - 1 - to));
             }
         });
         self.renaming = renaming;
-        self.dragging = dragging;
+        (self.dragging, self.laying) = (dragging, laying);
         self.reveal = None;
         drop(flags);
         if (away || !sliding) && self.opacity_of.is_some() {
@@ -286,60 +379,113 @@ impl Layers {
         }
 
         match ask {
-            Some(Ask::Pick(id)) => {
-                document.select(&[id]);
-                self.from = Some(id);
+            Some(Ask::Pick(layer)) => {
+                match layer {
+                    Layer::Object(id) => document.select(&[id]),
+                    Layer::Picture(id) => document.pick(&[], &[id]),
+                }
+                self.from = Some(layer);
             }
-            Some(Ask::Toggle(id)) => {
-                document.toggle_picked(id);
-                self.from = Some(id);
+            Some(Ask::Toggle(layer)) => {
+                match layer {
+                    Layer::Object(id) => document.toggle_picked(id),
+                    Layer::Picture(id) => document.toggle_reference_picked(id),
+                }
+                self.from = Some(layer);
             }
-            Some(Ask::Through(id, with)) => {
+            Some(Ask::Through(layer, with)) => {
+                // The rows as they're listed: the layers that are sewn,
+                // and under them the pictures, the one over the others
+                // first.
+                let design = &document.design;
+                let sewn = design.objects.iter().map(|object| Layer::Object(object.id));
+                let sewn: Vec<Layer> = match (&self.sewing, ordered) {
+                    (Some((_, sewing)), true) => sewing.iter().map(|id| Layer::Object(*id)).collect(),
+                    (None, true) => sewn.collect(),
+                    (_, false) => sewn.rev().collect(),
+                };
+                let under = (design.references.iter().rev()).map(|reference| Layer::Picture(reference.id));
+                let listed: Vec<Layer> = sewn.into_iter().chain(under).collect();
                 // From the one last clicked, while it's picked still;
                 // or else from the first that is; or this one alone.
-                let picked = document.selection();
-                let from = (self.from.filter(|from| picked.contains(from)))
-                    .or(picked.first().copied())
-                    .unwrap_or(id);
-                let order: Vec<ObjectId> = document.design.objects.iter().map(|object| object.id).collect();
-                let place = |id: ObjectId| order.iter().position(|other| *other == id);
-                if let (Some(a), Some(b)) = (place(from), place(id)) {
-                    let mut through = order[a.min(b)..=a.max(b)].to_vec();
-                    if with {
-                        through.extend_from_slice(picked);
+                let (picked, pictures) = (document.selection(), document.picked_references());
+                let is_picked = |layer: &Layer| match layer {
+                    Layer::Object(id) => picked.contains(id),
+                    Layer::Picture(id) => pictures.contains(id),
+                };
+                let first =
+                    (picked.first().copied().map(Layer::Object)).or(pictures.first().copied().map(Layer::Picture));
+                let from = self.from.filter(is_picked).or(first).unwrap_or(layer);
+                let place = |layer: Layer| listed.iter().position(|other| *other == layer);
+                if let (Some(a), Some(b)) = (place(from), place(layer)) {
+                    let (mut objects, mut references) = if with {
+                        (picked.to_vec(), pictures.to_vec())
+                    } else {
+                        (Vec::new(), Vec::new())
+                    };
+                    for through in &listed[a.min(b)..=a.max(b)] {
+                        match through {
+                            Layer::Object(id) => objects.push(*id),
+                            Layer::Picture(id) => references.push(*id),
+                        }
                     }
-                    document.select(&through);
+                    document.pick(&objects, &references);
                     self.from = Some(from);
                 }
             }
-            Some(Ask::Hide(id, hidden)) => {
+            Some(Ask::Hide(Layer::Object(id), hidden)) => {
                 document.set_hidden(id, hidden);
             }
-            Some(Ask::Lock(id, locked)) => {
+            Some(Ask::Hide(Layer::Picture(id), hidden)) => {
+                document.set_reference_hidden(id, hidden);
+            }
+            Some(Ask::Lock(Layer::Object(id), locked)) => {
                 document.set_locked(id, locked);
             }
-            Some(Ask::Rename(id)) => {
-                self.renaming = document.design.object(id).map(|object| Renaming {
-                    id,
-                    typed: object.name.clone(),
+            Some(Ask::Lock(Layer::Picture(id), locked)) => {
+                document.set_reference_locked(id, locked);
+            }
+            Some(Ask::Rename(layer)) => {
+                let name = match layer {
+                    Layer::Object(id) => document.design.object(id).map(|object| object.name.clone()),
+                    Layer::Picture(id) => {
+                        (document.design.reference(id)).map(|_| document.reference_name(id).to_string())
+                    }
+                };
+                self.renaming = name.map(|typed| Renaming {
+                    id: layer,
+                    typed,
                     fresh: true,
                 });
             }
-            Some(Ask::Name(id, name)) => {
-                document.rename(id, &name);
+            Some(Ask::Name(layer, name)) => {
+                match layer {
+                    Layer::Object(id) => document.rename(id, &name),
+                    Layer::Picture(id) => document.rename_reference(id, &name),
+                };
                 self.renaming = None;
             }
-            Some(Ask::Copy(id)) => {
+            Some(Ask::Copy(Layer::Object(id))) => {
                 document.copy(&[id]);
             }
-            Some(Ask::Delete(id)) => {
+            Some(Ask::Copy(Layer::Picture(id))) => {
+                document.copy_reference(id);
+            }
+            Some(Ask::Delete(Layer::Object(id))) => {
                 document.delete(&[id]);
+            }
+            Some(Ask::Delete(Layer::Picture(id))) => {
+                self.shut_opacity(document);
+                document.remove_reference(id);
             }
             Some(Ask::Move(id, to)) => {
                 document.resequence(id, to);
             }
-            Some(Ask::HideReference(id, hidden)) => {
-                document.set_reference_hidden(id, hidden);
+            Some(Ask::Before(id, before)) => {
+                document.resequence_before(id, before);
+            }
+            Some(Ask::Lay(id, to)) => {
+                document.move_reference(id, to);
             }
             Some(Ask::Opacity(of)) => {
                 self.shut_opacity(document);
@@ -350,10 +496,6 @@ impl Layers {
                 self.fading = true;
                 // (For the slider to say what it's set to now.)
                 ui.ctx().request_repaint();
-            }
-            Some(Ask::DeleteReference(id)) => {
-                self.shut_opacity(document);
-                document.remove_reference(id);
             }
             None => {}
         }
@@ -379,7 +521,7 @@ impl Layers {
         renaming: &mut Option<Renaming>,
     ) -> Row {
         let Place {
-            index,
+            number,
             last,
             held,
             flagged,
@@ -387,8 +529,8 @@ impl Layers {
         let colors = theme::palette(ui.ctx());
         let said = words();
         let (id, name) = (object.id, object.name.as_str());
+        let layer = Layer::Object(id);
         let picked = document.selection().contains(&id);
-        let mut ask = None;
 
         let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), ROW), Sense::hover());
         let switches = rect.right() - 4.0 - 3.0 * SWITCH;
@@ -398,34 +540,9 @@ impl Layers {
         response.widget_info(|| WidgetInfo::selected(Role::Button, true, picked, name));
         // (Dragged: pulled from where it was pressed, not held there.)
         let taken = !held && panels::pulled(ui, &response);
-        // (Ctrl on a Mac too, beside its own ⌘.)
-        let keys = ui.input(|input| input.modifiers);
-        let (also, through) = (keys.command || keys.ctrl, keys.shift);
-        if response.clicked() {
-            ask = Some(match (through, also) {
-                (true, _) => Ask::Through(id, also),
-                (false, true) => Ask::Toggle(id),
-                (false, false) => Ask::Pick(id),
-            });
-        }
-        if response.double_clicked() && !also && !through {
-            ask = Some(Ask::Rename(id));
-        }
-        // Its menu: another name for it; another of it; or none of it,
-        // unless it's locked.
-        response.context_menu(|ui| {
-            if ui.button(said.rename).clicked() {
-                ask = Some(Ask::Rename(id));
-            }
-            if ui.button(said.copy).clicked() {
-                ask = Some(Ask::Copy(id));
-            }
-            if !object.locked && ui.button(said.delete).clicked() {
-                ask = Some(Ask::Delete(id));
-            }
-        });
+        let mut ask = pressed(ui, &response, layer, object.locked);
 
-        let named = renaming.as_ref().is_some_and(|renaming| renaming.id == id);
+        let named = renaming.as_ref().is_some_and(|renaming| renaming.id == layer);
         if named && renaming.as_ref().is_some_and(|renaming| renaming.fresh) {
             // (Where it can be seen, to be typed.)
             ui.scroll_to_rect(rect, None);
@@ -451,7 +568,7 @@ impl Layers {
         let middle = rect.center().y;
 
         // Its thread, where it comes in the sewing, and a picture of it.
-        let words_from = pictures.lead(ui, rect, object, index + 1);
+        let words_from = pictures.lead(ui, rect, object, number);
 
         // Its name, and under it how many stitches it is; or the field
         // its name is typed in.
@@ -462,7 +579,7 @@ impl Layers {
                 pos2(switches - 2.0, middle + 13.0),
             );
             match name_field(ui, field, within.with("name"), renaming) {
-                Some(Some(name)) => ask = Some(Ask::Name(id, name)),
+                Some(Some(name)) => ask = Some(Ask::Name(layer, name)),
                 // (Given up: the name it has stays.)
                 Some(None) => *renaming = None,
                 None => {}
@@ -490,167 +607,87 @@ impl Layers {
             }
         }
 
-        // Its check: on, it's one of the ones picked; off, it isn't.
-        let place = |k: f32| {
-            Rect::from_min_max(
-                pos2(switches + k * SWITCH, rect.top()),
-                pos2(switches + (k + 1.0) * SWITCH, rect.bottom()),
-            )
-        };
-        let (icon, ink, does) = if picked {
-            (Icon::CheckCircle, colors.accent, said.deselect_layer)
-        } else {
-            (Icon::Unchecked, faded(colors.text, 0.3), said.select_layer)
-        };
-        let check = switch(
-            ui,
-            place(0.0),
-            within.with("check"),
-            icon,
-            18.0,
-            ink,
-            format!("{does} {name}"),
-            picked,
-        );
-        if check.clicked() {
-            ask = Some(Ask::Toggle(id));
-        }
-        // Its eye and its lock: plain while they're off, in the accent on.
-        let (icon, does) = if object.hidden {
-            (Icon::Hidden, said.show_layer)
-        } else {
-            (Icon::Eye, said.hide_layer)
-        };
-        let ink = if object.hidden {
-            colors.accent
-        } else {
-            colors.text_secondary
-        };
-        let eye = switch(
-            ui,
-            place(1.0),
-            within.with("eye"),
-            icon,
-            15.0,
-            ink,
-            format!("{does} {name}"),
-            object.hidden,
-        );
-        if eye.clicked() {
-            ask = Some(Ask::Hide(id, !object.hidden));
-        }
-        let (icon, does) = if object.locked {
-            (Icon::Locked, said.unlock_layer)
-        } else {
-            (Icon::Unlocked, said.lock_layer)
-        };
-        let ink = if object.locked {
-            colors.accent
-        } else {
-            colors.text_secondary
-        };
-        let lock = switch(
-            ui,
-            place(2.0),
-            within.with("lock"),
-            icon,
-            15.0,
-            ink,
-            format!("{does} {name}"),
-            object.locked,
-        );
-        if lock.clicked() {
-            ask = Some(Ask::Lock(id, !object.locked));
-        }
+        let at = Rect::from_min_max(pos2(switches, rect.top()), rect.right_bottom());
+        ask = (switches_of(ui, at, within, name, picked, object.hidden, object.locked))
+            .map(|switch| match switch {
+                Switch::Check => Ask::Toggle(layer),
+                Switch::Eye => Ask::Hide(layer, !object.hidden),
+                Switch::Lock => Ask::Lock(layer, !object.locked),
+            })
+            .or(ask);
         Row { rect, ask, taken }
     }
 
-    /// The row of a picture laid on the cloth to draw over: a small
-    /// picture of it, where a layer's is; its file's name, over what it
-    /// is; and, where a layer has its eye and its lock, its eye and
-    /// the button that opens the slider it's shown more strongly or
-    /// less by. Faded while it's off the cloth. Its menu deletes it.
-    fn reference_row(&self, ui: &mut Ui, document: &Document, reference: &Reference, last: bool) -> Option<Ask> {
+    /// The row of a picture laid on the cloth to draw over: a layer's
+    /// row in all but what it begins with. Where a layer that's sewn
+    /// has its thread and its place in the sewing, it has the button
+    /// that opens the slider it's shown more strongly or less by; then
+    /// a small picture of it, its name over what it is, and its check,
+    /// its eye and its lock. Faded while it's off the cloth. Pressed
+    /// and dragged, it's taken to be laid elsewhere among the pictures.
+    /// With its row, whether its slider is to be put away, for a press
+    /// elsewhere.
+    fn reference_row(
+        &self,
+        ui: &mut Ui,
+        document: &Document,
+        reference: &Reference,
+        last: bool,
+        held: bool,
+        renaming: &mut Option<Renaming>,
+    ) -> (Row, bool) {
         let colors = theme::palette(ui.ctx());
         let said = words();
         let id = reference.id;
+        let layer = Layer::Picture(id);
         let name = document.reference_name(id);
-        let mut ask = None;
+        let picked = document.picked_references().contains(&id);
 
         let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), ROW), Sense::hover());
         let switches = rect.right() - 4.0 - 3.0 * SWITCH;
         let main = Rect::from_min_max(rect.min, pos2(switches, rect.bottom()));
         let within = ui.scope_id().with(("reference", id.0));
-        let response = ui.interact(main, within, Sense::click());
-        response.widget_info(|| WidgetInfo::labeled(Role::Label, true, name));
-        response.context_menu(|ui| {
-            if ui.button(said.delete).clicked() {
-                ask = Some(Ask::DeleteReference(id));
-            }
-        });
+        let response = ui.interact(main, within, Sense::click_and_drag());
+        response.widget_info(|| WidgetInfo::selected(Role::Button, true, picked, name));
+        // (Dragged: pulled from where it was pressed, not held there.)
+        let taken = !held && panels::pulled(ui, &response);
+        let mut ask = pressed(ui, &response, layer, reference.locked);
+
+        let named = renaming.as_ref().is_some_and(|renaming| renaming.id == layer);
+        if named && renaming.as_ref().is_some_and(|renaming| renaming.fresh) {
+            // (Where it can be seen, to be typed.)
+            ui.scroll_to_rect(rect, None);
+        }
         let open = self.opacity_of == Some(id);
-        if !ui.is_rect_visible(rect) && !open {
-            return ask;
+        if !ui.is_rect_visible(rect) && !open && !named {
+            return (Row { rect, ask, taken }, false);
         }
 
+        let painter = ui.painter();
+        if picked || held {
+            painter.rect_filled(rect, CornerRadius::ZERO, colors.accent_wash_soft());
+        } else if response.hovered() {
+            painter.rect_filled(rect, CornerRadius::ZERO, colors.quiet_fill());
+        }
         if !last {
             let under = Stroke::new(1.0, colors.divider);
-            ui.painter()
-                .hline((rect.left() + 14.0)..=rect.right(), rect.bottom() - 0.5, under);
+            painter.hline((rect.left() + 14.0)..=rect.right(), rect.bottom() - 0.5, under);
         }
         let share = if reference.hidden { pictures::OFF } else { 1.0 };
         let middle = rect.center().y;
-        let drawn = (document.design.image(reference.image)).and_then(|image| references::drawn(ui.ctx(), image));
-        let words_from = pictures::reference(ui, rect, drawn, share);
-        let room = switches - 4.0 - words_from;
-        let ink = faded(colors.text, share);
-        let called = widgets::fitted(ui, name, theme::font(14.0, SEMIBOLD), ink, room);
-        ui.painter().galley(pos2(words_from, middle - 17.0), called, ink);
-        ui.painter().text(
-            pos2(words_from, middle + 10.0),
-            Align2::LEFT_CENTER,
-            said.a_reference_image,
-            theme::regular(11.0),
-            faded(colors.text_secondary, share),
-        );
 
-        let place = |k: f32| {
-            Rect::from_min_max(
-                pos2(switches + k * SWITCH, rect.top()),
-                pos2(switches + (k + 1.0) * SWITCH, rect.bottom()),
-            )
-        };
-        // Its eye, under the layers' eyes.
-        let (icon, does) = if reference.hidden {
-            (Icon::Hidden, said.show_layer)
-        } else {
-            (Icon::Eye, said.hide_layer)
-        };
-        let ink = if reference.hidden {
-            colors.accent
-        } else {
-            colors.text_secondary
-        };
-        let eye = switch(
-            ui,
-            place(1.0),
-            within.with("eye"),
-            icon,
-            15.0,
-            ink,
-            format!("{does} {name}"),
-            reference.hidden,
-        );
-        if eye.clicked() {
-            ask = Some(Ask::HideReference(id, !reference.hidden));
-        }
-        // And after it, how strongly it shows: pressed, the slider
-        // that's set by; pressed again, it's put away.
+        // Where a layer that's sewn has its thread and its place in
+        // the sewing: how strongly it shows. Pressed, the slider that's
+        // set by; pressed again, it's put away.
         let percent = (reference.strength * 100.0).round();
         let ink = if open { colors.accent } else { colors.text_secondary };
+        let lead = Rect::from_min_max(
+            pos2(rect.left() + OPACITY_FROM, rect.top()),
+            pos2(rect.left() + OPACITY_FROM + SWITCH, rect.bottom()),
+        );
         let opacity = switch(
             ui,
-            place(2.0),
+            lead,
             within.with("opacity"),
             Icon::Opacity,
             15.0,
@@ -661,16 +698,155 @@ impl Layers {
         if opacity.clicked() {
             ask = Some(Ask::Opacity((!open).then_some(id)));
         }
+        let mut press_elsewhere = false;
         if open {
             let (set, away) = opacity_slider(&opacity, percent);
             if let Some(percent) = set {
                 ask = Some(Ask::Fade(id, percent / 100.0));
-            } else if away {
-                ask = Some(Ask::Opacity(None));
+            } else if away && !opacity.clicked() {
+                press_elsewhere = true;
             }
         }
-        ask
+
+        // A picture of it; its name, and under it what it is; or the
+        // field its name is typed in.
+        let drawn = (document.design.image(reference.image)).and_then(|image| references::drawn(ui.ctx(), image));
+        let words_from = pictures::reference(ui, rect, drawn, share);
+        let room = switches - 4.0 - words_from;
+        if named {
+            let field = Rect::from_min_max(
+                pos2(words_from - 6.0, middle - 13.0),
+                pos2(switches - 2.0, middle + 13.0),
+            );
+            match name_field(ui, field, within.with("name"), renaming) {
+                Some(Some(name)) => ask = Some(Ask::Name(layer, name)),
+                // (Given up: the name it has stays.)
+                Some(None) => *renaming = None,
+                None => {}
+            }
+        } else {
+            let ink = faded(colors.text, share);
+            let called = widgets::fitted(ui, name, theme::font(14.0, SEMIBOLD), ink, room);
+            ui.painter().galley(pos2(words_from, middle - 17.0), called, ink);
+            ui.painter().text(
+                pos2(words_from, middle + 10.0),
+                Align2::LEFT_CENTER,
+                said.a_reference_image,
+                theme::regular(11.0),
+                faded(colors.text_secondary, share),
+            );
+        }
+
+        let at = Rect::from_min_max(pos2(switches, rect.top()), rect.right_bottom());
+        ask = (switches_of(ui, at, within, name, picked, reference.hidden, reference.locked))
+            .map(|switch| match switch {
+                Switch::Check => Ask::Toggle(layer),
+                Switch::Eye => Ask::Hide(layer, !reference.hidden),
+                Switch::Lock => Ask::Lock(layer, !reference.locked),
+            })
+            .or(ask);
+        (Row { rect, ask, taken }, press_elsewhere)
     }
+}
+
+/// What a press on a layer's row asks for: a click picks it, alone;
+/// with Ctrl (or ⌘) held, with the others picked, or lets it go; with
+/// Shift held, with all from the one last clicked to it. Clicked
+/// twice, it's given another name. And its menu: another name for it;
+/// another of it; or none of it, unless it's locked.
+fn pressed(ui: &Ui, row: &Response, layer: Layer, locked: bool) -> Option<Ask> {
+    let said = words();
+    let mut ask = None;
+    // (Ctrl on a Mac too, beside its own ⌘.)
+    let keys = ui.input(|input| input.modifiers);
+    let (also, through) = (keys.command || keys.ctrl, keys.shift);
+    if row.clicked() {
+        ask = Some(match (through, also) {
+            (true, _) => Ask::Through(layer, also),
+            (false, true) => Ask::Toggle(layer),
+            (false, false) => Ask::Pick(layer),
+        });
+    }
+    if row.double_clicked() && !also && !through {
+        ask = Some(Ask::Rename(layer));
+    }
+    row.context_menu(|ui| {
+        if ui.button(said.rename).clicked() {
+            ask = Some(Ask::Rename(layer));
+        }
+        if ui.button(said.copy).clicked() {
+            ask = Some(Ask::Copy(layer));
+        }
+        if !locked && ui.button(said.delete).clicked() {
+            ask = Some(Ask::Delete(layer));
+        }
+    });
+    ask
+}
+
+/// The three buttons at a row's right, in `at`, for the layer called
+/// `name`. Its check: on, it's one of the ones picked; off, it isn't.
+/// Its eye and its lock: plain while they're off, in the accent on.
+/// Gives the one that was pressed.
+#[allow(clippy::too_many_arguments)]
+fn switches_of(
+    ui: &mut Ui,
+    at: Rect,
+    within: egui::Id,
+    name: &str,
+    picked: bool,
+    hidden: bool,
+    locked: bool,
+) -> Option<Switch> {
+    let colors = theme::palette(ui.ctx());
+    let said = words();
+    let place = |k: f32| {
+        Rect::from_min_max(
+            pos2(at.left() + k * SWITCH, at.top()),
+            pos2(at.left() + (k + 1.0) * SWITCH, at.bottom()),
+        )
+    };
+    let on = |on: bool| if on { colors.accent } else { colors.text_secondary };
+    let mut asked = None;
+    let (icon, ink, does) = if picked {
+        (Icon::CheckCircle, colors.accent, said.deselect_layer)
+    } else {
+        (Icon::Unchecked, faded(colors.text, 0.3), said.select_layer)
+    };
+    let does = format!("{does} {name}");
+    if switch(ui, place(0.0), within.with("check"), icon, 18.0, ink, does, picked).clicked() {
+        asked = Some(Switch::Check);
+    }
+    let (icon, does) = if hidden {
+        (Icon::Hidden, said.show_layer)
+    } else {
+        (Icon::Eye, said.hide_layer)
+    };
+    let does = format!("{does} {name}");
+    if switch(ui, place(1.0), within.with("eye"), icon, 15.0, on(hidden), does, hidden).clicked() {
+        asked = Some(Switch::Eye);
+    }
+    let (icon, does) = if locked {
+        (Icon::Locked, said.unlock_layer)
+    } else {
+        (Icon::Unlocked, said.lock_layer)
+    };
+    let does = format!("{does} {name}");
+    if switch(
+        ui,
+        place(2.0),
+        within.with("lock"),
+        icon,
+        15.0,
+        on(locked),
+        does,
+        locked,
+    )
+    .clicked()
+    {
+        asked = Some(Switch::Lock);
+    }
+    asked
 }
 
 /// How strongly something shows, as it's said: "50%".
@@ -695,7 +871,7 @@ fn opacity_slider(button: &Response, percent: f64) -> (Option<f64>, bool) {
         .id(egui::Id::unique("reference-opacity"))
         .open_bool(&mut open)
         .close_behavior(egui::PopupCloseBehavior::IgnoreClicks)
-        .align(egui::RectAlign::BOTTOM_END)
+        .align(egui::RectAlign::BOTTOM_START)
         .gap(6.0)
         .frame(frame)
         .show(|ui| {

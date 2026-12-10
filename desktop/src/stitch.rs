@@ -383,7 +383,7 @@ fn kind_picture(painter: &Painter, kind: &str, rect: Rect, stroke: Stroke) {
 }
 
 /// A line across the panel, between its parts.
-fn rule(ui: &mut Ui) {
+pub(crate) fn rule(ui: &mut Ui) {
     let colors = theme::palette(ui.ctx());
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 1.0), Sense::hover());
     ui.painter()
@@ -446,7 +446,7 @@ pub(crate) fn slider_row(
 
 /// A row with a setting's name at its left: gives the room beside the
 /// name, for what it's set by. With no name, the whole row.
-fn titled(ui: &mut Ui, title: &str) -> Rect {
+pub(crate) fn titled(ui: &mut Ui, title: &str) -> Rect {
     let colors = theme::palette(ui.ctx());
     let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), ROW), Sense::hover());
     if title.is_empty() {
@@ -462,7 +462,7 @@ fn titled(ui: &mut Ui, title: &str) -> Rect {
 
 /// Somewhere to put what a row's setting is set by: in `room`, from
 /// its right, or from its left.
-fn beside(ui: &mut Ui, title: &str, room: Rect, from_right: bool) -> Ui {
+pub(crate) fn beside(ui: &mut Ui, title: &str, room: Rect, from_right: bool) -> Ui {
     let layout = if from_right {
         Layout::right_to_left(Align::Center)
     } else {
@@ -477,7 +477,7 @@ fn beside(ui: &mut Ui, title: &str, room: Rect, from_right: bool) -> Ui {
 /// A setting that's on or off: its name, what it does in a word or
 /// two (where its name doesn't say), and a switch at the right. Gives
 /// what it's switched to, when it is.
-fn toggle_row(ui: &mut Ui, title: &str, label: &str, on: bool) -> Option<bool> {
+pub(crate) fn toggle_row(ui: &mut Ui, title: &str, label: &str, on: bool) -> Option<bool> {
     let colors = theme::palette(ui.ctx());
     if label.is_empty() {
         let room = titled(ui, "");
@@ -504,7 +504,7 @@ fn toggle_row(ui: &mut Ui, title: &str, label: &str, on: bool) -> Option<bool> {
 /// A setting that's one of a few: its name, and the few side by side
 /// in a rail (under the name, where they're too long to stand beside
 /// it). Gives the one chosen, when another is.
-fn pick_row(ui: &mut Ui, title: &str, choices: &[&str], chosen: usize) -> Option<usize> {
+pub(crate) fn pick_row(ui: &mut Ui, title: &str, choices: &[&str], chosen: usize) -> Option<usize> {
     let colors = theme::palette(ui.ctx());
     let font = theme::font(12.0, SEMIBOLD);
     let widest = (choices.iter())
@@ -622,12 +622,12 @@ impl Form<'_> {
 }
 
 /// How far something is turned, in whole degrees, as it's shown.
-fn degrees(angle: f64) -> String {
+pub(crate) fn degrees(angle: f64) -> String {
     format!("{}°", angle.round() as i64)
 }
 
 /// A share of the whole, as it's shown.
-fn percent(share: f64) -> String {
+pub(crate) fn percent(share: f64) -> String {
     format!("{}%", share.round() as i64)
 }
 

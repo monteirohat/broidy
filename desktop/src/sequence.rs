@@ -10,6 +10,12 @@
 //! machine stopped. An object's row dragged, anywhere on it or by the
 //! handle at its end, has it sewn elsewhere in the order.
 //!
+//! The rows are in the order the design is really sewn in, which isn't
+//! the order its objects are listed in where its threads are grouped or
+//! it's sewn as a cap is: so an object is told by what it is, never by
+//! where its row stands. Sewn as a cap is, the order is the cap's, and
+//! the rows aren't dragged: a note over them says so.
+//!
 //! The panel's foot says the whole of it in a line: how many color
 //! blocks, how many stitches, and about how long at the machine.
 
@@ -55,8 +61,9 @@ fn called(after: After) -> &'static str {
 /// What was asked for in the panel.
 enum Ask {
     After(ObjectId, After),
-    /// An object, sewn at another place in the order, counted from none.
-    Move(ObjectId, usize),
+    /// An object, sewn just before another in the order; or, before
+    /// none, last.
+    Move(ObjectId, Option<ObjectId>),
 }
 
 /// The sequence, and what its list keeps from one drawing to the next.
@@ -90,9 +97,17 @@ impl Sequence {
             return;
         }
 
+        // (Sewn as a cap is, the order isn't the person's to change.)
+        let by_hand = document.design.settings.order_by_hand();
+        if !by_hand {
+            self.dragging = None;
+        }
         let mut ask = None;
         let count = self.steps.len();
         egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
+            if !by_hand {
+                set_for_you(ui);
+            }
             let mut placed: Vec<Placed> = Vec::with_capacity(count);
             for step in &self.steps {
                 let Some(object) = document.design.object(step.object) else {
@@ -104,7 +119,7 @@ impl Sequence {
                 }
                 let last = step.number == count;
                 let held = self.dragging == Some(object.id);
-                let row = row(ui, pictures, object, step.number, last, held);
+                let row = row(ui, pictures, object, step.number, last, held, by_hand);
                 if row.taken {
                     self.dragging = Some(object.id);
                 }
@@ -118,9 +133,11 @@ impl Sequence {
                 });
             }
             ui.add_space(6.0);
-            // A row that's held is sewn where it's let go.
+            // A row that's held is sewn where it's let go: before the
+            // object whose row it's let go over.
             if let Some((id, to)) = panels::held_row(ui, &mut self.dragging, &placed) {
-                ask = Some(Ask::Move(id, to));
+                let mut others = placed.iter().map(|placed| placed.id).filter(|other| *other != id);
+                ask = Some(Ask::Move(id, others.nth(to)));
             }
         });
 
@@ -128,12 +145,28 @@ impl Sequence {
             Some(Ask::After(id, after)) => {
                 document.set_after(id, after);
             }
-            Some(Ask::Move(id, to)) => {
-                document.resequence(id, to);
+            Some(Ask::Move(id, before)) => {
+                document.resequence_before(id, before);
             }
             None => {}
         }
     }
+}
+
+/// Over the rows of a design sewn as a cap is: why they can't be
+/// dragged, and where that's turned off.
+pub(crate) fn set_for_you(ui: &mut Ui) {
+    egui::Frame::new()
+        .inner_margin(egui::Margin {
+            left: 14,
+            right: 14,
+            top: 10,
+            bottom: 2,
+        })
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            crate::stitch::note(ui, words().cap_order_note);
+        });
 }
 
 /// The whole of the sewing, in a line: how many color blocks, how many
@@ -253,8 +286,9 @@ struct Row {
 /// picture of it, its name and how many stitches it is; then what the
 /// thread does after it, unless it's the last; and the handle it's
 /// dragged by, as it is by the rest of itself. Faded while it's off
-/// the cloth.
-fn row(ui: &mut Ui, pictures: &Pictures, object: &Object, number: usize, last: bool, held: bool) -> Row {
+/// the cloth. `by_hand`: whether the order is the person's to change;
+/// where it isn't, the handle is at 35% and nothing drags the row.
+fn row(ui: &mut Ui, pictures: &Pictures, object: &Object, number: usize, last: bool, held: bool, by_hand: bool) -> Row {
     let colors = theme::palette(ui.ctx());
     let said = words();
     let (id, name) = (object.id, object.name.as_str());
@@ -268,11 +302,13 @@ fn row(ui: &mut Ui, pictures: &Pictures, object: &Object, number: usize, last: b
         pos2(rect.right() - 4.0 - GRIP, rect.top()),
         pos2(rect.right() - 4.0, rect.bottom()),
     );
-    let grip = ui
-        .interact(handle, within.with("grip"), Sense::drag())
-        .on_hover_cursor(egui::CursorIcon::Grab);
-    grip.widget_info(|| WidgetInfo::labeled(Role::Button, true, format!("{} {name}", said.move_layer)));
-    let mut taken = grip.drag_started();
+    let moved = if by_hand { Sense::drag() } else { Sense::hover() };
+    let mut grip = ui.interact(handle, within.with("grip"), moved);
+    if by_hand {
+        grip = grip.on_hover_cursor(egui::CursorIcon::Grab);
+    }
+    grip.widget_info(|| WidgetInfo::labeled(Role::Button, by_hand, format!("{} {name}", said.move_layer)));
+    let mut taken = by_hand && grip.drag_started();
 
     // Before it, what the thread does once this is sewn: said of
     // every object but the last.
@@ -300,8 +336,8 @@ fn row(ui: &mut Ui, pictures: &Pictures, object: &Object, number: usize, last: b
     // once it's pulled from where it was pressed.
     let before = pressed.as_ref().map_or(handle.left(), |_| button.left());
     let body = Rect::from_min_max(rect.min, pos2(before, rect.bottom()));
-    let body = ui.interact(body, within.with("row"), Sense::drag());
-    taken |= !held && panels::pulled(ui, &body);
+    let body = ui.interact(body, within.with("row"), moved);
+    taken |= by_hand && !held && panels::pulled(ui, &body);
     if !ui.is_rect_visible(rect) {
         return Row { rect, ask, taken };
     }
@@ -343,7 +379,9 @@ fn row(ui: &mut Ui, pictures: &Pictures, object: &Object, number: usize, last: b
         };
         picture(ui, after, button.center(), ink);
     }
-    let ink = if held || grip.hovered() {
+    let ink = if !by_hand {
+        faded(colors.text_secondary, 0.35)
+    } else if held || grip.hovered() {
         colors.text
     } else {
         faded(colors.text_secondary, 0.7)

@@ -551,6 +551,58 @@ mod tests {
     }
 
     #[test]
+    fn how_a_design_is_ordered_and_joined_is_kept_in_its_file_where_its_asked() {
+        let mut d = Design::new("as asked");
+        for (k, thread) in [Color::rgb(200, 0, 0), Color::rgb(0, 0, 200), Color::rgb(200, 0, 0)]
+            .into_iter()
+            .enumerate()
+        {
+            d.add(Object::new(
+                Path::rect(Rect::new(
+                    pt(k as f64 * 15.0 - 20.0, -5.0),
+                    pt(k as f64 * 15.0 - 10.0, 5.0),
+                )),
+                Stitch::Fill(FillStitch::default()),
+                thread,
+            ));
+        }
+        let kept = |d: &Design| design_to_svg(d);
+        let read = |svg: &str| design_from_svg(svg.as_bytes(), "", &SvgOptions::default()).unwrap().0;
+        // Nothing's said of what isn't asked for, and a file that says
+        // nothing of them asks for none.
+        let plain = kept(&d);
+        for key in ["group_threads", "cap_order", "sew_over_fill", "machine"] {
+            assert!(!plain.contains(key), "{key}");
+        }
+        assert_eq!(read(&plain).settings, crate::model::Settings::default());
+        // Each on its own is kept, alone, and comes back; the design
+        // read is sewn as the one written.
+        for which in 0..3 {
+            let mut asked = d.clone();
+            asked.settings.group_threads = which == 0;
+            asked.settings.cap_order = which == 1;
+            asked.settings.sew_over_fill = which == 2;
+            let svg = kept(&asked);
+            for (k, key) in ["group_threads", "cap_order", "sew_over_fill"].into_iter().enumerate() {
+                assert_eq!(svg.contains(key), k == which, "{key}");
+            }
+            let back = read(&svg);
+            assert_eq!(back.settings, asked.settings);
+            let ids = |d: &Design| d.objects.iter().map(|o| o.id).collect::<Vec<_>>();
+            assert_eq!(ids(&back), ids(&asked));
+            let (sewn, again) = (crate::plan::plan(&asked), crate::plan::plan(&back));
+            assert_eq!(sewn.blocks.len(), again.blocks.len());
+            assert_eq!(sewn.stitch_count(), again.stitch_count());
+            assert_eq!(sewn.blocks.len(), if which == 2 { 3 } else { 2 });
+        }
+        // The machine it's made for, the same.
+        let mut made = d.clone();
+        made.set_machine(crate::machines::find("janome-550e"));
+        let back = read(&kept(&made));
+        assert_eq!((back.machine.as_deref(), back.hoop), (Some("janome-550e"), made.hoop));
+    }
+
+    #[test]
     fn a_design_drawn_as_svg_comes_back_as_it_was() {
         let mut d = Design::new("round trip");
         d.add(

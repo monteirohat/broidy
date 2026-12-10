@@ -3,13 +3,14 @@
 
 use crate::canvas::Canvas;
 use crate::document::{self, Document, Flat, Thread};
+use crate::lettering::{self, Next, OnCloth};
 use crate::theme::{self, MEDIUM, Palette, faded};
 use crate::tools::{Tool, ToolSettings, Tools};
 use crate::widgets;
 use crate::words::words;
 use broidy_engine::geom::{Anchor, FLATTEN_TOLERANCE, Nodes, Path, Point, Rect, Segment, Subpath, Transform, pt};
 use broidy_engine::model::{
-    self, Color, Design, FillStitch, Lettering, Object, ObjectId, PenPoint, SatinStitch, Snip, Stitch, column,
+    self, Color, Design, FillStitch, Lettering, Object, ObjectId, PenPoint, Snip, Stitch, column,
 };
 use broidy_engine::text::Caret;
 use broidy_engine::{plan, text};
@@ -73,22 +74,6 @@ const LEAST_SAMPLE: f64 = 0.05;
 const SIZES: (f64, f64) = (3.0, 1000.0);
 /// A side is stretched to no less than this share of what it was.
 const LEAST_STRETCH: f64 = 0.05;
-/// How tall new words' capitals are.
-const TEXT_TALL: f64 = 8.0;
-/// The room added between their letters.
-const LETTER_SPACING: f64 = 0.4;
-/// From one line of them to the next, in capitals.
-const LEADING: f64 = 1.5;
-/// The fonts new words are set in, the first there is.
-const LIKED: [&str; 7] = [
-    "Poppins",
-    "Inter",
-    "Arial",
-    "Helvetica",
-    "Liberation Sans",
-    "DejaVu Sans",
-    "FreeSans",
-];
 
 /// One of the frame's handles: a corner (from the top left, clockwise),
 /// the middle of a side (from the top, clockwise), or the knob above it.
@@ -355,8 +340,10 @@ impl Placing {
 /// Words being typed onto the cloth, where they're to be.
 #[derive(Clone, Debug, PartialEq)]
 struct Typing {
-    /// Where new ones start: the left end of their line, as far above
-    /// the place as below it.
+    /// Where new ones are set from: where a caret stands before any of
+    /// them is typed, as far above the place as below it. Their lines
+    /// start there, or are centred there, or end there, as the next
+    /// words are set to in the Lettering panel.
     at: Point,
     text: String,
     /// The lettering whose words they are, where it's there already.
@@ -379,20 +366,21 @@ struct Typing {
 }
 
 impl Typing {
-    /// What's typed so far as it's set, spaces and all.
-    fn lettering(&self, document: &Document) -> Option<Lettering> {
+    /// What's typed so far as it's set, spaces and all: new words, as
+    /// the `next` are set.
+    fn lettering(&self, document: &Document, next: &Next) -> Option<Lettering> {
         match self.editing {
             Some(id) => {
                 let mut lettering = document.design.object(id)?.lettering.clone()?;
                 lettering.text = self.text.clone();
                 Some(lettering)
             }
-            None => set_at(&self.text, self.at),
+            None => next.set_at(&self.text, self.at),
         }
     }
 
     /// What's typed, as it would be sewn. None, of no words.
-    fn object(&self, document: &Document, thread: Color) -> Option<Object> {
+    fn object(&self, document: &Document, thread: Color, next: &Next) -> Option<Object> {
         if self.text.trim().is_empty() {
             return None;
         }
@@ -401,7 +389,7 @@ impl Typing {
                 let mut object = document.design.object(id)?.clone();
                 worded(&mut object, &self.text).then_some(object)
             }
-            None => lettered(&self.text, self.at, thread),
+            None => lettered(&self.text, self.at, thread, next),
         }
     }
 }
@@ -509,6 +497,13 @@ pub(crate) struct Work {
     set: ToolSettings,
     /// Where the words being typed stand.
     written: Option<Written>,
+    /// What the Lettering panel has to say to the cloth: how the next
+    /// words typed here are set, and whether the lettering in hand
+    /// waits for the path it's to go on.
+    lettering: OnCloth,
+    /// Something was clicked for the lettering that waited for a path:
+    /// it waits no more.
+    path_clicked: bool,
     /// Nodes are on: the one object picked shows the points of its
     /// outline, to reshape it by, in place of the frame that resizes it.
     nodes: bool,
@@ -669,43 +664,14 @@ fn sewn_alone(document: &Document, object: Object) -> Vec<Thread> {
     document::threads(&plan::plan(&alone))
 }
 
-/// How tall a font's capitals are, as a share of its size.
-fn capitals(family: &str) -> f64 {
-    (text::outline(&Lettering::new("H", family, 100.0), document::fonts()).ok())
-        .map(|outline| outline.tight_bounds().height() / 100.0)
-        .filter(|tall| *tall > 0.05)
-        .unwrap_or(0.7)
-}
-
-/// New words as they're set: in bold, their capitals [`TEXT_TALL`] tall,
-/// their line starting at `at`, as far above that place as below it, and
-/// going on to the right from there. None, with no font to set them in.
-fn set_at(words: &str, at: Point) -> Option<Lettering> {
-    let fonts = document::fonts();
-    let family = fonts.first_of(&LIKED)?;
-    let tall = capitals(&family);
-    let mut lettering = Lettering::new(words, family, TEXT_TALL / tall);
-    lettering.align = model::Align::Start;
-    lettering.letter_spacing = LETTER_SPACING;
-    lettering.line_spacing = LEADING * tall;
-    lettering.bold = true;
-    // (Where a caret stands before the first of them is where they start.)
-    let start = *text::carets(&lettering, fonts).ok()?.first()?;
-    lettering.placement = Transform::translate(at - (start.foot + start.head) / 2.0);
-    Some(lettering)
-}
-
-/// New words to sew, starting at `at` (see [`set_at`]): in satin where
-/// the font has strokes to sew across. None, of no words.
-fn lettered(words: &str, at: Point, thread: Color) -> Option<Object> {
-    let mut object = text::object(set_at(words, at)?, document::fonts(), thread).ok()?;
-    if object.path.tight_bounds().is_empty() {
+/// New words to sew, set from `at` as the `next` are set in the
+/// Lettering panel (see [`Next::set_at`]), in the stitch chosen for
+/// them there. None, of no words.
+fn lettered(words: &str, at: Point, thread: Color, next: &Next) -> Option<Object> {
+    if words.trim().is_empty() {
         return None;
     }
-    if matches!(object.stitch, Stitch::Fill(_)) {
-        object.stitch = Stitch::Satin(SatinStitch::auto());
-    }
-    Some(object)
+    next.object(next.set_at(words, at)?, thread)
 }
 
 /// Sets a lettering's words anew, just as they're given. False, with the
@@ -715,7 +681,7 @@ fn worded(object: &mut Object, words: &str) -> bool {
         return false;
     };
     let was = std::mem::replace(&mut lettering.text, words.to_string());
-    if text::reset(object, document::fonts()).is_err() {
+    if !lettering::reset(object) {
         if let Some(lettering) = object.lettering.as_mut() {
             lettering.text = was;
         }
@@ -732,7 +698,7 @@ fn reworded(object: &mut Object, words: &str) -> bool {
     if words.is_empty() || !worded(object, words) {
         return false;
     }
-    object.name = words.lines().next().unwrap_or_default().to_string();
+    object.name = lettering::name_of(words);
     true
 }
 
@@ -782,9 +748,10 @@ impl Canvas {
     }
 
     /// The frame's handles, each with where it is on the screen: the
-    /// knob, the corners, and the middle of each side long enough to
-    /// have one and with something to stretch.
-    fn handles(&self, frame: Rect) -> Vec<(Handle, Pos2)> {
+    /// knob, the corners, and (with `sides`) the middle of each side
+    /// long enough to have one and with something to stretch. Without:
+    /// what's in the frame is resized only whole, at its proportions.
+    fn handles(&self, frame: Rect, sides: bool) -> Vec<(Handle, Pos2)> {
         let shown = egui::Rect::from_min_max(self.spot(frame.min), self.spot(frame.max)).expand(FRAME_ROOM);
         let mut handles = vec![(Handle::Turn, pos2(shown.center().x, shown.top() - KNOB_ABOVE))];
         let at = [
@@ -794,6 +761,9 @@ impl Canvas {
             shown.left_bottom(),
         ];
         handles.extend(at.into_iter().enumerate().map(|(i, at)| (Handle::Corner(i), at)));
+        if !sides {
+            return handles;
+        }
         if shown.width() >= LEAST_SIDE && frame.height() > 1e-6 {
             handles.push((Handle::Side(0), shown.center_top()));
             handles.push((Handle::Side(2), shown.center_bottom()));
@@ -806,8 +776,8 @@ impl Canvas {
     }
 
     /// The handle of the frame a point of the screen is on.
-    fn handle_at(&self, frame: Rect, at: Pos2) -> Option<Handle> {
-        (self.handles(frame).into_iter())
+    fn handle_at(&self, frame: Rect, at: Pos2, sides: bool) -> Option<Handle> {
+        (self.handles(frame, sides).into_iter())
             .map(|(handle, on)| (handle, (on - at).length()))
             .filter(|(_, far)| *far <= GRAB)
             .min_by(|a, b| a.1.total_cmp(&b.1))
@@ -932,7 +902,7 @@ impl Canvas {
                 // (The frame's handles aren't there while nodes show.)
                 let handle = (document.extent())
                     .filter(|_| self.work.shown.is_none())
-                    .and_then(|frame| self.handle_at(frame, at));
+                    .and_then(|frame| self.handle_at(frame, at, !document.keeps_proportions()));
                 match handle {
                     Some(Handle::Turn) => CursorIcon::Grab,
                     Some(Handle::Corner(i)) if i % 2 == 0 => CursorIcon::ResizeNwSe,
@@ -940,10 +910,18 @@ impl Canvas {
                     Some(Handle::Side(i)) if i % 2 == 0 => CursorIcon::ResizeVertical,
                     Some(Handle::Side(_)) => CursorIcon::ResizeHorizontal,
                     None if matches!(self.work.gesture, Gesture::Moving { .. }) => CursorIcon::Move,
-                    None => match document.object_at(self.place(at), self.pick_reach()) {
-                        Some(id) if document.selection().contains(&id) => CursorIcon::Move,
-                        _ => CursorIcon::Default,
-                    },
+                    None => {
+                        // (Over what's picked: thread, or else a
+                        // picture to draw over.)
+                        let p = self.place(at);
+                        let picked = match document.object_at(p, self.pick_reach()) {
+                            Some(id) => document.selection().contains(&id),
+                            None => {
+                                (document.reference_at(p)).is_some_and(|id| document.picked_references().contains(&id))
+                            }
+                        };
+                        if picked { CursorIcon::Move } else { CursorIcon::Default }
+                    }
                 }
             }
             Tool::Shapes => CursorIcon::Default,
@@ -1030,7 +1008,7 @@ impl Canvas {
         if away {
             document.delete_selection();
         }
-        if !document.selection().is_empty() && pressed(Modifiers::NONE, Key::Escape) {
+        if document.has_picked() && pressed(Modifiers::NONE, Key::Escape) {
             document.select(&[]);
         }
     }
@@ -1060,6 +1038,10 @@ impl Canvas {
                 pen: vec![PenPoint::new(p, 1.0)],
             },
             Tool::BlobBrush | Tool::Eraser => Gesture::Painting { line: vec![p] },
+            // (With the words of the lettering in hand being typed in the
+            // Lettering panel, a press on the cloth is done typing them:
+            // it isn't a place for other words.)
+            Tool::Type if self.work.lettering.typing => Gesture::None,
             Tool::Border | Tool::Type => Gesture::Pressing,
             Tool::Scissors => Gesture::Aiming,
             Tool::Pen | Tool::Curvature | Tool::SatinColumn => self.press_point(tool, p, at),
@@ -1070,7 +1052,9 @@ impl Canvas {
 
     /// Select, pressed: on a handle of the frame, it's held; on an
     /// object, it's picked (if it wasn't) and what's picked is moved;
-    /// on nothing, nothing's picked any more and a band is begun.
+    /// so is a picture laid on the cloth to draw over, where no
+    /// object's thread is over it; on nothing, nothing's picked any
+    /// more and a band is begun.
     fn press_select(&mut self, p: Point, at: Pos2, document: &mut Document) -> Gesture {
         // With the nodes of what's picked showing: one of them, a handle
         // of the one picked, or a stretch between two is what's held.
@@ -1092,7 +1076,7 @@ impl Canvas {
         // (They show in place of the frame: it has no handles then.)
         if self.work.shown.is_none()
             && let Some(frame) = document.extent()
-            && let Some(handle) = self.handle_at(frame, at)
+            && let Some(handle) = self.handle_at(frame, at, !document.keeps_proportions())
         {
             return Gesture::Shaping {
                 handle,
@@ -1108,10 +1092,18 @@ impl Canvas {
                 }
                 Gesture::Moving { from: p, to: p }
             }
-            None => {
-                document.select(&[]);
-                Gesture::Banding { from: p, to: p }
-            }
+            None => match document.reference_at(p) {
+                Some(id) => {
+                    if !document.picked_references().contains(&id) {
+                        document.pick(&[], &[id]);
+                    }
+                    Gesture::Moving { from: p, to: p }
+                }
+                None => {
+                    document.select(&[]);
+                    Gesture::Banding { from: p, to: p }
+                }
+            },
         }
     }
 
@@ -1381,6 +1373,15 @@ impl Canvas {
                             document.select(&[border]);
                         }
                     }
+                    (Tool::Type, under) if self.work.lettering.picking_path => {
+                        // The lettering in hand waited for its path: what's
+                        // clicked is it, where it's something that was drawn.
+                        // Whatever's clicked, it waits no more.
+                        self.work.path_clicked = true;
+                        if let Some(line) = under {
+                            document.put_lettering_along(line);
+                        }
+                    }
                     (Tool::Type, under) => {
                         // On lettering, its words are typed again; anywhere
                         // else, new ones.
@@ -1388,16 +1389,27 @@ impl Canvas {
                             let lettering = document.design.object(id)?.lettering.as_ref()?;
                             Some((id, lettering.text.clone()))
                         });
-                        if let Some((id, _)) = &words {
-                            document.select(&[*id]);
+                        match &words {
+                            Some((id, _)) => document.select(&[*id]),
+                            // (New words: the Lettering panel has how the
+                            // next are set in hand, not what was picked.)
+                            None => document.select(&[]),
                         }
                         // (The caret's where it was clicked among them.)
                         let aim = words.as_ref().and_then(|(id, _)| {
                             let lettering = document.design.object(*id)?.lettering.as_ref()?;
                             text::caret_near(&text::carets(lettering, document::fonts()).ok()?, p)
                         });
-                        let text = words.as_ref().map(|(_, text)| text.clone()).unwrap_or_default();
+                        // (New ones begin as the words typed for them in the
+                        // panel, where some were.)
+                        let begun = self.next().map(|next| next.begun().to_string());
+                        let text = match &words {
+                            Some((_, text)) => text.clone(),
+                            None => begun.unwrap_or_default(),
+                        };
                         let end = text.chars().count();
+                        // (After the last of the ones they begin as.)
+                        let aim = aim.or((end > 0).then_some(end));
                         self.work.typing = Some(Typing {
                             at: p,
                             editing: words.map(|(id, _)| id),
@@ -1413,6 +1425,30 @@ impl Canvas {
                 }
             }
         }
+    }
+
+    /// Told what the Lettering panel has to say to the cloth: how the
+    /// next words typed here are set (what's being typed is shown so),
+    /// whether the lettering in hand waits for a path, and whether its
+    /// words are being typed there.
+    pub(crate) fn set_lettering(&mut self, said: OnCloth) {
+        if said != self.work.lettering {
+            self.work.stale |= said.next != self.work.lettering.next;
+            self.work.lettering = said;
+        }
+    }
+
+    /// Whether something was clicked for the lettering that waited for
+    /// a path, since this was last asked.
+    pub(crate) fn path_clicked(&mut self) -> bool {
+        std::mem::take(&mut self.work.path_clicked)
+    }
+
+    /// How the next words typed onto the cloth are set: as the
+    /// Lettering panel says, or as they're set to begin with. None, with
+    /// no font to set them in.
+    fn next(&self) -> Option<Next> {
+        self.work.lettering.next.clone().or_else(Next::usual)
     }
 
     /// Turns the fill angle tool on or off: the arrow then sets which
@@ -1467,11 +1503,14 @@ impl Canvas {
     /// Takes the nodes that are to show: with nodes on and the arrow in
     /// hand, those of the one object picked, where it has a line of
     /// points to move and is neither locked nor hidden. They're the ones
-    /// there were while its outline is as it was.
+    /// there were while its outline is as it was. (A picture to draw
+    /// over has no outline: with one picked, there are none.)
     fn take_nodes(&mut self, tool: Tool, document: &Document) {
         let design = &document.design;
         let of = match document.selection() {
-            [only] if self.work.nodes && tool == Tool::Select => design.object(*only),
+            [only] if self.work.nodes && tool == Tool::Select && document.picked_references().is_empty() => {
+                design.object(*only)
+            }
             _ => None,
         };
         let outline = of
@@ -1592,16 +1631,18 @@ impl Canvas {
 
     /// Works the preview out again, of what's being made now.
     fn refresh(&mut self, tool: Tool, thread: Color, document: &Document) {
+        let next = (self.work.typing.as_ref()).and_then(|_| self.next());
         let object = match (&self.work.gesture, &self.work.placing, &self.work.typing) {
             (Gesture::Drawing { pen }, _, _) => drawn(tool, pen, thread, &self.work.set),
             (_, Some(placing), _) => placing.object(thread, &self.work.set),
-            (_, _, Some(typing)) => typing.object(document, thread),
+            (_, _, Some(typing)) => (next.as_ref()).and_then(|next| typing.object(document, thread, next)),
             _ => None,
         };
         self.work.sketch = object.as_ref().map(document::flat);
         self.work.preview = object.map(|object| sewn_alone(document, object)).unwrap_or_default();
         self.work.written = (self.work.typing.as_ref())
-            .and_then(|typing| typing.lettering(document))
+            .zip(next.as_ref())
+            .and_then(|(typing, next)| typing.lettering(document, next))
             .and_then(|lettering| Written::of(&lettering));
         self.work.stale = false;
     }
@@ -1642,7 +1683,8 @@ impl Canvas {
                 document.select(&[id]);
             }
             None => {
-                if let Some(object) = lettered(typing.text.trim(), typing.at, thread) {
+                let object = (self.next()).and_then(|next| lettered(typing.text.trim(), typing.at, thread, &next));
+                if let Some(object) = object {
                     let id = document.add(object);
                     document.select(&[id]);
                 }
@@ -1714,7 +1756,7 @@ impl Canvas {
             round.push(round[0]);
             painter.extend(Shape::dashed_line(&round, line, 6.0, 4.0));
             if tool == Tool::Select && self.work.gesture == Gesture::None {
-                for (handle, at) in self.handles(frame) {
+                for (handle, at) in self.handles(frame, !document.keeps_proportions()) {
                     match handle {
                         Handle::Turn => {
                             let foot = at + vec2(0.0, KNOB_ABOVE);
@@ -2166,30 +2208,48 @@ mod tests {
     }
 
     #[test]
-    fn new_words_start_where_they_were_asked_for() {
-        let words = lettered("Oi", pt(12.0, -7.0), NAVY).unwrap();
+    fn new_words_are_set_from_where_they_were_asked_for() {
+        // As the next words are set to begin with: centred on the place.
+        let next = Next::usual().unwrap();
+        let words = lettered("Oi", pt(12.0, -7.0), NAVY, &next).unwrap();
         assert_eq!(words.lettering.as_ref().unwrap().text, "Oi");
-        // From there to the right, as far above it as below.
+        assert!(matches!(words.stitch, Stitch::Satin(_)));
+        // As far to its left as to its right, as far above it as below.
         let round = words.path.tight_bounds();
         assert!(
-            (round.min.x - 12.0).abs() < 1.0 && (round.center().y + 7.0).abs() < 1.0,
+            (round.center().x - 12.0).abs() < 1.0 && (round.center().y + 7.0).abs() < 1.0,
             "{round:?}"
         );
         // The caret stands there before any are typed, and the box
         // round them is there to be seen, wider than it's tall.
-        let none = Written::of(&set_at("", pt(12.0, -7.0)).unwrap()).unwrap();
+        let none = Written::of(&next.set_at("", pt(12.0, -7.0)).unwrap()).unwrap();
         let stands = none.caret(0).unwrap();
         assert!(near((stands.foot + stands.head) / 2.0, pt(12.0, -7.0)), "{stands:?}");
-        assert!(none.size.0 > 2.0 * none.size.1 && none.size.1 > TEXT_TALL);
-        assert!(none.holds(pt(13.0, -7.0), (0.0, 0.0)) && !none.holds(pt(11.0, -7.0), (0.0, 0.0)));
+        assert!(none.size.0 > 2.0 * none.size.1 && none.size.1 > 8.0);
+        assert!(none.holds(pt(13.0, -7.0), (0.0, 0.0)) && none.holds(pt(11.0, -7.0), (0.0, 0.0)));
         // Among words, the box holds them all and the carets run along them.
         let some = Written::of(words.lettering.as_ref().unwrap()).unwrap();
         assert_eq!(some.carets.len(), 3);
         assert!(some.holds(round.center(), (0.0, 0.0)));
         assert!(some.caret(2).unwrap().foot.x > round.max.x - 1.0);
         // Capitals 8 mm tall, more or less: the O reaches a little past the line.
-        assert!((round.height() - TEXT_TALL).abs() < 1.5, "{}", round.height());
-        assert!(lettered("  ", pt(0.0, 0.0), NAVY).is_none());
+        assert!((round.height() - 8.0).abs() < 1.5, "{}", round.height());
+        assert!(lettered("  ", pt(0.0, 0.0), NAVY, &next).is_none());
+        // Set to start at their left, they start at the place and go
+        // on to the right from there; and they're sewn as they're set to be.
+        let mut left = next.clone();
+        left.set.align = model::Align::Start;
+        left.set.italic = true;
+        left.kind = lettering::Kind::Fill;
+        let from = lettered("Oi", pt(12.0, -7.0), NAVY, &left).unwrap();
+        let round = from.path.tight_bounds();
+        assert!(
+            (round.min.x - 12.0).abs() < 1.5 && (round.center().y + 7.0).abs() < 1.0,
+            "{round:?}"
+        );
+        assert!(matches!(from.stitch, Stitch::Fill(_)) && from.lettering.as_ref().unwrap().italic);
+        let none = Written::of(&left.set_at("", pt(12.0, -7.0)).unwrap()).unwrap();
+        assert!(none.holds(pt(13.0, -7.0), (0.0, 0.0)) && !none.holds(pt(11.0, -7.0), (0.0, 0.0)));
         // Their words changed, they stay lettering.
         let mut again = words.clone();
         assert!(reworded(&mut again, "Olá"));

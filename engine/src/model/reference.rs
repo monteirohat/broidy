@@ -1,7 +1,7 @@
 //! Pictures laid on the page to draw over: a sketch, a logo, a photo to
 //! follow by hand. They aren't sewn, and no machine file has them.
 
-use super::design::Design;
+use super::design::{Design, is_nought, turned_by};
 use super::image::{Image, ImageId};
 use crate::geom::{Point, Rect, Transform, pt};
 use crate::raster::RasterError;
@@ -29,6 +29,15 @@ pub struct Reference {
     /// Not to be moved by hand.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub locked: bool,
+    /// What it's called, once it's been called something: until then
+    /// (nothing), it goes by its file's name (see
+    /// [`Design::reference_name`]).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub name: String,
+    /// How far it's been turned, degrees, the way a clock's hands go
+    /// (as [`crate::model::Object::angle`]).
+    #[serde(default, skip_serializing_if = "is_nought")]
+    pub angle: f64,
 }
 
 fn usual_strength() -> f64 {
@@ -59,6 +68,7 @@ impl Reference {
 
     /// Moves, turns, resizes or flips it.
     pub fn transform(&mut self, t: Transform) {
+        self.angle = turned_by(self.angle, t);
         self.place = self.place.then(t);
     }
 
@@ -118,6 +128,8 @@ impl Design {
             strength: Reference::USUAL_STRENGTH,
             hidden: false,
             locked: false,
+            name: String::new(),
+            angle: 0.0,
         });
         id
     }
@@ -143,6 +155,68 @@ impl Design {
         (self.references.iter().rev())
             .find(|r| !r.hidden && r.at(place).is_some())
             .map(|r| r.id)
+    }
+
+    /// The reference picture a click at a place on the page picks: the
+    /// topmost that's shown there and isn't locked.
+    pub fn reference_to_pick(&self, place: Point) -> Option<ReferenceId> {
+        (self.references.iter().rev())
+            .find(|r| !r.hidden && !r.locked && r.at(place).is_some())
+            .map(|r| r.id)
+    }
+
+    /// What a reference picture is called: what it's been named, or
+    /// else its file's name. Nothing, of one that isn't there.
+    pub fn reference_name(&self, id: ReferenceId) -> &str {
+        let Some(reference) = self.reference(id) else {
+            return "";
+        };
+        if !reference.name.is_empty() {
+            return &reference.name;
+        }
+        self.image(reference.image).map_or("", |image| image.name.as_str())
+    }
+
+    /// Calls a reference picture something else. Its file keeps its
+    /// own name, and so does any other picture laid from it. False, of
+    /// no name, or the one it goes by already.
+    pub fn rename_reference(&mut self, id: ReferenceId, name: &str) -> bool {
+        let name = name.trim();
+        if name.is_empty() || self.reference(id).is_none() || self.reference_name(id) == name {
+            return false;
+        }
+        let name = name.to_string();
+        self.reference_mut(id).is_some_and(|reference| {
+            reference.name = name;
+            true
+        })
+    }
+
+    /// Another of a reference picture, moved by `offset`: laid right
+    /// over the one it's of, from the same file, and neither hidden
+    /// nor locked, whatever that one is.
+    pub fn duplicate_reference(&mut self, id: ReferenceId, offset: Point) -> Option<ReferenceId> {
+        let at = self.references.iter().position(|r| r.id == id)?;
+        let mut copy = self.references[at].clone();
+        copy.id = ReferenceId(self.references.iter().map(|r| r.id.0).max().unwrap_or(0) + 1);
+        copy.hidden = false;
+        copy.locked = false;
+        copy.transform(Transform::translate(offset));
+        let new = copy.id;
+        self.references.insert(at + 1, copy);
+        Some(new)
+    }
+
+    /// Lays a reference picture at place `to` among the reference
+    /// pictures (0 is under all the others). They stay under
+    /// everything that's sewn. False, of one that isn't there.
+    pub fn reorder_reference(&mut self, id: ReferenceId, to: usize) -> bool {
+        let Some(from) = self.references.iter().position(|r| r.id == id) else {
+            return false;
+        };
+        let reference = self.references.remove(from);
+        self.references.insert(to.min(self.references.len()), reference);
+        true
     }
 }
 
@@ -233,6 +307,79 @@ mod tests {
         assert_eq!(r.strength, 1.0);
         r.set_strength(f64::NAN);
         assert_eq!(r.strength, 1.0);
+    }
+
+    #[test]
+    fn a_reference_is_named_copied_laid_elsewhere_and_says_how_far_its_turned() {
+        let mut d = Design::new("traced");
+        let under = d.add_reference("sketch", sketch(), 60.0).unwrap();
+        let over = d.add_reference("sketch", sketch(), 20.0).unwrap();
+        // It goes by its file's name until it's called something: then
+        // it alone is, and not its file nor the other laid from it.
+        assert_eq!((d.reference_name(under), d.reference_name(over)), ("sketch", "sketch"));
+        assert!(!d.rename_reference(under, "sketch") && !d.rename_reference(under, "  "));
+        assert!(d.rename_reference(under, " Cat, traced "));
+        assert!(!d.rename_reference(under, "Cat, traced"));
+        assert_eq!(
+            (d.reference_name(under), d.reference_name(over)),
+            ("Cat, traced", "sketch")
+        );
+        assert_eq!(d.images[0].name, "sketch");
+        assert!(!d.rename_reference(ReferenceId(99), "none") && d.reference_name(ReferenceId(99)).is_empty());
+        // And it's kept so.
+        let read = Design::from_json(&d.to_json()).unwrap();
+        assert_eq!(read.references, d.references);
+        assert_eq!(read.reference_name(under), "Cat, traced");
+
+        // Another of it: right over the one it's of, moved, from the
+        // same file, shown and free whatever that one is.
+        let r = d.reference_mut(under).unwrap();
+        (r.hidden, r.locked) = (true, true);
+        let copy = d.duplicate_reference(under, pt(5.0, 5.0)).unwrap();
+        assert_eq!(
+            d.references.iter().map(|r| r.id).collect::<Vec<_>>(),
+            [under, copy, over]
+        );
+        let (was, made) = (d.reference(under).unwrap(), d.reference(copy).unwrap());
+        assert_eq!(
+            (made.image, made.strength, made.name.as_str()),
+            (was.image, was.strength, "Cat, traced")
+        );
+        assert_eq!((made.hidden, made.locked), (false, false));
+        assert!((made.bounds().center() - was.bounds().center() - pt(5.0, 5.0)).length() < 1e-9);
+        assert_eq!(d.images.len(), 1);
+        assert!(d.duplicate_reference(ReferenceId(99), pt(5.0, 5.0)).is_none());
+
+        // Laid elsewhere among them: no further than over them all.
+        assert!(d.reorder_reference(under, 9));
+        assert_eq!(
+            d.references.iter().map(|r| r.id).collect::<Vec<_>>(),
+            [copy, over, under]
+        );
+        assert!(d.reorder_reference(over, 0));
+        assert_eq!(
+            d.references.iter().map(|r| r.id).collect::<Vec<_>>(),
+            [over, copy, under]
+        );
+        assert!(!d.reorder_reference(ReferenceId(99), 0));
+
+        // A click picks the topmost that's shown and isn't locked.
+        d.reference_mut(under).unwrap().hidden = false;
+        assert_eq!(d.reference_at(pt(-28.0, 0.0)), Some(under));
+        assert_eq!(d.reference_to_pick(pt(-28.0, 0.0)), None);
+        assert_eq!(d.reference_to_pick(pt(0.0, 0.0)), Some(copy));
+        d.reference_mut(copy).unwrap().hidden = true;
+        assert_eq!(d.reference_to_pick(pt(0.0, 0.0)), Some(over));
+
+        // How far it's been turned is kept as it's turned: turned
+        // over, as far the other way, as an object says it.
+        let r = d.reference_mut(over).unwrap();
+        r.transform(Transform::rotate(30f64.to_radians()));
+        assert_eq!(r.angle, 30.0);
+        r.transform(Transform::scale(-1.0, 1.0));
+        assert_eq!(r.angle, -30.0);
+        r.transform(Transform::translate(pt(3.0, 4.0)).then_first(Transform::scale(2.0, 2.0)));
+        assert_eq!(r.angle, -30.0);
     }
 
     #[test]

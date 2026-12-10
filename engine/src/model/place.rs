@@ -4,6 +4,7 @@
 //! A group moves as one thing, and nothing locked is moved.
 
 use super::design::{Design, Object, ObjectId};
+use super::reference::ReferenceId;
 use crate::geom::{Point, Rect, Transform};
 
 /// The edge, or the middle, things are lined up by.
@@ -229,6 +230,127 @@ impl Design {
             .map(|object| object.angle)
     }
 
+    /// The objects of `ids` and the reference pictures of `references`
+    /// that move, and the middle of the box round them all. A locked
+    /// picture stays, as a locked object does. None, with nothing among
+    /// them to move.
+    fn moving_with(
+        &self,
+        ids: &[ObjectId],
+        references: &[ReferenceId],
+    ) -> Option<(Vec<ObjectId>, Vec<ReferenceId>, Rect)> {
+        let movers = self.movers(ids);
+        let round = movers.iter().fold(Rect::EMPTY, |all, (_, round)| all.union(*round));
+        let free = || (self.references.iter()).filter(|r| references.contains(&r.id) && !r.locked);
+        let round = free().fold(round, |all, r| all.union(r.bounds()));
+        if round.is_empty() {
+            return None;
+        }
+        let members = movers.into_iter().flat_map(|(members, _)| members).collect();
+        Some((members, free().map(|r| r.id).collect(), round))
+    }
+
+    fn reshape_with(&mut self, ids: &[ObjectId], references: &[ReferenceId], by: Transform) -> bool {
+        for reference in (self.references.iter_mut()).filter(|r| references.contains(&r.id)) {
+            reference.transform(by);
+        }
+        self.reshape(ids, by) || !references.is_empty()
+    }
+
+    /// Turns `ids` and the reference pictures `references` over,
+    /// together, as [`Design::flip`] does objects: about the middle of
+    /// the box round them all. What's locked stays.
+    pub fn flip_with(&mut self, ids: &[ObjectId], references: &[ReferenceId], across: bool) -> bool {
+        let Some((members, pictures, round)) = self.moving_with(ids, references) else {
+            return false;
+        };
+        let (sx, sy) = if across { (-1.0, 1.0) } else { (1.0, -1.0) };
+        self.reshape_with(&members, &pictures, Transform::scale(sx, sy).about(round.center()))
+    }
+
+    /// Turns `ids` and the reference pictures `references` together by
+    /// `degrees`, as [`Design::turn`] does objects: about the middle of
+    /// the box round them all. What's locked stays.
+    pub fn turn_with(&mut self, ids: &[ObjectId], references: &[ReferenceId], degrees: f64) -> bool {
+        if degrees.abs() < 1e-9 {
+            return false;
+        }
+        let Some((members, pictures, round)) = self.moving_with(ids, references) else {
+            return false;
+        };
+        let by = Transform::rotate(degrees.to_radians()).about(round.center());
+        self.reshape_with(&members, &pictures, by)
+    }
+
+    /// How far `ids` and the reference pictures `references` are
+    /// turned, degrees: the first of the objects that isn't locked
+    /// speaks for them all (see [`Design::angle_of`]); with none, the
+    /// first of the pictures that isn't.
+    pub fn angle_with(&self, ids: &[ObjectId], references: &[ReferenceId]) -> Option<f64> {
+        self.angle_of(ids).or_else(|| {
+            (self.references.iter())
+                .find(|r| references.contains(&r.id) && !r.locked)
+                .map(|r| r.angle)
+        })
+    }
+
+    /// Puts `ids` and the reference pictures `references`, together as
+    /// they are, in the middle of the hoop. What's locked stays. False,
+    /// where they were there already or there's nothing to move (with
+    /// none said of either, nothing is: the whole design is
+    /// [`Design::center_in_hoop`]'s to move).
+    pub fn center_in_hoop_with(&mut self, ids: &[ObjectId], references: &[ReferenceId]) -> bool {
+        let Some((members, pictures, round)) = self.moving_with(ids, references) else {
+            return false;
+        };
+        let by = self.hoop.rect().center() - round.center();
+        if by.length() < 1e-9 {
+            return false;
+        }
+        self.reshape_with(&members, &pictures, Transform::translate(by))
+    }
+
+    /// Makes `ids` and the reference pictures `references`, together as
+    /// they are, the size that just goes in the hoop, with `spare` mm
+    /// to spare at each side, and puts them in its middle: bigger or
+    /// smaller, the same shape, as [`Design::fit_in_hoop`] does the
+    /// whole design. What's locked stays. False, where they're that
+    /// size and there already, or there's nothing to move, or no room
+    /// in the hoop.
+    pub fn fit_in_hoop_with(&mut self, ids: &[ObjectId], references: &[ReferenceId], spare: f64) -> bool {
+        let Some((members, pictures, round)) = self.moving_with(ids, references) else {
+            return false;
+        };
+        let hoop = self.hoop.rect();
+        let room = (hoop.width() - 2.0 * spare, hoop.height() - 2.0 * spare);
+        if round.width().max(round.height()) < 1e-6 || room.0 <= 0.0 || room.1 <= 0.0 {
+            return false;
+        }
+        // (A line straight across or straight down has only its length
+        // to fit.)
+        let times = |room: f64, long: f64| if long > 1e-9 { room / long } else { f64::INFINITY };
+        let scale = times(room.0, round.width()).min(times(room.1, round.height()));
+        let by = hoop.center() - round.center();
+        if (scale - 1.0).abs() < 1e-9 && by.length() < 1e-9 {
+            return false;
+        }
+        let fit = Transform::translate(by).then_first(Transform::scale(scale, scale).about(round.center()));
+        self.reshape_with(&members, &pictures, fit)
+    }
+
+    /// Another of each of the reference pictures `references`, moved by
+    /// `offset` (see [`Design::duplicate_reference`]). The copies, in
+    /// the order they lie.
+    pub fn reference_copies(&mut self, references: &[ReferenceId], offset: Point) -> Vec<ReferenceId> {
+        let originals: Vec<ReferenceId> = (self.references.iter())
+            .map(|r| r.id)
+            .filter(|id| references.contains(id))
+            .collect();
+        (originals.into_iter())
+            .filter_map(|id| self.duplicate_reference(id, offset))
+            .collect()
+    }
+
     /// Another of each of `ids`, moved by `offset`: each sewn right after
     /// the one it's of, and neither hidden nor locked nor in a group,
     /// whatever that one is. The copies, in the order they're sewn.
@@ -351,6 +473,62 @@ mod tests {
 
     fn at(d: &Design, id: ObjectId) -> Rect {
         d.object(id).unwrap().extent()
+    }
+
+    #[test]
+    fn pictures_to_draw_over_are_turned_and_centred_with_the_objects_picked() {
+        let sketch = crate::raster::testing::png(&crate::raster::Raster::from_fn(8, 4, |_, _| [200, 0, 0, 255]));
+        let mut d = Design::new("traced");
+        let a = d.add(boxed(40.0, 0.0, 10.0, 10.0));
+        // A picture 40 by 20, its middle at (-20, 0); and one locked.
+        let free = d.add_reference("sketch", sketch.clone(), 40.0).unwrap();
+        d.reference_mut(free)
+            .unwrap()
+            .transform(Transform::translate(pt(-20.0, 0.0)));
+        let held = d.add_reference("sketch", sketch, 10.0).unwrap();
+        d.reference_mut(held).unwrap().locked = true;
+        let was = d.reference(held).unwrap().clone();
+        let round = |d: &Design| d.reference(free).unwrap().bounds();
+
+        // By itself, about its own middle: a quarter turn, and it says so.
+        assert!(d.turn_with(&[], &[free, held], 90.0));
+        assert!((round(&d).width() - 20.0).abs() < 1e-9 && (round(&d).height() - 40.0).abs() < 1e-9);
+        assert!((round(&d).center() - pt(-20.0, 0.0)).length() < 1e-9);
+        assert_eq!(d.angle_with(&[], &[held, free]), Some(90.0));
+        assert!(!d.turn_with(&[], &[free], 0.0) && !d.turn_with(&[], &[held], 90.0));
+        assert!(d.turn_with(&[], &[free], -90.0));
+        assert_eq!(d.angle_with(&[], &[free]), Some(0.0));
+        assert_eq!(d.angle_with(&[], &[held]), None);
+
+        // Turned over, the picture's left is at its right, where it lay.
+        let left = d.reference(free).unwrap().corners()[0];
+        assert!(d.flip_with(&[], &[free], true));
+        assert!((d.reference(free).unwrap().corners()[1] - left).length() < 1e-9);
+        assert!((round(&d).center() - pt(-20.0, 0.0)).length() < 1e-9);
+        assert!(d.flip_with(&[], &[free], true));
+
+        // With an object, they're one thing: about the middle of the
+        // box round both, and into the middle of the hoop together.
+        let both = round(&d).union(at(&d, a));
+        assert!(d.flip_with(&[a], &[free], true));
+        assert!((round(&d).union(at(&d, a)).center() - both.center()).length() < 1e-9);
+        assert!((at(&d, a).min.x - both.min.x).abs() < 1e-9 && (round(&d).max.x - both.max.x).abs() < 1e-9);
+        // (The object speaks for how far they're turned.)
+        assert!(d.turn_with(&[a], &[free], 180.0));
+        assert_eq!(d.angle_with(&[a], &[free]), d.angle_of(&[a]));
+        assert!(d.center_in_hoop_with(&[a], &[free, held]));
+        assert!(round(&d).union(at(&d, a)).center().length() < 1e-9);
+        assert!(!d.center_in_hoop_with(&[a], &[free]));
+        // None said of either is nothing to move; what's locked stayed.
+        assert!(!d.center_in_hoop_with(&[], &[]) && !d.flip_with(&[], &[], true));
+        assert_eq!(d.reference(held), Some(&was));
+
+        // Another of each, in the order they lie, each over its own.
+        let copies = d.reference_copies(&[held, free], pt(5.0, 5.0));
+        assert_eq!(copies.len(), 2);
+        let lie: Vec<ReferenceId> = d.references.iter().map(|r| r.id).collect();
+        assert_eq!(lie, [free, copies[0], held, copies[1]]);
+        assert!(!d.reference(copies[1]).unwrap().locked);
     }
 
     #[test]
@@ -494,6 +672,61 @@ mod tests {
         assert!((round.width() - 90.0).abs() < 1e-9 && (round.height() - 45.0).abs() < 1e-9);
         assert!(round.center().length() < 1e-9);
         assert!(!d.fit_in_hoop(60.0) && !Design::new("empty").fit_in_hoop(5.0));
+    }
+
+    #[test]
+    fn whats_picked_is_sized_to_the_hoop_and_the_rest_stays() {
+        let sketch = crate::raster::testing::png(&crate::raster::Raster::from_fn(8, 4, |_, _| [200, 0, 0, 255]));
+        let mut d = Design::new("fit");
+        d.hoop = Hoop {
+            width: 100.0,
+            height: 80.0,
+        };
+        let a = d.add(boxed(10.0, 10.0, 20.0, 10.0));
+        let b = d.add(boxed(30.0, 20.0, 20.0, 10.0));
+        let rest = d.add(boxed(-45.0, -35.0, 4.0, 4.0));
+        let held = d.add(boxed(0.0, 0.0, 300.0, 300.0));
+        d.object_mut(held).unwrap().locked = true;
+        let was = (at(&d, rest), at(&d, held));
+        // 40 by 20 in 100 by 80 with 2 to spare each side: 96 by 48, in
+        // the middle; each of the two as much bigger, where it was among
+        // them.
+        assert!(d.fit_in_hoop_with(&[a, b, held], &[], 2.0));
+        let round = at(&d, a).union(at(&d, b));
+        assert!((round.width() - 96.0).abs() < 1e-9 && (round.height() - 48.0).abs() < 1e-9);
+        assert!(round.center().length() < 1e-9);
+        assert!((at(&d, a).width() - 48.0).abs() < 1e-9 && (at(&d, a).min - pt(-48.0, -24.0)).length() < 1e-9);
+        // What wasn't said stays, and so does what's locked; and it's
+        // there already the next time.
+        assert_eq!((at(&d, rest), at(&d, held)), was);
+        assert!(!d.fit_in_hoop_with(&[a, b], &[], 2.0));
+        // Smaller, where it's too big: the taller way is the one that
+        // just goes in.
+        let tall = d.add(boxed(0.0, 0.0, 50.0, 400.0));
+        assert!(d.fit_in_hoop_with(&[tall], &[], 2.0));
+        assert!((at(&d, tall).height() - 76.0).abs() < 1e-9 && (at(&d, tall).width() - 9.5).abs() < 1e-9);
+        assert!(at(&d, tall).center().length() < 1e-9);
+        // A picture to draw over, with an object: one thing, by the box
+        // round both. By itself, the picture alone; and not a locked one.
+        let picture = d.add_reference("sketch", sketch, 40.0).unwrap();
+        d.reference_mut(picture)
+            .unwrap()
+            .transform(Transform::translate(pt(-20.0, 0.0)));
+        let before = at(&d, a).union(d.reference(picture).unwrap().bounds());
+        assert!(d.fit_in_hoop_with(&[a], &[picture], 2.0));
+        let both = at(&d, a).union(d.reference(picture).unwrap().bounds());
+        assert!((both.width() - 96.0).abs() < 1e-9 || (both.height() - 76.0).abs() < 1e-9);
+        assert!(both.width() <= 96.0 + 1e-9 && both.height() <= 76.0 + 1e-9 && both.center().length() < 1e-9);
+        assert!((both.width() / both.height() - before.width() / before.height()).abs() < 1e-9);
+        assert!(d.fit_in_hoop_with(&[], &[picture], 2.0));
+        let alone = d.reference(picture).unwrap().bounds();
+        assert!((alone.width() - 96.0).abs() < 1e-9 && (alone.height() - 48.0).abs() < 1e-9);
+        d.reference_mut(picture).unwrap().locked = true;
+        d.hoop.width = 200.0;
+        assert!(!d.fit_in_hoop_with(&[], &[picture], 2.0));
+        // Nothing said, no room, or nothing there: nothing done.
+        assert!(!d.fit_in_hoop_with(&[], &[], 2.0) && !d.fit_in_hoop_with(&[a], &[], 60.0));
+        assert!(!d.fit_in_hoop_with(&[ObjectId(99)], &[], 2.0));
     }
 
     #[test]

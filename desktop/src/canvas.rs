@@ -401,9 +401,10 @@ impl Canvas {
         let painter = ui.painter_at(view);
         painter.rect_filled(view, 0.0, colors.table);
         self.hoop(&painter, document, hoop, seen.fabrics);
-        self.references(&painter, document);
         // What's picked is shown where it's being taken, before it's let go.
-        let moved = (self.work.moving().filter(|_| played.is_none())).map(|by| (document.selection(), by));
+        let taken = self.work.moving().filter(|_| played.is_none());
+        self.references(&painter, document, taken);
+        let moved = taken.map(|by| (document.selection(), by));
         let hidden = self.work.hidden().filter(|_| played.is_none());
         let sewn = played.map(|played| played.sewn);
         if shown == ClothView::Shapes {
@@ -563,8 +564,9 @@ impl Canvas {
     /// rest: over the cloth and its grid, under everything that's sewn,
     /// however the design is shown, each as strongly as it's set to
     /// show and where it's been put. One that's off the cloth isn't
-    /// drawn.
-    fn references(&self, painter: &Painter, document: &Document) {
+    /// drawn. Those picked are where `taken` takes them, while they're
+    /// being moved, turned or resized, but for one that's locked.
+    fn references(&self, painter: &Painter, document: &Document, taken: Option<Transform>) {
         let design = &document.design;
         // (The picture's corners, as its texture has them.)
         let within = [pos2(0.0, 0.0), pos2(1.0, 0.0), pos2(1.0, 1.0), pos2(0.0, 1.0)];
@@ -575,10 +577,11 @@ impl Canvas {
             };
             let strength = (reference.strength.clamp(0.0, 1.0) * 255.0).round() as u8;
             let ink = Color32::from_white_alpha(strength);
+            let by = taken.filter(|_| !reference.locked && document.picked_references().contains(&reference.id));
             let mut laid = Mesh::with_texture(drawn.whole);
             for (corner, uv) in reference.corners().iter().zip(within) {
                 laid.vertices.push(Vertex {
-                    pos: self.placed(&[corner.x as f32, corner.y as f32], None),
+                    pos: self.placed(&[corner.x as f32, corner.y as f32], by),
                     uv,
                     color: ink,
                 });

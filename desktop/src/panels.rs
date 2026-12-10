@@ -1,15 +1,16 @@
 //! The panels of the work area, and what every one of them does: the
-//! layers, the sequence the design is sewn in, and how what's picked
-//! is sewn.
+//! layers, the sequence the design is sewn in, how what's picked is
+//! sewn, the lettering, where what's picked is and how large, and what
+//! the design is sewn on and how.
 //!
 //! A panel has a head, with its icon, its title and its buttons, and
 //! under it what it shows, down to its foot. Each is where it was last
 //! put, on its own:
 //!
 //! - **Docked** down the work area's right, or its left, from under
-//!   the bar to the foot: the pin in its head is on. Those docked at
+//!   the bar to the foot: the pin in its head is filled. Those docked at
 //!   the same side stand one over the other, sharing the side's height.
-//! - **Floating** over the window, once its pin is pressed off, Float
+//! - **Floating** over the window, once its pin is pressed, Float
 //!   is chosen in its menu, or its head is dragged from where it's
 //!   docked: it's dragged about by its head, whole inside the window,
 //!   and made taller or shorter by its foot's lower edge. Pressed, it
@@ -29,13 +30,16 @@
 //! The clean view has none of them, wherever they are.
 
 use crate::document::Document;
+use crate::document_panel::DocumentPanel;
 use crate::icons::{self, Icon};
 use crate::layers::Layers;
+use crate::lettering::LetteringPanel;
 use crate::pictures::Pictures;
 use crate::sequence::Sequence;
 use crate::settings::{Dock, Settings};
 use crate::stitch::StitchPanel;
 use crate::theme::{self, BOLD};
+use crate::transform::TransformPanel;
 use crate::widgets;
 use crate::words::words;
 use broidy_engine::model::ObjectId;
@@ -64,6 +68,9 @@ const BESIDE: f32 = 6.0;
 /// else: a panel's head, to float; a row of a list, to another place
 /// in it.
 const TAKEN_PAST: f32 = 6.0;
+/// How far out past the side it's docked at a panel held by its head is
+/// dragged before it's let float.
+const OUT_PAST: f32 = 16.0;
 /// How near a list's ends a row is dragged before the list scrolls,
 /// and how far it does at each drawing.
 const SCROLL_WITHIN: f32 = 24.0;
@@ -85,10 +92,20 @@ pub enum Panel {
     Layers,
     Sequence,
     Stitch,
+    Lettering,
+    Transform,
+    Document,
 }
 
 impl Panel {
-    pub const ALL: [Panel; 3] = [Panel::Layers, Panel::Sequence, Panel::Stitch];
+    pub const ALL: [Panel; 6] = [
+        Panel::Layers,
+        Panel::Sequence,
+        Panel::Stitch,
+        Panel::Lettering,
+        Panel::Transform,
+        Panel::Document,
+    ];
 
     /// What the settings keep where it is under.
     pub fn name(self) -> &'static str {
@@ -96,6 +113,9 @@ impl Panel {
             Panel::Layers => "layers",
             Panel::Sequence => "sequence",
             Panel::Stitch => "stitch",
+            Panel::Lettering => "lettering",
+            Panel::Transform => "transform",
+            Panel::Document => "document",
         }
     }
 
@@ -105,6 +125,9 @@ impl Panel {
             Panel::Layers => words().layers,
             Panel::Sequence => words().sequence,
             Panel::Stitch => words().stitch_panel,
+            Panel::Lettering => words().lettering_panel,
+            Panel::Transform => words().transform_panel,
+            Panel::Document => words().document_panel,
         }
     }
 
@@ -113,6 +136,9 @@ impl Panel {
             Panel::Layers => Icon::Layers,
             Panel::Sequence => Icon::Sequence,
             Panel::Stitch => Icon::Needle,
+            Panel::Lettering => Icon::Type,
+            Panel::Transform => Icon::Transform,
+            Panel::Document => Icon::DocumentSettings,
         }
     }
 
@@ -152,12 +178,19 @@ pub struct Panels {
     pub layers: Layers,
     pub sequence: Sequence,
     pub stitch: StitchPanel,
+    pub lettering: LetteringPanel,
+    pub transform: TransformPanel,
+    pub document: DocumentPanel,
     /// What each object sews, for their rows.
     pictures: Pictures,
     /// A panel's head is held, to drag it about while it floats (taken
     /// docked, it's let float): how far from the head's corner it was
     /// taken. It follows the pointer until the button's let go.
     held: Option<(Panel, Vec2)>,
+    /// A docked panel's head is held, to put the panel over or under
+    /// the others docked at its side, or (dragged out past the side)
+    /// to let it float: how far from the head's corner it was taken.
+    moving: Option<(Panel, Vec2)>,
     /// A panel's foot's lower edge is held, to make it taller or
     /// shorter: how far under the edge it was taken.
     sizing: Option<(Panel, f32)>,
@@ -212,8 +245,16 @@ impl Panels {
         if self.out.is_some_and(|out| !hidden || !docked(self.at[out as usize])) {
             self.out = None;
         }
+        // (A panel is moved among those at its side only while it's
+        // docked, and there to see.)
+        if self
+            .moving
+            .is_some_and(|(moving, _)| hidden || !docked(self.at[moving as usize]))
+        {
+            self.moving = None;
+        }
         for (side, left) in [(Dock::Left, true), (Dock::Right, false)] {
-            let here: Vec<Panel> = (Panel::ALL.into_iter())
+            let here: Vec<Panel> = (ordered(settings).into_iter())
                 .filter(|panel| self.at[*panel as usize] == Some(side))
                 .collect();
             if here.is_empty() {
@@ -250,6 +291,7 @@ impl Panels {
                 let share = ((room.height() - heads) / open.max(1) as f32).floor();
                 let mut top = room.top();
                 let mut still_open = open;
+                let mut placed: Vec<Rect> = Vec::with_capacity(here.len());
                 for (place, panel) in here.iter().enumerate() {
                     // (The last that's open has what the others left.)
                     let tall = match (folded[place], still_open) {
@@ -271,12 +313,78 @@ impl Panels {
                     if place > 0 && !folded[place - 1] {
                         ui.painter().hline(rect.x_range(), rect.top() + 0.5, line);
                     }
+                    placed.push(rect);
                     top += tall;
                 }
+                self.moved(ui, room, here, &placed, settings);
                 // (A line down the side the cloth is at.)
                 let edge = if left { room.right() - 0.5 } else { room.left() + 0.5 };
                 ui.painter().vline(edge, room.y_range(), line);
             });
+    }
+
+    /// A docked panel held by its head, among those docked at its side
+    /// (`here`, each where it's `placed`, in the `room` the side has):
+    /// a line shows between which of them it would go, over the first
+    /// whose middle the pointer is above; let go there, that's where
+    /// it's put, and the app remembers the order. Dragged out past the
+    /// side, it's let float, and follows the pointer from there as a
+    /// floating panel held by its head does.
+    fn moved(&mut self, ui: &mut Ui, room: Rect, here: &[Panel], placed: &[Rect], settings: &mut Settings) {
+        let Some((panel, taken)) = self.moving else {
+            return;
+        };
+        let Some(from) = here.iter().position(|other| *other == panel) else {
+            return;
+        };
+        let (pointer, down) = ui.input(|input| (input.pointer.latest_pos(), input.pointer.primary_down()));
+        let Some(pointer) = pointer else {
+            self.moving = None;
+            return;
+        };
+        if down && !room.expand2(vec2(OUT_PAST, 0.0)).x_range().contains(pointer.x) {
+            self.moving = None;
+            self.held = Some((panel, taken));
+            settings.docks_panel(panel.name(), Dock::Float);
+            return;
+        }
+        // Before the first whose middle is under the pointer: which,
+        // with the panel taken from where it is, is the place it comes
+        // to.
+        let before = (placed.iter()).filter(|placed| placed.center().y < pointer.y).count();
+        let to = if before > from { before - 1 } else { before };
+        if !down {
+            self.moving = None;
+            if to != from {
+                // The panels at this side in their new order, in the
+                // places the side's panels had among them all.
+                let mut side = here.to_vec();
+                side.remove(from);
+                side.insert(to, panel);
+                let mut side = side.into_iter();
+                let order = ordered(settings).map(|other| {
+                    let other = if here.contains(&other) {
+                        side.next().unwrap_or(other)
+                    } else {
+                        other
+                    };
+                    other.name().to_owned()
+                });
+                settings.orders_panels(order.to_vec());
+            }
+            return;
+        }
+        ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+        if to != from {
+            let colors = theme::palette(ui.ctx());
+            let y = placed
+                .get(before)
+                .map_or(room.bottom() - 1.5, |next| next.top().max(room.top() + 1.5));
+            let (left, right) = (room.left() + 8.0, room.right() - 8.0);
+            let painter = ui.painter();
+            painter.hline(left..=right, y, Stroke::new(3.0, colors.accent));
+            painter.circle_filled(pos2(left, y), 4.0, colors.accent);
+        }
     }
 
     /// The panels docked at a side, put away: a bar of their icons down
@@ -594,15 +702,19 @@ impl Panels {
                 ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
             }
         } else if docked {
-            // Docked, its head dragged lets it float, and it follows
-            // the pointer from there. (Dragged: taken somewhere else,
-            // not held where it is.)
+            // Docked, its head dragged takes the panel, to be put over
+            // or under the others at its side, or out past the side to
+            // float (see [`Panels::moved`]). (Dragged: taken somewhere
+            // else, not held where it is.)
             let pointer = grip.interact_pointer_pos().filter(|_| grip.dragged());
             if let (Some(taken), Some(pointer)) = (taken, pointer)
+                && self.moving.is_none()
                 && taken.distance(pointer) > TAKEN_PAST
             {
-                self.held = Some((panel, taken - head.min));
-                settings.docks_panel(name, Dock::Float);
+                self.moving = Some((panel, taken - head.min));
+            }
+            if self.moving.is_some_and(|(of, _)| of == panel) {
+                ui.painter().rect_filled(head, 0.0, colors.accent_wash_soft());
             }
         } else if held {
             self.held = None;
@@ -626,14 +738,24 @@ impl Panels {
         if !collapsed || docked {
             ui.painter().hline(head.x_range(), head.bottom() - 0.5, line);
         }
-        // At the head's right, the panel's menu: where it is, docked
-        // at the window's left or its right, or floating, of which it
-        // offers the two it isn't at; and Collapse, or Expand.
+        // At the head's right, its buttons, from the right: first the
+        // pin, filled while the panel is docked, and only its outline
+        // while it floats. Pressed while it's filled, it lets the panel
+        // float; pressed while it isn't, it docks it at the side it
+        // was last docked at.
         let buttons = egui::UiBuilder::new()
             .max_rect(head.shrink2(vec2(8.0, 0.0)))
             .layout(Layout::right_to_left(Align::Center));
         let mut inside = ui.new_child(buttons);
         inside.spacing_mut().item_spacing = vec2(2.0, 0.0);
+        let pinned = !floats;
+        let pin = widgets::icon_button_switched(&mut inside, Icon::PinFilled, Icon::Pin, said.pin, 28.0, pinned);
+        if pin.clicked() {
+            settings.pins_panel(name, !pinned);
+        }
+        // Before it, the panel's menu: where it is, docked at the
+        // window's left or its right, or floating, of which it offers
+        // the two it isn't at; and Collapse, or Expand.
         let menu = widgets::icon_button(&mut inside, Icon::Menu, said.panel_options, 28.0);
         egui::Popup::menu(&menu)
             .align(egui::RectAlign::BOTTOM_END)
@@ -657,17 +779,10 @@ impl Panels {
                     settings.collapses(name, !collapsed);
                 }
             });
-        // Before it, the buttons that are the panel's own.
+        // And before that, the buttons that are the panel's own.
         match panel {
             Panel::Layers => self.layers.head(&mut inside, settings),
-            Panel::Sequence | Panel::Stitch => {}
-        }
-        // And before those, the pin: on while the panel is docked, off
-        // while it floats. Pressed off, it lets the panel float;
-        // pressed on, it docks it at the side it was last docked at.
-        let pinned = !floats;
-        if widgets::icon_button_chosen(&mut inside, Icon::Pin, said.pin, 28.0, pinned).clicked() {
-            settings.pins_panel(name, !pinned);
+            Panel::Sequence | Panel::Stitch | Panel::Lettering | Panel::Transform | Panel::Document => {}
         }
         if collapsed {
             if panel == Panel::Layers {
@@ -688,8 +803,24 @@ impl Panels {
             Panel::Layers => (self.layers).show(&mut body, document, settings, &self.pictures),
             Panel::Sequence => (self.sequence).show(&mut body, document, &self.pictures),
             Panel::Stitch => (self.stitch).show(&mut body, document, settings.unit),
+            Panel::Lettering => (self.lettering).show(&mut body, document, settings),
+            Panel::Transform => (self.transform).show(&mut body, document, settings),
+            Panel::Document => (self.document).show(&mut body, document, settings),
         }
     }
+}
+
+/// The panels in the order they come in down a side: the order they
+/// were put in ([`Settings::panel_order`]), and after those any it
+/// doesn't have, in their own.
+pub fn ordered(settings: &Settings) -> [Panel; Panel::ALL.len()] {
+    let place = |panel: &Panel| {
+        let put = settings.panel_order.iter().position(|name| name == panel.name());
+        (put.is_none(), put, *panel as usize)
+    };
+    let mut all = Panel::ALL;
+    all.sort_by_key(place);
+    all
 }
 
 /// A panel's foot, at the bottom of the room the panel has under its
@@ -720,10 +851,11 @@ pub fn list(ui: &mut Ui, room: Rect) -> Ui {
     list
 }
 
-/// Where a row that's moved by dragging it is in its list: its top,
-/// with what stands over it and goes where it goes, and the row itself.
-pub struct Placed {
-    pub id: ObjectId,
+/// Where a row that's moved by dragging it is in its list: what it's
+/// the row of (an object, unless it's said otherwise), its top, with
+/// what stands over it and goes where it goes, and the row itself.
+pub struct Placed<T = ObjectId> {
+    pub id: T,
     pub top: f32,
     pub row: Rect,
 }
@@ -743,7 +875,7 @@ pub fn pulled(ui: &Ui, row: &Response) -> bool {
 /// near the list's ends, the list scrolls; and the pointer is a closed
 /// hand. Let go at another place than its own, gives the row and that
 /// place, counted from none down the list.
-pub fn held_row(ui: &mut Ui, held: &mut Option<ObjectId>, placed: &[Placed]) -> Option<(ObjectId, usize)> {
+pub fn held_row<T: Copy + PartialEq>(ui: &mut Ui, held: &mut Option<T>, placed: &[Placed<T>]) -> Option<(T, usize)> {
     let id = (*held)?;
     let colors = theme::palette(ui.ctx());
     let (pointer, down) = ui.input(|input| (input.pointer.latest_pos(), input.pointer.primary_down()));

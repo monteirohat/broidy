@@ -4,13 +4,17 @@
 //! machine's own format: the threads in order, and for each the lengths
 //! of unbroken sewing, every needle point in millimetres.
 //!
-//! Planning goes object by object, in the design's order:
+//! Planning goes object by object, in the order the design is sewn in
+//! ([`order::sewing`]: the order its objects are listed in, unless its
+//! settings group its threads or sew it as a cap is):
 //! 1. a fill is cut back where a fill sewn later covers it,
 //! 2. the object's stitches are made ([`sew`]),
 //! 3. its pieces are put in a short order and joined to what's sewn
 //!    already: straight on where the gap is a hop, carried out of sight
 //!    where the object's own stitches will hide the thread
-//!    (`plan::travel`), and cut otherwise.
+//!    (`plan::travel`), and cut otherwise; or, where the design asks
+//!    ([`Settings::sew_over_fill`]), sewn over a fill that's there
+//!    already.
 
 pub mod order;
 mod pick;
@@ -148,7 +152,7 @@ pub fn stitches_as(design: &Design, ids: &[ObjectId], stitch: &Stitch) -> Vec<(O
 /// Plans a design.
 pub fn plan(design: &Design) -> StitchPlan {
     let cloth = design.fabric.preset();
-    let objects: Vec<&Object> = design.sewn().collect();
+    let objects: Vec<&Object> = order::sewn(design);
     let areas = uncovered(&objects, &design.settings);
     let mut builder = Builder::new(&design.settings);
     builder.cloth = design.view.cloth.unwrap_or(CLOTH);
@@ -170,7 +174,7 @@ pub fn plan(design: &Design) -> StitchPlan {
             builder.after(object);
             continue;
         }
-        let sewn = sew(object, area.as_ref(), &cloth, &design.images);
+        let sewn = sew::sew_as(object, area.as_ref(), &cloth, &design.images, design.settings.cap_order);
         for message in &sewn.notes {
             builder.note(object.id, message);
         }
@@ -283,6 +287,13 @@ struct Builder {
     /// thread sewn across it lies on. (Kept only where gaps are
     /// blended.)
     sewn: Vec<(Rect, Area, Color)>,
+    /// Thread that can't get from one piece of an object to the next
+    /// out of sight is sewn over a fill that's there already (see
+    /// [`Settings::sew_over_fill`]).
+    over_fill: bool,
+    /// The fills sewn so far, as they're drawn: where such thread may
+    /// lie. (Kept only where it's asked for.)
+    fills: Vec<(Rect, Area)>,
     blocks: Vec<ColorBlock>,
     notes: Vec<Note>,
     /// Where the needle is.
@@ -303,6 +314,8 @@ impl Builder {
             blend: settings.blend.max(0.0),
             cloth: CLOTH,
             sewn: Vec::new(),
+            over_fill: settings.sew_over_fill,
+            fills: Vec::new(),
             blocks: Vec::new(),
             notes: Vec::new(),
             cursor: None,
@@ -323,6 +336,8 @@ impl Builder {
         self.cut_next |= object.trim_before;
         // Worked out only if a piece turns out to need it.
         let mut ground: Option<Option<Ground>> = None;
+        // The fills there already with the object's own cloth, likewise.
+        let mut laid: Option<Option<Ground>> = None;
         let mut sewn_any = false;
         let sewable = |p: &Piece| p.points.len() >= 2;
         // Where a lettering says what the thread does between two of
@@ -415,6 +430,21 @@ impl Builder {
                     }
                     None => way,
                 };
+                // No way out of sight, and nothing said: over a fill
+                // that's there already, where that's asked for and
+                // there is one all the way. (A gap short enough to sew
+                // straight across is sewn so.)
+                let way = way.or_else(|| {
+                    let from = self
+                        .cursor
+                        .filter(|_| sewn_any && self.over_fill && between.is_none())?;
+                    if self.breaks(thread) || from.distance(points[0]) <= HOP.max(self.connect) {
+                        return None;
+                    }
+                    laid.get_or_insert_with(|| self.laid(object, sewn.ground.as_ref()))
+                        .as_ref()
+                        .and_then(|laid| laid.route(from, points[0]))
+                });
                 self.piece(object, thread, &points, underlay, way);
                 sewn_any = true;
             }
@@ -442,11 +472,40 @@ impl Builder {
         self.cut_next |= object.trim_after;
         self.stop_next |= object.stop_after;
         self.carry_next = object.carry_after.clone();
-        if self.blend > 0.0
-            && let Some(area) = object.covered()
-        {
+        // Sewn solid: thread sewn over it lies on stitches all the way.
+        // (As it's drawn: where a fill was cut back under one sewn
+        // later, that one's stitches will be.)
+        let solid = match &object.stitch {
+            Stitch::Fill(fill) => fill.fade == 0.0,
+            Stitch::Contour(_) | Stitch::Tartan(_) => true,
+            _ => false,
+        };
+        if self.blend <= 0.0 && !(self.over_fill && solid) {
+            return;
+        }
+        let Some(area) = object.covered() else { return };
+        if self.over_fill && solid {
+            self.fills.push((area.bounds(), area.clone()));
+        }
+        if self.blend > 0.0 {
             self.sewn.push((area.bounds(), area, object.thread));
         }
+    }
+
+    /// Where thread may be sewn from one piece of `object` to the next
+    /// over what's there already: the fills sewn before it that come
+    /// near it, with the cloth its own stitches cover (`own`). None,
+    /// with no fill there.
+    fn laid(&self, object: &Object, own: Option<&Area>) -> Option<Ground> {
+        let near = object.bounds().inflated(TRAVEL_LENGTH);
+        let mut under = (self.fills.iter())
+            .filter(|(bounds, _)| bounds.intersects(&near))
+            .peekable();
+        under.peek()?;
+        let all = under.fold(own.cloned().unwrap_or_else(Area::empty), |all, (_, fill)| {
+            all.union(fill)
+        });
+        Some(Ground::new(&all))
     }
 
     /// How far `thread` may be sewn across the gap from `from` to `to`
@@ -916,12 +975,13 @@ impl StitchPlan {
         }
     }
 
-    /// The design in the order it's sewn (the order of its objects), a
-    /// color block at a time: objects one after another in the same
-    /// block are listed under it; an object that sews several threads
-    /// is a block to itself, numbered for all of them. What isn't sewn
-    /// (hidden, or with nothing to sew) is listed where it falls, in
-    /// no block.
+    /// The design in the order it's sewn ([`order::sewing`]: the order
+    /// of its objects, unless its settings group its threads or sew it
+    /// as a cap is), a color block at a time: objects one after another
+    /// in the same block are listed under it; an object that sews
+    /// several threads is a block to itself, numbered for all of them.
+    /// What isn't sewn (hidden, or with nothing to sew) is listed where
+    /// it falls, in no block.
     pub fn sequence(&self, design: &Design) -> Vec<SequenceStep> {
         // The blocks each object is sewn in, the first and the last.
         let mut blocks: HashMap<ObjectId, (usize, usize)> = HashMap::new();
@@ -936,7 +996,8 @@ impl StitchPlan {
         // The step the block being counted began at, and which block
         // it is: none once an object of several blocks has closed it.
         let mut open: Option<(usize, usize)> = None;
-        for (index, object) in design.objects.iter().enumerate() {
+        let sewing = order::sewing(design);
+        for (index, object) in (sewing.iter().filter_map(|id| design.object(*id))).enumerate() {
             let mut step = SequenceStep {
                 object: object.id,
                 number: index + 1,
@@ -2396,5 +2457,151 @@ mod tests {
             panic!()
         };
         assert!((turned.angle - 45.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_cap_has_a_fills_rows_and_its_underlays_sewn_from_the_brim_up() {
+        // A fill 30 by 20, its rows level and its underlay's upright.
+        let filled = |angle: f64, cap: bool| {
+            let mut d = Design::new("t");
+            d.settings.cap_order = cap;
+            let fill = FillStitch {
+                angle,
+                underlay: Some(FillUnderlay {
+                    edge: false,
+                    rows: true,
+                }),
+                ..FillStitch::default()
+            };
+            d.add(Object::new(rect(0.0, 0.0, 30.0, 20.0), Stitch::Fill(fill), RED));
+            plan(&d)
+        };
+        let of = |plan: &StitchPlan, layer: Layer| -> Vec<Point> {
+            plan.steps().filter(|s| s.layer == layer).map(|s| s.point).collect()
+        };
+        let cap = filled(0.0, true);
+        let top = of(&cap, Layer::Top);
+        // The first row is the one at the brim (the bottom), the last
+        // the one at the top, and no row is sewn below the one before.
+        assert!(
+            top[0].y > 19.0 && top[top.len() - 1].y < 1.0,
+            "{:?} {:?}",
+            top[0],
+            top.last()
+        );
+        assert!(top.windows(2).all(|w| w[1].y <= w[0].y + 1e-9));
+        // The underlay's rows stand upright: the last is sewn first.
+        let under = of(&cap, Layer::Underlay);
+        assert!(under.len() > 20);
+        assert!(under.windows(2).all(|w| w[1].x >= w[0].x - 1e-9));
+        // It's the fill it was, sewn the other way: the same underlay
+        // and the same rows, in one length of thread.
+        let usual = filled(0.0, false);
+        assert_eq!((cap.runs().count(), usual.runs().count()), (1, 1));
+        assert_eq!(under.len(), of(&usual, Layer::Underlay).len());
+        let sorted = |mut points: Vec<Point>| {
+            points.sort_by(|a, b| a.y.total_cmp(&b.y).then(a.x.total_cmp(&b.x)));
+            points
+        };
+        let (rows, usual_rows) = (sorted(top), sorted(of(&usual, Layer::Top)));
+        assert_eq!(rows.len(), usual_rows.len());
+        assert!(rows.iter().zip(&usual_rows).all(|(a, b)| a.distance(*b) < 1e-6));
+        // Rows turned right over are made from the bottom up as it is:
+        // they're still sewn from the brim.
+        for angle in [20.0, 135.0, 200.0, -70.0] {
+            let top = of(&filled(angle, true), Layer::Top);
+            let mean = |points: &[Point]| points.iter().map(|p| p.y).sum::<f64>() / points.len() as f64;
+            let (first, last) = (mean(&top[..20]), mean(&top[top.len() - 20..]));
+            assert!(first > last + 5.0, "{angle}: {first} {last}");
+        }
+        // A fill with a hole in it: every section of its rows.
+        let mut d = Design::new("t");
+        d.settings.cap_order = true;
+        let mut ring = rect(0.0, 0.0, 30.0, 30.0);
+        ring.subpaths.extend(rect(10.0, 10.0, 10.0, 10.0).subpaths);
+        let mut holed = Object::new(ring, fill(), RED);
+        holed.fill_rule = crate::geom::FillRule::EvenOdd;
+        d.add(holed);
+        let sewn = plan(&d);
+        for run in sewn.runs() {
+            for (k, span) in run.spans.iter().enumerate() {
+                let end = run.spans.get(k + 1).map_or(run.points.len(), |next| next.start);
+                if span.layer == Layer::Top {
+                    assert!(run.points[span.start..end].windows(2).all(|w| w[1].y <= w[0].y + 1e-9));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn thread_is_sewn_over_a_fill_thats_there_already_where_its_asked() {
+        // A red fill, and over it two blue lines 10 mm apart that are
+        // one object.
+        let lines = |x: f64, y: f64, apart: f64| {
+            let mut two = Path::line(pt(x, y), pt(x + 10.0, y));
+            two.subpaths
+                .extend(Path::line(pt(x + 10.0 + apart, y), pt(x + 20.0 + apart, y)).subpaths);
+            Object::new(two, run(), BLUE)
+        };
+        let mut d = Design::new("t");
+        let ground = d.add(Object::new(rect(0.0, 0.0, 100.0, 30.0), fill(), RED));
+        let over = d.add(lines(5.0, 10.0, 10.0));
+        // There's no way from one line to the other out of sight: cut.
+        let cut = plan(&d);
+        assert_eq!((cut.blocks.len(), cut.blocks[1].runs.len()), (2, 2));
+        assert_eq!(cut.stats().trims, 1);
+        assert!(cut.steps().all(|s| s.object != over || s.layer == Layer::Top));
+        // Asked for, it's sewn across, over the fill.
+        d.settings.sew_over_fill = true;
+        let sewn = plan(&d);
+        assert_eq!((sewn.blocks.len(), sewn.blocks[1].runs.len()), (2, 1));
+        assert_eq!(sewn.stats().trims, 0);
+        let across: Vec<Point> = (sewn.steps())
+            .filter(|s| s.object == over && s.layer == Layer::Travel)
+            .map(|s| s.point)
+            .collect();
+        assert_eq!(across.len(), 3);
+        assert!(
+            across
+                .iter()
+                .all(|p| (p.y - 10.0).abs() < 1e-9 && p.x > 15.0 && p.x < 25.0),
+            "{across:?}"
+        );
+        assert!(longest(&sewn) <= TRAVEL_LENGTH + 1e-6);
+        // The fill under it is sewn as it was.
+        assert_eq!(sewn.blocks[0], cut.blocks[0]);
+        // Turned off again, the plan is the one it was.
+        d.settings.sew_over_fill = false;
+        assert_eq!(plan(&d), cut);
+        d.settings.sew_over_fill = true;
+        // No further than thread is carried anywhere.
+        let far = d.add(lines(5.0, 20.0, MAX_TRAVEL + 5.0));
+        assert_eq!(plan(&d).runs().filter(|r| r.spans[0].object == far).count(), 2);
+        d.remove(far);
+        // From one object to another it's as it was: cut.
+        d.add(Object::new(Path::line(pt(5.0, 25.0), pt(15.0, 25.0)), run(), BLUE));
+        assert_eq!(plan(&d).blocks[1].runs.len(), 2);
+        // Where there's no fill under the way, it's cut: over bare
+        // cloth, with the fill hidden,
+        d.object_mut(ground).unwrap().hidden = true;
+        let bare = plan(&d);
+        assert_eq!((bare.blocks.len(), bare.blocks[0].runs.len()), (1, 3));
+        d.object_mut(ground).unwrap().hidden = false;
+        // and over a fill that isn't sewn yet.
+        d.reorder(ground, 2);
+        let under = plan(&d);
+        assert_eq!((under.blocks.len(), under.blocks[0].runs.len()), (2, 3));
+
+        // The two halves of a fill, with another fill between them
+        // sewn before: one length of thread, where it was two.
+        let mut d = Design::new("t");
+        d.add(Object::new(rect(0.0, 0.0, 60.0, 30.0), fill(), RED));
+        let mut halves = rect(5.0, 5.0, 15.0, 20.0);
+        halves.subpaths.extend(rect(40.0, 5.0, 15.0, 20.0).subpaths);
+        let halves = d.add(Object::new(halves, fill(), BLUE));
+        let runs = |d: &Design| plan(d).runs().filter(|r| r.spans[0].object == halves).count();
+        assert!(runs(&d) > 1);
+        d.settings.sew_over_fill = true;
+        assert_eq!(runs(&d), 1);
     }
 }

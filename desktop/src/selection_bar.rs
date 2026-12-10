@@ -33,9 +33,9 @@ pub(crate) struct SelectionBar {
 }
 
 /// Whether there's a bar to show: the arrow in hand, with something
-/// picked.
+/// picked, an object or a picture laid on the cloth to draw over.
 pub(crate) fn has(tool: Tool, document: &Document) -> bool {
-    tool == Tool::Select && !document.selection().is_empty()
+    tool == Tool::Select && document.has_picked()
 }
 
 /// How far something is turned, in whole degrees, as it's shown.
@@ -103,9 +103,11 @@ impl SelectionBar {
             ui.add_space(2.0);
         };
         // The points of what's picked, to reshape it by, in place of the
-        // frame that resizes it.
-        let nodes = canvas.nodes();
-        if widgets::icon_button_chosen(ui, Icon::Nodes, said.nodes, BUTTON, nodes).clicked() {
+        // frame that resizes it. (A picture to draw over has no outline
+        // to reshape: with one picked, there are none to show.)
+        let outlined = document.picked_references().is_empty();
+        let nodes = canvas.nodes() && outlined;
+        if widgets::icon_button_chosen_when(ui, Icon::Nodes, said.nodes, BUTTON, nodes, outlined).clicked() {
             canvas.set_nodes(!nodes);
         }
         if nodes {

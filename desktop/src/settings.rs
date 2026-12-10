@@ -78,6 +78,15 @@ pub struct Settings {
     /// View menu, which shows them again.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub closed: BTreeSet<String>,
+    /// Of the panels that are closed until they're asked for (see
+    /// [`CLOSED_AT_FIRST`]), those that have been, and are shown.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub opened: BTreeSet<String>,
+    /// The order the panels come in down a side, by name, where they
+    /// were ever put in another than their own: those that aren't here
+    /// come after those that are, in their own order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub panel_order: Vec<String>,
     /// The file these are kept in. None: they're kept nowhere.
     #[serde(skip)]
     kept_in: Option<PathBuf>,
@@ -86,6 +95,11 @@ pub struct Settings {
     #[serde(skip)]
     unkept: bool,
 }
+
+/// The panels that are closed until they're asked for, in the View
+/// menu or by what they're for being taken up (the Type tool shows the
+/// lettering): by name. The others are shown from the first.
+pub const CLOSED_AT_FIRST: [&str; 3] = ["lettering", "transform", "document"];
 
 /// How the cloth is looked at: what the eye in the foot turns on and off
 /// that isn't the design's own.
@@ -296,9 +310,23 @@ impl Settings {
         }
     }
 
-    /// Whether a panel isn't shown at all: closed in the View menu.
+    /// The panels come in this order down a side from now on.
+    pub fn orders_panels(&mut self, order: Vec<String>) {
+        if self.panel_order != order {
+            self.panel_order = order;
+            self.save();
+        }
+    }
+
+    /// Whether a panel isn't shown at all: closed in the View menu, or
+    /// one of those that are until they're asked for, and never asked
+    /// for.
     pub fn is_closed(&self, panel: &str) -> bool {
-        self.closed.contains(panel)
+        if CLOSED_AT_FIRST.contains(&panel) {
+            !self.opened.contains(panel)
+        } else {
+            self.closed.contains(panel)
+        }
     }
 
     /// A panel is closed, or shown again, from now on. Shown again
@@ -308,13 +336,19 @@ impl Settings {
         if self.is_closed(panel) == closed {
             return;
         }
-        if closed {
-            self.closed.insert(panel.to_owned());
+        // (Each kind is kept by what it isn't at first.)
+        let (kept, kept_while) = if CLOSED_AT_FIRST.contains(&panel) {
+            (&mut self.opened, !closed)
         } else {
-            self.closed.remove(panel);
-            if self.at(panel) != Dock::Float {
-                self.panels_hidden = false;
-            }
+            (&mut self.closed, closed)
+        };
+        if kept_while {
+            kept.insert(panel.to_owned());
+        } else {
+            kept.remove(panel);
+        }
+        if !closed && self.at(panel) != Dock::Float {
+            self.panels_hidden = false;
         }
         self.save();
     }

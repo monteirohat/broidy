@@ -226,7 +226,9 @@ never used for the interface).
   | Look | Open `eye` (Lucide `eye`) · Grid `grid` (Lucide `grid-3x3`) · Needle points `circle.dotted` (Lucide `circle-dot-dashed`) · Jump stitches `point.topleft.down.to.point.bottomright.curvepath` (Lucide `spline`) · Realistic thread `wand.and.sparkles` (Lucide `wand-sparkles`) |
   | Selection | Nodes `point.3.connected.trianglepath.dotted` (Lucide `waypoints`) · Split `arrow.triangle.branch` (Lucide `split`) · Copy `doc.on.doc` (Lucide `copy`) · Center `scope` (Lucide `crosshair`) · Flip ⟷ / ↕ (Lucide `flip-vertical-2` / `flip-horizontal-2`: Lucide names them by the line they mirror across, so the one with a shape either side of an upright line is the flip left to right) · Turn `rotate.left` / `rotate.right` (Lucide `rotate-ccw-square` / `rotate-cw-square`) · Delete `trash` (Lucide `trash-2`; red) |
   | Layers | Issues `exclamationmark.triangle.fill` (Lucide `triangle-alert`; in the list, a note is `info.circle.fill`, Lucide `info`) · Hide `eye` / `eye.slash` (Lucide `eye` / `eye-off`) · Lock `lock.fill` / `lock.open` (Lucide `lock` / `lock-open`) · Check `checkmark.circle.fill` / `circle` (Lucide `circle-check` / `circle`) · Close `xmark` |
-  | Panels (the desktop's alone) | Hide / show the panels down the side: Lucide `panel-right-close` / `panel-right-open`, or `panel-left-close` / `panel-left-open` where they're docked at the left · Clean view `scan` · Pin `pin` · Layers `layers` and Sequence `list-ordered` (each in its panel's head, and in the bar of icons) · List in Sewing Order `arrow-down-0-1` · Add `plus` · how strongly a reference picture shows `blend` · Panel options `menu` · the handle a row of the sequence is dragged by `grip-vertical` · after an object: a cut `scissors`, and drawn in lines of 1.7: an arc with a dot at each end (carried over), three dashes (sewn along), a square of 10 with corners of 2 (a stop) |
+  | Lettering | Align Left / Center / Right `text.alignleft` / `text.aligncenter` / `text.alignright` (Lucide `text-align-start` / `text-align-center` / `text-align-end`) · Previous / next pair `chevron.left` / `chevron.right` (Lucide the same) · the font's box `chevron.up.chevron.down` (on the desktop, Lucide `chevron-down`) · the font in use `checkmark` (Lucide `check`) |
+  | Transform (the desktop's alone) | Keep proportions: Lucide `link-2`, and `unlink-2` while it's off · Fit to hoop `expand` · Unite `squares-unite` · Minus Front `squares-subtract` · Intersect `squares-intersect` · Exclude `squares-exclude` · Merge `merge` · Crop `crop` · Minus Back: `squares-subtract` turned half round, made from it · Broidy's own, drawn in the same lines as two squares with round corners, one over the other: Divide (both whole), Trim (the one in front whole, and what's left of the other a little apart from it), Outline (both in dashes) · Flip, Center, Turn and Copy as in Selection |
+  | Panels (the desktop's alone) | Hide / show the panels down the side: Lucide `panel-right-close` / `panel-right-open`, or `panel-left-close` / `panel-left-open` where they're docked at the left · Clean view `scan` · Pin `pin` while the panel floats, and while it's docked Broidy's own filled pin, made from it (the same drawing, its body filled) · Layers `layers` and Sequence `list-ordered` (each in its panel's head, and in the bar of icons) · List in Sewing Order `arrow-down-0-1` · Add `plus` · how strongly a reference picture shows `blend` · Panel options `menu` · the handle a row of the sequence is dragged by `grip-vertical` · after an object: a cut `scissors`, and drawn in lines of 1.7: an arc with a dot at each end (carried over), three dashes (sewn along), a square of 10 with corners of 2 (a stop) |
   | Player | Previous/next color `backward.end.fill` / `forward.end.fill` (Lucide `skip-back` / `skip-forward`) · Previous/next stitch `minus` / `plus` (Lucide the same) · Play `play.fill` / `pause.fill` (Lucide `play` / `pause`) · Speed `tortoise.fill` / `hare.fill` (Lucide `turtle` / `rabbit`) · Jump stitches as in Look · Trims `scissors` (Lucide `scissors`) · Stops `pause.circle` (Lucide `circle-pause`) · Color changes `paintpalette` (Lucide `palette`) · Close `xmark` (Lucide `x`) · on the desktop alone, Back to start (Lucide `rotate-ccw`) and Hide panels (the clean view's `scan`) · over the timeline: a cut `scissors`, a stop `pause.fill` (Lucide `pause`), another thread `drop.fill` (Lucide `droplet`) |
   | Other | Get shapes `arrow.down.circle` (Lucide `circle-arrow-down`; in the catalog, `check` for a shape the app has and `circle-check` for one downloaded) · Search `magnifyingglass` · Note `info.circle.fill` · Pressure `pencil.tip` · Fill direction `angle` |
 
@@ -507,9 +509,13 @@ and designs are found through the File menu (Open, Open Recent, Gallery: see
 - **The panels**, 300 wide down a side of the work area, solid, with a
   line down the side the cloth is at: from under the bar to the foot, on
   which they stand (never over it, nor behind it), the tabs and the work
-  area beside them. There are three: **Layers**, what's in the design,
-  **Sequence**, the order it's sewn in, and **Stitch**, how what's
-  picked is sewn. What's said here of a panel
+  area beside them. There are six: **Layers**, what's in the design,
+  **Sequence**, the order it's sewn in, **Stitch**, how what's
+  picked is sewn, and three that are closed until they're asked for,
+  in the View menu or by what they're for being taken up:
+  **Lettering**, the words that are picked and how they're set,
+  **Transform**, where what's picked is and how large, and
+  **Document**, what the design is sewn on and how. What's said here of a panel
   is so of them all, and of each there'll be: it's what a panel does. Each
   is where it was put, on its own: at the right when the app first
   opens, the layers over the sequence and that over the stitch panel;
@@ -518,17 +524,20 @@ and designs are found through the File menu (Open, Open Recent, Gallery: see
   bar's right end puts those that are docked away. The app remembers
   where each is, and whether they're put away.
   - **Those at a side** stand one over the other, in the order Layers,
-    Sequence, Stitch, with a line between: they share the side's height
+    Sequence, Stitch, Lettering, Transform, Document, with a line between: they share the side's height
     alike, and one that's folded takes its head's alone and leaves the
     rest to the others. A side with none docked at it has no column, and the
     cloth has its room.
   - A panel's head, 40 tall with a line under it: its icon (`layers`,
-    `list-ordered` for the sequence, or Broidy's own needle and thread
-    for the stitch panel; 18, in the text's color), 14
+    `list-ordered` for the sequence, Broidy's own needle and thread
+    for the stitch panel, `type` for the lettering, `scaling` for the
+    transform panel, or `file-sliders` for the document's; 18, in the
+    text's color), 14
     from the left, and its name (16 bold) 8 after it; and at its right,
     8 from the edge and 2 apart, buttons that are their icons alone
-    (28 × 28): the pin; then the panel's own, if it has any (the
-    layers' order, and their Add); then the menu. It has no close of
+    (28 × 28), from the left: the panel's own, if it has any (the
+    layers' Add, and their order); then the menu; and last, at the
+    panel's right, the pin. It has no close of
     its own: the bar's button puts the panels away, and the View menu
     closes one.
   - **Closed** in the View menu (§12), a panel is nowhere: not at its
@@ -562,30 +571,50 @@ and designs are found through the File menu (Open, Open Recent, Gallery: see
     is worked on. Its menu docks it again, or lets it float; an issue
     chosen in the list brings it out, to show its layer. It's not out
     when the panels are next put away, nor when the app is opened.
-  - **Pin** (`pin`), the first of the head's buttons: on (in the accent on the
-    accent wash) while the panel is docked, shown or put away; off
-    while it floats. Pressed off, it lets the panel float, as Float in
-    the menu does; pressed on, it docks it at the side it was last
+  - **Pin** (`pin`), the last of the head's buttons, the first from
+    the right: the pin filled while the panel is docked, shown or put
+    away, and only its outline while it floats. Either way it's in the
+    color the head's other icons are in, on no ground of its own but
+    the quiet fill while it's pointed at: it isn't in the accent, nor
+    on its wash. Pressed while it's filled, it lets the panel float,
+    as Float in the menu does; pressed while it's an outline, it docks
+    it at the side it was last
     docked at (the right, if it never was docked at the left), there
     to see. The app remembers that side.
   - **List in Sewing Order** (`arrow-down-0-1`), the layers' own,
-    after the pin: off, as it is when the app is first opened, the layers are listed
+    after their Add: off, as it is when the app is first opened, the layers are listed
     the last sewn at the top, as they lie on the cloth. Pressed, it's on
     (in the accent on the accent wash), and they're listed in the order
     they're sewn, the first at the top; pressed again, it's off. Each
     keeps the number it's sewn at either way. The app remembers which.
-  - **Add** (`plus`), the layers' own too, between their order and the
-    menu: pressed, a menu under it with what there is to add to the
+    That order and those numbers are the ones the design is really sewn
+    in, as in the Sequence: where the Document panel's Group threads or
+    Cap order make it other than the order the layers are listed in,
+    the layers listed as they're sewn follow it, a row let go there is
+    sewn before the object it was let go over, and with Cap order on no
+    row is dragged there, under the same note as the Sequence has. As
+    they lie on the cloth, they're listed and dragged as ever.
+  - **Add** (`plus`), the layers' own too, the first of the head's
+    buttons from the left, before their order: pressed, a menu under
+    it with what there is to add to the
     design, which is **Reference Image…** (below).
-  - **Panel options** (`menu`), the last: a menu under it with where
+  - **Panel options** (`menu`), before the pin: a menu under it with where
     the panel can be: **Dock Left**, **Dock Right**, **Float**, in
     that order. Where it is already isn't offered: the other two
     are. It moves that panel alone.
-  - **Dragged by its head**, the docked panel is let float, as Float
-    in its menu does, and follows the pointer from where the head was
-    taken until it's let go: there it's left, floating. It takes
-    dragging, further than 6: pressed and let go where it is, or held
-    there, it stays docked.
+  - **Dragged by its head**, the docked panel is held, as a layer's
+    row is: its head on the accent's soft wash, the pointer a closed
+    hand, and a line in the accent (3, with a dot at its left end)
+    across the side, between the panels it would go between: over the
+    first whose middle the pointer is above, or under the last. Let go
+    there, it's put there, over or under the others docked at its
+    side, and the app remembers the order (the put-away bar of icons
+    has it too); let go where it was, nothing changes. Dragged out
+    past the side (16 beyond it), it's let float, as Float in its menu
+    does, and follows the pointer from where the head was taken until
+    it's let go: there it's left, floating. It takes dragging, further
+    than 6: pressed and let go where it is, or held there, it stays as
+    it is.
   - **Floating**, the panel is over the window, not beside the work
     area: 300 wide and 440 tall (less where the work area hasn't the
     room), solid, with the tile's corners (14), a line round it and the
@@ -687,18 +716,43 @@ and designs are found through the File menu (Open, Open Recent, Gallery: see
     part of the sewing, and is kept in the design's file. A file that
     isn't a picture is said to be none, with why, and nothing is laid.
   - **A reference picture's row**, under the layers' rows whichever way
-    they're listed (the one over the others first), 48 tall as theirs
-    are: no thread and no number; a small picture of it, where a
-    layer's picture is (36 across with corners of 7 on `#F1EFEA`, the
-    picture whole within it, 3 in); its file's name (14 semibold, cut
-    short with an ellipsis) over "Reference image" (11, secondary);
-    then, under the layers' eyes, its eye, and where they have their
-    lock, the button of how strongly it shows (`blend`, 15). It isn't
-    picked, isn't dragged and isn't counted in the foot; nor is it in
-    the sequence.
+    they're listed (the one over the others first): a layer's row, 48
+    tall, in all but what it begins with. Where a layer that's sewn has
+    its thread and its number, it has the button of how strongly it
+    shows (`blend`, 15, in a button 28 wide, 10 from the row's left),
+    and no number: it has no place in the sewing. Then a small picture
+    of it, where a layer's picture is (36 across with corners of 7 on
+    `#F1EFEA`, the picture whole within it, 3 in); its name (14
+    semibold, cut short with an ellipsis), which is its file's until
+    it's given another, over "Reference image" (11, secondary); and its
+    check, its eye and its lock, under the layers'. It isn't counted
+    in the foot, nor is it in the sequence.
+    - It's picked as a layer is: a click on its row picks it, alone,
+      on the cloth too (§8), on the soft accent wash; with Ctrl (or ⌘)
+      held, with what's picked already, objects among it, or lets it
+      go; with Shift held, with every row from the one last clicked
+      through to it, the layers that are sewn and the pictures alike;
+      and its check picks it with the others checked, or lets it go. A
+      plain click on a layer that's sewn lets it go.
     - Its eye takes it off the cloth and puts it back, as a layer's
       does: off, `eye-off` in the accent, its picture and its words at
-      40%.
+      40%. Its lock (`lock` in the accent, or `lock-open`) keeps it
+      where it lies: locked, it isn't picked on the cloth, moved,
+      turned, resized or deleted, and can be copied.
+    - Clicked twice, with F2 while it's the one picked, or with Rename
+      in its menu, its name is typed in its row, as a layer's is. It's
+      that picture's alone: its file keeps its own name, and so does
+      another picture laid from the same file.
+    - Right-clicked, a layer's menu: Rename; Copy (another of it, laid
+      right over it, 5 mm down and to the right, from the same file
+      and called the same, neither hidden nor locked, and picked) and
+      Delete (not for one that's locked). Deleted, by its menu or with
+      the Delete key while it's picked, its file goes from the design
+      with it, where nothing else is made from that.
+    - **Pressed and dragged**, its row is taken as a layer's is, and
+      let go among the pictures' rows: there it lies, over another
+      picture or under it. It can't be put among the layers that are
+      sewn: the pictures are under them all.
     - **Opacity** (the button, in the accent while its slider is open):
       pressed, a popover under it (the tile's corners, 16 in) with
       "Opacity 50%" (15 semibold) over a slider 150 wide between "0%"
@@ -708,11 +762,13 @@ and designs are found through the File menu (Open, Open Recent, Gallery: see
       The button pressed again, Escape (which then leaves what's picked
       picked) or a press elsewhere (which does what it does there
       besides) puts the slider away.
-    - Right-clicked, a menu: Delete. The picture's file goes from the
-      design with it.
-    - Laid, shown or hidden, shown more strongly or less, and deleted:
-      each is a change to go back over, and one the design isn't saved
-      without. None of them has the stitches worked out again.
+    - Laid, shown or hidden, locked, named, copied, laid over or under
+      another, moved, turned, resized, shown more strongly or less, and
+      deleted: each is a change to go back over, and one the design
+      isn't saved without. None of them has the stitches worked out
+      again. Its place, how far it's turned, how strongly it shows,
+      its name, and whether it's hidden or locked are kept in the
+      design's file.
 - **Sequence.** In its panel, the order the design is sewn in, a color
   block at a time: what the machine sews in one thread before it stops
   for the next.
@@ -753,6 +809,15 @@ and designs are found through the File menu (Open, Open Recent, Gallery: see
     would be sewn; near the list's top or bottom, the list scrolls. Let
     go, it's sewn there, and the blocks are what that order makes them:
     one change to go back over. Let go where it was, nothing changes.
+  - The rows are in the order the design is really sewn in, which the
+    Document panel's Group threads and Cap order make other than the
+    order the layers are listed in. A row let go is sewn before the
+    object it was let go over, whichever layer that is. With **Cap
+    order** on, the order isn't set by hand: the handles are at 35%,
+    no row is dragged, and over the list a note says so (11.5, secondary:
+    "Cap order is on: the order is set for you. Turn it off in the
+    Document panel to order by hand."). What the thread does after an
+    object is chosen as ever.
 - **Stitch.** In its panel, how what's picked is sewn: the kind of
   stitch it is, and everything there is to set of that kind. What it
   shows is 14 in from the panel's sides and 12 under its head, and is
@@ -875,12 +940,265 @@ and designs are found through the File menu (Open, Open Recent, Gallery: see
       the button again, another tool taken, the player or the clean
       view turns it off.
 
+- **Lettering.** In its panel, words and how they're set. It has one
+  lettering in hand: the one object picked, where that's lettering and
+  isn't locked, which is set again and sewn again at each change; or,
+  with anything else picked or nothing, the **next words**, the ones
+  the Type tool types onto the cloth and Add to Design adds. Setting
+  the next words isn't a change to go back over: there's nothing of
+  them in the design yet. Taking the Type tool in hand shows the
+  panel, where it was closed, beside whatever else is shown; closed
+  again in the View menu, it stays closed until the tool is taken
+  again. Its foot says the font in hand and how tall its capitals are
+  ("Arial · 8 mm").
+  - What it sets, down the panel, each a row as the Stitch panel's are
+    (a slider under its name with what it's at; a name 92 wide with
+    what sets it beside it):
+    - **Text:** a field of as many lines as the words have, up to four
+      (more scroll), "Your text" in it while it's empty. The next
+      words say "Text" until they're typed. Each key sews the
+      lettering picked again and calls it by its first line (its first
+      24 characters and "…", where it's longer); with none typed it
+      stays as it was until there are some. All that's typed while the
+      keys stay in the field is one change.
+    - **Font:** a box with the family's name and an arrow, which opens
+      the fonts (below). The next words are in the first there is of
+      Poppins, Inter, Arial, Helvetica, Liberation Sans, DejaVu Sans
+      and FreeSans, or else the first font there is. The capitals stay
+      as tall in another font, and the lines as far apart.
+    - **Style:** **Bold** (a heavy B; on for the next words) and
+      **Italic** (a serif I, leaning), each a button 30 × 30 that's on
+      or off (quiet fill; on the accent wash with its mark in the
+      accent while it's on); and after them the **thread's dot** (20
+      across, with its faint edge), which opens the threads there are
+      beside it, as the dot under the tools does: the one chosen is
+      what's picked is sewn in, and what's drawn next.
+    - **Height:** how tall the capitals are, 3 to 40 mm by halves; 8
+      for the next words.
+    - **Tracking:** the room added between all the letters, −1 to
+      5 mm by tenths; 0.4 for the next words.
+    - **Kern** and, under it, **Pair:** the room added between one
+      pair of letters, −3 to 3 mm by 0.05; which pair, between two
+      chevrons (Previous pair, Next pair) that go through them and
+      round again, the two letters shown with a space between ("T e";
+      a new line shows as ⏎ and a space as ␣). At nothing, the pair
+      has no room of its own. Only of words with two characters or
+      more.
+    - **Leading:** how far apart the lines are, in capitals: 0.5 to 5
+      by 0.05, shown to two places ("1.50 ×"); 1.5 for the next
+      words. Only of words on more than one line.
+    - **Width** and, under it at the right, **Reset** (a quiet
+      capsule): how wide the letters are stretched, 50 to 200%. Only
+      of lettering that's been stretched (by the handles of its frame:
+      what the frame made of its size is the lettering's own once the
+      panel has it in hand, so a corner dragged out shows as its
+      height, and a side as its width) and isn't on a path. Reset
+      gives the letters the font's own shape again, and the rows go.
+    - **Align:** three buttons as the style's (Lucide
+      `text-align-start`, `text-align-center`, `text-align-end`, 16):
+      Align Left, Align Center, Align Right; centred, for the next
+      words. On a path, it's where they stand in the room they have
+      on it.
+    - **Baseline:** a rail of **Straight**, **Arc Over** and **Arc
+      Under** (under its name, where the three are too long to stand
+      beside it), and for an arc its **Radius**, 8 to 80 mm by halves
+      (20 when it's first an arc; an arc turned the other way keeps
+      its radius).
+    - **Put on a Path** (a quiet capsule under the rail, for lettering
+      that's picked): pressed, it's in the accent, "Click the path it
+      should follow" is under it, and the Type tool is in hand; the
+      next click on the cloth is the path's. On something drawn that
+      isn't lettering, a photo or locked, the letters stand along its
+      outline where it lies (its first line, from its start; along an
+      open line they're lined up at its left), and what was drawn is
+      gone from the design: one change. A click on anything else, on
+      nothing, the button again, Escape, another tool taken, or the
+      panel closed gives the wait up, and no words are begun by that
+      click.
+    - **On a path**, in place of the rail, of lettering that's on one:
+      "On a path" with **Straighten** at the right (the lettering on a
+      straight line again, its middle where it was; the path isn't
+      drawn again), **Start** and **End** (0 to 100% of the path: the
+      room the letters are lined up in, as Align says; with the end
+      at 100% and not yet set, they're lined up at the start), and
+      **Side** with a switch, **Flip**, that stands them on the
+      path's other side.
+    - **Stitch:** a rail of **Satin**, **Fill** and **Run**; satin
+      for the next words. In a font made for embroidery (below), whose
+      letters are single lines, Satin is a satin 1 mm wide along the
+      lines, and Fill is the running stitch along them, with nothing
+      there to fill. Changed to such a font, a satin or a fill becomes
+      that running stitch; changed back to a font of outlines, the
+      running stitch becomes a satin. Lettering sewn as some other
+      kind (in the Stitch panel) has none of the three lit.
+    - With the next words in hand, under a line: **Add to Design**
+      (solid accent; not to be pressed with no words), which puts them
+      in the middle of the hoop, picked: one change; and "Or click the
+      cloth where the text goes."
+  - A slider dragged is one change, however far; a button, the rail,
+    Reset, Straighten and Flip are one each. Whenever the lettering
+    picked is set otherwise, the next words are set as it is, but for
+    what they say, where they are, a path, and the room of single
+    pairs.
+  - **The fonts** (a popover under the font's box, 272 wide): a search
+    ("Search fonts"), a rail of **All**, **Run** and **Satin**, and
+    under a line the fonts by name, whatever their letters' case, in a
+    list 300 tall that scrolls: the computer's and Broidy's own. Each
+    row (28 tall) is the family's name; after it, for a font **made
+    for embroidery** (drawn in single lines, to be sewn along: the six
+    of Broidy's own that are), three short dashes in the accent, which
+    say so when hovered; and at its right a check, in the accent, on
+    the one in use, which is in the middle of the list as it opens.
+    Run lists the fonts made for embroidery alone, Satin the others. A
+    font pressed is the font, and the popover goes: one change. A
+    press away from it, or the box again, puts it away.
+  - With the words of the lettering picked being typed in the panel, a
+    click on the cloth is done typing them, as a click away from words
+    typed on the cloth is: no other words are begun by it.
+
+- **Transform.** In its panel, where what's picked is, how large, and
+  how it's turned: said, and typed. What's picked, objects and pictures
+  to draw over alike, is taken as one, by the box round it all: the
+  box the frame on the cloth is drawn round. What it shows is 14 in
+  from the panel's sides and 12 under its head, and is scrolled where
+  there's more than fits.
+  - Its foot: how many layers are picked, and the size of the box
+    ("2 layers · 40 × 25.5 mm"); nothing with nothing picked.
+  - With nothing picked: "Select something to move, resize or turn
+    it." (11.5, secondary), and nothing else.
+  - **A field** is 26 tall on the field's surface with corners of 7 and
+    a line round it, in the accent while it's typed in: what it's at
+    (12.5 medium) in the unit the sizes are shown in. Clicked, what's
+    there is all selected, to type over. What's typed is taken once,
+    at Enter or when the keys go elsewhere: one change; Escape gives
+    it up (and isn't the cloth's then, to let go of what's picked by).
+    It may be typed with its unit ("12mm", "1 cm", "0.5 in", and a
+    comma for the point); with none, it's in the unit shown. What
+    isn't a number changes nothing, and what's past the field's ends
+    is taken as the end. While what's picked is dragged or resized on
+    the cloth, the fields say where it is and how large as it goes.
+  - **Position**, under its name (12.5, secondary): the nine points,
+    then **X** and **Y**, each a letter before its field. The nine
+    points are a square of 30 with a dot at each corner of the box, at
+    the middle of each side and in its middle, the one chosen larger
+    and in the accent (the middle, when the app opens); hovered, they
+    say "Reference point: X and Y show this point; resizing keeps it in
+    place". X and Y are where that point is from the hoop's middle, as
+    the rulers count (to the right, and down), −500 to 500 mm. One
+    typed moves what's picked until the point is there.
+  - **Size:** **W** and **H**, how wide and how tall the box is, 0.5
+    to 500 mm, with a link between them (Lucide `link-2`, in the accent
+    on the accent wash; `unlink-2`, plain, when it's off; "Keep
+    proportions"). One typed resizes what's picked until the box is
+    that size, the point chosen staying where it is: the other with it
+    while the link is on, as it is when the app opens, and alone while
+    it's off. With a picture to draw over picked the link is on and
+    can't be pressed, and says why: a picture is only resized whole.
+    (The box is of what's sewn, which a fill's pull or a satin's width
+    keeps a little off its outline: the size is tried until what's sewn
+    is the size typed, to within a few hundredths of a mm.)
+  - **Rotate:** a field 72 wide, an angle from −180° to 180° to turn
+    what's picked by, the way a clock's hands go (the other way with a
+    minus); beside it **Apply** (a quiet capsule), and at the row's
+    right end Turn left and Turn right, the quarter turns of the
+    arrow's bar. Enter in the field turns it by the angle typed; typed
+    and left, the angle waits for Apply. Turned, the field is at 0°
+    again: it's how far to turn, not how it's turned, which the
+    arrow's bar says. It's turned about its middle. One change.
+  - Under a line, each row a name (12.5, secondary) with its buttons
+    after it: **Flip**, Flip horizontal and Flip vertical; **Hoop**,
+    Center in hoop and **Fit to hoop** (Lucide `expand`), which makes
+    what's picked, together as it is, the size that just goes in the
+    hoop with 2 mm to spare at each side, and puts it in the hoop's
+    middle: one change. Then **Copy** (a quiet capsule). The flips,
+    the centring and the copy are the arrow's bar's, done the same
+    way. A button here is 30 square on the quiet fill with corners of
+    7, its icon 17, and says its name when hovered.
+  - With nothing picked that can be changed (what's locked can't), the
+    fields and the buttons are at 35% and can't be pressed, but for
+    the nine points, the link and Copy: where it is and how large is
+    still said.
+  - **Shape Modes** and **Pathfinders**, under a line, with two shapes
+    or more picked (objects that cover cloth and aren't lettering, a
+    photo, hidden or locked): a row of buttons under each name. Shape
+    Modes: Unite, Minus Front, Intersect, Exclude (Lucide
+    `squares-unite`, `squares-subtract`, `squares-intersect`,
+    `squares-exclude`). Pathfinders: Divide, Trim, Merge, Crop,
+    Outline, Minus Back (Broidy's own for Divide, Trim and Outline,
+    drawn as two squares the same way; Lucide `merge` and `crop`; and
+    for Minus Back, `squares-subtract` turned half round). Hovered,
+    each says its name and, under it, what it makes in a line ("The one
+    at the back, less what the others cover."). The one in front is
+    the one sewn last. Pressed, the shapes picked are made into the
+    others, which are what's picked then, each new one named as a new
+    object of its stitch is: one change. Where nothing would be left
+    (Intersect, of shapes that don't overlap), nothing is changed.
+
+- **Document.** In its panel, what the whole design is made for: the
+  machine, the cloth and the hoop, and how it's sewn. What it shows is
+  14 in from the panel's sides and 12 under its head, and is scrolled
+  where there's more than fits. Each thing set is a change to go back
+  over, kept in the design's file, and has the stitches worked out
+  again.
+  - Its foot: with a machine, the file it reads and the shortest stitch
+    the design keeps to ("PES · shortest stitch 0.4 mm"); with none,
+    the hoop's size ("100 × 100 mm").
+  - **Machine:** under its name, a box as wide as the panel with "Any
+    machine" or the machine's name. Pressed, **the machines** (a
+    popover under the box, 272 wide): a search ("Search machines"), and
+    under a line a list 300 tall that scrolls, Any machine first, then
+    each maker's name (11 semibold, secondary) over its machines, a row
+    28 tall each, a check in the accent on the one chosen (a name too
+    long for the row is cut short, and said whole when hovered). The
+    search is by a machine's name or its maker's; "No machines found"
+    where there's none. One pressed is the machine, and the popover
+    goes. A design with nothing in it takes the machine's usual hoop;
+    one with something in it keeps its hoop where the machine has that
+    size, and takes the usual one where it hasn't; and its shortest
+    stitch is the machine's, where the machine asks for one. Nothing
+    sewn is moved. A press away from it, or the box again, puts it
+    away.
+  - **Fabric:** a box beside its name (names are 76 wide here, and a
+    row 34 tall) with a menu of the eight kinds of cloth the design is
+    worked out for: Woven, Light woven, Knit, Stretch knit, Cap, Soft
+    cap, Towel and pile, Leather and vinyl. (The cloth it's previewed
+    on, its color and weave, is the eye's in the foot, not this.)
+  - **Hoop:** a box with the hoop's size in the unit shown, or
+    "Custom". Its menu: the machine's own hoops where one is chosen,
+    under a line the usual sizes it hasn't, and under a line
+    **Custom**; taller than the window has room for, it scrolls. A hoop
+    that's none of those listed shows as Custom.
+  - **Size**, of a hoop of one's own: under the Hoop row, two fields
+    (26 tall) with "×" between and the unit after, width then height,
+    in the unit shown. A side is typed with a comma or a point, taken
+    at Enter or a click away, given up with Escape, and kept between 10
+    and 1000 mm: one change each.
+  - Under a line, **SEWING** (11 semibold, secondary), and four rows,
+    each a quiet word for what it's about, what it does, and a switch
+    at the right; hovered, a row says in plain words what's sewn with
+    it on and with it off (280 wide):
+    - Layers, **Remove overlaps** (on in a new design): a fill isn't
+      sewn where another fill over it will cover it, but for a little
+      kept under the edge.
+    - Threads, **Group threads:** each thread sewn in as few goes as
+      the layering allows; the layers stay listed as they are.
+    - Order, **Cap order:** the design sewn from the middle out and the
+      brim up, as a cap needs; the order is then set by the app, not by
+      hand.
+    - Travel, **Sew over fill:** the thread between the parts of one
+      object sewn across a fill that's sewn there already, where it
+      shows, in place of being cut.
+  - **Narrow satin** (0 to 3 mm by 0.1; 1 in a new design): the width
+    under which a satin is listed among the issues as better sewn as a
+    running stitch, which is what it says when hovered. Dragged, it's
+    one change, however far.
+
 - **The work area:** the table, with the rulers docked along its top and left
   (§8), and the hoop on it. What the tool in hand does there:
 
   | Tool | On the cloth |
   |---|---|
-  | Select | A click picks the object whose thread is under it (the one on top); a drag on one moves what's picked; a press on nothing lets go, and dragged from there bands the objects it reaches. The frame's handles resize, stretch and turn (§8). What's picked has a bar of its own under the cloth (the selection's bar, below), and with Nodes on in it the points of its outline in place of the frame. |
+  | Select | A click picks the object whose thread is under it (the one on top), or, with no thread there, the reference picture under it (the one over the others; not one that's locked or hidden); a drag on one moves what's picked; a press on nothing lets go, and dragged from there bands the objects it reaches (objects alone: no picture is picked by a band). The frame's handles resize, stretch and turn (§8). What's picked has a bar of its own under the cloth (the selection's bar, below), and with Nodes on in it the points of its outline in place of the frame. |
   | Running stitch, Satin stitch, Fill stitch | Drawn by hand with the button down, sewn as it's drawn. Satin is 4 mm wide; Fill closes what was drawn. |
   | Line | A straight line from the press to the release. With Shift held it keeps to the nearest of the angles an eighth of a turn apart: level, upright, or half way between. Shift pressed or let go while it's drawn turns it there and back. |
   | Border | A click on an object sews a border round it, and picks the border. It goes round the outside of the object's stitches: as far past its outline as a fill's rows or a satin's stitches are carried for the pull on the design's cloth (0.2 mm round a fill on woven cloth), its corners as sharp as the outline's. |
@@ -890,7 +1208,7 @@ and designs are found through the File menu (Open, Open Recent, Gallery: see
   | Blob Brush | Paints a fill 4 mm wide, one shape with the fills of its thread it runs onto. A ring round the pointer shows how much it covers. |
   | Eraser | Rubs out 3 mm wide, from what's picked or, with nothing picked, from everything. |
   | Scissors | Pointed at a line, shows where they'd cut; a click cuts it in two there (a closed line is opened), the pieces picked. |
-  | Type | A click starts words there, typed in place: a box that's nothing but its edge (1 px, accent, no fill; 6 px of room at the sides and 3 over and under; at least three times as wide as it's tall, growing with the words) with the caret blinking in it (1.5 px, accent, half a second on and half off, steady while typing), and the words shown sewn as they're typed (capitals 8 mm tall, in the thread chosen), running to the right from the click. The arrows, Home, End, the selecting and the clipboard keys work as in any field; what's chosen is washed in the accent at 25%. A click in the box puts the caret there. Enter, or a click anywhere else, sews them; Escape gives them up. A click on lettering types its words again, in the same box, lying as the lettering lies. |
+  | Type | A click starts words there, typed in place: a box that's nothing but its edge (1 px, accent, no fill; 6 px of room at the sides and 3 over and under; at least three times as wide as it's tall, growing with the words) with the caret blinking in it (1.5 px, accent, half a second on and half off, steady while typing), and the words shown sewn as they're typed, in the thread chosen, set as the Lettering panel has the next words (their font, bold and italic, the height of their capitals, their tracking and leading, their arc, and the stitch they're sewn in). The click is where their line is lined up: its middle while they're centred, as they are to begin with, its start or its end otherwise. New words begin as the ones typed for the next in the panel, where some were (the caret after them), and with nothing picked, so the panel has the next words in hand while they're typed. The arrows, Home, End, the selecting and the clipboard keys work as in any field; what's chosen is washed in the accent at 25%. A click in the box puts the caret there. Enter, or a click anywhere else, sews them; Escape gives them up. A click on lettering types its words again, in the same box, lying as the lettering lies. |
 
   - While points are being placed (Satin Column, Pen, Curvature) a
     **Finish** capsule, solid accent, sits at the top middle of the work
@@ -938,11 +1256,18 @@ and designs are found through the File menu (Open, Open Recent, Gallery: see
   right** and the angle; a rule; **Delete**, in red. With another tool in
   hand, or nothing picked, there's no bar; and it gives way to the
   player's while the player is open.
+  - What's picked may be a reference picture (§7's layers, §8), by
+    itself or with objects: the bar does to it what it does to an
+    object, and to them all together as one thing. A picture has no
+    outline to reshape: with one picked, Nodes is at 35% and does
+    nothing, and there's no Split.
   - Each is one change to go back over:
     - **Copy** makes another of each object picked, sewn right after the
       one it's of, 5 mm down and to the right, and the copies are what's
       picked. A copy is named as a new object of its stitch is (lettering,
       what it says), and is neither hidden nor locked nor in a group.
+      A reference picture's copy is laid right over it, as far aside,
+      from the same file and called the same.
     - **Center in hoop** puts what's picked, together as it is, in the
       middle of the hoop.
     - **Flip horizontal** turns it over left to right and **Flip
@@ -954,7 +1279,9 @@ and designs are found through the File menu (Open, Open Recent, Gallery: see
     drawn, in whole degrees, the way a clock's hands go: −180° to 180°
     ("90°", 13 medium, in a quiet field 52 × 26 with corners of 8). Turned
     over, it's turned as far the other way. The first object picked that
-    isn't locked speaks for them all.
+    isn't locked speaks for them all; with no object picked, the first
+    reference picture that isn't (how far it's been turned since it was
+    laid).
     - Pressed, it opens a popover over it: the angle (17 semibold) over a
       slider 220 wide, from −180° to 180° by 1, with the two ends said
       beside it (11, secondary).
@@ -1048,9 +1375,16 @@ and designs are found through the File menu (Open, Open Recent, Gallery: see
     button's or a slider's the keys are on, nor an answer's): Space
     plays and pauses, as the button does; the arrow to the right goes a
     stitch on and the arrow to the left a stitch back, once for each
-    time it's pressed, and the sewing waits there. (Space held doesn't
-    drag the cloth while the player's open: the middle button and the
-    Hand do.)
+    time it's pressed, and the sewing waits there; the arrow up goes on
+    to where the next thread begins and the arrow down back to where the
+    one being sewn does (from there, to where the one before it does),
+    as the two buttons either side of the count do, and the sewing
+    waits there too; plus sews faster and minus slower, a step of the
+    speed's slider for each time it's pressed (a quarter of a doubling,
+    within what the slider goes to), sewing or waiting as it was. Plus
+    is the key it's on, with Shift or without (`=`). With Ctrl held the
+    two are the zoom's, as ever. (Space held doesn't drag the cloth
+    while the player's open: the middle button and the Hand do.)
 
   Each tab has its own player: one left open on a design is there when
   its tab is come back to. Opened, it sews from the first stitch, with
@@ -1276,6 +1610,17 @@ above it.
   picture as it is at 100%); one whose eye is off isn't drawn. They show
   in all three views and while the player sews. A picture is read once
   and kept as it's drawn, no more than 2,048 across.
+  - With Select in hand a picture is picked as an object is: by a
+    click on it where no object's thread is over it (or in the layers'
+    panel), with the selection's frame round the box it lies in. It's
+    moved by dragging it, resized by the frame's corners and turned by
+    its knob, each one change to go back over, and shown where it's
+    being taken until it's let go. The frame has no handles at its
+    sides while a picture is among what's picked: a picture is resized
+    whole, at its proportions, not stretched one way. One that's
+    locked isn't picked on the cloth, and picked in the layers isn't
+    moved; one that's hidden isn't picked there either, and has no
+    frame.
 - **Rulers:**
   - 22 wide, along the hoop's top and left, 3 outside it. On the desktop
     they're docked along the work area's top and left instead, and count
@@ -1469,8 +1814,9 @@ in the bar, and the eye in the foot turns on and off the grid, the needle
 points, the jump stitches and realistic thread, and chooses the color and
 the weave of the cloth it's previewed on. The player, beside the three
 views, sews the design a stitch at a time in its bar under the cloth (§7),
-played and paused with Space and taken a stitch back or on with the
-arrows. The View menu has the zoom (with Ctrl+1 for the real size) and
+played and paused with Space, taken a stitch back or on with the arrows
+to the left and the right and a thread back or on with the arrows down
+and up, and sewn faster and slower with plus and minus. The View menu has the zoom (with Ctrl+1 for the real size) and
 the panels, each shown or closed there. A design's tab is dragged to
 another place among the rest, and a plus after the last makes a new
 design.
@@ -1484,11 +1830,32 @@ earlier or later, listed the last sewn
 first or as they're sewn, docked at either side or floating, each with
 the sign of what's likely to go wrong
 with it when the design is sewn; the sign for it all, in the foot,
-opens the list. A picture to draw over is added there too, and shown
-more strongly or less, hidden and deleted from its row.
+opens the list. A picture to draw over is added there too, and is a
+layer like the others in its row (picked, checked, hidden, locked,
+named, copied, deleted, and laid over or under another picture), with
+how strongly it shows where they have their thread; picked, it's moved,
+resized and turned on the cloth, and the arrow's bar works on it.
 How what's picked is sewn is in the Stitch panel (§7): its kind, what
 there is to set of it, a sashiko chosen for it, a line used as a
 shape's motif, and the way a fill's rows run, set on the cloth.
+Words and how they're set are in the Lettering panel (§7), shown by the
+Type tool: what they say, their font (from a list that's searched),
+bold, italic and thread, the height of their capitals, the room between
+their letters, one pair of them and their lines, how wide they're
+stretched, where their lines line up, the line, arc or drawn path they
+stand on, and the stitch they're sewn in; of the lettering picked, or
+of the next words typed onto the cloth or added from the panel.
+Where what's picked is and how large is in the Transform panel (§7):
+the place of one of the nine points of its box and its width and
+height, typed; an angle to turn it by; turned over, centred, sized to
+the hoop and copied; and, of two shapes or more, the others they're
+made into (united, one less another, where they overlap, divided,
+trimmed, merged, cropped, their outlines).
+What the whole design is made for is in the Document panel (§7): its
+machine, from a list that's searched, its cloth, its hoop (the
+machine's, a usual size, or one typed), whether overlaps are removed,
+threads grouped, the order a cap's and the thread sewn over a fill, and
+how narrow a satin may be.
 The thread's dot chooses a thread from
 the app's own colors, the person's and the makers' charts. Shapes are
 added from the ones added lately and the usual ones, from the gallery of
@@ -1501,18 +1868,19 @@ Not there yet, and set out part by part after this:
   width), their settings remembered between runs, going on with a pen
   line that's already drawn, the spool a
   thread of a maker's chart is (kept with what's sewn in it, for the
-  worksheet), lettering's font and size, and the keys that take a tool (but for the
+  worksheet), and the keys that take a tool (but for the
   Hand's, H);
 - asking before the app is quit with designs that aren't saved: it's
   asked for a tab that's closed (§7), not yet for the window;
 - of the layers' panel: Add (a photo, a file), and a reference picture
-  picked, moved, resized or turned on the cloth, locked, or named anew;
+  stretched one way, or picked by a band drawn over the cloth;
 - of the panels: a line between two at a side to give one more of it
   than the other, and a panel dragged to a side to dock it there;
+- of the transform panel: its fields following what's turned on the
+  cloth before it's let go (moved or resized, they do);
 - of the stitch panel: Pressure sets width, a satin's, which waits for
   the pen's pressure;
-- the other side panel (Lettering), the design's
-  settings, export, the other menus (Edit among them: undo and redo are
+- export, the other menus (Edit among them: undo and redo are
   keys and the bar's buttons), dropping a file on the window, and the
   installers with their icons and file types.
 

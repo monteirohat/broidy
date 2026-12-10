@@ -45,6 +45,19 @@ const EDGE_WALK_LENGTH: f64 = 2.0;
 /// outline encloses (a fill cut back under what's sewn over it).
 /// `images`: the design's pictures, for its photos.
 pub fn sew(object: &Object, area: Option<&Area>, cloth: &FabricPreset, images: &[Image]) -> Sewn {
+    sew_as(object, area, cloth, images, false)
+}
+
+/// An object's stitches (see [`sew`]). `from_brim`: as a cap is sewn
+/// (see [`crate::model::Settings::cap_order`]), a fill's rows and its
+/// underlay's from the brim up.
+pub(super) fn sew_as(
+    object: &Object,
+    area: Option<&Area>,
+    cloth: &FabricPreset,
+    images: &[Image],
+    from_brim: bool,
+) -> Sewn {
     let flat = object.path.flatten(FLATTEN_TOLERANCE);
     let own_area = || area.cloned().unwrap_or_else(|| object.area());
     match &object.stitch {
@@ -94,9 +107,11 @@ pub fn sew(object: &Object, area: Option<&Area>, cloth: &FabricPreset, images: &
                 ..Sewn::default()
             }
         }
-        Stitch::Satin(s) if s.column == SatinColumn::Auto => sew_auto_satin(&own_area(), s, object.thread, cloth),
+        Stitch::Satin(s) if s.column == SatinColumn::Auto => {
+            sew_auto_satin(&own_area(), s, object.thread, cloth, from_brim)
+        }
         Stitch::Satin(s) => sew_satin(object, s, cloth),
-        Stitch::Fill(f) => sew_fill(&own_area(), f, cloth),
+        Stitch::Fill(f) => sew_fill(&own_area(), f, cloth, from_brim),
         Stitch::Contour(c) => {
             let spacing = c.spacing.unwrap_or(CONTOUR_SPACING).max(MIN_SPACING);
             let length = c.length.unwrap_or(cloth.run_length).max(MIN_LENGTH);
@@ -507,7 +522,7 @@ fn satin_pieces(rails: &[Rails], s: &SatinStitch, cloth: &FabricPreset) -> Vec<P
 
 /// A shape's strokes as satin columns; a shape that has none, or is too
 /// wide for them, as a fill (and a note says so).
-fn sew_auto_satin(area: &Area, s: &SatinStitch, own: Color, cloth: &FabricPreset) -> Sewn {
+fn sew_auto_satin(area: &Area, s: &SatinStitch, own: Color, cloth: &FabricPreset, from_brim: bool) -> Sewn {
     match auto_rails(area, s.corners) {
         Ok(rails) => Sewn {
             groups: satin_groups(&rails, s, own, cloth),
@@ -515,7 +530,7 @@ fn sew_auto_satin(area: &Area, s: &SatinStitch, own: Color, cloth: &FabricPreset
             notes: Vec::new(),
         },
         Err(why) => {
-            let mut sewn = sew_fill(area, &FillStitch::default(), cloth);
+            let mut sewn = sew_fill(area, &FillStitch::default(), cloth, from_brim);
             sewn.notes.push(format!("{why}: it's sewn as a fill."));
             sewn
         }
@@ -556,7 +571,31 @@ fn satin_groups(rails: &[Rails], s: &SatinStitch, own: Color, cloth: &FabricPres
         .collect()
 }
 
-fn sew_fill(area: &Area, f: &FillStitch, cloth: &FabricPreset) -> Sewn {
+/// A fill's sections of rows as a cap is sewn: each from its row
+/// nearest the brim (the bottom of the design) to the one furthest from
+/// it, so the cloth is pushed away from the brim and not into a pucker
+/// against it, and the lowest first where there's nothing to say which.
+/// `angle`: the way the rows run, radians. They're made from one side
+/// of the area to the other, down the cloth unless the angle turns them
+/// right over; rows that stand upright, neither side nearer the brim,
+/// are sewn the last first.
+fn rows_from_brim(mut sections: Vec<Piece>, angle: f64) -> Vec<Piece> {
+    let upward = angle.cos() < -1e-9;
+    if !upward {
+        sections.reverse();
+    }
+    for section in &mut sections {
+        if !upward {
+            section.points.reverse();
+        }
+        section.ends = Ends::Fixed;
+    }
+    sections
+}
+
+/// `from_brim`: its rows and its underlay's are sewn from the brim up
+/// (see [`rows_from_brim`]).
+fn sew_fill(area: &Area, f: &FillStitch, cloth: &FabricPreset, from_brim: bool) -> Sewn {
     let mut notes = Vec::new();
     if f.turning {
         match sew_turning(area, f, cloth) {
@@ -631,19 +670,21 @@ fn sew_fill(area: &Area, f: &FillStitch, cloth: &FabricPreset) -> Sewn {
             fade: 0.0,
             guide: None,
         };
-        groups.push(Group::of(
-            fill(area, &under)
-                .into_iter()
-                .map(|s| Piece::underlay(s, Ends::Reversible))
-                .collect(),
-        ));
-    }
-    groups.push(Group::of(
-        fill(area, &params)
+        let rows: Vec<Piece> = fill(area, &under)
             .into_iter()
-            .map(|s| Piece::top(s, Ends::Reversible))
-            .collect(),
-    ));
+            .map(|s| Piece::underlay(s, Ends::Reversible))
+            .collect();
+        groups.push(Group::of(if from_brim {
+            rows_from_brim(rows, under.angle)
+        } else {
+            rows
+        }));
+    }
+    let rows: Vec<Piece> = fill(area, &params)
+        .into_iter()
+        .map(|s| Piece::top(s, Ends::Reversible))
+        .collect();
+    groups.push(Group::of(if from_brim { rows_from_brim(rows, heading) } else { rows }));
     groups.retain(|g| !g.pieces.is_empty());
     Sewn {
         groups,

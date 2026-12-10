@@ -37,6 +37,7 @@
 //! | [`plan`]    | the whole design in sewing order: joins, travel, cuts, threads     |
 //! | [`formats`] | the command stream and the machine files written from and read to it |
 //! | [`threads`] | makers' thread charts, and the nearest thread to a color           |
+//! | [`machines`] | the machines a design can be made for: each one's hoops and the file it reads |
 //! | [`checks`]  | what's likely to go wrong when a plan is sewn                      |
 //! | [`io`]      | machine files opened as designs, SVG drawings in, SVG pictures and the worksheet out |
 //! | [`shapes`]  | ready shapes to draw with, the catalog of more to download, and the shapes found in a drawing or a picture |
@@ -55,6 +56,7 @@ pub mod checks;
 pub mod formats;
 pub mod geom;
 pub mod io;
+pub mod machines;
 pub mod model;
 pub mod plan;
 pub mod raster;

@@ -1,0 +1,17 @@
+<!-- Broidy's own: outline, two shapes as the lines round them, in running stitch. -->
+<svg
+  xmlns="http://www.w3.org/2000/svg"
+  width="24"
+  height="24"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M4 2 A2 2 0 0 0 2 4 M14 2 A2 2 0 0 1 16 4 M16 14 A2 2 0 0 1 14 16 M4 16 A2 2 0 0 1 2 14" />
+  <path d="M8 2 H10 M2 8 V10 M16 8.5 V9.5 M8.5 16 H9.5" />
+  <path d="M10 8 A2 2 0 0 0 8 10 M20 8 A2 2 0 0 1 22 10 M22 20 A2 2 0 0 1 20 22 M10 22 A2 2 0 0 1 8 20" />
+  <path d="M14 8 H15 M8 14 V15 M22 14 V16 M14 22 H16" />
+</svg>

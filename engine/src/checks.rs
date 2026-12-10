@@ -154,7 +154,7 @@ pub fn check(design: &Design, plan: &StitchPlan) -> Vec<Issue> {
     objects(design, &mut issues);
     covered(design, plan, &mut issues);
     gaps(design, &mut issues);
-    travel(plan, &mut issues);
+    travel(design, plan, &mut issues);
     let threads = plan.blocks.len();
     if threads > MOST_THREADS {
         issues.push(Issue {
@@ -458,7 +458,7 @@ fn density(plan: &StitchPlan, issues: &mut Vec<Issue>) {
 /// Fills that none of shows: all of each is under fills sewn after it.
 /// (Not one the planner left out for that, and says so itself.)
 fn covered(design: &Design, plan: &StitchPlan, issues: &mut Vec<Issue>) {
-    let fills: Vec<(ObjectId, Area, Rect)> = (design.sewn())
+    let fills: Vec<(ObjectId, Area, Rect)> = (crate::plan::order::sewn(design).into_iter())
         .filter(|object| matches!(object.stitch, Stitch::Fill(_)))
         .map(|object| {
             let area = object.area();
@@ -497,7 +497,7 @@ fn covered(design: &Design, plan: &StitchPlan, issues: &mut Vec<Issue>) {
 
 /// Fills that run side by side with a sliver of cloth between them.
 fn gaps(design: &Design, issues: &mut Vec<Issue>) {
-    let fills: Vec<(ObjectId, Area, Rect)> = (design.sewn())
+    let fills: Vec<(ObjectId, Area, Rect)> = (crate::plan::order::sewn(design).into_iter())
         .filter(|object| matches!(object.stitch, Stitch::Fill(_)))
         .map(|object| {
             let area = object.area();
@@ -553,7 +553,11 @@ fn gaps(design: &Design, issues: &mut Vec<Issue>) {
 }
 
 /// Thread sewn from place to place that nothing sewn after it covers.
-fn travel(plan: &StitchPlan, issues: &mut Vec<Issue>) {
+/// Where the design asks that thread be sewn over a fill that's there
+/// already ([`crate::model::Settings::sew_over_fill`]), thread sewn so
+/// from one piece of an object to the next was asked for, and isn't
+/// said.
+fn travel(design: &Design, plan: &StitchPlan, issues: &mut Vec<Issue>) {
     let bounds = plan.bounds();
     if bounds.is_empty() {
         return;
@@ -581,11 +585,9 @@ fn travel(plan: &StitchPlan, issues: &mut Vec<Issue>) {
     };
     // A place is covered where the square it's in is, or one beside it:
     // thread sewn along a shape's edge is under the ends of its rows.
-    let covered = |count: &[u32], p: Point| {
-        [(0.0, 0.0), (PIECE, 0.0), (-PIECE, 0.0), (0.0, PIECE), (0.0, -PIECE)]
-            .iter()
-            .any(|&(x, y)| count[square(Point::new(p.x + x, p.y + y))] >= COVERS)
-    };
+    let beside = [(0.0, 0.0), (PIECE, 0.0), (-PIECE, 0.0), (0.0, PIECE), (0.0, -PIECE)];
+    let covered =
+        |count: &[u32], p: Point| (beside.iter()).any(|&(x, y)| count[square(Point::new(p.x + x, p.y + y))] >= COVERS);
     // All that's sewn to be seen in each thread: thread lying on its
     // own colour doesn't show.
     let mut own: HashMap<Color, Vec<u32>> = HashMap::new();
@@ -599,6 +601,15 @@ fn travel(plan: &StitchPlan, issues: &mut Vec<Issue>) {
                     }
                 }
             }
+        }
+    }
+    // All that's sewn to be seen in any thread, where thread sewn over
+    // what's there already was asked for.
+    let over_fill = design.settings.sew_over_fill;
+    let mut all = vec![0u32; if over_fill { columns * rows } else { 0 }];
+    for count in own.values().filter(|_| over_fill) {
+        for (k, sewn) in count.iter().enumerate() {
+            all[k] += sewn;
         }
     }
     // From the last stitch back to the first: how many stitches meant
@@ -620,9 +631,23 @@ fn travel(plan: &StitchPlan, issues: &mut Vec<Issue>) {
                     Layer::Travel => {
                         let length = from.distance(to);
                         let pieces = (length / PIECE).ceil().max(1.0) as usize;
+                        // Sewn from one piece of its object to the next
+                        // (what's sewn before it in its run is its
+                        // own): over stitches there before it, it's as
+                        // was asked.
+                        let within = over_fill
+                            && (run.spans.partition_point(|s| s.start <= i).checked_sub(2))
+                                .is_some_and(|before| run.spans[before].object == span.object);
+                        let asked = |p: Point| {
+                            within
+                                && (beside.iter()).any(|&(x, y)| {
+                                    let k = square(Point::new(p.x + x, p.y + y));
+                                    all[k] - over[k] >= COVERS
+                                })
+                        };
                         let open = (0..pieces)
                             .map(|k| from.lerp(to, (k as f64 + 0.5) / pieces as f64))
-                            .filter(|&p| !covered(&over, p) && !covered(own, p))
+                            .filter(|&p| !covered(&over, p) && !covered(own, p) && !asked(p))
                             .count();
                         if open > 0 {
                             let shows = seen.entry(span.object).or_insert((0.0, from.midpoint(to)));
@@ -996,6 +1021,57 @@ mod tests {
             (issues.iter()).any(|i| i.problem == Problem::Knot { stitches: 9 } && i.object == Some(id)),
             "{issues:?}"
         );
+    }
+
+    #[test]
+    fn thread_sewn_over_a_fill_as_asked_isnt_said_to_show() {
+        // Two blue lines that are one object, over a red fill, with
+        // the thread sewn from one to the other over the fill.
+        let mut d = Design::new("t");
+        d.add(Object::new(
+            rect(-30.0, -15.0, 60.0, 30.0),
+            Stitch::Fill(FillStitch::default()),
+            Color::rgb(200, 30, 30),
+        ));
+        let mut two = Path::line(pt(-20.0, 0.0), pt(-6.0, 0.0));
+        two.subpaths.extend(Path::line(pt(6.0, 0.0), pt(20.0, 0.0)).subpaths);
+        let lines = d.add(Object::new(
+            two,
+            Stitch::Run(RunStitch::default()),
+            Color::rgb(30, 60, 200),
+        ));
+        d.settings.sew_over_fill = true;
+        let sewn = plan(&d);
+        assert!(sewn.steps().any(|s| s.object == lines && s.layer == Layer::Travel));
+        // It was asked for: nothing's said of it.
+        assert_eq!(check(&d, &sewn), vec![]);
+        // The same stitches in a design that didn't ask: it shows.
+        d.settings.sew_over_fill = false;
+        let issues = check(&d, &sewn);
+        assert_eq!(issues.len(), 1, "{issues:?}");
+        assert!(
+            matches!(issues[0].problem, Problem::TravelShows { length } if (8.0..=12.0).contains(&length)),
+            "{issues:?}"
+        );
+        assert_eq!(issues[0].object, Some(lines));
+        // Thread sewn across from one object to another shows whatever
+        // was asked: that's the object's doing, not the setting's.
+        let mut d = Design::new("t");
+        d.settings.sew_over_fill = true;
+        d.add(Object::new(
+            rect(-30.0, -15.0, 60.0, 30.0),
+            Stitch::Fill(FillStitch::default()),
+            Color::rgb(200, 30, 30),
+        ));
+        let blue = Color::rgb(30, 60, 200);
+        let run = || Stitch::Run(RunStitch::default());
+        let first = d.add(Object::new(Path::line(pt(-20.0, 0.0), pt(-6.0, 0.0)), run(), blue));
+        let second = d.add(Object::new(Path::line(pt(6.0, 0.0), pt(20.0, 0.0)), run(), blue));
+        d.object_mut(first).unwrap().carry_after = Some(crate::model::Carry::Run);
+        let issues = check(&d, &plan(&d));
+        assert_eq!(issues.len(), 1, "{issues:?}");
+        assert!(matches!(issues[0].problem, Problem::TravelShows { .. }));
+        assert_eq!(issues[0].object, Some(second));
     }
 
     #[test]

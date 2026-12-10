@@ -109,14 +109,40 @@ pub enum Icon {
     /// The layers' panel: in its head, and in the bar the docked
     /// panels are put away into.
     Layers,
-    /// In a panel's head: docked, or let float.
+    /// In a panel's head: let float, and (the same pin, filled) docked.
     Pin,
+    PinFilled,
     /// The sequence's panel, as the layers' has its own; and what one
     /// of its rows is dragged by, to be sewn elsewhere in the order.
     Sequence,
     Grip,
     /// The Stitch panel: a needle and its thread.
     Needle,
+    /// The Transform panel, and the Document panel. (The Lettering
+    /// panel's is the Type tool's.)
+    Transform,
+    DocumentSettings,
+    /// In the Transform panel: what's picked made the size that just
+    /// goes in the hoop; its sides kept in proportion, and each free of
+    /// the other; and shapes made from the shapes picked, ten ways.
+    FitInHoop,
+    Proportions,
+    FreeProportions,
+    Unite,
+    MinusFront,
+    Intersect,
+    Exclude,
+    Divide,
+    Trim,
+    Merge,
+    Crop,
+    Outline,
+    MinusBack,
+    /// In the Lettering panel: where the lines of words line up, at
+    /// their left, their middle or their right.
+    AlignLeft,
+    AlignCenter,
+    AlignRight,
     /// A layer: not picked (picked, it's the check in its circle), off
     /// the cloth (on it, it's the eye), locked and free.
     Unchecked,
@@ -219,9 +245,31 @@ impl Icon {
             Icon::CleanView => include_str!("../assets/icons/scan.svg"),
             Icon::Layers => include_str!("../assets/icons/layers.svg"),
             Icon::Pin => include_str!("../assets/icons/pin.svg"),
+            Icon::PinFilled => include_str!("../assets/icons/pin-filled.svg"),
             Icon::Sequence => include_str!("../assets/icons/list-ordered.svg"),
             Icon::Grip => include_str!("../assets/icons/grip-vertical.svg"),
             Icon::Needle => include_str!("../assets/icons/needle.svg"),
+            Icon::Transform => include_str!("../assets/icons/scaling.svg"),
+            Icon::DocumentSettings => include_str!("../assets/icons/file-sliders.svg"),
+            Icon::FitInHoop => include_str!("../assets/icons/expand.svg"),
+            Icon::Proportions => include_str!("../assets/icons/link-2.svg"),
+            Icon::FreeProportions => include_str!("../assets/icons/unlink-2.svg"),
+            // (Of Lucide's two squares, the one that's whole in its
+            // copy's drawing is in front: so the one taken from is the
+            // one at the back.)
+            Icon::Unite => include_str!("../assets/icons/squares-unite.svg"),
+            Icon::MinusFront => include_str!("../assets/icons/squares-subtract.svg"),
+            Icon::Intersect => include_str!("../assets/icons/squares-intersect.svg"),
+            Icon::Exclude => include_str!("../assets/icons/squares-exclude.svg"),
+            Icon::Divide => include_str!("../assets/icons/tool-divide.svg"),
+            Icon::Trim => include_str!("../assets/icons/tool-trim.svg"),
+            Icon::Merge => include_str!("../assets/icons/merge.svg"),
+            Icon::Crop => include_str!("../assets/icons/crop.svg"),
+            Icon::Outline => include_str!("../assets/icons/tool-outline.svg"),
+            Icon::MinusBack => include_str!("../assets/icons/squares-subtract-back.svg"),
+            Icon::AlignLeft => include_str!("../assets/icons/text-align-start.svg"),
+            Icon::AlignCenter => include_str!("../assets/icons/text-align-center.svg"),
+            Icon::AlignRight => include_str!("../assets/icons/text-align-end.svg"),
             Icon::Unchecked => include_str!("../assets/icons/circle.svg"),
             Icon::Hidden => include_str!("../assets/icons/eye-off.svg"),
             Icon::Locked => include_str!("../assets/icons/lock.svg"),
@@ -391,9 +439,28 @@ mod tests {
             Icon::CleanView,
             Icon::Layers,
             Icon::Pin,
+            Icon::PinFilled,
             Icon::Sequence,
             Icon::Grip,
             Icon::Needle,
+            Icon::Transform,
+            Icon::DocumentSettings,
+            Icon::FitInHoop,
+            Icon::Proportions,
+            Icon::FreeProportions,
+            Icon::Unite,
+            Icon::MinusFront,
+            Icon::Intersect,
+            Icon::Exclude,
+            Icon::Divide,
+            Icon::Trim,
+            Icon::Merge,
+            Icon::Crop,
+            Icon::Outline,
+            Icon::MinusBack,
+            Icon::AlignLeft,
+            Icon::AlignCenter,
+            Icon::AlignRight,
             Icon::Unchecked,
             Icon::Hidden,
             Icon::Locked,
@@ -409,6 +476,25 @@ mod tests {
             assert_eq!(image.size[0], 32, "{icon:?}");
             assert!(image.pixels.iter().any(|p| p.a() > 200), "{icon:?} has no ink");
         }
+    }
+
+    #[test]
+    fn the_filled_pin_is_the_pin_with_its_body_inked_in() {
+        // The same drawing: where the pin has ink, the filled one has;
+        // and the filled one has a good deal more, inside its body.
+        let (pin, filled) = (pixels(Icon::Pin, 32).unwrap(), pixels(Icon::PinFilled, 32).unwrap());
+        assert_eq!(pin.size, filled.size);
+        assert!(
+            pin.pixels
+                .iter()
+                .zip(&filled.pixels)
+                .all(|(pin, filled)| filled.a() >= pin.a())
+        );
+        let ink = |image: &ColorImage| image.pixels.iter().filter(|p| p.a() > 200).count();
+        assert!(ink(&filled) > ink(&pin) * 3 / 2, "{} {}", ink(&filled), ink(&pin));
+        // (The middle of its body: bare in the one, inked in the other.)
+        let middle = 14 * 32 + 16;
+        assert!(pin.pixels[middle].a() < 30 && filled.pixels[middle].a() > 200);
     }
 
     #[test]

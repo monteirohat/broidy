@@ -18,13 +18,13 @@ fn is_false(v: &bool) -> bool {
     !*v
 }
 
-fn is_nought(v: &f64) -> bool {
+pub(super) fn is_nought(v: &f64) -> bool {
     *v == 0.0
 }
 
 /// An angle turned by as much as `t` turns what it moves, degrees, -180
 /// to 180. Turned over (flipped), it's as far the other way.
-fn turned_by(angle: f64, t: Transform) -> f64 {
+pub(super) fn turned_by(angle: f64, t: Transform) -> f64 {
     let turned = if t.determinant() < 0.0 {
         -angle
     } else {
@@ -566,6 +566,29 @@ pub struct Settings {
     /// cleanly depends on the cloth and the thread. (Stitches don't
     /// depend on it.)
     pub narrow_satin: f64,
+    /// Each thread is sewn in as few goes as the layering allows, so
+    /// there are fewer thread changes: the order it's sewn in isn't
+    /// the order the objects are listed in, where that saves one (see
+    /// [`crate::plan::order::sewing`]). The list itself stays as it
+    /// is. Off: sewn in the order listed.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub group_threads: bool,
+    /// Sewn as a cap needs: from the middle out and from the brim up,
+    /// changing thread only where that costs less than going back
+    /// ([`crate::plan::order::for_cap`]), and a fill's rows and its
+    /// underlay's from the brim up too. While it's on the order is the
+    /// cap's, whatever order the objects are listed in, and grouping
+    /// threads says nothing.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub cap_order: bool,
+    /// Where the thread can't get from one part of an object to the
+    /// next out of sight, and there's a fill sewn already all the way
+    /// between the two, it's sewn across over that fill, and shows on
+    /// it. Off: it's cut. (Under an object's own stitches it's carried
+    /// either way, and from one object to the next it's as it is
+    /// either way.)
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub sew_over_fill: bool,
 }
 
 impl Default for Settings {
@@ -578,6 +601,9 @@ impl Default for Settings {
             connect: 0.0,
             blend: 0.0,
             narrow_satin: 1.0,
+            group_threads: false,
+            cap_order: false,
+            sew_over_fill: false,
         }
     }
 }
@@ -657,6 +683,10 @@ pub struct Design {
     pub hoop: Hoop,
     #[serde(default)]
     pub fabric: Fabric,
+    /// The machine it's made for, by what the machine goes by (see
+    /// [`crate::machines`]). None: any machine.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub machine: Option<String>,
     #[serde(default)]
     pub settings: Settings,
     #[serde(default, skip_serializing_if = "View::is_usual")]
@@ -717,6 +747,7 @@ impl Design {
             notes: String::new(),
             hoop: Hoop::default(),
             fabric: Fabric::default(),
+            machine: None,
             settings: Settings::default(),
             view: View::default(),
             objects: Vec::new(),

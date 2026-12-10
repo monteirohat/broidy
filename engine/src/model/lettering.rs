@@ -237,6 +237,92 @@ impl Lettering {
         }
     }
 
+    /// How much more room there is before character `at` than the font
+    /// and the spacing give it, mm: none, where none was given.
+    pub fn kern(&self, at: usize) -> f64 {
+        (self.kerning.iter())
+            .filter(|kern| kern.at == at)
+            .map(|kern| kern.by)
+            .sum()
+    }
+
+    /// Gives character `at` so much more room before it (less, when
+    /// negative), in place of what it was given: to a hundredth of a
+    /// millimetre. Next to none (under 0.005 mm), or before the first
+    /// character, which has nothing before it to be further from, takes
+    /// away what it had. It's so once the lettering is set again (see
+    /// [`crate::text::reset`]).
+    pub fn set_kern(&mut self, at: usize, by: f64) {
+        self.kerning.retain(|kern| kern.at != at);
+        if at > 0 && by.is_finite() && by.abs() >= 0.005 {
+            self.kerning.push(Kern {
+                at,
+                by: (by * 100.0).round() / 100.0,
+            });
+            self.kerning.sort_by_key(|kern| kern.at);
+        }
+    }
+
+    /// Takes what its placement has made of its size into the lettering
+    /// itself: resized evenly (its width and its height within a
+    /// hundredth of each other), its font is that much larger or
+    /// smaller, and so are the room between its letters and the arc or
+    /// the line it stands on; stretched one way more than the other,
+    /// its letters are that much wider and taller ([`Lettering::stretch`]).
+    /// The placement is left to move and turn it, and no more, and the
+    /// lettering set again (see [`crate::text::reset`]) is where and as
+    /// large as it was: so its size and its width are what they're seen
+    /// to be, to be shown and set otherwise. (Letters stretched round an
+    /// arc keep the arc, and stand a little otherwise on it.)
+    ///
+    /// False, with nothing changed, of a placement that doesn't resize
+    /// it, or one that would take the font past the sizes there are
+    /// (1 to 500 mm) or the letters past a tenth or ten times their
+    /// shape.
+    pub fn take_size(&mut self) -> bool {
+        let placed = self.placement;
+        let across = placed.a.hypot(placed.b);
+        let up = placed.determinant().abs() / across;
+        if !(across.is_finite() && up.is_finite() && across > 1e-9 && up > 1e-9) {
+            return false;
+        }
+        if (across - 1.0).abs() < 1e-9 && (up - 1.0).abs() < 1e-9 {
+            return false;
+        }
+        let even = (across - up).abs() <= 0.01 * across.max(up);
+        let (wide, tall) = if even { (across, across) } else { (across, up) };
+        if even {
+            let size = self.size * across;
+            if !(1.0..=500.0).contains(&size) {
+                return false;
+            }
+            self.size = size;
+        } else {
+            let stretch = (self.stretch.0 * wide, self.stretch.1 * tall);
+            let shaped = |times: f64| (0.1..=10.0).contains(&times);
+            if !(shaped(stretch.0) && shaped(stretch.1)) {
+                return false;
+            }
+            self.stretch = stretch;
+        }
+        self.letter_spacing *= wide;
+        for kern in &mut self.kerning {
+            kern.by *= wide;
+        }
+        match &mut self.baseline {
+            Baseline::Level => {}
+            Baseline::Arc { radius } => {
+                if even {
+                    *radius *= across;
+                }
+            }
+            Baseline::Along { line, .. } => *line = line.transformed(Transform::scale(wide, tall)),
+        }
+        // (Links between letters are placed anew when it's set again.)
+        self.placement = placed.then_first(Transform::scale(1.0 / wide, 1.0 / tall));
+        true
+    }
+
     /// `text` in the font `font` at `size` mm, in the middle of the hoop.
     pub fn new(text: impl Into<String>, font: impl Into<String>, size: f64) -> Lettering {
         Lettering {

@@ -48,9 +48,10 @@ of the ones below.
 | `model`   | `Design` (with who made it, its notes, and the `View` it's shown in), `Object`, `Stitch` and each kind's settings, `Color` and the `Spool` a thread is, `Fabric` and its presets, `Hoop`, `Lock`, `Settings`, `Image`, `Lettering`, layers and groups (`arrange`); a line drawn by hand made into an object (`pen`), the `Eraser`, a whole design made simpler (`Simplify`) and the swatch for a cloth; pictures laid on the page to draw over (`Reference`), and a picture made shapes to fill (`trace`) |
 | `text`    | `Fonts` (the font files an app hands over, those of a folder, and the computer's own) and lettering: words set in a font as an outline, and set again when they change; carets, letters a font lacks, and a design made for each of a list of names (`names`) |
 | `stitch`  | One generator per kind: `running`, `satin`, `fill`, `contour`, `blanket`, `cross`, `applique`, `meander`, `motif`, `tartan`, `sashiko`, `border`, `photo` (`flash`, `reef`); `columns` finds the satin columns of a filled shape |
-| `plan`    | `plan(&Design) -> StitchPlan`: resolves settings against the cloth, removes fill under fill, orders and joins pieces, hides travel under an object's own stitches, cuts where it can't, splits into threads and stops. `plan::order` betters the order objects are sewn in |
+| `plan`    | `plan(&Design) -> StitchPlan`: resolves settings against the cloth, removes fill under fill, orders and joins pieces, hides travel under an object's own stitches, cuts where it can't (or, where the design asks, sews over a fill that's there), splits into threads and stops. `plan::order` is the order a design is sewn in (`sewing`: as listed, its threads grouped, or as a cap is), and betters the order its objects are listed in |
 | `formats` | `Stream` (stitch, jump, trim, color change, end, in 0.1 mm), and DST, EXP, PES, PEC, JEF, VP3 and PEN written from it and read back to it; `inf`, the thread list that goes beside an EXP; `mend`, a machine file's faults found and put right; a plan kept whole as a file (`write_plan`) |
 | `threads` | Makers' thread charts (Brother, Janome, Isacord, Sulky, Robison-Anton, Madeira): the nearest thread to a color, by how different the eye finds them (CIEDE2000) |
+| `machines` | The machines a design can be made for (`Machine`: maker, name, its hoops' sewing fields, the file it reads, its shortest stitch): `all`, `find`, `brands`, and `Design::set_machine` |
 | `checks`  | `check(&Design, &StitchPlan) -> Vec<Issue>`: what's wrong with a design or may sew badly (see "What's checked"), and `density_map`, the thread on each square millimetre |
 | `io`      | A machine file opened as a design of manual stitches (Coloreel's CSE too); an SVG drawing brought in as objects (`svg`); SVG pictures of a design and of a plan; the printable `worksheet` and `proof`; everything at once as a `bundle`, and `zip` |
 | `shapes`  | The ready shapes (`ready`, 119 of them in 11 groups) and the shapes found in a drawing or a picture (`in_drawing`, `in_picture`) |
@@ -68,7 +69,9 @@ Design ──plan::plan──▶ StitchPlan ──Stream::from_plan──▶ Str
 1. **`Design`** holds objects in sewing order, and beside them what
    isn't sewn but is kept with it: its name, who made it, notes, and
    the `View` an app shows it in (unit, grid, the cloth's color).
-   `Hoop::fitting` picks the hoop a design of some size goes in. An
+   `Hoop::fitting` picks the hoop a design of some size goes in, and
+   `Design::machine` says which machine it's made for (below, under
+   "Machines"). An
    `Object` is a `Path`, a `Stitch` (kind and settings), a thread
    `Color`, a few flags (`hidden`, `locked`, `trim_before`,
    `trim_after`, `stop_after`, and `keep`: sewn whole even under a fill
@@ -80,12 +83,16 @@ Design ──plan::plan──▶ StitchPlan ──Stream::from_plan──▶ Str
    a run of needle points with a count of leading underlay and a note of
    how it may be entered (`Ends`: fixed, reversible, a ring, or with
    alternative starts).
-3. **`plan::plan`** walks the objects in order. Within a group it takes
+3. **`plan::plan`** walks the objects in the order the design is sewn
+   in (`plan::order::sewing`: the order they're listed in, unless the
+   design's settings ask for another, below under "Layers, groups and
+   order"). Within a group it takes
    the nearest piece next (the one nearest the object's `start` first,
    and the one that can end nearest its `end` last). Between pieces it sews straight across a
    short gap, runs hidden travel under the object's own cover when a
    route exists (`plan::travel`, a small graph inside the object's
-   area), and otherwise ends the run, which becomes a cut. A change of
+   area), and otherwise ends the run, which becomes a cut (but see
+   "Thread sewn over a fill", below). A change of
    thread or a stop starts a new `ColorBlock`. Where the design's
    `blend` is set, a gap up to that long is sewn across instead of cut
    wherever the thread can't be told from what it lies on (the cloth,
@@ -94,7 +101,9 @@ Design ──plan::plan──▶ StitchPlan ──Stream::from_plan──▶ Str
    stitches were set by hand is sewn as they are (below).
 4. **`StitchPlan`** is `ColorBlock`s of `Run`s of points, each run
    tagged with which object and layer its stitches came from. It answers
-   `stats()`, `steps()` (for a simulator) and `object_stitches()`.
+   `stats()`, `steps()` (for a simulator), `object_stitches()` and
+   `sequence()` (the objects in the order they're sewn, a color block
+   at a time).
 5. **`formats::Stream`** is the machine's view: absolute positions in
    0.1 mm with jumps, trims, color changes and ties, long moves split to
    what each format can carry. Each format module is a writer and a
@@ -224,7 +233,8 @@ drawn again in curves (`Object::reshaped`).
 - `Design::pathfinder` makes several shapes into others, ten ways
   (`Pathfinder`): unite, minus front, minus back, intersect, exclude,
   divide, trim, merge, crop, outline. The one in front is the one sewn
-  last.
+  last. `Design::shapes_of` says which of some objects it would work
+  on.
 - `Design::regions` gives the parts shapes cut the cloth into where they
   overlap, and `Design::build` is the shape builder: the parts a line
   goes over become one shape, or are taken away.
@@ -264,8 +274,9 @@ outlines don't need. Lettering and photos keep their outlines.
 `model::place`: `Design::align` lines objects up with each other, the
 hoop or one of them, `distribute` spreads them evenly, `center_in_hoop`
 and `fit_in_hoop` put a selection or the whole design in the middle of
-the hoop and size it to it, and `repeat` makes copies each a step from
-the last. A group moves as one, by the box round what it sews (a
+the hoop and size it to it (`fit_in_hoop_with`: what's picked alone,
+the pictures it was drawn over with it), and `repeat` makes copies each
+a step from the last. A group moves as one, by the box round what it sews (a
 satin's width counts), and nothing locked moves.
 
 ## A fill's figure, and rows that turn
@@ -377,6 +388,15 @@ is stood where its middle comes; the outlines that are one letter are
 found by which lie over one another. Turned over through its
 `placement`, lettering reads as in a mirror.
 
+An app that sets lettering by the height of its capitals asks
+`text::capitals` how tall a font's are, as a share of its size. The
+room before one character is asked and given by `Lettering::kern` and
+`set_kern`. And `Lettering::take_size` makes what the placement has
+made of its size (resized or stretched as any object is) the
+lettering's own (its size, or its stretch, with its spacing, its arc
+and its line), leaving the placement to move and turn it: so a size
+set afterwards is the size that's seen.
+
 `text::letters` gives each letter's box where it stands (`LetterBox`,
 as tall as its line), for picking a letter. `text::carets` gives where
 a caret stands before each character and after the last of each line
@@ -485,12 +505,91 @@ Objects are kept in the order they're sewn. A **layer**
 (`model::arrange`) is a named stretch of that order: all of a layer is
 sewn before the layer above it, and hiding or locking a layer does so to
 what's in it. A **group** is objects picked and moved as one; it says
-nothing about when they're sewn. `plan::order` offers two better orders
+nothing about when they're sewn. `plan::order` offers better orders to put them in
 without changing how the piece looks, since an object sewn over another
 always stays after it: `fewest_threads` brings objects of one thread
 together, `shortest_travel` has each object followed by the nearest,
 and `for_cap` sews from the middle out and from the brim up, as a cap
 needs, changing thread only where that costs less than going back.
+
+Two of the design's settings do as much each time it's planned, and
+leave the list as it is. `plan::order::sewing` is the order a design is
+sewn in as it stands, and everything that sews, lists or checks reads it
+(`plan::plan`, `StitchPlan::sequence`, `checks::check`), so what's shown,
+what's sewn and what's written to a machine file are one order. With
+neither setting on, it's the order the objects are listed in.
+
+- **`Settings::group_threads`**: each thread is sewn in as few color
+  blocks as the layering leaves room for. An object stays after one
+  listed before it where the two are in the same thread (a thread's
+  objects keep their order); where they're in different threads and
+  one is over the other (their stitches come within 0.5 mm of each
+  other, a satin's or a blanket stitch's width counted, or one lies
+  inside what the other covers: measured on the shapes, not the boxes
+  round them); and where the machine is stopped after either
+  (`stop_after`), which keeps what's listed before a stop before it and
+  what's listed after it after. Then, each time, the first listed
+  object that can go next in the thread on the machine is sewn, or,
+  with none, the first listed of any thread. What isn't sewn holds
+  nothing back. With fewer than three objects there's nothing to group.
+  (`fewest_threads` is the same walk by other rules: it reads boxes a
+  millimetre apart, leaves an object with a cut, a stop, a start or an
+  end of its own where it is, and lets a thread's objects pass each
+  other.)
+- **`Settings::cap_order`**: the order is `for_cap`'s, whatever order
+  the objects are listed in and whether threads are grouped or not, and
+  every fill's rows, and its underlay's, are sewn from the brim up: each
+  section of rows from its row nearest the bottom of the design to the
+  one furthest from it (rows that stand upright, the last made first).
+  A fill whose rows turn with its shape, and stitches set by hand, are
+  sewn as they are. While it's on the order isn't the person's to
+  change (`Settings::order_by_hand`); `Design::reorder` and `set_order`
+  still put the list in the order they're given.
+
+Neither keeps a layer's objects together: an object clear of everything
+between may be sewn among another layer's.
+
+## Thread sewn over a fill
+
+From one piece of an object to the next the planner sews straight
+across a hop, carries the thread out of sight over the object's own
+cloth (straight where that stays on it, round the inside of its outline
+where it doesn't, no further than 60 mm), and cuts where there's no
+such way: between the lines of a running stitch, the columns of a
+satin, the letters of a word, the parts of a fill that another fill
+divides. It doesn't ask whether the object's own rows are sewn there
+yet: thread carried over rows already sewn lies on its own color.
+
+`Settings::sew_over_fill` saves some of those cuts. Where there's no
+way out of sight, and the design asks, the planner looks for one over
+what's sewn solid already: the fills, contours and tartans sewn before
+the object (a fill that fades isn't one), as they're drawn, with the
+object's own cloth. Straight across where that stays on them, round
+the inside of their outline where it doesn't, and no further than
+thread is carried anywhere. It's sewn as travel, in running stitches,
+and shows on the fill it crosses; the check for thread that shows
+passes over it, since it was asked for. What the lettering says of the
+thread between two letters still holds, a cut asked for is still a cut,
+and from one object to the next nothing changes.
+
+## Machines
+
+`machines` is the machines a design can be made for. A `Machine` is who
+makes it, the name it's sold under, its hoops' sewing fields (the usual
+one first), the machine file it reads (None, where the engine doesn't
+write what it reads) and, where it asks for one, the shortest stitch it
+sews. `all()` is every machine, a maker's together; `brands()` the
+makers; `find(id)` one by what it goes by. The list is
+`src/machines/profiles.json`, kept whole and as it came, under the
+Apache License beside it; the engine reads those facts from it and
+nothing else it says. A machine is added by adding an entry there.
+
+A design keeps the machine it's made for by what it goes by
+(`Design::machine`, in its file only when one is chosen).
+`Design::set_machine` gives it the machine's usual hoop (a design with
+objects keeps its hoop where the machine has one that size) and the
+machine's shortest stitch, and moves nothing. What a machine can't do
+beyond that (its longest stitch, whether it cuts) isn't here.
 
 ## Photo
 
@@ -634,7 +733,17 @@ measured, the square and the disc say how much the cloth draws in.
 itself. It says which of the design's pictures it is, where it lies (a
 `Transform` that takes the picture, as a square of one by one, to the
 page: so it's moved, turned, stretched and flipped like anything else),
-how strongly it shows, and whether it's hidden or locked. Its file is
+how strongly it shows, whether it's hidden or locked, how far it's
+been turned (kept as it's transformed, as an object's angle is), and
+what it's called, once it's called something other than its file's name
+(`Design::reference_name`, `rename_reference`). `duplicate_reference`
+lays another of it right over it, and `reorder_reference` lays it over
+or under the other references; `reference_to_pick` is the one a click
+picks (the topmost that's shown and isn't locked). References are
+turned, turned over, centred in the hoop and sized to it with objects,
+as one thing (`turn_with`, `flip_with`, `center_in_hoop_with`,
+`fit_in_hoop_with`, `angle_with`), and
+copied with them (`reference_copies`). Its file is
 kept once in `Design::images`, where a photo's is, and
 `drop_unused_images` keeps it while either needs it. In the design's
 SVG it's drawn first, as faint as it's shown. Fitting or centring the
@@ -711,6 +820,10 @@ took from other projects, and under what license.
   and making pixels of it needs a renderer the engine doesn't carry.
 - WebP and TIFF pictures: an app that can read one hands its pixels
   over (`Raster::from_rgba`).
-- What each make of machine can and can't do (its hoops, its longest
-  stitch, whether it cuts): `formats::mend` takes the limits it's given.
+- What each make of machine can and can't do beyond its hoops, its
+  file and its shortest stitch (its longest stitch, whether it cuts):
+  `formats::mend` takes the limits it's given.
+- Thread carried from one part of an object to the next under a fill
+  that's still to be sewn over the way: the planner carries thread
+  under an object's own stitches only.
 

@@ -1,0 +1,1819 @@
+//! The Lettering panel: words and how they're set, in a panel of the
+//! work area (see [`crate::panels`] for what a panel does).
+//!
+//! It has one lettering in hand: the one object picked, where that's
+//! lettering and isn't locked, which is set again and sewn again at
+//! each change; or, with none picked, the next words to be put on the
+//! cloth, by the Type tool's click there or by Add to Design here. Down
+//! it: the words, their font, bold and italic and their thread, how
+//! tall their capitals are, the room between their letters (all of
+//! them, and one pair), between their lines, how wide they're
+//! stretched, where their lines line up, what they stand on (a straight
+//! line, an arc, or a path that was drawn), and the stitch they're sewn
+//! in. A slider dragged is one change to go back over, however far it's
+//! dragged; so is everything typed in the field while the keys stay
+//! there.
+//!
+//! The panel's foot says the font in hand and how tall its capitals
+//! are.
+
+use crate::document::{self, Document};
+use crate::icons::{self, Icon};
+use crate::panels;
+use crate::settings::Settings;
+use crate::stitch::{beside, note, percent, rule, slider_row, titled, toggle_row};
+use crate::theme::{self, BOLD, MEDIUM, SEMIBOLD};
+use crate::thread_picker::{Chosen, ThreadPicker};
+use crate::threads::Thread;
+use crate::tools::{Asked, FIRST_THREAD, Tool};
+use crate::unit::Unit;
+use crate::widgets;
+use crate::words::words;
+use broidy_engine::geom::{Path, Point, Transform};
+use broidy_engine::model::{
+    Align, Baseline, Color, FillStitch, Lettering, Object, ObjectId, RunStitch, SatinStitch, Stitch,
+};
+use broidy_engine::text;
+use eframe::egui::{
+    self, Align2, Color32, CornerRadius, Painter, Rect, Response, Role, Sense, Stroke, StrokeKind, Ui, Vec2,
+    WidgetInfo, pos2, vec2,
+};
+use std::collections::HashMap;
+use std::ops::RangeInclusive;
+use std::sync::{Mutex, OnceLock};
+
+/// How far in from the panel's sides what it shows is.
+const SIDE: i8 = 14;
+/// A button that's a small picture, across.
+const SMALL: f32 = 30.0;
+/// How wide the name of a setting is, where what it's set by is beside
+/// it (as the Stitch panel has it).
+const TITLE: f32 = 92.0;
+/// The plain fonts liked for lettering, the best first.
+const LIKED: [&str; 7] = [
+    "Poppins",
+    "Inter",
+    "Arial",
+    "Helvetica",
+    "Liberation Sans",
+    "DejaVu Sans",
+    "FreeSans",
+];
+/// What the next words say until they're typed.
+const WORDS: &str = "Text";
+/// How tall their capitals are, mm; the room added between their
+/// letters, mm; and from one line of them to the next, in capitals.
+const TALL: f64 = 8.0;
+const TRACKING: f64 = 0.4;
+const LEADING: f64 = 1.5;
+/// The radius an arc is given when words are first set round one, mm.
+const ARC: f64 = 20.0;
+/// How wide the satin along a single-line font's lines is, mm: as thin
+/// as a satin is sewn.
+const LINE_SATIN: f64 = 1.0;
+/// A layer's name is no more of its words than this many characters.
+const NAMED: usize = 24;
+/// The fonts to pick from: how wide their popover's contents are, how
+/// tall the list of them, and a row of it.
+const FONTS_WIDE: f32 = 248.0;
+const FONTS_TALL: f32 = 300.0;
+const FONT_ROW: f32 = 28.0;
+
+/// A font to set words in: its family, and whether it's made for
+/// embroidery (drawn in single lines, to be sewn along them).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Font {
+    pub family: String,
+    pub lines: bool,
+}
+
+/// The fonts there are to pick from, whatever their letters' case in
+/// the order of their names: the computer's and Broidy's own. (Listed
+/// once: finding the computer's takes a moment.)
+pub fn fonts() -> &'static [Font] {
+    static FONTS: OnceLock<Vec<Font>> = OnceLock::new();
+    FONTS.get_or_init(|| {
+        let lines = document::line_fonts();
+        let mut families = document::fonts().families();
+        families.sort_by_key(|family| family.to_lowercase());
+        families.dedup();
+        (families.into_iter())
+            .map(|family| Font {
+                lines: lines.contains(&family),
+                family,
+            })
+            .collect()
+    })
+}
+
+/// A plain font for lettering, whatever fonts there are: the first
+/// there is of the ones liked, or else the first there is. None, with
+/// no fonts at all.
+pub fn usual_font() -> Option<&'static str> {
+    let fonts = fonts();
+    LIKED
+        .iter()
+        .find_map(|liked| fonts.iter().find(|font| font.family.eq_ignore_ascii_case(liked)))
+        .or(fonts.first())
+        .map(|font| font.family.as_str())
+}
+
+/// Whether a font is one made for embroidery: drawn in single lines.
+pub fn is_line_font(family: &str) -> bool {
+    (document::line_fonts().iter()).any(|lines| lines.eq_ignore_ascii_case(family))
+}
+
+/// How tall a font's capitals are, as a share of its size: words are
+/// set by the height of their capitals, and the engine by the size of
+/// their font. (Measured once for each font.)
+pub(crate) fn capitals(family: &str) -> f64 {
+    static KNOWN: OnceLock<Mutex<HashMap<String, f64>>> = OnceLock::new();
+    let known = KNOWN.get_or_init(Default::default);
+    if let Some(&tall) = known.lock().unwrap_or_else(|e| e.into_inner()).get(family) {
+        return tall;
+    }
+    let tall = text::capitals(family, document::fonts());
+    (known.lock().unwrap_or_else(|e| e.into_inner())).insert(family.to_string(), tall);
+    tall
+}
+
+/// To a millionth: what a size worked out from another comes to.
+fn tidy(v: f64) -> f64 {
+    (v * 1e6).round() / 1e6
+}
+
+/// How tall a lettering's capitals are, mm, before they're stretched.
+pub fn height(lettering: &Lettering) -> f64 {
+    tidy(lettering.size * capitals(&lettering.font))
+}
+
+/// Sets a lettering so its capitals are so tall, mm.
+pub fn set_height(lettering: &mut Lettering, tall: f64) {
+    lettering.size = tall / capitals(&lettering.font);
+}
+
+/// How far apart a lettering's lines are, as so many times the height
+/// of its capitals.
+pub fn leading(lettering: &Lettering) -> f64 {
+    tidy(lettering.line_spacing / capitals(&lettering.font))
+}
+
+/// Sets a lettering's lines so many times the height of its capitals
+/// apart.
+pub fn set_leading(lettering: &mut Lettering, leading: f64) {
+    lettering.line_spacing = leading * capitals(&lettering.font);
+}
+
+/// Sets a lettering in another font, its capitals as tall and its lines
+/// as far apart as they were.
+pub fn set_font(lettering: &mut Lettering, family: &str) {
+    let (tall, apart) = (height(lettering), leading(lettering));
+    lettering.font = family.to_string();
+    set_height(lettering, tall);
+    set_leading(lettering, apart);
+}
+
+/// What lettering is called among the layers: its first line, cut
+/// short.
+pub fn name_of(words_set: &str) -> String {
+    let line = words_set.lines().next().unwrap_or_default().trim();
+    if line.is_empty() {
+        return words().text.to_string();
+    }
+    if line.chars().count() > NAMED {
+        let cut: String = line.chars().take(NAMED).collect();
+        return format!("{cut}…");
+    }
+    line.to_string()
+}
+
+/// The stitch lettering's letters are sewn in, of the three the panel
+/// has.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    Satin,
+    Fill,
+    Run,
+}
+
+impl Kind {
+    const ALL: [Kind; 3] = [Kind::Satin, Kind::Fill, Kind::Run];
+}
+
+/// Which of the three an object is sewn in: none, of another kind.
+pub fn kind_of(object: &Object) -> Option<Kind> {
+    match object.stitch {
+        Stitch::Satin(_) => Some(Kind::Satin),
+        Stitch::Fill(_) => Some(Kind::Fill),
+        Stitch::Run(_) => Some(Kind::Run),
+        _ => None,
+    }
+}
+
+/// Whether lettering's letters are single lines, to be sewn along: in a
+/// font made for embroidery, or with no outline that goes round
+/// anything.
+fn in_lines(object: &Object) -> bool {
+    let made = (object.lettering.as_ref()).is_some_and(|lettering| is_line_font(&lettering.font));
+    made || !object.path.subpaths.iter().any(|line| line.closed)
+}
+
+/// Sews lettering's letters in one of the three kinds, set as that kind
+/// usually is: one sewn so already stays as it's set. A satin goes
+/// across each stroke of a letter, however wide it is there; along a
+/// single-line font's lines it's as thin as a satin is sewn, and what
+/// would fill them is a running stitch along them, with nothing in
+/// them to fill.
+pub fn sew_as(object: &mut Object, kind: Kind) {
+    let fills = in_lines(object) && kind == Kind::Fill;
+    let kind = if fills { Kind::Run } else { kind };
+    if kind_of(object) != Some(kind) {
+        sew_anew(object, kind);
+    }
+}
+
+/// Sews lettering's letters in one of the three kinds, set as that kind
+/// usually is, whatever it was sewn in (see [`sew_as`]).
+fn sew_anew(object: &mut Object, kind: Kind) {
+    let lines = in_lines(object);
+    let kind = if lines && kind == Kind::Fill { Kind::Run } else { kind };
+    object.stitch = match (kind, lines) {
+        (Kind::Satin, true) => Stitch::Satin(SatinStitch::of_width(LINE_SATIN)),
+        (Kind::Satin, false) => Stitch::Satin(SatinStitch::auto()),
+        (Kind::Fill, _) => Stitch::Fill(FillStitch::default()),
+        (Kind::Run, joined) => Stitch::Run(RunStitch {
+            joined,
+            ..RunStitch::default()
+        }),
+    };
+}
+
+/// Has the outline of an object's lettering made anew, where it is (see
+/// [`text::reset`]), sewn as it was: a satin along a single-line font's
+/// lines stays that satin. (The engine sews such lines as a running
+/// stitch, in place of whatever would cover a shape.) False, where
+/// there's nothing to sew of it as it's set.
+pub fn reset(object: &mut Object) -> bool {
+    let satin = match &object.stitch {
+        Stitch::Satin(_) if in_lines(object) => Some(object.stitch.clone()),
+        _ => None,
+    };
+    if text::reset(object, document::fonts()).is_err() {
+        return false;
+    }
+    if let Some(satin) = satin
+        && in_lines(object)
+    {
+        object.stitch = satin;
+    }
+    true
+}
+
+/// Sets an object's lettering otherwise, and has its outline made anew
+/// where it is; it's called by its words. What its placement had made
+/// of its size is the lettering's own first (see
+/// [`Lettering::take_size`]), so that's what is set. False, with the
+/// object as it was, where it isn't lettering, nothing of it is any
+/// different, or there's nothing to sew of it that way (no words, a
+/// font that isn't there).
+pub fn set_again(object: &mut Object, edit: &impl Fn(&mut Lettering)) -> bool {
+    let before = object.clone();
+    let Some(lettering) = object.lettering.as_mut() else {
+        return false;
+    };
+    lettering.take_size();
+    let was = lettering.clone();
+    edit(lettering);
+    let none = lettering.text.trim().is_empty();
+    if none || *lettering == was || !reset(object) {
+        *object = before;
+        return false;
+    }
+    if let Some(lettering) = &object.lettering {
+        object.name = name_of(&lettering.text);
+    }
+    true
+}
+
+/// Sets an object's lettering in another font. Changed to one made for
+/// embroidery, a satin or a fill of it is a running stitch along its
+/// lines; changed back from one to a font of outlines, that running
+/// stitch is a satin. (A running stitch chosen for a font of outlines
+/// stays, in another of them.) Between a font of lines and one of
+/// outlines, its stitch is set as its kind usually is for the font it's
+/// in now: a satin along lines isn't a satin across strokes.
+pub fn set_font_of(object: &mut Object, family: &str) -> bool {
+    let was = kind_of(object);
+    let was_lines = (object.lettering.as_ref()).is_some_and(|lettering| is_line_font(&lettering.font));
+    if !set_again(object, &|lettering| set_font(lettering, family)) {
+        return false;
+    }
+    let lines = is_line_font(family);
+    match kind_after(was, was_lines, lines).or(was) {
+        Some(kind) if was_lines != lines => sew_anew(object, kind),
+        Some(kind) => sew_as(object, kind),
+        None => {}
+    }
+    true
+}
+
+/// The kind lettering sewn as `was` is sewn in once its font is
+/// changed: from one of single lines or not (`was_lines`) to one of
+/// them or not (`lines`). None: as it's sewn.
+fn kind_after(was: Option<Kind>, was_lines: bool, lines: bool) -> Option<Kind> {
+    match was {
+        Some(Kind::Satin | Kind::Fill) if lines => Some(Kind::Run),
+        Some(Kind::Run) if was_lines && !lines => Some(Kind::Satin),
+        _ => None,
+    }
+}
+
+/// Puts an object's lettering along a line that was drawn (the first
+/// of `path`'s): where the line lies, from its start, on a straight
+/// baseline no more. Along an open line it starts where the line does.
+/// Lettering that was turned over still reads as in a mirror, on the
+/// line as it lies. False, with the object as it was, where it isn't
+/// lettering or the line has no length.
+pub fn put_along(object: &mut Object, path: &Path) -> bool {
+    let before = object.clone();
+    let Some(first) = path.subpaths.iter().find(|line| !line.segments.is_empty()) else {
+        return false;
+    };
+    let Some(lettering) = object.lettering.as_mut() else {
+        return false;
+    };
+    lettering.take_size();
+    let mut line = Path {
+        subpaths: vec![first.clone()],
+    };
+    let mirrored = lettering.placement.determinant() < 0.0;
+    lettering.placement = Transform::IDENTITY;
+    if mirrored {
+        // (Set along the line turned over, and turned over with it.)
+        let over = Transform::scale(-1.0, 1.0).about(line.tight_bounds().center());
+        line = line.transformed(over);
+        lettering.placement = over;
+    }
+    if !first.closed {
+        lettering.align = Align::Start;
+    }
+    lettering.baseline = Baseline::Along {
+        line,
+        start: 0.0,
+        end: None,
+        flip: false,
+    };
+    if !reset(object) || object.path.tight_bounds().is_empty() {
+        *object = before;
+        return false;
+    }
+    true
+}
+
+/// Takes an object's lettering off its path (or its arc): on a straight
+/// line again, its middle where it was. False, with the object as it
+/// was, of what's straight already.
+pub fn straighten(object: &mut Object) -> bool {
+    let before = object.clone();
+    let middle = object.path.tight_bounds().center();
+    let Some(lettering) = object.lettering.as_mut() else {
+        return false;
+    };
+    if lettering.baseline == Baseline::Level {
+        return false;
+    }
+    lettering.take_size();
+    lettering.baseline = Baseline::Level;
+    if !reset(object) {
+        *object = before;
+        return false;
+    }
+    let now = object.path.tight_bounds().center();
+    object.transform(Transform::translate(middle - now));
+    true
+}
+
+/// Where along its line lettering is set from, as the engine has it:
+/// its room on the line is from `start` to `end` (0 to 1 of the line's
+/// length; round a closed line, on past where it closes), and it's set
+/// from the room's start, its middle or its end, as it's aligned. With
+/// no end (or, on an open line, one that isn't past the start), the
+/// start is where it's aligned to. On the line's other side, the same
+/// places are as far from its other end.
+pub fn along_start(start: f64, end: Option<f64>, align: Align, closed: bool, flip: bool) -> f64 {
+    let from = start.clamp(0.0, 1.0);
+    let room = end
+        .map(|end| end.clamp(0.0, 1.0) - from)
+        .map_or(0.0, |room| if closed { room.rem_euclid(1.0) } else { room.max(0.0) });
+    let to = match align {
+        Align::Start => from,
+        Align::Middle => from + room / 2.0,
+        Align::End => from + room,
+    };
+    let to = if closed { to.rem_euclid(1.0) } else { to };
+    if flip { 1.0 - to } else { to }
+}
+
+/// The room on its line of lettering that's set from `start` (as the
+/// engine has it), where nothing more is known of it: from there, with
+/// no end.
+fn room_of(start: f64, flip: bool) -> (f64, Option<f64>) {
+    let to = start.clamp(0.0, 1.0);
+    (if flip { 1.0 - to } else { to }, None)
+}
+
+/// How the next words put on the cloth are set, and the stitch their
+/// letters are sewn in.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Next {
+    /// Set at the origin, neither moved nor turned: they're put where
+    /// they're asked for.
+    pub set: Lettering,
+    pub kind: Kind,
+}
+
+impl Next {
+    /// Words as they're set to begin with: in the usual font, bold,
+    /// their capitals 8 mm tall, their lines centred, in satin. None,
+    /// with no font to set them in.
+    pub fn usual() -> Option<Next> {
+        let family = usual_font()?;
+        let mut set = Lettering::new(WORDS, family, 10.0);
+        set_height(&mut set, TALL);
+        set_leading(&mut set, LEADING);
+        set.letter_spacing = TRACKING;
+        set.bold = true;
+        Some(Next { set, kind: Kind::Satin })
+    }
+
+    /// A lettering sewn as the next words are to be, in `thread`: in a
+    /// single-line font, along its lines. None, with nothing of it to
+    /// sew.
+    pub fn object(&self, lettering: Lettering, thread: Color) -> Option<Object> {
+        let mut object = text::object(lettering, document::fonts(), thread).ok()?;
+        if object.path.tight_bounds().is_empty() {
+            return None;
+        }
+        sew_as(&mut object, self.kind);
+        object.name = name_of(&object.lettering.as_ref()?.text);
+        Some(object)
+    }
+
+    /// The next words as an object, the middle of their letters at
+    /// `at`, mm. None, of no words.
+    pub fn at(&self, at: Point, thread: Color) -> Option<Object> {
+        if self.set.text.trim().is_empty() {
+            return None;
+        }
+        let mut object = self.object(self.set.clone(), thread)?;
+        object.transform(Transform::translate(at - object.path.tight_bounds().center()));
+        Some(object)
+    }
+
+    /// So set, saying `words`, where they're typed onto the cloth: the
+    /// place a caret stands before any of them is typed is `at`, mm,
+    /// as far above it as below. Lines that are centred are centred on
+    /// that place, then; lines that start at their left start there.
+    pub fn set_at(&self, words: &str, at: Point) -> Option<Lettering> {
+        let mut lettering = self.set.clone();
+        lettering.text = String::new();
+        lettering.placement = Transform::IDENTITY;
+        let start = *text::carets(&lettering, document::fonts()).ok()?.first()?;
+        lettering.placement = Transform::translate(at - (start.foot + start.head) / 2.0);
+        lettering.text = words.to_string();
+        Some(lettering)
+    }
+
+    /// What's typed onto the cloth begins as: the words typed for the
+    /// next ones in the panel, where some were; none, until then (they're
+    /// typed where they go).
+    pub fn begun(&self) -> &str {
+        let words = self.set.text.trim();
+        if words == WORDS { "" } else { words }
+    }
+
+    /// Set from now on as a lettering that's just been set is: all but
+    /// what it says, where it is, the path it's on and the room before
+    /// single letters of it.
+    fn follow(&mut self, object: &Object) {
+        let Some(lettering) = &object.lettering else {
+            return;
+        };
+        let mut set = lettering.clone();
+        set.take_size();
+        set.text = std::mem::take(&mut self.set.text);
+        set.placement = Transform::IDENTITY;
+        set.kerning.clear();
+        set.links.clear();
+        if matches!(set.baseline, Baseline::Along { .. }) {
+            set.baseline = Baseline::Level;
+        }
+        self.set = set;
+    }
+
+    /// The next words in another font: as [`set_font_of`] changes the
+    /// stitch of lettering there is.
+    fn set_font(&mut self, family: &str) {
+        let was_lines = is_line_font(&self.set.font);
+        set_font(&mut self.set, family);
+        if let Some(kind) = kind_after(Some(self.kind), was_lines, is_line_font(family)) {
+            self.kind = kind;
+        }
+    }
+
+    /// The next words sewn in a kind: what would fill a single-line
+    /// font's lines is a running stitch along them.
+    fn sew_as(&mut self, kind: Kind) {
+        let lines = is_line_font(&self.set.font);
+        self.kind = if lines && kind == Kind::Fill { Kind::Run } else { kind };
+    }
+}
+
+/// What the panel has to say to the cloth, where the Type tool works.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct OnCloth {
+    /// How the next words typed there are set: none, as they're set to
+    /// begin with.
+    pub next: Option<Next>,
+    /// The lettering in hand waits for the path it's to go on: the next
+    /// thing the Type tool clicks.
+    pub picking_path: bool,
+    /// The words of the lettering in hand are being typed in the
+    /// panel: a click on the cloth is done typing them, not a place for
+    /// other words.
+    pub typing: bool,
+}
+
+/// Which fonts the font picker lists: all there are, only the ones made
+/// for embroidery (single lines, sewn as a running stitch), or only the
+/// others (outlines, sewn as satin).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum FontKinds {
+    #[default]
+    All,
+    Run,
+    Satin,
+}
+
+impl FontKinds {
+    const EACH: [FontKinds; 3] = [FontKinds::All, FontKinds::Run, FontKinds::Satin];
+
+    fn takes(self, font: &Font) -> bool {
+        match self {
+            FontKinds::All => true,
+            FontKinds::Run => font.lines,
+            FontKinds::Satin => !font.lines,
+        }
+    }
+}
+
+/// The fonts of a kind whose family has what's searched for in it,
+/// whatever its letters' case.
+fn found<'a>(fonts: &'a [Font], kinds: FontKinds, search: &str) -> Vec<&'a Font> {
+    let wanted = search.trim().to_lowercase();
+    (fonts.iter())
+        .filter(|font| kinds.takes(font) && (wanted.is_empty() || font.family.to_lowercase().contains(&wanted)))
+        .collect()
+}
+
+/// The popover of fonts, under the font's button: found by typing some
+/// of a family's name, all of them or only those of a kind.
+#[derive(Default)]
+struct FontPicker {
+    open: bool,
+    search: String,
+    /// Stays as it was set from one opening to the next.
+    kinds: FontKinds,
+    /// The font in use is still to be brought in sight.
+    settle: bool,
+}
+
+impl FontPicker {
+    /// The popover, while it's open: `button` opens and closes it.
+    /// `chosen` is the family checked in it. Gives the family picked,
+    /// when one is: it has closed by then.
+    fn show(&mut self, button: &Response, chosen: &str) -> Option<String> {
+        if button.clicked() {
+            self.open = !self.open;
+            if self.open {
+                self.search.clear();
+                self.settle = true;
+            }
+        }
+        if !self.open {
+            return None;
+        }
+        let ctx = button.ctx.clone();
+        let mut open = true;
+        let mut picked = None;
+        let frame = egui::Frame::popup(&ctx.global_style())
+            .inner_margin(egui::Margin::same(12))
+            .corner_radius(theme::TILE);
+        let shown = egui::Popup::from_response(button)
+            .open_bool(&mut open)
+            .close_behavior(egui::PopupCloseBehavior::IgnoreClicks)
+            .align(egui::RectAlign::BOTTOM_END)
+            .gap(4.0)
+            .frame(frame)
+            .show(|ui| picked = self.contents(ui, chosen));
+        let away = shown.is_some_and(|shown| shown.response.clicked_elsewhere()) && !button.clicked();
+        if !open || away || picked.is_some() {
+            self.open = false;
+        }
+        picked
+    }
+
+    fn contents(&mut self, ui: &mut Ui, chosen: &str) -> Option<String> {
+        let colors = theme::palette(ui.ctx());
+        let said = words();
+        ui.set_width(FONTS_WIDE);
+        ui.spacing_mut().item_spacing = vec2(0.0, 8.0);
+        let (search, kinds) = (self.search.clone(), self.kinds);
+        widgets::search_field(
+            ui,
+            "font-search",
+            &mut self.search,
+            said.search_fonts,
+            FONTS_WIDE,
+            colors.popover,
+        );
+        let names = [said.all_fonts, said.kind_name("run"), said.kind_name("satin")];
+        let mut place = FontKinds::EACH.iter().position(|each| *each == kinds).unwrap_or(0);
+        if widgets::segmented(ui, "font-kinds", &names, &mut place, FONTS_WIDE) {
+            self.kinds = FontKinds::EACH[place];
+        }
+        // (Searched or sorted otherwise, the list starts from its top.)
+        let from_top = search != self.search || kinds != self.kinds;
+        let (line, _) = ui.allocate_exact_size(vec2(FONTS_WIDE, 1.0), Sense::hover());
+        ui.painter()
+            .hline(line.x_range(), line.center().y, Stroke::new(1.0, colors.divider));
+
+        let listed = found(fonts(), self.kinds, &self.search);
+        let tall = FONTS_TALL
+            .min(ui.ctx().content_rect().height() - 200.0)
+            .max(3.0 * FONT_ROW);
+        let mut area = egui::ScrollArea::vertical()
+            .id_salt("fonts")
+            .max_height(tall)
+            .auto_shrink([false, false]);
+        if self.settle {
+            // The font in use, where it's among them, in the middle.
+            let row = (listed.iter()).position(|font| font.family.eq_ignore_ascii_case(chosen));
+            let middle = (row.unwrap_or(0) as f32 + 0.5) * FONT_ROW;
+            area = area.vertical_scroll_offset((middle - tall / 2.0).max(0.0));
+            self.settle = ui.is_sizing_pass();
+        } else if from_top {
+            area = area.vertical_scroll_offset(0.0);
+        }
+        let mut picked = None;
+        ui.allocate_ui(vec2(FONTS_WIDE, tall), |ui| {
+            ui.set_min_size(vec2(FONTS_WIDE, tall));
+            ui.spacing_mut().item_spacing = Vec2::ZERO;
+            area.show_rows(ui, FONT_ROW, listed.len(), |ui, rows| {
+                ui.set_width(FONTS_WIDE);
+                for font in &listed[rows] {
+                    let on = font.family.eq_ignore_ascii_case(chosen);
+                    if font_row(ui, font, on).clicked() {
+                        picked = Some(font.family.clone());
+                    }
+                }
+            });
+        });
+        picked
+    }
+}
+
+/// A font, to pick: its family; after it, a line of stitches where it's
+/// one made for embroidery; and at the row's right, a check where it's
+/// the one in use.
+fn font_row(ui: &mut Ui, font: &Font, chosen: bool) -> Response {
+    let colors = theme::palette(ui.ctx());
+    let said = words();
+    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), FONT_ROW), Sense::click());
+    let family = font.family.clone();
+    response.widget_info(move || WidgetInfo::selected(Role::Button, true, chosen, &family));
+    if !ui.is_rect_visible(rect) {
+        return response;
+    }
+    let corners = CornerRadius::same(6);
+    if response.is_pointer_button_down_on() {
+        ui.painter().rect_filled(rect, corners, colors.pressed_fill());
+    } else if response.hovered() || response.has_focus() {
+        ui.painter().rect_filled(rect, corners, colors.quiet_fill());
+    }
+    let weight = if chosen { SEMIBOLD } else { MEDIUM };
+    let room = rect.width() - 8.0 - if font.lines { 30.0 } else { 0.0 } - if chosen { 24.0 } else { 0.0 };
+    let name = widgets::fitted(ui, &font.family, theme::font(13.0, weight), colors.text, room - 8.0);
+    let at = pos2(rect.left() + 8.0, rect.center().y - name.size().y / 2.0);
+    let after = at.x + name.size().x;
+    ui.painter().galley(at, name, colors.text);
+    if font.lines {
+        // A line of stitches: each a dash, with a gap before the next.
+        let mark = Rect::from_min_size(pos2(after + 8.0, rect.center().y - 6.0), vec2(20.0, 12.0));
+        let pen = Stroke::new(1.6, colors.accent);
+        for dash in 0..3 {
+            let from = mark.left() + 1.0 + dash as f32 * 7.0;
+            ui.painter()
+                .line_segment([pos2(from, mark.center().y), pos2(from + 4.0, mark.center().y)], pen);
+        }
+        let made = ui.interact(mark, response.id.with("made"), Sense::hover());
+        made.widget_info(|| WidgetInfo::labeled(Role::Image, true, said.made_for_embroidery));
+        made.on_hover_text(said.made_for_embroidery);
+    }
+    if chosen {
+        let check = Rect::from_center_size(pos2(rect.right() - 14.0, rect.center().y), Vec2::splat(14.0));
+        icons::paint(ui.painter(), Icon::Check, check, colors.accent);
+    }
+    response
+}
+
+/// The words as they're typed in the panel's field, while they're its
+/// own to keep.
+struct Typed {
+    /// The lettering they're of: none, the next words.
+    of: Option<ObjectId>,
+    text: String,
+    /// What that lettering said when the field last heard of it:
+    /// changed since from somewhere else (gone back over, typed on the
+    /// cloth), it's what the field has too.
+    said: String,
+}
+
+/// Where on its path the lettering in hand has its room: kept while
+/// it's the panel's to say, since the lettering itself keeps only where
+/// that leaves it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Room {
+    of: ObjectId,
+    start: f64,
+    end: Option<f64>,
+}
+
+/// The Lettering panel, and what it keeps from one drawing to the next.
+pub struct LetteringPanel {
+    /// How the next words put on the cloth are set: made when they're
+    /// first asked for (finding the fonts takes a moment).
+    next: Option<Next>,
+    /// A setting is being tried out with a slider: not yet a change to
+    /// go back over.
+    trying: bool,
+    /// Words are being typed in the field: all of it is one change,
+    /// once the keys leave it.
+    wording: bool,
+    typed: Option<Typed>,
+    /// The field had the keys when it was last drawn, and where it was.
+    keyed: bool,
+    field: Rect,
+    /// The lettering picked, when the panel was last drawn.
+    picked: Option<ObjectId>,
+    /// How tall what's typed in the field was when it was last drawn.
+    field_tall: f32,
+    /// The pair of letters whose kerning shows: the one before this
+    /// character.
+    pair: usize,
+    fonts: FontPicker,
+    threads: ThreadPicker,
+    /// The thread new words are sewn in, as the app last said.
+    thread: Color,
+    /// The tool in hand, as the app last said.
+    tool: Option<Tool>,
+    /// What was asked for here that the app does: a thread to sew
+    /// with, a color of one's own.
+    asked: Option<Asked>,
+    /// The lettering in hand waits for the path it's to go on: the
+    /// next thing the Type tool clicks.
+    picking_path: bool,
+    /// It was told to wait just now: the Type tool is to be taken in
+    /// hand.
+    type_asked: bool,
+    room: Option<Room>,
+}
+
+impl Default for LetteringPanel {
+    fn default() -> Self {
+        LetteringPanel {
+            next: None,
+            trying: false,
+            wording: false,
+            typed: None,
+            keyed: false,
+            field: Rect::NOTHING,
+            picked: None,
+            field_tall: 0.0,
+            pair: 1,
+            fonts: FontPicker::default(),
+            threads: ThreadPicker::default(),
+            thread: FIRST_THREAD,
+            tool: None,
+            asked: None,
+            picking_path: false,
+            type_asked: false,
+            room: None,
+        }
+    }
+}
+
+/// The lettering in hand, and where its settings are set: in the
+/// design, of the one that's picked, or here, of the next.
+struct Hand<'a> {
+    document: &'a mut Document,
+    next: &'a mut Next,
+    /// The lettering picked, where it's that one in hand.
+    picked: Option<ObjectId>,
+    unit: Unit,
+    /// A setting was tried out with a slider at this drawing.
+    tried: bool,
+    /// Words typed in the field are still being tried out: they're a
+    /// change of their own before anything else is tried.
+    wording: bool,
+}
+
+impl Hand<'_> {
+    /// The next words are set as the lettering picked is now.
+    fn followed(&mut self) {
+        if let Some(object) = self.picked.and_then(|id| self.document.design.object(id)) {
+            self.next.follow(object);
+        }
+    }
+
+    /// Tries a setting out: over and over, as a slider is dragged.
+    fn adjust(&mut self, edit: impl Fn(&mut Lettering)) {
+        if self.picked.is_none() {
+            edit(&mut self.next.set);
+            return;
+        }
+        if std::mem::take(&mut self.wording) {
+            self.document.settle();
+        }
+        self.document.adjust_picked(|object| {
+            set_again(object, &edit);
+        });
+        self.tried = true;
+        self.followed();
+    }
+
+    /// Sets it otherwise: one change.
+    fn change(&mut self, edit: impl Fn(&mut Lettering)) {
+        if self.picked.is_none() {
+            edit(&mut self.next.set);
+            return;
+        }
+        self.document.change_picked(|object| {
+            set_again(object, &edit);
+        });
+        self.followed();
+    }
+
+    /// A length to set, shown in the unit: to two places of a
+    /// millimetre where its steps are finer than a tenth.
+    fn length(&mut self, ui: &mut Ui, title: &str, mm: f64, range: RangeInclusive<f64>, step: f64) -> Option<f64> {
+        let places = if step < 0.1 { 2 } else { 1 };
+        let shown = words().setting(mm, places, self.unit);
+        slider_row(ui, title, mm, range, step, &shown)
+    }
+}
+
+impl LetteringPanel {
+    /// How the next words put on the cloth are set, once they've been
+    /// asked for.
+    pub fn next(&self) -> Option<&Next> {
+        self.next.as_ref()
+    }
+
+    /// What the cloth is to know, where the Type tool works: asked
+    /// once the panels have been drawn.
+    pub fn on_cloth(&self) -> OnCloth {
+        OnCloth {
+            next: self.next.clone(),
+            picking_path: self.picking_path,
+            typing: self.keyed && self.picked.is_some(),
+        }
+    }
+
+    /// Told before the panels are drawn: the tool in hand, and the
+    /// thread new words are sewn in. The Type tool taken in hand shows
+    /// the panel, where it was closed; put down, there's no more
+    /// waiting for a path.
+    pub fn attend(&mut self, tool: Tool, thread: Color, settings: &mut Settings) {
+        if tool == Tool::Type && self.tool.is_some_and(|was| was != Tool::Type) {
+            settings.closes_panel(panels::Panel::Lettering.name(), false);
+        }
+        if tool == Tool::Type && self.next.is_none() {
+            // (The words typed onto the cloth are set as the next are.)
+            self.next = Next::usual();
+        }
+        if tool != Tool::Type && !self.type_asked {
+            self.picking_path = false;
+        }
+        self.tool = Some(tool);
+        self.thread = thread;
+        // (Until the panel is drawn, and says it has them.)
+        self.keyed = false;
+    }
+
+    /// Told before anything is drawn: a press anywhere but in the field
+    /// of words makes what was typed there one change, before whatever
+    /// the press does.
+    pub fn settle_words(&mut self, ctx: &egui::Context, document: &mut Document) {
+        if !self.wording {
+            return;
+        }
+        let field = self.field;
+        let away = ctx.input(|input| {
+            input.pointer.any_pressed() && input.pointer.interact_pos().is_none_or(|at| !field.contains(at))
+        });
+        if away {
+            document.settle();
+            self.wording = false;
+        }
+    }
+
+    /// The lettering in hand no longer waits for a path: something was
+    /// clicked for it, or it was given up.
+    pub fn path_picked(&mut self) {
+        self.picking_path = false;
+    }
+
+    /// Whether the lettering in hand waits for the path it's to go on.
+    pub fn picking_path(&self) -> bool {
+        self.picking_path
+    }
+
+    /// What was asked for here that's the app's to do, if anything was.
+    pub fn asked(&mut self) -> Option<Asked> {
+        self.asked.take()
+    }
+
+    /// Whether the lettering in hand was told to wait for its path
+    /// since this was last asked: it's the Type tool that clicks it.
+    pub fn takes_type(&mut self) -> bool {
+        std::mem::take(&mut self.type_asked)
+    }
+
+    /// The panel under its head, in the room it's given: the lettering
+    /// in hand and how it's set; and its foot, with its font and its
+    /// height in a line.
+    pub fn show(&mut self, ui: &mut Ui, document: &mut Document, settings: &mut Settings) {
+        if self.next.is_none() {
+            self.next = Next::usual();
+        }
+        let Some(mut next) = self.next.take() else {
+            // (No font at all to set words in: nothing to show.)
+            panels::foot(ui, String::new());
+            return;
+        };
+        let picked = document.lettering_picked().map(|object| object.id);
+        self.picked = picked;
+        if picked.is_none() {
+            self.picking_path = false;
+        }
+        let shown = shown_of(document, picked, &next);
+        let said = words();
+        let summary = format!("{} · {}", shown.font, said.setting(height(&shown), 1, settings.unit));
+        let room = panels::foot(ui, summary);
+        let mut list = panels::list(ui, room);
+        let mut hand = Hand {
+            document,
+            next: &mut next,
+            picked,
+            unit: settings.unit,
+            tried: false,
+            wording: self.wording,
+        };
+        egui::ScrollArea::vertical().auto_shrink(false).show(&mut list, |ui| {
+            egui::Frame::new()
+                .inner_margin(egui::Margin::symmetric(SIDE, 12))
+                .show(ui, |ui| {
+                    ui.spacing_mut().item_spacing = Vec2::ZERO;
+                    ui.set_width(ui.available_width());
+                    self.rows(ui, &mut hand, &shown, settings);
+                });
+        });
+        self.trying |= hand.tried;
+        self.wording = hand.wording;
+        // A slider let go of: however far it was dragged, it was one
+        // change. And the field left: however much was typed.
+        if self.trying && !ui.input(|input| input.pointer.any_down()) {
+            hand.document.settle();
+            self.trying = false;
+        }
+        if self.wording && !self.keyed {
+            hand.document.settle();
+            self.wording = false;
+        }
+        self.next = Some(next);
+    }
+
+    /// The rows, top to bottom.
+    fn rows(&mut self, ui: &mut Ui, hand: &mut Hand<'_>, shown: &Lettering, settings: &mut Settings) {
+        let said = words();
+        self.words_row(ui, hand, shown);
+        self.font_row(ui, hand, shown);
+        self.style_row(ui, hand, shown, settings);
+        if let Some(tall) = hand.length(ui, said.capital_height, height(shown), 3.0..=40.0, 0.5) {
+            hand.adjust(|lettering| set_height(lettering, tall));
+        }
+        if let Some(room) = hand.length(ui, said.tracking, shown.letter_spacing, -1.0..=5.0, 0.1) {
+            hand.adjust(|lettering| lettering.letter_spacing = room);
+        }
+        self.kerning(ui, hand, shown);
+        if shown.text.contains('\n') {
+            let apart = leading(shown);
+            let figure = format!("{} ×", fixed(apart, 2));
+            if let Some(apart) = slider_row(ui, said.leading, apart, 0.5..=5.0, 0.05, &figure) {
+                hand.adjust(|lettering| set_leading(lettering, apart));
+            }
+        }
+        // Stretched (by the handles of its frame, say): how much, and
+        // a way back to the font's own shape.
+        let on_path = matches!(shown.baseline, Baseline::Along { .. });
+        let (wide, tall) = (shown.stretch.0 * 100.0, shown.stretch.1 * 100.0);
+        if !on_path && (wide.round() != 100.0 || tall.round() != 100.0) {
+            if let Some(wide) = slider_row(ui, said.width, wide, 50.0..=200.0, 1.0, &percent(wide)) {
+                hand.adjust(|lettering| lettering.stretch.0 = wide.round() / 100.0);
+            }
+            let room = titled(ui, "");
+            let mut inside = beside(ui, said.reset_width, room, true);
+            if widgets::capsule(&mut inside, said.reset_width, false, true).clicked() {
+                hand.change(|lettering| lettering.stretch = (1.0, 1.0));
+            }
+        }
+        self.align_row(ui, hand, shown);
+        self.baseline(ui, hand, shown);
+        self.stitch_row(ui, hand);
+        if hand.picked.is_none() {
+            ui.add_space(10.0);
+            rule(ui);
+            ui.add_space(10.0);
+            let blank = hand.next.set.text.trim().is_empty();
+            if widgets::capsule(ui, said.add_to_design, true, !blank).clicked()
+                && let Some(object) = hand.next.at(Point::ZERO, self.thread)
+            {
+                let id = hand.document.add(object);
+                hand.document.select(&[id]);
+            }
+            ui.add_space(6.0);
+            note(ui, said.or_click_the_cloth);
+        }
+    }
+
+    /// The words: a field of as many lines as they are, up to four.
+    /// Each key sews them again; with none, the lettering picked stays
+    /// as it was until there are some.
+    fn words_row(&mut self, ui: &mut Ui, hand: &mut Hand<'_>, shown: &Lettering) {
+        let colors = theme::palette(ui.ctx());
+        let said = words();
+        let font = theme::regular(13.0);
+        let line = ui.fonts_mut(|fonts| fonts.row_height(&font));
+        let tall = self.field_tall.clamp(line, 4.0 * line);
+        let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), tall + 16.0), Sense::hover());
+        let name = pos2(row.left(), row.top() + 3.0 + (line + 10.0) / 2.0);
+        widgets::words_at(
+            ui,
+            name,
+            Align2::LEFT_CENTER,
+            said.text,
+            theme::regular(12.5),
+            colors.text_secondary,
+        );
+        let field = Rect::from_min_max(pos2(row.left() + TITLE, row.top() + 3.0), row.max - vec2(0.0, 3.0));
+        self.field = field;
+
+        // What the field has: the words in hand, unless they're being
+        // typed here and are its own.
+        let stale = (self.typed.as_ref()).is_none_or(|typed| typed.of != hand.picked || typed.said != shown.text);
+        if stale {
+            self.typed = Some(Typed {
+                of: hand.picked,
+                text: shown.text.clone(),
+                said: shown.text.clone(),
+            });
+        }
+        let Some(typed) = &mut self.typed else {
+            return;
+        };
+        let id = egui::Id::unique("lettering-words");
+        let keyed = ui.memory(|memory| memory.has_focus(id));
+        let corners = CornerRadius::same(7);
+        ui.painter().rect_filled(field, corners, colors.field);
+        let edge = if keyed {
+            Stroke::new(1.5, colors.accent)
+        } else {
+            Stroke::new(1.0, colors.divider)
+        };
+        ui.painter().rect_stroke(field, corners, edge, StrokeKind::Inside);
+        let within = egui::UiBuilder::new().max_rect(field.shrink2(vec2(8.0, 5.0)));
+        let mut inside = ui.new_child(within);
+        let output = egui::ScrollArea::vertical()
+            .id_salt("lettering-words")
+            .max_height(4.0 * line)
+            .show(&mut inside, |ui| {
+                egui::TextEdit::multiline(&mut typed.text)
+                    .id(id)
+                    .font(font)
+                    .text_color(colors.text)
+                    .hint_text(egui::RichText::new(said.your_text).color(colors.text_secondary))
+                    .frame(egui::Frame::NONE)
+                    .margin(egui::Margin::ZERO)
+                    .desired_width(ui.available_width())
+                    .desired_rows(1)
+                    .show(ui)
+            })
+            .inner;
+        let response = output.response.response.clone();
+        response.widget_info(|| {
+            // (Told by its name, as the field of words it is.)
+            let mut told = WidgetInfo::text_edit(true, &typed.text, &typed.text, said.your_text);
+            told.label = Some(said.text.to_string());
+            told
+        });
+        let now = output.galley.rect.height().max(line);
+        if (now - self.field_tall).abs() > 0.5 {
+            self.field_tall = now;
+            ui.ctx().request_repaint();
+        }
+        if response.changed() {
+            let text = typed.text.clone();
+            if hand.picked.is_some() {
+                hand.document.adjust_picked(|object| {
+                    set_again(object, &|lettering| lettering.text = text.clone());
+                });
+                hand.wording = true;
+                hand.followed();
+                // (Whether or not there was anything to sew of them.)
+                typed.said = shown_of(hand.document, hand.picked, hand.next).text;
+            } else {
+                hand.next.set.text = text.clone();
+                typed.said = text;
+            }
+        }
+        self.keyed = response.has_focus() || response.lost_focus();
+        if response.lost_focus() {
+            // However much was typed, it was one change. (None typed:
+            // the field has what the lettering says again.)
+            if std::mem::take(&mut hand.wording) {
+                hand.document.settle();
+            }
+            self.typed = None;
+        }
+    }
+
+    /// The font: its family, in a box that opens the fonts there are.
+    fn font_row(&mut self, ui: &mut Ui, hand: &mut Hand<'_>, shown: &Lettering) {
+        let said = words();
+        let room = titled(ui, said.font);
+        let mut inside = beside(ui, said.font, room, true);
+        let wide = room.width();
+        let button = widgets::choice_box(&mut inside, said.font, &shown.font, wide);
+        let Some(family) = self.fonts.show(&button, &shown.font) else {
+            return;
+        };
+        if hand.picked.is_some() {
+            hand.document.change_picked(|object| {
+                set_font_of(object, &family);
+            });
+            hand.followed();
+            let sewn = hand.picked.and_then(|id| hand.document.design.object(id));
+            if let Some(kind) = sewn.and_then(kind_of) {
+                hand.next.kind = kind;
+            }
+        } else {
+            hand.next.set_font(&family);
+        }
+    }
+
+    /// Bold and italic, each on or off; and the thread, which opens
+    /// the threads there are.
+    fn style_row(&mut self, ui: &mut Ui, hand: &mut Hand<'_>, shown: &Lettering, settings: &mut Settings) {
+        let colors = theme::palette(ui.ctx());
+        let said = words();
+        let room = titled(ui, said.style);
+        let mut inside = beside(ui, said.style, room, false);
+        let bold = mark(&mut inside, said.bold, shown.bold, |painter, rect, ink| {
+            painter.text(rect.center(), Align2::CENTER_CENTER, "B", theme::font(15.0, BOLD), ink);
+        });
+        if bold.clicked() {
+            hand.change(|lettering| lettering.bold = !lettering.bold);
+        }
+        let italic = mark(&mut inside, said.italic, shown.italic, |painter, rect, ink| {
+            // A serif I, leaning: its stem, and a serif at its head and
+            // its foot.
+            let pen = Stroke::new(1.6, ink);
+            let (middle, lean, half) = (rect.center(), 2.0, 5.5);
+            let (head, foot) = (middle + vec2(lean, -half), middle + vec2(-lean, half));
+            painter.line_segment([head, foot], pen);
+            for end in [head, foot] {
+                painter.line_segment([end - vec2(3.0, 0.0), end + vec2(3.0, 0.0)], pen);
+            }
+        });
+        if italic.clicked() {
+            hand.change(|lettering| lettering.italic = !lettering.italic);
+        }
+        inside.add_space(4.0);
+        // The thread of what's picked, or the one new words are sewn in.
+        let thread = hand.document.thread_picked().unwrap_or(self.thread);
+        let (dot, response) = inside.allocate_exact_size(Vec2::splat(SMALL), Sense::click());
+        response.widget_info(|| WidgetInfo::labeled(Role::Button, true, said.thread_color));
+        let open = self.threads.is_open();
+        if inside.is_rect_visible(dot) {
+            let ground = if response.is_pointer_button_down_on() {
+                colors.pressed_fill()
+            } else if response.hovered() || response.has_focus() || open {
+                colors.quiet_fill()
+            } else {
+                Color32::TRANSPARENT
+            };
+            inside.painter().rect_filled(dot, CornerRadius::same(7), ground);
+            let fill = Color32::from_rgb(thread.r, thread.g, thread.b);
+            inside.painter().circle_filled(dot.center(), 10.0, fill);
+            let edge = Stroke::new(1.0, Color32::from_black_alpha(46));
+            inside.painter().circle_stroke(dot.center(), 9.5, edge);
+        }
+        let in_use = (settings.recent_threads.iter())
+            .find(|recent| recent.color == thread)
+            .cloned()
+            .unwrap_or_else(|| Thread::of(thread));
+        match self.threads.show(&response, &in_use, settings) {
+            Some(Chosen::Thread(thread)) => self.asked = Some(Asked::Thread(thread)),
+            Some(Chosen::NewColor) => self.asked = Some(Asked::NewColor),
+            None => {}
+        }
+        if !self.threads.is_open() {
+            response.on_hover_text(format!("{}: {}", said.thread_color, in_use.title()));
+        }
+    }
+
+    /// The room between a pair of letters, more or less than the font
+    /// gives them: how much, and which pair.
+    fn kerning(&mut self, ui: &mut Ui, hand: &mut Hand<'_>, shown: &Lettering) {
+        let colors = theme::palette(ui.ctx());
+        let said = words();
+        let letters: Vec<char> = shown.text.chars().collect();
+        if letters.len() < 2 {
+            return;
+        }
+        let at = self.pair.clamp(1, letters.len() - 1);
+        if let Some(room) = hand.length(ui, said.kern, shown.kern(at), -3.0..=3.0, 0.05) {
+            hand.adjust(|lettering| lettering.set_kern(at, room));
+        }
+        let room = titled(ui, said.pair);
+        let mut inside = beside(ui, said.pair, room, false);
+        if widgets::icon_button(&mut inside, Icon::Back, said.previous_pair, 28.0).clicked() {
+            self.pair = if at <= 1 { letters.len() - 1 } else { at - 1 };
+        }
+        let pair = format!("{} {}", letter_shown(letters[at - 1]), letter_shown(letters[at]));
+        let (place, response) = inside.allocate_exact_size(vec2(48.0, 28.0), Sense::hover());
+        let told = pair.clone();
+        response.widget_info(move || WidgetInfo::labeled(Role::Label, true, &told));
+        let font = theme::font(13.0, SEMIBOLD);
+        widgets::words_at(&inside, place.center(), Align2::CENTER_CENTER, &pair, font, colors.text);
+        if widgets::icon_button(&mut inside, Icon::Shut, said.next_pair, 28.0).clicked() {
+            self.pair = if at >= letters.len() - 1 { 1 } else { at + 1 };
+        }
+    }
+
+    /// Where the lines line up: at their left, their middle or their
+    /// right. On a path, it's within the room they have on it.
+    fn align_row(&mut self, ui: &mut Ui, hand: &mut Hand<'_>, shown: &Lettering) {
+        let said = words();
+        let room = titled(ui, said.align_lines);
+        let mut inside = beside(ui, said.align_lines, room, false);
+        let ways = [
+            (Align::Start, said.align_left, Icon::AlignLeft),
+            (Align::Middle, said.align_center, Icon::AlignCenter),
+            (Align::End, said.align_right, Icon::AlignRight),
+        ];
+        let along = self.room_on(hand.picked, shown);
+        for (align, name, icon) in ways {
+            let pressed = mark(&mut inside, name, shown.align == align, |painter, rect, ink| {
+                icons::paint(
+                    painter,
+                    icon,
+                    Rect::from_center_size(rect.center(), Vec2::splat(16.0)),
+                    ink,
+                );
+            });
+            if pressed.on_hover_text(name).clicked() {
+                hand.change(|lettering| {
+                    lettering.align = align;
+                    if let (Some((from, to, closed)), Baseline::Along { start, flip, .. }) =
+                        (along, &mut lettering.baseline)
+                    {
+                        *start = along_start(from, to, align, closed, *flip);
+                    }
+                });
+            }
+        }
+    }
+
+    /// The room on its path of the lettering in hand, where it's on
+    /// one, and whether the path goes back to its start: what's kept of
+    /// it here, while that's still where the lettering is; else from
+    /// where it's set, with no end.
+    fn room_on(&mut self, picked: Option<ObjectId>, shown: &Lettering) -> Option<(f64, Option<f64>, bool)> {
+        let Baseline::Along { line, start, flip, .. } = &shown.baseline else {
+            return None;
+        };
+        let closed = line.subpaths.first().is_some_and(|line| line.closed);
+        let of = picked?;
+        let kept = self.room.filter(|room| {
+            room.of == of && (along_start(room.start, room.end, shown.align, closed, *flip) - start).abs() < 1e-6
+        });
+        let room = kept.unwrap_or_else(|| {
+            let (start, end) = room_of(*start, *flip);
+            Room { of, start, end }
+        });
+        self.room = Some(room);
+        Some((room.start, room.end, closed))
+    }
+
+    /// What the letters stand on: a straight line, an arc (over the top
+    /// of it or under the bottom), or a path the lettering was put on.
+    fn baseline(&mut self, ui: &mut Ui, hand: &mut Hand<'_>, shown: &Lettering) {
+        let colors = theme::palette(ui.ctx());
+        let said = words();
+        if let Baseline::Along { flip, .. } = &shown.baseline {
+            let flip = *flip;
+            let Some((from, to, closed)) = self.room_on(hand.picked, shown) else {
+                return;
+            };
+            let Some(of) = hand.picked else {
+                return;
+            };
+            let room = titled(ui, said.baseline);
+            let on = widgets::fitted(
+                ui,
+                said.on_a_path,
+                theme::font(12.5, MEDIUM),
+                colors.text,
+                room.width() - 96.0,
+            );
+            let at = pos2(room.left(), room.center().y - on.size().y / 2.0);
+            let told = ui.interact(
+                Rect::from_min_size(at, on.size()),
+                ui.scope_id().with("on-a-path"),
+                Sense::hover(),
+            );
+            told.widget_info(|| WidgetInfo::labeled(Role::Label, true, said.on_a_path));
+            ui.painter().galley(at, on, colors.text);
+            let mut inside = beside(ui, said.straighten, room, true);
+            let straight = widgets::capsule(&mut inside, said.straighten, false, true);
+            if straight.on_hover_text(said.straighten_hint).clicked() {
+                self.picking_path = false;
+                hand.document.change_picked(|object| {
+                    straighten(object);
+                });
+                hand.followed();
+                return;
+            }
+            let align = shown.align;
+            let (start, end) = (from * 100.0, to.unwrap_or(1.0) * 100.0);
+            let mut set = None;
+            if let Some(start) = slider_row(ui, said.path_start, start, 0.0..=100.0, 1.0, &percent(start)) {
+                let start = start.round() / 100.0;
+                // (Along an open path, the room doesn't end before it starts.)
+                let end = to.map(|end| if closed { end } else { end.max(start) });
+                set = Some((start, end));
+            }
+            if let Some(end) = slider_row(ui, said.path_end, end, 0.0..=100.0, 1.0, &percent(end)) {
+                let end = end.round() / 100.0;
+                set = Some((from, Some(if closed { end } else { end.max(from) })));
+            }
+            if let Some((start, end)) = set {
+                self.room = Some(Room { of, start, end });
+                let onto = along_start(start, end, align, closed, flip);
+                hand.adjust(|lettering| {
+                    if let Baseline::Along { start, .. } = &mut lettering.baseline {
+                        *start = onto;
+                    }
+                });
+            }
+            let turned = toggle_row(ui, said.path_side, said.flip, flip);
+            if let Some(turned) = turned {
+                // (Where it is along the path, from its other end.)
+                let (start, end) = ((1.0 - to.unwrap_or(1.0)).clamp(0.0, 1.0), (1.0 - from).clamp(0.0, 1.0));
+                self.room = Some(Room {
+                    of,
+                    start,
+                    end: Some(end),
+                });
+                let onto = along_start(start, Some(end), align, closed, turned);
+                hand.change(|lettering| {
+                    if let Baseline::Along { start, flip, .. } = &mut lettering.baseline {
+                        (*start, *flip) = (onto, turned);
+                    }
+                });
+            }
+            return;
+        }
+        let radius = match shown.baseline {
+            Baseline::Arc { radius } => radius,
+            _ => 0.0,
+        };
+        let way = if radius > 0.0 {
+            1
+        } else if radius < 0.0 {
+            2
+        } else {
+            0
+        };
+        let ways = [said.straight, said.arc_over, said.arc_under];
+        if let Some(way) = pick(ui, "lettering-baseline", said.baseline, &ways, way) {
+            let round = if radius == 0.0 { ARC } else { radius.abs() };
+            let baseline = match way {
+                1 => Baseline::Arc { radius: round },
+                2 => Baseline::Arc { radius: -round },
+                _ => Baseline::Level,
+            };
+            hand.change(|lettering| lettering.baseline = baseline.clone());
+        }
+        if radius != 0.0
+            && let Some(round) = hand.length(ui, said.arc_radius, radius.abs(), 8.0..=80.0, 0.5)
+        {
+            let radius = radius.signum() * round;
+            hand.adjust(|lettering| lettering.baseline = Baseline::Arc { radius });
+        }
+        // On a path: the lettering picked, and the next thing clicked.
+        if hand.picked.is_some() {
+            let room = titled(ui, "");
+            let mut inside = beside(ui, said.put_on_a_path, room, false);
+            if widgets::capsule(&mut inside, said.put_on_a_path, self.picking_path, true).clicked() {
+                self.picking_path = !self.picking_path;
+                self.type_asked = self.picking_path;
+            }
+            if self.picking_path {
+                note(ui, said.click_the_path);
+                ui.add_space(6.0);
+            }
+        }
+    }
+
+    /// The stitch the letters are sewn in: satin, fill or run.
+    fn stitch_row(&mut self, ui: &mut Ui, hand: &mut Hand<'_>) {
+        let said = words();
+        let sewn = match hand.picked {
+            Some(id) => hand.document.design.object(id).and_then(kind_of),
+            None => Some(hand.next.kind),
+        };
+        let now = sewn.and_then(|kind| Kind::ALL.iter().position(|each| *each == kind));
+        let names = [said.kind_name("satin"), said.kind_name("fill"), said.kind_name("run")];
+        let Some(chosen) = pick(
+            ui,
+            "lettering-stitch",
+            said.satin_style,
+            &names,
+            now.unwrap_or(usize::MAX),
+        ) else {
+            return;
+        };
+        let kind = Kind::ALL[chosen];
+        hand.next.sew_as(kind);
+        if hand.picked.is_some() {
+            hand.document.change_picked(|object| sew_as(object, kind));
+        }
+    }
+}
+
+/// A setting that's one of a few, as the Stitch panel has them (see
+/// [`crate::stitch::pick_row`]): `name` tells its rail from any other
+/// in the window, whatever the two are called.
+fn pick(ui: &mut Ui, name: &str, title: &str, choices: &[&str], chosen: usize) -> Option<usize> {
+    let colors = theme::palette(ui.ctx());
+    let font = theme::font(12.0, SEMIBOLD);
+    let widest = (choices.iter())
+        .map(|choice| {
+            let words = (ui.painter()).layout_no_wrap(choice.to_string(), font.clone(), colors.text);
+            words.size().x
+        })
+        .fold(0.0, f32::max);
+    let mut now = chosen;
+    let needed = (widest + 14.0) * choices.len() as f32 + 4.0;
+    let changed = if needed <= ui.available_width() - TITLE {
+        let room = titled(ui, title);
+        let mut inside = beside(ui, name, room, true);
+        let wide = room.width();
+        widgets::segmented(&mut inside, name, choices, &mut now, wide)
+    } else {
+        let (line, _) = ui.allocate_exact_size(vec2(ui.available_width(), 20.0), Sense::hover());
+        let named = theme::regular(12.5);
+        widgets::words_at(
+            ui,
+            line.left_center(),
+            Align2::LEFT_CENTER,
+            title,
+            named,
+            colors.text_secondary,
+        );
+        let wide = ui.available_width();
+        let changed = widgets::segmented(ui, name, choices, &mut now, wide);
+        ui.add_space(6.0);
+        changed
+    };
+    changed.then_some(now)
+}
+
+/// The lettering in hand as it's shown: the one picked, with what its
+/// placement has made of its size its own; or the next.
+fn shown_of(document: &Document, picked: Option<ObjectId>, next: &Next) -> Lettering {
+    let of = picked
+        .and_then(|id| document.design.object(id))
+        .and_then(|object| object.lettering.clone());
+    match of {
+        Some(mut lettering) => {
+            lettering.take_size();
+            lettering
+        }
+        None => next.set.clone(),
+    }
+}
+
+/// A letter of a pair, as it's shown: what can't be seen has a sign.
+fn letter_shown(letter: char) -> String {
+    match letter {
+        '\n' => "⏎".to_string(),
+        ' ' => "␣".to_string(),
+        letter => letter.to_string(),
+    }
+}
+
+/// A number to so many places, all of them, as the language writes it.
+fn fixed(number: f64, places: usize) -> String {
+    let text = format!("{number:.places$}");
+    // (Whichever mark the language sets before a number's parts.)
+    if words().figure(0.5, 1).contains(',') {
+        text.replace('.', ",")
+    } else {
+        text
+    }
+}
+
+/// A button that's on or off, with a small picture of what it turns:
+/// on the accent's wash, its picture in the accent, while it's on.
+fn mark(ui: &mut Ui, name: &str, on: bool, picture: impl FnOnce(&Painter, Rect, Color32)) -> Response {
+    let colors = theme::palette(ui.ctx());
+    let (rect, response) = ui.allocate_exact_size(Vec2::splat(SMALL), Sense::click());
+    let said = name.to_string();
+    response.widget_info(move || WidgetInfo::selected(Role::Button, true, on, &said));
+    if ui.is_rect_visible(rect) {
+        let corners = CornerRadius::same(7);
+        let fill = if on {
+            colors.accent_wash()
+        } else if response.is_pointer_button_down_on() || response.hovered() {
+            colors.pressed_fill()
+        } else {
+            colors.quiet_fill()
+        };
+        ui.painter().rect_filled(rect, corners, fill);
+        if response.has_focus() {
+            let ring = Stroke::new(2.0, colors.accent);
+            ui.painter().rect_stroke(rect, corners, ring, StrokeKind::Outside);
+        }
+        let ink = if on { colors.accent } else { colors.icon() };
+        picture(ui.painter(), rect, ink);
+    }
+    response
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use broidy_engine::geom::pt;
+
+    const NAVY: Color = Color::rgb(0x1D, 0x2F, 0x5F);
+
+    /// Words in one of Broidy's own fonts, set as the next are to begin
+    /// with.
+    fn next_in(family: &str) -> Next {
+        let mut next = Next::usual().unwrap();
+        next.set_font(family);
+        next
+    }
+
+    #[test]
+    fn the_fonts_made_for_embroidery_are_the_ones_the_list_says() {
+        // (The list that goes with the fonts: `fonts/fonts.json`.)
+        let listed: serde_json::Value = serde_json::from_str(include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../fonts/fonts.json"
+        )))
+        .unwrap();
+        let listed = listed["fonts"].as_array().unwrap();
+        assert_eq!(listed.len(), 17);
+        for font in listed {
+            let family = font["family"].as_str().unwrap();
+            let lines = font["singleLine"].as_bool().unwrap_or(false);
+            assert_eq!(is_line_font(family), lines, "{family}");
+            assert!(fonts().iter().any(|font| font.family == family && font.lines == lines));
+        }
+        assert_eq!(document::line_fonts().len(), 6);
+        // In the order of their names, whatever the case of their letters.
+        let families: Vec<String> = fonts().iter().map(|font| font.family.to_lowercase()).collect();
+        assert!(families.windows(2).all(|two| two[0] < two[1]));
+        // Found by some of a name, all of them or those of a kind.
+        let names = |kinds, search: &str| -> Vec<&str> {
+            (found(fonts(), kinds, search).iter())
+                .map(|font| font.family.as_str())
+                .collect()
+        };
+        assert_eq!(
+            names(FontKinds::All, " ems "),
+            ["EMS Allure", "EMS Readability", "EMS Tech"]
+        );
+        assert_eq!(names(FontKinds::Satin, "ems"), [""; 0]);
+        assert_eq!(names(FontKinds::Run, "hershey"), ["Hershey Sans", "Hershey Script"]);
+        assert!(names(FontKinds::Run, "").len() == 6 && !names(FontKinds::Satin, "oswald").is_empty());
+    }
+
+    #[test]
+    fn words_are_set_by_the_height_of_their_capitals() {
+        let next = Next::usual().unwrap();
+        assert_eq!(Some(next.set.font.as_str()), usual_font());
+        assert_eq!((height(&next.set), leading(&next.set)), (8.0, 1.5));
+        assert_eq!(
+            (next.set.letter_spacing, next.set.bold, next.set.italic),
+            (0.4, true, false)
+        );
+        assert_eq!(
+            (next.set.align, next.kind, next.set.text.as_str()),
+            (Align::Middle, Kind::Satin, "Text")
+        );
+        // Their capitals are that tall, sewn; and in another font too.
+        for family in ["Oswald", "Graduate", "Bebas Neue"] {
+            let mut set = next.set.clone();
+            set_font(&mut set, family);
+            assert_eq!((height(&set), leading(&set)), (8.0, 1.5), "{family}");
+            set.text = "H".into();
+            set.bold = false;
+            let round = text::outline(&set, document::fonts()).unwrap().tight_bounds();
+            assert!((round.height() - 8.0).abs() < 0.01, "{family}: {round:?}");
+        }
+        // Put on the cloth, the middle of their letters is where it's said.
+        let words = next.at(pt(10.0, -5.0), NAVY).unwrap();
+        assert!(words.path.tight_bounds().center().distance(pt(10.0, -5.0)) < 1e-6);
+        assert!(matches!(&words.stitch, Stitch::Satin(_)));
+        assert_eq!(words.name, "Text");
+        let mut none = next.clone();
+        none.set.text = " \n ".into();
+        assert!(none.at(pt(0.0, 0.0), NAVY).is_none());
+    }
+
+    #[test]
+    fn a_layer_is_called_by_its_first_line_cut_short() {
+        assert_eq!(name_of("  Bom dia \nmundo"), "Bom dia");
+        assert_eq!(name_of("abcdefghijklmnopqrstuvwxyz"), "abcdefghijklmnopqrstuvwx…");
+        assert_eq!(name_of("abcdefghijklmnopqrstuvwx"), "abcdefghijklmnopqrstuvwx");
+        assert_eq!(name_of("  "), "Text");
+    }
+
+    #[test]
+    fn a_font_made_for_embroidery_is_sewn_along_its_lines() {
+        // The next words: a satin or a fill is a run in such a font, and
+        // that run a satin again in a font of outlines; a run chosen for
+        // a font of outlines stays, in another.
+        let mut next = next_in("Oswald");
+        next.set_font("EMS Tech");
+        assert_eq!(next.kind, Kind::Run);
+        next.sew_as(Kind::Fill);
+        assert_eq!(next.kind, Kind::Run);
+        next.set_font("Graduate");
+        assert_eq!(next.kind, Kind::Satin);
+        next.sew_as(Kind::Run);
+        next.set_font("Oswald");
+        assert_eq!(next.kind, Kind::Run);
+
+        // Lettering there is, the same; and its capitals stay as tall.
+        let mut words = next_in("Oswald").at(pt(0.0, 0.0), NAVY).unwrap();
+        assert!(set_font_of(&mut words, "Hershey Sans"));
+        assert!(
+            matches!(&words.stitch, Stitch::Run(run) if run.joined),
+            "{:?}",
+            words.stitch
+        );
+        assert_eq!(height(words.lettering.as_ref().unwrap()), 8.0);
+        // A satin along its lines is as thin as a satin is sewn; what
+        // would fill them is still a run.
+        sew_as(&mut words, Kind::Satin);
+        assert!(matches!(&words.stitch, Stitch::Satin(satin) if satin.width == 1.0));
+        sew_as(&mut words, Kind::Fill);
+        assert_eq!(kind_of(&words), Some(Kind::Run));
+        assert!(set_font_of(&mut words, "Graduate"));
+        assert_eq!(kind_of(&words), Some(Kind::Satin));
+        // In the same font again, nothing changes.
+        assert!(!set_font_of(&mut words, "Graduate"));
+        // A satin along a font's lines stays that satin as the words
+        // are set again; in a font of outlines it's a satin across
+        // their strokes, and a running stitch chosen for outlines runs
+        // letter by letter along lines.
+        assert!(set_font_of(&mut words, "EMS Tech"));
+        sew_as(&mut words, Kind::Satin);
+        assert!(set_again(&mut words, &|lettering| lettering.text = "Oi".into()));
+        assert!(
+            matches!(&words.stitch, Stitch::Satin(satin) if satin.width == 1.0),
+            "{:?}",
+            words.stitch
+        );
+        assert!(set_font_of(&mut words, "Graduate"));
+        assert_eq!(words.stitch, Stitch::Satin(SatinStitch::auto()));
+        sew_as(&mut words, Kind::Run);
+        assert!(set_font_of(&mut words, "Hershey Script"));
+        assert!(matches!(&words.stitch, Stitch::Run(run) if run.joined));
+        assert!(set_font_of(&mut words, "Graduate"));
+        assert_eq!(kind_of(&words), Some(Kind::Satin));
+        // In a font of outlines: across each stroke, filled, or along
+        // the outlines; one sewn so already stays as it's set.
+        sew_as(&mut words, Kind::Fill);
+        assert!(matches!(&words.stitch, Stitch::Fill(_)));
+        sew_as(&mut words, Kind::Run);
+        assert!(matches!(&words.stitch, Stitch::Run(run) if !run.joined));
+        if let Stitch::Run(run) = &mut words.stitch {
+            run.passes = 3;
+        }
+        sew_as(&mut words, Kind::Run);
+        assert!(matches!(&words.stitch, Stitch::Run(run) if run.passes == 3));
+    }
+
+    #[test]
+    fn lettering_is_set_again_where_it_is_and_called_by_its_words() {
+        let mut words = next_in("Graduate").at(pt(10.0, 5.0), NAVY).unwrap();
+        let round = words.path.tight_bounds();
+        // Resized by its frame, what's set is what it's seen to be.
+        words.transform(Transform::scale(2.0, 2.0).about(round.center()));
+        assert_eq!(height(words.lettering.as_ref().unwrap()), 8.0);
+        assert!(set_again(&mut words, &|lettering| lettering.italic = true));
+        let set = words.lettering.as_ref().unwrap();
+        assert_eq!((height(set), set.letter_spacing), (16.0, 0.8));
+        let now = words.path.tight_bounds();
+        assert!((now.height() - 2.0 * round.height()).abs() < 0.5, "{now:?}");
+        let moved = now.center() - round.center();
+        assert!(moved.x.abs() < 4.0 && moved.y.abs() < 1.0, "{moved:?}");
+        // Its words changed, it's called by them; with none, or with
+        // nothing any different, it stays as it is.
+        assert!(set_again(&mut words, &|lettering| lettering.text = "Bom dia\nmundo".into()));
+        assert_eq!(words.name, "Bom dia");
+        let before = words.clone();
+        assert!(!set_again(&mut words, &|lettering| lettering.text = " ".into()));
+        assert!(!set_again(&mut words, &|lettering| lettering.italic = true));
+        assert_eq!(words, before);
+
+        // The next words follow it: all but what they say, where they
+        // are and the room before single letters.
+        let mut next = Next::usual().unwrap();
+        assert!(set_again(&mut words, &|lettering| lettering.set_kern(2, 0.5)));
+        next.follow(&words);
+        assert_eq!(next.set.text, "Text");
+        assert_eq!(
+            (height(&next.set), next.set.italic, next.set.font.as_str()),
+            (16.0, true, "Graduate")
+        );
+        assert!(next.set.kerning.is_empty() && next.set.placement == Transform::IDENTITY);
+    }
+
+    #[test]
+    fn lettering_goes_on_a_path_and_comes_off_it() {
+        let mut words = next_in("Graduate").at(pt(0.0, 0.0), NAVY).unwrap();
+        let line = Path::line(pt(-30.0, 20.0), pt(30.0, 20.0));
+        assert!(put_along(&mut words, &line));
+        let set = words.lettering.as_ref().unwrap();
+        assert!(matches!(&set.baseline, Baseline::Along { start, end: None, flip: false, .. } if *start == 0.0));
+        // Along an open line it starts where the line does, standing on it.
+        assert_eq!(set.align, Align::Start);
+        let round = words.path.tight_bounds();
+        assert!(
+            (round.min.x + 30.0).abs() < 1.5 && (round.max.y - 20.0).abs() < 0.5,
+            "{round:?}"
+        );
+        // Straightened, it's level where it was; and what's straight
+        // already stays.
+        assert!(straighten(&mut words));
+        assert_eq!(words.lettering.as_ref().unwrap().baseline, Baseline::Level);
+        assert!(words.path.tight_bounds().center().distance(round.center()) < 1e-6);
+        assert!(!straighten(&mut words));
+        // What has no length is no path to go on.
+        let before = words.clone();
+        assert!(!put_along(&mut words, &Path::new()));
+        assert_eq!(words, before);
+    }
+
+    #[test]
+    fn the_room_on_a_path_is_where_the_lettering_is_aligned_in() {
+        // From the room's start, its middle or its end.
+        assert_eq!(along_start(0.2, Some(0.8), Align::Start, false, false), 0.2);
+        assert_eq!(along_start(0.2, Some(0.8), Align::Middle, false, false), 0.5);
+        assert_eq!(along_start(0.2, Some(0.8), Align::End, false, false), 0.8);
+        // With no end, or one that isn't past the start, from the start.
+        assert_eq!(along_start(0.3, None, Align::End, false, false), 0.3);
+        assert_eq!(along_start(0.6, Some(0.4), Align::Middle, false, false), 0.6);
+        // Round a closed path the room goes on past where it closes.
+        assert!((along_start(0.8, Some(0.2), Align::Middle, true, false) - 0.0).abs() < 1e-9);
+        // On the other side, the same place is as far from the other end.
+        assert!((along_start(0.2, Some(0.8), Align::Start, false, true) - 0.8).abs() < 1e-9);
+        // Where nothing more is known of it, the room is from where
+        // it's set, and that's where it's set again.
+        for (start, flip) in [(0.0, false), (0.35, false), (0.35, true), (1.0, true)] {
+            let (from, to) = room_of(start, flip);
+            for align in [Align::Start, Align::Middle, Align::End] {
+                assert!((along_start(from, to, align, false, flip) - start).abs() < 1e-9);
+            }
+        }
+    }
+}

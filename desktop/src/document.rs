@@ -2,10 +2,11 @@
 //! it's kept in.
 
 use crate::issues::Issue;
+use crate::transform::Spot;
 use broidy_engine::geom::{Point, Rect, Transform, pt};
 use broidy_engine::io::{self, SvgOptions};
 use broidy_engine::model::{
-    After, AsDrawn, Color, Design, History, Object, ObjectId, ReferenceId, SashikoStitch, Stitch,
+    After, AsDrawn, Color, Design, History, Object, ObjectId, Pathfinder, Reference, ReferenceId, SashikoStitch, Stitch,
 };
 use broidy_engine::plan::{self, Event, Stats, StitchPlan};
 use broidy_engine::text::Fonts;
@@ -89,6 +90,9 @@ pub struct Document {
     unnamed: bool,
     /// The objects that are picked, in the order they're sewn.
     selection: Vec<ObjectId>,
+    /// The pictures laid on the cloth to draw over that are picked
+    /// with them, or by themselves, in the order they lie.
+    picked_references: Vec<ReferenceId>,
     /// What the design was before each change, to go back to.
     history: History,
     /// The design as it was opened or last saved: what's different
@@ -142,6 +146,17 @@ fn stem(file: &Path) -> String {
 /// Broidy's own fonts and the computer's, for the words of a drawing.
 /// Found the first time a drawing is opened.
 pub fn fonts() -> &'static Fonts {
+    &shelf().0
+}
+
+/// The families among Broidy's own that are drawn in single lines, to
+/// be sewn along them: the ones made for embroidery.
+pub fn line_fonts() -> &'static [String] {
+    &shelf().1
+}
+
+/// The fonts there are, and which of them are drawn in single lines.
+fn shelf() -> &'static (Fonts, Vec<String>) {
     macro_rules! own {
         ($($file:literal),* $(,)?) => {
             [$(include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../fonts/", $file)).as_slice()),*]
@@ -166,14 +181,20 @@ pub fn fonts() -> &'static Fonts {
         "hershey-script.ttf",
         "relief-singleline.ttf",
     ];
-    static FONTS: OnceLock<Fonts> = OnceLock::new();
+    /// The first of them that's drawn in single lines: so are the rest.
+    const LINES_FROM: usize = 11;
+    static FONTS: OnceLock<(Fonts, Vec<String>)> = OnceLock::new();
     FONTS.get_or_init(|| {
         let mut fonts = Fonts::new();
-        for file in OWN {
-            fonts.add(file.to_vec());
+        let mut lines = Vec::new();
+        for (place, file) in OWN.into_iter().enumerate() {
+            let families = fonts.add(file.to_vec());
+            if place >= LINES_FROM {
+                lines.extend(families);
+            }
         }
         fonts.add_system();
-        fonts
+        (fonts, lines)
     })
 }
 
@@ -262,6 +283,7 @@ impl Document {
             source: None,
             unnamed: false,
             selection: Vec::new(),
+            picked_references: Vec::new(),
             history: History::new(REMEMBERED),
             trying: None,
             issues: Vec::new(),
@@ -288,6 +310,7 @@ impl Document {
         self.planned = planning();
         let design = &self.design;
         self.selection.retain(|id| design.object(*id).is_some());
+        (self.picked_references).retain(|id| design.reference(*id).is_some());
         self.unsaved = self.design != self.kept;
     }
 
@@ -439,12 +462,54 @@ impl Document {
         &self.selection
     }
 
-    /// Picks these objects, and no others: those of them there are.
+    /// Picks these objects, and nothing else: those of them there are.
     pub fn select(&mut self, ids: &[ObjectId]) {
+        self.pick(ids, &[]);
+    }
+
+    /// The pictures laid on the cloth to draw over that are picked, in
+    /// the order they lie.
+    pub fn picked_references(&self) -> &[ReferenceId] {
+        &self.picked_references
+    }
+
+    /// Whether anything is picked: an object, or a picture to draw
+    /// over.
+    pub fn has_picked(&self) -> bool {
+        !self.selection.is_empty() || !self.picked_references.is_empty()
+    }
+
+    /// Picks these objects and these pictures to draw over, and
+    /// nothing else: those of them there are.
+    pub fn pick(&mut self, ids: &[ObjectId], references: &[ReferenceId]) {
         self.selection = (self.design.objects.iter())
             .map(|object| object.id)
             .filter(|id| ids.contains(id))
             .collect();
+        self.picked_references = (self.design.references.iter())
+            .map(|reference| reference.id)
+            .filter(|id| references.contains(id))
+            .collect();
+    }
+
+    /// Whether what's picked is resized only whole, at its proportions:
+    /// a picture to draw over is among it, which isn't stretched.
+    pub fn keeps_proportions(&self) -> bool {
+        !self.picked_references.is_empty()
+    }
+
+    /// Picks a picture to draw over with what's picked already; or,
+    /// one that is, lets it go.
+    pub fn toggle_reference_picked(&mut self, id: ReferenceId) {
+        let mut picked = self.picked_references.clone();
+        match picked.iter().position(|other| *other == id) {
+            Some(at) => {
+                picked.remove(at);
+            }
+            None => picked.push(id),
+        }
+        let objects = self.selection.clone();
+        self.pick(&objects, &picked);
     }
 
     /// Picks an object with the ones picked already; or, one of them,
@@ -457,7 +522,8 @@ impl Document {
             }
             None => picked.push(id),
         }
-        self.select(&picked);
+        let references = self.picked_references.clone();
+        self.pick(&picked, &references);
     }
 
     /// Calls an object something else: one change. False, of no name,
@@ -526,11 +592,19 @@ impl Document {
         self.design.objects_within(&self.plan, within)
     }
 
-    /// The box round what the picked objects sew. None, with nothing
-    /// picked, or nothing sewn of it.
+    /// The box round what's picked: what the picked objects sew, and
+    /// the pictures to draw over picked with them that are on the
+    /// cloth. None, with nothing picked, or nothing of it to see.
     pub fn extent(&self) -> Option<Rect> {
-        let round = self.plan.extent_of(&self.selection);
-        (!self.selection.is_empty() && !round.is_empty()).then_some(round)
+        let sewn = if self.selection.is_empty() {
+            Rect::EMPTY
+        } else {
+            self.plan.extent_of(&self.selection)
+        };
+        let round = (self.design.references.iter())
+            .filter(|reference| self.picked_references.contains(&reference.id) && !reference.hidden)
+            .fold(sewn, |all, reference| all.union(reference.bounds()));
+        (!round.is_empty()).then_some(round)
     }
 
     /// The thread of what's picked: the first of the picked objects'
@@ -700,10 +774,21 @@ impl Document {
         })
     }
 
+    /// Changes what's picked: one change, to go back over as one. With
+    /// no object picked, what's picked is pictures to draw over, which
+    /// aren't sewn: the stitches are left as they are.
+    fn change_whats_picked<R>(&mut self, change: impl FnOnce(&mut Design) -> Option<R>) -> Option<R> {
+        if self.selection.is_empty() {
+            self.change_references(change)
+        } else {
+            self.change(change)
+        }
+    }
+
     /// Moves, turns or resizes what's picked: one change.
     pub fn transform_selection(&mut self, by: Transform) -> bool {
-        let picked = self.selection.clone();
-        self.change(|design| {
+        let (picked, pictures) = (self.selection.clone(), self.picked_references.clone());
+        self.change_whats_picked(|design| {
             let mut changed = false;
             for id in &picked {
                 let locked = design.object(*id).is_none_or(|object| design.is_locked(object));
@@ -711,6 +796,11 @@ impl Document {
                     object.transform(by);
                     changed = true;
                 }
+            }
+            let free = |reference: &&mut Reference| pictures.contains(&reference.id) && !reference.locked;
+            for reference in design.references.iter_mut().filter(free) {
+                reference.transform(by);
+                changed = true;
             }
             changed.then_some(())
         })
@@ -720,8 +810,27 @@ impl Document {
     /// Takes what's picked out of the design: one change. What's locked
     /// stays. False, with nothing picked to take.
     pub fn delete_selection(&mut self) -> bool {
-        let picked = self.selection.clone();
-        self.delete(&picked)
+        let (picked, pictures) = (self.selection.clone(), self.picked_references.clone());
+        if pictures.is_empty() {
+            return self.delete(&picked);
+        }
+        self.change_whats_picked(|design| {
+            let free =
+                |design: &Design, id: ObjectId| design.object(id).is_some_and(|object| !design.is_locked(object));
+            let gone = (picked.iter())
+                .filter(|id| free(design, **id) && design.remove(**id).is_some())
+                .count();
+            // (A picture's file goes with it, where nothing else is
+            // made from that.)
+            let had = design.references.len();
+            (design.references).retain(|reference| !pictures.contains(&reference.id) || reference.locked);
+            let taken = had - design.references.len();
+            if taken > 0 {
+                design.drop_unused_images();
+            }
+            (gone + taken > 0).then_some(())
+        })
+        .is_some()
     }
 
     /// Takes objects out of the design: one change. What's locked
@@ -739,27 +848,42 @@ impl Document {
     }
 
     /// Whether there's something picked to change: one of them that
-    /// isn't locked. (A locked object can only be copied.)
+    /// isn't locked. (A locked object can only be copied, and so can a
+    /// locked picture.)
     pub fn can_change_selection(&self) -> bool {
-        (self.selection.iter())
+        let object = (self.selection.iter())
             .filter_map(|id| self.design.object(*id))
-            .any(|object| !self.design.is_locked(object))
+            .any(|object| !self.design.is_locked(object));
+        let picture = (self.picked_references.iter())
+            .filter_map(|id| self.design.reference(*id))
+            .any(|reference| !reference.locked);
+        object || picture
     }
 
     /// Makes another of each object picked: one change. Each is sewn
     /// right after the one it's of, a little down and to the right, and
     /// the copies are what's picked, ready to be moved. A copy is called
     /// as a new object of its stitch is; lettering's, what it says.
+    ///
+    /// A picture to draw over that's picked is copied with them: laid
+    /// right over the one it's of, as far aside, and called the same.
     pub fn copy_selection(&mut self) -> bool {
-        let picked = self.selection.clone();
-        self.copy(&picked)
+        let (picked, pictures) = (self.selection.clone(), self.picked_references.clone());
+        self.copy_both(&picked, &pictures)
     }
 
     /// Makes another of each of these objects, as [`Document::copy_selection`]
     /// does of the ones picked: one change, and the copies are what's
     /// picked.
     pub fn copy(&mut self, picked: &[ObjectId]) -> bool {
-        let copies = self.change(|design| {
+        self.copy_both(picked, &[])
+    }
+
+    /// Makes another of each of these objects and of each of these
+    /// pictures to draw over: one change, and the copies are what's
+    /// picked.
+    fn copy_both(&mut self, picked: &[ObjectId], pictures: &[ReferenceId]) -> bool {
+        let change = |design: &mut Design| {
             let copies = design.copies(picked, pt(COPY_ASIDE, COPY_ASIDE));
             for &id in &copies {
                 let Some(stitch) = (design.object(id))
@@ -773,10 +897,17 @@ impl Document {
                     copy.name = name;
                 }
             }
-            (!copies.is_empty()).then_some(copies)
-        });
-        if let Some(copies) = &copies {
-            self.select(copies);
+            let laid = design.reference_copies(pictures, pt(COPY_ASIDE, COPY_ASIDE));
+            (!copies.is_empty() || !laid.is_empty()).then_some((copies, laid))
+        };
+        // (Pictures alone aren't sewn: the stitches are left as they are.)
+        let copies = if picked.is_empty() {
+            self.change_references(change)
+        } else {
+            self.change(change)
+        };
+        if let Some((copies, laid)) = &copies {
+            self.pick(copies, laid);
         }
         copies.is_some()
     }
@@ -784,28 +915,29 @@ impl Document {
     /// Puts what's picked, together as it is, in the middle of the hoop:
     /// one change. False, where it's there already.
     pub fn center_selection(&mut self) -> bool {
-        let picked = self.selection.clone();
-        !picked.is_empty() && (self.change(|design| design.center_in_hoop(&picked).then_some(()))).is_some()
+        let (picked, pictures) = (self.selection.clone(), self.picked_references.clone());
+        (self.change_whats_picked(|design| design.center_in_hoop_with(&picked, &pictures).then_some(()))).is_some()
     }
 
     /// Turns what's picked over, about the middle of the box round it
     /// all: left to right (`across`), or top to bottom. One change.
     pub fn flip_selection(&mut self, across: bool) -> bool {
-        let picked = self.selection.clone();
-        (self.change(|design| design.flip(&picked, across).then_some(()))).is_some()
+        let (picked, pictures) = (self.selection.clone(), self.picked_references.clone());
+        (self.change_whats_picked(|design| design.flip_with(&picked, &pictures, across).then_some(()))).is_some()
     }
 
     /// Turns what's picked by so many degrees, the way a clock's hands
     /// go (less than none, the other way): one change.
     pub fn turn_selection(&mut self, degrees: f64) -> bool {
-        let picked = self.selection.clone();
-        (self.change(|design| design.turn(&picked, degrees).then_some(()))).is_some()
+        let (picked, pictures) = (self.selection.clone(), self.picked_references.clone());
+        (self.change_whats_picked(|design| design.turn_with(&picked, &pictures, degrees).then_some(()))).is_some()
     }
 
     /// How far what's picked has been turned, degrees: the first of them
-    /// that isn't locked speaks for them all.
+    /// that isn't locked speaks for them all (of the objects; with none
+    /// picked, of the pictures to draw over).
     pub fn selection_angle(&self) -> Option<f64> {
-        self.design.angle_of(&self.selection)
+        (self.design).angle_with(&self.selection, &self.picked_references)
     }
 
     /// Turns what's picked until it's turned `degrees` (as
@@ -813,11 +945,172 @@ impl Document {
     /// over and over as one is chosen, it's one change once it's settled
     /// ([`Document::settle`]).
     pub fn turn_selection_to(&mut self, degrees: f64) {
+        let (picked, pictures) = (self.selection.clone(), self.picked_references.clone());
+        let turn = |design: &mut Design| {
+            let from = design.angle_with(&picked, &pictures).unwrap_or(0.0);
+            design.turn_with(&picked, &pictures, degrees - from);
+        };
+        if picked.is_empty() {
+            self.try_out_references(turn);
+        } else {
+            self.try_out(turn);
+        }
+    }
+
+    /// How much room what's sized to the hoop leaves at each of its
+    /// sides, mm.
+    const FIT_SPARE: f64 = 2.0;
+    /// How many times a size is tried before the nearest of them is
+    /// kept, and how near the size asked for is near enough, mm.
+    const SIZE_TRIES: usize = 4;
+    const SIZE_NEAR: f64 = 0.02;
+
+    /// Moves, turns or resizes what's picked, tried out: called over
+    /// and over, each time from the design as it was before the first,
+    /// it's one change once it's settled ([`Document::settle`]).
+    fn try_transform_selection(&mut self, by: Transform) {
+        let (picked, pictures) = (self.selection.clone(), self.picked_references.clone());
+        let change = |design: &mut Design| {
+            for id in &picked {
+                let locked = design.object(*id).is_none_or(|object| design.is_locked(object));
+                if let Some(object) = design.object_mut(*id).filter(|_| !locked) {
+                    object.transform(by);
+                }
+            }
+            let free = |reference: &&mut Reference| pictures.contains(&reference.id) && !reference.locked;
+            for reference in design.references.iter_mut().filter(free) {
+                reference.transform(by);
+            }
+        };
+        if picked.is_empty() {
+            self.try_out_references(change);
+        } else {
+            self.try_out(change);
+        }
+    }
+
+    /// Moves what's picked until a point of the box round it
+    /// ([`Document::extent`]) is at `to`: its `held` one, of the nine
+    /// there are. One change. False, where it's there already, or
+    /// nothing picked can be moved.
+    pub fn move_selection_to(&mut self, held: Spot, to: Point) -> bool {
+        let Some(round) = self.extent() else {
+            return false;
+        };
+        let by = to - held.of(round);
+        by.length() > 1e-6 && self.transform_selection(Transform::translate(by))
+    }
+
+    /// Resizes what's picked until the box round it
+    /// ([`Document::extent`]) is `long` mm across, or (`down`) from top
+    /// to bottom, the `held` point of the box staying where it is.
+    /// `whole`, the other way grows or shrinks as much, so what's picked
+    /// keeps its proportions; with a picture to draw over picked, it
+    /// always does. One change. False, where it's that size already, or
+    /// nothing picked can be resized.
+    ///
+    /// What's sewn is worked out again at each size, and isn't the
+    /// outline's size exactly (a fill is pulled in, a satin's width has
+    /// its own say): so the size is tried a few times, each nearer, and
+    /// the nearest is the one kept.
+    pub fn size_selection(&mut self, down: bool, long: f64, whole: bool, held: Spot) -> bool {
+        self.settle();
+        let Some(round) = self.extent().filter(|_| self.can_change_selection()) else {
+            return false;
+        };
+        let side = |round: Rect| if down { round.height() } else { round.width() };
+        let was = side(round);
+        if was < 1e-6 || long <= 0.0 || (long - was).abs() < 1e-6 {
+            return false;
+        }
+        let whole = whole || self.keeps_proportions();
+        let at = held.of(round);
+        let by = |times: f64| {
+            let (across, updown) = match (whole, down) {
+                (true, _) => (times, times),
+                (false, false) => (times, 1.0),
+                (false, true) => (1.0, times),
+            };
+            Transform::scale(across, updown).about(at)
+        };
+        // Each size tried: so many times what it was, and how far off
+        // that came out. (The next is where the last two say it should
+        // be, were what's sewn to grow evenly.)
+        let mut tried: Vec<(f64, f64)> = vec![(1.0, was)];
+        let mut times = long / was;
+        let mut best = (f64::INFINITY, times);
+        for _ in 0..Self::SIZE_TRIES {
+            self.try_transform_selection(by(times));
+            let got = self.extent().map_or(was, side);
+            let off = (got - long).abs();
+            if off < best.0 {
+                best = (off, times);
+            }
+            let (before, had) = tried[tried.len() - 1];
+            tried.push((times, got));
+            let grows = (got - had) / (times - before);
+            if off < Self::SIZE_NEAR || !grows.is_finite() || grows < 1e-6 {
+                break;
+            }
+            let next = (times + (long - got) / grows).clamp(times / 2.0, times * 2.0);
+            if (next - times).abs() < 1e-9 {
+                break;
+            }
+            times = next;
+        }
+        if best.1 != times {
+            times = best.1;
+            self.try_transform_selection(by(times));
+        }
+        // The point held is where it was: what's sewn may have grown a
+        // little more one way than the other.
+        if let Some(now) = self.extent() {
+            let back = at - held.of(now);
+            if back.length() > Self::SIZE_NEAR {
+                self.try_transform_selection(Transform::translate(back).then_first(by(times)));
+            }
+        }
+        self.settle()
+    }
+
+    /// Makes what's picked, together as it is, the size that just goes
+    /// in the hoop, with 2 mm to spare at each side, and puts it in the
+    /// hoop's middle: bigger or smaller, the same shape. One change.
+    /// False, where it's that size and there already.
+    pub fn fit_selection(&mut self) -> bool {
+        let (picked, pictures) = (self.selection.clone(), self.picked_references.clone());
+        let fit = |design: &mut Design| (design.fit_in_hoop_with(&picked, &pictures, Self::FIT_SPARE)).then_some(());
+        self.change_whats_picked(fit).is_some()
+    }
+
+    /// The objects picked that others can be made from (see
+    /// [`Document::combine_selection`]), from the back to the front:
+    /// what covers cloth, and isn't lettering, a photo, hidden or
+    /// locked.
+    pub fn shapes_picked(&self) -> Vec<ObjectId> {
+        self.design.shapes_of(&self.selection)
+    }
+
+    /// Makes the shapes picked into others, one of the engine's ten
+    /// ways ([`Pathfinder`]): one change, and what's made is what's
+    /// picked. A piece that's a new object is named as a new object of
+    /// its stitch is, and so is each line an outline was cut into.
+    /// False, with nothing changed, where there aren't the shapes for
+    /// it, or nothing would be left of them.
+    pub fn combine_selection(&mut self, how: Pathfinder) -> bool {
         let picked = self.selection.clone();
-        self.try_out(|design| {
-            let from = design.angle_of(&picked).unwrap_or(0.0);
-            design.turn(&picked, degrees - from);
+        let made = self.change(|design| {
+            let made = design.pathfinder(&picked, how)?;
+            let new: Vec<ObjectId> = (made.iter().copied())
+                .filter(|id| how == Pathfinder::Outline || !picked.contains(id))
+                .collect();
+            rename(design, &new);
+            Some(made)
         });
+        if let Some(made) = &made {
+            self.select(made);
+        }
+        made.is_some()
     }
 
     /// Adds an object, to be sewn last: one change. It's named after
@@ -845,6 +1138,8 @@ impl Document {
         match change(&mut self.design) {
             Some(done) => {
                 self.history.record(before);
+                let design = &self.design;
+                (self.picked_references).retain(|id| design.reference(*id).is_some());
                 self.unsaved = self.design != self.kept;
                 Some(done)
             }
@@ -852,6 +1147,20 @@ impl Document {
                 self.design = before;
                 None
             }
+        }
+    }
+
+    /// Tries a change to the pictures laid on the cloth out, as
+    /// [`Document::try_out`] does one to what's sewn: each time to the
+    /// design as it was before the first, and one change once it's
+    /// settled. The stitches are left as they are.
+    fn try_out_references(&mut self, change: impl FnOnce(&mut Design)) {
+        let from = self.trying.get_or_insert_with(|| self.design.clone());
+        let mut tried = from.clone();
+        change(&mut tried);
+        if tried != self.design {
+            self.design = tried;
+            self.unsaved = self.design != self.kept;
         }
     }
 
@@ -870,11 +1179,55 @@ impl Document {
         added.ok_or_else(|| refused.unwrap_or_default())
     }
 
-    /// What a reference picture is called: its file's name.
+    /// What a reference picture is called: its file's name, until it's
+    /// called something else.
     pub fn reference_name(&self, id: ReferenceId) -> &str {
-        (self.design.reference(id))
-            .and_then(|reference| self.design.image(reference.image))
-            .map_or("", |image| image.name.as_str())
+        self.design.reference_name(id)
+    }
+
+    /// Calls a reference picture something else: one change. False, of
+    /// no name, or the one it has.
+    pub fn rename_reference(&mut self, id: ReferenceId, name: &str) -> bool {
+        (self.change_references(|design| design.rename_reference(id, name).then_some(()))).is_some()
+    }
+
+    /// Locks a reference picture where it lies, or lets it go: one
+    /// change. Locked, it isn't picked on the cloth, nor moved, nor
+    /// taken out.
+    pub fn set_reference_locked(&mut self, id: ReferenceId, locked: bool) -> bool {
+        self.change_references(|design| {
+            let reference = (design.reference_mut(id)).filter(|reference| reference.locked != locked)?;
+            reference.locked = locked;
+            Some(())
+        })
+        .is_some()
+    }
+
+    /// Makes another of a reference picture, as [`Document::copy_selection`]
+    /// does of one that's picked: one change, and the copy is what's
+    /// picked.
+    pub fn copy_reference(&mut self, id: ReferenceId) -> bool {
+        self.copy_both(&[], &[id])
+    }
+
+    /// Lays a reference picture at another place among the reference
+    /// pictures, counted from none, the one under the others first:
+    /// one change, where that's another order than there was. They
+    /// stay under everything that's sewn.
+    pub fn move_reference(&mut self, id: ReferenceId, to: usize) -> bool {
+        self.change_references(|design| {
+            let order = |design: &Design| design.references.iter().map(|r| r.id).collect::<Vec<_>>();
+            let before = order(design);
+            (design.reorder_reference(id, to) && order(design) != before).then_some(())
+        })
+        .is_some()
+    }
+
+    /// The reference picture a click at a place on the cloth picks,
+    /// where no object's thread is: the topmost that's shown there and
+    /// isn't locked.
+    pub fn reference_at(&self, at: Point) -> Option<ReferenceId> {
+        self.design.reference_to_pick(at)
     }
 
     /// Takes a reference picture off the cloth, or puts it back: one
@@ -980,7 +1333,123 @@ impl Document {
         }
         colors
     }
+
+    /// The lettering in hand: the one object picked, where it's
+    /// lettering and isn't locked. It's what the Lettering panel sets.
+    pub fn lettering_picked(&self) -> Option<&Object> {
+        let [id] = self.selection.as_slice() else {
+            return None;
+        };
+        (self.design.object(*id)).filter(|object| object.lettering.is_some() && !self.design.is_locked(object))
+    }
+
+    /// Puts the lettering in hand along something that was drawn: its
+    /// letters stand on that outline where it lies (the first line of
+    /// it), from where it starts, and what was drawn is gone from the
+    /// design, the lettering in its place. One change. False, with the
+    /// design as it was, where no lettering is in hand, or `line` is
+    /// lettering itself, a photo, locked or hidden.
+    pub fn put_lettering_along(&mut self, line: ObjectId) -> bool {
+        let Some(words) = self.lettering_picked().map(|object| object.id) else {
+            return false;
+        };
+        self.change(|design| {
+            let drawn = (design.object(line)).filter(|object| {
+                object.id != words
+                    && object.lettering.is_none()
+                    && !matches!(object.stitch, Stitch::Photo(_))
+                    && design.is_sewn(object)
+                    && !design.is_locked(object)
+            })?;
+            let path = drawn.path.clone();
+            crate::lettering::put_along(design.object_mut(words)?, &path).then_some(())?;
+            design.remove(line).map(|_| ())
+        })
+        .is_some()
+    }
+
+    /// Makes the design for a machine, or (none) for any: one change.
+    /// Its hoop and its shortest stitch follow as the engine has them
+    /// ([`Design::set_machine`]). False, where nothing is any different
+    /// for it.
+    pub fn set_machine(&mut self, machine: Option<&broidy_engine::machines::Machine>) -> bool {
+        self.change(|design| {
+            let was = (design.machine.clone(), design.hoop, design.settings);
+            design.set_machine(machine);
+            (was != (design.machine.clone(), design.hoop, design.settings)).then_some(())
+        })
+        .is_some()
+    }
+
+    /// Sews the design for another cloth: one change. What isn't set
+    /// of an object is as that cloth usually has it, so the design is
+    /// sewn again. False, of the cloth it's for already.
+    pub fn set_fabric(&mut self, fabric: broidy_engine::model::Fabric) -> bool {
+        self.change(|design| {
+            (design.fabric != fabric).then_some(())?;
+            design.fabric = fabric;
+            Some(())
+        })
+        .is_some()
+    }
+
+    /// Holds the cloth in a hoop of another size, each side of it
+    /// within [`HOOP_SIDES`]: one change. Nothing sewn is moved. False,
+    /// of the size it has already.
+    pub fn set_hoop(&mut self, hoop: broidy_engine::model::Hoop) -> bool {
+        let side = |side: f64| side.clamp(*HOOP_SIDES.start(), *HOOP_SIDES.end());
+        if !hoop.width.is_finite() || !hoop.height.is_finite() {
+            return false;
+        }
+        let hoop = broidy_engine::model::Hoop::new(side(hoop.width), side(hoop.height));
+        self.change(|design| {
+            (!broidy_engine::machines::same_hoop(design.hoop, hoop)).then_some(())?;
+            design.hoop = hoop;
+            Some(())
+        })
+        .is_some()
+    }
+
+    /// Sets what holds for the whole design otherwise: one change, and
+    /// the design is sewn again. False, where it's set so already.
+    pub fn set_sewing(&mut self, set: impl FnOnce(&mut broidy_engine::model::Settings)) -> bool {
+        self.change(|design| {
+            let was = design.settings;
+            set(&mut design.settings);
+            (design.settings != was).then_some(())
+        })
+        .is_some()
+    }
+
+    /// Tries out a setting of the whole design, over and over while a
+    /// slider is dragged: one change, once it's settled
+    /// ([`Document::settle`]).
+    pub fn try_sewing(&mut self, set: impl FnOnce(&mut broidy_engine::model::Settings)) {
+        self.try_out(|design| set(&mut design.settings));
+    }
+
+    /// Sews an object just before another in the order, or (before
+    /// none) last: one change, where that's another order than there
+    /// was. The two are found by what they are, not by where they're
+    /// listed: where the design isn't sewn in the order its objects are
+    /// listed in, a row's place down the sequence isn't its object's
+    /// place in the list.
+    pub fn resequence_before(&mut self, id: ObjectId, before: Option<ObjectId>) -> bool {
+        let others = || self.design.objects.iter().filter(|object| object.id != id);
+        let to = match before {
+            Some(before) if before == id => return false,
+            Some(before) => match others().position(|object| object.id == before) {
+                Some(to) => to,
+                None => return false,
+            },
+            None => others().count(),
+        };
+        self.resequence(id, to)
+    }
 }
+
+/// How short and how long a hoop's side can be, mm.
+pub const HOOP_SIDES: std::ops::RangeInclusive<f64> = 10.0..=1000.0;
 
 /// Changes each of `picked` that isn't locked. Whether any of them is
 /// any different for it.
@@ -1312,6 +1781,159 @@ mod tests {
         assert!(document.undo());
         assert_eq!(strength(&document), Some(1.0));
         assert_eq!(document.design.images.len(), 1);
+    }
+
+    #[test]
+    fn a_reference_picture_is_picked_and_changed_as_an_object_is() {
+        let (mut document, square, _) = square_and_line();
+        let id = document.add_reference("sketch", picture(8, 4)).unwrap();
+        let (sewn, planned) = (document.stats.stitches, document.planned());
+        let round = |document: &Document, id| document.design.reference(id).unwrap().bounds();
+        let lie = |document: &Document| document.design.references.iter().map(|r| r.id).collect::<Vec<_>>();
+
+        // Picked by itself: the box round what's picked is the box
+        // round it, and it's resized only whole.
+        assert!(!document.has_picked() && document.extent().is_none());
+        document.pick(&[], &[id]);
+        assert!(document.has_picked() && document.selection().is_empty());
+        assert_eq!(document.picked_references(), [id]);
+        assert_eq!(document.extent(), Some(round(&document, id)));
+        assert!(document.can_change_selection() && document.keeps_proportions());
+
+        // Moved: one change, and none to what's sewn. Gone back over,
+        // it's where it was, and picked still.
+        assert!(document.transform_selection(Transform::translate(pt(10.0, -4.0))));
+        assert!((round(&document, id).center() - pt(10.0, -4.0)).length() < 1e-9);
+        assert_eq!((document.stats.stitches, document.planned()), (sewn, planned));
+        assert!(document.undo());
+        assert!(round(&document, id).center().length() < 1e-9);
+        assert_eq!(document.picked_references(), [id]);
+
+        // Turned a quarter, it says so; turned to an angle, tried out
+        // over and over, it's one change.
+        let planned = document.planned();
+        assert!(document.turn_selection(90.0));
+        assert_eq!(document.selection_angle(), Some(90.0));
+        assert!(
+            (round(&document, id).width() - 45.0).abs() < 1e-9 && (round(&document, id).height() - 90.0).abs() < 1e-9
+        );
+        for angle in [100.0, 120.0, 135.0] {
+            document.turn_selection_to(angle);
+            assert_eq!(document.selection_angle(), Some(angle));
+        }
+        assert!(document.settle());
+        assert_eq!((document.stats.stitches, document.planned()), (sewn, planned));
+        assert!(document.undo());
+        assert_eq!(document.selection_angle(), Some(90.0));
+        assert!(document.undo());
+        assert_eq!(document.selection_angle(), Some(0.0));
+
+        // Into the middle of the hoop from where it was taken, and
+        // turned over where it lies.
+        assert!(!document.center_selection());
+        assert!(document.transform_selection(Transform::translate(pt(-12.0, 7.0))));
+        assert!(document.center_selection());
+        assert!(round(&document, id).center().length() < 1e-9);
+        let left = document.design.reference(id).unwrap().corners()[0];
+        assert!(document.flip_selection(true));
+        assert!((document.design.reference(id).unwrap().corners()[1] - left).length() < 1e-9);
+        assert!(document.flip_selection(true));
+
+        // An object picked lets it go; picked with one, the box is
+        // round both, and both move as one change.
+        document.select(&[square]);
+        assert!(document.picked_references().is_empty() && !document.keeps_proportions());
+        document.toggle_reference_picked(id);
+        assert_eq!(
+            (document.selection(), document.picked_references()),
+            (&[square][..], &[id][..])
+        );
+        let planned = document.planned();
+        let both = document.extent().unwrap();
+        assert!(both.contains_rect(&round(&document, id)) && both.width() >= 90.0);
+        let was = document.design.object(square).unwrap().bounds().center();
+        assert!(document.transform_selection(Transform::translate(pt(3.0, 0.0))));
+        assert!((document.design.object(square).unwrap().bounds().center() - was - pt(3.0, 0.0)).length() < 1e-9);
+        assert!((round(&document, id).center() - pt(3.0, 0.0)).length() < 1e-9);
+        assert_ne!(document.planned(), planned);
+        assert!(document.undo());
+        assert!(round(&document, id).center().length() < 1e-9);
+        document.toggle_picked(square);
+        assert_eq!(
+            (document.selection(), document.picked_references()),
+            (&[][..], &[id][..])
+        );
+
+        // Locked, it's neither moved nor taken out; it can be copied.
+        assert!(document.set_reference_locked(id, true) && !document.set_reference_locked(id, true));
+        assert!(!document.can_change_selection());
+        assert!(!document.transform_selection(Transform::translate(pt(5.0, 5.0))));
+        assert!(!document.turn_selection(90.0) && !document.flip_selection(false) && !document.delete_selection());
+        assert!(document.reference_at(pt(0.0, 0.0)).is_none());
+        // The copy lies right over it, a little down and to the right,
+        // free, called the same; and it's what's picked.
+        assert!(document.copy_selection());
+        let copy = document.picked_references()[0];
+        assert_eq!(lie(&document), [id, copy]);
+        assert!((round(&document, copy).center() - pt(5.0, 5.0)).length() < 1e-9);
+        assert!(!document.design.reference(copy).unwrap().locked);
+        assert_eq!(
+            (document.reference_name(copy), document.design.images.len()),
+            ("sketch", 1)
+        );
+        assert_eq!(document.reference_at(pt(0.0, 0.0)), Some(copy));
+
+        // Called something else: it alone, as one change.
+        assert!(document.rename_reference(copy, " Tracing ") && !document.rename_reference(copy, "Tracing"));
+        assert!(!document.rename_reference(copy, " "));
+        assert_eq!(
+            (document.reference_name(copy), document.reference_name(id)),
+            ("Tracing", "sketch")
+        );
+        assert!(document.undo());
+        assert_eq!(document.reference_name(copy), "sketch");
+        assert!(document.redo());
+
+        // Laid under the other, and back over it: a change each, and
+        // none where it lies already.
+        assert!(document.move_reference(copy, 0));
+        assert_eq!(lie(&document), [copy, id]);
+        assert!(!document.move_reference(copy, 0));
+        assert!(document.undo());
+        assert_eq!(lie(&document), [id, copy]);
+
+        // Kept in the design's file as it is: its place, how far it's
+        // turned, its name, and that it's locked.
+        assert!(document.turn_selection(30.0));
+        let file = std::env::temp_dir().join(format!("broidy-reference-picked-{}.svg", std::process::id()));
+        document.save(&file).unwrap();
+        let (opened, notes) = Document::open(&file).unwrap();
+        assert!(notes.is_empty(), "{notes:?}");
+        assert_eq!(opened.design.references, document.design.references);
+        assert_eq!(
+            (opened.reference_name(copy), opened.reference_name(id)),
+            ("Tracing", "sketch")
+        );
+        let (first, second) = (&opened.design.references[0], &opened.design.references[1]);
+        assert_eq!((first.locked, second.locked, second.angle), (true, false, 30.0));
+        std::fs::remove_file(file).unwrap();
+
+        // Taken out: what's picked that isn't locked, its file staying
+        // while the other is laid from it. Nothing's picked then.
+        document.pick(&[], &[id, copy]);
+        assert!(document.delete_selection());
+        assert_eq!((lie(&document), document.design.images.len()), (vec![id], 1));
+        assert_eq!(document.picked_references(), [id]);
+        assert!(document.undo());
+        assert_eq!(lie(&document), [id, copy]);
+
+        // Off the cloth, there's nothing of it to put a box round.
+        document.pick(&[], &[copy]);
+        assert!(document.set_reference_hidden(copy, true));
+        assert!(document.extent().is_none() && document.reference_at(pt(20.0, 20.0)).is_none());
+        // And one that's gone isn't picked any more.
+        assert!(document.remove_reference(copy));
+        assert!(!document.has_picked());
     }
 
     #[test]
@@ -1776,5 +2398,178 @@ mod tests {
         assert!(document.undo());
         assert!(document.unsaved());
         std::fs::remove_file(file).unwrap();
+    }
+
+    /// Four squares side by side, clear of each other, in red, blue,
+    /// red and blue; and their ids.
+    fn squares() -> (Document, Vec<ObjectId>) {
+        let mut document = Document::new("squares");
+        let threads = [Color::rgb(200, 16, 46), Color::rgb(43, 108, 196)];
+        let ids = (0..4)
+            .map(|i| {
+                document.add(Object::new(
+                    Outline::rect(Rect::centered(pt(-30.0 + 20.0 * f64::from(i), 0.0), 10.0, 10.0)),
+                    Stitch::Fill(FillStitch::default()),
+                    threads[i as usize % 2],
+                ))
+            })
+            .collect();
+        (document, ids)
+    }
+
+    #[test]
+    fn the_machine_the_cloth_and_the_hoop_are_one_change_each() {
+        use broidy_engine::machines;
+        use broidy_engine::model::{Fabric, Hoop};
+        let (mut document, _, _) = square_and_line();
+        let stitches = document.stats.stitches;
+
+        // A machine: the design is made for it, in a hoop of its own
+        // (it has none the design's size), with its shortest stitch.
+        let machine = machines::find("melco-summit").unwrap();
+        assert!(document.set_machine(Some(machine)));
+        assert_eq!(document.design.machine(), Some(machine));
+        assert_eq!(document.design.hoop, Hoop::new(410.0, 393.0));
+        assert_eq!(document.design.settings.min_stitch, 0.4);
+        assert!(!document.set_machine(Some(machine)), "it's made for that one already");
+        assert!(document.undo());
+        assert_eq!(
+            (document.design.machine(), document.design.hoop),
+            (None, Hoop::default())
+        );
+        assert_eq!(document.design.settings.min_stitch, 0.2);
+        assert!(!document.set_machine(None));
+
+        // Another cloth: what isn't set of the fill is that cloth's, so
+        // it's sewn again.
+        assert!(document.set_fabric(Fabric::Leather));
+        assert_eq!(document.design.fabric, Fabric::Leather);
+        assert!(
+            document.stats.stitches < stitches,
+            "{} {stitches}",
+            document.stats.stitches
+        );
+        assert!(!document.set_fabric(Fabric::Leather));
+        assert!(document.undo());
+        assert_eq!(
+            (document.design.fabric, document.stats.stitches),
+            (Fabric::Woven, stitches)
+        );
+
+        // Another hoop, each side no shorter or longer than one can be.
+        assert!(document.set_hoop(Hoop::new(130.0, 180.0)));
+        assert_eq!(document.design.hoop, Hoop::new(130.0, 180.0));
+        assert!(!document.set_hoop(Hoop::new(130.0, 180.0)));
+        assert!(document.set_hoop(Hoop::new(4.0, 5000.0)));
+        assert_eq!(document.design.hoop, Hoop::new(10.0, 1000.0));
+        assert!(!document.set_hoop(Hoop::new(f64::NAN, 100.0)));
+        assert!(document.undo() && document.undo());
+        assert_eq!(document.design.hoop, Hoop::default());
+    }
+
+    #[test]
+    fn how_the_whole_design_is_sewn_is_one_change_and_the_plan_follows() {
+        let (mut document, ids) = squares();
+        // As listed: red, blue, red, blue, a thread change between each.
+        assert_eq!(document.stats.color_changes, 3);
+        let listed = document.design.objects.clone();
+
+        // Its threads grouped, each is sewn once: one change, which
+        // leaves the objects listed as they were.
+        assert!(document.set_sewing(|settings| settings.group_threads = true));
+        assert_eq!(document.stats.color_changes, 1);
+        assert_eq!(document.colors().len(), 2);
+        assert_eq!(document.design.objects, listed);
+        let sewn: Vec<ObjectId> = (document.plan.sequence(&document.design).iter())
+            .map(|step| step.object)
+            .collect();
+        assert_eq!(sewn, [ids[0], ids[2], ids[1], ids[3]]);
+        assert!(
+            !document.set_sewing(|settings| settings.group_threads = true),
+            "set so already"
+        );
+        assert!(document.undo());
+        assert_eq!(document.stats.color_changes, 3);
+        assert!(document.redo());
+        assert_eq!(document.stats.color_changes, 1);
+
+        // A setting tried out over and over, as a slider is dragged, is
+        // one change once it's settled.
+        for narrow in [1.2, 1.6, 2.0] {
+            document.try_sewing(|settings| settings.narrow_satin = narrow);
+        }
+        assert!(document.settle());
+        assert_eq!(document.design.settings.narrow_satin, 2.0);
+        assert!(document.undo());
+        assert_eq!(document.design.settings.narrow_satin, 1.0);
+        assert!(document.design.settings.group_threads);
+    }
+
+    #[test]
+    fn an_object_is_sewn_before_another_whatever_order_the_rows_are_in() {
+        let (mut document, ids) = squares();
+        let listed = |document: &Document| document.design.objects.iter().map(|o| o.id).collect::<Vec<_>>();
+        // Sewn as listed, it's the place down the list.
+        assert!(document.resequence_before(ids[3], Some(ids[1])));
+        assert_eq!(listed(&document), [ids[0], ids[3], ids[1], ids[2]]);
+        assert!(document.resequence_before(ids[3], None));
+        assert_eq!(listed(&document), ids);
+        // Where it is already, before itself, or before one that isn't
+        // there: nothing changes.
+        assert!(!document.resequence_before(ids[1], Some(ids[2])));
+        assert!(!document.resequence_before(ids[1], Some(ids[1])));
+        assert!(!document.resequence_before(ids[1], Some(ObjectId(9999))));
+        assert!(!document.resequence_before(ids[3], None));
+
+        // Its threads grouped, the rows are red, red, blue, blue: the
+        // second blue dragged over the first is listed before it, which
+        // is where a thread's objects keep their order.
+        assert!(document.set_sewing(|settings| settings.group_threads = true));
+        let sewn = |document: &Document| {
+            (document.plan.sequence(&document.design).iter())
+                .map(|step| step.object)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(sewn(&document), [ids[0], ids[2], ids[1], ids[3]]);
+        assert!(document.resequence_before(ids[3], Some(ids[1])));
+        assert_eq!(listed(&document), [ids[0], ids[3], ids[1], ids[2]]);
+        assert_eq!(sewn(&document), [ids[0], ids[2], ids[3], ids[1]]);
+    }
+
+    #[test]
+    fn the_machine_and_how_its_sewn_are_kept_in_the_designs_file() {
+        use broidy_engine::machines;
+        use broidy_engine::model::{Fabric, Hoop};
+        let folder = folder("made-for");
+        let file = folder.join("cap.svg");
+        let (mut document, _) = squares();
+        assert!(document.set_machine(machines::find("janome-550e")));
+        assert!(document.set_hoop(Hoop::new(140.0, 200.0)));
+        assert!(document.set_fabric(Fabric::Cap));
+        assert!(document.set_sewing(|settings| {
+            settings.remove_overlaps = false;
+            settings.group_threads = true;
+            settings.cap_order = true;
+            settings.sew_over_fill = true;
+            settings.narrow_satin = 1.4;
+        }));
+        document.save(&file).unwrap();
+
+        let (opened, notes) = Document::open(&file).unwrap();
+        assert!(notes.is_empty(), "{notes:?}");
+        assert_eq!(
+            opened.design.machine().map(|machine| machine.id.as_str()),
+            Some("janome-550e")
+        );
+        assert_eq!(opened.design.hoop, Hoop::new(140.0, 200.0));
+        assert_eq!(opened.design.fabric, Fabric::Cap);
+        let set = opened.design.settings;
+        assert!(!set.remove_overlaps && set.group_threads && set.cap_order && set.sew_over_fill);
+        assert_eq!(set.narrow_satin, 1.4);
+        assert_eq!(opened.design, document.design);
+        // And it's sewn as it was: the plan follows what was kept.
+        assert_eq!(opened.stats.stitches, document.stats.stitches);
+        assert_eq!(opened.stats.color_changes, document.stats.color_changes);
+        std::fs::remove_dir_all(folder).unwrap();
     }
 }
