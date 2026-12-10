@@ -1,0 +1,422 @@
+//! What's likely to go wrong when the design is sewn, as the engine's
+//! checks find it, and how each is said: what it is in a few words, and
+//! all there is to say of it (what was found, why it matters, what to
+//! do about it). They're found a moment after each change to the
+//! design, and told in a list that the sign in the window's foot opens.
+
+use crate::document::Document;
+use crate::icons::{self, Icon};
+use crate::theme::{self, BOLD, MEDIUM, Palette, SEMIBOLD, faded};
+use crate::widgets;
+use crate::words::{Words, words};
+use broidy_engine::checks::{self, Problem, Severity};
+use broidy_engine::model::{Design, ObjectId};
+use broidy_engine::plan::StitchPlan;
+use eframe::egui::{
+    self, Align, Color32, CornerRadius, Key, Layout, Modifiers, Rect, Role, Sense, Stroke, Ui, Vec2, WidgetInfo, pos2,
+    vec2,
+};
+use std::sync::mpsc::{self, Receiver, TryRecvError};
+
+/// Something likely to go wrong: said once of an object, however many
+/// places of it it's found in.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Issue {
+    pub severity: Severity,
+    pub problem: Problem,
+    /// The object it's about: none, the design as a whole.
+    pub object: Option<ObjectId>,
+    /// In how many places of the object it was found: the one said is
+    /// the worst of them.
+    pub places: usize,
+}
+
+/// Which of the kinds that are said a problem is, counted from none in
+/// the order the words have them, and what's measured of it, as it's
+/// said in `words`' language. None: not one that's said (a design
+/// drawn off the middle of its hoop is where its drawer put it).
+fn said(problem: &Problem, words: &Words) -> Option<(usize, Vec<String>)> {
+    let mm = |length: &f64| words.figure(*length, 1);
+    let count = |n: &usize| words.number(*n);
+    Some(match problem {
+        Problem::TooBigForHoop {
+            width,
+            height,
+            hoop_width,
+            hoop_height,
+        } => (0, vec![mm(width), mm(height), mm(hoop_width), mm(hoop_height)]),
+        Problem::OutsideHoop => (1, Vec::new()),
+        Problem::LongStitch { length } => (2, vec![mm(length)]),
+        Problem::ShortRun { length, .. } => (3, vec![mm(length)]),
+        Problem::Dense { thread_per_mm2 } => (4, vec![mm(thread_per_mm2)]),
+        Problem::NarrowSatin { width } => (5, vec![mm(width)]),
+        Problem::WideSatin { width } => (6, vec![mm(width)]),
+        Problem::TinyFill { size } => (7, vec![mm(size)]),
+        Problem::TooManyThreads { threads } => (8, vec![count(threads)]),
+        Problem::SmallLettering { height } => (9, vec![mm(height)]),
+        Problem::NarrowFill { width } => (10, vec![mm(width)]),
+        Problem::Gap { width } => (11, vec![mm(width)]),
+        Problem::TravelShows { length } => (12, vec![mm(length)]),
+        Problem::Knot { stitches } => (13, vec![count(stitches)]),
+        Problem::SmallMotif { size } => (14, vec![mm(size)]),
+        Problem::ShortStitch { stitches, shortest } => (15, vec![count(stitches), mm(shortest)]),
+        Problem::TinyStitches { stitches, mean } => (16, vec![count(stitches), mm(mean)]),
+        Problem::Covered => (17, Vec::new()),
+        Problem::OffCenter { .. } | Problem::Planner(_) => return None,
+    })
+}
+
+/// What's likely to go wrong when a design is sewn, the most serious
+/// first: one of a kind for each object, however many places it's found
+/// in. `plan` is the design's.
+pub fn found(design: &Design, plan: &StitchPlan) -> Vec<Issue> {
+    let mut found: Vec<Issue> = Vec::new();
+    for issue in checks::check(design, plan) {
+        let Some((kind, _)) = said(&issue.problem, words()) else {
+            continue;
+        };
+        // (Said once of an object: the first found is the worst, or as
+        // bad as any.)
+        let same = (found.iter_mut()).find(|other| {
+            other.object == issue.object && said(&other.problem, words()).is_some_and(|(other, _)| other == kind)
+        });
+        match same {
+            Some(same) => same.places += 1,
+            None => found.push(Issue {
+                severity: issue.severity,
+                problem: issue.problem,
+                object: issue.object,
+                places: 1,
+            }),
+        }
+    }
+    found
+}
+
+impl Issue {
+    /// What it is, in a few words.
+    pub fn title(&self) -> &'static str {
+        self.title_in(words())
+    }
+
+    /// All there is to say of it.
+    pub fn detail(&self) -> String {
+        self.detail_in(words())
+    }
+
+    /// What it is, in the words of a language.
+    pub fn title_in(&self, words: &Words) -> &'static str {
+        said(&self.problem, words).map_or("", |(kind, _)| words.issue_titles[kind])
+    }
+
+    /// All there is to say of it, in the words of a language.
+    pub fn detail_in(&self, words: &Words) -> String {
+        let Some((kind, values)) = said(&self.problem, words) else {
+            return String::new();
+        };
+        let mut detail = words.issue_details[kind].to_string();
+        for (place, value) in values.iter().enumerate() {
+            detail = detail.replace(&format!("{{{place}}}"), value);
+        }
+        if self.places > 1 {
+            detail.push(' ');
+            detail += &(words.found_in_places).replace("{}", &words.number(self.places));
+        }
+        detail
+    }
+}
+
+/// How serious the worst of some issues is: none, of none.
+pub fn worst<'a>(issues: impl IntoIterator<Item = &'a Issue>) -> Option<Severity> {
+    issues.into_iter().map(|issue| issue.severity).min()
+}
+
+/// The color an issue's sign is in: red for what can't be sewn, orange
+/// for what's likely to come out badly, grey for what's worth knowing.
+pub fn ink(severity: Severity, colors: &Palette) -> Color32 {
+    match severity {
+        Severity::Error => colors.error,
+        Severity::Warning => colors.warning,
+        Severity::Note => colors.text_secondary,
+    }
+}
+
+/// The finding of a design's issues, off to one side, where it doesn't
+/// hold the window up.
+#[derive(Default)]
+pub struct Check {
+    /// The issues being found, and which working out of the design's
+    /// stitches they're being found for.
+    finding: Option<(u64, Receiver<Vec<Issue>>)>,
+}
+
+impl Check {
+    /// Has the design's issues found again once it's changed, and
+    /// keeps what's found with it. (Not while something's held down: a
+    /// design that's being dragged about changes at every drawing.)
+    pub fn run(&mut self, ctx: &egui::Context, document: &mut Document) {
+        if let Some((planned, found)) = &self.finding {
+            match found.try_recv() {
+                Ok(issues) => {
+                    document.checked(*planned, issues);
+                    self.finding = None;
+                }
+                Err(TryRecvError::Empty) => {}
+                Err(TryRecvError::Disconnected) => self.finding = None,
+            }
+        }
+        let held = ctx.input(|input| input.pointer.any_down());
+        if document.is_checked() || self.finding.is_some() || held {
+            return;
+        }
+        let (design, plan) = (document.design.clone(), document.plan.clone());
+        let (sent, finding) = mpsc::channel();
+        let ctx = ctx.clone();
+        std::thread::spawn(move || {
+            let _ = sent.send(found(&design, &plan));
+            ctx.request_repaint();
+        });
+        self.finding = Some((document.planned(), finding));
+    }
+}
+
+/// The issues there are to tell of, the most serious first, each with
+/// the layer it's about (where it comes in the sewing, and its name):
+/// none, the design as a whole. (One about a layer that's gone since
+/// isn't told.)
+pub fn told(document: &Document) -> Vec<(&Issue, Option<(usize, &str)>)> {
+    let objects = &document.design.objects;
+    (document.issues().iter())
+        .filter_map(|issue| match issue.object {
+            None => Some((issue, None)),
+            Some(id) => {
+                let index = objects.iter().position(|object| object.id == id)?;
+                Some((issue, Some((index + 1, objects[index].name.as_str()))))
+            }
+        })
+        .collect()
+}
+
+/// What was done in the list of issues.
+pub enum Listed {
+    /// One about a layer was chosen.
+    Layer(ObjectId),
+    Done,
+}
+
+/// The list of what's likely to go wrong when the design is sewn, until
+/// it's closed: what each is, the layer it's about, and what to do
+/// about it.
+pub fn list(ctx: &egui::Context, told: &[(&Issue, Option<(usize, &str)>)]) -> Option<Listed> {
+    let colors = theme::palette(ctx);
+    let said = words();
+    let mut listed = None;
+    let shown = egui::Modal::new(egui::Id::unique("issues"))
+        .frame(
+            egui::Frame::popup(&ctx.global_style())
+                .inner_margin(egui::Margin::same(20))
+                .corner_radius(theme::TILE),
+        )
+        .show(ctx, |ui| {
+            ui.set_width(420.0);
+            ui.spacing_mut().item_spacing = Vec2::ZERO;
+            ui.label(
+                egui::RichText::new(said.issues)
+                    .font(theme::font(16.0, BOLD))
+                    .color(colors.text),
+            );
+            ui.add_space(10.0);
+            if told.is_empty() {
+                // (The last of them was put right with the list open.)
+                ui.add_space(18.0);
+                ui.vertical_centered(|ui| widgets::quiet(ui, said.no_issues, 14.0));
+                ui.add_space(18.0);
+            } else {
+                egui::ScrollArea::vertical().max_height(420.0).show(ui, |ui| {
+                    for (index, (issue, layer)) in told.iter().enumerate() {
+                        if issue_row(ui, issue, *layer, index + 1 == told.len())
+                            && let Some(id) = issue.object
+                        {
+                            listed = Some(Listed::Layer(id));
+                        }
+                    }
+                });
+            }
+            ui.add_space(14.0);
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if widgets::capsule(ui, said.done, true, true).clicked() {
+                    listed = Some(Listed::Done);
+                }
+            });
+        });
+    let keyed = [Key::Enter, Key::Escape]
+        .into_iter()
+        .any(|key| ctx.input_mut(|input| input.consume_key(Modifiers::NONE, key)));
+    if listed.is_none() && (keyed || shown.should_close()) {
+        listed = Some(Listed::Done);
+    }
+    listed
+}
+
+/// An issue in the list: its sign, what it is, whose it is, and all
+/// there is to say of it. Whether it was chosen: one about a layer can be.
+fn issue_row(ui: &mut Ui, issue: &Issue, layer: Option<(usize, &str)>, last: bool) -> bool {
+    let colors = theme::palette(ui.ctx());
+    let said = words();
+    let wide = ui.available_width();
+    let room = wide - 30.0 - if layer.is_some() { 22.0 } else { 0.0 };
+    let set = |text: String, font: egui::FontId, ink: Color32| ui.painter().layout(text, font, ink, room);
+    let title = set(issue.title().to_string(), theme::font(14.0, SEMIBOLD), colors.text);
+    let whose = match layer {
+        Some((number, name)) => set(format!("{number} · {name}"), theme::font(13.0, MEDIUM), colors.accent),
+        None => set(
+            said.whole_design.to_string(),
+            theme::font(13.0, MEDIUM),
+            colors.text_secondary,
+        ),
+    };
+    let detail = set(issue.detail(), theme::regular(13.0), colors.text_secondary);
+    let tall = 9.0 + title.size().y + 2.0 + whose.size().y + 3.0 + detail.size().y + 9.0;
+    let sense = if layer.is_some() {
+        Sense::click()
+    } else {
+        Sense::hover()
+    };
+    let (rect, response) = ui.allocate_exact_size(vec2(wide, tall), sense);
+    let role = if layer.is_some() { Role::Button } else { Role::Label };
+    response.widget_info(|| WidgetInfo::labeled(role, true, issue.title()));
+    if ui.is_rect_visible(rect) {
+        let painter = ui.painter();
+        if layer.is_some() && response.is_pointer_button_down_on() {
+            painter.rect_filled(rect, CornerRadius::same(8), colors.pressed_fill());
+        } else if layer.is_some() && response.hovered() {
+            painter.rect_filled(rect, CornerRadius::same(8), colors.quiet_fill());
+        }
+        if !last {
+            let under = Stroke::new(1.0, colors.divider);
+            painter.hline((rect.left() + 30.0)..=rect.right(), rect.bottom() - 0.5, under);
+        }
+        let icon = match issue.severity {
+            Severity::Note => Icon::Note,
+            _ => Icon::Issue,
+        };
+        let sign = Rect::from_min_size(pos2(rect.left() + 5.0, rect.top() + 10.0), Vec2::splat(16.0));
+        icons::paint(painter, icon, sign, ink(issue.severity, colors));
+        let mut at = pos2(rect.left() + 30.0, rect.top() + 9.0);
+        for (words, gap) in [(title, 2.0), (whose, 3.0), (detail, 0.0)] {
+            let tall = words.size().y;
+            painter.galley(at, words, colors.text);
+            at.y += tall + gap;
+        }
+        if layer.is_some() {
+            let arrow = Rect::from_center_size(pos2(rect.right() - 10.0, rect.center().y), Vec2::splat(12.0));
+            icons::paint(painter, Icon::Shut, arrow, faded(colors.text, 0.3));
+        }
+    }
+    response.clicked()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::words::Language;
+
+    fn issue(problem: Problem, places: usize) -> Issue {
+        Issue {
+            severity: Severity::Warning,
+            problem,
+            object: None,
+            places,
+        }
+    }
+
+    #[test]
+    fn an_issue_is_said_with_what_was_measured_of_it() {
+        let (english, portuguese) = (Language::English.words(), Language::Portuguese.words());
+        let long = issue(Problem::LongStitch { length: 13.04 }, 1);
+        assert_eq!(long.title_in(english), "Stitch too long");
+        assert_eq!(
+            long.detail_in(english),
+            "A stitch 13 mm long: more than a machine sews as one. Shorten the stitch length."
+        );
+        let short = issue(
+            Problem::ShortStitch {
+                stitches: 1200,
+                shortest: 0.26,
+            },
+            3,
+        );
+        assert_eq!(
+            short.detail_in(english),
+            "Stitches too short for a machine to keep: 1,200 of them, the shortest 0.3 mm. A machine that drops \
+             short stitches drops them. Found in 3 places; this is the worst."
+        );
+        let big = issue(
+            Problem::TooBigForHoop {
+                width: 120.5,
+                height: 80.0,
+                hoop_width: 100.0,
+                hoop_height: 100.0,
+            },
+            1,
+        );
+        assert_eq!(
+            big.detail_in(english),
+            "The design is 120.5 × 80 mm, and its hoop sews 100 × 100 mm."
+        );
+        // Every kind has its words, with nothing left to fill in.
+        for problem in [
+            Problem::OutsideHoop,
+            Problem::ShortRun {
+                stitches: 2,
+                length: 1.0,
+            },
+            Problem::Dense { thread_per_mm2: 25.0 },
+            Problem::NarrowSatin { width: 0.5 },
+            Problem::WideSatin { width: 9.0 },
+            Problem::TinyFill { size: 1.0 },
+            Problem::TooManyThreads { threads: 300 },
+            Problem::SmallLettering { height: 3.0 },
+            Problem::NarrowFill { width: 2.0 },
+            Problem::Gap { width: 0.5 },
+            Problem::TravelShows { length: 4.0 },
+            Problem::Knot { stitches: 9 },
+            Problem::SmallMotif { size: 1.0 },
+            Problem::TinyStitches {
+                stitches: 12,
+                mean: 0.2,
+            },
+            Problem::Covered,
+        ] {
+            for words in [english, portuguese] {
+                let said = issue(problem.clone(), 2);
+                assert!(!said.title_in(words).is_empty(), "{problem:?}");
+                let detail = said.detail_in(words);
+                assert!(detail.len() > 20 && !detail.contains('{'), "{detail}");
+            }
+        }
+        assert_eq!(long.title_in(portuguese), "Ponto longo demais");
+        let detail = short.detail_in(portuguese);
+        assert!(detail.contains("1.200 deles, o menor com 0,3 mm"), "{detail}");
+        assert!(detail.ends_with("Encontrado em 3 lugares; este é o pior."), "{detail}");
+        // What isn't said of a design.
+        assert_eq!(issue(Problem::OffCenter { by: 20.0 }, 1).title_in(english), "");
+    }
+
+    #[test]
+    fn the_worst_of_some_issues_is_the_most_serious() {
+        let of = |severity| Issue {
+            severity,
+            ..issue(Problem::Covered, 1)
+        };
+        assert_eq!(worst(&[]), None);
+        assert_eq!(
+            worst(&[of(Severity::Note), of(Severity::Warning)]),
+            Some(Severity::Warning)
+        );
+        assert_eq!(
+            worst(&[of(Severity::Warning), of(Severity::Error)]),
+            Some(Severity::Error)
+        );
+    }
+}

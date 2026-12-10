@@ -25,6 +25,8 @@
 //! | `work`          | what the tool in hand does on the cloth                   |
 //! | `settings_bar`  | the bar under the cloth, where the tool in hand is set    |
 //! | `selection_bar` | the bar under the cloth, for what the arrow has picked    |
+//! | [`issues`]      | what's likely to go wrong when it's sewn, and how it's said |
+//! | [`layers`]      | the panel of what's in the design, down the side          |
 //! | [`player`]      | the design sewn a stitch at a time, and the bar it's in   |
 //! | [`app`]         | the window, its menu and bars, and what each command does |
 //! | `system_menu`   | the Mac's own menu bar                                    |
@@ -35,6 +37,8 @@ pub mod document;
 pub mod fabric;
 pub mod gallery;
 pub mod icons;
+pub mod issues;
+pub mod layers;
 mod look;
 pub mod player;
 mod selection_bar;

@@ -70,6 +70,10 @@ impl eframe::App for Window {
         // window, to draw thread as yarn with it.)
         eframe::App::ui(&mut self.app, ui, frame);
     }
+
+    fn on_exit(&mut self) {
+        eframe::App::on_exit(&mut self.app);
+    }
 }
 
 fn main() -> eframe::Result {

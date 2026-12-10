@@ -8,6 +8,7 @@ use crate::shapes::{DownloadedShape, OwnShape};
 use crate::threads::{self, Thread};
 use crate::unit::Unit;
 use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 /// How many files Open Recent lists.
@@ -53,9 +54,36 @@ pub struct Settings {
     /// How the cloth is looked at, whatever the design.
     #[serde(default, skip_serializing_if = "Look::is_usual")]
     pub look: Look,
+    /// The panels docked down a side of the work area are put away.
+    /// (Those that float aren't.)
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub panels_hidden: bool,
+    /// Where they are: docked down a side of the work area, or
+    /// floating over it.
+    #[serde(default, skip_serializing_if = "Dock::is_usual")]
+    pub panels_at: Dock,
+    /// The side they were last docked at was the left: where the pin
+    /// in a panel's head puts them back from floating.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub panels_last_left: bool,
+    /// The layers are listed in the order they're sewn, not the last
+    /// sewn first, as they lie on the cloth.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub layers_in_sewing_order: bool,
+    /// Where each panel floats and how tall it is there, by the
+    /// panel's name: as it was last dragged.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub floating: BTreeMap<String, Floating>,
+    /// The panels folded to their heads alone, by name.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub collapsed: BTreeSet<String>,
     /// The file these are kept in. None: they're kept nowhere.
     #[serde(skip)]
     kept_in: Option<PathBuf>,
+    /// Something was changed that isn't written down yet (see
+    /// [`Settings::keep`]).
+    #[serde(skip)]
+    unkept: bool,
 }
 
 /// How the cloth is looked at: what the eye in the foot turns on and off
@@ -80,6 +108,34 @@ impl Look {
     fn is_usual(&self) -> bool {
         *self == Look::default()
     }
+}
+
+/// Where the panels are: docked down the work area's right, or its
+/// left, or floating over it, to be dragged about.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Dock {
+    #[default]
+    Right,
+    Left,
+    Float,
+}
+
+impl Dock {
+    fn is_usual(&self) -> bool {
+        *self == Dock::default()
+    }
+}
+
+/// Where a panel floats, and how tall it is there. What's None hasn't
+/// been dragged: the panel is where, and as tall as, it's first put.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Floating {
+    /// Its top left corner, in the window.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub at: Option<[f32; 2]>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tall: Option<f32>,
 }
 
 /// The folder the app keeps its own files in, as each system has it.
@@ -148,6 +204,89 @@ impl Settings {
     pub fn looks(&mut self, look: Look) {
         if self.look != look {
             self.look = look;
+            self.save();
+        }
+    }
+
+    /// The panels down the right of the work area are put away, or
+    /// brought back, from now on.
+    pub fn hides_panels(&mut self, hidden: bool) {
+        if self.panels_hidden != hidden {
+            self.panels_hidden = hidden;
+            self.save();
+        }
+    }
+
+    /// The panels are docked at the window's left, or at its right,
+    /// or float, from now on: and there to see, where they're put.
+    pub fn docks_panels(&mut self, at: Dock) {
+        if self.panels_at != at || self.panels_hidden {
+            self.panels_at = at;
+            self.panels_hidden = false;
+            if at != Dock::Float {
+                self.panels_last_left = at == Dock::Left;
+            }
+            self.save();
+        }
+    }
+
+    /// The panels are pinned, docked at the side they were last docked
+    /// at (the right, if they never were), or let float, from now on.
+    pub fn pins_panels(&mut self, pinned: bool) {
+        let at = match (pinned, self.panels_last_left) {
+            (false, _) => Dock::Float,
+            (true, true) => Dock::Left,
+            (true, false) => Dock::Right,
+        };
+        self.docks_panels(at);
+    }
+
+    /// Where a panel floats, and how tall: as it was last dragged.
+    pub fn floating(&self, panel: &str) -> Floating {
+        self.floating.get(panel).copied().unwrap_or_default()
+    }
+
+    /// A panel is being dragged, or made taller or shorter: where it
+    /// is now. It's written down once it's let go, or as the app
+    /// closes (see [`Settings::keep`]), not at every move.
+    pub fn floats(&mut self, panel: &str, floating: Floating) {
+        if self.floating(panel) != floating {
+            self.floating.insert(panel.to_owned(), floating);
+            self.unkept = true;
+        }
+    }
+
+    /// Whether a panel is folded to its head alone.
+    pub fn is_collapsed(&self, panel: &str) -> bool {
+        self.collapsed.contains(panel)
+    }
+
+    /// A panel is folded to its head alone, or opened again, from now
+    /// on.
+    pub fn collapses(&mut self, panel: &str, collapsed: bool) {
+        if self.is_collapsed(panel) != collapsed {
+            if collapsed {
+                self.collapsed.insert(panel.to_owned());
+            } else {
+                self.collapsed.remove(panel);
+            }
+            self.save();
+        }
+    }
+
+    /// Writes down what was changed and isn't written down yet.
+    pub fn keep(&mut self) {
+        if self.unkept {
+            self.unkept = false;
+            self.save();
+        }
+    }
+
+    /// The layers are listed in the order they're sewn, or the last
+    /// sewn first, from now on.
+    pub fn lists_layers(&mut self, in_sewing_order: bool) {
+        if self.layers_in_sewing_order != in_sewing_order {
+            self.layers_in_sewing_order = in_sewing_order;
             self.save();
         }
     }
@@ -344,6 +483,51 @@ mod tests {
         // (One there no longer is, is as good as none.)
         settings.thread_chart = Some("Gone".to_string());
         assert_eq!(settings.thread_chart(), threads::BASIC);
+    }
+
+    #[test]
+    fn where_a_panel_floats_is_written_down_once_its_let_go() {
+        let folder = std::env::temp_dir().join(format!("broidy-desktop-floating-{}", std::process::id()));
+        let file = folder.join("settings.json");
+        let mut settings = Settings::kept_in(file.clone());
+        assert_eq!(settings.floating("layers"), Floating::default());
+        settings.docks_panels(Dock::Float);
+        // Dragged, it's where it is, but not written down at each move.
+        let dragged = Floating {
+            at: Some([120.0, 64.5]),
+            tall: None,
+        };
+        settings.floats("layers", dragged);
+        assert_eq!(settings.floating("layers"), dragged);
+        assert_eq!(Settings::kept_in(file.clone()).floating("layers"), Floating::default());
+        // Let go, or as the app closes, it is.
+        let taller = Floating {
+            tall: Some(380.0),
+            ..dragged
+        };
+        settings.floats("layers", taller);
+        settings.keep();
+        let again = Settings::kept_in(file.clone());
+        assert_eq!(again.panels_at, Dock::Float);
+        assert_eq!(again.floating("layers"), taller);
+        assert_eq!(again.floating("sequence"), Floating::default());
+        // Pinned, the panels are docked where they last were: at the
+        // right at first, then at the left once they've been there.
+        settings.pins_panels(true);
+        assert_eq!(settings.panels_at, Dock::Right);
+        settings.docks_panels(Dock::Left);
+        settings.pins_panels(false);
+        assert_eq!(Settings::kept_in(file.clone()).panels_at, Dock::Float);
+        settings.pins_panels(true);
+        assert_eq!(Settings::kept_in(file.clone()).panels_at, Dock::Left);
+        settings.docks_panels(Dock::Float);
+        // Folded to its head, it's folded the next time too.
+        assert!(!again.is_collapsed("layers"));
+        settings.collapses("layers", true);
+        assert!(Settings::kept_in(file.clone()).is_collapsed("layers"));
+        settings.collapses("layers", false);
+        assert!(!Settings::kept_in(file.clone()).is_collapsed("layers"));
+        let _ = std::fs::remove_dir_all(folder);
     }
 
     #[test]

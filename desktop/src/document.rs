@@ -1,6 +1,7 @@
 //! The design in the work area: what it is, what it sews, and the file
 //! it's kept in.
 
+use crate::issues::Issue;
 use broidy_engine::geom::{Point, Rect, Transform, pt};
 use broidy_engine::io::{self, SvgOptions};
 use broidy_engine::model::{AsDrawn, Color, Design, History, Object, ObjectId, Stitch};
@@ -97,6 +98,11 @@ pub struct Document {
     /// The design as it was before a change began to be tried out: what
     /// each try starts from, and what's gone back to once it's settled.
     trying: Option<Design>,
+    /// What's likely to go wrong when it's sewn, the most serious
+    /// first, as last found; and which working out of its stitches that
+    /// was found for.
+    issues: Vec<Issue>,
+    checked: Option<u64>,
 }
 
 /// How many changes can be gone back over.
@@ -253,6 +259,8 @@ impl Document {
             selection: Vec::new(),
             history: History::new(REMEMBERED),
             trying: None,
+            issues: Vec::new(),
+            checked: None,
         }
     }
 
@@ -400,6 +408,27 @@ impl Document {
         self.unsaved = self.design != self.kept;
     }
 
+    /// What's likely to go wrong when the design is sewn, the most
+    /// serious first: as last found, which may be a moment behind the
+    /// design (see [`Document::is_checked`]).
+    pub fn issues(&self) -> &[Issue] {
+        &self.issues
+    }
+
+    /// Whether the issues are those of the design as it is now.
+    pub fn is_checked(&self) -> bool {
+        self.checked == Some(self.planned)
+    }
+
+    /// The issues found for a working out of the design's stitches:
+    /// kept, if it's still the one there is.
+    pub fn checked(&mut self, planned: u64, issues: Vec<Issue>) {
+        if planned == self.planned {
+            self.issues = issues;
+            self.checked = Some(planned);
+        }
+    }
+
     /// The objects that are picked, in the order they're sewn.
     pub fn selection(&self) -> &[ObjectId] {
         &self.selection
@@ -411,6 +440,52 @@ impl Document {
             .map(|object| object.id)
             .filter(|id| ids.contains(id))
             .collect();
+    }
+
+    /// Picks an object with the ones picked already; or, one of them,
+    /// lets it go.
+    pub fn toggle_picked(&mut self, id: ObjectId) {
+        let mut picked = self.selection.clone();
+        match picked.iter().position(|other| *other == id) {
+            Some(at) => {
+                picked.remove(at);
+            }
+            None => picked.push(id),
+        }
+        self.select(&picked);
+    }
+
+    /// Calls an object something else: one change. False, of no name,
+    /// or the one it has.
+    pub fn rename(&mut self, id: ObjectId, name: &str) -> bool {
+        let name = name.trim();
+        self.change(|design| {
+            let object = (design.object_mut(id)).filter(|object| !name.is_empty() && object.name != name)?;
+            object.name = name.to_string();
+            Some(())
+        })
+        .is_some()
+    }
+
+    /// Takes an object off the cloth, or puts it back: one change. It
+    /// stays in the design, and isn't sewn while it's off.
+    pub fn set_hidden(&mut self, id: ObjectId, hidden: bool) -> bool {
+        self.change(|design| {
+            let object = design.object_mut(id).filter(|object| object.hidden != hidden)?;
+            object.hidden = hidden;
+            Some(())
+        })
+        .is_some()
+    }
+
+    /// Locks an object where it is, or lets it go: one change.
+    pub fn set_locked(&mut self, id: ObjectId, locked: bool) -> bool {
+        self.change(|design| {
+            let object = design.object_mut(id).filter(|object| object.locked != locked)?;
+            object.locked = locked;
+            Some(())
+        })
+        .is_some()
     }
 
     /// The object a click at a place on the cloth picks, with `reach`
@@ -483,6 +558,12 @@ impl Document {
     /// stays. False, with nothing picked to take.
     pub fn delete_selection(&mut self) -> bool {
         let picked = self.selection.clone();
+        self.delete(&picked)
+    }
+
+    /// Takes objects out of the design: one change. What's locked
+    /// stays. False, with none of them to take.
+    pub fn delete(&mut self, picked: &[ObjectId]) -> bool {
         self.change(|design| {
             let free =
                 |design: &Design, id: ObjectId| design.object(id).is_some_and(|object| !design.is_locked(object));
@@ -508,8 +589,15 @@ impl Document {
     /// as a new object of its stitch is; lettering's, what it says.
     pub fn copy_selection(&mut self) -> bool {
         let picked = self.selection.clone();
+        self.copy(&picked)
+    }
+
+    /// Makes another of each of these objects, as [`Document::copy_selection`]
+    /// does of the ones picked: one change, and the copies are what's
+    /// picked.
+    pub fn copy(&mut self, picked: &[ObjectId]) -> bool {
         let copies = self.change(|design| {
-            let copies = design.copies(&picked, pt(COPY_ASIDE, COPY_ASIDE));
+            let copies = design.copies(picked, pt(COPY_ASIDE, COPY_ASIDE));
             for &id in &copies {
                 let Some(stitch) = (design.object(id))
                     .filter(|object| object.lettering.is_none())

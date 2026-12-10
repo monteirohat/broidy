@@ -207,6 +207,40 @@ pub struct Words {
     pub flip_vertical: &'static str,
     pub turn_left: &'static str,
     pub turn_right: &'static str,
+    // The panels down the right of the work area, and the layers.
+    pub hide_panel: &'static str,
+    pub show_panel: &'static str,
+    pub clean_view: &'static str,
+    pub layers: &'static str,
+    pub list_in_sewing_order: &'static str,
+    pub panel_options: &'static str,
+    pub dock_left: &'static str,
+    pub dock_right: &'static str,
+    pub float: &'static str,
+    pub pin: &'static str,
+    pub collapse: &'static str,
+    pub expand: &'static str,
+    pub nothing_drawn: &'static str,
+    pub name: &'static str,
+    pub rename: &'static str,
+    /// Before a layer's name: what its check, its eye and its lock do.
+    pub select_layer: &'static str,
+    pub deselect_layer: &'static str,
+    pub hide_layer: &'static str,
+    pub show_layer: &'static str,
+    pub lock_layer: &'static str,
+    pub unlock_layer: &'static str,
+    // What's likely to go wrong when the design is sewn: the list, and
+    // what each kind is called and all there is to say of it (what's
+    // measured of it goes where the numbers in braces are), in the
+    // order `issues` has them.
+    pub issues: &'static str,
+    pub no_issues: &'static str,
+    pub whole_design: &'static str,
+    pub has_issues: &'static str,
+    pub found_in_places: &'static str,
+    pub issue_titles: [&'static str; 18],
+    pub issue_details: [&'static str; 18],
     /// Before its width, of a satin ready to pick: "Satin 2 mm".
     pub satin_of: &'static str,
     pub open_zigzag: &'static str,
@@ -229,6 +263,7 @@ pub struct Words {
     stitch: (&'static str, &'static str),
     thread: (&'static str, &'static str),
     file_found: (&'static str, &'static str),
+    layer: (&'static str, &'static str),
     /// What sets a number's thousands apart.
     thousands: char,
 }
@@ -400,6 +435,72 @@ const ENGLISH: Words = Words {
     flip_vertical: "Flip vertical",
     turn_left: "Turn left",
     turn_right: "Turn right",
+    hide_panel: "Hide panel",
+    show_panel: "Show panel",
+    clean_view: "Clean view",
+    layers: "Layers",
+    list_in_sewing_order: "List in Sewing Order",
+    panel_options: "Panel options",
+    dock_left: "Dock Left",
+    dock_right: "Dock Right",
+    float: "Float",
+    pin: "Pin",
+    collapse: "Collapse",
+    expand: "Expand",
+    nothing_drawn: "Nothing drawn yet.",
+    name: "Name",
+    rename: "Rename",
+    select_layer: "Select",
+    deselect_layer: "Deselect",
+    hide_layer: "Hide",
+    show_layer: "Show",
+    lock_layer: "Lock",
+    unlock_layer: "Unlock",
+    issues: "Issues",
+    no_issues: "No issues",
+    whole_design: "The whole design",
+    has_issues: "Has issues",
+    found_in_places: "Found in {} places; this is the worst.",
+    issue_titles: [
+        "Bigger than the hoop",
+        "Past the hoop's edge",
+        "Stitch too long",
+        "Thread too short to hold",
+        "Thread piles up",
+        "Satin too narrow",
+        "Satin too wide",
+        "Too small to fill",
+        "Too many threads",
+        "Lettering too small",
+        "Narrow for a fill",
+        "Gap between fills",
+        "Thread shows on top",
+        "Needle holes bunched",
+        "Motif too small",
+        "Stitches too short",
+        "Tiny stitches in a row",
+        "Completely covered",
+    ],
+    issue_details: [
+        "The design is {0} × {1} mm, and its hoop sews {2} × {3} mm.",
+        "The design fits the hoop, but reaches past its edge where it is. Move it towards the middle.",
+        "A stitch {0} mm long: more than a machine sews as one. Shorten the stitch length.",
+        "A piece of thread {0} mm long between two cuts: it may pull out, and a trimmer can miss it.",
+        "{0} mm of thread over one square millimetre (a layer of satin is about 5): stitching that thick is stiff and breaks needles. Open the spacing, or keep objects from lying on each other there.",
+        "This satin is only {0} mm wide: too narrow to sew smooth. A running stitch does better.",
+        "This satin is up to {0} mm wide: stitches that long get loose and snag. Split them, or use a fill.",
+        "Only {0} mm across: too small to hold a row of stitches. Make it bigger, or use a running stitch.",
+        "{0} threads: more than a machine's file can name.",
+        "Its capitals are {0} mm tall: under 4 mm, letters don't read once they're sewn.",
+        "It's only {0} mm wide: satin along it would sew cleaner.",
+        "A sliver of cloth {0} mm wide shows between this fill and one sewn before it. Let them overlap a little.",
+        "{0} mm of its thread is sewn across the open, where nothing sewn after covers it.",
+        "{0} needle holes in a row in all but the same place: the cloth is cut there, and the thread knots.",
+        "A motif {0} mm across: too small for its figure to be made out.",
+        "Stitches too short for a machine to keep: {0} of them, the shortest {1} mm. A machine that drops short stitches drops them.",
+        "{0} stitches one after another that average {1} mm: so little thread moves with each that it frays at the needle and breaks.",
+        "All of it is under fills sewn after it: none of it shows.",
+    ],
     satin_of: "Satin",
     open_zigzag: "Open Zigzag",
     dont_save: "Don't save",
@@ -420,6 +521,7 @@ const ENGLISH: Words = Words {
     stitch: ("stitch", "stitches"),
     thread: ("thread", "threads"),
     file_found: ("design", "designs"),
+    layer: ("layer", "layers"),
     thousands: ',',
 };
 
@@ -602,6 +704,72 @@ const PORTUGUESE: Words = Words {
     flip_vertical: "Refletir na vertical",
     turn_left: "Girar para a esquerda",
     turn_right: "Girar para a direita",
+    hide_panel: "Ocultar painel",
+    show_panel: "Mostrar painel",
+    clean_view: "Visão limpa",
+    layers: "Camadas",
+    list_in_sewing_order: "Listar na ordem do bordado",
+    panel_options: "Opções do painel",
+    dock_left: "Encaixar à esquerda",
+    dock_right: "Encaixar à direita",
+    float: "Flutuar",
+    pin: "Fixar",
+    collapse: "Recolher",
+    expand: "Expandir",
+    nothing_drawn: "Nada desenhado ainda.",
+    name: "Nome",
+    rename: "Renomear",
+    select_layer: "Selecionar",
+    deselect_layer: "Desmarcar",
+    hide_layer: "Ocultar",
+    show_layer: "Mostrar",
+    lock_layer: "Bloquear",
+    unlock_layer: "Desbloquear",
+    issues: "Problemas",
+    no_issues: "Nenhum problema",
+    whole_design: "O bordado inteiro",
+    has_issues: "Com problemas",
+    found_in_places: "Encontrado em {} lugares; este é o pior.",
+    issue_titles: [
+        "Maior que o bastidor",
+        "Passa da borda do bastidor",
+        "Ponto longo demais",
+        "Linha curta demais para firmar",
+        "Linha acumulada",
+        "Cetim estreito demais",
+        "Cetim largo demais",
+        "Pequeno demais para preencher",
+        "Linhas demais",
+        "Letras pequenas demais",
+        "Estreito para preenchimento",
+        "Fresta entre preenchimentos",
+        "Linha aparente por cima",
+        "Furos de agulha amontoados",
+        "Motivo pequeno demais",
+        "Pontos curtos demais",
+        "Pontos minúsculos em sequência",
+        "Totalmente coberto",
+    ],
+    issue_details: [
+        "O bordado tem {0} × {1} mm, e o bastidor borda {2} × {3} mm.",
+        "O bordado cabe no bastidor, mas passa da borda onde está. Mova-o para o meio.",
+        "Um ponto de {0} mm: mais do que a máquina faz de uma vez. Diminua o comprimento do ponto.",
+        "Um pedaço de linha de {0} mm entre dois cortes: pode soltar, e o cortador pode não pegá-lo.",
+        "{0} mm de linha em um milímetro quadrado (uma camada de cetim tem cerca de 5): um bordado tão grosso fica duro e quebra agulhas. Aumente o espaçamento, ou evite objetos uns sobre os outros ali.",
+        "Este cetim tem só {0} mm de largura: estreito demais para ficar liso. Um ponto corrido fica melhor.",
+        "Este cetim chega a {0} mm de largura: pontos tão longos ficam frouxos e enroscam. Divida-os, ou use um preenchimento.",
+        "Só {0} mm de tamanho: pequeno demais para uma fileira de pontos. Aumente, ou use um ponto corrido.",
+        "{0} linhas: mais do que o arquivo da máquina consegue guardar.",
+        "As maiúsculas têm {0} mm de altura: abaixo de 4 mm, as letras não ficam legíveis depois de bordadas.",
+        "Tem só {0} mm de largura: um cetim ao longo dele ficaria mais limpo.",
+        "Uma fresta de tecido de {0} mm aparece entre este preenchimento e um bordado antes dele. Deixe que se sobreponham um pouco.",
+        "{0} mm da linha passam a descoberto, onde nada bordado depois a cobre.",
+        "{0} furos de agulha seguidos quase no mesmo lugar: o tecido é cortado ali, e a linha embola.",
+        "Um motivo de {0} mm: pequeno demais para se reconhecer a figura.",
+        "Pontos curtos demais para a máquina manter: {0} deles, o menor com {1} mm. Uma máquina que descarta pontos curtos os descarta.",
+        "{0} pontos seguidos com média de {1} mm: passa tão pouca linha em cada um que ela desfia na agulha e arrebenta.",
+        "Está todo debaixo de preenchimentos bordados depois dele: nada dele aparece.",
+    ],
     satin_of: "Cetim",
     open_zigzag: "Zigue-zague aberto",
     dont_save: "Não salvar",
@@ -622,14 +790,22 @@ const PORTUGUESE: Words = Words {
     stitch: ("ponto", "pontos"),
     thread: ("linha", "linhas"),
     file_found: ("bordado", "bordados"),
+    layer: ("camada", "camadas"),
     thousands: '.',
 };
 
 /// The words of the language the app is speaking.
 pub fn words() -> &'static Words {
-    match Language::spoken() {
-        Language::English => &ENGLISH,
-        Language::Portuguese => &PORTUGUESE,
+    Language::spoken().words()
+}
+
+impl Language {
+    /// Everything the app says, in this language.
+    pub fn words(self) -> &'static Words {
+        match self {
+            Language::English => &ENGLISH,
+            Language::Portuguese => &PORTUGUESE,
+        }
     }
 }
 
@@ -692,6 +868,11 @@ impl Words {
     /// "5 threads".
     pub fn thread_count(&self, n: usize) -> String {
         self.counted(n, self.thread)
+    }
+
+    /// "3 layers".
+    pub fn layer_count(&self, n: usize) -> String {
+        self.counted(n, self.layer)
     }
 
     /// "8 designs", of the files found in a folder.

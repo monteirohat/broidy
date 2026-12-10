@@ -6,10 +6,12 @@ use crate::document::{self, DESIGN_EXTENSION, Document};
 use crate::fabric::Fabrics;
 use crate::gallery::{Gallery, Outcome};
 use crate::icons::{self, Icon};
+use crate::issues::{self, Listed};
+use crate::layers::{self, Layers, Shown};
 use crate::look::{self, LookMenu};
 use crate::player::{Player, Shows};
 use crate::selection_bar::SelectionBar;
-use crate::settings::Settings;
+use crate::settings::{Dock, Settings};
 use crate::shape_picker::{self, ShapeGallery};
 use crate::shapes::Source;
 use crate::theme::{self, MEDIUM, SEMIBOLD};
@@ -303,10 +305,22 @@ pub struct App {
     fabrics: Fabrics,
     /// The window can draw thread as yarn.
     yarn: bool,
+    /// The clean view is on: the cloth without the tools or the
+    /// panels, which are back as they were once it's off.
+    pub clean: bool,
+    /// The layers' panel is out beside its icon, in the bar the docked
+    /// panels are put away into.
+    pub layers_out: bool,
     /// What the player shows besides the stitches.
     pub player_shows: Shows,
     /// The bar for what the arrow has picked, and what's open of it.
     selection_bar: SelectionBar,
+    /// The panel of layers, down the side of the work area.
+    layers: Layers,
+    /// The finding of what's likely to go wrong when the design that's
+    /// showing is sewn; and the list of it, while it's open.
+    issue_check: issues::Check,
+    listing_issues: bool,
 }
 
 impl App {
@@ -316,6 +330,9 @@ impl App {
         // The keys that would resize the whole window's contents zoom
         // the cloth instead.
         ctx.options_mut(|options| options.zoom_with_keyboard = false);
+        // Two clicks are a double click as far apart as the systems
+        // have them by default: half a second, not egui's three tenths.
+        ctx.options_mut(|options| options.input_options.max_double_click_delay = 0.5);
         let mut app = App {
             tabs: Vec::new(),
             current: 0,
@@ -340,6 +357,11 @@ impl App {
             yarn: false,
             player_shows: Shows::default(),
             selection_bar: SelectionBar::default(),
+            layers: Layers::default(),
+            issue_check: issues::Check::default(),
+            listing_issues: false,
+            clean: false,
+            layers_out: false,
         };
         app.new_design();
         app
@@ -648,13 +670,28 @@ impl App {
             if !typing && !elsewhere {
                 self.tools.take_by_key(&ctx);
             }
-            // The tools run down the whole left side, the tabs beside them.
-            let picked = (self.document().thread_picked()).unwrap_or(self.tools.thread());
-            if let Some(asked) = self.tools.show(ui, picked, &mut self.settings) {
-                self.give(asked);
+            // The tools run down the whole left side, the tabs beside
+            // them: unless the view is clean, which has neither them
+            // nor the panels.
+            if !self.clean {
+                let picked = (self.document().thread_picked()).unwrap_or(self.tools.thread());
+                if let Some(asked) = self.tools.show(ui, picked, &mut self.settings) {
+                    self.give(asked);
+                }
             }
-            self.tab_strip(ui);
+            // What's likely to go wrong when it's sewn is found again
+            // a moment after the design changes.
+            (self.issue_check).run(&ctx, &mut self.tabs[self.current].document);
+            // The foot runs from the tools to the window's right edge;
+            // the panels stand on it, down the side they're docked at,
+            // unless they're put away, the tabs beside them; or they
+            // float over what's left, the work area.
             self.foot(ui);
+            let docked = self.side(ui);
+            self.tab_strip(ui);
+            if !docked {
+                self.floating(ui);
+            }
             // (After the foot, where the unit is chosen.)
             let unit = self.settings.unit;
             let mut look = self.settings.look;
@@ -698,6 +735,7 @@ impl App {
                 crate::settings_bar::show(&ctx, view, tool, &mut self.tools.set, unit);
                 (self.selection_bar).show(&ctx, view, tool, &mut tab.canvas, &mut tab.document);
             }
+            self.list_issues(&ctx);
         }
         for command in commands {
             self.run(command, &ctx);
@@ -737,6 +775,123 @@ impl App {
             }
             Asked::MoreShapes => self.shape_gallery = Some(ShapeGallery::new(&self.settings)),
         }
+    }
+
+    /// The list of what's likely to go wrong when the design is sewn,
+    /// while it's open: one about a layer, chosen, picks that layer out
+    /// with the arrow in hand (the cloth shows what's picked best with
+    /// it), brings its row into sight and closes the list.
+    fn list_issues(&mut self, ctx: &egui::Context) {
+        if !self.listing_issues {
+            return;
+        }
+        let document = &mut self.tabs[self.current].document;
+        let listed = issues::list(ctx, &issues::told(document));
+        match listed {
+            Some(Listed::Layer(id)) => {
+                document.select(&[id]);
+                self.tools.take(Tool::Select);
+                self.layers.reveal(id);
+                // (Out beside its icon, where the panels are put away.)
+                self.layers_out = self.settings.panels_hidden;
+                self.listing_issues = false;
+            }
+            Some(Listed::Done) => self.listing_issues = false,
+            None => {}
+        }
+    }
+
+    /// The panels down the side of the work area they're docked at,
+    /// from under the bar to the foot: the layers; or, put away, the
+    /// bar of their icons. Says whether they're docked there, shown or
+    /// put away: not floating, nor out of a clean view.
+    fn side(&mut self, ui: &mut Ui) -> bool {
+        if self.clean {
+            return false;
+        }
+        let colors = theme::palette(ui.ctx());
+        let left = match self.settings.panels_at {
+            Dock::Left => true,
+            Dock::Right => false,
+            Dock::Float => {
+                self.layers_out = false;
+                return false;
+            }
+        };
+        if self.settings.panels_hidden {
+            self.strip(ui, left);
+            return true;
+        }
+        self.layers_out = false;
+        let panel = if left {
+            egui::Panel::left("side-left")
+        } else {
+            egui::Panel::right("side")
+        };
+        panel
+            .exact_size(layers::WIDE)
+            .resizable(false)
+            .show_separator_line(false)
+            .frame(egui::Frame::new().fill(colors.bar))
+            .show(ui, |ui| {
+                // (A line down the side the cloth is at.)
+                let room = ui.max_rect();
+                let line = Stroke::new(1.0, colors.divider);
+                let edge = if left { room.right() - 0.5 } else { room.left() + 0.5 };
+                ui.painter().vline(edge, room.y_range(), line);
+                let document = &mut self.tabs[self.current].document;
+                (self.layers).show(ui, document, &mut self.settings, Shown::Docked);
+            });
+        true
+    }
+
+    /// The docked panels put away: a bar of their icons down the side
+    /// they're docked at, from under the bar to the foot. An icon
+    /// brings its panel out beside it, over the work area, and puts it
+    /// back.
+    fn strip(&mut self, ui: &mut Ui, left: bool) {
+        let colors = theme::palette(ui.ctx());
+        let panel = if left {
+            egui::Panel::left("side-strip-left")
+        } else {
+            egui::Panel::right("side-strip")
+        };
+        let out = self.layers_out;
+        let shown = panel
+            .exact_size(layers::STRIP)
+            .resizable(false)
+            .show_separator_line(false)
+            .frame(egui::Frame::new().fill(colors.bar))
+            .show(ui, |ui| {
+                let room = ui.max_rect();
+                let line = Stroke::new(1.0, colors.divider);
+                let edge = if left { room.right() - 0.5 } else { room.left() + 0.5 };
+                ui.painter().vline(edge, room.y_range(), line);
+                ui.add_space(6.0);
+                let icon =
+                    ui.vertical_centered(|ui| widgets::icon_button_chosen(ui, Icon::Layers, words().layers, 32.0, out));
+                (room, icon.inner)
+            });
+        let (strip, icon) = shown.inner;
+        if icon.clicked() {
+            self.layers_out = !out;
+        }
+        if self.layers_out {
+            let document = &mut self.tabs[self.current].document;
+            (self.layers).beside(ui.ctx(), icon.rect, strip, document, &mut self.settings);
+        }
+    }
+
+    /// The panels floating over the window, where they're let float:
+    /// the bar's button doesn't put them away, as it does those that
+    /// are docked; the clean view does.
+    fn floating(&mut self, ui: &mut Ui) {
+        if self.clean || self.settings.panels_at != Dock::Float {
+            return;
+        }
+        let within = ui.available_rect_before_wrap();
+        let document = &mut self.tabs[self.current].document;
+        (self.layers).float(ui.ctx(), within, document, &mut self.settings);
     }
 
     /// The menu bar, where it's in the window.
@@ -872,6 +1027,40 @@ impl App {
                     if widgets::bar_choice(ui, Icon::Player, said.player, said.player, playing, at_work).clicked() {
                         self.toggle_player();
                     }
+                    // At the bar's right end: the panels docked down a
+                    // side of the work area put away, and brought back.
+                    // (Not those that float: there's nothing for it to
+                    // do while they do, nor while the view is clean.)
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        let docked = self.settings.panels_at != Dock::Float;
+                        let hidden = self.settings.panels_hidden && docked;
+                        let (icon, name) = match (hidden, self.settings.panels_at == Dock::Left) {
+                            (true, false) => (Icon::ShowPanel, said.show_panel),
+                            (false, false) => (Icon::HidePanel, said.hide_panel),
+                            (true, true) => (Icon::ShowPanelLeft, said.show_panel),
+                            (false, true) => (Icon::HidePanelLeft, said.hide_panel),
+                        };
+                        let can = at_work && docked && !self.clean;
+                        if widgets::icon_button_when(ui, icon, name, 32.0, can).clicked() {
+                            self.settings.hides_panels(!hidden);
+                        }
+                        // Beside it, the clean view: the cloth without
+                        // the tools or any of the panels, docked or
+                        // floating; pressed again, they're back as
+                        // they were.
+                        let clean = self.clean;
+                        let pressed = widgets::icon_button_chosen_when(
+                            ui,
+                            Icon::CleanView,
+                            said.clean_view,
+                            32.0,
+                            clean,
+                            at_work,
+                        );
+                        if pressed.clicked() {
+                            self.clean = !clean;
+                        }
+                    });
                 });
             });
     }
@@ -979,8 +1168,9 @@ impl App {
         }
     }
 
-    /// The foot of the work area: the zoom on the left, and in the
-    /// middle what the design is.
+    /// The foot of the work area: the zoom on the left, in the middle
+    /// what the design is, and at the right, while something's likely
+    /// to go wrong when it's sewn, the sign that opens the list of it.
     fn foot(&mut self, ui: &mut Ui) {
         let colors = theme::palette(ui.ctx());
         let said = words();
@@ -1032,6 +1222,21 @@ impl App {
                     })
                     .response
                     .rect;
+
+                // At the right end, the sign of what's likely to go
+                // wrong, in the color of the worst of it.
+                let told = issues::told(document);
+                if let Some(worst) = issues::worst(told.iter().map(|(issue, _)| *issue)) {
+                    let sign =
+                        Rect::from_center_size(egui::pos2(whole.right() - 12.0, whole.center().y), Vec2::splat(24.0));
+                    // (A child of its own, for the sign not to move what follows.)
+                    let mut inside = ui.new_child(egui::UiBuilder::new().max_rect(sign));
+                    let ink = issues::ink(worst, colors);
+                    if widgets::icon_button_tinted(&mut inside, Icon::Issue, said.issues, 24.0, ink, true).clicked() {
+                        self.listing_issues = true;
+                    }
+                }
+                drop(told);
 
                 // In the middle, what the design is: as wide as it was
                 // found to be when it was last drawn, and never over the
@@ -1318,6 +1523,12 @@ impl eframe::App for App {
             self.yarn = true;
         }
         self.show(ui);
+    }
+
+    /// As the app closes, what was changed and isn't written down yet
+    /// is: where the panels float.
+    fn on_exit(&mut self) {
+        self.settings.keep();
     }
 }
 

@@ -33,6 +33,8 @@ pub struct Palette {
     pub text: Color32,
     pub text_secondary: Color32,
     pub error: Color32,
+    /// What's likely to come out badly.
+    pub warning: Color32,
     /// Round the hoop.
     pub table: Color32,
     pub ruler: Color32,
@@ -57,6 +59,7 @@ const LIGHT: Palette = Palette {
     text: Color32::BLACK,
     text_secondary: hex(0x77777B),
     error: hex(0xFF3B30),
+    warning: hex(0xFF9500),
     table: hex(0xE6E3DE),
     ruler: hex(0xFBFBFA),
 };
@@ -74,6 +77,7 @@ const DARK: Palette = Palette {
     text: Color32::WHITE,
     text_secondary: hex(0x98989F),
     error: hex(0xFF453A),
+    warning: hex(0xFF9F0A),
     table: hex(0x1A1A1C),
     ruler: hex(0x2B2B2E),
 };

@@ -91,6 +91,34 @@ pub enum Icon {
     TurnLeft,
     TurnRight,
     Delete,
+    /// The panels down the right of the work area: put away, and
+    /// brought back.
+    HidePanel,
+    ShowPanel,
+    /// The same, of panels docked at the left.
+    HidePanelLeft,
+    ShowPanelLeft,
+    /// In the head of the layers' panel: listed in the order they're
+    /// sewn, and the panel's menu.
+    SewingOrder,
+    Menu,
+    /// The clean view: the cloth without the tools or the panels.
+    CleanView,
+    /// The layers' panel: in its head, and in the bar the docked
+    /// panels are put away into.
+    Layers,
+    /// In a panel's head: docked, or let float.
+    Pin,
+    /// A layer: not picked (picked, it's the check in its circle), off
+    /// the cloth (on it, it's the eye), locked and free.
+    Unchecked,
+    Hidden,
+    Locked,
+    Unlocked,
+    /// Something's likely to go wrong when the design is sewn; and
+    /// something's worth knowing of it.
+    Issue,
+    Note,
     /// Broidy's capybara, flat: the shape alone, to tint.
     Capybara,
     /// The mark: the capybara in its thread on its cloth.
@@ -169,6 +197,21 @@ impl Icon {
             Icon::TurnLeft => include_str!("../assets/icons/rotate-ccw-square.svg"),
             Icon::TurnRight => include_str!("../assets/icons/rotate-cw-square.svg"),
             Icon::Delete => include_str!("../assets/icons/trash-2.svg"),
+            Icon::HidePanel => include_str!("../assets/icons/panel-right-close.svg"),
+            Icon::ShowPanel => include_str!("../assets/icons/panel-right-open.svg"),
+            Icon::HidePanelLeft => include_str!("../assets/icons/panel-left-close.svg"),
+            Icon::ShowPanelLeft => include_str!("../assets/icons/panel-left-open.svg"),
+            Icon::SewingOrder => include_str!("../assets/icons/arrow-down-0-1.svg"),
+            Icon::Menu => include_str!("../assets/icons/menu.svg"),
+            Icon::CleanView => include_str!("../assets/icons/scan.svg"),
+            Icon::Layers => include_str!("../assets/icons/layers.svg"),
+            Icon::Pin => include_str!("../assets/icons/pin.svg"),
+            Icon::Unchecked => include_str!("../assets/icons/circle.svg"),
+            Icon::Hidden => include_str!("../assets/icons/eye-off.svg"),
+            Icon::Locked => include_str!("../assets/icons/lock.svg"),
+            Icon::Unlocked => include_str!("../assets/icons/lock-open.svg"),
+            Icon::Issue => include_str!("../assets/icons/triangle-alert.svg"),
+            Icon::Note => include_str!("../assets/icons/info.svg"),
             Icon::Capybara => include_str!("../assets/capybara.svg"),
             Icon::Mark => include_str!("../assets/mark.svg"),
         }
@@ -320,6 +363,21 @@ mod tests {
             Icon::TurnLeft,
             Icon::TurnRight,
             Icon::Delete,
+            Icon::HidePanel,
+            Icon::ShowPanel,
+            Icon::HidePanelLeft,
+            Icon::ShowPanelLeft,
+            Icon::SewingOrder,
+            Icon::Menu,
+            Icon::CleanView,
+            Icon::Layers,
+            Icon::Pin,
+            Icon::Unchecked,
+            Icon::Hidden,
+            Icon::Locked,
+            Icon::Unlocked,
+            Icon::Issue,
+            Icon::Note,
             Icon::Capybara,
             Icon::Mark,
         ] {

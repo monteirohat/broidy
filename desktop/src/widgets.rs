@@ -104,6 +104,19 @@ pub fn icon_button_when(ui: &mut Ui, icon: Icon, name: &str, side: f32, enabled:
     icon_button_drawn(ui, icon, name, side, false, enabled, None)
 }
 
+/// A button that's its icon alone, in the accent on the accent wash
+/// while what it does is on, and can't always be pressed.
+pub fn icon_button_chosen_when(
+    ui: &mut Ui,
+    icon: Icon,
+    name: &str,
+    side: f32,
+    chosen: bool,
+    enabled: bool,
+) -> Response {
+    icon_button_drawn(ui, icon, name, side, chosen, enabled, None)
+}
+
 /// A button that's its icon alone, in a color of its own (what takes
 /// something away is in red), and can't always be pressed.
 pub fn icon_button_tinted(ui: &mut Ui, icon: Icon, name: &str, side: f32, ink: Color32, enabled: bool) -> Response {
