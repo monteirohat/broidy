@@ -607,7 +607,9 @@ fn a_design_is_made_of_a_drawing_or_a_machines_file_and_they_stay_as_they_are() 
 fn threads_and_ready_shapes_are_found() {
     let mut agent = Agent::new("found");
     let nearest = agent.said("find_thread", json!({"color": "#ff0000"}));
-    assert_eq!(nearest["nearest"].as_array().map(Vec::len), Some(6));
+    assert_eq!(nearest["nearest"].as_array().map(Vec::len), Some(24));
+    let lines = agent.said("find_thread", json!({"color": "#000000", "chart": "dmc"}));
+    assert_eq!(lines["nearest"][0]["label"], "DMC 0310 Black");
     let one = agent.said("find_thread", json!({"color": "#ff0000", "chart": "isacord"}));
     let number = one["nearest"][0]["number"].as_str().expect("its number").to_string();
     agent.start("found.svg", json!({"hoop": {"width": 130, "height": 180}}));

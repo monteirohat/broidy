@@ -79,8 +79,8 @@ The engine is Broidy's own code, and stands on other people's work:
 machine file layouts and thread charts from open projects, published
 stitch methods, and open fonts. A picture's outlines are found by
 [VectorCraft](https://github.com/storytold/vectorcraft)'s Image Trace,
-whose code is in `vendor/`, under the MIT License. The list of machines, part of
-Madeira's thread chart and part of the Brazilian Portuguese are from [ZigZag](https://github.com/simpsoka/zigzag),
+whose code is in `vendor/`, under the MIT License. The list of machines, eighteen
+makers' lines of thread, part of Isacord's and Madeira's thread charts and part of the Brazilian Portuguese are from [ZigZag](https://github.com/simpsoka/zigzag),
 under the Apache License 2.0. [CREDITS.md](CREDITS.md) says whose, what
 was taken or learned from each, and under what license.
 

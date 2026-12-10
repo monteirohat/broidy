@@ -1,14 +1,17 @@
 //! Thread charts: which maker's thread a color is nearest, for naming a
 //! design's threads to the person who has to find the spools.
 //!
-//! Six charts. Two are the ones the machine formats carry: Brother's
-//! (the chart PES and PEC files number their threads by) and Janome's
-//! (JEF's). Four are makers' own: Isacord Polyester, Sulky Rayon and
-//! Robison-Anton Rayon, from libembroidery (see `chart_data`), and
-//! Madeira Polyneon, read from Madeira's shade card (see
-//! `madeira_data`), with the numbers the card shows in a color another
-//! number has too as ZigZag's table of the card has them (see
-//! `madeira_shared`).
+//! Twenty-four charts. Two are the ones the machine formats carry:
+//! Brother's (the chart PES and PEC files number their threads by) and
+//! Janome's (JEF's). Four are makers' own: Isacord Polyester, Sulky
+//! Rayon and Robison-Anton Rayon, from libembroidery (see
+//! `chart_data`), and Madeira Polyneon, read from Madeira's shade card
+//! (see `madeira_data`), with the numbers the card shows in a color
+//! another number has too as ZigZag's table of the card has them (see
+//! `madeira_shared`). The other eighteen are lines of thread from
+//! ZigZag's thread library (see `library`), which also names Isacord's
+//! and Madeira Polyneon's threads and has the Isacord threads
+//! libembroidery lacks.
 //!
 //! Beside the makers' charts, a table of colors of a person's own is
 //! read from a file: a GIMP palette (see `palette`).
@@ -19,6 +22,7 @@
 //! Jan-Henrik Bruhn).
 
 mod chart_data;
+mod library;
 mod madeira_data;
 mod madeira_shared;
 mod palette;
@@ -37,16 +41,54 @@ pub enum Chart {
     Sulky,
     RobisonAnton,
     Madeira,
+    Anchor,
+    CoatsAlcazar,
+    CoatsSylko,
+    Dmc,
+    FilTecGlide,
+    FlorianiPolyester,
+    GunoldPolyester,
+    GutermannCreativDekor,
+    Hemingworth,
+    MadeiraBurmilana,
+    MadeiraRayon,
+    MarathonPolyester,
+    MarathonRayon,
+    MettlerPolySheen,
+    RobisonAntonPolyester,
+    SimthreadPolyester,
+    SulkyPolyester,
+    WonderFilPolyester,
 }
 
 impl Chart {
-    pub const ALL: [Chart; 6] = [
+    /// Every chart: the six the engine had first, then the lines of
+    /// the library, by their makers' names.
+    pub const ALL: [Chart; 24] = [
         Chart::Brother,
         Chart::Janome,
         Chart::Isacord,
         Chart::Sulky,
         Chart::RobisonAnton,
         Chart::Madeira,
+        Chart::Anchor,
+        Chart::CoatsAlcazar,
+        Chart::CoatsSylko,
+        Chart::Dmc,
+        Chart::FilTecGlide,
+        Chart::FlorianiPolyester,
+        Chart::GunoldPolyester,
+        Chart::GutermannCreativDekor,
+        Chart::Hemingworth,
+        Chart::MadeiraBurmilana,
+        Chart::MadeiraRayon,
+        Chart::MarathonPolyester,
+        Chart::MarathonRayon,
+        Chart::MettlerPolySheen,
+        Chart::RobisonAntonPolyester,
+        Chart::SimthreadPolyester,
+        Chart::SulkyPolyester,
+        Chart::WonderFilPolyester,
     ];
 
     pub fn name(self) -> &'static str {
@@ -57,6 +99,55 @@ impl Chart {
             Chart::Sulky => "Sulky Rayon",
             Chart::RobisonAnton => "Robison-Anton Rayon",
             Chart::Madeira => "Madeira Polyneon",
+            Chart::Anchor => "Anchor",
+            Chart::CoatsAlcazar => "Coats Alcazar",
+            Chart::CoatsSylko => "Coats Sylko USA",
+            Chart::Dmc => "DMC",
+            Chart::FilTecGlide => "Fil-Tec Glide",
+            Chart::FlorianiPolyester => "Floriani Polyester",
+            Chart::GunoldPolyester => "Gunold Polyester",
+            Chart::GutermannCreativDekor => "Gütermann Creativ Dekor",
+            Chart::Hemingworth => "Hemingworth",
+            Chart::MadeiraBurmilana => "Madeira Burmilana",
+            Chart::MadeiraRayon => "Madeira Rayon",
+            Chart::MarathonPolyester => "Marathon Polyester",
+            Chart::MarathonRayon => "Marathon Rayon",
+            Chart::MettlerPolySheen => "Mettler Poly Sheen",
+            Chart::RobisonAntonPolyester => "Robison-Anton Polyester",
+            Chart::SimthreadPolyester => "Simthread Polyester",
+            Chart::SulkyPolyester => "Sulky Polyester",
+            Chart::WonderFilPolyester => "WonderFil Polyester",
+        }
+    }
+
+    /// What it goes by where a word of small letters is wanted, in a
+    /// setting or an agent's call: "madeira", "sulky_polyester".
+    pub fn key(self) -> &'static str {
+        match self {
+            Chart::Brother => "brother",
+            Chart::Janome => "janome",
+            Chart::Isacord => "isacord",
+            Chart::Sulky => "sulky",
+            Chart::RobisonAnton => "robison_anton",
+            Chart::Madeira => "madeira",
+            Chart::Anchor => "anchor",
+            Chart::CoatsAlcazar => "coats_alcazar",
+            Chart::CoatsSylko => "coats_sylko_usa",
+            Chart::Dmc => "dmc",
+            Chart::FilTecGlide => "fil_tec_glide",
+            Chart::FlorianiPolyester => "floriani_polyester",
+            Chart::GunoldPolyester => "gunold_polyester",
+            Chart::GutermannCreativDekor => "gutermann_creativ_dekor",
+            Chart::Hemingworth => "hemingworth",
+            Chart::MadeiraBurmilana => "madeira_burmilana",
+            Chart::MadeiraRayon => "madeira_rayon",
+            Chart::MarathonPolyester => "marathon_polyester",
+            Chart::MarathonRayon => "marathon_rayon",
+            Chart::MettlerPolySheen => "mettler_poly_sheen",
+            Chart::RobisonAntonPolyester => "robison_anton_polyester",
+            Chart::SimthreadPolyester => "simthread_polyester",
+            Chart::SulkyPolyester => "sulky_polyester",
+            Chart::WonderFilPolyester => "wonderfil_polyester",
         }
     }
 
@@ -78,10 +169,11 @@ impl Chart {
         let (list, numbered): (&[(&'static str, Color)], bool) = match self {
             Chart::Brother => (&PEC_THREADS, true),
             Chart::Janome => (&JEF_THREADS, false),
-            Chart::Isacord => return made(&chart_data::ISACORD_POLYESTER),
+            Chart::Isacord => return made(isacord()),
             Chart::Sulky => return made(&chart_data::SULKY_RAYON),
             Chart::RobisonAnton => return made(&chart_data::ROBISON_ANTON_RAYON),
             Chart::Madeira => return made(madeira()),
+            line => return made(library::line(line).unwrap_or_default()),
         };
         list.iter()
             .enumerate()
@@ -129,7 +221,8 @@ impl Chart {
 
 /// Madeira Polyneon whole, in number order: the card's threads, and the
 /// numbers that share a color with another, each as `madeira_shared`
-/// has it.
+/// has it; each with the name the library has for its number, as the
+/// card itself names none.
 fn madeira() -> &'static [(u32, &'static str, &'static str)] {
     static WHOLE: std::sync::OnceLock<Vec<(u32, &'static str, &'static str)>> = std::sync::OnceLock::new();
     WHOLE.get_or_init(|| {
@@ -140,8 +233,16 @@ fn madeira() -> &'static [(u32, &'static str, &'static str)] {
             .copied()
             .collect();
         whole.sort_by_key(|thread| thread.1);
-        whole
+        library::madeira(&whole)
     })
+}
+
+/// Isacord Polyester whole, in number order: libembroidery's threads,
+/// each in its color there and with the name the library has for it,
+/// and the threads only the library has.
+fn isacord() -> &'static [(u32, &'static str, &'static str)] {
+    static WHOLE: std::sync::OnceLock<Vec<(u32, &'static str, &'static str)>> = std::sync::OnceLock::new();
+    WHOLE.get_or_init(|| library::isacord(&chart_data::ISACORD_POLYESTER))
 }
 
 /// One thread of a chart.
@@ -153,8 +254,8 @@ pub struct ChartThread {
     pub place: usize,
     /// The maker's catalog number, where it's known.
     pub number: Option<&'static str>,
-    /// What the maker calls it: nothing, in a chart that only numbers
-    /// its threads (Isacord's).
+    /// What the maker calls it: nothing, where the chart has no name
+    /// for it.
     pub name: &'static str,
     pub color: Color,
 }
@@ -417,7 +518,7 @@ mod tests {
     #[test]
     fn the_makers_own_charts_number_every_thread() {
         let counts: Vec<usize> = Chart::ALL.iter().map(|chart| chart.threads().len()).collect();
-        assert_eq!(counts[2..], [318, 333, 420, 428]);
+        assert_eq!(counts[2..6], [405, 333, 420, 428]);
         for chart in [Chart::Isacord, Chart::Sulky, Chart::RobisonAnton, Chart::Madeira] {
             let threads = chart.threads();
             assert!(threads.iter().all(|t| t.number.is_some_and(|n| !n.is_empty())));
@@ -435,17 +536,80 @@ mod tests {
                     .all(|t| !t.label().ends_with(' ') && !t.label().contains("  "))
             );
         }
-        // Isacord numbers its threads with four digits and gives no names.
+        // Isacord numbers its threads with four digits. Its names are
+        // the library's, and so are the threads libembroidery lacks,
+        // each where its number puts it.
         let (black, far) = Chart::Isacord.nearest(Color::BLACK);
-        assert_eq!((black.number, black.name, far), (Some("0020"), "", 0.0));
-        assert_eq!(black.label(), "Isacord Polyester 0020");
+        assert_eq!((black.number, black.name, far), (Some("0020"), "Black", 0.0));
+        assert_eq!(black.label(), "Isacord Polyester 0020 Black");
+        let isacord = Chart::Isacord.threads();
+        let numbers: Vec<&str> = isacord.iter().filter_map(|t| t.number).collect();
+        assert_eq!(numbers[..3], ["0003", "0010", "0015"]);
+        assert!(numbers.windows(2).all(|two| two[0] < two[1]));
+        assert_eq!(
+            (isacord[0].name, isacord[0].color),
+            ("Ghost White", Color::rgb(0xE9, 0xE8, 0xDE))
+        );
+        // (One it had keeps the color it had.)
+        assert_eq!((isacord[1].name, isacord[1].color), ("Silky White", Color::WHITE));
+        assert!(isacord.iter().filter(|t| !t.name.is_empty()).count() >= 398);
         let (sand, far) = Chart::Sulky.nearest(Color::rgb(0xf9, 0xe6, 0xca));
         assert_eq!((sand.label().as_str(), far), ("Sulky Rayon 508 Sand", 0.0));
         let (red, far) = Chart::RobisonAnton.nearest(Color::rgb(230, 20, 30));
         assert!(far < 6.0 && !red.name.is_empty(), "{} {far}", red.label());
         // A thread's spool says what its label does.
         assert_eq!(sand.spool().label(), sand.label());
-        assert_eq!(black.spool().name, "");
+        assert_eq!(black.spool().name, "Black");
+    }
+
+    #[test]
+    fn the_librarys_lines_are_charts_like_any_other() {
+        let lines = &Chart::ALL[6..];
+        let counts: Vec<usize> = lines.iter().map(|chart| chart.threads().len()).collect();
+        assert_eq!(
+            counts,
+            [
+                420, 500, 303, 456, 212, 286, 300, 200, 294, 121, 357, 306, 385, 351, 447, 107, 905, 170
+            ]
+        );
+        for chart in lines {
+            let threads = chart.threads();
+            assert!(
+                threads.iter().all(|t| t.number.is_some_and(|n| !n.is_empty())),
+                "{}",
+                chart.name()
+            );
+            assert!(
+                threads
+                    .iter()
+                    .enumerate()
+                    .all(|(i, t)| t.place == i + 1 && t.chart == *chart)
+            );
+            assert!(
+                threads
+                    .iter()
+                    .all(|t| !t.label().ends_with(' ') && !t.label().contains("  "))
+            );
+        }
+        // Each goes by a name and by a word of its own.
+        let mut names: Vec<&str> = Chart::ALL.iter().map(|chart| chart.name()).collect();
+        let mut keys: Vec<&str> = Chart::ALL.iter().map(|chart| chart.key()).collect();
+        names.sort();
+        names.dedup();
+        keys.sort();
+        keys.dedup();
+        assert_eq!((names.len(), keys.len()), (24, 24));
+        assert!(
+            keys.iter()
+                .all(|key| key.chars().all(|c| c.is_ascii_lowercase() || c == '_'))
+        );
+        // A thread is found by its color, and said as any other is.
+        let (black, far) = Chart::Dmc.nearest(Color::BLACK);
+        assert_eq!((black.label().as_str(), far), ("DMC 0310 Black", 0.0));
+        let (red, far) = Chart::MadeiraRayon.nearest(Color::rgb(0xB6, 0x0F, 0x2F));
+        assert_eq!((red.label().as_str(), far), ("Madeira Rayon 1147 Foxy Red", 0.0));
+        assert_eq!(red.spool().chart, "Madeira Rayon");
+        assert_eq!(Chart::GutermannCreativDekor.name(), "Gütermann Creativ Dekor");
     }
 
     #[test]
@@ -457,9 +621,13 @@ mod tests {
         // Its pink rose and its silver grey, each printed twice in the
         // card, are the ones sold by those names.
         let (pink, far) = Chart::Madeira.nearest(Color::rgb(0xe0, 0x53, 0x8a));
-        assert_eq!((pink.label().as_str(), far), ("Madeira Polyneon 1990", 0.0));
+        assert_eq!((pink.label().as_str(), far), ("Madeira Polyneon 1990 Ruby Glint", 0.0));
         let (grey, _) = Chart::Madeira.nearest(Color::rgb(0xc0, 0xb8, 0xba));
         assert_eq!(grey.number, Some("1886"));
+        // The card numbers its threads and names none: the names are
+        // the library's, for the numbers it has.
+        assert_eq!(threads.iter().filter(|t| !t.name.is_empty()).count(), 346);
+        assert_eq!(grey.name, "Stainless Steel");
         // A multicolor thread is no one color, and isn't in the chart.
         assert!(!numbers.contains(&"1510"));
         // They're in their numbers' order; and the numbers the card

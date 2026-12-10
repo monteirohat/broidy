@@ -25,6 +25,8 @@ const CELL: f32 = 72.0;
 const GAP: f32 = 8.0;
 /// How much of a chart shows at once: the rest scrolls.
 const TALL: f32 = 392.0;
+/// As much of the list of charts as shows at once: it scrolls past it.
+const CHARTS_TALL: f32 = 340.0;
 /// How wide a chart is shown: four threads across, and the hair of room
 /// round them.
 const ACROSS: f32 = 4.0 * CELL + 3.0 * GAP + 4.0;
@@ -359,9 +361,9 @@ impl ThreadPicker {
 }
 
 /// The chart being browsed, as a button the width of the popover that
-/// opens the charts there are: the app's own colors and the makers',
-/// and under a line the person's color tables, where there are any.
-/// Gives the one chosen, when one is.
+/// opens the charts there are: the app's own colors, then the person's
+/// color tables, where there are any, and under a line the makers', by
+/// name. Gives the one chosen, when one is.
 fn chart_list(ui: &mut Ui, settings: &Settings, within: &mut bool) -> Option<String> {
     let colors = theme::palette(ui.ctx());
     let said = words();
@@ -392,27 +394,41 @@ fn chart_list(ui: &mut Ui, settings: &Settings, within: &mut bool) -> Option<Str
             ui.painter().add(egui::Shape::line(ends.to_vec(), pen));
         }
     }
+    // (The one being browsed is brought into sight as the list opens:
+    // there are more charts than there's room to show at once.)
+    let seen = response.id.with("seen");
+    let opened = open && !ui.data(|data| data.get_temp::<bool>(seen).unwrap_or(false));
+    ui.data_mut(|data| data.insert_temp(seen, open));
+    let tall = CHARTS_TALL.min(ui.ctx().content_rect().height() - 220.0).max(120.0);
     let mut chosen = None;
     egui::Popup::menu(&response)
         .align(egui::RectAlign::BOTTOM_START)
         .gap(2.0)
         .show(|ui| {
-            ui.set_min_width(200.0);
-            for (name, _) in threads::charts() {
-                let item = egui::Button::new(threads::chart_title(name)).selected(*name == chart);
-                if ui.add(item).clicked() {
-                    chosen = Some(name.to_string());
+            ui.set_min_width(220.0);
+            egui::ScrollArea::vertical().max_height(tall).show(ui, |ui| {
+                ui.set_min_width(220.0);
+                let mut row = |ui: &mut Ui, name: &str, title: &str| {
+                    let item = ui.add(egui::Button::new(title).selected(name == chart));
+                    if opened && name == chart {
+                        item.scroll_to_me(Some(egui::Align::Center));
+                    }
+                    if item.clicked() {
+                        chosen = Some(name.to_string());
+                    }
+                };
+                let (own, makers) = threads::charts().split_at(1);
+                for (name, _) in own {
+                    row(ui, name, threads::chart_title(name));
                 }
-            }
-            if !settings.own_charts().is_empty() {
+                for table in settings.own_charts() {
+                    row(ui, &table.name, &table.name);
+                }
                 ui.separator();
-            }
-            for own in settings.own_charts() {
-                let item = egui::Button::new(&own.name).selected(own.name == chart);
-                if ui.add(item).clicked() {
-                    chosen = Some(own.name.clone());
+                for (name, _) in makers {
+                    row(ui, name, threads::chart_title(name));
                 }
-            }
+            });
         });
     chosen
 }

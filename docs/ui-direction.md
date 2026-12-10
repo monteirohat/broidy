@@ -422,13 +422,20 @@ has a tab. Top to bottom:
     - The chart being browsed, 13 semibold with arrows up and down after
       it, a button the popover's width and 32 tall: it opens the charts
       there are, the one being browsed marked. Basic is the app's own
-      colors; then Madeira Polyneon, Sulky Rayon, Brother, Isacord
-      Polyester, Robison-Anton Rayon and Janome, from the engine; then,
-      under a line, the person's color tables, each by its name (the
-      palette's `Name:`, or its file's), in the order of their files.
-      A table is browsed and searched as a maker's chart is: each color
-      a swatch with its number under it, or its name, or (with neither)
-      its hex code.
+      colors; then the person's color tables, each by its name (the
+      palette's `Name:`, or its file's), in the order of their files;
+      then, under a line, the makers' charts the engine has, by name:
+      Anchor, Brother, Coats Alcazar, Coats Sylko USA, DMC, Fil-Tec
+      Glide, Floriani Polyester, Gunold Polyester, Gütermann Creativ
+      Dekor, Hemingworth, Isacord Polyester, Janome, Madeira Burmilana,
+      Madeira Polyneon, Madeira Rayon, Marathon Polyester, Marathon
+      Rayon, Mettler Poly Sheen, Robison-Anton Polyester, Robison-Anton
+      Rayon, Simthread Polyester, Sulky Polyester, Sulky Rayon and
+      WonderFil Polyester. The list shows as much as 340 tall and
+      scrolls past that, opening with the chart being browsed in
+      sight. A table is browsed and searched as a maker's chart is:
+      each color a swatch with its number under it, or its name, or
+      (with neither) its hex code.
     - In a maker's chart, a field to search it by number or name: 38
       tall, corners of 10, a glass, "Search code or name", and (once
       something's typed) a round button that clears it. "No threads

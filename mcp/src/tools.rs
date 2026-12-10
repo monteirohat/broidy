@@ -2,13 +2,12 @@
 //! and what it's called with.
 
 use crate::args::Args;
-use crate::session::{Said, Session};
+use crate::session::{Said, Session, chart_keys};
 use serde_json::{Value, json};
 
 /// How a thread is asked for, wherever one is.
 const THREAD: &str = "The thread: a color (\"#c8102e\"), or a spool of a maker's chart, by its number \
-({\"chart\": \"madeira\", \"number\": \"1838\"}) or as the nearest to a color ({\"chart\": \"madeira\", \"near\": \"#c8102e\"}). \
-Charts: brother, janome, isacord, sulky, robison_anton, madeira.";
+({\"chart\": \"madeira\", \"number\": \"1838\"}) or as the nearest to a color ({\"chart\": \"madeira\", \"near\": \"#c8102e\"}).";
 
 /// How a stitch is asked for: said once, where shapes are added.
 const STITCH: &str = "How it's sewn: {\"kind\": …} and that kind's settings. A setting left out follows the cloth. Lengths in mm, angles in degrees clockwise from level.
@@ -76,7 +75,7 @@ fn of_files() -> Vec<Tool> {
         "description": "The cloth it's sewn on: what stitches are spaced and lengthened by where an object doesn't say.",
     });
     let replace = json!({"type": "boolean", "description": "Write over a file that's there already."});
-    let thread = json!({"description": THREAD});
+    let thread = json!({"description": format!("{THREAD} Charts: {}.", chart_keys().join(", "))});
     let stitch = |what: &str| json!({"type": "object", "description": what});
     vec![
         Tool {
@@ -508,7 +507,7 @@ fn of_files() -> Vec<Tool> {
             description: "The spool nearest a color in each maker's chart, or in one.".into(),
             arguments: json!({
                 "color": {"type": "string", "description": "\"#rrggbb\""},
-                "chart": {"type": "string", "enum": ["brother", "janome", "isacord", "sulky", "robison_anton", "madeira"]},
+                "chart": {"type": "string", "enum": chart_keys()},
             }),
             needed: &["color"],
             design: false,

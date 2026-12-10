@@ -54,7 +54,9 @@ was taken or learned from it, and under what license.
 - The thread charts of Isacord Polyester, Sulky Rayon and Robison-Anton
   Rayon: each thread's color, number and name
   (`engine/src/threads/chart_data.rs`), taken from its `thread-color.c`
-  by `tools/thread-charts.py`.
+  by `tools/thread-charts.py`. Isacord's has no names there: its
+  threads' names, and the Isacord threads libembroidery lacks, are from
+  ZigZag's thread library (below).
 
 > This software is provided 'as-is', without any express or implied warranty. In
 > no event will the authors be held liable for any damages arising from the use of
@@ -82,7 +84,8 @@ was taken or learned from it, and under what license.
   ("Shade Card No. 86, Digital Version",
   <https://www.madeira.com/fileadmin/user_upload/Downloads/Shade_Cards/MADEIRA_POLYNEON.pdf>).
   The numbers the card shows in a color another number has too are from
-  ZigZag's table of the same card (below).
+  ZigZag's table of the same card (below). The card names no thread:
+  the threads' names are from ZigZag's thread library (below).
 
 The colors of a chart are approximations for the screen of its maker's
 threads, for matching a design to them; the makers' names are theirs.
@@ -114,6 +117,24 @@ threads, for matching a design to them; the makers' names are theirs.
   that each is found again by its color). With them the chart has 428
   threads. ZigZag's Brother and Janome charts are the ones Broidy had
   already, from the same sources (pyembroidery and Respira, above).
+- The thread library: the twenty tables in
+  `engine/src/threads/library/`, each as it is in ZigZag's
+  `src/formats/thread_library/` (a thread a line: its number, its name
+  and its color on a screen). Eighteen are makers' lines of thread the
+  engine has from nowhere else: Anchor, Coats Alcazar, Coats Sylko USA,
+  DMC, Fil-Tec Glide, Floriani Polyester, Gunold Polyester, Gütermann
+  Creativ Dekor, Hemingworth, Madeira Burmilana, Madeira Rayon, Marathon
+  Polyester, Marathon Rayon, Mettler Poly Sheen, Robison-Anton
+  Polyester, Simthread Polyester, Sulky Polyester and WonderFil
+  Polyester. Two fill in charts it has: Isacord Polyester's gives its
+  threads their names and adds the 87 that libembroidery lacks (405 in
+  all), and Madeira Polyneon's gives Madeira's threads their names.
+  Each table's first line says where ZigZag has it from: Marathon's two
+  from Marathon Australia's shop (the names) and its cone photos fitted
+  to Marathon's own color cards (the colors), the rest from
+  patchempire.com's thread color charts. (ZigZag's tables of Sulky
+  Rayon and Robison-Anton Rayon aren't taken: libembroidery's have
+  every thread of theirs.)
 - Part of the Brazilian Portuguese: where a text of the desktop app in
   Portuguese (`desktop/src/words.rs`) is word for word the same as in
   ZigZag's translation (`po/pt_BR.po`), it's ZigZag's. That's about 230
@@ -122,7 +143,7 @@ threads, for matching a design to them; the makers' names are theirs.
   bolhas", "Linha realista", "Ponto corrido até o próximo" and "Malha
   furadinha".
 
-All three stay under the Apache License 2.0: Broidy's MIT License doesn't
+All four stay under the Apache License 2.0: Broidy's MIT License doesn't
 cover them. The rest of Broidy, the engine included, is its own code and
 isn't taken from ZigZag.
 

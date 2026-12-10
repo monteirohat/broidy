@@ -2040,19 +2040,33 @@ fn a_makers_chart_of_threads_is_browsed_and_searched() {
     stroke(&mut harness, &[(-30.0, 0.0), (30.0, 0.0)]);
     harness.get_by_label("Thread color").click();
     harness.run_steps(3);
-    // The charts there are, in a list under the one being browsed.
+    // The charts there are, in a list under the one being browsed:
+    // the app's own colors, and the makers' by name, more of them than
+    // show at once.
     harness.get_by_label("Thread chart").click();
     harness.run_steps(3);
-    for chart in [
-        "Madeira Polyneon",
-        "Sulky Rayon",
+    let down: Vec<f32> = [
+        "Anchor",
         "Brother",
+        "DMC",
+        "Gütermann Creativ Dekor",
         "Isacord Polyester",
-        "Robison-Anton Rayon",
         "Janome",
-    ] {
-        harness.get_by_label(chart);
-    }
+        "Madeira Burmilana",
+        "Madeira Polyneon",
+        "Madeira Rayon",
+        "Marathon Rayon",
+        "Robison-Anton Rayon",
+        "Sulky Polyester",
+        "Sulky Rayon",
+        "WonderFil Polyester",
+    ]
+    .iter()
+    .map(|chart| in_menu(&harness, chart).rect().top())
+    .collect();
+    assert!(down.windows(2).all(|two| two[0] < two[1]), "{down:?}");
+    assert!(in_menu(&harness, "Basic").rect().top() < down[0]);
+    assert!(down[13] - down[0] > 340.0, "{down:?}");
     keep(&mut harness, "threads-charts");
     harness.get_by_label("Brother").click();
     harness.run_steps(3);
@@ -10965,7 +10979,8 @@ fn a_color_table_added_from_a_file_or_put_in_their_folder_is_a_chart_of_threads(
     );
 
     // One put in the folder is a chart the next time the popover is
-    // opened: after the makers' in the list, under a line. (Its file's
+    // opened: after the app's own colors in the list, and before the
+    // makers', which come under a line. (Its file's
     // name, where it gives itself none.)
     std::fs::write(tables.join("Offcuts.gpl"), "GIMP Palette\n10 20 30 Dusk\n").unwrap();
     std::fs::write(tables.join("notes.txt"), "not a table").unwrap();
@@ -10973,7 +10988,7 @@ fn a_color_table_added_from_a_file_or_put_in_their_folder_is_a_chart_of_threads(
     harness.run_steps(3);
     harness.get_by_label("Thread chart").click();
     harness.run_steps(3);
-    let down: Vec<f32> = ["Janome", "My threads", "Offcuts"]
+    let down: Vec<f32> = ["Basic", "My threads", "Offcuts", "Anchor", "Janome"]
         .iter()
         .map(|name| in_menu(&harness, name).rect().top())
         .collect();

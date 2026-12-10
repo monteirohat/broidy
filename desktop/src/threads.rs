@@ -49,16 +49,21 @@ const OWN: [(&str, u32); 13] = [
     ("Brown", 0x7B4A2B),
 ];
 
-/// The makers' charts, in the order they're offered, each with what it
-/// goes by here.
-const MAKERS: [(Chart, &str); 6] = [
-    (Chart::Madeira, "Madeira Polyneon"),
-    (Chart::Sulky, "Sulky Rayon"),
-    (Chart::Brother, "Brother"),
-    (Chart::Isacord, "Isacord Polyester"),
-    (Chart::RobisonAnton, "Robison-Anton Rayon"),
-    (Chart::Janome, "Janome"),
-];
+/// The makers' charts, in the order they're offered, which is their
+/// names': each with what it goes by here, the engine's name for it
+/// (but Brother's, which is the maker's alone).
+fn makers() -> &'static [(Chart, &'static str)] {
+    static MAKERS: OnceLock<Vec<(Chart, &'static str)>> = OnceLock::new();
+    MAKERS.get_or_init(|| {
+        let named = |chart: Chart| match chart {
+            Chart::Brother => (chart, "Brother"),
+            _ => (chart, chart.name()),
+        };
+        let mut makers: Vec<(Chart, &'static str)> = Chart::ALL.into_iter().map(named).collect();
+        makers.sort_by_key(|(_, name)| name.to_lowercase());
+        makers
+    })
+}
 
 const fn rgb(hex: u32) -> Color {
     Color::rgb((hex >> 16) as u8, (hex >> 8) as u8, hex as u8)
@@ -158,7 +163,7 @@ pub fn charts() -> &'static [(&'static str, Vec<Thread>)] {
     static CHARTS: OnceLock<Vec<(&'static str, Vec<Thread>)>> = OnceLock::new();
     CHARTS.get_or_init(|| {
         let mut charts = vec![(BASIC, basic().to_vec())];
-        for (chart, name) in MAKERS {
+        for &(chart, name) in makers() {
             let threads = (chart.to_choose().into_iter())
                 .map(|thread| Thread {
                     chart: name.to_string(),
@@ -200,7 +205,9 @@ pub enum NoTable {
 /// after it.
 fn free_name(wanted: &str, taken: &[OwnChart]) -> String {
     let is_taken = |name: &str| {
-        name == BASIC || MAKERS.iter().any(|(_, maker)| *maker == name) || taken.iter().any(|chart| chart.name == name)
+        name == BASIC
+            || makers().iter().any(|(_, maker)| *maker == name)
+            || taken.iter().any(|chart| chart.name == name)
     };
     if !is_taken(wanted) {
         return wanted.to_string();
@@ -304,21 +311,43 @@ mod tests {
             names,
             [
                 "Basic",
-                "Madeira Polyneon",
-                "Sulky Rayon",
+                "Anchor",
                 "Brother",
+                "Coats Alcazar",
+                "Coats Sylko USA",
+                "DMC",
+                "Fil-Tec Glide",
+                "Floriani Polyester",
+                "Gunold Polyester",
+                "Gütermann Creativ Dekor",
+                "Hemingworth",
                 "Isacord Polyester",
+                "Janome",
+                "Madeira Burmilana",
+                "Madeira Polyneon",
+                "Madeira Rayon",
+                "Marathon Polyester",
+                "Marathon Rayon",
+                "Mettler Poly Sheen",
+                "Robison-Anton Polyester",
                 "Robison-Anton Rayon",
-                "Janome"
+                "Simthread Polyester",
+                "Sulky Polyester",
+                "Sulky Rayon",
+                "WonderFil Polyester"
             ]
         );
         let red = (threads_of("Brother").iter())
             .find(|thread| thread.name == "Red")
             .expect("no red");
         assert_eq!((red.title().as_str(), red.caption()), ("Brother 800 Red", "800"));
-        // (Isacord's threads have a number and no name.)
+        // (A thread with a number and no name is known by its number.)
+        let unnamed = (threads_of("Marathon Rayon").iter())
+            .find(|thread| thread.name.is_empty())
+            .expect("one with no name");
+        assert_eq!(unnamed.known(), unnamed.code);
         let isacord = &threads_of("Isacord Polyester")[0];
-        assert_eq!(isacord.known(), isacord.code);
+        assert_eq!(isacord.title(), "Isacord Polyester 0003 Ghost White");
         assert_eq!(threads_of("no such chart"), basic());
     }
 

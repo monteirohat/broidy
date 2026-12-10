@@ -668,25 +668,16 @@ fn fabric(name: &str) -> Result<Fabric, String> {
     serde_json::from_value(json!(name)).map_err(|_| format!("`{name}` isn't a cloth. There are: {FABRICS}."))
 }
 
-fn chart_key(chart: Chart) -> &'static str {
-    match chart {
-        Chart::Brother => "brother",
-        Chart::Janome => "janome",
-        Chart::Isacord => "isacord",
-        Chart::Sulky => "sulky",
-        Chart::RobisonAnton => "robison_anton",
-        Chart::Madeira => "madeira",
-    }
+/// The charts there are, by what an agent calls each.
+pub fn chart_keys() -> Vec<&'static str> {
+    Chart::ALL.into_iter().map(Chart::key).collect()
 }
 
 fn chart(key: &str) -> Result<Chart, String> {
     let found = Chart::ALL
         .into_iter()
-        .find(|chart| chart_key(*chart).eq_ignore_ascii_case(key.trim()));
-    found.ok_or_else(|| {
-        let keys: Vec<&str> = Chart::ALL.into_iter().map(chart_key).collect();
-        format!("`{key}` isn't a thread chart. There are: {}.", keys.join(", "))
-    })
+        .find(|chart| chart.key().eq_ignore_ascii_case(key.trim()));
+    found.ok_or_else(|| format!("`{key}` isn't a thread chart. There are: {}.", chart_keys().join(", ")))
 }
 
 fn color(text: &str) -> Result<Color, String> {
@@ -1788,7 +1779,7 @@ impl Session {
             .map(|chart| {
                 let (thread, far) = chart.nearest(near);
                 json!({
-                    "chart": chart_key(chart),
+                    "chart": chart.key(),
                     "number": thread.number,
                     "name": thread.name,
                     "label": thread.label(),
