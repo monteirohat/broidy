@@ -775,7 +775,8 @@ has a tab. Top to bottom:
     `warning`, or secondary for a note), with what they are to hover
     for. The panel's head has none: the sign for them all, the whole
     design's among them, is at the right end of the window's foot,
-    before the app's version (below), and opens the list.
+    before the app's version (below), and opens the list. It's there
+    with nothing found too, as a quiet check.
   - With nothing in the design, sewn or to draw over: "Nothing drawn
     yet." (13, secondary), in the middle, 20 under the head.
   - A row for each layer, 48 tall, with a line under it from 14 in (not
@@ -1532,11 +1533,13 @@ has a tab. Top to bottom:
     nothing to sew has none.
   - right, in the corner, 12 from the window's edge: the app's version,
     "v0.1.0" (11, secondary).
-  - Before it, 8 from it, while something's likely to go wrong when the
-    design is sewn (with a layer or with the whole design), **Issues**: a
-    button that's its sign alone (24, `triangle-alert` in the color of
-    the worst of them), whether the panels are showing or put away. It
-    opens the list.
+  - Before it, 8 from it, always, **Issues**: a button that's its icon
+    alone (24), whether the panels are showing or put away. While
+    something's likely to go wrong when the design is sewn (with a layer
+    or with the whole design) it's the sign, `triangle-alert` in the
+    color of the worst of them; with nothing found it's `check` in
+    secondary. It opens the list, which says "No issues" where there
+    are none.
   - It runs from the tools to the window's right edge: the panels stand
     on it.
 
@@ -2122,14 +2125,21 @@ The Help menu, the last:
 | Item | Shortcut | What it does |
 |---|---|---|
 | About Broidy | | The app's mark, its name and version, what it is and whose, and the ways to its credits and its repository |
+| Check for Updates… | | Looks for a newer version now, and says what it finds ("Versions and updates", below). Windows and Linux: on the Mac it's in the Broidy menu |
 | What's New in Broidy | | This version's release notes |
 | *(a line)* | | |
 | Contact Support… | | A message to the people who make the app |
 
 On the Mac it's the system's Help menu (with the system's own search at
 its head), and About Broidy is in the Broidy menu too, where the Mac
-has it. Each of the three brings up a panel over the rest (corners of
-14, 20 of room round what's in it), closed by its button, by Escape and
+has it, with Check for Updates… under it there. That menu is the app's
+own, the first after the apple, and it's called Broidy: the Mac names
+it by what the program says of itself (its `Info.plist`, which
+`desktop/build.rs` puts into the program itself, there being no bundle
+round it yet), not by the program file's name.
+
+About, What's New and Contact Support each bring up a panel over the
+rest (corners of 14, 20 of room round what's in it), closed by its button, by Escape and
 by a press outside:
 
 - **About Broidy**, 320 wide, everything centred: the mark, 64 across;
@@ -2275,6 +2285,21 @@ Not there yet, and set out part by part after this:
 - Update shows the release's page in the browser; the app doesn't
   download or install the new version itself (there are no installers
   yet to do it with).
+- **Check for Updates…** (the Broidy menu on the Mac, under About; the
+  Help menu on Windows and Linux) looks again, now, and says what it
+  finds whatever it is, in the panel things are told in (380 wide):
+  - while it looks: "Checking for updates…", with Cancel;
+  - none newer: "Broidy is up to date", "Version 0.1.0 is the newest
+    there is.", OK;
+  - a newer one: "Broidy 0.2.0 is available", "You have version
+    0.1.0.", with Not now and, in the accent, Update, which shows the
+    release's page; the bars have Update from then on too;
+  - the list not reached, or not GitHub's list: "Couldn't check for
+    updates", "The releases couldn't be reached. Check the connection
+    and try again.", OK. A newer version found before stays offered.
+
+  Enter is the button in the accent; Escape, or a press outside, puts
+  it away.
 
 ### Files
 

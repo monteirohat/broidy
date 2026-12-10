@@ -1,6 +1,9 @@
 //! The app's version, and whether there's a newer one to get.
 
-use eframe::egui;
+use crate::theme::{self, SEMIBOLD};
+use crate::widgets;
+use crate::words::words;
+use eframe::egui::{self, Align, Key, Layout, Modifiers};
 use std::sync::mpsc::{Receiver, channel};
 use std::time::Duration;
 
@@ -37,6 +40,12 @@ fn numbers(version: &str) -> Option<[u64; 3]> {
     });
     let numbers = [parts.next()??, parts.next()??, parts.next()??];
     parts.next().is_none().then_some(numbers)
+}
+
+/// Whether bytes are GitHub's list of the releases: a list, of
+/// whatever. (What it says where it won't give the list isn't one.)
+fn is_list(json: &[u8]) -> bool {
+    serde_json::from_slice::<serde_json::Value>(json).is_ok_and(|listed| listed.is_array())
 }
 
 /// The newest of the releases in GitHub's list of them, where it's
@@ -202,12 +211,32 @@ impl Source {
     }
 }
 
-/// Whether there's a newer version: looked for off to the side, once,
-/// so the window never waits; and what was found.
+/// What looking for a newer version came to.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Looked {
+    /// There's this one.
+    Newer(Release),
+    /// There's none: this is the newest.
+    Newest,
+    /// The releases couldn't be read.
+    Unreached,
+}
+
+/// Whether there's a newer version: looked for off to the side, so the
+/// window never waits; and what was found. Looked for as the app
+/// starts, nothing's said unless there is one (the bars have Update
+/// then); looked for because it was asked for (Check for Updates…),
+/// what it comes to is said, whatever it is.
 #[derive(Default)]
 pub struct Updates {
     found: Option<Release>,
-    looking: Option<Receiver<Option<Release>>>,
+    looking: Option<Receiver<Looked>>,
+    /// The version it's looked past: this one's, but in the tests.
+    than: Option<&'static str>,
+    /// It was asked for, and what it came to is being said, or will
+    /// be once it's known.
+    asked: bool,
+    answer: Option<Looked>,
 }
 
 impl Updates {
@@ -222,22 +251,142 @@ impl Updates {
         let (find, looking) = channel();
         let ctx = ctx.clone();
         std::thread::spawn(move || {
-            let found = source.list().and_then(|json| newest(&json, version));
-            if find.send(found).is_ok() {
+            let looked = match source.list() {
+                Some(json) if is_list(&json) => newest(&json, version).map_or(Looked::Newest, Looked::Newer),
+                _ => Looked::Unreached,
+            };
+            if find.send(looked).is_ok() {
                 ctx.request_repaint();
             }
         });
-        self.looking = Some(looking);
+        (self.looking, self.than) = (Some(looking), Some(version));
+    }
+
+    /// Looks for a newer version because it was asked for: what it
+    /// comes to is said, in a panel of its own (see [`Updates::show`]).
+    pub fn ask(&mut self, ctx: &egui::Context, source: Source) {
+        self.look_past(ctx, source, self.than.unwrap_or(VERSION));
+        (self.asked, self.answer) = (true, None);
+    }
+
+    /// What a look that was asked for is at: nothing asked; still
+    /// looking (`Some(None)`); or what it came to.
+    pub fn asked(&self) -> Option<Option<&Looked>> {
+        self.asked.then_some(self.answer.as_ref())
+    }
+
+    /// Takes in what the look came to, once it's known.
+    fn take_in(&mut self) {
+        let Some(looking) = &self.looking else {
+            return;
+        };
+        match looking.try_recv() {
+            Ok(looked) => {
+                // (A newer one found before stays found where the
+                // releases can't be read now.)
+                match &looked {
+                    Looked::Newer(release) => self.found = Some(release.clone()),
+                    Looked::Newest => self.found = None,
+                    Looked::Unreached => {}
+                }
+                self.looking = None;
+                if self.asked {
+                    self.answer = Some(looked);
+                }
+            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => {}
+            // (What was looking went away without a word.)
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                self.looking = None;
+                if self.asked {
+                    self.answer = Some(Looked::Unreached);
+                }
+            }
+        }
     }
 
     /// The newer version there is, once it's been found.
     pub fn found(&mut self) -> Option<&Release> {
-        if let Some(looking) = &self.looking
-            && let Ok(found) = looking.try_recv()
-        {
-            (self.found, self.looking) = (found, None);
-        }
+        self.take_in();
         self.found.as_ref()
+    }
+
+    /// Says what a look that was asked for is at, until it's answered:
+    /// that it's looking (Cancel gives it up); that this is the newest
+    /// version; that there's a newer one, with Update, which shows its
+    /// page, and Not now; or that the releases couldn't be read. Enter
+    /// is the button in the accent; Escape, or a press outside, puts it
+    /// away.
+    pub fn show(&mut self, ctx: &egui::Context) {
+        self.take_in();
+        if !self.asked {
+            return;
+        }
+        let colors = theme::palette(ctx);
+        let said = words();
+        let this = self.than.unwrap_or(VERSION);
+        let (title, under, goes, leaves) = match &self.answer {
+            None => (said.checking_for_updates.to_string(), None, None, said.cancel),
+            Some(Looked::Newest) => (
+                said.up_to_date.to_string(),
+                Some(said.newest_there_is(this)),
+                Some(said.ok),
+                "",
+            ),
+            Some(Looked::Newer(release)) => (
+                said.update_available(&release.version),
+                Some(said.you_have(this)),
+                Some(said.update),
+                said.not_now,
+            ),
+            Some(Looked::Unreached) => (
+                said.couldnt_check.to_string(),
+                Some(said.releases_unreached.to_string()),
+                Some(said.ok),
+                "",
+            ),
+        };
+        let (mut went, mut left) = (false, false);
+        let shown = egui::Modal::new(egui::Id::unique("check-for-updates"))
+            .frame(
+                egui::Frame::popup(&ctx.global_style())
+                    .inner_margin(egui::Margin::same(20))
+                    .corner_radius(theme::TILE),
+            )
+            .show(ctx, |ui| {
+                ui.set_width(380.0);
+                ui.label(
+                    egui::RichText::new(&title)
+                        .font(theme::font(14.0, SEMIBOLD))
+                        .color(colors.text),
+                );
+                if let Some(under) = &under {
+                    ui.add_space(4.0);
+                    ui.label(
+                        egui::RichText::new(under)
+                            .font(theme::regular(13.0))
+                            .color(colors.text_secondary),
+                    );
+                }
+                ui.add_space(14.0);
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if let Some(goes) = goes {
+                        went = widgets::capsule(ui, goes, true, true).clicked();
+                    }
+                    if !leaves.is_empty() {
+                        left = widgets::capsule(ui, leaves, false, true).clicked();
+                    }
+                });
+            });
+        let pressed = |key: Key| ctx.input_mut(|input| input.consume_key(Modifiers::NONE, key));
+        went |= goes.is_some() && pressed(Key::Enter);
+        left |= pressed(Key::Escape) || shown.should_close();
+        if went && let Some(Looked::Newer(release)) = &self.answer {
+            ctx.open_url(egui::OpenUrl::new_tab(&release.page));
+        }
+        if went || left {
+            (self.asked, self.answer) = (false, None);
+        }
     }
 }
 

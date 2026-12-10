@@ -57,6 +57,19 @@ pub struct Words {
     /// what it says of it to hover for: "Broidy 1.0.1 is available".
     pub update: &'static str,
     update_available: &'static str,
+    /// Looking for a newer version because it was asked for: the
+    /// menu's item, what's said while it's looked for, and what's
+    /// found: none newer, with which this one is; a newer one, with
+    /// which this one is and the way not to get it yet; or that the
+    /// releases couldn't be read, with what to do.
+    pub check_for_updates: &'static str,
+    pub checking_for_updates: &'static str,
+    pub up_to_date: &'static str,
+    newest_there_is: &'static str,
+    you_have: &'static str,
+    pub not_now: &'static str,
+    pub couldnt_check: &'static str,
+    pub releases_unreached: &'static str,
     pub to_designs: &'static str,
     pub last_opened: &'static str,
     pub not_saved_yet: &'static str,
@@ -694,6 +707,14 @@ const ENGLISH: Words = Words {
     your_designs: "Your designs",
     update: "Update",
     update_available: "Broidy {} is available",
+    check_for_updates: "Check for Updates…",
+    checking_for_updates: "Checking for updates…",
+    up_to_date: "Broidy is up to date",
+    newest_there_is: "Version {} is the newest there is.",
+    you_have: "You have version {}.",
+    not_now: "Not now",
+    couldnt_check: "Couldn't check for updates",
+    releases_unreached: "The releases couldn't be reached. Check the connection and try again.",
     to_designs: "Designs",
     last_opened: "Last opened",
     not_saved_yet: "Not saved yet",
@@ -1331,6 +1352,14 @@ const PORTUGUESE: Words = Words {
     your_designs: "Seus bordados",
     update: "Atualizar",
     update_available: "O Broidy {} está disponível",
+    check_for_updates: "Buscar atualizações…",
+    checking_for_updates: "Buscando atualizações…",
+    up_to_date: "O Broidy está atualizado",
+    newest_there_is: "A versão {} é a mais recente.",
+    you_have: "Você tem a versão {}.",
+    not_now: "Agora não",
+    couldnt_check: "Não foi possível buscar atualizações",
+    releases_unreached: "Não foi possível acessar as versões. Verifique a conexão e tente de novo.",
     to_designs: "Bordados",
     last_opened: "Último aberto",
     not_saved_yet: "Ainda não salvo",
@@ -2125,6 +2154,16 @@ impl Words {
     /// "Broidy 1.0.1 is available".
     pub fn update_available(&self, version: &str) -> String {
         self.update_available.replace("{}", version)
+    }
+
+    /// "Version 0.1.0 is the newest there is."
+    pub fn newest_there_is(&self, version: &str) -> String {
+        self.newest_there_is.replace("{}", version)
+    }
+
+    /// "You have version 0.1.0."
+    pub fn you_have(&self, version: &str) -> String {
+        self.you_have.replace("{}", version)
     }
 
     /// "last edited 8 minutes ago".

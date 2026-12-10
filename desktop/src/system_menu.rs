@@ -38,6 +38,7 @@ impl SystemMenu {
             true,
             &[
                 &item("about", said.about, None),
+                &item("check-for-updates", said.check_for_updates, None),
                 &line(),
                 &PredefinedMenuItem::hide(Some(said.hide)),
                 &PredefinedMenuItem::hide_others(Some(said.hide_others)),
@@ -181,6 +182,7 @@ impl SystemMenu {
                 "rulers" => Some(Command::Rulers),
                 "sewing-order" => Some(Command::SewingOrder),
                 "about" | "about-in-help" => Some(Command::About),
+                "check-for-updates" => Some(Command::CheckForUpdates),
                 "whats-new" => Some(Command::WhatsNew),
                 "contact-support" => Some(Command::ContactSupport),
                 panel if panel.starts_with("panel-") => (self.panels.iter())

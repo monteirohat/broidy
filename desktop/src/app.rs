@@ -79,6 +79,9 @@ pub enum Command {
     SewingOrder,
     /// Has the window fill the screen, or takes it back out of that.
     FullScreen,
+    /// Looks for a newer version of the app now, and says what it
+    /// finds.
+    CheckForUpdates,
     /// Says what the app is: its version, whose it is.
     About,
     /// Shows what's new in this version of the app.
@@ -942,6 +945,7 @@ impl App {
                 let full = ctx.input(|input| input.viewport().fullscreen.unwrap_or(false));
                 ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(!full));
             }
+            Command::CheckForUpdates => self.updates.ask(ctx, self.notes_source.clone()),
             Command::About => self.help.about(),
             Command::WhatsNew => (self.help).whats_new(ctx, self.notes_source.clone(), update::VERSION),
             Command::ContactSupport => self.help.contact(),
@@ -1108,6 +1112,7 @@ impl App {
         // gallery's while it's up.
         self.choose_shape(&ctx);
         self.help.show(&ctx);
+        self.updates.show(&ctx);
         self.agents.show(&ctx, &mut self.settings);
         self.tell(&ctx);
         self.ask(&ctx);
@@ -1536,6 +1541,11 @@ impl App {
                         if widgets::menu_row(ui, said.about, None, None).clicked() {
                             commands.push(Command::About);
                         }
+                        // (Where the menu is the system's, this is in
+                        // the app's own menu, under About.)
+                        if widgets::menu_row(ui, said.check_for_updates, None, None).clicked() {
+                            commands.push(Command::CheckForUpdates);
+                        }
                         if widgets::menu_row(ui, said.whats_new, None, None).clicked() {
                             commands.push(Command::WhatsNew);
                         }
@@ -1904,22 +1914,24 @@ impl App {
                         .layout(Layout::right_to_left(Align::Center)),
                 );
                 widgets::quiet(&mut inside, version, 11.0);
-                // Before it, the sign of what's likely to go wrong, in
-                // the color of the worst of it.
+                // Before it, the way to the list of what's likely to go
+                // wrong: its sign in the color of the worst of it, or,
+                // with nothing found, a quiet check.
                 let told = issues::told(document);
-                if let Some(worst) = issues::worst(told.iter().map(|(issue, _)| *issue)) {
-                    let sign = Rect::from_center_size(
-                        egui::pos2(corner.left() - 8.0 - 12.0, whole.center().y),
-                        Vec2::splat(24.0),
-                    );
-                    // (A child of its own, for the sign not to move what follows.)
-                    let mut inside = ui.new_child(egui::UiBuilder::new().max_rect(sign));
-                    let ink = issues::ink(worst, colors);
-                    if widgets::icon_button_tinted(&mut inside, Icon::Issue, said.issues, 24.0, ink, true).clicked() {
-                        self.listing_issues = true;
-                    }
-                }
+                let (sign, ink) = match issues::worst(told.iter().map(|(issue, _)| *issue)) {
+                    Some(worst) => (Icon::Issue, issues::ink(worst, colors)),
+                    None => (Icon::Check, colors.text_secondary),
+                };
                 drop(told);
+                let place = Rect::from_center_size(
+                    egui::pos2(corner.left() - 8.0 - 12.0, whole.center().y),
+                    Vec2::splat(24.0),
+                );
+                // (A child of its own, for it not to move what follows.)
+                let mut inside = ui.new_child(egui::UiBuilder::new().max_rect(place));
+                if widgets::icon_button_tinted(&mut inside, sign, said.issues, 24.0, ink, true).clicked() {
+                    self.listing_issues = true;
+                }
 
                 // In the middle, what the design is: as wide as it was
                 // found to be when it was last drawn, and never over the

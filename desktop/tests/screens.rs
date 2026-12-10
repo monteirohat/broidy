@@ -3350,6 +3350,94 @@ fn the_foot_says_the_apps_version_in_its_right_corner() {
 }
 
 #[test]
+fn check_for_updates_looks_now_and_says_what_it_finds() {
+    let mut harness = harness(egui::Theme::Light, MenuBar::InWindow);
+    harness.run_steps(3);
+    let looked = |harness: &mut Harness<'_, App>| {
+        for _ in 0..10 {
+            harness.run_steps(2);
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+    };
+    let listing = |versions: &[&str]| {
+        let listed: Vec<String> = (versions.iter())
+            .map(|version| format!(r#"{{"tag_name": "v{version}", "draft": false, "prerelease": false}}"#))
+            .collect();
+        update::Source::Handed(format!("[{}]", listed.join(",")).into_bytes())
+    };
+    // In the Help menu here, under About (the Mac has it in the app's
+    // own menu).
+    app(&mut harness).notes_source = listing(&[update::VERSION]);
+    harness.get_by_label("Help").click();
+    harness.run_steps(4);
+    let (about, check, news) = (
+        harness.get_by_label("About Broidy").rect(),
+        harness.get_by_label("Check for Updates…").rect(),
+        harness.get_by_label("What's New in Broidy").rect(),
+    );
+    assert!(about.bottom() <= check.top() + 0.5 && check.bottom() <= news.top() + 0.5);
+    harness.get_by_label("Check for Updates…").click();
+    looked(&mut harness);
+
+    // None newer: it says so, and which this is.
+    harness.get_by_label("Broidy is up to date");
+    harness.get_by_label(&format!("Version {} is the newest there is.", update::VERSION));
+    keep(&mut harness, "check-for-updates");
+    assert_eq!(app(&mut harness).updates.asked(), Some(Some(&update::Looked::Newest)));
+    harness.get_by_label("OK").click();
+    harness.run_steps(3);
+    assert_eq!(app(&mut harness).updates.asked(), None);
+    assert!(harness.query_by_label("Update").is_none());
+
+    // A newer one: which, and which this is; Not now leaves it, and
+    // the bar has Update from then on.
+    let ctx = harness.ctx.clone();
+    app(&mut harness).notes_source = listing(&[update::VERSION, "9.1.0", "9.0.2"]);
+    app(&mut harness).run(Command::CheckForUpdates, &ctx);
+    looked(&mut harness);
+    harness.get_by_label("Broidy 9.1.0 is available");
+    harness.get_by_label(&format!("You have version {}.", update::VERSION));
+    keep(&mut harness, "check-for-updates-newer");
+    harness.get_by_label("Not now").click();
+    harness.run_steps(3);
+    assert_eq!(app(&mut harness).updates.asked(), None);
+    assert!(pages_asked(&harness).is_empty());
+    harness.get_by_label("Update");
+    // Update shows the version's page, and so does Enter. (The lower
+    // of the two is the panel's: the other is the bar's.)
+    app(&mut harness).run(Command::CheckForUpdates, &ctx);
+    looked(&mut harness);
+    let update = (harness.query_all_by_label("Update"))
+        .max_by(|a, b| a.rect().top().total_cmp(&b.rect().top()))
+        .unwrap();
+    update.click();
+    harness.run_steps(1);
+    assert_eq!(
+        pages_asked(&harness),
+        ["https://github.com/monteirohat/broidy/releases/tag/v9.1.0"]
+    );
+    harness.run_steps(2);
+    assert_eq!(app(&mut harness).updates.asked(), None);
+    app(&mut harness).run(Command::CheckForUpdates, &ctx);
+    looked(&mut harness);
+    assert!(app(&mut harness).updates.asked().is_some());
+    key(&mut harness, egui::Key::Enter);
+    assert_eq!(app(&mut harness).updates.asked(), None);
+
+    // The releases not to be read: that's said, and the newer one
+    // found before is still offered.
+    app(&mut harness).notes_source = update::Source::Handed(br#"{"message": "API rate limit exceeded"}"#.to_vec());
+    app(&mut harness).run(Command::CheckForUpdates, &ctx);
+    looked(&mut harness);
+    harness.get_by_label("Couldn't check for updates");
+    harness.get_by_label("The releases couldn't be reached. Check the connection and try again.");
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(3);
+    assert_eq!(app(&mut harness).updates.asked(), None);
+    harness.get_by_label("Update");
+}
+
+#[test]
 fn a_newer_version_puts_update_in_the_bar_before_the_clean_view() {
     let releases = br#"[
         {"tag_name": "v0.1.0", "draft": false, "prerelease": false},
@@ -4777,9 +4865,16 @@ fn whats_likely_to_go_wrong_is_signed_on_its_layer_and_listed() {
     let mut harness = at_work(Tool::Line);
     stroke(&mut harness, &[(-30.0, -10.0), (30.0, -10.0)]);
     checked(&mut harness);
-    // Nothing wrong with it: no sign on it, nor in the panel's head.
+    // Nothing wrong with it: no sign on it. The way to the list is in
+    // the window's foot all the same, before the app's version.
     assert!(app(&mut harness).document().issues().is_empty());
-    assert!(harness.query_by_label("Issues").is_none() && harness.query_by_label("Has issues").is_none());
+    assert!(harness.query_by_label("Has issues").is_none());
+    let (none, version) = (
+        harness.get_by_label("Issues").rect(),
+        harness.get_by_label(&format!("v{}", update::VERSION)).rect(),
+    );
+    assert!(none.right() <= version.left() - 7.5 && version.left() - none.right() < 10.0);
+    keep(&mut harness, "issues-none-foot");
 
     // A scrap of thread that won't hold, and a line past the hoop's edge.
     stroke(&mut harness, &[(0.0, 30.0), (1.2, 30.0)]);
@@ -4870,7 +4965,11 @@ fn whats_likely_to_go_wrong_is_signed_on_its_layer_and_listed() {
     harness.key_press(egui::Key::Delete);
     harness.run_steps(2);
     checked(&mut harness);
-    assert!(harness.query_by_label("Issues").is_none());
+    // (With nothing left to say, it's where it was, saying so.)
+    assert!((harness.get_by_label("Issues").rect().center().x - sign.center().x).abs() < 1.0);
+    harness.get_by_label("Issues").click();
+    harness.run_steps(3);
+    harness.get_by_label("No issues");
 }
 
 #[test]
@@ -11680,12 +11779,20 @@ fn the_help_menu_says_what_the_app_is_whats_new_in_it_and_takes_a_message_to_sup
     assert!(help_menu.left() >= window.right() && (help_menu.center().y - window.center().y).abs() < 1.0);
     harness.get_by_label("Help").click();
     harness.run_steps(2);
-    let down: Vec<f32> = ["About Broidy", "What's New in Broidy", "Contact Support…"]
-        .iter()
-        .map(|name| in_menu(&harness, name).rect().top())
-        .collect();
+    // Looking for a newer version is under About here, there being no
+    // menu of the app's own to have it in.
+    let down: Vec<f32> = [
+        "About Broidy",
+        "Check for Updates…",
+        "What's New in Broidy",
+        "Contact Support…",
+    ]
+    .iter()
+    .map(|name| in_menu(&harness, name).rect().top())
+    .collect();
     assert!(down.windows(2).all(|two| two[0] < two[1]), "{down:?}");
-    assert!(down[2] - down[1] > down[1] - down[0], "{down:?}");
+    assert!((down[2] - down[1] - (down[1] - down[0])).abs() < 0.5, "{down:?}");
+    assert!(down[3] - down[2] > down[2] - down[1], "{down:?}");
     keep(&mut harness, "help-menu");
 
     // About: the app's name and version, whose it is, and the ways to
