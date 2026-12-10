@@ -8,6 +8,7 @@ use crate::gallery::{Gallery, Outcome};
 use crate::icons::{self, Icon};
 use crate::look::{self, LookMenu};
 use crate::player::{Player, Shows};
+use crate::selection_bar::SelectionBar;
 use crate::settings::Settings;
 use crate::shape_picker::{self, ShapeGallery};
 use crate::shapes::Source;
@@ -304,6 +305,8 @@ pub struct App {
     yarn: bool,
     /// What the player shows besides the stitches.
     pub player_shows: Shows,
+    /// The bar for what the arrow has picked, and what's open of it.
+    selection_bar: SelectionBar,
 }
 
 impl App {
@@ -336,6 +339,7 @@ impl App {
             fabrics: Fabrics::default(),
             yarn: false,
             player_shows: Shows::default(),
+            selection_bar: SelectionBar::default(),
         };
         app.new_design();
         app
@@ -676,19 +680,23 @@ impl App {
                 fabrics: &mut self.fabrics,
                 played,
             };
+            self.selection_bar.hear(&ctx, &mut tab.document);
             egui::CentralPanel::default()
                 .frame(egui::Frame::new())
                 .show(ui, |ui| tab.canvas.show(ui, &mut tab.document, tools, unit, seen));
             // Under the cloth, in the middle: the player's bar while
             // it's open, whatever the tool; or how the tool in hand is
-            // set.
+            // set; or, with the arrow, what's done to what it has picked.
             let view = tab.canvas.view;
             if let Some(player) = &mut tab.player {
+                self.selection_bar.shut(&mut tab.document);
                 if crate::player::show(&ctx, view, player, &mut self.player_shows, &tab.document) {
                     tab.player = None;
                 }
             } else {
-                crate::settings_bar::show(&ctx, view, self.tools.in_hand(), &mut self.tools.set, unit);
+                let tool = self.tools.in_hand();
+                crate::settings_bar::show(&ctx, view, tool, &mut self.tools.set, unit);
+                (self.selection_bar).show(&ctx, view, tool, &mut tab.canvas, &mut tab.document);
             }
         }
         for command in commands {

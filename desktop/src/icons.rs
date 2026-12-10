@@ -78,6 +78,19 @@ pub enum Icon {
     Fill,
     Pen,
     Curvature,
+    /// What's done to what's picked, in the bar under the cloth: its
+    /// outline's points shown, and one of them made a corner; another
+    /// of it made; into the middle of the hoop; turned over, left to
+    /// right and top to bottom; turned a quarter, either way; taken away.
+    Nodes,
+    Split,
+    Copy,
+    CenterInHoop,
+    FlipHorizontal,
+    FlipVertical,
+    TurnLeft,
+    TurnRight,
+    Delete,
     /// Broidy's capybara, flat: the shape alone, to tint.
     Capybara,
     /// The mark: the capybara in its thread on its cloth.
@@ -144,6 +157,18 @@ impl Icon {
             Icon::Fill => include_str!("../assets/icons/tool-fill.svg"),
             Icon::Pen => include_str!("../assets/icons/tool-pen.svg"),
             Icon::Curvature => include_str!("../assets/icons/tool-curvature.svg"),
+            Icon::Nodes => include_str!("../assets/icons/waypoints.svg"),
+            Icon::Split => include_str!("../assets/icons/split.svg"),
+            Icon::Copy => include_str!("../assets/icons/copy.svg"),
+            Icon::CenterInHoop => include_str!("../assets/icons/crosshair.svg"),
+            // (Lucide names the two by the line they're turned over
+            // across; here it's by which way what's picked goes: left to
+            // right is the one with a shape either side of an upright line.)
+            Icon::FlipHorizontal => include_str!("../assets/icons/flip-vertical-2.svg"),
+            Icon::FlipVertical => include_str!("../assets/icons/flip-horizontal-2.svg"),
+            Icon::TurnLeft => include_str!("../assets/icons/rotate-ccw-square.svg"),
+            Icon::TurnRight => include_str!("../assets/icons/rotate-cw-square.svg"),
+            Icon::Delete => include_str!("../assets/icons/trash-2.svg"),
             Icon::Capybara => include_str!("../assets/capybara.svg"),
             Icon::Mark => include_str!("../assets/mark.svg"),
         }
@@ -286,6 +311,15 @@ mod tests {
             Icon::Fill,
             Icon::Pen,
             Icon::Curvature,
+            Icon::Nodes,
+            Icon::Split,
+            Icon::Copy,
+            Icon::CenterInHoop,
+            Icon::FlipHorizontal,
+            Icon::FlipVertical,
+            Icon::TurnLeft,
+            Icon::TurnRight,
+            Icon::Delete,
             Icon::Capybara,
             Icon::Mark,
         ] {

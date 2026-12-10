@@ -5,8 +5,10 @@
 //! font's and their picture's), and so is what's hidden or locked.
 
 use super::design::{Design, Object, ObjectId};
-use super::stitch::Stitch;
-use crate::geom::{Corner, Distort, FLATTEN_TOLERANCE, Fit, Path, Point, Rect, Subpath, distance_to_segment, polyline};
+use super::stitch::{SatinColumn, Stitch};
+use crate::geom::{
+    Corner, Distort, FLATTEN_TOLERANCE, Fit, Nodes, Path, Point, Rect, Segment, Subpath, distance_to_segment, polyline,
+};
 
 /// What a design is cleared of (see [`Design::clean_up`]). Millimetres.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -53,6 +55,9 @@ const NO_LENGTH: f64 = 1e-6;
 const CORNER: f64 = 40.0;
 /// How near a smoothed line keeps to where it ran, mm, until it's said.
 const SMOOTH: f64 = 0.3;
+/// A line of more straight pieces than this was drawn by hand: its
+/// nodes are fitted to it (see [`Object::nodes`]).
+const BY_HAND: usize = 16;
 
 fn long(line: &Subpath) -> f64 {
     polyline::length(&line.flatten(FLATTEN_TOLERANCE))
@@ -67,6 +72,49 @@ impl Object {
     /// nor a photo's frame.
     fn redrawn(&self) -> bool {
         self.lettering.is_none() && !matches!(self.stitch, Stitch::Photo(_))
+    }
+
+    /// The points its outline goes through, to reshape it by (its first
+    /// line; a shape's holes stay as they are). A line drawn by hand is
+    /// as few points as go through it, without the hand's tremor: what a
+    /// pen would have placed it by. None for lettering, a photo's frame,
+    /// or a satin column sewn between two sides: those have no line of
+    /// points to move.
+    pub fn nodes(&self) -> Option<Nodes> {
+        let columned = matches!(&self.stitch, Stitch::Satin(satin) if satin.column != SatinColumn::Centerline);
+        if !self.redrawn() || columned {
+            return None;
+        }
+        let first = self.path.subpaths.first()?;
+        // (A manual stitch's points are its needle points: each is kept.)
+        let drawn = first.segments.len() > BY_HAND
+            && first.segments.iter().all(|segment| matches!(segment, Segment::Line(_)))
+            && !matches!(self.stitch, Stitch::Manual);
+        if !drawn {
+            return Nodes::of(first);
+        }
+        let mut points: Vec<Point> = std::iter::once(first.start)
+            .chain(first.segments.iter().map(Segment::end))
+            .collect();
+        if first.closed && points.len() > 1 && points[0].distance(points[points.len() - 1]) < 1e-6 {
+            points.pop();
+        }
+        Nodes::of(&Fit::DRAWN.line(&points, first.closed)?)
+    }
+
+    /// The outline reshaped to go through `nodes` (its first line, as
+    /// [`Object::nodes`] gives it). False, where those are the nodes it
+    /// goes through already, or there's no outline to reshape.
+    pub fn set_nodes(&mut self, nodes: &Nodes) -> bool {
+        let through = nodes.subpath();
+        match self.path.subpaths.first_mut() {
+            // (Whether a node's said to be a corner is nothing to the outline.)
+            Some(first) if Nodes::of(first).map(|there| there.subpath()).as_ref() != Some(&through) => {
+                *first = through;
+                true
+            }
+            _ => false,
+        }
     }
 }
 
@@ -273,6 +321,38 @@ mod tests {
 
     fn run(path: Path) -> Object {
         Object::new(path, Stitch::Run(RunStitch::default()), NAVY)
+    }
+
+    #[test]
+    fn an_object_is_reshaped_by_its_nodes_a_line_drawn_by_hand_by_few() {
+        // A shape: its corners, and back to the same outline.
+        let mut square = fill(Path::rect(Rect::new(pt(0.0, 0.0), pt(10.0, 10.0))));
+        let nodes = square.nodes().unwrap();
+        assert_eq!((nodes.points.len(), nodes.closed), (4, true));
+        assert!(!square.set_nodes(&nodes), "nothing's changed");
+        assert!(square.set_nodes(&nodes.moved(2, pt(14.0, 12.0))));
+        assert!(square.bounds().max.distance(pt(14.0, 12.0)) < 1e-9);
+        // A wavy line drawn by hand, a point every half millimetre: a
+        // few nodes, near where it ran.
+        let wave: Vec<_> = (0..=120)
+            .map(|i| pt(f64::from(i) * 0.5, (f64::from(i) * 0.05).sin() * 8.0))
+            .collect();
+        let drawn = run(Path::polyline(&wave, false));
+        let nodes = drawn.nodes().unwrap();
+        assert!(!nodes.closed && nodes.points.len() < 12, "{}", nodes.points.len());
+        let line = nodes.subpath().flatten(0.05);
+        assert!(
+            wave.iter()
+                .all(|p| polyline::nearest(&line, *p).unwrap().distance < 0.35)
+        );
+        // A manual stitch's points are its needle points: each a node.
+        let mut manual = drawn.clone();
+        manual.stitch = Stitch::Manual;
+        assert_eq!(manual.nodes().unwrap().points.len(), wave.len());
+        // Lettering has none to move, nor has a photo's frame.
+        let mut words = drawn.clone();
+        words.lettering = Some(Lettering::new("HI", "a font", 10.0));
+        assert!(words.nodes().is_none());
     }
 
     fn square(x: f64, side: f64) -> Path {

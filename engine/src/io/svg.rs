@@ -903,6 +903,8 @@ mod tests {
             .unwrap();
         d.reference_mut(hidden).unwrap().hidden = true;
         d.object_mut(first).unwrap().hidden = true;
+        // (And one said to have been turned: how far is kept with it.)
+        d.object_mut(second).unwrap().angle = -30.0;
         let above = d.add_layer("above");
         assert!(d.set_layer(third, Some(above)));
         d.group(&[first, second], "twins").unwrap();

@@ -73,10 +73,16 @@ fn folder(name: &str) -> PathBuf {
 }
 
 fn harness<'a>(theme: egui::Theme, menu_bar: MenuBar) -> Harness<'a, App> {
+    harness_stepping(theme, menu_bar, 0.25)
+}
+
+/// A harness whose every step is so many seconds long.
+fn harness_stepping<'a>(theme: egui::Theme, menu_bar: MenuBar, step: f32) -> Harness<'a, App> {
     Harness::builder()
         .with_size(egui::vec2(1180.0, 760.0))
         .with_pixels_per_point(2.0)
         .with_theme(theme)
+        .with_step_dt(step)
         .wgpu()
         .build_eframe(move |created| App::new(&created.egui_ctx, Settings::default(), menu_bar))
 }
@@ -1841,16 +1847,28 @@ fn a_color_of_ones_own_is_added_to_the_apps_and_can_be_deleted() {
     keep(&mut harness, "threads-own");
 
     // With the other button, one of the person's own can be deleted:
-    // the app's can't.
+    // the app's can't. (The bar under the cloth has a Delete of its own,
+    // for what's picked: it's not that one.)
+    let bars = harness.get_by_label("Delete").rect();
+    let offered = |harness: &Harness<'_, App>| {
+        (harness.query_all_by_label("Delete"))
+            .find(|node| node.rect() != bars)
+            .map(|node| node.rect().center())
+    };
     harness.get_by_label("Black").click_secondary();
     harness.run_steps(3);
-    assert!(harness.query_by_label("Delete").is_none());
+    assert!(offered(&harness).is_none());
     let own = harness.query_all_by_label("#C81E3A").last().expect("the color added");
     own.click_secondary();
     harness.run_steps(3);
     keep(&mut harness, "threads-own-delete");
-    harness.get_by_label("Delete").click();
+    let delete = offered(&harness).expect("a color of one's own can be deleted");
+    harness.hover_at(delete);
+    harness.run_steps(1);
+    harness.drag_at(delete);
+    harness.drop_at(delete);
     harness.run_steps(3);
+    assert_eq!(objects(&mut harness).len(), 1);
     assert!(app(&mut harness).settings.own_threads.is_empty());
     assert!(app(&mut harness).settings.recent_threads.is_empty());
     assert!(app(&mut harness).tools.choosing_thread());
@@ -2951,4 +2969,298 @@ fn the_hand_drags_the_cloth_about_as_space_held_does() {
     harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::H);
     harness.run_steps(2);
     assert_eq!(app(&mut harness).tools.in_hand(), Tool::Type);
+}
+
+/// The field the angle of what's picked is shown in, by what it says.
+fn angle_field<'a>(harness: &'a Harness<'_, App>, shown: &str) -> egui_kittest::Node<'a> {
+    let said = format!("Angle: {shown}");
+    (harness.query_all_by_role(egui::accesskit::Role::Button))
+        .find(|node| node.accesskit_node().label().is_some_and(|label| label == said))
+        .unwrap_or_else(|| panic!("the angle, at {shown}"))
+}
+
+#[test]
+fn the_arrow_has_a_bar_under_the_cloth_for_whats_picked() {
+    let mut harness = at_work(Tool::Line);
+    stroke(&mut harness, &[(-20.0, -10.0), (20.0, 10.0)]);
+    app(&mut harness).tools.take(Tool::Select);
+    harness.run_steps(2);
+    // With nothing picked, there's no bar.
+    assert!(harness.query_by_label("Copy").is_none());
+    click_at(&mut harness, 0.0, 0.0);
+    let line = picked(&mut harness)[0];
+    let ends = |harness: &mut Harness<'_, App>, id: ObjectId| {
+        let all = objects(harness);
+        let outline = &all.iter().find(|object| object.id == id).unwrap().path.subpaths[0];
+        (outline.start, outline.end())
+    };
+    let near =
+        |(start, end): (broidy_engine::geom::Point, broidy_engine::geom::Point), a: (f64, f64), b: (f64, f64)| {
+            start.distance(pt(a.0, a.1)) < 0.3 && end.distance(pt(b.0, b.1)) < 0.3
+        };
+    // Under the cloth, in the middle: what's done to it, side by side.
+    let names = [
+        "Nodes",
+        "Copy",
+        "Center in hoop",
+        "Flip horizontal",
+        "Flip vertical",
+        "Turn left",
+        "Turn right",
+        "Delete",
+    ];
+    let places: Vec<egui::Rect> = names.iter().map(|name| harness.get_by_label(name).rect()).collect();
+    assert!(places.windows(2).all(|two| two[0].right() <= two[1].left()));
+    let foot = app(&mut harness).on_screen(pt(0.0, 0.0));
+    assert!(places[0].left() < foot.x && foot.x < places[7].right());
+    angle_field(&harness, "0°");
+    // (Split is there with nodes on only.)
+    assert!(harness.query_by_label("Split").is_none());
+    keep(&mut harness, "selection-bar");
+
+    // Copy: another, sewn right after, a little down and to the right,
+    // and picked in its place.
+    harness.get_by_label("Copy").click();
+    harness.run_steps(2);
+    let all = objects(&mut harness);
+    assert_eq!((all.len(), all[0].id), (2, line));
+    let copy = all[1].id;
+    assert_eq!(picked(&mut harness), [copy]);
+    assert_eq!((all[0].name.as_str(), all[1].name.as_str()), ("Run 1", "Run 2"));
+    assert!(near(ends(&mut harness, copy), (-15.0, -5.0), (25.0, 15.0)));
+    assert!(near(ends(&mut harness, line), (-20.0, -10.0), (20.0, 10.0)));
+
+    // Into the middle of the hoop; going back, it's aside again.
+    harness.get_by_label("Center in hoop").click();
+    harness.run_steps(2);
+    assert!(near(ends(&mut harness, copy), (-20.0, -10.0), (20.0, 10.0)));
+    harness.key_press_modifiers(UNDO, egui::Key::Z);
+    harness.run_steps(2);
+    assert!(near(ends(&mut harness, copy), (-15.0, -5.0), (25.0, 15.0)));
+    assert_eq!(picked(&mut harness), [copy]);
+
+    // Turned over, left to right and top to bottom, about its middle.
+    harness.get_by_label("Flip horizontal").click();
+    harness.run_steps(2);
+    assert!(near(ends(&mut harness, copy), (25.0, -5.0), (-15.0, 15.0)));
+    harness.get_by_label("Flip vertical").click();
+    harness.run_steps(2);
+    assert!(near(ends(&mut harness, copy), (25.0, 15.0), (-15.0, -5.0)));
+    angle_field(&harness, "0°");
+
+    // A quarter turn the way a clock's hands go, and back: the angle
+    // says how far it's turned.
+    harness.get_by_label("Turn right").click();
+    harness.run_steps(2);
+    assert!(near(ends(&mut harness, copy), (-5.0, 25.0), (15.0, -15.0)));
+    angle_field(&harness, "90°");
+    harness.get_by_label("Turn left").click();
+    harness.run_steps(2);
+    assert!(near(ends(&mut harness, copy), (25.0, 15.0), (-15.0, -5.0)));
+
+    // The angle, pressed, opens a slider to set it by.
+    assert_eq!(harness.query_all_by_role(egui::accesskit::Role::Slider).count(), 0);
+    angle_field(&harness, "0°").click();
+    harness.run_steps(3);
+    assert_eq!(set_to(&harness, "Angle"), "0°");
+    keep(&mut harness, "selection-angle");
+    // Dragged along, what's picked turns with it: however far, it's
+    // one change to go back over.
+    let rail = slider(&harness, "Angle").rect();
+    let at = |share: f32| egui::pos2(rail.left() + rail.width() * share, rail.center().y);
+    press(&mut harness, at(0.6));
+    for share in [0.65, 0.7, 0.75] {
+        harness.hover_at(at(share));
+        harness.run_steps(1);
+    }
+    // (The knob's middle stops its own half, 8, short of each end.)
+    let turned = app(&mut harness).document().selection_angle().unwrap();
+    let share = f64::from((rail.width() * 0.75 - 8.0) / (rail.width() - 16.0));
+    assert!((turned - (360.0 * share - 180.0)).abs() <= 1.0, "{turned}");
+    assert!(app(&mut harness).document().selection_angle() != Some(0.0));
+    harness.drop_at(at(0.75));
+    harness.run_steps(2);
+    assert_eq!(set_to(&harness, "Angle"), format!("{}°", turned.round() as i64));
+    angle_field(&harness, &format!("{}°", turned.round() as i64));
+    harness.key_press_modifiers(UNDO, egui::Key::Z);
+    harness.run_steps(2);
+    assert_eq!(app(&mut harness).document().selection_angle(), Some(0.0));
+    assert!(near(ends(&mut harness, copy), (25.0, 15.0), (-15.0, -5.0)));
+    // With the keys on it, the arrows turn it a degree at a time.
+    slider(&harness, "Angle").focus();
+    harness.run_steps(2);
+    harness.key_press(egui::Key::ArrowLeft);
+    harness.run_steps(2);
+    assert_eq!(app(&mut harness).document().selection_angle(), Some(-1.0));
+    angle_field(&harness, "-1°");
+    // Escape shuts it.
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(3);
+    assert_eq!(harness.query_all_by_role(egui::accesskit::Role::Slider).count(), 0);
+    assert_eq!(picked(&mut harness), [copy]);
+
+    // Delete takes what's picked away, and the bar with it.
+    harness.get_by_label("Delete").click();
+    harness.run_steps(2);
+    let left = objects(&mut harness);
+    assert_eq!((left.len(), left[0].id), (1, line));
+    assert!(harness.query_by_label("Copy").is_none());
+    // (A press on the bar was no press on the cloth under it.)
+    assert!(near(ends(&mut harness, line), (-20.0, -10.0), (20.0, 10.0)));
+
+    // It's the arrow's: with another tool in hand, what's picked has none.
+    click_at(&mut harness, 0.0, 0.0);
+    harness.get_by_label("Copy");
+    app(&mut harness).tools.take(Tool::Hand);
+    harness.run_steps(2);
+    assert_eq!(picked(&mut harness), [line]);
+    assert!(harness.query_by_label("Copy").is_none());
+}
+
+/// Clicks twice on the cloth at a place, mm from the hoop's middle:
+/// one click right after the other. (For a harness whose steps are
+/// short: each press and each letting go is a step of its own, and two
+/// clicks too long apart aren't one place clicked twice.)
+fn click_twice_at(harness: &mut Harness<'_, App>, x: f64, y: f64) {
+    let at = app(harness).on_screen(pt(x, y));
+    harness.hover_at(at);
+    harness.run_steps(1);
+    for _ in 0..2 {
+        harness.drag_at(at);
+        harness.drop_at(at);
+    }
+    harness.run_steps(2);
+}
+
+#[test]
+fn nodes_reshape_whats_picked_by_the_points_of_its_outline() {
+    let mut harness = harness_stepping(egui::Theme::Light, MenuBar::Systems, 1.0 / 30.0);
+    harness.run_steps(3);
+    app(&mut harness).tools.take(Tool::Select);
+    harness.run_steps(1);
+    let id = shape(&mut harness, "rectangle");
+    let nodes = |harness: &mut Harness<'_, App>| objects(harness)[0].nodes().unwrap();
+    let corners = nodes(&mut harness);
+    assert_eq!(corners.points.len(), 4);
+    assert!(corners.closed && corners.points.iter().all(|node| !node.is_smooth()));
+    let round = objects(&mut harness)[0].path.tight_bounds();
+
+    // Nodes on: Split is there, with no node picked to split yet.
+    harness.get_by_label("Nodes").click();
+    harness.run_steps(2);
+    assert!(!can(&harness, "Split"));
+    keep(&mut harness, "nodes");
+
+    // A corner dragged goes where it's taken, and the rest stay.
+    let corner = corners.points[0].at;
+    let away = pt(corner.x - 6.0, corner.y - 4.0);
+    stroke(
+        &mut harness,
+        &[(corner.x, corner.y), (corner.x - 3.0, corner.y - 2.0), (away.x, away.y)],
+    );
+    let moved = nodes(&mut harness);
+    assert!(moved.points[0].at.distance(away) < 0.3, "{:?}", moved.points[0].at);
+    assert!((1..4).all(|i| moved.points[i] == corners.points[i]));
+    assert_eq!(picked(&mut harness), [id]);
+    // However far it went, it was one change.
+    harness.key_press_modifiers(UNDO, egui::Key::Z);
+    harness.run_steps(2);
+    assert_eq!(nodes(&mut harness), corners);
+    assert!(!app(&mut harness).document().can_undo() || objects(&mut harness).len() == 1);
+
+    // A side taken by its middle bends into a curve, its ends where
+    // they were.
+    let (a, b) = (corners.points[0].at, corners.points[1].at);
+    let middle = a.lerp(b, 0.5);
+    let out = (middle - round.center()) * 0.5;
+    stroke(
+        &mut harness,
+        &[
+            (middle.x, middle.y),
+            (middle.x + out.x / 2.0, middle.y + out.y / 2.0),
+            (middle.x + out.x, middle.y + out.y),
+        ],
+    );
+    let bent = nodes(&mut harness);
+    assert_eq!(bent.points.len(), 4);
+    assert!(!bent.straight(0) && bent.straight(1));
+    assert_eq!((bent.points[0].at, bent.points[1].at), (a, b));
+    let through = bent.place(0, 0.5).unwrap();
+    assert!(through.distance(middle + out) < 0.3, "{through:?}");
+    keep(&mut harness, "nodes-bent");
+    harness.key_press_modifiers(UNDO, egui::Key::Z);
+    harness.run_steps(2);
+    assert_eq!(nodes(&mut harness), corners);
+
+    // A place on the outline clicked twice gets a node, picked: one the
+    // outline goes smoothly through, the shape as it was.
+    let (b, c) = (corners.points[1].at, corners.points[2].at);
+    let on = b.lerp(c, 0.5);
+    click_twice_at(&mut harness, on.x, on.y);
+    let more = nodes(&mut harness);
+    assert_eq!(more.points.len(), 5);
+    assert!(more.points[2].at.distance(on) < 0.3 && more.points[2].is_smooth());
+    assert!((objects(&mut harness)[0].path.tight_bounds().width() - round.width()).abs() < 1e-6);
+    // There's it to split: a corner from then on, its handles each
+    // their own way.
+    assert!(can(&harness, "Split"));
+    keep(&mut harness, "nodes-picked");
+    harness.get_by_label("Split").click();
+    harness.run_steps(2);
+    assert!(!can(&harness, "Split"));
+    // One of its handles dragged: the other stays where it was.
+    let node = more.points[2];
+    let to = node.handle_out + (node.at - round.center()) * 0.4;
+    stroke(&mut harness, &[(node.handle_out.x, node.handle_out.y), (to.x, to.y)]);
+    let turned = nodes(&mut harness);
+    assert!(turned.points[2].handle_out.distance(to) < 0.3, "{:?}", turned.points[2]);
+    assert_eq!(turned.points[2].handle_in, node.handle_in);
+    assert!(!turned.points[2].is_smooth());
+
+    // A node clicked twice is taken away.
+    let at = turned.points[2].at;
+    click_twice_at(&mut harness, at.x, at.y);
+    let fewer = nodes(&mut harness);
+    assert_eq!(fewer.points.len(), 4);
+    assert!((0..4).all(|i| fewer.points[i].at == corners.points[i].at));
+    // (Down to three of a shape, and no further.)
+    click_twice_at(&mut harness, corners.points[3].at.x, corners.points[3].at.y);
+    assert_eq!(nodes(&mut harness).points.len(), 3);
+    click_twice_at(&mut harness, corners.points[2].at.x, corners.points[2].at.y);
+    assert_eq!(nodes(&mut harness).points.len(), 3);
+
+    // Pressed on its thread away from the outline, it's moved as ever;
+    // and on nothing, nothing's picked.
+    let left = nodes(&mut harness);
+    let inside = (left.points.iter()).fold(pt(0.0, 0.0), |sum, node| sum + node.at) * (1.0 / 3.0);
+    let was = left.points[0].at;
+    stroke(
+        &mut harness,
+        &[
+            (inside.x - 4.0, inside.y - 2.0),
+            (inside.x, inside.y),
+            (inside.x + 6.0, inside.y - 2.0),
+        ],
+    );
+    let now = nodes(&mut harness).points[0].at;
+    assert!((now - was).distance(pt(10.0, 0.0)) < 0.3, "{was:?} {now:?}");
+    assert_eq!(picked(&mut harness), [id]);
+
+    // Nodes off: the frame's back, and its handles resize.
+    harness.get_by_label("Nodes").click();
+    harness.run_steps(2);
+    assert!(harness.query_by_label("Split").is_none());
+    let extent = app(&mut harness).document().extent().unwrap();
+    let (min, max) = (
+        app(&mut harness).on_screen(extent.min),
+        app(&mut harness).on_screen(extent.max),
+    );
+    let shown = egui::Rect::from_min_max(min, max).expand(8.0);
+    let wide = objects(&mut harness)[0].path.tight_bounds().width();
+    pull(
+        &mut harness,
+        shown.right_center(),
+        shown.right_center() + egui::vec2(40.0, 0.0),
+    );
+    assert!(objects(&mut harness)[0].path.tight_bounds().width() > wide + 1.0);
 }

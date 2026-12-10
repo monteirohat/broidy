@@ -1,7 +1,7 @@
 //! The design in the work area: what it is, what it sews, and the file
 //! it's kept in.
 
-use broidy_engine::geom::{Point, Rect, Transform};
+use broidy_engine::geom::{Point, Rect, Transform, pt};
 use broidy_engine::io::{self, SvgOptions};
 use broidy_engine::model::{AsDrawn, Color, Design, History, Object, ObjectId, Stitch};
 use broidy_engine::plan::{self, Event, Stats, StitchPlan};
@@ -94,10 +94,17 @@ pub struct Document {
     /// The design is different from it. (Told again whenever the design
     /// changes, not each time it's asked: a tab asks at every drawing.)
     unsaved: bool,
+    /// The design as it was before a change began to be tried out: what
+    /// each try starts from, and what's gone back to once it's settled.
+    trying: Option<Design>,
 }
 
 /// How many changes can be gone back over.
 const REMEMBERED: usize = 50;
+
+/// How far from an object its copy is put, mm each way: down and to the
+/// right, so it shows.
+const COPY_ASIDE: f64 = 5.0;
 
 /// Why a file wasn't opened or saved, in words to show.
 pub type Refusal = String;
@@ -245,6 +252,7 @@ impl Document {
             unnamed: false,
             selection: Vec::new(),
             history: History::new(REMEMBERED),
+            trying: None,
         }
     }
 
@@ -274,6 +282,7 @@ impl Document {
     /// change gives is handed on; where it gives nothing, nothing was
     /// changed, and the design is as it was.
     pub fn change<R>(&mut self, change: impl FnOnce(&mut Design) -> Option<R>) -> Option<R> {
+        self.settle();
         let before = self.design.clone();
         match change(&mut self.design) {
             Some(done) => {
@@ -285,6 +294,32 @@ impl Document {
                 self.design = before;
                 None
             }
+        }
+    }
+
+    /// Tries a change out, to be seen before it's kept: made over and
+    /// over while something is dragged, each time to the design as it
+    /// was before the first, so nothing drifts. It's one change to go
+    /// back over, once it's settled ([`Document::settle`]).
+    pub fn try_out(&mut self, change: impl FnOnce(&mut Design)) {
+        let from = self.trying.get_or_insert_with(|| self.design.clone());
+        let mut tried = from.clone();
+        change(&mut tried);
+        if tried != self.design {
+            self.design = tried;
+            self.replan();
+        }
+    }
+
+    /// What was tried out is kept: one change. False, where nothing was
+    /// being tried, or the design is as it was before.
+    pub fn settle(&mut self) -> bool {
+        match self.trying.take() {
+            Some(before) if before != self.design => {
+                self.history.record(before);
+                true
+            }
+            _ => false,
         }
     }
 
@@ -302,6 +337,7 @@ impl Document {
     /// (How the design is shown isn't a change to go back over: it stays
     /// as it is.)
     pub fn undo(&mut self) -> bool {
+        self.settle();
         let view = self.design.view;
         let undone = self.history.undo(&mut self.design);
         if undone {
@@ -313,6 +349,7 @@ impl Document {
 
     /// Makes the change last gone back over again.
     pub fn redo(&mut self) -> bool {
+        self.settle();
         let view = self.design.view;
         let redone = self.history.redo(&mut self.design);
         if redone {
@@ -442,15 +479,94 @@ impl Document {
         .is_some()
     }
 
-    /// Takes what's picked out of the design: one change. False, with
-    /// nothing picked.
+    /// Takes what's picked out of the design: one change. What's locked
+    /// stays. False, with nothing picked to take.
     pub fn delete_selection(&mut self) -> bool {
         let picked = self.selection.clone();
         self.change(|design| {
-            let gone = picked.iter().filter(|id| design.remove(**id).is_some()).count();
+            let free =
+                |design: &Design, id: ObjectId| design.object(id).is_some_and(|object| !design.is_locked(object));
+            let gone = (picked.iter())
+                .filter(|id| free(design, **id) && design.remove(**id).is_some())
+                .count();
             (gone > 0).then_some(())
         })
         .is_some()
+    }
+
+    /// Whether there's something picked to change: one of them that
+    /// isn't locked. (A locked object can only be copied.)
+    pub fn can_change_selection(&self) -> bool {
+        (self.selection.iter())
+            .filter_map(|id| self.design.object(*id))
+            .any(|object| !self.design.is_locked(object))
+    }
+
+    /// Makes another of each object picked: one change. Each is sewn
+    /// right after the one it's of, a little down and to the right, and
+    /// the copies are what's picked, ready to be moved. A copy is called
+    /// as a new object of its stitch is; lettering's, what it says.
+    pub fn copy_selection(&mut self) -> bool {
+        let picked = self.selection.clone();
+        let copies = self.change(|design| {
+            let copies = design.copies(&picked, pt(COPY_ASIDE, COPY_ASIDE));
+            for &id in &copies {
+                let Some(stitch) = (design.object(id))
+                    .filter(|object| object.lettering.is_none())
+                    .map(|object| object.stitch.clone())
+                else {
+                    continue;
+                };
+                let name = name_among(design, &stitch, Some(id));
+                if let Some(copy) = design.object_mut(id) {
+                    copy.name = name;
+                }
+            }
+            (!copies.is_empty()).then_some(copies)
+        });
+        if let Some(copies) = &copies {
+            self.select(copies);
+        }
+        copies.is_some()
+    }
+
+    /// Puts what's picked, together as it is, in the middle of the hoop:
+    /// one change. False, where it's there already.
+    pub fn center_selection(&mut self) -> bool {
+        let picked = self.selection.clone();
+        !picked.is_empty() && (self.change(|design| design.center_in_hoop(&picked).then_some(()))).is_some()
+    }
+
+    /// Turns what's picked over, about the middle of the box round it
+    /// all: left to right (`across`), or top to bottom. One change.
+    pub fn flip_selection(&mut self, across: bool) -> bool {
+        let picked = self.selection.clone();
+        (self.change(|design| design.flip(&picked, across).then_some(()))).is_some()
+    }
+
+    /// Turns what's picked by so many degrees, the way a clock's hands
+    /// go (less than none, the other way): one change.
+    pub fn turn_selection(&mut self, degrees: f64) -> bool {
+        let picked = self.selection.clone();
+        (self.change(|design| design.turn(&picked, degrees).then_some(()))).is_some()
+    }
+
+    /// How far what's picked has been turned, degrees: the first of them
+    /// that isn't locked speaks for them all.
+    pub fn selection_angle(&self) -> Option<f64> {
+        self.design.angle_of(&self.selection)
+    }
+
+    /// Turns what's picked until it's turned `degrees` (as
+    /// [`Document::selection_angle`] has it). An angle tried out: called
+    /// over and over as one is chosen, it's one change once it's settled
+    /// ([`Document::settle`]).
+    pub fn turn_selection_to(&mut self, degrees: f64) {
+        let picked = self.selection.clone();
+        self.try_out(|design| {
+            let from = design.angle_of(&picked).unwrap_or(0.0);
+            design.turn(&picked, degrees - from);
+        });
     }
 
     /// Adds an object, to be sewn last: one change. It's named after
@@ -465,16 +581,7 @@ impl Document {
     /// What a new object sewn with `stitch` is called: numbered among
     /// its own kind, past any number still in use.
     pub fn name_for(&self, stitch: &Stitch) -> String {
-        let said = crate::words::words();
-        let alike = |object: &&Object| object.stitch.kind() == stitch.kind();
-        let mut number = self.design.objects.iter().filter(alike).count() + 1;
-        loop {
-            let name = said.object_name(stitch.kind(), number);
-            if !self.design.objects.iter().any(|object| object.name == name) {
-                return name;
-            }
-            number += 1;
-        }
+        name_among(&self.design, stitch, None)
     }
 
     /// Opens a file: a design, a machine file, or a drawing to make a
@@ -492,6 +599,7 @@ impl Document {
 
     /// Saves the design to a file, which is its file from then on.
     pub fn save(&mut self, file: &Path) -> Result<(), Refusal> {
+        self.settle();
         if self.unnamed || self.design.name.is_empty() {
             self.design.name = stem(file);
         }
@@ -540,6 +648,23 @@ impl Document {
             }
         }
         colors
+    }
+}
+
+/// What a new object sewn with `stitch` is called among a design's:
+/// numbered among its own kind, past any number still in use. `but` is
+/// the object itself, where it's in the design already (a copy, still
+/// called what it's a copy of).
+fn name_among(design: &Design, stitch: &Stitch, but: Option<ObjectId>) -> String {
+    let said = crate::words::words();
+    let others = || design.objects.iter().filter(|object| Some(object.id) != but);
+    let mut number = others().filter(|object| object.stitch.kind() == stitch.kind()).count() + 1;
+    loop {
+        let name = said.object_name(stitch.kind(), number);
+        if !others().any(|object| object.name == name) {
+            return name;
+        }
+        number += 1;
     }
 }
 
@@ -657,7 +782,7 @@ pub fn threads(plan: &StitchPlan) -> Vec<Thread> {
 mod tests {
     use super::*;
     use broidy_engine::formats::{self, Format};
-    use broidy_engine::geom::{Path as Outline, pt};
+    use broidy_engine::geom::Path as Outline;
     use broidy_engine::model::{FillStitch, Lock, Object, RunStitch, Stitch};
 
     fn sample() -> Design {
@@ -818,6 +943,92 @@ mod tests {
         assert!(!document.rethread(Color::BLACK));
         assert!(document.undo() && document.undo());
         assert_eq!(document.design, sample());
+    }
+
+    #[test]
+    fn whats_picked_is_copied_centred_turned_over_and_turned() {
+        let mut document = Document::of(sample());
+        let ids: Vec<ObjectId> = document.design.objects.iter().map(|o| o.id).collect();
+        let start = |document: &Document, id: ObjectId| document.design.object(id).unwrap().path.subpaths[0].start;
+        // A copy: sewn right after what it's of, aside, picked, and
+        // called as a new one of its stitch is.
+        document.select(&[ids[0]]);
+        assert!(document.copy_selection());
+        let now: Vec<ObjectId> = document.design.objects.iter().map(|o| o.id).collect();
+        assert_eq!((now.len(), now[0], now[2]), (3, ids[0], ids[1]));
+        let copy = now[1];
+        assert_eq!(document.selection(), [copy]);
+        assert!(start(&document, copy).distance(start(&document, ids[0]) + pt(5.0, 5.0)) < 1e-9);
+        let (named, of) = (
+            document.design.object(copy).unwrap().name.clone(),
+            document.design.object(ids[0]).unwrap().name.clone(),
+        );
+        assert!(named != of && !named.is_empty(), "{named} {of}");
+        // Into the middle of the hoop, and there already the next time.
+        assert!(document.center_selection());
+        assert!(start(&document, copy).distance(pt(-20.0, 0.0)) < 1e-6);
+        assert!(!document.center_selection());
+        // Turned over left to right, about its own middle; a quarter
+        // turn, the way a clock's hands go; and how far it's turned.
+        assert!(document.flip_selection(true));
+        assert!(start(&document, copy).distance(pt(20.0, 0.0)) < 1e-6);
+        assert!(document.turn_selection(90.0));
+        assert!(start(&document, copy).distance(pt(0.0, 20.0)) < 1e-6);
+        assert_eq!(document.selection_angle(), Some(90.0));
+        // Each was one change.
+        for _ in 0..4 {
+            assert!(document.undo());
+        }
+        assert_eq!(document.design, sample());
+    }
+
+    #[test]
+    fn an_angle_tried_out_over_and_over_is_one_change() {
+        let mut document = Document::of(sample());
+        let id = document.design.objects[0].id;
+        document.select(&[id]);
+        let end = |document: &Document| document.design.object(id).unwrap().path.subpaths[0].end();
+        for degrees in [10.0, 45.0, 90.0] {
+            document.turn_selection_to(degrees);
+        }
+        // From what it was at first each time: a quarter turn, no more.
+        assert!(end(&document).distance(pt(0.0, 20.0)) < 1e-6, "{:?}", end(&document));
+        assert_eq!(document.selection_angle(), Some(90.0));
+        assert!(!document.can_undo() && document.unsaved());
+        assert!(document.settle() && !document.settle());
+        assert!(document.undo() && !document.can_undo());
+        assert_eq!(document.design, sample());
+        // Tried and left as it was: no change at all.
+        document.turn_selection_to(30.0);
+        document.turn_selection_to(0.0);
+        assert!(!document.settle() && !document.can_undo());
+        // What comes after settles it first.
+        document.turn_selection_to(30.0);
+        assert!(document.flip_selection(false));
+        assert!(document.undo() && document.undo() && !document.can_undo());
+        assert_eq!(document.design, sample());
+    }
+
+    #[test]
+    fn whats_locked_is_only_copied() {
+        let mut document = Document::of(sample());
+        let ids: Vec<ObjectId> = document.design.objects.iter().map(|o| o.id).collect();
+        document.design.object_mut(ids[0]).unwrap().locked = true;
+        let locked = document.design.clone();
+        document.select(&[ids[0]]);
+        assert!(!document.can_change_selection());
+        assert!(!document.delete_selection() && !document.flip_selection(true));
+        assert!(!document.turn_selection(90.0) && !document.center_selection());
+        assert_eq!(document.design, locked);
+        // Its copy isn't locked.
+        assert!(document.copy_selection());
+        assert!(document.can_change_selection());
+        // With one that isn't, that one is what's changed and taken.
+        document.select(&ids);
+        assert!(document.can_change_selection());
+        assert!(document.delete_selection());
+        assert_eq!(document.design.objects.len(), 2);
+        assert!(document.design.object(ids[0]).is_some());
     }
 
     #[test]

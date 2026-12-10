@@ -1,0 +1,256 @@
+//! The bar under the cloth while the arrow has something picked: what
+//! can be done to it.
+
+use crate::canvas::Canvas;
+use crate::document::Document;
+use crate::icons::Icon;
+use crate::settings_bar;
+use crate::theme::{self, MEDIUM, SEMIBOLD, faded};
+use crate::tools::Tool;
+use crate::widgets;
+use crate::words::words;
+use eframe::egui::{self, Align2, CornerRadius, Margin, Rect, Response, Role, Sense, Ui, Vec2, WidgetInfo, pos2, vec2};
+
+/// How far the bar keeps from the foot of the work area.
+const FROM_EDGE: f32 = 16.0;
+/// One of its buttons, across.
+const BUTTON: f32 = 30.0;
+/// The room the angle is shown in.
+const ANGLE: Vec2 = vec2(52.0, 26.0);
+/// How wide the slider an angle is set by is, and the room either side
+/// of it for how far it goes.
+const SLIDER: f32 = 220.0;
+const ENDS: f32 = 40.0;
+
+/// The bar, and what's open of it.
+#[derive(Default)]
+pub(crate) struct SelectionBar {
+    /// The slider the angle is set by is showing.
+    setting_angle: bool,
+    /// An angle is being tried out with it: not yet a change to go back
+    /// over.
+    turning: bool,
+}
+
+/// Whether there's a bar to show: the arrow in hand, with something
+/// picked.
+pub(crate) fn has(tool: Tool, document: &Document) -> bool {
+    tool == Tool::Select && !document.selection().is_empty()
+}
+
+/// How far something is turned, in whole degrees, as it's shown.
+fn degrees(angle: f64) -> String {
+    format!("{}°", angle.round() as i64)
+}
+
+impl SelectionBar {
+    /// Shows the bar over the foot of the work area (`view`), and does
+    /// what's asked for in it to what's picked.
+    pub(crate) fn show(
+        &mut self,
+        ctx: &egui::Context,
+        view: Rect,
+        tool: Tool,
+        canvas: &mut Canvas,
+        document: &mut Document,
+    ) {
+        if !has(tool, document) || !view.is_positive() {
+            self.shut(document);
+            return;
+        }
+        let colors = theme::palette(ctx);
+        let frame = settings_bar::frame(colors).inner_margin(Margin::symmetric(10, 6));
+        egui::Area::new(egui::Id::unique("selection-bar"))
+            .order(egui::Order::Middle)
+            .pivot(Align2::CENTER_BOTTOM)
+            .fixed_pos(pos2(view.center().x, view.bottom() - FROM_EDGE))
+            .constrain_to(view)
+            .show(ctx, |ui| {
+                frame.show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 4.0;
+                        self.buttons(ui, canvas, document);
+                    });
+                });
+            });
+    }
+
+    /// Escape shuts the slider the angle is set by, where it's open. (To
+    /// be heard before the cloth is: there, Escape lets go of what's
+    /// picked.)
+    pub(crate) fn hear(&mut self, ctx: &egui::Context, document: &mut Document) {
+        let escaped = |input: &mut egui::InputState| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape);
+        if self.setting_angle && ctx.input_mut(escaped) {
+            self.shut(document);
+        }
+    }
+
+    /// Nothing of the bar is open any more; an angle that was being
+    /// tried out is the one kept.
+    pub(crate) fn shut(&mut self, document: &mut Document) {
+        self.setting_angle = false;
+        if std::mem::take(&mut self.turning) {
+            document.settle();
+        }
+    }
+
+    fn buttons(&mut self, ui: &mut Ui, canvas: &mut Canvas, document: &mut Document) {
+        let colors = theme::palette(ui.ctx());
+        let said = words();
+        let divider = |ui: &mut Ui| {
+            ui.add_space(2.0);
+            widgets::rule(ui, 22.0);
+            ui.add_space(2.0);
+        };
+        // The points of what's picked, to reshape it by, in place of the
+        // frame that resizes it.
+        let nodes = canvas.nodes();
+        if widgets::icon_button_chosen(ui, Icon::Nodes, said.nodes, BUTTON, nodes).clicked() {
+            canvas.set_nodes(!nodes);
+        }
+        if nodes {
+            // A point the outline goes smoothly through (a ball), made a
+            // corner (a square): its handles each their own way.
+            let can = canvas.can_split_node();
+            if widgets::icon_button_when(ui, Icon::Split, said.split, BUTTON, can).clicked() {
+                canvas.split_node();
+            }
+        }
+        divider(ui);
+        if widgets::icon_button(ui, Icon::Copy, said.copy, BUTTON).clicked() {
+            document.copy_selection();
+        }
+        // A locked object can only be copied.
+        let can = document.can_change_selection();
+        if widgets::icon_button_when(ui, Icon::CenterInHoop, said.center_in_hoop, BUTTON, can).clicked() {
+            document.center_selection();
+        }
+        divider(ui);
+        if widgets::icon_button_when(ui, Icon::FlipHorizontal, said.flip_horizontal, BUTTON, can).clicked() {
+            document.flip_selection(true);
+        }
+        if widgets::icon_button_when(ui, Icon::FlipVertical, said.flip_vertical, BUTTON, can).clicked() {
+            document.flip_selection(false);
+        }
+        divider(ui);
+        if widgets::icon_button_when(ui, Icon::TurnLeft, said.turn_left, BUTTON, can).clicked() {
+            document.turn_selection(-90.0);
+        }
+        if widgets::icon_button_when(ui, Icon::TurnRight, said.turn_right, BUTTON, can).clicked() {
+            document.turn_selection(90.0);
+        }
+        let turned = document.selection_angle().unwrap_or(0.0);
+        let field = angle_field(ui, &degrees(turned), can, self.setting_angle);
+        if field.clicked() {
+            self.setting_angle = !self.setting_angle;
+        }
+        if self.setting_angle && can {
+            self.angle_slider(&field, document);
+        } else {
+            self.shut(document);
+        }
+        divider(ui);
+        if widgets::icon_button_tinted(ui, Icon::Delete, said.delete, BUTTON, colors.error, can).clicked() {
+            document.delete_selection();
+        }
+    }
+
+    /// The slider that turns what's picked, in a popover over the angle:
+    /// to the right the way a clock's hands go, to the left the other
+    /// way. However far it's dragged, it's one change to go back over.
+    fn angle_slider(&mut self, field: &Response, document: &mut Document) {
+        let ctx = field.ctx.clone();
+        let colors = theme::palette(&ctx);
+        let said = words();
+        let mut open = true;
+        let frame = egui::Frame::popup(&ctx.global_style())
+            .inner_margin(Margin::same(16))
+            .corner_radius(theme::TILE);
+        let shown = egui::Popup::from_response(field)
+            .id(egui::Id::unique("selection-angle"))
+            .open_bool(&mut open)
+            .close_behavior(egui::PopupCloseBehavior::IgnoreClicks)
+            .align(egui::RectAlign::TOP)
+            .gap(14.0)
+            .frame(frame)
+            .show(|ui| {
+                ui.spacing_mut().item_spacing = vec2(0.0, 8.0);
+                // A whole number of degrees.
+                let mut angle = document.selection_angle().unwrap_or(0.0).round();
+                let set_to = degrees(angle);
+                let across = ENDS + SLIDER + ENDS;
+                let (title, _) = ui.allocate_exact_size(vec2(across, 22.0), Sense::hover());
+                widgets::words_at(
+                    ui,
+                    title.center(),
+                    Align2::CENTER_CENTER,
+                    &set_to,
+                    theme::font(17.0, SEMIBOLD),
+                    colors.text,
+                );
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 0.0;
+                    let end = |ui: &mut Ui, words: &str| {
+                        let (room, _) = ui.allocate_exact_size(vec2(ENDS, 22.0), Sense::hover());
+                        widgets::words_at(
+                            ui,
+                            room.center(),
+                            Align2::CENTER_CENTER,
+                            words,
+                            theme::regular(11.0),
+                            colors.text_secondary,
+                        );
+                    };
+                    end(ui, "-180°");
+                    let slider = widgets::slider(ui, said.angle, &mut angle, -180.0..=180.0, 1.0, SLIDER, &set_to);
+                    end(ui, "180°");
+                    if slider.changed() {
+                        // From what it was at first each time, so nothing drifts.
+                        document.turn_selection_to(angle);
+                        self.turning = true;
+                    }
+                    if self.turning && !slider.is_pointer_button_down_on() && !slider.dragged() {
+                        self.turning = false;
+                        document.settle();
+                    }
+                });
+            });
+        let away = shown.is_some_and(|shown| shown.response.clicked_elsewhere()) && !field.clicked();
+        if !open || away {
+            self.shut(document);
+        }
+    }
+}
+
+/// How far what's picked is turned, as a field: pressed, it opens the
+/// slider it's set by.
+fn angle_field(ui: &mut Ui, shown: &str, enabled: bool, open: bool) -> Response {
+    let colors = theme::palette(ui.ctx());
+    let said = words();
+    let sense = if enabled { Sense::click() } else { Sense::hover() };
+    let (rect, response) = ui.allocate_exact_size(vec2(ANGLE.x + 4.0, BUTTON), sense);
+    let label = format!("{}: {shown}", said.angle);
+    response.widget_info(move || WidgetInfo::labeled(Role::Button, enabled, &label));
+    if ui.is_rect_visible(rect) {
+        let field = Rect::from_center_size(rect.center(), ANGLE);
+        let fill = if open {
+            colors.accent_wash()
+        } else if enabled && (response.hovered() || response.has_focus()) {
+            colors.pressed_fill()
+        } else {
+            colors.quiet_fill()
+        };
+        ui.painter().rect_filled(field, CornerRadius::same(8), fill);
+        let ink = if open { colors.accent } else { colors.text };
+        let ink = if enabled { ink } else { faded(ink, 0.35) };
+        widgets::words_at(
+            ui,
+            field.center(),
+            Align2::CENTER_CENTER,
+            shown,
+            theme::font(13.0, MEDIUM),
+            ink,
+        );
+    }
+    response.on_hover_text(said.angle)
+}

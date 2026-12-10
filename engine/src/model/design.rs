@@ -18,6 +18,30 @@ fn is_false(v: &bool) -> bool {
     !*v
 }
 
+fn is_nought(v: &f64) -> bool {
+    *v == 0.0
+}
+
+/// An angle turned by as much as `t` turns what it moves, degrees, -180
+/// to 180. Turned over (flipped), it's as far the other way.
+fn turned_by(angle: f64, t: Transform) -> f64 {
+    let turned = if t.determinant() < 0.0 {
+        -angle
+    } else {
+        angle + t.b.atan2(t.a).to_degrees()
+    };
+    let mut kept = turned % 360.0;
+    if kept > 180.0 {
+        kept -= 360.0;
+    }
+    if kept <= -180.0 {
+        kept += 360.0;
+    }
+    // (A hair either side of a whole degree is the whole degree.)
+    let whole = kept.round();
+    if (kept - whole).abs() < 1e-9 { whole } else { kept }
+}
+
 /// How near the outline of what an object covers keeps to its curves,
 /// mm (a border sewn along it reads how it bends).
 const OUTLINE_TOLERANCE: f64 = 0.01;
@@ -81,6 +105,11 @@ pub struct Object {
     /// Not to be picked or moved on the canvas. It sews as usual.
     #[serde(default, skip_serializing_if = "is_false")]
     pub locked: bool,
+    /// How far it's been turned since it was drawn, degrees, the way a
+    /// clock's hands go: -180 to 180. Turned over, it's turned as far
+    /// the other way (see [`Object::transform`]).
+    #[serde(default, skip_serializing_if = "is_nought")]
+    pub angle: f64,
     /// Cut the thread before this object, however near the one before
     /// it ends.
     #[serde(default, skip_serializing_if = "is_false")]
@@ -145,6 +174,7 @@ impl Object {
             spool: None,
             hidden: false,
             locked: false,
+            angle: 0.0,
             trim_before: false,
             trim_after: false,
             stop_after: false,
@@ -328,6 +358,7 @@ impl Object {
     /// Moves, turns or resizes the outline. A fill's rows and a
     /// sashiko's pattern turn with it.
     pub fn transform(&mut self, t: Transform) {
+        self.angle = turned_by(self.angle, t);
         let was = self.stitches.as_ref().map(|_| self.stitch_key());
         self.transform_drawn(t);
         if let Some(was) = was {

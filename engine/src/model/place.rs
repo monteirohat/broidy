@@ -173,6 +173,87 @@ impl Design {
         moved
     }
 
+    /// The objects of `ids` that move, and the middle of the box round
+    /// them all. None, with nothing among them to move.
+    fn moving(&self, ids: &[ObjectId]) -> Option<(Vec<ObjectId>, Point)> {
+        let movers = self.movers(ids);
+        let round = movers.iter().fold(Rect::EMPTY, |all, (_, round)| all.union(*round));
+        if round.is_empty() {
+            return None;
+        }
+        let members = movers.into_iter().flat_map(|(members, _)| members).collect();
+        Some((members, round.center()))
+    }
+
+    fn reshape(&mut self, ids: &[ObjectId], by: Transform) -> bool {
+        for &id in ids {
+            if let Some(object) = self.object_mut(id) {
+                object.transform(by);
+            }
+        }
+        !ids.is_empty()
+    }
+
+    /// Turns `ids` over, together, about the middle of the box round
+    /// them all: left to right (`across`, as in a mirror stood beside
+    /// them), or top to bottom (as in water under them). What's locked
+    /// stays. False, with nothing to turn over.
+    pub fn flip(&mut self, ids: &[ObjectId], across: bool) -> bool {
+        let Some((members, middle)) = self.moving(ids) else {
+            return false;
+        };
+        let (sx, sy) = if across { (-1.0, 1.0) } else { (1.0, -1.0) };
+        self.reshape(&members, Transform::scale(sx, sy).about(middle))
+    }
+
+    /// Turns `ids` together by `degrees` (the way a clock's hands go;
+    /// less than none, the other way) about the middle of the box round
+    /// them all. What's locked stays. False, with nothing to turn.
+    pub fn turn(&mut self, ids: &[ObjectId], degrees: f64) -> bool {
+        if degrees.abs() < 1e-9 {
+            return false;
+        }
+        let Some((members, middle)) = self.moving(ids) else {
+            return false;
+        };
+        self.reshape(&members, Transform::rotate(degrees.to_radians()).about(middle))
+    }
+
+    /// How far `ids` are turned, degrees (see [`Object::angle`]): the
+    /// first of them that isn't locked speaks for them all. None, where
+    /// they all are.
+    pub fn angle_of(&self, ids: &[ObjectId]) -> Option<f64> {
+        (ids.iter())
+            .filter_map(|&id| self.object(id))
+            .find(|object| !self.is_locked(object))
+            .map(|object| object.angle)
+    }
+
+    /// Another of each of `ids`, moved by `offset`: each sewn right after
+    /// the one it's of, and neither hidden nor locked nor in a group,
+    /// whatever that one is. The copies, in the order they're sewn.
+    pub fn copies(&mut self, ids: &[ObjectId], offset: Point) -> Vec<ObjectId> {
+        let originals: Vec<ObjectId> = (self.objects.iter())
+            .map(|object| object.id)
+            .filter(|id| ids.contains(id))
+            .collect();
+        let mut made = Vec::new();
+        for id in originals {
+            let Some(mut copy) = self.object(id).cloned() else {
+                continue;
+            };
+            copy.hidden = false;
+            copy.locked = false;
+            copy.group = None;
+            copy.transform(Transform::translate(offset));
+            let new = self.add(copy);
+            let after = self.index_of(id).map_or(self.objects.len(), |at| at + 1);
+            self.reorder(new, after);
+            made.push(new);
+        }
+        made
+    }
+
     /// Puts `ids`, together as they are, in the middle of the hoop; or
     /// the whole design, with none said (what's hidden or locked too,
     /// so nothing in it moves against the rest). False, where it was
@@ -270,6 +351,59 @@ mod tests {
 
     fn at(d: &Design, id: ObjectId) -> Rect {
         d.object(id).unwrap().extent()
+    }
+
+    #[test]
+    fn whats_picked_is_turned_over_and_turned_about_its_middle_and_says_how_far() {
+        let mut d = Design::new("turn");
+        let a = d.add(boxed(0.0, 0.0, 10.0, 10.0));
+        let b = d.add(boxed(30.0, 0.0, 10.0, 20.0));
+        let c = d.add(boxed(-40.0, -40.0, 5.0, 5.0));
+        d.object_mut(c).unwrap().locked = true;
+        let round = at(&d, a).union(at(&d, b));
+        // A quarter turn the way a clock's hands go: about the middle of
+        // the two, and said by each.
+        assert!(d.turn(&[a, b, c], 90.0));
+        let turned = at(&d, a).union(at(&d, b));
+        assert!(turned.center().distance(round.center()) < 1e-6);
+        assert!((turned.width() - round.height()).abs() < 1e-6);
+        assert_eq!(d.angle_of(&[c, a, b]), Some(90.0));
+        // What's locked stays as it was.
+        assert_eq!(
+            (d.object(c).unwrap().angle, at(&d, c)),
+            (0.0, boxed(-40.0, -40.0, 5.0, 5.0).extent())
+        );
+        assert_eq!(d.angle_of(&[c]), None);
+        // Round past a half turn, it's said the other way.
+        assert!(d.turn(&[a], 120.0));
+        assert_eq!(d.object(a).unwrap().angle, -150.0);
+        assert!(!d.turn(&[a], 0.0) && !d.turn(&[c], 30.0));
+        // Turned over, it's turned as far the other way; and it's where
+        // it was, the other way round.
+        let before = at(&d, b);
+        assert!(d.flip(&[b], true));
+        assert_eq!(d.object(b).unwrap().angle, -90.0);
+        assert!(at(&d, b).center().distance(before.center()) < 1e-6);
+        assert!(d.flip(&[b], false));
+        assert_eq!(d.object(b).unwrap().angle, 90.0);
+        assert!(!d.flip(&[c], true));
+    }
+
+    #[test]
+    fn a_copy_is_sewn_after_its_object_a_little_aside_and_free() {
+        let mut d = Design::new("copies");
+        let a = d.add(boxed(0.0, 0.0, 10.0, 10.0).named("A"));
+        let b = d.add(boxed(30.0, 0.0, 10.0, 20.0).named("B"));
+        d.object_mut(a).unwrap().hidden = true;
+        let made = d.copies(&[b, a], pt(5.0, 5.0));
+        assert_eq!(made.len(), 2);
+        let order: Vec<ObjectId> = d.objects.iter().map(|o| o.id).collect();
+        assert_eq!(order, [a, made[0], b, made[1]]);
+        let copy = d.object(made[0]).unwrap();
+        assert_eq!(copy.name, "A");
+        assert!(!copy.hidden && !copy.locked);
+        assert_eq!(copy.extent().min, at(&d, a).min + pt(5.0, 5.0));
+        assert!(d.copies(&[ObjectId(99)], pt(5.0, 5.0)).is_empty());
     }
 
     #[test]

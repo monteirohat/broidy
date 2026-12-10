@@ -95,16 +95,30 @@ pub fn icon_button(ui: &mut Ui, icon: Icon, name: &str, side: f32) -> Response {
 /// A button that's its icon alone, in the accent on the accent wash
 /// while what it brings up is `chosen`.
 pub fn icon_button_chosen(ui: &mut Ui, icon: Icon, name: &str, side: f32, chosen: bool) -> Response {
-    icon_button_drawn(ui, icon, name, side, chosen, true)
+    icon_button_drawn(ui, icon, name, side, chosen, true, None)
 }
 
 /// A button that's its icon alone and can't always be pressed: where it
 /// can't, it's shown at 35% and does nothing.
 pub fn icon_button_when(ui: &mut Ui, icon: Icon, name: &str, side: f32, enabled: bool) -> Response {
-    icon_button_drawn(ui, icon, name, side, false, enabled)
+    icon_button_drawn(ui, icon, name, side, false, enabled, None)
 }
 
-fn icon_button_drawn(ui: &mut Ui, icon: Icon, name: &str, side: f32, chosen: bool, enabled: bool) -> Response {
+/// A button that's its icon alone, in a color of its own (what takes
+/// something away is in red), and can't always be pressed.
+pub fn icon_button_tinted(ui: &mut Ui, icon: Icon, name: &str, side: f32, ink: Color32, enabled: bool) -> Response {
+    icon_button_drawn(ui, icon, name, side, false, enabled, Some(ink))
+}
+
+fn icon_button_drawn(
+    ui: &mut Ui,
+    icon: Icon,
+    name: &str,
+    side: f32,
+    chosen: bool,
+    enabled: bool,
+    tint: Option<Color32>,
+) -> Response {
     let colors = theme::palette(ui.ctx());
     let sense = if enabled { Sense::click() } else { Sense::hover() };
     let (rect, response) = ui.allocate_exact_size(Vec2::splat(side), sense);
@@ -117,6 +131,7 @@ fn icon_button_drawn(ui: &mut Ui, icon: Icon, name: &str, side: f32, chosen: boo
         focus_ring(ui, &response, rect, corners);
         let picture = Rect::from_center_size(rect.center(), Vec2::splat((side * 0.58).round()));
         let ink = if chosen { colors.accent } else { colors.icon() };
+        let ink = tint.unwrap_or(ink);
         let ink = if enabled { ink } else { faded(ink, 0.35) };
         icons::paint(ui.painter(), icon, picture, ink);
     }

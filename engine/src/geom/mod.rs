@@ -8,6 +8,7 @@ mod corners;
 pub mod delaunay;
 mod distort;
 mod fit;
+mod nodes;
 mod path;
 mod point;
 pub mod polyline;
@@ -17,6 +18,7 @@ pub use area::{Area, FillRule, Polygon};
 pub use corners::Corner;
 pub use distort::Distort;
 pub use fit::Fit;
+pub use nodes::{NO_HANDLE, Node, Nodes};
 pub use path::{
     Anchor, FLATTEN_TOLERANCE, Flat, Path, PathError, Place, Segment, Subpath, flatten_cubic, flatten_quad,
 };

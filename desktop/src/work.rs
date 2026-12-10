@@ -7,7 +7,7 @@ use crate::theme::{self, MEDIUM, Palette, faded};
 use crate::tools::{Tool, ToolSettings, Tools};
 use crate::widgets;
 use crate::words::words;
-use broidy_engine::geom::{Anchor, FLATTEN_TOLERANCE, Path, Point, Rect, Segment, Subpath, Transform, pt};
+use broidy_engine::geom::{Anchor, FLATTEN_TOLERANCE, Nodes, Path, Point, Rect, Segment, Subpath, Transform, pt};
 use broidy_engine::model::{
     Color, Design, FillStitch, Lettering, Object, ObjectId, PenPoint, SatinStitch, Snip, Stitch, column,
 };
@@ -39,6 +39,11 @@ const LEAST_BAND: f32 = 4.0;
 const NEAR_POINT: f32 = 8.0;
 /// How far the pointer goes before a press is a drag.
 const DRAGGED: f32 = 4.0;
+/// How near the ball at the end of a node's handle a press takes hold of it.
+const NEAR_HANDLE: f32 = 9.0;
+/// Two clicks no further apart than this, on the screen and in seconds,
+/// are one place clicked twice.
+const TWICE: (f32, f64) = (6.0, 0.4);
 /// How near an outline the scissors cut it.
 const SNIP: f32 = 10.0;
 /// Paint and rubbing are taken this far apart.
@@ -84,6 +89,31 @@ pub(crate) enum Handle {
     Turn,
 }
 
+/// What's held of the outline whose nodes show.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Hold {
+    /// One of its nodes.
+    Node(usize),
+    /// A node's handle: the one the outline leaves it by, or (not `out`)
+    /// the one it comes in by.
+    Handle(usize, bool),
+    /// The stretch after a node, so far along it (0 to 1).
+    Stretch(usize, f64),
+}
+
+/// The nodes that show: the points of the outline of the one object
+/// picked, to reshape it by.
+#[derive(Clone, Debug, PartialEq)]
+struct Shown {
+    object: ObjectId,
+    /// Its outline as it was when they were taken from it: once it's
+    /// another, they're taken again.
+    outline: Subpath,
+    nodes: Nodes,
+    /// The one picked: its handles show.
+    picked: Option<usize>,
+}
+
 /// What the pointer, held down, is in the middle of.
 #[derive(Clone, Debug, Default, PartialEq)]
 enum Gesture {
@@ -114,6 +144,16 @@ enum Gesture {
         made: bool,
         /// Letting go ends the placing.
         ends: bool,
+    },
+    /// Holding a node of what's picked, one of its handles, or a
+    /// stretch of its outline.
+    Reshaping {
+        hold: Hold,
+        /// Where it was pressed, on the screen.
+        pressed: Pos2,
+        from: Point,
+        to: Point,
+        dragged: bool,
     },
     /// Aiming the scissors.
     Aiming,
@@ -350,6 +390,20 @@ pub(crate) struct Work {
     straight: bool,
     /// How the tools are set, as of when the tool in hand was last shown.
     set: ToolSettings,
+    /// Nodes are on: the one object picked shows the points of its
+    /// outline, to reshape it by, in place of the frame that resizes it.
+    nodes: bool,
+    /// The nodes that show.
+    shown: Option<Shown>,
+    /// The nodes as they were when what's held of them was pressed: what
+    /// it's dragged from, so nothing drifts.
+    held: Option<Nodes>,
+    /// When the frame being shown began, seconds.
+    now: f64,
+    /// The last click on what's held of them, not dragged: when, and
+    /// where on the screen. Another soon after, there, is the second of
+    /// two.
+    clicked: Option<(f64, Pos2)>,
 }
 
 impl Work {
@@ -638,6 +692,7 @@ impl Canvas {
             self.work.tool = Some(tool);
         }
         self.keys(ui, document, thread);
+        self.take_nodes(tool, document);
 
         let shift = ui.input(|input| input.modifiers.shift);
         if shift != self.work.straight {
@@ -649,6 +704,7 @@ impl Canvas {
                 self.drag(self.work.last, tool);
             }
         }
+        self.work.now = ui.input(|input| input.time);
         let (stream, down, twice, space) = ui.input(|input| {
             let stream: Vec<Did> = (input.events.iter())
                 .filter_map(|event| match event {
@@ -692,6 +748,19 @@ impl Canvas {
             // Let go of out of sight.
             self.release(self.work.last, tool, thread, document);
         }
+        if let Gesture::Reshaping {
+            hold,
+            from,
+            to,
+            dragged: true,
+            ..
+        } = self.work.gesture
+        {
+            // The outline as it is with what's held where the pointer is.
+            self.reshape(hold, from, to, document);
+        }
+        // (What was done may have left another outline to show them of.)
+        self.take_nodes(tool, document);
         if twice && self.work.placing.is_some() && self.work.gesture == Gesture::None {
             self.finish_placing(document, thread);
         }
@@ -714,8 +783,13 @@ impl Canvas {
     /// What the pointer looks like over a point of the cloth.
     fn cursor(&self, tool: Tool, at: Pos2, document: &Document) -> CursorIcon {
         match tool {
+            Tool::Select if matches!(self.work.gesture, Gesture::Reshaping { .. }) => CursorIcon::Grabbing,
+            Tool::Select if self.hold_at(at).is_some() => CursorIcon::PointingHand,
             Tool::Select => {
-                let handle = document.extent().and_then(|frame| self.handle_at(frame, at));
+                // (The frame's handles aren't there while nodes show.)
+                let handle = (document.extent())
+                    .filter(|_| self.work.shown.is_none())
+                    .and_then(|frame| self.handle_at(frame, at));
                 match handle {
                     Some(Handle::Turn) => CursorIcon::Grab,
                     Some(Handle::Corner(i)) if i % 2 == 0 => CursorIcon::ResizeNwSe,
@@ -741,6 +815,7 @@ impl Canvas {
         self.finish_placing(document, thread);
         self.commit_typing(document, thread);
         self.work.gesture = Gesture::None;
+        self.work.held = None;
         self.work.forget_preview();
         self.work.aim = None;
     }
@@ -843,7 +918,26 @@ impl Canvas {
     /// object, it's picked (if it wasn't) and what's picked is moved;
     /// on nothing, nothing's picked any more and a band is begun.
     fn press_select(&mut self, p: Point, at: Pos2, document: &mut Document) -> Gesture {
-        if let Some(frame) = document.extent()
+        // With the nodes of what's picked showing: one of them, a handle
+        // of the one picked, or a stretch between two is what's held.
+        if let Some(hold) = self.hold_at(at) {
+            if let Some(shown) = &mut self.work.shown {
+                if let Hold::Node(index) = hold {
+                    shown.picked = Some(index);
+                }
+                self.work.held = Some(shown.nodes.clone());
+            }
+            return Gesture::Reshaping {
+                hold,
+                pressed: at,
+                from: p,
+                to: p,
+                dragged: false,
+            };
+        }
+        // (They show in place of the frame: it has no handles then.)
+        if self.work.shown.is_none()
+            && let Some(frame) = document.extent()
             && let Some(handle) = self.handle_at(frame, at)
         {
             return Gesture::Shaping {
@@ -967,6 +1061,12 @@ impl Canvas {
                 }
             }
             Gesture::Moving { to, .. } | Gesture::Banding { to, .. } | Gesture::Shaping { to, .. } => *to = p,
+            Gesture::Reshaping {
+                pressed, to, dragged, ..
+            } => {
+                *dragged |= (at - *pressed).length() >= DRAGGED;
+                *to = p;
+            }
             Gesture::Placed {
                 index,
                 pressed,
@@ -1083,6 +1183,27 @@ impl Canvas {
                     }
                 }
             }
+            Gesture::Reshaping {
+                hold,
+                from,
+                to,
+                dragged,
+                ..
+            } => {
+                let before = self.work.clicked.take();
+                if dragged {
+                    // However far it was dragged, it's one change.
+                    self.reshape(hold, from, to, document);
+                    document.settle();
+                } else if before
+                    .is_some_and(|(when, there)| self.work.now - when <= TWICE.1 && (at - there).length() <= TWICE.0)
+                {
+                    self.renode(hold, document);
+                } else {
+                    self.work.clicked = Some((self.work.now, at));
+                }
+                self.work.held = None;
+            }
             Gesture::Aiming => {
                 let snip = (document.design).snip_at(p, self.mm(SNIP), document.selection());
                 if let Some(snip) = snip
@@ -1126,6 +1247,164 @@ impl Canvas {
                     _ => {}
                 }
             }
+        }
+    }
+
+    /// Whether nodes are on: the one object picked shows the points of
+    /// its outline, to reshape it by.
+    pub(crate) fn nodes(&self) -> bool {
+        self.work.nodes
+    }
+
+    /// Turns nodes on or off.
+    pub(crate) fn set_nodes(&mut self, on: bool) {
+        self.work.nodes = on;
+    }
+
+    /// The node picked is one the outline goes smoothly through: there's
+    /// it to split.
+    pub(crate) fn can_split_node(&self) -> bool {
+        (self.work.shown.as_ref())
+            .and_then(|shown| shown.nodes.points.get(shown.picked?))
+            .is_some_and(|node| node.is_smooth())
+    }
+
+    /// Splits the node picked: a corner from now on, its handles where
+    /// they are but each going its own way.
+    pub(crate) fn split_node(&mut self) {
+        if !self.can_split_node() {
+            return;
+        }
+        if let Some(shown) = &mut self.work.shown
+            && let Some(picked) = shown.picked
+        {
+            shown.nodes = shown.nodes.split(picked);
+        }
+    }
+
+    /// Takes the nodes that are to show: with nodes on and the arrow in
+    /// hand, those of the one object picked, where it has a line of
+    /// points to move and is neither locked nor hidden. They're the ones
+    /// there were while its outline is as it was.
+    fn take_nodes(&mut self, tool: Tool, document: &Document) {
+        let design = &document.design;
+        let of = match document.selection() {
+            [only] if self.work.nodes && tool == Tool::Select => design.object(*only),
+            _ => None,
+        };
+        let outline = of
+            .filter(|object| design.is_sewn(object) && !design.is_locked(object))
+            .and_then(|object| Some((object, object.path.subpaths.first()?)));
+        let Some((object, outline)) = outline else {
+            self.work.shown = None;
+            return;
+        };
+        if (self.work.shown.as_ref()).is_some_and(|shown| shown.object == object.id && shown.outline == *outline) {
+            return;
+        }
+        let was = self.work.shown.take().filter(|was| was.object == object.id);
+        self.work.shown = object.nodes().map(|mut nodes| {
+            // Another object's nodes, or more or fewer of them: none is
+            // picked. As many, they're the ones there were, moved: the
+            // one picked still is, and one that was split still is.
+            let same = was.filter(|was| was.nodes.points.len() == nodes.points.len());
+            if let Some(was) = &same {
+                for (node, before) in nodes.points.iter_mut().zip(&was.nodes.points) {
+                    node.split = before.split;
+                }
+            }
+            Shown {
+                object: object.id,
+                outline: outline.clone(),
+                nodes,
+                picked: same.and_then(|was| was.picked),
+            }
+        });
+    }
+
+    /// The nodes that show are these, of the outline as it is now.
+    fn keep_nodes(&mut self, document: &Document, nodes: Nodes, picked: Option<usize>) {
+        let Some(shown) = &mut self.work.shown else {
+            return;
+        };
+        let outline = (document.design.object(shown.object)).and_then(|object| object.path.subpaths.first());
+        if let Some(outline) = outline {
+            shown.outline = outline.clone();
+            shown.nodes = nodes;
+            shown.picked = picked;
+        }
+    }
+
+    /// What a point of the screen is on of the outline whose nodes show:
+    /// a handle of the node picked, a node, or a stretch between two.
+    fn hold_at(&self, at: Pos2) -> Option<Hold> {
+        let shown = self.work.shown.as_ref()?;
+        let far = |place: Point| (self.spot(place) - at).length();
+        // The handles first: they're small, and over the rest.
+        if let Some(picked) = shown.picked {
+            let nearest = [false, true]
+                .into_iter()
+                .filter_map(|out| Some((out, far(shown.nodes.handle(picked, out)?))))
+                .min_by(|a, b| a.1.total_cmp(&b.1));
+            if let Some((out, _)) = nearest.filter(|(_, far)| *far <= NEAR_HANDLE) {
+                return Some(Hold::Handle(picked, out));
+            }
+        }
+        let nearest = (shown.nodes.points.iter().enumerate())
+            .map(|(index, node)| (index, far(node.at)))
+            .min_by(|a, b| a.1.total_cmp(&b.1));
+        if let Some((index, _)) = nearest.filter(|(_, far)| *far <= NEAR_POINT) {
+            return Some(Hold::Node(index));
+        }
+        let (after, along, away) = shown.nodes.nearest(self.place(at))?;
+        (away <= self.mm(GRAB)).then_some(Hold::Stretch(after, along))
+    }
+
+    /// The outline whose nodes show, with what's held of it taken as far
+    /// as the pointer has gone since it was pressed: a node moves, its
+    /// handles with it; a handle turns the outline through its node; a
+    /// stretch bends, a straight one into a curve. Tried out in the
+    /// design, to be seen: one change, once it's let go.
+    fn reshape(&mut self, hold: Hold, from: Point, to: Point, document: &mut Document) {
+        let (Some(shown), Some(held)) = (&self.work.shown, &self.work.held) else {
+            return;
+        };
+        let by = to - from;
+        let nodes = match hold {
+            Hold::Node(index) => (held.points.get(index)).map(|node| held.moved(index, node.at + by)),
+            Hold::Handle(index, out) => (held.handle(index, out)).map(|was| held.with_handle(index, out, was + by)),
+            Hold::Stretch(after, along) => (held.place(after, along)).map(|was| held.bent(after, along, was + by)),
+        };
+        let Some(nodes) = nodes else {
+            return;
+        };
+        let (id, picked) = (shown.object, shown.picked);
+        document.try_out(|design| {
+            if let Some(object) = design.object_mut(id) {
+                object.set_nodes(&nodes);
+            }
+        });
+        self.keep_nodes(document, nodes, picked);
+    }
+
+    /// A node clicked twice is taken away, while that leaves a line (or,
+    /// of a shape, a shape); a place on the outline clicked twice gets
+    /// one, picked, with its handles to bend the outline by. One change.
+    fn renode(&mut self, hold: Hold, document: &mut Document) {
+        let Some(shown) = &self.work.shown else {
+            return;
+        };
+        let (nodes, picked) = match hold {
+            Hold::Node(index) => (shown.nodes.without(index), None),
+            Hold::Stretch(after, along) => (shown.nodes.inserted(after, along), Some(after + 1)),
+            Hold::Handle(..) => return,
+        };
+        let Some(nodes) = nodes else {
+            return;
+        };
+        let id = shown.object;
+        if (document.change(|design| design.object_mut(id)?.set_nodes(&nodes).then_some(()))).is_some() {
+            self.keep_nodes(document, nodes, picked);
         }
     }
 
@@ -1197,7 +1476,42 @@ impl Canvas {
         let line = Stroke::new(1.5, accent);
         let paper = Color32::WHITE;
 
-        if let Some(frame) = document.extent() {
+        if let Some(shown) = &self.work.shown {
+            // The outline through the nodes of what's picked, a ball at
+            // each it goes smoothly through and a square at each corner;
+            // and the handles of the one picked, a line either side of
+            // it with a ball at its end. (Moved, they go along.)
+            let by = self.work.gesture.moving().unwrap_or(Transform::IDENTITY);
+            let spot = |p: Point| self.spot(by.apply(p));
+            let nodes = &shown.nodes;
+            for flat in (Path {
+                subpaths: vec![nodes.subpath()],
+            })
+            .flatten(FLATTEN_TOLERANCE)
+            {
+                let points: Vec<Pos2> = flat.points.iter().map(|p| spot(*p)).collect();
+                stretches(painter, &points, flat.closed, line);
+            }
+            if let Some(node) = shown.picked.and_then(|picked| nodes.points.get(picked)) {
+                let picked = shown.picked.unwrap_or_default();
+                for out in [false, true] {
+                    if let Some(end) = nodes.handle(picked, out) {
+                        painter.line_segment([spot(node.at), spot(end)], Stroke::new(1.0, accent));
+                        painter.circle(spot(end), 3.5, paper, line);
+                    }
+                }
+            }
+            for (index, node) in nodes.points.iter().enumerate() {
+                let (at, picked) = (spot(node.at), shown.picked == Some(index));
+                let edge = Stroke::new(if picked { 2.0 } else { 1.5 }, accent);
+                if node.is_smooth() {
+                    painter.circle(at, if picked { 5.5 } else { 4.5 }, paper, edge);
+                } else {
+                    let square = egui::Rect::from_center_size(at, Vec2::splat(if picked { 10.0 } else { 8.0 }));
+                    painter.rect(square, 0.0, paper, edge, StrokeKind::Middle);
+                }
+            }
+        } else if let Some(frame) = document.extent() {
             let by = self.work.gesture.moving().unwrap_or(Transform::IDENTITY);
             let grown = frame.inflated(self.mm(FRAME_ROOM));
             let mut round: Vec<Pos2> = corners(grown).iter().map(|c| self.spot(by.apply(*c))).collect();
