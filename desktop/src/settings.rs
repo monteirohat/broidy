@@ -82,6 +82,10 @@ pub struct Settings {
     /// [`CLOSED_AT_FIRST`]), those that have been, and are shown.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub opened: BTreeSet<String>,
+    /// The rulers along the top and the left of the work area aren't
+    /// shown.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub rulers_hidden: bool,
     /// The order the panels come in down a side, by name, where they
     /// were ever put in another than their own: those that aren't here
     /// come after those that are, in their own order.
@@ -223,6 +227,15 @@ impl Settings {
     pub fn forget(&mut self, file: &Path) {
         self.recent.retain(|other| other != file);
         self.save();
+    }
+
+    /// The rulers are shown along the work area, or aren't, from now
+    /// on.
+    pub fn shows_rulers(&mut self, shown: bool) {
+        if self.rulers_hidden == shown {
+            self.rulers_hidden = !shown;
+            self.save();
+        }
     }
 
     /// The cloth is looked at this way from now on.

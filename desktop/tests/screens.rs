@@ -2117,8 +2117,12 @@ fn the_eye_in_the_foot_turns_on_and_off_how_the_cloth_is_looked_at() {
     harness.get_by_label("Show view options").click();
     harness.run_steps(3);
     harness.get_by_label("Hide view options");
-    // The grid is on the cloth, and nothing else is on.
+    // The grid is on the cloth and the rulers are along it, under the
+    // grid in the list, and nothing else is on.
     assert!(ringed(&look_row(&harness, "Grid")));
+    assert!(ringed(&look_row(&harness, "Rulers")));
+    let down = ["Grid", "Rulers", "Needle points"].map(|name| look_row(&harness, name).rect().top());
+    assert!(down[0] < down[1] && down[1] < down[2], "{down:?}");
     for name in ["Needle points", "Jump stitches", "Realistic thread"] {
         assert!(!ringed(&look_row(&harness, name)), "{name}");
     }
@@ -2149,6 +2153,25 @@ fn the_eye_in_the_foot_turns_on_and_off_how_the_cloth_is_looked_at() {
     harness.run_steps(2);
     assert!(app(&mut harness).document().has_grid());
     assert_eq!(objects(&mut harness).len(), 2);
+
+    // The rulers: hidden, the cloth has their room, and shown again
+    // it's where it was. They're the app's to remember, as the View
+    // menu has them: nothing of the design's.
+    let (middle, unsaved) = (
+        app(&mut harness).on_screen(pt(0.0, 0.0)),
+        app(&mut harness).document().unsaved(),
+    );
+    look_row(&harness, "Rulers").click();
+    harness.run_steps(2);
+    assert!(!app(&mut harness).rulers_shown() && app(&mut harness).settings.rulers_hidden);
+    assert!(!ringed(&look_row(&harness, "Rulers")));
+    assert!(app(&mut harness).on_screen(pt(0.0, 0.0)).y < middle.y);
+    assert_eq!(app(&mut harness).document().unsaved(), unsaved);
+    keep(&mut harness, "look-no-rulers");
+    look_row(&harness, "Rulers").click();
+    harness.run_steps(2);
+    assert!(app(&mut harness).rulers_shown() && ringed(&look_row(&harness, "Rulers")));
+    assert_eq!(app(&mut harness).on_screen(pt(0.0, 0.0)), middle);
 
     // A dot at each needle point, the way from one piece of thread to
     // the next, and thread as yarn: each kept by the app, whatever the
@@ -4236,7 +4259,8 @@ fn the_panels_head_clicked_twice_folds_it_to_the_head_alone_and_opens_it_again()
     );
 
     // Out beside its icon, where the docked panels are put away, its
-    // head folds it and opens it the same.
+    // head folds it and opens it the same: there alone, which leaves
+    // the panel as it is where it's docked.
     in_head(&harness, "Layers", "Panel options").click();
     harness.run_steps(3);
     harness.get_by_label("Dock Right").click();
@@ -4256,7 +4280,7 @@ fn the_panels_head_clicked_twice_folds_it_to_the_head_alone_and_opens_it_again()
     let (out, foot) = (title(&harness), harness.get_by_label("2 layers").rect());
     assert!(out.right() < icon.left());
     twice(&mut harness, beside(out));
-    assert!(app(&mut harness).settings.is_collapsed(Panel::Layers.name()));
+    assert!(!app(&mut harness).settings.is_collapsed(Panel::Layers.name()));
     assert!(harness.query_by_label("2 layers").is_none() && harness.query_by_label(&drawn[0].name).is_none());
     assert_eq!(title(&harness), out);
     assert_eq!(app(&mut harness).panels.out, Some(Panel::Layers));
@@ -4270,9 +4294,37 @@ fn the_panels_head_clicked_twice_folds_it_to_the_head_alone_and_opens_it_again()
     );
     keep(&mut harness, "layers-strip-out-folded");
     twice(&mut harness, beside(out));
-    assert!(!app(&mut harness).settings.is_collapsed(Panel::Layers.name()));
     assert_eq!(harness.get_by_label("2 layers").rect(), foot);
     assert_eq!(title(&harness), out);
+
+    // Brought out, it's open, however it was left: folded there and put
+    // back, it comes out open again.
+    let tap = |harness: &mut Harness<'_, App>| {
+        harness.hover_at(icon.center());
+        harness.run_steps(1);
+        harness.drag_at(icon.center());
+        harness.drop_at(icon.center());
+        harness.run_steps(8);
+    };
+    twice(&mut harness, beside(out));
+    assert!(harness.query_by_label("2 layers").is_none());
+    tap(&mut harness);
+    assert_eq!(app(&mut harness).panels.out, None);
+    tap(&mut harness);
+    assert_eq!(app(&mut harness).panels.out, Some(Panel::Layers));
+    assert_eq!(harness.get_by_label("2 layers").rect(), foot);
+    // And open too where the panel was folded while it stood docked:
+    // which it still is, shown down the side again.
+    tap(&mut harness);
+    app(&mut harness).settings.collapses(Panel::Layers.name(), true);
+    harness.run_steps(3);
+    tap(&mut harness);
+    assert_eq!(harness.get_by_label("2 layers").rect(), foot);
+    keep(&mut harness, "layers-strip-out-open-though-folded-docked");
+    app(&mut harness).settings.hides_panels(false);
+    harness.run_steps(3);
+    assert!(app(&mut harness).settings.is_collapsed(Panel::Layers.name()));
+    assert!(harness.query_by_label("2 layers").is_none());
 }
 
 #[test]
@@ -7592,13 +7644,15 @@ fn the_view_menu_zooms_the_cloth_and_shows_and_closes_each_panel() {
     assert!(view.left() >= file.right() && (view.center().y - file.center().y).abs() < 1.0);
     harness.get_by_label("View").click();
     harness.run_steps(2);
-    // What it has, down it: the zoom's four, then the panels, each
-    // with its check, in the order they stand in.
+    // What it has, down it: the zoom's four, then the rulers between
+    // two lines, with their check, then the panels, each with its
+    // check, in the order they stand in.
     let rows = [
         "Zoom In",
         "Zoom Out",
         "Zoom to Fit",
         "Actual Size",
+        "Rulers",
         "Layers",
         "Sequence",
         "Stitch",
@@ -7609,6 +7663,8 @@ fn the_view_menu_zooms_the_cloth_and_shows_and_closes_each_panel() {
     let down: Vec<f32> = rows.iter().map(|name| in_menu(&harness, name).rect().top()).collect();
     assert!(down.windows(2).all(|two| two[0] < two[1]), "{down:?}");
     assert!(down[4] - down[3] > down[1] - down[0] + 4.0, "a line between: {down:?}");
+    assert!(down[5] - down[4] > down[1] - down[0] + 4.0, "a line between: {down:?}");
+    assert!(ringed(&in_menu(&harness, "Rulers")));
     // (Three of them are closed until they're asked for.)
     for panel in ["Layers", "Sequence", "Stitch"] {
         assert!(ringed(&in_menu(&harness, panel)), "{panel}");
@@ -9359,4 +9415,192 @@ fn a_docked_panels_head_dragged_down_the_side_puts_it_over_or_under_the_others()
     harness.run_steps(3);
     assert_eq!(app(&mut harness).settings.at("layers"), Dock::Float);
     assert_eq!(down(&harness)[..1], ["Stitch"]);
+}
+
+#[test]
+fn a_panels_icon_held_and_dragged_along_the_bar_of_icons_puts_it_among_the_others() {
+    let mut harness = at_work(Tool::Line);
+    app(&mut harness).settings.hides_panels(true);
+    harness.run_steps(3);
+    let icon = |harness: &Harness<'_, App>, panel: &str| harness.get_by_label(panel).rect();
+    // The icons down the bar, from the top.
+    let down = |harness: &Harness<'_, App>| -> Vec<&'static str> {
+        let mut icons: Vec<(f32, &str)> = (["Layers", "Sequence", "Stitch"].into_iter())
+            .map(|panel| (icon(harness, panel).top(), panel))
+            .collect();
+        icons.sort_by(|one, other| one.0.total_cmp(&other.0));
+        icons.into_iter().map(|(_, panel)| panel).collect()
+    };
+    assert_eq!(down(&harness), ["Layers", "Sequence", "Stitch"]);
+
+    // The stitch panel's icon, held and pulled up over the layers': the
+    // icons stay as they are while it's held, a line over the layers'
+    // shows where it would go, and no panel comes out.
+    let from = icon(&harness, "Stitch").center();
+    let to = egui::pos2(from.x - 4.0, icon(&harness, "Layers").top() + 6.0);
+    drag_to(&mut harness, from, to);
+    assert_eq!(down(&harness), ["Layers", "Sequence", "Stitch"]);
+    assert_eq!(app(&mut harness).panels.out, None);
+    keep(&mut harness, "panel-icons-moving");
+    // Let go, it's put there; and the app remembers.
+    harness.drop_at(to);
+    harness.run_steps(3);
+    assert_eq!(down(&harness), ["Stitch", "Layers", "Sequence"]);
+    assert_eq!(app(&mut harness).panels.out, None);
+    assert_eq!(
+        app(&mut harness).settings.panel_order[..3],
+        ["stitch", "layers", "sequence"]
+    );
+    keep(&mut harness, "panel-icons-moved");
+
+    // Pulled down past the last, it's the last.
+    let from = icon(&harness, "Stitch").center();
+    let to = egui::pos2(from.x, icon(&harness, "Sequence").bottom() + 30.0);
+    drag_to(&mut harness, from, to);
+    harness.drop_at(to);
+    harness.run_steps(3);
+    assert_eq!(down(&harness), ["Layers", "Sequence", "Stitch"]);
+    // Let go no further than its own place, nothing changes.
+    let from = icon(&harness, "Sequence").center();
+    let to = from + egui::vec2(0.0, 12.0);
+    drag_to(&mut harness, from, to);
+    harness.drop_at(to);
+    harness.run_steps(3);
+    assert_eq!(down(&harness), ["Layers", "Sequence", "Stitch"]);
+    assert_eq!(app(&mut harness).panels.out, None);
+
+    // Clicked, an icon brings its panel out as ever.
+    harness.get_by_label("Sequence").click();
+    harness.run_steps(3);
+    assert_eq!(app(&mut harness).panels.out, Some(Panel::Sequence));
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(2);
+
+    // The order is the panels' own: shown again down the side, they
+    // stand in it.
+    let from = icon(&harness, "Stitch").center();
+    let to = egui::pos2(from.x, icon(&harness, "Layers").top() + 6.0);
+    drag_to(&mut harness, from, to);
+    harness.drop_at(to);
+    harness.run_steps(3);
+    app(&mut harness).settings.hides_panels(false);
+    harness.run_steps(3);
+    let head = |harness: &Harness<'_, App>, panel: &str| {
+        (harness.query_all_by_label(panel))
+            .find(|node| node.accesskit_node().role() == egui::accesskit::Role::Label)
+            .unwrap_or_else(|| panic!("the head of {panel}"))
+            .rect()
+            .top()
+    };
+    assert!(head(&harness, "Stitch") < head(&harness, "Layers"));
+    assert!(head(&harness, "Layers") < head(&harness, "Sequence"));
+}
+
+#[test]
+fn the_view_menu_hides_the_rulers_and_shows_them_again() {
+    let mut harness = harness(egui::Theme::Light, MenuBar::InWindow);
+    harness.run_steps(3);
+    let choose = |harness: &mut Harness<'_, App>, menu: &str, name: &str| {
+        harness.get_by_label(menu).click();
+        harness.run_steps(2);
+        in_menu(harness, name).click();
+        harness.run_steps(3);
+    };
+    // The color under a point of the screen.
+    let ink = |harness: &mut Harness<'_, App>, at: egui::Pos2| {
+        let picture = harness.render().expect("the screen is drawn");
+        picture.get_pixel((at.x * 2.0) as u32, (at.y * 2.0) as u32).0
+    };
+    // Shown, the rulers are along the top and the left of the work
+    // area, the cloth's table in the room they leave: their corner is
+    // in their own color, not the table's.
+    assert!(app(&mut harness).rulers_shown());
+    let tab = tab(&harness, "Untitled");
+    let tools = harness.get_by_label("Select").rect();
+    let corner = egui::pos2(tools.right() + 14.0, tab.bottom() + 12.0);
+    let (ruler, table) = (
+        ink(&mut harness, corner),
+        ink(&mut harness, corner + egui::vec2(30.0, 30.0)),
+    );
+    assert_ne!(ruler, table);
+    let middle = app(&mut harness).on_screen(pt(0.0, 0.0));
+    keep(&mut harness, "rulers-shown");
+
+    // Chosen in the View menu, they're hidden: the table has their
+    // room, the hoop's middle that much further up and to the left,
+    // and they've no check in the menu. The app remembers.
+    choose(&mut harness, "View", "Rulers");
+    assert!(!app(&mut harness).rulers_shown() && app(&mut harness).settings.rulers_hidden);
+    assert_eq!(ink(&mut harness, corner), table);
+    let without = app(&mut harness).on_screen(pt(0.0, 0.0));
+    assert!(
+        (middle.x - without.x - 11.0).abs() < 1.0 && (middle.y - without.y - 11.0).abs() < 1.0,
+        "{middle:?} {without:?}"
+    );
+    harness.get_by_label("View").click();
+    harness.run_steps(2);
+    assert!(!ringed(&in_menu(&harness, "Rulers")));
+    keep(&mut harness, "rulers-hidden");
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(2);
+    // The cloth is drawn on as ever: a line where it's pulled.
+    app(&mut harness).tools.take(Tool::Line);
+    stroke(&mut harness, &[(-30.0, -10.0), (30.0, -10.0)]);
+    harness.run_steps(2);
+    assert_eq!(objects(&mut harness).len(), 1);
+
+    // Chosen again, they're back, and the cloth where it was.
+    choose(&mut harness, "View", "Rulers");
+    assert!(app(&mut harness).rulers_shown());
+    assert_eq!(ink(&mut harness, corner), ruler);
+    assert_eq!(app(&mut harness).on_screen(pt(0.0, 0.0)), middle);
+    // The system's menu does the same by its command.
+    let ctx = harness.ctx.clone();
+    app(&mut harness).run(Command::Rulers, &ctx);
+    harness.run_steps(2);
+    assert!(!app(&mut harness).rulers_shown());
+}
+
+#[test]
+fn the_window_menu_has_the_window_fill_the_screen() {
+    let mut harness = harness(egui::Theme::Light, MenuBar::InWindow);
+    harness.run_steps(3);
+    // After View, in the bar of menus; and View has nothing of it.
+    let (view, window) = (
+        harness.get_by_label("View").rect(),
+        harness.get_by_label("Window").rect(),
+    );
+    assert!(window.left() >= view.right() && (window.center().y - view.center().y).abs() < 1.0);
+    harness.get_by_label("View").click();
+    harness.run_steps(2);
+    assert!(harness.query_by_label("Enter Full Screen").is_none());
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(2);
+    // What it has: the window made to fill the screen, with its key
+    // (F11) beside it.
+    harness.get_by_label("Window").click();
+    harness.run_steps(2);
+    in_menu(&harness, "Enter Full Screen");
+    keep(&mut harness, "window-menu");
+    // Chosen, it asks the window to: as its key does.
+    let asked = |harness: &Harness<'_, App>| {
+        let commands = harness
+            .output()
+            .viewport_output
+            .values()
+            .flat_map(|output| &output.commands);
+        commands
+            .filter(|command| matches!(command, egui::ViewportCommand::Fullscreen(true)))
+            .count()
+    };
+    in_menu(&harness, "Enter Full Screen").click();
+    harness.run_steps(1);
+    assert_eq!(asked(&harness), 1);
+    harness.run_steps(2);
+    assert_eq!(asked(&harness), 0);
+    harness.key_down(egui::Key::F11);
+    harness.run_steps(1);
+    assert_eq!(asked(&harness), 1);
+    harness.key_up(egui::Key::F11);
+    harness.run_steps(1);
 }

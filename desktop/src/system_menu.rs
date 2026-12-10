@@ -16,6 +16,8 @@ pub struct SystemMenu {
     recent: Submenu,
     /// The files Open Recent lists now.
     listed: Vec<PathBuf>,
+    /// The rulers in the View menu, with a check while they're shown.
+    rulers: CheckMenuItem,
     /// The panels in the View menu, each with a check while it's shown.
     panels: Vec<(Panel, CheckMenuItem)>,
     chosen: Receiver<String>,
@@ -62,8 +64,10 @@ impl SystemMenu {
             ],
         )
         .ok()?;
-        // What the cloth is seen at; and, under a line, the panels,
-        // each with a check while it's shown.
+        // What the cloth is seen at; between two lines, the rulers,
+        // with a check while they're shown; and the panels, each with
+        // a check while it's shown.
+        let rulers = CheckMenuItem::with_id("rulers", said.rulers, true, true, None);
         let view = Submenu::with_items(
             said.view,
             true,
@@ -73,7 +77,18 @@ impl SystemMenu {
                 &item("zoom-to-fit", said.zoom_to_fit, key(CMD_OR_CTRL, Code::Digit0)),
                 &item("actual-size", said.actual_size, key(CMD_OR_CTRL, Code::Digit1)),
                 &line(),
+                &rulers,
+                &line(),
             ],
+        )
+        .ok()?;
+        // What the window itself does: fill the screen, or come back
+        // out of that. (The system's own item: it names itself as the
+        // window is, and has the system's keys.)
+        let window = Submenu::with_items(
+            said.window,
+            true,
+            &[&PredefinedMenuItem::fullscreen(Some(said.enter_full_screen))],
         )
         .ok()?;
         let mut panels = Vec::new();
@@ -82,7 +97,7 @@ impl SystemMenu {
             view.append(&shown).ok()?;
             panels.push((panel, shown));
         }
-        let menu = Menu::with_items(&[&own, &file, &view]).ok()?;
+        let menu = Menu::with_items(&[&own, &file, &view, &window]).ok()?;
         menu.init_for_nsapp();
 
         // What's chosen wakes the window, which then asks what it was.
@@ -96,6 +111,7 @@ impl SystemMenu {
             _menu: menu,
             recent,
             listed: Vec::new(),
+            rulers,
             panels,
             chosen,
         };
@@ -138,6 +154,7 @@ impl SystemMenu {
                 "zoom-out" => Some(Command::ZoomOut),
                 "zoom-to-fit" => Some(Command::ZoomToFit),
                 "actual-size" => Some(Command::ActualSize),
+                "rulers" => Some(Command::Rulers),
                 panel if panel.starts_with("panel-") => (self.panels.iter())
                     .find(|(_, shown)| shown.id().0 == panel)
                     .map(|(panel, _)| Command::Panel(*panel)),
@@ -152,9 +169,12 @@ impl SystemMenu {
         commands
     }
 
-    /// Has the View menu check the panels that are shown, in their
-    /// order, and no others.
-    pub fn shows(&self, shown: &[bool]) {
+    /// Has the View menu check the rulers while they're shown, and the
+    /// panels that are shown, in their order, and no others.
+    pub fn shows(&self, shown: &[bool], rulers: bool) {
+        if self.rulers.is_checked() != rulers {
+            self.rulers.set_checked(rulers);
+        }
         for ((_, item), shown) in self.panels.iter().zip(shown) {
             if item.is_checked() != *shown {
                 item.set_checked(*shown);

@@ -24,6 +24,8 @@ use eframe::egui::{
 pub enum Asked {
     /// The grid, on the cloth or off it.
     Grid,
+    /// The rulers along the work area, shown or hidden.
+    Rulers,
     /// The cloth looked at another way.
     Look(Look),
     /// The color of the cloth, to choose another.
@@ -59,7 +61,16 @@ impl LookMenu {
 
     /// The popover, while it's open: `button` opens and shuts it. Gives
     /// what's asked for in it.
-    pub fn show(&mut self, button: &Response, look: Look, document: &Document, fabrics: &mut Fabrics) -> Option<Asked> {
+    ///
+    /// `rulers`: whether the rulers are shown along the work area,
+    /// which is the app's to remember, as the look is.
+    pub fn show(
+        &mut self,
+        button: &Response,
+        (look, rulers): (Look, bool),
+        document: &Document,
+        fabrics: &mut Fabrics,
+    ) -> Option<Asked> {
         if button.clicked() {
             self.open = !self.open;
             self.weaves = false;
@@ -88,7 +99,7 @@ impl LookMenu {
                 asked = if self.weaves {
                     self.fabrics(ui, document, fabrics)
                 } else {
-                    self.options(ui, look, document, fabrics)
+                    self.options(ui, (look, rulers), document, fabrics)
                 };
             });
         let escaped = ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
@@ -102,13 +113,22 @@ impl LookMenu {
 
     /// What there is to turn on and off, and what the design is
     /// previewed on.
-    fn options(&mut self, ui: &mut Ui, look: Look, document: &Document, fabrics: &mut Fabrics) -> Option<Asked> {
+    fn options(
+        &mut self,
+        ui: &mut Ui,
+        (look, rulers): (Look, bool),
+        document: &Document,
+        fabrics: &mut Fabrics,
+    ) -> Option<Asked> {
         let colors = theme::palette(ui.ctx());
         let said = words();
         ui.set_width(ACROSS);
         let mut asked = None;
         if toggle(ui, Icon::Grid, said.grid, document.has_grid()).clicked() {
             asked = Some(Asked::Grid);
+        }
+        if toggle(ui, Icon::Rulers, said.rulers, rulers).clicked() {
+            asked = Some(Asked::Rulers);
         }
         let turned = [
             (Icon::NeedlePoints, said.needle_points, look.needle_points, {

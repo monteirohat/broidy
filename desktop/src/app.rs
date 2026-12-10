@@ -58,9 +58,14 @@ pub enum Command {
     ActualSize,
     /// Shows a panel, or closes it.
     Panel(Panel),
+    /// Shows the rulers along the work area, or hides them.
+    Rulers,
+    /// Has the window fill the screen, or takes it back out of that.
+    FullScreen,
 }
 
 const NEW: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::N);
+const FULL_SCREEN: KeyboardShortcut = KeyboardShortcut::new(Modifiers::NONE, Key::F11);
 const OPEN: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::O);
 const SAVE: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::S);
 const SAVE_AS: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::S);
@@ -500,6 +505,11 @@ impl App {
     }
 
     /// Which of the panels are shown, in their order.
+    /// Whether the rulers are shown along the work area.
+    pub fn rulers_shown(&self) -> bool {
+        !self.settings.rulers_hidden
+    }
+
     pub fn panels_shown(&self) -> [bool; Panel::ALL.len()] {
         Panel::ALL.map(|panel| self.panel_shown(panel))
     }
@@ -640,6 +650,14 @@ impl App {
                     (self.clean, self.clean_for_player) = (false, false);
                 }
             }
+            Command::Rulers => {
+                let shown = self.rulers_shown();
+                self.settings.shows_rulers(!shown);
+            }
+            Command::FullScreen => {
+                let full = ctx.input(|input| input.viewport().fullscreen.unwrap_or(false));
+                ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(!full));
+            }
         }
     }
 
@@ -773,6 +791,7 @@ impl App {
                 (&SAVE, Command::Save),
                 (&NEW, Command::New),
                 (&OPEN, Command::Open),
+                (&FULL_SCREEN, Command::FullScreen),
             ] {
                 if pressed(shortcut) {
                     commands.push(command);
@@ -895,6 +914,7 @@ impl App {
                 view: self.view,
                 look,
                 fabrics: &mut self.fabrics,
+                rulers: !self.settings.rulers_hidden,
                 played,
             };
             self.selection_bar.hear(&ctx, &mut tab.document);
@@ -1084,14 +1104,40 @@ impl App {
                                 commands.push(command);
                             }
                         }
-                        ui.add_space(3.0);
-                        ui.separator();
-                        ui.add_space(3.0);
+                        let line = |ui: &mut Ui| {
+                            ui.add_space(3.0);
+                            ui.separator();
+                            ui.add_space(3.0);
+                        };
+                        // Between two lines, the rulers, with a check
+                        // while they're shown.
+                        line(ui);
+                        if widgets::menu_row(ui, said.rulers, None, Some(self.rulers_shown())).clicked() {
+                            commands.push(Command::Rulers);
+                        }
+                        line(ui);
                         for panel in Panel::ALL {
                             let shown = self.panel_shown(panel);
                             if widgets::menu_row(ui, panel.title(), None, Some(shown)).clicked() {
                                 commands.push(Command::Panel(panel));
                             }
+                        }
+                    });
+                    // What the window itself does: fill the screen,
+                    // or come back out of that.
+                    ui.menu_button(words().window, |ui| {
+                        let said = words();
+                        ui.set_width(230.0);
+                        ui.spacing_mut().item_spacing.y = 0.0;
+                        let full = ui.ctx().input(|input| input.viewport().fullscreen.unwrap_or(false));
+                        let name = if full {
+                            said.exit_full_screen
+                        } else {
+                            said.enter_full_screen
+                        };
+                        let keys = ui.ctx().format_shortcut(&FULL_SCREEN);
+                        if widgets::menu_row(ui, name, Some(&keys), None).clicked() {
+                            commands.push(Command::FullScreen);
                         }
                     });
                 });
@@ -1407,8 +1453,10 @@ impl App {
                         let open = self.look_menu.is_open();
                         let name = if open { said.view_options.1 } else { said.view_options.0 };
                         let eye = widgets::icon_button_chosen(ui, Icon::Eye, name, 24.0, open);
-                        match (self.look_menu).show(&eye, self.settings.look, document, &mut self.fabrics) {
+                        let seen = (self.settings.look, !self.settings.rulers_hidden);
+                        match (self.look_menu).show(&eye, seen, document, &mut self.fabrics) {
                             Some(look::Asked::Grid) => document.toggle_grid(),
+                            Some(look::Asked::Rulers) => self.settings.shows_rulers(self.settings.rulers_hidden),
                             Some(look::Asked::Look(look)) => self.settings.looks(look),
                             Some(look::Asked::Weave(weave)) => document.set_weave(weave),
                             Some(look::Asked::FabricColor) => {

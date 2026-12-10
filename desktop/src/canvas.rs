@@ -80,6 +80,8 @@ pub struct Seen<'a> {
     /// where the window can: see [`crate::yarn::ready`].)
     pub look: Look,
     pub fabrics: &'a mut Fabrics,
+    /// The rulers are shown along the top and the left.
+    pub rulers: bool,
     /// The player is sewing the design: how far it's got.
     pub played: Option<Played>,
 }
@@ -379,8 +381,10 @@ impl Canvas {
         let colors = theme::palette(ui.ctx());
         let whole = ui.available_rect_before_wrap();
         let response = ui.allocate_rect(whole, Sense::click_and_drag());
-        // The cloth has the room the rulers leave.
-        let view = Rect::from_min_max(whole.min + vec2(RULER, RULER), whole.max);
+        // The cloth has the room the rulers leave: all of it, where
+        // they aren't shown.
+        let ruler = if seen.rulers { RULER } else { 0.0 };
+        let view = Rect::from_min_max(whole.min + vec2(ruler, ruler), whole.max);
         self.view = view;
         let hoop = vec2(document.design.hoop.width as f32, document.design.hoop.height as f32);
         if self.fit && view.is_positive() {
@@ -440,7 +444,9 @@ impl Canvas {
             let hover = response.hover_pos().filter(|at| view.contains(*at));
             self.overlay(&painter, document, tools, colors, hover);
         }
-        self.rulers(&ui.painter_at(whole), whole, colors, unit);
+        if seen.rulers {
+            self.rulers(&ui.painter_at(whole), whole, colors, unit);
+        }
         if played.is_none() {
             self.pieces(ui, document, tools);
         }

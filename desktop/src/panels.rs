@@ -64,6 +64,8 @@ const EDGE: f32 = 5.0;
 /// and how far from it a panel is that's out beside its icon.
 pub const STRIP: f32 = 44.0;
 const BESIDE: f32 = 6.0;
+/// How large a panel's icon is in that bar.
+const ICON: f32 = 32.0;
 /// How far something pressed is dragged before it's taken somewhere
 /// else: a panel's head, to float; a row of a list, to another place
 /// in it.
@@ -191,6 +193,9 @@ pub struct Panels {
     /// the others docked at its side, or (dragged out past the side)
     /// to let it float: how far from the head's corner it was taken.
     moving: Option<(Panel, Vec2)>,
+    /// A panel's icon is held, in the bar the docked panels are put
+    /// away into, to put it over or under the others there.
+    arranging: Option<Panel>,
     /// A panel's foot's lower edge is held, to make it taller or
     /// shorter: how far under the edge it was taken.
     sizing: Option<(Panel, f32)>,
@@ -200,6 +205,10 @@ pub struct Panels {
     /// The panel that's out beside its icon, in the bar the docked
     /// panels are put away into.
     pub out: Option<Panel>,
+    /// It's folded to its head alone, there beside its icon: which is
+    /// its own to be, whatever the panel is where it's docked, and it
+    /// comes out open each time.
+    out_folded: bool,
     /// Where it's to be drawn, once those that float are.
     flyout: Option<Flyout>,
     /// Where each was as this drawing began, those that are shown at
@@ -218,7 +227,7 @@ impl Panels {
         settings.closes_panel(name, false);
         settings.collapses(name, false);
         if settings.panels_hidden && settings.at(name) != Dock::Float {
-            self.out = Some(Panel::Layers);
+            (self.out, self.out_folded) = (Some(Panel::Layers), false);
         }
     }
 
@@ -253,6 +262,13 @@ impl Panels {
         {
             self.moving = None;
         }
+        // (And an icon among the icons, only while they're put away.)
+        if self
+            .arranging
+            .is_some_and(|held| !hidden || !docked(self.at[held as usize]))
+        {
+            self.arranging = None;
+        }
         for (side, left) in [(Dock::Left, true), (Dock::Right, false)] {
             let here: Vec<Panel> = (ordered(settings).into_iter())
                 .filter(|panel| self.at[*panel as usize] == Some(side))
@@ -261,7 +277,7 @@ impl Panels {
                 continue;
             }
             if hidden {
-                self.strip(ui, left, &here);
+                self.strip(ui, left, &here, settings);
             } else {
                 self.column(ui, left, &here, document, settings);
             }
@@ -357,21 +373,7 @@ impl Panels {
         if !down {
             self.moving = None;
             if to != from {
-                // The panels at this side in their new order, in the
-                // places the side's panels had among them all.
-                let mut side = here.to_vec();
-                side.remove(from);
-                side.insert(to, panel);
-                let mut side = side.into_iter();
-                let order = ordered(settings).map(|other| {
-                    let other = if here.contains(&other) {
-                        side.next().unwrap_or(other)
-                    } else {
-                        other
-                    };
-                    other.name().to_owned()
-                });
-                settings.orders_panels(order.to_vec());
+                put(settings, here, from, to);
             }
             return;
         }
@@ -428,8 +430,12 @@ impl Panels {
 
     /// The panels docked at a side, put away: a bar of their icons down
     /// it, from under the bar to the foot. An icon brings its panel
-    /// out beside it, over the work area, and puts it back.
-    fn strip(&mut self, ui: &mut Ui, left: bool, here: &[Panel]) {
+    /// out beside it, over the work area, and puts it back. Held and
+    /// dragged up or down the bar, an icon is put over or under the
+    /// others, as a docked panel is by its head: a line shows between
+    /// which of them it would go, and let go there, that's the place
+    /// its panel has down the side from then on, put away or not.
+    fn strip(&mut self, ui: &mut Ui, left: bool, here: &[Panel], settings: &mut Settings) {
         let colors = theme::palette(ui.ctx());
         let side = if left {
             egui::Panel::left("side-strip-left")
@@ -449,21 +455,77 @@ impl Panels {
                 ui.painter().vline(edge, room.y_range(), line);
                 ui.add_space(6.0);
                 ui.spacing_mut().item_spacing = vec2(0.0, 4.0);
-                let icons: Vec<Response> = (here.iter())
+                // (Each is a button to click, and under it, where the
+                // button is to be, something to drag: the click is the
+                // button's, which is over it, and the drag the bar's.)
+                let icons: Vec<(Response, Response)> = (here.iter())
                     .map(|panel| {
                         let chosen = out == Some(*panel);
+                        let under = Rect::from_center_size(
+                            pos2(room.center().x, ui.cursor().top() + ICON / 2.0),
+                            Vec2::splat(ICON),
+                        );
+                        let grip = ui.interact(under, ui.scope_id().with(("held", panel.name())), Sense::drag());
                         let icon = ui.vertical_centered(|ui| {
-                            widgets::icon_button_chosen(ui, panel.icon(), panel.title(), 32.0, chosen)
+                            widgets::icon_button_chosen(ui, panel.icon(), panel.title(), ICON, chosen)
                         });
-                        icon.inner
+                        (icon.inner, grip)
                     })
                     .collect();
                 (room, icons)
             });
         let (strip, icons) = shown.inner;
-        for (panel, icon) in here.iter().zip(&icons) {
-            if icon.clicked() {
-                self.out = (out != Some(*panel)).then_some(*panel);
+        let (icons, grips): (Vec<Response>, Vec<Response>) = icons.into_iter().unzip();
+        // An icon pressed and pulled further than a click's unsteady
+        // hand goes is held.
+        let (taken, pointer, down) = ui.input(|input| {
+            let pointer = &input.pointer;
+            (pointer.press_origin(), pointer.latest_pos(), pointer.primary_down())
+        });
+        for (panel, grip) in here.iter().zip(&grips) {
+            if self.arranging.is_none()
+                && grip.dragged()
+                && let (Some(taken), Some(pointer)) = (taken, pointer)
+                && taken.distance(pointer) > TAKEN_PAST
+            {
+                self.arranging = Some(*panel);
+            }
+        }
+        let held = (self.arranging).and_then(|held| here.iter().position(|panel| *panel == held));
+        if let (Some(from), Some(pointer)) = (held, pointer) {
+            // Before the first whose middle is under the pointer:
+            // which, with the icon taken from where it is, is the
+            // place it comes to.
+            let before = (icons.iter()).filter(|icon| icon.rect.center().y < pointer.y).count();
+            let to = if before > from { before - 1 } else { before };
+            if !down {
+                self.arranging = None;
+                if to != from {
+                    put(settings, here, from, to);
+                }
+            } else {
+                ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+                if to != from {
+                    // (Halfway between the two icons it would go
+                    // between; or as far under the last.)
+                    let y = match icons.get(before) {
+                        Some(next) => next.rect.top() - 2.0,
+                        None => icons[icons.len() - 1].rect.bottom() + 2.0,
+                    };
+                    let (from, to) = (strip.left() + 5.0, strip.right() - 5.0);
+                    let painter = ui.ctx().layer_painter(held_layer());
+                    painter.hline(from..=to, y, Stroke::new(3.0, colors.accent));
+                    painter.circle_filled(pos2(from, y), 4.0, colors.accent);
+                }
+            }
+        } else if held.is_none() {
+            // (Dragged, an icon isn't clicked: its panel stays in or
+            // out as it was.)
+            for (panel, icon) in here.iter().zip(&icons) {
+                if icon.clicked() {
+                    // (Brought out, it's open, however it was left.)
+                    (self.out, self.out_folded) = ((out != Some(*panel)).then_some(*panel), false);
+                }
             }
         }
         for (panel, icon) in here.iter().zip(&icons) {
@@ -613,7 +675,7 @@ impl Panels {
         let mut kept = settings.floating(name);
         // (Folded, it's its head alone, and as tall as it was when
         // it's opened again.)
-        let collapsed = settings.is_collapsed(name);
+        let collapsed = self.out_folded;
         let most = (strip.height() - 2.0 * BESIDE - 2.0).max(LEAST);
         let tall = kept.tall.unwrap_or(FLOAT_TALL).clamp(LEAST, most);
         let size = vec2(WIDE, if collapsed { HEAD } else { tall });
@@ -717,7 +779,14 @@ impl Panels {
         let line = Stroke::new(1.0, colors.divider);
 
         let (floats, docked) = (how == Shown::Floating, how == Shown::Docked);
-        let collapsed = settings.is_collapsed(name);
+        // (Out beside its icon, whether it's folded is its own there.)
+        let beside = how == Shown::Beside;
+        let collapsed = if beside {
+            self.out_folded
+        } else {
+            settings.is_collapsed(name)
+        };
+        let mut fold = false;
         let grip = if floats || docked {
             Sense::click_and_drag()
         } else {
@@ -727,9 +796,7 @@ impl Panels {
         let taken = ui.input(|input| input.pointer.press_origin());
         // Clicked twice, the head folds the panel to itself alone, or
         // opens it again.
-        if grip.double_clicked() {
-            settings.collapses(name, !collapsed);
-        }
+        fold |= grip.double_clicked();
         let held = self.held.is_some_and(|(of, _)| of == panel);
         if floats {
             // It follows the pointer from where the head was taken
@@ -813,11 +880,14 @@ impl Panels {
                 // Under a line, what the head clicked twice does too:
                 // the panel folded to its head, or opened again.
                 ui.separator();
-                let fold = if collapsed { said.expand } else { said.collapse };
-                if ui.button(fold).clicked() {
-                    settings.collapses(name, !collapsed);
-                }
+                let named = if collapsed { said.expand } else { said.collapse };
+                fold |= ui.button(named).clicked();
             });
+        if fold && beside {
+            self.out_folded = !collapsed;
+        } else if fold {
+            settings.collapses(name, !collapsed);
+        }
         // And before that, the buttons that are the panel's own.
         match panel {
             Panel::Layers => self.layers.head(&mut inside, settings),
@@ -849,6 +919,32 @@ impl Panels {
     }
 }
 
+/// Over everything: where the line is drawn that shows where a panel
+/// that's held, or its icon, would go.
+fn held_layer() -> egui::LayerId {
+    egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("panel-held"))
+}
+
+/// The panel that's `from` the top of those docked at a side (`here`)
+/// is put `to` the top of them: the side's panels in their new order,
+/// in the places the side's panels had among them all. The app
+/// remembers.
+fn put(settings: &mut Settings, here: &[Panel], from: usize, to: usize) {
+    let mut side = here.to_vec();
+    let panel = side.remove(from);
+    side.insert(to, panel);
+    let mut side = side.into_iter();
+    let order = ordered(settings).map(|other| {
+        let other = if here.contains(&other) {
+            side.next().unwrap_or(other)
+        } else {
+            other
+        };
+        other.name().to_owned()
+    });
+    settings.orders_panels(order.to_vec());
+}
+
 /// The line that shows where a panel that's held would go among those
 /// docked at a side, each where it's `placed` in the `room` the side
 /// has: over the one that `before` of them come before, or under the
@@ -859,8 +955,7 @@ fn between(ui: &Ui, room: Rect, placed: &[Rect], before: usize) {
         .get(before)
         .map_or(room.bottom() - 1.5, |next| next.top().max(room.top() + 1.5));
     let (left, right) = (room.left() + 8.0, room.right() - 8.0);
-    let over = egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("panel-held"));
-    let painter = ui.ctx().layer_painter(over);
+    let painter = ui.ctx().layer_painter(held_layer());
     painter.hline(left..=right, y, Stroke::new(3.0, colors.accent));
     painter.circle_filled(pos2(left, y), 4.0, colors.accent);
 }

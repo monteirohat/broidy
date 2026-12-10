@@ -43,6 +43,11 @@ pub struct Words {
     pub view_zoom_out: &'static str,
     pub zoom_to_fit: &'static str,
     pub actual_size: &'static str,
+    pub rulers: &'static str,
+    /// The Window menu, and what it has.
+    pub window: &'static str,
+    pub enter_full_screen: &'static str,
+    pub exit_full_screen: &'static str,
     pub new_design: &'static str,
     /// The Lettering panel: its name, and what it says.
     pub lettering_panel: &'static str,
@@ -501,6 +506,10 @@ const ENGLISH: Words = Words {
     view_zoom_out: "Zoom Out",
     zoom_to_fit: "Zoom to Fit",
     actual_size: "Actual Size",
+    rulers: "Rulers",
+    window: "Window",
+    enter_full_screen: "Enter Full Screen",
+    exit_full_screen: "Exit Full Screen",
     new_design: "New design",
     // The Lettering panel.
     lettering_panel: "Lettering",
@@ -1006,6 +1015,10 @@ const PORTUGUESE: Words = Words {
     view_zoom_out: "Reduzir",
     zoom_to_fit: "Ajustar à janela",
     actual_size: "Tamanho real",
+    rulers: "Réguas",
+    window: "Janela",
+    enter_full_screen: "Entrar em Tela Cheia",
+    exit_full_screen: "Sair da Tela Cheia",
     new_design: "Novo desenho",
     // The Lettering panel.
     lettering_panel: "Letras",

@@ -223,7 +223,7 @@ never used for the interface).
   | View bar | Shapes `seal.fill` (Lucide `badge`) · Thread `scribble.variable` (Lucide `line-squiggle`) · Stitch Lines `point.topleft.down.to.point.bottomright.curvepath` (Lucide `spline`) · Player `play.circle` (Lucide `circle-play`) |
   | Tools | Select `cursorarrow` · Hand `hand.raised` (Lucide `hand`; the desktop's alone) · Blob Brush `paintbrush` · Eraser `eraser` · Scissors `scissors` · Shapes `square.on.circle` · Type `textformat` |
   | Zoom | In `plus.magnifyingglass` · Out `minus.magnifyingglass` · Fit hoop `arrow.up.left.and.arrow.down.right` · Fit between panels `arrow.right.and.line.vertical.and.arrow.left` · Rulers `ruler` |
-  | Look | Open `eye` (Lucide `eye`) · Grid `grid` (Lucide `grid-3x3`) · Needle points `circle.dotted` (Lucide `circle-dot-dashed`) · Jump stitches `point.topleft.down.to.point.bottomright.curvepath` (Lucide `spline`) · Realistic thread `wand.and.sparkles` (Lucide `wand-sparkles`) |
+  | Look | Open `eye` (Lucide `eye`) · Grid `grid` (Lucide `grid-3x3`) · Rulers (the desktop's alone, Lucide `ruler`) · Needle points `circle.dotted` (Lucide `circle-dot-dashed`) · Jump stitches `point.topleft.down.to.point.bottomright.curvepath` (Lucide `spline`) · Realistic thread `wand.and.sparkles` (Lucide `wand-sparkles`) |
   | Selection | Nodes `point.3.connected.trianglepath.dotted` (Lucide `waypoints`) · Split `arrow.triangle.branch` (Lucide `split`) · Copy `doc.on.doc` (Lucide `copy`) · Center `scope` (Lucide `crosshair`) · Flip ⟷ / ↕ (Lucide `flip-vertical-2` / `flip-horizontal-2`: Lucide names them by the line they mirror across, so the one with a shape either side of an upright line is the flip left to right) · Turn `rotate.left` / `rotate.right` (Lucide `rotate-ccw-square` / `rotate-cw-square`) · Delete `trash` (Lucide `trash-2`; red) |
   | Layers | Issues `exclamationmark.triangle.fill` (Lucide `triangle-alert`; in the list, a note is `info.circle.fill`, Lucide `info`) · Hide `eye` / `eye.slash` (Lucide `eye` / `eye-off`) · Lock `lock.fill` / `lock.open` (Lucide `lock` / `lock-open`) · Check `checkmark.circle.fill` / `circle` (Lucide `circle-check` / `circle`) · Close `xmark` |
   | Lettering | Align Left / Center / Right `text.alignleft` / `text.aligncenter` / `text.alignright` (Lucide `text-align-start` / `text-align-center` / `text-align-end`) · Previous / next pair `chevron.left` / `chevron.right` (Lucide the same) · the font's box `chevron.up.chevron.down` (on the desktop, Lucide `chevron-down`) · the font in use `checkmark` (Lucide `check`) |
@@ -564,13 +564,23 @@ and designs are found through the File menu (Open, Open Recent, Gallery: see
     back. Out, the panel works as it does docked; its head doesn't drag
     it about, and clicked twice folds it to the head alone (300 × 40,
     where it is, its icon in the bar still on) and opens it again, as
-    it does the panel that floats. The lower edge of its foot
+    it does the panel that floats. Folded there is its own to be:
+    brought out, a panel is always open, however it was last left
+    there and whether or not it's folded where it's docked, which it
+    still is when the panels are shown again. The lower edge of its foot
     makes it taller or shorter as it does the panel that floats (the
     same arrow, the same least), no lower than 6 over the foot: it's
     the one height for both, which the app remembers. It stays out while the cloth
     is worked on. Its menu docks it again, or lets it float; an issue
     chosen in the list brings it out, to show its layer. It's not out
     when the panels are next put away, nor when the app is opened.
+    An icon held and dragged up or down the bar (further than 6) is
+    put over or under the others, as a docked panel is by its head:
+    the pointer a closed hand, and the same line in the accent across
+    the bar, between the icons it would go between. Let go there, that's
+    its panel's place down the side from then on, put away or shown;
+    let go where it was, nothing changes. Dragged, it isn't pressed:
+    its panel stays in or out as it was.
   - **Pin** (`pin`), the last of the head's buttons, the first from
     the right: the pin filled while the panel is docked, shown or put
     away, and only its outline while it floats. Either way it's in the
@@ -1444,11 +1454,15 @@ and designs are found through the File menu (Open, Open Recent, Gallery: see
   corners of 14). While it's up the eye is in the accent on the accent
   wash, and called "Hide view options". Escape, or a press anywhere else,
   puts it away.
-  - Four rows to turn on and off, each its icon and its name, in the
+  - Five rows to turn on and off, each its icon and its name, in the
     accent with a check at its right while it's on:
     - **Grid**: the grid on the cloth, or off it and back as far apart as
       it was. It's the design's, kept in its file, and isn't a change to
       go back over.
+    - **Rulers** (the desktop's alone): the rulers along the top and the
+      left of the work area, shown to begin with; off, the table has
+      their room. It's what Rulers in the View menu turns on and off
+      (§12), and the app's to remember.
     - **Needle points**: in the Thread view, a dot at each needle point
       as the Stitch Lines view has them (§8).
     - **Jump stitches**: the way the needle goes without sewing, from the
@@ -1795,7 +1809,18 @@ The View menu, after it:
 | Zoom to Fit | Ctrl+0 | Its hoop whole in the view |
 | Actual Size | Ctrl+1 | The cloth at the size it is: 100% |
 | *(a line)* | | |
+| Rulers | | With a check while the rulers are shown along the top and the left of the work area, as they are to begin with: chosen, they're hidden, and the table has their room; chosen again, they're back. The app remembers. The eye in the foot has the same (§7) |
+| *(a line)* | | |
 | Layers, Sequence, Stitch… | | Every panel there is, in the order they stand in, with a check before those that are shown: chosen, one that's shown is closed, and one that's closed is shown (§7) |
+
+The Window menu, after that:
+
+| Item | Shortcut | What it does |
+|---|---|---|
+| Enter Full Screen | F11 (the system's own keys on the Mac) | The window fills the screen; while it does, the item is Exit Full Screen, and takes it back out |
+
+On the Mac this is the system's own item, which names itself as the
+window is, and it's in the Window menu alone: the View menu has none.
 
 In the window's own menu a row is 26 tall, its name 28 from the left
 (13 regular), the check (`check`, 13) in the room before it, and its
@@ -1804,6 +1829,11 @@ items, with its own checks. The zoom's items do nothing in the
 gallery, which has no cloth.
 
 The other menus are still to be set down.
+
+Two more items stand at the head of the Mac's View menu that aren't
+Broidy's: Show Tab Bar and Show All Tabs, which the system adds to any
+app's View menu for its own tabs of windows. Broidy has one window and
+tabs of its own, so they do nothing for it.
 
 ### First version
 

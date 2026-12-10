@@ -38,6 +38,7 @@ pub enum Icon {
     /// off of it.
     Eye,
     Grid,
+    Rulers,
     NeedlePoints,
     Jumps,
     RealisticThread,
@@ -190,6 +191,7 @@ impl Icon {
             Icon::ViewLines => include_str!("../assets/icons/spline.svg"),
             Icon::Eye => include_str!("../assets/icons/eye.svg"),
             Icon::Grid => include_str!("../assets/icons/grid-3x3.svg"),
+            Icon::Rulers => include_str!("../assets/icons/ruler.svg"),
             Icon::NeedlePoints => include_str!("../assets/icons/circle-dot-dashed.svg"),
             Icon::Jumps => include_str!("../assets/icons/spline.svg"),
             Icon::RealisticThread => include_str!("../assets/icons/wand-sparkles.svg"),
@@ -387,6 +389,7 @@ mod tests {
             Icon::ViewLines,
             Icon::Eye,
             Icon::Grid,
+            Icon::Rulers,
             Icon::NeedlePoints,
             Icon::Jumps,
             Icon::RealisticThread,
