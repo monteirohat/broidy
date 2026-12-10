@@ -347,7 +347,9 @@ has a tab. Top to bottom:
   - The one showing has the rulers' ground, so it runs into them, a 2 pt
     line of the accent along its top, and its name in semibold.
   - The one showing, and one pointed at, has a cross at its right to close
-    it. The last one closed leaves a new design in its place.
+    it. The mouse's middle button, clicked anywhere on a tab, closes it
+    too, showing or not. The last one closed leaves a new design in its
+    place.
   - One with changes that aren't saved has a dot before its name, 8
     across in the name's color and 6 from it, whether it's showing or
     not. Saved, or its changes gone back over, it has none.

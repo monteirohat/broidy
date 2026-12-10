@@ -2527,6 +2527,55 @@ fn seen_across_at(harness: &mut Harness<'_, App>, down: f64) -> Vec<[u8; 4]> {
         .collect()
 }
 
+/// Clicks the mouse's middle button at a point of the screen.
+fn middle_click(harness: &mut Harness<'_, App>, at: egui::Pos2) {
+    harness.hover_at(at);
+    harness.run_steps(1);
+    for pressed in [true, false] {
+        harness.event(egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Middle,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        });
+        harness.run_steps(1);
+    }
+    harness.run_steps(2);
+}
+
+#[test]
+fn a_tab_clicked_with_the_middle_button_is_closed_and_asks_first_with_changes_unsaved() {
+    let folder = folder("middle");
+    let mut harness = at_work(Tool::Run);
+    app(&mut harness).open(&folder.join("Rose.pes"));
+    app(&mut harness).open(&folder.join("Violet.jef"));
+    harness.run_steps(3);
+    assert_eq!(app(&mut harness).tab_names(), ["Untitled", "Rose", "Violet"]);
+    // One that isn't showing: it's closed, and the one showing stays.
+    let rose = tab(&harness, "Rose").center();
+    middle_click(&mut harness, rose);
+    assert_eq!(app(&mut harness).tab_names(), ["Untitled", "Violet"]);
+    assert_eq!(app(&mut harness).document().title(), "Violet");
+    assert_eq!(app(&mut harness).asking_to_save(), None);
+    // On its cross as well.
+    let cross = harness.get_by_label("Close Violet").rect().center();
+    middle_click(&mut harness, cross);
+    assert_eq!(app(&mut harness).tab_names(), ["Untitled"]);
+
+    // One with changes that aren't saved is shown, and asks first.
+    stroke(&mut harness, &wave(-20.0));
+    app(&mut harness).open(&folder.join("Peony.vp3"));
+    harness.run_steps(3);
+    assert_eq!(app(&mut harness).current_tab(), 1);
+    let untitled = tab(&harness, "Untitled").center();
+    middle_click(&mut harness, untitled);
+    assert_eq!(app(&mut harness).asking_to_save().as_deref(), Some("Untitled"));
+    assert_eq!(app(&mut harness).tab_names(), ["Untitled", "Peony"]);
+    assert_eq!(app(&mut harness).current_tab(), 0);
+    harness.get_by_label("Save the changes to “Untitled”?");
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
 #[test]
 fn a_tab_with_changes_that_arent_saved_asks_before_its_closed() {
     let folder = folder("leaving");

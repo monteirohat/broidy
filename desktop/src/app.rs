@@ -1356,7 +1356,8 @@ impl App {
 
     /// The designs that are open, as tabs along the top of the work
     /// area: each with its name and, on the one showing or pointed at, a
-    /// cross to close it. One pressed and dragged along is put where
+    /// cross to close it; the mouse's middle button, clicked on a tab,
+    /// closes it too. One pressed and dragged along is put where
     /// it's dragged to among the rest, as it goes. After the last, a
     /// plus: a new design, in a tab of its own.
     fn tab_strip(&mut self, ui: &mut Ui) {
@@ -1448,7 +1449,10 @@ impl App {
                                         icons::paint(ui.painter(), Icon::Close, picture, colors.text_secondary);
                                     }
                                 }
-                                if cross_response.on_hover_text(closes).clicked() {
+                                // Its cross closes it; and so does the
+                                // mouse's middle button, anywhere on it.
+                                let middle = response.middle_clicked() || cross_response.middle_clicked();
+                                if cross_response.on_hover_text(closes).clicked() || middle {
                                     close = Some(i);
                                 } else if response.clicked() {
                                     show = Some(i);
