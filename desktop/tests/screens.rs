@@ -4,6 +4,7 @@
 
 use broidy_desktop::app::{App, Command, MenuBar};
 use broidy_desktop::canvas::ClothView;
+use broidy_desktop::home::Which;
 use broidy_desktop::panels::{self, Panel};
 use broidy_desktop::settings::{Dock, Floating, Settings};
 use broidy_desktop::shapes::{self, Source};
@@ -197,6 +198,7 @@ fn it_opens_on_the_designs_there_are_and_one_clicked_is_in_the_work_area() {
         for theirs in [
             "Designs",
             "Save",
+            "Export",
             "Undo",
             "Redo",
             "Player",
@@ -236,6 +238,274 @@ fn it_opens_on_the_designs_there_are_and_one_clicked_is_in_the_work_area() {
         assert_eq!(app(&mut harness).current_tab(), 0);
     }
     std::fs::remove_dir_all(folder).unwrap();
+}
+
+/// The start screen with five designs there are, the first of them the
+/// last one opened; and their files, in that order.
+fn at_home_with_five<'a>(folder: &Path, theme: egui::Theme) -> (Harness<'a, App>, Vec<PathBuf>) {
+    let files: Vec<PathBuf> = ["Rose.pes", "Bluebell.svg", "Marigold.dst", "Violet.jef", "Peony.vp3"]
+        .iter()
+        .map(|name| folder.join(name))
+        .collect();
+    let mut settings = Settings::default();
+    settings.recent = files.clone();
+    let mut harness = harness_at_home(theme, MenuBar::InWindow, settings);
+    settle(&mut harness);
+    (harness, files)
+}
+
+/// The design that's picked on the start screen, where it's a file.
+fn picked_file(harness: &mut Harness<'_, App>) -> Option<PathBuf> {
+    match app(harness).home().picked() {
+        Some(Which::File(file)) => Some(file.clone()),
+        _ => None,
+    }
+}
+
+/// Whether a design's card says it's the one picked.
+fn is_picked(harness: &Harness<'_, App>, name: &str) -> bool {
+    card(harness, name).accesskit_node().toggled() == Some(egui::accesskit::Toggled::True)
+}
+
+fn key(harness: &mut Harness<'_, App>, key: egui::Key) {
+    harness.key_press(key);
+    harness.run_steps(2);
+}
+
+#[test]
+fn the_designs_are_shown_as_cards_or_as_a_list_from_the_bar() {
+    let folder = folder("home-list");
+    for (theme, name) in [(egui::Theme::Light, "home-list"), (egui::Theme::Dark, "home-list-dark")] {
+        let (mut harness, _) = at_home_with_five(&folder, theme);
+        // Two buttons before the mark, cards then list: cards to begin with.
+        let (grid, list, broidy, gallery) = (
+            harness.get_by_label("Show as a grid").rect(),
+            harness.get_by_label("Show as a list").rect(),
+            harness.get_by_label("Broidy").rect(),
+            harness.get_by_label("Gallery").rect(),
+        );
+        assert!(
+            gallery.right() < grid.left() && grid.right() <= list.left() && list.right() < broidy.left(),
+            "{grid:?} {list:?} {broidy:?}"
+        );
+        assert!(broidy.left() - list.right() < 70.0, "{list:?} {broidy:?}");
+        assert!((grid.center().y - broidy.center().y).abs() < 2.0);
+        assert!(!app(&mut harness).settings.home_list);
+        let cards = ["Rose", "Bluebell", "Marigold", "Violet"].map(|name| card(&harness, name).rect());
+        assert!(cards.windows(2).all(|two| two[0].right() < two[1].left()), "{cards:?}");
+
+        // As a list: one to a row, each across the window, saying the same.
+        harness.get_by_label("Show as a list").click();
+        harness.run_steps(3);
+        assert!(app(&mut harness).settings.home_list);
+        let rows = ["Rose", "Bluebell", "Marigold", "Violet", "Peony"].map(|name| card(&harness, name).rect());
+        assert!(rows.windows(2).all(|two| two[0].bottom() < two[1].top()), "{rows:?}");
+        assert!(
+            rows.iter()
+                .all(|row| row.left() == rows[0].left() && row.width() > 1100.0 && row.height() < 80.0),
+            "{rows:?}"
+        );
+        harness.get_by_label("Rose, 100 × 100 mm, PES · now, Last opened");
+        harness.get_by_label("Your designs, 5 designs · last edited now");
+        keep(&mut harness, name);
+        // A row clicked opens in the work area; and it's a list still
+        // when the designs are shown again.
+        card(&harness, "Bluebell").click();
+        harness.run_steps(3);
+        assert!(!app(&mut harness).at_home());
+        assert_eq!(app(&mut harness).tab_names(), ["Bluebell"]);
+        harness.get_by_label("Designs").click();
+        settle(&mut harness);
+        let rows = ["Bluebell", "Rose"].map(|name| card(&harness, name).rect());
+        assert!(rows[0].bottom() < rows[1].top(), "{rows:?}");
+        // And cards again.
+        harness.get_by_label("Show as a grid").click();
+        harness.run_steps(3);
+        assert!(!app(&mut harness).settings.home_list);
+        let cards = ["Bluebell", "Rose"].map(|name| card(&harness, name).rect());
+        assert!(cards[0].right() < cards[1].left(), "{cards:?}");
+    }
+    // With no design yet there's nothing to show either way.
+    let mut harness = harness_at_home(egui::Theme::Light, MenuBar::InWindow, Settings::default());
+    harness.run_steps(3);
+    assert!(harness.query_by_label("Show as a list").is_none());
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
+#[test]
+fn the_arrows_pick_a_design_enter_opens_it_and_the_foot_says_where_its_file_is() {
+    let folder = folder("home-keys");
+    let (mut harness, files) = at_home_with_five(&folder, egui::Theme::Light);
+    // The one that was opened last is picked: it has the accent round
+    // it, and the foot, across the bottom, says where its file is.
+    assert_eq!(picked_file(&mut harness), Some(files[0].clone()));
+    assert!(is_picked(&harness, "Rose") && !is_picked(&harness, "Bluebell"));
+    let foot = harness.get_by_label(&files[0].display().to_string()).rect();
+    assert!(foot.bottom() <= 760.0 && foot.top() > 760.0 - 30.0, "{foot:?}");
+    assert!(card(&harness, "Rose").rect().bottom() < foot.top());
+
+    // Four to a row here, and the fifth under the first. Right and
+    // left pick the one beside, no further than the ends.
+    key(&mut harness, egui::Key::ArrowRight);
+    assert_eq!(picked_file(&mut harness), Some(files[1].clone()));
+    assert!(is_picked(&harness, "Bluebell") && !is_picked(&harness, "Rose"));
+    harness.get_by_label(&files[1].display().to_string());
+    assert!(harness.query_by_label(&files[0].display().to_string()).is_none());
+    keep(&mut harness, "home-picked");
+    key(&mut harness, egui::Key::ArrowLeft);
+    key(&mut harness, egui::Key::ArrowLeft);
+    assert_eq!(picked_file(&mut harness), Some(files[0].clone()));
+    // Down and up, the one under and over; under the second there's
+    // none, so it's the last.
+    key(&mut harness, egui::Key::ArrowDown);
+    assert_eq!(picked_file(&mut harness), Some(files[4].clone()));
+    key(&mut harness, egui::Key::ArrowDown);
+    key(&mut harness, egui::Key::ArrowRight);
+    assert_eq!(picked_file(&mut harness), Some(files[4].clone()));
+    key(&mut harness, egui::Key::ArrowUp);
+    assert_eq!(picked_file(&mut harness), Some(files[0].clone()));
+    key(&mut harness, egui::Key::ArrowUp);
+    key(&mut harness, egui::Key::ArrowRight);
+    key(&mut harness, egui::Key::ArrowDown);
+    assert_eq!(picked_file(&mut harness), Some(files[4].clone()));
+    key(&mut harness, egui::Key::ArrowLeft);
+    assert_eq!(picked_file(&mut harness), Some(files[3].clone()));
+
+    // Enter opens the one picked; and shown again, the designs have
+    // the one that was just open picked.
+    key(&mut harness, egui::Key::Enter);
+    harness.run_steps(2);
+    assert!(!app(&mut harness).at_home());
+    assert_eq!(app(&mut harness).tab_names(), ["Violet"]);
+    harness.get_by_label("Designs").click();
+    settle(&mut harness);
+    assert_eq!(picked_file(&mut harness), Some(files[3].clone()));
+    assert!(is_picked(&harness, "Violet"));
+
+    // In a list they're one under another: down and up, and nothing
+    // to either side.
+    harness.get_by_label("Show as a list").click();
+    harness.run_steps(3);
+    key(&mut harness, egui::Key::ArrowDown);
+    assert_eq!(picked_file(&mut harness), Some(files[0].clone()));
+    key(&mut harness, egui::Key::ArrowRight);
+    key(&mut harness, egui::Key::ArrowLeft);
+    assert_eq!(picked_file(&mut harness), Some(files[0].clone()));
+    key(&mut harness, egui::Key::ArrowDown);
+    key(&mut harness, egui::Key::ArrowDown);
+    assert_eq!(picked_file(&mut harness), Some(files[2].clone()));
+    key(&mut harness, egui::Key::ArrowUp);
+    assert_eq!(picked_file(&mut harness), Some(files[1].clone()));
+    assert!(is_picked(&harness, "Bluebell"));
+    harness.get_by_label(&files[1].display().to_string());
+    keep(&mut harness, "home-list-picked");
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
+#[test]
+fn delete_asks_before_a_design_is_deleted_from_the_start_screen() {
+    let folder = folder("home-delete");
+    let (mut harness, files) = at_home_with_five(&folder, egui::Theme::Light);
+    // (Its file is taken away for good here, not put in the Trash.)
+    app(&mut harness).discards = |file| std::fs::remove_file(file).map_err(|why| why.to_string());
+    key(&mut harness, egui::Key::ArrowRight);
+    // Delete asks first, by the design's name; Escape and Cancel leave it.
+    key(&mut harness, egui::Key::Delete);
+    harness.get_by_label("Delete “Bluebell”?");
+    harness.get_by_label_contains("Its file will be moved to the");
+    keep(&mut harness, "home-delete");
+    // (While it's asked, the arrows pick no other.)
+    key(&mut harness, egui::Key::ArrowRight);
+    assert_eq!(picked_file(&mut harness), Some(files[1].clone()));
+    key(&mut harness, egui::Key::Escape);
+    assert!(harness.query_by_label("Delete “Bluebell”?").is_none());
+    key(&mut harness, egui::Key::Backspace);
+    harness.get_by_label("Delete “Bluebell”?");
+    harness.get_by_label("Cancel").click();
+    harness.run_steps(3);
+    assert!(harness.query_by_label("Delete “Bluebell”?").is_none());
+    assert!(files[1].is_file());
+    harness.get_by_label("Your designs, 5 designs · last edited now");
+
+    // Answered yes, by its button: the file is gone, and so is its
+    // card, and it's not among the files opened lately.
+    key(&mut harness, egui::Key::Delete);
+    harness.get_by_label("Delete").click();
+    harness.run_steps(3);
+    assert!(!files[1].exists());
+    assert!(!app(&mut harness).settings.recent.contains(&files[1]));
+    assert_eq!(harness.query_all_by_label_contains("Bluebell").count(), 0);
+    harness.get_by_label("Your designs, 4 designs · last edited now");
+    // Another is picked in its place: the one opened last.
+    assert_eq!(picked_file(&mut harness), Some(files[0].clone()));
+    // Or by Enter. The last one opened deleted, the first there is
+    // is picked.
+    key(&mut harness, egui::Key::Delete);
+    harness.get_by_label("Delete “Rose”?");
+    key(&mut harness, egui::Key::Enter);
+    assert!(!files[0].exists());
+    assert!(app(&mut harness).at_home());
+    assert_eq!(picked_file(&mut harness), Some(files[2].clone()));
+
+    // A file that can't be taken away stays, and it's said.
+    app(&mut harness).discards = |_| Err("It's in use.".to_string());
+    key(&mut harness, egui::Key::Delete);
+    key(&mut harness, egui::Key::Enter);
+    assert_eq!(
+        app(&mut harness)
+            .notice()
+            .map(|(title, lines)| (title.to_string(), lines.to_vec())),
+        Some((
+            "The file couldn't be deleted".to_string(),
+            vec!["It's in use.".to_string()]
+        ))
+    );
+    assert!(files[2].is_file());
+    harness.get_by_label("OK").click();
+    harness.run_steps(3);
+    harness.get_by_label("Your designs, 3 designs · last edited now");
+    app(&mut harness).discards = |file| std::fs::remove_file(file).map_err(|why| why.to_string());
+
+    // One that's open goes with its tab.
+    card(&harness, "Violet").click();
+    harness.run_steps(3);
+    assert_eq!(app(&mut harness).tab_names(), ["Violet"]);
+    harness.get_by_label("Designs").click();
+    settle(&mut harness);
+    assert_eq!(picked_file(&mut harness), Some(files[3].clone()));
+    key(&mut harness, egui::Key::Delete);
+    key(&mut harness, egui::Key::Enter);
+    assert!(!files[3].exists());
+    assert_eq!(app(&mut harness).tab_names(), ["Untitled"]);
+    harness.get_by_label("Your designs, 2 designs · last edited now");
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
+#[test]
+fn a_design_never_saved_is_deleted_with_its_tab() {
+    let mut harness = harness_at_home(egui::Theme::Light, MenuBar::InWindow, Settings::default());
+    harness.run_steps(3);
+    harness.get_by_label("New design").click();
+    harness.run_steps(3);
+    app(&mut harness).tools.take(Tool::Run);
+    harness.run_steps(1);
+    stroke(&mut harness, &wave(0.0));
+    harness.get_by_label("Designs").click();
+    harness.run_steps(3);
+    // It's the one picked, and the foot says it has no file yet.
+    assert_eq!(app(&mut harness).home().picked(), Some(&Which::Tab(0)));
+    harness.get_by_label("Untitled, 100 × 100 mm, Not saved yet, Last opened");
+    assert_eq!(harness.query_all_by_label("Not saved yet").count(), 1);
+    key(&mut harness, egui::Key::Delete);
+    harness.get_by_label("Delete “Untitled”?");
+    harness.get_by_label("It was never saved: it can't be brought back.");
+    keep(&mut harness, "home-delete-unsaved");
+    key(&mut harness, egui::Key::Enter);
+    // Gone, with what was drawn in it: no design is left to show.
+    assert!(app(&mut harness).at_home());
+    harness.get_by_label("Draw your first embroidery");
+    assert_eq!(app(&mut harness).tab_names(), ["Untitled"]);
+    assert!(app(&mut harness).document().design.objects.is_empty());
 }
 
 #[test]
@@ -332,6 +602,7 @@ fn the_gallery_opened_from_the_start_screen_is_left_back_to_it() {
         "Designs",
         "Gallery",
         "Save",
+        "Export",
         "Undo",
         "Redo",
         "Player",
@@ -369,12 +640,20 @@ fn a_new_design_is_in_the_work_area_under_the_bar() {
     assert!(!app(&mut harness).in_gallery() && !app(&mut harness).at_home());
     assert_eq!(app(&mut harness).document().title(), "Untitled");
     // The File menu; and in the bar the arrow back to the designs, the
-    // gallery and Save, in that order.
+    // gallery, Save and Export, in that order, and then Undo.
     harness.get_by_label("File");
-    for name in ["Designs", "Gallery", "Save", "Zoom in", "Zoom out", "Fit the hoop"] {
+    for name in [
+        "Designs",
+        "Gallery",
+        "Save",
+        "Export",
+        "Zoom in",
+        "Zoom out",
+        "Fit the hoop",
+    ] {
         harness.get_by_label(name);
     }
-    let across: Vec<f32> = (["Designs", "Gallery", "Save"].iter())
+    let across: Vec<f32> = (["Designs", "Gallery", "Save", "Export", "Undo"].iter())
         .map(|name| harness.get_by_label(name).rect().left())
         .collect();
     assert!(across.windows(2).all(|two| two[0] < two[1]), "{across:?}");
@@ -928,6 +1207,229 @@ fn a_new_design_takes_its_files_name_when_its_saved() {
     std::fs::remove_dir_all(folder).unwrap();
 }
 
+/// Where the tests have Export write: a folder of this run's own.
+fn exported_to() -> PathBuf {
+    std::env::temp_dir().join(format!("broidy-screens-exported-{}", std::process::id()))
+}
+
+/// A kind of file's tile in Export's window is chosen.
+fn exports(harness: &Harness<'_, App>, tile: &str) -> bool {
+    harness.get_by_label(tile).accesskit_node().toggled() == Some(egui::accesskit::Toggled::True)
+}
+
+#[test]
+fn export_is_in_the_file_menu_and_in_the_bar_and_shows_the_kinds_of_file() {
+    let folder = folder("export-window");
+    for (theme, name) in [(egui::Theme::Light, "export"), (egui::Theme::Dark, "export-dark")] {
+        let mut harness = harness(theme, MenuBar::InWindow);
+        harness.run_steps(2);
+        app(&mut harness).open(&folder.join("Rose.pes"));
+        harness.run_steps(2);
+        assert_eq!(app(&mut harness).exporting(), None);
+        // From the File menu, after Save as…
+        harness.get_by_label("File").click();
+        harness.run_steps(4);
+        let (save_as, export) = (
+            harness.get_by_label_contains("Save as…").rect(),
+            harness.get_by_label("Export…").rect(),
+        );
+        assert!(save_as.bottom() <= export.top(), "{save_as:?} {export:?}");
+        harness.get_by_label("Export…").click();
+        harness.run_steps(4);
+        assert_eq!(app(&mut harness).exporting(), Some(false));
+
+        // The kinds of file under what they're for, four to a row: a
+        // DST chosen until another is.
+        for said in [
+            "MACHINE FILE",
+            "IMAGE",
+            "ARTWORK",
+            "Destination",
+            "Your selection is remembered.",
+        ] {
+            harness.get_by_label(said);
+        }
+        let tiles = [
+            ".dst, Tajima · universal",
+            ".exp, Melco",
+            ".exp + .inf, Bernina EXP",
+            ".pes, Brother · Baby Lock",
+            ".jef, Janome · Elna",
+            ".vp3, Husqvarna · Pfaff",
+            ".png, Transparent preview",
+            ".svg, Broidy design",
+        ];
+        let places: Vec<egui::Rect> = tiles.iter().map(|tile| harness.get_by_label(tile).rect()).collect();
+        assert!((places[0].top() - places[3].top()).abs() < 0.5 && places[4].top() > places[3].bottom());
+        assert!((places[1].left() - places[0].right() - 10.0).abs() < 0.5, "{places:?}");
+        assert!((places[4].left() - places[0].left()).abs() < 0.5, "{places:?}");
+        assert!(places[6].top() > places[5].bottom() && places[7].top() > places[6].bottom());
+        let chosen: Vec<bool> = tiles.iter().map(|tile| exports(&harness, tile)).collect();
+        assert_eq!(chosen, [true, false, false, false, false, false, false, false]);
+        harness.get_by_label("Export 1 file");
+
+        // A press chooses a kind, another leaves it: the button says
+        // how many files that makes (a BERNINA's are two), and the
+        // choice is remembered.
+        for tile in [tiles[2], tiles[3], tiles[6]] {
+            harness.get_by_label(tile).click();
+            harness.run_steps(2);
+        }
+        harness.get_by_label("Export 5 files");
+        assert_eq!(app(&mut harness).settings.exported(), ["dst", "exp+inf", "pes", "png"]);
+        keep(&mut harness, name);
+        harness.get_by_label(tiles[0]).click();
+        harness.run_steps(2);
+        assert!(!exports(&harness, tiles[0]) && exports(&harness, tiles[3]));
+        harness.get_by_label("Export 4 files");
+
+        // Escape puts it away, and so does its close button; the bar's
+        // button, beside Save, brings it back as it was left.
+        key(&mut harness, egui::Key::Escape);
+        assert_eq!(app(&mut harness).exporting(), None);
+        harness.get_by_label("Export").click();
+        harness.run_steps(4);
+        harness.get_by_label("Export 4 files");
+        harness.get_by_label("Close").click();
+        harness.run_steps(2);
+        assert_eq!(app(&mut harness).exporting(), None);
+
+        // A design previewed on a fabric has it behind its picture.
+        let mut woven = flower("Woven", Color::rgb(0xC8, 0x10, 0x2E));
+        woven.view.weave = Some(Weave::Jersey);
+        std::fs::write(folder.join("Woven.svg"), io::design_to_svg(&woven)).unwrap();
+        app(&mut harness).open(&folder.join("Woven.svg"));
+        harness.run_steps(2);
+        harness.get_by_label("Export").click();
+        harness.run_steps(4);
+        harness.get_by_label(".png, Preview on its fabric");
+    }
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
+#[test]
+fn export_writes_the_kinds_chosen_into_the_folder_asked_for() {
+    let folder = folder("export-files");
+    let into = exported_to();
+    let _ = std::fs::remove_dir_all(&into);
+    std::fs::create_dir_all(&into).unwrap();
+    let mut harness = harness(egui::Theme::Light, MenuBar::Systems);
+    harness.run_steps(2);
+    app(&mut harness).open(&folder.join("Rose.pes"));
+    harness.run_steps(2);
+    for kind in ["exp+inf", "png", "svg"] {
+        app(&mut harness).settings.exports(kind, true);
+    }
+    harness.get_by_label("Export").click();
+    harness.run_steps(4);
+
+    // No folder chosen: nothing's written, and the window stays.
+    app(&mut harness).export_folder = |_| None;
+    harness.get_by_label("Export 5 files").click();
+    harness.run_steps(3);
+    assert_eq!(app(&mut harness).exporting(), Some(false));
+    assert_eq!(std::fs::read_dir(&into).unwrap().count(), 0);
+
+    // A folder chosen (the dialog starts in the design's own): each
+    // file by the design's name, and the window's put away.
+    app(&mut harness).export_folder = |at| {
+        assert!(at.is_some_and(|at| at.ends_with(format!("broidy-screens-export-files-{}", std::process::id()))));
+        Some(exported_to())
+    };
+    harness.get_by_label("Export 5 files").click();
+    harness.run_steps(3);
+    assert_eq!(app(&mut harness).exporting(), None);
+    assert!(app(&mut harness).notice().is_none());
+    let mut written: Vec<String> = (std::fs::read_dir(&into).unwrap())
+        .map(|file| file.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    written.sort();
+    assert_eq!(written, ["Rose.dst", "Rose.exp", "Rose.inf", "Rose.png", "Rose.svg"]);
+    // What a machine reads sews what the design does; the picture is a
+    // PNG; and the drawing opens as the design.
+    let read = formats::read(&std::fs::read(into.join("Rose.dst")).unwrap(), Format::Dst);
+    assert!(read.is_ok_and(|read| read.stats().stitches > 100));
+    assert!(std::fs::read(into.join("Rose.png")).unwrap().starts_with(b"\x89PNG"));
+    let drawing = broidy_desktop::document::Document::open(&into.join("Rose.svg")).ok();
+    let drawn = drawing.map(|(drawing, _)| drawing.design.objects.len());
+    assert_eq!(drawn, Some(app(&mut harness).document().design.objects.len()));
+
+    // Into a folder that has some of them already, it asks first, by
+    // their names; Escape and Cancel leave them and the window.
+    std::fs::remove_file(into.join("Rose.inf")).unwrap();
+    std::fs::remove_file(into.join("Rose.svg")).unwrap();
+    std::fs::write(into.join("Rose.dst"), "an older one").unwrap();
+    harness.get_by_label("Export").click();
+    harness.run_steps(4);
+    key(&mut harness, egui::Key::Enter);
+    assert_eq!(app(&mut harness).exporting(), Some(true));
+    harness.get_by_label("Replace 3 files?");
+    harness.get_by_label_contains("already has Rose.dst, Rose.exp, Rose.png.");
+    keep(&mut harness, "export-replace");
+    key(&mut harness, egui::Key::Escape);
+    assert_eq!(app(&mut harness).exporting(), Some(false));
+    assert_eq!(std::fs::read(into.join("Rose.dst")).unwrap(), b"an older one");
+    assert!(!into.join("Rose.svg").exists());
+    harness.get_by_label("Export 5 files").click();
+    harness.run_steps(3);
+    harness.get_by_label("Cancel").click();
+    harness.run_steps(3);
+    assert_eq!(app(&mut harness).exporting(), Some(false));
+    assert_eq!(std::fs::read(into.join("Rose.dst")).unwrap(), b"an older one");
+    // Replace writes them all.
+    harness.get_by_label("Export 5 files").click();
+    harness.run_steps(3);
+    harness.get_by_label("Replace").click();
+    harness.run_steps(3);
+    assert_eq!(app(&mut harness).exporting(), None);
+    assert_ne!(std::fs::read(into.join("Rose.dst")).unwrap(), b"an older one");
+    assert!(into.join("Rose.svg").is_file() && into.join("Rose.inf").is_file());
+
+    // Where they can't be written, it's said why.
+    app(&mut harness).export_folder = |_| Some(exported_to().join("none-such"));
+    harness.get_by_label("Export").click();
+    harness.run_steps(4);
+    key(&mut harness, egui::Key::Enter);
+    let (title, lines) = app(&mut harness).notice().expect("it's said");
+    assert_eq!(title, "The design couldn't be exported");
+    assert_eq!(lines.len(), 1);
+    std::fs::remove_dir_all(into).unwrap();
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
+#[test]
+fn export_waits_for_something_drawn_and_for_the_work_area() {
+    let mut harness = harness(egui::Theme::Light, MenuBar::InWindow);
+    harness.run_steps(3);
+    app(&mut harness).export_folder = |_| panic!("nothing's exported of nothing");
+    // Of a design with nothing sewn there's nothing to write: the
+    // button can't be pressed, and Enter does nothing.
+    // (The panels say so too, of their own.)
+    let said = harness.query_all_by_label("Nothing drawn yet.").count();
+    harness.get_by_label("Export").click();
+    harness.run_steps(4);
+    assert_eq!(harness.query_all_by_label("Nothing drawn yet.").count(), said + 1);
+    assert!(harness.get_by_label("Export 1 file").accesskit_node().is_disabled());
+    key(&mut harness, egui::Key::Enter);
+    assert_eq!(app(&mut harness).exporting(), Some(false));
+    // With no kind chosen, either.
+    harness.get_by_label(".dst, Tajima · universal").click();
+    harness.run_steps(2);
+    assert!(harness.get_by_label("Export 0 files").accesskit_node().is_disabled());
+    key(&mut harness, egui::Key::Escape);
+    assert_eq!(app(&mut harness).exporting(), None);
+
+    // On the start screen there's no design showing to export.
+    harness.get_by_label("Designs").click();
+    harness.run_steps(3);
+    assert!(app(&mut harness).at_home());
+    harness.get_by_label("File").click();
+    harness.run_steps(4);
+    harness.get_by_label("Export…").click();
+    harness.run_steps(4);
+    assert_eq!(app(&mut harness).exporting(), None);
+}
+
 #[test]
 fn the_file_menu_lists_its_commands_and_the_files_opened_lately() {
     let folder = folder("menu");
@@ -939,11 +1441,11 @@ fn the_file_menu_lists_its_commands_and_the_files_opened_lately() {
     harness.run_steps(4);
     keep(&mut harness, "file-menu");
     // (An item's name is said with its keys after it.)
-    for name in ["Open…", "Open Recent", "Save as…"] {
+    for name in ["Open…", "Open Recent", "Save as…", "Export…"] {
         assert_eq!(harness.query_all_by_label_contains(name).count(), 1, "{name}");
     }
-    // Two more are in the bar as well; New is here alone.
-    for name in ["Gallery", "Save"] {
+    // Three more are in the bar as well; New is here alone.
+    for name in ["Gallery", "Save", "Export"] {
         assert!(harness.query_all_by_label_contains(name).count() >= 2, "{name}");
     }
     assert_eq!(

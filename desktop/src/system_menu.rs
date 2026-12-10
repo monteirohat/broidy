@@ -63,6 +63,8 @@ impl SystemMenu {
                     &format!("{}…", said.save_as),
                     key(CMD_OR_CTRL | Modifiers::SHIFT, Code::KeyS),
                 ),
+                &line(),
+                &item("export", &format!("{}…", said.export), None),
             ],
         )
         .ok()?;
@@ -171,6 +173,7 @@ impl SystemMenu {
                 "gallery" => Some(Command::Gallery),
                 "save" => Some(Command::Save),
                 "save-as" => Some(Command::SaveAs),
+                "export" => Some(Command::Export),
                 "zoom-in" => Some(Command::ZoomIn),
                 "zoom-out" => Some(Command::ZoomOut),
                 "zoom-to-fit" => Some(Command::ZoomToFit),

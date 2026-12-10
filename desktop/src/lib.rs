@@ -40,6 +40,7 @@ pub mod app;
 pub mod canvas;
 pub mod document;
 pub mod document_panel;
+pub mod export;
 pub mod fabric;
 pub mod gallery;
 pub mod help;

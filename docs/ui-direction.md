@@ -298,13 +298,14 @@ has a tab. Top to bottom:
   what it has is for the design that's showing, so the start screen and the
   gallery don't have it, but each a bar of its own in its place (below).
   First, buttons with their names under them (52 × 44, icon 18, name in 10
-  medium): Designs, Gallery, Save. Designs is an arrow to the left
+  medium): Designs, Gallery, Save, Export. Designs is an arrow to the left
   (`chevron-left`), the way back to the start screen, as on the iPad; the
-  design left stays open in its tab. The mark isn't in it, nor are New and
+  design left stays open in its tab. Export (`share`) shows the Export
+  window (§12, Files). The mark isn't in it, nor are New and
   Open: a new design is asked for on the start screen, by the plus after
   the tabs and in the File menu, and files are opened from the start
   screen, the gallery and the File menu.
-  - After Save, an upright line 28 tall, then Undo and Redo, each with
+  - After Export, an upright line 28 tall, then Undo and Redo, each with
     its keys to hover for. They go back over the last change to the
     design that's showing and make it again, as the keys do (while
     points are placed, Undo takes the last of them back). One with
@@ -1774,8 +1775,18 @@ foot, under the menu. The window's title is "Broidy" alone while it shows.
   accent capsule (a new design, in the work area), and 8 after it
   **Gallery**, a quiet capsule (the gallery, in this screen's place until
   it's left); at the right end, 16 in, the mark (30) and "Broidy" (16
-  bold), and before them, once there's a newer version, Update. Nothing
-  of the work area's bar is in it.
+  bold), and before them, once there's a newer version, Update. Before
+  those, while there are designs to show, two icon buttons (30, 2
+  apart) say how they're shown: **Show as a grid** (Lucide
+  `layout-grid`) and **Show as a list** (`list`), the one in use in the
+  accent on the accent wash. Cards to begin with; the choice is
+  remembered from one run to the next. Nothing of the work area's bar
+  is in it.
+- **A foot of its own** across the bottom while there are designs, 30
+  tall, solid, with a line over it: a folder (14, secondary) and, after
+  it, where the file of the design that's picked is kept, its whole path
+  (12, secondary, cut short at its end where it doesn't fit); of a
+  design with no file yet, "Not saved yet".
 
 - **With no designs:** the zigzag line in the accent (260 × 64, 2.5 thick),
   "Draw your first embroidery" (24 bold), one line of help (14, secondary,
@@ -1795,18 +1806,42 @@ foot, under the menu. The window's title is "Broidy" alone while it shows.
     sizes are shown in; under it the name (14 semibold) and when the file
     was last changed ("8 minutes ago", "yesterday"; 11.5, secondary), with
     the kind of file before it for a machine's file ("PES · 8 minutes ago");
-  - the one that was in the work area last has a 2-wide accent ring and a
-    "Last opened" badge at the picture's other corner (under the hoop's,
-    where they don't go side by side). As the app opens that's the file
-    opened or saved latest;
+  - the one that was in the work area last has a "Last opened" badge at
+    the picture's other corner (under the hoop's, where they don't go
+    side by side). As the app opens that's the file opened or saved
+    latest;
   - a card is read as one: its name, its hoop, when it was changed, and
-    that it was the last opened.
+    that it was the last opened; and whether it's the one picked;
+  - **as a list**, in place of the cards: a row each, 24 from the edges,
+    68 tall and 8 apart (corners 16, the card's color and edge), with the
+    picture small at its left (39 × 52, corners 8, the capybara 26
+    across), then the name (14 semibold) over when it was changed (11.5,
+    secondary), and at its right end, 16 in, the hoop (12, secondary)
+    with the "Last opened" badge before it.
+- **One design is picked**, and has a 2-wide accent ring in place of its
+  edge: the one that was in the work area last, each time the designs
+  are shown; the first there is, where that one's gone. While nothing
+  else has the keys, the arrows pick another: in cards, the one beside
+  (left, right) or the one over or under (up, down; down from over a
+  shorter last row is its last card); in a list, the one over or under.
+  One picked off the screen is scrolled to. **Enter** opens it, as a
+  click does. **Delete** (or Backspace) asks whether to delete it, in a
+  small window over the screen: "Delete “Rose”?" (14 semibold), under
+  it "Its file will be moved to the Trash." ("the Recycle Bin", on
+  Windows; of a design with no file yet, "It was never saved: it can't
+  be brought back."), and **Delete** (solid accent; Enter) with
+  **Cancel** before it (Escape, or a click outside). Answered yes, the
+  file goes to the system's Trash, it's no longer among the files
+  opened lately, and where it's open its tab is closed without asking;
+  a design with no file yet goes with its tab. A file that couldn't be
+  taken away stays, and that's said ("The file couldn't be deleted",
+  and why).
 - **Which designs:** the files opened or saved lately that are still there
   (the latest 60 are kept; Open Recent lists the first 10), the latest
   first; and before them each design that's open and has no file yet, which
   says "Not saved yet" under its name. A file's picture is drawn off to the
   side, and again once the file has changed.
-- A card clicked once opens its design in the work area, in a tab of its
+- A card (or a row) clicked once opens its design in the work area, in a tab of its
   own; one that's open already is shown, not opened again. New is a new
   one in a tab of its own. The gallery opened from here is left back to
   here.
@@ -2050,6 +2085,8 @@ and Linux. The File menu (⌘ in place of Ctrl on the Mac):
 | Gallery | | A screen to browse folders and see the embroidery files in each as pictures, to choose one to open |
 | Save | Ctrl+S | Saves the design to its file (asks where, the first time) |
 | Save as | Ctrl+Shift+S | Saves it to a new file |
+| *(a line)* | | |
+| Export | | The Export window, for the design in the work area (see Files). It does nothing on the start screen or in the gallery |
 
 The View menu, after it:
 
@@ -2211,9 +2248,9 @@ Not there yet, and set out part by part after this:
   cloth before it's let go (moved or resized, they do);
 - of the stitch panel: Pressure sets width, a satin's, which waits for
   the pen's pressure;
-- export, the other menus (Edit among them: undo and redo are
-  keys and the bar's buttons), dropping a file on the window, and the
-  installers with their icons and file types.
+- the other menus (Edit among them: undo and redo are keys and the
+  bar's buttons), dropping a file on the window, and the installers with
+  their icons and file types.
 
 ### Versions and updates
 
@@ -2240,6 +2277,52 @@ Not there yet, and set out part by part after this:
 - It's saved with **Save** and **Save as**, not by itself; the file's name
   shows in the window's title.
 - Machine files (PES, DST and the others) are opened and exported.
+- **Export** (File › Export…, and the bar's button beside Save) writes
+  the design that's showing out as files, as the iPad's Export sheet does.
+  Its window is a panel in the middle, 520 wide: "Export" and the round
+  grey close; then the kinds of file under MACHINE FILE, IMAGE and
+  ARTWORK, tiles four to a row and 10 apart, 74 tall with corners of 14,
+  each with its files' endings in code (".dst", ".exp + .inf") over whose
+  it is or what it is in Small, secondary:
+
+  | Tile | Under it | Files |
+  |---|---|---|
+  | .dst | Tajima · universal | `Name.dst` |
+  | .exp | Melco | `Name.exp` |
+  | .exp + .inf | Bernina EXP | `Name.exp` and `Name.inf`, the thread colors a BERNINA reads beside it |
+  | .pes | Brother · Baby Lock | `Name.pes` |
+  | .jef | Janome · Elna | `Name.jef` |
+  | .vp3 | Husqvarna · Pfaff | `Name.vp3` |
+  | .png | Transparent preview, or Preview on its fabric | `Name.png` |
+  | .svg | Broidy design | `Name.svg`, the design as Save keeps it |
+
+  A press chooses a tile, another leaves it; any number are chosen at
+  once. A chosen tile is on `accent-wash-soft` with the accent 2 round it
+  and a white check on an accent dot in its top right corner; the others
+  are on the quiet fill. A DST is chosen until another choice is made, and
+  the choice is remembered (`export_formats` in the settings, by the
+  iPad's keys).
+- Under the tiles: a folder on an accent dot, "Destination" with "Choose
+  the folder when exporting" under it; a solid accent button as wide as
+  the window, "Export 3 files" (a BERNINA's pair counts two); and under
+  it, in Small, "Your selection is remembered.", or "Nothing drawn yet."
+  where the design sews nothing. The button waits (35%) while no kind is
+  chosen or nothing is sewn. Enter presses it; Escape, the close or a
+  press outside puts the window away.
+- The button asks for a folder with the system's dialog, which starts in
+  the folder of the design's file, and writes each file there by the
+  design's name (without what a file's name can't have; "Untitled" where
+  it has none). Where the folder has files of those names already it asks
+  first, in the panel things are asked in: "Replace 3 files?", with
+  "“Folder” already has Rose.dst, Rose.exp, Rose.png." under it, Cancel
+  and Replace in the accent (Enter replaces; Escape, or a press outside,
+  cancels, back to the window). Written, the window is put away. With no
+  folder chosen it stays. Where a file couldn't be written, "The design
+  couldn't be exported" says why.
+- The picture is 20 pixels a mm, 4096 a side at the most, with 2 mm round
+  the stitches and nothing behind them; a design previewed on a fabric
+  has that fabric behind its picture, in the cloth's color and at its true
+  size, laid as it is on the cloth, with 6 mm round the stitches.
 - A picture (PNG, JPEG, BMP, GIF) is opened into the Picture window, and
   placed from it as a photo, or as shapes, in a new design. Open…'s dialog offers
   "Embroidery files and pictures" first, then Broidy designs, Machine

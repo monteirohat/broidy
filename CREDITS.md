@@ -201,6 +201,7 @@ under it, alongside others): `serde`, `serde_json`, `i_overlay`,
 VectorCraft's tracer is built with), `resvg` (in `mcp` and `desktop`),
 `roxmltree` (in `tools/linefont`), and in `desktop`, `eframe` and `egui`
 (the window and everything drawn in it), `rfd`, `muda`, `sys-locale`,
+`trash` (which moves a deleted design's file to the system's Trash),
 `ureq` (which reads the catalog of shapes) and, for its tests,
 `egui_kittest`; and what they in turn depend on, among them `tiny-skia`
 (BSD 3-Clause License), which `resvg` draws with, and, under `ureq`,

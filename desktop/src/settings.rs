@@ -62,6 +62,10 @@ pub struct Settings {
     /// How the cloth is looked at, whatever the design.
     #[serde(default, skip_serializing_if = "Look::is_usual")]
     pub look: Look,
+    /// The designs of the start screen are shown as a list, not as
+    /// cards.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub home_list: bool,
     /// The panels docked down a side of the work area are put away.
     /// (Those that float aren't.)
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -106,6 +110,10 @@ pub struct Settings {
     /// knows. None: it never ran.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mcp_code: Option<String>,
+    /// The kinds of file Export writes, each by its key, as they were
+    /// last chosen. None: never chosen, and a DST is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    export_formats: Option<Vec<String>>,
     /// The file these are kept in. None: they're kept nowhere.
     #[serde(skip)]
     kept_in: Option<PathBuf>,
@@ -332,6 +340,36 @@ impl Settings {
     pub fn mcp_coded(&mut self, code: &str) {
         if self.mcp_code.as_deref() != Some(code) {
             self.mcp_code = Some(code.to_string());
+            self.save();
+        }
+    }
+
+    /// The kinds of file Export writes, each by its key.
+    pub fn exported(&self) -> Vec<String> {
+        match &self.export_formats {
+            Some(kinds) => kinds.clone(),
+            None => vec!["dst".to_string()],
+        }
+    }
+
+    /// Export writes a kind of file, or doesn't, from now on.
+    pub fn exports(&mut self, kind: &str, on: bool) {
+        let mut kinds = self.exported();
+        kinds.retain(|other| other != kind);
+        if on {
+            kinds.push(kind.to_string());
+        }
+        if self.export_formats.as_ref() != Some(&kinds) {
+            self.export_formats = Some(kinds);
+            self.save();
+        }
+    }
+
+    /// The designs of the start screen are shown as a list, or as
+    /// cards, from now on.
+    pub fn lists_designs(&mut self, list: bool) {
+        if self.home_list != list {
+            self.home_list = list;
             self.save();
         }
     }

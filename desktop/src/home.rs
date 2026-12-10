@@ -1,5 +1,8 @@
 //! Where the app starts: under a bar of its own, the designs there are,
-//! as cards to open one from, and the way to a new one.
+//! as cards or as a list to open one from, and the way to a new one.
+//! One of them is picked: the arrow keys pick another, Enter opens it,
+//! Delete deletes it once that's been answered, and the foot says where
+//! its file is.
 
 use crate::document::{self, Document, Kind};
 use crate::gallery::{self, Pictures};
@@ -12,8 +15,8 @@ use crate::words::words;
 use broidy_engine::model::Color;
 use broidy_engine::plan;
 use eframe::egui::{
-    self, Align, Align2, Color32, ColorImage, CornerRadius, Layout, Rect, ScrollArea, Sense, Stroke, StrokeKind,
-    TextureHandle, TextureOptions, Ui, UiBuilder, pos2, vec2,
+    self, Align, Align2, Color32, ColorImage, CornerRadius, Key, Layout, Modifiers, Rect, ScrollArea, Sense, Stroke,
+    StrokeKind, TextureHandle, TextureOptions, Ui, UiBuilder, pos2, vec2,
 };
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -31,6 +34,11 @@ const WORDS: f32 = 53.0;
 /// A picture is drawn this many pixels across and down: three by four,
 /// sharp on any screen.
 const DRAWN: (u32, u32) = (540, 720);
+/// In a list, a design's row: how tall it is, how far from the next,
+/// and how wide its picture is (three by four, as a card's).
+const ROW: f32 = 68.0;
+const ROW_GAP: f32 = 8.0;
+const ROW_PICTURE: f32 = 39.0;
 /// The cloth a picture is shown on where its design doesn't say.
 const NATURAL: Color32 = theme::hex(0xF1EFEA);
 
@@ -47,6 +55,8 @@ pub enum Outcome {
     Open(PathBuf),
     /// The design in this tab, which has no file yet, shown again.
     Show(usize),
+    /// This design deleted: it was asked, and answered.
+    Delete(Which),
 }
 
 /// One of the designs there are.
@@ -145,6 +155,19 @@ pub struct Home {
     /// The pictures of the designs that are open with no file yet, by
     /// which working out of their stitches each was drawn from.
     open: HashMap<u64, TextureHandle>,
+    /// The design that's picked, the one with the accent round it: the
+    /// arrow keys pick another, Enter opens it, Delete deletes it, and
+    /// the foot says where its file is.
+    picked: Option<Which>,
+    /// The one it's being asked whether to delete.
+    deleting: Option<Which>,
+    /// The frame this was last shown at: shown again after something
+    /// else, the one picked is the one that was in the work area last.
+    seen: Option<u64>,
+    /// How many cards a row had when they were last laid out.
+    across: usize,
+    /// The one picked is to be scrolled to: a key picked it.
+    reveal: bool,
 }
 
 impl Home {
@@ -153,7 +176,22 @@ impl Home {
             pictures: Pictures::new(ctx, picture),
             files: HashMap::new(),
             open: HashMap::new(),
+            picked: None,
+            deleting: None,
+            seen: None,
+            across: 1,
+            reveal: false,
         }
+    }
+
+    /// The design that's picked, while this is what's showing.
+    pub fn picked(&self) -> Option<&Which> {
+        self.picked.as_ref()
+    }
+
+    /// The design it's being asked whether to delete.
+    pub fn deleting(&self) -> Option<&Which> {
+        self.deleting.as_ref()
     }
 
     /// Takes in the pictures drawn since the last frame.
@@ -250,8 +288,10 @@ impl Home {
     /// Shows the designs there are in the room there is: the ones open
     /// with no file yet, each by its tab, then the files opened lately.
     /// `last` is the one that was in the work area last, each hoop is
-    /// told in `unit`, and `newer` is the newer version of the app there
-    /// is to get, for its bar to offer.
+    /// told in `unit`, `newer` is the newer version of the app there
+    /// is to get, for its bar to offer, and `list` is whether they're
+    /// shown as a list, not as cards: set from the bar.
+    #[allow(clippy::too_many_arguments)]
     pub fn show(
         &mut self,
         ui: &mut Ui,
@@ -260,6 +300,7 @@ impl Home {
         last: Option<&Which>,
         unit: Unit,
         newer: Option<&Release>,
+        list: &mut bool,
     ) -> Outcome {
         let colors = theme::palette(ui.ctx());
         let ctx = ui.ctx().clone();
@@ -281,7 +322,37 @@ impl Home {
         // ("8 minutes ago" goes out of date by itself.)
         ctx.request_repaint_after(Duration::from_secs(30));
 
-        let mut outcome = bar(ui, newer);
+        // One of them is picked: the one that was in the work area
+        // last, each time this is shown again, or else the first.
+        let frame = ctx.cumulative_frame_nr();
+        let back = self.seen.is_none_or(|seen| frame > seen + 1);
+        self.seen = Some(frame);
+        let has = |which: &Which| cards.iter().any(|card| &card.which == which);
+        if back || !self.picked.as_ref().is_some_and(has) {
+            self.picked =
+                (last.filter(|last| has(last)).cloned()).or_else(|| cards.first().map(|card| card.which.clone()));
+            self.reveal = true;
+        }
+        if !self.deleting.as_ref().is_some_and(has) {
+            self.deleting = None;
+        }
+
+        let mut outcome = bar(ui, newer, (!cards.is_empty()).then_some(list));
+        // The keys are the designs' while nothing else has them.
+        let free = self.deleting.is_none()
+            && ctx.memory(|memory| memory.focused().is_none() && memory.top_modal_layer().is_none());
+        if free && outcome == Outcome::Stay {
+            outcome = self.keys(&ctx, &cards, *list);
+        }
+        if let Some(picked) = self.picked.as_ref().filter(|_| !cards.is_empty()) {
+            let said = match picked {
+                Which::File(file) => file.display().to_string(),
+                Which::Tab(_) => words().not_saved_yet.to_string(),
+            };
+            foot(ui, &said);
+        }
+        let (picked, reveal, list) = (self.picked.clone(), std::mem::take(&mut self.reveal), *list);
+        let mut laid = self.across;
         egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(colors.window))
             .show(ui, |ui| {
@@ -302,23 +373,149 @@ impl Home {
                         (true, None) => None,
                     };
                     heading(ui, cards.len(), edited);
-                    if let Some(which) = grid(ui, &cards, unit) {
-                        outcome = match which {
-                            Which::File(file) => Outcome::Open(file),
-                            Which::Tab(tab) => Outcome::Show(tab),
-                        };
+                    let shown = Shown {
+                        unit,
+                        picked: picked.as_ref(),
+                        reveal,
+                    };
+                    let clicked = if list {
+                        rows(ui, &cards, &shown)
+                    } else {
+                        let (clicked, across) = grid(ui, &cards, &shown);
+                        laid = across;
+                        clicked
+                    };
+                    if let Some(which) = clicked {
+                        outcome = opening(which);
                     }
                 });
             });
+        self.across = laid;
+        if let Some(which) = self.ask(&ctx, &cards) {
+            outcome = Outcome::Delete(which);
+        }
         outcome
     }
+
+    /// What the keys do to the designs: the arrows pick another (in
+    /// cards, the one beside, over or under; in a list, the one over or
+    /// under), Enter opens the one picked, and Delete (or Backspace)
+    /// asks whether to delete it.
+    fn keys(&mut self, ctx: &egui::Context, cards: &[Card], list: bool) -> Outcome {
+        let Some(at) = (cards.iter()).position(|card| Some(&card.which) == self.picked.as_ref()) else {
+            return Outcome::Stay;
+        };
+        let pressed = |key: Key| ctx.input_mut(|input| input.consume_key(Modifiers::NONE, key));
+        let (last, across) = (cards.len() - 1, if list { 1 } else { self.across.max(1) });
+        let mut to = at;
+        if !list && pressed(Key::ArrowLeft) {
+            to = to.saturating_sub(1);
+        }
+        if !list && pressed(Key::ArrowRight) {
+            to = (to + 1).min(last);
+        }
+        if pressed(Key::ArrowUp) && to >= across {
+            to -= across;
+        }
+        if pressed(Key::ArrowDown) {
+            // (Under the one picked, or the last, where the row under
+            // it is shorter.)
+            if to + across <= last {
+                to += across;
+            } else if to / across < last / across {
+                to = last;
+            }
+        }
+        if to != at {
+            self.picked = Some(cards[to].which.clone());
+            self.reveal = true;
+        }
+        if pressed(Key::Enter) {
+            return opening(cards[to].which.clone());
+        }
+        if pressed(Key::Delete) || pressed(Key::Backspace) {
+            self.deleting = Some(cards[to].which.clone());
+        }
+        Outcome::Stay
+    }
+
+    /// Asks whether to delete the design that Delete was pressed on,
+    /// until it's answered: by its buttons, Enter for yes, Escape for
+    /// no. Gives it once the answer is yes.
+    fn ask(&mut self, ctx: &egui::Context, cards: &[Card]) -> Option<Which> {
+        let which = self.deleting.clone()?;
+        let card = cards.iter().find(|card| card.which == which)?;
+        let colors = theme::palette(ctx);
+        let said = words();
+        let mut answer = None;
+        let shown = egui::Modal::new(egui::Id::unique("delete-design"))
+            .frame(
+                egui::Frame::popup(&ctx.global_style())
+                    .inner_margin(egui::Margin::same(20))
+                    .corner_radius(theme::TILE),
+            )
+            .show(ctx, |ui| {
+                ui.set_width(380.0);
+                ui.label(
+                    egui::RichText::new(format!("{} “{}”?", said.delete, card.name))
+                        .font(theme::font(14.0, SEMIBOLD))
+                        .color(colors.text),
+                );
+                ui.add_space(4.0);
+                let what = match which {
+                    Which::File(_) => said.file_goes_to_trash,
+                    Which::Tab(_) => said.never_saved_is_gone,
+                };
+                ui.label(
+                    egui::RichText::new(what)
+                        .font(theme::regular(13.0))
+                        .color(colors.text_secondary),
+                );
+                ui.add_space(14.0);
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if widgets::capsule(ui, said.delete, true, true).clicked() {
+                        answer = Some(true);
+                    }
+                    if widgets::capsule(ui, said.cancel, false, true).clicked() {
+                        answer = Some(false);
+                    }
+                });
+            });
+        let pressed = |key: Key| ctx.input_mut(|input| input.consume_key(Modifiers::NONE, key));
+        if pressed(Key::Enter) {
+            answer = Some(true);
+        } else if pressed(Key::Escape) || shown.should_close() {
+            answer = answer.or(Some(false));
+        }
+        let yes = answer?;
+        self.deleting = None;
+        yes.then_some(which)
+    }
+}
+
+/// What opens one of the designs.
+fn opening(which: Which) -> Outcome {
+    match which {
+        Which::File(file) => Outcome::Open(file),
+        Which::Tab(tab) => Outcome::Show(tab),
+    }
+}
+
+/// How the designs are shown, whichever way: the unit their hoops are
+/// told in, the one that's picked, and whether it's to be scrolled to.
+struct Shown<'a> {
+    unit: Unit,
+    picked: Option<&'a Which>,
+    reveal: bool,
 }
 
 /// The start screen's own bar, across the top: at its left end a new
 /// design, then the gallery; and at its right end the mark and the
 /// app's name, with the way to a newer version of the app before them,
-/// where there's one. It gives what was asked for in it.
-fn bar(ui: &mut Ui, newer: Option<&Release>) -> Outcome {
+/// where there's one, and before those, while there are designs to
+/// show, how they're shown: as cards, or as a list (`list`, set here).
+/// It gives what was asked for in it.
+fn bar(ui: &mut Ui, newer: Option<&Release>, list: Option<&mut bool>) -> Outcome {
     let colors = theme::palette(ui.ctx());
     let said = words();
     let mut outcome = Outcome::Stay;
@@ -356,6 +553,17 @@ fn bar(ui: &mut Ui, newer: Option<&Release>) -> Outcome {
                     if let Some(release) = newer {
                         ui.add_space(6.0);
                         update::button(ui, release);
+                    }
+                    if let Some(list) = list {
+                        ui.add_space(6.0);
+                        ui.spacing_mut().item_spacing.x = 2.0;
+                        // (From the right: the list, and the cards before it.)
+                        if widgets::icon_button_chosen(ui, Icon::List, said.show_as_list, 30.0, *list).clicked() {
+                            *list = true;
+                        }
+                        if widgets::icon_button_chosen(ui, Icon::Gallery, said.show_as_grid, 30.0, !*list).clicked() {
+                            *list = false;
+                        }
                     }
                 });
             });
@@ -395,8 +603,191 @@ fn heading(ui: &mut Ui, count: usize, edited: Option<String>) {
     whole.widget_info(move || egui::WidgetInfo::labeled(egui::Role::Heading, true, &read));
 }
 
-/// The cards, in rows. Gives the one that was clicked.
-fn grid(ui: &mut Ui, cards: &[Card], unit: Unit) -> Option<Which> {
+/// The start screen's foot, across the bottom: where the file of the
+/// design that's picked is kept (or that it has none yet).
+fn foot(ui: &mut Ui, said: &str) {
+    let colors = theme::palette(ui.ctx());
+    egui::Panel::bottom("home-foot")
+        .exact_size(30.0)
+        .show_separator_line(false)
+        .frame(
+            egui::Frame::new()
+                .fill(colors.bar)
+                .inner_margin(egui::Margin::symmetric(16, 0)),
+        )
+        .show(ui, |ui| {
+            let room = ui.max_rect();
+            let across = room.expand2(vec2(16.0, 0.0));
+            ui.painter()
+                .hline(across.x_range(), across.top() + 0.5, Stroke::new(1.0, colors.divider));
+            let folder = Rect::from_center_size(pos2(room.left() + 7.0, room.center().y), vec2(14.0, 14.0));
+            icons::paint(ui.painter(), Icon::Folder, folder, colors.text_secondary);
+            let from = folder.right() + 8.0;
+            let path = widgets::fitted(
+                ui,
+                said,
+                theme::regular(12.0),
+                colors.text_secondary,
+                room.right() - from,
+            );
+            let at = pos2(from, room.center().y - path.size().y / 2.0);
+            let told = ui.interact(
+                Rect::from_min_size(at, path.size()),
+                ui.scope_id().with("home-path"),
+                Sense::hover(),
+            );
+            told.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, said));
+            ui.painter().galley(at, path, colors.text_secondary);
+        });
+}
+
+/// What a design is read as, as one: its name, its hoop, when it was
+/// changed, and that it was the last one opened.
+fn read(card: &Card, unit: Unit) -> String {
+    let hoop = (card.details).map(|details| words().size(details.hoop.0, details.hoop.1, unit));
+    let last = card.last.then_some(words().last_opened);
+    let read = [
+        Some(card.name.as_str()),
+        hoop.as_deref(),
+        Some(card.said.as_str()),
+        last,
+    ];
+    read.into_iter().flatten().collect::<Vec<_>>().join(", ")
+}
+
+/// The edge of a design's card or row: the accent round the one that's
+/// picked, a little darker under the pointer.
+fn edge(colors: &theme::Palette, picked: bool, hovered: bool) -> Stroke {
+    if picked {
+        Stroke::new(2.0, colors.accent)
+    } else if hovered {
+        Stroke::new(1.0, faded(colors.text, 0.30))
+    } else {
+        Stroke::new(1.0, faded(colors.text, 0.08))
+    }
+}
+
+/// A design's picture in its place, on the cloth it's sewn on: the
+/// capybara, faint and `beast` across, where there's nothing sewn or
+/// the picture is still to come.
+fn pictured_at(ui: &Ui, card: &Card, picture: Rect, corners: u8, beast: f32) {
+    let cloth = (card.details)
+        .and_then(|details| details.cloth)
+        .map_or(NATURAL, |cloth| Color32::from_rgb(cloth.r, cloth.g, cloth.b));
+    ui.painter().rect_filled(picture, CornerRadius::same(corners), cloth);
+    match &card.picture {
+        Some(texture) if card.details.is_some_and(|details| !details.empty) => {
+            let whole = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
+            egui::Image::new((texture.id(), picture.size()))
+                .uv(whole)
+                .corner_radius(CornerRadius::same(corners))
+                .paint_at(ui, picture);
+        }
+        _ if card.failed && beast > 40.0 => {
+            widgets::words_at(
+                ui,
+                picture.center(),
+                Align2::CENTER_CENTER,
+                words().unreadable,
+                theme::regular(12.0),
+                theme::hex(0x77777B),
+            );
+        }
+        _ => {
+            let capybara = Rect::from_center_size(picture.center(), vec2(beast, beast * 46.0 / 76.0));
+            icons::paint(ui.painter(), Icon::Capybara, capybara, faded(Color32::BLACK, 0.18));
+        }
+    }
+}
+
+/// The designs as a list, one to a row: its picture, small; its name,
+/// and under it when it was last changed; and at the row's end the
+/// hoop it's for, with "Last opened" before it on the one that was.
+/// Gives the one that was clicked.
+fn rows(ui: &mut Ui, cards: &[Card], shown: &Shown<'_>) -> Option<Which> {
+    let colors = theme::palette(ui.ctx());
+    let width = ui.available_width();
+    let height = cards.len() as f32 * (ROW + ROW_GAP) - ROW_GAP + EDGE;
+    let (area, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
+    let mut clicked = None;
+    for (i, card) in cards.iter().enumerate() {
+        let rect = Rect::from_min_size(
+            area.min + vec2(EDGE, i as f32 * (ROW + ROW_GAP)),
+            vec2(width - 2.0 * EDGE, ROW),
+        );
+        let picked = shown.picked == Some(&card.which);
+        if picked && shown.reveal {
+            ui.scroll_to_rect(rect.expand(EDGE), None);
+        }
+        if !ui.is_rect_visible(rect) {
+            continue;
+        }
+        let response = ui.interact(rect, ui.scope_id().with(("card", i)), Sense::click());
+        let read = read(card, shown.unit);
+        response.widget_info(move || egui::WidgetInfo::selected(egui::Role::Button, true, picked, &read));
+        if response.clicked() {
+            clicked = Some(card.which.clone());
+        }
+        let corners = CornerRadius::same(16);
+        ui.painter().rect_filled(rect, corners, colors.card);
+        (ui.painter()).rect_stroke(
+            rect,
+            corners,
+            edge(colors, picked, response.hovered()),
+            StrokeKind::Inside,
+        );
+
+        let picture = Rect::from_min_size(
+            rect.min + vec2(8.0, (ROW - ROW_PICTURE * 4.0 / 3.0) / 2.0),
+            vec2(ROW_PICTURE, ROW_PICTURE * 4.0 / 3.0),
+        );
+        pictured_at(ui, card, picture, 8, 26.0);
+
+        // At its end, the hoop it's for; and before that, on the one
+        // that was in the work area last, that it was.
+        let mut end = rect.right() - 16.0;
+        if let Some(details) = card.details {
+            let hoop = widgets::words_at(
+                ui,
+                pos2(end, rect.center().y),
+                Align2::RIGHT_CENTER,
+                &words().size(details.hoop.0, details.hoop.1, shown.unit),
+                theme::regular(12.0),
+                colors.text_secondary,
+            );
+            end = hoop.left() - 12.0;
+        }
+        if card.last {
+            let last = badge(
+                ui,
+                pos2(end, rect.center().y),
+                Align2::RIGHT_CENTER,
+                words().last_opened,
+                colors.accent,
+                colors.on_accent,
+            );
+            end = last.left() - 12.0;
+        }
+
+        // Its name, and under it when it was last changed.
+        let from = picture.right() + 14.0;
+        let room = (end - from).max(0.0);
+        let name = widgets::fitted(ui, &card.name, theme::font(14.0, SEMIBOLD), colors.text, room);
+        let said = widgets::fitted(ui, &card.said, theme::regular(11.5), colors.text_secondary, room);
+        let tall = name.size().y + 4.0 + said.size().y;
+        let top = rect.center().y - tall / 2.0;
+        let down = name.size().y;
+        ui.painter().galley(pos2(from, top), name, colors.text);
+        ui.painter()
+            .galley(pos2(from, top + down + 4.0), said, colors.text_secondary);
+    }
+    clicked
+}
+
+/// The cards, in rows. Gives the one that was clicked, and how many
+/// there are to a row.
+fn grid(ui: &mut Ui, cards: &[Card], shown: &Shown<'_>) -> (Option<Which>, usize) {
+    let unit = shown.unit;
     let colors = theme::palette(ui.ctx());
     let width = ui.available_width();
     let across = across(width);
@@ -413,71 +804,35 @@ fn grid(ui: &mut Ui, cards: &[Card], unit: Unit) -> Option<Which> {
             area.min + vec2(EDGE + column as f32 * (wide + GAP), row as f32 * (tall + GAP)),
             vec2(wide, tall),
         );
+        let picked = shown.picked == Some(&card.which);
+        if picked && shown.reveal {
+            ui.scroll_to_rect(rect.expand(EDGE), None);
+        }
         if !ui.is_rect_visible(rect) {
             continue;
         }
         let response = ui.interact(rect, ui.scope_id().with(("card", i)), Sense::click());
-        // (Read as one: its name, its hoop, when it was changed, and
-        // that it was the last one opened.)
-        let hoop = (card.details).map(|details| words().size(details.hoop.0, details.hoop.1, unit));
-        let last = card.last.then_some(words().last_opened);
-        let read = [
-            Some(card.name.as_str()),
-            hoop.as_deref(),
-            Some(card.said.as_str()),
-            last,
-        ];
-        let read = read.into_iter().flatten().collect::<Vec<_>>().join(", ");
-        response.widget_info(move || egui::WidgetInfo::labeled(egui::Role::Button, true, &read));
+        let read = read(card, unit);
+        response.widget_info(move || egui::WidgetInfo::selected(egui::Role::Button, true, picked, &read));
         if response.clicked() {
             clicked = Some(card.which.clone());
         }
 
         let corners = CornerRadius::same(22);
         ui.painter().rect_filled(rect, corners, colors.card);
-        let edge = if card.last {
-            Stroke::new(2.0, colors.accent)
-        } else if response.hovered() {
-            Stroke::new(1.0, faded(colors.text, 0.30))
-        } else {
-            Stroke::new(1.0, faded(colors.text, 0.08))
-        };
-        ui.painter().rect_stroke(rect, corners, edge, StrokeKind::Inside);
+        (ui.painter()).rect_stroke(
+            rect,
+            corners,
+            edge(colors, picked, response.hovered()),
+            StrokeKind::Inside,
+        );
 
         // Its picture, on the cloth it's sewn on.
         let picture = Rect::from_min_size(
             rect.min + vec2(INSIDE, INSIDE),
             vec2(picture_wide, picture_wide * 4.0 / 3.0),
         );
-        let cloth = (card.details)
-            .and_then(|details| details.cloth)
-            .map_or(NATURAL, |cloth| Color32::from_rgb(cloth.r, cloth.g, cloth.b));
-        ui.painter().rect_filled(picture, CornerRadius::same(14), cloth);
-        match &card.picture {
-            Some(texture) if card.details.is_some_and(|details| !details.empty) => {
-                let whole = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
-                egui::Image::new((texture.id(), picture.size()))
-                    .uv(whole)
-                    .corner_radius(CornerRadius::same(14))
-                    .paint_at(ui, picture);
-            }
-            _ if card.failed => {
-                widgets::words_at(
-                    ui,
-                    picture.center(),
-                    Align2::CENTER_CENTER,
-                    words().unreadable,
-                    theme::regular(12.0),
-                    theme::hex(0x77777B),
-                );
-            }
-            // Nothing sewn, or its picture still to come: the
-            // capybara, faint.
-            _ => {
-                let capybara = Rect::from_center_size(picture.center(), vec2(76.0, 46.0));
-                icons::paint(ui.painter(), Icon::Capybara, capybara, faded(Color32::BLACK, 0.18));
-            }
-        }
+        pictured_at(ui, card, picture, 14, 76.0);
         // On the picture: the hoop it's for and, on the one that was
         // in the work area last, that it was. Side by side; one under
         // the other where they don't go so.
@@ -540,7 +895,7 @@ fn grid(ui: &mut Ui, cards: &[Card], unit: Unit) -> Option<Which> {
         ui.painter()
             .galley(from + vec2(0.0, down + 5.0), said, colors.text_secondary);
     }
-    clicked
+    (clicked, across)
 }
 
 /// A few words in a capsule, on a picture: a corner of it at `at`.

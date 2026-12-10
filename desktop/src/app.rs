@@ -4,6 +4,7 @@
 use crate::agents::{self, Agents};
 use crate::canvas::{self, Canvas, ClothView, NATURAL_CLOTH, Played, Seen};
 use crate::document::{self, DESIGN_EXTENSION, Document};
+use crate::export;
 use crate::fabric::Fabrics;
 use crate::gallery::{Gallery, Outcome};
 use crate::help::Help;
@@ -54,6 +55,9 @@ pub enum Command {
     Save,
     /// Saves it to a new file.
     SaveAs,
+    /// Shows Export's window: the design that's showing written out
+    /// as files for a machine, a picture or the drawing.
+    Export,
     /// Goes back over the last change to the design that's showing.
     Undo,
     /// Makes the change last gone back over again.
@@ -351,6 +355,14 @@ pub struct App {
     /// The MCP server, an agent's way to the designs that are open.
     pub agents: Agents,
     pub settings: Settings,
+    /// What takes a design's file away when it's deleted from the
+    /// start screen: into the system's Trash.
+    pub discards: fn(&Path) -> Result<(), String>,
+    /// Export's window, while it's open; and what asks for the folder
+    /// its files go in, starting in the one given: the system's own
+    /// dialog.
+    export: Option<export::Window>,
+    pub export_folder: fn(Option<&Path>) -> Option<PathBuf>,
     notice: Option<Notice>,
     /// The tab being closed with changes that aren't saved, while it's
     /// asked whether to save them.
@@ -431,6 +443,9 @@ impl App {
             notes_source: update::Source::default(),
             agents,
             settings,
+            discards: to_trash,
+            export: None,
+            export_folder: folder_asked,
             notice: None,
             leaving: None,
             new_color: None,
@@ -458,6 +473,11 @@ impl App {
         app.new_design();
         app.spare = true;
         app
+    }
+
+    /// The start screen, with the design that's picked there.
+    pub fn home(&self) -> &Home {
+        &self.home
     }
 
     /// The design in the tab that's showing.
@@ -615,6 +635,50 @@ impl App {
     pub fn asking_to_save(&self) -> Option<String> {
         let tab = self.tabs.get(self.leaving?)?;
         Some(tab.document.title())
+    }
+
+    /// Deletes one of the start screen's designs, which was asked and
+    /// answered there. One kept in a file: the file goes to the
+    /// system's Trash, it's no longer among the files opened lately,
+    /// and where it's open its tab is closed; if the file couldn't be
+    /// taken away that's said, and it stays. One that has no file yet:
+    /// its tab is closed, and that's the end of it.
+    fn delete_design(&mut self, which: Which) {
+        let gone: Vec<usize> = match &which {
+            Which::Tab(tab) => (self.tabs.get(*tab))
+                .filter(|tab| tab.document.source.is_none())
+                .map(|_| *tab)
+                .into_iter()
+                .collect(),
+            Which::File(file) => {
+                if let Err(why) = (self.discards)(file) {
+                    self.notice = Some(Notice {
+                        title: words().couldnt_delete.to_string(),
+                        lines: vec![why],
+                    });
+                    return;
+                }
+                self.settings.forget(file);
+                (self.tabs.iter().enumerate())
+                    .filter(|(_, tab)| tab.document.source.as_deref() == Some(file.as_path()))
+                    .map(|(i, _)| i)
+                    .collect()
+            }
+        };
+        if self.last_shown.as_ref() == Some(&which) {
+            self.last_shown = None;
+        }
+        // (From the last, so the others keep their places.)
+        for tab in gone.into_iter().rev() {
+            if self.leaving == Some(tab) {
+                self.leaving = None;
+            }
+            // (The design left in the place of the last one taken is
+            // one nobody asked for.)
+            let only = self.tabs.len() == 1;
+            self.drop_tab(tab);
+            self.spare |= only;
+        }
     }
 
     /// Takes a tab away, whatever's in it. The last one taken leaves a
@@ -806,6 +870,10 @@ impl App {
                 self.save_as();
             }
             Command::Save | Command::SaveAs => {}
+            // (Of the design in the work area: there's none to see on
+            // the start screen or in the gallery.)
+            Command::Export if self.at_work() => self.export = Some(export::Window::default()),
+            Command::Export => {}
             // (Of the design that's showing: not from the gallery.)
             Command::Undo if self.at_work() => {
                 let tab = &mut self.tabs[self.current];
@@ -1023,6 +1091,7 @@ impl App {
         self.ask_color(&ctx);
         self.ask_fabric_color(&ctx);
         self.ask_photo(&ctx);
+        self.ask_export(&ctx);
 
         if let Some(gallery) = &mut self.gallery {
             gallery.shows_in(self.settings.unit);
@@ -1043,8 +1112,12 @@ impl App {
                 .map(|(i, tab)| (i, &tab.document))
                 .collect();
             let (files, last, unit) = (&self.settings.recent, self.last_shown.as_ref(), self.settings.unit);
-            match self.home.show(ui, &open, files, last, unit, self.updates.found()) {
+            let mut list = self.settings.home_list;
+            let outcome = (self.home).show(ui, &open, files, last, unit, self.updates.found(), &mut list);
+            self.settings.lists_designs(list);
+            match outcome {
                 home::Outcome::Stay => {}
+                home::Outcome::Delete(which) => self.delete_design(which),
                 home::Outcome::New => commands.push(Command::New),
                 home::Outcome::Gallery => commands.push(Command::Gallery),
                 home::Outcome::Open(file) => commands.push(Command::OpenFile(file)),
@@ -1366,6 +1439,10 @@ impl App {
                         if item(ui, &format!("{}…", words().save_as), Some(&SAVE_AS)) {
                             commands.push(Command::SaveAs);
                         }
+                        ui.separator();
+                        if item(ui, &format!("{}…", words().export), None) {
+                            commands.push(Command::Export);
+                        }
                     });
                     // What the cloth is seen at, and which of the
                     // panels are shown: each with a check while it is.
@@ -1450,9 +1527,10 @@ impl App {
     }
 
     /// The work area's bar, under the menu: the way back to the start
-    /// screen, the gallery and Save, as buttons with their names; then
-    /// Undo and Redo, how the cloth is shown, and the player. (The start
-    /// screen and the gallery have bars of their own, not this one.)
+    /// screen, the gallery, Save and Export, as buttons with their
+    /// names; then Undo and Redo, how the cloth is shown, and the
+    /// player. (The start screen and the gallery have bars of their
+    /// own, not this one.)
     fn bar(&mut self, ui: &mut Ui, commands: &mut Vec<Command>) {
         let colors = theme::palette(ui.ctx());
         let said = words();
@@ -1495,6 +1573,9 @@ impl App {
                     }
                     if widgets::bar_button(ui, Icon::Save, said.save, &hints[2], false).clicked() {
                         commands.push(Command::Save);
+                    }
+                    if widgets::bar_button(ui, Icon::Export, said.export, said.export, false).clicked() {
+                        commands.push(Command::Export);
                     }
                     // A line, then back and forth over the changes.
                     ui.add_space(4.0);
@@ -1904,6 +1985,56 @@ impl App {
 }
 
 impl App {
+    /// Export's window, while it's open: the kinds of file chosen in
+    /// it are remembered; its button asks for a folder and writes the
+    /// design that's showing into it as each, asking first where the
+    /// folder has a file of one of their names already. Written, the
+    /// window is put away; where they couldn't be, it's said why.
+    fn ask_export(&mut self, ctx: &egui::Context) {
+        let covered = self.notice.is_some();
+        let Some(window) = &mut self.export else {
+            return;
+        };
+        let document = &self.tabs[self.current].document;
+        let (folder, files) = match window.show(ctx, document, &mut self.settings, covered) {
+            export::Outcome::Stay => return,
+            export::Outcome::Close => {
+                self.export = None;
+                return;
+            }
+            export::Outcome::Choose => {
+                let Some(folder) = (self.export_folder)(document.folder.as_deref()) else {
+                    return;
+                };
+                let files = export::files(document, &export::chosen(&self.settings));
+                let there = export::there(&folder, &files);
+                if !there.is_empty() {
+                    window.wait(folder, files, there);
+                    return;
+                }
+                (folder, files)
+            }
+            export::Outcome::Write(folder, files) => (folder, files),
+        };
+        self.export = None;
+        let written = match files.is_empty() {
+            true => Err(words().nothing_drawn.to_string()),
+            false => export::write(&folder, &files),
+        };
+        if let Err(why) = written {
+            self.notice = Some(Notice {
+                title: words().couldnt_export.to_string(),
+                lines: vec![why],
+            });
+        }
+    }
+
+    /// Whether Export's window is open; and whether it's asking to
+    /// write over files there are already.
+    pub fn exporting(&self) -> Option<bool> {
+        self.export.as_ref().map(export::Window::is_waiting)
+    }
+
     /// Whether a color of one's own is being asked for.
     pub fn asking_for_color(&self) -> bool {
         self.new_color.is_some()
@@ -2053,6 +2184,31 @@ enum Answer {
     Cancel,
 }
 
+/// Asks for a folder with the system's own dialog, which starts in
+/// `at`. None: none was chosen.
+fn folder_asked(at: Option<&Path>) -> Option<PathBuf> {
+    let mut dialog = rfd::FileDialog::new();
+    if let Some(at) = at {
+        dialog = dialog.set_directory(at);
+    }
+    dialog.pick_folder()
+}
+
+/// Moves a file to the system's Trash (the Recycle Bin, on Windows),
+/// or says why it couldn't.
+fn to_trash(file: &Path) -> Result<(), String> {
+    #[allow(unused_mut)]
+    let mut trash = trash::TrashContext::new();
+    // (On a Mac, by the system's own call: asking the Finder would have
+    // the person asked to let the app drive it.)
+    #[cfg(target_os = "macos")]
+    {
+        use trash::macos::{DeleteMethod, TrashContextExtMacos};
+        trash.set_delete_method(DeleteMethod::NsFileManager);
+    }
+    trash.delete(file).map_err(|why| why.to_string())
+}
+
 impl App {
     /// Asks whether to save the changes of the tab being closed, until
     /// it's answered: saved and closed, closed as it is, or left open.
@@ -2170,6 +2326,19 @@ impl eframe::App for App {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// (It leaves a file in the Trash of whoever runs it: asked for by
+    /// name, not run with the rest.)
+    #[test]
+    #[ignore = "puts a file in the system's Trash"]
+    fn a_file_deleted_goes_to_the_systems_trash() {
+        let file = std::env::temp_dir().join(format!("broidy-trash-trial-{}.svg", std::process::id()));
+        std::fs::write(&file, "<svg/>").unwrap();
+        assert_eq!(to_trash(&file), Ok(()));
+        assert!(!file.exists());
+        // One that isn't there can't be taken away, and that's said.
+        assert!(to_trash(&file).is_err());
+    }
 
     #[test]
     fn the_engines_words_are_made_a_sentence() {

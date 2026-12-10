@@ -60,6 +60,30 @@ pub struct Words {
     pub to_designs: &'static str,
     pub last_opened: &'static str,
     pub not_saved_yet: &'static str,
+    /// How its designs are shown, from its bar; and what it says of
+    /// the one it asks whether to delete: a file, and one never saved.
+    pub show_as_grid: &'static str,
+    pub show_as_list: &'static str,
+    pub file_goes_to_trash: &'static str,
+    pub never_saved_is_gone: &'static str,
+    pub couldnt_delete: &'static str,
+    /// Export: its window's name and the names over its kinds of file;
+    /// what's under two of them; where the files go; what's under its
+    /// button; what it asks before it writes over a file; and what's
+    /// said where it couldn't write.
+    pub export: &'static str,
+    pub machine_file: &'static str,
+    pub image: &'static str,
+    pub artwork: &'static str,
+    pub transparent_preview: &'static str,
+    pub preview_on_fabric: &'static str,
+    pub broidy_design: &'static str,
+    pub destination: &'static str,
+    pub choose_folder_next: &'static str,
+    pub selection_remembered: &'static str,
+    pub replace: &'static str,
+    already_has: &'static str,
+    pub couldnt_export: &'static str,
     /// When the latest of the designs was changed: "last edited 8 minutes ago".
     last_edited: &'static str,
     /// What it says while there's no design yet.
@@ -664,6 +688,28 @@ const ENGLISH: Words = Words {
     to_designs: "Designs",
     last_opened: "Last opened",
     not_saved_yet: "Not saved yet",
+    show_as_grid: "Show as a grid",
+    show_as_list: "Show as a list",
+    file_goes_to_trash: if cfg!(target_os = "windows") {
+        "Its file will be moved to the Recycle Bin."
+    } else {
+        "Its file will be moved to the Trash."
+    },
+    never_saved_is_gone: "It was never saved: it can't be brought back.",
+    couldnt_delete: "The file couldn't be deleted",
+    export: "Export",
+    machine_file: "Machine file",
+    image: "Image",
+    artwork: "Artwork",
+    transparent_preview: "Transparent preview",
+    preview_on_fabric: "Preview on its fabric",
+    broidy_design: "Broidy design",
+    destination: "Destination",
+    choose_folder_next: "Choose the folder when exporting",
+    selection_remembered: "Your selection is remembered.",
+    replace: "Replace",
+    already_has: "“{folder}” already has {files}.",
+    couldnt_export: "The design couldn't be exported",
     last_edited: "last edited {}",
     first_embroidery: "Draw your first embroidery",
     first_embroidery_hint: "Start a new design and draw it with the tools, or open an embroidery file from the Gallery.",
@@ -1273,6 +1319,28 @@ const PORTUGUESE: Words = Words {
     to_designs: "Bordados",
     last_opened: "Último aberto",
     not_saved_yet: "Ainda não salvo",
+    show_as_grid: "Mostrar em grade",
+    show_as_list: "Mostrar em lista",
+    file_goes_to_trash: if cfg!(target_os = "macos") {
+        "O arquivo vai para o Lixo."
+    } else {
+        "O arquivo vai para a Lixeira."
+    },
+    never_saved_is_gone: "Nunca foi salvo: não dá para trazer de volta.",
+    couldnt_delete: "Não foi possível apagar o arquivo",
+    export: "Exportar",
+    machine_file: "Arquivo de máquina",
+    image: "Imagem",
+    artwork: "Arte",
+    transparent_preview: "Prévia transparente",
+    preview_on_fabric: "Prévia sobre o tecido",
+    broidy_design: "Design do Broidy",
+    destination: "Destino",
+    choose_folder_next: "Escolha a pasta ao exportar",
+    selection_remembered: "Sua seleção fica guardada.",
+    replace: "Substituir",
+    already_has: "“{folder}” já tem {files}.",
+    couldnt_export: "Não foi possível exportar o design",
     last_edited: "editado {}",
     first_embroidery: "Desenhe seu primeiro bordado",
     first_embroidery_hint: "Comece um bordado novo e desenhe com as ferramentas, ou abra um arquivo de bordado pela Galeria.",
@@ -2041,6 +2109,21 @@ impl Words {
     /// "last edited 8 minutes ago".
     pub fn last_edited(&self, ago: &str) -> String {
         self.last_edited.replace("{}", ago)
+    }
+
+    /// "Export 3 files", on Export's button.
+    pub fn export_files(&self, n: usize) -> String {
+        format!("{} {}", self.export, self.counted(n, self.file_found))
+    }
+
+    /// "Replace 2 files?", of the files a folder has already.
+    pub fn replace_files(&self, n: usize) -> String {
+        format!("{} {}?", self.replace, self.counted(n, self.file_found))
+    }
+
+    /// "“Sewing” already has Rose.dst, Rose.pes."
+    pub fn already_has(&self, folder: &str, files: &str) -> String {
+        self.already_has.replace("{folder}", folder).replace("{files}", files)
     }
 
     /// "8 files", of the files found in a folder that the app opens.

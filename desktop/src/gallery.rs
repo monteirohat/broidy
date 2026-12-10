@@ -221,7 +221,17 @@ pub(crate) fn drawn(
     (wide, tall): (u32, u32),
 ) -> Option<ColorImage> {
     let mut pixmap = tiny_skia::Pixmap::new(wide, tall)?;
-    let half = (wide as f32 / 2.0, tall as f32 / 2.0);
+    draw(&mut pixmap, threads, middle, scale);
+    Some(ColorImage::from_rgba_premultiplied(
+        [wide as usize, tall as usize],
+        pixmap.data(),
+    ))
+}
+
+/// Draws thread over what a picture has: the place `middle`, in mm, is
+/// in its middle, and a millimetre is `scale` pixels.
+pub(crate) fn draw(pixmap: &mut tiny_skia::Pixmap, threads: &[Thread], middle: (f32, f32), scale: f32) {
+    let half = (pixmap.width() as f32 / 2.0, pixmap.height() as f32 / 2.0);
     let stroke = tiny_skia::Stroke {
         width: (0.4 * scale).max(1.25),
         line_cap: tiny_skia::LineCap::Round,
@@ -246,10 +256,6 @@ pub(crate) fn drawn(
         paint.anti_alias = true;
         pixmap.stroke_path(&line, &paint, &stroke, tiny_skia::Transform::identity(), None);
     }
-    Some(ColorImage::from_rgba_premultiplied(
-        [wide as usize, tall as usize],
-        pixmap.data(),
-    ))
 }
 
 fn file_name(of: &Path) -> String {

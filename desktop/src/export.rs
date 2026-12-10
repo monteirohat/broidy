@@ -1,0 +1,626 @@
+//! Export: the design that's showing written out as files of the kinds
+//! chosen, into a folder: for a machine to sew from, as a picture to
+//! look at, or as the drawing itself, to go on with.
+
+use crate::canvas::NATURAL_CLOTH;
+use crate::document::Document;
+use crate::gallery;
+use crate::icons::{self, Icon};
+use crate::settings::Settings;
+use crate::theme::{self, SEMIBOLD, TILE, faded};
+use crate::widgets;
+use crate::words::words;
+use broidy_engine::formats::{self, Format};
+use broidy_engine::{io, weave};
+use eframe::egui::{
+    self, Align, Align2, CornerRadius, Key, Layout, Modifiers, Rect, Response, Role, Sense, Stroke, StrokeKind, Ui,
+    Vec2, WidgetInfo, vec2,
+};
+use resvg::tiny_skia;
+use std::path::{Path, PathBuf};
+
+/// How wide the window's contents are; how many kinds there are to a
+/// row, how far apart, and how tall each is.
+const WIDE: f32 = 520.0;
+const ACROSS: usize = 4;
+const BETWEEN: f32 = 10.0;
+const TILE_TALL: f32 = 74.0;
+
+/// A picture has this many pixels a mm, and no more than this many a
+/// side; and this much round the stitches, mm: with nothing behind
+/// them, and on the fabric the design is previewed on.
+const PIXELS_A_MM: f32 = 20.0;
+const MOST_PIXELS: f32 = 4096.0;
+const ROUND: (f32, f32) = (2.0, 6.0);
+
+/// A kind of file a design is written out as.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    Dst,
+    Exp,
+    /// A BERNINA reads the thread colors from an `.inf` beside the
+    /// `.exp`.
+    ExpInf,
+    Pes,
+    Jef,
+    Vp3,
+    Png,
+    Svg,
+}
+
+/// What a kind of file is for: a machine to sew from, a picture to look
+/// at, or the drawing itself.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum For {
+    Machine,
+    Image,
+    Artwork,
+}
+
+impl Kind {
+    pub const ALL: [Kind; 8] = [
+        Kind::Dst,
+        Kind::Exp,
+        Kind::ExpInf,
+        Kind::Pes,
+        Kind::Jef,
+        Kind::Vp3,
+        Kind::Png,
+        Kind::Svg,
+    ];
+
+    /// What it's remembered by.
+    pub fn key(self) -> &'static str {
+        match self {
+            Kind::Dst => "dst",
+            Kind::Exp => "exp",
+            Kind::ExpInf => "exp+inf",
+            Kind::Pes => "pes",
+            Kind::Jef => "jef",
+            Kind::Vp3 => "vp3",
+            Kind::Png => "png",
+            Kind::Svg => "svg",
+        }
+    }
+
+    /// As it's written on its tile: ".exp + .inf".
+    pub fn title(self) -> &'static str {
+        match self {
+            Kind::Dst => ".dst",
+            Kind::Exp => ".exp",
+            Kind::ExpInf => ".exp + .inf",
+            Kind::Pes => ".pes",
+            Kind::Jef => ".jef",
+            Kind::Vp3 => ".vp3",
+            Kind::Png => ".png",
+            Kind::Svg => ".svg",
+        }
+    }
+
+    /// Whose it is, or what it is. `on_fabric`: the design is previewed
+    /// on a fabric, which its picture has behind it.
+    pub fn caption(self, on_fabric: bool) -> &'static str {
+        match self {
+            Kind::Dst => "Tajima · universal",
+            Kind::Exp => "Melco",
+            Kind::ExpInf => "Bernina EXP",
+            Kind::Pes => "Brother · Baby Lock",
+            Kind::Jef => "Janome · Elna",
+            Kind::Vp3 => "Husqvarna · Pfaff",
+            Kind::Png if on_fabric => words().preview_on_fabric,
+            Kind::Png => words().transparent_preview,
+            Kind::Svg => words().broidy_design,
+        }
+    }
+
+    /// The files it is: their extensions.
+    pub fn extensions(self) -> &'static [&'static str] {
+        match self {
+            Kind::ExpInf => &["exp", "inf"],
+            Kind::Dst => &["dst"],
+            Kind::Exp => &["exp"],
+            Kind::Pes => &["pes"],
+            Kind::Jef => &["jef"],
+            Kind::Vp3 => &["vp3"],
+            Kind::Png => &["png"],
+            Kind::Svg => &["svg"],
+        }
+    }
+
+    fn is_for(self) -> For {
+        match self {
+            Kind::Png => For::Image,
+            Kind::Svg => For::Artwork,
+            _ => For::Machine,
+        }
+    }
+}
+
+/// The kinds chosen, in the order they're shown.
+pub fn chosen(settings: &Settings) -> Vec<Kind> {
+    let keys = settings.exported();
+    Kind::ALL
+        .into_iter()
+        .filter(|kind| keys.iter().any(|key| key == kind.key()))
+        .collect()
+}
+
+/// A file to write: its name, and what's in it.
+pub type File = (String, Vec<u8>);
+
+/// A name for a design's files: its own, without what a file's name
+/// can't have.
+pub fn name_of(document: &Document) -> String {
+    let kept: String = document
+        .title()
+        .chars()
+        .map(|c| {
+            if "/\\:?%*|\"<>".contains(c) || c.is_control() {
+                ' '
+            } else {
+                c
+            }
+        })
+        .collect();
+    match kept.trim() {
+        "" => words().untitled.to_string(),
+        kept => kept.to_string(),
+    }
+}
+
+/// Whether there's anything of a design to write out: a stitch of it.
+pub fn sews(document: &Document) -> bool {
+    document.threads.iter().any(|thread| thread.points.len() >= 2)
+}
+
+/// A design written out as each of `kinds`: one file of a name, whatever
+/// kinds have it. None, where there's nothing sewn.
+pub fn files(document: &Document, kinds: &[Kind]) -> Vec<File> {
+    let mut files: Vec<File> = Vec::new();
+    if !sews(document) {
+        return files;
+    }
+    let name = name_of(document);
+    for extension in kinds.iter().flat_map(|kind| kind.extensions()) {
+        let file = format!("{name}.{extension}");
+        if files.iter().any(|(other, _)| *other == file) {
+            continue;
+        }
+        let written = match *extension {
+            "png" => png(document).unwrap_or_default(),
+            // (The drawing is the design itself, as Save keeps it.)
+            "svg" => io::design_to_svg(&document.design).into(),
+            "inf" => formats::inf::write(&formats::inf::threads(&document.plan, None)),
+            machine => Format::from_extension(machine)
+                .map(|format| formats::write(&document.plan, format, document.design.settings.lock))
+                .unwrap_or_default(),
+        };
+        if !written.is_empty() {
+            files.push((file, written));
+        }
+    }
+    files
+}
+
+/// Those of the files that a folder has already, by name.
+pub fn there(folder: &Path, files: &[File]) -> Vec<String> {
+    (files.iter())
+        .filter(|(name, _)| folder.join(name).exists())
+        .map(|(name, _)| name.clone())
+        .collect()
+}
+
+/// Writes the files into a folder, over any of their names.
+pub fn write(folder: &Path, files: &[File]) -> Result<(), String> {
+    for (name, written) in files {
+        std::fs::write(folder.join(name), written).map_err(|why| why.to_string())?;
+    }
+    Ok(())
+}
+
+/// A picture of a design's stitches, as a PNG: with nothing behind
+/// them, or, where the design is previewed on a fabric, on that fabric
+/// in the cloth's color, at its true size and with more of it round
+/// them. None, where nothing's sewn.
+pub fn png(document: &Document) -> Option<Vec<u8>> {
+    let sewn = (document.threads.iter()).filter(|thread| thread.points.len() >= 2);
+    let (mut least, mut most) = ([f32::INFINITY; 2], [f32::NEG_INFINITY; 2]);
+    for point in sewn.flat_map(|thread| thread.points.iter()) {
+        for axis in 0..2 {
+            least[axis] = least[axis].min(point[axis]);
+            most[axis] = most[axis].max(point[axis]);
+        }
+    }
+    if least[0] > most[0] {
+        return None;
+    }
+    let view = &document.design.view;
+    let round = if view.weave.is_some() { ROUND.1 } else { ROUND.0 };
+    let (least, most) = (least.map(|at| at - round), most.map(|at| at + round));
+    let (across, down) = (most[0] - least[0], most[1] - least[1]);
+    let scale = PIXELS_A_MM.min(MOST_PIXELS / across.max(down));
+    let pixels = |mm: f32| ((mm * scale).ceil() as u32).max(1);
+    let mut picture = tiny_skia::Pixmap::new(pixels(across), pixels(down))?;
+    if let Some(weave) = view.weave {
+        // The fabric's tile, as fine as the picture is: laid from the
+        // hoop's corner, as it is on the cloth.
+        let side = ((weave::REPEAT as f32 * scale).round() as usize).max(1);
+        let tile = weave.tile(side).colored(view.cloth.unwrap_or(NATURAL_CLOTH));
+        let hoop = document.design.hoop.rect();
+        let from = |least: f32, corner: f64| ((least - corner as f32) * scale).round() as i64;
+        let (left, top) = (from(least[0], hoop.min.x), from(least[1], hoop.min.y));
+        let wide = picture.width() as usize;
+        for (y, row) in picture.data_mut().chunks_exact_mut(4 * wide).enumerate() {
+            let in_tile = (top + y as i64).rem_euclid(side as i64) as usize * side;
+            for (x, place) in row.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+                let at = 4 * (in_tile + (left + x as i64).rem_euclid(side as i64) as usize);
+                place.copy_from_slice(&tile[at..at + 4]);
+            }
+        }
+    }
+    let middle = ((least[0] + most[0]) / 2.0, (least[1] + most[1]) / 2.0);
+    // (The picture is a whole number of pixels, a little more than the
+    // stitches and what's round them: they're in its middle.)
+    gallery::draw(&mut picture, &document.threads, middle, scale);
+    picture.encode_png().ok()
+}
+
+/// Export's window: the kinds of file there are, each a tile that's
+/// chosen or not, and the button that writes the ones chosen.
+#[derive(Default)]
+pub struct Window {
+    /// The files to write over ones of their names the folder chosen
+    /// has already, while it's asked whether to.
+    waiting: Option<Waiting>,
+}
+
+struct Waiting {
+    folder: PathBuf,
+    files: Vec<File>,
+    there: Vec<String>,
+}
+
+/// What was asked in the window.
+pub enum Outcome {
+    Stay,
+    Close,
+    /// The folder is to be asked for, and the files written into it.
+    Choose,
+    /// These files are to be written into this folder, over the ones
+    /// it has.
+    Write(PathBuf, Vec<File>),
+}
+
+impl Window {
+    /// Has it ask whether to write these files into this folder, which
+    /// has `there` of them already.
+    pub fn wait(&mut self, folder: PathBuf, files: Vec<File>, there: Vec<String>) {
+        self.waiting = Some(Waiting { folder, files, there });
+    }
+
+    /// Whether it's asking that.
+    pub fn is_waiting(&self) -> bool {
+        self.waiting.is_some()
+    }
+
+    /// Shows the window, until it's put away: by its close button,
+    /// Escape or a click outside it. Enter exports. `covered`:
+    /// something else is being told over it, and the keys are that's.
+    pub fn show(
+        &mut self,
+        ctx: &egui::Context,
+        document: &Document,
+        settings: &mut Settings,
+        covered: bool,
+    ) -> Outcome {
+        let colors = theme::palette(ctx);
+        let said = words();
+        let picked = chosen(settings);
+        let count: usize = picked.iter().map(|kind| kind.extensions().len()).sum();
+        let sews = sews(document);
+        let on_fabric = document.design.view.weave.is_some();
+        let (mut close, mut export, mut turned) = (false, false, None);
+        let shown = egui::Modal::new(egui::Id::unique("export"))
+            .frame(
+                egui::Frame::popup(&ctx.global_style())
+                    .inner_margin(egui::Margin::same(20))
+                    .corner_radius(TILE),
+            )
+            .show(ctx, |ui| {
+                ui.set_width(WIDE);
+                ui.horizontal(|ui| {
+                    ui.label(
+                        egui::RichText::new(said.export)
+                            .font(theme::font(14.0, SEMIBOLD))
+                            .color(colors.text),
+                    );
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        close = widgets::close_button(ui, said.close).clicked();
+                    });
+                });
+                let wide = (WIDE - (ACROSS - 1) as f32 * BETWEEN) / ACROSS as f32;
+                for (group, name) in [
+                    (For::Machine, said.machine_file),
+                    (For::Image, said.image),
+                    (For::Artwork, said.artwork),
+                ] {
+                    ui.add_space(14.0);
+                    ui.label(
+                        egui::RichText::new(name.to_uppercase())
+                            .font(theme::font(11.0, SEMIBOLD))
+                            .color(colors.text_secondary),
+                    );
+                    ui.add_space(4.0);
+                    let kinds: Vec<Kind> = (Kind::ALL.into_iter()).filter(|kind| kind.is_for() == group).collect();
+                    for (row, kinds) in kinds.chunks(ACROSS).enumerate() {
+                        if row > 0 {
+                            ui.add_space(BETWEEN);
+                        }
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = BETWEEN;
+                            for kind in kinds {
+                                let on = picked.contains(kind);
+                                if tile(ui, *kind, kind.caption(on_fabric), on, wide).clicked() {
+                                    turned = Some((*kind, !on));
+                                }
+                            }
+                        });
+                    }
+                }
+
+                // Where they go, the button, and a word under it.
+                ui.add_space(18.0);
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 10.0;
+                    let (spot, _) = ui.allocate_exact_size(Vec2::splat(32.0), Sense::hover());
+                    ui.painter().circle_filled(spot.center(), 16.0, colors.accent);
+                    icons::paint(ui.painter(), Icon::Folder, spot.shrink(8.0), colors.on_accent);
+                    ui.vertical(|ui| {
+                        ui.spacing_mut().item_spacing.y = 1.0;
+                        ui.label(
+                            egui::RichText::new(said.destination)
+                                .font(theme::font(13.0, SEMIBOLD))
+                                .color(colors.text),
+                        );
+                        widgets::quiet(ui, said.choose_folder_next, 12.0);
+                    });
+                });
+                ui.add_space(12.0);
+                export = go(ui, &said.export_files(count), count > 0 && sews, WIDE).clicked();
+                ui.add_space(8.0);
+                let under = if sews {
+                    said.selection_remembered
+                } else {
+                    said.nothing_drawn
+                };
+                ui.vertical_centered(|ui| widgets::quiet(ui, under, 11.0));
+            });
+        if let Some((kind, on)) = turned {
+            settings.exports(kind.key(), on);
+        }
+        if covered {
+            return Outcome::Stay;
+        }
+        if self.waiting.is_some() {
+            return match self.ask(ctx) {
+                Some(true) => match self.waiting.take() {
+                    Some(waiting) => Outcome::Write(waiting.folder, waiting.files),
+                    None => Outcome::Stay,
+                },
+                Some(false) => {
+                    self.waiting = None;
+                    Outcome::Stay
+                }
+                None => Outcome::Stay,
+            };
+        }
+        let pressed = |key: Key| ctx.input_mut(|input| input.consume_key(Modifiers::NONE, key));
+        if export || (pressed(Key::Enter) && count > 0 && sews) {
+            Outcome::Choose
+        } else if close || pressed(Key::Escape) || shown.should_close() {
+            Outcome::Close
+        } else {
+            Outcome::Stay
+        }
+    }
+
+    /// Asks whether to write over the files the folder has already,
+    /// until it's answered: by its buttons, Enter for yes, Escape for
+    /// no.
+    fn ask(&self, ctx: &egui::Context) -> Option<bool> {
+        let waiting = self.waiting.as_ref()?;
+        let colors = theme::palette(ctx);
+        let said = words();
+        let folder = match waiting.folder.file_name() {
+            Some(name) => name.to_string_lossy().into_owned(),
+            None => waiting.folder.to_string_lossy().into_owned(),
+        };
+        let mut answer = None;
+        let shown = egui::Modal::new(egui::Id::unique("export-replace"))
+            .frame(
+                egui::Frame::popup(&ctx.global_style())
+                    .inner_margin(egui::Margin::same(20))
+                    .corner_radius(TILE),
+            )
+            .show(ctx, |ui| {
+                ui.set_width(380.0);
+                ui.label(
+                    egui::RichText::new(said.replace_files(waiting.there.len()))
+                        .font(theme::font(14.0, SEMIBOLD))
+                        .color(colors.text),
+                );
+                ui.add_space(4.0);
+                ui.label(
+                    egui::RichText::new(said.already_has(&folder, &waiting.there.join(", ")))
+                        .font(theme::regular(13.0))
+                        .color(colors.text_secondary),
+                );
+                ui.add_space(14.0);
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if widgets::capsule(ui, said.replace, true, true).clicked() {
+                        answer = Some(true);
+                    }
+                    if widgets::capsule(ui, said.cancel, false, true).clicked() {
+                        answer = Some(false);
+                    }
+                });
+            });
+        let pressed = |key: Key| ctx.input_mut(|input| input.consume_key(Modifiers::NONE, key));
+        if pressed(Key::Enter) {
+            answer = Some(true);
+        } else if pressed(Key::Escape) || shown.should_close() {
+            answer = answer.or(Some(false));
+        }
+        answer
+    }
+}
+
+/// A kind of file to choose: its files' endings, and whose it is under
+/// them. Chosen, it's on the accent's wash with the accent round it and
+/// a check in its corner.
+fn tile(ui: &mut Ui, kind: Kind, caption: &str, chosen: bool, wide: f32) -> Response {
+    let colors = theme::palette(ui.ctx());
+    let (rect, response) = ui.allocate_exact_size(vec2(wide, TILE_TALL), Sense::click());
+    let name = format!("{}, {caption}", kind.title());
+    response.widget_info(|| WidgetInfo::selected(Role::Button, true, chosen, &name));
+    if ui.is_rect_visible(rect) {
+        let corners = CornerRadius::same(TILE as u8);
+        let fill = match (chosen, response.hovered()) {
+            (true, _) => colors.accent_wash_soft(),
+            (false, true) => colors.pressed_fill(),
+            (false, false) => colors.quiet_fill(),
+        };
+        ui.painter().rect_filled(rect, corners, fill);
+        if chosen {
+            ui.painter()
+                .rect_stroke(rect, corners, Stroke::new(2.0, colors.accent), StrokeKind::Inside);
+            // (Over the files' endings, which are under it however
+            // long they are.)
+            let mark = Rect::from_center_size(rect.right_top() + vec2(-13.0, 13.0), Vec2::splat(14.0));
+            ui.painter().circle_filled(mark.center(), 7.0, colors.accent);
+            icons::paint(ui.painter(), Icon::Check, mark.shrink(3.0), colors.on_accent);
+        } else if response.has_focus() {
+            ui.painter()
+                .rect_stroke(rect, corners, Stroke::new(2.0, colors.accent), StrokeKind::Outside);
+        }
+        let middle = rect.center();
+        widgets::words_at(
+            ui,
+            middle + vec2(0.0, 3.0),
+            Align2::CENTER_BOTTOM,
+            kind.title(),
+            theme::code(14.0),
+            colors.text,
+        );
+        let under = widgets::fitted(ui, caption, theme::regular(11.0), colors.text_secondary, wide - 12.0);
+        let at = egui::pos2(middle.x - under.size().x / 2.0, middle.y + 7.0);
+        ui.painter().galley(at, under, colors.text_secondary);
+    }
+    response
+}
+
+/// The button that goes ahead, as wide as the window: solid accent.
+fn go(ui: &mut Ui, word: &str, enabled: bool, wide: f32) -> Response {
+    let colors = theme::palette(ui.ctx());
+    let sense = if enabled { Sense::click() } else { Sense::hover() };
+    let (rect, response) = ui.allocate_exact_size(vec2(wide, 36.0), sense);
+    response.widget_info(|| WidgetInfo::labeled(Role::Button, enabled, word));
+    if ui.is_rect_visible(rect) {
+        let fill = match (response.is_pointer_button_down_on(), response.hovered()) {
+            (true, _) => faded(colors.accent, 0.8),
+            (_, true) => faded(colors.accent, 0.9),
+            _ => colors.accent,
+        };
+        // What can't be pressed is shown at 35%.
+        let share = if enabled { 1.0 } else { 0.35 };
+        ui.painter()
+            .rect_filled(rect, CornerRadius::same(18), faded(fill, share));
+        widgets::words_at(
+            ui,
+            rect.center(),
+            Align2::CENTER_CENTER,
+            word,
+            theme::font(13.0, SEMIBOLD),
+            faded(colors.on_accent, share),
+        );
+    }
+    response
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use broidy_engine::geom::{Path as Outline, pt};
+    use broidy_engine::model::{Color, Design, Object, RunStitch, Stitch};
+    use broidy_engine::weave::Weave;
+
+    /// A line of running stitch 40 mm long, in a design of this name.
+    fn line(name: &str) -> Document {
+        let mut design = Design::new(name);
+        design.add(Object::new(
+            Outline::line(pt(-20.0, 0.0), pt(20.0, 0.0)),
+            Stitch::Run(RunStitch::default()),
+            Color::rgb(200, 16, 46),
+        ));
+        Document::of(design)
+    }
+
+    #[test]
+    fn a_designs_files_are_named_after_it_one_of_each_name() {
+        let document = line("Leaf: a/b");
+        assert_eq!(name_of(&document), "Leaf  a b");
+        // A BERNINA's two files, and the EXP they share once.
+        let files = files(&document, &[Kind::Exp, Kind::ExpInf, Kind::Svg]);
+        let names: Vec<&str> = files.iter().map(|(name, _)| name.as_str()).collect();
+        assert_eq!(names, ["Leaf  a b.exp", "Leaf  a b.inf", "Leaf  a b.svg"]);
+        assert!(files.iter().all(|(_, written)| !written.is_empty()));
+        // The machine's file is the plan as the engine writes it, and
+        // the drawing is the design as Save keeps it.
+        let lock = document.design.settings.lock;
+        assert_eq!(files[0].1, formats::write(&document.plan, Format::Exp, lock));
+        assert_eq!(files[2].1, io::design_to_svg(&document.design).into_bytes());
+        // Nothing drawn, nothing written.
+        assert!(super::files(&Document::new("Empty"), &Kind::ALL).is_empty());
+        assert_eq!(name_of(&Document::new("")), "Untitled");
+    }
+
+    #[test]
+    fn the_picture_is_the_stitches_with_nothing_behind_or_on_the_fabric() {
+        let mut document = line("Leaf");
+        // 40 mm of thread and 2 round it, 20 pixels a mm: clear but
+        // for the thread through its middle.
+        let picture = tiny_skia::Pixmap::decode_png(&png(&document).unwrap()).unwrap();
+        assert_eq!((picture.width(), picture.height()), (880, 80));
+        assert_eq!(picture.pixel(2, 2).unwrap().alpha(), 0);
+        let thread = picture.pixel(440, 40).unwrap();
+        assert_eq!(
+            (thread.red(), thread.green(), thread.blue(), thread.alpha()),
+            (200, 16, 46, 255)
+        );
+        // On a fabric there's 6 mm of it round them, and nothing's clear.
+        document.set_weave(Some(Weave::Jersey));
+        let picture = tiny_skia::Pixmap::decode_png(&png(&document).unwrap()).unwrap();
+        assert_eq!((picture.width(), picture.height()), (1040, 240));
+        assert!(picture.pixels().iter().all(|pixel| pixel.alpha() == 255));
+        let thread = picture.pixel(520, 120).unwrap();
+        assert_eq!((thread.red(), thread.green(), thread.blue()), (200, 16, 46));
+        // (The fabric repeats every 8 mm, from the hoop's corner.)
+        assert_eq!(picture.pixel(10, 10), picture.pixel(170, 170));
+        assert!(png(&Document::new("Empty")).is_none());
+    }
+
+    #[test]
+    fn the_kinds_chosen_are_a_dst_until_another_is_and_are_remembered() {
+        let mut settings = Settings::default();
+        assert_eq!(chosen(&settings), [Kind::Dst]);
+        settings.exports("svg", true);
+        settings.exports("exp+inf", true);
+        assert_eq!(chosen(&settings), [Kind::Dst, Kind::ExpInf, Kind::Svg]);
+        settings.exports("dst", false);
+        settings.exports("svg", false);
+        settings.exports("exp+inf", false);
+        assert!(chosen(&settings).is_empty());
+        let kept = serde_json::to_string(&settings).unwrap();
+        assert!(chosen(&serde_json::from_str(&kept).unwrap()).is_empty());
+    }
+}
