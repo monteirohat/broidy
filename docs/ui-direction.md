@@ -614,7 +614,10 @@ and designs are found through the File menu (Open, Open Recent, Gallery: see
     does, and follows the pointer from where the head was taken until
     it's let go: there it's left, floating. It takes dragging, further
     than 6: pressed and let go where it is, or held there, it stays as
-    it is.
+    it is. A floating panel dragged by its head back over a side that
+    has panels docked at it has the same line there, over everything,
+    the panel too: let go there, it's docked at that side, between the
+    panels the line was between; let go anywhere else, it floats on.
   - **Floating**, the panel is over the window, not beside the work
     area: 300 wide and 440 tall (less where the work area hasn't the
     room), solid, with the tile's corners (14), a line round it and the

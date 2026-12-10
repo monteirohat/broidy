@@ -317,6 +317,7 @@ impl Panels {
                     top += tall;
                 }
                 self.moved(ui, room, here, &placed, settings);
+                self.brought(ui, left, room, here, &placed, settings);
                 // (A line down the side the cloth is at.)
                 let edge = if left { room.right() - 0.5 } else { room.left() + 0.5 };
                 ui.painter().vline(edge, room.y_range(), line);
@@ -376,15 +377,53 @@ impl Panels {
         }
         ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
         if to != from {
-            let colors = theme::palette(ui.ctx());
-            let y = placed
-                .get(before)
-                .map_or(room.bottom() - 1.5, |next| next.top().max(room.top() + 1.5));
-            let (left, right) = (room.left() + 8.0, room.right() - 8.0);
-            let painter = ui.painter();
-            painter.hline(left..=right, y, Stroke::new(3.0, colors.accent));
-            painter.circle_filled(pos2(left, y), 4.0, colors.accent);
+            between(ui, room, placed, before);
         }
+    }
+
+    /// A floating panel held by its head, brought over a side that has
+    /// panels docked at it (`here`, each where it's `placed`, in the
+    /// `room` the side has): the same line shows between which of them
+    /// it would go, and let go there, it's docked at that side, in that
+    /// place, as one dragged down the side is put. Let go anywhere
+    /// else, it's left floating there.
+    fn brought(
+        &mut self,
+        ui: &mut Ui,
+        left: bool,
+        room: Rect,
+        here: &[Panel],
+        placed: &[Rect],
+        settings: &mut Settings,
+    ) {
+        // (One that floated as this drawing began: not one let float
+        // by being dragged out past the side just now.)
+        let Some((panel, _)) = (self.held).filter(|(held, _)| self.at[*held as usize] == Some(Dock::Float)) else {
+            return;
+        };
+        let (pointer, down) = ui.input(|input| (input.pointer.latest_pos(), input.pointer.primary_down()));
+        let Some(pointer) = pointer.filter(|pointer| room.x_range().contains(pointer.x)) else {
+            return;
+        };
+        let before = (placed.iter()).filter(|placed| placed.center().y < pointer.y).count();
+        if down {
+            between(ui, room, placed, before);
+            return;
+        }
+        (self.held, self.let_go) = (None, true);
+        settings.docks_panel(panel.name(), if left { Dock::Left } else { Dock::Right });
+        // Among them all, it comes just before the one it was let go
+        // over; or, under the last at the side, just after that one.
+        let mut order: Vec<Panel> = (ordered(settings).into_iter())
+            .filter(|other| *other != panel)
+            .collect();
+        let found = |of: Option<&Panel>| of.and_then(|of| order.iter().position(|other| other == of));
+        let at = match here.get(before) {
+            Some(next) => found(Some(next)),
+            None => found(here.last()).map(|last| last + 1),
+        };
+        order.insert(at.unwrap_or(order.len()), panel);
+        settings.orders_panels(order.iter().map(|panel| panel.name().to_owned()).collect());
     }
 
     /// The panels docked at a side, put away: a bar of their icons down
@@ -808,6 +847,22 @@ impl Panels {
             Panel::Document => (self.document).show(&mut body, document, settings),
         }
     }
+}
+
+/// The line that shows where a panel that's held would go among those
+/// docked at a side, each where it's `placed` in the `room` the side
+/// has: over the one that `before` of them come before, or under the
+/// last. Over everything, the panel that's held too.
+fn between(ui: &Ui, room: Rect, placed: &[Rect], before: usize) {
+    let colors = theme::palette(ui.ctx());
+    let y = placed
+        .get(before)
+        .map_or(room.bottom() - 1.5, |next| next.top().max(room.top() + 1.5));
+    let (left, right) = (room.left() + 8.0, room.right() - 8.0);
+    let over = egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("panel-held"));
+    let painter = ui.ctx().layer_painter(over);
+    painter.hline(left..=right, y, Stroke::new(3.0, colors.accent));
+    painter.circle_filled(pos2(left, y), 4.0, colors.accent);
 }
 
 /// The panels in the order they come in down a side: the order they

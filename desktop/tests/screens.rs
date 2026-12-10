@@ -9315,8 +9315,48 @@ fn a_docked_panels_head_dragged_down_the_side_puts_it_over_or_under_the_others()
     harness.drop_at(to);
     harness.run_steps(3);
     assert!(head(&harness, "Sequence").top() < head(&harness, "Layers").top());
-    // Docked again, it's where it was among them.
-    app(&mut harness).settings.docks_panel("stitch", Dock::Right);
+    assert_eq!(app(&mut harness).settings.at("stitch"), Dock::Float);
+
+    // Floating, its head dragged back over the side: it floats still,
+    // following the pointer, and the line shows where it would go, here
+    // under the last of them.
+    let from = grip(&harness, "Stitch");
+    let to = egui::pos2(side + 150.0, harness.ctx.content_rect().bottom() - 60.0);
+    drag_to(&mut harness, from, to);
+    assert_eq!(app(&mut harness).settings.at("stitch"), Dock::Float);
+    keep(&mut harness, "panels-bringing-back");
+    // Let go there, it's docked at that side, in that place.
+    harness.drop_at(to);
     harness.run_steps(3);
-    assert_eq!(down(&harness), ["Sequence", "Stitch", "Layers"]);
+    assert_eq!(docked(&mut harness), [Dock::Right; 3]);
+    assert_eq!(down(&harness), ["Sequence", "Layers", "Stitch"]);
+    assert_eq!(head(&harness, "Stitch").left(), side);
+    // Out again, and back over the middle of the first: it's put over
+    // it, the first down the side.
+    let from = grip(&harness, "Stitch");
+    let out = from + egui::vec2(-300.0, -40.0);
+    drag_to(&mut harness, from, out);
+    harness.drop_at(out);
+    harness.run_steps(3);
+    assert_eq!(app(&mut harness).settings.at("stitch"), Dock::Float);
+    let from = grip(&harness, "Stitch");
+    let to = egui::pos2(side + 150.0, head(&harness, "Sequence").bottom() + 20.0);
+    drag_to(&mut harness, from, to);
+    harness.drop_at(to);
+    harness.run_steps(3);
+    assert_eq!(docked(&mut harness), [Dock::Right; 3]);
+    assert_eq!(down(&harness), ["Stitch", "Sequence", "Layers"]);
+    // Let go over the cloth, a floating panel is left floating there.
+    let from = grip(&harness, "Layers");
+    let out = from + egui::vec2(-320.0, 10.0);
+    drag_to(&mut harness, from, out);
+    harness.drop_at(out);
+    harness.run_steps(3);
+    let from = grip(&harness, "Layers");
+    let to = from + egui::vec2(-80.0, 30.0);
+    drag_to(&mut harness, from, to);
+    harness.drop_at(to);
+    harness.run_steps(3);
+    assert_eq!(app(&mut harness).settings.at("layers"), Dock::Float);
+    assert_eq!(down(&harness)[..1], ["Stitch"]);
 }
