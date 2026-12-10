@@ -70,6 +70,25 @@ impl eframe::App for Window {
         // (As the app is shown wherever it is: it's told what draws the
         // window, to draw thread as yarn with it.)
         eframe::App::ui(&mut self.app, ui, frame);
+        // A page the app asked to be shown (a newer version's) is shown
+        // in the system's browser.
+        let pages: Vec<String> = ui
+            .ctx()
+            .output_mut(|output| {
+                let (pages, rest) =
+                    (output.commands.drain(..)).partition(|command| matches!(command, egui::OutputCommand::OpenUrl(_)));
+                output.commands = rest;
+                pages
+            })
+            .into_iter()
+            .filter_map(|command| match command {
+                egui::OutputCommand::OpenUrl(open) => Some(open.url),
+                _ => None,
+            })
+            .collect();
+        for page in pages {
+            broidy_desktop::update::show_page(&page);
+        }
     }
 
     fn on_exit(&mut self) {
@@ -115,6 +134,9 @@ fn main() -> eframe::Result {
             // opens its kind with Broidy, or named on the command line):
             // each opens straight in the work area, not the start screen.
             let mut window = window;
+            // Whether there's a newer version is looked for once, as the
+            // app starts.
+            (window.app.updates).look(ctx, broidy_desktop::update::Source::Repository);
             for file in std::env::args_os().skip(1).map(std::path::PathBuf::from) {
                 if file.is_file() {
                     window.app.open(&file);

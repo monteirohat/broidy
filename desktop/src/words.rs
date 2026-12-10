@@ -53,6 +53,10 @@ pub struct Words {
     /// back to it is, and what it says on the design that was in the
     /// work area last and under one that has no file yet.
     pub your_designs: &'static str,
+    /// The button that's in the bar once there's a newer version, and
+    /// what it says of it to hover for: "Broidy 1.0.1 is available".
+    pub update: &'static str,
+    update_available: &'static str,
     pub to_designs: &'static str,
     pub last_opened: &'static str,
     pub not_saved_yet: &'static str,
@@ -463,6 +467,29 @@ pub struct Words {
     pub remove_background: &'static str,
     pub tolerance: &'static str,
     pub photo_note: &'static str,
+    /// A photo sewn as Reef: how its line goes (in short twigs, or in
+    /// long winding passages), how its features stand out, and what
+    /// that way of sewing is.
+    pub coral: &'static str,
+    pub maze: &'static str,
+    pub detail: &'static str,
+    pub reef_note: &'static str,
+    /// The window a picture's file is set in to be sewn as a photo:
+    /// what it's called, the two ways its picture is shown, what's said
+    /// while the file is read and where nothing of it is sewn, and what
+    /// puts it in a design.
+    pub photo: &'static str,
+    pub preview: &'static str,
+    pub stitched: &'static str,
+    pub original: &'static str,
+    pub reading_picture: &'static str,
+    pub nothing_of_photo: &'static str,
+    pub place: &'static str,
+    /// Under a picture's file in the gallery: what opening it does.
+    pub sewn_as_photo: &'static str,
+    /// In the gallery's bar, the kinds of file it shows: before the
+    /// embroidery's, and before the pictures'.
+    gallery_opens: (&'static str, &'static str),
     pub reset_to_defaults: &'static str,
     pub pick_a_fill: &'static str,
     pub aim_hint: &'static str,
@@ -509,6 +536,7 @@ pub struct Words {
     stitch: (&'static str, &'static str),
     thread: (&'static str, &'static str),
     file_found: (&'static str, &'static str),
+    design_found: (&'static str, &'static str),
     layer: (&'static str, &'static str),
     color_block: (&'static str, &'static str),
     /// What sets a number's thousands apart.
@@ -528,6 +556,8 @@ const ENGLISH: Words = Words {
     exit_full_screen: "Exit Full Screen",
     new_design: "New design",
     your_designs: "Your designs",
+    update: "Update",
+    update_available: "Broidy {} is available",
     to_designs: "Designs",
     last_opened: "Last opened",
     not_saved_yet: "Not saved yet",
@@ -699,7 +729,7 @@ const ENGLISH: Words = Words {
     untitled: "Untitled",
     designs: "Broidy designs",
     machine_files: "Machine files",
-    embroidery_files: "Embroidery files",
+    embroidery_files: "Embroidery files and pictures",
     drawings: "Drawings",
 
     zoom_in: "Zoom in",
@@ -942,6 +972,19 @@ const ENGLISH: Words = Words {
     remove_background: "Remove background",
     tolerance: "Tolerance",
     photo_note: "One thread in rows across the photo: wide where it's dark, a single line where it's light. Resize it or change these, and it's sewn again.",
+    coral: "Coral",
+    maze: "Maze",
+    detail: "Detail",
+    reef_note: "One line of running stitch wandering over the photo, never crossing itself: its loops close together where it's dark, far apart where it's light. Resize it or change these, and it's sewn again.",
+    photo: "Photo",
+    preview: "Preview",
+    stitched: "Stitched",
+    original: "Original",
+    reading_picture: "Reading the picture…",
+    nothing_of_photo: "There's nothing to sew of this photo as it's set.",
+    place: "Place",
+    sewn_as_photo: "Opens to sew as a photo",
+    gallery_opens: ("Opens", "Pictures, sewn as a photo"),
     reset_to_defaults: "Reset to Defaults",
     pick_a_fill: "Pick a fill to set which way its stitches run",
     aim_hint: "Drag across the fill to set its angle. Drag a point of the line to bend it, or click the line for another point.",
@@ -1021,11 +1064,11 @@ const ENGLISH: Words = Words {
     save_changes_to: "Save the changes to",
     changes_would_be_lost: "They'll be lost if you don't save them.",
     ok: "OK",
-    no_files_here: "No embroidery files here",
+    no_files_here: "No embroidery files or pictures here",
     no_files_hint: "Choose another folder on the left.",
     folder_unread: "This folder couldn't be read.",
     unreadable: "Couldn't be read",
-    choose_a_file: "Click a design to choose it",
+    choose_a_file: "Click a file to choose it",
 
     couldnt_open: "Couldn't open",
     couldnt_save: "Couldn't save",
@@ -1034,7 +1077,8 @@ const ENGLISH: Words = Words {
 
     stitch: ("stitch", "stitches"),
     thread: ("thread", "threads"),
-    file_found: ("design", "designs"),
+    file_found: ("file", "files"),
+    design_found: ("design", "designs"),
     layer: ("layer", "layers"),
     color_block: ("color", "colors"),
     thousands: ',',
@@ -1053,6 +1097,8 @@ const PORTUGUESE: Words = Words {
     exit_full_screen: "Sair da Tela Cheia",
     new_design: "Novo desenho",
     your_designs: "Seus bordados",
+    update: "Atualizar",
+    update_available: "O Broidy {} está disponível",
     to_designs: "Bordados",
     last_opened: "Último aberto",
     not_saved_yet: "Ainda não salvo",
@@ -1221,7 +1267,7 @@ const PORTUGUESE: Words = Words {
     untitled: "Sem título",
     designs: "Bordados do Broidy",
     machine_files: "Arquivos de máquina",
-    embroidery_files: "Arquivos de bordado",
+    embroidery_files: "Arquivos de bordado e imagens",
     drawings: "Desenhos",
 
     zoom_in: "Aumentar",
@@ -1476,6 +1522,19 @@ const PORTUGUESE: Words = Words {
     remove_background: "Remover fundo",
     tolerance: "Tolerância",
     photo_note: "Uma só linha em fileiras ao longo da foto: larga onde a foto é escura, um traço único onde é clara. Redimensione-a ou altere estes ajustes, e ela é bordada de novo.",
+    coral: "Coral",
+    maze: "Labirinto",
+    detail: "Detalhe",
+    reef_note: "Uma só linha de ponto corrido que passeia pela foto sem nunca se cruzar: as voltas juntas onde a foto é escura, afastadas onde é clara. Redimensione-a ou altere estes ajustes, e ela é bordada de novo.",
+    photo: "Foto",
+    preview: "Prévia",
+    stitched: "Bordado",
+    original: "Original",
+    reading_picture: "Lendo a imagem…",
+    nothing_of_photo: "Não há nada para bordar desta foto com estes ajustes.",
+    place: "Colocar",
+    sewn_as_photo: "Abre para bordar como foto",
+    gallery_opens: ("Abre", "Imagens, bordadas como foto"),
     reset_to_defaults: "Restaurar padrões",
     pick_a_fill: "Selecione um preenchimento para definir a direção dos pontos",
     aim_hint: "Arraste sobre o preenchimento para definir o ângulo. Arraste um ponto da linha para curvá-la ou clique na linha para criar outro ponto.",
@@ -1561,11 +1620,11 @@ const PORTUGUESE: Words = Words {
     save_changes_to: "Salvar as alterações em",
     changes_would_be_lost: "Elas serão perdidas se você não salvar.",
     ok: "OK",
-    no_files_here: "Nenhum arquivo de bordado aqui",
+    no_files_here: "Nenhum arquivo de bordado ou imagem aqui",
     no_files_hint: "Escolha outra pasta à esquerda.",
     folder_unread: "Não foi possível ler esta pasta.",
     unreadable: "Não foi possível ler",
-    choose_a_file: "Clique em um bordado para escolher",
+    choose_a_file: "Clique em um arquivo para escolher",
 
     couldnt_open: "Não foi possível abrir",
     couldnt_save: "Não foi possível salvar",
@@ -1574,7 +1633,8 @@ const PORTUGUESE: Words = Words {
 
     stitch: ("ponto", "pontos"),
     thread: ("linha", "linhas"),
-    file_found: ("bordado", "bordados"),
+    file_found: ("arquivo", "arquivos"),
+    design_found: ("bordado", "bordados"),
     layer: ("camada", "camadas"),
     color_block: ("cor", "cores"),
     thousands: '.',
@@ -1693,14 +1753,35 @@ impl Words {
         }
     }
 
+    /// "Broidy 1.0.1 is available".
+    pub fn update_available(&self, version: &str) -> String {
+        self.update_available.replace("{}", version)
+    }
+
     /// "last edited 8 minutes ago".
     pub fn last_edited(&self, ago: &str) -> String {
         self.last_edited.replace("{}", ago)
     }
 
-    /// "8 designs", of the files found in a folder.
+    /// "8 files", of the files found in a folder that the app opens.
     pub fn files_found(&self, n: usize) -> String {
         self.counted(n, self.file_found)
+    }
+
+    /// "8 designs", of the designs there are on the start screen.
+    pub fn designs_found(&self, n: usize) -> String {
+        self.counted(n, self.design_found)
+    }
+
+    /// The kinds of file the gallery shows, as their names end: "Opens:
+    /// SVG, DST, PES · Pictures, sewn as a photo: PNG, JPG".
+    pub fn gallery_opens(&self, embroidery: &[String], pictures: &[String]) -> String {
+        let (opens, as_photo) = self.gallery_opens;
+        format!(
+            "{opens}: {} · {as_photo}: {}",
+            embroidery.join(", "),
+            pictures.join(", ")
+        )
     }
 
     /// What a new object is called: "Satin 2". `kind` is its stitch's,

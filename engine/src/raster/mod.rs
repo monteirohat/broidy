@@ -49,6 +49,10 @@ impl std::error::Error for RasterError {}
 /// The most pixels a picture may have: far more than stitches can show.
 pub const MOST_PIXELS: u64 = 120_000_000;
 
+/// What the names of the picture files that are read end in (see
+/// [`Raster::decode`], which tells them by how they start).
+pub const FILE_EXTENSIONS: [&str; 5] = ["png", "jpg", "jpeg", "bmp", "gif"];
+
 impl Raster {
     /// Pixels the app has decoded itself. None unless there are
     /// `width` × `height` of them, four bytes each, and at least one.

@@ -310,6 +310,26 @@ impl Object {
         }
         true
     }
+
+    /// Sews a photo the other way: as Reef's one wandering line, or as
+    /// Flash's rows, set as that style first comes (rows 1.6 mm apart
+    /// and loops 0.8 mm apart aren't the same thing). Its contrast, its
+    /// cloth and its background are kept. False, of what isn't a photo,
+    /// or is sewn that way already.
+    pub fn set_photo_style(&mut self, reef: bool) -> bool {
+        let Stitch::Photo(photo) = &mut self.stitch else {
+            return false;
+        };
+        if matches!(photo.style, PhotoStyle::Reef(_)) == reef {
+            return false;
+        }
+        photo.style = if reef {
+            PhotoStyle::Reef(ReefLine::default())
+        } else {
+            PhotoStyle::Flash(FlashRows::default())
+        };
+        true
+    }
 }
 
 impl Design {
@@ -1066,6 +1086,22 @@ mod tests {
         assert!(photo.set_photo_cloth(false));
         assert_eq!(photo.thread, NAVY);
         assert!(!fill(0.0, 10.0).set_photo_cloth(true));
+        // Sewn the other way, it's that way as it first comes, and
+        // still for its cloth.
+        assert!(!photo.set_photo_style(false));
+        assert!(photo.set_photo_style(true));
+        assert!(!photo.set_photo_style(true));
+        let Stitch::Photo(reef) = &photo.stitch else {
+            panic!("it's a photo still");
+        };
+        assert_eq!(reef.style, PhotoStyle::Reef(ReefLine::default()));
+        assert!(!reef.dark_cloth);
+        assert!(photo.set_photo_style(false));
+        let Stitch::Photo(flash) = &photo.stitch else {
+            panic!("it's a photo still");
+        };
+        assert_eq!(flash.style, PhotoStyle::Flash(FlashRows::default()));
+        assert!(!fill(0.0, 10.0).set_photo_style(true));
         // Set as usual again, it's still for the cloth it was for.
         let mut dark = PhotoStitch::of(crate::model::ImageId(1));
         (dark.dark_cloth, dark.contrast) = (true, 40.0);

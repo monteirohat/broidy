@@ -20,9 +20,10 @@ use crate::unit::Unit;
 use crate::widgets;
 use crate::words::words;
 use broidy_engine::model::{
-    FabricPreset, FillStitch, FillUnderlay, MotifLayout, MotifStitch, Object, PhotoStitch, PhotoStyle, RowShape,
-    SatinColumn, SatinStitch, SatinStyle, SatinUnderlay, Stitch, defaults,
+    FabricPreset, FillStitch, FillUnderlay, MotifLayout, MotifStitch, Object, PhotoStitch, PhotoStyle, ReefLine,
+    RowShape, SatinColumn, SatinStitch, SatinStyle, SatinUnderlay, Stitch, defaults,
 };
+use broidy_engine::stitch::photo::reef;
 use broidy_engine::stitch::satin::underlay_for_width;
 use eframe::egui::epaint::{CubicBezierShape, QuadraticBezierShape};
 use eframe::egui::{
@@ -1066,10 +1067,57 @@ fn motif_picture(ui: &mut Ui, motif: &MotifStitch) {
     }
 }
 
-/// A photo: which way its rows run and how far apart, how stark it is,
-/// the cloth it's for, and whether its background is left bare.
+/// The two ways a photo is sewn, by their own names in any language:
+/// Flash's rows, and Reef's one wandering line.
+pub(crate) const PHOTO_STYLES: [&str; 2] = ["Flash", "Reef"];
+/// How far apart Flash's rows can be set, mm.
+pub(crate) const FLASH_SPACINGS: (f64, f64) = (0.8, 4.0);
+
+/// Which of a Reef line's two ways of going one is nearer: in short
+/// twigs (coral, the first) or in long winding passages (a maze).
+pub(crate) fn reef_line(winding: f64) -> usize {
+    usize::from(winding > (ReefLine::CORAL + ReefLine::MAZE) / 2.0)
+}
+
+/// A photo: the way it's sewn, and what there is to set of that way (of
+/// Flash which way its rows run and how far apart, of Reef how its line
+/// goes, how close its loops lie and how its features stand out); how
+/// stark it is, the cloth it's for, and whether its background is left
+/// bare.
 fn photo_rows(ui: &mut Ui, form: &mut Form<'_>, photo: &PhotoStitch) {
     let said = words();
+    let is_reef = matches!(photo.style, PhotoStyle::Reef(_));
+    if let Some(style) = pick_row(ui, said.style, &PHOTO_STYLES, usize::from(is_reef)) {
+        form.change(|object| {
+            object.set_photo_style(style == 1);
+        });
+    }
+    if let PhotoStyle::Reef(line) = &photo.style {
+        let lines = [said.coral, said.maze];
+        if let Some(chosen) = pick_row(ui, said.line, &lines, reef_line(line.winding)) {
+            let winding = if chosen == 1 { ReefLine::MAZE } else { ReefLine::CORAL };
+            change!(form, Photo, |photo| {
+                if let PhotoStyle::Reef(line) = &mut photo.style {
+                    line.winding = winding;
+                }
+            });
+        }
+        if let Some(spacing) = form.length(ui, said.spacing, line.spacing, reef::SPACING, 0.05) {
+            adjust!(form, Photo, |photo| {
+                if let PhotoStyle::Reef(line) = &mut photo.style {
+                    line.spacing = spacing;
+                }
+            });
+        }
+        let detail = said.figure(line.detail, 1);
+        if let Some(detail) = slider_row(ui, said.detail, line.detail, reef::DETAIL, 0.1, &detail) {
+            adjust!(form, Photo, |photo| {
+                if let PhotoStyle::Reef(line) = &mut photo.style {
+                    line.detail = detail;
+                }
+            });
+        }
+    }
     if let PhotoStyle::Flash(rows) = &photo.style {
         if let Some(angle) = slider_row(ui, said.angle, rows.angle, -90.0..=90.0, 1.0, &degrees(rows.angle)) {
             adjust!(form, Photo, |photo| {
@@ -1078,7 +1126,8 @@ fn photo_rows(ui: &mut Ui, form: &mut Form<'_>, photo: &PhotoStitch) {
                 }
             });
         }
-        if let Some(spacing) = form.length(ui, said.spacing, rows.spacing, 0.8..=4.0, 0.05) {
+        let spacings = FLASH_SPACINGS.0..=FLASH_SPACINGS.1;
+        if let Some(spacing) = form.length(ui, said.spacing, rows.spacing, spacings, 0.05) {
             adjust!(form, Photo, |photo| {
                 if let PhotoStyle::Flash(rows) = &mut photo.style {
                     rows.spacing = spacing;
@@ -1113,7 +1162,7 @@ fn photo_rows(ui: &mut Ui, form: &mut Form<'_>, photo: &PhotoStitch) {
             adjust!(form, Photo, |photo| photo.background = Some(share / 100.0));
         }
     }
-    note(ui, said.photo_note);
+    note(ui, if is_reef { said.reef_note } else { said.photo_note });
 }
 
 /// The kinds with a few numbers and a choice or two to set: a running

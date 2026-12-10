@@ -100,7 +100,7 @@ pub fn keep_only<'a>(ctx: &egui::Context, designs: impl Iterator<Item = &'a Desi
 
 /// A picture's pixels, no more than `most` of them a side: where it
 /// has more, each is the average of the ones it stands for.
-fn scaled(raster: &Raster, most: usize) -> ColorImage {
+pub(crate) fn scaled(raster: &Raster, most: usize) -> ColorImage {
     let (wide, tall) = (raster.width() as usize, raster.height() as usize);
     let longer = wide.max(tall);
     if longer <= most.max(1) {

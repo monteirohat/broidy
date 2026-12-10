@@ -24,6 +24,8 @@ use std::sync::Arc;
 /// How close the loops may be asked to lie, and how far apart.
 pub const SPACING: RangeInclusive<f64> = 0.6..=3.0;
 pub const OPEN: RangeInclusive<f64> = 2.0..=20.0;
+/// How much [`ReefLine::detail`] can be.
+pub const DETAIL: RangeInclusive<f64> = 0.0..=2.0;
 /// How far around a point its surroundings go, for [`ReefLine::detail`].
 const AROUND: f64 = 5.0;
 /// No stitch is shorter than this.
@@ -641,7 +643,9 @@ pub(super) fn over(
     }
     let cell = (o.spacing.clamp(*SPACING.start(), *SPACING.end()) / 2.0).max(0.4);
     let toned = picture.tones(size, cell, background);
-    let tone = toned.tone.emphasized(AROUND, o.detail.clamp(0.0, 2.0));
+    let tone = toned
+        .tone
+        .emphasized(AROUND, o.detail.clamp(*DETAIL.start(), *DETAIL.end()));
     let keep = |p: Point| toned.mask.as_ref().is_none_or(|m| m.at(p)) && inside.is_none_or(|f| f(p));
     let keep: Option<&dyn Fn(Point) -> bool> = if toned.mask.is_some() || inside.is_some() {
         Some(&keep)

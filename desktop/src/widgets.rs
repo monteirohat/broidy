@@ -521,7 +521,9 @@ pub fn segmented(ui: &mut Ui, name: &str, choices: &[&str], chosen: &mut usize, 
             pos2(rail.left() + 2.0 + place as f32 * each, rail.top() + 2.0),
             vec2(each, rail.height() - 4.0),
         );
-        let response = ui.interact(rect, egui::Id::unique((name, place)), Sense::click());
+        // (Its own, where it stands: the same choice may be offered in
+        // a panel and in a window over it at once.)
+        let response = ui.interact(rect, ui.scope_id().with((name, place)), Sense::click());
         let on = *chosen == place;
         response.widget_info(|| WidgetInfo::selected(Role::Button, true, on, *choice));
         let corners = CornerRadius::same(6);

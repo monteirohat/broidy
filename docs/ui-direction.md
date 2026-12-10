@@ -294,34 +294,32 @@ has a tab. Top to bottom:
 
 - **The menu bar**, in the window on Windows and Linux; the Mac's is the
   system's.
-- **The bar**, 52 tall, solid, with a line under it: buttons with their
-  names under them (52 × 44, icon 18, name in 10 medium): Designs, Gallery,
-  Save. Designs is an arrow to the left (`chevron-left`), the way back to
-  the start screen, as on the iPad; the design left stays open in its tab.
-  On the start screen there's nowhere to go back to and nothing to save:
-  Designs and Save are at 35% and can't be pressed. The one whose screen is
-  showing (Gallery) is in the accent on the accent wash. The mark isn't in
-  it, nor are New and Open: a new design is asked for on the start screen,
-  by the plus after the tabs and in the File menu, and files are opened from
-  the start screen, the gallery and the File menu.
+- **The bar**, 52 tall, solid, with a line under it. It's the work area's:
+  what it has is for the design that's showing, so the start screen and the
+  gallery don't have it, but each a bar of its own in its place (below).
+  First, buttons with their names under them (52 × 44, icon 18, name in 10
+  medium): Designs, Gallery, Save. Designs is an arrow to the left
+  (`chevron-left`), the way back to the start screen, as on the iPad; the
+  design left stays open in its tab. The mark isn't in it, nor are New and
+  Open: a new design is asked for on the start screen, by the plus after
+  the tabs and in the File menu, and files are opened from the start
+  screen, the gallery and the File menu.
   - After Save, an upright line 28 tall, then Undo and Redo, each with
     its keys to hover for. They go back over the last change to the
     design that's showing and make it again, as the keys do (while
     points are placed, Undo takes the last of them back). One with
-    nothing to do is shown at 35% and can't be pressed: both, in the
-    gallery.
+    nothing to do is shown at 35% and can't be pressed.
   - After Redo, another upright line, then how the design is shown on
     the cloth (§8's views): Shapes, Thread and Stitch Lines. One of
     the three is always chosen, in the accent on the accent wash:
     Thread, when the app opens. It's the same for every design that's
     open, and what's being drawn is shown the same way. Each is called
     in full to hover for and to a screen reader ("Shapes view": the
-    Shapes tool is "Shapes"). In the gallery all three are at 35% and
-    none is chosen.
+    Shapes tool is "Shapes").
   - Beside Stitch Lines, **Player**: it opens the player on the design
     that's showing (§8), and is in the accent on the accent wash while
     it's open; pressed again, it closes it. While it's open the Shapes
-    view is at 35% and can't be chosen. At 35% itself in the gallery.
+    view is at 35% and can't be chosen.
   - At the bar's right end, 10 from the window's edge, a button that's
     its icon alone (32 × 32): **Hide panel** (`panel-right-close`) puts
     the panels down the side of the work area away, to a bar of their
@@ -332,7 +330,7 @@ has a tab. Top to bottom:
     floats: while they all float, and while the view is clean, it's at
     35% and does nothing.
     The app remembers which from one run to the next; docking a
-    panel from its menu brings them back. At 35% in the gallery.
+    panel from its menu brings them back.
   - Beside it, to its left, **Clean view** (`scan`, 32 × 32): the cloth
     without the tools or any of the panels, docked or floating; the
     work area has their room, from the window's left edge to its
@@ -340,7 +338,14 @@ has a tab. Top to bottom:
     stay, and H takes the Hand still. While it's on, the button is
     in the accent on the accent wash; pressed again, everything is back
     as it was (panels that were put away are put away still). It's off
-    each time the app is opened. At 35% in the gallery.
+    each time the app is opened.
+  - Beside that, to its left and 8 from it, once there's a version of the
+    app newer than this one: **Update**, a solid accent capsule, with
+    "Broidy 1.0.1 is available" to hover for. Pressed, it shows the new
+    version's page in the system's browser, where it's read about and
+    downloaded. The start screen's bar and the gallery's have it as
+    well, each at its right end; with no newer version there's no button,
+    nor anything said (see "Versions and updates", §12).
 - **The tabs**, 30 tall, solid, with a line under them: one for each design
   that's open, in the order opened, at least 110 wide, with its name (12
   medium, secondary; elided past 170) and a line down its right.
@@ -685,8 +690,8 @@ has a tab. Top to bottom:
     (`triangle-alert` in the color of the worst of its own: `error`,
     `warning`, or secondary for a note), with what they are to hover
     for. The panel's head has none: the sign for them all, the whole
-    design's among them, is at the right end of the window's foot
-    (below), and opens the list.
+    design's among them, is at the right end of the window's foot,
+    before the app's version (below), and opens the list.
   - With nothing in the design, sewn or to draw over: "Nothing drawn
     yet." (13, secondary), in the middle, 20 under the head.
   - A row for each layer, 48 tall, with a line under it from 14 in (not
@@ -918,9 +923,20 @@ has a tab. Top to bottom:
       Layout (Grid, Brick, Brick (columns), Hexagon, Hexagon
       (columns)), with **Fit** beside it while the copies are set
       apart, to have them touching again; and Length.
-    - **Photo:** Angle and Spacing (of one sewn in rows), Contrast,
-      Fabric (Light, Dark: the thread it starts with goes with it),
-      Remove background and, while it's on, its Tolerance.
+    - **Photo:** Style first, the two ways a photo is sewn by their own
+      names in any language: **Flash**, rows across it that are wide
+      where it's dark, and **Reef**, one line of running stitch
+      wandering over it that never crosses itself, its loops close
+      where it's dark. Under it that style's own rows: of Flash, Angle
+      and Spacing (0.8 to 4 mm between rows); of Reef, Line (Coral, in
+      short twigs; Maze, in long winding passages), Spacing (0.6 to
+      3 mm between loops where it's darkest) and Detail (0 to 2: how
+      much its features stand out of their shading). Set to the other
+      style, a photo is that style as it first comes (rows 1.6 mm
+      apart and loops 0.8 mm aren't the same thing). Then what both
+      have: Contrast, Fabric (Light, Dark: the thread it starts with
+      goes with it), Remove background and, while it's on, its
+      Tolerance; and a note of what the style is.
     - **Sashiko:** its button, with the name of the pattern it is at
       its right.
     - **Reset to Defaults**, a quiet capsule at the foot of them: what's
@@ -1425,11 +1441,13 @@ has a tab. Top to bottom:
     for each cut and each change of thread, said as "45 s", "12 min" or
     "1 h 05 min"; hovered, it says what it's reckoned at. A design with
     nothing to sew has none.
-  - right: while something's likely to go wrong when the design is sewn
-    (with a layer or with the whole design), **Issues**: a button
-    that's its sign alone (24, `triangle-alert` in the color of the
-    worst of them), 12 from the window's edge, whether the panels are
-    showing or put away. It opens the list.
+  - right, in the corner, 12 from the window's edge: the app's version,
+    "v0.1.0" (11, secondary).
+  - Before it, 8 from it, while something's likely to go wrong when the
+    design is sewn (with a layer or with the whole design), **Issues**: a
+    button that's its sign alone (24, `triangle-alert` in the color of
+    the worst of them), whether the panels are showing or put away. It
+    opens the list.
   - It runs from the tools to the window's right edge: the panels stand
     on it.
 
@@ -1518,27 +1536,73 @@ has a tab. Top to bottom:
     and pixels go by 5, 10, 20, 50 and on. The grid on the cloth is the
     design's own and stays in millimetres.
 
-**The gallery** takes the tabs', the work area's and the foot's place while
-it's open:
+**The gallery** takes the bar's, the tabs', the work area's and the foot's
+place while it's open:
 
+- **A bar of its own** across the top, 52 tall, solid, with a line under
+  it, as the work area's is: **Back** (`chevron-left`, with its name under
+  it), the way back to where the gallery was opened from, the start screen
+  or the work area; an upright line 28 tall; up a folder (28, its icon
+  alone), the folder's name (16 bold) and how many files it has that the
+  app opens (12, secondary). At its right end, which kinds of file are
+  shown here (12, secondary, cut short where there isn't room for it
+  all): "Opens: SVG, DST, EXP, PES, PEC, JEF, VP3, PEN, CSE · Pictures,
+  sewn as a photo: PNG, JPG, BMP, GIF", said from what the engine reads;
+  and after it Update, once there's a newer version.
 - **Down the left**, 236 wide (and resizable), solid: PLACES, then the
   person's own folders, what's plugged in, and the whole computer, each a
   row that opens to show the folders in it. The folder shown has the soft
   accent wash and its icon in the accent, and is open, for the folders in it
   to be gone on to.
-- **At the top:** up a folder, the folder's name in bold, how many designs it
-  has, and the round grey button that closes.
 - **The files** as tiles, 152 across and 18 apart: the stitches on the cloth
   (corner 14), the kind of file in a small badge in code type, and under it
   the name, the size and the stitch count. The one chosen has a 2-wide
   accent ring and its name in the accent. A file that can't be read says so
-  on its tile. Only embroidery is shown: machine files, and designs Broidy
-  saved (not any other SVG).
+  on its tile. What's shown is what the app opens: machine files, designs
+  Broidy saved (not any other SVG), and pictures (PNG, JPEG, BMP, GIF). A
+  picture's tile is the picture itself, all of it, a little in from the
+  tile's edge; under its name, its pixels ("1200 × 800 px") and "Opens to
+  sew as a photo".
 - **At the bottom:** what's chosen, and **Open**, the one solid accent
   capsule. A double click, or Enter, opens too; the arrows pick; Escape
   leaves.
 - **An empty folder** shows the capybara, faint, a little above the middle,
-  over "No embroidery files here".
+  over "No embroidery files or pictures here".
+
+**A picture opened** (from the gallery, from Open…, or the app started
+with its file) is no design yet: what a file is decides what opening it
+does, and a picture is set first, in the **Photo** window, to be sewn as
+a photo. It's a panel in the middle, over the gallery, the start screen
+or the work area, whichever it was opened from:
+
+- **Its head:** "Photo" (16 bold) and the file's name (12, secondary).
+- **At the left, the picture**, 340 square with corners of 14: the photo
+  as it's sewn now, on the cloth it's set for (the natural one, or a dark
+  one), with 14 round it. Under it a rail, **Stitched | Original**, the
+  second showing the picture itself; and under that "6,347 stitches ·
+  60 × 80 mm" (13, secondary), or in red "There's nothing to sew of this
+  photo as it's set." It's sewn again at each change, off to one side:
+  the last one stands until the next is ready. While the file is read,
+  "Reading the picture…" stands where the settings will.
+- **At the right, what there is to set**, 300 wide, as the Stitch panel's
+  rows are: Width (from where its shorter side is 5 mm to where it fills
+  the hoop one way; to begin with, as large as fits four fifths of the
+  hoop both ways), then Style and the rest as the Stitch panel has them
+  for a photo (Flash or Reef and that style's rows, Contrast, Fabric,
+  Remove background and its Tolerance), and the style's note. Each style
+  keeps what was set of it while the other is tried.
+- **Cancel** and **Place**, the accent capsule, at the bottom right.
+  Escape, or a press outside, cancels; Enter places. Place is off while
+  there's nothing to sew.
+- **Placed**, the photo is a design of its own, called as the file is, in
+  a tab in the work area: the photo in the middle of the hoop, picked,
+  for the Stitch panel to set it otherwise. Nothing of it is saved yet (a
+  dot in its tab; on the start screen, "Not saved yet"), and Save as
+  starts in the picture's folder. One set for dark fabric has its design
+  on a dark cloth, where its light thread shows.
+- **A file that's called a picture and isn't one** closes the window and
+  is told as any file that couldn't be opened: "Couldn't open “name”",
+  with why.
 
 What's told to the person and waits for an answer (a file that couldn't be
 opened, what was left out of a drawing) is a small panel in the middle, with
@@ -1574,9 +1638,15 @@ something waits for an answer, the keys aren't the cloth's.
 ### Start screen (desktop)
 
 What the app opens on, and what the bar's Designs arrow goes back to: the
-iPad's start screen, in place of the work area, under the menu and the bar
-(which stay as they are; the iPad's own top bar isn't brought over). The
-window's title is "Broidy" alone while it shows.
+iPad's start screen, in place of the bar, the tabs, the work area and the
+foot, under the menu. The window's title is "Broidy" alone while it shows.
+
+- **A bar of its own** across the top, 52 tall, solid, with a line under
+  it, as the iPad's start screen has: at the left, 16 in, the mark (30) and
+  "Broidy" (16 bold); at the right end, right to left, **New**, a solid
+  accent capsule (a new design, in the work area), **Gallery**, a quiet
+  capsule (the gallery, in this screen's place until it's left) and, once
+  there's a newer version, Update. Nothing of the work area's bar is in it.
 
 - **With no designs:** the zigzag line in the accent (260 × 64, 2.5 thick),
   "Draw your first embroidery" (24 bold), one line of help (14, secondary,
@@ -1584,7 +1654,6 @@ window's title is "Broidy" alone while it shows.
   the middle.
 - **With designs:**
   - "Your designs" (24 bold), and under it "N designs · last edited …" (13);
-    at the right of the heading, a solid accent **New design** capsule;
   - a grid of cards, 24 from the edges and 20 apart, as many across as keep
     each no wider than 300 and never fewer than two (four in a window 1280
     wide);
@@ -1609,8 +1678,8 @@ window's title is "Broidy" alone while it shows.
   says "Not saved yet" under its name. A file's picture is drawn off to the
   side, and again once the file has changed.
 - A card clicked once opens its design in the work area, in a tab of its
-  own; one that's open already is shown, not opened again. New design is a
-  new one in a tab of its own. The gallery opened from here is left back to
+  own; one that's open already is shown, not opened again. New is a new
+  one in a tab of its own. The gallery opened from here is left back to
   here.
 
 ### Editor (iPad)
@@ -1970,6 +2039,24 @@ Not there yet, and set out part by part after this:
   keys and the bar's buttons), dropping a file on the window, and the
   installers with their icons and file types.
 
+### Versions and updates
+
+- The desktop app's version is the repository's, the one the engine has
+  too (`Cargo.toml`'s, for the whole workspace): one number for them all.
+  The foot says it in its right corner.
+- A release is a release of the repository on GitHub tagged `v` and its
+  version: `v0.1.1`.
+- As it starts, once, off to the side so the window never waits, the app
+  reads GitHub's list of the repository's releases and finds the newest
+  that's out (not a draft, nor a pre-release, nor one whose version isn't
+  three numbers), by its numbers: 1.0.10 is after 1.0.9.
+  Where that's newer than the version it is, **Update** is in the bar
+  (§7). Where there's none, or the list can't be reached or read, nothing
+  is said.
+- Update shows the release's page in the browser; the app doesn't
+  download or install the new version itself (there are no installers
+  yet to do it with).
+
 ### Files
 
 - On the desktop the design's file is an SVG that holds the whole design (the
@@ -1977,6 +2064,10 @@ Not there yet, and set out part by part after this:
 - It's saved with **Save** and **Save as**, not by itself; the file's name
   shows in the window's title.
 - Machine files (PES, DST and the others) are opened and exported.
+- A picture (PNG, JPEG, BMP, GIF) is opened into the Photo window, and
+  placed from it as a photo in a new design. Open…'s dialog offers
+  "Embroidery files and pictures" first, then Broidy designs, Machine
+  files and Pictures each alone.
 - The iPad app keeps its designs in its own library as JSON, saved by itself;
   the desktop doesn't follow that.
 

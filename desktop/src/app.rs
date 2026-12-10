@@ -11,6 +11,7 @@ use crate::issues::{self, Listed};
 use crate::layers::Addition;
 use crate::look::{self, LookMenu};
 use crate::panels::{self, Panel, Panels};
+use crate::photo;
 use crate::player::{self, Player, Shows};
 use crate::references;
 use crate::selection_bar::SelectionBar;
@@ -21,11 +22,13 @@ use crate::theme::{self, MEDIUM, SEMIBOLD};
 use crate::thread_picker::{Answered, NewColor};
 use crate::tools::{Asked, Tool, Tools};
 use crate::unit::Unit;
+use crate::update::{self, Updates};
 use crate::widgets;
 use crate::words::words;
 use broidy_engine::geom::Point;
 use broidy_engine::io;
 use broidy_engine::model::{FillStitch, Object, Stitch};
+use broidy_engine::raster;
 use broidy_engine::shapes;
 use eframe::egui::{self, Align, Key, KeyboardShortcut, Layout, Modifiers, Rect, Stroke, Ui, Vec2, vec2};
 use std::path::{Path, PathBuf};
@@ -89,7 +92,7 @@ struct ZoomTyped {
 
 /// What a picture to lay on the cloth is chosen among: the files the
 /// engine reads as pictures.
-const REFERENCE_EXTENSIONS: [&str; 5] = ["png", "jpg", "jpeg", "bmp", "gif"];
+const REFERENCE_EXTENSIONS: [&str; 5] = raster::FILE_EXTENSIONS;
 
 /// Fits the hoop in the view, from the list of sizes and from the
 /// View menu; and what else the View menu does to the zoom. (The keys
@@ -316,6 +319,8 @@ pub struct App {
     /// The design that was in the work area last, for the start screen
     /// to say which.
     last_shown: Option<Which>,
+    /// Whether there's a newer version of the app to get.
+    pub updates: Updates,
     pub settings: Settings,
     notice: Option<Notice>,
     /// The tab being closed with changes that aren't saved, while it's
@@ -344,6 +349,8 @@ pub struct App {
     look_menu: LookMenu,
     /// The color of the cloth being asked for, while it is.
     fabric_color: Option<NewColor>,
+    /// A picture's file opened, being set to be sewn as a photo.
+    photo: Option<photo::Converter>,
     /// The weaves a design is previewed on, as pictures.
     fabrics: Fabrics,
     /// The window can draw thread as yarn.
@@ -387,6 +394,7 @@ impl App {
             at_home: true,
             spare: true,
             last_shown: settings.recent.first().cloned().map(Which::File),
+            updates: Updates::default(),
             settings,
             notice: None,
             leaving: None,
@@ -401,6 +409,7 @@ impl App {
             view: ClothView::default(),
             look_menu: LookMenu::default(),
             fabric_color: None,
+            photo: None,
             fabrics: Fabrics::default(),
             yarn: false,
             player_shows: Shows::default(),
@@ -630,11 +639,17 @@ impl App {
             Command::Open => {
                 let said = words();
                 let machine = io::machine_file_extensions();
-                let every: Vec<&str> = machine.iter().copied().chain([DESIGN_EXTENSION]).collect();
+                // (All it opens first, a picture among them: that one
+                // is set to be sewn as a photo.)
+                let every: Vec<&str> = (machine.iter().copied())
+                    .chain([DESIGN_EXTENSION])
+                    .chain(raster::FILE_EXTENSIONS)
+                    .collect();
                 let mut dialog = rfd::FileDialog::new()
                     .add_filter(said.embroidery_files, &every)
                     .add_filter(said.designs, &[DESIGN_EXTENSION])
-                    .add_filter(said.machine_files, &machine);
+                    .add_filter(said.machine_files, &machine)
+                    .add_filter(said.pictures, &raster::FILE_EXTENSIONS);
                 if let Some(folder) = &self.document().folder {
                     dialog = dialog.set_directory(folder);
                 }
@@ -744,8 +759,14 @@ impl App {
     }
 
     /// Opens a file in a tab of its own, and says so if it couldn't. One
-    /// that's open already is shown, not opened again.
+    /// that's open already is shown, not opened again. A picture's file
+    /// is no design yet: it's set first, in a window of its own, to be
+    /// sewn as a photo (see [`photo::Converter`]).
     pub fn open(&mut self, file: &Path) {
+        if photo::is_picture(file) {
+            self.photo = Some(photo::Converter::of(file));
+            return;
+        }
         if let Some(open) = self
             .tabs
             .iter()
@@ -858,7 +879,11 @@ impl App {
             }
             self.menu(ui, &mut commands);
         }
-        self.bar(ui, &mut commands);
+        // The bar is the work area's: the start screen and the gallery
+        // each have their own.
+        if self.at_work() {
+            self.bar(ui, &mut commands);
+        }
         // What's being told is answered first: its keys aren't the
         // gallery's while it's up.
         self.choose_shape(&ctx);
@@ -866,10 +891,11 @@ impl App {
         self.ask(&ctx);
         self.ask_color(&ctx);
         self.ask_fabric_color(&ctx);
+        self.ask_photo(&ctx);
 
         if let Some(gallery) = &mut self.gallery {
             gallery.shows_in(self.settings.unit);
-            let outcome = gallery.show(ui);
+            let outcome = gallery.show(ui, self.updates.found());
             self.settings.gallery_shows(gallery.folder());
             match outcome {
                 Outcome::Stay => {}
@@ -886,9 +912,10 @@ impl App {
                 .map(|(i, tab)| (i, &tab.document))
                 .collect();
             let (files, last, unit) = (&self.settings.recent, self.last_shown.as_ref(), self.settings.unit);
-            match self.home.show(ui, &open, files, last, unit) {
+            match self.home.show(ui, &open, files, last, unit, self.updates.found()) {
                 home::Outcome::Stay => {}
                 home::Outcome::New => commands.push(Command::New),
+                home::Outcome::Gallery => commands.push(Command::Gallery),
                 home::Outcome::Open(file) => commands.push(Command::OpenFile(file)),
                 home::Outcome::Show(tab) => {
                     self.show_tab(tab);
@@ -1225,9 +1252,10 @@ impl App {
             });
     }
 
-    /// The bar under the menu: the way back to the start screen, the
-    /// gallery and Save, as buttons with their names; then Undo and
-    /// Redo, how the cloth is shown, and the player.
+    /// The work area's bar, under the menu: the way back to the start
+    /// screen, the gallery and Save, as buttons with their names; then
+    /// Undo and Redo, how the cloth is shown, and the player. (The start
+    /// screen and the gallery have bars of their own, not this one.)
     fn bar(&mut self, ui: &mut Ui, commands: &mut Vec<Command>) {
         let colors = theme::palette(ui.ctx());
         let said = words();
@@ -1242,7 +1270,8 @@ impl App {
         // What there is to go back over, and to make again, in the
         // design that's showing.
         let tab = &self.tabs[self.current];
-        let (at_work, at_home) = (self.at_work(), self.at_home);
+        let at_work = self.at_work();
+        let update = self.updates.found().cloned();
         let can_undo = at_work && tab.canvas.can_undo(&tab.document);
         let can_redo = at_work && tab.canvas.can_redo(&tab.document);
         egui::Panel::top("bar")
@@ -1260,18 +1289,14 @@ impl App {
                 ui.horizontal_centered(|ui| {
                     ui.spacing_mut().item_spacing.x = 4.0;
                     // The arrow back to the start screen, the designs
-                    // there are: there's nowhere to go back to from it.
-                    let back = widgets::bar_button_when(ui, Icon::Back, said.to_designs, &hints[0], false, !at_home);
-                    if back.clicked() {
+                    // there are.
+                    if widgets::bar_button(ui, Icon::Back, said.to_designs, &hints[0], false).clicked() {
                         commands.push(Command::Designs);
                     }
-                    if widgets::bar_button(ui, Icon::Gallery, said.gallery, &hints[1], self.gallery.is_some()).clicked()
-                    {
+                    if widgets::bar_button(ui, Icon::Gallery, said.gallery, &hints[1], false).clicked() {
                         commands.push(Command::Gallery);
                     }
-                    // (Of the design that's showing: the start screen
-                    // has none.)
-                    if widgets::bar_button_when(ui, Icon::Save, said.save, &hints[2], false, !at_home).clicked() {
+                    if widgets::bar_button(ui, Icon::Save, said.save, &hints[2], false).clicked() {
                         commands.push(Command::Save);
                     }
                     // A line, then back and forth over the changes.
@@ -1348,6 +1373,13 @@ impl App {
                             // (Its own from now on, not the player's.)
                             self.clean = !clean;
                             self.clean_for_player = false;
+                        }
+                        // And beside that, once there's a newer version
+                        // of the app, the way to it: its page, where
+                        // it's read about and downloaded.
+                        if let Some(release) = &update {
+                            ui.add_space(8.0);
+                            update::button(ui, release);
                         }
                     });
                 });
@@ -1556,12 +1588,28 @@ impl App {
                     .response
                     .rect;
 
-                // At the right end, the sign of what's likely to go
-                // wrong, in the color of the worst of it.
+                // In the right corner, the app's version.
+                let version = format!("v{}", update::VERSION);
+                let wide = ui
+                    .painter()
+                    .layout_no_wrap(version.clone(), theme::regular(11.0), colors.text_secondary)
+                    .size()
+                    .x;
+                let corner = Rect::from_min_max(egui::pos2(whole.right() - wide, whole.top()), whole.max);
+                let mut inside = ui.new_child(
+                    egui::UiBuilder::new()
+                        .max_rect(corner)
+                        .layout(Layout::right_to_left(Align::Center)),
+                );
+                widgets::quiet(&mut inside, version, 11.0);
+                // Before it, the sign of what's likely to go wrong, in
+                // the color of the worst of it.
                 let told = issues::told(document);
                 if let Some(worst) = issues::worst(told.iter().map(|(issue, _)| *issue)) {
-                    let sign =
-                        Rect::from_center_size(egui::pos2(whole.right() - 12.0, whole.center().y), Vec2::splat(24.0));
+                    let sign = Rect::from_center_size(
+                        egui::pos2(corner.left() - 8.0 - 12.0, whole.center().y),
+                        Vec2::splat(24.0),
+                    );
                     // (A child of its own, for the sign not to move what follows.)
                     let mut inside = ui.new_child(egui::UiBuilder::new().max_rect(sign));
                     let ink = issues::ink(worst, colors);
@@ -1684,6 +1732,55 @@ impl App {
 impl App {
     /// The panel that asks for the cloth's color, until it's answered:
     /// the design that's showing is previewed on the one chosen.
+    /// Shows the window a picture's file is set in to be sewn as a
+    /// photo, while one is open. Placed, the photo is a new design in a
+    /// tab of its own, picked there, with nothing of it saved yet; a
+    /// file that's no picture after all is said to be none.
+    fn ask_photo(&mut self, ctx: &egui::Context) {
+        let Some(asked) = &mut self.photo else {
+            return;
+        };
+        let Some(answer) = asked.show(ctx, self.settings.unit) else {
+            return;
+        };
+        let file = asked.file().to_path_buf();
+        self.photo = None;
+        match answer {
+            photo::Answer::Cancel => {}
+            photo::Answer::Refused(why) => {
+                self.notice = Some(Notice {
+                    title: format!("{} “{}”", words().couldnt_open, name_of(&file)),
+                    lines: vec![why],
+                });
+            }
+            photo::Answer::Place(design, placed) => {
+                let mut document = Document::brought_in(*design);
+                document.folder = file.parent().map(Path::to_path_buf);
+                document.select(&[placed]);
+                self.tabs.push(Tab::of(document));
+                // (The design that was only there for there to be one
+                // is gone.)
+                if std::mem::take(&mut self.spare) {
+                    self.tabs.remove(0);
+                    self.made = 0;
+                }
+                self.show_tab(self.tabs.len() - 1);
+                (self.gallery, self.at_home) = (None, false);
+            }
+        }
+    }
+
+    /// Whether a picture's file is being set to be sewn as a photo.
+    pub fn setting_photo(&self) -> bool {
+        self.photo.is_some()
+    }
+
+    /// How many stitches the photo being set takes: once it's been sewn
+    /// the way it's set now, and shown.
+    pub fn photo_stitches(&self) -> Option<usize> {
+        self.photo.as_ref()?.stitches()
+    }
+
     fn ask_fabric_color(&mut self, ctx: &egui::Context) {
         let Some(asked) = &mut self.fabric_color else {
             return;

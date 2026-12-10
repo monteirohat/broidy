@@ -1,13 +1,19 @@
-//! The gallery: the computer's folders down the left, and the embroidery
-//! files of the one chosen as pictures, to pick one to open.
+//! The gallery: a bar of its own across the top, the computer's folders
+//! down the left, and the files of the one chosen that the app opens as
+//! pictures, to pick one to open: embroidery, and the pictures that are
+//! sewn as a photo.
 
 use crate::document::{self, Kind, Thread};
 use crate::icons::{self, Icon};
+use crate::photo;
+use crate::references;
 use crate::theme::{self, MEDIUM, SEMIBOLD, TILE, faded};
 use crate::unit::Unit;
+use crate::update::{self, Release};
 use crate::widgets;
 use crate::words::words;
 use broidy_engine::model::Color;
+use broidy_engine::raster::{self, Raster};
 use broidy_engine::{io, plan};
 use eframe::egui::{
     self, Align, Align2, Color32, ColorImage, CornerRadius, Key, Layout, Rect, ScrollArea, Sense, Stroke, StrokeKind,
@@ -54,6 +60,9 @@ struct Details {
     height: f64,
     stitches: usize,
     cloth: Option<Color>,
+    /// Of a picture's file, which has nothing sewn yet: how many pixels
+    /// it has, across and down.
+    pixels: Option<(u32, u32)>,
 }
 
 /// A file's picture, as far as it's got.
@@ -68,7 +77,7 @@ enum Picture {
     Failed,
 }
 
-/// An embroidery file found in the folder.
+/// A file found in the folder that the app opens.
 struct Found {
     file: PathBuf,
     name: String,
@@ -138,8 +147,20 @@ impl<D: Send + 'static> Pictures<D> {
     }
 }
 
-/// A file's stitches as a picture, with what there is to say of them.
+/// A file's stitches as a picture, with what there is to say of them;
+/// or, of a picture's file, the picture itself made small.
 fn picture(file: &Path) -> Option<(ColorImage, Details)> {
+    if photo::is_picture(file) {
+        let raster = Raster::decode(&std::fs::read(file).ok()?).ok()?;
+        let details = Details {
+            width: 0.0,
+            height: 0.0,
+            stitches: 0,
+            cloth: None,
+            pixels: Some((raster.width(), raster.height())),
+        };
+        return Some((references::scaled(&raster, DRAWN as usize), details));
+    }
     let (design, _, _) = document::read(file).ok()?;
     let sewn = plan::plan(&design);
     let bounds = sewn.bounds();
@@ -148,6 +169,7 @@ fn picture(file: &Path) -> Option<(ColorImage, Details)> {
         height: bounds.height().max(0.0),
         stitches: sewn.stitch_count(),
         cloth: design.view.cloth,
+        pixels: None,
     };
     let threads = document::threads(&sewn);
     let middle = bounds.center();
@@ -232,8 +254,23 @@ fn is_design(file: &Path) -> bool {
     io::is_design_svg(&start[..read])
 }
 
-/// The embroidery files of a folder, by name: machine files, and the
-/// designs Broidy saved. None, for a folder that can't be read.
+/// The kinds of file the gallery shows, as their names end: a design's,
+/// the machines', and the pictures'. (A JPEG's once, though it ends
+/// either way.)
+pub fn kinds() -> (Vec<String>, Vec<String>) {
+    let capitals = |ending: &&str| ending.to_uppercase();
+    let embroidery = [document::DESIGN_EXTENSION].iter().map(capitals);
+    let machines = io::machine_file_extensions();
+    let pictures = raster::FILE_EXTENSIONS.iter().filter(|ending| **ending != "jpeg");
+    (
+        embroidery.chain(machines.iter().map(capitals)).collect(),
+        pictures.map(capitals).collect(),
+    )
+}
+
+/// The files of a folder that the app opens, by name: machine files,
+/// the designs Broidy saved, and pictures, which are sewn as a photo.
+/// None, for a folder that can't be read.
 fn embroidery_in(folder: &Path) -> Option<Vec<Found>> {
     let mut found = Vec::new();
     for entry in std::fs::read_dir(folder).ok()?.flatten() {
@@ -243,7 +280,7 @@ fn embroidery_in(folder: &Path) -> Option<Vec<Found>> {
             _ if name.starts_with('.') => false,
             Some(Kind::MachineFile) => true,
             Some(_) => is_design(&file),
-            None => false,
+            None => photo::is_picture(&file),
         };
         if is_ours && file.is_file() {
             let kind = file
@@ -495,12 +532,69 @@ impl Gallery {
         self.unit = unit;
     }
 
-    pub fn show(&mut self, ui: &mut Ui) -> Outcome {
+    /// Under a bar of its own, across the window: the way back to where
+    /// the gallery was opened from, the folder shown and the way up from
+    /// it, and at its right end the way to a newer version of the app,
+    /// where there's one.
+    pub fn show(&mut self, ui: &mut Ui, newer: Option<&Release>) -> Outcome {
         let colors = theme::palette(ui.ctx());
         self.frame += 1;
         self.collect(ui.ctx());
         let mut outcome = Outcome::Stay;
         let line = Stroke::new(1.0, colors.divider);
+
+        egui::Panel::top("gallery-bar")
+            .exact_size(52.0)
+            .show_separator_line(false)
+            .frame(
+                egui::Frame::new()
+                    .fill(colors.bar)
+                    .inner_margin(egui::Margin::symmetric(10, 0)),
+            )
+            .show(ui, |ui| {
+                let room = ui.max_rect().expand2(vec2(10.0, 0.0));
+                ui.painter().hline(room.x_range(), room.bottom() - 0.5, line);
+                ui.horizontal_centered(|ui| {
+                    ui.spacing_mut().item_spacing.x = 4.0;
+                    let said = words();
+                    if widgets::bar_button(ui, Icon::Back, said.back, said.back, false).clicked() {
+                        outcome = Outcome::Close;
+                    }
+                    ui.add_space(4.0);
+                    widgets::rule(ui, 28.0);
+                    ui.add_space(4.0);
+                    if widgets::icon_button(ui, Icon::Up, said.up, 28.0).clicked()
+                        && let Some(above) = self.folder.parent()
+                    {
+                        self.go(above.to_path_buf());
+                    }
+                    ui.add_space(4.0);
+                    ui.label(
+                        egui::RichText::new(folder_name(&self.folder))
+                            .font(theme::font(16.0, theme::BOLD))
+                            .color(colors.text),
+                    );
+                    ui.add_space(4.0);
+                    if !self.unread {
+                        widgets::quiet(ui, said.files_found(self.files.len()), 12.0);
+                    }
+                    // At its right end, the way to a newer version, and
+                    // which kinds of file are shown here to open: in
+                    // what room there is, cut short where it's not all.
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        ui.add_space(2.0);
+                        if let Some(release) = newer {
+                            update::button(ui, release);
+                            ui.add_space(8.0);
+                        }
+                        let (embroidery, pictures) = kinds();
+                        let opens = egui::RichText::new(said.gallery_opens(&embroidery, &pictures))
+                            .font(theme::regular(12.0))
+                            .color(colors.text_secondary);
+                        ui.add(egui::Label::new(opens).truncate().selectable(false));
+                    });
+                });
+            });
 
         egui::Panel::left("gallery-places")
             .default_size(236.0)
@@ -514,38 +608,6 @@ impl Gallery {
                     .auto_shrink(false)
                     .show(ui, |ui| self.down_the_left(ui));
                 ui.painter().vline(room.right() - 0.5, room.y_range(), line);
-            });
-
-        egui::Panel::top("gallery-head")
-            .exact_size(52.0)
-            .show_separator_line(false)
-            .frame(
-                egui::Frame::new()
-                    .fill(colors.window)
-                    .inner_margin(egui::Margin::symmetric(16, 0)),
-            )
-            .show(ui, |ui| {
-                ui.horizontal_centered(|ui| {
-                    if widgets::icon_button(ui, Icon::Up, words().up, 28.0).clicked()
-                        && let Some(above) = self.folder.parent()
-                    {
-                        self.go(above.to_path_buf());
-                    }
-                    ui.add_space(2.0);
-                    ui.label(
-                        egui::RichText::new(folder_name(&self.folder))
-                            .font(theme::font(16.0, theme::BOLD))
-                            .color(colors.text),
-                    );
-                    if !self.unread {
-                        widgets::quiet(ui, words().files_found(self.files.len()), 12.0);
-                    }
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if widgets::close_button(ui, words().close).clicked() {
-                            outcome = Outcome::Close;
-                        }
-                    });
-                });
             });
 
         egui::Panel::bottom("gallery-foot")
@@ -821,7 +883,14 @@ impl Gallery {
                 match &found.picture {
                     Picture::Ready(_, Some(texture)) => {
                         let whole = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
-                        ui.painter().image(texture.id(), picture, whole, Color32::WHITE);
+                        // (All of it, whatever its proportions: what's
+                        // sewn is drawn square, a picture's file as it is,
+                        // a little in from the tile's edge.)
+                        let size = texture.size_vec2();
+                        let room = if size.x == size.y { picture } else { picture.shrink(8.0) };
+                        let fit = (room.width() / size.x.max(1.0)).min(room.height() / size.y.max(1.0));
+                        let at = Rect::from_center_size(room.center(), size * fit);
+                        ui.painter().image(texture.id(), at, whole, Color32::WHITE);
                     }
                     Picture::Failed => {
                         widgets::words_at(
@@ -882,9 +951,17 @@ impl Gallery {
     }
 }
 
-/// What a file's picture has to say: its size, and how many stitches.
+/// What a file's picture has to say: its size, and how many stitches;
+/// or, of a picture's file, its pixels and what opening it does.
 fn said_of(picture: &Picture, unit: Unit) -> Option<Vec<String>> {
     match picture {
+        Picture::Ready(
+            Details {
+                pixels: Some((across, down)),
+                ..
+            },
+            _,
+        ) => Some(vec![format!("{across} × {down} px"), words().sewn_as_photo.to_string()]),
         Picture::Ready(details, _) => Some(vec![
             words().size(details.width, details.height, unit),
             words().stitches(details.stitches),
@@ -933,6 +1010,8 @@ mod tests {
         )
         .unwrap();
         std::fs::write(folder.join("c.svg"), io::design_to_svg(&design())).unwrap();
+        // A picture, to be sewn as a photo.
+        std::fs::write(folder.join("Cat.JPG"), "").unwrap();
         // A drawing that isn't a design, a note, a hidden file, a folder.
         std::fs::write(folder.join("logo.svg"), r#"<svg xmlns="http://www.w3.org/2000/svg"/>"#).unwrap();
         std::fs::write(folder.join("notes.txt"), "hello").unwrap();
@@ -941,8 +1020,8 @@ mod tests {
 
         let found = embroidery_in(&folder).unwrap();
         let names: Vec<&str> = found.iter().map(|f| f.name.as_str()).collect();
-        assert_eq!(names, ["A.DST", "b.pes", "c.svg"]);
-        assert_eq!(found[0].kind, "DST");
+        assert_eq!(names, ["A.DST", "b.pes", "c.svg", "Cat.JPG"]);
+        assert_eq!((found[0].kind.as_str(), found[3].kind.as_str()), ("DST", "JPG"));
         assert_eq!(folders_in(&folder), [folder.join("more.pes")]);
         assert!(embroidery_in(&folder.join("missing")).is_none());
         std::fs::remove_dir_all(folder).unwrap();
@@ -975,6 +1054,43 @@ mod tests {
         std::fs::write(folder.join("broken.pes"), "not a pes").unwrap();
         assert!(picture(&folder.join("broken.pes")).is_none());
         std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn a_pictures_file_is_shown_as_it_is_and_says_its_pixels() {
+        let folder = folder("photo");
+        let file = folder.join("halves.bmp");
+        std::fs::write(&file, crate::photo::testing::halves(60, 30)).unwrap();
+        let (image, details) = picture(&file).unwrap();
+        // As it is, where it's no larger than a tile shows; and nothing
+        // is said of stitches it doesn't have yet.
+        assert_eq!(image.size, [60, 30]);
+        assert_eq!((details.pixels, details.stitches), (Some((60, 30)), 0));
+        assert!(image.pixels[0].r() < 40 && image.pixels[59].r() > 200);
+        let said = said_of(&Picture::Ready(details, None), Unit::default()).unwrap();
+        assert_eq!(said, ["60 × 30 px", "Opens to sew as a photo"]);
+        // A larger one is made small, in its own proportions.
+        std::fs::write(&file, crate::photo::testing::halves(1000, 500)).unwrap();
+        let (image, details) = picture(&file).unwrap();
+        assert_eq!((image.size, details.pixels), ([304, 152], Some((1000, 500))));
+        // And what's called a picture and isn't one can't be read.
+        std::fs::write(folder.join("not.png"), "not a picture").unwrap();
+        assert!(picture(&folder.join("not.png")).is_none());
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn the_kinds_of_file_shown_are_the_designs_the_machines_and_the_pictures() {
+        let (embroidery, pictures) = kinds();
+        assert_eq!(
+            embroidery,
+            ["SVG", "DST", "EXP", "PES", "PEC", "JEF", "VP3", "PEN", "CSE"]
+        );
+        assert_eq!(pictures, ["PNG", "JPG", "BMP", "GIF"]);
+        assert_eq!(
+            words().gallery_opens(&embroidery, &pictures),
+            "Opens: SVG, DST, EXP, PES, PEC, JEF, VP3, PEN, CSE · Pictures, sewn as a photo: PNG, JPG, BMP, GIF"
+        );
     }
 
     #[test]

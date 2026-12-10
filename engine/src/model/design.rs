@@ -498,6 +498,37 @@ impl Hoop {
     pub fn rect(&self) -> Rect {
         Rect::centered(crate::geom::Point::ZERO, self.width, self.height)
     }
+
+    /// The narrowest and the shortest a photo is sewn, mm.
+    pub const LEAST_PHOTO: f64 = 5.0;
+
+    /// How wide a photo can be sewn in the hoop, mm, the narrowest and
+    /// the widest: from where its shorter side is the least a photo can
+    /// be, to where it fills the hoop one way. `aspect` is how tall its
+    /// picture is for its width.
+    pub fn photo_widths(&self, aspect: f64) -> (f64, f64) {
+        let aspect = if aspect.is_finite() && aspect > 0.0 {
+            aspect
+        } else {
+            1.0
+        };
+        let least = (Hoop::LEAST_PHOTO / aspect.min(1.0)).ceil();
+        let most = self.width.min(self.height / aspect).floor();
+        (least, most.max(least))
+    }
+
+    /// How wide a photo is sewn until it's said: as large as fits four
+    /// fifths of the hoop both ways, to the half mm.
+    pub fn photo_width(&self, aspect: f64) -> f64 {
+        let (least, most) = self.photo_widths(aspect);
+        let aspect = if aspect.is_finite() && aspect > 0.0 {
+            aspect
+        } else {
+            1.0
+        };
+        let fits = (self.width * 0.8).min(self.height * 0.8 / aspect);
+        ((fits * 2.0).round() / 2.0).clamp(least, most)
+    }
 }
 
 /// How the thread is tied where it starts and before it's cut.
@@ -1082,6 +1113,29 @@ mod tests {
         // Past the largest, one of its own.
         assert_eq!(Hoop::fitting(300.0, 421.0), Hoop::new(310.0, 440.0));
         assert_eq!(Hoop::fitting(0.0, 0.0), Hoop::new(20.0, 60.0));
+    }
+
+    #[test]
+    fn a_photo_is_as_wide_as_fits_most_of_the_hoop_and_no_wider_than_it() {
+        let hoop = Hoop::new(100.0, 100.0);
+        // Square: four fifths of the hoop, and from 5 mm to all of it.
+        assert_eq!(hoop.photo_width(1.0), 80.0);
+        assert_eq!(hoop.photo_widths(1.0), (5.0, 100.0));
+        // Twice as tall as it's wide: its height is what has to fit.
+        assert_eq!(hoop.photo_width(2.0), 40.0);
+        assert_eq!(hoop.photo_widths(2.0), (5.0, 50.0));
+        // Twice as wide as it's tall: its shorter side is never under 5.
+        assert_eq!(hoop.photo_width(0.5), 80.0);
+        assert_eq!(hoop.photo_widths(0.5), (10.0, 100.0));
+        // To the half millimetre.
+        assert_eq!(Hoop::new(130.0, 180.0).photo_width(1.5), 96.0);
+        assert_eq!(Hoop::new(110.0, 110.0).photo_width(3.0 / 4.0), 88.0);
+        // A hoop too small for the least of it has it at its least.
+        assert_eq!(Hoop::new(20.0, 60.0).photo_widths(0.2), (25.0, 25.0));
+        assert_eq!(Hoop::new(20.0, 60.0).photo_width(0.2), 25.0);
+        // And a picture of no size is taken for a square one.
+        assert_eq!(hoop.photo_width(0.0), 80.0);
+        assert_eq!(hoop.photo_width(f64::NAN), 80.0);
     }
 
     #[test]

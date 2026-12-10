@@ -10,6 +10,7 @@ use broidy_desktop::shapes::{self, Source};
 use broidy_desktop::threads::Thread;
 use broidy_desktop::tools::{self, Asked, Tool, ToolSettings};
 use broidy_desktop::unit::Unit;
+use broidy_desktop::update;
 use broidy_engine::formats::{self, Format};
 use broidy_engine::geom::{Path as Outline, Rect, Segment, pt};
 use broidy_engine::model::{
@@ -177,15 +178,32 @@ fn it_opens_on_the_designs_there_are_and_one_clicked_is_in_the_work_area() {
         assert!(cards[0].height() > cards[0].width() * 1.3, "{cards:?}");
         assert_eq!(harness.query_all_by_label_contains("Gone").count(), 0);
         keep(&mut harness, name);
-        // There's no design to go back from, nor to save: only the
-        // gallery, and a new design.
-        assert!(harness.get_by_label("Designs").accesskit_node().is_disabled());
-        assert!(harness.get_by_label("Save").accesskit_node().is_disabled());
-        assert!(!harness.get_by_label("Gallery").accesskit_node().is_disabled());
-        harness.get_by_label("New design");
-        // The bar has neither New nor Open any more.
-        assert_eq!(harness.query_all_by_label("New").count(), 0);
-        assert_eq!(harness.query_all_by_label("Open").count(), 0);
+        // Its bar is its own: the app's name, and at its right end the
+        // gallery and a new design. Nothing of the work area's bar,
+        // which is for the design that's showing.
+        let (name, gallery, new) = (
+            harness.get_by_label("Broidy").rect(),
+            harness.get_by_label("Gallery").rect(),
+            harness.get_by_label("New").rect(),
+        );
+        assert!(
+            name.left() < 70.0 && gallery.right() < new.left(),
+            "{name:?} {gallery:?} {new:?}"
+        );
+        assert!((new.right() - (1180.0 - 16.0)).abs() < 0.5, "{new:?}");
+        assert!((name.center().y - new.center().y).abs() < 2.0, "{name:?} {new:?}");
+        for theirs in [
+            "Designs",
+            "Save",
+            "Undo",
+            "Redo",
+            "Player",
+            "Clean view",
+            "Hide panel",
+            "Open",
+        ] {
+            assert!(harness.query_by_label(theirs).is_none(), "{theirs}");
+        }
 
         // One clicked opens in the work area: the only tab there is.
         card(&harness, "Bluebell").click();
@@ -250,7 +268,7 @@ fn with_no_design_yet_the_start_screen_offers_the_first_and_a_new_one_is_listed_
     harness.get_by_label("Untitled, 100 × 100 mm, Not saved yet, Last opened");
     keep(&mut harness, "home-unsaved");
     // A new one from here is another tab.
-    harness.get_by_label("New design").click();
+    harness.get_by_label("New").click();
     harness.run_steps(3);
     assert_eq!(app(&mut harness).tab_names(), ["Untitled", "Untitled 2"]);
     harness.get_by_label("Designs").click();
@@ -295,10 +313,41 @@ fn the_gallery_opened_from_the_start_screen_is_left_back_to_it() {
     harness.get_by_label("Gallery").click();
     settle(&mut harness);
     assert!(app(&mut harness).in_gallery());
+    // The gallery's bar is its own as well: the way back, the folder
+    // and the way up from it, and nothing of the work area's bar.
+    let (back, up, name) = (
+        harness.get_by_label("Back").rect(),
+        harness.get_by_label("Up a folder").rect(),
+        // (The folder's name, in the bar: it's down the left as well.)
+        (harness.query_all_by_label(&folder.file_name().unwrap().to_string_lossy()))
+            .map(|named| named.rect())
+            .min_by(|a, b| a.top().total_cmp(&b.top()))
+            .unwrap(),
+    );
+    assert!(back.left() < 24.0 && back.right() < up.left() && up.right() < name.left());
+    assert!(back.bottom() < 60.0 && (back.center().y - name.center().y).abs() < 6.0);
+    for theirs in [
+        "Designs",
+        "Gallery",
+        "Save",
+        "Undo",
+        "Redo",
+        "Player",
+        "Clean view",
+        "Hide panel",
+    ] {
+        assert!(harness.query_by_label(theirs).is_none(), "{theirs}");
+    }
     harness.key_press(egui::Key::Escape);
     harness.run_steps(3);
     assert!(!app(&mut harness).in_gallery() && app(&mut harness).at_home());
     harness.get_by_label("Draw your first embroidery");
+    // Its arrow goes back the same way.
+    harness.get_by_label("Gallery").click();
+    settle(&mut harness);
+    harness.get_by_label("Back").click();
+    harness.run_steps(3);
+    assert!(!app(&mut harness).in_gallery() && app(&mut harness).at_home());
     // A file opened from it is in the work area, the only tab.
     harness.get_by_label("Gallery").click();
     settle(&mut harness);
@@ -2190,11 +2239,12 @@ fn the_bar_goes_back_over_a_change_and_makes_it_again() {
     assert_eq!(made.len(), 2);
     assert_eq!(made[1].path.subpaths[0].segments.len(), 1);
 
-    // In the gallery there's no design showing to change.
+    // In the gallery there's no design showing to change: its bar has
+    // neither button, and the keys do nothing.
     let ctx = harness.ctx.clone();
     app(&mut harness).run(Command::Gallery, &ctx);
     harness.run_steps(3);
-    assert!(!can(&harness, "Undo") && !can(&harness, "Redo"));
+    assert!(harness.query_by_label("Undo").is_none() && harness.query_by_label("Redo").is_none());
     app(&mut harness).run(Command::Undo, &ctx);
     app(&mut harness).run(Command::Gallery, &ctx);
     harness.run_steps(3);
@@ -2288,13 +2338,13 @@ fn the_design_is_shown_as_shapes_as_thread_or_as_the_lines_of_its_stitches() {
     harness.run_steps(2);
     assert_eq!(app(&mut harness).view, ClothView::Thread);
 
-    // In the gallery there's no cloth to show one way or another.
+    // In the gallery there's no cloth to show one way or another: its
+    // bar has none of the three.
     let ctx = harness.ctx.clone();
     app(&mut harness).run(Command::Gallery, &ctx);
     harness.run_steps(3);
     for called in ["Shapes view", "Thread view", "Stitch Lines view"] {
-        assert!(view_button(&harness, called).accesskit_node().is_disabled());
-        assert!(!ringed(&view_button(&harness, called)));
+        assert!(harness.query_by_label(called).is_none(), "{called}");
     }
 }
 
@@ -2541,6 +2591,93 @@ fn middle_click(harness: &mut Harness<'_, App>, at: egui::Pos2) {
         harness.run_steps(1);
     }
     harness.run_steps(2);
+}
+
+#[test]
+fn the_foot_says_the_apps_version_in_its_right_corner() {
+    let mut harness = harness(egui::Theme::Light, MenuBar::Systems);
+    harness.run_steps(3);
+    let version = harness.get_by_label(&format!("v{}", update::VERSION)).rect();
+    let foot = harness.get_by_label("Zoom out").rect();
+    assert!((version.center().y - foot.center().y).abs() < 2.0, "{version:?}");
+    assert!((version.right() - (1180.0 - 12.0)).abs() < 0.5, "{version:?}");
+    keep(&mut harness, "foot-version");
+}
+
+#[test]
+fn a_newer_version_puts_update_in_the_bar_before_the_clean_view() {
+    let releases = br#"[
+        {"tag_name": "v0.1.0", "draft": false, "prerelease": false},
+        {"tag_name": "v1.0.1", "draft": false, "prerelease": false},
+        {"tag_name": "v1.2.0", "draft": false, "prerelease": false}
+    ]"#;
+    let found = |harness: &mut Harness<'_, App>, version: &'static str| {
+        let ctx = harness.ctx.clone();
+        (app(harness).updates).look_past(&ctx, update::Source::Handed(releases.to_vec()), version);
+        for _ in 0..10 {
+            harness.run_steps(2);
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+    };
+    for theme in [egui::Theme::Light, egui::Theme::Dark] {
+        let mut harness = harness(theme, MenuBar::Systems);
+        harness.run_steps(3);
+        assert!(harness.query_by_label("Update").is_none());
+        // With none newer than the one this is, there's still no button.
+        found(&mut harness, "1.2.0");
+        assert!(harness.query_by_label("Update").is_none());
+
+        found(&mut harness, "1.0.0");
+        let update = harness.get_by_label("Update").rect();
+        let clean = harness.get_by_label("Clean view").rect();
+        assert!(update.right() <= clean.left(), "{update:?} {clean:?}");
+        assert!(clean.left() - update.right() < 16.0, "{update:?} {clean:?}");
+        assert!(
+            (update.center().y - clean.center().y).abs() < 1.0,
+            "{update:?} {clean:?}"
+        );
+        let name = if theme == egui::Theme::Light {
+            "update"
+        } else {
+            "update-dark"
+        };
+        keep(&mut harness, name);
+
+        // Pressed, it asks for the newest version's page to be shown.
+        harness.get_by_label("Update").click();
+        let mut asked = Vec::new();
+        for _ in 0..4 {
+            harness.step();
+            asked.extend(
+                harness
+                    .output()
+                    .platform_output
+                    .commands
+                    .iter()
+                    .filter_map(|command| match command {
+                        egui::OutputCommand::OpenUrl(open) => Some(open.url.clone()),
+                        _ => None,
+                    }),
+            );
+        }
+        assert_eq!(asked, ["https://github.com/monteirohat/broidy/releases/tag/v1.2.0"]);
+
+        // It's in the start screen's bar as well, before the gallery
+        // and New; and in the gallery's, at its right end.
+        harness.get_by_label("Designs").click();
+        harness.run_steps(3);
+        assert!(app(&mut harness).at_home());
+        let (update, gallery) = (
+            harness.get_by_label("Update").rect(),
+            harness.get_by_label("Gallery").rect(),
+        );
+        assert!(update.right() < gallery.left(), "{update:?} {gallery:?}");
+        harness.get_by_label("Gallery").click();
+        harness.run_steps(3);
+        assert!(app(&mut harness).in_gallery());
+        let update = harness.get_by_label("Update").rect();
+        assert!(update.right() > 1180.0 - 16.0 && update.top() < 52.0, "{update:?}");
+    }
 }
 
 #[test]
@@ -3920,17 +4057,19 @@ fn whats_likely_to_go_wrong_is_signed_on_its_layer_and_listed() {
         row.contains(signs[0].center()) && signs[0].center().y > row.center().y,
         "{signs:?} {row:?}"
     );
-    // And in the window's foot, at its right end, whatever they're
-    // about: it opens the list. The panel's head has none.
-    let window = harness.ctx.content_rect();
-    let (foot, sign) = (
+    // And in the window's foot, at its right end, just before the
+    // app's version, whatever they're about: it opens the list. The
+    // panel's head has none.
+    let (foot, sign, version) = (
         harness.get_by_label("Fit the hoop").rect(),
         harness.get_by_label("Issues").rect(),
+        harness.get_by_label(&format!("v{}", update::VERSION)).rect(),
     );
     assert!(
-        sign.right() > window.right() - 16.0 && (sign.center().y - foot.center().y).abs() < 2.0,
-        "{sign:?} {foot:?}"
+        sign.right() <= version.left() - 7.5 && version.left() - sign.right() < 10.0,
+        "{sign:?} {version:?}"
     );
+    assert!((sign.center().y - foot.center().y).abs() < 2.0, "{sign:?} {foot:?}");
     keep(&mut harness, "layers-issues");
     // (It's there with the panels put away, too.)
     harness.get_by_label("Hide panel").click();
@@ -9861,4 +10000,291 @@ fn the_window_menu_has_the_window_fill_the_screen() {
     assert_eq!(asked(&harness), 1);
     harness.key_up(egui::Key::F11);
     harness.run_steps(1);
+}
+
+use broidy_engine::model::{PhotoStitch, PhotoStyle, ReefLine};
+
+/// A picture's file (a BMP) with light and dark in it: a dark disc,
+/// lighter towards its edge, on a light ground.
+fn disc_bmp(across: u32, down: u32) -> Vec<u8> {
+    let row = (across as usize * 3).div_ceil(4) * 4;
+    let mut file = b"BM".to_vec();
+    file.extend_from_slice(&((54 + row * down as usize) as u32).to_le_bytes());
+    file.extend_from_slice(&[0; 4]);
+    file.extend_from_slice(&54u32.to_le_bytes());
+    file.extend_from_slice(&40u32.to_le_bytes());
+    file.extend_from_slice(&(across as i32).to_le_bytes());
+    file.extend_from_slice(&(down as i32).to_le_bytes());
+    file.extend_from_slice(&1u16.to_le_bytes());
+    file.extend_from_slice(&24u16.to_le_bytes());
+    file.extend_from_slice(&[0; 24]);
+    let (middle, reach) = ((across as f32 / 2.0, down as f32 / 2.0), across.min(down) as f32 * 0.42);
+    for y in 0..down {
+        for x in 0..across {
+            let from = ((x as f32 - middle.0).powi(2) + (y as f32 - middle.1).powi(2)).sqrt() / reach;
+            let tone = if from < 1.0 { 20.0 + 150.0 * from * from } else { 235.0 };
+            file.extend_from_slice(&[tone as u8; 3]);
+        }
+        file.resize(file.len() + row - across as usize * 3, 0);
+    }
+    file
+}
+
+/// Draws until the photo being set has been sewn the way it's set, and
+/// shown; how many stitches it takes.
+fn photo_sewn(harness: &mut Harness<'_, App>) -> usize {
+    for _ in 0..800 {
+        harness.run_steps(1);
+        if let Some(stitches) = app(harness).photo_stitches() {
+            // (Once more, for what's said of it to be on the screen.)
+            harness.run_steps(2);
+            return stitches;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(25));
+    }
+    panic!("the photo was never sewn");
+}
+
+/// The photo placed in the design that's showing: how it's sewn.
+fn photo_placed(harness: &mut Harness<'_, App>) -> (Object, PhotoStitch) {
+    let objects = objects(harness);
+    assert_eq!(objects.len(), 1, "the photo, and nothing else");
+    let Stitch::Photo(photo) = objects[0].stitch.clone() else {
+        panic!("it's sewn as a photo");
+    };
+    (objects[0].clone(), photo)
+}
+
+#[test]
+fn a_picture_opened_from_the_gallery_is_set_in_a_window_and_placed_as_a_photo_in_a_design_of_its_own() {
+    let folder = folder("photo");
+    std::fs::write(folder.join("Portrait.bmp"), disc_bmp(120, 160)).unwrap();
+    let mut harness = harness(egui::Theme::Light, MenuBar::InWindow);
+    harness.run_steps(2);
+    let ctx = harness.ctx.clone();
+    app(&mut harness).settings.gallery_folder = Some(folder.clone());
+    app(&mut harness).run(Command::Gallery, &ctx);
+    settle(&mut harness);
+    // The picture is among the embroidery, and the bar says which kinds
+    // of file are shown here: the designs', the machines', the pictures'.
+    assert_eq!(app(&mut harness).gallery_mut().unwrap().count(), 7);
+    harness.get_by_label(
+        "Opens: SVG, DST, EXP, PES, PEC, JEF, VP3, PEN, CSE · Pictures, sewn as a photo: PNG, JPG, BMP, GIF",
+    );
+    harness.get_by_label("7 files");
+    harness.get_by_label("Portrait.bmp").click();
+    harness.run_steps(3);
+    keep(&mut harness, "gallery-picture");
+
+    // Opened, it's no design yet: it's set first in a window of its
+    // own, over the gallery, which shows it sewn.
+    harness.key_press(egui::Key::Enter);
+    harness.run_steps(2);
+    assert!(app(&mut harness).setting_photo() && app(&mut harness).in_gallery());
+    let rows = photo_sewn(&mut harness);
+    assert!(rows > 200, "{rows}");
+    harness.get_by_label("Photo");
+    harness.get_by_role_and_label(egui::accesskit::Role::Image, "Stitched");
+    // Three wide for four tall: as large as fits four fifths of the hoop.
+    harness.get_by_label_contains("stitches · 60 × 80 mm");
+    for name in ["Width", "Angle", "Spacing", "Contrast"] {
+        slider(&harness, name);
+    }
+    for name in ["Flash", "Reef", "Light", "Dark", "Remove background", "Cancel", "Place"] {
+        harness.get_by_role_and_label(egui::accesskit::Role::Button, name);
+    }
+    assert_eq!(harness.query_all_by_label("Tolerance").count(), 0);
+    keep(&mut harness, "photo-window");
+
+    // The picture itself, beside its stitches; and its background left
+    // bare, which has its tolerance to set.
+    harness
+        .get_by_role_and_label(egui::accesskit::Role::Button, "Original")
+        .click();
+    harness.run_steps(2);
+    harness.get_by_role_and_label(egui::accesskit::Role::Image, "Original");
+    keep(&mut harness, "photo-window-original");
+    harness
+        .get_by_role_and_label(egui::accesskit::Role::Button, "Stitched")
+        .click();
+    harness.get_by_label("Remove background").click();
+    let bare = photo_sewn(&mut harness);
+    assert!(bare > 0 && bare < rows, "{bare} of {rows}");
+    slider(&harness, "Tolerance");
+    keep(&mut harness, "photo-window-bare");
+    harness.get_by_label("Remove background").click();
+    assert_eq!(photo_sewn(&mut harness), rows);
+
+    // For dark cloth it's shown on one, in a light thread.
+    harness.get_by_label("Dark").click();
+    let on_dark = photo_sewn(&mut harness);
+    assert!(on_dark > 200, "{on_dark}");
+    keep(&mut harness, "photo-window-dark");
+
+    // Placed, it's a design of its own called as the file is, in the
+    // work area, the photo picked in the middle of the hoop: nothing of
+    // it saved yet, on the dark cloth it was set for.
+    harness.get_by_label("Place").click();
+    harness.run_steps(4);
+    assert!(!app(&mut harness).setting_photo() && !app(&mut harness).in_gallery());
+    assert_eq!(app(&mut harness).document().title(), "Portrait");
+    let (object, photo) = photo_placed(&mut harness);
+    assert_eq!(picked(&mut harness), [object.id]);
+    assert_eq!(object.thread, PhotoStitch::LIGHT_THREAD);
+    assert!(photo.dark_cloth && photo.background.is_none());
+    assert!(matches!(photo.style, PhotoStyle::Flash(_)));
+    let bounds = object.bounds();
+    assert_eq!((bounds.width(), bounds.height()), (60.0, 80.0));
+    let document = app(&mut harness).document();
+    assert!(document.unsaved() && document.file.is_none() && document.source.is_none());
+    assert!(document.design.view.cloth.is_some());
+    assert_eq!(document.stats.stitches, on_dark);
+    assert_eq!(document.folder.as_deref(), Some(folder.as_path()));
+    settle(&mut harness);
+    keep(&mut harness, "photo-placed");
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
+#[test]
+fn a_photo_is_set_as_reef_in_the_window_and_back_to_flash_in_the_stitch_panel() {
+    let folder = folder("reef");
+    let portrait = folder.join("Portrait.bmp");
+    std::fs::write(&portrait, disc_bmp(120, 160)).unwrap();
+    let mut harness = harness(egui::Theme::Dark, MenuBar::Systems);
+    harness.run_steps(2);
+    app(&mut harness).open(&portrait);
+    let rows = photo_sewn(&mut harness);
+
+    // Reef is the other way a photo is sewn: one wandering line, with
+    // its own things to set where Flash has its rows' angle.
+    harness.get_by_label("Reef").click();
+    let coral = photo_sewn(&mut harness);
+    assert!(coral > 200 && coral != rows, "{coral} as a line, {rows} in rows");
+    for name in ["Coral", "Maze"] {
+        harness.get_by_role_and_label(egui::accesskit::Role::Button, name);
+    }
+    for name in ["Width", "Spacing", "Detail", "Contrast"] {
+        slider(&harness, name);
+    }
+    assert!(
+        slider(&harness, "Spacing")
+            .accesskit_node()
+            .label()
+            .unwrap()
+            .contains("0.8")
+    );
+    assert!(
+        (harness.query_all_by_role(egui::accesskit::Role::Slider)).all(|node| !node
+            .accesskit_node()
+            .label()
+            .unwrap_or_default()
+            .starts_with("Angle"))
+    );
+    harness.get_by_label_contains("One line of running stitch wandering over the photo");
+    keep(&mut harness, "photo-window-reef");
+
+    // Its line in long winding passages is another line.
+    harness.get_by_label("Maze").click();
+    let maze = photo_sewn(&mut harness);
+    assert!(maze > 200, "{maze}");
+    keep(&mut harness, "photo-window-reef-maze");
+
+    // Back to Flash and to Reef again, each is as it was left.
+    harness.get_by_label("Flash").click();
+    assert_eq!(photo_sewn(&mut harness), rows);
+    harness.get_by_label("Reef").click();
+    assert_eq!(photo_sewn(&mut harness), maze);
+
+    // Placed (with Enter), the design sews that line.
+    harness.key_press(egui::Key::Enter);
+    harness.run_steps(4);
+    assert!(!app(&mut harness).setting_photo() && !app(&mut harness).at_home());
+    let (_, photo) = photo_placed(&mut harness);
+    let PhotoStyle::Reef(line) = &photo.style else {
+        panic!("it's sewn as Reef");
+    };
+    assert_eq!((line.winding, line.spacing), (ReefLine::MAZE, 0.8));
+    assert_eq!(app(&mut harness).document().stats.stitches, maze);
+    keep(&mut harness, "photo-placed-reef");
+
+    // The Stitch panel has the same Style row, and Reef's rows under
+    // it: set to Flash there, the photo is sewn in rows as Flash first
+    // comes, and to Reef again as Reef first comes.
+    for name in ["Coral", "Maze"] {
+        kind_tile(&harness, name);
+    }
+    slider(&harness, "Detail");
+    tap(&mut harness, "Coral");
+    let (_, photo) = photo_placed(&mut harness);
+    assert!(matches!(&photo.style, PhotoStyle::Reef(line) if line.winding == ReefLine::CORAL));
+    tap(&mut harness, "Flash");
+    let (_, photo) = photo_placed(&mut harness);
+    assert!(matches!(&photo.style, PhotoStyle::Flash(rows) if rows.spacing == 1.6));
+    slider(&harness, "Angle");
+    assert_eq!(harness.query_all_by_label("Maze").count(), 0);
+    keep(&mut harness, "photo-panel-flash");
+    tap(&mut harness, "Reef");
+    let (_, photo) = photo_placed(&mut harness);
+    assert_eq!(photo.style, PhotoStyle::Reef(ReefLine::default()));
+    // (One change each, to go back over.)
+    let ctx = harness.ctx.clone();
+    app(&mut harness).run(Command::Undo, &ctx);
+    harness.run_steps(2);
+    let (_, photo) = photo_placed(&mut harness);
+    assert!(matches!(photo.style, PhotoStyle::Flash(_)));
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
+#[test]
+fn a_file_thats_no_picture_is_said_to_be_none_and_the_window_cancelled_leaves_things_as_they_were() {
+    let folder = folder("no-photo");
+    let (torn, portrait) = (folder.join("Torn.png"), folder.join("Portrait.bmp"));
+    std::fs::write(&torn, "not a picture").unwrap();
+    std::fs::write(&portrait, disc_bmp(120, 160)).unwrap();
+    let mut harness = harness_at_home(egui::Theme::Light, MenuBar::InWindow, Settings::default());
+    harness.run_steps(2);
+
+    // The app started with a picture's file sets it over the start
+    // screen; one that's called a picture and isn't is said not to be.
+    app(&mut harness).open(&torn);
+    for _ in 0..200 {
+        harness.run_steps(1);
+        if !app(&mut harness).setting_photo() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(25));
+    }
+    harness.run_steps(2);
+    assert!(!app(&mut harness).setting_photo() && app(&mut harness).at_home());
+    harness.get_by_label("Couldn't open “Torn.png”");
+    harness.get_by_label_contains("not a PNG, a JPEG, a BMP or a GIF");
+    keep(&mut harness, "photo-refused");
+    harness.key_press(egui::Key::Enter);
+    harness.run_steps(2);
+
+    // Escape puts the window away, and nothing was made of the picture.
+    app(&mut harness).open(&portrait);
+    photo_sewn(&mut harness);
+    keep(&mut harness, "photo-window-home");
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(2);
+    assert!(!app(&mut harness).setting_photo() && app(&mut harness).at_home());
+    harness.get_by_label_contains("Draw your first embroidery");
+
+    // From the gallery, Cancel leaves the gallery where it was.
+    let ctx = harness.ctx.clone();
+    app(&mut harness).settings.gallery_folder = Some(folder.clone());
+    app(&mut harness).run(Command::Gallery, &ctx);
+    settle(&mut harness);
+    harness.get_by_label("Portrait.bmp").click();
+    harness.key_press(egui::Key::Enter);
+    photo_sewn(&mut harness);
+    harness.get_by_label("Cancel").click();
+    harness.run_steps(2);
+    assert!(!app(&mut harness).setting_photo() && app(&mut harness).in_gallery());
+    assert_eq!(
+        app(&mut harness).gallery_mut().unwrap().chosen(),
+        Some(portrait.as_path())
+    );
+    std::fs::remove_dir_all(folder).unwrap();
 }

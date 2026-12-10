@@ -1,11 +1,12 @@
-//! Where the app starts: the designs there are, as cards to open one
-//! from, and the way to a new one.
+//! Where the app starts: under a bar of its own, the designs there are,
+//! as cards to open one from, and the way to a new one.
 
 use crate::document::{self, Document, Kind};
 use crate::gallery::{self, Pictures};
 use crate::icons::{self, Icon};
 use crate::theme::{self, BOLD, SEMIBOLD, faded};
 use crate::unit::Unit;
+use crate::update::{self, Release};
 use crate::widgets;
 use crate::words::words;
 use broidy_engine::model::Color;
@@ -40,6 +41,8 @@ pub enum Outcome {
     Stay,
     /// A new design, in the work area.
     New,
+    /// The gallery, to find a file in the computer's folders.
+    Gallery,
     /// This file opened in the work area.
     Open(PathBuf),
     /// The design in this tab, which has no file yet, shown again.
@@ -246,8 +249,9 @@ impl Home {
 
     /// Shows the designs there are in the room there is: the ones open
     /// with no file yet, each by its tab, then the files opened lately.
-    /// `last` is the one that was in the work area last, and each hoop
-    /// is told in `unit`.
+    /// `last` is the one that was in the work area last, each hoop is
+    /// told in `unit`, and `newer` is the newer version of the app there
+    /// is to get, for its bar to offer.
     pub fn show(
         &mut self,
         ui: &mut Ui,
@@ -255,6 +259,7 @@ impl Home {
         files: &[PathBuf],
         last: Option<&Which>,
         unit: Unit,
+        newer: Option<&Release>,
     ) -> Outcome {
         let colors = theme::palette(ui.ctx());
         let ctx = ui.ctx().clone();
@@ -276,7 +281,7 @@ impl Home {
         // ("8 minutes ago" goes out of date by itself.)
         ctx.request_repaint_after(Duration::from_secs(30));
 
-        let mut outcome = Outcome::Stay;
+        let mut outcome = bar(ui, newer);
         egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(colors.window))
             .show(ui, |ui| {
@@ -296,9 +301,7 @@ impl Home {
                         }
                         (true, None) => None,
                     };
-                    if heading(ui, cards.len(), edited) {
-                        outcome = Outcome::New;
-                    }
+                    heading(ui, cards.len(), edited);
                     if let Some(which) = grid(ui, &cards, unit) {
                         outcome = match which {
                             Which::File(file) => Outcome::Open(file),
@@ -311,10 +314,55 @@ impl Home {
     }
 }
 
+/// The start screen's own bar, across the top: the mark and the app's
+/// name; and at its right end the way to a newer version of the app,
+/// where there's one, the gallery, and a new design. It gives what was
+/// asked for in it.
+fn bar(ui: &mut Ui, newer: Option<&Release>) -> Outcome {
+    let colors = theme::palette(ui.ctx());
+    let said = words();
+    let mut outcome = Outcome::Stay;
+    egui::Panel::top("home-bar")
+        .exact_size(52.0)
+        .show_separator_line(false)
+        .frame(
+            egui::Frame::new()
+                .fill(colors.bar)
+                .inner_margin(egui::Margin::symmetric(16, 0)),
+        )
+        .show(ui, |ui| {
+            let room = ui.max_rect().expand2(vec2(16.0, 0.0));
+            ui.painter()
+                .hline(room.x_range(), room.bottom() - 0.5, Stroke::new(1.0, colors.divider));
+            ui.horizontal_centered(|ui| {
+                ui.spacing_mut().item_spacing.x = 10.0;
+                let (mark, _) = ui.allocate_exact_size(vec2(30.0, 30.0), Sense::hover());
+                icons::paint(ui.painter(), Icon::Mark, mark, Color32::WHITE);
+                ui.label(
+                    egui::RichText::new("Broidy")
+                        .font(theme::font(16.0, BOLD))
+                        .color(colors.text),
+                );
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    ui.spacing_mut().item_spacing.x = 8.0;
+                    if widgets::capsule(ui, said.new, true, true).clicked() {
+                        outcome = Outcome::New;
+                    }
+                    if widgets::capsule(ui, said.gallery, false, true).clicked() {
+                        outcome = Outcome::Gallery;
+                    }
+                    if let Some(release) = newer {
+                        update::button(ui, release);
+                    }
+                });
+            });
+        });
+    outcome
+}
+
 /// Over the cards: "Your designs", and under it how many there are and
-/// when the latest was changed; at its right, the way to a new one.
-/// True once that's pressed.
-fn heading(ui: &mut Ui, count: usize, edited: Option<String>) -> bool {
+/// when the latest was changed.
+fn heading(ui: &mut Ui, count: usize, edited: Option<String>) {
     let colors = theme::palette(ui.ctx());
     let said = words();
     let (room, _) = ui.allocate_exact_size(vec2(ui.available_width(), 96.0), Sense::hover());
@@ -326,7 +374,7 @@ fn heading(ui: &mut Ui, count: usize, edited: Option<String>) -> bool {
         theme::font(24.0, BOLD),
         colors.text,
     );
-    let mut counted = said.files_found(count);
+    let mut counted = said.designs_found(count);
     if let Some(edited) = edited {
         counted = format!("{counted} · {}", said.last_edited(&edited));
     }
@@ -342,16 +390,6 @@ fn heading(ui: &mut Ui, count: usize, edited: Option<String>) -> bool {
     let whole = ui.interact(title.union(under), ui.scope_id().with("heading"), Sense::hover());
     let read = format!("{}, {counted}", said.your_designs);
     whole.widget_info(move || egui::WidgetInfo::labeled(egui::Role::Heading, true, &read));
-    let row = Rect::from_min_max(
-        pos2(title.right(), title.top()),
-        pos2(room.right() - EDGE, title.bottom()),
-    );
-    let mut inside = ui.new_child(
-        UiBuilder::new()
-            .max_rect(row)
-            .layout(Layout::right_to_left(Align::Center)),
-    );
-    widgets::capsule(&mut inside, said.new_design, true, true).clicked()
 }
 
 /// The cards, in rows. Gives the one that was clicked.

@@ -259,6 +259,15 @@ impl Document {
         document
     }
 
+    /// A design made of something brought in (a picture, sewn as a
+    /// photo), not yet saved anywhere: all of it would be lost.
+    pub fn brought_in(design: Design) -> Document {
+        let mut document = Document::of(design);
+        document.kept = Design::new(document.design.name.clone());
+        document.unsaved = true;
+        document
+    }
+
     /// A design, planned and ready to show.
     pub fn of(design: Design) -> Document {
         let plan = plan::plan(&design);
