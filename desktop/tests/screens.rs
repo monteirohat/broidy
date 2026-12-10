@@ -83,15 +83,38 @@ fn harness_stepping<'a>(theme: egui::Theme, menu_bar: MenuBar, step: f32) -> Har
     harness_remembering(theme, menu_bar, step, Settings::default())
 }
 
-/// A harness for the app as it opens with these settings remembered.
+/// A harness for the app with these settings remembered, in the work
+/// area on a new design: New asked for on the start screen it opens on.
 fn harness_remembering<'a>(theme: egui::Theme, menu_bar: MenuBar, step: f32, settings: Settings) -> Harness<'a, App> {
+    harness_from(theme, menu_bar, step, settings, true)
+}
+
+/// A harness for the app as it opens with these settings remembered: on
+/// the start screen, the designs there are.
+fn harness_at_home<'a>(theme: egui::Theme, menu_bar: MenuBar, settings: Settings) -> Harness<'a, App> {
+    harness_from(theme, menu_bar, 0.25, settings, false)
+}
+
+fn harness_from<'a>(
+    theme: egui::Theme,
+    menu_bar: MenuBar,
+    step: f32,
+    settings: Settings,
+    in_the_work_area: bool,
+) -> Harness<'a, App> {
     Harness::builder()
         .with_size(egui::vec2(1180.0, 760.0))
         .with_pixels_per_point(2.0)
         .with_theme(theme)
         .with_step_dt(step)
         .wgpu()
-        .build_eframe(move |created| App::new(&created.egui_ctx, settings, menu_bar))
+        .build_eframe(move |created| {
+            let mut app = App::new(&created.egui_ctx, settings, menu_bar);
+            if in_the_work_area {
+                app.run(Command::New, &created.egui_ctx);
+            }
+            app
+        })
 }
 
 /// Keeps a picture of the screen, where a folder for them is named.
@@ -116,17 +139,196 @@ fn app<'a>(harness: &'a mut Harness<'_, App>) -> &'a mut App {
     harness.state_mut()
 }
 
+/// A design's card on the start screen, by the design's name. (It's
+/// read with its hoop and when it was changed after it.)
+fn card<'a>(harness: &'a Harness<'_, App>, name: &str) -> egui_kittest::Node<'a> {
+    let starts = format!("{name}, ");
+    (harness.query_all_by_role(egui::accesskit::Role::Button))
+        .find(|node| (node.accesskit_node().label()).is_some_and(|label| label.starts_with(&starts)))
+        .unwrap_or_else(|| panic!("the card of {name}"))
+}
+
 #[test]
-fn it_opens_in_the_work_area_on_a_new_design() {
+fn it_opens_on_the_designs_there_are_and_one_clicked_is_in_the_work_area() {
+    let folder = folder("home");
+    let mut settings = Settings::default();
+    // (The latest first; and one that's gone since, which isn't shown.)
+    settings.recent = vec![
+        folder.join("Rose.pes"),
+        folder.join("Bluebell.svg"),
+        folder.join("Gone.svg"),
+        folder.join("Marigold.dst"),
+    ];
+    for (theme, name) in [(egui::Theme::Light, "home"), (egui::Theme::Dark, "home-dark")] {
+        let mut harness = harness_at_home(theme, MenuBar::InWindow, settings.clone());
+        settle(&mut harness);
+        assert!(app(&mut harness).at_home() && !app(&mut harness).in_gallery());
+        harness.get_by_label("Your designs, 3 designs · last edited now");
+        // A card each, in the order they were opened; the hoop on each,
+        // and on the latest that it was the last one opened.
+        harness.get_by_label("Rose, 100 × 100 mm, PES · now, Last opened");
+        harness.get_by_label("Bluebell, 100 × 100 mm, now");
+        let cards: Vec<egui::Rect> = (["Rose", "Bluebell", "Marigold"].iter())
+            .map(|name| card(&harness, name).rect())
+            .collect();
+        assert!(cards.windows(2).all(|two| two[0].right() < two[1].left()), "{cards:?}");
+        assert!(cards.iter().all(|card| card.top() == cards[0].top()), "{cards:?}");
+        // (Taller than wide: its picture is three by four.)
+        assert!(cards[0].height() > cards[0].width() * 1.3, "{cards:?}");
+        assert_eq!(harness.query_all_by_label_contains("Gone").count(), 0);
+        keep(&mut harness, name);
+        // There's no design to go back from, nor to save: only the
+        // gallery, and a new design.
+        assert!(harness.get_by_label("Designs").accesskit_node().is_disabled());
+        assert!(harness.get_by_label("Save").accesskit_node().is_disabled());
+        assert!(!harness.get_by_label("Gallery").accesskit_node().is_disabled());
+        harness.get_by_label("New design");
+        // The bar has neither New nor Open any more.
+        assert_eq!(harness.query_all_by_label("New").count(), 0);
+        assert_eq!(harness.query_all_by_label("Open").count(), 0);
+
+        // One clicked opens in the work area: the only tab there is.
+        card(&harness, "Bluebell").click();
+        harness.run_steps(3);
+        assert!(!app(&mut harness).at_home());
+        assert_eq!(app(&mut harness).tab_names(), ["Bluebell"]);
+        assert!(app(&mut harness).document().stats.stitches > 500);
+        // The arrow goes back to them: the one left is the latest now,
+        // and it's still open behind them.
+        harness.get_by_label("Designs").click();
+        settle(&mut harness);
+        assert!(app(&mut harness).at_home());
+        harness.get_by_label("Bluebell, 100 × 100 mm, now, Last opened");
+        let cards: Vec<egui::Rect> = (["Bluebell", "Rose", "Marigold"].iter())
+            .map(|name| card(&harness, name).rect())
+            .collect();
+        assert!(cards.windows(2).all(|two| two[0].right() < two[1].left()), "{cards:?}");
+        card(&harness, "Rose").click();
+        harness.run_steps(3);
+        assert_eq!(app(&mut harness).tab_names(), ["Bluebell", "Rose"]);
+        assert_eq!(app(&mut harness).current_tab(), 1);
+        // One that's open already is shown, not opened again.
+        harness.get_by_label("Designs").click();
+        harness.run_steps(3);
+        card(&harness, "Bluebell").click();
+        harness.run_steps(3);
+        assert_eq!(app(&mut harness).tab_names(), ["Bluebell", "Rose"]);
+        assert_eq!(app(&mut harness).current_tab(), 0);
+    }
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
+#[test]
+fn with_no_design_yet_the_start_screen_offers_the_first_and_a_new_one_is_listed_unsaved() {
+    let mut harness = harness_at_home(egui::Theme::Light, MenuBar::InWindow, Settings::default());
+    harness.run_steps(3);
+    assert!(app(&mut harness).at_home());
+    harness.get_by_label("Draw your first embroidery");
+    assert_eq!(harness.query_all_by_label_contains("Your designs").count(), 0);
+    keep(&mut harness, "home-first");
+    // Save has nothing to save here, by its key either.
+    let ctx = harness.ctx.clone();
+    app(&mut harness).run(Command::Save, &ctx);
+    harness.run_steps(2);
+    assert!(app(&mut harness).at_home());
+
+    harness.get_by_label("New design").click();
+    harness.run_steps(3);
+    assert!(!app(&mut harness).at_home());
+    assert_eq!(app(&mut harness).tab_names(), ["Untitled"]);
+    app(&mut harness).tools.take(Tool::Run);
+    harness.run_steps(1);
+    stroke(&mut harness, &wave(0.0));
+    assert_eq!(objects(&mut harness).len(), 1);
+
+    // Back among the designs, it's one of them, though it has no file:
+    // clicked, it's the same design in the same tab.
+    harness.get_by_label("Designs").click();
+    harness.run_steps(3);
+    assert!(app(&mut harness).at_home());
+    harness.get_by_label("Your designs, 1 design · last edited now");
+    harness.get_by_label("Untitled, 100 × 100 mm, Not saved yet, Last opened");
+    keep(&mut harness, "home-unsaved");
+    // A new one from here is another tab.
+    harness.get_by_label("New design").click();
+    harness.run_steps(3);
+    assert_eq!(app(&mut harness).tab_names(), ["Untitled", "Untitled 2"]);
+    harness.get_by_label("Designs").click();
+    harness.run_steps(3);
+    // (The one just left is the last opened; the first is the other.)
+    harness.get_by_label("Untitled 2, 100 × 100 mm, Not saved yet, Last opened");
+    harness.get_by_label("Untitled, 100 × 100 mm, Not saved yet").click();
+    harness.run_steps(3);
+    assert!(!app(&mut harness).at_home());
+    assert_eq!(app(&mut harness).current_tab(), 0);
+    assert_eq!(objects(&mut harness).len(), 1);
+}
+
+#[test]
+fn a_file_the_app_is_started_with_opens_straight_in_the_work_area() {
+    let folder = folder("started");
+    let mut harness = harness_at_home(egui::Theme::Light, MenuBar::Systems, Settings::default());
+    // (As the app does with each file it's started with, before it's shown.)
+    app(&mut harness).open(&folder.join("Rose.pes"));
+    harness.run_steps(3);
+    assert!(!app(&mut harness).at_home());
+    assert_eq!(app(&mut harness).tab_names(), ["Rose"]);
+    assert_eq!(
+        tab(&harness, "Rose").top(),
+        harness.get_by_label("Gallery").rect().bottom() + 4.0
+    );
+    // One that can't be read is said, on the start screen.
+    let mut harness = harness_at_home(egui::Theme::Light, MenuBar::Systems, Settings::default());
+    app(&mut harness).open(&folder.join("Torn.pes"));
+    harness.run_steps(3);
+    assert!(app(&mut harness).at_home());
+    assert!(app(&mut harness).notice().is_some());
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
+#[test]
+fn the_gallery_opened_from_the_start_screen_is_left_back_to_it() {
+    let folder = folder("home-gallery");
+    let mut harness = harness_at_home(egui::Theme::Light, MenuBar::Systems, Settings::default());
+    harness.run_steps(2);
+    app(&mut harness).settings.gallery_folder = Some(folder.clone());
+    harness.get_by_label("Gallery").click();
+    settle(&mut harness);
+    assert!(app(&mut harness).in_gallery());
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(3);
+    assert!(!app(&mut harness).in_gallery() && app(&mut harness).at_home());
+    harness.get_by_label("Draw your first embroidery");
+    // A file opened from it is in the work area, the only tab.
+    harness.get_by_label("Gallery").click();
+    settle(&mut harness);
+    harness.get_by_label("Peony.vp3").click();
+    harness.run_steps(2);
+    harness.key_press(egui::Key::Enter);
+    harness.run_steps(3);
+    assert!(!app(&mut harness).in_gallery() && !app(&mut harness).at_home());
+    assert_eq!(app(&mut harness).tab_names(), ["Peony"]);
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
+#[test]
+fn a_new_design_is_in_the_work_area_under_the_bar() {
     let mut harness = harness(egui::Theme::Light, MenuBar::InWindow);
     harness.run_steps(3);
-    assert!(!app(&mut harness).in_gallery());
+    assert!(!app(&mut harness).in_gallery() && !app(&mut harness).at_home());
     assert_eq!(app(&mut harness).document().title(), "Untitled");
-    // The File menu, and its commands as buttons.
+    // The File menu; and in the bar the arrow back to the designs, the
+    // gallery and Save, in that order.
     harness.get_by_label("File");
-    for name in ["New", "Open", "Gallery", "Save", "Zoom in", "Zoom out", "Fit the hoop"] {
+    for name in ["Designs", "Gallery", "Save", "Zoom in", "Zoom out", "Fit the hoop"] {
         harness.get_by_label(name);
     }
+    let across: Vec<f32> = (["Designs", "Gallery", "Save"].iter())
+        .map(|name| harness.get_by_label(name).rect().left())
+        .collect();
+    assert!(across.windows(2).all(|two| two[0] < two[1]), "{across:?}");
+    assert_eq!(harness.query_all_by_label("New").count(), 0);
+    assert_eq!(harness.query_all_by_label("Open").count(), 0);
     keep(&mut harness, "work-area-new");
 }
 
@@ -384,7 +586,7 @@ fn the_tools_are_in_a_bar_down_the_left_one_of_them_in_hand() {
                 .all(|tool| (tool.center().x - tools::WIDE / 2.0).abs() < 0.5),
             "{down:?}"
         );
-        assert!(down[0].top() > harness.get_by_label("New").rect().bottom());
+        assert!(down[0].top() > harness.get_by_label("Gallery").rect().bottom());
         // The tabs, the rulers and the foot are beside it.
         assert!(tab(&harness, "Rose").left() >= tools::WIDE);
         assert!(harness.get_by_label("Zoom out").rect().left() >= tools::WIDE);
@@ -578,10 +780,12 @@ fn new_opens_a_tab_and_so_does_each_file_opened() {
     let mut harness = harness(egui::Theme::Light, MenuBar::Systems);
     harness.run_steps(2);
     assert_eq!(app(&mut harness).tab_names(), ["Untitled"]);
-    // The mark isn't in the bar: New is the first thing in it.
-    assert!(harness.get_by_label("New").rect().left() < 24.0);
+    // The mark isn't in the bar: the arrow back to the designs is the
+    // first thing in it.
+    assert!(harness.get_by_label("Designs").rect().left() < 24.0);
 
-    harness.get_by_label("New").click();
+    let ctx = harness.ctx.clone();
+    app(&mut harness).run(Command::New, &ctx);
     harness.run_steps(3);
     assert_eq!(app(&mut harness).tab_names(), ["Untitled", "Untitled 2"]);
     assert_eq!(app(&mut harness).current_tab(), 1);
@@ -689,10 +893,15 @@ fn the_file_menu_lists_its_commands_and_the_files_opened_lately() {
     for name in ["Open…", "Open Recent", "Save as…"] {
         assert_eq!(harness.query_all_by_label_contains(name).count(), 1, "{name}");
     }
-    // Three more are in the bar as well.
-    for name in ["New", "Gallery", "Save"] {
+    // Two more are in the bar as well; New is here alone.
+    for name in ["Gallery", "Save"] {
         assert!(harness.query_all_by_label_contains(name).count() >= 2, "{name}");
     }
+    assert_eq!(
+        harness.query_all_by_label_contains("New").count(),
+        2,
+        "New, and the tabs' New design"
+    );
     harness.get_by_label("Open Recent").click();
     harness.run_steps(4);
     harness.get_by_label("Violet.jef");

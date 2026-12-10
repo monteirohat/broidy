@@ -62,7 +62,7 @@ impl eframe::App for Window {
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         #[cfg(target_os = "macos")]
         if let Some(menu) = &mut self.menu {
-            for command in menu.commands(&self.app.settings.recent) {
+            for command in menu.commands(self.app.settings.recent_listed()) {
                 self.app.run(command, ui.ctx());
             }
             menu.shows(&self.app.panels_shown(), self.app.rulers_shown());
@@ -111,6 +111,15 @@ fn main() -> eframe::Result {
             let window = Window {
                 app: App::new(ctx, Settings::load(), MenuBar::InWindow),
             };
+            // Started with files (one double-clicked, where the system
+            // opens its kind with Broidy, or named on the command line):
+            // each opens straight in the work area, not the start screen.
+            let mut window = window;
+            for file in std::env::args_os().skip(1).map(std::path::PathBuf::from) {
+                if file.is_file() {
+                    window.app.open(&file);
+                }
+            }
             Ok(Box::new(window))
         }),
     )

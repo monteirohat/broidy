@@ -13,6 +13,9 @@ use std::path::{Path, PathBuf};
 
 /// How many files Open Recent lists.
 pub const MOST_RECENT: usize = 10;
+/// How many of the files opened or saved lately are kept: the designs
+/// the start screen has.
+pub const MOST_KEPT: usize = 60;
 /// How many of the threads chosen lately are kept: a row of the threads'
 /// popover.
 pub const RECENT_THREADS: usize = 8;
@@ -219,8 +222,14 @@ impl Settings {
     pub fn opened(&mut self, file: &Path) {
         self.recent.retain(|other| other != file);
         self.recent.insert(0, file.to_path_buf());
-        self.recent.truncate(MOST_RECENT);
+        self.recent.truncate(MOST_KEPT);
         self.save();
+    }
+
+    /// The latest of the files opened or saved lately: as many as Open
+    /// Recent lists.
+    pub fn recent_listed(&self) -> &[PathBuf] {
+        &self.recent[..self.recent.len().min(MOST_RECENT)]
     }
 
     /// A file that's no longer there to open.
@@ -497,13 +506,17 @@ mod tests {
         settings.opened(Path::new("/b.pes"));
         settings.opened(Path::new("/a.svg"));
         assert_eq!(settings.recent, [PathBuf::from("/a.svg"), PathBuf::from("/b.pes")]);
-        for i in 0..20 {
+        for i in 0..80 {
             settings.opened(&PathBuf::from(format!("/{i}.dst")));
         }
-        assert_eq!(settings.recent.len(), MOST_RECENT);
-        assert_eq!(settings.recent[0], PathBuf::from("/19.dst"));
-        settings.forget(Path::new("/19.dst"));
-        assert_eq!(settings.recent[0], PathBuf::from("/18.dst"));
+        // As many are kept as the start screen has; Open Recent lists
+        // the latest of them.
+        assert_eq!(settings.recent.len(), MOST_KEPT);
+        assert_eq!(settings.recent[0], PathBuf::from("/79.dst"));
+        assert_eq!(settings.recent_listed().len(), MOST_RECENT);
+        assert_eq!(settings.recent_listed()[9], PathBuf::from("/70.dst"));
+        settings.forget(Path::new("/79.dst"));
+        assert_eq!(settings.recent[0], PathBuf::from("/78.dst"));
     }
 
     #[test]

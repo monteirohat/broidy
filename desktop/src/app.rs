@@ -1,10 +1,11 @@
-//! The window: its menu and bars, the work area, the gallery, and what
-//! each command does.
+//! The window: its menu and bars, the start screen, the work area, the
+//! gallery, and what each command does.
 
 use crate::canvas::{self, Canvas, ClothView, NATURAL_CLOTH, Played, Seen};
 use crate::document::{self, DESIGN_EXTENSION, Document};
 use crate::fabric::Fabrics;
 use crate::gallery::{Gallery, Outcome};
+use crate::home::{self, Home, Which};
 use crate::icons::{self, Icon};
 use crate::issues::{self, Listed};
 use crate::layers::Addition;
@@ -40,6 +41,8 @@ pub enum Command {
     OpenFile(PathBuf),
     /// Shows the gallery, or leaves it.
     Gallery,
+    /// Goes back to the start screen: the designs there are.
+    Designs,
     /// Saves the design to its file, asking where the first time.
     Save,
     /// Saves it to a new file.
@@ -302,6 +305,17 @@ pub struct App {
     tab_held: Option<usize>,
     /// The gallery, while it's showing in place of the work area.
     gallery: Option<Gallery>,
+    /// The start screen, the designs there are; and whether it's
+    /// showing, in place of the work area: it is as the app starts.
+    home: Home,
+    at_home: bool,
+    /// The one tab there is wasn't asked for: it's there for there
+    /// never to be none. It's the new design once one's asked for, and
+    /// gone once a file is opened.
+    spare: bool,
+    /// The design that was in the work area last, for the start screen
+    /// to say which.
+    last_shown: Option<Which>,
     pub settings: Settings,
     notice: Option<Notice>,
     /// The tab being closed with changes that aren't saved, while it's
@@ -353,7 +367,7 @@ pub struct App {
 }
 
 impl App {
-    /// The app as it starts: in the work area, on a new design.
+    /// The app as it starts: on the start screen, the designs there are.
     pub fn new(ctx: &egui::Context, settings: Settings, menu_bar: MenuBar) -> App {
         theme::apply(ctx);
         // The keys that would resize the whole window's contents zoom
@@ -369,6 +383,10 @@ impl App {
             reveal_tab: false,
             tab_held: None,
             gallery: None,
+            home: Home::new(ctx),
+            at_home: true,
+            spare: true,
+            last_shown: settings.recent.first().cloned().map(Which::File),
             settings,
             notice: None,
             leaving: None,
@@ -394,6 +412,7 @@ impl App {
             clean_for_player: false,
         };
         app.new_design();
+        app.spare = true;
         app
     }
 
@@ -524,6 +543,7 @@ impl App {
         };
         self.tabs.push(Tab::of(Document::new(&name)));
         self.show_tab(self.tabs.len() - 1);
+        self.spare = false;
     }
 
     /// Closes a tab. One with changes that aren't saved is shown, and
@@ -570,6 +590,18 @@ impl App {
         self.gallery.is_some()
     }
 
+    /// Whether it's the start screen that's in place of the work area:
+    /// the designs there are. (The gallery may be showing over it.)
+    pub fn at_home(&self) -> bool {
+        self.at_home
+    }
+
+    /// Whether the work area is showing: neither the start screen nor
+    /// the gallery in its place.
+    fn at_work(&self) -> bool {
+        self.gallery.is_none() && !self.at_home
+    }
+
     /// The gallery, while it's showing.
     pub fn gallery_mut(&mut self) -> Option<&mut Gallery> {
         self.gallery.as_mut()
@@ -585,9 +617,15 @@ impl App {
     /// Does what a command asks.
     pub fn run(&mut self, command: Command, ctx: &egui::Context) {
         match command {
+            // (The design that's only there for there to be one is the
+            // new one asked for.)
             Command::New => {
-                self.new_design();
-                self.gallery = None;
+                if std::mem::take(&mut self.spare) {
+                    self.show_tab(0);
+                } else {
+                    self.new_design();
+                }
+                (self.gallery, self.at_home) = (None, false);
             }
             Command::Open => {
                 let said = words();
@@ -612,24 +650,39 @@ impl App {
                     self.gallery = Some(Gallery::new(ctx, folder.as_deref()));
                 }
             },
-            Command::Save => {
+            // The design that was showing is the one the start screen
+            // says was opened last.
+            Command::Designs => {
+                if !self.at_home {
+                    let document = self.document();
+                    self.last_shown = Some(match &document.source {
+                        Some(file) => Which::File(file.clone()),
+                        None => Which::Tab(self.current),
+                    });
+                }
+                (self.gallery, self.at_home) = (None, true);
+            }
+            // (Of the design that's showing: there's none on the start
+            // screen.)
+            Command::Save if !self.at_home => {
                 self.save_showing();
             }
-            Command::SaveAs => {
+            Command::SaveAs if !self.at_home => {
                 self.save_as();
             }
+            Command::Save | Command::SaveAs => {}
             // (Of the design that's showing: not from the gallery.)
-            Command::Undo if self.gallery.is_none() => {
+            Command::Undo if self.at_work() => {
                 let tab = &mut self.tabs[self.current];
                 tab.canvas.undo(&mut tab.document);
             }
-            Command::Redo if self.gallery.is_none() => {
+            Command::Redo if self.at_work() => {
                 let tab = &mut self.tabs[self.current];
                 tab.canvas.redo(&mut tab.document);
             }
             Command::Undo | Command::Redo => {}
             // (Of the cloth that's showing: the gallery has none.)
-            Command::ZoomIn | Command::ZoomOut | Command::ZoomToFit | Command::ActualSize if self.gallery.is_none() => {
+            Command::ZoomIn | Command::ZoomOut | Command::ZoomToFit | Command::ActualSize if self.at_work() => {
                 let canvas = &mut self.tabs[self.current].canvas;
                 match command {
                     Command::ZoomIn => canvas.zoom_in(),
@@ -700,15 +753,21 @@ impl App {
         {
             self.show_tab(open);
             self.settings.opened(file);
-            self.gallery = None;
+            (self.gallery, self.at_home) = (None, false);
             return;
         }
         match Document::open(file) {
             Ok((document, notes)) => {
                 self.tabs.push(Tab::of(document));
+                // (The design that was only there for there to be one
+                // is gone.)
+                if std::mem::take(&mut self.spare) {
+                    self.tabs.remove(0);
+                    self.made = 0;
+                }
                 self.show_tab(self.tabs.len() - 1);
                 self.settings.opened(file);
-                self.gallery = None;
+                (self.gallery, self.at_home) = (None, false);
                 if !notes.is_empty() {
                     self.notice = Some(Notice {
                         title: words().opened_with_notes.to_string(),
@@ -816,6 +875,25 @@ impl App {
                 Outcome::Stay => {}
                 Outcome::Close => self.gallery = None,
                 Outcome::Open(file) => commands.push(Command::OpenFile(file)),
+            }
+        } else if self.at_home {
+            // The designs there are: the ones open that have no file
+            // yet (but for the one nobody asked for), then the files
+            // opened lately.
+            let spare = self.spare;
+            let open: Vec<(usize, &Document)> = (self.tabs.iter().enumerate())
+                .filter(|(_, tab)| tab.document.source.is_none() && !spare)
+                .map(|(i, tab)| (i, &tab.document))
+                .collect();
+            let (files, last, unit) = (&self.settings.recent, self.last_shown.as_ref(), self.settings.unit);
+            match self.home.show(ui, &open, files, last, unit) {
+                home::Outcome::Stay => {}
+                home::Outcome::New => commands.push(Command::New),
+                home::Outcome::Open(file) => commands.push(Command::OpenFile(file)),
+                home::Outcome::Show(tab) => {
+                    self.show_tab(tab);
+                    self.at_home = false;
+                }
             }
         } else {
             // A tool's key takes it in hand while the keys are the
@@ -977,7 +1055,10 @@ impl App {
         // The pictures laid on the cloths of the designs that are open
         // are the ones kept to draw.
         references::keep_only(&ctx, self.tabs.iter().map(|tab| &tab.document.design));
-        let title = format!("{} — Broidy", self.document().title());
+        let title = match self.at_home {
+            true => "Broidy".to_string(),
+            false => format!("{} — Broidy", self.document().title()),
+        };
         if title != self.titled {
             ctx.send_viewport_cmd(egui::ViewportCommand::Title(title.clone()));
             self.titled = title;
@@ -1069,7 +1150,7 @@ impl App {
                             if self.settings.recent.is_empty() {
                                 ui.add_enabled(false, egui::Button::new(words().nothing_opened_lately));
                             }
-                            for file in &self.settings.recent {
+                            for file in self.settings.recent_listed() {
                                 let shown = ui.button(name_of(file)).on_hover_text(file.to_string_lossy());
                                 if shown.clicked() {
                                     commands.push(Command::OpenFile(file.clone()));
@@ -1144,15 +1225,15 @@ impl App {
             });
     }
 
-    /// The bar under the menu: the File menu's commands as buttons with
-    /// their names.
+    /// The bar under the menu: the way back to the start screen, the
+    /// gallery and Save, as buttons with their names; then Undo and
+    /// Redo, how the cloth is shown, and the player.
     fn bar(&mut self, ui: &mut Ui, commands: &mut Vec<Command>) {
         let colors = theme::palette(ui.ctx());
         let said = words();
         let key = |shortcut: &KeyboardShortcut| ui.ctx().format_shortcut(shortcut);
         let hints = [
-            format!("{} ({})", said.new, key(&NEW)),
-            format!("{} ({})", said.open, key(&OPEN)),
+            said.your_designs.to_string(),
             said.gallery.to_string(),
             format!("{} ({})", said.save, key(&SAVE)),
             format!("{} ({})", said.undo, key(&UNDO)),
@@ -1161,7 +1242,7 @@ impl App {
         // What there is to go back over, and to make again, in the
         // design that's showing.
         let tab = &self.tabs[self.current];
-        let at_work = self.gallery.is_none();
+        let (at_work, at_home) = (self.at_work(), self.at_home);
         let can_undo = at_work && tab.canvas.can_undo(&tab.document);
         let can_redo = at_work && tab.canvas.can_redo(&tab.document);
         egui::Panel::top("bar")
@@ -1178,27 +1259,29 @@ impl App {
                     .hline(room.x_range(), room.bottom() - 0.5, Stroke::new(1.0, colors.divider));
                 ui.horizontal_centered(|ui| {
                     ui.spacing_mut().item_spacing.x = 4.0;
-                    if widgets::bar_button(ui, Icon::New, said.new, &hints[0], false).clicked() {
-                        commands.push(Command::New);
+                    // The arrow back to the start screen, the designs
+                    // there are: there's nowhere to go back to from it.
+                    let back = widgets::bar_button_when(ui, Icon::Back, said.to_designs, &hints[0], false, !at_home);
+                    if back.clicked() {
+                        commands.push(Command::Designs);
                     }
-                    if widgets::bar_button(ui, Icon::Open, said.open, &hints[1], false).clicked() {
-                        commands.push(Command::Open);
-                    }
-                    if widgets::bar_button(ui, Icon::Gallery, said.gallery, &hints[2], self.gallery.is_some()).clicked()
+                    if widgets::bar_button(ui, Icon::Gallery, said.gallery, &hints[1], self.gallery.is_some()).clicked()
                     {
                         commands.push(Command::Gallery);
                     }
-                    if widgets::bar_button(ui, Icon::Save, said.save, &hints[3], false).clicked() {
+                    // (Of the design that's showing: the start screen
+                    // has none.)
+                    if widgets::bar_button_when(ui, Icon::Save, said.save, &hints[2], false, !at_home).clicked() {
                         commands.push(Command::Save);
                     }
                     // A line, then back and forth over the changes.
                     ui.add_space(4.0);
                     widgets::rule(ui, 28.0);
                     ui.add_space(4.0);
-                    if widgets::bar_button_when(ui, Icon::Undo, said.undo, &hints[4], false, can_undo).clicked() {
+                    if widgets::bar_button_when(ui, Icon::Undo, said.undo, &hints[3], false, can_undo).clicked() {
                         commands.push(Command::Undo);
                     }
-                    if widgets::bar_button_when(ui, Icon::Redo, said.redo, &hints[5], false, can_redo).clicked() {
+                    if widgets::bar_button_when(ui, Icon::Redo, said.redo, &hints[4], false, can_redo).clicked() {
                         commands.push(Command::Redo);
                     }
                     // Another line, then how the design is shown on the

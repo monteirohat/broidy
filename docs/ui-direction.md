@@ -285,16 +285,25 @@ it has and what each part is called; the desktop's follows.
 
 ### Desktop
 
-It has no start screen: it opens straight in the work area, on a new design,
-and designs are found through the File menu (Open, Open Recent, Gallery: see
-§12). Each design that's open has a tab. Top to bottom:
+It opens on the start screen, the designs there are (see "Start screen
+(desktop)" below); started with a file (one double-clicked, where the
+system opens its kind with Broidy, or named on the command line), it opens
+that file straight in the work area. Designs are also found through the
+File menu (Open, Open Recent, Gallery: see §12). Each design that's open
+has a tab. Top to bottom:
 
 - **The menu bar**, in the window on Windows and Linux; the Mac's is the
   system's.
-- **The bar**, 52 tall, solid, with a line under it: the File menu's
-  commands as buttons with their names under them (52 × 44, icon 18, name in
-  10 medium): New, Open, Gallery, Save. The one whose screen is showing
-  (Gallery) is in the accent on the accent wash. The mark isn't in it.
+- **The bar**, 52 tall, solid, with a line under it: buttons with their
+  names under them (52 × 44, icon 18, name in 10 medium): Designs, Gallery,
+  Save. Designs is an arrow to the left (`chevron-left`), the way back to
+  the start screen, as on the iPad; the design left stays open in its tab.
+  On the start screen there's nowhere to go back to and nothing to save:
+  Designs and Save are at 35% and can't be pressed. The one whose screen is
+  showing (Gallery) is in the accent on the accent wash. The mark isn't in
+  it, nor are New and Open: a new design is asked for on the start screen,
+  by the plus after the tabs and in the File menu, and files are opened from
+  the start screen, the gallery and the File menu.
   - After Save, an upright line 28 tall, then Undo and Redo, each with
     its keys to hover for. They go back over the last change to the
     design that's showing and make it again, as the keys do (while
@@ -1542,7 +1551,7 @@ couldn't be written) the tab stays. Don't save closes it as it is. Cancel
 leaves it open. Enter saves; Escape, or a press outside, cancels. While
 something waits for an answer, the keys aren't the cloth's.
 
-### Start screen (iPad only)
+### Start screen (iPad)
 
 - **One bar across the top**, a bar with corners (not a pill), full width.
   Left to right:
@@ -1559,6 +1568,48 @@ something waits for an answer, the keys aren't the cloth's.
   - each card shows the stitches on the cloth's color, a hoop-size badge, the
     name and when it was changed;
   - the last opened has a 2-wide accent ring and a "Last opened" badge.
+
+### Start screen (desktop)
+
+What the app opens on, and what the bar's Designs arrow goes back to: the
+iPad's start screen, in place of the work area, under the menu and the bar
+(which stay as they are; the iPad's own top bar isn't brought over). The
+window's title is "Broidy" alone while it shows.
+
+- **With no designs:** the zigzag line in the accent (260 × 64, 2.5 thick),
+  "Draw your first embroidery" (24 bold), one line of help (14, secondary,
+  at most 420 wide, centred) and a **New design** capsule, a little above
+  the middle.
+- **With designs:**
+  - "Your designs" (24 bold), and under it "N designs · last edited …" (13);
+    at the right of the heading, a solid accent **New design** capsule;
+  - a grid of cards, 24 from the edges and 20 apart, as many across as keep
+    each no wider than 300 and never fewer than two (four in a window 1280
+    wide);
+  - each card (corners 22, the card's color, a faint edge that darkens under
+    the pointer) has, 12 in, a picture three by four with corners of 14: the
+    design's stitches on its cloth's color, the hoop fitted to the picture
+    (what's sewn, where that goes past the hoop), or the faint capybara
+    where nothing's sewn or the picture is still to come; on the picture a
+    hoop-size badge (black at 62%, white words, 11 semibold) in the unit
+    sizes are shown in; under it the name (14 semibold) and when the file
+    was last changed ("8 minutes ago", "yesterday"; 11.5, secondary), with
+    the kind of file before it for a machine's file ("PES · 8 minutes ago");
+  - the one that was in the work area last has a 2-wide accent ring and a
+    "Last opened" badge at the picture's other corner (under the hoop's,
+    where they don't go side by side). As the app opens that's the file
+    opened or saved latest;
+  - a card is read as one: its name, its hoop, when it was changed, and
+    that it was the last opened.
+- **Which designs:** the files opened or saved lately that are still there
+  (the latest 60 are kept; Open Recent lists the first 10), the latest
+  first; and before them each design that's open and has no file yet, which
+  says "Not saved yet" under its name. A file's picture is drawn off to the
+  side, and again once the file has changed.
+- A card clicked once opens its design in the work area, in a tab of its
+  own; one that's open already is shown, not opened again. New design is a
+  new one in a tab of its own. The gallery opened from here is left back to
+  here.
 
 ### Editor (iPad)
 
@@ -1940,7 +1991,10 @@ Decided (2026-12-09):
 - Windows and Linux have a menu bar in the window.
 - A design is saved with Save and Save as (§12).
 - The app opens in the work area, with no start screen; File › Gallery
-  browses the embroidery files.
+  browses the embroidery files. (Changed 2026-12-10: it opens on the start
+  screen, the designs there are, as the iPad does, and in the work area
+  when it's started with a file; the bar has the arrow back to the designs
+  in place of New and Open.)
 
 Still open:
 

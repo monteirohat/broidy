@@ -86,24 +86,25 @@ struct Place {
     folder: PathBuf,
 }
 
-/// A picture come back from being drawn.
-struct Made {
-    file: PathBuf,
+/// A picture come back from being drawn, with what's said of it.
+pub(crate) struct Made<D> {
+    pub(crate) file: PathBuf,
     /// The folder's turn it was asked in: one from a folder since left
     /// is dropped.
-    turn: u64,
-    picture: Option<(ColorImage, Details)>,
+    pub(crate) turn: u64,
+    pub(crate) picture: Option<(ColorImage, D)>,
 }
 
-/// The drawing of pictures, off to the side so the window never waits.
-struct Pictures {
-    ask: Sender<(u64, PathBuf)>,
-    made: Receiver<Made>,
-    turn: Arc<AtomicU64>,
+/// The drawing of pictures, off to the side so the window never waits:
+/// each file's by `picture`, which also gives what's said of it.
+pub(crate) struct Pictures<D> {
+    pub(crate) ask: Sender<(u64, PathBuf)>,
+    pub(crate) made: Receiver<Made<D>>,
+    pub(crate) turn: Arc<AtomicU64>,
 }
 
-impl Pictures {
-    fn new(ctx: &egui::Context) -> Pictures {
+impl<D: Send + 'static> Pictures<D> {
+    pub(crate) fn new(ctx: &egui::Context, picture: fn(&Path) -> Option<(ColorImage, D)>) -> Pictures<D> {
         let (ask, asked) = channel::<(u64, PathBuf)>();
         let (make, made) = channel();
         let asked = Arc::new(Mutex::new(asked));
@@ -150,22 +151,28 @@ fn picture(file: &Path) -> Option<(ColorImage, Details)> {
     };
     let threads = document::threads(&sewn);
     let middle = bounds.center();
+    // (What's sewn fills most of the picture.)
+    let across = bounds.width().max(bounds.height()) as f32;
     let image = drawn(
         &threads,
         (middle.x as f32, middle.y as f32),
-        bounds.width().max(bounds.height()) as f32,
-        DRAWN,
+        DRAWN as f32 * 0.84 / across.max(1.0),
+        (DRAWN, DRAWN),
     )?;
     Some((image, details))
 }
 
-/// Thread drawn as a square picture `side` pixels across: what's
-/// `across` mm wide, round `middle`, fills most of it. Clear wherever
-/// there's no thread.
-fn drawn(threads: &[Thread], middle: (f32, f32), across: f32, side: u32) -> Option<ColorImage> {
-    let mut pixmap = tiny_skia::Pixmap::new(side, side)?;
-    let scale = side as f32 * 0.84 / across.max(1.0);
-    let half = side as f32 / 2.0;
+/// Thread drawn as a picture so many pixels wide and tall: the place
+/// `middle`, in mm, is in its middle, and a millimetre is `scale` pixels.
+/// Clear wherever there's no thread.
+pub(crate) fn drawn(
+    threads: &[Thread],
+    middle: (f32, f32),
+    scale: f32,
+    (wide, tall): (u32, u32),
+) -> Option<ColorImage> {
+    let mut pixmap = tiny_skia::Pixmap::new(wide, tall)?;
+    let half = (wide as f32 / 2.0, tall as f32 / 2.0);
     let stroke = tiny_skia::Stroke {
         width: (0.4 * scale).max(1.25),
         line_cap: tiny_skia::LineCap::Round,
@@ -175,7 +182,7 @@ fn drawn(threads: &[Thread], middle: (f32, f32), across: f32, side: u32) -> Opti
     for thread in threads {
         let mut line = tiny_skia::PathBuilder::new();
         for (i, p) in thread.points.iter().enumerate() {
-            let (x, y) = (half + (p[0] - middle.0) * scale, half + (p[1] - middle.1) * scale);
+            let (x, y) = (half.0 + (p[0] - middle.0) * scale, half.1 + (p[1] - middle.1) * scale);
             if i == 0 {
                 line.move_to(x, y);
             } else {
@@ -191,7 +198,7 @@ fn drawn(threads: &[Thread], middle: (f32, f32), across: f32, side: u32) -> Opti
         pixmap.stroke_path(&line, &paint, &stroke, tiny_skia::Transform::identity(), None);
     }
     Some(ColorImage::from_rgba_premultiplied(
-        [side as usize, side as usize],
+        [wide as usize, tall as usize],
         pixmap.data(),
     ))
 }
@@ -358,7 +365,7 @@ pub struct Gallery {
     /// The folders shown open down the left, and what's in each.
     open: HashSet<PathBuf>,
     inside: HashMap<PathBuf, Vec<PathBuf>>,
-    pictures: Pictures,
+    pictures: Pictures<Details>,
     /// How many tiles go across, as last laid out.
     across: usize,
     frame: u64,
@@ -385,7 +392,7 @@ impl Gallery {
             places,
             open: HashSet::new(),
             inside: HashMap::new(),
-            pictures: Pictures::new(ctx),
+            pictures: Pictures::new(ctx, picture),
             across: 1,
             frame: 0,
         };

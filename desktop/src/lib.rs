@@ -38,6 +38,7 @@ pub mod document;
 pub mod document_panel;
 pub mod fabric;
 pub mod gallery;
+pub mod home;
 pub mod icons;
 pub mod issues;
 pub mod layers;

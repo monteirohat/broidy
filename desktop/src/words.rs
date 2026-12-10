@@ -49,6 +49,22 @@ pub struct Words {
     pub enter_full_screen: &'static str,
     pub exit_full_screen: &'static str,
     pub new_design: &'static str,
+    /// The start screen: what it's called, what the arrow that goes
+    /// back to it is, and what it says on the design that was in the
+    /// work area last and under one that has no file yet.
+    pub your_designs: &'static str,
+    pub to_designs: &'static str,
+    pub last_opened: &'static str,
+    pub not_saved_yet: &'static str,
+    /// When the latest of the designs was changed: "last edited 8 minutes ago".
+    last_edited: &'static str,
+    /// What it says while there's no design yet.
+    pub first_embroidery: &'static str,
+    pub first_embroidery_hint: &'static str,
+    /// How long ago: just now, and then a minute, an hour, a day, a
+    /// week, a month and a year, each for one and for more.
+    now: &'static str,
+    ago: [(&'static str, &'static str); 6],
     /// The Lettering panel: its name, and what it says.
     pub lettering_panel: &'static str,
     /// The words' font: what its row is called, and its button says.
@@ -511,6 +527,22 @@ const ENGLISH: Words = Words {
     enter_full_screen: "Enter Full Screen",
     exit_full_screen: "Exit Full Screen",
     new_design: "New design",
+    your_designs: "Your designs",
+    to_designs: "Designs",
+    last_opened: "Last opened",
+    not_saved_yet: "Not saved yet",
+    last_edited: "last edited {}",
+    first_embroidery: "Draw your first embroidery",
+    first_embroidery_hint: "Start a new design and draw it with the tools, or open an embroidery file from the Gallery.",
+    now: "now",
+    ago: [
+        ("1 minute ago", "{} minutes ago"),
+        ("1 hour ago", "{} hours ago"),
+        ("yesterday", "{} days ago"),
+        ("last week", "{} weeks ago"),
+        ("last month", "{} months ago"),
+        ("last year", "{} years ago"),
+    ],
     // The Lettering panel.
     lettering_panel: "Lettering",
     font: "Font",
@@ -1020,6 +1052,22 @@ const PORTUGUESE: Words = Words {
     enter_full_screen: "Entrar em Tela Cheia",
     exit_full_screen: "Sair da Tela Cheia",
     new_design: "Novo desenho",
+    your_designs: "Seus bordados",
+    to_designs: "Bordados",
+    last_opened: "Último aberto",
+    not_saved_yet: "Ainda não salvo",
+    last_edited: "editado {}",
+    first_embroidery: "Desenhe seu primeiro bordado",
+    first_embroidery_hint: "Comece um bordado novo e desenhe com as ferramentas, ou abra um arquivo de bordado pela Galeria.",
+    now: "agora",
+    ago: [
+        ("há 1 minuto", "há {} minutos"),
+        ("há 1 hora", "há {} horas"),
+        ("ontem", "há {} dias"),
+        ("semana passada", "há {} semanas"),
+        ("mês passado", "há {} meses"),
+        ("ano passado", "há {} anos"),
+    ],
     // The Lettering panel.
     lettering_panel: "Letras",
     font: "Fonte",
@@ -1622,6 +1670,32 @@ impl Words {
     /// is called: "After Rose".
     pub fn after_object(&self, name: &str) -> String {
         self.after_object.replace("{}", name)
+    }
+
+    /// How long ago something was, so many seconds back: "now", "8
+    /// minutes ago", "yesterday", "3 weeks ago".
+    pub fn ago(&self, seconds: u64) -> String {
+        let (minutes, hours, days) = (seconds / 60, seconds / 3600, seconds / 86_400);
+        let (which, n) = match () {
+            () if minutes == 0 => return self.now.to_string(),
+            () if hours == 0 => (0, minutes),
+            () if days == 0 => (1, hours),
+            () if days < 7 => (2, days),
+            () if days < 30 => (3, days / 7),
+            () if days < 365 => (4, days / 30),
+            () => (5, days / 365),
+        };
+        let (one, many) = self.ago[which];
+        if n == 1 {
+            one.to_string()
+        } else {
+            many.replace("{}", &self.number(n as usize))
+        }
+    }
+
+    /// "last edited 8 minutes ago".
+    pub fn last_edited(&self, ago: &str) -> String {
+        self.last_edited.replace("{}", ago)
     }
 
     /// "8 designs", of the files found in a folder.
