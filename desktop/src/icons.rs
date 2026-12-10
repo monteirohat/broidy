@@ -29,6 +29,11 @@ pub enum Icon {
     Download,
     Check,
     CheckCircle,
+    /// How the design is shown: as shapes, as thread, as the lines of
+    /// its stitches.
+    ViewShapes,
+    ViewThread,
+    ViewLines,
     /// The tools' bar, to two columns and back to one.
     TwoColumns,
     OneColumn,
@@ -75,6 +80,9 @@ impl Icon {
             Icon::Download => include_str!("../assets/icons/circle-arrow-down.svg"),
             Icon::Check => include_str!("../assets/icons/check.svg"),
             Icon::CheckCircle => include_str!("../assets/icons/circle-check.svg"),
+            Icon::ViewShapes => include_str!("../assets/icons/badge.svg"),
+            Icon::ViewThread => include_str!("../assets/icons/line-squiggle.svg"),
+            Icon::ViewLines => include_str!("../assets/icons/spline.svg"),
             Icon::TwoColumns => include_str!("../assets/icons/chevrons-right.svg"),
             Icon::OneColumn => include_str!("../assets/icons/chevrons-left.svg"),
             Icon::Select => include_str!("../assets/icons/mouse-pointer-2.svg"),
@@ -195,6 +203,9 @@ mod tests {
             Icon::Download,
             Icon::Check,
             Icon::CheckCircle,
+            Icon::ViewShapes,
+            Icon::ViewThread,
+            Icon::ViewLines,
             Icon::TwoColumns,
             Icon::OneColumn,
             Icon::Select,

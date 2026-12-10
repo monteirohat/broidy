@@ -48,6 +48,22 @@ pub fn bar_button(ui: &mut Ui, icon: Icon, name: &str, hint: &str, chosen: bool)
 /// A bar's button that can't always be pressed: where it can't, it's
 /// shown at 35% and does nothing.
 pub fn bar_button_when(ui: &mut Ui, icon: Icon, name: &str, hint: &str, chosen: bool, enabled: bool) -> Response {
+    let response = bar_button_drawn(ui, icon, name, chosen, enabled);
+    named(&response, enabled, name);
+    response.on_hover_text(hint)
+}
+
+/// A bar's button that's one of a few to choose between, `chosen` where
+/// it's the one: called `called` in full, with a shorter name under its
+/// icon.
+pub fn bar_choice(ui: &mut Ui, icon: Icon, name: &str, called: &str, chosen: bool, enabled: bool) -> Response {
+    let response = bar_button_drawn(ui, icon, name, chosen, enabled);
+    let label = called.to_string();
+    response.widget_info(move || WidgetInfo::selected(Role::Button, enabled, chosen, &label));
+    response.on_hover_text(called)
+}
+
+fn bar_button_drawn(ui: &mut Ui, icon: Icon, name: &str, chosen: bool, enabled: bool) -> Response {
     let colors = theme::palette(ui.ctx());
     let caption = theme::font(10.0, MEDIUM);
     let ink = if chosen { colors.accent } else { colors.icon() };
@@ -57,7 +73,6 @@ pub fn bar_button_when(ui: &mut Ui, icon: Icon, name: &str, hint: &str, chosen: 
     let size = vec2((words.size().x + 14.0).max(52.0), 44.0);
     let sense = if enabled { Sense::click() } else { Sense::hover() };
     let (rect, response) = ui.allocate_exact_size(size, sense);
-    named(&response, enabled, name);
     if ui.is_rect_visible(rect) {
         let corners = CornerRadius::same(8);
         if enabled {
@@ -69,7 +84,7 @@ pub fn bar_button_when(ui: &mut Ui, icon: Icon, name: &str, hint: &str, chosen: 
         let at = rect.center_bottom() - vec2(words.size().x / 2.0, 5.0 + words.size().y);
         ui.painter().galley(at, words, ink);
     }
-    response.on_hover_text(hint)
+    response
 }
 
 /// A button that's its icon alone, with its name to hover for.

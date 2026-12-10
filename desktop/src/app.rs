@@ -1,7 +1,7 @@
 //! The window: its menu and bars, the work area, the gallery, and what
 //! each command does.
 
-use crate::canvas::{self, Canvas};
+use crate::canvas::{self, Canvas, ClothView};
 use crate::document::{self, DESIGN_EXTENSION, Document};
 use crate::gallery::{Gallery, Outcome};
 use crate::icons::{self, Icon};
@@ -285,6 +285,8 @@ pub struct App {
     zoom_typed: ZoomTyped,
     /// The tools, and the one in hand.
     pub tools: Tools,
+    /// How the design is shown on the cloth.
+    pub view: ClothView,
 }
 
 impl App {
@@ -311,6 +313,7 @@ impl App {
             said_wide: 0.0,
             zoom_typed: ZoomTyped::default(),
             tools: Tools::default(),
+            view: ClothView::default(),
         };
         app.new_design();
         app
@@ -595,11 +598,11 @@ impl App {
             self.tab_strip(ui);
             self.foot(ui);
             // (After the foot, where the unit is chosen.)
-            let unit = self.settings.unit;
+            let (unit, shown) = (self.settings.unit, self.view);
             let (tab, tools) = (&mut self.tabs[self.current], &self.tools);
             egui::CentralPanel::default()
                 .frame(egui::Frame::new())
-                .show(ui, |ui| tab.canvas.show(ui, &mut tab.document, tools, unit));
+                .show(ui, |ui| tab.canvas.show(ui, &mut tab.document, tools, unit, shown));
             // Under the cloth, in the middle: how the tool in hand is set.
             let view = tab.canvas.view;
             crate::settings_bar::show(&ctx, view, self.tools.in_hand(), &mut self.tools.set, unit);
@@ -754,6 +757,21 @@ impl App {
                     }
                     if widgets::bar_button_when(ui, Icon::Redo, said.redo, &hints[5], false, can_redo).clicked() {
                         commands.push(Command::Redo);
+                    }
+                    // Another line, then how the design is shown on the
+                    // cloth: one of the three, always.
+                    ui.add_space(4.0);
+                    widgets::rule(ui, 28.0);
+                    ui.add_space(4.0);
+                    for (view, icon, (name, called)) in [
+                        (ClothView::Shapes, Icon::ViewShapes, said.shapes_view),
+                        (ClothView::Thread, Icon::ViewThread, said.thread_view),
+                        (ClothView::Lines, Icon::ViewLines, said.lines_view),
+                    ] {
+                        let chosen = at_work && self.view == view;
+                        if widgets::bar_choice(ui, icon, name, called, chosen, at_work).clicked() {
+                            self.view = view;
+                        }
                     }
                 });
             });

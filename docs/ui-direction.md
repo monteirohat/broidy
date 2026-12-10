@@ -220,7 +220,7 @@ never used for the interface).
   | Start screen | AI Agents `sparkles` · MCP Server `powerplug` · Settings `gearshape` · Export `square.and.arrow.up` · Open `folder` · New `plus` · Delete `trash` |
   | Editor, left bar | Designs `chevron.left` · Undo `arrow.uturn.backward` (Lucide `undo-2`) · Redo `arrow.uturn.forward` (Lucide `redo-2`) · Clear design `circle.slash` |
   | Editor, right bar | Layers `square.3.layers.3d` · Sequence `list.number` · Stitches (own needle) · Design `gearshape` · Export `square.and.arrow.up` |
-  | View bar | Shapes `seal.fill` · Thread `scribble.variable` · Stitch Lines `point.topleft.down.to.point.bottomright.curvepath` · Player `play.circle` |
+  | View bar | Shapes `seal.fill` (Lucide `badge`) · Thread `scribble.variable` (Lucide `line-squiggle`) · Stitch Lines `point.topleft.down.to.point.bottomright.curvepath` (Lucide `spline`) · Player `play.circle` |
   | Tools | Select `cursorarrow` · Blob Brush `paintbrush` · Eraser `eraser` · Scissors `scissors` · Shapes `square.on.circle` · Type `textformat` |
   | Zoom | In `plus.magnifyingglass` · Out `minus.magnifyingglass` · Fit hoop `arrow.up.left.and.arrow.down.right` · Fit between panels `arrow.right.and.line.vertical.and.arrow.left` · Rulers `ruler` |
   | Look | Open `eye` · Grid `grid` · Needle points `circle.dotted` · Realistic thread `wand.and.sparkles` |
@@ -298,6 +298,14 @@ and designs are found through the File menu (Open, Open Recent, Gallery: see
     points are placed, Undo takes the last of them back). One with
     nothing to do is shown at 35% and can't be pressed: both, in the
     gallery.
+  - After Redo, another upright line, then how the design is shown on
+    the cloth (§8's views): Shapes, Thread and Stitch Lines. One of
+    the three is always chosen, in the accent on the accent wash:
+    Thread, when the app opens. It's the same for every design that's
+    open, and what's being drawn is shown the same way. Each is called
+    in full to hover for and to a screen reader ("Shapes view": the
+    Shapes tool is "Shapes"). In the gallery all three are at 35% and
+    none is chosen.
 - **The tabs**, 30 tall, solid, with a line under them: one for each design
   that's open, in the order opened, at least 110 wide, with its name (12
   medium, secondary; elided past 170) and a line down its right.
@@ -691,12 +699,21 @@ above it.
   - A picked point is a little larger.
   - The point placed last is solid accent.
 - **Views:**
-  - **Shapes:** each object flat in its thread.
+  - **Shapes:** each object flat in its thread, with none of its
+    stitches. What's sewn solid over what its outline goes round (a
+    fill, a contour, an appliqué, a meander, ripples, cross stitch, a
+    tartan) is filled, less its holes; a satin is filled from edge to
+    edge of its column; anything else (a running stitch, a border, a
+    pattern of lines, a photo's frame) is its outline as a line 1.5
+    wide.
   - **Thread:** each stitch a line of thread 0.4 mm wide with a lighter shine
     along it. Or, with Realistic thread on, twisted two-ply yarn lit from the
     top left, darker where it goes into the cloth (the shader in
     `broidy-app/Broidy/Canvas/YarnShader.swift`).
-  - **Stitch Lines:** a thin line through the needle points.
+  - **Stitch Lines:** a line 1 wide through the needle points, in the
+    thread's color with no shine, and from 3 points to a millimetre a
+    dot at each needle point (1.7 across its half, in the thread's
+    color at 45% of its light, 90% solid).
   - **Player:** the stitches sewn so far, a red needle marker, jumps dashed.
 - **Fabric:** a woven texture over the cloth (17, made by the engine).
 - **Zoom:**
@@ -804,7 +821,9 @@ The desktop app starts with the File menu above, the work area and the
 gallery, laid out as §7 says. In the work area a design is looked at, not yet
 drawn: the wheel and the trackpad move the cloth, Ctrl+wheel and a pinch zoom
 it, the middle button or Space held drags it, Ctrl + / − step the zoom and
-Ctrl+0 fits the hoop. The stitches are shown as thread (§8's Thread view).
+Ctrl+0 fits the hoop. The design is shown as thread, as shapes or as the
+lines of its stitches (§8's Thread, Shapes and Stitch Lines views), chosen
+in the bar.
 
 The tools draw, pick and change the design on the cloth as §7 says, each
 set in its bar under the cloth, and the thread's dot chooses a thread from
@@ -823,7 +842,7 @@ Not there yet, and set out part by part after this:
   worksheet), lettering's font and size, and the keys that take a tool;
 - asking before the app is quit with designs that aren't saved: it's
   asked for a tab that's closed (§7), not yet for the window;
-- the other views and the player, layers and the side panels, the design's
+- realistic thread and the player, layers and the side panels, the design's
   settings, export, the other menus (Edit among them: undo and redo are
   keys and the bar's buttons), dropping a file on the window, and the
   installers with their icons and file types.

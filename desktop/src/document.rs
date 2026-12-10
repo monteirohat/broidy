@@ -3,9 +3,10 @@
 
 use broidy_engine::geom::{Point, Rect, Transform};
 use broidy_engine::io::{self, SvgOptions};
-use broidy_engine::model::{Color, Design, History, Object, ObjectId, Stitch};
+use broidy_engine::model::{AsDrawn, Color, Design, History, Object, ObjectId, Stitch};
 use broidy_engine::plan::{self, Stats, StitchPlan};
 use broidy_engine::text::Fonts;
+use std::cell::OnceCell;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
@@ -20,6 +21,22 @@ pub struct Thread {
     pub object: Option<ObjectId>,
 }
 
+/// An object as a shape, flat, as it's shown without its stitches:
+/// millimetres from the hoop's middle.
+pub struct Flat {
+    pub color: Color,
+    pub object: ObjectId,
+    /// What it covers, as triangles: their corners, and which three of
+    /// them each is between. None, of what's only a line.
+    pub corners: Vec<[f32; 2]>,
+    pub triangles: Vec<u32>,
+    /// The edge of what it covers, or the lines it's sewn along: each
+    /// with whether it comes back round to where it starts.
+    pub lines: Vec<(Vec<[f32; 2]>, bool)>,
+    /// The box round it.
+    pub bounds: Rect,
+}
+
 /// The design being worked on.
 pub struct Document {
     pub design: Design,
@@ -27,6 +44,9 @@ pub struct Document {
     pub stats: Stats,
     /// The plan's thread, to draw.
     pub threads: Vec<Thread>,
+    /// The design's objects as shapes, to draw: worked out when they're
+    /// first asked for, and again after the design has changed.
+    flat: OnceCell<Vec<Flat>>,
     /// The file Save writes to: none for a new design, and none for one
     /// opened from a machine file, which is saved as a design first.
     pub file: Option<PathBuf>,
@@ -186,6 +206,7 @@ impl Document {
             plan,
             stats,
             threads,
+            flat: OnceCell::new(),
             file: None,
             folder: None,
             source: None,
@@ -208,6 +229,7 @@ impl Document {
         self.plan = plan::plan(&self.design);
         self.stats = self.plan.stats();
         self.threads = threads(&self.plan);
+        self.flat = OnceCell::new();
         let design = &self.design;
         self.selection.retain(|id| design.object(*id).is_some());
         self.unsaved = self.design != self.kept;
@@ -417,6 +439,12 @@ impl Document {
 
     /// How long it takes to sew, in seconds, at [`SPEED`]. Nothing where
     /// there's nothing to sew.
+    /// The objects that are sewn, each as a shape, in the order they're
+    /// sewn: what's sewn later lies over what's sewn before.
+    pub fn flat(&self) -> &[Flat] {
+        (self.flat).get_or_init(|| self.design.sewn().map(flat).collect())
+    }
+
     pub fn seconds(&self) -> Option<f64> {
         (self.stats.stitches > 0).then(|| self.stats.seconds(SPEED))
     }
@@ -430,6 +458,37 @@ impl Document {
             }
         }
         colors
+    }
+}
+
+/// An object as a shape, to draw: filled where its stitches cover what
+/// its outline goes round, a line where they follow it.
+pub fn flat(object: &Object) -> Flat {
+    let place = |p: &Point| [p.x as f32, p.y as f32];
+    let (corners, triangles, lines, bounds) = match object.as_drawn() {
+        AsDrawn::Area(area) => {
+            let (corners, triangles) = area.triangles();
+            let edge = area.rings().map(|ring| (ring.iter().map(place).collect(), true));
+            (
+                corners.iter().map(place).collect(),
+                triangles,
+                edge.collect(),
+                area.bounds(),
+            )
+        }
+        AsDrawn::Lines(lines) => {
+            let lines = (lines.iter().filter(|line| line.points.len() >= 2))
+                .map(|line| (line.points.iter().map(place).collect(), line.closed));
+            (Vec::new(), Vec::new(), lines.collect(), object.bounds())
+        }
+    };
+    Flat {
+        color: object.thread,
+        object: object.id,
+        corners,
+        triangles,
+        lines,
+        bounds,
     }
 }
 
@@ -493,7 +552,7 @@ mod tests {
     use super::*;
     use broidy_engine::formats::{self, Format};
     use broidy_engine::geom::{Path as Outline, pt};
-    use broidy_engine::model::{Lock, Object, RunStitch, Stitch};
+    use broidy_engine::model::{FillStitch, Lock, Object, RunStitch, Stitch};
 
     fn sample() -> Design {
         let mut design = Design::new("leaf");
@@ -514,6 +573,32 @@ mod tests {
         let folder = std::env::temp_dir().join(format!("broidy-desktop-{name}-{}", std::process::id()));
         std::fs::create_dir_all(&folder).unwrap();
         folder
+    }
+
+    #[test]
+    fn the_objects_as_shapes_follow_the_design() {
+        let mut document = Document::of(sample());
+        // A running stitch is its line.
+        assert_eq!(document.flat().len(), 2);
+        assert!(document.flat()[0].triangles.is_empty());
+        assert_eq!(document.flat()[0].lines, vec![(vec![[-20.0, 0.0], [20.0, 0.0]], false)]);
+        // A fill is what it covers, with its edge round it.
+        let id = document.add(Object::new(
+            Outline::rect(Rect::centered(pt(0.0, 0.0), 20.0, 10.0)),
+            Stitch::Fill(FillStitch::default()),
+            Color::rgb(27, 42, 73),
+        ));
+        let flat = document.flat();
+        assert_eq!((flat.len(), flat[2].object), (3, id));
+        assert_eq!((flat[2].corners.len(), flat[2].triangles.len()), (4, 6));
+        assert!(flat[2].lines.len() == 1 && flat[2].lines[0].1);
+        assert!((flat[2].bounds.width() - 20.0).abs() < 1e-6);
+        // What's hidden isn't shown.
+        document.change(|design| {
+            design.object_mut(id)?.hidden = true;
+            Some(())
+        });
+        assert_eq!(document.flat().len(), 2);
     }
 
     #[test]

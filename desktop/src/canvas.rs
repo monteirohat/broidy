@@ -1,18 +1,33 @@
 //! The work area: the table, the hoop on it with its cloth and grid,
-//! the design's thread, and the rulers along the top and the left.
+//! the design on it (as shapes, as thread or as the lines of its
+//! stitches), and the rulers along the top and the left.
 
-use crate::document::{Document, Thread};
+use crate::document::{Document, Flat, Thread};
 use crate::theme::{self, HOOP_EDGE, MEDIUM, Palette, faded};
 use crate::tools::Tools;
 use crate::unit::Unit;
 use crate::words::words;
 use crate::work::Work;
-use broidy_engine::geom::{Transform, pt};
+use broidy_engine::geom::{self, Transform, pt};
 use broidy_engine::model::{Color, ObjectId};
+use eframe::egui::epaint::{Mesh, Vertex, WHITE_UV};
 use eframe::egui::{
     self, Color32, CornerRadius, Key, Modifiers, Painter, PointerButton, Pos2, Rect, Sense, Shape, Stroke, StrokeKind,
     Ui, Vec2, pos2, vec2,
 };
+
+/// How the design is shown on the cloth.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ClothView {
+    /// As it's drawn: each object its shape, flat, with no stitch on it.
+    Shapes,
+    /// As it's sewn: the thread of each stitch.
+    #[default]
+    Thread,
+    /// A thin line from each needle point to the next, and a dot at
+    /// each.
+    Lines,
+}
 
 /// Points on the screen to a millimetre when the design is shown at its
 /// real size: a screen's usual 96 to the inch.
@@ -29,6 +44,16 @@ const RULER: f32 = 22.0;
 const ROOM: f32 = 36.0;
 /// How wide a thread lies, mm.
 const THREAD: f32 = 0.4;
+/// How wide the line through the needle points is, and the edge of a
+/// shape shown flat.
+const THIN: f32 = 1.0;
+/// How wide an object that's a line alone is shown, as a shape.
+const LINE: f32 = 1.5;
+/// A needle point's dot, across its half.
+const NEEDLE: f32 = 1.7;
+/// The needle points are marked from this many points to a millimetre:
+/// closer, they run together.
+const NEEDLES_FROM: f32 = 3.0;
 /// The hoop's corners, mm.
 const HOOP_CORNER: f32 = 6.0;
 /// The grid where the design doesn't say, mm between its lines.
@@ -80,6 +105,13 @@ fn grid_color(cloth: Option<Color>) -> (Color32, f32) {
 
 fn color(of: Color) -> Color32 {
     Color32::from_rgb(of.r, of.g, of.b)
+}
+
+/// A thread's color for the dots at its needle points: darker, to tell
+/// them from the line through them.
+fn shade(of: Color) -> Color32 {
+    let dim = |c: u8| (f32::from(c) * 0.45).round() as u8;
+    Color32::from_rgba_unmultiplied(dim(of.r), dim(of.g), dim(of.b), 230)
 }
 
 /// A thread's color where the light catches it.
@@ -244,8 +276,10 @@ impl Canvas {
     /// cloth as the pointer and the keys ask, and has the tool in hand
     /// do its work on the design.
     ///
-    /// The rulers count in `unit`.
-    pub fn show(&mut self, ui: &mut Ui, document: &mut Document, tools: &Tools, unit: Unit) {
+    /// The rulers count in `unit`, and the design is shown as `view`
+    /// has it.
+    pub fn show(&mut self, ui: &mut Ui, document: &mut Document, tools: &Tools, unit: Unit, view: ClothView) {
+        let shown = view;
         let colors = theme::palette(ui.ctx());
         let whole = ui.available_rect_before_wrap();
         let response = ui.allocate_rect(whole, Sense::click_and_drag());
@@ -270,8 +304,13 @@ impl Canvas {
         self.hoop(&painter, document, hoop);
         // What's picked is shown where it's being taken, before it's let go.
         let moved = self.work.moving().map(|by| (document.selection(), by));
-        self.lay(&painter, &document.threads, moved, self.work.hidden());
-        self.lay(&painter, self.work.preview(), None, None);
+        if shown == ClothView::Shapes {
+            self.flat(&painter, document.flat(), moved, self.work.hidden());
+            self.flat(&painter, self.work.sketch(), None, None);
+        } else {
+            self.lay(&painter, &document.threads, moved, self.work.hidden(), shown);
+            self.lay(&painter, self.work.preview(), None, None, shown);
+        }
         let hover = response.hover_pos().filter(|at| view.contains(*at));
         self.overlay(&painter, document, tools, colors, hover);
         self.rulers(&ui.painter_at(whole), whole, colors, unit);
@@ -369,23 +408,94 @@ impl Canvas {
         painter.rect_stroke(rect, corners, Stroke::new(1.5, HOOP_EDGE), StrokeKind::Outside);
     }
 
-    /// Thread, each stitch as it lies. That of the objects in `moved`
-    /// lies where their move, turn or resizing takes it, and that of the
-    /// one `hidden` isn't shown.
+    /// Whether any of what's within `bounds` on the cloth is in view.
+    fn in_view(&self, bounds: geom::Rect) -> bool {
+        let seen = Rect::from_min_max(
+            self.on_cloth(self.view.min).to_pos2(),
+            self.on_cloth(self.view.max).to_pos2(),
+        )
+        .expand(THREAD);
+        seen.intersects(Rect::from_min_max(
+            pos2(bounds.min.x as f32, bounds.min.y as f32),
+            pos2(bounds.max.x as f32, bounds.max.y as f32),
+        ))
+    }
+
+    /// Where a point of the cloth is on the screen, once it's been
+    /// taken where `by` takes it.
+    fn placed(&self, p: &[f32; 2], by: Option<Transform>) -> Pos2 {
+        match by {
+            Some(by) => {
+                let p = by.apply(pt(f64::from(p[0]), f64::from(p[1])));
+                self.on_screen(vec2(p.x as f32, p.y as f32))
+            }
+            None => self.on_screen(vec2(p[0], p[1])),
+        }
+    }
+
+    /// The objects as shapes, flat: what each covers in its thread's
+    /// color, or the line along it. Those in `moved` are where their
+    /// move, turn or resizing takes them, and the one `hidden` isn't
+    /// shown.
+    fn flat(
+        &self,
+        painter: &Painter,
+        objects: &[Flat],
+        moved: Option<(&[ObjectId], Transform)>,
+        hidden: Option<ObjectId>,
+    ) {
+        let mut shapes = Vec::new();
+        for object in objects {
+            if hidden == Some(object.object) {
+                continue;
+            }
+            let by = moved.filter(|(ids, _)| ids.contains(&object.object)).map(|(_, by)| by);
+            if by.is_none() && !self.in_view(object.bounds) {
+                continue;
+            }
+            let ink = color(object.color);
+            let covered = !object.triangles.is_empty();
+            if covered {
+                let corners = object.corners.iter().map(|p| Vertex {
+                    pos: self.placed(p, by),
+                    uv: WHITE_UV,
+                    color: ink,
+                });
+                shapes.push(Shape::mesh(Mesh {
+                    indices: object.triangles.clone(),
+                    vertices: corners.collect(),
+                    ..Mesh::default()
+                }));
+            }
+            // Round what it covers, a line to smooth its edge.
+            let stroke = Stroke::new(if covered { THIN } else { LINE }, ink);
+            for (line, closed) in &object.lines {
+                let points: Vec<Pos2> = line.iter().map(|p| self.placed(p, by)).collect();
+                shapes.push(if *closed {
+                    Shape::closed_line(points, stroke)
+                } else {
+                    Shape::line(points, stroke)
+                });
+            }
+        }
+        painter.extend(shapes);
+    }
+
+    /// Thread, each stitch as it lies; or, where `view` is the lines of
+    /// the stitches, a thin line through the needle points and a dot at
+    /// each. That of the objects in `moved` lies where their move, turn
+    /// or resizing takes it, and that of the one `hidden` isn't shown.
     fn lay(
         &self,
         painter: &Painter,
         threads: &[Thread],
         moved: Option<(&[ObjectId], Transform)>,
         hidden: Option<ObjectId>,
+        view: ClothView,
     ) {
         let scale = self.scale();
+        let lines = view == ClothView::Lines;
         let width = (THREAD * scale).max(0.75);
-        let seen = Rect::from_min_max(
-            self.on_cloth(self.view.min).to_pos2(),
-            self.on_cloth(self.view.max).to_pos2(),
-        )
-        .expand(THREAD);
         let mut shapes = Vec::new();
         for thread in threads {
             if thread.object.is_some() && thread.object == hidden {
@@ -394,20 +504,23 @@ impl Canvas {
             let by = moved
                 .filter(|(ids, _)| thread.object.is_some_and(|object| ids.contains(&object)))
                 .map(|(_, by)| by);
-            let bounds = Rect::from_min_max(
-                pos2(thread.bounds.min.x as f32, thread.bounds.min.y as f32),
-                pos2(thread.bounds.max.x as f32, thread.bounds.max.y as f32),
-            );
-            if by.is_none() && !seen.intersects(bounds) {
+            if by.is_none() && !self.in_view(thread.bounds) {
                 continue;
             }
-            let points: Vec<Pos2> = match by {
-                Some(by) => (thread.points.iter())
-                    .map(|p| by.apply(pt(f64::from(p[0]), f64::from(p[1]))))
-                    .map(|p| self.on_screen(vec2(p.x as f32, p.y as f32)))
-                    .collect(),
-                None => thread.points.iter().map(|p| self.on_screen(vec2(p[0], p[1]))).collect(),
-            };
+            let points: Vec<Pos2> = thread.points.iter().map(|p| self.placed(p, by)).collect();
+            if lines {
+                // The needle points, once they can be told apart.
+                let needles: Vec<Pos2> = if scale >= NEEDLES_FROM {
+                    let near = self.view.expand(NEEDLE);
+                    points.iter().copied().filter(|p| near.contains(*p)).collect()
+                } else {
+                    Vec::new()
+                };
+                shapes.push(Shape::line(points, Stroke::new(THIN, color(thread.color))));
+                let ink = shade(thread.color);
+                shapes.extend(needles.into_iter().map(|at| Shape::circle_filled(at, NEEDLE, ink)));
+                continue;
+            }
             // With room for it, the light along the thread's top.
             if width >= 1.6 {
                 let lit: Vec<Pos2> = points.iter().map(|p| *p - Vec2::splat(width * 0.14)).collect();

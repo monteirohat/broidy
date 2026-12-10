@@ -109,7 +109,8 @@ threads, for matching a design to them; the makers' names are theirs.
 ## Libraries
 
 Built with these crates, each used under the MIT License (all are offered
-under it, alongside others): `serde`, `serde_json`, `i_overlay`, `png`,
+under it, alongside others): `serde`, `serde_json`, `i_overlay`,
+`i_triangle` (an area as triangles, to draw it filled), `png`,
 `zune-jpeg`, `usvg`, `miniz_oxide`, `resvg` (in `mcp` and `desktop`),
 `roxmltree` (in `tools/linefont`), and in `desktop`, `eframe` and `egui`
 (the window and everything drawn in it), `rfd`, `muda`, `sys-locale`,

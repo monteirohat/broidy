@@ -512,6 +512,7 @@ name = "broidy-engine"
 version = "0.1.0"
 dependencies = [
  "i_overlay",
+ "i_triangle",
  "miniz_oxide 0.8.9",
  "png",
  "serde",
@@ -1655,6 +1656,17 @@ name = "i_tree"
 version = "0.20.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "048af31de955890c62a8506fec511335a5089e91e1c516537add16f96c507d84"
+
+[[package]]
+name = "i_triangle"
+version = "0.52.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "16ab947a414dd6248ea1c718ab0a48bbbe3ec625e1a520eb99f8e40ac471293d"
+dependencies = [
+ "i_key_sort",
+ "i_overlay",
+ "i_tree",
+]
 
 [[package]]
 name = "image"

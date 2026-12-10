@@ -307,6 +307,26 @@ impl Area {
             .collect()
     }
 
+    /// The area as triangles, to draw it filled: their corners, and for
+    /// each triangle which three of them it's between, by where they
+    /// are among the corners.
+    pub fn triangles(&self) -> (Vec<Point>, Vec<u32>) {
+        use i_triangle::float::triangulatable::Triangulatable;
+        let pieces: Vec<Vec<Ring>> = (self.polygons.iter())
+            .map(|piece| {
+                piece
+                    .rings()
+                    .map(|ring| ring.iter().map(|p| [p.x, p.y]).collect())
+                    .collect()
+            })
+            .collect();
+        if pieces.is_empty() {
+            return (Vec::new(), Vec::new());
+        }
+        let made = pieces.triangulate().to_triangulation::<u32>();
+        (made.points.iter().map(|p| pt(p[0], p[1])).collect(), made.indices)
+    }
+
     pub fn transformed(&self, t: super::transform::Transform) -> Area {
         let map = |r: &Vec<Point>| -> Vec<Point> { r.iter().map(|&p| t.apply(p)).collect() };
         Area {
@@ -386,6 +406,26 @@ mod tests {
         let grown = spike.offset_sharp(0.5);
         assert!(grown.bounds().max.x < 22.0, "{:?}", grown.bounds());
         assert!(grown.contains(pt(20.3, 1.0)));
+    }
+
+    #[test]
+    fn as_triangles_an_area_is_covered_and_its_holes_left_open() {
+        // A square with a square hole, and another square apart from it.
+        let rings = [square(0.0, 0.0, 10.0), square(3.0, 3.0, 4.0), square(20.0, 0.0, 5.0)];
+        let area = Area::from_rings(&rings, FillRule::EvenOdd);
+        let (corners, triangles) = area.triangles();
+        assert_eq!(corners.len(), 12);
+        assert_eq!(triangles.len() % 3, 0);
+        let mut covered = 0.0;
+        for triangle in triangles.chunks(3) {
+            let [a, b, c] = [0, 1, 2].map(|i| corners[triangle[i] as usize]);
+            covered += ((b - a).cross(c - a) / 2.0).abs();
+            // None of them over the hole.
+            let middle = (a + b + c) / 3.0;
+            assert!(area.contains(middle), "{middle:?}");
+        }
+        assert!((covered - area.area()).abs() < 1e-6, "{covered}");
+        assert_eq!(Area::empty().triangles(), (Vec::new(), Vec::new()));
     }
 
     #[test]

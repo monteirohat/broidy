@@ -148,6 +148,11 @@ pub struct Words {
     pub cancel: &'static str,
     pub undo: &'static str,
     pub redo: &'static str,
+    // How the design is shown on the cloth: each view's name under its
+    // button, and what the button is called in full.
+    pub shapes_view: (&'static str, &'static str),
+    pub thread_view: (&'static str, &'static str),
+    pub lines_view: (&'static str, &'static str),
     // What's set of the tool in hand, in the bar under the cloth.
     pub stitch_length: &'static str,
     pub width: &'static str,
@@ -284,6 +289,9 @@ const ENGLISH: Words = Words {
     cancel: "Cancel",
     undo: "Undo",
     redo: "Redo",
+    shapes_view: ("Shapes", "Shapes view"),
+    thread_view: ("Thread", "Thread view"),
+    lines_view: ("Stitch Lines", "Stitch Lines view"),
     stitch_length: "Stitch length",
     width: "Width",
     spacing: "Spacing",
@@ -428,6 +436,9 @@ const PORTUGUESE: Words = Words {
     cancel: "Cancelar",
     undo: "Desfazer",
     redo: "Refazer",
+    shapes_view: ("Formas", "Ver formas"),
+    thread_view: ("Linha", "Ver linha"),
+    lines_view: ("Linhas de ponto", "Ver linhas de ponto"),
     stitch_length: "Comprimento do ponto",
     width: "Largura",
     spacing: "Espaçamento",

@@ -3,6 +3,7 @@
 //! each looks like, as a picture to look at.
 
 use broidy_desktop::app::{App, Command, MenuBar};
+use broidy_desktop::canvas::ClothView;
 use broidy_desktop::settings::Settings;
 use broidy_desktop::shapes::{self, Source};
 use broidy_desktop::threads::Thread;
@@ -1912,6 +1913,102 @@ fn the_bar_goes_back_over_a_change_and_makes_it_again() {
     harness.run_steps(3);
     assert_eq!(objects(&mut harness).len(), 2);
     assert!(can(&harness, "Undo"));
+}
+
+/// One of the bar's three buttons for how the design is shown.
+fn view_button<'a>(harness: &'a Harness<'_, App>, called: &'a str) -> egui_kittest::Node<'a> {
+    harness.get_by_role_and_label(egui::accesskit::Role::Button, called)
+}
+
+/// The colors on the screen along a slant of the cloth, from 6 mm up
+/// and left of its middle to 6 mm down and right.
+fn seen_across(harness: &mut Harness<'_, App>) -> Vec<[u8; 4]> {
+    let (from, to) = (
+        app(harness).on_screen(pt(-6.0, -6.0)),
+        app(harness).on_screen(pt(6.0, 6.0)),
+    );
+    let picture = harness.render().expect("the screen is drawn");
+    let steps = ((to.x - from.x) * 2.0) as u32;
+    (0..steps)
+        .map(|step| {
+            let at = (from + (to - from) * (step as f32 / steps as f32)) * 2.0;
+            picture.get_pixel(at.x as u32, at.y as u32).0
+        })
+        .collect()
+}
+
+#[test]
+fn the_design_is_shown_as_shapes_as_thread_or_as_the_lines_of_its_stitches() {
+    let mut harness = at_work(Tool::Select);
+    shape(&mut harness, "circle");
+    // (Let go of, for nothing of its frame to lie over it.)
+    click_at(&mut harness, -40.0, 40.0);
+    assert!(picked(&mut harness).is_empty());
+    let thread = objects(&mut harness)[0].thread;
+    let thread = [thread.r, thread.g, thread.b, 255];
+    // The cloth's own color, where nothing's sewn and no line of the
+    // grid runs.
+    let bare = app(&mut harness).on_screen(pt(-37.0, -37.0));
+    let picture = harness.render().expect("the screen is drawn");
+    let cloth = picture.get_pixel((bare.x * 2.0) as u32, (bare.y * 2.0) as u32).0;
+    assert_ne!(cloth, thread);
+
+    // As thread, to begin with: after Redo, a line and the three views.
+    assert_eq!(app(&mut harness).view, ClothView::Thread);
+    assert!(ringed(&view_button(&harness, "Thread view")));
+    assert!(!ringed(&view_button(&harness, "Shapes view")) && !ringed(&view_button(&harness, "Stitch Lines view")));
+    let redo = harness.get_by_label("Redo").rect();
+    let views = ["Shapes view", "Thread view", "Stitch Lines view"].map(|called| view_button(&harness, called).rect());
+    assert!(redo.right() < views[0].left() && views[0].right() < views[1].left() && views[1].right() < views[2].left());
+    keep(&mut harness, "view-thread");
+
+    // As shapes: the circle flat in its thread, with none of the cloth
+    // showing through.
+    view_button(&harness, "Shapes view").click();
+    harness.run_steps(2);
+    assert_eq!(app(&mut harness).view, ClothView::Shapes);
+    assert!(ringed(&view_button(&harness, "Shapes view")) && !ringed(&view_button(&harness, "Thread view")));
+    let seen = seen_across(&mut harness);
+    assert!(seen.iter().all(|color| *color == thread), "{:?}", &seen[..4]);
+    keep(&mut harness, "view-shapes");
+
+    // As the lines of its stitches: thin, with the cloth between them.
+    view_button(&harness, "Stitch Lines view").click();
+    harness.run_steps(2);
+    assert_eq!(app(&mut harness).view, ClothView::Lines);
+    assert!(ringed(&view_button(&harness, "Stitch Lines view")));
+    let seen = seen_across(&mut harness);
+    let light = seen
+        .iter()
+        .filter(|color| color[0] > thread[0] / 2 + cloth[0] / 2)
+        .count();
+    assert!(
+        light > seen.len() / 10 && light < seen.len(),
+        "{light} of {}",
+        seen.len()
+    );
+    keep(&mut harness, "view-lines");
+
+    // What's made in a view is shown in it, and the design is the same
+    // design whichever it's seen in.
+    app(&mut harness).tools.take(Tool::Run);
+    stroke(&mut harness, &wave(30.0));
+    assert_eq!(objects(&mut harness).len(), 2);
+    view_button(&harness, "Shapes view").click();
+    harness.run_steps(2);
+    keep(&mut harness, "view-shapes-line");
+    view_button(&harness, "Thread view").click();
+    harness.run_steps(2);
+    assert_eq!(app(&mut harness).view, ClothView::Thread);
+
+    // In the gallery there's no cloth to show one way or another.
+    let ctx = harness.ctx.clone();
+    app(&mut harness).run(Command::Gallery, &ctx);
+    harness.run_steps(3);
+    for called in ["Shapes view", "Thread view", "Stitch Lines view"] {
+        assert!(view_button(&harness, called).accesskit_node().is_disabled());
+        assert!(!ringed(&view_button(&harness, called)));
+    }
 }
 
 #[test]

@@ -9,7 +9,7 @@ use super::image::{Image, ImageId};
 use super::lettering::Lettering;
 use super::reference::Reference;
 use super::stitch::{BorderStitch, PhotoStitch, SatinColumn, Stitch};
-use crate::geom::{Area, FLATTEN_TOLERANCE, FillRule, Path, Point, Rect, Transform, polyline};
+use crate::geom::{Area, FLATTEN_TOLERANCE, FillRule, Flat, Path, Point, Rect, Transform, polyline};
 use crate::raster::RasterError;
 use serde::{Deserialize, Serialize};
 
@@ -45,6 +45,15 @@ pub enum Carry {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct ObjectId(pub u64);
+
+/// An object as a shape, with no stitch on it (see [`Object::as_drawn`]).
+#[derive(Clone, Debug, PartialEq)]
+pub enum AsDrawn {
+    /// What it covers.
+    Area(Area),
+    /// The lines it's sewn along.
+    Lines(Vec<Flat>),
+}
 
 /// One thing drawn on the cloth: an outline, and how it's sewn.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -236,6 +245,30 @@ impl Object {
             _ => return None,
         };
         (!area.is_empty()).then_some(area)
+    }
+
+    /// The object as a shape, flat, whatever its stitches are: what it
+    /// covers, where it's sewn solid over what its outline goes round (a
+    /// fill, a contour, an appliqué, a meander, ripples, cross stitch, a
+    /// tartan) and where it's a satin, from edge to edge of its column;
+    /// of anything else (a running stitch, a border, a pattern of lines
+    /// or of figures, a photo's frame), the outline itself, as lines.
+    pub fn as_drawn(&self) -> AsDrawn {
+        let solid = matches!(
+            self.stitch,
+            Stitch::Fill(_)
+                | Stitch::Contour(_)
+                | Stitch::Applique(_)
+                | Stitch::Meander(_)
+                | Stitch::Ripple(_)
+                | Stitch::Cross(_)
+                | Stitch::Tartan(_)
+                | Stitch::Satin(_)
+        );
+        match self.covered().filter(|_| solid) {
+            Some(area) => AsDrawn::Area(area),
+            None => AsDrawn::Lines(self.path.flatten(OUTLINE_TOLERANCE)),
+        }
     }
 
     /// How far past its outline the object's stitches are carried on
@@ -848,6 +881,47 @@ mod tests {
             Color::BLACK,
         ));
         d
+    }
+
+    #[test]
+    fn an_object_is_drawn_as_what_it_covers_or_as_its_line() {
+        use crate::model::{SashikoStitch, SatinColumn, SatinStitch};
+        let d = sample();
+        // A fill: what its outline goes round.
+        let AsDrawn::Area(area) = d.objects[0].as_drawn() else {
+            panic!("a fill is drawn as its area");
+        };
+        assert!((area.area() - 200.0).abs() < 1e-6);
+        // A running stitch: its line.
+        let AsDrawn::Lines(lines) = d.objects[1].as_drawn() else {
+            panic!("a running stitch is drawn as its line");
+        };
+        assert_eq!(lines.len(), 1);
+        assert_eq!(
+            (lines[0].points.clone(), lines[0].closed),
+            (vec![pt(-10.0, 8.0), pt(10.0, 8.0)], false)
+        );
+        // A satin along a line: as wide as its column.
+        let satin = SatinStitch {
+            column: SatinColumn::Centerline,
+            ..SatinStitch::of_width(4.0)
+        };
+        let satin = Object::new(
+            Path::line(pt(0.0, 0.0), pt(20.0, 0.0)),
+            Stitch::Satin(satin),
+            Color::BLACK,
+        );
+        let AsDrawn::Area(area) = satin.as_drawn() else {
+            panic!("a satin is drawn as its column");
+        };
+        assert!((area.area() - 80.0).abs() < 1e-6, "{}", area.area());
+        // A pattern of lines over a box: the box's outline.
+        let outline = Path::rect(Rect::centered(pt(0.0, 0.0), 20.0, 10.0));
+        let sashiko = Object::new(outline, Stitch::Sashiko(SashikoStitch::default()), Color::BLACK);
+        let AsDrawn::Lines(lines) = sashiko.as_drawn() else {
+            panic!("a pattern of lines is drawn as its outline");
+        };
+        assert!(lines.len() == 1 && lines[0].closed);
     }
 
     #[test]

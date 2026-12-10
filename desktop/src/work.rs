@@ -2,7 +2,7 @@
 //! pointer and the keys, and what it shows while it does.
 
 use crate::canvas::Canvas;
-use crate::document::{self, Document, Thread};
+use crate::document::{self, Document, Flat, Thread};
 use crate::theme::{self, MEDIUM, Palette, faded};
 use crate::tools::{Tool, ToolSettings, Tools};
 use crate::widgets;
@@ -335,6 +335,8 @@ pub(crate) struct Work {
     typing: Option<Typing>,
     /// The thread of what's being made, to show before it's made.
     preview: Vec<Thread>,
+    /// What's being made, as a shape.
+    sketch: Option<Flat>,
     /// The preview isn't of what's being made any more.
     stale: bool,
     /// The tool that was in hand when it was last shown.
@@ -354,6 +356,16 @@ impl Work {
     /// The thread of what's being made.
     pub(crate) fn preview(&self) -> &[Thread] {
         &self.preview
+    }
+
+    /// What's being made, as a shape, flat.
+    pub(crate) fn sketch(&self) -> &[Flat] {
+        self.sketch.as_slice()
+    }
+
+    fn forget_preview(&mut self) {
+        self.preview.clear();
+        self.sketch = None;
     }
 
     /// How what's picked is being moved, turned or resized, to show it
@@ -726,7 +738,7 @@ impl Canvas {
         self.finish_placing(document, thread);
         self.commit_typing(document, thread);
         self.work.gesture = Gesture::None;
-        self.work.preview.clear();
+        self.work.forget_preview();
         self.work.aim = None;
     }
 
@@ -978,7 +990,7 @@ impl Canvas {
         match std::mem::take(&mut self.work.gesture) {
             Gesture::None => {}
             Gesture::Drawing { pen } => {
-                self.work.preview.clear();
+                self.work.forget_preview();
                 if let Some(mut object) = drawn(tool, &pen, thread, &self.work.set) {
                     // Sewn from where the pen went down. (Less than a stitch isn't kept.)
                     object.start = pen.first().map(|first| first.at);
@@ -1122,6 +1134,7 @@ impl Canvas {
             (_, _, Some(typing)) => typing.object(document, thread),
             _ => None,
         };
+        self.work.sketch = object.as_ref().map(document::flat);
         self.work.preview = object.map(|object| sewn_alone(document, object)).unwrap_or_default();
         self.work.stale = false;
     }
@@ -1133,7 +1146,7 @@ impl Canvas {
             return;
         };
         self.work.gesture = Gesture::None;
-        self.work.preview.clear();
+        self.work.forget_preview();
         if let Some(object) = placing.object(thread, &self.work.set) {
             let id = document.add(object);
             document.select(&[id]);
@@ -1146,7 +1159,7 @@ impl Canvas {
         let Some(typing) = self.work.typing.take() else {
             return;
         };
-        self.work.preview.clear();
+        self.work.forget_preview();
         match typing.editing {
             Some(id) => {
                 document.change(|design| {
@@ -1405,7 +1418,7 @@ impl Canvas {
             // Escape gives the words up; anything else keeps them.
             if ui.input(|input| input.key_pressed(Key::Escape)) {
                 self.work.typing = None;
-                self.work.preview.clear();
+                self.work.forget_preview();
             } else {
                 self.commit_typing(document, thread);
             }
