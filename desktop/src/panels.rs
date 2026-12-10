@@ -3,8 +3,8 @@
 //! sewn, the lettering, where what's picked is and how large, and what
 //! the design is sewn on and how.
 //!
-//! A panel has a head, with its icon, its title and its buttons, and
-//! under it what it shows, down to its foot. Each is where it was last
+//! A panel has a head, with an arrow that folds it, its icon, its title
+//! and its buttons, and under it what it shows, down to its foot. Each is where it was last
 //! put, on its own:
 //!
 //! - **Docked** down the work area's right, or its left, from under
@@ -16,8 +16,10 @@
 //!   and made taller or shorter by its foot's lower edge. Pressed, it
 //!   comes over the others that float. Where it is and how tall are
 //!   the settings', which have them the next time the app is opened.
-//! - **Folded** to its head alone, by its head clicked twice, or by
-//!   Collapse in its menu; and opened again the same ways.
+//! - **Folded** to its head alone, by the arrow at the head's left
+//!   (which points down while the panel is open, and to the right
+//!   while it's folded), by its head clicked twice, or by Collapse in
+//!   its menu; and opened again the same ways.
 //! - **Put away**, with the others that are docked, by the bar's
 //!   button: they're a bar of their icons down the same side, and an
 //!   icon there brings its panel out beside it, over the work area,
@@ -765,8 +767,8 @@ impl Panels {
         framed.inner
     }
 
-    /// A panel, in the room it's given: its head, with its icon, its
-    /// title and its buttons, and under it what it shows, down to its
+    /// A panel, in the room it's given: its head, with its arrow, its
+    /// icon, its title and its buttons, and under it what it shows, down to its
     /// foot. While it floats, its head is what it's dragged about by;
     /// docked, its head dragged lets it float. Folded, it's its head
     /// alone.
@@ -826,10 +828,20 @@ impl Panels {
             self.held = None;
         }
         let titled = egui::UiBuilder::new()
-            .max_rect(head.shrink2(vec2(14.0, 0.0)))
+            .max_rect(Rect::from_min_max(pos2(head.left() + 8.0, head.top()), head.max))
             .layout(Layout::left_to_right(Align::Center));
         ui.scope_builder(titled, |ui| {
-            // Its icon, then its name 8 after it.
+            // An arrow that folds the panel to its head, or opens it
+            // again: down while it's open, to the right while it's
+            // folded. Then its icon, and its name 8 after it.
+            let (arrow, does) = if collapsed {
+                (Icon::Shut, said.expand)
+            } else {
+                (Icon::Opened, said.collapse)
+            };
+            let named = format!("{does} {}", panel.title());
+            fold |= widgets::icon_button(ui, arrow, &named, 22.0).clicked();
+            ui.add_space(4.0);
             let (sign, _) = ui.allocate_exact_size(Vec2::splat(18.0), Sense::hover());
             icons::paint(ui.painter(), panel.icon(), sign, colors.text);
             ui.add_space(8.0);

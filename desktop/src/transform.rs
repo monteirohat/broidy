@@ -6,12 +6,13 @@
 //! here: the box round it all, the one the frame on the cloth is drawn
 //! round. Down the panel: where one point of that box is, from the
 //! hoop's middle, with the nine points there are to choose it from; how
-//! wide and how tall the box is, kept in proportion or not; an angle to
-//! turn it by, and the quarter turns; and what the bar under the cloth
-//! does too, done the same way: turned over, put in the middle of the
-//! hoop, copied; and made the size that just goes in the hoop. With two
-//! shapes or more picked, under them, the ways the engine has of making
-//! shapes from shapes.
+//! wide and how tall the box is, kept in proportion or not; then, under
+//! a line, a row each with its name before it: how far it's turned, and
+//! the quarter turns; and what the bar under the cloth does too, done
+//! the same way: turned over, put in the middle of the hoop (or made
+//! the size that just goes in it), copied. With two shapes or more
+//! picked, under them, the ways the engine has of making shapes from
+//! shapes.
 //!
 //! A field is typed in and taken at Enter, or when the keys leave it:
 //! one change to go back over. Escape gives up what was typed. While
@@ -186,8 +187,6 @@ struct Typed {
 struct Left {
     /// What's in it, where that's something else than there was.
     text: Option<String>,
-    /// It was left with Enter.
-    entered: bool,
 }
 
 /// A field a number is read in and typed in. Gives what it was left
@@ -273,13 +272,11 @@ fn field(
         return None;
     }
     let escaped = ui.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Escape));
-    let entered = ui.input(|input| input.key_pressed(Key::Enter));
     typed.typing = false;
     typed.select = false;
     ui.ctx().request_repaint();
     (!escaped && typed.of == *picked).then(|| Left {
         text: (typed.text != typed.was).then(|| typed.text.clone()),
-        entered,
     })
 }
 
@@ -481,8 +478,6 @@ pub struct TransformPanel {
     /// The width and the height keep their proportions: one typed, the
     /// other follows.
     whole: bool,
-    /// The angle typed, for Apply to turn what's picked by: degrees.
-    turn: f64,
     /// Each field, while it's typed in.
     typed: [Typed; 5],
     /// How what's picked is being moved or resized on the cloth, before
@@ -498,7 +493,6 @@ impl Default for TransformPanel {
         TransformPanel {
             held: Spot::MIDDLE,
             whole: true,
-            turn: 0.0,
             typed: Default::default(),
             moving: None,
             shapes: None,
@@ -635,46 +629,36 @@ impl TransformPanel {
             }
         }
 
-        // An angle to turn it by, the way a clock's hands go: at Enter,
-        // or with Apply. And the quarter turns.
+        // Under a line, a row each, its name before what it's done
+        // with. How far it's turned, the way a clock's hands go, as the
+        // bar under the cloth says it: typed, it's turned until it's
+        // that far, one change. And the quarter turns.
+        ui.add_space(10.0);
+        rule(ui);
         ui.add_space(4.0);
-        name(ui, said.rotate);
-        let (row, _) = ui.allocate_exact_size(vec2(wide, ROW), Sense::hover());
+        let row = titled(ui, said.rotate);
         let room = Rect::from_min_size(pos2(row.left(), row.center().y - FIELD / 2.0), vec2(ANGLE, FIELD));
-        let shown = format!("{}°", said.figure(self.turn, 1));
-        let hint = said.rotate_by_hint;
-        let mut apply = false;
-        if let Some(left) = field(ui, room, said.rotate_by, hint, &shown, can, &mut typed[TURN], &picked) {
-            let turn = left.text.as_deref().map(angle_typed);
-            if let Some(Some(turn)) = turn {
-                self.turn = turn;
+        let turned = document.selection_angle().unwrap_or(0.0);
+        let shown = format!("{}°", said.figure(turned, 1));
+        let hint = said.rotation_hint;
+        if let Some(left) = field(ui, room, said.angle, hint, &shown, can, &mut typed[TURN], &picked) {
+            // (What isn't an angle is nothing to turn to.)
+            if let Some(to) = left.text.as_deref().and_then(angle_typed) {
+                document.turn_selection_to(to);
+                document.settle();
             }
-            // (What isn't an angle is nothing to turn by.)
-            apply = left.entered && turn != Some(None);
         }
-        let after = Rect::from_min_max(pos2(room.right() + 6.0, row.top()), row.max);
-        let mut beside_it = beside(ui, "transform-apply", after, false);
-        let waits = self.turn != 0.0 || self.typed[TURN].typing;
-        apply |= widgets::capsule(&mut beside_it, said.apply, false, can && waits).clicked();
-        if apply {
-            if self.turn != 0.0 {
-                document.turn_selection(self.turn);
-            }
-            self.turn = 0.0;
-        }
-        let mut at_right = beside(ui, "transform-turns", after, true);
-        if action(&mut at_right, Icon::TurnRight, said.turn_right, "", can).clicked() {
-            document.turn_selection(90.0);
-        }
-        if action(&mut at_right, Icon::TurnLeft, said.turn_left, "", can).clicked() {
+        let after = Rect::from_min_max(pos2(room.right() + 8.0, row.top()), row.max);
+        let mut inside = beside(ui, "transform-turns", after, false);
+        if action(&mut inside, Icon::TurnLeft, said.turn_left, "", can).clicked() {
             document.turn_selection(-90.0);
+        }
+        if action(&mut inside, Icon::TurnRight, said.turn_right, "", can).clicked() {
+            document.turn_selection(90.0);
         }
 
         // What the bar under the cloth does too, the same way; and the
         // size that just goes in the hoop.
-        ui.add_space(10.0);
-        rule(ui);
-        ui.add_space(4.0);
         let room = titled(ui, said.flip_over);
         let mut inside = beside(ui, said.flip_over, room, false);
         if action(&mut inside, Icon::FlipHorizontal, said.flip_horizontal, "", can).clicked() {
@@ -692,8 +676,9 @@ impl TransformPanel {
             document.fit_selection();
         }
         // (What's locked can still be copied.)
-        ui.add_space(6.0);
-        if widgets::capsule(ui, said.copy, false, true).clicked() {
+        let room = titled(ui, said.copy);
+        let mut inside = beside(ui, said.copy, room, false);
+        if action(&mut inside, Icon::Copy, said.copy, "", true).clicked() {
             document.copy_selection();
         }
 

@@ -223,12 +223,12 @@ never used for the interface).
   | View bar | Shapes `seal.fill` (Lucide `badge`) · Thread `scribble.variable` (Lucide `line-squiggle`) · Stitch Lines `point.topleft.down.to.point.bottomright.curvepath` (Lucide `spline`) · Player `play.circle` (Lucide `circle-play`) |
   | Tools | Select `cursorarrow` · Hand `hand.raised` (Lucide `hand`; the desktop's alone) · Blob Brush `paintbrush` · Eraser `eraser` · Scissors `scissors` · Shapes `square.on.circle` · Type `textformat` |
   | Zoom | In `plus.magnifyingglass` · Out `minus.magnifyingglass` · Fit hoop `arrow.up.left.and.arrow.down.right` · Fit between panels `arrow.right.and.line.vertical.and.arrow.left` · Rulers `ruler` |
-  | Look | Open `eye` (Lucide `eye`) · Grid `grid` (Lucide `grid-3x3`) · Rulers (the desktop's alone, Lucide `ruler`) · Needle points `circle.dotted` (Lucide `circle-dot-dashed`) · Jump stitches `point.topleft.down.to.point.bottomright.curvepath` (Lucide `spline`) · Realistic thread `wand.and.sparkles` (Lucide `wand-sparkles`) |
+  | Look | Open `eye` (Lucide `eye`) · Grid `grid` (Lucide `grid-3x3`) · Rulers (the desktop's alone, Lucide `ruler`) · Needle points `circle.dotted` (Lucide `circle-dot-dashed`) · Jump stitches `point.topleft.down.to.point.bottomright.curvepath` (Lucide `spline`) · Realistic thread `wand.and.sparkles` (Lucide `wand-sparkles`) · Sewing order (the desktop's alone, Lucide `arrow-down-0-1`) |
   | Selection | Nodes `point.3.connected.trianglepath.dotted` (Lucide `waypoints`) · Split `arrow.triangle.branch` (Lucide `split`) · Copy `doc.on.doc` (Lucide `copy`) · Center `scope` (Lucide `crosshair`) · Flip ⟷ / ↕ (Lucide `flip-vertical-2` / `flip-horizontal-2`: Lucide names them by the line they mirror across, so the one with a shape either side of an upright line is the flip left to right) · Turn `rotate.left` / `rotate.right` (Lucide `rotate-ccw-square` / `rotate-cw-square`) · Delete `trash` (Lucide `trash-2`; red) |
   | Layers | Issues `exclamationmark.triangle.fill` (Lucide `triangle-alert`; in the list, a note is `info.circle.fill`, Lucide `info`) · Hide `eye` / `eye.slash` (Lucide `eye` / `eye-off`) · Lock `lock.fill` / `lock.open` (Lucide `lock` / `lock-open`) · Check `checkmark.circle.fill` / `circle` (Lucide `circle-check` / `circle`) · Close `xmark` |
   | Lettering | Align Left / Center / Right `text.alignleft` / `text.aligncenter` / `text.alignright` (Lucide `text-align-start` / `text-align-center` / `text-align-end`) · Previous / next pair `chevron.left` / `chevron.right` (Lucide the same) · the font's box `chevron.up.chevron.down` (on the desktop, Lucide `chevron-down`) · the font in use `checkmark` (Lucide `check`) |
   | Transform (the desktop's alone) | Keep proportions: Lucide `link-2`, and `unlink-2` while it's off · Fit to hoop `expand` · Unite `squares-unite` · Minus Front `squares-subtract` · Intersect `squares-intersect` · Exclude `squares-exclude` · Merge `merge` · Crop `crop` · Minus Back: `squares-subtract` turned half round, made from it · Broidy's own, drawn in the same lines as two squares with round corners, one over the other: Divide (both whole), Trim (the one in front whole, and what's left of the other a little apart from it), Outline (both in dashes) · Flip, Center, Turn and Copy as in Selection |
-  | Panels (the desktop's alone) | Hide / show the panels down the side: Lucide `panel-right-close` / `panel-right-open`, or `panel-left-close` / `panel-left-open` where they're docked at the left · Clean view `scan` · Pin `pin` while the panel floats, and while it's docked Broidy's own filled pin, made from it (the same drawing, its body filled) · Layers `layers` and Sequence `list-ordered` (each in its panel's head, and in the bar of icons) · List in Sewing Order `arrow-down-0-1` · Add `plus` · how strongly a reference picture shows `blend` · Panel options `menu` · the handle a row of the sequence is dragged by `grip-vertical` · after an object: a cut `scissors`, and drawn in lines of 1.7: an arc with a dot at each end (carried over), three dashes (sewn along), a square of 10 with corners of 2 (a stop) |
+  | Panels (the desktop's alone) | Hide / show the panels down the side: Lucide `panel-right-close` / `panel-right-open`, or `panel-left-close` / `panel-left-open` where they're docked at the left · Clean view `scan` · Pin `pin` while the panel floats, and while it's docked Broidy's own filled pin, made from it (the same drawing, its body filled) · Layers `layers` and Sequence `list-ordered` (each in its panel's head, and in the bar of icons) · List in Sewing Order `arrow-down-0-1` · Add `plus` · how strongly a reference picture shows `blend` · Panel options `menu` · the handle a row of the sequence is dragged by `grip-vertical` · after an object: a cut `scissors`, and drawn in lines of 1.7: an arc with a dot at each end (carried over), three dashes (sewn along), a square of 10 with corners of 2 (a stop) · Fold / open a panel, the arrow in its head: Lucide `chevron-down` while it's open, `chevron-right` while it's folded |
   | Player | Previous/next color `backward.end.fill` / `forward.end.fill` (Lucide `skip-back` / `skip-forward`) · Previous/next stitch `minus` / `plus` (Lucide the same) · Play `play.fill` / `pause.fill` (Lucide `play` / `pause`) · Speed `tortoise.fill` / `hare.fill` (Lucide `turtle` / `rabbit`) · Jump stitches as in Look · Trims `scissors` (Lucide `scissors`) · Stops `pause.circle` (Lucide `circle-pause`) · Color changes `paintpalette` (Lucide `palette`) · Close `xmark` (Lucide `x`) · on the desktop alone, Back to start (Lucide `rotate-ccw`) and Hide panels (the clean view's `scan`) · over the timeline: a cut `scissors`, a stop `pause.fill` (Lucide `pause`), another thread `drop.fill` (Lucide `droplet`) |
   | Other | Get shapes `arrow.down.circle` (Lucide `circle-arrow-down`; in the catalog, `check` for a shape the app has and `circle-check` for one downloaded) · Search `magnifyingglass` · Note `info.circle.fill` · Pressure `pencil.tip` · Fill direction `angle` |
 
@@ -332,10 +332,12 @@ has a tab. Top to bottom:
     The app remembers which from one run to the next; docking a
     panel from its menu brings them back.
   - Beside it, to its left, **Clean view** (`scan`, 32 × 32): the cloth
-    without the tools or any of the panels, docked or floating; the
-    work area has their room, from the window's left edge to its
-    right. The bar, the tabs, the foot and the bars under the cloth
-    stay, and H takes the Hand still. While it's on, the button is
+    without the tools or any of the panels, docked or floating, and
+    without the bars under the cloth that are the tool's: the one of
+    how the tool in hand is set, and the one of what's done to what's
+    picked (which stays picked). The work area has their room, from
+    the window's left edge to its right. The bar, the tabs, the foot
+    and the player's bar stay, and H takes the Hand still. While it's on, the button is
     in the accent on the accent wash; pressed again, everything is back
     as it was (panels that were put away are put away still). It's off
     each time the app is opened.
@@ -667,11 +669,15 @@ has a tab. Top to bottom:
       it's there the next time however the app was closed. A window
       that's smaller then shows it whole inside, and keeps what was
       remembered.
-  - **Folded.** Its head clicked twice (anywhere but on its buttons),
+  - **Folded.** The arrow at the head's left, before the panel's icon
+    (a button of 22, 8 from the panel's edge and 4 before the icon:
+    Lucide `chevron-down` while the panel is open, "Collapse Layers",
+    and `chevron-right` while it's folded, "Expand Layers"), pressed
+    once; its head clicked twice (anywhere but on its buttons);
     or **Collapse** in its menu (under a line, after the places; it's
-    **Expand** while the panel is folded), folds the panel to the head
+    **Expand** while the panel is folded): each folds the panel to the head
     alone: what it lists and the foot are
-    gone, the head's buttons stay. Clicked twice again, it's open
+    gone, the head's buttons stay. The arrow pressed again, or the head clicked twice again, it's open
     as it was. Floating, it's the head and no more (300 × 40, no line
     under it, no edge to make it taller by; what was under the rest is
     the cloth's again), dragged about by it still, and as tall as it
@@ -1137,23 +1143,26 @@ has a tab. Top to bottom:
     (The box is of what's sewn, which a fill's pull or a satin's width
     keeps a little off its outline: the size is tried until what's sewn
     is the size typed, to within a few hundredths of a mm.)
-  - **Rotate:** a field 72 wide, an angle from −180° to 180° to turn
-    what's picked by, the way a clock's hands go (the other way with a
-    minus); beside it **Apply** (a quiet capsule), and at the row's
-    right end Turn left and Turn right, the quarter turns of the
-    arrow's bar. Enter in the field turns it by the angle typed; typed
-    and left, the angle waits for Apply. Turned, the field is at 0°
-    again: it's how far to turn, not how it's turned, which the
-    arrow's bar says. It's turned about its middle. One change.
-  - Under a line, each row a name (12.5, secondary) with its buttons
-    after it: **Flip**, Flip horizontal and Flip vertical; **Hoop**,
-    Center in hoop and **Fit to hoop** (Lucide `expand`), which makes
-    what's picked, together as it is, the size that just goes in the
-    hoop with 2 mm to spare at each side, and puts it in the hoop's
-    middle: one change. Then **Copy** (a quiet capsule). The flips,
-    the centring and the copy are the arrow's bar's, done the same
-    way. A button here is 30 square on the quiet fill with corners of
-    7, its icon 17, and says its name when hovered.
+  - Under a line, four rows, each a name (12.5, secondary) with what
+    it has after it, all beginning at the same place across:
+    - **Rotate:** a field 72 wide that says how far what's picked is
+      turned, from −180° to 180°, the way a clock's hands go (the other
+      way with a minus); hovered, it says so. An angle typed turns
+      what's picked until it's turned that far, at Enter or when the
+      keys go elsewhere, as the other fields take what's typed: there's
+      nothing to press after it. Beside it Turn left and Turn right,
+      the quarter turns of the arrow's bar, and the field follows them,
+      as it follows what's turned by its frame on the cloth. It's
+      turned about its middle. One change.
+    - **Flip:** Flip horizontal and Flip vertical.
+    - **Hoop:** Center in hoop and **Fit to hoop** (Lucide `expand`),
+      which makes what's picked, together as it is, the size that just
+      goes in the hoop with 2 mm to spare at each side, and puts it in
+      the hoop's middle: one change.
+    - **Copy:** Copy (Lucide `copy`).
+    The flips, the centring and the copy are the arrow's bar's, done
+    the same way. A button here is 30 square on the quiet fill with
+    corners of 7, its icon 17, and says its name when hovered.
   - With nothing picked that can be changed (what's locked can't), the
     fields and the buttons are at 35% and can't be pressed, but for
     the nine points, the link and Copy: where it is and how large is
@@ -1483,7 +1492,7 @@ has a tab. Top to bottom:
   corners of 14). While it's up the eye is in the accent on the accent
   wash, and called "Hide view options". Escape, or a press anywhere else,
   puts it away.
-  - Five rows to turn on and off, each its icon and its name, in the
+  - Six rows to turn on and off, each its icon and its name, in the
     accent with a check at its right while it's on:
     - **Grid**: the grid on the cloth, or off it and back as far apart as
       it was. It's the design's, kept in its file, and isn't a change to
@@ -1498,7 +1507,18 @@ has a tab. Top to bottom:
       last stitch of each piece of thread to the first of the next
       (over a cut, a change of thread or a carry), in every view.
     - **Realistic thread**: the Thread view's thread as yarn (§8).
-    The last three are the app's, the same for every design, and
+    - **Sewing order** (the desktop's alone): each object's number in
+      the order the design is sewn, the Sequence panel's numbers, on
+      the cloth over the middle of what the object sews, in every
+      view: white figures (11.5 bold) in a dark pill 20 tall with a
+      white line of 1.5 round it, to be read on any thread and on the
+      cloth alike. Numbers that would lie over one another (a shape
+      inside another has the same middle) stand side by side, the one
+      sewn earlier at the left. They follow the design as it's changed
+      and put in another order, they aren't shown while the player is
+      open, and they aren't sewn or exported. It's what Sewing Order
+      in the View menu turns on and off (§12).
+    The last four are the app's, the same for every design, and
     remembered between runs.
   - A line, then **Preview on** (11 medium, secondary) over two rows:
     - **Fabric color**, with a dab of the cloth's color at its right: it
@@ -1548,13 +1568,14 @@ place while it's open:
   shown here (12, secondary, cut short where there isn't room for it
   all): "Opens: SVG, DST, EXP, PES, PEC, JEF, VP3, PEN, CSE · Pictures,
   as a photo or shapes: PNG, JPG, BMP, GIF", said from what the engine reads;
-  then which of them to show, a rail of three, **All**, **Embroidery**,
-  **Pictures**; and after it Update, once there's a newer version. With
+  then which of them to show, a rail of three, **Embroidery**,
+  **Pictures**, **All**; and after it Update, once there's a newer version. With
   Embroidery or Pictures the files are that kind alone: the count is of
-  them, the line before the rail says that kind's files alone, and the
-  one chosen stays chosen while it's among them. What's shown is kept
-  from folder to folder, and from one opening of the gallery to the
-  next, until the app is closed, which starts at All again.
+  them, the line before the rail says that kind's files alone ("Opens:
+  SVG, DST, EXP, PES, PEC, JEF, VP3, PEN, CSE" with Embroidery), and the
+  one chosen stays chosen while it's among them. The gallery always
+  opens at Embroidery; what's shown then is kept from folder to
+  folder, until the gallery is left.
 - **Down the left**, 236 wide (and resizable), solid: PLACES, then the
   person's own folders, what's plugged in, and the whole computer, each a
   row that opens to show the folders in it. The folder shown has the soft
@@ -1960,6 +1981,7 @@ The View menu, after it:
 | Actual Size | Ctrl+1 | The cloth at the size it is: 100% |
 | *(a line)* | | |
 | Rulers | | With a check while the rulers are shown along the top and the left of the work area, as they are to begin with: chosen, they're hidden, and the table has their room; chosen again, they're back. The app remembers. The eye in the foot has the same (§7) |
+| Sewing Order | | With a check while each object has its number in the sewing order over it on the cloth: chosen, the numbers are shown; chosen again, they're gone. The app remembers. The eye in the foot has the same (§7) |
 | *(a line)* | | |
 | Layers, Sequence, Stitch… | | Every panel there is, in the order they stand in, with a check before those that are shown: chosen, one that's shown is closed, and one that's closed is shown (§7) |
 
@@ -1994,7 +2016,8 @@ it, the middle button, Space held or the Hand tool drags it, Ctrl + / − step t
 Ctrl+0 fits the hoop. The design is shown as thread, as shapes or as the
 lines of its stitches (§8's Thread, Shapes and Stitch Lines views), chosen
 in the bar, and the eye in the foot turns on and off the grid, the needle
-points, the jump stitches and realistic thread, and chooses the color and
+points, the jump stitches, realistic thread and the objects' numbers in
+the sewing order, and chooses the color and
 the weave of the cloth it's previewed on. The player, beside the three
 views, sews the design a stitch at a time in its bar under the cloth (§7),
 played and paused with Space, taken a stitch back or on with the arrows

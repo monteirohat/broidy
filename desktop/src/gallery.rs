@@ -77,19 +77,20 @@ enum Picture {
     Failed,
 }
 
-/// Which of a folder's files the gallery shows: all the app opens, or
-/// the embroidery alone, or the pictures alone, for a shorter list.
+/// Which of a folder's files the gallery shows: the embroidery alone,
+/// which it shows each time it's opened, or the pictures alone, or all
+/// the app opens.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Filter {
     #[default]
-    All,
     Embroidery,
     Pictures,
+    All,
 }
 
 impl Filter {
     /// In the order they're offered.
-    pub const ALL: [Filter; 3] = [Filter::All, Filter::Embroidery, Filter::Pictures];
+    pub const ALL: [Filter; 3] = [Filter::Embroidery, Filter::Pictures, Filter::All];
 
     /// Whether a file is shown: a picture's, or one of embroidery.
     fn shows(self, is_picture: bool) -> bool {
@@ -453,7 +454,7 @@ impl Gallery {
         let mut gallery = Gallery {
             folder: PathBuf::new(),
             files: Vec::new(),
-            filter: Filter::All,
+            filter: Filter::default(),
             hidden: Vec::new(),
             unread: false,
             chosen: None,
@@ -486,8 +487,8 @@ impl Gallery {
         self.filter
     }
 
-    /// Shows all of the folder's files, or its embroidery alone, or its
-    /// pictures alone. The one picked out stays so, if it's still shown.
+    /// Shows the folder's embroidery alone, or its pictures alone, or
+    /// all of its files. The one picked out stays so, if it's still shown.
     pub fn show_only(&mut self, filter: Filter) {
         let chosen = self.chosen().map(Path::to_path_buf);
         self.filter = filter;
@@ -1154,7 +1155,12 @@ mod tests {
         }
         let mut gallery = Gallery::new(&egui::Context::default(), Some(&folder));
         let names = |gallery: &Gallery| -> Vec<String> { gallery.files.iter().map(|f| f.name.clone()).collect() };
-        assert_eq!((gallery.filter(), gallery.count()), (Filter::All, 5));
+        // The embroidery alone to begin with; then all of them, by name.
+        assert_eq!((gallery.filter(), gallery.count()), (Filter::Embroidery, 2));
+        assert_eq!(names(&gallery), ["b.pes", "D.dst"]);
+        assert_eq!(Filter::ALL, [Filter::Embroidery, Filter::Pictures, Filter::All]);
+        gallery.show_only(Filter::All);
+        assert_eq!(gallery.count(), 5);
         assert_eq!(names(&gallery), ["a.png", "b.pes", "c.JPG", "D.dst", "e.gif"]);
         // The pictures alone: the one picked out, a picture, stays so.
         gallery.choose(2);

@@ -124,6 +124,10 @@ pub struct Look {
     /// line with the light along it.
     #[serde(default)]
     pub realistic_thread: bool,
+    /// Each object has its number over it: where it comes in the
+    /// sewing, as the Sequence panel counts them.
+    #[serde(default)]
+    pub sewing_order: bool,
 }
 
 impl Look {

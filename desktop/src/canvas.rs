@@ -7,7 +7,7 @@ use crate::document::{Document, Flat, Thread};
 use crate::fabric::{self, Fabrics};
 use crate::references;
 use crate::settings::Look;
-use crate::theme::{self, HOOP_EDGE, MEDIUM, Palette, faded};
+use crate::theme::{self, BOLD, HOOP_EDGE, MEDIUM, Palette, faded};
 use crate::tools::{Tool, Tools};
 use crate::unit::Unit;
 use crate::words::words;
@@ -65,6 +65,13 @@ const NEEDLES_FROM: f32 = 3.0;
 const JUMP: Color32 = Color32::from_rgba_premultiplied(80, 80, 80, 230);
 const JUMP_WIDE: f32 = 1.5;
 const JUMP_DASH: (f32, f32) = (5.0, 4.0);
+/// An object's number in the sewing order: light figures in a dark
+/// pill so tall, with a light line round it, to be read over any
+/// thread and any cloth; and how far apart two of them are kept.
+const ORDER_FILL: Color32 = Color32::from_rgba_premultiplied(26, 26, 30, 240);
+const ORDER_INK: Color32 = Color32::WHITE;
+const ORDER_TALL: f32 = 20.0;
+const ORDER_APART: f32 = 3.0;
 /// Where the player's needle is: a ring round it and a cross through
 /// it, so wide a line, the ring so far across its half, and the arms of
 /// the cross from so far out to so far.
@@ -440,6 +447,10 @@ impl Canvas {
             None if look.jumps => self.jumps(&painter, document),
             None => {}
         }
+        // (The player counts the sewing its own way.)
+        if played.is_none() && look.sewing_order {
+            self.order(&painter, document);
+        }
         if played.is_none() {
             let hover = response.hover_pos().filter(|at| view.contains(*at));
             self.overlay(&painter, document, tools, colors, hover);
@@ -733,6 +744,37 @@ impl Canvas {
             if near.intersects(Rect::from_two_pos(ends[0], ends[1])) {
                 painter.extend(Shape::dashed_line(&ends, stroke, JUMP_DASH.0, JUMP_DASH.1));
             }
+        }
+    }
+
+    /// Each object's number in the sewing order, over the middle of
+    /// what it sews. Those that would lie over one another (shapes one
+    /// inside another have the same middle) stand side by side, the
+    /// earlier sewn at the left.
+    fn order(&self, painter: &Painter, document: &Document) {
+        let mut stood: Vec<Rect> = Vec::new();
+        for (number, at) in document.numbered() {
+            let figures = painter.layout_no_wrap(number.to_string(), theme::font(11.5, BOLD), ORDER_INK);
+            let size = vec2((figures.size().x + 10.0).max(ORDER_TALL), ORDER_TALL);
+            let mut pill = Rect::from_center_size(self.placed(at, None), size);
+            // (Each move is to the right, past one that's there: it
+            // ends.)
+            while let Some(over) = stood.iter().find(|other| other.expand(ORDER_APART).intersects(pill)) {
+                pill = pill.translate(vec2(over.right() + ORDER_APART + 0.5 - pill.left(), 0.0));
+            }
+            stood.push(pill);
+            if !self.view.intersects(pill) {
+                continue;
+            }
+            let corners = CornerRadius::same((ORDER_TALL / 2.0) as u8);
+            painter.rect(
+                pill,
+                corners,
+                ORDER_FILL,
+                Stroke::new(1.5, ORDER_INK),
+                StrokeKind::Outside,
+            );
+            painter.galley(pill.center() - figures.size() / 2.0, figures, ORDER_INK);
         }
     }
 

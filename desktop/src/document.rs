@@ -12,6 +12,7 @@ use broidy_engine::plan::{self, Event, Stats, StitchPlan};
 use broidy_engine::text::Fonts;
 use broidy_engine::weave::Weave;
 use std::cell::OnceCell;
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -65,6 +66,10 @@ pub struct Document {
     /// The design's objects as shapes, to draw: worked out when they're
     /// first asked for, and again after the design has changed.
     flat: OnceCell<Vec<Flat>>,
+    /// Where each object comes in the sewing, and the middle of what
+    /// it sews, to number it there: worked out when it's first asked
+    /// for, and again after the design has changed.
+    numbered: OnceCell<Vec<(usize, [f32; 2])>>,
     /// Where the needle goes without sewing, from one piece of thread to
     /// the next: from where, to where.
     pub jumps: Vec<[[f32; 2]; 2]>,
@@ -283,6 +288,7 @@ impl Document {
             stats,
             threads,
             flat: OnceCell::new(),
+            numbered: OnceCell::new(),
             jumps,
             events,
             grid_shown: None,
@@ -314,6 +320,7 @@ impl Document {
         self.stats = self.plan.stats();
         self.threads = threads(&self.plan);
         self.flat = OnceCell::new();
+        self.numbered = OnceCell::new();
         self.jumps = jumps(&self.plan);
         self.events = self.plan.events();
         self.planned = planning();
@@ -1326,6 +1333,28 @@ impl Document {
     /// sewn: what's sewn later lies over what's sewn before.
     pub fn flat(&self) -> &[Flat] {
         (self.flat).get_or_init(|| self.design.sewn().map(flat).collect())
+    }
+
+    /// The objects that sew something, in the order they're sewn: each
+    /// one's number in the sewing, as the Sequence panel counts them
+    /// (from 1), and the middle of the box round its thread, mm from
+    /// the hoop's middle.
+    pub fn numbered(&self) -> &[(usize, [f32; 2])] {
+        (self.numbered).get_or_init(|| {
+            let mut round: HashMap<ObjectId, Rect> = HashMap::new();
+            for thread in &self.threads {
+                if let Some(object) = thread.object {
+                    let all = round.entry(object).or_insert(thread.bounds);
+                    *all = all.union(thread.bounds);
+                }
+            }
+            (self.plan.sequence(&self.design).iter())
+                .filter_map(|step| {
+                    let middle = round.get(&step.object)?.center();
+                    Some((step.number, [middle.x as f32, middle.y as f32]))
+                })
+                .collect()
+        })
     }
 
     pub fn seconds(&self) -> Option<f64> {

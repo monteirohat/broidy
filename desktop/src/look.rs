@@ -1,7 +1,8 @@
 //! How the cloth is looked at: what comes up from the eye in the foot.
 //! The grid, a dot at each needle point, the jumps from one piece of
-//! thread to the next, thread drawn as yarn or as a line; and what the
-//! design is previewed on: the color of the cloth, and its weave.
+//! thread to the next, thread drawn as yarn or as a line, each object's
+//! number in the sewing order; and what the design is previewed on: the
+//! color of the cloth, and its weave.
 
 use crate::canvas::NATURAL_CLOTH;
 use crate::document::Document;
@@ -144,6 +145,11 @@ impl LookMenu {
             (Icon::RealisticThread, said.realistic_thread, look.realistic_thread, {
                 let mut look = look;
                 look.realistic_thread = !look.realistic_thread;
+                look
+            }),
+            (Icon::SewingOrder, said.sewing_order, look.sewing_order, {
+                let mut look = look;
+                look.sewing_order = !look.sewing_order;
                 look
             }),
         ];

@@ -16,8 +16,10 @@ pub struct SystemMenu {
     recent: Submenu,
     /// The files Open Recent lists now.
     listed: Vec<PathBuf>,
-    /// The rulers in the View menu, with a check while they're shown.
+    /// The rulers in the View menu, with a check while they're shown;
+    /// and the objects' numbers in the sewing order, the same way.
     rulers: CheckMenuItem,
+    sewing_order: CheckMenuItem,
     /// The panels in the View menu, each with a check while it's shown.
     panels: Vec<(Panel, CheckMenuItem)>,
     chosen: Receiver<String>,
@@ -64,10 +66,11 @@ impl SystemMenu {
             ],
         )
         .ok()?;
-        // What the cloth is seen at; between two lines, the rulers,
-        // with a check while they're shown; and the panels, each with
-        // a check while it's shown.
+        // What the cloth is seen at; between two lines, the rulers and
+        // the sewing order's numbers, each with a check while it's
+        // shown; and the panels, each with a check while it's shown.
         let rulers = CheckMenuItem::with_id("rulers", said.rulers, true, true, None);
+        let sewing_order = CheckMenuItem::with_id("sewing-order", said.view_sewing_order, true, false, None);
         let view = Submenu::with_items(
             said.view,
             true,
@@ -78,6 +81,7 @@ impl SystemMenu {
                 &item("actual-size", said.actual_size, key(CMD_OR_CTRL, Code::Digit1)),
                 &line(),
                 &rulers,
+                &sewing_order,
                 &line(),
             ],
         )
@@ -112,6 +116,7 @@ impl SystemMenu {
             recent,
             listed: Vec::new(),
             rulers,
+            sewing_order,
             panels,
             chosen,
         };
@@ -155,6 +160,7 @@ impl SystemMenu {
                 "zoom-to-fit" => Some(Command::ZoomToFit),
                 "actual-size" => Some(Command::ActualSize),
                 "rulers" => Some(Command::Rulers),
+                "sewing-order" => Some(Command::SewingOrder),
                 panel if panel.starts_with("panel-") => (self.panels.iter())
                     .find(|(_, shown)| shown.id().0 == panel)
                     .map(|(panel, _)| Command::Panel(*panel)),
@@ -169,11 +175,15 @@ impl SystemMenu {
         commands
     }
 
-    /// Has the View menu check the rulers while they're shown, and the
-    /// panels that are shown, in their order, and no others.
-    pub fn shows(&self, shown: &[bool], rulers: bool) {
+    /// Has the View menu check the rulers while they're shown, the
+    /// sewing order while the objects are numbered, and the panels that
+    /// are shown, in their order, and no others.
+    pub fn shows(&self, shown: &[bool], rulers: bool, sewing_order: bool) {
         if self.rulers.is_checked() != rulers {
             self.rulers.set_checked(rulers);
+        }
+        if self.sewing_order.is_checked() != sewing_order {
+            self.sewing_order.set_checked(sewing_order);
         }
         for ((_, item), shown) in self.panels.iter().zip(shown) {
             if item.is_checked() != *shown {

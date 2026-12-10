@@ -144,10 +144,10 @@ pub struct Words {
     pub keep_proportions: &'static str,
     pub proportions_locked: &'static str,
     pub proportions_of_image: &'static str,
-    /// Turning it by an angle typed.
+    /// How far it's turned: the row's name, and what its field says of
+    /// itself.
     pub rotate: &'static str,
-    pub rotate_by: &'static str,
-    pub rotate_by_hint: &'static str,
+    pub rotation_hint: &'static str,
     /// The rows of what else is done to it, and what the Select bar
     /// hasn't: made the size that just goes in the hoop.
     pub flip_over: &'static str,
@@ -335,6 +335,10 @@ pub struct Words {
     pub grid: &'static str,
     pub needle_points: &'static str,
     pub jump_stitches: &'static str,
+    /// The objects' numbers in the sewing order, as the eye's list has
+    /// them and as the View menu does.
+    pub sewing_order: &'static str,
+    pub view_sewing_order: &'static str,
     pub realistic_thread: &'static str,
     pub preview_on: &'static str,
     pub fabric_color: &'static str,
@@ -503,7 +507,7 @@ pub struct Words {
     /// embroidery's, and before the pictures'.
     gallery_opens: (&'static str, &'static str),
     /// And which of a folder's files it shows: what that choice is
-    /// called, and its three ways, all, the embroidery, the pictures.
+    /// called, and its three ways, the embroidery, the pictures, all.
     pub gallery_show: &'static str,
     gallery_filters: [&'static str; 3],
     pub no_embroidery_here: &'static str,
@@ -653,8 +657,7 @@ const ENGLISH: Words = Words {
     proportions_locked: "Proportions locked",
     proportions_of_image: "Proportions locked: a reference image is always resized whole",
     rotate: "Rotate",
-    rotate_by: "Rotate by",
-    rotate_by_hint: "How far Apply turns it: the way a clock's hands go, or the other way with a minus",
+    rotation_hint: "How far it's turned: the way a clock's hands go, or the other way with a minus",
     flip_over: "Flip",
     in_hoop: "Hoop",
     fit_to_hoop: "Fit to hoop",
@@ -857,6 +860,8 @@ const ENGLISH: Words = Words {
     grid: "Grid",
     needle_points: "Needle points",
     jump_stitches: "Jump stitches",
+    sewing_order: "Sewing order",
+    view_sewing_order: "Sewing Order",
     realistic_thread: "Realistic thread",
     preview_on: "Preview on",
     fabric_color: "Fabric color",
@@ -1012,7 +1017,7 @@ const ENGLISH: Words = Words {
     opens_to_sew: "Opens as photo or shapes",
     gallery_opens: ("Opens", "Pictures, as a photo or shapes"),
     gallery_show: "Show",
-    gallery_filters: ["All", "Embroidery", "Pictures"],
+    gallery_filters: ["Embroidery", "Pictures", "All"],
     no_embroidery_here: "No embroidery files here",
     no_pictures_here: "No pictures here",
     reset_to_defaults: "Reset to Defaults",
@@ -1206,8 +1211,7 @@ const PORTUGUESE: Words = Words {
     proportions_locked: "Proporções travadas",
     proportions_of_image: "Proporções travadas: uma imagem de referência é sempre redimensionada inteira",
     rotate: "Girar",
-    rotate_by: "Girar em",
-    rotate_by_hint: "Quanto Aplicar gira: no sentido horário, ou no outro com um sinal de menos",
+    rotation_hint: "Quanto está girado: no sentido horário, ou no outro com um sinal de menos",
     flip_over: "Refletir",
     in_hoop: "Bastidor",
     fit_to_hoop: "Encaixar no bastidor",
@@ -1419,6 +1423,8 @@ const PORTUGUESE: Words = Words {
     grid: "Grade",
     needle_points: "Pontos da agulha",
     jump_stitches: "Pontos de salto",
+    sewing_order: "Ordem do bordado",
+    view_sewing_order: "Ordem do bordado",
     realistic_thread: "Linha realista",
     preview_on: "Visualizar sobre",
     fabric_color: "Cor do tecido",
@@ -1574,7 +1580,7 @@ const PORTUGUESE: Words = Words {
     opens_to_sew: "Abre como foto ou formas",
     gallery_opens: ("Abre", "Imagens, como foto ou formas"),
     gallery_show: "Mostrar",
-    gallery_filters: ["Tudo", "Bordados", "Imagens"],
+    gallery_filters: ["Bordados", "Imagens", "Tudo"],
     no_embroidery_here: "Nenhum arquivo de bordado aqui",
     no_pictures_here: "Nenhuma imagem aqui",
     reset_to_defaults: "Restaurar padrões",
@@ -1833,9 +1839,9 @@ impl Words {
     pub fn gallery_filter(&self, filter: crate::gallery::Filter) -> &'static str {
         use crate::gallery::Filter;
         match filter {
-            Filter::All => self.gallery_filters[0],
-            Filter::Embroidery => self.gallery_filters[1],
-            Filter::Pictures => self.gallery_filters[2],
+            Filter::Embroidery => self.gallery_filters[0],
+            Filter::Pictures => self.gallery_filters[1],
+            Filter::All => self.gallery_filters[2],
         }
     }
 

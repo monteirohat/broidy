@@ -4,7 +4,7 @@
 use crate::canvas::{self, Canvas, ClothView, NATURAL_CLOTH, Played, Seen};
 use crate::document::{self, DESIGN_EXTENSION, Document};
 use crate::fabric::Fabrics;
-use crate::gallery::{self, Gallery, Outcome};
+use crate::gallery::{Gallery, Outcome};
 use crate::home::{self, Home, Which};
 use crate::icons::{self, Icon};
 use crate::issues::{self, Listed};
@@ -66,6 +66,9 @@ pub enum Command {
     Panel(Panel),
     /// Shows the rulers along the work area, or hides them.
     Rulers,
+    /// Numbers the objects on the cloth in the order they're sewn, or
+    /// takes the numbers off.
+    SewingOrder,
     /// Has the window fill the screen, or takes it back out of that.
     FullScreen,
 }
@@ -321,9 +324,6 @@ pub struct App {
     last_shown: Option<Which>,
     /// Whether there's a newer version of the app to get.
     pub updates: Updates,
-    /// Which of a folder's files the gallery last showed: it shows
-    /// those again the next time it's opened, until the app is closed.
-    gallery_filter: gallery::Filter,
     pub settings: Settings,
     notice: Option<Notice>,
     /// The tab being closed with changes that aren't saved, while it's
@@ -399,7 +399,6 @@ impl App {
             spare: true,
             last_shown: settings.recent.first().cloned().map(Which::File),
             updates: Updates::default(),
-            gallery_filter: gallery::Filter::default(),
             settings,
             notice: None,
             leaving: None,
@@ -543,6 +542,12 @@ impl App {
         !self.settings.rulers_hidden
     }
 
+    /// Whether the objects on the cloth have their numbers in the
+    /// sewing order over them.
+    pub fn sewing_order_shown(&self) -> bool {
+        self.settings.look.sewing_order
+    }
+
     pub fn panels_shown(&self) -> [bool; Panel::ALL.len()] {
         Panel::ALL.map(|panel| self.panel_shown(panel))
     }
@@ -667,9 +672,7 @@ impl App {
                 Some(_) => self.gallery = None,
                 None => {
                     let folder = (self.settings.gallery_folder.clone()).or(self.document().folder.clone());
-                    let mut gallery = Gallery::new(ctx, folder.as_deref());
-                    gallery.show_only(self.gallery_filter);
-                    self.gallery = Some(gallery);
+                    self.gallery = Some(Gallery::new(ctx, folder.as_deref()));
                 }
             },
             // The design that was showing is the one the start screen
@@ -728,6 +731,11 @@ impl App {
             Command::Rulers => {
                 let shown = self.rulers_shown();
                 self.settings.shows_rulers(!shown);
+            }
+            Command::SewingOrder => {
+                let mut look = self.settings.look;
+                look.sewing_order = !look.sewing_order;
+                self.settings.looks(look);
             }
             Command::FullScreen => {
                 let full = ctx.input(|input| input.viewport().fullscreen.unwrap_or(false));
@@ -904,7 +912,6 @@ impl App {
             gallery.shows_in(self.settings.unit);
             let outcome = gallery.show(ui, self.updates.found());
             self.settings.gallery_shows(gallery.folder());
-            self.gallery_filter = gallery.filter();
             match outcome {
                 Outcome::Stay => {}
                 Outcome::Close => self.gallery = None,
@@ -1058,6 +1065,8 @@ impl App {
             // Under the cloth, in the middle: the player's bar while
             // it's open, whatever the tool; or how the tool in hand is
             // set; or, with the arrow, what's done to what it has picked.
+            // The clean view has the player's alone: the tool's bars
+            // are tools, and gone with the rest.
             let view = tab.canvas.view;
             if let Some(player) = &mut tab.player {
                 self.selection_bar.shut(&mut tab.document);
@@ -1073,6 +1082,8 @@ impl App {
                 if crate::rows::bar(&ctx, view, &tab.document) {
                     self.panels.stitch.aiming = false;
                 }
+            } else if self.clean {
+                self.selection_bar.shut(&mut tab.document);
             } else {
                 let tool = self.tools.in_hand();
                 crate::settings_bar::show(&ctx, view, tool, &mut self.tools.set, unit);
@@ -1225,11 +1236,16 @@ impl App {
                             ui.separator();
                             ui.add_space(3.0);
                         };
-                        // Between two lines, the rulers, with a check
-                        // while they're shown.
+                        // Between two lines, the rulers, and the
+                        // objects' numbers in the sewing order, each
+                        // with a check while it's shown.
                         line(ui);
                         if widgets::menu_row(ui, said.rulers, None, Some(self.rulers_shown())).clicked() {
                             commands.push(Command::Rulers);
+                        }
+                        let numbered = self.sewing_order_shown();
+                        if widgets::menu_row(ui, said.view_sewing_order, None, Some(numbered)).clicked() {
+                            commands.push(Command::SewingOrder);
                         }
                         line(ui);
                         for panel in Panel::ALL {
