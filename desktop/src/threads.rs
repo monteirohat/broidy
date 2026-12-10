@@ -65,6 +65,14 @@ fn makers() -> &'static [(Chart, &'static str)] {
     })
 }
 
+/// The maker's chart that goes by a name here. None: it's none of the
+/// makers' (the app's own colors, or a table of the person's).
+pub fn maker(name: &str) -> Option<Chart> {
+    (makers().iter())
+        .find(|(_, called)| *called == name)
+        .map(|(chart, _)| *chart)
+}
+
 const fn rgb(hex: u32) -> Color {
     Color::rgb((hex >> 16) as u8, (hex >> 8) as u8, hex as u8)
 }

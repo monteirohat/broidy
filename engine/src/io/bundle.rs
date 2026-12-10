@@ -2,7 +2,7 @@
 //! each maker's format, the worksheet, a picture, and a note saying
 //! what's what.
 
-use super::worksheet::{Worksheet, proof, worksheet};
+use super::worksheet::{Worksheet, proof, worksheet, worksheet_pdf};
 use super::zip::Filed;
 use super::{num, plan_to_svg};
 use crate::formats::{self, Format, inf};
@@ -18,6 +18,8 @@ pub struct Bundle {
     pub formats: Vec<Format>,
     /// The worksheet (and what it's to say). None: no pages.
     pub pages: Option<Worksheet>,
+    /// The worksheet as a PDF as well, ready to print as it is.
+    pub printable: bool,
     /// A proof for the client beside the worksheet.
     pub proof: bool,
     /// A picture of the stitches.
@@ -28,7 +30,8 @@ pub struct Bundle {
 }
 
 impl Default for Bundle {
-    /// A file for every make of machine, the worksheet and a picture.
+    /// A file for every make of machine, the worksheet (as a page and
+    /// as a PDF) and a picture.
     fn default() -> Bundle {
         Bundle {
             formats: vec![
@@ -40,6 +43,7 @@ impl Default for Bundle {
                 Format::Pec,
             ],
             pages: Some(Worksheet::default()),
+            printable: true,
             proof: false,
             picture: true,
             plan: false,
@@ -98,6 +102,13 @@ pub fn bundle(plan: &StitchPlan, hoop: Hoop, lock: Lock, what: &Bundle) -> Vec<F
             worksheet(plan, hoop, pages).into_bytes(),
             "To print and keep by the machine: the threads in the order they go on.",
         );
+        if what.printable {
+            file(
+                format!("{stem}-worksheet.pdf"),
+                worksheet_pdf(plan, hoop, pages),
+                "The worksheet as a PDF, ready to print as it is.",
+            );
+        }
         if what.proof {
             file(
                 format!("{stem}-proof.html"),
@@ -199,6 +210,7 @@ mod tests {
                 "Maca-do-Ze.vp3",
                 "Maca-do-Ze.pec",
                 "Maca-do-Ze-worksheet.html",
+                "Maca-do-Ze-worksheet.pdf",
                 "Maca-do-Ze.svg",
             ]
         );
@@ -224,6 +236,7 @@ mod tests {
         let what = Bundle {
             formats: vec![Format::Dst],
             pages: Some(Worksheet::default()),
+            printable: false,
             proof: true,
             picture: false,
             plan: true,

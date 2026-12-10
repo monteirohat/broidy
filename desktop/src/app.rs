@@ -277,6 +277,19 @@ const TAB_TALL: f32 = 30.0;
 /// The dot on the tab of a design with changes that aren't saved, across.
 const UNSAVED_DOT: f32 = 8.0;
 
+/// Export's window, and the design it writes out.
+struct Exporting {
+    window: export::Window,
+    of: Exported,
+}
+
+/// The design Export writes out: the one in a tab; or one read from
+/// its file for this, which isn't open in any.
+enum Exported {
+    Tab(usize),
+    Read(Box<Document>),
+}
+
 /// Something to tell the person, that waits for their OK.
 struct Notice {
     title: String,
@@ -358,11 +371,15 @@ pub struct App {
     /// What takes a design's file away when it's deleted from the
     /// start screen: into the system's Trash.
     pub discards: fn(&Path) -> Result<(), String>,
-    /// Export's window, while it's open; and what asks for the folder
-    /// its files go in, starting in the one given: the system's own
-    /// dialog.
-    export: Option<export::Window>,
+    /// Export's window, while it's open, and the design it writes;
+    /// and what asks for the folder its files go in, starting in the
+    /// one given: the system's own dialog.
+    export: Option<Exporting>,
     pub export_folder: fn(Option<&Path>) -> Option<PathBuf>,
+    /// What asks where to keep a zip archive of everything, starting in
+    /// the folder given and offering the name given: the system's own
+    /// dialog.
+    pub export_archive: fn(Option<&Path>, &str) -> Option<PathBuf>,
     notice: Option<Notice>,
     /// The tab being closed with changes that aren't saved, while it's
     /// asked whether to save them.
@@ -446,6 +463,7 @@ impl App {
             discards: to_trash,
             export: None,
             export_folder: folder_asked,
+            export_archive: archive_asked,
             notice: None,
             leaving: None,
             new_color: None,
@@ -870,9 +888,14 @@ impl App {
                 self.save_as();
             }
             Command::Save | Command::SaveAs => {}
-            // (Of the design in the work area: there's none to see on
-            // the start screen or in the gallery.)
-            Command::Export if self.at_work() => self.export = Some(export::Window::default()),
+            // (Of the design in the work area; on the start screen, of
+            // the one that's picked there. The gallery has none.)
+            Command::Export if self.at_work() => self.export_design(Which::Tab(self.current)),
+            Command::Export if self.at_home => {
+                if let Some(picked) = self.home.picked().cloned() {
+                    self.export_design(picked);
+                }
+            }
             Command::Export => {}
             // (Of the design that's showing: not from the gallery.)
             Command::Undo if self.at_work() => {
@@ -1118,6 +1141,7 @@ impl App {
             match outcome {
                 home::Outcome::Stay => {}
                 home::Outcome::Delete(which) => self.delete_design(which),
+                home::Outcome::Export(which) => self.export_design(which),
                 home::Outcome::New => commands.push(Command::New),
                 home::Outcome::Gallery => commands.push(Command::Gallery),
                 home::Outcome::Open(file) => commands.push(Command::OpenFile(file)),
@@ -1992,10 +2016,20 @@ impl App {
     /// window is put away; where they couldn't be, it's said why.
     fn ask_export(&mut self, ctx: &egui::Context) {
         let covered = self.notice.is_some();
-        let Some(window) = &mut self.export else {
+        let Some(Exporting { window, of }) = &mut self.export else {
             return;
         };
-        let document = &self.tabs[self.current].document;
+        let document = match of {
+            Exported::Read(document) => &**document,
+            Exported::Tab(tab) => match self.tabs.get(*tab) {
+                Some(tab) => &tab.document,
+                // (Its tab was closed under it.)
+                None => {
+                    self.export = None;
+                    return;
+                }
+            },
+        };
         let (folder, files) = match window.show(ctx, document, &mut self.settings, covered) {
             export::Outcome::Stay => return,
             export::Outcome::Close => {
@@ -2006,13 +2040,37 @@ impl App {
                 let Some(folder) = (self.export_folder)(document.folder.as_deref()) else {
                     return;
                 };
-                let files = export::files(document, &export::chosen(&self.settings));
+                let sheet = export::sheet(&self.settings);
+                let files = export::files(document, &export::chosen(&self.settings), &sheet);
                 let there = export::there(&folder, &files);
                 if !there.is_empty() {
                     window.wait(folder, files, there);
                     return;
                 }
                 (folder, files)
+            }
+            // Everything at once: one archive, kept where it's asked.
+            // (The system's dialog asks before it's written over one.)
+            export::Outcome::Everything => {
+                let Some((name, archive)) = export::everything(document, &export::sheet(&self.settings)) else {
+                    return;
+                };
+                let Some(file) = (self.export_archive)(document.folder.as_deref(), &name) else {
+                    return;
+                };
+                // (A name typed without its ending gets it.)
+                let file = match file.extension() {
+                    Some(_) => file,
+                    None => file.with_extension("zip"),
+                };
+                self.export = None;
+                if let Err(why) = std::fs::write(&file, archive) {
+                    self.notice = Some(Notice {
+                        title: words().couldnt_export.to_string(),
+                        lines: vec![why.to_string()],
+                    });
+                }
+                return;
             }
             export::Outcome::Write(folder, files) => (folder, files),
         };
@@ -2029,10 +2087,44 @@ impl App {
         }
     }
 
+    /// Shows Export's window for a design: one in a tab as it is
+    /// there, saved or not; and one that's a file, as it's open in a
+    /// tab, or else read from the file, without a tab for it. A file
+    /// that can't be read is said to be so, as when it's opened.
+    fn export_design(&mut self, which: Which) {
+        let of = match which {
+            Which::Tab(tab) => Exported::Tab(tab),
+            Which::File(file) => {
+                let open = |tab: &Tab| tab.document.source.as_deref() == Some(file.as_path());
+                match self.tabs.iter().position(open) {
+                    Some(tab) => Exported::Tab(tab),
+                    None => match Document::open(&file) {
+                        Ok((document, _)) => Exported::Read(Box::new(document)),
+                        Err(why) => {
+                            // One that's gone isn't offered again.
+                            if !file.exists() {
+                                self.settings.forget(&file);
+                            }
+                            self.notice = Some(Notice {
+                                title: format!("{} “{}”", words().couldnt_open, name_of(&file)),
+                                lines: vec![why],
+                            });
+                            return;
+                        }
+                    },
+                }
+            }
+        };
+        self.export = Some(Exporting {
+            window: export::Window::default(),
+            of,
+        });
+    }
+
     /// Whether Export's window is open; and whether it's asking to
     /// write over files there are already.
     pub fn exporting(&self) -> Option<bool> {
-        self.export.as_ref().map(export::Window::is_waiting)
+        (self.export.as_ref()).map(|exporting| exporting.window.is_waiting())
     }
 
     /// Whether a color of one's own is being asked for.
@@ -2192,6 +2284,18 @@ fn folder_asked(at: Option<&Path>) -> Option<PathBuf> {
         dialog = dialog.set_directory(at);
     }
     dialog.pick_folder()
+}
+
+/// Asks where to keep a zip archive with the system's own dialog,
+/// which starts in `at` and offers `name`. None: nowhere was chosen.
+fn archive_asked(at: Option<&Path>, name: &str) -> Option<PathBuf> {
+    let mut dialog = rfd::FileDialog::new()
+        .add_filter(words().zip_archives, &["zip"])
+        .set_file_name(name);
+    if let Some(at) = at {
+        dialog = dialog.set_directory(at);
+    }
+    dialog.save_file()
 }
 
 /// Moves a file to the system's Trash (the Recycle Bin, on Windows),

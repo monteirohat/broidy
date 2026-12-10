@@ -1,17 +1,21 @@
-//! Export: the design that's showing written out as files of the kinds
-//! chosen, into a folder: for a machine to sew from, as a picture to
-//! look at, or as the drawing itself, to go on with.
+//! Export: a design written out as files of the kinds chosen, into a
+//! folder: for a machine to sew from, as a picture to look at, as the
+//! drawing itself, to go on with, or as the worksheet to print and keep
+//! by the machine. And all of it at once, as one zip archive.
 
 use crate::canvas::NATURAL_CLOTH;
-use crate::document::Document;
+use crate::document::{self, Document};
 use crate::gallery;
 use crate::icons::{self, Icon};
 use crate::settings::Settings;
 use crate::theme::{self, SEMIBOLD, TILE, faded};
+use crate::threads;
+use crate::unit::Unit;
 use crate::widgets;
 use crate::words::words;
 use broidy_engine::formats::{self, Format};
-use broidy_engine::{io, weave};
+use broidy_engine::io::{self, Bundle, Paper, Worksheet};
+use broidy_engine::weave;
 use eframe::egui::{
     self, Align, Align2, CornerRadius, Key, Layout, Modifiers, Rect, Response, Role, Sense, Stroke, StrokeKind, Ui,
     Vec2, WidgetInfo, vec2,
@@ -46,19 +50,24 @@ pub enum Kind {
     Vp3,
     Png,
     Svg,
+    /// The production worksheet, as a page a browser opens.
+    Worksheet,
+    /// And as a PDF.
+    WorksheetPdf,
 }
 
 /// What a kind of file is for: a machine to sew from, a picture to look
-/// at, or the drawing itself.
+/// at, the drawing itself, or a page to print and keep by the machine.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum For {
     Machine,
     Image,
     Artwork,
+    Worksheet,
 }
 
 impl Kind {
-    pub const ALL: [Kind; 8] = [
+    pub const ALL: [Kind; 10] = [
         Kind::Dst,
         Kind::Exp,
         Kind::ExpInf,
@@ -67,6 +76,8 @@ impl Kind {
         Kind::Vp3,
         Kind::Png,
         Kind::Svg,
+        Kind::Worksheet,
+        Kind::WorksheetPdf,
     ];
 
     /// What it's remembered by.
@@ -80,6 +91,8 @@ impl Kind {
             Kind::Vp3 => "vp3",
             Kind::Png => "png",
             Kind::Svg => "svg",
+            Kind::Worksheet => "worksheet-html",
+            Kind::WorksheetPdf => "worksheet-pdf",
         }
     }
 
@@ -94,6 +107,8 @@ impl Kind {
             Kind::Vp3 => ".vp3",
             Kind::Png => ".png",
             Kind::Svg => ".svg",
+            Kind::Worksheet => ".html",
+            Kind::WorksheetPdf => ".pdf",
         }
     }
 
@@ -110,20 +125,25 @@ impl Kind {
             Kind::Png if on_fabric => words().preview_on_fabric,
             Kind::Png => words().transparent_preview,
             Kind::Svg => words().broidy_design,
+            Kind::Worksheet => words().web_page,
+            Kind::WorksheetPdf => words().pdf_document,
         }
     }
 
-    /// The files it is: their extensions.
-    pub fn extensions(self) -> &'static [&'static str] {
+    /// The files it is: what each one's name ends in, after the
+    /// design's.
+    pub fn endings(self) -> &'static [&'static str] {
         match self {
-            Kind::ExpInf => &["exp", "inf"],
-            Kind::Dst => &["dst"],
-            Kind::Exp => &["exp"],
-            Kind::Pes => &["pes"],
-            Kind::Jef => &["jef"],
-            Kind::Vp3 => &["vp3"],
-            Kind::Png => &["png"],
-            Kind::Svg => &["svg"],
+            Kind::ExpInf => &[".exp", ".inf"],
+            Kind::Dst => &[".dst"],
+            Kind::Exp => &[".exp"],
+            Kind::Pes => &[".pes"],
+            Kind::Jef => &[".jef"],
+            Kind::Vp3 => &[".vp3"],
+            Kind::Png => &[".png"],
+            Kind::Svg => &[".svg"],
+            Kind::Worksheet => &["-worksheet.html"],
+            Kind::WorksheetPdf => &["-worksheet.pdf"],
         }
     }
 
@@ -131,8 +151,26 @@ impl Kind {
         match self {
             Kind::Png => For::Image,
             Kind::Svg => For::Artwork,
+            Kind::Worksheet | Kind::WorksheetPdf => For::Worksheet,
             _ => For::Machine,
         }
+    }
+}
+
+/// What the worksheet is to say beyond the design itself: its threads
+/// named from the maker's chart last browsed (by their colors alone,
+/// where that was none of the makers'), the time at the speed the app
+/// reckons it at, and the paper of the unit sizes are shown in:
+/// Letter for inches, A4 for the rest.
+pub fn sheet(settings: &Settings) -> Worksheet {
+    Worksheet {
+        chart: threads::maker(settings.thread_chart()),
+        speed: document::SPEED,
+        paper: match settings.unit {
+            Unit::Inches => Paper::Letter,
+            _ => Paper::A4,
+        },
+        ..Worksheet::default()
     }
 }
 
@@ -174,23 +212,33 @@ pub fn sews(document: &Document) -> bool {
 }
 
 /// A design written out as each of `kinds`: one file of a name, whatever
-/// kinds have it. None, where there's nothing sewn.
-pub fn files(document: &Document, kinds: &[Kind]) -> Vec<File> {
+/// kinds have it. None, where there's nothing sewn. `sheet`: what its
+/// worksheet is to say (see [`sheet`]).
+pub fn files(document: &Document, kinds: &[Kind], sheet: &Worksheet) -> Vec<File> {
     let mut files: Vec<File> = Vec::new();
     if !sews(document) {
         return files;
     }
     let name = name_of(document);
-    for extension in kinds.iter().flat_map(|kind| kind.extensions()) {
-        let file = format!("{name}.{extension}");
+    // (The worksheet is headed by the name the files have.)
+    let named = || {
+        let mut plan = document.plan.clone();
+        plan.name = name.clone();
+        plan
+    };
+    let hoop = document.design.hoop;
+    for ending in kinds.iter().flat_map(|kind| kind.endings()) {
+        let file = format!("{name}{ending}");
         if files.iter().any(|(other, _)| *other == file) {
             continue;
         }
-        let written = match *extension {
-            "png" => png(document).unwrap_or_default(),
+        let written = match *ending {
+            ".png" => png(document).unwrap_or_default(),
             // (The drawing is the design itself, as Save keeps it.)
-            "svg" => io::design_to_svg(&document.design).into(),
-            "inf" => formats::inf::write(&formats::inf::threads(&document.plan, None)),
+            ".svg" => io::design_to_svg(&document.design).into(),
+            ".inf" => formats::inf::write(&formats::inf::threads(&document.plan, None)),
+            "-worksheet.html" => io::worksheet(&named(), hoop, sheet).into_bytes(),
+            "-worksheet.pdf" => io::worksheet_pdf(&named(), hoop, sheet),
             machine => Format::from_extension(machine)
                 .map(|format| formats::write(&document.plan, format, document.design.settings.lock))
                 .unwrap_or_default(),
@@ -200,6 +248,26 @@ pub fn files(document: &Document, kinds: &[Kind]) -> Vec<File> {
         }
     }
     files
+}
+
+/// Everything a design is handed over as, in one zip archive: its
+/// machine file in each maker's format, the worksheet as a page and as
+/// a PDF, a picture of its stitches, and a note saying what's what (the
+/// engine's [`io::bundle`]). With the name the archive is offered
+/// under. None, where there's nothing sewn.
+pub fn everything(document: &Document, sheet: &Worksheet) -> Option<File> {
+    if !sews(document) {
+        return None;
+    }
+    let name = name_of(document);
+    let mut plan = document.plan.clone();
+    plan.name = name.clone();
+    let what = Bundle {
+        pages: Some(sheet.clone()),
+        ..Bundle::default()
+    };
+    let files = io::bundle(&plan, document.design.hoop, document.design.settings.lock, &what);
+    Some((format!("{name}.zip"), io::zip::zip(&files)))
 }
 
 /// Those of the files that a folder has already, by name.
@@ -286,6 +354,9 @@ pub enum Outcome {
     Close,
     /// The folder is to be asked for, and the files written into it.
     Choose,
+    /// Where to keep a zip archive of everything is to be asked for,
+    /// and the archive written there.
+    Everything,
     /// These files are to be written into this folder, over the ones
     /// it has.
     Write(PathBuf, Vec<File>),
@@ -316,10 +387,10 @@ impl Window {
         let colors = theme::palette(ctx);
         let said = words();
         let picked = chosen(settings);
-        let count: usize = picked.iter().map(|kind| kind.extensions().len()).sum();
+        let count: usize = picked.iter().map(|kind| kind.endings().len()).sum();
         let sews = sews(document);
         let on_fabric = document.design.view.weave.is_some();
-        let (mut close, mut export, mut turned) = (false, false, None);
+        let (mut close, mut export, mut everything, mut turned) = (false, false, false, None);
         let shown = egui::Modal::new(egui::Id::unique("export"))
             .frame(
                 egui::Frame::popup(&ctx.global_style())
@@ -339,34 +410,22 @@ impl Window {
                     });
                 });
                 let wide = (WIDE - (ACROSS - 1) as f32 * BETWEEN) / ACROSS as f32;
-                for (group, name) in [
-                    (For::Machine, said.machine_file),
-                    (For::Image, said.image),
-                    (For::Artwork, said.artwork),
-                ] {
-                    ui.add_space(14.0);
-                    ui.label(
-                        egui::RichText::new(name.to_uppercase())
-                            .font(theme::font(11.0, SEMIBOLD))
-                            .color(colors.text_secondary),
-                    );
-                    ui.add_space(4.0);
-                    let kinds: Vec<Kind> = (Kind::ALL.into_iter()).filter(|kind| kind.is_for() == group).collect();
-                    for (row, kinds) in kinds.chunks(ACROSS).enumerate() {
-                        if row > 0 {
-                            ui.add_space(BETWEEN);
-                        }
-                        ui.horizontal(|ui| {
-                            ui.spacing_mut().item_spacing.x = BETWEEN;
-                            for kind in kinds {
-                                let on = picked.contains(kind);
-                                if tile(ui, *kind, kind.caption(on_fabric), on, wide).clicked() {
-                                    turned = Some((*kind, !on));
-                                }
-                            }
-                        });
+                // The machines' files, in rows; then, side by side in
+                // one row, the picture, the drawing and the worksheet.
+                let mut group = |ui: &mut Ui, group: For, name: &str| {
+                    if let Some(pressed) = section(ui, group, name, &picked, on_fabric, wide) {
+                        turned = Some(pressed);
                     }
-                }
+                };
+                ui.add_space(14.0);
+                group(ui, For::Machine, said.machine_file);
+                ui.add_space(14.0);
+                ui.horizontal_top(|ui| {
+                    ui.spacing_mut().item_spacing.x = BETWEEN;
+                    group(ui, For::Image, said.image);
+                    group(ui, For::Artwork, said.artwork);
+                    group(ui, For::Worksheet, said.production_worksheet);
+                });
 
                 // Where they go, the button, and a word under it.
                 ui.add_space(18.0);
@@ -383,6 +442,12 @@ impl Window {
                                 .color(colors.text),
                         );
                         widgets::quiet(ui, said.choose_folder_next, 12.0);
+                    });
+                    // At the row's end: everything at once, whatever's
+                    // chosen, as one archive.
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        let all = widgets::capsule(ui, said.export_all_formats, false, sews);
+                        everything = all.on_hover_text(said.all_formats_about).clicked();
                     });
                 });
                 ui.add_space(12.0);
@@ -415,7 +480,9 @@ impl Window {
             };
         }
         let pressed = |key: Key| ctx.input_mut(|input| input.consume_key(Modifiers::NONE, key));
-        if export || (pressed(Key::Enter) && count > 0 && sews) {
+        if everything {
+            Outcome::Everything
+        } else if export || (pressed(Key::Enter) && count > 0 && sews) {
             Outcome::Choose
         } else if close || pressed(Key::Escape) || shown.should_close() {
             Outcome::Close
@@ -473,6 +540,44 @@ impl Window {
         }
         answer
     }
+}
+
+/// The kinds of file there are for one thing, under its name: as wide
+/// as its tiles in a row, four at the most. Gives the kind whose tile
+/// was pressed, and whether that chooses it.
+fn section(ui: &mut Ui, group: For, name: &str, picked: &[Kind], on_fabric: bool, wide: f32) -> Option<(Kind, bool)> {
+    let colors = theme::palette(ui.ctx());
+    let kinds: Vec<Kind> = (Kind::ALL.into_iter()).filter(|kind| kind.is_for() == group).collect();
+    let across = kinds.len().min(ACROSS);
+    let room = across as f32 * wide + across.saturating_sub(1) as f32 * BETWEEN;
+    let mut pressed = None;
+    ui.allocate_ui_with_layout(vec2(room, 0.0), Layout::top_down(Align::Min), |ui| {
+        ui.set_width(room);
+        ui.add(
+            egui::Label::new(
+                egui::RichText::new(name.to_uppercase())
+                    .font(theme::font(11.0, SEMIBOLD))
+                    .color(colors.text_secondary),
+            )
+            .extend(),
+        );
+        ui.add_space(4.0);
+        for (row, kinds) in kinds.chunks(ACROSS).enumerate() {
+            if row > 0 {
+                ui.add_space(BETWEEN);
+            }
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = BETWEEN;
+                for kind in kinds {
+                    let on = picked.contains(kind);
+                    if tile(ui, *kind, kind.caption(on_fabric), on, wide).clicked() {
+                        pressed = Some((*kind, !on));
+                    }
+                }
+            });
+        }
+    });
+    pressed
 }
 
 /// A kind of file to choose: its files' endings, and whose it is under
@@ -570,7 +675,7 @@ mod tests {
         let document = line("Leaf: a/b");
         assert_eq!(name_of(&document), "Leaf  a b");
         // A BERNINA's two files, and the EXP they share once.
-        let files = files(&document, &[Kind::Exp, Kind::ExpInf, Kind::Svg]);
+        let files = files(&document, &[Kind::Exp, Kind::ExpInf, Kind::Svg], &Worksheet::default());
         let names: Vec<&str> = files.iter().map(|(name, _)| name.as_str()).collect();
         assert_eq!(names, ["Leaf  a b.exp", "Leaf  a b.inf", "Leaf  a b.svg"]);
         assert!(files.iter().all(|(_, written)| !written.is_empty()));
@@ -580,7 +685,7 @@ mod tests {
         assert_eq!(files[0].1, formats::write(&document.plan, Format::Exp, lock));
         assert_eq!(files[2].1, io::design_to_svg(&document.design).into_bytes());
         // Nothing drawn, nothing written.
-        assert!(super::files(&Document::new("Empty"), &Kind::ALL).is_empty());
+        assert!(super::files(&Document::new("Empty"), &Kind::ALL, &Worksheet::default()).is_empty());
         assert_eq!(name_of(&Document::new("")), "Untitled");
     }
 

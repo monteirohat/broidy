@@ -57,6 +57,8 @@ pub enum Outcome {
     Show(usize),
     /// This design deleted: it was asked, and answered.
     Delete(Which),
+    /// This design written out as files: Export's window, for it.
+    Export(Which),
 }
 
 /// One of the designs there are.
@@ -337,7 +339,8 @@ impl Home {
             self.deleting = None;
         }
 
-        let mut outcome = bar(ui, newer, (!cards.is_empty()).then_some(list));
+        let picked = self.picked.as_ref().filter(|_| !cards.is_empty());
+        let mut outcome = bar(ui, newer, picked, (!cards.is_empty()).then_some(list));
         // The keys are the designs' while nothing else has them.
         let free = self.deleting.is_none()
             && ctx.memory(|memory| memory.focused().is_none() && memory.top_modal_layer().is_none());
@@ -515,7 +518,7 @@ struct Shown<'a> {
 /// where there's one, and before those, while there are designs to
 /// show, how they're shown: as cards, or as a list (`list`, set here).
 /// It gives what was asked for in it.
-fn bar(ui: &mut Ui, newer: Option<&Release>, list: Option<&mut bool>) -> Outcome {
+fn bar(ui: &mut Ui, newer: Option<&Release>, picked: Option<&Which>, list: Option<&mut bool>) -> Outcome {
     let colors = theme::palette(ui.ctx());
     let said = words();
     let mut outcome = Outcome::Stay;
@@ -538,6 +541,12 @@ fn bar(ui: &mut Ui, newer: Option<&Release>, list: Option<&mut bool>) -> Outcome
                 }
                 if widgets::capsule(ui, said.gallery, false, true).clicked() {
                     outcome = Outcome::Gallery;
+                }
+                // (Of the design that's picked: it waits for one.)
+                if widgets::capsule(ui, said.export, false, picked.is_some()).clicked()
+                    && let Some(picked) = picked
+                {
+                    outcome = Outcome::Export(picked.clone());
                 }
                 // (From the right: the name, the mark before it, and
                 // before them the newer version.)

@@ -658,10 +658,19 @@ reader says so.
 and says who the piece is for (`Job`: client, order, date, notes).
 `io::proof` is the page shown to them before it's sewn: the picture,
 its size and its threads, nothing of the sewing, and a line to sign.
+`io::worksheet_pdf` is the worksheet as a PDF, ready to print as it
+is: what the HTML says, on pages of the sheet's paper, the threads
+going on to as many more as they need with their heading again on
+each, and the picture drawn as lines, not as dots. The engine writes
+the PDF itself (`io::pdf`, its own and small): words in the faces every
+reader has (Helvetica, nothing kept in the file, so a letter western
+Europe's alphabets haven't is a question mark), boxes, lines and
+stitches, each page packed, and the same pages always the same bytes.
 
 **Everything at once.** `io::bundle` makes a design's files together:
 its machine file in each maker's format (the thread list beside the
-EXP), the pages, a picture, optionally the plan, and a `README.txt`
+EXP), the pages (the worksheet as a PDF too), a picture, optionally
+the plan, and a `README.txt`
 that says whose machines read which and lists the threads in the order
 they go on. Files are named for the design in plain letters, digits and
 hyphens. `io::zip::zip` makes them one archive (stored as they are, and

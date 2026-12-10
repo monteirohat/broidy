@@ -1774,7 +1774,13 @@ foot, under the menu. The window's title is "Broidy" alone while it shows.
   it, as the iPad's start screen has: at the left, 16 in, **New**, a solid
   accent capsule (a new design, in the work area), and 8 after it
   **Gallery**, a quiet capsule (the gallery, in this screen's place until
-  it's left); at the right end, 16 in, the mark (30) and "Broidy" (16
+  it's left), and 8 after that **Export**, another quiet capsule: the
+  Export window (§12, Files) for the design that's picked, where the
+  iPad asks "Export which design?". One that's a file and isn't open is
+  read from its file for it, with no tab made of it, and one that can't
+  be read is said to be so, as when it's opened; one that's open is
+  written as it is in its tab. The capsule waits (35%) while there's no
+  design. At the right end, 16 in, the mark (30) and "Broidy" (16
   bold), and before them, once there's a newer version, Update. Before
   those, while there are designs to show, two icon buttons (30, 2
   apart) say how they're shown: **Show as a grid** (Lucide
@@ -2086,7 +2092,7 @@ and Linux. The File menu (⌘ in place of Ctrl on the Mac):
 | Save | Ctrl+S | Saves the design to its file (asks where, the first time) |
 | Save as | Ctrl+Shift+S | Saves it to a new file |
 | *(a line)* | | |
-| Export | | The Export window, for the design in the work area (see Files). It does nothing on the start screen or in the gallery |
+| Export | | The Export window (see Files): for the design in the work area, and on the start screen for the one that's picked there. It does nothing in the gallery |
 
 The View menu, after it:
 
@@ -2277,13 +2283,18 @@ Not there yet, and set out part by part after this:
 - It's saved with **Save** and **Save as**, not by itself; the file's name
   shows in the window's title.
 - Machine files (PES, DST and the others) are opened and exported.
-- **Export** (File › Export…, and the bar's button beside Save) writes
-  the design that's showing out as files, as the iPad's Export sheet does.
+- **Export** (File › Export…, the bar's button beside Save, and the
+  start screen's beside Gallery) writes a design out as files, as the
+  iPad's Export sheet does: the one that's showing, or the one picked on
+  the start screen.
   Its window is a panel in the middle, 520 wide: "Export" and the round
-  grey close; then the kinds of file under MACHINE FILE, IMAGE and
-  ARTWORK, tiles four to a row and 10 apart, 74 tall with corners of 14,
-  each with its files' endings in code (".dst", ".exp + .inf") over whose
-  it is or what it is in Small, secondary:
+  grey close; then the kinds of file, tiles four to a row and 10 apart,
+  74 tall with corners of 14, each with its files' endings in code
+  (".dst", ".exp + .inf") over whose it is or what it is in Small,
+  secondary. MACHINE FILE has its six in two rows; under them, side by
+  side in one row, each name over its own tiles: IMAGE, ARTWORK, and
+  PRODUCTION WORKSHEET over its two (the iPad's sheet has no worksheet,
+  and stacks the rest):
 
   | Tile | Under it | Files |
   |---|---|---|
@@ -2295,6 +2306,8 @@ Not there yet, and set out part by part after this:
   | .vp3 | Husqvarna · Pfaff | `Name.vp3` |
   | .png | Transparent preview, or Preview on its fabric | `Name.png` |
   | .svg | Broidy design | `Name.svg`, the design as Save keeps it |
+  | .html | Web page | `Name-worksheet.html`, the production worksheet as a page a browser opens and prints |
+  | .pdf | PDF document | `Name-worksheet.pdf`, the same worksheet ready to print as it is |
 
   A press chooses a tile, another leaves it; any number are chosen at
   once. A chosen tile is on `accent-wash-soft` with the accent 2 round it
@@ -2303,7 +2316,8 @@ Not there yet, and set out part by part after this:
   the choice is remembered (`export_formats` in the settings, by the
   iPad's keys).
 - Under the tiles: a folder on an accent dot, "Destination" with "Choose
-  the folder when exporting" under it; a solid accent button as wide as
+  the folder when exporting" under it, and at that row's right end a
+  quiet capsule, **Export All Formats…** (below); a solid accent button as wide as
   the window, "Export 3 files" (a BERNINA's pair counts two); and under
   it, in Small, "Your selection is remembered.", or "Nothing drawn yet."
   where the design sews nothing. The button waits (35%) while no kind is
@@ -2319,6 +2333,29 @@ Not there yet, and set out part by part after this:
   cancels, back to the window). Written, the window is put away. With no
   folder chosen it stays. Where a file couldn't be written, "The design
   couldn't be exported" says why.
+- The **production worksheet** is the engine's (`io::worksheet`,
+  `io::worksheet_pdf`): the design's name, its size, hoop, stitches,
+  threads, cuts, thread length and time, a picture of the stitches, and
+  a row for each thread in the order they go on, with a box to tick, its
+  color, what it's called, and what it sews. Its threads are named from
+  the maker's chart last browsed in the thread picker (by their colors
+  alone where that was Basic or a table of one's own; one the design
+  names is called what it's named there); its time is at the speed the
+  foot reckons it at; and its paper is A4, or Letter where sizes are
+  shown in inches. Its words are English. The PDF is set in Helvetica,
+  which every reader has: a letter outside western Europe's alphabets is
+  a question mark there (the page has them all).
+- **Export All Formats…** writes everything at once, whatever's chosen,
+  as one zip archive: the system's dialog asks where to keep it, starting
+  in the folder of the design's file and offering `Name.zip` (and asks
+  itself before one is replaced). In it (the engine's `io::bundle`),
+  named for the design in plain letters: PES, DST, EXP with its INF, JEF,
+  VP3 and PEC; the worksheet as a page and as a PDF; a picture of the
+  stitches (SVG); and `README.txt`, which says whose machines read which
+  file and lists the threads in order. Kept, the window is put away;
+  with nowhere chosen it stays; where it couldn't be written, "The
+  design couldn't be exported" says why. The capsule waits (35%) while
+  nothing is sewn, and says what it makes to a pointer over it.
 - The picture is 20 pixels a mm, 4096 a side at the most, with 2 mm round
   the stitches and nothing behind them; a design previewed on a fabric
   has that fabric behind its picture, in the cloth's color and at its true

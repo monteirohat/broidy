@@ -6,11 +6,13 @@
 //! sewn, with a line to sign.
 //!
 //! Each is one HTML file with nothing outside it: a browser prints it,
-//! or saves it as a PDF.
+//! or saves it as a PDF. The worksheet is to be had as a PDF as well,
+//! ready to print as it is ([`worksheet_pdf`]): the same page.
 
+use super::pdf::{self, Face, Pdf};
 use super::{escape, num, plan_picture};
-use crate::model::Hoop;
-use crate::plan::{ColorBlock, StitchPlan};
+use crate::model::{Color, Hoop};
+use crate::plan::{ColorBlock, Stats, StitchPlan};
 use crate::threads::Chart;
 use std::fmt::Write as _;
 
@@ -73,7 +75,7 @@ fn time(seconds: f64) -> String {
 }
 
 /// A block's thread length, mm.
-fn thread(block: &ColorBlock) -> f64 {
+fn thread_of(block: &ColorBlock) -> f64 {
     block.runs.iter().map(|r| r.length()).sum()
 }
 
@@ -124,32 +126,64 @@ fn top(title: &str, kind: &str, sheet: &Worksheet) -> String {
         },
     );
     out.push_str("<div class=\"facts\">\n");
-    for (label, value) in [
-        ("Client", &sheet.job.client),
-        ("Order", &sheet.job.order),
-        ("Date", &sheet.job.date),
-    ] {
-        if !value.trim().is_empty() {
-            let _ = writeln!(out, "  <div><span>{label}</span>{}</div>", escape(value.trim()));
-        }
+    for (label, value) in job(sheet) {
+        let _ = writeln!(out, "  <div><span>{label}</span>{}</div>", escape(&value));
     }
     out
 }
 
-/// A thread as a page names it: the spool the design names, or else
-/// the chart's nearest, with its color; without a chart, its color.
+/// What a page calls a thread: the spool the design names, or else
+/// the chart's nearest. None, without either: it goes by its color.
+fn spool(block: &ColorBlock, chart: Option<Chart>) -> Option<String> {
+    match (&block.spool, chart) {
+        (Some(spool), _) if !spool.label().is_empty() => Some(spool.label()),
+        (_, Some(chart)) => Some(chart.nearest(block.color).0.label()),
+        (_, None) => None,
+    }
+}
+
+/// A thread as a page names it: what it's called, with its color;
+/// called nothing, its color.
 fn named(block: &ColorBlock, chart: Option<Chart>) -> String {
     let hex = block.color.to_hex();
-    match (&block.spool, chart) {
-        (Some(spool), _) if !spool.label().is_empty() => {
-            format!("{} <small>({hex})</small>", escape(&spool.label()))
-        }
-        (_, Some(chart)) => format!(
-            "{} <small>({hex})</small>",
-            escape(&chart.nearest(block.color).0.label())
-        ),
-        (_, None) => hex,
+    match spool(block, chart) {
+        Some(called) => format!("{} <small>({hex})</small>", escape(&called)),
+        None => hex,
     }
+}
+
+/// What the worksheet says of the piece before its threads: each
+/// thing's name, and what it is.
+fn facts(stats: &Stats, hoop: Hoop, sheet: &Worksheet) -> Vec<(&'static str, String)> {
+    vec![
+        ("Size", size(stats.bounds)),
+        ("Hoop", format!("{} × {} mm", num(hoop.width), num(hoop.height))),
+        ("Stitches", stats.stitches.to_string()),
+        ("Threads", stats.colors.len().to_string()),
+        ("Cuts", stats.trims.to_string()),
+        (
+            "Thread",
+            format!("{} m", num((stats.thread_length / 100.0).round() / 10.0)),
+        ),
+        (
+            "Time",
+            format!("{} at {} a minute", time(stats.seconds(sheet.speed)), num(sheet.speed)),
+        ),
+    ]
+}
+
+/// Who a page says the piece is for: each thing's name, and what's
+/// given of it.
+fn job(sheet: &Worksheet) -> Vec<(&'static str, String)> {
+    [
+        ("Client", &sheet.job.client),
+        ("Order", &sheet.job.order),
+        ("Date", &sheet.job.date),
+    ]
+    .into_iter()
+    .filter(|(_, value)| !value.trim().is_empty())
+    .map(|(label, value)| (label, value.trim().to_string()))
+    .collect()
 }
 
 /// The size of what's sewn, as it's said.
@@ -217,22 +251,9 @@ pub fn worksheet(plan: &StitchPlan, hoop: Hoop, sheet: &Worksheet) -> String {
     let bounds = stats.bounds;
     let name = if plan.name.is_empty() { "Untitled" } else { &plan.name };
     let mut out = top(name, "", sheet);
-    let mut fact = |label: &str, value: String| {
+    for (label, value) in facts(&stats, hoop, sheet) {
         let _ = writeln!(out, "  <div><span>{label}</span>{}</div>", escape(&value));
-    };
-    fact("Size", size(bounds));
-    fact("Hoop", format!("{} × {} mm", num(hoop.width), num(hoop.height)));
-    fact("Stitches", stats.stitches.to_string());
-    fact("Threads", stats.colors.len().to_string());
-    fact("Cuts", stats.trims.to_string());
-    fact(
-        "Thread",
-        format!("{} m", num((stats.thread_length / 100.0).round() / 10.0)),
-    );
-    fact(
-        "Time",
-        format!("{} at {} a minute", time(stats.seconds(sheet.speed)), num(sheet.speed)),
-    );
+    }
     out.push_str("</div>\n");
     if !sheet.job.notes.trim().is_empty() {
         let _ = writeln!(out, "<p class=\"notes\">{}</p>", escape(sheet.job.notes.trim()));
@@ -265,11 +286,151 @@ pub fn worksheet(plan: &StitchPlan, hoop: Hoop, sheet: &Worksheet) -> String {
              <td class=\"n\">{stitches}</td><td class=\"n\">{}</td><td class=\"n\">{} m</td></tr>",
             i + 1,
             block.cuts(),
-            num((thread(block) / 100.0).round() / 10.0),
+            num((thread_of(block) / 100.0).round() / 10.0),
         );
     }
     out.push_str("</table>\n</body>\n</html>\n");
     out
+}
+
+/// The worksheet, as a PDF: what the HTML says, laid on pages of the
+/// sheet's paper, the threads going on to as many more as they need
+/// with their heading again on each. Its words are set in the faces
+/// every PDF reader has: a letter those haven't (they have western
+/// Europe's) is a question mark.
+pub fn worksheet_pdf(plan: &StitchPlan, hoop: Hoop, sheet: &Worksheet) -> Vec<u8> {
+    const INK: Color = Color::rgb(0x11, 0x11, 0x11);
+    const QUIET: Color = Color::rgb(0x66, 0x66, 0x66);
+    const RULE: Color = Color::rgb(0xCC, 0xCC, 0xCC);
+    // The paper's edge left bare, how tall a thread's row is and the
+    // tallest the picture is, mm; and the sizes words are set at.
+    const EDGE: f64 = 14.0;
+    const ROW: f64 = 8.0;
+    const PICTURE: f64 = 110.0;
+    const BODY: f64 = 11.0;
+    const SMALL: f64 = 9.0;
+    const LABEL: f64 = 8.0;
+
+    let stats = plan.stats();
+    let name = if plan.name.is_empty() { "Untitled" } else { &plan.name };
+    let (wide, tall) = match sheet.paper {
+        Paper::A4 => (210.0, 297.0),
+        Paper::Letter => (215.9, 279.4),
+    };
+    let (left, right, foot) = (EDGE, wide - EDGE, tall - EDGE);
+    let mut page = Pdf::new(name, (wide, tall));
+    let mut y = EDGE;
+    page.words(
+        (left, y + 6.5),
+        Face::Bold,
+        18.0,
+        INK,
+        &pdf::fitted(name, 19.0, right - left),
+    );
+    y += 11.0;
+
+    // Who it's for and what it is: each a small name over what it is,
+    // one after another, on as many lines as they take.
+    let mut x = left;
+    for (label, value) in job(sheet).into_iter().chain(facts(&stats, hoop, sheet)) {
+        let label = label.to_uppercase();
+        let value = pdf::fitted(&value, BODY, right - left);
+        let room = pdf::width(&label, LABEL).max(pdf::width(&value, BODY));
+        if x > left && x + room > right {
+            (x, y) = (left, y + 11.0);
+        }
+        page.words((x, y + 3.0), Face::Regular, LABEL, QUIET, &label);
+        page.words((x, y + 8.0), Face::Regular, BODY, INK, &value);
+        x += room + 8.0;
+    }
+    y += 11.0 + 5.0;
+    if !sheet.job.notes.trim().is_empty() {
+        for line in pdf::wrapped(sheet.job.notes.trim(), BODY, right - left) {
+            page.words((left, y + 4.0), Face::Regular, BODY, INK, &line);
+            y += 5.5;
+        }
+        y += 5.0;
+    }
+
+    // The picture, at its true size where there's room for it.
+    if !stats.bounds.is_empty() {
+        let view = stats.bounds.inflated(2.0);
+        let scale = ((right - left) / view.width()).min(PICTURE / view.height()).min(1.0);
+        let across = view.width() * scale;
+        page.stitches(plan, view.min, ((left + right - across) / 2.0, y), scale);
+        y += view.height() * scale + 6.0;
+    }
+
+    // The threads in the order they go on, a row each: a box to tick,
+    // which it is, its color, what it's called, and what it sews.
+    let (number, swatch, called) = (left + 12.5, left + 15.5, left + 27.5);
+    let (stitches, cuts, thread) = (right - 42.0, right - 24.0, right - 2.0);
+    let heading = |page: &mut Pdf, y: f64| {
+        page.words_to((number, y + 4.5), Face::Regular, LABEL, QUIET, "#");
+        page.words((called, y + 4.5), Face::Regular, LABEL, QUIET, "THREAD");
+        page.words_to((stitches, y + 4.5), Face::Regular, LABEL, QUIET, "STITCHES");
+        page.words_to((cuts, y + 4.5), Face::Regular, LABEL, QUIET, "CUTS");
+        page.words_to((thread, y + 4.5), Face::Regular, LABEL, QUIET, "THREAD");
+        page.line((left, y + 7.0), (right, y + 7.0), RULE, 0.2);
+        y + 7.0
+    };
+    if y + 7.0 + ROW > foot {
+        page.page();
+        y = EDGE;
+    }
+    y = heading(&mut page, y);
+    for (i, block) in plan.blocks.iter().enumerate() {
+        if y + ROW > foot {
+            page.page();
+            y = heading(&mut page, EDGE);
+        }
+        let line = y + 5.4;
+        page.boxed(
+            (left + 2.0, y + 2.0),
+            (4.0, 4.0),
+            None,
+            Some((Color::rgb(0x33, 0x33, 0x33), 0.3)),
+        );
+        page.words_to((number, line), Face::Regular, BODY, INK, &(i + 1).to_string());
+        page.boxed(
+            (swatch, y + 1.5),
+            (9.0, 5.0),
+            Some(block.color),
+            Some((Color::rgb(0x99, 0x99, 0x99), 0.2)),
+        );
+        // What it's called, its color after it in smaller letters; and
+        // after that, where the machine only pauses, that it does.
+        let pause = if block.stop_before { "pause, same thread" } else { "" };
+        let hex = block.color.to_hex();
+        let mut room = stitches - 15.0 - called;
+        if !pause.is_empty() {
+            room -= pdf::width(pause, SMALL) + 2.0;
+        }
+        let mut x = called;
+        match spool(block, sheet.chart) {
+            Some(spool) => {
+                let colored = format!("({hex})");
+                let spool = pdf::fitted(&spool, BODY, room - pdf::width(&colored, SMALL) - 1.5);
+                page.words((x, line), Face::Regular, BODY, INK, &spool);
+                x += pdf::width(&spool, BODY) + 1.5;
+                page.words((x, line), Face::Regular, SMALL, INK, &colored);
+                x += pdf::width(&colored, SMALL);
+            }
+            None => {
+                page.words((x, line), Face::Regular, BODY, INK, &hex);
+                x += pdf::width(&hex, BODY);
+            }
+        }
+        page.words((x + 2.0, line), Face::Oblique, SMALL, QUIET, pause);
+        let sewn: usize = block.runs.iter().map(|run| run.points.len()).sum();
+        page.words_to((stitches, line), Face::Regular, BODY, INK, &sewn.to_string());
+        page.words_to((cuts, line), Face::Regular, BODY, INK, &block.cuts().to_string());
+        let length = format!("{} m", num((thread_of(block) / 100.0).round() / 10.0));
+        page.words_to((thread, line), Face::Regular, BODY, INK, &length);
+        page.line((left, y + ROW), (right, y + ROW), RULE, 0.2);
+        y += ROW;
+    }
+    page.finish()
 }
 
 #[cfg(test)]
@@ -314,6 +475,125 @@ mod tests {
         let page = worksheet(&named, Hoop::default(), &Worksheet::default());
         assert!(page.contains("Madeira Polyneon 1839 <small>(#ed171f)</small>"));
         assert_eq!(page.matches("Brother Embroidery 800 Red").count(), 0);
+    }
+
+    /// Keeps a page where `BROIDY_PAGES` says, to look at.
+    fn keep(name: &str, page: &[u8]) {
+        if let Some(folder) = std::env::var_os("BROIDY_PAGES") {
+            std::fs::create_dir_all(&folder).unwrap();
+            std::fs::write(std::path::Path::new(&folder).join(name), page).unwrap();
+        }
+    }
+
+    #[test]
+    fn the_page_as_a_pdf_says_what_the_html_does() {
+        let mut plan = sample();
+        plan.blocks[0].spool = Some(crate::model::Spool {
+            chart: "Madeira Polyneon".into(),
+            number: "1839".into(),
+            name: String::new(),
+        });
+        let sheet = Worksheet {
+            job: Job {
+                client: "Zé & Filhos".into(),
+                order: "A-17".into(),
+                date: String::new(),
+                notes: "On the left chest.\nFour of them.".into(),
+            },
+            ..Worksheet::default()
+        };
+        let file = worksheet_pdf(&plan, Hoop::default(), &sheet);
+        keep("sample-worksheet.pdf", &file);
+        keep(
+            "sample-worksheet.html",
+            worksheet(&plan, Hoop::default(), &sheet).as_bytes(),
+        );
+        assert!(file.starts_with(b"%PDF-1.4\n") && file.ends_with(b"%%EOF\n"));
+        let pages = pdf::drawn(&file);
+        assert_eq!(pages.len(), 1);
+        let page = &pages[0];
+        // Its name; who it's for; what it is; and the notes, a line each.
+        for said in [
+            "(Sample) Tj",
+            "(CLIENT) Tj",
+            "(Z\\351 & Filhos) Tj",
+            "(A-17) Tj",
+            "(STITCHES) Tj",
+            "(HOOP) Tj",
+            "(100 \\327 100 mm) Tj",
+            "(On the left chest.) Tj",
+            "(Four of them.) Tj",
+        ] {
+            assert!(page.contains(said), "{said}\n{page}");
+        }
+        assert!(!page.contains("(DATE) Tj"));
+        assert!(page.contains(&format!("({}) Tj", plan.stitch_count())));
+        // The picture: every run of thread, in its color.
+        let runs: usize = plan.blocks.iter().map(|block| block.runs.len()).sum();
+        let picture = page
+            .split("\nq ")
+            .nth(1)
+            .and_then(|rest| rest.split("Q\n").next())
+            .unwrap();
+        assert_eq!(picture.matches("S\n").count(), runs);
+        assert!(picture.contains("0.3 w 1 J 1 j"), "{picture}");
+        assert!(page.contains("0.929 0.090 0.122 RG"), "{page}");
+        // A row for every stop of the machine: a box to tick, its
+        // color, and what it's called.
+        assert_eq!(page.matches(" 4 4 re S").count(), plan.blocks.len());
+        assert_eq!(page.matches(" 9 5 re B").count(), plan.blocks.len());
+        assert!(page.contains("(Madeira Polyneon 1839) Tj") && page.contains("(\\(#ed171f\\)) Tj"));
+        assert_eq!(page.matches("BT /F3 ").count(), 1);
+        assert!(page.contains("(pause, same thread) Tj"));
+        // Without a chart the threads are their colors.
+        let plain = worksheet_pdf(
+            &sample(),
+            Hoop::default(),
+            &Worksheet {
+                chart: None,
+                ..Worksheet::default()
+            },
+        );
+        let plain = &pdf::drawn(&plain)[0];
+        assert!(plain.contains("(#ed171f) Tj") && !plain.contains("Brother"));
+    }
+
+    #[test]
+    fn a_pdfs_threads_go_on_to_more_pages_with_their_heading() {
+        // Sixty threads, on Letter paper: more rows than a page holds.
+        let mut plan = sample();
+        let block = plan.blocks[0].clone();
+        plan.blocks = (0..60u8)
+            .map(|i| ColorBlock {
+                color: Color::rgb(i * 4, 100, 200 - i),
+                ..block.clone()
+            })
+            .collect();
+        let sheet = Worksheet {
+            paper: Paper::Letter,
+            ..Worksheet::default()
+        };
+        let file = worksheet_pdf(&plan, Hoop::default(), &sheet);
+        keep("long-worksheet.pdf", &file);
+        assert!(String::from_utf8_lossy(&file).contains("/MediaBox [0 0 612 792]"));
+        let pages = pdf::drawn(&file);
+        assert!(pages.len() >= 2, "{}", pages.len());
+        let rows: usize = pages.iter().map(|page| page.matches(" 4 4 re S").count()).sum();
+        assert_eq!(rows, 60);
+        for page in &pages {
+            assert!(page.contains("(STITCHES) Tj"), "{page}");
+            // Nothing under the paper's bare edge.
+            let lowest = (page.lines())
+                .filter(|line| line.ends_with(" 9 5 re B"))
+                .filter_map(|line| line.split(' ').rev().nth(4)?.parse::<f64>().ok())
+                .fold(0.0, f64::max);
+            assert!(lowest + 5.0 < 279.4 - 14.0, "{lowest}");
+        }
+        // An empty plan is still a page.
+        let empty = pdf::drawn(&worksheet_pdf(&StitchPlan::default(), Hoop::default(), &sheet));
+        assert_eq!(empty.len(), 1);
+        assert!(empty[0].contains("(Untitled) Tj") && empty[0].contains("(nothing to sew) Tj"));
+        assert!(!empty[0].contains(" re "));
     }
 
     #[test]

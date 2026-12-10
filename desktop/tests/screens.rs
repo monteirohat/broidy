@@ -198,7 +198,6 @@ fn it_opens_on_the_designs_there_are_and_one_clicked_is_in_the_work_area() {
         for theirs in [
             "Designs",
             "Save",
-            "Export",
             "Undo",
             "Redo",
             "Player",
@@ -1207,7 +1206,198 @@ fn a_new_design_takes_its_files_name_when_its_saved() {
     std::fs::remove_dir_all(folder).unwrap();
 }
 
-/// Where the tests have Export write: a folder of this run's own.
+#[test]
+fn export_on_the_start_screen_writes_the_design_thats_picked_there() {
+    let folder = folder("home-export");
+    let into = exported_from_home();
+    let _ = std::fs::remove_dir_all(&into);
+    std::fs::create_dir_all(&into).unwrap();
+    let (mut harness, files) = at_home_with_five(&folder, egui::Theme::Light);
+    app(&mut harness).export_folder = |_| Some(exported_from_home());
+    // In the bar, after the gallery.
+    let (gallery, export) = (
+        harness.get_by_label("Gallery").rect(),
+        harness.get_by_label("Export").rect(),
+    );
+    assert!(
+        (export.left() - gallery.right() - 8.0).abs() < 0.5,
+        "{gallery:?} {export:?}"
+    );
+    assert!((export.center().y - gallery.center().y).abs() < 0.5);
+
+    // Of the design that's picked: a file that isn't open is read for
+    // it, and no tab is made of it.
+    key(&mut harness, egui::Key::ArrowRight);
+    assert_eq!(picked_file(&mut harness), Some(files[1].clone()));
+    harness.get_by_label("Export").click();
+    harness.run_steps(4);
+    assert_eq!(app(&mut harness).exporting(), Some(false));
+    harness.get_by_label("Export 1 file");
+    keep(&mut harness, "home-export");
+    // (While it's up, the arrows pick no other, and Enter is its own.)
+    key(&mut harness, egui::Key::ArrowRight);
+    assert_eq!(picked_file(&mut harness), Some(files[1].clone()));
+    key(&mut harness, egui::Key::Enter);
+    assert_eq!(app(&mut harness).exporting(), None);
+    assert!(into.join("Bluebell.dst").is_file());
+    assert!(app(&mut harness).at_home());
+    assert_eq!(app(&mut harness).tab_names(), ["Untitled"]);
+
+    // From the File menu, the same, of the one picked now.
+    key(&mut harness, egui::Key::ArrowRight);
+    harness.get_by_label("File").click();
+    harness.run_steps(4);
+    harness.get_by_label("Export…").click();
+    harness.run_steps(4);
+    key(&mut harness, egui::Key::Enter);
+    assert!(into.join("Marigold.dst").is_file());
+
+    // One that's open in a tab is written as it is there.
+    card(&harness, "Violet").click();
+    harness.run_steps(3);
+    harness.get_by_label("Designs").click();
+    settle(&mut harness);
+    assert_eq!(picked_file(&mut harness), Some(files[3].clone()));
+    harness.get_by_label("Export").click();
+    harness.run_steps(4);
+    key(&mut harness, egui::Key::Enter);
+    assert!(into.join("Violet.dst").is_file());
+    assert!(app(&mut harness).at_home());
+
+    // A file that can't be read is said to be so, and nothing's shown.
+    // (The one opened last comes first now, and Rose after it.)
+    std::fs::write(&files[0], "#PES0001 and nothing more").unwrap();
+    key(&mut harness, egui::Key::ArrowRight);
+    assert_eq!(picked_file(&mut harness), Some(files[0].clone()));
+    harness.get_by_label("Export").click();
+    harness.run_steps(4);
+    assert_eq!(app(&mut harness).exporting(), None);
+    let (title, _) = app(&mut harness).notice().expect("it's said");
+    assert_eq!(title, "Couldn't open “Rose.pes”");
+    std::fs::remove_dir_all(into).unwrap();
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
+#[test]
+fn export_writes_the_worksheet_as_a_page_and_a_pdf_and_everything_as_one_archive() {
+    let folder = folder("export-all");
+    let into = exported_all();
+    let _ = std::fs::remove_dir_all(&into);
+    std::fs::create_dir_all(&into).unwrap();
+    let mut harness = harness(egui::Theme::Light, MenuBar::Systems);
+    harness.run_steps(2);
+    app(&mut harness).open(&folder.join("Rose.pes"));
+    harness.run_steps(2);
+    app(&mut harness).export_folder = |_| Some(exported_all());
+    harness.get_by_label("Export").click();
+    harness.run_steps(4);
+
+    // The worksheet's two kinds, chosen like any other and remembered.
+    for tile in [".dst, Tajima · universal", ".html, Web page", ".pdf, PDF document"] {
+        harness.get_by_label(tile).click();
+        harness.run_steps(2);
+    }
+    assert_eq!(
+        app(&mut harness).settings.exported(),
+        ["worksheet-html", "worksheet-pdf"]
+    );
+    keep(&mut harness, "export-worksheet");
+    harness.get_by_label("Export 2 files").click();
+    harness.run_steps(3);
+    assert_eq!(app(&mut harness).exporting(), None);
+    // A page that needs nothing outside it, headed by the design's
+    // name, with a row for each thread; and the same as a PDF.
+    let page = std::fs::read_to_string(into.join("Rose-worksheet.html")).unwrap();
+    assert!(
+        page.starts_with("<!DOCTYPE html>") && page.contains("<h1>Rose</h1>"),
+        "{page}"
+    );
+    assert!(page.contains("<div><span>Hoop</span>100 × 100 mm</div>"), "{page}");
+    let stops = app(&mut harness).document().plan.blocks.len();
+    assert_eq!(page.matches("<tr><td><span class=\"tick\">").count(), stops);
+    let pdf = std::fs::read(into.join("Rose-worksheet.pdf")).unwrap();
+    assert!(pdf.starts_with(b"%PDF-1.4") && pdf.ends_with(b"%%EOF\n"));
+    assert!(String::from_utf8_lossy(&pdf).contains("/MediaBox [0 0 595.28 841.89]"));
+
+    // Everything at once, whatever's chosen: no archive kept, the
+    // window stays; one kept, where it's asked (the dialog starts in
+    // the design's folder and offers its name), has every maker's
+    // file, the worksheet both ways, a picture and the note.
+    harness.get_by_label("Export").click();
+    harness.run_steps(4);
+    app(&mut harness).export_archive = |_, _| None;
+    harness.get_by_label("Export All Formats…").click();
+    harness.run_steps(3);
+    assert_eq!(app(&mut harness).exporting(), Some(false));
+    app(&mut harness).export_archive = |at, name| {
+        assert!(at.is_some_and(|at| at.ends_with(format!("broidy-screens-export-all-{}", std::process::id()))));
+        assert_eq!(name, "Rose.zip");
+        // (Typed without its ending.)
+        Some(exported_all().join("All of Rose"))
+    };
+    harness.get_by_label("Export All Formats…").click();
+    harness.run_steps(3);
+    assert_eq!(app(&mut harness).exporting(), None);
+    assert!(app(&mut harness).notice().is_none());
+    let archive = io::zip::unzip(&std::fs::read(into.join("All of Rose.zip")).unwrap()).unwrap();
+    let names: Vec<&str> = archive.iter().map(|file| file.name.as_str()).collect();
+    assert_eq!(
+        names,
+        [
+            "README.txt",
+            "Rose.pes",
+            "Rose.dst",
+            "Rose.exp",
+            "Rose.inf",
+            "Rose.jef",
+            "Rose.vp3",
+            "Rose.pec",
+            "Rose-worksheet.html",
+            "Rose-worksheet.pdf",
+            "Rose.svg",
+        ]
+    );
+    assert!(archive.iter().all(|file| !file.bytes.is_empty()));
+    assert!(formats::read(&archive[1].bytes, Format::Pes).is_ok());
+    assert_eq!(archive[9].bytes, pdf);
+
+    // Where it can't be kept, it's said why.
+    app(&mut harness).export_archive = |_, _| Some(exported_all().join("none-such").join("Rose.zip"));
+    harness.get_by_label("Export").click();
+    harness.run_steps(4);
+    harness.get_by_label("Export All Formats…").click();
+    harness.run_steps(3);
+    let (title, _) = app(&mut harness).notice().expect("it's said");
+    assert_eq!(title, "The design couldn't be exported");
+
+    // Of a design that sews nothing, it waits.
+    let mut harness = self::harness(egui::Theme::Light, MenuBar::Systems);
+    harness.run_steps(3);
+    harness.get_by_label("Export").click();
+    harness.run_steps(4);
+    assert!(
+        harness
+            .get_by_label("Export All Formats…")
+            .accesskit_node()
+            .is_disabled()
+    );
+    std::fs::remove_dir_all(into).unwrap();
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
+/// Where the tests have Export write everything: a folder of this
+/// run's own.
+fn exported_all() -> PathBuf {
+    std::env::temp_dir().join(format!("broidy-screens-exported-all-{}", std::process::id()))
+}
+
+/// Where the tests have Export write from the start screen: a folder
+/// of this run's own.
+fn exported_from_home() -> PathBuf {
+    std::env::temp_dir().join(format!("broidy-screens-exported-home-{}", std::process::id()))
+}
+
+/// Where they have it write from the work area: another.
 fn exported_to() -> PathBuf {
     std::env::temp_dir().join(format!("broidy-screens-exported-{}", std::process::id()))
 }
@@ -1244,8 +1434,10 @@ fn export_is_in_the_file_menu_and_in_the_bar_and_shows_the_kinds_of_file() {
             "MACHINE FILE",
             "IMAGE",
             "ARTWORK",
+            "PRODUCTION WORKSHEET",
             "Destination",
             "Your selection is remembered.",
+            "Export All Formats…",
         ] {
             harness.get_by_label(said);
         }
@@ -1258,14 +1450,31 @@ fn export_is_in_the_file_menu_and_in_the_bar_and_shows_the_kinds_of_file() {
             ".vp3, Husqvarna · Pfaff",
             ".png, Transparent preview",
             ".svg, Broidy design",
+            ".html, Web page",
+            ".pdf, PDF document",
         ];
         let places: Vec<egui::Rect> = tiles.iter().map(|tile| harness.get_by_label(tile).rect()).collect();
         assert!((places[0].top() - places[3].top()).abs() < 0.5 && places[4].top() > places[3].bottom());
         assert!((places[1].left() - places[0].right() - 10.0).abs() < 0.5, "{places:?}");
         assert!((places[4].left() - places[0].left()).abs() < 0.5, "{places:?}");
-        assert!(places[6].top() > places[5].bottom() && places[7].top() > places[6].bottom());
+        // (The picture, the drawing and the worksheet's two share a
+        // row, each under its own name.)
+        assert!(places[6].top() > places[5].bottom());
+        for pair in places[6..].windows(2) {
+            assert!((pair[1].left() - pair[0].right() - 10.0).abs() < 0.5, "{places:?}");
+            assert!((pair[1].top() - pair[0].top()).abs() < 0.5, "{places:?}");
+        }
+        assert!((places[9].right() - places[3].right()).abs() < 0.5, "{places:?}");
+        let (artwork, worksheet) = (
+            harness.get_by_label("ARTWORK").rect(),
+            harness.get_by_label("PRODUCTION WORKSHEET").rect(),
+        );
+        assert!((artwork.left() - places[7].left()).abs() < 0.5 && (worksheet.left() - places[8].left()).abs() < 0.5);
         let chosen: Vec<bool> = tiles.iter().map(|tile| exports(&harness, tile)).collect();
-        assert_eq!(chosen, [true, false, false, false, false, false, false, false]);
+        assert_eq!(
+            chosen,
+            [true, false, false, false, false, false, false, false, false, false]
+        );
         harness.get_by_label("Export 1 file");
 
         // A press chooses a kind, another leaves it: the button says
@@ -1320,6 +1529,7 @@ fn export_writes_the_kinds_chosen_into_the_folder_asked_for() {
     for kind in ["exp+inf", "png", "svg"] {
         app(&mut harness).settings.exports(kind, true);
     }
+    app(&mut harness).export_archive = |_, _| panic!("no archive's asked for");
     harness.get_by_label("Export").click();
     harness.run_steps(4);
 
@@ -1419,10 +1629,29 @@ fn export_waits_for_something_drawn_and_for_the_work_area() {
     key(&mut harness, egui::Key::Escape);
     assert_eq!(app(&mut harness).exporting(), None);
 
-    // On the start screen there's no design showing to export.
+    // On the start screen it's the same of the design picked there,
+    // from the bar's button and from the menu.
     harness.get_by_label("Designs").click();
     harness.run_steps(3);
     assert!(app(&mut harness).at_home());
+    harness.get_by_label("Export").click();
+    harness.run_steps(4);
+    assert!(harness.get_by_label("Export 0 files").accesskit_node().is_disabled());
+    key(&mut harness, egui::Key::Escape);
+    harness.get_by_label("File").click();
+    harness.run_steps(4);
+    harness.get_by_label("Export…").click();
+    harness.run_steps(4);
+    assert_eq!(app(&mut harness).exporting(), Some(false));
+    key(&mut harness, egui::Key::Enter);
+    assert_eq!(app(&mut harness).exporting(), Some(false));
+    key(&mut harness, egui::Key::Escape);
+
+    // With no design there, the button waits and the menu does nothing.
+    let mut harness = harness_at_home(egui::Theme::Light, MenuBar::InWindow, Settings::default());
+    harness.run_steps(3);
+    app(&mut harness).export_folder = |_| panic!("nothing's exported of nothing");
+    assert!(harness.get_by_label("Export").accesskit_node().is_disabled());
     harness.get_by_label("File").click();
     harness.run_steps(4);
     harness.get_by_label("Export…").click();
