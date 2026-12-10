@@ -10069,7 +10069,7 @@ fn a_picture_opened_from_the_gallery_is_set_in_a_window_and_placed_as_a_photo_in
     // of file are shown here: the designs', the machines', the pictures'.
     assert_eq!(app(&mut harness).gallery_mut().unwrap().count(), 7);
     harness.get_by_label(
-        "Opens: SVG, DST, EXP, PES, PEC, JEF, VP3, PEN, CSE · Pictures, sewn as a photo: PNG, JPG, BMP, GIF",
+        "Opens: SVG, DST, EXP, PES, PEC, JEF, VP3, PEN, CSE · Pictures, as a photo or shapes: PNG, JPG, BMP, GIF",
     );
     harness.get_by_label("7 files");
     harness.get_by_label("Portrait.bmp").click();
@@ -10087,7 +10087,7 @@ fn a_picture_opened_from_the_gallery_is_set_in_a_window_and_placed_as_a_photo_in
         .click();
     harness.run_steps(3);
     harness.get_by_label("1 file");
-    harness.get_by_label("Pictures, sewn as a photo: PNG, JPG, BMP, GIF");
+    harness.get_by_label("Pictures, as a photo or shapes: PNG, JPG, BMP, GIF");
     harness.get_by_role_and_label(egui::accesskit::Role::Button, "Portrait.bmp");
     assert_eq!(harness.query_all_by_label("Rose.pes").count(), 0);
     assert_eq!(
@@ -10138,7 +10138,11 @@ fn a_picture_opened_from_the_gallery_is_set_in_a_window_and_placed_as_a_photo_in
     assert!(app(&mut harness).setting_photo() && app(&mut harness).in_gallery());
     let rows = photo_sewn(&mut harness);
     assert!(rows > 200, "{rows}");
-    harness.get_by_label("Photo");
+    // It's sewn as a photo, until it's asked for as shapes.
+    harness.get_by_label("Picture");
+    for name in ["Photo", "Shapes"] {
+        harness.get_by_role_and_label(egui::accesskit::Role::Button, name);
+    }
     harness.get_by_role_and_label(egui::accesskit::Role::Image, "Stitched");
     // Three wide for four tall: as large as fits four fifths of the hoop.
     harness.get_by_label_contains("stitches · 60 × 80 mm");
@@ -10197,6 +10201,186 @@ fn a_picture_opened_from_the_gallery_is_set_in_a_window_and_placed_as_a_photo_in
     assert_eq!(document.folder.as_deref(), Some(folder.as_path()));
     settle(&mut harness);
     keep(&mut harness, "photo-placed");
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
+/// A picture's file (a BMP), 240 by 160: a red disc and a blue bar on
+/// white, and a thin dark line under them.
+fn badge_bmp() -> Vec<u8> {
+    let (across, down) = (240u32, 160u32);
+    let row = (across as usize * 3).div_ceil(4) * 4;
+    let mut file = b"BM".to_vec();
+    file.extend_from_slice(&((54 + row * down as usize) as u32).to_le_bytes());
+    file.extend_from_slice(&[0; 4]);
+    file.extend_from_slice(&54u32.to_le_bytes());
+    file.extend_from_slice(&40u32.to_le_bytes());
+    file.extend_from_slice(&(across as i32).to_le_bytes());
+    file.extend_from_slice(&(down as i32).to_le_bytes());
+    file.extend_from_slice(&1u16.to_le_bytes());
+    file.extend_from_slice(&24u16.to_le_bytes());
+    file.extend_from_slice(&[0; 24]);
+    // (Its rows from the bottom one up, each color blue first.)
+    for y in (0..down).rev() {
+        for x in 0..across {
+            let (x, y) = (x as f32 + 0.5, y as f32 + 0.5);
+            let color = if (x - 70.0).hypot(y - 70.0) <= 45.0 {
+                [40, 30, 200]
+            } else if (140.0..220.0).contains(&x) && (40.0..100.0).contains(&y) {
+                [160, 60, 20]
+            } else if (30.0..210.0).contains(&x) && (138.0..142.0).contains(&y) {
+                [20, 20, 20]
+            } else {
+                [255, 255, 255]
+            };
+            file.extend_from_slice(&color);
+        }
+        file.resize(file.len() + row - across as usize * 3, 0);
+    }
+    file
+}
+
+/// How many of the objects are filled, how many satin columns, and how
+/// many running stitches.
+fn kinds(objects: &[Object]) -> (usize, usize, usize) {
+    let of = |wanted: fn(&Stitch) -> bool| objects.iter().filter(|object| wanted(&object.stitch)).count();
+    (
+        of(|stitch| matches!(stitch, Stitch::Fill(_))),
+        of(|stitch| matches!(stitch, Stitch::Satin(_))),
+        of(|stitch| matches!(stitch, Stitch::Run(_))),
+    )
+}
+
+/// The picture window's Shapes, which makes the picture shapes: not the
+/// tool of that name down the side of the work area behind it.
+fn as_shapes<'a>(harness: &'a Harness<'_, App>) -> egui_kittest::Node<'a> {
+    (harness.query_all_by_role_and_label(egui::accesskit::Role::Button, "Shapes"))
+        .max_by(|a, b| a.rect().left().total_cmp(&b.rect().left()))
+        .expect("Shapes, in the window")
+}
+
+#[test]
+fn a_picture_is_made_shapes_in_the_window_and_placed_as_shapes_in_a_design_of_its_own() {
+    let folder = folder("picture-shapes");
+    let badge = folder.join("Badge.bmp");
+    std::fs::write(&badge, badge_bmp()).unwrap();
+    let mut harness = harness(egui::Theme::Light, MenuBar::InWindow);
+    harness.run_steps(2);
+    app(&mut harness).open(&badge);
+    let as_photo = photo_sewn(&mut harness);
+    harness.get_by_label_contains("stitches · 80 × 53.3 mm");
+
+    // Asked for as shapes, it has other things to set: in how many
+    // colors, how small a shape is kept, whether what's thin is sewn as
+    // lines and how wide those can be, and whether its background is
+    // left bare, which it is. Under it, in how many colors it came out.
+    as_shapes(&harness).click();
+    let shapes = photo_sewn(&mut harness);
+    assert!(
+        shapes > 500 && shapes != as_photo,
+        "{shapes} as shapes, {as_photo} as a photo"
+    );
+    harness.get_by_label_contains("stitches · 80 × 53.3 mm · 3 colors");
+    for name in ["Width", "Colors", "Smallest shape", "Widest line"] {
+        slider(&harness, name);
+    }
+    assert!(
+        slider(&harness, "Colors")
+            .accesskit_node()
+            .label()
+            .unwrap()
+            .contains('6')
+    );
+    for name in ["Photo", "Thin parts as lines", "Remove background", "Cancel", "Place"] {
+        harness.get_by_role_and_label(egui::accesskit::Role::Button, name);
+    }
+    for name in ["Flash", "Reef", "Light", "Dark"] {
+        assert_eq!(harness.query_all_by_label(name).count(), 0, "{name}");
+    }
+    assert!((harness.query_all_by_role(egui::accesskit::Role::Slider)).all(|node| {
+        let label = node.accesskit_node().label().unwrap_or_default();
+        !label.starts_with("Angle") && !label.starts_with("Contrast")
+    }));
+    harness.get_by_label_contains("Each color of the picture is a shape filled in its own thread");
+    keep(&mut harness, "picture-window-shapes");
+
+    // With its background sewn there's a color more, and more to sew.
+    harness.get_by_label("Remove background").click();
+    let whole = photo_sewn(&mut harness);
+    assert!(whole > shapes, "{whole} with its ground, {shapes} without");
+    harness.get_by_label_contains("· 4 colors");
+    keep(&mut harness, "picture-window-shapes-ground");
+    harness.get_by_label("Remove background").click();
+    assert_eq!(photo_sewn(&mut harness), shapes);
+
+    // With nothing sewn as a line there's no width of one to set, and
+    // the thin line is filled as the others are; and in two colors, two
+    // of the three are one.
+    harness.get_by_label("Thin parts as lines").click();
+    let filled = photo_sewn(&mut harness);
+    assert!(filled != shapes, "{filled}");
+    assert!((harness.query_all_by_role(egui::accesskit::Role::Slider)).all(|node| {
+        !node
+            .accesskit_node()
+            .label()
+            .unwrap_or_default()
+            .starts_with("Widest line")
+    }));
+    harness.get_by_label("Thin parts as lines").click();
+    assert_eq!(photo_sewn(&mut harness), shapes);
+    slide(&mut harness, "Colors", 0.0);
+    photo_sewn(&mut harness);
+    harness.get_by_label_contains("· 2 colors");
+    keep(&mut harness, "picture-window-shapes-two-colors");
+    slide(&mut harness, "Colors", 0.3);
+    assert_eq!(photo_sewn(&mut harness), shapes);
+    harness.get_by_label_contains("· 3 colors");
+
+    // The picture itself is shown as a photo's is; and as a photo again
+    // it's as it was.
+    harness
+        .get_by_role_and_label(egui::accesskit::Role::Button, "Original")
+        .click();
+    harness.run_steps(2);
+    harness.get_by_role_and_label(egui::accesskit::Role::Image, "Original");
+    harness
+        .get_by_role_and_label(egui::accesskit::Role::Button, "Stitched")
+        .click();
+    harness
+        .get_by_role_and_label(egui::accesskit::Role::Button, "Photo")
+        .click();
+    assert_eq!(photo_sewn(&mut harness), as_photo);
+    as_shapes(&harness).click();
+    assert_eq!(photo_sewn(&mut harness), shapes);
+
+    // Placed, they're a design of their own called as the file is: the
+    // disc and the bar filled, the line a satin column, each in its
+    // thread, one group that's picked; and no photo, nor the picture.
+    harness.get_by_label("Place").click();
+    harness.run_steps(4);
+    assert!(!app(&mut harness).setting_photo() && !app(&mut harness).at_home());
+    assert_eq!(app(&mut harness).document().title(), "Badge");
+    let placed = objects(&mut harness);
+    assert_eq!((placed.len(), kinds(&placed)), (3, (2, 1, 0)));
+    assert_eq!(
+        picked(&mut harness),
+        placed.iter().map(|object| object.id).collect::<Vec<_>>()
+    );
+    let group = placed[0].group.expect("they're one group");
+    assert!(
+        placed
+            .iter()
+            .all(|object| object.group == Some(group) && object.name == "Badge")
+    );
+    let red = placed.iter().find(|object| object.thread.r > 150).expect("the disc");
+    assert!(matches!(red.stitch, Stitch::Fill(_)));
+    assert!((red.bounds().width() - 30.0).abs() < 0.5, "{:?}", red.bounds());
+    let document = app(&mut harness).document();
+    assert!(document.unsaved() && document.file.is_none() && document.source.is_none());
+    assert!(document.design.view.cloth.is_none() && document.design.images.is_empty());
+    assert_eq!(document.stats.stitches, shapes);
+    assert_eq!(document.folder.as_deref(), Some(folder.as_path()));
+    settle(&mut harness);
+    keep(&mut harness, "shapes-placed");
     std::fs::remove_dir_all(folder).unwrap();
 }
 

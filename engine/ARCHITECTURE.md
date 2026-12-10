@@ -762,14 +762,20 @@ people's work). What's made of them for sewing is the engine's own:
    Anything else (a photograph, a painting) is traced in as many colors
    as `Trace::threads`. A region under `Trace::smallest` is left to
    what's round it. A picture of more than 16 million pixels is looked
-   at coarser.
+   at coarser, and so is one whose pixels are under a tenth of a
+   millimetre across where it lies: finer than a needle sews, and only
+   longer to look at.
 2. **Threads**: each color is a thread. Two nearer each other than a
    thread could tell apart (CIE L\*a\*b\*) are one, never white with
    what isn't; and the nearest two are made one until there are no more
-   than `Trace::threads`. A thread's regions that touch are one area.
+   than `Trace::threads` (and one more for the ground, where that's
+   left as cloth). A thread's regions that touch are one area.
 3. **Ground**: the thread most of the picture's edge is, where it
    reaches the edge, is left as cloth unless `Trace::ground` asks for
    it, whatever its color. The same color shut inside a shape is sewn.
+   The ground left as cloth isn't one of `Trace::threads`: where there
+   was none to leave, or its color is sewn inside a shape, the nearest
+   two threads are made one again.
 4. **Lines**: an area nowhere wider than `Trace::lines` is a satin
    column (`SatinColumn::Auto`), unless it's a dot, which is filled.
    One under `trace::RUN` wide (0.8 mm) is a running stitch down its

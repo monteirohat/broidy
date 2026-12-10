@@ -25,8 +25,9 @@ use vectorcraft_trace as tracer;
 /// How a picture is made shapes. Millimetres.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Trace {
-    /// The most threads it's sewn in (from 2 to 16). Fewer, where the
-    /// picture hasn't that many colors that differ.
+    /// The most threads it's sewn in (from 2 to 16): the ground left
+    /// as cloth isn't one of them. Fewer, where the picture hasn't that
+    /// many colors that differ.
     pub threads: usize,
     /// An area smaller than this, mm², is left to what's round it.
     pub smallest: f64,
@@ -58,6 +59,9 @@ impl Default for Trace {
 pub const RUN: f64 = 0.8;
 /// A picture of more pixels than this is looked at coarser.
 const MOST_PIXELS: u64 = 16_000_000;
+/// And so is one whose pixels are less than this across where it lies:
+/// finer than a needle sews, and only longer to look at.
+const GRAIN: f64 = 0.1;
 /// What's narrower than this isn't an area to fill.
 const THIN: f64 = 0.5;
 /// Two colors this near each other (as the eye measures them) are one
@@ -161,7 +165,7 @@ struct Thread {
 
 /// The threads the regions are sewn in: each region's color a thread,
 /// then those too alike made one, and the nearest two made one until
-/// there are no more than `most`.
+/// there are no more than `most` (see [`fewer`]).
 fn threads(regions: Vec<([u8; 3], Area)>, most: usize) -> Vec<Thread> {
     let mut threads: Vec<([u8; 3], Thread)> = Vec::new();
     for (rgb, area) in regions {
@@ -177,6 +181,13 @@ fn threads(regions: Vec<([u8; 3], Area)>, most: usize) -> Vec<Thread> {
         }
     }
     let mut threads: Vec<Thread> = threads.into_iter().map(|(_, thread)| thread).collect();
+    fewer(&mut threads, most);
+    threads
+}
+
+/// Makes one thread of the two most alike, while two are too alike to
+/// tell apart or there are more than `most`.
+fn fewer(threads: &mut Vec<Thread>, most: usize) {
     loop {
         let nearest = (0..threads.len())
             .flat_map(|a| (a + 1..threads.len()).map(move |b| (a, b)))
@@ -198,7 +209,6 @@ fn threads(regions: Vec<([u8; 3], Area)>, most: usize) -> Vec<Thread> {
         }
         thread.area = thread.area.union(&other.area);
     }
-    threads
 }
 
 fn piece(polygon: &Polygon) -> Area {
@@ -367,15 +377,19 @@ pub fn trace(picture: &Raster, place: Transform, how: &Trace) -> Vec<Object> {
     let Ok(pixels) = tracer::Raster::new(picture.width(), picture.height(), picture.rgba().to_vec()) else {
         return Vec::new();
     };
-    let pixels = match u64::from(pixels.width) * u64::from(pixels.height) > MOST_PIXELS {
-        true => tracer::Raster::fitted(&pixels, MOST_PIXELS),
+    let looked_at = MOST_PIXELS.min(((across / GRAIN).ceil() * (down / GRAIN).ceil()).max(1.0) as u64);
+    let pixels = match u64::from(pixels.width) * u64::from(pixels.height) > looked_at {
+        true => tracer::Raster::fitted(&pixels, looked_at),
         false => pixels,
     };
     let (wide, tall) = (f64::from(pixels.width.max(1)), f64::from(pixels.height.max(1)));
     // (How far across a pixel is, on the page.)
     let pixel = ((across / wide) * (down / tall)).sqrt();
+    // (One more is looked for where the ground is to be left as cloth:
+    // it's a color of the picture, and no thread.)
     let most = how.threads.clamp(2, 16);
-    let Some((found, stacked)) = regions(&pixels, most, how.smallest.max(0.0) / (pixel * pixel)) else {
+    let looked_for = most + usize::from(!how.ground);
+    let Some((found, stacked)) = regions(&pixels, looked_for, how.smallest.max(0.0) / (pixel * pixel)) else {
         return Vec::new();
     };
     // Each region as the cloth it covers, on the page: of those that
@@ -408,9 +422,12 @@ pub fn trace(picture: &Raster, place: Transform, how: &Trace) -> Vec<Object> {
         }
     }
     seen.reverse();
-    let mut threads = threads(seen, most);
+    let mut threads = threads(seen, looked_for);
     if !how.ground {
         without_ground(&mut threads, place, 1.5 * pixel);
+        // (With no ground to leave, or one whose color is sewn where
+        // it's shut inside a shape, that's one too many.)
+        fewer(&mut threads, most);
     }
     if threads.is_empty() {
         return Vec::new();
@@ -663,6 +680,32 @@ mod tests {
     }
 
     #[test]
+    fn a_picture_finer_than_a_needle_sews_is_looked_at_coarser_and_found_the_same() {
+        // Thirty pixels to the millimetre, where ten are looked at: a
+        // disc 14 mm from its middle to its edge, hard-edged.
+        let fine = Raster::from_fn(1800, 1200, |x, y| {
+            let inside = (f64::from(x) + 0.5 - 900.0).hypot(f64::from(y) + 0.5 - 600.0) <= 420.0;
+            if inside { [200, 30, 40, 255] } else { [255; 4] }
+        });
+        let found = trace(&fine, laid(), &Trace::default());
+        assert_eq!((found.len(), filled(&found).len()), (1, 1));
+        assert!(near(found[0].thread, RED));
+        let edge = area_of(&found[0]);
+        let rings: Vec<&Vec<Point>> = edge.rings().collect();
+        let mut worst = 0.0f64;
+        for turn in (0..360).step_by(5) {
+            let turn = f64::from(turn).to_radians();
+            let at = pt(turn.cos(), turn.sin()) * 14.0;
+            let off = (rings.iter())
+                .filter_map(|ring| polyline::nearest(&polyline::closed(ring), at))
+                .map(|nearest| nearest.point.distance(at))
+                .fold(f64::INFINITY, f64::min);
+            worst = worst.max(off);
+        }
+        assert!(worst < 0.08, "{worst}");
+    }
+
+    #[test]
     fn the_ground_is_sewn_only_when_asked_and_nothing_is_never_sewn() {
         let with = Trace {
             ground: true,
@@ -794,6 +837,18 @@ mod tests {
             ..Trace::default()
         };
         assert_eq!(spools(&trace(&badge(Some(WHITE)), laid(), &two)), 2);
+        // The ground left as cloth isn't one of them: on white or on
+        // nothing, two threads are two sewn, and three are the disc's,
+        // the square's and the hairline's.
+        for ground in [Some(WHITE), Some(SKY), None] {
+            for most in [2, 3] {
+                let how = Trace {
+                    threads: most,
+                    ..Trace::default()
+                };
+                assert_eq!(spools(&trace(&badge(ground), laid(), &how)), most, "{ground:?}");
+            }
+        }
         let many = Trace {
             threads: 16,
             ground: true,

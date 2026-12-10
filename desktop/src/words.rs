@@ -474,19 +474,31 @@ pub struct Words {
     pub maze: &'static str,
     pub detail: &'static str,
     pub reef_note: &'static str,
-    /// The window a picture's file is set in to be sewn as a photo:
-    /// what it's called, the two ways its picture is shown, what's said
-    /// while the file is read and where nothing of it is sewn, and what
-    /// puts it in a design.
+    /// The window a picture's file is set in to be sewn as a photo, or
+    /// made shapes to sew: what it's called, and the row that says
+    /// which; the two ways its picture is shown, what's said while the
+    /// file is read and where nothing of it is sewn, and what puts it
+    /// in a design.
+    pub picture: &'static str,
+    pub sew_as: &'static str,
     pub photo: &'static str,
     pub preview: &'static str,
     pub stitched: &'static str,
     pub original: &'static str,
     pub reading_picture: &'static str,
     pub nothing_of_photo: &'static str,
+    pub nothing_of_picture: &'static str,
     pub place: &'static str,
+    /// A picture made shapes: the most threads they're in, how far
+    /// across the smallest shape kept is, whether what's thin is sewn
+    /// as lines and how wide a line can be, and what's made of it.
+    pub colors: &'static str,
+    pub smallest_shape: &'static str,
+    pub thin_as_lines: &'static str,
+    pub widest_line: &'static str,
+    pub shapes_note: &'static str,
     /// Under a picture's file in the gallery: what opening it does.
-    pub sewn_as_photo: &'static str,
+    pub opens_to_sew: &'static str,
     /// In the gallery's bar, the kinds of file it shows: before the
     /// embroidery's, and before the pictures'.
     gallery_opens: (&'static str, &'static str),
@@ -982,15 +994,23 @@ const ENGLISH: Words = Words {
     maze: "Maze",
     detail: "Detail",
     reef_note: "One line of running stitch wandering over the photo, never crossing itself: its loops close together where it's dark, far apart where it's light. Resize it or change these, and it's sewn again.",
+    picture: "Picture",
+    sew_as: "Sew as",
     photo: "Photo",
     preview: "Preview",
     stitched: "Stitched",
     original: "Original",
     reading_picture: "Reading the picture…",
     nothing_of_photo: "There's nothing to sew of this photo as it's set.",
+    nothing_of_picture: "There's nothing to sew of this picture as it's set.",
     place: "Place",
-    sewn_as_photo: "Opens to sew as a photo",
-    gallery_opens: ("Opens", "Pictures, sewn as a photo"),
+    colors: "Colors",
+    smallest_shape: "Smallest shape",
+    thin_as_lines: "Thin parts as lines",
+    widest_line: "Widest line",
+    shapes_note: "Each color of the picture is a shape filled in its own thread; what's thin is a satin column, or a running stitch where it's thinner still. Placed, they're shapes like any others, to reshape and to sew another way.",
+    opens_to_sew: "Opens as photo or shapes",
+    gallery_opens: ("Opens", "Pictures, as a photo or shapes"),
     gallery_show: "Show",
     gallery_filters: ["All", "Embroidery", "Pictures"],
     no_embroidery_here: "No embroidery files here",
@@ -1536,15 +1556,23 @@ const PORTUGUESE: Words = Words {
     maze: "Labirinto",
     detail: "Detalhe",
     reef_note: "Uma só linha de ponto corrido que passeia pela foto sem nunca se cruzar: as voltas juntas onde a foto é escura, afastadas onde é clara. Redimensione-a ou altere estes ajustes, e ela é bordada de novo.",
+    picture: "Imagem",
+    sew_as: "Bordar como",
     photo: "Foto",
     preview: "Prévia",
     stitched: "Bordado",
     original: "Original",
     reading_picture: "Lendo a imagem…",
     nothing_of_photo: "Não há nada para bordar desta foto com estes ajustes.",
+    nothing_of_picture: "Não há nada para bordar desta imagem com estes ajustes.",
     place: "Colocar",
-    sewn_as_photo: "Abre para bordar como foto",
-    gallery_opens: ("Abre", "Imagens, bordadas como foto"),
+    colors: "Cores",
+    smallest_shape: "Menor forma",
+    thin_as_lines: "Partes finas como traços",
+    widest_line: "Traço mais largo",
+    shapes_note: "Cada cor da imagem vira uma forma preenchida com a sua linha; o que é fino vira coluna de cetim, ou ponto corrido onde é mais fino ainda. Depois de colocadas, são formas como quaisquer outras: para remodelar e bordar de outro jeito.",
+    opens_to_sew: "Abre como foto ou formas",
+    gallery_opens: ("Abre", "Imagens, como foto ou formas"),
     gallery_show: "Mostrar",
     gallery_filters: ["Tudo", "Bordados", "Imagens"],
     no_embroidery_here: "Nenhum arquivo de bordado aqui",
@@ -1788,7 +1816,7 @@ impl Words {
     }
 
     /// The kinds of file the gallery shows, as their names end: "Opens:
-    /// SVG, DST, PES · Pictures, sewn as a photo: PNG, JPG". Either
+    /// SVG, DST, PES · Pictures, as a photo or shapes: PNG, JPG". Either
     /// part alone, where the other's kinds aren't shown.
     pub fn gallery_opens(&self, embroidery: &[String], pictures: &[String]) -> String {
         let (opens, as_photo) = self.gallery_opens;

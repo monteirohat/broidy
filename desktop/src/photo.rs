@@ -1,9 +1,12 @@
-//! A picture's file opened, to be sewn as a photo: how it will look in
-//! thread beside what there is to set of it. How wide it is, which way
-//! its rows run and how close they are, its contrast, the cloth it's
-//! for and whether its background is sewn. Placed, it's a design of its
-//! own with the photo in the middle of the hoop, to move and size, and
-//! to set otherwise in the panel of stitches.
+//! A picture's file opened, to be sewn as a photo or made shapes to
+//! sew: how it will look in thread beside what there is to set of it.
+//! As a photo, how wide it is, which way its rows run and how close
+//! they are, its contrast, the cloth it's for and whether its
+//! background is sewn; as shapes, how wide, in how many threads, how
+//! small a shape is kept, whether what's thin is sewn as lines and
+//! whether its background is left bare. Placed, it's a design of its
+//! own with the photo, or the shapes, in the middle of the hoop, to
+//! move and size, and to set otherwise in the panel of stitches.
 
 use crate::document;
 use crate::gallery;
@@ -15,8 +18,10 @@ use crate::theme::{self, BOLD, MEDIUM};
 use crate::unit::Unit;
 use crate::widgets;
 use crate::words::words;
-use broidy_engine::geom::{Path as Outline, Point, Rect as Frame};
-use broidy_engine::model::{Color, Design, FlashRows, ObjectId, PhotoStitch, PhotoStyle, ReefLine, Stitch};
+use broidy_engine::geom::{Path as Outline, Point, Rect as Frame, Transform};
+use broidy_engine::model::{
+    Color, Design, FlashRows, ObjectId, PhotoStitch, PhotoStyle, ReefLine, Stitch, Trace, trace,
+};
 use broidy_engine::plan;
 use broidy_engine::raster::{self, Raster};
 use broidy_engine::stitch::photo::reef;
@@ -24,7 +29,9 @@ use eframe::egui::{
     self, Align, Color32, ColorImage, CornerRadius, Key, Layout, Modifiers, Rect, Sense, Stroke, StrokeKind,
     TextureHandle, TextureOptions, Ui, Vec2, WidgetInfo, pos2, vec2,
 };
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 
 /// How wide the picture's side of the window is, how tall the picture
@@ -37,6 +44,14 @@ const AROUND: f32 = 14.0;
 /// No more pixels a side than this are kept of the picture itself, to
 /// show beside its stitches.
 const ORIGINAL: usize = 1024;
+/// No more pixels a side than this are kept of it to make shapes of:
+/// more than the widest hoop has a use for (the engine looks no finer
+/// than a needle sews).
+const TRACED: usize = 4096;
+/// How far across the smallest shape kept can be set, and how wide
+/// what's sewn as a line: mm.
+const SMALLEST: (f64, f64) = (0.5, 5.0);
+const WIDEST_LINE: (f64, f64) = (1.0, 4.0);
 /// The cloth a photo is shown on, and the one its design is given
 /// where it's sewn for dark cloth (a light thread wouldn't show on a
 /// light one).
@@ -56,8 +71,9 @@ pub(crate) enum Answer {
     Cancel,
     /// The file isn't a picture that can be read, and why.
     Refused(String),
-    /// A design with the photo in it, as it was set, and the photo.
-    Place(Box<Design>, ObjectId),
+    /// A design with the photo in it, as it was set, and the photo; or
+    /// with the shapes it was made, and them.
+    Place(Box<Design>, Vec<ObjectId>),
 }
 
 /// All that what's sewn depends on.
@@ -80,31 +96,56 @@ struct Asked {
     /// How much of it is taken for background and left bare, where
     /// that's asked.
     background: Option<f64>,
+    /// Made shapes to sew, not sewn as a photo. And as shapes: the most
+    /// threads they're in, how far across the smallest that's kept is,
+    /// how wide what's sewn as a line can be (where what's thin is sewn
+    /// at all), and whether the picture's ground is left as cloth.
+    shapes: bool,
+    threads: usize,
+    smallest: f64,
+    lines: Option<f64>,
+    bare: bool,
 }
 
 /// A picture's file as it was read: a new design with the photo in it,
-/// how tall the picture is for its width, and the picture itself.
+/// how tall the picture is for its width, the picture itself to show,
+/// and its pixels to make shapes of.
 struct Read {
     design: Design,
     photo: ObjectId,
     aspect: f64,
     original: ColorImage,
+    picture: Raster,
 }
+
+/// A picture made shapes: a design of its own with them in it, and
+/// them, in the order they're sewn.
+type Shapes = (Design, Vec<ObjectId>);
 
 /// One way of sewing the photo to show: as it's asked for, in a
 /// picture so many pixels across and down.
 type Wanted = (Asked, [u32; 2]);
 
 /// What comes back of one sewn off to one side: its thread as a
-/// picture, and how many stitches it took.
-type Sewing = (Wanted, Receiver<(Option<ColorImage>, usize)>);
+/// picture, how many stitches it took and in how many threads, and, of
+/// one made shapes, those.
+struct Told {
+    picture: Option<ColorImage>,
+    stitches: usize,
+    colors: usize,
+    shapes: Option<Shapes>,
+}
 
-/// The photo sewn one way: its thread as a picture, and how many
-/// stitches it took.
+type Sewing = (Wanted, Receiver<Told>);
+
+/// The picture sewn one way: its thread as a picture, how many stitches
+/// it took and in how many threads, and, made shapes, those.
 struct Sewn {
     of: Wanted,
     picture: Option<TextureHandle>,
     stitches: usize,
+    colors: usize,
+    shapes: Option<Shapes>,
 }
 
 /// What's kept once the file is read.
@@ -113,9 +154,12 @@ struct Ready {
     photo: ObjectId,
     aspect: f64,
     original: TextureHandle,
+    picture: Arc<Raster>,
     asked: Asked,
-    /// How tolerant the background's removal was when it was last on.
+    /// How tolerant the background's removal was when it was last on,
+    /// and how wide a line could be when what's thin was last sewn.
     tolerance: f64,
+    line: f64,
     sewn: Option<Sewn>,
     /// One being sewn, off to one side.
     sewing: Option<Sewing>,
@@ -143,7 +187,7 @@ fn read(file: &Path) -> Result<Read, String> {
     let raster = Raster::decode(&bytes).map_err(|why| why.to_string())?;
     let original = references::scaled(&raster, ORIGINAL);
     let aspect = f64::from(raster.height().max(1)) / f64::from(raster.width().max(1));
-    drop(raster);
+    let picture = kept(raster);
     let name = stem(file);
     let mut design = Design::new(name.clone());
     let width = design.hoop.photo_width(aspect);
@@ -153,7 +197,46 @@ fn read(file: &Path) -> Result<Read, String> {
         photo,
         aspect,
         original,
+        picture,
     })
+}
+
+/// A picture's pixels as they're kept to make shapes of: no more than
+/// [`TRACED`] a side.
+fn kept(picture: Raster) -> Raster {
+    if picture.width().max(picture.height()) as usize <= TRACED {
+        return picture;
+    }
+    let smaller = references::scaled(&picture, TRACED);
+    let rgba = (smaller.pixels.iter())
+        .flat_map(|pixel| pixel.to_srgba_unmultiplied())
+        .collect();
+    Raster::from_rgba(smaller.size[0] as u32, smaller.size[1] as u32, rgba).unwrap_or(picture)
+}
+
+/// Makes a picture shapes as they're asked for, in a design of their
+/// own called `name`: the picture that wide about the middle of the
+/// hoop (`aspect` is how tall it is for its width), its shapes one
+/// group, called as the design is. No shapes, where there's nothing in
+/// it to sew as it's set.
+fn shapes(picture: &Raster, name: &str, aspect: f64, asked: &Asked) -> Shapes {
+    let mut design = Design::new(name);
+    let (width, height) = (asked.width, asked.width * aspect);
+    let place = Transform::scale(width, height).then(Transform::translate(Point::new(-width / 2.0, -height / 2.0)));
+    let how = Trace {
+        threads: asked.threads,
+        smallest: asked.smallest * asked.smallest,
+        ground: !asked.bare,
+        lines: asked.lines.unwrap_or(0.0),
+        ..Trace::default()
+    };
+    let ids: Vec<ObjectId> = (trace(picture, place, &how).into_iter())
+        .map(|object| design.add(object.named(name)))
+        .collect();
+    if ids.len() > 1 {
+        design.group(&ids, name);
+    }
+    (design, ids)
 }
 
 /// Sets the photo in its design as it's asked for: its frame that wide
@@ -194,9 +277,10 @@ impl Ready {
             }
             None => (read.design.hoop.photo_width(read.aspect), 0.0),
         };
-        let (rows, line) = (FlashRows::default(), ReefLine::default());
+        let (rows, line, how) = (FlashRows::default(), ReefLine::default(), Trace::default());
         Ready {
             original: ctx.load_texture("photo-original", read.original, TextureOptions::LINEAR),
+            picture: Arc::new(read.picture),
             design: read.design,
             photo: read.photo,
             aspect: read.aspect,
@@ -211,8 +295,15 @@ impl Ready {
                 contrast: 0.0,
                 dark: false,
                 background: None,
+                shapes: false,
+                threads: how.threads,
+                // (To the tenth of a millimetre, as it's set.)
+                smallest: (how.smallest.sqrt() * 10.0).round() / 10.0,
+                lines: Some(how.lines),
+                bare: !how.ground,
             },
             tolerance: PhotoStitch::BACKGROUND_TOLERANCE,
+            line: how.lines,
             sewn: None,
             sewing: None,
             shows_original: false,
@@ -220,19 +311,23 @@ impl Ready {
         }
     }
 
-    /// Has the photo sewn again where it's set otherwise than the one
-    /// last sewn, or is shown another size: off to one side, one at a
-    /// time, where it doesn't hold the window up.
+    /// Has the picture sewn again (and, as shapes, made them again)
+    /// where it's set otherwise than the one last sewn, or is shown
+    /// another size: off to one side, one at a time, where it doesn't
+    /// hold the window up.
     fn sew(&mut self, ctx: &egui::Context, pixels: [u32; 2]) {
         self.pixels = pixels;
         if let Some((of, found)) = &self.sewing {
             match found.try_recv() {
-                Ok((picture, stitches)) => {
-                    let picture = picture.map(|image| ctx.load_texture("photo-sewn", image, TextureOptions::LINEAR));
+                Ok(told) => {
+                    let picture =
+                        (told.picture).map(|image| ctx.load_texture("photo-sewn", image, TextureOptions::LINEAR));
                     self.sewn = Some(Sewn {
                         of: *of,
                         picture,
-                        stitches,
+                        stitches: told.stitches,
+                        colors: told.colors,
+                        shapes: told.shapes,
                     });
                     self.sewing = None;
                 }
@@ -246,20 +341,51 @@ impl Ready {
             return;
         }
         let design = self.design.clone();
-        let (width, height) = (self.asked.width, self.asked.width * self.aspect);
+        let (asked, aspect) = (self.asked, self.aspect);
+        let traced = asked.shapes.then(|| self.picture.clone());
+        let (width, height) = (asked.width, asked.width * aspect);
         let (sent, sewing) = mpsc::channel();
         let ctx = ctx.clone();
         std::thread::spawn(move || {
-            let sewn = plan::plan(&design);
-            let threads = document::threads(&sewn);
-            let around = 2.0 * AROUND * ctx.pixels_per_point();
-            let room = (
-                (pixels[0] as f32 - around).max(1.0),
-                (pixels[1] as f32 - around).max(1.0),
-            );
-            let scale = (room.0 / width.max(1.0) as f32).min(room.1 / height.max(1.0) as f32);
-            let picture = gallery::drawn(&threads, (0.0, 0.0), scale, (pixels[0], pixels[1]));
-            let _ = sent.send((picture, sewn.stitch_count()));
+            let scale = ctx.pixels_per_point();
+            let told = move || {
+                let (design, made) = match traced {
+                    Some(picture) => {
+                        let (design, made) = shapes(&picture, &design.name, aspect, &asked);
+                        (design, Some(made))
+                    }
+                    None => (design, None),
+                };
+                let sewn = plan::plan(&design);
+                let threads = document::threads(&sewn);
+                let around = 2.0 * AROUND * scale;
+                let room = (
+                    (pixels[0] as f32 - around).max(1.0),
+                    (pixels[1] as f32 - around).max(1.0),
+                );
+                let scale = (room.0 / width.max(1.0) as f32).min(room.1 / height.max(1.0) as f32);
+                let mut colors: Vec<Color> = Vec::new();
+                for object in &design.objects {
+                    if !colors.contains(&object.thread) {
+                        colors.push(object.thread);
+                    }
+                }
+                Told {
+                    picture: gallery::drawn(&threads, (0.0, 0.0), scale, (pixels[0], pixels[1])),
+                    stitches: sewn.stitch_count(),
+                    colors: colors.len(),
+                    shapes: made.map(|made| (design, made)),
+                }
+            };
+            // (A picture that trips the sewing up has nothing to sew:
+            // it isn't tried again and again.)
+            let told = catch_unwind(AssertUnwindSafe(told)).unwrap_or(Told {
+                picture: None,
+                stitches: 0,
+                colors: 0,
+                shapes: None,
+            });
+            let _ = sent.send(told);
             ctx.request_repaint();
         });
         self.sewing = Some((wanted, sewing));
@@ -350,7 +476,7 @@ impl Converter {
                 ui.set_width(PICTURE.x + BETWEEN + SETTINGS);
                 ui.spacing_mut().item_spacing = Vec2::ZERO;
                 ui.horizontal(|ui| {
-                    let title = egui::RichText::new(said.photo)
+                    let title = egui::RichText::new(said.picture)
                         .font(theme::font(16.0, BOLD))
                         .color(colors.text);
                     ui.add(egui::Label::new(title).selectable(false));
@@ -392,18 +518,30 @@ impl Converter {
             answer = Some(true);
         }
         match (answer?, &mut self.ready) {
+            (true, Some(ready)) if ready.asked.shapes => {
+                // (As they're set now: the ones shown, where those are;
+                // else they're made here, and the window waits.)
+                let shown = (ready.sewn.as_mut())
+                    .filter(|sewn| sewn.of.0 == ready.asked)
+                    .and_then(|sewn| sewn.shapes.take());
+                let (design, made) =
+                    shown.unwrap_or_else(|| shapes(&ready.picture, &ready.design.name, ready.aspect, &ready.asked));
+                // (With nothing to sew there's nothing to place: the
+                // window stays, and says so.)
+                (!made.is_empty()).then(|| Answer::Place(Box::new(design), made))
+            }
             (true, Some(ready)) => {
                 // (As it's set now, whatever was last sewn for its picture.)
                 set(&mut ready.design, ready.photo, ready.aspect, &ready.asked);
-                Some(Answer::Place(Box::new(ready.design.clone()), ready.photo))
+                Some(Answer::Place(Box::new(ready.design.clone()), vec![ready.photo]))
             }
             _ => Some(Answer::Cancel),
         }
     }
 
-    /// The photo as it's sewn, on its cloth, or the picture it's sewn
-    /// from; under it, which of the two is shown, and how many stitches
-    /// it takes and how large it is.
+    /// The picture as it's sewn, on its cloth, or the picture itself;
+    /// under it, which of the two is shown, and how many stitches it
+    /// takes and how large it is (and, as shapes, in how many colors).
     fn picture(&mut self, ui: &mut Ui, unit: Unit, stitches: Option<usize>) {
         let said = words();
         let colors = theme::palette(ui.ctx());
@@ -413,7 +551,8 @@ impl Converter {
         let label = if shows_original { said.original } else { said.stitched };
         response.widget_info(move || WidgetInfo::labeled(egui::Role::Image, true, label));
         let corners = CornerRadius::same(14);
-        let dark = ready.as_ref().is_some_and(|ready| ready.asked.dark);
+        // (The cloth is a photo's to choose: shapes have their colors.)
+        let dark = (ready.as_ref()).is_some_and(|ready| ready.asked.dark && !ready.asked.shapes);
         let cloth = match (shows_original, dark) {
             (true, _) => colors.quiet_fill(),
             (false, true) => Color32::from_rgb(DARK_CLOTH.r, DARK_CLOTH.g, DARK_CLOTH.b),
@@ -449,11 +588,20 @@ impl Converter {
             ready.shows_original = chosen == 1;
         }
         ui.add_space(10.0);
+        // (Of the one that's shown, which is the last one sewn.)
+        let in_colors = (ready.sewn.as_ref())
+            .filter(|sewn| sewn.of.0.shapes)
+            .map(|sewn| sewn.colors);
         let (told, ink) = match stitches {
+            Some(0) if in_colors.is_some() => (said.nothing_of_picture.to_string(), colors.error),
             Some(0) => (said.nothing_of_photo.to_string(), colors.error),
             Some(stitches) => {
                 let size = said.size(ready.asked.width, ready.asked.width * ready.aspect, unit);
-                (format!("{} · {size}", said.stitches(stitches)), colors.text_secondary)
+                let mut told = format!("{} · {size}", said.stitches(stitches));
+                if let Some(in_colors) = in_colors {
+                    told = format!("{told} · {}", said.color_count(in_colors));
+                }
+                (told, colors.text_secondary)
             }
             None => (String::new(), colors.text_secondary),
         };
@@ -464,14 +612,47 @@ impl Converter {
 }
 
 impl Ready {
-    /// What there is to set of the photo: each change is sewn again.
+    /// What there is to set of the picture: what it's made, how wide,
+    /// and what there is to set of that. Each change is sewn again.
     fn settings(&mut self, ui: &mut Ui, unit: Unit) {
         let said = words();
         let asked = &mut self.asked;
+        let made = [said.photo, said.shapes];
+        if let Some(made) = pick_row(ui, said.sew_as, &made, usize::from(asked.shapes)) {
+            asked.shapes = made == 1;
+        }
         let (least, most) = self.design.hoop.photo_widths(self.aspect);
         let shown = said.setting(asked.width, 1, unit);
         if let Some(width) = slider_row(ui, said.width, asked.width, least..=most, 0.5, &shown) {
             asked.width = width;
+        }
+        if asked.shapes {
+            let shown = said.figure(asked.threads as f64, 0);
+            if let Some(threads) = slider_row(ui, said.colors, asked.threads as f64, 2.0..=16.0, 1.0, &shown) {
+                asked.threads = threads.round() as usize;
+            }
+            let (shown, sizes) = (said.setting(asked.smallest, 1, unit), SMALLEST.0..=SMALLEST.1);
+            if let Some(smallest) = slider_row(ui, said.smallest_shape, asked.smallest, sizes, 0.1, &shown) {
+                asked.smallest = smallest;
+            }
+            // (Turned on again, a line can be as wide as when it was
+            // last on.)
+            if let Some(lines) = toggle_row(ui, said.thin_as_lines, "", asked.lines.is_some()) {
+                asked.lines = lines.then_some(self.line);
+            }
+            if let Some(widest) = asked.lines {
+                let (shown, widths) = (said.setting(widest, 1, unit), WIDEST_LINE.0..=WIDEST_LINE.1);
+                if let Some(widest) = slider_row(ui, said.widest_line, widest, widths, 0.1, &shown) {
+                    asked.lines = Some(widest);
+                    self.line = widest;
+                }
+            }
+            if let Some(bare) = toggle_row(ui, said.remove_background, "", asked.bare) {
+                asked.bare = bare;
+            }
+            ui.add_space(4.0);
+            note(ui, said.shapes_note);
+            return;
         }
         // The way it's sewn, then what there is to set of that way.
         if let Some(style) = pick_row(ui, said.style, &PHOTO_STYLES, usize::from(asked.reef)) {
@@ -587,7 +768,9 @@ mod tests {
             photo,
             aspect,
             original,
+            picture,
         } = read(&file).unwrap();
+        assert_eq!((picture.width(), picture.height()), (64, 32));
         assert_eq!(
             (design.name.as_str(), aspect, original.size),
             ("stripes", 0.5, [64, 32])
@@ -608,6 +791,11 @@ mod tests {
             contrast: 25.0,
             dark: true,
             background: Some(0.4),
+            shapes: false,
+            threads: 6,
+            smallest: 1.4,
+            lines: Some(2.0),
+            bare: true,
         };
         set(&mut design, photo, aspect, &asked);
         let object = design.object(photo).unwrap();
@@ -666,5 +854,126 @@ mod tests {
         assert!(read(&folder.join("not.png")).is_err());
         assert!(read(&folder.join("missing.png")).is_err());
         std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    /// A picture 240 by 160: a red disc and a blue bar on white, and a
+    /// thin dark line under them.
+    fn badge() -> Raster {
+        Raster::from_fn(240, 160, |x, y| {
+            let (x, y) = (f64::from(x) + 0.5, f64::from(y) + 0.5);
+            if (x - 70.0).hypot(y - 70.0) <= 45.0 {
+                [200, 30, 40, 255]
+            } else if (140.0..220.0).contains(&x) && (40.0..100.0).contains(&y) {
+                [20, 60, 160, 255]
+            } else if (30.0..210.0).contains(&x) && (138.0..142.0).contains(&y) {
+                [20, 20, 20, 255]
+            } else {
+                [255; 4]
+            }
+        })
+    }
+
+    #[test]
+    fn a_picture_is_made_shapes_as_theyre_asked_for_in_a_design_of_their_own() {
+        let asked = Asked {
+            width: 60.0,
+            reef: false,
+            angle: 0.0,
+            spacing: 2.0,
+            winding: ReefLine::CORAL,
+            loops: 1.2,
+            detail: 1.0,
+            contrast: 0.0,
+            dark: false,
+            background: None,
+            shapes: true,
+            threads: 6,
+            smallest: 1.4,
+            lines: Some(2.0),
+            bare: true,
+        };
+        let kinds = |design: &Design| {
+            let of =
+                |wanted: fn(&Stitch) -> bool| design.objects.iter().filter(|object| wanted(&object.stitch)).count();
+            (
+                of(|stitch| matches!(stitch, Stitch::Fill(_))),
+                of(|stitch| matches!(stitch, Stitch::Satin(_))),
+                of(|stitch| matches!(stitch, Stitch::Run(_))),
+            )
+        };
+        // The disc and the bar are filled, each in its thread, and the
+        // line (a millimetre wide) is a satin column: the white they're
+        // on is left as cloth. They're one group, called as the design
+        // is, about the middle of the hoop.
+        let (design, made) = shapes(&badge(), "Badge", 160.0 / 240.0, &asked);
+        assert_eq!(
+            (design.name.as_str(), made.len(), kinds(&design)),
+            ("Badge", 3, (2, 1, 0))
+        );
+        assert_eq!(made, design.objects.iter().map(|object| object.id).collect::<Vec<_>>());
+        assert!(design.objects.iter().all(|object| object.name == "Badge"));
+        let group = design.objects[0].group.expect("they're one group");
+        assert!(design.objects.iter().all(|object| object.group == Some(group)));
+        assert_eq!(design.group_info(group).unwrap().name, "Badge");
+        let bounds = (design.objects.iter())
+            .map(|object| object.bounds())
+            .reduce(|all, one| all.union(one))
+            .unwrap();
+        assert!(bounds.width() < 60.0 && bounds.height() < 40.0, "{bounds:?}");
+        assert!(bounds.center().distance(Point::ZERO) < 4.0, "{bounds:?}");
+        assert!(plan::plan(&design).stitch_count() > 500);
+
+        // Wider, they're that much larger; with its ground sewn there's
+        // a fill more, as wide as the picture.
+        let wide = Asked { width: 90.0, ..asked };
+        let (larger, _) = shapes(&badge(), "Badge", 160.0 / 240.0, &wide);
+        let across = |design: &Design| design.objects[0].bounds().width();
+        assert!((across(&larger) / across(&design) - 1.5).abs() < 0.02);
+        let (whole, _) = shapes(&badge(), "Badge", 160.0 / 240.0, &Asked { bare: false, ..asked });
+        assert_eq!(kinds(&whole), (3, 1, 0));
+        assert!((whole.objects[0].bounds().width() - 60.0).abs() < 0.3);
+
+        // With nothing sewn as a line, or only what's narrower than
+        // it is, the line is filled as the others are.
+        for lines in [None, Some(0.9)] {
+            let (plain, _) = shapes(&badge(), "Badge", 160.0 / 240.0, &Asked { lines, ..asked });
+            assert_eq!(kinds(&plain), (3, 0, 0), "{lines:?}");
+        }
+        // One thread for two: the nearest colors are sewn as one.
+        let (fewer, _) = shapes(&badge(), "Badge", 160.0 / 240.0, &Asked { threads: 2, ..asked });
+        let threads = |design: &Design| {
+            let mut threads: Vec<Color> = design.objects.iter().map(|object| object.thread).collect();
+            threads.dedup();
+            threads.len()
+        };
+        assert_eq!((threads(&design), threads(&fewer)), (3, 2));
+        // A shape under the smallest kept is left out: at five
+        // millimetres, nothing's changed of shapes this large.
+        let (coarse, _) = shapes(&badge(), "Badge", 160.0 / 240.0, &Asked { smallest: 5.0, ..asked });
+        assert_eq!(kinds(&coarse).0, 2);
+
+        // And a picture with nothing in it but its ground is no shapes.
+        let blank = Raster::from_fn(40, 40, |_, _| [255; 4]);
+        let (design, made) = shapes(&blank, "Blank", 1.0, &asked);
+        assert!(made.is_empty() && design.objects.is_empty());
+    }
+
+    #[test]
+    fn a_picture_larger_than_is_any_use_is_kept_smaller() {
+        let large = Raster::from_fn(5000, 10, |x, _| {
+            if x < 2500 {
+                [10, 10, 10, 255]
+            } else {
+                [240, 240, 240, 255]
+            }
+        });
+        let smaller = kept(large);
+        assert_eq!((smaller.width(), smaller.height()), (4096, 9));
+        assert_eq!(
+            (smaller.pixel(100, 4), smaller.pixel(4000, 4)),
+            ([10, 10, 10, 255], [240, 240, 240, 255])
+        );
+        let small = kept(badge());
+        assert_eq!((small.width(), small.height()), (240, 160));
     }
 }

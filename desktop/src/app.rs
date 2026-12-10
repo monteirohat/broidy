@@ -352,7 +352,8 @@ pub struct App {
     look_menu: LookMenu,
     /// The color of the cloth being asked for, while it is.
     fabric_color: Option<NewColor>,
-    /// A picture's file opened, being set to be sewn as a photo.
+    /// A picture's file opened, being set to be sewn as a photo or made
+    /// shapes.
     photo: Option<photo::Converter>,
     /// The weaves a design is previewed on, as pictures.
     fabrics: Fabrics,
@@ -644,7 +645,7 @@ impl App {
                 let said = words();
                 let machine = io::machine_file_extensions();
                 // (All it opens first, a picture among them: that one
-                // is set to be sewn as a photo.)
+                // is set to be sewn as a photo or made shapes.)
                 let every: Vec<&str> = (machine.iter().copied())
                     .chain([DESIGN_EXTENSION])
                     .chain(raster::FILE_EXTENSIONS)
@@ -767,7 +768,7 @@ impl App {
     /// Opens a file in a tab of its own, and says so if it couldn't. One
     /// that's open already is shown, not opened again. A picture's file
     /// is no design yet: it's set first, in a window of its own, to be
-    /// sewn as a photo (see [`photo::Converter`]).
+    /// sewn as a photo or made shapes (see [`photo::Converter`]).
     pub fn open(&mut self, file: &Path) {
         if photo::is_picture(file) {
             self.photo = Some(photo::Converter::of(file));
@@ -1760,10 +1761,11 @@ impl App {
                     lines: vec![why],
                 });
             }
+            // (The photo, or the shapes it was made, picked.)
             photo::Answer::Place(design, placed) => {
                 let mut document = Document::brought_in(*design);
                 document.folder = file.parent().map(Path::to_path_buf);
-                document.select(&[placed]);
+                document.select(&placed);
                 self.tabs.push(Tab::of(document));
                 // (The design that was only there for there to be one
                 // is gone.)
@@ -1777,13 +1779,14 @@ impl App {
         }
     }
 
-    /// Whether a picture's file is being set to be sewn as a photo.
+    /// Whether a picture's file is being set to be sewn as a photo or
+    /// made shapes.
     pub fn setting_photo(&self) -> bool {
         self.photo.is_some()
     }
 
-    /// How many stitches the photo being set takes: once it's been sewn
-    /// the way it's set now, and shown.
+    /// How many stitches the picture being set takes: once it's been
+    /// sewn the way it's set now, and shown.
     pub fn photo_stitches(&self) -> Option<usize> {
         self.photo.as_ref()?.stitches()
     }

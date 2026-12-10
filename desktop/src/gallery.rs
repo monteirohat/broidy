@@ -1,7 +1,7 @@
 //! The gallery: a bar of its own across the top, the computer's folders
 //! down the left, and the files of the one chosen that the app opens as
 //! pictures, to pick one to open: embroidery, and the pictures that are
-//! sewn as a photo.
+//! sewn as a photo or made shapes.
 
 use crate::document::{self, Kind, Thread};
 use crate::icons::{self, Icon};
@@ -107,7 +107,7 @@ struct Found {
     name: String,
     /// Its extension, as a badge.
     kind: String,
-    /// A picture's file, to sew as a photo: not embroidery.
+    /// A picture's file, to sew as a photo or as shapes: not embroidery.
     is_picture: bool,
     picture: Picture,
     /// When its tile was last on screen, in frames.
@@ -295,7 +295,8 @@ pub fn kinds() -> (Vec<String>, Vec<String>) {
 }
 
 /// The files of a folder that the app opens, by name: machine files,
-/// the designs Broidy saved, and pictures, which are sewn as a photo.
+/// the designs Broidy saved, and pictures, which are sewn as a photo
+/// or made shapes.
 /// None, for a folder that can't be read.
 fn embroidery_in(folder: &Path) -> Option<Vec<Found>> {
     let mut found = Vec::new();
@@ -1045,7 +1046,7 @@ fn said_of(picture: &Picture, unit: Unit) -> Option<Vec<String>> {
                 ..
             },
             _,
-        ) => Some(vec![format!("{across} × {down} px"), words().sewn_as_photo.to_string()]),
+        ) => Some(vec![format!("{across} × {down} px"), words().opens_to_sew.to_string()]),
         Picture::Ready(details, _) => Some(vec![
             words().size(details.width, details.height, unit),
             words().stitches(details.stitches),
@@ -1094,7 +1095,7 @@ mod tests {
         )
         .unwrap();
         std::fs::write(folder.join("c.svg"), io::design_to_svg(&design())).unwrap();
-        // A picture, to be sewn as a photo.
+        // A picture, to be sewn as a photo or as shapes.
         std::fs::write(folder.join("Cat.JPG"), "").unwrap();
         // A drawing that isn't a design, a note, a hidden file, a folder.
         std::fs::write(folder.join("logo.svg"), r#"<svg xmlns="http://www.w3.org/2000/svg"/>"#).unwrap();
@@ -1189,7 +1190,7 @@ mod tests {
         assert_eq!((details.pixels, details.stitches), (Some((60, 30)), 0));
         assert!(image.pixels[0].r() < 40 && image.pixels[59].r() > 200);
         let said = said_of(&Picture::Ready(details, None), Unit::default()).unwrap();
-        assert_eq!(said, ["60 × 30 px", "Opens to sew as a photo"]);
+        assert_eq!(said, ["60 × 30 px", "Opens as photo or shapes"]);
         // A larger one is made small, in its own proportions.
         std::fs::write(&file, crate::photo::testing::halves(1000, 500)).unwrap();
         let (image, details) = picture(&file).unwrap();
@@ -1210,7 +1211,7 @@ mod tests {
         assert_eq!(pictures, ["PNG", "JPG", "BMP", "GIF"]);
         assert_eq!(
             words().gallery_opens(&embroidery, &pictures),
-            "Opens: SVG, DST, EXP, PES, PEC, JEF, VP3, PEN, CSE · Pictures, sewn as a photo: PNG, JPG, BMP, GIF"
+            "Opens: SVG, DST, EXP, PES, PEC, JEF, VP3, PEN, CSE · Pictures, as a photo or shapes: PNG, JPG, BMP, GIF"
         );
         // (Either alone, where the other's aren't shown.)
         assert_eq!(
@@ -1219,7 +1220,7 @@ mod tests {
         );
         assert_eq!(
             words().gallery_opens(&[], &pictures),
-            "Pictures, sewn as a photo: PNG, JPG, BMP, GIF"
+            "Pictures, as a photo or shapes: PNG, JPG, BMP, GIF"
         );
     }
 

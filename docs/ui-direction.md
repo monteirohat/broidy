@@ -1547,7 +1547,7 @@ place while it's open:
   app opens (12, secondary). At its right end, which kinds of file are
   shown here (12, secondary, cut short where there isn't room for it
   all): "Opens: SVG, DST, EXP, PES, PEC, JEF, VP3, PEN, CSE · Pictures,
-  sewn as a photo: PNG, JPG, BMP, GIF", said from what the engine reads;
+  as a photo or shapes: PNG, JPG, BMP, GIF", said from what the engine reads;
   then which of them to show, a rail of three, **All**, **Embroidery**,
   **Pictures**; and after it Update, once there's a newer version. With
   Embroidery or Pictures the files are that kind alone: the count is of
@@ -1567,8 +1567,8 @@ place while it's open:
   on its tile. What's shown is what the app opens: machine files, designs
   Broidy saved (not any other SVG), and pictures (PNG, JPEG, BMP, GIF). A
   picture's tile is the picture itself, all of it, a little in from the
-  tile's edge; under its name, its pixels ("1200 × 800 px") and "Opens to
-  sew as a photo".
+  tile's edge; under its name, its pixels ("1200 × 800 px") and "Opens as
+  photo or shapes".
 - **At the bottom:** what's chosen, and **Open**, the one solid accent
   capsule. A double click, or Enter, opens too; the arrows pick; Escape
   leaves.
@@ -1579,35 +1579,55 @@ place while it's open:
 
 **A picture opened** (from the gallery, from Open…, or the app started
 with its file) is no design yet: what a file is decides what opening it
-does, and a picture is set first, in the **Photo** window, to be sewn as
-a photo. It's a panel in the middle, over the gallery, the start screen
-or the work area, whichever it was opened from:
+does, and a picture is set first, in the **Picture** window, to be sewn
+as a photo or made shapes to sew. It's a panel in the middle, over the
+gallery, the start screen or the work area, whichever it was opened from:
 
-- **Its head:** "Photo" (16 bold) and the file's name (12, secondary).
-- **At the left, the picture**, 340 square with corners of 14: the photo
-  as it's sewn now, on the cloth it's set for (the natural one, or a dark
-  one), with 14 round it. Under it a rail, **Stitched | Original**, the
-  second showing the picture itself; and under that "6,347 stitches ·
-  60 × 80 mm" (13, secondary), or in red "There's nothing to sew of this
-  photo as it's set." It's sewn again at each change, off to one side:
-  the last one stands until the next is ready. While the file is read,
-  "Reading the picture…" stands where the settings will.
+- **Its head:** "Picture" (16 bold) and the file's name (12, secondary).
+- **At the left, the picture**, 340 square with corners of 14: as it's
+  sewn now, on the cloth it's set for (the natural one or, for a photo
+  set so, a dark one), with 14 round it. Under it a rail, **Stitched |
+  Original**, the second showing the picture itself; and under that
+  "6,347 stitches · 60 × 80 mm" (13, secondary), with "· 3 colors" after
+  it of shapes, or in red "There's nothing to sew of this photo as it's
+  set." (of shapes, "of this picture"). It's sewn again at each change,
+  off to one side: the last one stands until the next is ready. While
+  the file is read, "Reading the picture…" stands where the settings
+  will.
 - **At the right, what there is to set**, 300 wide, as the Stitch panel's
-  rows are: Width (from where its shorter side is 5 mm to where it fills
-  the hoop one way; to begin with, as large as fits four fifths of the
-  hoop both ways), then Style and the rest as the Stitch panel has them
-  for a photo (Flash or Reef and that style's rows, Contrast, Fabric,
-  Remove background and its Tolerance), and the style's note. Each style
-  keeps what was set of it while the other is tried.
+  rows are. First **Sew as**, a rail of two, **Photo | Shapes**, a photo
+  to begin with; then Width (from where its shorter side is 5 mm to
+  where it fills the hoop one way; to begin with, as large as fits four
+  fifths of the hoop both ways); then what there is to set of the one
+  chosen, each keeping what was set of it while the other is tried:
+  - **As a photo:** Style and the rest as the Stitch panel has them for a
+    photo (Flash or Reef and that style's rows, Contrast, Fabric, Remove
+    background and its Tolerance), and the style's note. Each style
+    keeps what was set of it while the other is tried.
+  - **As shapes** (the engine's `model::trace`): **Colors**, the most
+    threads they're sewn in, from 2 to 16, 6 to begin with (the
+    background left bare isn't one of them); **Smallest shape**, how
+    far across the smallest that's kept is, from 0.5 to 5 mm, 1.4 to
+    begin with; **Thin parts as lines**, a switch that's on, with
+    **Widest line** under it while it is, from 1 to 4 mm, 2 to begin
+    with: what's no wider is a satin column, or a running stitch where
+    it's under 0.8 mm, and with the switch off it's filled as the rest
+    is; **Remove background**, a switch that's on: the color round the
+    picture's edge is left as cloth; and a note of what's made of it.
 - **Cancel** and **Place**, the accent capsule, at the bottom right.
   Escape, or a press outside, cancels; Enter places. Place is off while
   there's nothing to sew.
-- **Placed**, the photo is a design of its own, called as the file is, in
-  a tab in the work area: the photo in the middle of the hoop, picked,
-  for the Stitch panel to set it otherwise. Nothing of it is saved yet (a
-  dot in its tab; on the start screen, "Not saved yet"), and Save as
-  starts in the picture's folder. One set for dark fabric has its design
-  on a dark cloth, where its light thread shows.
+- **Placed**, it's a design of its own, called as the file is, in a tab
+  in the work area. A photo is in the middle of the hoop, picked, for
+  the Stitch panel to set it otherwise; one set for dark fabric has its
+  design on a dark cloth, where its light thread shows. Shapes are the
+  ones that were shown, where the picture would lie in the middle of the
+  hoop: what's filled first, the largest first, then the satin columns,
+  then the running stitches, one object for each thread of each, all
+  called as the file is, one group, picked; the picture itself isn't
+  kept in the design. Nothing of it is saved yet (a dot in its tab; on
+  the start screen, "Not saved yet"), and Save as starts in the
+  picture's folder.
 - **A file that's called a picture and isn't one** closes the window and
   is told as any file that couldn't be opened: "Couldn't open “name”",
   with why.
@@ -2072,8 +2092,8 @@ Not there yet, and set out part by part after this:
 - It's saved with **Save** and **Save as**, not by itself; the file's name
   shows in the window's title.
 - Machine files (PES, DST and the others) are opened and exported.
-- A picture (PNG, JPEG, BMP, GIF) is opened into the Photo window, and
-  placed from it as a photo in a new design. Open…'s dialog offers
+- A picture (PNG, JPEG, BMP, GIF) is opened into the Picture window, and
+  placed from it as a photo, or as shapes, in a new design. Open…'s dialog offers
   "Embroidery files and pictures" first, then Broidy designs, Machine
   files and Pictures each alone.
 - The iPad app keeps its designs in its own library as JSON, saved by itself;
