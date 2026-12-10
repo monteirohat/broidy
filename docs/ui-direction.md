@@ -486,7 +486,9 @@ has a tab. Top to bottom:
         (`http://127.0.0.1:7265/mcp/` and a code of sixteen letters and
         digits), in code type on a field, with **Copy** beside it
         ("Copied" for a moment after); what it is and who to give it
-        to; and **New Code**, which asks first ("Change the address's
+        to ("Whoever has the address can change your designs, and open,
+        save and export files on this computer: give it only to your
+        own agent."); and **New Code**, which asks first ("Change the address's
         code?", Cancel and Change) and then has the server answer at
         the new address alone.
       - **Connect**: a rail of four (Claude Code, Codex, Antigravity,
@@ -510,8 +512,27 @@ has a tab. Top to bottom:
     An agent works on the designs that are open, each a tab: it's told
     which there are and which is in front, what it draws shows on the
     cloth as it's drawn, and each of its calls is one change of the
-    design's, taken back by Undo like any other. A design an agent
-    starts is a new tab beside the rest; the one showing stays showing.
+    design's, taken back by Undo like any other (an agent takes back
+    and makes again as the person does). A design an agent starts is a
+    new tab beside the rest; the one showing stays showing.
+    The app tells the server what its designs hold, and the server
+    offers its tools by that (56 of them): the whole of a design (its
+    name, notes, cloth and machine; shapes made of shapes and outlines
+    put right; words made shapes; stitches set by hand; a picture laid
+    to draw over and made shapes; the design made simpler, fitted to
+    its hoop, repeated; a fill's rows aimed; the eraser, the scissors,
+    what the thread does after an object, the tape measure), files of
+    this computer (a file opened as a tab beside the rest, without
+    leaving the one showing, and one that's open already not opened
+    again; a design saved to its file or to another, its file from
+    then on; a photo sewn from a picture's file; and Export's kinds of
+    file written where the agent says: a machine's, the worksheet as a
+    page or a PDF, a picture, the drawing, or all of them as one zip),
+    and what's picked on the screen (an agent is told which objects
+    the person has picked, and picks others, which shows as picked).
+    What couldn't be read of a file an agent opens is said to the
+    agent, not in a window here. Layers and groups aren't named to an
+    agent here, until the app shows them itself.
   - **New color** is a panel like the one that asks about saving: the
     color as it stands, a round dab 120 across; a field 280 × 140 of the
     hue's every strength and lightness, to press or drag on, and under it

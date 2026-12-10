@@ -21,5 +21,5 @@ mod session;
 mod tests;
 mod tools;
 
-pub use session::{Host, Listed, Session};
-pub use tools::{Offered, offered};
+pub use session::{Holds, Host, Listed, Session};
+pub use tools::{Offered, offered, offered_with};

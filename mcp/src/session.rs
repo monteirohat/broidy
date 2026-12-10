@@ -5,7 +5,8 @@ use crate::picture;
 use broidy_engine::checks::{self, Issue, Problem, Severity};
 use broidy_engine::formats::{self, Format};
 use broidy_engine::geom::{Path, Point, Rect, Transform};
-use broidy_engine::io::{self, SvgOptions};
+use broidy_engine::io::{self, Bundle, Paper, SvgOptions, Worksheet};
+use broidy_engine::machines;
 use broidy_engine::model::{
     AlignBy, AlignTo, Color, Design, Distribute, Fabric, GroupId, Hoop, LayerId, Lettering, Object, ObjectId,
     PhotoStitch, Spool, Stitch,
@@ -15,7 +16,10 @@ use broidy_engine::shapes;
 use broidy_engine::text::{self, Fonts};
 use broidy_engine::threads::Chart;
 use serde_json::{Map, Value, json};
-use std::path::PathBuf;
+use std::path::{Path as FilePath, PathBuf};
+
+mod more;
+mod reshape;
 
 /// What a tool answers with: the blocks of its result.
 pub type Said = Result<Vec<Value>, String>;
@@ -111,6 +115,9 @@ const PHOTO_STYLES: [(&str, &[&str]); 2] = [
     ),
     ("reef", &["spacing", "open", "stitch", "detail", "winding", "seed"]),
 ];
+
+/// What export writes besides a machine's file, by the path's ending.
+const ALSO_WRITTEN: [&str; 5] = ["html", "pdf", "png", "svg", "zip"];
 
 /// The biggest picture file a photo is made of.
 const MOST_PICTURE: u64 = 40 * 1024 * 1024;
@@ -259,6 +266,9 @@ struct Open {
     plan: Option<StitchPlan>,
     /// The design as it was before each of the last changes made here.
     undo: Vec<Design>,
+    /// And as it was before each of those taken back since the last
+    /// change: to make again.
+    redo: Vec<Design>,
 }
 
 impl Open {
@@ -296,6 +306,25 @@ pub struct Listed {
     pub hoop: (f64, f64),
 }
 
+/// What a host's designs hold, and what can be done with them there,
+/// beyond the least: objects with their outlines, stitches and threads,
+/// in a hoop. A tool that needs more is offered only where it's there.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Holds {
+    /// The whole of a design as the engine has it: its name, cloth,
+    /// machine and settings, pictures, and every kind of object and
+    /// everything about each.
+    pub whole: bool,
+    /// Files an agent names by their paths, to read and to write: the
+    /// host is on a computer. (It opens and saves designs there too:
+    /// [`Host::open`], [`Host::save`].)
+    pub files: bool,
+    /// Layers and groups, to name objects by.
+    pub arranged: bool,
+    /// Objects picked on its screen ([`Host::picked`], [`Host::pick`]).
+    pub picks: bool,
+}
+
 /// A program that keeps designs of its own (an app, with one of them on
 /// its screen), for the server to work on in place of files. An agent's
 /// calls then say which design by what it goes by there, or by its
@@ -315,6 +344,32 @@ pub trait Host: Send {
     fn create(&self, design: &Design) -> Result<String, String>;
     /// Takes back the last change made to it, whoever made it.
     fn undo(&self, id: &str) -> Result<(), String>;
+    /// What its designs hold: the least, unless it says more.
+    fn holds(&self) -> Holds {
+        Holds::default()
+    }
+    /// Makes the change last taken back again.
+    fn redo(&self, _id: &str) -> Result<(), String> {
+        Err("Nothing can be made again here.".into())
+    }
+    /// The objects picked in a design on its screen, in sewing order.
+    fn picked(&self, _id: &str) -> Result<Vec<ObjectId>, String> {
+        Err("Nothing's picked here.".into())
+    }
+    /// Picks these objects in a design, and nothing else.
+    fn pick(&self, _id: &str, _ids: &[ObjectId]) -> Result<(), String> {
+        Err("Nothing's picked here.".into())
+    }
+    /// Opens a file as a design of its own: what it goes by, and what
+    /// of the file was left out in the reading.
+    fn open(&self, _file: &FilePath) -> Result<(String, Vec<String>), String> {
+        Err("No files are opened here.".into())
+    }
+    /// Saves a design to its file or, with one given, to that, its
+    /// file from then on: where it was saved.
+    fn save(&self, _id: &str, _to: Option<&FilePath>) -> Result<PathBuf, String> {
+        Err("No files are saved here.".into())
+    }
 }
 
 /// What the server keeps between one call and the next. Nothing an
@@ -668,6 +723,12 @@ fn fabric(name: &str) -> Result<Fabric, String> {
     serde_json::from_value(json!(name)).map_err(|_| format!("`{name}` isn't a cloth. There are: {FABRICS}."))
 }
 
+/// A machine, by what it goes by.
+fn machine(id: &str) -> Result<&'static machines::Machine, String> {
+    machines::find(id.trim())
+        .ok_or_else(|| format!("There's no machine `{id}`. list_machines says which there are, by maker."))
+}
+
 /// The charts there are, by what an agent calls each.
 pub fn chart_keys() -> Vec<&'static str> {
     Chart::ALL.into_iter().map(Chart::key).collect()
@@ -889,6 +950,17 @@ impl Session {
         self.host.is_some()
     }
 
+    /// What the host's designs hold. None: the designs are files.
+    pub fn holds(&self) -> Option<Holds> {
+        self.host.as_deref().map(Host::holds)
+    }
+
+    fn host(&self) -> Result<&dyn Host, String> {
+        self.host
+            .as_deref()
+            .ok_or_else(|| "There are no designs kept here.".to_string())
+    }
+
     fn library(&mut self) -> &mut Library {
         self.library.get_or_insert_with(Library::new)
     }
@@ -902,6 +974,7 @@ impl Session {
             stamp: (None, 0),
             plan: None,
             undo: Vec::new(),
+            redo: Vec::new(),
         };
         open.save(None)?;
         self.hold(open);
@@ -959,6 +1032,7 @@ impl Session {
                     stamp: (None, revision),
                     plan: None,
                     undo: Vec::new(),
+                    redo: Vec::new(),
                 }
             }
         };
@@ -1003,6 +1077,7 @@ impl Session {
                     stamp: now,
                     plan: None,
                     undo: Vec::new(),
+                    redo: Vec::new(),
                 }
             }
         };
@@ -1078,6 +1153,7 @@ impl Session {
             Ok(done) => {
                 if open.design != before {
                     open.plan = None;
+                    open.redo.clear();
                     open.undo.push(before);
                     if open.undo.len() > UNDO {
                         open.undo.remove(0);
@@ -1094,6 +1170,8 @@ impl Session {
 
     /// A design in brief: what it is, and each object in a line.
     fn design(&mut self, args: &Args) -> Result<Value, String> {
+        // (What a host's designs have no place for isn't said to be there.)
+        let whole = self.holds().is_none_or(|holds| holds.whole);
         let open = self.at(args)?;
         let stitches = open.plan().object_stitches();
         let total = open.plan().stitch_count();
@@ -1120,6 +1198,12 @@ impl Session {
             if !text.is_empty() {
                 said[key] = json!(text);
             }
+        }
+        if let Some(machine) = &design.machine {
+            said["machine"] = json!(machine);
+        }
+        if whole && !design.references.is_empty() {
+            said["references"] = json!(more::references(design));
         }
         let (layers, groups) = arrangement(design);
         if !design.layers.is_empty() {
@@ -1198,6 +1282,9 @@ impl Session {
         if let Some(asked) = args.get("hoop") {
             design.hoop = hoop(asked)?;
         }
+        if let Some(asked) = args::string(args, "fabric")? {
+            design.fabric = fabric(asked)?;
+        }
         let host = self.host.as_deref().ok_or("There are no designs kept here.")?;
         let id = host.create(&design)?;
         let mut about = Args::new();
@@ -1247,6 +1334,12 @@ impl Session {
                 if let Some(asked) = args::string(args, key)? {
                     *text = asked.to_string();
                 }
+            }
+            match args.get("machine") {
+                None => {}
+                Some(Value::Null) => design.set_machine(None),
+                Some(Value::String(id)) => design.set_machine(Some(machine(id)?)),
+                Some(_) => return Err("`machine` is a machine's id (list_machines), or null for any".into()),
             }
             if let Some(asked) = args.get("hoop") {
                 design.hoop = hoop(asked)?;
@@ -1726,27 +1819,80 @@ impl Session {
 
     pub fn export(&mut self, args: &Args) -> Said {
         let file = place(args::need_string(args, "path")?)?;
-        let known: Vec<&str> = Format::ALL.into_iter().map(Format::extension).collect();
-        let format = Format::from_extension(&extension(&file)).ok_or_else(|| {
-            format!(
-                "The path's ending says which machine's file to write. There are: {}.",
-                known.join(", ")
-            )
-        })?;
+        let ending = extension(&file);
+        let machines: Vec<&str> = Format::ALL.into_iter().map(Format::extension).collect();
+        let format = Format::from_extension(&ending);
+        if format.is_none() && !ALSO_WRITTEN.contains(&ending.as_str()) {
+            return Err(format!(
+                "The path's ending says which file to write. A machine's: {}. To go with it: {}.",
+                machines.join(", "),
+                ALSO_WRITTEN.join(", ")
+            ));
+        }
+        let sheet = Worksheet {
+            chart: match args::string(args, "chart")? {
+                Some(key) => Some(chart(key)?),
+                None => Worksheet::default().chart,
+            },
+            paper: match args::string(args, "paper")? {
+                None | Some("a4") => Paper::A4,
+                Some("letter") => Paper::Letter,
+                Some(other) => return Err(format!("`{other}` isn't a paper. There are: a4, letter.")),
+            },
+            ..Worksheet::default()
+        };
+        let pixels = match args.get("pixels") {
+            None | Some(Value::Null) => 2048,
+            Some(asked) => asked
+                .as_u64()
+                .filter(|n| (256..=4096).contains(n))
+                .ok_or("`pixels` is the picture's longer side: a whole number from 256 to 4096")?
+                as u32,
+        };
         free(&file, args::flag(args, "replace")?)?;
         let open = self.at(args)?;
-        let plan = open.plan().clone();
+        let mut plan = open.plan().clone();
         let design = &open.design;
+        // A copy of the design itself is written whatever's in it.
+        if ending == "svg" {
+            write_whole(&file, io::design_to_svg(design).as_bytes())?;
+            return Ok(said(json!({"written": [file.display().to_string()]})));
+        }
         if plan.is_empty() {
             return Err("There's nothing in the design to sew.".into());
         }
-        write_whole(&file, &formats::write(&plan, format, design.settings.lock))?;
+        // (What's headed by the design's name is headed by the file's.)
+        plan.name = stem(&file);
+        let (hoop, lock) = (design.hoop, design.settings.lock);
         let mut written = vec![file.display().to_string()];
-        // An EXP names no threads: they go in the .inf beside it.
-        if format == Format::Exp {
-            let beside = file.with_extension("inf");
-            write_whole(&beside, &formats::inf::write(&formats::inf::threads(&plan, None)))?;
-            written.push(beside.display().to_string());
+        let mut held = Vec::new();
+        match (format, ending.as_str()) {
+            (Some(format), _) => {
+                write_whole(&file, &formats::write(&plan, format, lock))?;
+                // An EXP names no threads: they go in the .inf beside it.
+                if format == Format::Exp {
+                    let beside = file.with_extension("inf");
+                    write_whole(&beside, &formats::inf::write(&formats::inf::threads(&plan, None)))?;
+                    written.push(beside.display().to_string());
+                }
+            }
+            (None, "html") => write_whole(&file, io::worksheet(&plan, hoop, &sheet).as_bytes())?,
+            (None, "pdf") => write_whole(&file, &io::worksheet_pdf(&plan, hoop, &sheet))?,
+            (None, "png") => {
+                // All of it, with a little cloth round it.
+                let view = plan.stats().bounds.inflated(2.0);
+                let cloth = design.view.cloth.unwrap_or(picture::CLOTH);
+                write_whole(&file, &picture::png(&plan, hoop, view, pixels, cloth)?)?;
+            }
+            (None, _) => {
+                let what = Bundle {
+                    pages: Some(sheet),
+                    ..Bundle::default()
+                };
+                let files = io::bundle(&plan, hoop, lock, &what);
+                held = files.iter().map(|file| file.name.clone()).collect();
+                write_whole(&file, &io::zip::zip(&files))?;
+            }
         }
         let stats = plan.stats();
         let wrong: Vec<Value> = checks::check(design, &plan)
@@ -1759,7 +1905,10 @@ impl Session {
             "stitches": stats.stitches,
             "threads": stats.colors.iter().map(|thread| thread.to_hex()).collect::<Vec<_>>(),
         });
-        if !format.keeps_colors() {
+        if !held.is_empty() {
+            done["holds"] = json!(held);
+        }
+        if format.is_some_and(|format| !format.keeps_colors()) {
             done["note"] = json!("This format doesn't say its threads' colors: whoever sews it needs the list above.");
         }
         if !wrong.is_empty() {
@@ -2020,7 +2169,127 @@ impl Session {
             open.undo.push(std::mem::replace(&mut open.design, now));
             return Err(why);
         }
+        open.redo.push(now);
         open.plan = None;
         Ok(said(self.design(args)?))
+    }
+
+    pub fn redo(&mut self, args: &Args) -> Said {
+        // A host's design: what was last taken back there.
+        if let Some(host) = self.host.as_deref() {
+            host.redo(&self.held(args)?)?;
+            return Ok(said(self.design(args)?));
+        }
+        let open = self.at(args)?;
+        let again = open
+            .redo
+            .pop()
+            .ok_or("There's nothing to make again: only what undo took back, until something else is changed.")?;
+        let now = std::mem::replace(&mut open.design, again);
+        if let Err(why) = open.save(None) {
+            open.redo.push(std::mem::replace(&mut open.design, now));
+            return Err(why);
+        }
+        open.undo.push(now);
+        open.plan = None;
+        Ok(said(self.design(args)?))
+    }
+
+    pub fn list_machines(&mut self, args: &Args) -> Said {
+        let Some(asked) = args::string(args, "brand")? else {
+            let brands: Vec<Value> = machines::brands()
+                .into_iter()
+                .map(|brand| {
+                    let count = machines::all().iter().filter(|machine| machine.brand == brand).count();
+                    json!({"brand": brand, "machines": count})
+                })
+                .collect();
+            return Ok(said(json!({
+                "brands": brands,
+                "note": "Ask again with `brand` for a maker's machines.",
+            })));
+        };
+        let of: Vec<Value> = machines::all()
+            .iter()
+            .filter(|machine| machine.brand.eq_ignore_ascii_case(asked.trim()))
+            .map(|machine| {
+                let hoops: Vec<Value> = (machine.hoops.iter())
+                    .map(|hoop| json!({"width": mm(hoop.width), "height": mm(hoop.height)}))
+                    .collect();
+                let mut said = json!({"id": machine.id, "brand": machine.brand, "name": machine.name, "hoops": hoops});
+                if let Some(format) = machine.format {
+                    said["file"] = json!(format.extension());
+                }
+                if let Some(least) = machine.min_stitch {
+                    said["min_stitch"] = mm(least);
+                }
+                said
+            })
+            .collect();
+        if of.is_empty() {
+            return Err(format!(
+                "There's no maker `{asked}`. There are: {}.",
+                machines::brands().join(", ")
+            ));
+        }
+        Ok(said(json!({"machines": of})))
+    }
+
+    /// Opens a file as a design of the host's.
+    pub fn open_design(&mut self, args: &Args) -> Said {
+        let from = place(args::need_string(args, "path")?)?;
+        let ending = extension(&from);
+        if ending != "svg" && !io::machine_file_extensions().contains(&ending.as_str()) {
+            return Err(format!(
+                "{} isn't a design, a drawing or a machine's file: those end in svg, {}. A picture is sewn with add_photo.",
+                from.display(),
+                io::machine_file_extensions().join(", ")
+            ));
+        }
+        if !from.is_file() {
+            return Err(format!("There's no file {}.", from.display()));
+        }
+        let (id, notes) = self.host()?.open(&from)?;
+        let mut about = Args::new();
+        about.insert("design".into(), json!(id));
+        let mut design = self.design(&about)?;
+        if !notes.is_empty() {
+            design["left_out"] = json!(notes);
+        }
+        Ok(said(design))
+    }
+
+    /// Saves a host's design to its file, or to another.
+    pub fn save_design(&mut self, args: &Args) -> Said {
+        let id = self.held(args)?;
+        let to = args::string(args, "path")?.map(place).transpose()?;
+        if let Some(to) = &to {
+            if extension(to) != "svg" {
+                return Err("A design is kept as an SVG: give a path that ends in .svg".into());
+            }
+            free(to, args::flag(args, "replace")?)?;
+        }
+        let saved = self.host()?.save(&id, to.as_deref())?;
+        Ok(said(json!({"design": id, "saved": saved.display().to_string()})))
+    }
+
+    /// What's picked on the host's screen, each in a line.
+    fn picked(&mut self, args: &Args) -> Said {
+        let id = self.held(args)?;
+        let picked = self.host()?.picked(&id)?;
+        let mut rows = self.rows(args, &picked)?;
+        rows["selected"] = json!(picked.iter().map(|id| id.0).collect::<Vec<_>>());
+        Ok(said(rows))
+    }
+
+    pub fn get_selection(&mut self, args: &Args) -> Said {
+        self.picked(args)
+    }
+
+    pub fn select_objects(&mut self, args: &Args) -> Said {
+        let ids = self.chosen(args, "ids", false)?;
+        let id = self.held(args)?;
+        self.host()?.pick(&id, &ids)?;
+        self.picked(args)
     }
 }

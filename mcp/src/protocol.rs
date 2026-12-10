@@ -35,6 +35,8 @@ of a drawing or a machine's file), then call every other tool with that file's p
 Every change is written to the file at once (undo takes the last one back). \
 Lengths are millimetres. Places are measured from the middle of the hoop: x to the right, y down. \
 Objects are sewn in the order they're listed, the last on top. \
+Shapes are made of shapes with combine_shapes, and their outlines put right with the tools after it; \
+a picture is sewn as a photo (add_photo) or laid on the page and made shapes (add_reference, trace_reference). \
 After drawing, check_design says what would sew badly, preview shows the stitches, \
 and export writes the file a machine reads.";
 
@@ -48,12 +50,35 @@ Lengths are millimetres. Places are measured from the middle of the hoop: x to t
 Objects are sewn in the order they're listed, the last on top. \
 After drawing, check_design says what would sew badly, and preview shows the stitches.";
 
-fn instructions(session: &Session) -> &'static str {
-    if session.is_hosted() {
-        HOSTS_INSTRUCTIONS
-    } else {
-        INSTRUCTIONS
+/// What a host on a computer, with its files, is told besides.
+const HOSTS_FILES: &str = " \
+open_design opens a file there as a design, save_design saves one to its file, \
+and export writes the file a machine reads.";
+
+/// One that holds the whole of a design.
+const HOSTS_WHOLE: &str = " \
+Shapes are made of shapes with combine_shapes, and their outlines put right with the tools after it; \
+a picture laid on the page is made shapes with trace_reference.";
+
+/// And one with objects picked on its screen.
+const HOSTS_PICKS: &str = " \
+get_selection says which objects the person has picked on the screen: what \"this\" or \"these\" mean when they ask.";
+
+fn instructions(session: &Session) -> String {
+    let Some(holds) = session.holds() else {
+        return INSTRUCTIONS.to_string();
+    };
+    let mut told = HOSTS_INSTRUCTIONS.to_string();
+    if holds.files {
+        told += HOSTS_FILES;
     }
+    if holds.whole {
+        told += HOSTS_WHOLE;
+    }
+    if holds.picks {
+        told += HOSTS_PICKS;
+    }
+    told
 }
 
 /// Answers messages until there are no more.
@@ -141,7 +166,7 @@ fn legacy(method: &str, params: &Value, session: &mut Session) -> Result<Value, 
             }))
         }
         "ping" => Ok(json!({})),
-        "tools/list" => Ok(json!({"tools": tools::list(session.is_hosted())})),
+        "tools/list" => Ok(json!({"tools": tools::list(session.holds())})),
         "tools/call" => call(params, session),
         // (Asked without its version, this isn't the newer revisions'
         // request either: an agent trying them falls back on this.)
@@ -173,7 +198,7 @@ fn modern(method: &str, params: &Value, version: &Value, session: &mut Session) 
             "cacheScope": "public",
         }),
         "ping" => json!({}),
-        "tools/list" => json!({"tools": tools::list(session.is_hosted()), "ttlMs": FRESH_FOR, "cacheScope": "public"}),
+        "tools/list" => json!({"tools": tools::list(session.holds()), "ttlMs": FRESH_FOR, "cacheScope": "public"}),
         "tools/call" => call(params, session)?,
         // These revisions have no handshake: said in a way an agent
         // that only knows the older ones can show.

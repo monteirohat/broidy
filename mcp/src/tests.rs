@@ -2,7 +2,7 @@
 
 use crate::protocol::{LEGACY, MODERN, reply};
 use crate::session::Session;
-use broidy_engine::model::Design;
+use broidy_engine::model::{Design, ObjectId};
 use serde_json::{Value, json};
 use std::path::PathBuf;
 
@@ -17,12 +17,14 @@ struct Agent {
 }
 
 /// The tools that aren't about a design.
-const APART: [&str; 5] = [
+const APART: [&str; 7] = [
     "new_design",
     "import_design",
     "list_fonts",
     "find_thread",
     "list_shapes",
+    "list_machines",
+    "new_swatch",
 ];
 
 impl Agent {
@@ -382,6 +384,131 @@ fn a_change_is_written_at_once_and_can_be_taken_back() {
 }
 
 #[test]
+fn what_was_taken_back_is_made_again_until_something_else_changes() {
+    let mut agent = Agent::new("again");
+    let patch = agent.patch();
+    let kept = |agent: &Agent| std::fs::read_to_string(agent.path("patch.svg")).expect("the design's file");
+    assert!(agent.call("redo", json!({})).is_err());
+    agent.said("update_object", json!({"id": patch, "thread": "#00aa55"}));
+    let changed = kept(&agent);
+    agent.said("undo", json!({}));
+    assert_ne!(kept(&agent), changed);
+    let again = agent.said("redo", json!({}));
+    assert_eq!(again["objects"][0]["thread"], "#00aa55");
+    assert_eq!(kept(&agent), changed);
+    assert!(agent.call("redo", json!({})).is_err());
+    // And taken back again, like any change.
+    agent.said("undo", json!({}));
+    assert_eq!(agent.said("get_object", json!({"id": patch}))["thread"], "#c8102e");
+    // Something else changed: what was taken back is gone.
+    agent.said("update_object", json!({"id": patch, "name": "badge"}));
+    let said = agent.call("redo", json!({})).expect_err("nothing to make again");
+    assert!(said.contains("nothing to make again"), "{said}");
+}
+
+#[test]
+fn a_design_is_made_for_a_machine_found_by_its_maker() {
+    let mut agent = Agent::new("machines");
+    let makers = agent.said("list_machines", json!({}));
+    let makers = makers["brands"].as_array().expect("the makers");
+    assert!(makers.len() > 3 && makers.iter().all(|maker| maker["machines"].as_u64() > Some(0)));
+    let maker = makers[0]["brand"].as_str().expect("a maker");
+    let theirs = agent.said("list_machines", json!({"brand": maker.to_uppercase()}));
+    let theirs = theirs["machines"].as_array().expect("its machines");
+    assert_eq!(Some(theirs.len() as u64), makers[0]["machines"].as_u64());
+    assert!(
+        theirs
+            .iter()
+            .all(|machine| machine["brand"] == maker && machine["name"].is_string() && machine["hoops"].is_array())
+    );
+    let id = theirs[0]["id"].as_str().expect("its id");
+
+    agent.start("for.svg", json!({}));
+    assert!(agent.said("get_design", json!({})).get("machine").is_none());
+    assert_eq!(agent.said("set_design", json!({"machine": id}))["machine"], id);
+    assert_eq!(agent.said("get_design", json!({}))["machine"], id);
+    assert!(
+        agent
+            .said("set_design", json!({"machine": null}))
+            .get("machine")
+            .is_none()
+    );
+    let said = agent
+        .call("set_design", json!({"machine": "no-such-machine"}))
+        .expect_err("no such machine");
+    assert!(said.contains("list_machines"), "{said}");
+    let said = agent
+        .call("list_machines", json!({"brand": "Nobody"}))
+        .expect_err("no such maker");
+    assert!(said.contains(maker), "{said}");
+}
+
+#[test]
+fn what_goes_with_a_machines_file_is_written_by_its_ending() {
+    let mut agent = Agent::new("beside");
+    agent.start("bare.svg", json!({}));
+    // Nothing to sew yet: only the design itself can be written.
+    let empty = agent
+        .call("export", json!({"path": agent.path("empty.pdf")}))
+        .expect_err("nothing to sew");
+    assert!(empty.contains("nothing in the design to sew"), "{empty}");
+    agent.said("export", json!({"path": agent.path("empty.svg")}));
+    agent.patch();
+    let read = |agent: &Agent, file: &str| std::fs::read(agent.path(file)).expect("the file");
+    let starts: [(&str, &[u8]); 4] = [
+        ("patch.pdf", b"%PDF"),
+        ("patch.png", b"\x89PNG"),
+        ("patch.zip", b"PK"),
+        ("copy.svg", b"<"),
+    ];
+    for (file, start) in starts {
+        let written = agent.said("export", json!({"path": agent.path(file)}));
+        assert_eq!(written["written"], json!([agent.path(file)]));
+        assert!(read(&agent, file).starts_with(start), "{file}");
+        if file == "patch.zip" {
+            let holds = written["holds"].as_array().expect("what's in it");
+            let ends = |ending: &str| {
+                holds
+                    .iter()
+                    .any(|name| name.as_str().is_some_and(|name| name.ends_with(ending)))
+            };
+            assert!(
+                ends(".pes") && ends(".dst") && ends(".pdf") && ends(".html"),
+                "{written}"
+            );
+        }
+    }
+    // The copy is the design: another server reads the same from it.
+    let mut other = Agent::new("beside-again");
+    let (mut copy, mut design) = (
+        other.said("get_design", json!({"design": agent.path("copy.svg")})),
+        agent.said("get_design", json!({})),
+    );
+    (copy["design"], design["design"]) = (Value::Null, Value::Null);
+    assert_eq!(copy, design);
+    // The worksheet, as a page: with the chart and the paper that's asked for.
+    agent.said(
+        "export",
+        json!({"path": agent.path("patch.html"), "chart": "madeira", "paper": "letter"}),
+    );
+    let page = String::from_utf8(read(&agent, "patch.html")).expect("a page");
+    assert!(page.contains("<html") && page.contains("patch"), "{page}");
+    // A picture as big as asked.
+    agent.said("export", json!({"path": agent.path("small.png"), "pixels": 256}));
+    assert!(read(&agent, "small.png").len() < read(&agent, "patch.png").len());
+
+    let fails = |agent: &mut Agent, arguments: Value, why: &str| {
+        let said = agent.call("export", arguments).expect_err("refused");
+        assert!(said.contains(why), "{said}");
+    };
+    let to = agent.path("other.pdf");
+    fails(&mut agent, json!({"path": to, "paper": "legal"}), "isn't a paper");
+    fails(&mut agent, json!({"path": to, "pixels": 10}), "256 to 4096");
+    fails(&mut agent, json!({"path": to, "chart": "nobodys"}), "chart");
+    assert!(!std::path::Path::new(&to).exists());
+}
+
+#[test]
 fn each_call_says_its_design_and_the_file_is_what_counts() {
     let mut agent = Agent::new("files");
     let (one, other) = (agent.path("one.svg"), agent.path("other.svg"));
@@ -543,7 +670,7 @@ fn what_cant_be_done_is_said_and_nothing_changes() {
         json!({"ids": [patch, 99], "move": [1, 1]}),
         "no object 99",
     );
-    fails(&mut agent, "export", json!({"path": txt}), "which machine");
+    fails(&mut agent, "export", json!({"path": txt}), "which file to write");
     assert_eq!(agent.said("get_design", json!({})), before);
 }
 
@@ -1012,12 +1139,759 @@ fn a_group_or_a_layer_stands_for_its_objects() {
     fails(&mut agent, "group_objects", json!({"group": 999}), "no group 999");
 }
 
+impl Agent {
+    /// A shape added to the design that's started: its id.
+    fn add(&mut self, shape: Value, stitch: Value) -> u64 {
+        let added = self.said(
+            "add_shape",
+            json!({"shape": shape, "stitch": stitch, "thread": "#1d4ed8"}),
+        );
+        added["objects"][0]["id"].as_u64().expect("its id")
+    }
+
+    /// A square fill, `side` across, with its middle at `center`.
+    fn square(&mut self, center: [f64; 2], side: f64) -> u64 {
+        self.add(
+            json!({"kind": "rect", "center": center, "width": side, "height": side}),
+            json!({"kind": "fill"}),
+        )
+    }
+
+    fn refused(&mut self, tool: &str, arguments: Value, why: &str) {
+        let said = self.call(tool, arguments).expect_err("refused");
+        assert!(said.contains(why), "{tool}: {said}");
+    }
+}
+
+#[test]
+fn shapes_are_made_of_shapes() {
+    let mut agent = Agent::new("combined");
+    agent.start("shapes.svg", json!({}));
+    let (back, front) = (agent.square([0.0, 0.0], 20.0), agent.square([10.0, 0.0], 20.0));
+    // As one shape, the front one's: where both were.
+    let one = agent.said("combine_shapes", json!({"ids": [back, front], "how": "unite"}));
+    let made = one["objects"].as_array().expect("what's made");
+    assert_eq!(made.len(), 1, "{one}");
+    assert_eq!(made[0]["bounds"], json!([-10.0, -10.0, 20.0, 10.0]));
+    assert_eq!(made[0]["kind"], "fill");
+    assert_eq!(
+        agent.said("get_design", json!({}))["objects"].as_array().map(Vec::len),
+        Some(1)
+    );
+    // One change: taken back, the two are there again.
+    agent.said("undo", json!({}));
+    let cut = agent.said("combine_shapes", json!({"ids": [back, front], "how": "minus_front"}));
+    assert_eq!(cut["objects"][0]["bounds"], json!([-10.0, -10.0, 0.0, 10.0]));
+    agent.said("undo", json!({}));
+    let both = agent.said("combine_shapes", json!({"ids": [back, front], "how": "intersect"}));
+    assert_eq!(both["objects"][0]["bounds"], json!([0.0, -10.0, 10.0, 10.0]));
+    agent.said("undo", json!({}));
+    let parts = agent.said("combine_shapes", json!({"ids": [back, front], "how": "divide"}));
+    assert_eq!(parts["objects"].as_array().map(Vec::len), Some(3), "{parts}");
+    agent.said("undo", json!({}));
+
+    // What it needs is said: two shapes, and a line isn't one.
+    let line = agent.add(
+        json!({"kind": "line", "from": [-30, 0], "to": [30, 0]}),
+        json!({"kind": "run"}),
+    );
+    agent.refused(
+        "combine_shapes",
+        json!({"ids": [back, line], "how": "unite"}),
+        "1 of those named",
+    );
+    agent.refused(
+        "combine_shapes",
+        json!({"ids": [back, front], "how": "weld"}),
+        "unite, minus_front",
+    );
+    agent.refused("combine_shapes", json!({"how": "unite"}), "Say which objects");
+    agent.refused(
+        "combine_shapes",
+        json!({"ids": [back, 999], "how": "unite"}),
+        "no object 999",
+    );
+
+    // A border goes round the outside of what's sewn; an outline, along the shape's own.
+    let border = agent.said("add_border", json!({"ids": [back, line]}));
+    assert_eq!(border["objects"].as_array().map(Vec::len), Some(1), "{border}");
+    assert_eq!(border["objects"][0]["kind"], "border");
+    assert_eq!(border["left_as_they_were"], json!([line.clone()]));
+    let again = agent.said("add_border", json!({"ids": [back]}));
+    assert_eq!(again["objects"][0]["id"], border["objects"][0]["id"]);
+    let round = agent.said(
+        "add_outline",
+        json!({"ids": [front], "stitch": {"kind": "satin", "width": 2}}),
+    );
+    assert_eq!(round["objects"][0]["kind"], "satin");
+    assert_eq!(round["objects"][0]["bounds"], json!([0.0, -10.0, 20.0, 10.0]));
+    assert_eq!(
+        agent.said("add_outline", json!({"ids": [front]}))["objects"][0]["kind"],
+        "run"
+    );
+    agent.refused(
+        "add_outline",
+        json!({"ids": [front], "stitch": {"kind": "fill"}}),
+        "Not as fill",
+    );
+    agent.refused("add_border", json!({"ids": [line]}), "None of them");
+
+    // A copy bigger all round is under the object; a smaller one, over it.
+    let bigger = agent.said("offset_objects", json!({"ids": [back], "by": 2}));
+    // (Drawn again in curves: as near as that keeps.)
+    let near = |row: &Value, to: [f64; 4]| {
+        let bounds = row["bounds"].as_array().expect("its bounds");
+        assert!(
+            (bounds.iter().zip(to)).all(|(is, to)| (is.as_f64().expect("a number") - to).abs() < 0.2),
+            "{row}"
+        );
+    };
+    near(&bigger["objects"][0], [-12.0, -12.0, 12.0, 12.0]);
+    let smaller = agent.said("offset_objects", json!({"ids": [back], "by": -3}));
+    near(&smaller["objects"][0], [-7.0, -7.0, 7.0, 7.0]);
+    let order = agent.said("get_design", json!({}));
+    let order: Vec<u64> = (order["objects"].as_array().expect("objects").iter())
+        .filter_map(|object| object["id"].as_u64())
+        .collect();
+    let place = |id: &Value| {
+        order
+            .iter()
+            .position(|there| Some(*there) == id.as_u64())
+            .expect("its place")
+    };
+    assert!(place(&bigger["objects"][0]["id"]) < place(&json!(back)));
+    assert!(place(&smaller["objects"][0]["id"]) > place(&json!(back)));
+    agent.refused("offset_objects", json!({"ids": [back], "by": 0}), "not none");
+    agent.refused("offset_objects", json!({"ids": [back], "by": -30}), "None of them");
+}
+
+#[test]
+fn outlines_are_put_right() {
+    let mut agent = Agent::new("put-right");
+    agent.start("outlines.svg", json!({}));
+    let square = agent.square([0.0, 0.0], 20.0);
+    let outline = |agent: &mut Agent, id: u64| {
+        let object = agent.said("get_object", json!({"id": id, "outline": true}));
+        object["path"].as_str().expect("its outline").to_string()
+    };
+    let sharp = outline(&mut agent, square);
+
+    // Corners taken off: the same box, another outline.
+    let rounded = agent.said("round_corners", json!({"ids": [square], "radius": 4}));
+    assert_eq!(rounded["objects"][0]["bounds"], json!([-10.0, -10.0, 10.0, 10.0]));
+    let round = outline(&mut agent, square);
+    assert!(round != sharp && round.contains('C'), "{round}");
+    agent.said("undo", json!({}));
+    agent.said(
+        "round_corners",
+        json!({"ids": [square], "radius": 4, "kind": "chamfer"}),
+    );
+    let chamfered = outline(&mut agent, square);
+    assert!(
+        chamfered != sharp && chamfered != round && !chamfered.contains('C'),
+        "{chamfered}"
+    );
+    agent.said("undo", json!({}));
+    agent.refused(
+        "round_corners",
+        json!({"ids": [square], "radius": 0}),
+        "more than nothing",
+    );
+    agent.refused(
+        "round_corners",
+        json!({"ids": [square], "radius": 2, "kind": "bevel"}),
+        "round, inverted, chamfer",
+    );
+    let disc = agent.add(json!({"kind": "circle", "radius": 8}), json!({"kind": "fill"}));
+    agent.refused(
+        "round_corners",
+        json!({"ids": [disc], "radius": 2}),
+        "corner to take off",
+    );
+
+    // Pulled out of shape, each way; the same seed, the same way again.
+    for how in [
+        json!({"kind": "twist", "angle": 40}),
+        json!({"kind": "pucker_bloat", "amount": -0.5}),
+        json!({"kind": "zigzag", "size": 1, "ridges": 3}),
+        json!({"kind": "tweak", "across": 2, "down": 2, "seed": 7}),
+        json!({"kind": "free", "corners": [[-12, -10], [12, -10], [10, 10], [-10, 10]]}),
+    ] {
+        agent.said("distort_objects", json!({"ids": [square], "how": how}));
+        assert_ne!(outline(&mut agent, square), sharp, "{how}");
+        agent.said("undo", json!({}));
+    }
+    let rough = json!({"kind": "roughen", "size": 1, "detail": 5, "seed": 3});
+    agent.said("distort_objects", json!({"ids": [square], "how": rough}));
+    let first = outline(&mut agent, square);
+    agent.said("undo", json!({}));
+    agent.said(
+        "distort_objects",
+        json!({"ids": [square], "how": rough, "together": true}),
+    );
+    assert_eq!(outline(&mut agent, square), first);
+    // Smoothed, a rough outline is drawn in fewer curves.
+    let smoothed = agent.said("smooth_objects", json!({"ids": [square], "tolerance": 1}));
+    assert_eq!(smoothed["objects"][0]["id"], square);
+    assert!(outline(&mut agent, square).len() < first.len());
+    agent.said("undo", json!({}));
+    agent.said("undo", json!({}));
+    assert_eq!(outline(&mut agent, square), sharp);
+    agent.refused(
+        "distort_objects",
+        json!({"ids": [square], "how": {"kind": "melt"}}),
+        "free, pucker_bloat",
+    );
+    agent.refused(
+        "distort_objects",
+        json!({"ids": [square], "how": {"kind": "twist", "angle": 10, "size": 2}}),
+        "no setting `size`",
+    );
+    agent.refused(
+        "distort_objects",
+        json!({"ids": [square], "how": {"kind": "pucker_bloat", "amount": 5}}),
+        "-2",
+    );
+
+    // Two lines joined by their nearest ends are one line of the first; one alone is closed.
+    let run = json!({"kind": "run"});
+    let a = agent.add(
+        json!({"kind": "polygon", "points": [[30, 0], [40, 0], [40, 10]], "closed": false}),
+        run.clone(),
+    );
+    let b = agent.add(json!({"kind": "line", "from": [40, 12], "to": [30, 20]}), run.clone());
+    let joined = agent.said("join_objects", json!({"a": a, "b": b}));
+    assert_eq!(joined["objects"][0]["bounds"], json!([30.0, 0.0, 40.0, 20.0]));
+    assert!(agent.call("get_object", json!({"id": b})).is_err());
+    assert_eq!(agent.said("get_object", json!({"id": a}))["closed"], false);
+    agent.said("join_objects", json!({"a": a}));
+    assert_eq!(agent.said("get_object", json!({"id": a}))["closed"], true);
+    agent.refused("join_objects", json!({"a": a, "b": square}), "open lines");
+    agent.refused("join_objects", json!({"a": a, "b": 999}), "no object 999");
+
+    // What's too small to sew, and points an outline doesn't need, are cleared away.
+    let speck = agent.square([-40.0, -40.0], 0.4);
+    let cleaned = agent.said("clean_up", json!({}));
+    assert_eq!(cleaned["specks"], 1, "{cleaned}");
+    assert!(agent.call("get_object", json!({"id": speck})).is_err());
+    let speck = agent.square([-40.0, -40.0], 0.4);
+    let kept = agent.said("clean_up", json!({"specks": 0, "points": 0}));
+    assert_eq!((&kept["specks"], &kept["points_fewer"]), (&json!(0), &json!(0)));
+    assert!(agent.call("get_object", json!({"id": speck})).is_ok());
+    // (Only those named, where some are.)
+    assert_eq!(agent.said("clean_up", json!({"ids": [square]}))["specks"], 0);
+}
+
+#[test]
+fn objects_are_taken_apart_and_lines_and_words_made_shapes() {
+    let mut agent = Agent::new("apart");
+    agent.start("apart.svg", json!({}));
+    // Two squares drawn as one object are two pieces.
+    let two = agent.add(
+        json!({"kind": "path", "d": "M 0 0 L 10 0 L 10 10 L 0 10 Z M 20 0 L 30 0 L 30 10 L 20 10 Z"}),
+        json!({"kind": "fill"}),
+    );
+    let pieces = agent.said("break_apart", json!({"ids": [two], "into": "pieces"}));
+    assert_eq!(pieces["objects"].as_array().map(Vec::len), Some(2), "{pieces}");
+    assert_eq!(pieces["objects"][1]["bounds"], json!([20.0, 0.0, 30.0, 10.0]));
+    let whole = pieces["objects"][0]["id"].clone();
+    agent.refused(
+        "break_apart",
+        json!({"ids": [whole], "into": "pieces"}),
+        "all one piece",
+    );
+    agent.refused("break_apart", json!({"ids": [whole], "into": "steps"}), "appliqué");
+    agent.refused("break_apart", json!({"ids": [whole], "into": "bits"}), "pieces (each");
+    // An appliqué's three steps are three objects.
+    let patch = agent.add(
+        json!({"kind": "circle", "center": [0, 40], "radius": 12}),
+        json!({"kind": "applique"}),
+    );
+    let steps = agent.said("break_apart", json!({"ids": [patch, whole], "into": "steps"}));
+    assert_eq!(steps["objects"].as_array().map(Vec::len), Some(3), "{steps}");
+    assert_eq!(steps["left_as_they_were"], json!([whole]));
+    // A wide bar's stroke is a satin column of its own.
+    let bar = agent.add(
+        json!({"kind": "rect", "center": [0, -40], "width": 40, "height": 5}),
+        json!({"kind": "fill"}),
+    );
+    let columns = agent.said("break_apart", json!({"ids": [bar], "into": "columns"}));
+    assert!(
+        (columns["objects"].as_array().expect("columns").iter()).all(|column| column["kind"] == "satin"),
+        "{columns}"
+    );
+
+    // A line is made the shape it covers, as wide as it's said to be.
+    let line = agent.add(
+        json!({"kind": "line", "from": [-20, 70], "to": [20, 70]}),
+        json!({"kind": "run"}),
+    );
+    let shaped = agent.said("outline_stroke", json!({"ids": [line], "width": 4}));
+    assert_eq!(shaped["objects"][0]["kind"], "satin");
+    let tall = shaped["objects"][0]["bounds"].clone();
+    assert!(
+        (tall[3].as_f64().unwrap() - tall[1].as_f64().unwrap() - 4.0).abs() < 0.2,
+        "{tall}"
+    );
+    agent.refused("outline_stroke", json!({"ids": [line]}), "a shape already");
+    // A shape too wide for satin is drawn in until it isn't.
+    let wide = agent.add(
+        json!({"kind": "rect", "center": [0, 100], "width": 60, "height": 20}),
+        json!({"kind": "fill"}),
+    );
+    let narrowed = agent.said("narrow_to_satin", json!({"ids": [wide]}));
+    assert_eq!(narrowed["objects"][0]["kind"], "satin");
+    let now = narrowed["objects"][0]["bounds"].clone();
+    assert!(now[3].as_f64().unwrap() - now[1].as_f64().unwrap() < 13.0, "{now}");
+    agent.refused("narrow_to_satin", json!({"ids": [line]}), "too wide for satin");
+
+    // Words: their case, the room before a letter, and made shapes and words again.
+    let words = agent.said(
+        "add_text",
+        json!({"text": "Broidy", "size": 10, "font": "graduate", "thread": "#111111"}),
+    );
+    let text = words["objects"][0]["id"].as_u64().expect("its id");
+    let wide = |row: &Value| row["bounds"][2].as_f64().unwrap() - row["bounds"][0].as_f64().unwrap();
+    let was = wide(&words["objects"][0]);
+    let upper = agent.said("adjust_text", json!({"id": text, "case": "upper"}));
+    assert_eq!(upper["objects"][0]["text"]["text"], "BROIDY");
+    let kerned = agent.said(
+        "adjust_text",
+        json!({"id": text, "case": "lower", "kerning": [{"at": 3, "by": 4}]}),
+    );
+    assert_eq!(kerned["objects"][0]["text"]["text"], "broidy");
+    assert_eq!(kerned["kerning"], json!([{"at": 3, "by": 4.0}]));
+    let spread = wide(&kerned["objects"][0]);
+    let back = agent.said("adjust_text", json!({"id": text, "kerning": [{"at": 3, "by": 0}]}));
+    assert_eq!(back["kerning"], json!([]));
+    assert!(spread > wide(&back["objects"][0]) + 3.0, "{spread} {was}");
+    agent.refused("adjust_text", json!({"id": text}), "`case`, `kerning`");
+    agent.refused("adjust_text", json!({"id": text, "case": "shouting"}), "upper, lower");
+    agent.refused(
+        "adjust_text",
+        json!({"id": text, "kerning": [{"at": 40, "by": 1}]}),
+        "no character 40",
+    );
+    agent.refused("adjust_text", json!({"id": line, "case": "upper"}), "isn't lettering");
+
+    let shapes = agent.said("text_to_shapes", json!({"ids": [text, line]}));
+    assert_eq!(shapes["objects"].as_array().map(Vec::len), Some(1));
+    assert_eq!(shapes["left_as_they_were"], json!([line]));
+    assert!(shapes["objects"][0].get("text").is_none(), "{shapes}");
+    agent.refused("adjust_text", json!({"id": text, "case": "upper"}), "isn't lettering");
+    agent.refused("text_to_shapes", json!({"ids": [text]}), "None of them is lettering");
+    // (A shape now: it's combined as shapes are.)
+    agent.said("round_corners", json!({"ids": [text], "radius": 0.3}));
+    let again = agent.said("text_to_shapes", json!({"ids": [text], "back": true}));
+    assert_eq!(again["objects"][0]["text"]["text"], "broidy");
+    agent.refused("text_to_shapes", json!({"ids": [line], "back": true}), "no words kept");
+}
+
+/// A drawing in flat colors: a red disc and a blue square on white.
+fn logo() -> Vec<u8> {
+    use resvg::tiny_skia::{Color, ColorU8, Pixmap};
+    let (width, height) = (160u32, 80u32);
+    let mut picture = Pixmap::new(width, height).expect("a picture");
+    picture.fill(Color::WHITE);
+    let pixels = picture.pixels_mut();
+    for y in 0..height {
+        for x in 0..width {
+            let (dx, dy) = (f64::from(x) - 40.0, f64::from(y) - 40.0);
+            let shade = if dx.hypot(dy) < 25.0 {
+                ColorU8::from_rgba(200, 16, 46, 255)
+            } else if (100..140).contains(&x) && (20..60).contains(&y) {
+                ColorU8::from_rgba(29, 78, 216, 255)
+            } else {
+                continue;
+            };
+            pixels[(y * width + x) as usize] = shade.premultiply();
+        }
+    }
+    picture.encode_png().expect("a PNG")
+}
+
+#[test]
+fn an_objects_stitches_are_read_and_set_by_hand() {
+    let mut agent = Agent::new("by-hand");
+    agent.start("hand.svg", json!({}));
+    let line = agent.add(
+        json!({"kind": "line", "from": [0, 0], "to": [10, 0]}),
+        json!({"kind": "run", "length": 2.5}),
+    );
+    let read = agent.said("get_stitches", json!({"id": line}));
+    assert_eq!(
+        (&read["by_hand"], &read["stitches"]),
+        (&json!(false), &json!(5)),
+        "{read}"
+    );
+    let runs = read["runs"].as_array().expect("its runs").clone();
+    assert_eq!(runs.len(), 1);
+    assert_eq!(runs[0]["points"][1], json!([2.5, 0.0]));
+    assert!(runs[0].get("layers").is_none());
+
+    // One needle point moved, and all of them given back: sewn as they say.
+    let mut points = runs[0]["points"].clone();
+    points[2] = json!([5, 3]);
+    let set = agent.said("set_stitches", json!({"id": line, "runs": [points]}));
+    assert_eq!(set, json!({"id": line, "by_hand": true, "stitches": 5}));
+    let read = agent.said("get_stitches", json!({"id": line, "run": 0}));
+    assert_eq!(
+        (&read["by_hand"], &read["points"][2]),
+        (&json!(true), &json!([5.0, 3.0]))
+    );
+    assert_eq!(agent.said("get_design", json!({}))["stitches"], 5);
+    // Two lengths of thread, one of them underlay.
+    let set = agent.said(
+        "set_stitches",
+        json!({"id": line, "runs": [
+            {"points": [[0, 0], [5, 0], [10, 0]], "layers": [[0, "underlay"]]},
+            [[10, 0], [5, 1], [0, 0]],
+        ]}),
+    );
+    assert_eq!(set["stitches"], 6);
+    let read = agent.said("get_stitches", json!({"id": line}));
+    assert_eq!(read["runs"][0]["layers"], json!([[0, "underlay"]]));
+    assert_eq!(read["runs"].as_array().map(Vec::len), Some(2));
+    // Given back to the engine.
+    let back = agent.said("set_stitches", json!({"id": line, "runs": null}));
+    assert_eq!(back, json!({"id": line, "by_hand": false, "stitches": 5}));
+
+    // A fill has more points than are said at once: run by run.
+    let big = agent.square([0.0, 40.0], 60.0);
+    let many = agent.said("get_stitches", json!({"id": big}));
+    assert!(
+        many["stitches"].as_u64() > Some(6000) && many["note"].is_string(),
+        "{many}"
+    );
+    let first = many["runs"][0].as_u64().expect("how many the first has");
+    let one = agent.said("get_stitches", json!({"id": big, "run": 0}));
+    assert_eq!(one["points"].as_array().map(Vec::len), Some(first as usize));
+
+    agent.refused("get_stitches", json!({"id": line, "run": 9}), "no run 9");
+    agent.refused(
+        "set_stitches",
+        json!({"id": line, "runs": [[[0, 0]]]}),
+        "two points or more",
+    );
+    agent.refused("set_stitches", json!({"id": 999, "runs": null}), "no object 999");
+    let words = agent.said(
+        "add_text",
+        json!({"text": "A", "size": 10, "font": "graduate", "thread": "#111111"}),
+    );
+    let text = words["objects"][0]["id"].clone();
+    agent.refused(
+        "set_stitches",
+        json!({"id": text, "runs": [[[0, 0], [1, 1]]]}),
+        "make it a shape",
+    );
+}
+
+#[test]
+fn a_picture_is_laid_to_draw_over_and_made_shapes() {
+    let mut agent = Agent::new("traced");
+    agent.start("traced.svg", json!({}));
+    std::fs::write(agent.path("logo.png"), logo()).expect("the picture's file");
+    std::fs::write(agent.path("notes.txt"), "not a picture").expect("a file");
+
+    // Laid in the hoop, with room to spare; or as wide as asked, where asked.
+    let laid = agent.said("add_reference", json!({"picture": agent.path("logo.png")}));
+    assert_eq!((&laid["reference"], &laid["name"]), (&json!(1), &json!("logo")));
+    assert_eq!(laid["bounds"], json!([-45.0, -22.5, 45.0, 22.5]));
+    let small = agent.said(
+        "add_reference",
+        json!({"picture": agent.path("logo.png"), "name": "Small", "width": 20, "center": [10, 30]}),
+    );
+    assert_eq!(small["bounds"], json!([0.0, 25.0, 20.0, 35.0]));
+    let design = agent.said("get_design", json!({}));
+    assert_eq!(design["references"].as_array().map(Vec::len), Some(2), "{design}");
+    assert_eq!(design["references"][1]["name"], "Small");
+    assert_eq!(design["stitches"], 0);
+    // It's in the design's file: another server has it too.
+    let mut other = Agent::new("traced-again");
+    let again = other.said("get_design", json!({"design": agent.path("traced.svg")}));
+    assert_eq!(again["references"], design["references"]);
+
+    // Made shapes: a fill for each color, where the picture lies, and the picture stays.
+    let traced = agent.said("trace_reference", json!({"reference": 1, "threads": 4}));
+    let shapes = traced["objects"].as_array().expect("the shapes").clone();
+    assert_eq!(shapes.len(), 2, "{traced}");
+    assert_eq!(traced["threads"].as_array().map(Vec::len), Some(2));
+    assert!(shapes.iter().all(|shape| shape["kind"] == "fill"));
+    let across = |row: &Value| (row["bounds"][0].as_f64().unwrap(), row["bounds"][2].as_f64().unwrap());
+    let (mut lefts, mut rights): (Vec<f64>, Vec<f64>) = shapes.iter().map(across).unzip();
+    lefts.sort_by(f64::total_cmp);
+    rights.sort_by(f64::total_cmp);
+    // (The disc is 50 of the picture's 160 across, from 15: 90 mm wide, from -45.)
+    assert!(
+        (lefts[0] + 36.6).abs() < 1.0 && (rights[1] - 33.75).abs() < 1.0,
+        "{traced}"
+    );
+    assert_eq!(
+        agent.said("get_design", json!({}))["references"]
+            .as_array()
+            .map(Vec::len),
+        Some(2)
+    );
+    // With its ground, there's one more.
+    agent.said("undo", json!({}));
+    let grounded = agent.said("trace_reference", json!({"reference": 1, "ground": true}));
+    assert_eq!(grounded["objects"].as_array().map(Vec::len), Some(3), "{grounded}");
+
+    let left = agent.said("remove_reference", json!({"reference": 2}));
+    assert_eq!(left["references"].as_array().map(Vec::len), Some(1));
+    agent.refused("remove_reference", json!({"reference": 2}), "no picture 2");
+    agent.refused("trace_reference", json!({"reference": 7}), "no picture 7");
+    agent.refused(
+        "trace_reference",
+        json!({"reference": 1, "threads": 40}),
+        "from 2 to 16",
+    );
+    let (notes, gone) = (agent.path("notes.txt"), agent.path("gone.png"));
+    agent.refused("add_reference", json!({"picture": notes}), "isn't a picture");
+    agent.refused("add_reference", json!({"picture": gone}), "couldn't be read");
+}
+
+#[test]
+fn the_whole_design_is_made_simpler_fitted_and_repeated() {
+    let mut agent = Agent::new("whole-design");
+    agent.start("all.svg", json!({"hoop": {"width": 100, "height": 100}}));
+    let fill = json!({"kind": "fill"});
+    let shape = |center: [f64; 2], side: f64| json!({"kind": "rect", "center": center, "width": side, "height": side});
+    let add = |agent: &mut Agent, shape: Value, thread: &str| {
+        let added = agent.said("add_shape", json!({"shape": shape, "stitch": fill, "thread": thread}));
+        added["objects"][0]["id"].as_u64().expect("its id")
+    };
+    let a = add(&mut agent, shape([0.0, 0.0], 20.0), "#c8102e");
+    add(&mut agent, shape([15.0, 0.0], 20.0), "#c8102e");
+    add(&mut agent, shape([0.0, 30.0], 10.0), "#c9112f");
+    add(&mut agent, shape([-30.0, -30.0], 1.0), "#1d4ed8");
+
+    // Each part only where it's asked for.
+    agent.refused("simplify_design", json!({}), "Say what to make simpler");
+    let small = agent.said("simplify_design", json!({"smallest": 2}));
+    assert_eq!(
+        (&small["too_small"], &small["objects_left"]),
+        (&json!(1), &json!(3)),
+        "{small}"
+    );
+    let fewer = agent.said("simplify_design", json!({"threads": 1}));
+    assert_eq!(fewer["threads_fewer"], 1, "{fewer}");
+    assert_eq!(
+        agent.said("get_design", json!({}))["threads"].as_array().map(Vec::len),
+        Some(1)
+    );
+    let united = agent.said("simplify_design", json!({"unite": "alike"}));
+    assert_eq!(
+        (&united["shapes_united"], &united["objects_left"]),
+        (&json!(1), &json!(2)),
+        "{united}"
+    );
+    agent.refused("simplify_design", json!({"unite": "all"}), "off, alike, same_thread");
+
+    // As big as goes in the hoop, in its middle.
+    let fitted = agent.said("fit_in_hoop", json!({}));
+    let ends = |design: &Value, k: usize| -> Vec<f64> {
+        (design["objects"].as_array().expect("objects").iter())
+            .map(|object| object["bounds"][k].as_f64().expect("a number"))
+            .collect()
+    };
+    let least = |of: Vec<f64>| of.into_iter().fold(f64::INFINITY, f64::min);
+    let most = |of: Vec<f64>| of.into_iter().fold(f64::NEG_INFINITY, f64::max);
+    assert!(
+        (least(ends(&fitted, 1)) + 45.0).abs() < 0.01 && (most(ends(&fitted, 3)) - 45.0).abs() < 0.01,
+        "{fitted}"
+    );
+    agent.said("fit_in_hoop", json!({"spare": 20}));
+    let tighter = agent.said("get_design", json!({}));
+    assert!((most(ends(&tighter, 3)) - 30.0).abs() < 0.01, "{tighter}");
+    agent.refused("fit_in_hoop", json!({"spare": 60}), "no room in the hoop");
+    agent.said("undo", json!({}));
+    agent.said("undo", json!({}));
+
+    // Copies in a row, each a step from the one before; and round a ring.
+    let _ = a;
+    let dot = agent.add(
+        json!({"kind": "circle", "center": [-40, -40], "radius": 2}),
+        json!({"kind": "fill"}),
+    );
+    let row = agent.said("repeat_objects", json!({"ids": [dot], "copies": 3, "move": [10, 0]}));
+    let copies = row["objects"].as_array().expect("the copies");
+    assert_eq!(copies.len(), 3);
+    assert_eq!(copies[2]["bounds"], json!([-12.0, -42.0, -8.0, -38.0]));
+    let ring = agent.said(
+        "repeat_objects",
+        json!({"ids": [dot], "copies": 3, "rotate": 90, "about": [0, 0]}),
+    );
+    assert_eq!(ring["objects"][1]["bounds"], json!([38.0, 38.0, 42.0, 42.0]));
+    agent.refused(
+        "repeat_objects",
+        json!({"ids": [dot], "copies": 3}),
+        "how each copy differs",
+    );
+    agent.refused(
+        "repeat_objects",
+        json!({"ids": [dot], "copies": 0, "move": [1, 0]}),
+        "from 1 to 200",
+    );
+
+    // A swatch for a cloth is a design of its own.
+    let swatch = agent.said(
+        "new_swatch",
+        json!({"design": agent.path("swatch.svg"), "fabric": "knit"}),
+    );
+    assert_eq!((&swatch["name"], &swatch["fabric"]), (&json!("Swatch"), &json!("knit")));
+    assert!(
+        swatch["objects"].as_array().is_some_and(|objects| objects.len() > 10),
+        "{swatch}"
+    );
+    assert_eq!(swatch["threads"].as_array().map(Vec::len), Some(1));
+    let there = agent.path("swatch.svg");
+    agent.refused("new_swatch", json!({"design": there}), "there already");
+}
+
+#[test]
+fn a_fills_rows_are_aimed_and_lines_are_rubbed_out_cut_and_measured() {
+    let mut agent = Agent::new("aimed");
+    agent.start("aimed.svg", json!({}));
+    let square = agent.square([0.0, 0.0], 30.0);
+    let line = agent.add(
+        json!({"kind": "line", "from": [-30, 40], "to": [30, 40]}),
+        json!({"kind": "run"}),
+    );
+    let stitch = |agent: &mut Agent, id: u64| agent.said("get_object", json!({"id": id}))["stitch"].clone();
+
+    // Rows turned, laid along a line of a shape, and straight again.
+    agent.said("aim_fill", json!({"ids": [square], "angle": 30}));
+    assert_eq!(stitch(&mut agent, square)["angle"], 30.0);
+    let waved = agent.said("aim_fill", json!({"ids": [square, line], "rows": "wave"}));
+    assert_eq!(waved["left_as_they_were"], json!([line]));
+    assert!(
+        stitch(&mut agent, square)["guide"].is_string(),
+        "{}",
+        stitch(&mut agent, square)
+    );
+    agent.said("aim_fill", json!({"ids": [square], "rows": "straight"}));
+    assert!(stitch(&mut agent, square).get("guide").is_none());
+    // A line of one's own: the rows follow it, and their angle goes with it.
+    agent.said("aim_fill", json!({"ids": [square], "along": "M -15 0 Q 0 -8 15 0"}));
+    let aimed = stitch(&mut agent, square);
+    assert!(
+        aimed["guide"].as_str().is_some_and(|guide| guide.contains('Q')),
+        "{aimed}"
+    );
+    assert_eq!(aimed["angle"], 0.0);
+    agent.refused("aim_fill", json!({"ids": [square]}), "one way for the rows");
+    agent.refused(
+        "aim_fill",
+        json!({"ids": [square], "angle": 10, "rows": "arc"}),
+        "one way for the rows",
+    );
+    agent.refused("aim_fill", json!({"ids": [square], "rows": "zig"}), "straight, arc");
+    agent.refused(
+        "aim_fill",
+        json!({"ids": [line], "angle": 10}),
+        "None of them is a fill",
+    );
+    agent.refused("aim_fill", json!({"ids": [square], "along": "M 0 0"}), "no line in it");
+
+    // A drawing becomes the motif of the shape named with it, and goes.
+    let zig = agent.add(
+        json!({"kind": "polygon", "points": [[50, 0], [52, 3], [54, 0]], "closed": false}),
+        json!({"kind": "run"}),
+    );
+    let motif = agent.said("use_as_motif", json!({"ids": [square, zig]}));
+    assert_eq!(
+        (&motif["objects"][0]["id"], &motif["objects"][0]["kind"]),
+        (&json!(square), &json!("motif"))
+    );
+    assert!(agent.call("get_object", json!({"id": zig})).is_err());
+    agent.refused("use_as_motif", json!({"ids": [square]}), "Name the drawing");
+
+    // The eraser cuts a line in two where it passes, and a hole in a shape.
+    let rubbed = agent.said("erase", json!({"along": [[0, 35], [0, 45]], "size": 4}));
+    let pieces = rubbed["objects"].as_array().expect("what's left");
+    assert_eq!(pieces.len(), 2, "{rubbed}");
+    assert_eq!(pieces[0]["id"], line);
+    assert_eq!(pieces[0]["bounds"][2], -2.0);
+    assert_eq!(pieces[1]["bounds"][0], 2.0);
+    agent.refused(
+        "erase",
+        json!({"along": [[80, 80]], "size": 2}),
+        "Nothing was rubbed out",
+    );
+    agent.refused("erase", json!({"along": [[0, 0]], "size": 0}), "more than nothing");
+    // (Only those named, where some are.)
+    agent.refused(
+        "erase",
+        json!({"along": [[0, 0]], "size": 4, "ids": [line]}),
+        "Nothing was rubbed out",
+    );
+
+    // Scissors cut the outline nearest: an open line in two, the piece cut off a new object.
+    let cut = agent.said("snip", json!({"at": [-16, 40.4]}));
+    assert_eq!(cut["cut_at"], json!([-16.0, 40.0]));
+    assert_eq!(cut["objects"].as_array().map(Vec::len), Some(2), "{cut}");
+    assert_eq!(cut["objects"][0]["bounds"][2], -16.0);
+    agent.refused("snip", json!({"at": [80, 80]}), "no outline to cut");
+
+    // What the thread does after an object.
+    let after = agent.said("set_after", json!({"id": line, "after": "jump"}));
+    assert_eq!(after["after"], "jump");
+    assert_eq!(agent.said("get_object", json!({"id": line}))["carry_after"], "jump");
+    agent.said(
+        "set_after",
+        json!({"id": line, "after": "run", "along": [[-20, 45], [-10, 45]]}),
+    );
+    let carried = agent.said("get_object", json!({"id": line}));
+    assert!(
+        carried["carry_after"]["along"].is_array() || carried["carry_after"]["along"].is_string(),
+        "{carried}"
+    );
+    agent.said("set_after", json!({"id": line, "after": "stop"}));
+    assert_eq!(agent.said("get_object", json!({"id": line}))["stop_after"], true);
+    agent.refused(
+        "set_after",
+        json!({"id": line, "after": "tie"}),
+        "trim, jump, run, stop",
+    );
+    agent.refused(
+        "set_after",
+        json!({"id": line, "after": "trim", "along": [[0, 0], [1, 1]]}),
+        "only with",
+    );
+
+    // A tape from one place to another; its ends taken to the design's points.
+    let measured = agent.said("measure", json!({"from": [0, 0], "to": [30, 40]}));
+    assert_eq!(
+        (&measured["distance"], &measured["width"], &measured["height"]),
+        (&json!(50.0), &json!(30.0), &json!(40.0))
+    );
+    assert_eq!(measured["angle"], 53.13);
+    let snapped = agent.said(
+        "measure",
+        json!({"from": [-14.6, -15.3], "to": [15.2, -14.8], "snap": 1}),
+    );
+    assert_eq!(
+        (&snapped["from"], &snapped["to"]),
+        (&json!([-15.0, -15.0]), &json!([15.0, -15.0]))
+    );
+    assert_eq!((&snapped["distance"], &snapped["angle"]), (&json!(30.0), &json!(0.0)));
+    agent.refused("measure", json!({"from": [0, 0]}), "needs `to`");
+}
+
 /// A host with its designs in a list, as an app has them: each with a
 /// number that goes up when it changes, and what it was before.
 #[derive(Default)]
 struct Shelf {
     designs: Vec<(String, Design, u64, Vec<Design>)>,
     front: Option<String>,
+    /// What it holds: the least, unless a test says more.
+    holds: crate::Holds,
+    /// What was taken back, to make again.
+    again: Vec<(String, Design)>,
+    picked: Vec<(String, Vec<ObjectId>)>,
+    /// Each design's file, once it has one.
+    files: Vec<(String, PathBuf)>,
 }
 
 #[derive(Clone, Default)]
@@ -1049,12 +1923,16 @@ impl crate::Host for App {
 
     fn write(&self, id: &str, design: &Design) -> Result<(), String> {
         let mut shelf = self.0.lock().expect("the shelf");
+        let whole = shelf.holds.whole;
         let kept = shelf.designs.iter_mut().find(|kept| kept.0 == id).ok_or("gone")?;
         let before = std::mem::replace(&mut kept.1, design.clone());
-        // (As an app has no place for everything: it keeps no notes.)
-        kept.1.notes.clear();
+        // (As an app that has no place for everything: it keeps no notes.)
+        if !whole {
+            kept.1.notes.clear();
+        }
         kept.3.push(before);
         kept.2 += 1;
+        shelf.again.retain(|(of, _)| of != id);
         Ok(())
     }
 
@@ -1068,9 +1946,71 @@ impl crate::Host for App {
     fn undo(&self, id: &str) -> Result<(), String> {
         let mut shelf = self.0.lock().expect("the shelf");
         let kept = shelf.designs.iter_mut().find(|kept| kept.0 == id).ok_or("gone")?;
-        kept.1 = kept.3.pop().ok_or("There's nothing to take back.")?;
+        let before = kept.3.pop().ok_or("There's nothing to take back.")?;
+        let was = std::mem::replace(&mut kept.1, before);
+        kept.2 += 1;
+        shelf.again.push((id.to_string(), was));
+        Ok(())
+    }
+
+    fn holds(&self) -> crate::Holds {
+        self.0.lock().expect("the shelf").holds
+    }
+
+    fn redo(&self, id: &str) -> Result<(), String> {
+        let mut shelf = self.0.lock().expect("the shelf");
+        let last = (shelf.again.iter())
+            .rposition(|(of, _)| of == id)
+            .ok_or("There's nothing to make again.")?;
+        let (_, again) = shelf.again.remove(last);
+        let kept = shelf.designs.iter_mut().find(|kept| kept.0 == id).ok_or("gone")?;
+        let before = std::mem::replace(&mut kept.1, again);
+        kept.3.push(before);
         kept.2 += 1;
         Ok(())
+    }
+
+    fn picked(&self, id: &str) -> Result<Vec<ObjectId>, String> {
+        let shelf = self.0.lock().expect("the shelf");
+        let picked = shelf.picked.iter().find(|(of, _)| of == id);
+        Ok(picked.map(|(_, ids)| ids.clone()).unwrap_or_default())
+    }
+
+    fn pick(&self, id: &str, ids: &[ObjectId]) -> Result<(), String> {
+        let mut shelf = self.0.lock().expect("the shelf");
+        shelf.picked.retain(|(of, _)| of != id);
+        shelf.picked.push((id.to_string(), ids.to_vec()));
+        Ok(())
+    }
+
+    fn open(&self, file: &std::path::Path) -> Result<(String, Vec<String>), String> {
+        let bytes = std::fs::read(file).map_err(|e| e.to_string())?;
+        let name = file.file_stem().and_then(|stem| stem.to_str()).unwrap_or_default();
+        let (design, notes) =
+            broidy_engine::io::design_from_svg(&bytes, name, &Default::default()).map_err(|e| e.to_string())?;
+        let id = self.create(&design)?;
+        let mut shelf = self.0.lock().expect("the shelf");
+        shelf.files.push((id.clone(), file.to_path_buf()));
+        Ok((id, notes))
+    }
+
+    fn save(&self, id: &str, to: Option<&std::path::Path>) -> Result<PathBuf, String> {
+        let mut shelf = self.0.lock().expect("the shelf");
+        let kept = shelf.designs.iter().find(|kept| kept.0 == id).ok_or("gone")?;
+        let svg = broidy_engine::io::design_to_svg(&kept.1);
+        let its = shelf
+            .files
+            .iter()
+            .find(|(of, _)| of == id)
+            .map(|(_, file)| file.clone());
+        let file = to
+            .map(std::path::Path::to_path_buf)
+            .or(its)
+            .ok_or("It has no file yet: say where to keep it, with `path`.")?;
+        std::fs::write(&file, svg).map_err(|e| e.to_string())?;
+        shelf.files.retain(|(of, _)| of != id);
+        shelf.files.push((id.to_string(), file.clone()));
+        Ok(file)
     }
 }
 
@@ -1102,6 +2042,8 @@ fn a_hosts_designs_are_worked_on_where_they_are() {
     }
     assert_eq!(crate::offered(true).len(), tools.len());
     assert!(crate::offered(false).len() > tools.len());
+    // (What's offered where the least is held stays what it was.)
+    assert_eq!(tools.len(), 19);
 
     // A design is started, and goes by what the app says.
     assert_eq!(agent.said("list_designs", json!({}))["designs"], json!([]));
@@ -1188,4 +2130,194 @@ fn a_hosts_designs_are_worked_on_where_they_are() {
     fails(&mut agent, "get_design", json!({"design": "Rose"}), "2 designs called");
     assert_eq!(agent.said("get_design", json!({"design": "d2"}))["name"], "Rose");
     assert!(agent.ask("tools/call", json!({"name": "export", "arguments": {}}))["error"].is_object());
+}
+
+#[test]
+fn a_host_that_holds_more_is_offered_more() {
+    let app = App::default();
+    let holds = crate::Holds {
+        whole: true,
+        files: true,
+        arranged: false,
+        picks: true,
+    };
+    app.0.lock().expect("the shelf").holds = holds;
+    let mut agent = Agent::new("hosted-whole");
+    agent.session = Session::hosted(Box::new(app.clone()), broidy_engine::text::Fonts::new(), &[]);
+
+    // What it's told of: the app's designs still, and the files and the picking it has.
+    let hello = agent.ask("initialize", json!({"protocolVersion": LEGACY[0], "capabilities": {}}));
+    let told = hello["result"]["instructions"].as_str().expect("instructions");
+    assert!(
+        told.contains("list_designs") && told.contains("open_design") && told.contains("get_selection"),
+        "{told}"
+    );
+    let listed = agent.ask("tools/list", json!({}));
+    let tools = listed["result"]["tools"].as_array().expect("tools").clone();
+    let names: Vec<&str> = tools.iter().filter_map(|tool| tool["name"].as_str()).collect();
+    assert_eq!(names[0], "list_designs");
+    let more = [
+        "export",
+        "add_photo",
+        "redo",
+        "list_machines",
+        "open_design",
+        "save_design",
+        "get_selection",
+        "select_objects",
+    ];
+    for there in more {
+        assert!(names.contains(&there), "{there} isn't offered");
+    }
+    // (A file is opened, not made a design in a file of its own; and
+    // there are no layers or groups to see there.)
+    for gone in ["import_design", "add_layer", "move_to_layer", "group_objects"] {
+        assert!(!names.contains(&gone), "{gone} is offered");
+    }
+    for tool in &tools {
+        let has = tool["inputSchema"]["properties"].as_object().expect("properties");
+        let text = tool.to_string();
+        assert!(
+            !text.contains("path of its SVG") && !text.contains("`group` or `layer`"),
+            "{text}"
+        );
+        assert!(!has.contains_key("layer") && !has.contains_key("group"), "{text}");
+    }
+    assert_eq!(crate::offered_with(Some(holds)).len(), tools.len());
+    assert!(tools.len() > crate::offered(true).len());
+    assert!(crate::offered(false).len() > tools.len());
+    // The whole of a design is held: shapes are made of shapes there, and the rest.
+    for there in [
+        "combine_shapes",
+        "round_corners",
+        "text_to_shapes",
+        "get_stitches",
+        "add_reference",
+        "trace_reference",
+        "simplify_design",
+        "new_swatch",
+        "aim_fill",
+        "erase",
+        "snip",
+        "measure",
+    ] {
+        assert!(names.contains(&there), "{there} isn't offered");
+    }
+    assert_eq!((tools.len(), crate::offered(false).len()), (56, 59));
+
+    // All that a design says is kept there.
+    let started = agent.said(
+        "new_design",
+        json!({"name": "Rose", "hoop": {"width": 130, "height": 180}, "fabric": "knit"}),
+    );
+    assert_eq!((&started["design"], &started["fabric"]), (&json!("d1"), &json!("knit")));
+    let machines = agent.said("list_machines", json!({}));
+    let maker = machines["brands"][0]["brand"].as_str().expect("a maker").to_string();
+    let machine = agent.said("list_machines", json!({"brand": maker}))["machines"][0]["id"].clone();
+    let set = agent.said(
+        "set_design",
+        json!({"design": "d1", "name": "Rosa", "notes": "for the jacket", "machine": machine}),
+    );
+    assert_eq!(
+        (&set["name"], &set["notes"], &set["machine"]),
+        (&json!("Rosa"), &json!("for the jacket"), &machine)
+    );
+
+    // What's picked on its screen is read, and set.
+    let shape = json!({"kind": "circle", "radius": 10});
+    let fill = json!({"design": "d1", "shape": shape, "stitch": {"kind": "fill"}, "thread": "#c8102e"});
+    let one = agent.said("add_shape", fill.clone())["objects"][0]["id"].clone();
+    let two = agent.said("add_shape", fill)["objects"][0]["id"].clone();
+    assert_eq!(
+        agent.said("get_selection", json!({"design": "d1"}))["selected"],
+        json!([])
+    );
+    let picked = agent.said("select_objects", json!({"design": "d1", "ids": [two]}));
+    assert_eq!(picked["selected"], json!([two]));
+    assert_eq!(picked["objects"][0]["id"], two);
+    assert_eq!(app.0.lock().expect("the shelf").picked[0].1.len(), 1);
+    app.0.lock().expect("the shelf").picked.clear();
+    assert_eq!(
+        agent.said("get_selection", json!({"design": "d1"}))["selected"],
+        json!([])
+    );
+    assert!(
+        agent
+            .call("select_objects", json!({"design": "d1", "ids": [999]}))
+            .is_err()
+    );
+
+    // Taken back and made again there.
+    agent.said("remove_objects", json!({"design": "d1", "ids": [one]}));
+    let back = agent.said("undo", json!({"design": "d1"}));
+    assert_eq!(back["objects"].as_array().map(Vec::len), Some(2));
+    let again = agent.said("redo", json!({"design": "d1"}));
+    assert_eq!(again["objects"].as_array().map(Vec::len), Some(1));
+    assert!(agent.call("redo", json!({"design": "d1"})).is_err());
+
+    // Kept in a file, which is its file from then on; and written for the machine.
+    let fails = |agent: &mut Agent, tool: &str, arguments: Value, why: &str| {
+        let said = agent.call(tool, arguments).expect_err("refused");
+        assert!(said.contains(why), "{tool}: {said}");
+    };
+    fails(&mut agent, "save_design", json!({"design": "d1"}), "no file yet");
+    let (file, pes, txt) = (agent.path("rosa.svg"), agent.path("rosa.pes"), agent.path("rosa.txt"));
+    fails(&mut agent, "save_design", json!({"design": "d1", "path": pes}), ".svg");
+    let saved = agent.said("save_design", json!({"design": "d1", "path": file}));
+    assert_eq!(saved, json!({"design": "d1", "saved": file}));
+    fails(
+        &mut agent,
+        "save_design",
+        json!({"design": "d1", "path": file}),
+        "there already",
+    );
+    agent.said("save_design", json!({"design": "d1"}));
+    agent.said("save_design", json!({"design": "d1", "path": file, "replace": true}));
+    let written = agent.said("export", json!({"design": "d1", "path": pes}));
+    assert_eq!(written["written"], json!([pes]));
+
+    // A swatch is a design of the app's too; and shapes are made of shapes in one.
+    let swatch = agent.said("new_swatch", json!({"fabric": "pile"}));
+    assert_eq!((&swatch["design"], &swatch["fabric"]), (&json!("d2"), &json!("pile")));
+    fails(
+        &mut agent,
+        "new_swatch",
+        json!({"design": "x.svg"}),
+        "no argument `design`",
+    );
+    let fill = json!({"design": "d1", "shape": {"kind": "circle", "center": [8, 0], "radius": 10}, "stitch": {"kind": "fill"}, "thread": "#c8102e"});
+    let other = agent.said("add_shape", fill)["objects"][0]["id"].clone();
+    let one = agent.said(
+        "combine_shapes",
+        json!({"design": "d1", "ids": [two, other], "how": "unite"}),
+    );
+    // (Drawn again in curves: as near as that keeps.)
+    let round = one["objects"][0]["bounds"].as_array().expect("its bounds").clone();
+    assert!(
+        (round.iter().zip([-10.0, -10.0, 18.0, 10.0]))
+            .all(|(is, to)| (is.as_f64().expect("a number") - to).abs() < 0.2),
+        "{one}"
+    );
+    assert_eq!(app.0.lock().expect("the shelf").designs[0].1.objects.len(), 1);
+    let measured = agent.said("measure", json!({"design": "d1", "from": [0, 0], "to": [3, 4]}));
+    assert_eq!(measured["distance"], 5.0);
+    agent.said("save_design", json!({"design": "d1"}));
+
+    // A file is opened as a design of the app's.
+    let opened = agent.said("open_design", json!({"path": file}));
+    assert_eq!(
+        (&opened["design"], &opened["notes"]),
+        (&json!("d3"), &json!("for the jacket"))
+    );
+    assert_eq!(opened["objects"].as_array().map(Vec::len), Some(1));
+    assert_eq!(
+        agent.said("list_designs", json!({}))["designs"]
+            .as_array()
+            .map(Vec::len),
+        Some(3)
+    );
+    std::fs::write(&txt, "x").expect("a file that's no design");
+    fails(&mut agent, "open_design", json!({"path": txt}), "isn't a design");
+    let lily = agent.path("lily.svg");
+    fails(&mut agent, "open_design", json!({"path": lily}), "There's no file");
 }

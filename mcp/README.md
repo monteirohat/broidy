@@ -49,9 +49,11 @@ Anywhere a server is set up as a command (Claude Desktop, and others):
 | tool | what it does |
 |------|--------------|
 | `new_design` | starts an empty design: its file, hoop and cloth |
+| `new_swatch` | starts a design that's a swatch for a cloth: what comes out differently from cloth to cloth, to sew and measure |
 | `import_design` | makes a design of an SVG drawing, or of a machine's file (dst, exp, pes, pec, jef, vp3, pen) |
-| `get_design` | the design in brief: hoop, cloth, threads, each object with its bounds and stitches |
-| `set_design` | its name, hoop, cloth and settings |
+| `get_design` | the design in brief: hoop, cloth, threads, each object with its bounds and stitches, the pictures laid to draw over |
+| `set_design` | its name, hoop, cloth, machine and settings |
+| `list_machines` | the machines a design can be made for, by maker: each one's hoops, file and shortest stitch |
 | `add_shape` | a rectangle, ellipse, circle, polygon, star, line, SVG path or ready shape, and how it's sewn |
 | `add_text` | lettering: level, round an arc or along a line |
 | `add_photo` | a picture (PNG, JPEG, BMP, GIF) sewn from its light and dark, in rows or in one wandering line |
@@ -61,12 +63,25 @@ Anywhere a server is set up as a command (Claude Desktop, and others):
 | `remove_objects`, `duplicate_objects`, `reorder_objects`, `arrange_objects` | what they say |
 | `add_layer`, `update_layer`, `remove_layer`, `move_to_layer` | layers: what's sewn before what, hidden or locked together |
 | `group_objects`, `update_group`, `ungroup_objects` | groups: what's kept together |
+| `combine_shapes` | shapes made into others, as a pathfinder does: unite, minus front, minus back, intersect, exclude, divide, trim, merge, crop, outline |
+| `add_border`, `add_outline`, `offset_objects` | a border round an object's stitches, its own outline sewn as a line, a copy bigger or smaller all round |
+| `round_corners`, `smooth_objects`, `distort_objects`, `clean_up` | outlines put right: corners taken off, lines smoothed, pulled out of shape (free, pucker and bloat, roughen, tweak, twist, zigzag), and a design cleared of specks and points it doesn't need |
+| `join_objects`, `break_apart` | two lines joined by their nearest ends (or one closed); an object taken apart into its pieces, its satin columns, or an appliqué's steps |
+| `narrow_to_satin`, `outline_stroke` | a shape drawn in where it's too wide for satin; a line made the shape it covers |
+| `text_to_shapes`, `adjust_text` | lettering made shapes (and words again); its case, and the room before single characters |
+| `get_stitches`, `set_stitches` | an object's needle points read, and set by hand (or given back to the engine) |
+| `add_reference`, `remove_reference`, `trace_reference` | a picture laid on the page to draw over, and made shapes to sew: a fill for each color, lines where it's narrow |
+| `simplify_design`, `fit_in_hoop`, `repeat_objects` | the whole design in fewer threads, without what's too small, its lines joined and shapes united; fitted to its hoop; objects repeated in a row, a ring or a spiral |
+| `aim_fill`, `use_as_motif` | which way a fill's rows run: an angle, an arc, a peak, a wave, along its shape or a line of one's own; a drawing made the motif of a shape |
+| `erase`, `snip` | what an eraser goes over rubbed out; an outline cut at a place, as scissors do |
+| `set_after` | what the thread does after an object: cut, carried, sewn on to the next (by a way of one's own), or the machine stopped |
+| `measure` | from one place to another: how far, the angle, across and down, its ends taken to the design's points where asked |
 | `check_design` | stitches, size, threads, time, and what's likely to sew badly |
 | `preview` | a picture of the stitches: the whole hoop, or a part seen closer |
-| `export` | the machine's file: dst, exp, pes, pec, jef, vp3, pen |
+| `export` | a file of the design, by its path's ending: a machine's (dst, exp, pes, pec, jef, vp3, pen), the production worksheet (html, pdf), a picture (png), the drawing (svg), or all of them as one archive (zip) |
 | `find_thread` | the nearest spool to a color in each maker's chart |
 | `list_fonts`, `list_shapes` | the fonts and ready shapes there are |
-| `undo` | takes back the last change made here |
+| `undo`, `redo` | takes back the last change made here, and makes it again |
 
 The kinds of stitch: run, satin, blanket, border and manual along an
 outline; fill, contour, ripple, meander, cross, motif, sashiko, tartan and
@@ -84,12 +99,26 @@ are such programs: in the desktop app, the plug at the end of the tools'
 bar turns the server on, and it answers at an address on the computer
 (`http://127.0.0.1:7265/mcp/` and a code), each message a POST.
 
-The tools are then the ones that need no file: `list_designs` says which
-designs there are, `new_design` starts one by its name, and every other
-tool takes a design's id (or its name) as `design`. A design is read from
-the program again after each change, so an answer says what the program
-really holds. Importing, exporting, photos, layers and groups aren't
-offered there.
+`list_designs` then says which designs there are, `new_design` starts one
+by its name, and every other tool takes a design's id (or its name) as
+`design`. A design is read from the program again after each change, so
+an answer says what the program really holds.
+
+Which tools are offered goes by what the program's designs hold, which it
+says with `Host::holds`:
+
+| `Holds` | the program | the tools it adds |
+|---------|-------------|-------------------|
+| (none) | keeps only what it has a place for | the nineteen that need nothing more: drawing, lettering, changing, moving, the sewing order, checking, previewing, threads, fonts, shapes, undo |
+| `whole` | keeps a design as the engine has it | the whole of `set_design`, `new_swatch`, `list_machines`, `redo` (`Host::redo`), and every tool for shapes, outlines, words, stitches by hand, reference pictures, the whole design, fills, the eraser, the scissors and measuring |
+| `files` | is on a computer whose files an agent can name | `export`, `add_photo`, `add_reference` (with `whole`), and `open_design` and `save_design` (`Host::open`, `Host::save`) in place of `import_design` |
+| `arranged` | shows layers and groups | the tools for layers and groups, and `group` and `layer` wherever objects are named |
+| `picks` | has objects picked on its screen | `get_selection` and `select_objects` (`Host::picked`, `Host::pick`) |
+
+A program that says nothing holds the least, and is offered what it was
+before there was more to say. The desktop app holds the whole of a
+design, files and what's picked; `broidy_mcp::offered_with` gives the tools
+as a person is told of them, for a program to list.
 
 Words are set in the fonts the program gives `Session::hosted`. Broidy's
 own are built in for the server that stands alone, by the `own-fonts`

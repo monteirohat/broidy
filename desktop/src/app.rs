@@ -797,6 +797,56 @@ impl App {
                     let document = found(&self.tabs, &id).map(|place| &mut self.tabs[place].document);
                     let _ = answer.send(document.map(Document::undo));
                 }
+                What::Redo(id, answer) => {
+                    let document = found(&self.tabs, &id).map(|place| &mut self.tabs[place].document);
+                    let _ = answer.send(document.map(Document::redo));
+                }
+                What::Picked(id, answer) => {
+                    let document = found(&self.tabs, &id).map(|place| &self.tabs[place].document);
+                    let _ = answer.send(document.map(|document| document.selection().to_vec()));
+                }
+                What::Pick(id, ids, answer) => {
+                    let document = found(&self.tabs, &id).map(|place| &mut self.tabs[place].document);
+                    let _ = answer.send(document.map(|document| document.select(&ids)).is_some());
+                }
+                What::Open(file, answer) => {
+                    // Beside the rest, like one that's started; one
+                    // that's open already is that one. What couldn't
+                    // be read is said to whoever asked, not here.
+                    let open = (self.tabs.iter()).position(|tab| tab.document.source.as_deref() == Some(&*file));
+                    let opened = match open {
+                        Some(place) => Ok((self.tabs[place].goes_by(), Vec::new())),
+                        None => Document::open(&file).map(|(document, notes)| {
+                            let tab = Tab::of(document);
+                            let id = tab.goes_by();
+                            self.tabs.push(tab);
+                            if std::mem::take(&mut self.spare) {
+                                self.tabs.remove(0);
+                                (self.made, self.current) = (0, 0);
+                            }
+                            self.reveal_tab = true;
+                            (id, notes)
+                        }),
+                    };
+                    if opened.is_ok() {
+                        self.settings.opened(&file);
+                    }
+                    let _ = answer.send(opened);
+                }
+                What::Save(id, to, answer) => {
+                    let saved = found(&self.tabs, &id).map(|place| {
+                        let document = &mut self.tabs[place].document;
+                        let file = to
+                            .or_else(|| document.file.clone())
+                            .ok_or("It has no file yet: say where to keep it, with `path`.")?;
+                        document.save(&file)?;
+                        Ok(file)
+                    });
+                    if let Some(Ok(file)) = &saved {
+                        self.settings.opened(file);
+                    }
+                    let _ = answer.send(saved);
+                }
             }
         }
         if asked {

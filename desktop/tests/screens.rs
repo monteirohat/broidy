@@ -12380,6 +12380,151 @@ fn server_switch<'a>(harness: &'a Harness<'_, App>) -> egui_kittest::Node<'a> {
 }
 
 #[test]
+fn an_agent_has_the_whole_of_a_design_its_files_and_whats_picked_through_the_app() {
+    use serde_json::json;
+    let folder = std::env::temp_dir().join(format!("broidy-screens-agent-files-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&folder);
+    std::fs::create_dir_all(&folder).unwrap();
+    let mut harness = at_work(Tool::Select);
+    harness.get_by_label("MCP Server: Stopped").click();
+    harness.run_steps(3);
+    app(&mut harness).agents.listen_at(0);
+    server_switch(&harness).click();
+    harness.run_steps(3);
+    let address = app(&mut harness).agents.address().expect("its address");
+
+    // What it's offered here: the whole of a design, files and what's
+    // picked; a file is opened, not made a design in a file of its
+    // own, and there are no layers or groups to name yet.
+    let listed = r#"{"jsonrpc":"2.0","id":3,"method":"tools/list","params":{}}"#;
+    let (_, said) = posted(&mut harness, &address, "", listed);
+    let said: serde_json::Value = serde_json::from_str(&said).unwrap();
+    let tools = said["result"]["tools"].as_array().expect("the tools");
+    let names: Vec<&str> = tools.iter().filter_map(|tool| tool["name"].as_str()).collect();
+    assert_eq!(names.len(), 56, "{names:?}");
+    for there in [
+        "export",
+        "add_photo",
+        "redo",
+        "open_design",
+        "save_design",
+        "get_selection",
+        "select_objects",
+        "list_machines",
+        "combine_shapes",
+        "trace_reference",
+        "set_stitches",
+        "measure",
+    ] {
+        assert!(names.contains(&there), "{there} isn't offered");
+    }
+    for gone in ["import_design", "add_layer", "group_objects"] {
+        assert!(!names.contains(&gone), "{gone} is offered");
+    }
+    // And the window says as many.
+    harness.get_by_label("Tools (56)");
+
+    // All that a design says is kept: its name, its notes, its machine.
+    let designs = called(&mut harness, &address, "list_designs", json!({}));
+    let design = designs["designs"][0]["design"]
+        .as_str()
+        .expect("what it goes by")
+        .to_string();
+    let makers = called(&mut harness, &address, "list_machines", json!({}));
+    let maker = makers["brands"][0]["brand"].clone();
+    let machine = called(&mut harness, &address, "list_machines", json!({"brand": maker}))["machines"][0]["id"].clone();
+    called(
+        &mut harness,
+        &address,
+        "set_design",
+        json!({"design": design, "notes": "for the jacket", "machine": machine}),
+    );
+    assert_eq!(app(&mut harness).document().design.notes, "for the jacket");
+    assert_eq!(app(&mut harness).document().design.machine.as_deref(), machine.as_str());
+
+    // Two shapes made one: one change of the design's, taken back and made again.
+    let circle = |x: f64| {
+        json!({
+            "design": design,
+            "shape": {"kind": "circle", "center": [x, 0], "radius": 10},
+            "stitch": {"kind": "fill"},
+            "thread": "#1d4ed8",
+        })
+    };
+    let one = called(&mut harness, &address, "add_shape", circle(0.0))["objects"][0]["id"].clone();
+    let two = called(&mut harness, &address, "add_shape", circle(8.0))["objects"][0]["id"].clone();
+    // What the agent picks is picked on the screen, and what the person picks is what it's told.
+    let chosen = called(
+        &mut harness,
+        &address,
+        "select_objects",
+        json!({"design": design, "ids": [two]}),
+    );
+    assert_eq!(chosen["selected"], json!([two]));
+    harness.run_steps(2);
+    assert_eq!(picked(&mut harness), [ObjectId(two.as_u64().unwrap())]);
+    let star = shape(&mut harness, "star");
+    let told = called(&mut harness, &address, "get_selection", json!({"design": design}));
+    assert_eq!(told["selected"], json!([star.0]));
+    called(
+        &mut harness,
+        &address,
+        "combine_shapes",
+        json!({"design": design, "ids": [one, two], "how": "unite"}),
+    );
+    harness.run_steps(2);
+    assert_eq!(objects(&mut harness).len(), 2);
+    called(&mut harness, &address, "undo", json!({"design": design}));
+    assert_eq!(objects(&mut harness).len(), 3);
+    called(&mut harness, &address, "redo", json!({"design": design}));
+    assert_eq!(objects(&mut harness).len(), 2);
+
+    // Saved where it's said, its file from then on; and written for the machine.
+    let file = folder.join("Badge.svg");
+    let saved = called(
+        &mut harness,
+        &address,
+        "save_design",
+        json!({"design": design, "path": file}),
+    );
+    assert_eq!(saved["saved"], json!(file));
+    assert!(file.is_file());
+    assert_eq!(app(&mut harness).document().file.as_deref(), Some(file.as_path()));
+    assert!(!app(&mut harness).document().unsaved());
+    assert_eq!(app(&mut harness).tab_names(), ["Badge"]);
+    called(
+        &mut harness,
+        &address,
+        "set_design",
+        json!({"design": design, "notes": "for the cap"}),
+    );
+    assert!(app(&mut harness).document().unsaved());
+    called(&mut harness, &address, "save_design", json!({"design": design}));
+    assert!(!app(&mut harness).document().unsaved());
+    assert!(std::fs::read_to_string(&file).unwrap().contains("for the cap"));
+    let pes = folder.join("Badge.pes");
+    let written = called(&mut harness, &address, "export", json!({"design": design, "path": pes}));
+    assert_eq!(written["written"], json!([pes]));
+    assert!(std::fs::read(&pes).unwrap().starts_with(b"#PES"));
+
+    // A file is opened as a tab beside the rest, the one showing still
+    // showing; one that's open already is that one.
+    let other = folder.join("Other.svg");
+    std::fs::copy(&file, &other).unwrap();
+    let opened = called(&mut harness, &address, "open_design", json!({"path": other}));
+    harness.run_steps(2);
+    assert_ne!(opened["design"], json!(design));
+    assert_eq!(opened["notes"], "for the cap");
+    assert_eq!(app(&mut harness).tab_names(), ["Badge", "Other"]);
+    assert_eq!(app(&mut harness).current_tab(), 0);
+    let again = called(&mut harness, &address, "open_design", json!({"path": other}));
+    assert_eq!(again["design"], opened["design"]);
+    assert_eq!(app(&mut harness).tab_names().len(), 2);
+    keep(&mut harness, "mcp-whole");
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+#[test]
 fn the_plug_at_the_tools_end_says_how_the_mcp_server_is_and_an_agent_draws_through_it() {
     use broidy_desktop::agents::State;
     let mut harness = at_work(Tool::Select);

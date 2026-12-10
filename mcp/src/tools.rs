@@ -2,8 +2,11 @@
 //! and what it's called with.
 
 use crate::args::Args;
-use crate::session::{Said, Session, chart_keys};
+use crate::session::{Holds, Said, Session, chart_keys};
 use serde_json::{Value, json};
+
+mod more;
+mod reshape;
 
 /// How a thread is asked for, wherever one is.
 const THREAD: &str = "The thread: a color (\"#c8102e\"), or a spool of a maker's chart, by its number \
@@ -41,7 +44,51 @@ struct Tool {
     looks: bool,
     /// It can take away what was there.
     removes: bool,
+    /// Where it's offered.
+    at: At,
     run: fn(&mut Session, &Args) -> Said,
+}
+
+/// Where a tool is offered: with designs kept as files, and with which
+/// of the hosts that keep designs of their own (see [`Holds`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum At {
+    /// Wherever the designs are.
+    All,
+    /// With designs kept as files alone: a host has its own way.
+    OwnFiles,
+    /// Where an agent names files by their paths: with designs kept as
+    /// files, and with a host on a computer whose files it can name.
+    Files,
+    /// Where the whole of a design is held, as the engine has it.
+    Whole,
+    /// Where the designs have layers and groups to name.
+    Arranged,
+    /// With a host's designs alone.
+    Hosts,
+    /// Where both are so: the whole of a design, and files to name.
+    WholeFiles,
+    /// With a host that opens and saves files.
+    HostsFiles,
+    /// With a host that has objects picked on its screen.
+    Picks,
+}
+
+impl At {
+    fn offered(self, host: Option<Holds>) -> bool {
+        match (self, host) {
+            (At::All, _) => true,
+            (At::OwnFiles | At::Files | At::Whole | At::WholeFiles | At::Arranged, None) => true,
+            (At::Hosts | At::HostsFiles | At::Picks, None) => false,
+            (At::OwnFiles, Some(_)) => false,
+            (At::Hosts, Some(_)) => true,
+            (At::Files | At::HostsFiles, Some(holds)) => holds.files,
+            (At::Whole, Some(holds)) => holds.whole,
+            (At::WholeFiles, Some(holds)) => holds.whole && holds.files,
+            (At::Arranged, Some(holds)) => holds.arranged,
+            (At::Picks, Some(holds)) => holds.picks,
+        }
+    }
 }
 
 fn ids(what: &str) -> Value {
@@ -61,8 +108,22 @@ fn pair(what: &str) -> Value {
     json!({"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2, "description": what})
 }
 
-/// The tools there are with designs kept as files.
-fn of_files() -> Vec<Tool> {
+/// Every tool there is, wherever it's offered, as it's told of with
+/// designs kept as files.
+fn every() -> Vec<Tool> {
+    let mut every = first();
+    every.extend(reshape::tools());
+    let of = |tool: &str, argument: &str| {
+        let found = every.iter().find(|there| there.name == tool);
+        found.map_or(Value::Null, |tool| tool.arguments[argument].clone())
+    };
+    let (fabric, replace) = (of("new_design", "fabric"), of("new_design", "replace"));
+    every.extend(more::tools(&fabric, &replace));
+    every
+}
+
+/// The tools for a design and what's in it, object by object.
+fn first() -> Vec<Tool> {
     let hoop = json!({
         "type": "object",
         "properties": {"width": {"type": "number"}, "height": {"type": "number"}},
@@ -79,6 +140,18 @@ fn of_files() -> Vec<Tool> {
     let stitch = |what: &str| json!({"type": "object", "description": what});
     vec![
         Tool {
+            name: "list_designs",
+            title: "List designs",
+            description: "The designs there are: what each goes by (`design`, for the other tools), its name, its hoop, how many objects are in it, and which is in front on the screen.".into(),
+            arguments: json!({}),
+            needed: &[],
+            design: false,
+            looks: true,
+            removes: false,
+            at: At::Hosts,
+            run: Session::list_designs,
+        },
+        Tool {
             name: "new_design",
             title: "New design",
             description: "Starts an empty design, kept as an SVG file. That file is the design: every other tool is called with its path, and writes each change to it at once.".into(),
@@ -93,6 +166,7 @@ fn of_files() -> Vec<Tool> {
             design: false,
             looks: false,
             removes: true,
+            at: At::All,
             run: Session::new_design,
         },
         Tool {
@@ -108,6 +182,7 @@ fn of_files() -> Vec<Tool> {
             design: false,
             looks: false,
             removes: true,
+            at: At::OwnFiles,
             run: Session::import_design,
         },
         Tool {
@@ -119,18 +194,20 @@ fn of_files() -> Vec<Tool> {
             design: true,
             looks: true,
             removes: false,
+            at: At::All,
             run: Session::get_design,
         },
         Tool {
             name: "set_design",
             title: "Change design settings",
-            description: "Changes what holds for the whole design: its name, hoop, cloth and settings. Only what's given changes.".into(),
+            description: "Changes what holds for the whole design: its name, hoop, cloth, machine and settings. Only what's given changes.".into(),
             arguments: json!({
                 "name": {"type": "string"},
                 "author": {"type": "string"},
                 "notes": {"type": "string"},
                 "hoop": hoop,
                 "fabric": fabric,
+                "machine": {"type": ["string", "null"], "description": "The machine it's made for, by its id (list_machines says which there are); null for any. Its hoop is then the machine's (kept, where the machine has one that size and there's something drawn) and its shortest stitch the machine's, where it asks for one. A `hoop` given too is the hoop."},
                 "cloth_color": {"type": ["string", "null"], "description": "The color of the cloth it's shown on, \"#rrggbb\"; null for the usual."},
                 "settings": {
                     "type": "object",
@@ -141,6 +218,7 @@ fn of_files() -> Vec<Tool> {
             design: true,
             looks: false,
             removes: false,
+            at: At::All,
             run: Session::set_design,
         },
         Tool {
@@ -170,6 +248,7 @@ fn of_files() -> Vec<Tool> {
             design: true,
             looks: false,
             removes: false,
+            at: At::All,
             run: Session::add_shape,
         },
         Tool {
@@ -199,6 +278,7 @@ fn of_files() -> Vec<Tool> {
             design: true,
             looks: false,
             removes: false,
+            at: At::All,
             run: Session::add_text,
         },
         Tool {
@@ -217,6 +297,7 @@ fn of_files() -> Vec<Tool> {
             design: true,
             looks: false,
             removes: false,
+            at: At::Files,
             run: Session::add_photo,
         },
         Tool {
@@ -228,6 +309,7 @@ fn of_files() -> Vec<Tool> {
             design: false,
             looks: true,
             removes: false,
+            at: At::All,
             run: Session::list_fonts,
         },
         Tool {
@@ -242,6 +324,7 @@ fn of_files() -> Vec<Tool> {
             design: true,
             looks: true,
             removes: false,
+            at: At::All,
             run: Session::get_object,
         },
         Tool {
@@ -269,6 +352,7 @@ fn of_files() -> Vec<Tool> {
             design: true,
             looks: false,
             removes: false,
+            at: At::All,
             run: Session::update_object,
         },
         Tool {
@@ -288,6 +372,7 @@ fn of_files() -> Vec<Tool> {
             design: true,
             looks: false,
             removes: false,
+            at: At::All,
             run: Session::transform_objects,
         },
         Tool {
@@ -303,6 +388,7 @@ fn of_files() -> Vec<Tool> {
             design: true,
             looks: false,
             removes: true,
+            at: At::All,
             run: Session::remove_objects,
         },
         Tool {
@@ -319,6 +405,7 @@ fn of_files() -> Vec<Tool> {
             design: true,
             looks: false,
             removes: false,
+            at: At::All,
             run: Session::duplicate_objects,
         },
         Tool {
@@ -334,6 +421,7 @@ fn of_files() -> Vec<Tool> {
             design: true,
             looks: false,
             removes: false,
+            at: At::All,
             run: Session::reorder_objects,
         },
         Tool {
@@ -353,6 +441,7 @@ fn of_files() -> Vec<Tool> {
             design: true,
             looks: false,
             removes: false,
+            at: At::All,
             run: Session::arrange_objects,
         },
         Tool {
@@ -368,6 +457,7 @@ fn of_files() -> Vec<Tool> {
             design: true,
             looks: false,
             removes: false,
+            at: At::Arranged,
             run: Session::add_layer,
         },
         Tool {
@@ -385,6 +475,7 @@ fn of_files() -> Vec<Tool> {
             design: true,
             looks: false,
             removes: false,
+            at: At::Arranged,
             run: Session::update_layer,
         },
         Tool {
@@ -400,6 +491,7 @@ fn of_files() -> Vec<Tool> {
             design: true,
             looks: false,
             removes: true,
+            at: At::Arranged,
             run: Session::remove_layer,
         },
         Tool {
@@ -415,6 +507,7 @@ fn of_files() -> Vec<Tool> {
             design: true,
             looks: false,
             removes: false,
+            at: At::Arranged,
             run: Session::move_to_layer,
         },
         Tool {
@@ -431,6 +524,7 @@ fn of_files() -> Vec<Tool> {
             design: true,
             looks: false,
             removes: false,
+            at: At::Arranged,
             run: Session::group_objects,
         },
         Tool {
@@ -445,6 +539,7 @@ fn of_files() -> Vec<Tool> {
             design: true,
             looks: false,
             removes: false,
+            at: At::Arranged,
             run: Session::update_group,
         },
         Tool {
@@ -456,6 +551,7 @@ fn of_files() -> Vec<Tool> {
             design: true,
             looks: false,
             removes: false,
+            at: At::Arranged,
             run: Session::ungroup_objects,
         },
         Tool {
@@ -467,6 +563,7 @@ fn of_files() -> Vec<Tool> {
             design: true,
             looks: true,
             removes: false,
+            at: At::All,
             run: Session::check_design,
         },
         Tool {
@@ -485,20 +582,25 @@ fn of_files() -> Vec<Tool> {
             design: true,
             looks: true,
             removes: false,
+            at: At::All,
             run: Session::preview,
         },
         Tool {
             name: "export",
-            title: "Write a machine's file",
-            description: "Writes the design as the file a machine sews from. The path's ending says which: dst (Tajima, nearly every machine), exp (Melco, Bernina), pes and pec (Brother, Baby Lock), jef (Janome), vp3 (Husqvarna Viking, Pfaff), pen (Brother Skitch).".into(),
+            title: "Write a file of the design",
+            description: "Writes the design as a file: the one a machine sews from, or one to go with it. The path's ending says which. A machine's: dst (Tajima, nearly every machine), exp (Melco, Bernina; its threads go in an .inf beside it), pes and pec (Brother, Baby Lock), jef (Janome), vp3 (Husqvarna Viking, Pfaff), pen (Brother Skitch). To go with it: html (the production worksheet, a page to print: the design's picture, its size, stitches and time, and each thread in the order it's sewn), pdf (the same worksheet, ready to print), png (a picture of the stitches), svg (a copy of the design itself), zip (everything in one archive: a file for every make of machine, the worksheet both ways, a picture and a note).".into(),
             arguments: json!({
                 "path": {"type": "string", "description": "Where to write it."},
                 "replace": replace,
+                "chart": {"type": "string", "enum": chart_keys(), "description": "For the worksheet (html, pdf, zip): the maker's chart its threads are named from. Brother's where it isn't said."},
+                "paper": {"type": "string", "enum": ["a4", "letter"], "description": "For the worksheet: the paper it's laid out for. a4 where it isn't said."},
+                "pixels": {"type": "integer", "minimum": 256, "maximum": 4096, "description": "For png: the picture's longer side. 2048 where it isn't said."},
             }),
             needed: &["path"],
             design: true,
             looks: false,
             removes: true,
+            at: At::Files,
             run: Session::export,
         },
         Tool {
@@ -513,6 +615,7 @@ fn of_files() -> Vec<Tool> {
             design: false,
             looks: true,
             removes: false,
+            at: At::All,
             run: Session::find_thread,
         },
         Tool {
@@ -526,6 +629,7 @@ fn of_files() -> Vec<Tool> {
             design: false,
             looks: true,
             removes: false,
+            at: At::All,
             run: Session::list_shapes,
         },
         Tool {
@@ -537,7 +641,89 @@ fn of_files() -> Vec<Tool> {
             design: true,
             looks: false,
             removes: true,
+            at: At::All,
             run: Session::undo,
+        },
+        Tool {
+            name: "redo",
+            title: "Make the change taken back again",
+            description: "Makes the change last taken back by undo again, and writes that to the design's file. Only until something else is changed: then there's nothing to make again.".into(),
+            arguments: json!({}),
+            needed: &[],
+            design: true,
+            looks: false,
+            removes: false,
+            at: At::Whole,
+            run: Session::redo,
+        },
+        Tool {
+            name: "list_machines",
+            title: "List machines",
+            description: "The embroidery machines a design can be made for (set_design's `machine`): each with its id, maker and name, the hoops it sews in (the first is its usual one), the file it reads and, where it asks for one, its shortest stitch.".into(),
+            arguments: json!({
+                "brand": {"type": "string", "description": "Only this maker's: \"Brother\", \"Janome\"… Left out: the makers there are, and how many machines each has."},
+            }),
+            needed: &[],
+            design: false,
+            looks: true,
+            removes: false,
+            at: At::Whole,
+            run: Session::list_machines,
+        },
+        Tool {
+            name: "open_design",
+            title: "Open a file as a design",
+            description: "Opens a file in the app, as a design of its own beside the others: a Broidy design (SVG), an SVG drawing (made a design of its shapes) or a machine's file (dst, exp, pes, pec, jef, vp3, pen: its stitches, to move, recolor and reorder). One that's open already isn't opened twice. Its answer says what the design goes by.".into(),
+            arguments: json!({
+                "path": {"type": "string", "description": "The file to open."},
+            }),
+            needed: &["path"],
+            design: false,
+            looks: false,
+            removes: false,
+            at: At::HostsFiles,
+            run: Session::open_design,
+        },
+        Tool {
+            name: "save_design",
+            title: "Save the design to its file",
+            description: "Saves the design as it is to its file: the SVG it was opened from or last saved to. With `path`, to that file, which is its file from then on (a design never saved, or opened from a machine's file, has none until it's given one).".into(),
+            arguments: json!({
+                "path": {"type": "string", "description": "Where to save it: a path ending in .svg. Left out: its own file."},
+                "replace": replace,
+            }),
+            needed: &[],
+            design: true,
+            looks: false,
+            removes: true,
+            at: At::HostsFiles,
+            run: Session::save_design,
+        },
+        Tool {
+            name: "get_selection",
+            title: "What's picked on the screen",
+            description: "The objects the person has picked in the design, on the app's screen: their ids in sewing order, and each in a line. None, where nothing's picked.".into(),
+            arguments: json!({}),
+            needed: &[],
+            design: true,
+            looks: true,
+            removes: false,
+            at: At::Picks,
+            run: Session::get_selection,
+        },
+        Tool {
+            name: "select_objects",
+            title: "Pick objects on the screen",
+            description: "Picks objects in the design on the app's screen, and nothing else: to show the person which are meant. With none, nothing's picked. Nothing of the design changes.".into(),
+            arguments: json!({
+                "ids": ids("The objects to pick."),
+            }),
+            needed: &["ids"],
+            design: true,
+            looks: false,
+            removes: false,
+            at: At::Picks,
+            run: Session::select_objects,
         },
     ]
 }
@@ -548,40 +734,32 @@ const DESIGN: &str = "The design: the path of its SVG file (as given to new_desi
 /// And of a host's designs.
 const HOSTS_DESIGN: &str = "The design: its id, or its name where no other has it (list_designs gives both).";
 
-/// The tools a host's designs do without: those about files, and those
-/// about what only a design kept as a file has.
-const OF_FILES_ONLY: [&str; 10] = [
-    "import_design",
-    "add_photo",
-    "export",
-    "add_layer",
-    "update_layer",
-    "remove_layer",
-    "move_to_layer",
-    "group_objects",
-    "update_group",
-    "ungroup_objects",
-];
-
-/// The tools there are: with designs kept as files, or with a host's.
-fn tools(hosted: bool) -> Vec<Tool> {
-    let mut tools = of_files();
-    if !hosted {
+/// The tools there are: with designs kept as files (None), or with a
+/// host's, as far as its designs hold (see [`Holds`]).
+fn tools(host: Option<Holds>) -> Vec<Tool> {
+    let mut tools = every();
+    tools.retain(|tool| tool.at.offered(host));
+    let Some(holds) = host else {
         return tools;
-    }
-    tools.retain(|tool| !OF_FILES_ONLY.contains(&tool.name));
+    };
     for tool in &mut tools {
         let mut arguments = tool.arguments.as_object().cloned().unwrap_or_default();
         match tool.name {
             "new_design" => {
                 tool.description = "Starts an empty design. Its answer says what it goes by: every other tool is called with that as `design`.".into();
-                arguments.retain(|key, _| matches!(key.as_str(), "name" | "hoop"));
+                arguments.retain(|key, _| matches!(key.as_str(), "name" | "hoop") || (holds.whole && key == "fabric"));
                 arguments["name"] = json!({"type": "string", "description": "What it's called."});
                 tool.needed = &["name"];
                 tool.removes = false;
                 tool.run = Session::start_design;
             }
-            "set_design" => {
+            "new_swatch" => {
+                tool.description = tool.description.replace(", kept as an SVG file:", ":");
+                arguments.retain(|key, _| key == "fabric");
+                tool.needed = &[];
+                tool.removes = false;
+            }
+            "set_design" if !holds.whole => {
                 tool.description = "Changes the design's hoop.".into();
                 arguments.retain(|key, _| key == "hoop");
             }
@@ -594,43 +772,34 @@ fn tools(hosted: bool) -> Vec<Tool> {
                     "Takes back the last change made to the design, whoever made it: an agent, or someone drawing."
                         .into();
             }
-            // (A host's designs have no layers or groups to name.)
-            "transform_objects" | "remove_objects" | "duplicate_objects" | "arrange_objects" | "preview" => {
-                arguments.retain(|key, _| !matches!(key.as_str(), "group" | "layer"));
-                for said in arguments
-                    .values_mut()
-                    .filter_map(|argument| argument.get_mut("description"))
-                {
-                    if let Some(text) = said.as_str() {
-                        *said = json!(
-                            text.replace(" With `group` or `layer`: those too.", "")
-                                .replace(" With none at all,", " With none,")
-                        );
-                    }
-                }
-                tool.description = tool
-                    .description
-                    .replace(" A group moves whole, as one thing.", "")
-                    .replace(" (A group that's left with nothing goes too; a layer stays.)", "");
+            "redo" => {
+                tool.description =
+                    "Makes the change last taken back again, whoever took it back: only until something else is changed."
+                        .into();
             }
             _ => {}
         }
+        // (Where a host's designs have no layers or groups to name.)
+        if !holds.arranged {
+            arguments.retain(|key, _| !matches!(key.as_str(), "group" | "layer"));
+            for said in arguments
+                .values_mut()
+                .filter_map(|argument| argument.get_mut("description"))
+            {
+                if let Some(text) = said.as_str() {
+                    *said = json!(
+                        text.replace(" With `group` or `layer`: those too.", "")
+                            .replace(" With none at all,", " With none,")
+                    );
+                }
+            }
+            tool.description = tool
+                .description
+                .replace(" A group moves whole, as one thing.", "")
+                .replace(" (A group that's left with nothing goes too; a layer stays.)", "");
+        }
         tool.arguments = Value::Object(arguments);
     }
-    tools.insert(
-        0,
-        Tool {
-            name: "list_designs",
-            title: "List designs",
-            description: "The designs there are: what each goes by (`design`, for the other tools), its name, its hoop, how many objects are in it, and which is in front on the screen.".into(),
-            arguments: json!({}),
-            needed: &[],
-            design: false,
-            looks: true,
-            removes: false,
-            run: Session::list_designs,
-        },
-    );
     tools
 }
 
@@ -638,6 +807,7 @@ impl Tool {
     /// Everything it's called with: its own arguments, and the design
     /// where it's about one.
     fn arguments(&self, hosted: bool) -> serde_json::Map<String, Value> {
+        // (`hosted`: the designs are a host's, and go by what it says.)
         let mut arguments = serde_json::Map::new();
         if self.design {
             let design = if hosted { HOSTS_DESIGN } else { DESIGN };
@@ -663,18 +833,25 @@ pub struct Offered {
 }
 
 /// The tools an agent is offered, for a person to read: with designs
-/// kept as files, or with a host's.
+/// kept as files, or with those of a host that holds the least.
 pub fn offered(hosted: bool) -> Vec<Offered> {
+    offered_with(hosted.then(Holds::default))
+}
+
+/// The tools an agent is offered, for a person to read: with designs
+/// kept as files (None), or with a host's that hold this much.
+pub fn offered_with(host: Option<Holds>) -> Vec<Offered> {
     let said = |tool: Tool| Offered {
         name: tool.name,
         title: tool.title,
         description: tool.description,
     };
-    tools(hosted).into_iter().map(said).collect()
+    tools(host).into_iter().map(said).collect()
 }
 
-pub fn list(hosted: bool) -> Vec<Value> {
-    tools(hosted)
+pub fn list(host: Option<Holds>) -> Vec<Value> {
+    let hosted = host.is_some();
+    tools(host)
         .into_iter()
         .map(|tool| {
             json!({
@@ -701,7 +878,7 @@ pub fn list(hosted: bool) -> Vec<Value> {
 /// Runs a tool. None: there's no tool by that name.
 pub fn call(session: &mut Session, name: &str, args: &Args) -> Option<Said> {
     let hosted = session.is_hosted();
-    let tool = tools(hosted).into_iter().find(|tool| tool.name == name)?;
+    let tool = tools(session.holds()).into_iter().find(|tool| tool.name == name)?;
     // An argument the tool doesn't have is a slip of the agent's: said,
     // so it isn't taken as done.
     let known = tool.arguments(hosted);

@@ -19,14 +19,15 @@ use crate::settings::Settings;
 use crate::theme::{self, SEMIBOLD};
 use crate::widgets;
 use crate::words::words;
-use broidy_engine::model::Design;
+use broidy_engine::model::{Design, ObjectId};
 use broidy_mcp::connect::{self, Agent, Reached, Step};
-use broidy_mcp::{Host, Listed, Session, protocol};
+use broidy_mcp::{Holds, Host, Listed, Session, protocol};
 use eframe::egui::{self, Align, Color32, Key, Layout, Modifiers, Rect, Sense, Ui, WidgetInfo, vec2};
 use serde_json::{Value, json};
 use std::collections::{HashMap, VecDeque};
 use std::io::{Read as _, Write as _};
 use std::net::{Ipv4Addr, Shutdown, SocketAddr, TcpListener, TcpStream};
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -246,7 +247,32 @@ pub enum What {
     /// Takes back the last change made to a design. False: there's
     /// none. None: there's no such design.
     Undo(String, Sender<Option<bool>>),
+    /// Makes again the change last taken back in a design. False:
+    /// there's none. None: there's no such design.
+    Redo(String, Sender<Option<bool>>),
+    /// What's picked in a design. None: there's no such design.
+    Picked(String, Sender<Option<Vec<ObjectId>>>),
+    /// Picks these in a design, and nothing else. False: there's no
+    /// such design.
+    Pick(String, Vec<ObjectId>, Sender<bool>),
+    /// Opens a file as a design beside the rest: what it goes by, and
+    /// what of the file was left out. Or why it couldn't be.
+    Open(PathBuf, Sender<Result<(String, Vec<String>), String>>),
+    /// Saves a design to its file, or to this one, its file from then
+    /// on: where it was saved, or why it couldn't be. None: there's no
+    /// such design.
+    Save(String, Option<PathBuf>, Sender<Option<Result<PathBuf, String>>>),
 }
+
+/// What the app's designs hold, for the server to offer its tools by:
+/// the whole of a design, files of this computer, and what's picked on
+/// the screen. Not layers and groups, which nothing here shows yet.
+pub const HOLDS: Holds = Holds {
+    whole: true,
+    files: true,
+    arranged: false,
+    picks: true,
+};
 
 /// Something asked of the app, and when.
 pub struct Ask {
@@ -315,6 +341,37 @@ impl Host for Shelf {
             Some(false) => Err("There's nothing to take back in it.".to_string()),
             None => Err(gone(id)),
         }
+    }
+
+    fn holds(&self) -> Holds {
+        HOLDS
+    }
+
+    fn redo(&self, id: &str) -> Result<(), String> {
+        match self.asked(|answer| What::Redo(id.to_string(), answer))? {
+            Some(true) => Ok(()),
+            Some(false) => Err("There's nothing to make again in it.".to_string()),
+            None => Err(gone(id)),
+        }
+    }
+
+    fn picked(&self, id: &str) -> Result<Vec<ObjectId>, String> {
+        self.asked(|answer| What::Picked(id.to_string(), answer))?
+            .ok_or_else(|| gone(id))
+    }
+
+    fn pick(&self, id: &str, ids: &[ObjectId]) -> Result<(), String> {
+        let picked = self.asked(|answer| What::Pick(id.to_string(), ids.to_vec(), answer))?;
+        picked.then_some(()).ok_or_else(|| gone(id))
+    }
+
+    fn open(&self, file: &Path) -> Result<(String, Vec<String>), String> {
+        self.asked(|answer| What::Open(file.to_path_buf(), answer))?
+    }
+
+    fn save(&self, id: &str, to: Option<&Path>) -> Result<PathBuf, String> {
+        self.asked(|answer| What::Save(id.to_string(), to.map(Path::to_path_buf), answer))?
+            .ok_or_else(|| gone(id))?
     }
 }
 
@@ -1051,7 +1108,7 @@ impl Agents {
                             }
 
                             ui.add_space(14.0);
-                            let tools = broidy_mcp::offered(true);
+                            let tools = broidy_mcp::offered_with(Some(HOLDS));
                             let folded = widgets::quiet(ui, words.mcp_tools(tools.len()), 12.0);
                             if folded.clicked() {
                                 window.tools_shown = !window.tools_shown;
