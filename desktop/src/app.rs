@@ -688,6 +688,17 @@ impl App {
             self.tab_strip(ui);
             let document = &mut self.tabs[self.current].document;
             (self.panels).floating(ui, document, &mut self.settings, self.clean);
+            // The Stitch panel's own: the sashiko's chooser, while it's
+            // open; and the fill angle tool, which is the arrow's (it's
+            // taken in hand as the tool is turned on, and another tool
+            // taken turns it off).
+            (self.panels.stitch).ask(&ctx, document, self.settings.unit);
+            if self.panels.stitch.takes_arrow() {
+                self.tools.take(Tool::Select);
+            }
+            if self.tools.in_hand() != Tool::Select || self.clean {
+                self.panels.stitch.aiming = false;
+            }
             // (After the foot, where the unit is chosen.)
             let unit = self.settings.unit;
             let mut look = self.settings.look;
@@ -714,6 +725,14 @@ impl App {
                 played,
             };
             self.selection_bar.hear(&ctx, &mut tab.document);
+            // (Escape puts the fill angle tool down, before the cloth
+            // hears it: there, it lets go of what's picked.)
+            let aiming = &mut self.panels.stitch.aiming;
+            if *aiming && !typing && !elsewhere {
+                *aiming = !ctx.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Escape));
+            }
+            *aiming &= tab.player.is_none();
+            tab.canvas.set_aiming(*aiming);
             egui::CentralPanel::default()
                 .frame(egui::Frame::new())
                 .show(ui, |ui| tab.canvas.show(ui, &mut tab.document, tools, unit, seen));
@@ -725,6 +744,12 @@ impl App {
                 self.selection_bar.shut(&mut tab.document);
                 if crate::player::show(&ctx, view, player, &mut self.player_shows, &tab.document) {
                     tab.player = None;
+                }
+            } else if self.panels.stitch.aiming {
+                // (The fill angle tool has the bar while it's on.)
+                self.selection_bar.shut(&mut tab.document);
+                if crate::rows::bar(&ctx, view, &tab.document) {
+                    self.panels.stitch.aiming = false;
                 }
             } else {
                 let tool = self.tools.in_hand();

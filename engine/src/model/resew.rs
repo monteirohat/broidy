@@ -1,0 +1,1118 @@
+//! Sewn another way: what's drawn given another kind of stitch, set as
+//! that kind usually is, or set as usual again; a small drawing used as
+//! the motif of the shapes picked with it; fills sewn as a sashiko; a
+//! photo told which cloth it's for; and the line a fill's rows follow,
+//! as it's shown across the fill to be turned and bent by hand.
+
+use super::{
+    AppliqueStitch, BlanketStitch, BorderStitch, Color, ContourStitch, CrossStitch, Design, FillStitch, FlashRows,
+    MeanderStitch, MotifLayout, MotifStitch, Object, ObjectId, PhotoStitch, PhotoStyle, ReefLine, RippleStitch,
+    RowShape, RunStitch, SashikoStitch, SatinColumn, SatinStitch, Stitch, Stripe, TartanStitch, defaults,
+};
+use crate::geom::{Anchor, FLATTEN_TOLERANCE, Path, Point, Rect, Segment, Subpath, Transform, polyline, pt};
+use crate::stitch::motif;
+
+/// How near a drawing's line a motif made of it keeps, mm: it has no
+/// more points than say where it goes.
+const MOTIF_TOLERANCE: f64 = 0.1;
+/// How far a line sewn by hand may stray from a curve it's made of, mm:
+/// it has a stitch at each corner that leaves it.
+const MANUAL_TOLERANCE: f64 = 0.15;
+/// How wide the stripes of a tartan are as it first comes, mm: its own
+/// thread's, and the lighter one's.
+const TARTAN_STRIPES: (f64, f64) = (4.0, 2.0);
+/// How short a fine run's stitches are, mm, and how long a basting's;
+/// and the length each is set to as it's chosen.
+const FINE_UNDER: f64 = 1.75;
+const BASTING_OVER: f64 = 4.0;
+const FINE_LENGTH: f64 = 1.5;
+const BASTING_LENGTH: f64 = 4.5;
+
+/// The other thread of a tartan sewn in `thread`: a lighter one of the
+/// same color.
+fn lighter(thread: Color) -> Color {
+    Color::rgb(thread.r / 2 + 128, thread.g / 2 + 128, thread.b / 2 + 128)
+}
+
+/// The angle of rows that run the way `way` goes, degrees, to the
+/// nearest `step`: from -90 to 90 (a row runs both ways).
+pub fn row_angle(way: Point, step: f64) -> f64 {
+    let mut angle = way.y.atan2(way.x).to_degrees();
+    if angle > 90.0 {
+        angle -= 180.0;
+    }
+    if angle <= -90.0 {
+        angle += 180.0;
+    }
+    (angle / step).round() * step
+}
+
+impl SatinStitch {
+    /// How wide a satin is as it first comes, mm.
+    pub const USUAL_WIDTH: f64 = 4.0;
+}
+
+impl RippleStitch {
+    /// How far apart a ripple's lines are as it first comes, mm.
+    pub const USUAL_SPACING: f64 = 2.5;
+
+    /// A ripple as it first comes.
+    pub fn usual() -> RippleStitch {
+        RippleStitch {
+            spacing: Some(RippleStitch::USUAL_SPACING),
+            ..RippleStitch::default()
+        }
+    }
+}
+
+impl Stitch {
+    /// The kinds something drawn can be given, as [`Stitch::kind`] names
+    /// them. (A photo is sewn of its picture, not of something drawn.)
+    pub const KINDS: [&'static str; 14] = [
+        "fill", "satin", "run", "contour", "blanket", "applique", "meander", "ripple", "cross", "tartan", "motif",
+        "manual", "border", "sashiko",
+    ];
+
+    /// A kind of stitch as it first comes, for something sewn in
+    /// `thread`: everything left to the cloth and the engine. None, of
+    /// a photo, or of no kind there is.
+    pub fn usual(kind: &str, thread: Color) -> Option<Stitch> {
+        Some(match kind {
+            "run" => Stitch::Run(RunStitch::default()),
+            "satin" => Stitch::Satin(SatinStitch::of_width(SatinStitch::USUAL_WIDTH)),
+            "fill" => Stitch::Fill(FillStitch::default()),
+            "contour" => Stitch::Contour(ContourStitch::default()),
+            "blanket" => Stitch::Blanket(BlanketStitch::default()),
+            "cross" => Stitch::Cross(CrossStitch::default()),
+            "applique" => Stitch::Applique(AppliqueStitch::default()),
+            "meander" => Stitch::Meander(MeanderStitch::default()),
+            "ripple" => Stitch::Ripple(RippleStitch::usual()),
+            // Two threads: its own, in stripes twice as wide as the
+            // other's.
+            "tartan" => Stitch::Tartan(TartanStitch {
+                sett: vec![
+                    Stripe {
+                        color: thread,
+                        width: TARTAN_STRIPES.0,
+                    },
+                    Stripe {
+                        color: lighter(thread),
+                        width: TARTAN_STRIPES.1,
+                    },
+                ],
+                ..TartanStitch::default()
+            }),
+            "motif" => Stitch::Motif(MotifStitch::usual()),
+            "border" => Stitch::Border(BorderStitch::default()),
+            "sashiko" => Stitch::Sashiko(SashikoStitch::default()),
+            "manual" => Stitch::Manual,
+            _ => return None,
+        })
+    }
+
+    /// The stitch set as is usual for its kind again. What it is stays:
+    /// a motif fill's motif, a sashiko's pattern, a tartan's stripes, a
+    /// photo's picture, the way it's sewn and the cloth it's for, and
+    /// what a satin's outline is of its column.
+    pub fn reset(&self) -> Stitch {
+        match self {
+            Stitch::Run(run) => Stitch::Run(RunStitch {
+                joined: run.joined,
+                ..RunStitch::default()
+            }),
+            Stitch::Satin(satin) => Stitch::Satin(SatinStitch {
+                column: satin.column,
+                colors: satin.colors.clone(),
+                ..SatinStitch::of_width(SatinStitch::USUAL_WIDTH)
+            }),
+            Stitch::Fill(_) => Stitch::Fill(FillStitch::default()),
+            Stitch::Contour(_) => Stitch::Contour(ContourStitch::default()),
+            Stitch::Blanket(_) => Stitch::Blanket(BlanketStitch::default()),
+            Stitch::Cross(_) => Stitch::Cross(CrossStitch::default()),
+            Stitch::Applique(_) => Stitch::Applique(AppliqueStitch::default()),
+            Stitch::Meander(_) => Stitch::Meander(MeanderStitch::default()),
+            Stitch::Ripple(_) => Stitch::Ripple(RippleStitch::usual()),
+            Stitch::Tartan(tartan) => Stitch::Tartan(TartanStitch {
+                sett: tartan.sett.clone(),
+                ..TartanStitch::default()
+            }),
+            Stitch::Motif(motif) => Stitch::Motif(MotifStitch {
+                motif: motif.motif,
+                figure: motif.figure.clone(),
+                ..MotifStitch::default()
+            }),
+            Stitch::Border(_) => Stitch::Border(BorderStitch::default()),
+            Stitch::Sashiko(sashiko) => Stitch::Sashiko(SashikoStitch {
+                pattern: sashiko.pattern,
+                ..SashikoStitch::default()
+            }),
+            Stitch::Photo(photo) => Stitch::Photo(PhotoStitch {
+                style: match photo.style {
+                    PhotoStyle::Flash(_) => PhotoStyle::Flash(FlashRows::default()),
+                    PhotoStyle::Reef(_) => PhotoStyle::Reef(ReefLine::default()),
+                },
+                dark_cloth: photo.dark_cloth,
+                ..PhotoStitch::of(photo.image)
+            }),
+            Stitch::Manual => Stitch::Manual,
+        }
+    }
+}
+
+impl Object {
+    /// The object sewn as `stitch` instead, its outline what that kind
+    /// sews: a line that's given a stitch that covers an area is closed,
+    /// to go round one; a column drawn as its two sides is the shape
+    /// between them. Lettering stays the letters it is, a satin of it
+    /// one whose columns are found in them. None, where that leaves
+    /// nothing to sew: an area that goes round nothing.
+    pub fn resewn(&self, stitch: Stitch) -> Option<Object> {
+        let mut made = self.clone();
+        if self.lettering.is_some() {
+            made.stitch = match stitch {
+                Stitch::Satin(satin) if self.path.is_closed() => Stitch::Satin(SatinStitch {
+                    column: SatinColumn::Auto,
+                    ..satin
+                }),
+                stitch => stitch,
+            };
+            return Some(made);
+        }
+        let sides = matches!(&self.stitch, Stitch::Satin(satin) if satin.column == SatinColumn::Rails);
+        if sides {
+            // (Whatever it's sewn as now, it's the shape of its column.)
+            made = self.reshaped(&self.covered()?)?;
+        } else if stitch.covers_area() {
+            for line in &mut made.path.subpaths {
+                line.closed = true;
+            }
+        }
+        // Sewn by hand, a stitch is at each point of the outline: one
+        // with curves in it is the corners of the line it follows.
+        if stitch == Stitch::Manual {
+            for line in &mut made.path.subpaths {
+                if line.segments.iter().all(|part| matches!(part, Segment::Line(_))) {
+                    continue;
+                }
+                let along = line.flatten(FLATTEN_TOLERANCE);
+                let whole = if line.closed { polyline::closed(&along) } else { along };
+                let mut corners = polyline::simplify(&whole, MANUAL_TOLERANCE);
+                if line.closed {
+                    corners.pop();
+                }
+                if let Some(straight) = Subpath::polyline(&corners, line.closed) {
+                    *line = straight;
+                }
+            }
+        }
+        made.stitch = stitch;
+        if made.stitch.covers_area() && made.area().is_empty() {
+            return None;
+        }
+        Some(made)
+    }
+
+    /// The object as a motif: its outline in straight pieces from the
+    /// top left corner of them all, with no more points than say where
+    /// it goes. A shape goes back to where it began. None, of nothing
+    /// with any length.
+    pub fn as_motif(&self) -> Option<Path> {
+        let lines: Vec<Vec<Point>> = (self.path.flatten(FLATTEN_TOLERANCE).into_iter())
+            .map(|line| {
+                let whole = if line.closed {
+                    polyline::closed(&line.points)
+                } else {
+                    line.points
+                };
+                polyline::simplify(&whole, MOTIF_TOLERANCE)
+            })
+            .filter(|line| line.len() >= 2 && polyline::length(line) > 1e-6)
+            .collect();
+        if lines.is_empty() {
+            return None;
+        }
+        let corner = Rect::of(&lines.concat()).min;
+        let mut figure = Path::new();
+        for line in &lines {
+            let placed: Vec<Point> = line.iter().map(|&at| at - corner).collect();
+            figure.subpaths.extend(Subpath::polyline(&placed, false));
+        }
+        Some(figure)
+    }
+
+    /// The points its outline goes through: what a fill's row line is
+    /// laid across (see [`RowShape::over`]).
+    pub fn ring(&self) -> Vec<Point> {
+        (self.path.subpaths.iter())
+            .flat_map(|outline| outline.flatten(FLATTEN_TOLERANCE))
+            .collect()
+    }
+
+    /// Which line a fill's rows follow, if it's an arc, a peak or a
+    /// wave as it's laid across the fill, and whether the other way up
+    /// (see [`FillStitch::rows`]).
+    pub fn rows_laid(&self) -> Option<(RowShape, bool)> {
+        match &self.stitch {
+            Stitch::Fill(fill) => fill.rows(&self.ring()),
+            _ => None,
+        }
+    }
+
+    /// Has a fill's rows follow an arc, a peak or a wave across it;
+    /// and, where they do already, one the other way up. False, of what
+    /// isn't a fill.
+    pub fn lay_rows(&mut self, shape: RowShape) -> bool {
+        let ring = self.ring();
+        match &mut self.stitch {
+            Stitch::Fill(fill) => {
+                fill.lay(shape, &ring);
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Turns a fill's rows to run at `angle`, degrees: an arc, a peak
+    /// or a wave they follow is laid again across the fill that way,
+    /// and any other line turned with them (see
+    /// [`FillStitch::turn_over`]). False, of what isn't a fill.
+    pub fn turn_rows(&mut self, angle: f64) -> bool {
+        let ring = self.ring();
+        match &mut self.stitch {
+            Stitch::Fill(fill) => {
+                fill.turn_over(&ring, angle);
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Says a photo is for dark cloth, or for light: the thread is then
+    /// its picture's light, or its dark. One still in the thread photos
+    /// start in goes into the other one, which shows on that cloth.
+    /// False, of what isn't a photo, or is for that cloth already.
+    pub fn set_photo_cloth(&mut self, dark: bool) -> bool {
+        let Stitch::Photo(photo) = &mut self.stitch else {
+            return false;
+        };
+        if photo.dark_cloth == dark {
+            return false;
+        }
+        photo.dark_cloth = dark;
+        let (was, now) = if dark {
+            (PhotoStitch::DARK_THREAD, PhotoStitch::LIGHT_THREAD)
+        } else {
+            (PhotoStitch::LIGHT_THREAD, PhotoStitch::DARK_THREAD)
+        };
+        if self.thread == was {
+            self.thread = now;
+            self.spool = None;
+        }
+        true
+    }
+}
+
+impl Design {
+    /// Sews each of `ids` as another kind of stitch, set as that kind
+    /// usually is ([`Stitch::usual`]). Those that are locked stay as
+    /// they are, and so do photos, those of that kind already, and
+    /// those there'd be nothing to sew of that way. Gives the ones that
+    /// were sewn again.
+    pub fn resew(&mut self, ids: &[ObjectId], kind: &str) -> Vec<ObjectId> {
+        let mut changed = Vec::new();
+        for &id in ids {
+            let Some(object) = self.object(id) else {
+                continue;
+            };
+            if self.is_locked(object) || object.stitch.kind() == kind || matches!(object.stitch, Stitch::Photo(_)) {
+                continue;
+            }
+            let made = Stitch::usual(kind, object.thread).and_then(|stitch| object.resewn(stitch));
+            if let (Some(made), Some(object)) = (made, self.object_mut(id)) {
+                *object = made;
+                changed.push(id);
+            }
+        }
+        changed
+    }
+
+    /// The drawing and the shapes for Use as Motif, of `ids`: the one
+    /// line among them (or, with no line, the smallest shape) is the
+    /// motif, and the shapes left are what it's used on. None, of fewer
+    /// than two, more than one line, lettering, a photo, or any of them
+    /// locked.
+    pub fn motif_pair(&self, ids: &[ObjectId]) -> Option<(ObjectId, Vec<ObjectId>)> {
+        let picked: Vec<&Object> = (self.objects.iter())
+            .filter(|object| ids.contains(&object.id))
+            .collect();
+        let apart = |object: &&Object| {
+            object.lettering.is_some() || matches!(object.stitch, Stitch::Photo(_)) || self.is_locked(object)
+        };
+        if picked.len() < 2 || picked.iter().any(apart) {
+            return None;
+        }
+        // (A satin is a line here, whatever its outline is of it.)
+        let covers = |object: &Object| object.stitch.covers_area() && !matches!(object.stitch, Stitch::Satin(_));
+        let lines: Vec<&Object> = picked.iter().copied().filter(|object| !covers(object)).collect();
+        let size = |object: &Object| {
+            let bounds = object.bounds();
+            bounds.width() * bounds.height()
+        };
+        let source = match lines[..] {
+            [only] => only,
+            [] => (picked.iter().copied()).min_by(|a, b| size(a).total_cmp(&size(b)))?,
+            _ => return None,
+        };
+        let targets: Vec<ObjectId> = (picked.iter())
+            .filter(|object| object.id != source.id && covers(object))
+            .map(|object| object.id)
+            .collect();
+        (!targets.is_empty()).then_some((source.id, targets))
+    }
+
+    /// Use as Motif: the drawing among `ids` becomes the motif of the
+    /// shapes with it ([`Design::motif_pair`]), which are sewn as motif
+    /// fills, its copies touching; and goes. Gives the shapes, each
+    /// with whether it was sewn another way until now. None, with no
+    /// such pair, or a drawing with no length.
+    pub fn use_as_motif(&mut self, ids: &[ObjectId]) -> Option<Vec<(ObjectId, bool)>> {
+        let (source, targets) = self.motif_pair(ids)?;
+        let figure = self.object(source)?.as_motif()?;
+        self.remove(source);
+        let mut made = Vec::new();
+        for id in targets {
+            let Some(object) = self.object_mut(id) else {
+                continue;
+            };
+            let new = !matches!(object.stitch, Stitch::Motif(_));
+            match &mut object.stitch {
+                Stitch::Motif(motif) => {
+                    motif.figure = Some(figure.clone());
+                    motif.tile = None;
+                }
+                stitch => *stitch = Stitch::Motif(MotifStitch::drawn(figure.clone())),
+            }
+            made.push((id, new));
+        }
+        Some(made)
+    }
+
+    /// What of `ids` a sashiko is sewn over: the fills, and the ones
+    /// that are sashiko already. None, where there's none, or where one
+    /// of them that isn't locked can't be: lettering, a photo, another
+    /// kind of stitch.
+    pub fn sashiko_targets(&self, ids: &[ObjectId]) -> Option<Vec<ObjectId>> {
+        let free: Vec<&Object> = (self.objects.iter())
+            .filter(|object| ids.contains(&object.id) && !self.is_locked(object))
+            .collect();
+        let can = |object: &&Object| {
+            object.lettering.is_none() && matches!(object.stitch, Stitch::Fill(_) | Stitch::Sashiko(_))
+        };
+        (!free.is_empty() && free.iter().all(can)).then(|| free.iter().map(|object| object.id).collect())
+    }
+
+    /// How a sashiko over `ids` is set to begin with: as the first of
+    /// them that's one already; as the usual, with none.
+    pub fn sashiko_of(&self, ids: &[ObjectId]) -> SashikoStitch {
+        (self.objects.iter())
+            .filter(|object| ids.contains(&object.id) && !self.is_locked(object))
+            .find_map(|object| match &object.stitch {
+                Stitch::Sashiko(sashiko) => Some(sashiko.clone()),
+                _ => None,
+            })
+            .unwrap_or_default()
+    }
+
+    /// Sews each of `ids` as this sashiko. Gives the ones that are sewn
+    /// another way now, each with whether it was another kind until
+    /// now.
+    pub fn set_sashiko(&mut self, ids: &[ObjectId], sashiko: &SashikoStitch) -> Vec<(ObjectId, bool)> {
+        let mut made = Vec::new();
+        for &id in ids {
+            let Some(object) = self.object_mut(id) else {
+                continue;
+            };
+            let stitch = Stitch::Sashiko(sashiko.clone());
+            if object.stitch != stitch {
+                let new = !matches!(object.stitch, Stitch::Sashiko(_));
+                object.stitch = stitch;
+                made.push((id, new));
+            }
+        }
+        made
+    }
+}
+
+impl MotifStitch {
+    /// What an area is given when it's first sewn as a motif fill: a
+    /// zigzag 4 mm across and 2 mm tall, as bricks. (A drawing of one's
+    /// own takes its place with Use as Motif.)
+    pub fn usual() -> MotifStitch {
+        MotifStitch::drawn(Path::polyline(&[pt(0.0, 2.0), pt(2.0, 0.0), pt(4.0, 2.0)], false))
+    }
+
+    /// The same motif fill, its figure one drawn by hand: one of the
+    /// engine's own as the lines it's sewn in, its copies as far apart
+    /// and laid out as they were. As it is, where it has a drawn one.
+    pub fn as_drawn(&self) -> MotifStitch {
+        if self.figure.is_some() {
+            return self.clone();
+        }
+        let size = self.size.unwrap_or(defaults::MOTIF_SIZE).max(1.0);
+        let places: Vec<Point> = (motif::figure(self.motif).into_iter()).map(|at| at * size).collect();
+        let corner = Rect::of(&places).min;
+        let placed: Vec<Point> = places.iter().map(|&at| at - corner).collect();
+        MotifStitch {
+            figure: Some(Path::polyline(&placed, false)),
+            tile: Some((size, self.spacing.unwrap_or(size).max(defaults::MIN_LENGTH))),
+            layout: Some(self.layout.unwrap_or(MotifLayout::Grid)),
+            size: None,
+            spacing: None,
+            ..self.clone()
+        }
+    }
+
+    /// The figure's lines as they're sewn, mm, from the top left corner
+    /// of them all.
+    pub fn lines(&self) -> Vec<Vec<Point>> {
+        let drawn = self.as_drawn();
+        let lines: Vec<Vec<Point>> = (drawn.figure.iter())
+            .flat_map(|figure| figure.flatten(FLATTEN_TOLERANCE))
+            .map(|line| {
+                if line.closed {
+                    polyline::closed(&line.points)
+                } else {
+                    line.points
+                }
+            })
+            .filter(|line| line.len() >= 2)
+            .collect();
+        if lines.is_empty() {
+            return lines;
+        }
+        let corner = Rect::of(&lines.concat()).min;
+        (lines.iter())
+            .map(|line| line.iter().map(|&at| at - corner).collect())
+            .collect()
+    }
+
+    /// How wide and tall the figure is, mm.
+    pub fn figure_size(&self) -> (f64, f64) {
+        let places = self.lines().concat();
+        if places.is_empty() {
+            return (0.0, 0.0);
+        }
+        let bounds = Rect::of(&places);
+        (bounds.width(), bounds.height())
+    }
+
+    /// How far apart its copies are with nothing set, across and down:
+    /// as far as the figure is wide and tall, so they touch (a
+    /// millimetre, across a figure with no width to speak of).
+    pub fn own_tile(&self) -> (f64, f64) {
+        let (wide, tall) = self.figure_size();
+        let least = |own: f64| if own < 0.5 { 1.0 } else { own };
+        (least(wide), least(tall))
+    }
+
+    /// And as it's set.
+    pub fn tile_laid(&self) -> (f64, f64) {
+        self.as_drawn().tile.unwrap_or(self.own_tile())
+    }
+
+    /// How its copies are laid out, as it's set: a drawn figure's as
+    /// bricks, until it's said.
+    pub fn layout_laid(&self) -> MotifLayout {
+        self.as_drawn().layout.unwrap_or(MotifLayout::Brick)
+    }
+
+    /// Makes the figure as large as `longer` mm on its longer side: its
+    /// lines, and how far apart its copies are with them.
+    pub fn resize(&mut self, longer: f64) {
+        let (wide, tall) = self.figure_size();
+        let was = wide.max(tall);
+        if was <= 0.001 || longer <= 0.1 {
+            return;
+        }
+        let by = longer / was;
+        *self = self.as_drawn();
+        if let Some(figure) = &mut self.figure {
+            *figure = figure.transformed(Transform::scale(by, by));
+        }
+        self.tile = self.tile.map(|(across, down)| (across * by, down * by));
+    }
+}
+
+impl MotifLayout {
+    /// The layouts, in the order they're offered.
+    pub const ALL: [MotifLayout; 5] = [
+        MotifLayout::Grid,
+        MotifLayout::Brick,
+        MotifLayout::BrickColumn,
+        MotifLayout::Hex,
+        MotifLayout::HexColumn,
+    ];
+
+    /// Where the copy in column `column` of row `row` goes, the copies
+    /// `tile` apart: as they're laid out when they're sewn.
+    pub fn offset(self, tile: (f64, f64), column: i64, row: i64) -> Point {
+        let (across, down) = (column as f64, row as f64);
+        let odd = |n: i64| if n.rem_euclid(2) == 0 { 0.0 } else { 0.5 };
+        match self {
+            MotifLayout::Grid => pt(across * tile.0, down * tile.1),
+            MotifLayout::Brick => pt((across + odd(row)) * tile.0, down * tile.1),
+            MotifLayout::BrickColumn => pt(across * tile.0, (down + odd(column)) * tile.1),
+            MotifLayout::Hex => pt((across + odd(row)) * tile.0, down * tile.1 * 0.866),
+            MotifLayout::HexColumn => pt(across * tile.0 * 0.866, (down + odd(column)) * tile.1),
+        }
+    }
+}
+
+/// The kinds of running stitch a sashiko is sewn in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum SashikoRun {
+    /// Each stitch once.
+    Running,
+    /// Once, in short stitches.
+    Fine,
+    /// Each stitch three times: there, back and there again.
+    Bean,
+    /// Five times.
+    HeavyBean,
+    /// Once, in long stitches.
+    Basting,
+}
+
+impl SashikoRun {
+    /// In the order they're offered.
+    pub const ALL: [SashikoRun; 5] = [
+        SashikoRun::Running,
+        SashikoRun::Fine,
+        SashikoRun::Bean,
+        SashikoRun::HeavyBean,
+        SashikoRun::Basting,
+    ];
+}
+
+impl SashikoStitch {
+    /// Which of the kinds of running stitch it's sewn in: by how often
+    /// each stitch is sewn and, sewn once, how long it is.
+    pub fn run(&self) -> SashikoRun {
+        if self.bean >= 5 {
+            return SashikoRun::HeavyBean;
+        }
+        if self.bean >= 2 {
+            return SashikoRun::Bean;
+        }
+        match self.length {
+            Some(length) if length <= FINE_UNDER => SashikoRun::Fine,
+            Some(length) if length >= BASTING_OVER => SashikoRun::Basting,
+            _ => SashikoRun::Running,
+        }
+    }
+
+    /// Sets it to be sewn in one of them. A bean stitch keeps the
+    /// length its stitches have; a fine run and a basting have their
+    /// own, and a plain running stitch the cloth's, where it had one of
+    /// theirs.
+    pub fn set_run(&mut self, run: SashikoRun) {
+        match run {
+            SashikoRun::Running => {
+                let plain = SashikoStitch {
+                    bean: 1,
+                    ..self.clone()
+                };
+                if plain.run() != SashikoRun::Running {
+                    self.length = None;
+                }
+                self.bean = 1;
+            }
+            SashikoRun::Fine => (self.length, self.bean) = (Some(FINE_LENGTH), 1),
+            SashikoRun::Basting => (self.length, self.bean) = (Some(BASTING_LENGTH), 1),
+            SashikoRun::Bean => self.bean = 3,
+            SashikoRun::HeavyBean => self.bean = 5,
+        }
+    }
+}
+
+impl FillStitch {
+    /// The line shown across a fill whose own box is `bounds`, to set
+    /// which way its rows run: the one they follow, where it has one;
+    /// or (false) a straight one of three points through its middle at
+    /// its angle, whose ends turn it and whose middle bends it.
+    pub fn aim_line(&self, bounds: Rect) -> (Subpath, bool) {
+        if let Some(line) = self.guide.as_ref().and_then(|guide| guide.subpaths.first())
+            && !line.segments.is_empty()
+        {
+            return (line.clone(), true);
+        }
+        let middle = bounds.center();
+        let half = (0.3 * bounds.min.distance(bounds.max)).max(4.0);
+        let reach = Point::from_angle(self.angle.to_radians()) * half;
+        let through = |at: Point| Anchor { at, corner: false };
+        let line = Subpath::through(
+            &[through(middle - reach), through(middle), through(middle + reach)],
+            false,
+        );
+        (line.unwrap_or_else(|| Subpath::new(middle)), false)
+    }
+
+    /// Point `index` of that line dragged to `to`. An end of a straight
+    /// line turns it: the fill's angle, to a whole degree. Its middle
+    /// bends it, and any point of a line the fill has moves or bends
+    /// that; the fill's angle is then the way the line goes from end to
+    /// end. False: there's no such point, or it's dragged nowhere.
+    pub fn drag_aim(&mut self, bounds: Rect, index: usize, to: Point) -> bool {
+        let (line, own) = self.aim_line(bounds);
+        let anchors = line.anchors();
+        if index >= anchors.len() {
+            return false;
+        }
+        if !own && index != 1 {
+            let way = to - anchors[1].at;
+            if way.length() <= 0.5 {
+                return false;
+            }
+            // (The end in hand goes the way it's dragged.)
+            let way = if index == 0 { -way } else { way };
+            self.angle = row_angle(way, 1.0);
+            return true;
+        }
+        let Some(bent) = line.dragged(index, to) else {
+            return false;
+        };
+        self.follow(bent);
+        true
+    }
+
+    /// A point more on that line, where it's nearest `at`, within
+    /// `reach`: to bend it by. False, where the line isn't that near,
+    /// or has a point there already.
+    pub fn split_aim(&mut self, bounds: Rect, at: Point, reach: f64) -> bool {
+        let (line, _) = self.aim_line(bounds);
+        let Some((place, _, far)) = line.nearest(at) else {
+            return false;
+        };
+        let split = line.inserted(place);
+        if far > reach || split.segments.len() == line.segments.len() {
+            return false;
+        }
+        self.follow(split);
+        true
+    }
+
+    /// Has the rows follow `line`: the fill's angle goes with it, the
+    /// way the line goes from end to end.
+    fn follow(&mut self, line: Subpath) {
+        let way = line.end() - line.start;
+        if way.length() > 1e-6 {
+            self.angle = row_angle(way, 0.1);
+        }
+        self.guide = Some(Path { subpaths: vec![line] });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::{Lettering, SashikoPattern};
+
+    const NAVY: Color = Color::rgb(0x1D, 0x2F, 0x5F);
+
+    fn square(x: f64, side: f64) -> Path {
+        Path::rect(Rect::new(pt(x, 0.0), pt(x + side, side)))
+    }
+
+    fn fill(x: f64, side: f64) -> Object {
+        Object::new(square(x, side), Stitch::Fill(FillStitch::default()), NAVY)
+    }
+
+    #[test]
+    fn a_curve_sewn_by_hand_has_a_stitch_at_each_corner_of_the_line_it_follows() {
+        // A line through three points, bent: by hand, it's stitches along
+        // the curve, none of them far off it, its ends where they were.
+        let through = |at: Point| Anchor { at, corner: false };
+        let bent = Subpath::through(
+            &[through(pt(0.0, 0.0)), through(pt(20.0, 12.0)), through(pt(40.0, 0.0))],
+            false,
+        );
+        let curve = Path {
+            subpaths: bent.into_iter().collect(),
+        };
+        let drawn = Object::new(curve.clone(), Stitch::Run(RunStitch::default()), NAVY);
+        let by_hand = drawn.resewn(Stitch::Manual).unwrap();
+        let line = &by_hand.path.subpaths[0];
+        assert!(line.segments.iter().all(|part| matches!(part, Segment::Line(_))));
+        assert!(line.segments.len() > 4, "{}", line.segments.len());
+        assert_eq!((line.start, line.end()), (pt(0.0, 0.0), pt(40.0, 0.0)));
+        let along = curve.subpaths[0].flatten(0.01);
+        for at in line.flatten(1.0) {
+            let off = (along.windows(2))
+                .map(|part| {
+                    let (way, to) = (part[1] - part[0], at - part[0]);
+                    let share = (to.dot(way) / way.dot(way).max(1e-12)).clamp(0.0, 1.0);
+                    (part[0] + way * share).distance(at)
+                })
+                .fold(f64::MAX, f64::min);
+            assert!(off < 0.1, "{at:?}: {off}");
+        }
+        // A shape goes round to where it began; and what's straight
+        // lines already is sewn at the points it has.
+        let round = Object::new(
+            Path::circle(pt(0.0, 0.0), 20.0),
+            Stitch::Fill(FillStitch::default()),
+            NAVY,
+        );
+        let ring = round.resewn(Stitch::Manual).unwrap();
+        assert!(ring.path.subpaths[0].closed && ring.path.subpaths[0].segments.len() > 12);
+        let boxed = fill(0.0, 30.0).resewn(Stitch::Manual).unwrap();
+        assert_eq!(boxed.path, square(0.0, 30.0));
+    }
+
+    #[test]
+    fn a_fills_rows_are_laid_across_its_own_outline_and_turned_with_it() {
+        // A diamond: at 45° it's 20 across, where its box is 28.
+        let diamond = Path::polyline(
+            &[
+                pt(0.0, -14.142135623730951),
+                pt(14.142135623730951, 0.0),
+                pt(0.0, 14.142135623730951),
+                pt(-14.142135623730951, 0.0),
+            ],
+            true,
+        );
+        let mut object = Object::new(
+            diamond,
+            Stitch::Fill(FillStitch {
+                angle: 45.0,
+                ..FillStitch::default()
+            }),
+            NAVY,
+        );
+        assert_eq!(object.rows_laid(), None);
+        assert!(object.lay_rows(RowShape::Wave));
+        assert_eq!(object.rows_laid(), Some((RowShape::Wave, false)));
+        let line = |object: &Object| match &object.stitch {
+            Stitch::Fill(fill) => fill.guide.clone().unwrap().subpaths[0].clone(),
+            other => panic!("{other:?}"),
+        };
+        let wave = line(&object);
+        assert!((wave.start.distance(wave.end()) - 20.0).abs() < 1e-6);
+        // Laid again it's the other way up; turned, it's laid across the
+        // diamond that way, as long as it is there.
+        assert!(object.lay_rows(RowShape::Wave));
+        assert_eq!(object.rows_laid(), Some((RowShape::Wave, true)));
+        assert!(object.turn_rows(0.0));
+        assert_eq!(object.rows_laid(), Some((RowShape::Wave, true)));
+        let level = line(&object);
+        assert!((level.start.distance(level.end()) - 28.284271247461902).abs() < 1e-6);
+        assert!((level.start.y - level.end().y).abs() < 1e-9);
+        // What isn't a fill has no rows to lay.
+        let mut run = Object::new(
+            Path::line(pt(0.0, 0.0), pt(9.0, 0.0)),
+            Stitch::Run(RunStitch::default()),
+            NAVY,
+        );
+        assert!(!run.lay_rows(RowShape::Arc) && !run.turn_rows(30.0) && run.rows_laid().is_none());
+    }
+
+    #[test]
+    fn a_ripple_comes_with_its_lines_further_apart_than_one_left_unset() {
+        let Some(Stitch::Ripple(ripple)) = Stitch::usual("ripple", NAVY) else {
+            panic!("a ripple");
+        };
+        assert_eq!(ripple.spacing, Some(2.5));
+        let set = Stitch::Ripple(RippleStitch {
+            spacing: Some(4.0),
+            spiral: true,
+            ..RippleStitch::default()
+        });
+        assert_eq!(set.reset(), Stitch::Ripple(ripple));
+    }
+
+    #[test]
+    fn every_kind_comes_as_itself_and_a_photo_as_none() {
+        for kind in Stitch::KINDS {
+            assert_eq!(Stitch::usual(kind, NAVY).unwrap().kind(), kind);
+        }
+        assert!(Stitch::usual("photo", NAVY).is_none());
+        assert!(Stitch::usual("knot", NAVY).is_none());
+        // A tartan comes in its own thread and a lighter one, a satin
+        // 4 mm wide, a motif fill with a zigzag to repeat.
+        let Some(Stitch::Tartan(tartan)) = Stitch::usual("tartan", NAVY) else {
+            panic!()
+        };
+        assert_eq!(tartan.threads(), vec![NAVY, Color::rgb(0x8E, 0x97, 0xAF)]);
+        let Some(Stitch::Satin(satin)) = Stitch::usual("satin", NAVY) else {
+            panic!()
+        };
+        assert_eq!((satin.width, satin.column), (4.0, SatinColumn::Centerline));
+        let Some(Stitch::Motif(motif)) = Stitch::usual("motif", NAVY) else {
+            panic!()
+        };
+        assert_eq!(motif.figure_size(), (4.0, 2.0));
+    }
+
+    #[test]
+    fn whats_picked_is_sewn_as_another_kind_but_for_whats_locked_or_a_photo() {
+        let mut d = Design::new("t");
+        let shape = d.add(fill(0.0, 20.0));
+        let line = d.add(Object::new(
+            Path::polyline(&[pt(0.0, 30.0), pt(20.0, 30.0), pt(20.0, 50.0)], false),
+            Stitch::Run(RunStitch::default()),
+            NAVY,
+        ));
+        let mut kept = fill(40.0, 20.0);
+        kept.locked = true;
+        let kept = d.add(kept);
+        let all = [shape, line, kept];
+        // A shape and a line as contours: the line closed, to go round
+        // something; what's locked stays, and so does what's one already.
+        assert_eq!(d.resew(&all, "contour"), vec![shape, line]);
+        assert!(d.object(line).unwrap().path.is_closed());
+        assert_eq!(d.object(kept).unwrap().stitch.kind(), "fill");
+        assert!(d.resew(&all, "contour").is_empty());
+        // As a running stitch, each goes along its outline as it is.
+        assert_eq!(d.resew(&all, "run"), vec![shape, line]);
+        assert_eq!(d.object(shape).unwrap().path, square(0.0, 20.0));
+        // A straight line goes round nothing: it's not sewn as a fill.
+        let straight = d.add(Object::new(
+            Path::line(pt(0.0, 60.0), pt(20.0, 60.0)),
+            Stitch::Run(RunStitch::default()),
+            NAVY,
+        ));
+        assert!(d.resew(&[straight], "fill").is_empty());
+        assert_eq!(d.object(straight).unwrap().stitch.kind(), "run");
+    }
+
+    #[test]
+    fn a_column_drawn_as_its_sides_is_its_shape_once_its_sewn_another_way() {
+        let mut rails = Path::line(pt(0.0, 0.0), pt(30.0, 0.0));
+        rails.subpaths.extend(Path::line(pt(0.0, 6.0), pt(30.0, 6.0)).subpaths);
+        let column = Object::new(rails, Stitch::Satin(SatinStitch::between_rails()), NAVY);
+        let filled = column.resewn(Stitch::Fill(FillStitch::default())).unwrap();
+        let bounds = filled.area().bounds();
+        assert!((bounds.width() - 30.0).abs() < 0.2 && (bounds.height() - 6.0).abs() < 0.2);
+        // Lettering stays its letters: a satin of it finds its columns.
+        let mut words = fill(0.0, 10.0);
+        words.lettering = Some(Lettering::new("HI", "a font", 10.0));
+        let satin = words.resewn(Stitch::usual("satin", NAVY).unwrap()).unwrap();
+        assert_eq!(satin.path, words.path);
+        assert!(matches!(&satin.stitch, Stitch::Satin(satin) if satin.column == SatinColumn::Auto));
+    }
+
+    #[test]
+    fn a_stitch_is_set_as_usual_again_and_stays_what_it_is() {
+        let sashiko = Stitch::Sashiko(SashikoStitch {
+            pattern: SashikoPattern::Kikko,
+            size: Some(12.0),
+            bean: 3,
+            ..SashikoStitch::default()
+        });
+        assert_eq!(
+            sashiko.reset(),
+            Stitch::Sashiko(SashikoStitch {
+                pattern: SashikoPattern::Kikko,
+                ..SashikoStitch::default()
+            })
+        );
+        let mut motif = MotifStitch::usual();
+        (motif.angle, motif.tile, motif.layout) = (30.0, Some((6.0, 6.0)), Some(MotifLayout::Hex));
+        assert_eq!(Stitch::Motif(motif).reset(), Stitch::Motif(MotifStitch::usual()));
+        let satin = SatinStitch {
+            spacing: Some(0.6),
+            lean: 20.0,
+            ..SatinStitch::between_rails()
+        };
+        assert_eq!(
+            Stitch::Satin(satin).reset(),
+            Stitch::Satin(SatinStitch {
+                column: SatinColumn::Rails,
+                ..SatinStitch::of_width(4.0)
+            })
+        );
+    }
+
+    #[test]
+    fn a_line_picked_with_shapes_is_their_motif_and_goes() {
+        let mut d = Design::new("t");
+        let shape = d.add(fill(0.0, 40.0));
+        let other = d.add(fill(50.0, 40.0));
+        let line = d.add(Object::new(
+            Path::polyline(&[pt(100.0, 13.0), pt(103.0, 10.0), pt(106.0, 13.0)], false),
+            Stitch::Run(RunStitch::default()),
+            NAVY,
+        ));
+        // One alone is no pair; nor are two lines with a shape.
+        assert!(d.motif_pair(&[shape]).is_none());
+        assert_eq!(d.motif_pair(&[shape, other, line]), Some((line, vec![shape, other])));
+        // With no line, the smallest shape is the motif.
+        let small = d.add(fill(120.0, 5.0));
+        assert_eq!(d.motif_pair(&[shape, small]), Some((small, vec![shape])));
+        assert!(d.motif_pair(&[shape, line, small]).is_some());
+        let made = d.use_as_motif(&[shape, other, line]).unwrap();
+        assert_eq!(made, vec![(shape, true), (other, true)]);
+        assert!(d.object(line).is_none());
+        let Stitch::Motif(motif) = &d.object(shape).unwrap().stitch else {
+            panic!()
+        };
+        // From its own top left corner, as large as it was drawn.
+        assert_eq!(motif.lines(), vec![vec![pt(0.0, 3.0), pt(3.0, 0.0), pt(6.0, 3.0)]]);
+        assert_eq!(
+            (motif.own_tile(), motif.layout_laid()),
+            ((6.0, 3.0), MotifLayout::Brick)
+        );
+        // Given another, a motif fill keeps how it's set but its tiles.
+        if let Stitch::Motif(motif) = &mut d.object_mut(shape).unwrap().stitch {
+            (motif.angle, motif.tile) = (45.0, Some((9.0, 9.0)));
+        }
+        assert_eq!(d.use_as_motif(&[shape, small]), Some(vec![(shape, false)]));
+        let Stitch::Motif(motif) = &d.object(shape).unwrap().stitch else {
+            panic!()
+        };
+        assert_eq!((motif.angle, motif.tile, motif.figure_size()), (45.0, None, (5.0, 5.0)));
+    }
+
+    #[test]
+    fn a_motif_is_made_larger_with_its_tiles_and_one_of_the_engines_own_as_a_drawn_one() {
+        let mut motif = MotifStitch::usual();
+        motif.tile = Some((5.0, 3.0));
+        motif.resize(8.0);
+        assert_eq!((motif.figure_size(), motif.tile), ((8.0, 4.0), Some((10.0, 6.0))));
+        // One of the engine's own figures, 5 mm wide in rows 5 mm apart,
+        // each over the one below: the same, as a figure drawn by hand.
+        let own = MotifStitch::default();
+        let drawn = own.as_drawn();
+        assert!((drawn.figure_size().0 - 5.0).abs() < 1e-9);
+        assert_eq!((drawn.tile, drawn.layout), (Some((5.0, 5.0)), Some(MotifLayout::Grid)));
+        assert_eq!((own.tile_laid(), own.layout_laid()), ((5.0, 5.0), MotifLayout::Grid));
+        // Bricks: every other row half a copy across.
+        assert_eq!(MotifLayout::Brick.offset((4.0, 2.0), 1, 1), pt(6.0, 2.0));
+        assert_eq!(MotifLayout::Grid.offset((4.0, 2.0), 1, 1), pt(4.0, 2.0));
+        assert_eq!(MotifLayout::BrickColumn.offset((4.0, 2.0), 1, 1), pt(4.0, 3.0));
+    }
+
+    #[test]
+    fn fills_are_sewn_as_a_sashiko_and_nothing_else_is() {
+        let mut d = Design::new("t");
+        let shape = d.add(fill(0.0, 40.0));
+        let line = d.add(Object::new(
+            Path::line(pt(0.0, 50.0), pt(20.0, 50.0)),
+            Stitch::Run(RunStitch::default()),
+            NAVY,
+        ));
+        assert_eq!(d.sashiko_targets(&[shape]), Some(vec![shape]));
+        assert!(d.sashiko_targets(&[shape, line]).is_none());
+        assert!(d.sashiko_targets(&[]).is_none());
+        assert_eq!(d.sashiko_of(&[shape]), SashikoStitch::default());
+        let waves = SashikoStitch {
+            pattern: SashikoPattern::Seigaiha,
+            ..SashikoStitch::default()
+        };
+        assert_eq!(d.set_sashiko(&[shape], &waves), vec![(shape, true)]);
+        assert_eq!(d.sashiko_of(&[shape]), waves);
+        // Set again as it is, nothing's changed; set otherwise, it's
+        // still the sashiko it was.
+        assert!(d.set_sashiko(&[shape], &waves).is_empty());
+        let larger = SashikoStitch {
+            size: Some(12.0),
+            ..waves.clone()
+        };
+        assert_eq!(d.set_sashiko(&[shape], &larger), vec![(shape, false)]);
+    }
+
+    #[test]
+    fn a_sashiko_is_sewn_in_one_of_five_runs() {
+        let mut sashiko = SashikoStitch::default();
+        assert_eq!(sashiko.run(), SashikoRun::Running);
+        sashiko.set_run(SashikoRun::Fine);
+        assert_eq!(
+            (sashiko.run(), sashiko.length, sashiko.bean),
+            (SashikoRun::Fine, Some(1.5), 1)
+        );
+        // A bean stitch keeps the length the stitches have.
+        sashiko.set_run(SashikoRun::HeavyBean);
+        assert_eq!(
+            (sashiko.run(), sashiko.length, sashiko.bean),
+            (SashikoRun::HeavyBean, Some(1.5), 5)
+        );
+        // A plain running stitch, the cloth's, where it had a fine run's.
+        sashiko.set_run(SashikoRun::Running);
+        assert_eq!(
+            (sashiko.run(), sashiko.length, sashiko.bean),
+            (SashikoRun::Running, None, 1)
+        );
+        sashiko.length = Some(3.0);
+        sashiko.set_run(SashikoRun::Bean);
+        sashiko.set_run(SashikoRun::Running);
+        assert_eq!(sashiko.length, Some(3.0));
+        sashiko.set_run(SashikoRun::Basting);
+        assert_eq!((sashiko.run(), sashiko.length), (SashikoRun::Basting, Some(4.5)));
+    }
+
+    #[test]
+    fn a_photo_is_told_its_cloth_and_changes_the_thread_it_started_in() {
+        let frame = square(0.0, 40.0);
+        let mut photo = Object::new(
+            frame.clone(),
+            Stitch::Photo(PhotoStitch::of(crate::model::ImageId(1))),
+            PhotoStitch::DARK_THREAD,
+        );
+        assert!(photo.set_photo_cloth(true));
+        assert_eq!(photo.thread, PhotoStitch::LIGHT_THREAD);
+        assert!(!photo.set_photo_cloth(true));
+        // In a thread of its own, it keeps it.
+        photo.thread = NAVY;
+        assert!(photo.set_photo_cloth(false));
+        assert_eq!(photo.thread, NAVY);
+        assert!(!fill(0.0, 10.0).set_photo_cloth(true));
+        // Set as usual again, it's still for the cloth it was for.
+        let mut dark = PhotoStitch::of(crate::model::ImageId(1));
+        (dark.dark_cloth, dark.contrast) = (true, 40.0);
+        let Stitch::Photo(reset) = Stitch::Photo(dark).reset() else {
+            panic!()
+        };
+        assert_eq!((reset.dark_cloth, reset.contrast), (true, 0.0));
+    }
+
+    #[test]
+    fn the_line_across_a_fill_turns_it_by_its_ends_and_bends_it_by_its_middle() {
+        let bounds = Rect::new(pt(0.0, 0.0), pt(40.0, 30.0));
+        let mut fill = FillStitch::default();
+        // Straight through the middle at its angle, three points.
+        let (line, own) = fill.aim_line(bounds);
+        let anchors = line.anchors();
+        assert!(!own);
+        assert_eq!(anchors.len(), 3);
+        assert_eq!(anchors[1].at, pt(20.0, 15.0));
+        assert!((anchors[2].at - pt(35.0, 15.0)).length() < 1e-9);
+        // An end dragged turns the rows, to a whole degree; the far end
+        // dragged the other way, the same.
+        assert!(fill.drag_aim(bounds, 2, pt(30.0, 25.0)));
+        assert_eq!((fill.angle, fill.guide.is_none()), (45.0, true));
+        assert!(fill.drag_aim(bounds, 0, pt(10.0, 5.0)));
+        assert_eq!(fill.angle, 45.0);
+        assert!(!fill.drag_aim(bounds, 2, pt(20.1, 15.0)));
+        assert!(!fill.drag_aim(bounds, 7, pt(0.0, 0.0)));
+        // Its middle dragged bends it: the rows follow the line.
+        fill.angle = 0.0;
+        assert!(fill.drag_aim(bounds, 1, pt(20.0, 5.0)));
+        let (bent, own) = fill.aim_line(bounds);
+        assert!(own);
+        assert_eq!(bent.anchors()[1].at, pt(20.0, 5.0));
+        assert_eq!(fill.angle, 0.0);
+        // A point more where the line is clicked, and none far from it.
+        assert!(!fill.split_aim(bounds, pt(20.0, 29.0), 1.0));
+        let near = bent.point_at(crate::geom::Place { segment: 0, t: 0.5 }).unwrap();
+        assert!(fill.split_aim(bounds, near, 1.0));
+        assert_eq!(fill.aim_line(bounds).0.anchors().len(), 4);
+        // A straight line that's clicked has the point too: it's the
+        // fill's own from then on.
+        let mut straight = FillStitch::default();
+        assert!(straight.split_aim(bounds, pt(12.0, 15.0), 1.0));
+        assert_eq!(straight.aim_line(bounds).0.anchors().len(), 4);
+        assert_eq!(row_angle(pt(-1.0, -1.0), 1.0), 45.0);
+        assert_eq!(row_angle(pt(0.0, 1.0), 1.0), 90.0);
+        assert_eq!(row_angle(pt(0.0, -1.0), 1.0), 90.0);
+    }
+}

@@ -500,21 +500,24 @@ and designs are found through the File menu (Open, Open Recent, Gallery: see
 - **The panels**, 300 wide down a side of the work area, solid, with a
   line down the side the cloth is at: from under the bar to the foot, on
   which they stand (never over it, nor behind it), the tabs and the work
-  area beside them. There are two: **Layers**, what's in the design,
-  and **Sequence**, the order it's sewn in. What's said here of a panel
-  is so of both, and of each there'll be: it's what a panel does. Each
+  area beside them. There are three: **Layers**, what's in the design,
+  **Sequence**, the order it's sewn in, and **Stitch**, how what's
+  picked is sewn. What's said here of a panel
+  is so of them all, and of each there'll be: it's what a panel does. Each
   is where it was put, on its own: at the right when the app first
-  opens, the layers over the sequence; docked at the left, where it
+  opens, the layers over the sequence and that over the stitch panel;
+  docked at the left, where it
   stands beside the tools; or let float (below). The button at the
   bar's right end puts those that are docked away. The app remembers
   where each is, and whether they're put away.
-  - **Two at a side** stand one over the other, in the order Layers,
-    Sequence, with a line between: they share the side's height alike,
-    and one that's folded takes its head's alone and leaves the rest to
-    the other. A side with none docked at it has no column, and the
+  - **Those at a side** stand one over the other, in the order Layers,
+    Sequence, Stitch, with a line between: they share the side's height
+    alike, and one that's folded takes its head's alone and leaves the
+    rest to the others. A side with none docked at it has no column, and the
     cloth has its room.
   - A panel's head, 40 tall with a line under it: its icon (`layers`,
-    or `list-ordered` for the sequence; 18, in the text's color), 14
+    `list-ordered` for the sequence, or Broidy's own needle and thread
+    for the stitch panel; 18, in the text's color), 14
     from the left, and its name (16 bold) 8 after it; and at its right,
     8 from the edge and 2 apart, buttons that are their icons alone
     (28 × 28): the pin; then the panel's own, if it has any (the
@@ -526,7 +529,7 @@ and designs are found through the File menu (Open, Open Recent, Gallery: see
     the cloth is at; one at each side that has panels docked at it.
     Each panel has its icon there, a button 32 × 32 that's the icon
     alone, the first 6 from the top and 4 apart, in the order Layers,
-    Sequence. One panel is out at a time: another's icon pressed puts
+    Sequence, Stitch. One panel is out at a time: another's icon pressed puts
     the first back. Pressed, it brings its panel out beside it, at the side
     that's the cloth's (its left, where the bar is at the right), 6
     from the bar: over the work area, which keeps its room, with the
@@ -569,8 +572,8 @@ and designs are found through the File menu (Open, Open Recent, Gallery: see
     area: 300 wide and 440 tall (less where the work area hasn't the
     room), solid, with the tile's corners (14), a line round it and the
     panel's shadow. It's first at the work area's top right, 12 from
-    its edges (the sequence 24 to the left of that and 40 down, so the
-    layers' head shows over it), and is dragged about by its head (the hand open over it,
+    its edges (the sequence 24 to the left of that and 40 down, and the stitch
+    panel as far again, so the head of each shows over the next), and is dragged about by its head (the hand open over it,
     closed while it's dragged) anywhere in the window: over the bar,
     the tabs, the tools and the foot too, but never past the window's
     edges, where it's kept whole. The cloth has the whole work area
@@ -584,7 +587,7 @@ and designs are found through the File menu (Open, Open Recent, Gallery: see
       it is. No shorter than its head, two rows and its foot (162),
       nor past the window's lower edge.
     - Where it floats and how tall it is are the app's to remember, by
-      the panel's name ("layers", "sequence"), each with its own: written down when it's let go, and as the app closes, so
+      the panel's name ("layers", "sequence", "stitch"), each with its own: written down when it's let go, and as the app closes, so
       it's there the next time however the app was closed. A window
       that's smaller then shows it whole inside, and keeps what was
       remembered.
@@ -686,6 +689,127 @@ and designs are found through the File menu (Open, Open Recent, Gallery: see
     would be sewn; near the list's top or bottom, the list scrolls. Let
     go, it's sewn there, and the blocks are what that order makes them:
     one change to go back over. Let go where it was, nothing changes.
+- **Stitch.** In its panel, how what's picked is sewn: the kind of
+  stitch it is, and everything there is to set of that kind. What it
+  shows is 14 in from the panel's sides and 12 under its head, and is
+  scrolled where there's more than fits.
+  - Its foot: what's picked in a line, its kind and how many layers
+    ("Fill · 2 layers"; the layers alone where they're of more than one
+    kind; nothing with nothing picked).
+  - **The kinds**, a tile each, four to a row and 6 apart: Fill, Satin,
+    Run, Contour; Blanket, Appliqué, Meander, Ripple; Cross-stitch,
+    Tartan, Motif, Manual. A tile is 56 tall on the quiet fill with
+    corners of 10: the kind's picture (30 × 22, drawn in lines of 1.7 as
+    the iPad app draws it) over its name (10.5 medium; 9.5 where it's
+    too long for the tile). The kind of all that's picked is in the
+    accent on the accent wash with a line of 1.5 round it. Another
+    pressed sews what's picked as that kind, set as that kind usually
+    is, and names each object for what it is now ("Contour 1";
+    lettering keeps what it says): one change. A line sewn as a kind
+    that covers an area is closed to be one, and what has no area isn't
+    changed; sewn as Manual, one with curves in it is the corners of the
+    line it follows, a stitch at each. The tiles are at 40% and can't be pressed with nothing
+    picked that can be changed (what's locked can't), or with a photo
+    picked: a photo is sewn as a photo.
+  - With nothing picked, under the kinds: "Select an object to change
+    its stitch." (11.5, secondary).
+  - **Use as Motif** (a capsule in the accent, with a line under it
+    that says what it does), while a line drawn is picked with one or
+    more shapes (or, of shapes alone, the smallest with the others):
+    the line becomes the motif of the shapes, which are sewn as motif
+    fills of it, and goes. One change; the shapes stay picked, with the
+    motif's size and layout to set.
+  - **What's set**, under a line across the panel, where what's picked
+    is all of one kind (the first that isn't locked speaks for them all,
+    and what's set is set of each). Manual has nothing to set.
+    - A number is its name (12.5, secondary) with what it's at (12.5
+      medium, in the unit the sizes are shown in) over a slider as wide
+      as the panel's room. Dragged, the design is sewn again as it
+      goes, and however far it's dragged it's one change to go back
+      over. A value from a file that's past the slider's ends keeps
+      them that far apart.
+    - One of a few is a rail of them (30 tall) beside its name, or
+      under it where they're too long; on or off is a switch (36 × 20)
+      at the row's right; one of several is a box with a chevron (26
+      tall) that opens a menu of them.
+    - **Fill:** the Sashiko button; **Direction**, a row of pictures
+      (30 × 30): Sew Straight, Arc, Peak and Wave, the rows along a
+      line laid across the fill from side to side the way they run,
+      through its middle (an arc 119° of a circle; a peak whose ends
+      are a quarter of its length under its point; a wave an eighth of
+      its length up and down). The one it has is lit; pressed again,
+      it's laid the other way up; and turned by the angle, it's laid
+      again across the fill that way. At the row's right, the
+      **Fill Angle** tool (below); Angle (−90° to 90°), Spacing (0.15
+      to 0.8 mm), Fade (0 to 100%, with **Flip** under it while it
+      fades, for the side it thins toward), Length (1.5 to 7 mm),
+      Pull comp. (0 to 0.6 mm), Underlay (Automatic, or Edge walk and
+      Rows each on or off) and its Inset (0 to 3 mm). A fill that fades
+      has no underlay to set.
+    - **Satin:** Stitch (Satin, S-stitch, Zig-zag), Width (1 to 10 mm,
+      of a satin along a line: one drawn as its two sides, or found in
+      a shape, is as wide as that makes it), Density (0.2 to 1 mm),
+      Pull comp., Underlay (Automatic, or Center, Contour and Zigzag)
+      and its Inset, Curves: Short stitches, Stitches: Even, Lean (−60°
+      to 60°), Auto split and, while it's on, Split over (3 to 12 mm).
+    - **Ripple** comes with its lines 2.5 mm apart.
+    - **Run:** Length (1 to 5 mm) and Passes (Single, Triple).
+      **Border:** Length and Passes (Single, Double, Triple).
+      **Contour** and **Ripple:** Style (Rings, Spiral), Spacing and
+      Length. **Blanket:** Spacing and Prong. **Appliqué:** Cover,
+      Density and Underlay: Under the cover. **Meander:** Spacing and
+      Length. **Cross-stitch:** Cell. **Tartan:** Angle and Spacing.
+    - **Motif:** a picture of the motif as it's laid out (52 tall, on
+      the quiet fill); Size (1 to 30 mm, the longer way), Tile width
+      and Tile height (1 to 50 mm: how far apart its copies are),
+      Layout (Grid, Brick, Brick (columns), Hexagon, Hexagon
+      (columns)), with **Fit** beside it while the copies are set
+      apart, to have them touching again; and Length.
+    - **Photo:** Angle and Spacing (of one sewn in rows), Contrast,
+      Fabric (Light, Dark: the thread it starts with goes with it),
+      Remove background and, while it's on, its Tolerance.
+    - **Sashiko:** its button, with the name of the pattern it is at
+      its right.
+    - **Reset to Defaults**, a quiet capsule at the foot of them: what's
+      picked is sewn as its kind usually is again (a satin keeps its
+      column, a motif fill its motif, a sashiko its pattern, a tartan
+      its stripes, a photo its picture). One change.
+  - **Sashiko** (a button as wide as the panel's room, 32 tall, with
+    the hemp leaf's star), for fills and sashiko picked: a sheet over
+    the window, 540 wide, to choose one for them. Its ten patterns, a
+    tile each, five to a row, each its picture and its name (the one
+    chosen in the accent on the accent wash); **Run**, a rail of
+    Running Stitch, Fine Run, Bean Stitch, Heavy Bean and Basting;
+    Scale (3 to 20 mm), Stitch length (1 to 5 mm) and Angle (0° to
+    360°); and under them how many stitches it would take over what's
+    picked, counted again a moment after each change, or, in red,
+    "There's nothing to sew of this pattern here." **Apply** (Enter)
+    sews what's picked as it: one change, and each that's a sashiko now
+    is named for it; a fill too small for anything of the pattern stays
+    as it is, and with nothing to sew at all Apply can't be pressed.
+    **Cancel** (Escape, or a click outside) leaves everything as it was.
+  - **Fill Angle** (an angle, 30 × 30, at the right of Direction; in
+    the accent on the accent wash while it's on) sets on the cloth
+    which way the rows of the one fill picked run. Pressed, it takes
+    the arrow in hand, and while it's on:
+    - a line lies across the fill in yellow (`#FFC83C`, 2.5 wide over
+      a dark shade): through its middle at its angle, with three
+      points, or the line its rows follow, where it has one. Its ends
+      are squares and the points between them rounds;
+    - a drag across the cloth, from anywhere but a point, turns the
+      rows the way it's dragged, to a whole degree, with an arrow and
+      the angle shown as it goes;
+    - an end of the straight line dragged turns it; its middle
+      dragged, or any point of a line of the fill's own, bends it, and
+      the rows follow the line; a click on the line adds a point there;
+    - with no fill in hand (nothing picked, or something else), the
+      tool stays on, and a click picks what's under it;
+    - each drag and each click is one change to go back over;
+    - in place of the selection's bar, a bar under the cloth says what
+      there is to do ("Pick a fill to set which way its stitches run"
+      with no fill in hand), with **Done** at its right. Done, Escape,
+      the button again, another tool taken, the player or the clean
+      view turns it off.
 
 - **The work area:** the table, with the rulers docked along its top and left
   (§8), and the hoop on it. What the tool in hand does there:
@@ -1247,6 +1371,9 @@ first or as they're sewn, docked at either side or floating, each with
 the sign of what's likely to go wrong
 with it when the design is sewn; the sign for it all, in the foot,
 opens the list.
+How what's picked is sewn is in the Stitch panel (§7): its kind, what
+there is to set of it, a sashiko chosen for it, a line used as a
+shape's motif, and the way a fill's rows run, set on the cloth.
 The thread's dot chooses a thread from
 the app's own colors, the person's and the makers' charts. Shapes are
 added from the ones added lately and the usual ones, from the gallery of
@@ -1266,7 +1393,9 @@ Not there yet, and set out part by part after this:
 - of the layers' panel: Add (a photo, a file);
 - of the panels: a line between two at a side to give one more of it
   than the other, and a panel dragged to a side to dock it there;
-- the other side panels (Stitch, Lettering), the design's
+- of the stitch panel: Pressure sets width, a satin's, which waits for
+  the pen's pressure;
+- the other side panel (Lettering), the design's
   settings, export, the other menus (Edit among them: undo and redo are
   keys and the bar's buttons), dropping a file on the window, and the
   installers with their icons and file types.

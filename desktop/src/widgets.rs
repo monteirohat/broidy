@@ -410,6 +410,63 @@ pub fn search_field(ui: &mut Ui, name: &str, search: &mut String, hint: &str, wi
     }
 }
 
+/// A switch: a capsule with a white knob in it, at its right and the
+/// capsule in the accent while it's on. Clicked, it's to be the other
+/// way. `name` is what it switches, for a screen reader.
+pub fn switch(ui: &mut Ui, name: &str, on: bool) -> Response {
+    let colors = theme::palette(ui.ctx());
+    let (rect, response) = ui.allocate_exact_size(vec2(36.0, 20.0), Sense::click());
+    let said = name.to_string();
+    response.widget_info(move || WidgetInfo::selected(Role::Button, true, on, &said));
+    if ui.is_rect_visible(rect) {
+        let how_far = ui.ctx().animate_bool_with_time(response.id, on, 0.12);
+        let corners = CornerRadius::same(10);
+        let rail = if on { colors.accent } else { colors.pressed_fill() };
+        ui.painter().rect_filled(rect, corners, rail);
+        focus_ring(ui, &response, rect.expand(1.0), CornerRadius::same(11));
+        let knob = pos2(
+            egui::lerp(rect.left() + 10.0..=rect.right() - 10.0, how_far),
+            rect.center().y,
+        );
+        ui.painter()
+            .circle_filled(knob + vec2(0.0, 0.5), 8.0, Color32::from_black_alpha(36));
+        ui.painter().circle_filled(knob, 8.0, Color32::WHITE);
+    }
+    response
+}
+
+/// A box that says what's chosen of a few, with an arrow at its right:
+/// pressed, it opens what there is to choose (a menu hung from what
+/// this gives). `name` is what's chosen there, for a screen reader.
+pub fn choice_box(ui: &mut Ui, name: &str, shown: &str, wide: f32) -> Response {
+    let colors = theme::palette(ui.ctx());
+    let (rect, response) = ui.allocate_exact_size(vec2(wide, 26.0), Sense::click());
+    let said = format!("{name}: {shown}");
+    response.widget_info(move || WidgetInfo::labeled(Role::Button, true, &said));
+    let open = egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(&response));
+    if ui.is_rect_visible(rect) {
+        let corners = CornerRadius::same(7);
+        ui.painter().rect_filled(rect, corners, colors.field);
+        if response.is_pointer_button_down_on() || open {
+            ui.painter().rect_filled(rect, corners, colors.pressed_fill());
+        } else if response.hovered() {
+            ui.painter().rect_filled(rect, corners, colors.quiet_fill());
+        }
+        let edge = if response.has_focus() {
+            Stroke::new(1.5, colors.accent)
+        } else {
+            Stroke::new(1.0, colors.divider)
+        };
+        ui.painter().rect_stroke(rect, corners, edge, StrokeKind::Inside);
+        let words = fitted(ui, shown, theme::font(12.5, MEDIUM), colors.text, wide - 32.0);
+        let at = pos2(rect.left() + 10.0, rect.center().y - words.size().y / 2.0);
+        ui.painter().galley(at, words, colors.text);
+        let picture = Rect::from_center_size(pos2(rect.right() - 13.0, rect.center().y), Vec2::splat(11.0));
+        icons::paint(ui.painter(), Icon::Opened, picture, colors.icon());
+    }
+    response
+}
+
 /// A choice of one among a few, side by side in a rail: the one chosen
 /// stands raised on it. `name` tells the rail from any other. True when
 /// another is chosen.

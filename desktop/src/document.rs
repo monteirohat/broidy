@@ -4,7 +4,7 @@
 use crate::issues::Issue;
 use broidy_engine::geom::{Point, Rect, Transform, pt};
 use broidy_engine::io::{self, SvgOptions};
-use broidy_engine::model::{After, AsDrawn, Color, Design, History, Object, ObjectId, Stitch};
+use broidy_engine::model::{After, AsDrawn, Color, Design, History, Object, ObjectId, SashikoStitch, Stitch};
 use broidy_engine::plan::{self, Event, Stats, StitchPlan};
 use broidy_engine::text::Fonts;
 use broidy_engine::weave::Weave;
@@ -559,6 +559,142 @@ impl Document {
         .is_some()
     }
 
+    /// The objects picked that aren't locked: what's picked that can
+    /// be changed, in the order it's sewn.
+    fn free(&self) -> impl Iterator<Item = &Object> {
+        (self.design.objects.iter())
+            .filter(|object| self.selection.contains(&object.id) && !self.design.is_locked(object))
+    }
+
+    /// The kind of stitch what's picked is sewn in, as the engine names
+    /// it, where it's all of one kind.
+    pub fn selection_kind(&self) -> Option<&'static str> {
+        let mut picked = (self.selection.iter()).filter_map(|id| self.design.object(*id));
+        let kind = picked.next()?.stitch.kind();
+        picked.all(|object| object.stitch.kind() == kind).then_some(kind)
+    }
+
+    /// How what's picked is sewn, if it's all of one kind: the first of
+    /// them that isn't locked speaks for them all.
+    pub fn selection_sewn(&self) -> Option<&Object> {
+        self.selection_kind()?;
+        self.free().next()
+    }
+
+    /// Something picked is a photo: it isn't sewn as another kind.
+    pub fn photo_picked(&self) -> bool {
+        (self.selection.iter())
+            .filter_map(|id| self.design.object(*id))
+            .any(|object| matches!(object.stitch, Stitch::Photo(_)))
+    }
+
+    /// Sews what's picked as another kind of stitch, set as that kind
+    /// usually is: one change. Each is named for what it is now, but
+    /// for lettering, which is called what it says. False, where
+    /// nothing of it can be.
+    pub fn resew(&mut self, kind: &str) -> bool {
+        let picked = self.selection.clone();
+        self.change(|design| {
+            let sewn = design.resew(&picked, kind);
+            rename(design, &sewn);
+            (!sewn.is_empty()).then_some(())
+        })
+        .is_some()
+    }
+
+    /// Changes each object picked that isn't locked, tried out: called
+    /// over and over as a setting is, it's one change once it's settled
+    /// ([`Document::settle`]).
+    pub fn adjust_picked(&mut self, edit: impl Fn(&mut Object)) {
+        let picked = self.selection.clone();
+        self.try_out(|design| {
+            edit_each(design, &picked, &edit);
+        });
+    }
+
+    /// Changes each object picked that isn't locked: one change. False,
+    /// where none of them is any different for it.
+    pub fn change_picked(&mut self, edit: impl Fn(&mut Object)) -> bool {
+        let picked = self.selection.clone();
+        (self.change(|design| edit_each(design, &picked, &edit).then_some(()))).is_some()
+    }
+
+    /// Sews what's picked as is usual for its kind again: one change.
+    pub fn reset_stitch(&mut self) -> bool {
+        self.change_picked(|object| object.stitch = object.stitch.reset())
+    }
+
+    /// Whether what's picked is a drawing and the shapes to use it on
+    /// as their motif (see [`Design::motif_pair`]).
+    pub fn can_use_as_motif(&self) -> bool {
+        self.design.motif_pair(&self.selection).is_some()
+    }
+
+    /// Use as Motif: the drawing picked becomes the motif of the shapes
+    /// picked with it, which are sewn as motif fills, and goes. One
+    /// change; the shapes stay picked, to set the motif's size and
+    /// layout.
+    pub fn use_as_motif(&mut self) -> bool {
+        let picked = self.selection.clone();
+        let made = self.change(|design| {
+            let made = design.use_as_motif(&picked)?;
+            let new: Vec<ObjectId> = made.iter().filter(|(_, new)| *new).map(|(id, _)| *id).collect();
+            rename(design, &new);
+            Some(made)
+        });
+        if let Some(made) = &made {
+            let shapes: Vec<ObjectId> = made.iter().map(|(id, _)| *id).collect();
+            self.select(&shapes);
+        }
+        made.is_some()
+    }
+
+    /// What of what's picked a sashiko is sewn over: none, with nothing
+    /// picked that can be, or something picked that can't.
+    pub fn sashiko_targets(&self) -> Option<Vec<ObjectId>> {
+        self.design.sashiko_targets(&self.selection)
+    }
+
+    /// How a sashiko over what's picked is set to begin with.
+    pub fn sashiko_of(&self) -> SashikoStitch {
+        self.design.sashiko_of(&self.selection)
+    }
+
+    /// Sews the fills picked as this sashiko, and sets the ones that
+    /// are one already: one change. Each that's one now is named for
+    /// it. Those there's nothing to sew of that way stay.
+    pub fn set_sashiko(&mut self, sashiko: &SashikoStitch) -> bool {
+        let Some(targets) = self.sashiko_targets() else {
+            return false;
+        };
+        self.change(|design| {
+            let sewn = plan::stitches_as(design, &targets, &Stitch::Sashiko(sashiko.clone()));
+            let over: Vec<ObjectId> = (sewn.iter())
+                .filter(|(_, stitches)| *stitches > 0)
+                .map(|(id, _)| *id)
+                .collect();
+            let made = design.set_sashiko(&over, sashiko);
+            let new: Vec<ObjectId> = made.iter().filter(|(_, new)| *new).map(|(id, _)| *id).collect();
+            rename(design, &new);
+            (!made.is_empty()).then_some(())
+        })
+        .is_some()
+    }
+
+    /// The fill whose rows are set on the cloth: the one object picked,
+    /// if it's a fill, and neither lettering, locked nor hidden.
+    pub fn aimed_fill(&self) -> Option<&Object> {
+        let [only] = self.selection[..] else {
+            return None;
+        };
+        (self.design.object(only)).filter(|object| {
+            matches!(object.stitch, Stitch::Fill(_))
+                && object.lettering.is_none()
+                && self.design.is_sewn(object)
+                && !self.design.is_locked(object)
+        })
+    }
+
     /// Moves, turns or resizes what's picked: one change.
     pub fn transform_selection(&mut self, by: Transform) -> bool {
         let picked = self.selection.clone();
@@ -761,6 +897,39 @@ impl Document {
     }
 }
 
+/// Changes each of `picked` that isn't locked. Whether any of them is
+/// any different for it.
+fn edit_each(design: &mut Design, picked: &[ObjectId], edit: &impl Fn(&mut Object)) -> bool {
+    let mut changed = false;
+    for id in picked {
+        let locked = design.object(*id).is_none_or(|object| design.is_locked(object));
+        if let Some(object) = design.object_mut(*id).filter(|_| !locked) {
+            let before = object.clone();
+            edit(object);
+            changed |= *object != before;
+        }
+    }
+    changed
+}
+
+/// Names each of `sewn` for the stitch it's sewn in now, as a new
+/// object of that stitch is named; but for lettering, which is called
+/// what it says.
+fn rename(design: &mut Design, sewn: &[ObjectId]) {
+    for &id in sewn {
+        let Some(stitch) = (design.object(id))
+            .filter(|object| object.lettering.is_none())
+            .map(|object| object.stitch.clone())
+        else {
+            continue;
+        };
+        let name = name_among(design, &stitch, Some(id));
+        if let Some(object) = design.object_mut(id) {
+            object.name = name;
+        }
+    }
+}
+
 /// What a new object sewn with `stitch` is called among a design's:
 /// numbered among its own kind, past any number still in use. `but` is
 /// the object itself, where it's in the design already (a copy, still
@@ -914,6 +1083,154 @@ mod tests {
         let folder = std::env::temp_dir().join(format!("broidy-desktop-{name}-{}", std::process::id()));
         std::fs::create_dir_all(&folder).unwrap();
         folder
+    }
+
+    /// A design of a square fill and a short line by it, and their ids.
+    fn square_and_line() -> (Document, ObjectId, ObjectId) {
+        let mut document = Document::new("t");
+        let square = document.add(Object::new(
+            Outline::rect(Rect::centered(pt(0.0, 0.0), 30.0, 30.0)),
+            Stitch::Fill(FillStitch::default()),
+            Color::rgb(27, 42, 73),
+        ));
+        let line = document.add(Object::new(
+            Outline::line(pt(-30.0, -30.0), pt(-26.0, -28.0)),
+            Stitch::Run(RunStitch::default()),
+            Color::rgb(27, 42, 73),
+        ));
+        (document, square, line)
+    }
+
+    #[test]
+    fn whats_picked_is_sewn_as_another_kind_and_named_for_it() {
+        let (mut document, square, line) = square_and_line();
+        let kind = |document: &Document, id| document.design.object(id).unwrap().stitch.kind();
+        // Nothing picked: nothing to sew otherwise.
+        assert_eq!(document.selection_kind(), None);
+        assert!(!document.resew("contour"));
+        document.select(&[square]);
+        assert_eq!(document.selection_kind(), Some("fill"));
+        assert!(document.resew("contour"));
+        assert_eq!(kind(&document, square), "contour");
+        assert_eq!(document.design.object(square).unwrap().name, "Contour 1");
+        // One change; and as the kind it is already, none.
+        assert!(!document.resew("contour"));
+        assert!(document.undo());
+        assert_eq!(kind(&document, square), "fill");
+
+        // Of two kinds picked, neither speaks for both; a line sewn as
+        // a fill is closed to be one.
+        document.select(&[square, line]);
+        assert_eq!(document.selection_kind(), None);
+        assert!(document.selection_sewn().is_none());
+        assert!(document.resew("satin"));
+        assert_eq!((kind(&document, square), kind(&document, line)), ("satin", "satin"));
+        assert_eq!(document.selection_kind(), Some("satin"));
+
+        // Locked, an object isn't sewn otherwise, nor set, nor reset.
+        document.select(&[square]);
+        document.set_locked(square, true);
+        assert!(!document.resew("fill"));
+        assert!(!document.change_picked(|object| object.stitch = Stitch::Manual));
+        assert!(!document.reset_stitch());
+        assert_eq!(kind(&document, square), "satin");
+        assert!(document.selection_sewn().is_none());
+    }
+
+    #[test]
+    fn a_setting_tried_out_over_and_over_is_one_change() {
+        let (mut document, square, _) = square_and_line();
+        document.select(&[square]);
+        let spacing = |document: &Document| match &document.design.object(square).unwrap().stitch {
+            Stitch::Fill(fill) => fill.spacing,
+            other => panic!("{other:?}"),
+        };
+        let steps = document.can_undo();
+        for wide in [0.3, 0.4, 0.5] {
+            document.adjust_picked(|object| {
+                if let Stitch::Fill(fill) = &mut object.stitch {
+                    fill.spacing = Some(wide);
+                }
+            });
+            assert_eq!(spacing(&document), Some(wide));
+        }
+        assert!(document.settle());
+        assert!(document.undo());
+        assert_eq!(spacing(&document), None);
+        assert_eq!(document.can_undo(), steps);
+        // Reset to Defaults is one too, and nothing where it's as usual.
+        assert!(document.redo());
+        assert_eq!(spacing(&document), Some(0.5));
+        assert!(document.reset_stitch());
+        assert_eq!(spacing(&document), None);
+        assert!(!document.reset_stitch());
+    }
+
+    #[test]
+    fn a_line_picked_with_a_shape_is_used_as_its_motif() {
+        let (mut document, square, line) = square_and_line();
+        document.select(&[square]);
+        assert!(!document.can_use_as_motif() && !document.use_as_motif());
+        document.select(&[square, line]);
+        assert!(document.can_use_as_motif());
+        assert!(document.use_as_motif());
+        // The line is gone, and the shape, a motif fill of it, is picked.
+        assert!(document.design.object(line).is_none());
+        let shape = document.design.object(square).unwrap();
+        assert_eq!((shape.stitch.kind(), shape.name.as_str()), ("motif", "Motif 1"));
+        assert_eq!(document.selection(), [square]);
+        assert!(document.stats.stitches > 0);
+        assert!(document.undo());
+        assert!(document.design.object(line).is_some());
+        assert_eq!(document.design.object(square).unwrap().stitch.kind(), "fill");
+    }
+
+    #[test]
+    fn a_sashiko_is_sewn_over_the_fills_picked_that_have_room_for_it() {
+        let (mut document, square, line) = square_and_line();
+        // A line can't be one: nor anything picked with it.
+        document.select(&[square, line]);
+        assert_eq!(document.sashiko_targets(), None);
+        assert!(!document.set_sashiko(&SashikoStitch::default()));
+        // A fill too small for any of the pattern stays a fill.
+        let speck = document.add(Object::new(
+            Outline::rect(Rect::centered(pt(40.0, 40.0), 0.4, 0.4)),
+            Stitch::Fill(FillStitch::default()),
+            Color::rgb(27, 42, 73),
+        ));
+        document.select(&[square, speck]);
+        assert_eq!(document.sashiko_targets(), Some(vec![square, speck]));
+        let chosen = SashikoStitch {
+            size: Some(6.0),
+            ..document.sashiko_of()
+        };
+        assert!(document.set_sashiko(&chosen));
+        let kind = |document: &Document, id| document.design.object(id).unwrap().stitch.kind();
+        assert_eq!((kind(&document, square), kind(&document, speck)), ("sashiko", "fill"));
+        assert_eq!(document.design.object(square).unwrap().name, "Sashiko 1");
+        // What it's set to is what's offered when it's asked for again.
+        document.select(&[square]);
+        assert_eq!(document.sashiko_of(), chosen);
+        assert!(document.undo());
+        assert_eq!(kind(&document, square), "fill");
+    }
+
+    #[test]
+    fn the_fill_whose_rows_are_set_on_the_cloth_is_the_one_picked() {
+        let (mut document, square, line) = square_and_line();
+        assert!(document.aimed_fill().is_none());
+        document.select(&[square]);
+        assert_eq!(document.aimed_fill().map(|fill| fill.id), Some(square));
+        document.select(&[square, line]);
+        assert!(document.aimed_fill().is_none());
+        document.select(&[line]);
+        assert!(document.aimed_fill().is_none());
+        document.select(&[square]);
+        document.set_hidden(square, true);
+        assert!(document.aimed_fill().is_none());
+        document.set_hidden(square, false);
+        document.set_locked(square, true);
+        assert!(document.aimed_fill().is_none());
     }
 
     #[test]

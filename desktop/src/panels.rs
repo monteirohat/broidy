@@ -1,5 +1,6 @@
 //! The panels of the work area, and what every one of them does: the
-//! layers, and the sequence the design is sewn in.
+//! layers, the sequence the design is sewn in, and how what's picked
+//! is sewn.
 //!
 //! A panel has a head, with its icon, its title and its buttons, and
 //! under it what it shows, down to its foot. Each is where it was last
@@ -29,6 +30,7 @@ use crate::layers::Layers;
 use crate::pictures::Pictures;
 use crate::sequence::Sequence;
 use crate::settings::{Dock, Settings};
+use crate::stitch::StitchPanel;
 use crate::theme::{self, BOLD};
 use crate::widgets;
 use crate::words::words;
@@ -70,16 +72,18 @@ pub enum Shown {
 pub enum Panel {
     Layers,
     Sequence,
+    Stitch,
 }
 
 impl Panel {
-    pub const ALL: [Panel; 2] = [Panel::Layers, Panel::Sequence];
+    pub const ALL: [Panel; 3] = [Panel::Layers, Panel::Sequence, Panel::Stitch];
 
     /// What the settings keep where it is under.
     pub fn name(self) -> &'static str {
         match self {
             Panel::Layers => "layers",
             Panel::Sequence => "sequence",
+            Panel::Stitch => "stitch",
         }
     }
 
@@ -88,6 +92,7 @@ impl Panel {
         match self {
             Panel::Layers => words().layers,
             Panel::Sequence => words().sequence,
+            Panel::Stitch => words().stitch_panel,
         }
     }
 
@@ -95,6 +100,7 @@ impl Panel {
         match self {
             Panel::Layers => Icon::Layers,
             Panel::Sequence => Icon::Sequence,
+            Panel::Stitch => Icon::Needle,
         }
     }
 
@@ -133,6 +139,7 @@ struct Flyout {
 pub struct Panels {
     pub layers: Layers,
     pub sequence: Sequence,
+    pub stitch: StitchPanel,
     /// What each object sews, for their rows.
     pictures: Pictures,
     /// A panel's head is held, to drag it about while it floats (taken
@@ -152,7 +159,7 @@ pub struct Panels {
     flyout: Option<Flyout>,
     /// Where each was as this drawing began: one moved in the middle
     /// of it is shown where it's moved to from the next.
-    at: [Dock; 2],
+    at: [Dock; 3],
 }
 
 impl Panels {
@@ -634,7 +641,7 @@ impl Panels {
         // Before it, the buttons that are the panel's own.
         match panel {
             Panel::Layers => self.layers.head(&mut inside, settings),
-            Panel::Sequence => {}
+            Panel::Sequence | Panel::Stitch => {}
         }
         // And before those, the pin: on while the panel is docked, off
         // while it floats. Pressed off, it lets the panel float;
@@ -661,6 +668,7 @@ impl Panels {
         match panel {
             Panel::Layers => (self.layers).show(&mut body, document, settings, &self.pictures),
             Panel::Sequence => (self.sequence).show(&mut body, document, &self.pictures),
+            Panel::Stitch => (self.stitch).show(&mut body, document, settings.unit),
         }
     }
 }

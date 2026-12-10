@@ -3100,8 +3100,14 @@ fn the_arrow_has_a_bar_under_the_cloth_for_whats_picked() {
     harness.run_steps(2);
     assert!(near(ends(&mut harness, copy), (25.0, 15.0), (-15.0, -5.0)));
 
-    // The angle, pressed, opens a slider to set it by.
-    assert_eq!(harness.query_all_by_role(egui::accesskit::Role::Slider).count(), 0);
+    // The angle, pressed, opens a slider to set it by. (The stitch
+    // panel has its own, for what's picked: none of them the angle's.)
+    let angles = |harness: &Harness<'_, App>| {
+        (harness.query_all_by_role(egui::accesskit::Role::Slider))
+            .filter(|node| (node.accesskit_node().label()).is_some_and(|label| label.starts_with("Angle")))
+            .count()
+    };
+    assert_eq!(angles(&harness), 0);
     angle_field(&harness, "0°").click();
     harness.run_steps(3);
     assert_eq!(set_to(&harness, "Angle"), "0°");
@@ -3138,7 +3144,7 @@ fn the_arrow_has_a_bar_under_the_cloth_for_whats_picked() {
     // Escape shuts it.
     harness.key_press(egui::Key::Escape);
     harness.run_steps(3);
-    assert_eq!(harness.query_all_by_role(egui::accesskit::Role::Slider).count(), 0);
+    assert_eq!(angles(&harness), 0);
     assert_eq!(picked(&mut harness), [copy]);
 
     // Delete takes what's picked away, and the bar with it.
@@ -3459,6 +3465,10 @@ fn the_layers_are_in_a_panel_down_the_right_that_the_bar_puts_away() {
 #[test]
 fn layers_are_picked_together_with_ctrl_held_and_in_a_row_with_shift() {
     let mut harness = at_work(Tool::Line);
+    // (The panels under the layers folded, for the five to be in sight.)
+    for under in [Panel::Sequence, Panel::Stitch] {
+        app(&mut harness).settings.collapses(under.name(), true);
+    }
     for down in [-20.0, -10.0, 0.0, 10.0, 20.0] {
         stroke(&mut harness, &[(-30.0, down), (30.0, down)]);
     }
@@ -3686,7 +3696,9 @@ fn the_layers_panel_has_its_order_its_menu_and_its_foot() {
     let window = harness.ctx.content_rect();
     // Its foot says how many layers there are, and stands on the head
     // of the sequence, docked under it at the same side: whose own
-    // foot stands on the window's, neither over it nor behind it.
+    // foot stands on the head of the stitch panel, the last down the
+    // side, which stands on the window's foot: neither over it nor
+    // behind it.
     let foot = harness.get_by_label("Fit the hoop").rect();
     let none = harness.get_by_label("0 layers").rect();
     assert!(none.left() > window.right() - panels::WIDE, "{none:?}");
@@ -3695,10 +3707,18 @@ fn the_layers_panel_has_its_order_its_menu_and_its_foot() {
         none.bottom() <= under.top() && none.bottom() > under.top() - 26.0,
         "{none:?} {under:?}"
     );
-    let whole = harness.get_by_label("0 colors · 0 stitches").rect();
+    let (whole, last) = (
+        harness.get_by_label("0 colors · 0 stitches").rect(),
+        harness.get_by_label("Stitch").rect(),
+    );
     assert!(
-        whole.bottom() <= foot.top() - 1.0 && whole.bottom() > foot.top() - 26.0,
-        "{whole:?} {foot:?}"
+        whole.bottom() <= last.top() && whole.bottom() > last.top() - 26.0,
+        "{whole:?} {last:?}"
+    );
+    let kind = harness.get_by_label("Fill").rect();
+    assert!(
+        kind.top() > last.bottom() && kind.bottom() < foot.top(),
+        "{kind:?} {foot:?}"
     );
     stroke(&mut harness, &[(-30.0, -10.0), (30.0, -10.0)]);
     harness.run_steps(2);
@@ -4028,11 +4048,15 @@ fn put_away_the_docked_panels_are_a_bar_of_icons_that_bring_them_out_beside_it()
     harness.get_by_label("Show panel").click();
     harness.run_steps(3);
     assert_eq!(named(&harness).len(), 1);
-    let whole = harness.get_by_label_contains("stitches ·").rect();
-    assert!(
-        harness.get_by_label("2 layers").rect().bottom() < whole.top() && whole.bottom() > foot.top() - 26.0,
-        "{whole:?}"
+    let (whole, last) = (
+        harness.get_by_label_contains("stitches ·").rect(),
+        harness.get_by_label("Stitch").rect(),
     );
+    assert!(
+        harness.get_by_label("2 layers").rect().bottom() < whole.top() && whole.bottom() > last.top() - 26.0,
+        "{whole:?} {last:?}"
+    );
+    assert!(last.bottom() < foot.top());
     // Docked at the left, the bar of icons is beside the tools, and
     // the panel comes out at its right.
     in_head(&harness, "Layers", "Panel options").click();
@@ -4688,12 +4712,16 @@ fn the_sequence_lists_the_sewing_a_color_block_at_a_time_and_whats_done_after_ea
         "{down:?}"
     );
     assert!(down.iter().all(|part| part.left() > window.right() - panels::WIDE));
-    // Its foot has the whole of it in a line, on the window's foot.
+    // Its foot has the whole of it in a line, on the head of the
+    // panel under it.
     let whole = harness.get_by_label_contains("2 colors · 78 stitches · ~").rect();
-    let foot = harness.get_by_label("Fit the hoop").rect();
+    let (last, foot) = (
+        harness.get_by_label("Stitch").rect(),
+        harness.get_by_label("Fit the hoop").rect(),
+    );
     assert!(
-        whole.bottom() <= foot.top() - 1.0 && whole.bottom() > foot.top() - 26.0,
-        "{whole:?}"
+        whole.bottom() <= last.top() && whole.bottom() > last.top() - 26.0 && last.bottom() < foot.top(),
+        "{whole:?} {last:?}"
     );
     keep(&mut harness, "sequence");
 
@@ -4830,31 +4858,53 @@ fn each_panel_is_docked_let_float_folded_and_put_away_on_its_own() {
         (settings.at("layers"), settings.at("sequence"))
     };
 
-    // Docked at the same side, the two share its height alike: the
-    // layers over the sequence, whose foot is on the window's.
-    let (layers, sequence) = (title(&harness, "Layers").unwrap(), title(&harness, "Sequence").unwrap());
+    // Docked at the same side, the three share its height alike: the
+    // layers over the sequence, and that over the stitch panel, which
+    // stands on the window's foot.
+    let (layers, sequence, stitch) = (
+        title(&harness, "Layers").unwrap(),
+        title(&harness, "Sequence").unwrap(),
+        title(&harness, "Stitch").unwrap(),
+    );
     let (counted, summed) = (harness.get_by_label("1 layer").rect(), whole(&harness));
     let tall = [counted.bottom() - layers.top(), summed.bottom() - sequence.top()];
-    assert!((tall[0] - tall[1]).abs() < 2.0 && tall[0] > 300.0, "{tall:?}");
-    assert!(summed.bottom() > foot.top() - 26.0);
+    assert!((tall[0] - tall[1]).abs() < 2.0 && tall[0] > 180.0, "{tall:?}");
+    // (From name to name, and from the last, a little down its head,
+    // to the window's foot.)
+    let each = [
+        sequence.top() - layers.top(),
+        stitch.top() - sequence.top(),
+        foot.top() - stitch.top(),
+    ];
+    assert!(
+        (each[0] - each[1]).abs() < 2.0 && (each[1] - each[2]).abs() < 16.0,
+        "{each:?}"
+    );
+    assert!(summed.bottom() < stitch.top() && summed.bottom() > stitch.top() - 40.0);
 
-    // Folded, the layers are their head alone, and the sequence has
-    // the rest of the side; opened again, they share it as before.
+    // Folded, the layers are their head alone, and the two under them
+    // have the rest of the side; opened again, they share it as before.
     twice(&mut harness, beside(layers));
     let settings = &app(&mut harness).settings;
     assert!(settings.is_collapsed("layers") && !settings.is_collapsed("sequence"));
     assert_eq!(title(&harness, "Layers"), Some(layers));
     let under = title(&harness, "Sequence").unwrap();
     assert!((under.top() - layers.top() - 40.0).abs() < 1.0, "{layers:?} {under:?}");
-    assert_eq!(whole(&harness), summed);
+    let lower = title(&harness, "Stitch").unwrap();
+    let shared = [lower.top() - under.top(), foot.top() - lower.top()];
+    assert!(
+        (shared[0] - shared[1]).abs() < 16.0 && shared[0] > each[0] + 60.0,
+        "{shared:?}"
+    );
     assert!(harness.query_by_label("1 layer").is_none());
     keep(&mut harness, "panels-one-folded");
     twice(&mut harness, beside(layers));
     assert_eq!(title(&harness, "Sequence"), Some(sequence));
+    assert_eq!(title(&harness, "Stitch"), Some(stitch));
     assert_eq!(harness.get_by_label("1 layer").rect(), counted);
 
     // The sequence's menu docks it at the left, alone: the layers
-    // have the right to themselves, down to the window's foot.
+    // and the stitch panel have the right to themselves.
     in_head(&harness, "Sequence", "Panel options").click();
     harness.run_steps(3);
     harness.get_by_label("Dock Left").click();
@@ -4866,7 +4916,12 @@ fn each_panel_is_docked_let_float_folded_and_put_away_on_its_own() {
         "{moved:?}"
     );
     assert_eq!(title(&harness, "Layers"), Some(layers));
-    assert!(harness.get_by_label("1 layer").rect().bottom() > foot.top() - 26.0);
+    let lower = title(&harness, "Stitch").unwrap();
+    assert!(
+        lower.top() > stitch.top() - 200.0 && lower.top() < stitch.top() - 60.0,
+        "{lower:?}"
+    );
+    assert!(harness.get_by_label("1 layer").rect().bottom() > lower.top() - 40.0);
     assert!(whole(&harness).left() > tools::WIDE && whole(&harness).right() < tools::WIDE + panels::WIDE);
     keep(&mut harness, "panels-both-sides");
 
@@ -4903,8 +4958,12 @@ fn each_panel_is_docked_let_float_folded_and_put_away_on_its_own() {
     assert_eq!(title(&harness, "Layers"), Some(layers));
 
     // Their pins let them float, each where it's put: the one that's
-    // pressed is over the other, and with none docked the cloth has
+    // pressed is over the others, and with none docked the cloth has
     // the whole work area, and the bar's button nothing to put away.
+    in_head(&harness, "Stitch", "Pin").click();
+    harness.run_steps(3);
+    assert_eq!(app(&mut harness).settings.at("stitch"), Dock::Float);
+    assert!(can(&harness, "Hide panel"));
     in_head(&harness, "Layers", "Pin").click();
     harness.run_steps(3);
     assert_eq!(at(&mut harness), (Dock::Float, Dock::Left));
@@ -4968,4 +5027,505 @@ fn each_panel_is_docked_let_float_folded_and_put_away_on_its_own() {
     assert!((app(&mut harness).on_screen(pt(0.0, 0.0)).x - middle.x).abs() < 1.0);
     assert_eq!(title(&harness, "Layers"), Some(layers));
     keep(&mut harness, "panels-sequence-torn-off");
+}
+
+/// The app at work with a shape picked and the stitch panel given the
+/// side: the panels over it folded to their heads.
+fn at_stitches<'a>(shaped: &str) -> (Harness<'a, App>, ObjectId) {
+    let mut harness = at_work(Tool::Select);
+    for over in [Panel::Layers, Panel::Sequence] {
+        app(&mut harness).settings.collapses(over.name(), true);
+    }
+    harness.run_steps(2);
+    let id = shape(&mut harness, shaped);
+    (harness, id)
+}
+
+/// How an object is sewn now.
+fn sewn(harness: &mut Harness<'_, App>, id: ObjectId) -> Stitch {
+    app(harness)
+        .document()
+        .design
+        .object(id)
+        .expect("the object")
+        .stitch
+        .clone()
+}
+
+/// A kind's tile in the stitch panel: the highest of what's called
+/// that (a satin's own stitch is one called Satin, and a motif's
+/// picture is called Motif).
+fn kind_tile<'a>(harness: &'a Harness<'_, App>, name: &'a str) -> egui_kittest::Node<'a> {
+    (harness.query_all_by_label(name))
+        .min_by(|one, other| one.rect().top().total_cmp(&other.rect().top()))
+        .unwrap_or_else(|| panic!("a tile for {name}"))
+}
+
+/// Presses what's called so in the stitch panel, scrolled to if it's
+/// out of sight.
+fn tap(harness: &mut Harness<'_, App>, name: &str) {
+    kind_tile(harness, name).scroll_to_me();
+    harness.run_steps(6);
+    kind_tile(harness, name).click();
+    harness.run_steps(3);
+}
+
+/// Drags a slider of the stitch panel from where its knob is to a share
+/// of the way along it, and lets go.
+fn slide(harness: &mut Harness<'_, App>, name: &str, to: f32) {
+    slider(harness, name).scroll_to_me();
+    harness.run_steps(6);
+    let rail = slider(harness, name).rect();
+    let at = |share: f32| egui::pos2(rail.left() + rail.width() * share, rail.center().y);
+    press(harness, at(to));
+    harness.hover_at(at(to) + egui::vec2(3.0, 0.0));
+    harness.run_steps(1);
+    harness.hover_at(at(to));
+    harness.run_steps(1);
+    harness.drop_at(at(to));
+    harness.run_steps(3);
+}
+
+#[test]
+fn the_stitch_panel_sews_whats_picked_as_the_kind_pressed() {
+    // It stands under the layers and the sequence, down the right: with
+    // nothing picked, its kinds can't be pressed, and it says to pick
+    // something.
+    let mut harness = at_work(Tool::Select);
+    for over in [Panel::Layers, Panel::Sequence] {
+        app(&mut harness).settings.collapses(over.name(), true);
+    }
+    harness.run_steps(2);
+    let window = harness.ctx.content_rect();
+    let head = harness.get_by_label("Stitch").rect();
+    assert!(head.left() > window.right() - panels::WIDE, "{head:?}");
+    let (pin, menu) = (
+        in_head(&harness, "Stitch", "Pin").rect(),
+        in_head(&harness, "Stitch", "Panel options").rect(),
+    );
+    assert!(pin.right() <= menu.left() && menu.right() > window.right() - 12.0);
+    let names = [
+        "Fill",
+        "Satin",
+        "Run",
+        "Contour",
+        "Blanket",
+        "Appliqué",
+        "Meander",
+        "Ripple",
+        "Cross-stitch",
+        "Tartan",
+        "Motif",
+        "Manual",
+    ];
+    // Four to a row, in three rows.
+    let tiles: Vec<egui::Rect> = names.iter().map(|name| kind_tile(&harness, name).rect()).collect();
+    for (place, tile) in tiles.iter().enumerate() {
+        let (across, down) = (place % 4, place / 4);
+        assert!((tile.top() - tiles[down * 4].top()).abs() < 0.5, "{tile:?}");
+        assert!((tile.left() - tiles[across].left()).abs() < 0.5, "{tile:?}");
+        assert!(tile.left() > window.right() - panels::WIDE && tile.right() < window.right());
+    }
+    assert!(tiles[1].left() > tiles[0].right() && tiles[4].top() > tiles[0].bottom());
+    assert!(names.iter().all(|name| !can(&harness, name)));
+    harness.get_by_label("Select an object to change its stitch.");
+    assert!(harness.query_by_label("Reset to Defaults").is_none());
+    keep(&mut harness, "stitch-none");
+
+    // A shape picked: its kind is lit, the panel's foot says what's
+    // picked, and what there is to set of a fill is under the kinds.
+    let id = shape(&mut harness, "circle");
+    assert!(names.iter().all(|name| can(&harness, name)));
+    assert!(ringed(&kind_tile(&harness, "Fill")) && !ringed(&kind_tile(&harness, "Contour")));
+    harness.get_by_label("Fill · 1 layer");
+    for name in ["Angle", "Spacing", "Fade", "Length", "Pull comp."] {
+        slider(&harness, name);
+    }
+    for name in [
+        "Sashiko",
+        "Sew Straight",
+        "Arc",
+        "Peak",
+        "Wave",
+        "Fill Angle",
+        "Reset to Defaults",
+    ] {
+        harness.get_by_label(name);
+    }
+    assert!(
+        harness
+            .query_by_label("Select an object to change its stitch.")
+            .is_none()
+    );
+    keep(&mut harness, "stitch-fill");
+
+    // Another kind pressed sews it as that, set as that kind usually
+    // is, and names it for what it is now: one change.
+    let was = objects(&mut harness)[0].name.clone();
+    tap(&mut harness, "Contour");
+    assert_eq!(sewn(&mut harness, id).kind(), "contour");
+    assert_eq!(objects(&mut harness)[0].name, "Contour 1");
+    assert!(ringed(&kind_tile(&harness, "Contour")) && !ringed(&kind_tile(&harness, "Fill")));
+    harness.get_by_label("Contour · 1 layer");
+    assert!(ringed(&harness.get_by_label("Rings")) && !ringed(&harness.get_by_label("Spiral")));
+    assert!(harness.query_by_label("Sashiko").is_none() && harness.query_by_label("Fill Angle").is_none());
+    keep(&mut harness, "stitch-contour");
+    harness.key_press_modifiers(UNDO, egui::Key::Z);
+    harness.run_steps(3);
+    assert_eq!(sewn(&mut harness, id).kind(), "fill");
+    assert_eq!(objects(&mut harness)[0].name, was);
+
+    // Each of the kinds a shape can be sewn as has its own to set.
+    for (name, kind, has) in [
+        ("Satin", "satin", "Density"),
+        ("Run", "run", "Triple"),
+        ("Blanket", "blanket", "Prong"),
+        ("Appliqué", "applique", "Under the cover"),
+        ("Meander", "meander", "Spacing"),
+        ("Ripple", "ripple", "Spiral"),
+        ("Cross-stitch", "cross", "Cell"),
+        ("Tartan", "tartan", "Angle"),
+        ("Motif", "motif", "Tile width"),
+    ] {
+        tap(&mut harness, name);
+        assert_eq!(sewn(&mut harness, id).kind(), kind);
+        assert!(ringed(&kind_tile(&harness, name)), "{name}");
+        assert!(
+            harness.query_all_by_label_contains(has).count() >= 1,
+            "{has} for {name}"
+        );
+        assert!(app(&mut harness).document().stats.stitches > 0, "{name}");
+    }
+    keep(&mut harness, "stitch-motif");
+    // (Manual: each stitch where it is, with nothing to set.)
+    tap(&mut harness, "Manual");
+    assert_eq!(sewn(&mut harness, id).kind(), "manual");
+    assert!(harness.query_by_label("Reset to Defaults").is_none());
+
+    // (And that's a change to go back over, as each was.)
+    let ctx = harness.ctx.clone();
+    app(&mut harness).run(Command::Undo, &ctx);
+    harness.run_steps(2);
+    assert_eq!(sewn(&mut harness, id).kind(), "motif");
+}
+
+#[test]
+fn a_setting_of_the_stitch_panel_dragged_is_one_change_and_reset_puts_them_back() {
+    let (mut harness, id) = at_stitches("circle");
+    let fill = |harness: &mut Harness<'_, App>| match sewn(harness, id) {
+        Stitch::Fill(fill) => fill,
+        other => panic!("{other:?}"),
+    };
+    let usual = fill(&mut harness);
+    assert_eq!(usual.spacing, None);
+    let stitches = app(&mut harness).document().stats.stitches;
+
+    // The spacing, dragged wider: fewer stitches, and what the slider
+    // says is what the fill has. However far, it's one change.
+    slide(&mut harness, "Spacing", 0.9);
+    let wide = fill(&mut harness).spacing.expect("a spacing of its own");
+    assert!(wide > 0.6 && wide <= 0.8, "{wide}");
+    assert!(app(&mut harness).document().stats.stitches < stitches);
+    assert_eq!(set_to(&harness, "Spacing"), format!("{wide:.2} mm"));
+    keep(&mut harness, "stitch-spacing");
+    harness.key_press_modifiers(UNDO, egui::Key::Z);
+    harness.run_steps(3);
+    assert_eq!(fill(&mut harness), usual);
+    assert_eq!(app(&mut harness).document().stats.stitches, stitches);
+
+    // The angle turns its rows; a fade has Flip, and nothing under it.
+    slide(&mut harness, "Angle", 0.75);
+    let turned = fill(&mut harness).angle;
+    assert!(turned > 20.0 && turned < 70.0, "{turned}");
+    harness.get_by_label_contains("Underlay");
+    assert!(harness.query_by_label("Flip").is_none());
+    slide(&mut harness, "Fade", 0.5);
+    let fade = fill(&mut harness).fade;
+    assert!(fade > 30.0 && fade < 70.0, "{fade}");
+    tap(&mut harness, "Flip");
+    assert_eq!(fill(&mut harness).fade, -fade);
+    assert!(harness.query_by_label_contains("Underlay").is_none());
+
+    // Reset to Defaults: as a fill usually is again, in one change.
+    tap(&mut harness, "Reset to Defaults");
+    assert_eq!(fill(&mut harness), usual);
+    harness.key_press_modifiers(UNDO, egui::Key::Z);
+    harness.run_steps(3);
+    assert_eq!(fill(&mut harness).fade, -fade);
+    tap(&mut harness, "Reset to Defaults");
+
+    // What's sewn under: left to the app, or each part on or off.
+    tap(&mut harness, "Underlay: Automatic");
+    keep(&mut harness, "stitch-underlay");
+    tap(&mut harness, "Rows");
+    let under = fill(&mut harness).underlay.expect("an underlay of its own");
+    assert!(!under.rows);
+
+    // The rows along an arc, and the other way over when it's pressed
+    // again; Sew Straight has them straight again.
+    tap(&mut harness, "Arc");
+    let arc = fill(&mut harness).guide.expect("a line for its rows");
+    assert!(ringed(&harness.get_by_label("Arc")) && !ringed(&harness.get_by_label("Sew Straight")));
+    tap(&mut harness, "Arc");
+    assert_ne!(fill(&mut harness).guide, Some(arc));
+    keep(&mut harness, "stitch-arc");
+    tap(&mut harness, "Sew Straight");
+    assert_eq!(fill(&mut harness).guide, None);
+
+    // A satin's: one of a few in a rail, and switches.
+    tap(&mut harness, "Satin");
+    let satin = |harness: &mut Harness<'_, App>| match sewn(harness, id) {
+        Stitch::Satin(satin) => satin,
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(satin(&mut harness).style, SatinStyle::Satin);
+    tap(&mut harness, "Zig-zag");
+    assert_eq!(satin(&mut harness).style, SatinStyle::Zigzag);
+    assert!(ringed(&harness.get_by_label("Zig-zag")));
+    slider(&harness, "Split over");
+    tap(&mut harness, "Auto split");
+    assert_eq!(satin(&mut harness).split, Some(0.0));
+    assert!(
+        (harness.query_all_by_role(egui::accesskit::Role::Slider))
+            .all(|node| !(node.accesskit_node().label()).is_some_and(|label| label.starts_with("Split over")))
+    );
+    keep(&mut harness, "stitch-satin");
+}
+
+#[test]
+fn the_fill_angle_tool_sets_a_fills_rows_on_the_cloth() {
+    let (mut harness, id) = at_stitches("circle");
+    let fill = |harness: &mut Harness<'_, App>| match sewn(harness, id) {
+        Stitch::Fill(fill) => fill,
+        other => panic!("{other:?}"),
+    };
+    let usual = fill(&mut harness);
+    app(&mut harness).tools.take(Tool::Line);
+    harness.run_steps(2);
+
+    // Its button in the panel takes the arrow in hand and turns the
+    // tool on: a bar under the cloth says what there is to do, with
+    // Done, in place of the arrow's own.
+    tap(&mut harness, "Fill Angle");
+    assert!(app(&mut harness).panels.stitch.aiming);
+    assert_eq!(app(&mut harness).tools.in_hand(), Tool::Select);
+    assert!(ringed(&harness.get_by_label("Fill Angle")));
+    harness.get_by_label_contains("Drag across the fill to set its angle.");
+    assert!(harness.query_by_label("Flip horizontal").is_none());
+    keep(&mut harness, "stitch-fill-angle");
+
+    // Dragged across the fill, its rows run the way it's dragged: one
+    // change, and the fill stays where it is.
+    let bounds = objects(&mut harness)[0].bounds();
+    stroke(&mut harness, &[(2.0, 8.0), (6.0, 4.0), (10.0, 0.0), (14.0, -4.0)]);
+    let turned = fill(&mut harness).angle;
+    assert!((turned.abs() - 45.0).abs() <= 2.0 && turned != usual.angle, "{turned}");
+    assert_eq!(objects(&mut harness)[0].bounds(), bounds);
+    assert_eq!(set_to(&harness, "Angle"), format!("{}°", turned.round() as i64));
+    keep(&mut harness, "stitch-fill-angle-dragged");
+    harness.key_press_modifiers(UNDO, egui::Key::Z);
+    harness.run_steps(3);
+    assert_eq!(fill(&mut harness), usual);
+
+    // The line clicked has one more point, and the rows follow it; a
+    // point of it dragged bends it.
+    let (line, own) = usual.aim_line(bounds);
+    assert!(!own);
+    let ends = line.anchors();
+    let between = ends[1].at + (ends[2].at - ends[1].at) * 0.5;
+    click_at(&mut harness, between.x, between.y);
+    let bent = fill(&mut harness).guide.expect("a line for its rows");
+    assert_eq!(bent.subpaths[0].anchors().len(), 4);
+    stroke(
+        &mut harness,
+        &[
+            (between.x, between.y),
+            (between.x + 2.0, between.y + 6.0),
+            (between.x + 3.0, between.y + 9.0),
+        ],
+    );
+    let dragged = fill(&mut harness).guide.expect("a line for its rows");
+    assert_ne!(dragged, bent);
+    assert_eq!(dragged.subpaths[0].anchors().len(), 4);
+    keep(&mut harness, "stitch-fill-angle-bent");
+
+    // With no fill in hand it stays on, and says to pick one: a click
+    // on one picks it.
+    let ctx = harness.ctx.clone();
+    app(&mut harness).run(Command::Undo, &ctx);
+    app(&mut harness).run(Command::Undo, &ctx);
+    harness.run_steps(2);
+    assert_eq!(fill(&mut harness), usual);
+    app(&mut harness).settings.collapses(Panel::Layers.name(), false);
+    harness.run_steps(2);
+    let name = objects(&mut harness)[0].name.clone();
+    harness.get_by_label(&format!("Deselect {name}")).click();
+    harness.run_steps(3);
+    assert!(picked(&mut harness).is_empty());
+    assert!(app(&mut harness).panels.stitch.aiming);
+    harness.get_by_label("Pick a fill to set which way its stitches run");
+    click_at(&mut harness, 0.0, 12.0);
+    assert_eq!(picked(&mut harness), [id]);
+    assert_eq!(fill(&mut harness), usual);
+    harness.get_by_label_contains("Drag across the fill to set its angle.");
+    app(&mut harness).settings.collapses(Panel::Layers.name(), true);
+    harness.run_steps(2);
+
+    // Done turns it off, and so does Escape, or another tool taken.
+    tap(&mut harness, "Done");
+    assert!(!app(&mut harness).panels.stitch.aiming);
+    assert!(!ringed(&harness.get_by_label("Fill Angle")));
+    harness.get_by_label("Flip horizontal");
+    tap(&mut harness, "Fill Angle");
+    assert!(app(&mut harness).panels.stitch.aiming);
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(3);
+    assert!(!app(&mut harness).panels.stitch.aiming);
+    assert_eq!(picked(&mut harness), [id]);
+    tap(&mut harness, "Fill Angle");
+    app(&mut harness).tools.take(Tool::Line);
+    harness.run_steps(3);
+    assert!(!app(&mut harness).panels.stitch.aiming);
+}
+
+#[test]
+fn a_sashiko_is_chosen_for_the_fills_picked_and_counted_before_its_applied() {
+    let (mut harness, id) = at_stitches("square");
+    let window = harness.ctx.content_rect();
+    tap(&mut harness, "Sashiko");
+    assert!(app(&mut harness).panels.stitch.choosing_sashiko());
+    // Its patterns, five to a row; how it's run; and its size, its
+    // stitch and its angle.
+    let names = [
+        "Asanoha", "Uroko", "Kikko", "Igeta", "Sayagata", "Seigaiha", "Amime", "Shippo", "Yabane", "Tatewaku",
+    ];
+    let tiles: Vec<egui::Rect> = names.iter().map(|name| harness.get_by_label(name).rect()).collect();
+    assert!(tiles[..5].iter().all(|tile| tile.top() == tiles[0].top()) && tiles[5].top() > tiles[0].bottom());
+    assert!(tiles[5].left() == tiles[0].left() && window.contains_rect(tiles[9]));
+    for run in ["Running Stitch", "Fine Run", "Bean Stitch", "Heavy Bean", "Basting"] {
+        harness.get_by_label(run);
+    }
+    for name in ["Scale", "Stitch length", "Angle"] {
+        slider(&harness, name);
+    }
+    // What it would take is counted as it's set.
+    let counted = |harness: &mut Harness<'_, App>| {
+        for _ in 0..60 {
+            harness.run_steps(2);
+            let found = (harness.query_all_by_label_contains(" stitches"))
+                .filter_map(|node| node.accesskit_node().value().or(node.accesskit_node().label()))
+                .find(|said| said.ends_with(" stitches") && !said.contains('·'));
+            if let Some(found) = found {
+                let figures: String = found.chars().filter(char::is_ascii_digit).collect();
+                return figures.parse::<usize>().unwrap();
+            }
+            std::thread::sleep(std::time::Duration::from_millis(25));
+        }
+        panic!("the stitches are counted");
+    };
+    let first = counted(&mut harness);
+    assert!(first > 0);
+    keep(&mut harness, "sashiko");
+    tap(&mut harness, "Seigaiha");
+    assert!(ringed(&harness.get_by_label("Seigaiha")) && !ringed(&harness.get_by_label("Asanoha")));
+    tap(&mut harness, "Bean Stitch");
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    let bean = counted(&mut harness);
+    assert!(bean > 0);
+    keep(&mut harness, "sashiko-seigaiha");
+
+    // Cancel leaves the fill as it was.
+    tap(&mut harness, "Cancel");
+    assert!(!app(&mut harness).panels.stitch.choosing_sashiko());
+    assert_eq!(sewn(&mut harness, id).kind(), "fill");
+
+    // Applied, the fill is sewn as the sashiko chosen, named for it,
+    // and the panel has the sashiko's button, by its pattern's name.
+    tap(&mut harness, "Sashiko");
+    tap(&mut harness, "Kikko");
+    tap(&mut harness, "Apply");
+    assert!(!app(&mut harness).panels.stitch.choosing_sashiko());
+    let Stitch::Sashiko(sashiko) = sewn(&mut harness, id) else {
+        panic!("a sashiko");
+    };
+    assert_eq!(sashiko.pattern, broidy_engine::model::SashikoPattern::Kikko);
+    assert_eq!(objects(&mut harness)[0].name, "Sashiko 1");
+    assert!(app(&mut harness).document().stats.stitches > 0);
+    harness.get_by_label("Sashiko · 1 layer");
+    keep(&mut harness, "stitch-sashiko");
+    // Its button, which says the pattern it is, opens the chooser on
+    // that, to set it otherwise.
+    tap(&mut harness, "Sashiko: Kikko");
+    assert!(app(&mut harness).panels.stitch.choosing_sashiko());
+    assert!(harness.query_all_by_label("Kikko").any(|node| ringed(&node)));
+    assert!(!ringed(&harness.get_by_label("Asanoha")));
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(3);
+    assert!(!app(&mut harness).panels.stitch.choosing_sashiko());
+    // One change to go back over.
+    harness.key_press_modifiers(UNDO, egui::Key::Z);
+    harness.run_steps(3);
+    assert_eq!(sewn(&mut harness, id).kind(), "fill");
+}
+
+#[test]
+fn a_drawing_picked_with_shapes_is_used_as_their_motif() {
+    let (mut harness, id) = at_stitches("square");
+    assert!(harness.query_by_label("Use as Motif").is_none());
+    // A small line drawn, and picked with the shape.
+    app(&mut harness).tools.take(Tool::Run);
+    harness.run_steps(2);
+    let peak: Vec<(f64, f64)> = (0..=12)
+        .map(|i| {
+            (
+                -46.0 + 0.5 * f64::from(i),
+                -44.0 - 0.6 * f64::from(6 - (i - 6i32).abs()),
+            )
+        })
+        .collect();
+    stroke(&mut harness, &peak);
+    harness.run_steps(2);
+    let drawn = objects(&mut harness);
+    assert_eq!(drawn.len(), 2);
+    let line = drawn.iter().find(|object| object.id != id).unwrap().id;
+    app(&mut harness).tools.take(Tool::Select);
+    harness.run_steps(2);
+    stroke(&mut harness, &[(-49.0, -49.5), (0.0, 0.0), (49.0, 49.0)]);
+    harness.run_steps(3);
+    assert_eq!(picked(&mut harness).len(), 2);
+    harness.get_by_label("Use as Motif");
+    harness.get_by_label_contains("The line picked is repeated over the shapes");
+    keep(&mut harness, "stitch-use-as-motif");
+
+    // Pressed, the shape is a motif fill of the line, which is gone;
+    // the shape stays picked, with its motif to set.
+    tap(&mut harness, "Use as Motif");
+    let left = objects(&mut harness);
+    assert_eq!(left.len(), 1);
+    assert!(left.iter().all(|object| object.id != line));
+    assert_eq!(sewn(&mut harness, id).kind(), "motif");
+    assert_eq!(picked(&mut harness), [id]);
+    assert!(ringed(&kind_tile(&harness, "Motif")));
+    for name in ["Size", "Tile width", "Tile height", "Length"] {
+        slider(&harness, name);
+    }
+    keep(&mut harness, "stitch-motif-drawn");
+    harness.get_by_label("Layout: Brick");
+    // Its copies laid out otherwise, and further apart; Fit has them
+    // touching again.
+    tap(&mut harness, "Layout: Brick");
+    tap(&mut harness, "Hexagon");
+    harness.get_by_label("Layout: Hexagon");
+    assert!(harness.query_by_label("Fit").is_none());
+    slide(&mut harness, "Tile width", 0.6);
+    tap(&mut harness, "Fit");
+    assert!(harness.query_by_label("Fit").is_none());
+    // Use as Motif was one change.
+    let ctx = harness.ctx.clone();
+    for _ in 0..4 {
+        app(&mut harness).run(Command::Undo, &ctx);
+        harness.run_steps(2);
+    }
+    assert_eq!(objects(&mut harness).len(), 2);
+    assert_eq!(sewn(&mut harness, id).kind(), "fill");
 }

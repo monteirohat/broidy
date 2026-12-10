@@ -1,0 +1,1226 @@
+//! The Stitch panel: how what's picked is sewn, in a panel of the work
+//! area (see [`crate::panels`] for what a panel does).
+//!
+//! At its top, a tile for each kind of stitch, four to a row: the one
+//! that's the kind of all that's picked is lit, and another pressed
+//! sews what's picked as that kind, set as it usually is. Under them,
+//! where a drawing is picked with shapes, Use as Motif; and, where
+//! what's picked is all of one kind, everything there is to set of
+//! that kind, down to Reset to Defaults. A slider dragged is one
+//! change to go back over, however far it's dragged.
+//!
+//! The panel's foot says what's picked in a line: its kind, and how
+//! many layers.
+
+use crate::document::Document;
+use crate::panels;
+use crate::sashiko::{self, Chooser, Chosen};
+use crate::theme::{self, MEDIUM, SEMIBOLD, faded};
+use crate::unit::Unit;
+use crate::widgets;
+use crate::words::words;
+use broidy_engine::model::{
+    FabricPreset, FillStitch, FillUnderlay, MotifLayout, MotifStitch, Object, PhotoStitch, PhotoStyle, RowShape,
+    SatinColumn, SatinStitch, SatinStyle, SatinUnderlay, Stitch, defaults,
+};
+use broidy_engine::stitch::satin::underlay_for_width;
+use eframe::egui::epaint::{CubicBezierShape, QuadraticBezierShape};
+use eframe::egui::{
+    self, Align, Align2, Color32, CornerRadius, Layout, Margin, Painter, Pos2, Rect, Response, Role, Sense, Shape,
+    Stroke, StrokeKind, Ui, Vec2, WidgetInfo, pos2, vec2,
+};
+use std::ops::RangeInclusive;
+
+/// The kinds there are to give what's picked, as the engine names
+/// them, in the order of their tiles: four to a row.
+pub const KINDS: [&str; 12] = [
+    "fill", "satin", "run", "contour", "blanket", "applique", "meander", "ripple", "cross", "tartan", "motif", "manual",
+];
+/// How tall a kind's tile is, how far apart the tiles are, and how
+/// large the picture in one is.
+const TILE: f32 = 56.0;
+const BETWEEN: f32 = 6.0;
+const PICTURE: Vec2 = vec2(30.0, 22.0);
+/// How far in from the panel's sides what it shows is.
+const SIDE: i8 = 14;
+/// How wide the name of a setting is, where what it's set by is beside
+/// it, and how tall such a row is.
+const TITLE: f32 = 92.0;
+const ROW: f32 = 34.0;
+/// A button that's a small picture, across.
+const SMALL: f32 = 30.0;
+/// How tall the picture of a motif fill's motif is.
+const MOTIF: f32 = 52.0;
+/// The lines a picture is drawn in.
+const LINE: f32 = 1.7;
+
+/// The Stitch panel, and what it keeps from one drawing to the next.
+#[derive(Default)]
+pub struct StitchPanel {
+    /// The fill angle tool is on: which way the rows of the fill picked
+    /// run is set on the cloth.
+    pub aiming: bool,
+    /// It was turned on just now: the arrow is to be taken in hand.
+    arrow_asked: bool,
+    /// A setting is being tried out with a slider: not yet a change to
+    /// go back over.
+    trying: bool,
+    /// The sashiko's chooser, while it's open.
+    chooser: Option<Chooser>,
+}
+
+impl StitchPanel {
+    /// Whether the fill angle tool was turned on since this was last
+    /// asked: it's the arrow that sets a fill's rows on the cloth.
+    pub fn takes_arrow(&mut self) -> bool {
+        std::mem::take(&mut self.arrow_asked)
+    }
+
+    /// Whether the sashiko's chooser is open.
+    pub fn choosing_sashiko(&self) -> bool {
+        self.chooser.is_some()
+    }
+
+    /// What the panel shows under its head: the kinds of stitch, and
+    /// how what's picked is set; and its foot, with what's picked in a
+    /// line.
+    pub fn show(&mut self, ui: &mut Ui, document: &mut Document, unit: Unit) {
+        let room = panels::foot(ui, summary(document));
+        let mut list = panels::list(ui, room);
+        egui::ScrollArea::vertical().auto_shrink(false).show(&mut list, |ui| {
+            egui::Frame::new()
+                .inner_margin(Margin::symmetric(SIDE, 12))
+                .show(ui, |ui| {
+                    ui.spacing_mut().item_spacing = Vec2::ZERO;
+                    ui.set_width(ui.available_width());
+                    kinds(ui, document);
+                    self.under(ui, document, unit);
+                });
+        });
+        // A slider let go of: however far it was dragged, it was one
+        // change.
+        if self.trying && !ui.input(|input| input.pointer.any_down()) {
+            document.settle();
+            self.trying = false;
+        }
+    }
+
+    /// The sashiko's chooser, until it's answered: applied, the fills
+    /// picked are sewn as the sashiko chosen.
+    pub fn ask(&mut self, ctx: &egui::Context, document: &mut Document, unit: Unit) {
+        let Some(chooser) = &mut self.chooser else {
+            return;
+        };
+        match chooser.show(ctx, document, unit) {
+            Some(Chosen::Apply(sashiko)) => {
+                document.set_sashiko(&sashiko);
+                self.chooser = None;
+            }
+            Some(Chosen::Cancel) => self.chooser = None,
+            None => {}
+        }
+    }
+
+    /// Under the kinds: Use as Motif, where a drawing is picked with
+    /// shapes; a line that says to pick something, with nothing picked;
+    /// and how what's picked is set, where it's all of one kind.
+    fn under(&mut self, ui: &mut Ui, document: &mut Document, unit: Unit) {
+        let said = words();
+        if document.can_use_as_motif() {
+            ui.add_space(8.0);
+            if widgets::capsule(ui, said.use_as_motif, true, true).clicked() {
+                document.use_as_motif();
+            }
+            ui.add_space(6.0);
+            note(ui, said.use_as_motif_hint);
+        }
+        if document.selection().is_empty() {
+            ui.add_space(10.0);
+            note(ui, said.select_to_change_stitch);
+            return;
+        }
+        let Some(sewn) = document.selection_sewn() else {
+            return;
+        };
+        let (stitch, laid) = (sewn.stitch.clone(), sewn.rows_laid());
+        if stitch == Stitch::Manual {
+            return;
+        }
+        ui.add_space(8.0);
+        rule(ui);
+        ui.add_space(8.0);
+        let cloth = document.design.fabric.preset();
+        let can_sashiko = document.sashiko_targets().is_some();
+        let mut form = Form {
+            document,
+            unit,
+            tried: false,
+        };
+        match &stitch {
+            Stitch::Fill(fill) => {
+                if can_sashiko && sashiko_button(ui, "").clicked() {
+                    self.chooser = Chooser::of(form.document);
+                }
+                if rows_of(ui, &mut form, fill, laid, self.aiming) {
+                    self.aiming = !self.aiming;
+                    self.arrow_asked = self.aiming;
+                }
+                fill_rows(ui, &mut form, fill, &cloth);
+            }
+            Stitch::Sashiko(sewn) => {
+                if can_sashiko && sashiko_button(ui, sashiko::name(sewn.pattern)).clicked() {
+                    self.chooser = Chooser::of(form.document);
+                }
+            }
+            Stitch::Satin(satin) => satin_rows(ui, &mut form, satin, &cloth),
+            Stitch::Motif(motif) => motif_rows(ui, &mut form, motif, &cloth),
+            Stitch::Photo(photo) => photo_rows(ui, &mut form, photo),
+            other => plain_rows(ui, &mut form, other, &cloth),
+        }
+        ui.add_space(10.0);
+        if widgets::capsule(ui, said.reset_to_defaults, false, true).clicked() {
+            form.document.reset_stitch();
+        }
+        self.trying |= form.tried;
+    }
+}
+
+/// What's picked, in a line: its kind, where it's all of one, and how
+/// many layers.
+fn summary(document: &Document) -> String {
+    let said = words();
+    let picked = document.selection().len();
+    if picked == 0 {
+        return String::new();
+    }
+    match document.selection_kind() {
+        Some(kind) => format!("{} · {}", said.kind_name(kind), said.layer_count(picked)),
+        None => said.layer_count(picked),
+    }
+}
+
+/// The kinds of stitch, a tile each, four to a row: the kind of all
+/// that's picked is lit, and another pressed sews what's picked as it.
+/// They can't be pressed with nothing picked that can be changed, nor
+/// with a photo picked.
+fn kinds(ui: &mut Ui, document: &mut Document) {
+    let said = words();
+    let can = document.can_change_selection() && !document.photo_picked();
+    let now = document.selection_kind();
+    let each = ((ui.available_width() - 3.0 * BETWEEN) / 4.0).floor();
+    for row in KINDS.chunks(4) {
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = BETWEEN;
+            for kind in row {
+                let tile = tile(
+                    ui,
+                    kind,
+                    said.kind_name(kind),
+                    now == Some(*kind),
+                    can,
+                    vec2(each, TILE),
+                );
+                if tile.clicked() {
+                    document.resew(kind);
+                }
+            }
+        });
+        ui.add_space(BETWEEN);
+    }
+}
+
+/// A kind's tile: its picture, and its name under it. Lit, it's on the
+/// accent's wash with a line round it; what can't be pressed is at 40%.
+fn tile(ui: &mut Ui, kind: &str, name: &str, chosen: bool, enabled: bool, size: Vec2) -> Response {
+    let colors = theme::palette(ui.ctx());
+    let sense = if enabled { Sense::click() } else { Sense::hover() };
+    let (rect, response) = ui.allocate_exact_size(size, sense);
+    let said = name.to_string();
+    response.widget_info(move || WidgetInfo::selected(Role::Button, enabled, chosen, &said));
+    if ui.is_rect_visible(rect) {
+        let corners = CornerRadius::same(10);
+        let fill = match (chosen, enabled && response.hovered()) {
+            (true, _) => colors.accent_wash(),
+            (false, true) => colors.pressed_fill(),
+            (false, false) => colors.quiet_fill(),
+        };
+        let share = if enabled { 1.0 } else { 0.4 };
+        ui.painter().rect_filled(rect, corners, faded(fill, share));
+        if chosen {
+            let edge = Stroke::new(1.5, faded(colors.accent, share));
+            ui.painter().rect_stroke(rect, corners, edge, StrokeKind::Inside);
+        }
+        if response.has_focus() {
+            let ring = Stroke::new(2.0, colors.accent);
+            ui.painter().rect_stroke(rect, corners, ring, StrokeKind::Outside);
+        }
+        let ink = faded(if chosen { colors.accent } else { colors.text }, share);
+        let picture = Rect::from_center_size(pos2(rect.center().x, rect.top() + 20.0), PICTURE);
+        kind_picture(ui.painter(), kind, picture, Stroke::new(LINE, ink));
+        // (A name too long for its tile is set a little smaller.)
+        let room = size.x - 4.0;
+        let mut words = (ui.painter()).layout_no_wrap(name.to_string(), theme::font(10.5, MEDIUM), ink);
+        if words.size().x > room {
+            words = widgets::fitted(ui, name, theme::font(9.5, MEDIUM), ink, room);
+        }
+        let at = pos2(
+            rect.center().x - words.size().x / 2.0,
+            rect.bottom() - 7.0 - words.size().y,
+        );
+        ui.painter().galley(at, words, ink);
+    }
+    response
+}
+
+/// A kind of stitch, drawn in lines: what it looks like sewn.
+fn kind_picture(painter: &Painter, kind: &str, rect: Rect, stroke: Stroke) {
+    let at = |x: f32, y: f32| pos2(rect.left() + rect.width() * x, rect.top() + rect.height() * y);
+    let unit = rect.width().min(rect.height());
+    let line = |points: &[Pos2]| {
+        painter.add(Shape::line(points.to_vec(), stroke));
+    };
+    let curve = |points: [Pos2; 4]| {
+        painter.add(CubicBezierShape::from_points_stroke(
+            points,
+            false,
+            Color32::TRANSPARENT,
+            stroke,
+        ));
+    };
+    match kind {
+        // Rows of stitches, each row's set off from the last, as bricks are.
+        "fill" => {
+            for (row, y) in [0.14, 0.38, 0.62, 0.86].into_iter().enumerate() {
+                let dashes: &[(f32, f32)] = if row % 2 == 0 {
+                    &[(0.04, 0.30), (0.38, 0.62), (0.70, 0.96)]
+                } else {
+                    &[(0.04, 0.13), (0.21, 0.46), (0.54, 0.79), (0.87, 0.96)]
+                };
+                for (from, to) in dashes {
+                    line(&[at(*from, y), at(*to, y)]);
+                }
+            }
+        }
+        // Stitches side to side across a column.
+        "satin" => {
+            let turns: Vec<Pos2> = (0..=6)
+                .map(|i| at(0.06 + 0.88 * i as f32 / 6.0, if i % 2 == 0 { 0.14 } else { 0.86 }))
+                .collect();
+            line(&turns);
+        }
+        // Each stitch a dash, with a gap before the next, along a wave.
+        "run" => {
+            let along = |t: f32| at(0.04 + 0.92 * t, 0.5 - 0.3 * (t * std::f32::consts::TAU).sin());
+            for i in 0..4 {
+                line(&[along(i as f32 / 4.0), along((i as f32 + 0.62) / 4.0)]);
+            }
+        }
+        // Rings, one inside the next, to the middle.
+        "contour" => {
+            for radius in [0.46, 0.28, 0.09] {
+                painter.circle_stroke(at(0.5, 0.5), radius * unit, stroke);
+            }
+        }
+        // An edge, with a stitch standing off it every so far.
+        "blanket" => {
+            line(&[at(0.06, 0.82), at(0.94, 0.82)]);
+            for x in [0.06, 0.28, 0.5, 0.72, 0.94] {
+                line(&[at(x, 0.82), at(x, 0.18)]);
+            }
+        }
+        // A patch, sewn down inside its edge.
+        "applique" => {
+            let patch = Rect::from_min_max(at(0.14, 0.04), at(0.86, 0.96));
+            painter.rect_stroke(patch, 3.0, stroke, StrokeKind::Middle);
+            let inside = Rect::from_min_max(at(0.32, 0.28), at(0.68, 0.72));
+            painter.rect_stroke(inside, 0.0, stroke, StrokeKind::Middle);
+        }
+        // A line that wanders.
+        "meander" => {
+            curve([at(0.05, 0.85), at(0.02, 0.05), at(0.36, 0.0), at(0.36, 0.5)]);
+            curve([at(0.36, 0.5), at(0.36, 1.0), at(0.62, 1.0), at(0.62, 0.45)]);
+            curve([at(0.62, 0.45), at(0.62, -0.1), at(0.95, 0.0), at(0.95, 0.75)]);
+        }
+        // A ring and the ring it spreads to.
+        "ripple" => {
+            for radius in [0.46, 0.2] {
+                painter.circle_stroke(at(0.5, 0.5), radius * unit, stroke);
+            }
+        }
+        "cross" => {
+            let arm = 0.15 * unit;
+            for (x, y) in [(0.3, 0.27), (0.7, 0.27), (0.3, 0.73), (0.7, 0.73)] {
+                let center = at(x, y);
+                line(&[center - vec2(arm, arm), center + vec2(arm, arm)]);
+                line(&[center + vec2(-arm, arm), center + vec2(arm, -arm)]);
+            }
+        }
+        // Bands across and bands down.
+        "tartan" => {
+            for band in [0.24, 0.4, 0.74] {
+                line(&[at(0.1, band), at(0.9, band)]);
+                line(&[at(0.14 + band * 0.72, 0.04), at(0.14 + band * 0.72, 0.96)]);
+            }
+        }
+        // The same small shape, over and over, in rows.
+        "motif" => {
+            for (top, bottom) in [(0.14, 0.4), (0.6, 0.86)] {
+                let row: Vec<Pos2> = (0..=6)
+                    .map(|i| at(0.05 + 0.15 * i as f32, if i % 2 == 0 { bottom } else { top }))
+                    .collect();
+                line(&row);
+            }
+        }
+        // Each stitch put where it's wanted.
+        _ => {
+            let stitches = [at(0.1, 0.78), at(0.36, 0.3), at(0.62, 0.68), at(0.9, 0.2)];
+            line(&stitches);
+            for stitch in stitches {
+                painter.circle_stroke(stitch, 0.09 * unit, stroke);
+            }
+        }
+    }
+}
+
+/// A line across the panel, between its parts.
+fn rule(ui: &mut Ui) {
+    let colors = theme::palette(ui.ctx());
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 1.0), Sense::hover());
+    ui.painter()
+        .hline(rect.x_range(), rect.center().y, Stroke::new(1.0, colors.divider));
+}
+
+/// Words that say something about what's over them, small and quiet,
+/// on as many lines as they take.
+pub(crate) fn note(ui: &mut Ui, text: &str) {
+    let colors = theme::palette(ui.ctx());
+    let words = egui::RichText::new(text)
+        .font(theme::regular(11.5))
+        .color(colors.text_secondary);
+    ui.add(egui::Label::new(words).wrap().selectable(false));
+}
+
+/// A setting that's a number: its name with what it's at over a slider
+/// as wide as the room. Dragged past the ends it usually has, a value
+/// that's there already keeps them that far apart. Gives what it's set
+/// to, when it's set otherwise.
+pub(crate) fn slider_row(
+    ui: &mut Ui,
+    title: &str,
+    value: f64,
+    range: RangeInclusive<f64>,
+    step: f64,
+    shown: &str,
+) -> Option<f64> {
+    let colors = theme::palette(ui.ctx());
+    let (line, _) = ui.allocate_exact_size(vec2(ui.available_width(), 18.0), Sense::hover());
+    if ui.is_rect_visible(line) {
+        let name = theme::regular(12.5);
+        widgets::words_at(
+            ui,
+            line.left_center(),
+            Align2::LEFT_CENTER,
+            title,
+            name,
+            colors.text_secondary,
+        );
+        let figure = theme::font(12.5, MEDIUM);
+        widgets::words_at(
+            ui,
+            line.right_center(),
+            Align2::RIGHT_CENTER,
+            shown,
+            figure,
+            colors.text,
+        );
+    }
+    let range = range.start().min(value)..=range.end().max(value);
+    let mut now = value;
+    let wide = ui.available_width();
+    let slider = widgets::slider(ui, title, &mut now, range, step, wide, shown);
+    ui.add_space(6.0);
+    // (To what a step can say, and no further.)
+    let now = (now * 1e4).round() / 1e4;
+    (slider.changed() && now != value).then_some(now)
+}
+
+/// A row with a setting's name at its left: gives the room beside the
+/// name, for what it's set by. With no name, the whole row.
+fn titled(ui: &mut Ui, title: &str) -> Rect {
+    let colors = theme::palette(ui.ctx());
+    let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), ROW), Sense::hover());
+    if title.is_empty() {
+        return row;
+    }
+    if ui.is_rect_visible(row) {
+        let words = widgets::fitted(ui, title, theme::regular(12.5), colors.text_secondary, TITLE - 6.0);
+        let at = pos2(row.left(), row.center().y - words.size().y / 2.0);
+        ui.painter().galley(at, words, colors.text_secondary);
+    }
+    Rect::from_min_max(pos2(row.left() + TITLE, row.top()), row.max)
+}
+
+/// Somewhere to put what a row's setting is set by: in `room`, from
+/// its right, or from its left.
+fn beside(ui: &mut Ui, title: &str, room: Rect, from_right: bool) -> Ui {
+    let layout = if from_right {
+        Layout::right_to_left(Align::Center)
+    } else {
+        Layout::left_to_right(Align::Center)
+    };
+    let within = egui::UiBuilder::new().id_salt(title).max_rect(room).layout(layout);
+    let mut inside = ui.new_child(within);
+    inside.spacing_mut().item_spacing = vec2(4.0, 0.0);
+    inside
+}
+
+/// A setting that's on or off: its name, what it does in a word or
+/// two (where its name doesn't say), and a switch at the right. Gives
+/// what it's switched to, when it is.
+fn toggle_row(ui: &mut Ui, title: &str, label: &str, on: bool) -> Option<bool> {
+    let colors = theme::palette(ui.ctx());
+    if label.is_empty() {
+        let room = titled(ui, "");
+        let words = widgets::fitted(
+            ui,
+            title,
+            theme::regular(12.5),
+            colors.text_secondary,
+            room.width() - 44.0,
+        );
+        let at = pos2(room.left(), room.center().y - words.size().y / 2.0);
+        ui.painter().galley(at, words, colors.text_secondary);
+        let mut inside = beside(ui, title, room, true);
+        return widgets::switch(&mut inside, title, on).clicked().then_some(!on);
+    }
+    let room = titled(ui, title);
+    let words = widgets::fitted(ui, label, theme::font(12.5, MEDIUM), colors.text, room.width() - 44.0);
+    let at = pos2(room.left(), room.center().y - words.size().y / 2.0);
+    ui.painter().galley(at, words, colors.text);
+    let mut inside = beside(ui, label, room, true);
+    widgets::switch(&mut inside, label, on).clicked().then_some(!on)
+}
+
+/// A setting that's one of a few: its name, and the few side by side
+/// in a rail (under the name, where they're too long to stand beside
+/// it). Gives the one chosen, when another is.
+fn pick_row(ui: &mut Ui, title: &str, choices: &[&str], chosen: usize) -> Option<usize> {
+    let colors = theme::palette(ui.ctx());
+    let font = theme::font(12.0, SEMIBOLD);
+    let widest = (choices.iter())
+        .map(|choice| {
+            let words = ui
+                .painter()
+                .layout_no_wrap(choice.to_string(), font.clone(), colors.text);
+            words.size().x
+        })
+        .fold(0.0, f32::max);
+    let mut now = chosen;
+    let needed = (widest + 14.0) * choices.len() as f32 + 4.0;
+    let changed = if needed <= ui.available_width() - TITLE {
+        let room = titled(ui, title);
+        let mut inside = beside(ui, title, room, true);
+        let wide = room.width();
+        widgets::segmented(&mut inside, title, choices, &mut now, wide)
+    } else {
+        let (line, _) = ui.allocate_exact_size(vec2(ui.available_width(), 20.0), Sense::hover());
+        let name = theme::regular(12.5);
+        widgets::words_at(
+            ui,
+            line.left_center(),
+            Align2::LEFT_CENTER,
+            title,
+            name,
+            colors.text_secondary,
+        );
+        let wide = ui.available_width();
+        let changed = widgets::segmented(ui, title, choices, &mut now, wide);
+        ui.add_space(6.0);
+        changed
+    };
+    changed.then_some(now)
+}
+
+/// A wide button with the sashiko's leaf and its name, and at its
+/// right the pattern of one that's a sashiko already: it opens the
+/// sashiko's chooser.
+fn sashiko_button(ui: &mut Ui, pattern: &str) -> Response {
+    let colors = theme::palette(ui.ctx());
+    let name = words().sashiko;
+    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 32.0), Sense::click());
+    let said = if pattern.is_empty() {
+        name.to_string()
+    } else {
+        format!("{name}: {pattern}")
+    };
+    response.widget_info(move || WidgetInfo::labeled(Role::Button, true, &said));
+    if ui.is_rect_visible(rect) {
+        let corners = CornerRadius::same(8);
+        let fill = if response.hovered() || response.is_pointer_button_down_on() {
+            colors.pressed_fill()
+        } else {
+            colors.quiet_fill()
+        };
+        ui.painter().rect_filled(rect, corners, fill);
+        if response.has_focus() {
+            let ring = Stroke::new(2.0, colors.accent);
+            ui.painter().rect_stroke(rect, corners, ring, StrokeKind::Outside);
+        }
+        let leaf = Rect::from_center_size(pos2(rect.left() + 20.0, rect.center().y), Vec2::splat(20.0));
+        sashiko::leaf(ui.painter(), leaf, Stroke::new(1.2, colors.text));
+        let at = pos2(rect.left() + 38.0, rect.center().y);
+        widgets::words_at(
+            ui,
+            at,
+            Align2::LEFT_CENTER,
+            name,
+            theme::font(13.0, MEDIUM),
+            colors.text,
+        );
+        widgets::words_at(
+            ui,
+            pos2(rect.right() - 12.0, rect.center().y),
+            Align2::RIGHT_CENTER,
+            pattern,
+            theme::regular(13.0),
+            colors.text_secondary,
+        );
+    }
+    ui.add_space(6.0);
+    response
+}
+
+/// The settings of what's picked, and the design they're set in.
+struct Form<'a> {
+    document: &'a mut Document,
+    /// The unit lengths are shown in.
+    unit: Unit,
+    /// A setting was tried out with a slider at this drawing.
+    tried: bool,
+}
+
+impl Form<'_> {
+    /// Tries a setting out on each object picked: over and over, as a
+    /// slider is dragged.
+    fn adjust(&mut self, edit: impl Fn(&mut Object)) {
+        self.document.adjust_picked(edit);
+        self.tried = true;
+    }
+
+    /// Sets each object picked otherwise: one change.
+    fn change(&mut self, edit: impl Fn(&mut Object)) {
+        self.document.change_picked(edit);
+    }
+
+    /// A length to set, shown in the unit: to two places of a
+    /// millimetre where its steps are finer than a tenth.
+    fn length(&mut self, ui: &mut Ui, title: &str, mm: f64, range: RangeInclusive<f64>, step: f64) -> Option<f64> {
+        let places = if step < 0.1 { 2 } else { 1 };
+        let shown = words().setting(mm, places, self.unit);
+        slider_row(ui, title, mm, range, step, &shown)
+    }
+}
+
+/// How far something is turned, in whole degrees, as it's shown.
+fn degrees(angle: f64) -> String {
+    format!("{}°", angle.round() as i64)
+}
+
+/// A share of the whole, as it's shown.
+fn percent(share: f64) -> String {
+    format!("{}%", share.round() as i64)
+}
+
+/// Tries a setting out on each object picked that's sewn as a kind.
+macro_rules! adjust {
+    ($form:expr, $kind:ident, |$stitch:ident| $set:expr) => {
+        $form.adjust(|object| {
+            if let Stitch::$kind($stitch) = &mut object.stitch {
+                $set;
+            }
+        })
+    };
+}
+
+/// Sets each object picked that's sewn as a kind otherwise: one change.
+macro_rules! change {
+    ($form:expr, $kind:ident, |$stitch:ident| $set:expr) => {
+        $form.change(|object| {
+            if let Stitch::$kind($stitch) = &mut object.stitch {
+                $set;
+            }
+        })
+    };
+}
+
+/// Which way a fill's rows go: straight, or along a line laid across
+/// it as an arc, a peak or a wave (pressed again, the other way over);
+/// and the fill angle tool, which sets it on the cloth. True, when the
+/// tool's button is pressed.
+fn rows_of(ui: &mut Ui, form: &mut Form<'_>, fill: &FillStitch, laid: Option<(RowShape, bool)>, aiming: bool) -> bool {
+    let said = words();
+    let room = titled(ui, said.direction);
+    let mut inside = beside(ui, said.direction, room, false);
+    if rows_button(&mut inside, said.sew_straight, None, false, fill.guide.is_none()).clicked() {
+        change!(form, Fill, |fill| fill.guide = None);
+    }
+    for (shape, name) in [
+        (RowShape::Arc, said.arc),
+        (RowShape::Peak, said.peak),
+        (RowShape::Wave, said.wave),
+    ] {
+        let over = laid == Some((shape, true));
+        let lit = laid.is_some_and(|(laid, _)| laid == shape);
+        if rows_button(&mut inside, name, Some(shape), over, lit).clicked() {
+            form.change(|object| {
+                object.lay_rows(shape);
+            });
+        }
+    }
+    let mut at_right = beside(ui, said.fill_angle, room, true);
+    aim_button(&mut at_right, said.fill_angle, aiming)
+        .on_hover_text(said.fill_angle_hint)
+        .clicked()
+}
+
+/// One of the ways a fill's rows can go, to pick: a few rows drawn
+/// that way, lit while it's the fill's.
+fn rows_button(ui: &mut Ui, name: &str, shape: Option<RowShape>, over: bool, lit: bool) -> Response {
+    let colors = theme::palette(ui.ctx());
+    let (rect, response) = ui.allocate_exact_size(Vec2::splat(SMALL), Sense::click());
+    let said = name.to_string();
+    response.widget_info(move || WidgetInfo::selected(Role::Button, true, lit, &said));
+    if ui.is_rect_visible(rect) {
+        small_ground(ui, &response, rect, lit);
+        let ink = if lit { colors.accent } else { colors.icon() };
+        let stroke = Stroke::new(1.5, ink);
+        let picture = Rect::from_center_size(rect.center(), vec2(18.0, 14.0));
+        // How far a row rises from its ends to its middle (down, the
+        // other way over).
+        let rise = picture.height() * 0.2 * if over { -1.0 } else { 1.0 };
+        for step in [-1.0, 0.0, 1.0] {
+            let y = picture.center().y + step * picture.height() * 0.3;
+            let (left, right, middle) = (picture.left(), picture.right(), picture.center().x);
+            match shape {
+                None => {
+                    ui.painter().line_segment([pos2(left, y), pos2(right, y)], stroke);
+                }
+                Some(RowShape::Arc) => {
+                    let points = [
+                        pos2(left, y + rise / 2.0),
+                        pos2(middle, y - 1.5 * rise),
+                        pos2(right, y + rise / 2.0),
+                    ];
+                    ui.painter().add(QuadraticBezierShape::from_points_stroke(
+                        points,
+                        false,
+                        Color32::TRANSPARENT,
+                        stroke,
+                    ));
+                }
+                Some(RowShape::Peak) => {
+                    let points = vec![
+                        pos2(left, y + rise / 2.0),
+                        pos2(middle, y - rise / 2.0),
+                        pos2(right, y + rise / 2.0),
+                    ];
+                    ui.painter().add(Shape::line(points, stroke));
+                }
+                Some(RowShape::Wave) => {
+                    let third = picture.width() / 3.0;
+                    let points = [
+                        pos2(left, y),
+                        pos2(left + third, y - 2.0 * rise),
+                        pos2(right - third, y + 2.0 * rise),
+                        pos2(right, y),
+                    ];
+                    ui.painter().add(CubicBezierShape::from_points_stroke(
+                        points,
+                        false,
+                        Color32::TRANSPARENT,
+                        stroke,
+                    ));
+                }
+            }
+        }
+    }
+    response.on_hover_text(name)
+}
+
+/// The fill angle tool's button: an angle, lit while the tool is on.
+fn aim_button(ui: &mut Ui, name: &str, on: bool) -> Response {
+    let colors = theme::palette(ui.ctx());
+    let (rect, response) = ui.allocate_exact_size(Vec2::splat(SMALL), Sense::click());
+    let said = name.to_string();
+    response.widget_info(move || WidgetInfo::selected(Role::Button, true, on, &said));
+    if ui.is_rect_visible(rect) {
+        small_ground(ui, &response, rect, on);
+        let ink = if on { colors.accent } else { colors.icon() };
+        let stroke = Stroke::new(1.5, ink);
+        let picture = Rect::from_center_size(rect.center(), Vec2::splat(16.0));
+        // Two lines from a corner, and the arc between them.
+        let corner = pos2(picture.left() + 1.0, picture.bottom() - 2.0);
+        let open = 52f32.to_radians();
+        let far = picture.width() - 1.0;
+        let up = corner + vec2(open.cos(), -open.sin()) * far;
+        let points = vec![up, corner, pos2(corner.x + far, corner.y)];
+        ui.painter().add(Shape::line(points, stroke));
+        let arc: Vec<Pos2> = (0..=8)
+            .map(|i| {
+                let turn = open * i as f32 / 8.0;
+                corner + vec2(turn.cos(), -turn.sin()) * far * 0.55
+            })
+            .collect();
+        ui.painter().add(Shape::line(arc, stroke));
+    }
+    response
+}
+
+/// What a small picture button stands on: the accent's wash while it's
+/// lit, and what the pointer makes of it otherwise.
+fn small_ground(ui: &Ui, response: &Response, rect: Rect, lit: bool) {
+    let colors = theme::palette(ui.ctx());
+    let corners = CornerRadius::same(7);
+    let fill = if lit {
+        colors.accent_wash()
+    } else if response.is_pointer_button_down_on() {
+        colors.pressed_fill()
+    } else if response.hovered() {
+        colors.quiet_fill()
+    } else {
+        Color32::TRANSPARENT
+    };
+    ui.painter().rect_filled(rect, corners, fill);
+    if response.has_focus() {
+        let ring = Stroke::new(2.0, colors.accent);
+        ui.painter().rect_stroke(rect, corners, ring, StrokeKind::Outside);
+    }
+}
+
+/// What's sewn under: Automatic, which leaves it to the engine, and
+/// each part of it there is, on or off. Gives what's chosen, when
+/// something is: none, for Automatic.
+fn underlay_row<const N: usize>(ui: &mut Ui, set: bool, parts: [(&str, bool); N]) -> Option<Option<[bool; N]>> {
+    let said = words();
+    let room = titled(ui, said.underlay);
+    let on: Vec<&str> = parts.iter().filter(|(_, on)| *on).map(|(name, _)| *name).collect();
+    let shown = match (set, on.is_empty()) {
+        (false, _) => said.automatic.to_string(),
+        (true, true) => said.none.to_string(),
+        (true, false) => on.join(", "),
+    };
+    let mut inside = beside(ui, said.underlay, room, true);
+    let wide = room.width();
+    let chosen = widgets::choice_box(&mut inside, said.underlay, &shown, wide);
+    let now = parts.map(|(_, on)| on);
+    let mut asked = None;
+    egui::Popup::menu(&chosen)
+        .align(egui::RectAlign::BOTTOM_END)
+        .gap(4.0)
+        .show(|ui| {
+            if ui.add(egui::Button::new(said.automatic).selected(!set)).clicked() {
+                // (Left to the engine; or, from that, as it is now.)
+                asked = Some(if set { None } else { Some(now) });
+            }
+            ui.separator();
+            for (place, (name, on)) in parts.into_iter().enumerate() {
+                if ui.add(egui::Button::new(name).selected(on)).clicked() {
+                    let mut to = now;
+                    to[place] = !on;
+                    asked = Some(Some(to));
+                }
+            }
+        });
+    asked
+}
+
+/// A fill in rows: which way they run and how far apart, how it fades,
+/// how long its stitches are, how far it's carried past its outline,
+/// and what's sewn under it.
+fn fill_rows(ui: &mut Ui, form: &mut Form<'_>, fill: &FillStitch, cloth: &FabricPreset) {
+    let said = words();
+    if let Some(angle) = slider_row(ui, said.angle, fill.angle, -90.0..=90.0, 1.0, &degrees(fill.angle)) {
+        form.adjust(|object| {
+            object.turn_rows(angle);
+        });
+    }
+    let spacing = fill.spacing.unwrap_or(cloth.fill_spacing);
+    if let Some(spacing) = form.length(ui, said.spacing, spacing, 0.15..=0.8, 0.01) {
+        adjust!(form, Fill, |fill| fill.spacing = Some(spacing));
+    }
+    // Thinning out toward one side: and, with Flip, toward the other.
+    let fade = fill.fade.abs();
+    let toward = if fill.fade < 0.0 { -1.0 } else { 1.0 };
+    if let Some(fade) = slider_row(ui, said.fade, fade, 0.0..=100.0, 1.0, &percent(fade)) {
+        adjust!(form, Fill, |fill| fill.fade = toward * fade);
+    }
+    if fill.fade != 0.0 {
+        let room = titled(ui, "");
+        let mut inside = beside(ui, said.flip, room, true);
+        if widgets::capsule(&mut inside, said.flip, false, true).clicked() {
+            change!(form, Fill, |fill| fill.fade = -fill.fade);
+        }
+    }
+    let length = fill.length.unwrap_or(cloth.fill_length);
+    if let Some(length) = form.length(ui, said.length, length, 1.5..=7.0, 0.1) {
+        adjust!(form, Fill, |fill| fill.length = Some(length));
+    }
+    let pull = fill.pull.unwrap_or(cloth.fill_pull);
+    if let Some(pull) = form.length(ui, said.pull_comp, pull, 0.0..=0.6, 0.05) {
+        adjust!(form, Fill, |fill| fill.pull = Some(pull));
+    }
+    // (A fill that fades has nothing under it to show through.)
+    if fill.fade != 0.0 {
+        return;
+    }
+    let usual = FillUnderlay {
+        edge: cloth.fill_edge_walk,
+        rows: true,
+    };
+    let sewn = fill.underlay.unwrap_or(usual);
+    let parts = [(said.edge_walk, sewn.edge), (said.rows, sewn.rows)];
+    if let Some(asked) = underlay_row(ui, fill.underlay.is_some(), parts) {
+        let under = asked.map(|[edge, rows]| FillUnderlay { edge, rows });
+        change!(form, Fill, |fill| fill.underlay = under);
+    }
+    if sewn.edge || sewn.rows {
+        let inset = fill.underlay_inset.unwrap_or(defaults::UNDERLAY_INSET);
+        if let Some(inset) = form.length(ui, said.inset, inset, 0.0..=defaults::UNDERLAY_INSET_MOST, 0.05) {
+            adjust!(form, Fill, |fill| fill.underlay_inset = Some(inset));
+        }
+    }
+}
+
+/// A satin: its stitch, how wide and how close, how far it's carried
+/// past its edges, what's sewn under it, and how its stitches lie and
+/// are split.
+fn satin_rows(ui: &mut Ui, form: &mut Form<'_>, satin: &SatinStitch, cloth: &FabricPreset) {
+    let said = words();
+    let styles = [SatinStyle::Satin, SatinStyle::SStitch, SatinStyle::Zigzag];
+    let style = styles.iter().position(|style| *style == satin.style).unwrap_or(0);
+    let names = [said.plain_satin, said.s_stitch, said.zig_zag];
+    if let Some(style) = pick_row(ui, said.satin_style, &names, style) {
+        let style = styles[style];
+        change!(form, Satin, |satin| satin.style = style);
+    }
+    // (A column drawn as its sides, or found in a shape, is as wide as
+    // that makes it.)
+    let along = satin.column == SatinColumn::Centerline;
+    if along && let Some(width) = form.length(ui, said.width, satin.width, 1.0..=10.0, 0.1) {
+        adjust!(form, Satin, |satin| satin.width = width);
+    }
+    let spacing = satin.spacing.unwrap_or(cloth.satin_spacing);
+    if let Some(spacing) = form.length(ui, said.density, spacing, 0.2..=1.0, 0.01) {
+        adjust!(form, Satin, |satin| satin.spacing = Some(spacing));
+    }
+    let pull = satin.pull.unwrap_or(cloth.satin_pull);
+    if let Some(pull) = form.length(ui, said.pull_comp, pull, 0.0..=0.6, 0.05) {
+        adjust!(form, Satin, |satin| satin.pull = Some(pull));
+    }
+    let width = if along { satin.width } else { SatinStitch::USUAL_WIDTH };
+    let sewn = (satin.underlay).unwrap_or_else(|| underlay_for_width(width, cloth.satin_underlay_from));
+    let parts = [
+        (said.center, sewn.center),
+        (said.kind_name("contour"), sewn.edge),
+        (said.zigzag, sewn.zigzag),
+    ];
+    if let Some(asked) = underlay_row(ui, satin.underlay.is_some(), parts) {
+        let under = asked.map(|[center, edge, zigzag]| SatinUnderlay { center, edge, zigzag });
+        change!(form, Satin, |satin| satin.underlay = under);
+    }
+    if sewn.edge || sewn.zigzag {
+        let inset = satin.underlay_inset.unwrap_or(defaults::UNDERLAY_INSET);
+        if let Some(inset) = form.length(ui, said.inset, inset, 0.0..=defaults::UNDERLAY_INSET_MOST, 0.05) {
+            adjust!(form, Satin, |satin| satin.underlay_inset = Some(inset));
+        }
+    }
+    let short = satin.short_stitches.unwrap_or(true);
+    if let Some(short) = toggle_row(ui, said.curves, said.short_stitches, short) {
+        change!(form, Satin, |satin| satin.short_stitches = (!short).then_some(false));
+    }
+    if let Some(even) = toggle_row(ui, said.stitches_row, said.even, !satin.square) {
+        change!(form, Satin, |satin| satin.square = !even);
+    }
+    if let Some(lean) = slider_row(ui, said.lean, satin.lean, -60.0..=60.0, 1.0, &degrees(satin.lean)) {
+        adjust!(form, Satin, |satin| satin.lean = lean);
+    }
+    // A stitch longer than this is sewn in parts: or never, with it off.
+    let splits = satin.split != Some(0.0);
+    if let Some(splits) = toggle_row(ui, said.auto_split, "", splits) {
+        change!(form, Satin, |satin| satin.split = (!splits).then_some(0.0));
+    }
+    if splits {
+        let over = satin.split.unwrap_or(defaults::SATIN_SPLIT);
+        if let Some(over) = form.length(ui, said.split_over, over, 3.0..=12.0, 0.1) {
+            adjust!(form, Satin, |satin| satin.split = Some(over));
+        }
+    }
+}
+
+/// A motif fill: its motif repeated as it's laid out, how large it is,
+/// how far apart its copies are and how they're laid out, and how long
+/// its stitches are.
+fn motif_rows(ui: &mut Ui, form: &mut Form<'_>, motif: &MotifStitch, cloth: &FabricPreset) {
+    let said = words();
+    motif_picture(ui, motif);
+    ui.add_space(8.0);
+    let (wide, tall) = motif.figure_size();
+    let longer = wide.max(tall);
+    if longer > 0.001
+        && let Some(longer) = form.length(ui, said.size, longer, 1.0..=30.0, 0.1)
+    {
+        adjust!(form, Motif, |motif| motif.resize(longer));
+    }
+    let tile = motif.tile_laid();
+    if let Some(across) = form.length(ui, said.tile_width, tile.0, 1.0..=50.0, 0.1) {
+        adjust!(form, Motif, |motif| {
+            *motif = motif.as_drawn();
+            motif.tile = Some((across, motif.tile_laid().1));
+        });
+    }
+    if let Some(down) = form.length(ui, said.tile_height, tile.1, 1.0..=50.0, 0.1) {
+        adjust!(form, Motif, |motif| {
+            *motif = motif.as_drawn();
+            motif.tile = Some((motif.tile_laid().0, down));
+        });
+    }
+    let room = titled(ui, said.layout);
+    let layout = motif.layout_laid();
+    // The copies touching again: as far apart as the motif is wide and
+    // tall.
+    let tiled = motif.as_drawn().tile.is_some();
+    let mut inside = beside(ui, said.layout, room, true);
+    if tiled && widgets::capsule(&mut inside, said.fit, false, true).clicked() {
+        adjust_tile_away(form);
+    }
+    let wide = inside.available_width();
+    let chosen = widgets::choice_box(&mut inside, said.layout, said.motif_layout(layout), wide);
+    let mut asked = None;
+    egui::Popup::menu(&chosen)
+        .align(egui::RectAlign::BOTTOM_END)
+        .gap(4.0)
+        .show(|ui| {
+            for each in MotifLayout::ALL {
+                let named = egui::Button::new(said.motif_layout(each)).selected(each == layout);
+                if ui.add(named).clicked() {
+                    asked = Some(each);
+                }
+            }
+        });
+    if let Some(layout) = asked {
+        change!(form, Motif, |motif| {
+            *motif = motif.as_drawn();
+            motif.layout = Some(layout);
+        });
+    }
+    let length = motif.length.unwrap_or(cloth.run_length);
+    if let Some(length) = form.length(ui, said.length, length, 1.0..=5.0, 0.1) {
+        adjust!(form, Motif, |motif| motif.length = Some(length));
+    }
+    note(ui, said.motif_note);
+}
+
+/// A motif's copies as far apart as it's wide and tall again: one
+/// change.
+fn adjust_tile_away(form: &mut Form<'_>) {
+    change!(form, Motif, |motif| {
+        *motif = motif.as_drawn();
+        motif.tile = None;
+    });
+}
+
+/// A motif as it's sewn over an area: its copies, laid out, in a
+/// window. About two rows of it, however large it is.
+fn motif_picture(ui: &mut Ui, motif: &MotifStitch) {
+    let colors = theme::palette(ui.ctx());
+    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), MOTIF), Sense::hover());
+    let said = words().kind_name("motif");
+    response.widget_info(move || WidgetInfo::labeled(Role::Image, true, said));
+    if !ui.is_rect_visible(rect) {
+        return;
+    }
+    ui.painter()
+        .rect_filled(rect, CornerRadius::same(8), colors.quiet_fill());
+    let (lines, tile, layout) = (motif.lines(), motif.tile_laid(), motif.layout_laid());
+    if tile.0 <= 0.01 || tile.1 <= 0.01 {
+        return;
+    }
+    let scale = rect.height() / (tile.0.max(tile.1) as f32 * 2.2);
+    let columns = (rect.width() / (tile.0 as f32 * scale * 0.7)) as i64 + 3;
+    let rows = (rect.height() / (tile.1 as f32 * scale * 0.7)) as i64 + 3;
+    let painter = ui.painter_at(rect.shrink(1.0));
+    let stroke = Stroke::new(1.2, colors.text);
+    for row in -1..rows.min(40) {
+        for column in -1..columns.min(80) {
+            let by = layout.offset(tile, column, row);
+            for line in &lines {
+                let points: Vec<Pos2> = (line.iter())
+                    .map(|at| {
+                        let (x, y) = ((at.x + by.x) as f32, (at.y + by.y) as f32);
+                        rect.min + vec2(x * scale + 6.0, y * scale + 6.0)
+                    })
+                    .collect();
+                painter.add(Shape::line(points, stroke));
+            }
+        }
+    }
+}
+
+/// A photo: which way its rows run and how far apart, how stark it is,
+/// the cloth it's for, and whether its background is left bare.
+fn photo_rows(ui: &mut Ui, form: &mut Form<'_>, photo: &PhotoStitch) {
+    let said = words();
+    if let PhotoStyle::Flash(rows) = &photo.style {
+        if let Some(angle) = slider_row(ui, said.angle, rows.angle, -90.0..=90.0, 1.0, &degrees(rows.angle)) {
+            adjust!(form, Photo, |photo| {
+                if let PhotoStyle::Flash(rows) = &mut photo.style {
+                    rows.angle = angle;
+                }
+            });
+        }
+        if let Some(spacing) = form.length(ui, said.spacing, rows.spacing, 0.8..=4.0, 0.05) {
+            adjust!(form, Photo, |photo| {
+                if let PhotoStyle::Flash(rows) = &mut photo.style {
+                    rows.spacing = spacing;
+                }
+            });
+        }
+    }
+    let contrast = words().figure(photo.contrast, 0);
+    if let Some(contrast) = slider_row(ui, said.contrast, photo.contrast, -100.0..=100.0, 1.0, &contrast) {
+        adjust!(form, Photo, |photo| photo.contrast = contrast);
+    }
+    let cloths = [said.light, said.dark];
+    if let Some(dark) = pick_row(ui, said.cloth, &cloths, usize::from(photo.dark_cloth)) {
+        form.change(|object| {
+            object.set_photo_cloth(dark == 1);
+        });
+    }
+    // (Turned on again, it's as tolerant as it was when it was last on.)
+    let kept = egui::Id::unique("stitch-photo-tolerance");
+    let bare = photo.background.is_some();
+    if let Some(tolerance) = photo.background {
+        ui.data_mut(|data| data.insert_temp(kept, tolerance));
+    }
+    if let Some(bare) = toggle_row(ui, said.remove_background, "", bare) {
+        let last = ui.data(|data| data.get_temp::<f64>(kept));
+        let tolerance = last.unwrap_or(PhotoStitch::BACKGROUND_TOLERANCE);
+        change!(form, Photo, |photo| photo.background = bare.then_some(tolerance));
+    }
+    if let Some(tolerance) = photo.background {
+        let share = tolerance * 100.0;
+        if let Some(share) = slider_row(ui, said.tolerance, share, 0.0..=100.0, 1.0, &percent(share)) {
+            adjust!(form, Photo, |photo| photo.background = Some(share / 100.0));
+        }
+    }
+    note(ui, said.photo_note);
+}
+
+/// The kinds with a few numbers and a choice or two to set: a running
+/// stitch, a border, a contour, a blanket stitch, an appliqué, a
+/// meander, ripples, cross stitch and a tartan.
+fn plain_rows(ui: &mut Ui, form: &mut Form<'_>, stitch: &Stitch, cloth: &FabricPreset) {
+    let said = words();
+    let ways = [said.rings, said.spiral];
+    match stitch {
+        Stitch::Run(run) => {
+            let length = run.length.unwrap_or(cloth.run_length);
+            if let Some(length) = form.length(ui, said.length, length, 1.0..=5.0, 0.1) {
+                adjust!(form, Run, |run| run.length = Some(length));
+            }
+            let passes = [said.single, said.triple];
+            if let Some(triple) = pick_row(ui, said.passes, &passes, usize::from(run.passes >= 3)) {
+                change!(form, Run, |run| run.passes = if triple == 1 { 3 } else { 1 });
+            }
+        }
+        Stitch::Border(border) => {
+            let length = border.length.unwrap_or(defaults::BORDER_LENGTH);
+            if let Some(length) = form.length(ui, said.length, length, 1.0..=5.0, 0.1) {
+                adjust!(form, Border, |border| border.length = Some(length));
+            }
+            let passes = [said.single, said.double, said.triple];
+            let now = (border.passes.clamp(1, 3) - 1) as usize;
+            if let Some(passes) = pick_row(ui, said.passes, &passes, now) {
+                change!(form, Border, |border| border.passes = passes as u32 + 1);
+            }
+            note(ui, said.border_note);
+        }
+        Stitch::Contour(contour) => {
+            if let Some(spiral) = pick_row(ui, said.style, &ways, usize::from(contour.spiral)) {
+                change!(form, Contour, |contour| contour.spiral = spiral == 1);
+            }
+            let spacing = contour.spacing.unwrap_or(defaults::CONTOUR_SPACING);
+            if let Some(spacing) = form.length(ui, said.spacing, spacing, 0.25..=1.5, 0.05) {
+                adjust!(form, Contour, |contour| contour.spacing = Some(spacing));
+            }
+            let length = contour.length.unwrap_or(cloth.run_length);
+            if let Some(length) = form.length(ui, said.length, length, 1.0..=5.0, 0.1) {
+                adjust!(form, Contour, |contour| contour.length = Some(length));
+            }
+        }
+        Stitch::Blanket(blanket) => {
+            let spacing = blanket.spacing.unwrap_or(defaults::BLANKET_SPACING);
+            if let Some(spacing) = form.length(ui, said.spacing, spacing, 1.0..=6.0, 0.1) {
+                adjust!(form, Blanket, |blanket| blanket.spacing = Some(spacing));
+            }
+            let prong = blanket.width.unwrap_or(defaults::BLANKET_WIDTH);
+            if let Some(prong) = form.length(ui, said.prong, prong, 0.8..=6.0, 0.1) {
+                adjust!(form, Blanket, |blanket| blanket.width = Some(prong));
+            }
+        }
+        Stitch::Applique(applique) => {
+            let cover = applique.width.unwrap_or(defaults::APPLIQUE_WIDTH);
+            if let Some(cover) = form.length(ui, said.cover, cover, 1.5..=6.0, 0.1) {
+                adjust!(form, Applique, |applique| applique.width = Some(cover));
+            }
+            let spacing = applique.spacing.unwrap_or(cloth.satin_spacing);
+            if let Some(spacing) = form.length(ui, said.density, spacing, 0.2..=1.0, 0.01) {
+                adjust!(form, Applique, |applique| applique.spacing = Some(spacing));
+            }
+            let under = applique.underlay.unwrap_or(true);
+            if let Some(under) = toggle_row(ui, said.underlay, said.under_the_cover, under) {
+                change!(form, Applique, |applique| applique.underlay = Some(under));
+            }
+        }
+        Stitch::Meander(meander) => {
+            let spacing = meander.spacing.unwrap_or(defaults::MEANDER_SPACING);
+            if let Some(spacing) = form.length(ui, said.spacing, spacing, 1.0..=8.0, 0.1) {
+                adjust!(form, Meander, |meander| meander.spacing = Some(spacing));
+            }
+            let length = meander.length.unwrap_or(cloth.run_length);
+            if let Some(length) = form.length(ui, said.length, length, 1.0..=5.0, 0.1) {
+                adjust!(form, Meander, |meander| meander.length = Some(length));
+            }
+        }
+        Stitch::Ripple(ripple) => {
+            if let Some(spiral) = pick_row(ui, said.style, &ways, usize::from(ripple.spiral)) {
+                change!(form, Ripple, |ripple| ripple.spiral = spiral == 1);
+            }
+            let spacing = ripple.spacing.unwrap_or(defaults::RIPPLE_SPACING);
+            if let Some(spacing) = form.length(ui, said.spacing, spacing, 0.5..=6.0, 0.1) {
+                adjust!(form, Ripple, |ripple| ripple.spacing = Some(spacing));
+            }
+            let length = ripple.length.unwrap_or(cloth.run_length);
+            if let Some(length) = form.length(ui, said.length, length, 1.0..=5.0, 0.1) {
+                adjust!(form, Ripple, |ripple| ripple.length = Some(length));
+            }
+        }
+        Stitch::Cross(cross) => {
+            let cell = cross.cell.unwrap_or(defaults::CROSS_CELL);
+            if let Some(cell) = form.length(ui, said.cell, cell, 1.0..=8.0, 0.1) {
+                adjust!(form, Cross, |cross| cross.cell = Some(cell));
+            }
+        }
+        Stitch::Tartan(tartan) => {
+            let shown = degrees(tartan.angle);
+            if let Some(angle) = slider_row(ui, said.angle, tartan.angle, -90.0..=90.0, 1.0, &shown) {
+                adjust!(form, Tartan, |tartan| tartan.angle = angle);
+            }
+            let spacing = tartan.spacing.unwrap_or(cloth.fill_spacing);
+            if let Some(spacing) = form.length(ui, said.spacing, spacing, 0.2..=0.8, 0.01) {
+                adjust!(form, Tartan, |tartan| tartan.spacing = Some(spacing));
+            }
+        }
+        _ => {}
+    }
+}

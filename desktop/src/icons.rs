@@ -113,6 +113,8 @@ pub enum Icon {
     /// of its rows is dragged by, to be sewn elsewhere in the order.
     Sequence,
     Grip,
+    /// The Stitch panel: a needle and its thread.
+    Needle,
     /// A layer: not picked (picked, it's the check in its circle), off
     /// the cloth (on it, it's the eye), locked and free.
     Unchecked,
@@ -212,6 +214,7 @@ impl Icon {
             Icon::Pin => include_str!("../assets/icons/pin.svg"),
             Icon::Sequence => include_str!("../assets/icons/list-ordered.svg"),
             Icon::Grip => include_str!("../assets/icons/grip-vertical.svg"),
+            Icon::Needle => include_str!("../assets/icons/needle.svg"),
             Icon::Unchecked => include_str!("../assets/icons/circle.svg"),
             Icon::Hidden => include_str!("../assets/icons/eye-off.svg"),
             Icon::Locked => include_str!("../assets/icons/lock.svg"),
@@ -380,6 +383,7 @@ mod tests {
             Icon::Pin,
             Icon::Sequence,
             Icon::Grip,
+            Icon::Needle,
             Icon::Unchecked,
             Icon::Hidden,
             Icon::Locked,

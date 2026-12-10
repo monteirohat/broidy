@@ -131,6 +131,9 @@ pub struct Canvas {
     pub(crate) view: Rect,
     /// What the tool in hand is in the middle of.
     pub(crate) work: Work,
+    /// The fill angle tool: which way the rows of the fill picked run,
+    /// set on the cloth.
+    pub(crate) rows: crate::rows::Rows,
     /// The design's stitches as yarn, as they were last drawn.
     spun: Option<Spun>,
 }
@@ -143,6 +146,7 @@ impl Default for Canvas {
             fit: true,
             view: Rect::NOTHING,
             work: Work::default(),
+            rows: crate::rows::Rows::default(),
             spun: None,
         }
     }

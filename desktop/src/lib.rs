@@ -43,12 +43,15 @@ mod look;
 pub mod panels;
 mod pictures;
 pub mod player;
+mod rows;
+mod sashiko;
 mod selection_bar;
 mod sequence;
 pub mod settings;
 mod settings_bar;
 mod shape_picker;
 pub mod shapes;
+pub mod stitch;
 #[cfg(target_os = "macos")]
 pub mod system_menu;
 pub mod theme;

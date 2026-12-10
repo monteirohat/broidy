@@ -761,23 +761,23 @@ pub(crate) fn stretches(painter: &Painter, points: &[Pos2], closed: bool, stroke
 
 impl Canvas {
     /// The place on the cloth, mm, under a point of the screen.
-    fn place(&self, at: Pos2) -> Point {
+    pub(crate) fn place(&self, at: Pos2) -> Point {
         let on = self.on_cloth(at);
         pt(f64::from(on.x), f64::from(on.y))
     }
 
     /// Where on the screen a place on the cloth is.
-    fn spot(&self, p: Point) -> Pos2 {
+    pub(crate) fn spot(&self, p: Point) -> Pos2 {
         self.on_screen(vec2(p.x as f32, p.y as f32))
     }
 
     /// So many points of the screen, in millimetres of the cloth.
-    fn mm(&self, points: f32) -> f64 {
+    pub(crate) fn mm(&self, points: f32) -> f64 {
         f64::from(points / self.scale())
     }
 
     /// How near thread a click picks an object, mm.
-    fn pick_reach(&self) -> f64 {
+    pub(crate) fn pick_reach(&self) -> f64 {
         self.mm(PICK).max(LEAST_PICK)
     }
 
@@ -828,6 +828,13 @@ impl Canvas {
             self.work.tool = Some(tool);
         }
         self.keys(ui, document, thread);
+        // With the fill angle tool on, the arrow sets which way the
+        // rows of the fill picked run, and does nothing else.
+        if self.aiming_rows(tool) {
+            self.work.shown = None;
+            self.aim_rows(ui, response, document);
+            return;
+        }
         self.take_nodes(tool, document);
 
         let shift = ui.input(|input| input.modifiers.shift);
@@ -1408,6 +1415,23 @@ impl Canvas {
         }
     }
 
+    /// Turns the fill angle tool on or off: the arrow then sets which
+    /// way the rows of the fill picked run, on the cloth (see
+    /// [`crate::rows`]). What it was in the middle of is let go.
+    pub(crate) fn set_aiming(&mut self, on: bool) {
+        if on != self.rows.on {
+            self.work.gesture = Gesture::None;
+            self.work.held = None;
+            self.rows = crate::rows::Rows::turned(on);
+        }
+    }
+
+    /// Whether the fill angle tool has the cloth: it's on, with the
+    /// arrow in hand.
+    fn aiming_rows(&self, tool: Tool) -> bool {
+        self.rows.on && tool == Tool::Select
+    }
+
     /// Whether nodes are on: the one object picked shows the points of
     /// its outline, to reshape it by.
     pub(crate) fn nodes(&self) -> bool {
@@ -1638,6 +1662,11 @@ impl Canvas {
         hover: Option<Pos2>,
     ) {
         let tool = tools.in_hand();
+        if self.aiming_rows(tool) {
+            // (The line across the fill, in place of the frame.)
+            self.rows_overlay(painter, document);
+            return;
+        }
         let accent = colors.accent;
         let line = Stroke::new(1.5, accent);
         let paper = Color32::WHITE;

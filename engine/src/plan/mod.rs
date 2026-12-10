@@ -127,6 +127,24 @@ const SPECK: f64 = 1.5;
 /// A piece of a fill this near what's sewn over it was cut by it, mm.
 const TOUCH: f64 = 0.01;
 
+/// How many stitches each of `ids` takes sewn as `stitch` instead, alone
+/// on the design's cloth: a stitch tried out before it's given. None,
+/// of one there'd be nothing to sew of that way.
+pub fn stitches_as(design: &Design, ids: &[ObjectId], stitch: &Stitch) -> Vec<(ObjectId, usize)> {
+    let mut alone = design.clone();
+    (ids.iter())
+        .filter_map(|id| design.object(*id))
+        .map(|object| {
+            let sewn = object.resewn(stitch.clone()).map_or(0, |mut tried| {
+                (tried.hidden, tried.layer) = (false, None);
+                alone.objects = vec![tried];
+                plan(&alone).stitch_count()
+            });
+            (object.id, sewn)
+        })
+        .collect()
+}
+
 /// Plans a design.
 pub fn plan(design: &Design) -> StitchPlan {
     let cloth = design.fabric.preset();
@@ -1025,6 +1043,37 @@ mod tests {
             .flat_map(|r| r.points.windows(2))
             .map(|w| w[0].distance(w[1]))
             .fold(0.0, f64::max)
+    }
+
+    #[test]
+    fn what_objects_would_take_sewn_another_way_is_counted_each_alone() {
+        use crate::model::SashikoStitch;
+        let mut design = Design::new("t");
+        let large = design.add(Object::new(rect(0.0, 0.0, 40.0, 30.0), fill(), RED));
+        // (One too small for anything of the pattern to be sewn in it.)
+        let small = design.add(Object::new(rect(60.0, 0.0, 0.4, 0.4), fill(), BLUE));
+        let line = design.add(Object::new(Path::line(pt(0.0, 50.0), pt(30.0, 50.0)), run(), RED));
+        design.object_mut(large).unwrap().hidden = true;
+        let before = design.clone();
+
+        let sashiko = Stitch::Sashiko(SashikoStitch::default());
+        let sewn = stitches_as(&design, &[large, small, line, ObjectId(99)], &sashiko);
+        // Each that's there, in the order asked; one that's hidden is
+        // counted as it would be sewn.
+        assert_eq!(sewn.len(), 3);
+        assert_eq!((sewn[0].0, sewn[1].0, sewn[2].0), (large, small, line));
+        assert!(sewn[0].1 > 100, "{sewn:?}");
+        // Nothing of it fits the small one, and a line has no area.
+        assert_eq!((sewn[1].1, sewn[2].1), (0, 0));
+        // What a run alone takes: as the plan of it alone has.
+        let mut alone = Design::new("t");
+        alone.add(Object::new(Path::line(pt(0.0, 50.0), pt(30.0, 50.0)), run(), RED));
+        assert_eq!(
+            stitches_as(&design, &[line], &run()),
+            [(line, plan(&alone).stitch_count())]
+        );
+        // And the design is as it was.
+        assert_eq!(design, before);
     }
 
     #[test]
@@ -2190,13 +2239,13 @@ mod tests {
         assert!(leaning(&straight) < 1e-6);
         for row in [RowShape::Arc, RowShape::Peak, RowShape::Wave] {
             let line = row.across(bounds, 0.0);
-            // From side to side through the middle, and past both sides.
+            // From side to side, its ends level with each other.
             let (first, last) = (line.subpaths[0].start, line.subpaths[0].end());
-            assert!(first.x < 0.0 && last.x > 40.0 && (first.y - 15.0).abs() < 1e-9 && (last.y - 15.0).abs() < 1e-9);
+            assert!(first.x.abs() < 1e-9 && (last.x - 40.0).abs() < 1e-9 && (first.y - last.y).abs() < 1e-9);
             let p = sewn(Some(line));
             assert!(p.notes.is_empty());
             let lean = leaning(&p);
-            assert!((0.25..=1.5).contains(&lean), "{row:?}: {lean}");
+            assert!((0.25..=1.8).contains(&lean), "{row:?}: {lean}");
             // As much thread as straight rows take, or a little more.
             let (bent, level) = (p.stats().thread_length, straight.stats().thread_length);
             assert!(bent > level * 0.97 && bent < level * 1.3, "{row:?}: {bent} {level}");
@@ -2217,10 +2266,12 @@ mod tests {
             moved.guide.as_ref().unwrap().subpaths[0].start,
             line.subpaths[0].start + pt(5.0, -3.0)
         );
-        // And turned to an angle, it crosses the box that way.
-        let slanted = RowShape::Peak.across(bounds, 90.0);
-        let (first, last) = (slanted.subpaths[0].start, slanted.subpaths[0].end());
-        assert!((first.x - 20.0).abs() < 1e-9 && (last.x - 20.0).abs() < 1e-9 && last.y > first.y);
+        // And turned to an angle, it crosses the box that way: from its
+        // top to its foot, the point in its middle.
+        let slanted = RowShape::Peak.across(bounds, 90.0).subpaths[0].clone();
+        let (first, last) = (slanted.start, slanted.end());
+        assert!((first.x - last.x).abs() < 1e-9 && first.y.abs() < 1e-9 && (last.y - 30.0).abs() < 1e-9);
+        assert!(slanted.anchors()[1].at.distance(bounds.center()) < 1e-9);
     }
 
     #[test]

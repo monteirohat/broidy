@@ -6,7 +6,7 @@
 
 use super::color::Color;
 use super::image::ImageId;
-use crate::geom::{Anchor, Path, Point, Rect, Subpath, Transform, pt};
+use crate::geom::{Path, Point, Rect, Segment, Subpath, Transform, pt};
 use serde::{Deserialize, Serialize};
 
 fn is_false(v: &bool) -> bool {
@@ -480,65 +480,123 @@ pub enum RowShape {
 impl RowShape {
     pub const ALL: [RowShape; 3] = [RowShape::Arc, RowShape::Peak, RowShape::Wave];
 
-    /// How far the line stands off straight, as a share of its length.
-    const RISE: f64 = 0.15;
+    /// How far down a peak's ends are from its point, of half its width.
+    const PEAK_FALL: f64 = 0.5;
+    /// How high a wave goes, of half its width.
+    const WAVE_HEIGHT: f64 = 0.25;
+    /// How much of a circle an arc is, degrees. Its ends lean a little
+    /// under 60° from the way the rows run: rows follow a line no
+    /// steeper and stay well apart.
+    const ARC_DEGREES: f64 = 119.0;
 
-    /// A line of this shape across `bounds`, through its middle, at
-    /// `angle` degrees clockwise from level: what `FillStitch::guide`
-    /// takes, to be bent further by hand.
+    /// A line of this shape across `bounds`, for rows at `angle`
+    /// degrees clockwise from level: [`RowShape::over`] its corners.
     pub fn across(self, bounds: Rect, angle: f64) -> Path {
         self.laid(bounds, angle, false)
     }
 
-    /// The same (see [`RowShape::across`]), standing off to the other
-    /// side where it's `over`. It's a line through a few points (an
-    /// arc's and a peak's ends and middle, a wave's ends, middle and two
-    /// crests), so any of them can be dragged (see
-    /// [`FillStitch::drag_guide`]).
+    /// The same (see [`RowShape::across`]), the other way up where it's
+    /// `over`.
     pub fn laid(self, bounds: Rect, angle: f64, over: bool) -> Path {
         if bounds.is_empty() {
             return Path::new();
         }
-        // As long as the box is from corner to corner, so it crosses
-        // the shape whichever way it's turned.
-        let long = bounds.min.distance(bounds.max).max(1.0);
-        let (half, rise) = (long / 2.0, long * RowShape::RISE * if over { -1.0 } else { 1.0 });
-        let through = |at: Point| Anchor { at, corner: false };
-        let ends = [through(pt(-half, 0.0)), through(pt(half, 0.0))];
-        let points = match self {
-            RowShape::Arc => vec![ends[0], through(pt(0.0, -rise)), ends[1]],
-            RowShape::Peak => vec![
-                ends[0],
-                Anchor {
-                    at: pt(0.0, -rise),
-                    corner: true,
-                },
-                ends[1],
-            ],
-            RowShape::Wave => vec![
-                ends[0],
-                through(pt(-half / 2.0, -rise)),
-                through(pt(0.0, 0.0)),
-                through(pt(half / 2.0, rise)),
-                ends[1],
-            ],
+        let (min, max) = (bounds.min, bounds.max);
+        self.over(&[min, pt(max.x, min.y), max, pt(min.x, max.y)], angle, over)
+    }
+
+    /// A line of this shape across what `ring` goes round, for rows at
+    /// `angle` degrees clockwise from level: from one side of it to the
+    /// other the way the rows run, through its middle, bulging up the
+    /// cloth (`over`: down it). It's what `FillStitch::guide` takes, to
+    /// be bent further by hand: an arc and a peak have their ends and
+    /// their top, a wave its ends, its middle and its two crests. Empty,
+    /// across nothing wide enough.
+    pub fn over(self, ring: &[Point], angle: f64, over: bool) -> Path {
+        let along = Point::from_angle(angle.to_radians());
+        let up = if over { along.perp() } else { -along.perp() };
+        let reach = |way: Point| {
+            (ring.iter().map(|at| at.dot(way))).fold(None, |ends: Option<(f64, f64)>, far| {
+                Some(ends.map_or((far, far), |(least, most)| (least.min(far), most.max(far))))
+            })
         };
-        let place = Transform::rotate(angle.to_radians()).then(Transform::translate(bounds.center()));
-        Path {
-            subpaths: Subpath::through(&points, false).into_iter().collect(),
+        let (Some(side), Some(height)) = (reach(along), reach(up)) else {
+            return Path::new();
+        };
+        let half = (side.1 - side.0) / 2.0;
+        if !half.is_finite() || half < 0.1 {
+            return Path::new();
         }
-        .transformed(place)
+        let middle = along * ((side.0 + side.1) / 2.0) + up * ((height.0 + height.1) / 2.0);
+        // So far along and so far up, in half widths: a step that far,
+        // and the place it is from the middle.
+        let step = |x: f64, y: f64| (along * x + up * y) * half;
+        let place = |x: f64, y: f64| middle + step(x, y);
+        // A line through posts: each a place and the handle the line
+        // leaves it by (it comes in by the same, the other way).
+        let through = |posts: &[(Point, Point)]| Subpath {
+            start: posts[0].0,
+            segments: (posts.windows(2))
+                .map(|pair| Segment::Cubic(pair[0].0 + pair[0].1, pair[1].0 - pair[1].1, pair[1].0))
+                .collect(),
+            closed: false,
+        };
+        let line = match self {
+            // Straight down to either side from a point at the middle.
+            RowShape::Peak => Subpath {
+                start: place(-1.0, -RowShape::PEAK_FALL),
+                segments: vec![
+                    Segment::Line(place(0.0, 0.0)),
+                    Segment::Line(place(1.0, -RowShape::PEAK_FALL)),
+                ],
+                closed: false,
+            },
+            // One turn of a sine: a point at each quarter of it, and
+            // handles a third of a quarter long that leave each at the
+            // sine's own slope there.
+            RowShape::Wave => {
+                let posts: Vec<(Point, Point)> = (0..=4)
+                    .map(|quarter| {
+                        let turn = f64::from(quarter) * std::f64::consts::FRAC_PI_2;
+                        let x = f64::from(quarter) / 2.0 - 1.0;
+                        let slope = RowShape::WAVE_HEIGHT * std::f64::consts::PI * turn.cos();
+                        (
+                            place(x, RowShape::WAVE_HEIGHT * turn.sin()),
+                            step(1.0 / 6.0, slope / 6.0),
+                        )
+                    })
+                    .collect();
+                through(&posts)
+            }
+            // Part of a circle whose top is the middle: its two ends
+            // and its top, each half of it one curve.
+            RowShape::Arc => {
+                let half_turn = RowShape::ARC_DEGREES.to_radians() / 2.0;
+                let radius = 1.0 / half_turn.sin();
+                // (How long a handle is, for a curve to be so much of a
+                // circle.)
+                let handle = radius * 4.0 / 3.0 * (half_turn / 4.0).tan();
+                let posts = [-half_turn, 0.0, half_turn].map(|turn: f64| {
+                    let at = place(radius * turn.sin(), radius * (turn.cos() - 1.0));
+                    (at, step(handle * turn.cos(), -handle * turn.sin()))
+                });
+                through(&posts)
+            }
+        };
+        Path { subpaths: vec![line] }
     }
 }
 
 impl FillStitch {
-    /// How near a guide's points are to a laid line's, mm, to be it.
-    const SAME_LINE: f64 = 0.01;
+    /// How near a guide's points are to a laid line's, mm, to be it:
+    /// what a line kept in a file and read again is within.
+    const SAME_LINE: f64 = 0.05;
 
-    /// Which line the guide is, as [`RowShape::laid`] lays one across
-    /// `bounds` (the fill's own) at the fill's angle, and whether it's
-    /// the other way over. None: no guide, or one bent by hand.
-    pub fn rows(&self, bounds: Rect) -> Option<(RowShape, bool)> {
+    /// Which line the guide is, as [`RowShape::over`] lays one across
+    /// `ring` (the points the fill's outline goes through) at the
+    /// fill's angle, and whether it's the other way up. None: no guide,
+    /// or one bent by hand.
+    pub fn rows(&self, ring: &[Point]) -> Option<(RowShape, bool)> {
         let has = self.guide.as_ref()?.subpaths.first()?.anchors();
         let last = has.len().saturating_sub(1);
         // (From either end: rows run neither way along themselves.)
@@ -557,17 +615,44 @@ impl FillStitch {
         RowShape::ALL.into_iter().find_map(|shape| {
             [false, true]
                 .into_iter()
-                .find(|over| same(&shape.laid(bounds, self.angle, *over)))
+                .find(|over| same(&shape.over(ring, self.angle, *over)))
                 .map(|over| (shape, over))
         })
     }
 
-    /// Has the rows follow a line of `shape` across `bounds` (the fill's
-    /// own); and, where they do already, one the other way over.
-    pub fn lay(&mut self, shape: RowShape, bounds: Rect) {
-        let over = self.rows(bounds) == Some((shape, false));
-        let line = shape.laid(bounds, self.angle, over);
+    /// Has the rows follow a line of `shape` across `ring` (the points
+    /// the fill's outline goes through); and, where they do already,
+    /// one the other way up.
+    pub fn lay(&mut self, shape: RowShape, ring: &[Point]) {
+        let over = self.rows(ring) == Some((shape, false));
+        let line = shape.over(ring, self.angle, over);
         self.guide = (!line.is_empty()).then_some(line);
+    }
+
+    /// Turns the rows of a fill whose outline goes through `ring` to
+    /// run at `angle`, and their guide with them. An arc, a peak or a
+    /// wave is laid again across the fill that way, the same way up;
+    /// any other line is turned about the middle of its ends (see
+    /// [`FillStitch::turn_to`]).
+    pub fn turn_over(&mut self, ring: &[Point], angle: f64) {
+        let Some((shape, over)) = self.rows(ring) else {
+            self.turn_to(angle);
+            return;
+        };
+        // (Rows half a turn on are the same rows, and a shape laid for
+        // them is the other way up.)
+        let asked = angle - self.angle;
+        let halves = if asked.abs() <= 90.0 {
+            0.0
+        } else {
+            (asked / 180.0).round()
+        };
+        let other = halves.rem_euclid(2.0) == 1.0;
+        let line = shape.over(ring, angle, over != other);
+        self.angle = angle;
+        if !line.is_empty() {
+            self.guide = Some(line);
+        }
     }
 
     /// Turns the rows to run at `angle`, and their guide round with
@@ -1089,61 +1174,120 @@ mod tests {
     #[test]
     fn a_fills_rows_are_laid_turned_and_bent() {
         let bounds = Rect::new(pt(0.0, 0.0), pt(40.0, 30.0));
-        let mut fill = FillStitch {
-            angle: 20.0,
-            ..FillStitch::default()
-        };
-        assert_eq!(fill.rows(bounds), None);
+        let ring = [pt(0.0, 0.0), pt(40.0, 0.0), pt(40.0, 30.0), pt(0.0, 30.0)];
+        let mut fill = FillStitch::default();
+        assert_eq!(fill.rows(&ring), None);
+        // Each from side to side of the fill, through its middle: an
+        // arc's ends and a peak's lower than their top, a wave's level
+        // with its middle.
+        for (shape, points, fall) in [
+            (
+                RowShape::Arc,
+                3,
+                20.0 * (1.0 - 59.5f64.to_radians().cos()) / 59.5f64.to_radians().sin(),
+            ),
+            (RowShape::Peak, 3, 10.0),
+            (RowShape::Wave, 5, 0.0),
+        ] {
+            let line = shape.over(&ring, 0.0, false).subpaths[0].clone();
+            let anchors = line.anchors();
+            assert_eq!(anchors.len(), points, "{shape:?}");
+            assert!(
+                line.start.distance(pt(0.0, 15.0 + fall)) < 1e-9,
+                "{shape:?}: {:?}",
+                line.start
+            );
+            assert!(line.end().distance(pt(40.0, 15.0 + fall)) < 1e-9, "{shape:?}");
+            assert!(anchors[points / 2].at.distance(bounds.center()) < 1e-9, "{shape:?}");
+            // The other way up, its ends are as far over the middle.
+            let over = shape.over(&ring, 0.0, true).subpaths[0].clone();
+            assert!(
+                over.end().distance(pt(40.0, 15.0 - fall)) < 1e-9,
+                "{shape:?}: {:?}",
+                over.end()
+            );
+            // (And across a box, it's across its corners.)
+            assert_eq!(shape.across(bounds, 0.0).subpaths[0], line);
+        }
+        // An arc is 119° of a circle: as far from its centre at its
+        // quarters as at its ends and its top.
+        let arc = RowShape::Arc.over(&ring, 0.0, false).subpaths[0].clone();
+        let radius = 20.0 / 59.5f64.to_radians().sin();
+        let centre = pt(20.0, 15.0 + radius);
+        for at in arc.flatten(0.01) {
+            assert!((at.distance(centre) - radius).abs() < 0.02, "{at:?}");
+        }
+        // A wave's crests are an eighth of its length up and down, and a
+        // peak's point is a corner.
+        let wave = RowShape::Wave.over(&ring, 0.0, false).subpaths[0].anchors();
+        assert!(wave[1].at.distance(pt(10.0, 10.0)) < 1e-9 && wave[3].at.distance(pt(30.0, 20.0)) < 1e-9);
+        assert!(RowShape::Peak.over(&ring, 0.0, false).subpaths[0].anchors()[1].corner);
+        // Across nothing, there's no line.
+        assert!(RowShape::Arc.over(&[], 0.0, false).is_empty());
+        assert!(RowShape::Arc.over(&[pt(1.0, 1.0), pt(1.0, 9.0)], 0.0, false).is_empty());
+
+        fill.angle = 20.0;
         for shape in RowShape::ALL {
-            fill.lay(shape, bounds);
-            assert_eq!(fill.rows(bounds), Some((shape, false)));
-            // Laid again it's the other way over, and once more as it was.
-            fill.lay(shape, bounds);
-            assert_eq!(fill.rows(bounds), Some((shape, true)));
-            fill.lay(shape, bounds);
-            assert_eq!(fill.rows(bounds), Some((shape, false)));
+            fill.lay(shape, &ring);
+            assert_eq!(fill.rows(&ring), Some((shape, false)));
+            // Laid again it's the other way up, and once more as it was.
+            fill.lay(shape, &ring);
+            assert_eq!(fill.rows(&ring), Some((shape, true)));
+            fill.lay(shape, &ring);
+            assert_eq!(fill.rows(&ring), Some((shape, false)));
         }
         // It's still that line as a file keeps it.
         let kept = FillStitch {
             guide: Some(Path::from_svg(&fill.guide.as_ref().unwrap().to_svg(4)).unwrap()),
             ..fill.clone()
         };
-        assert_eq!(kept.rows(bounds), Some((RowShape::Wave, false)));
+        assert_eq!(kept.rows(&ring), Some((RowShape::Wave, false)));
 
-        // Turned with the rows, it's the same line across at the new angle.
-        fill.lay(RowShape::Arc, bounds);
-        fill.turn_to(65.0);
-        assert_eq!((fill.angle, fill.rows(bounds)), (65.0, Some((RowShape::Arc, false))));
+        // Turned with the rows, it's laid again across the fill at the
+        // new angle: from side to side of it that way.
+        fill.lay(RowShape::Arc, &ring);
+        fill.turn_over(&ring, 65.0);
+        assert_eq!((fill.angle, fill.rows(&ring)), (65.0, Some((RowShape::Arc, false))));
         let line = fill.guide.as_ref().unwrap().subpaths[0].clone();
         let along = (line.end() - line.start).angle().to_degrees();
         assert!((along - 65.0).abs() < 1e-9, "{along}");
-        assert!(line.start.midpoint(line.end()).distance(bounds.center()) < 1e-9);
-        // Past upright the rows are 35° on, not 145° back: the line goes
-        // that way round, and is the arc the other way over.
-        let bulge = line.anchors()[1].at;
-        fill.turn_to(-80.0);
-        assert_eq!(fill.rows(bounds), Some((RowShape::Arc, true)));
-        let turned = fill.guide.as_ref().unwrap().subpaths[0].anchors()[1].at;
-        let by = (turned - bounds.center()).angle() - (bulge - bounds.center()).angle();
-        assert!((by.to_degrees() - 35.0).abs() < 1e-6, "{}", by.to_degrees());
+        let way = Point::from_angle(65f64.to_radians());
+        let reach = ring.iter().map(|at| at.dot(way)).fold(f64::MIN, f64::max);
+        assert!((line.end().dot(way) - reach).abs() < 1e-9);
+        // Past upright the rows are 35° on, not 145° back: it's the arc
+        // the other way up, which bulges the way it did.
+        let bulge = line.anchors()[1].at - line.start.midpoint(line.end());
+        fill.turn_over(&ring, -80.0);
+        assert_eq!((fill.angle, fill.rows(&ring)), (-80.0, Some((RowShape::Arc, true))));
+        let turned = fill.guide.as_ref().unwrap().subpaths[0].clone();
+        let now = turned.anchors()[1].at - turned.start.midpoint(turned.end());
+        let by = (now.angle() - bulge.angle()).to_degrees();
+        assert!((by - 35.0).abs() < 1e-6, "{by}");
         // A line of straight rows has nothing to turn.
         let mut straight = FillStitch::default();
-        straight.turn_to(30.0);
+        straight.turn_over(&ring, 30.0);
         assert_eq!((straight.angle, &straight.guide), (30.0, &None));
 
         // Its middle dragged, the line bends through where it's put, its
-        // ends where they were: no longer an arc as it's laid.
+        // ends where they were: no longer an arc as it's laid, and
+        // turned about the middle of its ends from then on.
+        fill.turn_over(&ring, 65.0);
+        let line = fill.guide.as_ref().unwrap().subpaths[0].clone();
         let ends = (line.start, line.end());
-        fill.turn_to(65.0);
         let to = pt(25.0, 2.0);
         assert!(fill.drag_guide(1, to));
-        assert_eq!(fill.rows(bounds), None);
+        assert_eq!(fill.rows(&ring), None);
         let bent = fill.guide.as_ref().unwrap().subpaths[0].clone();
         assert_eq!(bent.anchors()[1].at, to);
         assert!(bent.start.distance(ends.0) < 1e-9 && bent.end().distance(ends.1) < 1e-9);
         assert!(!fill.drag_guide(3, to) && !straight.drag_guide(0, to));
+        fill.turn_over(&ring, 75.0);
+        let turned = fill.guide.as_ref().unwrap().subpaths[0].clone();
+        assert!(turned.start.midpoint(turned.end()).distance(ends.0.midpoint(ends.1)) < 1e-9);
+        let along = (turned.end() - turned.start).angle().to_degrees();
+        assert!((along - 75.0).abs() < 1e-6, "{along}");
         // A peak's point is a corner still, wherever it's put.
-        fill.lay(RowShape::Peak, bounds);
+        fill.lay(RowShape::Peak, &ring);
         assert!(fill.drag_guide(1, pt(10.0, 5.0)));
         let peak = &fill.guide.as_ref().unwrap().subpaths[0];
         assert!(peak.anchors()[1].corner && peak.anchors()[1].at == pt(10.0, 5.0));
