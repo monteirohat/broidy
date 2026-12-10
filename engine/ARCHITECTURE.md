@@ -45,7 +45,7 @@ of the ones below.
 |-----------|-------------------------------------------------------------------------------|
 | `geom`    | `Point`, `Transform`, `Rect`, `Path` (lines and Béziers, SVG path data in and out), polyline tools (measure, resample, offset, simplify), `Area` (polygons with holes: union, difference, intersection, offset, stroke, scanline spans) |
 | `raster`  | `Raster` (PNG, JPEG, BMP and GIF read into pixels, EXIF orientation applied; the last two by readers of the engine's own), `Picture` (a picture as stitches read it), `Tone` (how dark, at the size it's sewn), `Mask` (which of it is the subject) |
-| `model`   | `Design` (with who made it, its notes, and the `View` it's shown in), `Object`, `Stitch` and each kind's settings, `Color` and the `Spool` a thread is, `Fabric` and its presets, `Hoop`, `Lock`, `Settings`, `Image`, `Lettering`, layers and groups (`arrange`); a line drawn by hand made into an object (`pen`), the `Eraser`, a whole design made simpler (`Simplify`) and the swatch for a cloth; pictures laid on the page to draw over (`Reference`), and a picture made shapes to fill and lines to sew (`trace`) |
+| `model`   | `Design` (with who made it, its notes, and the `View` it's shown in), `Object`, `Stitch` and each kind's settings, `Color` and the `Spool` a thread is, `Fabric` and its presets, `Hoop`, `Lock`, `Settings`, `Image`, `Lettering`, layers and groups (`arrange`); a line drawn by hand made into an object (`pen`), the `Eraser`, a `Measure` from one place to another, a whole design made simpler (`Simplify`) and the swatch for a cloth; pictures laid on the page to draw over (`Reference`), and a picture made shapes to fill and lines to sew (`trace`) |
 | `text`    | `Fonts` (the font files an app hands over, those of a folder, and the computer's own) and lettering: words set in a font as an outline, and set again when they change; carets, letters a font lacks, and a design made for each of a list of names (`names`) |
 | `stitch`  | One generator per kind: `running`, `satin`, `fill`, `contour`, `blanket`, `cross`, `applique`, `meander`, `motif`, `tartan`, `sashiko`, `border`, `photo` (`flash`, `reef`); `columns` finds the satin columns of a filled shape |
 | `plan`    | `plan(&Design) -> StitchPlan`: resolves settings against the cloth, removes fill under fill, orders and joins pieces, hides travel under an object's own stitches, cuts where it can't (or, where the design asks, sews over a fill that's there), splits into threads and stops. `plan::order` is the order a design is sewn in (`sewing`: as listed, its threads grouped, or as a cap is), and betters the order its objects are listed in |
@@ -221,6 +221,18 @@ curves it had. An object left in more pieces than it was in becomes as
 many objects, in its place in the sewing order, its layer and its
 group. Lettering, photos and satins between rails are left as they are,
 and so is what's hidden or locked.
+
+## Measuring
+
+`model::measure`: a `Measure` is from one place on the cloth to another,
+and says how far that is (`distance`), which way (`angle`: degrees from
+level the way a clock's hands go, −180 to 180, as an object's turn is
+kept), and how far across and up and down (`width`, `height`).
+`Design::measure_at(at, reach)` is the place an end of one is taken to,
+where there's one within `reach`: a point of an outline, the hoop's
+middle or a corner of it, before anywhere along an outline or a side of
+the hoop; of what's shown, hidden objects left out. Nothing of the design
+is changed by either.
 
 ## Shapes made from shapes
 

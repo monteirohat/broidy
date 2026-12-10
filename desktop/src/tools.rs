@@ -35,11 +35,14 @@ pub enum Tool {
     Type,
     /// Types words along something that was drawn: the line clicked.
     TypeOnPath,
+    /// Says how far it is from one place on the cloth to another, and
+    /// which way: nothing of the design is changed with it.
+    Measure,
 }
 
 /// The places in the bar, top to bottom, each with the tools that share
 /// it: the first is the one it shows until another is taken.
-pub const PLACES: [&[Tool]; 9] = [
+pub const PLACES: [&[Tool]; 10] = [
     &[Tool::Select],
     &[Tool::Hand],
     &[Tool::Run, Tool::Line, Tool::Border],
@@ -49,6 +52,7 @@ pub const PLACES: [&[Tool]; 9] = [
     &[Tool::Eraser, Tool::Scissors],
     &[Tool::Shapes],
     &[Tool::Type, Tool::TypeOnPath],
+    &[Tool::Measure],
 ];
 
 /// The thread a new stroke is sewn in until another is chosen: navy.
@@ -101,6 +105,7 @@ impl Tool {
             Tool::Shapes => Icon::Shapes,
             Tool::Type => Icon::Type,
             Tool::TypeOnPath => Icon::TypeOnPath,
+            Tool::Measure => Icon::Measure,
         }
     }
 
@@ -124,23 +129,40 @@ impl Tool {
             Tool::Shapes => said.shapes,
             Tool::Type => said.type_tool,
             Tool::TypeOnPath => said.type_on_a_path,
+            Tool::Measure => said.measure,
         }
     }
 
-    /// The key that takes it in hand, where it has one.
-    pub fn key(self) -> Option<Key> {
+    /// The key that takes it in hand: a letter of its own, with nothing
+    /// held. The ones drawing programs have for the tool, where they
+    /// have one (V, H, P, B, E, T); else a letter of its name (the
+    /// first that's free), or of what it does (X cuts; a border is an
+    /// outline; A adds a shape).
+    pub fn key(self) -> Key {
         match self {
-            Tool::Hand => Some(Key::H),
-            _ => None,
+            Tool::Select => Key::V,
+            Tool::Hand => Key::H,
+            Tool::Run => Key::R,
+            Tool::Line => Key::L,
+            Tool::Border => Key::O,
+            Tool::Satin => Key::S,
+            Tool::SatinColumn => Key::C,
+            Tool::Fill => Key::F,
+            Tool::BlobBrush => Key::B,
+            Tool::Pen => Key::P,
+            Tool::Curvature => Key::U,
+            Tool::Eraser => Key::E,
+            Tool::Scissors => Key::X,
+            Tool::Shapes => Key::A,
+            Tool::Type => Key::T,
+            Tool::TypeOnPath => Key::Y,
+            Tool::Measure => Key::M,
         }
     }
 
-    /// Its name to hover for: with its key, where it has one.
-    fn hint(self) -> String {
-        match self.key() {
-            Some(key) => format!("{} ({})", self.name(), key.name()),
-            None => self.name().to_string(),
-        }
+    /// Its name to hover for, with its key.
+    pub fn hint(self) -> String {
+        format!("{} ({})", self.name(), self.key().name())
     }
 
     /// Whether words are typed onto the cloth with it: where they're
@@ -383,12 +405,22 @@ impl Tools {
 
     /// Takes the tool whose key is pressed, if one is: a key of its own
     /// with nothing held. (Asked for only while the keys are the
-    /// cloth's: not a field's, nor those of words being typed.)
+    /// cloth's: not a field's, nor those of words being typed.) The
+    /// shapes' key opens the shapes beside their button, as a press on
+    /// it does, and shuts them again.
     pub fn take_by_key(&mut self, ctx: &egui::Context) {
-        let every = PLACES.iter().flat_map(|tools| tools.iter().copied());
-        for (tool, key) in every.filter_map(|tool| Some((tool, tool.key()?))) {
-            if ctx.input_mut(|input| input.consume_key(Modifiers::NONE, key)) {
+        // (With Ctrl, Alt or ⌘ held it's something else's: a menu's.)
+        let held = ctx.input(|input| input.modifiers);
+        if held.alt || held.ctrl || held.command || held.mac_cmd {
+            return;
+        }
+        for tool in PLACES.iter().flat_map(|tools| tools.iter().copied()) {
+            if ctx.input_mut(|input| input.consume_key(Modifiers::NONE, tool.key())) {
                 self.take(tool);
+                self.offered = None;
+                if tool == Tool::Shapes {
+                    self.shape_picker.ask();
+                }
             }
         }
     }
@@ -637,7 +669,8 @@ impl Tools {
                 let names: Vec<_> = (PLACES[place].iter())
                     .map(|tool| widgets::fitted(ui, tool.name(), font.clone(), colors.text, 220.0))
                     .collect();
-                let wide = names.iter().map(|name| name.size().x).fold(0.0, f32::max) + 52.0;
+                // (And room for its key, at the row's right.)
+                let wide = names.iter().map(|name| name.size().x).fold(0.0, f32::max) + 52.0 + 26.0;
                 for (tool, name) in PLACES[place].iter().zip(names) {
                     let (row, response) = ui.allocate_exact_size(vec2(wide, 28.0), Sense::click());
                     let (said, chosen) = (tool.name(), self.shown[place] == *tool);
@@ -657,6 +690,14 @@ impl Tools {
                         icons::paint(ui.painter(), tool.icon(), picture, ink);
                         let at = pos2(row.left() + 34.0, row.center().y - name.size().y / 2.0);
                         ui.painter().galley(at, name, colors.text);
+                        widgets::words_at(
+                            ui,
+                            pos2(row.right() - 12.0, row.center().y),
+                            egui::Align2::RIGHT_CENTER,
+                            tool.key().name(),
+                            theme::font(12.0, MEDIUM),
+                            colors.text_secondary,
+                        );
                     }
                     if response.clicked() {
                         taken = Some(*tool);
@@ -699,11 +740,13 @@ mod tests {
     #[test]
     fn every_tool_has_one_place_in_the_bar() {
         let all: Vec<Tool> = PLACES.iter().flat_map(|tools| tools.iter().copied()).collect();
-        assert_eq!(all.len(), 16);
-        // Select first, and the hand under it; and Type on a Path last,
-        // behind Type.
+        assert_eq!(all.len(), 17);
+        // Select first, and the hand under it; Type on a Path behind
+        // Type; and Measure last, under them, in a place of its own.
         assert_eq!(all[..2], [Tool::Select, Tool::Hand]);
-        assert_eq!(all[14..], [Tool::Type, Tool::TypeOnPath]);
+        assert_eq!(all[14..], [Tool::Type, Tool::TypeOnPath, Tool::Measure]);
+        assert_eq!(PLACES[Tool::Measure.place()], [Tool::Measure]);
+        assert_eq!(Tool::Measure.place(), Tool::Type.place() + 1);
         assert_eq!(Tool::Type.place(), Tool::TypeOnPath.place());
         assert!(Tool::Type.types() && Tool::TypeOnPath.types() && !Tool::Select.types());
         for (i, tool) in all.iter().enumerate() {
@@ -725,11 +768,30 @@ mod tests {
     }
 
     #[test]
-    fn the_hand_has_a_key_and_says_so_to_hover_for() {
-        assert_eq!(Tool::Hand.key(), Some(Key::H));
+    fn every_tool_has_a_key_of_its_own_and_says_so_to_hover_for() {
+        let all: Vec<Tool> = PLACES.iter().flat_map(|tools| tools.iter().copied()).collect();
+        for (i, tool) in all.iter().enumerate() {
+            let same = all[..i].iter().find(|other| other.key() == tool.key());
+            assert!(same.is_none(), "{tool:?} and {same:?} have one key");
+            // A letter, for nothing held to be needed with it.
+            assert_eq!(tool.key().name().len(), 1, "{tool:?}");
+            assert!(tool.key().name().chars().all(|letter| letter.is_ascii_uppercase()));
+        }
+        // The ones drawing programs have.
+        let usual = [
+            (Tool::Select, Key::V),
+            (Tool::Hand, Key::H),
+            (Tool::Pen, Key::P),
+            (Tool::BlobBrush, Key::B),
+            (Tool::Eraser, Key::E),
+            (Tool::Type, Key::T),
+        ];
+        for (tool, key) in usual {
+            assert_eq!(tool.key(), key, "{tool:?}");
+        }
+        assert_eq!(Tool::Measure.key(), Key::M);
         assert_eq!(Tool::Hand.hint(), "Hand (H)");
-        // The others have none yet, and are called by their names alone.
-        assert_eq!(Tool::Select.key(), None);
-        assert_eq!(Tool::Select.hint(), "Select");
+        assert_eq!(Tool::Select.hint(), "Select (V)");
+        assert_eq!(Tool::Measure.hint(), "Measure (M)");
     }
 }

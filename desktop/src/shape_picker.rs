@@ -50,6 +50,9 @@ pub enum Chosen {
 #[derive(Default)]
 pub struct ShapePicker {
     open: bool,
+    /// Asked for by the shapes' key: it opens, or shuts, as on a press
+    /// of its button, the next time that's shown.
+    asked: bool,
     /// The shapes added lately, as they were when this opened: adding
     /// one doesn't shuffle them on the way out.
     recent: Vec<ShapeItem>,
@@ -60,11 +63,17 @@ impl ShapePicker {
         self.open
     }
 
+    /// Opens it the next time its button is shown, as a press on that
+    /// does; shuts it, where it's open.
+    pub fn ask(&mut self) {
+        self.asked = true;
+    }
+
     /// The popover, while it's open: `button` opens and closes it, and
     /// it stands to that button's right. Gives what's asked for, when
     /// something is: it has closed by then.
     pub fn show(&mut self, button: &Response, settings: &Settings) -> Option<Chosen> {
-        if button.clicked() {
+        if button.clicked() || std::mem::take(&mut self.asked) {
             self.open = !self.open;
             if self.open {
                 self.recent = (settings.recent_shapes.iter())

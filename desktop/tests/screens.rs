@@ -906,6 +906,7 @@ fn the_tools_are_in_a_bar_down_the_left_one_of_them_in_hand() {
             "Eraser",
             "Shapes",
             "Type",
+            "Measure",
             "Thread color",
         ];
         let down: Vec<egui::Rect> = shown.iter().map(|tool| harness.get_by_label(tool).rect()).collect();
@@ -973,7 +974,11 @@ fn the_arrows_over_the_tools_show_them_all_in_two_columns_and_back() {
     assert!(tab(&harness, "Rose").left() >= tools::WIDE_IN_TWO);
     let wider = tools::WIDE_IN_TWO - tools::WIDE;
     assert_eq!(harness.get_by_label("Zoom out").rect().left(), beside + wider);
-    assert!(harness.get_by_label("Thread color").rect().top() >= rows[7][0].bottom());
+    // (The last of them, the seventeenth, is alone in its row.)
+    let measure = harness.get_by_label("Measure").rect();
+    assert_eq!(measure.left(), rows[0][0].left());
+    assert!(measure.top() >= rows[7][0].bottom());
+    assert!(harness.get_by_label("Thread color").rect().top() >= measure.bottom());
     keep(&mut harness, "tools-two-columns");
     // One clicked is in hand; with the other button, it has none to offer.
     harness.get_by_label("Border").click();
@@ -4202,6 +4207,259 @@ fn words_number(n: usize) -> String {
     broidy_desktop::words::words().number(n)
 }
 
+/// What the measure tool's bar reads of something, by its name: none,
+/// while it says nothing.
+fn read(harness: &Harness<'_, App>, name: &str) -> Option<String> {
+    let named = format!("{name}: ");
+    (harness.query_all_by_role(egui::accesskit::Role::Label))
+        .filter_map(|node| node.accesskit_node().value())
+        .find_map(|said| said.strip_prefix(&named).map(str::to_string))
+}
+
+/// A reading of the measure tool's bar as a number, whatever it's in.
+fn figure(read: Option<String>) -> f64 {
+    let read = read.expect("something measured");
+    let number: String = (read.chars())
+        .take_while(|letter| letter.is_ascii_digit() || matches!(letter, '.' | '-'))
+        .collect();
+    number.parse().unwrap_or_else(|_| panic!("{read}"))
+}
+
+#[test]
+fn the_measure_tool_says_how_far_it_is_between_two_places_and_which_way() {
+    let mut harness = at_work(Tool::Select);
+    // Under Type in the bar, the last of the tools, with its key to
+    // hover for.
+    let (above, measure, thread) = (
+        harness.get_by_label("Type").rect(),
+        harness.get_by_label("Measure").rect(),
+        harness.get_by_label("Thread color").rect(),
+    );
+    assert_eq!(measure.left(), above.left());
+    assert!(
+        above.bottom() <= measure.top() && measure.top() - above.bottom() < 4.0,
+        "{above:?} {measure:?}"
+    );
+    assert!(measure.bottom() <= thread.top());
+    harness.get_by_label("Measure").hover();
+    harness.run_steps(40);
+    harness.get_by_label("Measure (M)");
+    let away = app(&mut harness).on_screen(pt(40.0, 40.0));
+    harness.hover_at(away);
+    harness.run_steps(3);
+    harness.get_by_label("Measure").click();
+    harness.run_steps(2);
+    assert_eq!(app(&mut harness).tools.in_hand(), Tool::Measure);
+    assert!(ringed(&harness.get_by_label("Measure")));
+    // Nothing's said until something's measured.
+    assert_eq!(read(&harness, "Distance"), None);
+    assert_eq!(app(&mut harness).measured(), None);
+
+    // Dragged from one place to another: how far, which way (the way a
+    // clock's hands go from level), and how far across and down.
+    let at = app(&mut harness).on_screen(pt(-15.0, -20.0));
+    press(&mut harness, at);
+    let at = app(&mut harness).on_screen(pt(15.0, 20.0));
+    harness.hover_at(at);
+    harness.run_steps(2);
+    // (It says so as it's dragged.)
+    assert!((figure(read(&harness, "Distance")) - 50.0).abs() < 0.3);
+    harness.drop_at(at);
+    harness.run_steps(2);
+    let measured = app(&mut harness).measured().expect("measured");
+    assert!(measured.from.distance(pt(-15.0, -20.0)) < 0.2 && measured.to.distance(pt(15.0, 20.0)) < 0.2);
+    assert!((figure(read(&harness, "Distance")) - 50.0).abs() < 0.3);
+    assert!((figure(read(&harness, "Angle")) - 53.1).abs() < 0.4);
+    assert!((figure(read(&harness, "Width")) - 30.0).abs() < 0.3);
+    assert!((figure(read(&harness, "Height")) - 40.0).abs() < 0.3);
+    assert!(read(&harness, "Distance").is_some_and(|read| read.ends_with(" mm")));
+    assert!(read(&harness, "Angle").is_some_and(|read| read.ends_with('°')));
+    // In the bar under the cloth, in the middle, in that order.
+    let across: Vec<egui::Rect> = (["Distance", "Angle", "Width", "Height"].iter())
+        .map(|name| harness.get_by_label(name).rect())
+        .collect();
+    assert!(
+        across.windows(2).all(|two| two[0].right() < two[1].left()),
+        "{across:?}"
+    );
+    assert!(across.iter().all(|name| name.top() > at.y.min(600.0)), "{across:?}");
+    keep(&mut harness, "measure");
+    // Nothing of the design is changed by it.
+    assert!(objects(&mut harness).is_empty());
+    assert!(!app(&mut harness).document().can_undo());
+
+    // It's said in the unit sizes are shown in.
+    app(&mut harness).settings.unit = Unit::Inches;
+    harness.run_steps(2);
+    assert!((figure(read(&harness, "Distance")) - 50.0 / 25.4).abs() < 0.02);
+    assert!(read(&harness, "Width").is_some_and(|read| read.ends_with(" in")));
+    app(&mut harness).settings.unit = Unit::Millimeters;
+    harness.run_steps(2);
+
+    // The other way, up the cloth and to the left.
+    stroke(&mut harness, &[(20.0, 10.0), (-10.0, -30.0)]);
+    assert!((figure(read(&harness, "Angle")) + 126.9).abs() < 0.4);
+    assert!((figure(read(&harness, "Width")) - 30.0).abs() < 0.3);
+
+    // With Shift held it's kept level, upright or half way between.
+    harness.event(egui::Event::ModifiersChanged(egui::Modifiers::SHIFT));
+    stroke(&mut harness, &[(-30.0, 30.0), (0.0, 32.0), (30.0, 34.0)]);
+    let measured = app(&mut harness).measured().expect("measured level");
+    assert!((measured.to.y - measured.from.y).abs() < 1e-9 && (measured.to.x - 30.0).abs() < 0.2);
+    assert_eq!(read(&harness, "Angle").as_deref(), Some("0°"));
+    assert_eq!(read(&harness, "Height").as_deref(), Some("0 mm"));
+    harness.event(egui::Event::ModifiersChanged(egui::Modifiers::NONE));
+    harness.run_steps(1);
+
+    // What was measured stays until Escape takes it off the cloth,
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(2);
+    assert_eq!(app(&mut harness).measured(), None);
+    assert_eq!(read(&harness, "Distance"), None);
+    // or a click that measures nothing does,
+    stroke(&mut harness, &[(-10.0, 0.0), (10.0, 0.0)]);
+    assert!(app(&mut harness).measured().is_some());
+    click_at(&mut harness, 25.0, 25.0);
+    assert_eq!(app(&mut harness).measured(), None);
+    // or another tool is taken.
+    stroke(&mut harness, &[(-10.0, 0.0), (10.0, 0.0)]);
+    assert!(read(&harness, "Distance").is_some());
+    harness.key_press(egui::Key::V);
+    harness.run_steps(2);
+    assert_eq!(app(&mut harness).tools.in_hand(), Tool::Select);
+    assert_eq!(app(&mut harness).measured(), None);
+    harness.key_press(egui::Key::M);
+    harness.run_steps(2);
+    assert_eq!(app(&mut harness).tools.in_hand(), Tool::Measure);
+    assert_eq!(read(&harness, "Distance"), None);
+}
+
+#[test]
+fn a_measures_ends_are_taken_to_the_points_and_lines_near_them() {
+    let mut harness = at_work(Tool::Select);
+    let id = shape(&mut harness, "rectangle");
+    let design = objects(&mut harness);
+    let bounds = design.iter().find(|object| object.id == id).unwrap().bounds();
+    harness.key_press(egui::Key::M);
+    harness.run_steps(2);
+    assert_eq!(app(&mut harness).tools.in_hand(), Tool::Measure);
+    // From near one corner of it to near the corner across: from the
+    // one to the other, exactly, and as wide and as tall as it is.
+    let (a, b) = (bounds.min, bounds.max);
+    stroke(
+        &mut harness,
+        &[(a.x - 0.8, a.y + 0.6), (0.0, 3.0), (b.x + 0.7, b.y - 0.5)],
+    );
+    let measured = app(&mut harness).measured().expect("measured");
+    assert!(
+        measured.from.distance(a) < 1e-9 && measured.to.distance(b) < 1e-9,
+        "{measured:?}"
+    );
+    assert!((measured.width() - bounds.width()).abs() < 1e-9);
+    assert!((measured.height() - bounds.height()).abs() < 1e-9);
+    keep(&mut harness, "measure-taken");
+    // Near a side of it, away from its corners: on the side.
+    let middle = (a.y + b.y) / 2.0;
+    stroke(&mut harness, &[(a.x + 0.7, middle), (b.x - 0.6, middle + 4.0)]);
+    let measured = app(&mut harness).measured().expect("measured");
+    assert!(
+        (measured.from.x - a.x).abs() < 1e-6 && (measured.to.x - b.x).abs() < 1e-6,
+        "{measured:?}"
+    );
+    // The hoop's middle, and a side of the hoop.
+    stroke(&mut harness, &[(0.6, -0.5), (49.3, -20.0)]);
+    let measured = app(&mut harness).measured().expect("measured");
+    assert_eq!(measured.from, pt(0.0, 0.0));
+    assert!((measured.to.x - 50.0).abs() < 1e-9, "{measured:?}");
+    // Away from everything, an end is where the pointer is.
+    stroke(&mut harness, &[(-40.0, -40.0), (-38.0, 40.0)]);
+    let measured = app(&mut harness).measured().expect("measured");
+    assert!(measured.from.distance(pt(-40.0, -40.0)) < 0.2 && measured.to.distance(pt(-38.0, 40.0)) < 0.2);
+    // The design is as it was, and what was picked is picked.
+    assert_eq!(objects(&mut harness), design);
+    assert_eq!(picked(&mut harness), [id]);
+}
+
+#[test]
+fn every_tool_is_taken_by_a_key_of_its_own() {
+    let mut harness = at_work(Tool::Select);
+    let keys = [
+        (egui::Key::H, Tool::Hand),
+        (egui::Key::R, Tool::Run),
+        (egui::Key::L, Tool::Line),
+        (egui::Key::O, Tool::Border),
+        (egui::Key::S, Tool::Satin),
+        (egui::Key::C, Tool::SatinColumn),
+        (egui::Key::F, Tool::Fill),
+        (egui::Key::B, Tool::BlobBrush),
+        (egui::Key::P, Tool::Pen),
+        (egui::Key::U, Tool::Curvature),
+        (egui::Key::E, Tool::Eraser),
+        (egui::Key::X, Tool::Scissors),
+        (egui::Key::T, Tool::Type),
+        (egui::Key::Y, Tool::TypeOnPath),
+        (egui::Key::M, Tool::Measure),
+        (egui::Key::V, Tool::Select),
+    ];
+    for (key, tool) in keys {
+        harness.key_press(key);
+        harness.run_steps(2);
+        assert_eq!(app(&mut harness).tools.in_hand(), tool, "{key:?}");
+        assert_eq!(tool.key(), key);
+        // Its place in the bar shows it, lit; and its name to hover
+        // for says its key.
+        assert!(ringed(&harness.get_by_label(tool.name())), "{tool:?}");
+        assert_eq!(tool.hint(), format!("{} ({})", tool.name(), key.name()));
+    }
+    assert_eq!(
+        tools::PLACES.iter().map(|place| place.len()).sum::<usize>(),
+        keys.len() + 1
+    );
+    // (A tool behind another is hovered for by its key too.)
+    harness.key_press(egui::Key::X);
+    harness.run_steps(2);
+    harness.get_by_label("Scissors").hover();
+    harness.run_steps(40);
+    harness.get_by_label("Scissors (X)");
+    let away = app(&mut harness).on_screen(pt(40.0, 40.0));
+    harness.hover_at(away);
+    harness.run_steps(3);
+
+    // The shapes' key opens the shapes beside their button, as a press
+    // on it does; and again, it shuts them.
+    assert!(harness.query_by_label("More shapes…").is_none());
+    harness.key_press(egui::Key::A);
+    harness.run_steps(4);
+    assert_eq!(app(&mut harness).tools.in_hand(), Tool::Shapes);
+    assert_eq!(Tool::Shapes.key(), egui::Key::A);
+    harness.get_by_label("More shapes…");
+    keep(&mut harness, "shapes-by-key");
+    harness.key_press(egui::Key::A);
+    harness.run_steps(4);
+    assert!(harness.query_by_label("More shapes…").is_none());
+
+    // With a command's key held, a letter is the command's.
+    harness.key_press(egui::Key::V);
+    harness.run_steps(2);
+    for held in [egui::Modifiers::COMMAND, egui::Modifiers::ALT, egui::Modifiers::CTRL] {
+        harness.key_press_modifiers(held, egui::Key::P);
+        harness.run_steps(2);
+        assert_eq!(app(&mut harness).tools.in_hand(), Tool::Select, "{held:?}");
+    }
+    // Nor is it a tool's while words are typed into a field: the zoom's.
+    let percent = format!("{}%", app(&mut harness).zoom_percent());
+    let at = typed_in(&harness, &percent).rect().center();
+    harness.hover_at(at);
+    harness.run_steps(2);
+    harness.drag_at(at);
+    harness.run_steps(2);
+    harness.drop_at(at);
+    harness.run_steps(2);
+    harness.key_press(egui::Key::P);
+    harness.run_steps(2);
+    assert_eq!(app(&mut harness).tools.in_hand(), Tool::Select);
+}
+
 #[test]
 fn the_hand_drags_the_cloth_about_as_space_held_does() {
     let mut harness = at_work(Tool::Select);
@@ -4217,7 +4475,7 @@ fn the_hand_drags_the_cloth_about_as_space_held_does() {
         "{select:?} {hand:?}"
     );
     assert!(hand.bottom() <= harness.get_by_label("Running stitch").rect().top());
-    assert_eq!(Tool::Hand.key(), Some(egui::Key::H));
+    assert_eq!(Tool::Hand.key(), egui::Key::H);
     harness.get_by_label("Hand").hover();
     harness.run_steps(40);
     harness.get_by_label("Hand (H)");
@@ -9869,8 +10127,8 @@ fn type_on_a_path_is_behind_type_and_shows_the_lettering_panel() {
         app(&mut harness).settings.closes_panel(other.name(), true);
     }
     harness.run_steps(2);
-    // It shares Type's place, the last in the bar, and is behind it.
-    assert_eq!(tools::PLACES.last().unwrap(), &[Tool::Type, Tool::TypeOnPath]);
+    // It shares Type's place, the last but Measure's, and is behind it.
+    assert_eq!(tools::PLACES[tools::PLACES.len() - 2], [Tool::Type, Tool::TypeOnPath]);
     assert!(harness.query_by_label("Type on a Path").is_none());
     let place = harness.get_by_label("Type").rect();
     harness.get_by_label("Type").click_secondary();

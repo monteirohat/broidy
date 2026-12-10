@@ -221,7 +221,7 @@ never used for the interface).
   | Editor, left bar | Designs `chevron.left` · Undo `arrow.uturn.backward` (Lucide `undo-2`) · Redo `arrow.uturn.forward` (Lucide `redo-2`) · Clear design `circle.slash` |
   | Editor, right bar | Layers `square.3.layers.3d` · Sequence `list.number` · Stitches (own needle) · Design `gearshape` · Export `square.and.arrow.up` |
   | View bar | Shapes `seal.fill` (Lucide `badge`) · Thread `scribble.variable` (Lucide `line-squiggle`) · Stitch Lines `point.topleft.down.to.point.bottomright.curvepath` (Lucide `spline`) · Player `play.circle` (Lucide `circle-play`) |
-  | Tools | Select `cursorarrow` · Hand `hand.raised` (Lucide `hand`; the desktop's alone) · Blob Brush `paintbrush` · Eraser `eraser` · Scissors `scissors` · Shapes `square.on.circle` · Type `textformat` · on the desktop, at the bar's end, MCP Server `powerplug` (Lucide `plug`) · in the threads' popover, Add color table `plus` (Lucide `plus`) |
+  | Tools | Select `cursorarrow` · Hand `hand.raised` (Lucide `hand`; the desktop's alone) · Blob Brush `paintbrush` · Eraser `eraser` · Scissors `scissors` · Shapes `square.on.circle` · Type `textformat` · Measure (the desktop's alone, and Broidy's own, Lucide having no tape measure: drawn in its lines, a case with round corners and its hub, the tape out of its foot and the hook at the tape's end) · on the desktop, at the bar's end, MCP Server `powerplug` (Lucide `plug`) · in the threads' popover, Add color table `plus` (Lucide `plus`) |
   | Zoom | In `plus.magnifyingglass` · Out `minus.magnifyingglass` · Fit hoop `arrow.up.left.and.arrow.down.right` · Fit between panels `arrow.right.and.line.vertical.and.arrow.left` · Rulers `ruler` |
   | Look | Open `eye` (Lucide `eye`) · Grid `grid` (Lucide `grid-3x3`) · Rulers (the desktop's alone, Lucide `ruler`) · Needle points `circle.dotted` (Lucide `circle-dot-dashed`) · Jump stitches `point.topleft.down.to.point.bottomright.curvepath` (Lucide `spline`) · Realistic thread `wand.and.sparkles` (Lucide `wand-sparkles`) · Sewing order (the desktop's alone, Lucide `arrow-down-0-1`) |
   | Selection | Nodes `point.3.connected.trianglepath.dotted` (Lucide `waypoints`) · Split `arrow.triangle.branch` (Lucide `split`) · Copy `doc.on.doc` (Lucide `copy`) · Center `scope` (Lucide `crosshair`) · Flip ⟷ / ↕ (Lucide `flip-vertical-2` / `flip-horizontal-2`: Lucide names them by the line they mirror across, so the one with a shape either side of an upright line is the flip left to right) · Turn `rotate.left` / `rotate.right` (Lucide `rotate-ccw-square` / `rotate-cw-square`) · Delete `trash` (Lucide `trash-2`; red) |
@@ -378,14 +378,16 @@ has a tab. Top to bottom:
 - **The tools**, in a bar 44 wide down the left, solid, with a line down its
   right: from under the bar to the window's foot, the tabs, the work area
   and the foot beside it. As in a drawing program, each is its icon alone
-  (a button 32 × 32 with corners of 8, icon 18), its name to hover for.
+  (a button 32 × 32 with corners of 8, icon 18), its name to hover for
+  with its key after it in brackets: "Select (V)".
   - At its head, two arrows (Lucide `chevrons-right`, 14, in a button 16
     tall with corners of 5) and a line under them. Pointing right, they
     widen the bar to two columns (78 wide, the buttons 2 apart) with
     every tool in it, two to a row in the order below, none behind
     another: Select and Hand, Running stitch and Line, Border and Satin
     stitch, Satin Column and Fill stitch, Blob Brush and Pen, Curvature
-    and Eraser, Scissors and Shapes, Type and Type on a Path. They then
+    and Eraser, Scissors and Shapes, Type and Type on a Path, and
+    Measure alone at the left of the last row. They then
     point left
     (`chevrons-left`), and put the bar back to one column, each place
     showing the tool last taken of those that share it. The work area
@@ -394,7 +396,9 @@ has a tab. Top to bottom:
     behind it); Satin stitch (with Satin Column); Fill stitch (with Blob
     Brush); Pen (with Curvature); Eraser (with Scissors); Shapes; Type
     (with Type on a Path, whose icon is Broidy's own: a T over a wavy
-    line); then a line 22 across and the thread a new stroke is sewn in, a dot
+    line); Measure (its icon Broidy's own too: a tape measure, its case
+    with the tape drawn a little way out of it);
+    then a line 22 across and the thread a new stroke is sewn in, a dot
     20 across (navy, `#1D2F5F`, to start with). At the bar's end, 6
     above the window's foot, the MCP server's plug (below).
   - The dot opens the threads beside it, in a popover laid out as the
@@ -526,6 +530,55 @@ has a tab. Top to bottom:
     the tool, while the keys are the cloth's (not while words are typed
     onto it, or into a field); its name to hover for says so:
     "Hand (H)".
+  - **Each tool has a key**, a letter of its own with nothing held,
+    which takes it in hand whatever tool was (a tool behind another
+    takes that place in the bar):
+
+    | Tool | Key | | Tool | Key |
+    |---|---|---|---|---|
+    | Select | V | | Pen | P |
+    | Hand | H | | Curvature | U |
+    | Running stitch | R | | Eraser | E |
+    | Line | L | | Scissors | X |
+    | Border | O | | Shapes | A |
+    | Satin stitch | S | | Type | T |
+    | Satin Column | C | | Type on a Path | Y |
+    | Fill stitch | F | | Measure | M |
+    | Blob Brush | B | | | |
+
+    They're the ones drawing programs have for the tool where they have
+    one (V, H, P, B, E, T); else a letter of its name, the first that's
+    free (R, L, S, C, F, U, Y, M), or of what it does (X cuts, as ⌘X
+    does; a border is an outline, O; A adds a shape). The keys are the
+    same in every language. They're the tools' only while the keys are
+    the cloth's: not while words are typed onto it or into a field, nor
+    while something waits for an answer; and with Ctrl, Alt or ⌘ held a
+    letter is a command's. The shapes' key opens the shapes beside
+    their button, as a press on it does, and pressed again shuts them.
+  - **Measure** says how far it is from one place on the cloth to
+    another, and changes nothing of the design: what's picked stays
+    picked, and there's nothing to undo.
+    - Pressed and dragged, it draws a line from where it was pressed to
+      the pointer: 1.5 wide in the accent, with a stroke across each end
+      (5 either side). Beside the line's middle, 8 from it (over it, or
+      to its right where it's upright), how long it is, in a capsule of
+      solid accent (12 medium, white): "50 mm". The pointer is a cross.
+    - An end is taken to what's near it, within 8 on the screen: a
+      point of an outline (where it starts, and where each stretch of it
+      ends), the hoop's middle or one of its corners, before anywhere
+      along an outline or a side of the hoop; of what's shown, not of
+      what's hidden (the engine's `Design::measure_at`). Before the
+      press, a ring (white, edged in the accent, 9 across) shows where
+      the end would be taken to, where the pointer's that near
+      something.
+    - With Shift held the line is kept level, upright or half way
+      between, as a Line is, and its end is where that leaves it.
+    - What's measured is said in the tool's bar (below): Distance,
+      Angle, Width and Height.
+    - It stays on the cloth, and in the bar, until something else is
+      measured, until Escape (which takes it away before it lets go of
+      what's picked), until a click that measures nothing, or until
+      another tool is taken. It's the tab's own.
   - **Shapes** opens the shapes in a popover beside it, as the thread's
     dot opens the threads: 330 across with 16 round it, its parts 10
     apart, closing on a shape chosen, on a press away from it, on the
@@ -598,7 +651,8 @@ has a tab. Top to bottom:
     whichever tab is showing.
   - A tool with others behind it has a small corner turned up, bottom
     right. Held for 0.4 s, or clicked with the other button, it offers
-    them beside it, each with its icon and its name, the one the place
+    them beside it, each with its icon and its name, and its key at the
+    row's right (12 medium, secondary), the one the place
     shows on the accent wash. One taken is in hand, and is what the place
     shows from then on. Escape, or a press elsewhere, puts them away.
   - The gallery has no tools.
@@ -1339,6 +1393,7 @@ has a tab. Top to bottom:
   | Scissors | Pointed at a line, shows where they'd cut; a click cuts it in two there (a closed line is opened), the pieces picked. |
   | Type | A click starts words there, typed in place: a box that's nothing but its edge (1 px, accent, no fill; 6 px of room at the sides and 3 over and under; at least three times as wide as it's tall, growing with the words) with the caret blinking in it (1.5 px, accent, half a second on and half off, steady while typing), and the words shown sewn as they're typed, in the thread chosen, set as the Lettering panel has the next words (their font, bold and italic, the height of their capitals, their tracking and leading, their arc, and the stitch they're sewn in). The click is where their line is lined up: its middle while they're centred, as they are to begin with, its start or its end otherwise. New words begin as the ones typed for the next in the panel, where some were (the caret after them), and with nothing picked, so the panel has the next words in hand while they're typed. The arrows, Home, End, the selecting and the clipboard keys work as in any field; what's chosen is washed in the accent at 25%. A click in the box puts the caret there. Enter, or a click anywhere else, sews them; Escape gives them up. A click on lettering types its words again, in the same box, lying as the lettering lies. |
   | Type on a Path | Over something that was drawn (not lettering, nor a photo; sewn, and not locked), within a click's reach of its line, the line lights up: its outline, 1.5 px in the accent. The line is the edge of a shape, not what's inside it; of something with several lines, the one nearest; of two things as near, the one in front. A click there starts words along it, typed in place as Type's are and set as the Lettering panel has the next words, but lined up at their start, which is where the line was clicked: on along an open line (straight on past its end), round a closed one from there, the letters outside it whichever way it was drawn. While they're typed what was drawn isn't shown sewn, only its line lit, and the box is round the words as they are. Enter, or a click anywhere else, sews them, and they're in the design in the place of what was drawn, which is the path they're on from then on (as Put on a Path leaves it, in the Lettering panel: On a path, with Straighten, Start, End and Flip): one change, the words picked. Escape, or no words typed, leaves what was drawn as it was. A click on lettering types its words again, as with Type, its line lit while they're typed if it's on one; a click on nothing does nothing. |
+  | Measure | A drag draws a line from the press to the pointer and says how long it is beside it; the tool's bar reads its distance, angle, width and height. Its ends are taken to the points and lines near them; with Shift held it keeps to the angles, as a line does. Nothing is drawn, picked or changed (the tools' bar, above). |
 
   - While points are being placed (Satin Column, Pen, Curvature) a
     **Finish** capsule, solid accent, sits at the top middle of the work
@@ -1363,6 +1418,7 @@ has a tab. Top to bottom:
     | Fill stitch | Angle of its rows, −90° to 90° by 5 (0°); Spacing, 0.2 to 0.8 mm by 0.05 (0.25) |
     | Blob Brush | Size, 1 to 40 mm by 0.5 (4); Smoothness, 0 to 100% by 5 (40%): how much of the hand's tremor is taken out |
     | Eraser | Size, 1 to 40 mm by 0.5 (3); then a rule and two round buttons, Square eraser and Round eraser, the one it is solid accent on the accent's wash |
+    | Measure | Nothing to set: once something's measured, what it reads, each its name (13, secondary) and, 8 after it, what it is (13 medium, in room of its own for the bar not to move as it's dragged out): Distance; Angle, in degrees to a tenth from level, the way a clock's hands go, −180° to 180° (as what's picked is turned, and a fill's rows: to the right is 0°, down the cloth 90°); Width and Height, how far apart the two places are across the cloth and up and down it. Lengths in the unit chosen in the foot. No bar until something's measured |
 
   - **A slider** is a rail 4 tall with a white knob 16 across, the rail in
     the accent as far as the knob. Pressed or dragged, it's set to where

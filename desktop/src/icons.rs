@@ -82,6 +82,8 @@ pub enum Icon {
     Pen,
     Curvature,
     TypeOnPath,
+    /// A tape measure.
+    Measure,
     /// The designs of the start screen, shown as a list. (As cards,
     /// it's the gallery's.)
     List,
@@ -234,6 +236,7 @@ impl Icon {
             Icon::Pen => include_str!("../assets/icons/tool-pen.svg"),
             Icon::Curvature => include_str!("../assets/icons/tool-curvature.svg"),
             Icon::TypeOnPath => include_str!("../assets/icons/tool-type-on-path.svg"),
+            Icon::Measure => include_str!("../assets/icons/tool-measure.svg"),
             Icon::List => include_str!("../assets/icons/list.svg"),
             Icon::Export => include_str!("../assets/icons/share.svg"),
             Icon::Nodes => include_str!("../assets/icons/waypoints.svg"),
@@ -436,6 +439,7 @@ mod tests {
             Icon::Pen,
             Icon::Curvature,
             Icon::TypeOnPath,
+            Icon::Measure,
             Icon::List,
             Icon::Export,
             Icon::Nodes,

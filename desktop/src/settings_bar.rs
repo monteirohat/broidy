@@ -5,6 +5,7 @@ use crate::tools::{SATINS, Tool, ToolSettings};
 use crate::unit::Unit;
 use crate::widgets;
 use crate::words::words;
+use broidy_engine::model::Measure;
 use eframe::egui::{
     self, Align2, Color32, CornerRadius, Margin, Rect, Response, Role, Sense, Stroke, StrokeKind, Ui, Vec2, WidgetInfo,
     pos2, vec2,
@@ -28,6 +29,10 @@ pub(crate) fn has(tool: Tool) -> bool {
     )
 }
 
+/// How wide a length a measure reads is, and its angle, for the bar
+/// not to move as it's dragged out.
+const READ_WIDE: (f32, f32) = (64.0, 52.0);
+
 /// What a bar under the cloth stands on: solid, with a line round it,
 /// round corners and a shadow.
 pub(crate) fn frame(colors: &Palette) -> egui::Frame {
@@ -47,8 +52,18 @@ pub(crate) fn frame(colors: &Palette) -> egui::Frame {
 
 /// Shows the bar for the tool in hand over the foot of the work area
 /// (`view`), and sets what's set in it. Lengths are shown in `unit`.
-pub(crate) fn show(ctx: &egui::Context, view: Rect, tool: Tool, set: &mut ToolSettings, unit: Unit) {
-    if !has(tool) || !view.is_positive() {
+/// With the measure tool in hand it's what was `measured` that it
+/// says, once something is: nothing's set there.
+pub(crate) fn show(
+    ctx: &egui::Context,
+    view: Rect,
+    tool: Tool,
+    set: &mut ToolSettings,
+    unit: Unit,
+    measured: Option<Measure>,
+) {
+    let measured = measured.filter(|_| tool == Tool::Measure);
+    if !(has(tool) || measured.is_some()) || !view.is_positive() {
         return;
     }
     let colors = theme::palette(ctx);
@@ -65,7 +80,10 @@ pub(crate) fn show(ctx: &egui::Context, view: Rect, tool: Tool, set: &mut ToolSe
                 }
                 let row = ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = BETWEEN;
-                    settings(ui, tool, set, unit);
+                    match measured {
+                        Some(measure) => readings(ui, &measure, unit),
+                        None => settings(ui, tool, set, unit),
+                    }
                 });
                 // (How wide the settings came out, for what's over
                 // them to be set in the middle next time.)
@@ -137,6 +155,43 @@ fn settings(ui: &mut Ui, tool: Tool, set: &mut ToolSettings, unit: Unit) {
         }
         _ => {}
     }
+}
+
+/// What a measure reads, side by side: how far, which way (degrees
+/// from level, the way a clock's hands go), and how far across and up
+/// and down.
+fn readings(ui: &mut Ui, measure: &Measure, unit: Unit) {
+    let said = words();
+    let length = |mm: f64| said.setting(mm, 1, unit);
+    let (long, turn) = READ_WIDE;
+    reading(ui, said.distance, &length(measure.distance()), long);
+    reading(ui, said.angle, &format!("{}°", said.figure(measure.angle(), 1)), turn);
+    reading(ui, said.width, &length(measure.width()), long);
+    reading(ui, said.height, &length(measure.height()), long);
+}
+
+/// One thing a measure reads: its name, and what it is, in room `wide`.
+fn reading(ui: &mut Ui, name: &str, shown: &str, wide: f32) {
+    let colors = theme::palette(ui.ctx());
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 8.0;
+        ui.label(
+            egui::RichText::new(name)
+                .font(theme::regular(13.0))
+                .color(colors.text_secondary),
+        );
+        let (rect, response) = ui.allocate_exact_size(vec2(wide, 22.0), Sense::hover());
+        let said = format!("{name}: {shown}");
+        response.widget_info(move || WidgetInfo::labeled(Role::Label, true, &said));
+        widgets::words_at(
+            ui,
+            rect.left_center(),
+            Align2::LEFT_CENTER,
+            shown,
+            theme::font(13.0, MEDIUM),
+            colors.text,
+        );
+    });
 }
 
 /// The satins ready to pick, over what there is to set of one: in the

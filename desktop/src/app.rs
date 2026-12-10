@@ -506,6 +506,12 @@ impl App {
         &self.tabs[self.current].document
     }
 
+    /// What's measured on the cloth of the tab that's showing, with the
+    /// measure tool: none, until something is.
+    pub fn measured(&self) -> Option<broidy_engine::model::Measure> {
+        self.tabs[self.current].canvas.work.measured()
+    }
+
     /// The player, while it's open on the design that's showing.
     pub fn player(&self) -> Option<&Player> {
         self.tabs[self.current].player.as_ref()
@@ -1305,7 +1311,8 @@ impl App {
                 self.selection_bar.shut(&mut tab.document);
             } else {
                 let tool = self.tools.in_hand();
-                crate::settings_bar::show(&ctx, view, tool, &mut self.tools.set, unit);
+                let measured = tab.canvas.work.measured();
+                crate::settings_bar::show(&ctx, view, tool, &mut self.tools.set, unit, measured);
                 (self.selection_bar).show(&ctx, view, tool, &mut tab.canvas, &mut tab.document);
             }
             self.list_issues(&ctx);

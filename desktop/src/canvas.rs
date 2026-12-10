@@ -453,7 +453,7 @@ impl Canvas {
         }
         if played.is_none() {
             let hover = response.hover_pos().filter(|at| view.contains(*at));
-            self.overlay(&painter, document, tools, colors, hover);
+            self.overlay(&painter, document, tools, colors, hover, unit);
         }
         if seen.rulers {
             self.rulers(&ui.painter_at(whole), whole, colors, unit);

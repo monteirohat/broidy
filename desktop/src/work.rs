@@ -6,11 +6,12 @@ use crate::document::{self, Document, Flat, Thread};
 use crate::lettering::{self, Next, OnCloth};
 use crate::theme::{self, MEDIUM, Palette, faded};
 use crate::tools::{Tool, ToolSettings, Tools};
+use crate::unit::Unit;
 use crate::widgets;
 use crate::words::words;
 use broidy_engine::geom::{Anchor, FLATTEN_TOLERANCE, Nodes, Path, Point, Rect, Segment, Subpath, Transform, pt};
 use broidy_engine::model::{
-    self, Baseline, Color, Design, FillStitch, Lettering, Object, ObjectId, PenPoint, Snip, Stitch, column,
+    self, Baseline, Color, Design, FillStitch, Lettering, Measure, Object, ObjectId, PenPoint, Snip, Stitch, column,
 };
 use broidy_engine::text::Caret;
 use broidy_engine::{plan, text};
@@ -57,6 +58,14 @@ const LEAST_TYPING: f64 = 3.0;
 const BLINK: f64 = 0.5;
 /// How near an outline the scissors cut it.
 const SNIP: f32 = 10.0;
+/// How near a point or a line of the design, or of the hoop, an end of
+/// a measure is taken to it.
+const MEASURE_REACH: f32 = 8.0;
+/// A measure's ends are marked by a stroke across it, this far either
+/// side of it.
+const MEASURE_END: f32 = 5.0;
+/// How far from a measure's line what it says is, at the nearest.
+const MEASURE_SAID: f32 = 8.0;
 /// Paint and rubbing are taken this far apart.
 const PAINT_STEP: f32 = 0.75;
 /// What the eraser leaves of a line is at least this long.
@@ -152,6 +161,8 @@ enum Gesture {
     },
     /// Aiming the scissors.
     Aiming,
+    /// Measuring: from where it was pressed to where the pointer is.
+    Measuring,
     /// Pressed, with nothing to do until it's let go.
     Pressing,
 }
@@ -504,6 +515,9 @@ pub(crate) struct Work {
     tool: Option<Tool>,
     /// Where the scissors would cut.
     aim: Option<Snip>,
+    /// What was measured last, with the measure tool: it stays until
+    /// another is, until Escape, or until another tool is taken.
+    measured: Option<Measure>,
     /// The line words are typed along, lit up: the one a click with the
     /// Type on a Path tool would take, or the one being typed on.
     lit: Option<Path>,
@@ -574,6 +588,12 @@ impl Work {
     /// Whether words are being typed.
     pub(crate) fn is_typing(&self) -> bool {
         self.typing.is_some()
+    }
+
+    /// What's measured, with the measure tool: as far as it's got,
+    /// while it's being.
+    pub(crate) fn measured(&self) -> Option<Measure> {
+        self.measured
     }
 }
 
@@ -891,6 +911,10 @@ impl Canvas {
             // Let go of out of sight.
             self.release(self.work.last, tool, thread, document);
         }
+        if self.work.gesture == Gesture::Measuring {
+            // As far as the pointer is now.
+            self.measure_to(self.work.last, document);
+        }
         if let Gesture::Reshaping {
             hold,
             from,
@@ -979,6 +1003,7 @@ impl Canvas {
         self.work.forget_preview();
         self.work.aim = None;
         self.work.lit = None;
+        self.work.measured = None;
     }
 
     /// Whether there's something to go back over: a change to the
@@ -1048,6 +1073,13 @@ impl Canvas {
         if away {
             document.delete_selection();
         }
+        // Escape takes what was measured off the cloth, before it lets
+        // go of what's picked.
+        if self.work.measured.is_some() && pressed(Modifiers::NONE, Key::Escape) {
+            self.work.measured = None;
+            self.work.gesture = Gesture::None;
+            return;
+        }
         if document.has_picked() && pressed(Modifiers::NONE, Key::Escape) {
             document.select(&[]);
         }
@@ -1084,6 +1116,12 @@ impl Canvas {
             Tool::Type | Tool::TypeOnPath if self.work.lettering.typing => Gesture::None,
             Tool::Border | Tool::Type | Tool::TypeOnPath => Gesture::Pressing,
             Tool::Scissors => Gesture::Aiming,
+            Tool::Measure => {
+                // From here: what was measured before is gone.
+                let from = self.measure_end(p, document);
+                self.work.measured = Some(Measure::new(from, from));
+                Gesture::Measuring
+            }
             Tool::Pen | Tool::Curvature | Tool::SatinColumn => self.press_point(tool, p, at),
             Tool::Shapes | Tool::Hand => Gesture::None,
         };
@@ -1269,8 +1307,31 @@ impl Canvas {
                     self.work.stale = true;
                 }
             }
-            Gesture::Aiming | Gesture::Pressing | Gesture::None => {}
+            Gesture::Aiming | Gesture::Pressing | Gesture::Measuring | Gesture::None => {}
         }
+    }
+
+    /// Where an end of a measure at a place is taken to: the point or
+    /// the line of the design, or of the hoop, that's near enough it
+    /// on the screen; else where it is.
+    fn measure_end(&self, p: Point, document: &Document) -> Point {
+        (document.design.measure_at(p, self.mm(MEASURE_REACH))).unwrap_or(p)
+    }
+
+    /// Takes the measure being made as far as a point of the screen.
+    /// With Shift held it's kept level, upright or half way between,
+    /// and its end is where that leaves it.
+    fn measure_to(&mut self, at: Pos2, document: &Document) {
+        let Some(from) = self.work.measured.map(|measure| measure.from) else {
+            return;
+        };
+        let p = self.place(at);
+        let to = if self.work.straight {
+            p.kept_to_angles(from, KEPT_ANGLES)
+        } else {
+            self.measure_end(p, document)
+        };
+        self.work.measured = Some(Measure::new(from, to));
     }
 
     fn release(&mut self, at: Pos2, tool: Tool, thread: Color, document: &mut Document) {
@@ -1389,6 +1450,14 @@ impl Canvas {
                     self.work.clicked = Some((self.work.now, at));
                 }
                 self.work.held = None;
+            }
+            Gesture::Measuring => {
+                // (Pressed and let go where it was, nothing's measured.)
+                self.measure_to(at, document);
+                let long = |measure: Measure| (self.spot(measure.to) - self.spot(measure.from)).length();
+                if self.work.measured.is_none_or(|measure| long(measure) < DRAGGED) {
+                    self.work.measured = None;
+                }
             }
             Gesture::Aiming => {
                 let snip = (document.design).snip_at(p, self.mm(SNIP), document.selection());
@@ -1796,6 +1865,7 @@ impl Canvas {
         tools: &Tools,
         colors: &Palette,
         hover: Option<Pos2>,
+        unit: Unit,
     ) {
         let tool = tools.in_hand();
         if self.aiming_rows(tool) {
@@ -2029,6 +2099,60 @@ impl Canvas {
                 stretches(painter, &points, flat.closed, line);
             }
         }
+
+        if tool == Tool::Measure {
+            self.measure_overlay(painter, document, colors, hover, unit);
+        }
+    }
+
+    /// What the measure tool shows over the cloth: the line measured,
+    /// a stroke across each of its ends, and how long it is, said
+    /// beside its middle; and, before a press, a ring where the end
+    /// would be taken to, if the pointer's near something it would be.
+    fn measure_overlay(
+        &self,
+        painter: &Painter,
+        document: &Document,
+        colors: &Palette,
+        hover: Option<Pos2>,
+        unit: Unit,
+    ) {
+        let line = Stroke::new(1.5, colors.accent);
+        if self.work.gesture == Gesture::None
+            && let Some(at) = hover
+            && let Some(taken) = document.design.measure_at(self.place(at), self.mm(MEASURE_REACH))
+        {
+            painter.circle(self.spot(taken), 4.5, Color32::WHITE, line);
+        }
+        let Some(measure) = self.work.measured else {
+            return;
+        };
+        let (from, to) = (self.spot(measure.from), self.spot(measure.to));
+        let along = to - from;
+        if along.length() < 0.5 {
+            return;
+        }
+        let across = along.normalized().rot90();
+        painter.line_segment([from, to], line);
+        for end in [from, to] {
+            painter.line_segment([end - across * MEASURE_END, end + across * MEASURE_END], line);
+        }
+        // How long it is, in a capsule beside its middle: over it, or
+        // to its right where it's upright.
+        let said = words().setting(measure.distance(), 1, unit);
+        let ink = colors.on_accent;
+        let words = painter.layout_no_wrap(said, theme::font(12.0, MEDIUM), ink);
+        let capsule = words.size() + vec2(16.0, 6.0);
+        let aside = if across.y > 0.0 || (across.y == 0.0 && across.x < 0.0) {
+            -across
+        } else {
+            across
+        };
+        let far = MEASURE_SAID + (aside.x.abs() * capsule.x + aside.y.abs() * capsule.y) / 2.0;
+        let middle = from + along / 2.0 + aside * far;
+        let ground = egui::Rect::from_center_size(middle, capsule);
+        painter.rect_filled(ground, capsule.y / 2.0, colors.accent);
+        painter.galley(middle - words.size() / 2.0, words, ink);
     }
 
     /// The pieces that are pressed and typed in over the cloth: the
