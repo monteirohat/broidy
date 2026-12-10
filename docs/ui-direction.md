@@ -764,7 +764,8 @@ above it.
 - **Zoom:**
   - 100% is the design at its real size.
   - Zoom stops: 20, 25, 33, 50, 67, 75, 100, 125, 150, 200, 300, 400, 600,
-    800, 1200 and 1500%.
+    800, 1200, 1500, 2400 and 3200%: at the last, 121 points to a
+    millimetre, close enough to see the plies of one stitch's yarn.
 
 ## 9. Motion
 

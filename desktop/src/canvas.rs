@@ -38,8 +38,8 @@ pub enum ClothView {
 pub const REAL_SIZE: f32 = 96.0 / 25.4;
 
 /// The zooms the buttons step through: 1 is the real size.
-pub const STOPS: [f32; 16] = [
-    0.2, 0.25, 0.33, 0.5, 0.67, 0.75, 1.0, 1.25, 1.5, 2.0, 3.0, 4.0, 6.0, 8.0, 12.0, 15.0,
+pub const STOPS: [f32; 18] = [
+    0.2, 0.25, 0.33, 0.5, 0.67, 0.75, 1.0, 1.25, 1.5, 2.0, 3.0, 4.0, 6.0, 8.0, 12.0, 15.0, 24.0, 32.0,
 ];
 
 /// How wide a ruler is.
@@ -826,7 +826,10 @@ mod tests {
     fn the_zoom_stops_at_its_ends() {
         let mut canvas = canvas(15.0);
         canvas.zoom_in();
-        assert_eq!(canvas.percent(), 1500);
+        assert_eq!(canvas.percent(), 2400);
+        canvas.zoom_in();
+        canvas.zoom_in();
+        assert_eq!(canvas.percent(), 3200);
         let mut canvas = self::canvas(0.2);
         canvas.zoom_out();
         assert_eq!(canvas.percent(), 20);
