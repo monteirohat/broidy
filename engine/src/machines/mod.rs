@@ -215,11 +215,11 @@ mod tests {
         let machines = all();
         // None is left out: the list's in the order it has them, and
         // Broidy's own among them.
-        assert_eq!((kept.machines.len(), more.machines.len(), machines.len()), (75, 1, 76));
+        assert_eq!((kept.machines.len(), more.machines.len(), machines.len()), (90, 1, 91));
         let listed: Vec<&Machine> = (machines.iter())
             .filter(|machine| kept.machines.iter().any(|entry| entry.id == machine.id))
             .collect();
-        assert_eq!(listed.len(), 75);
+        assert_eq!(listed.len(), 90);
         for (entry, machine) in kept.machines.iter().zip(&listed) {
             assert_eq!(entry.id, machine.id);
         }
@@ -349,8 +349,11 @@ mod tests {
                 "Husqvarna Viking",
                 "PFAFF",
                 "Singer",
+                "W6 Wertarbeit",
                 "Melco",
                 "Tajima",
+                "JUKI",
+                "Toyota",
                 "Ricoma",
                 "ZSK",
                 "Commercial"

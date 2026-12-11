@@ -1365,6 +1365,46 @@ mod tests {
         assert_eq!(design, before);
     }
 
+    #[test]
+    fn a_name_with_what_xml_cant_hold_in_it_is_still_saved_to_a_file_that_opens() {
+        // A control character in the design's name and in an object's
+        // (as a drawing's `_x01_` gives one, or an agent, or a paste).
+        let mut design = Design::new("A\u{1}B");
+        let leaf = design.add(Object::new(
+            Path::rect(Rect::new(pt(0.0, 0.0), pt(10.0, 10.0))),
+            Stitch::Fill(FillStitch::default()),
+            Color::BLACK,
+        ));
+        design.object_mut(leaf).unwrap().name = "Leaf\u{1}\u{7} one\u{ffff}".into();
+        let saved = design_to_svg(&design);
+        let (opened, notes) = design_from_svg(saved.as_bytes(), "x", &SvgOptions::default()).unwrap();
+        assert!(notes.is_empty(), "{notes:?}");
+        // The design it was; an object's name, which is its shape's in
+        // the drawing, without what no text file can say.
+        assert_eq!(opened.name, "A\u{1}B");
+        assert_eq!(opened.objects.len(), 1);
+        assert_eq!(opened.objects[0].name, "Leaf one");
+        assert_eq!(opened.objects[0].path, design.objects[0].path);
+        // And read as any drawing by what knows nothing of the design:
+        // its title and the shape's name are plain.
+        assert!(saved.contains("<title>AB</title>"), "{saved}");
+
+        // The same from a drawing whose shape is named so.
+        let drawn = read(
+            r##"<svg xmlns="http://www.w3.org/2000/svg" width="40mm" height="40mm" viewBox="0 0 40 40">
+                <path id="Leaf_x01_" d="M10 10 L30 10 L30 30 Z" fill="red"/>
+            </svg>"##,
+        );
+        let mut design = Design::new("drawn");
+        for object in drawn.objects {
+            design.add(object);
+        }
+        assert!(design.objects[0].name.contains('\u{1}'));
+        let saved = design_to_svg(&design);
+        let (opened, _) = design_from_svg(saved.as_bytes(), "x", &SvgOptions::default()).unwrap();
+        assert_eq!(opened.objects[0].name, design.objects[0].name.replace('\u{1}', ""));
+    }
+
     fn of_in(design: &Design, id: ObjectId) -> &Object {
         design.object(id).unwrap()
     }

@@ -11,6 +11,7 @@
 //! | [`widgets`]     | the buttons and small parts of its bars                   |
 //! | [`unit`]        | the unit sizes are shown in                               |
 //! | [`settings`]    | what's remembered between runs                            |
+//! | [`files`]       | a file written whole, or left as it was                   |
 //! | [`document`]    | the design in the work area, and its file                 |
 //! | [`clipboard`]   | a drawing copied in another program, for Paste to take    |
 //! | [`canvas`]      | the work area: table, hoop, cloth, thread, rulers         |
@@ -52,6 +53,7 @@ pub mod document;
 pub mod document_panel;
 pub mod export;
 pub mod fabric;
+pub mod files;
 pub mod gallery;
 pub mod gantt;
 pub mod heat;

@@ -719,10 +719,13 @@ pub(super) const WORDS: Words = Words {
     no_files_here: "Keine Stickdateien oder Bilder hier",
     no_files_hint: "Links einen anderen Ordner wählen.",
     folder_unread: "Dieser Ordner konnte nicht gelesen werden.",
+    reading_folder: "Ordner wird gelesen…",
     unreadable: "Nicht lesbar",
     choose_a_file: "Eine Datei anklicken, um sie auszuwählen",
 
     couldnt_open: "Fehler beim Öffnen von",
+    opening: "Öffnen von",
+    slow_to_come: "Die Datei lässt auf sich warten: Vielleicht liegt sie woanders und ist auf dem Weg zu diesem Computer.",
     couldnt_save: "Fehler beim Speichern von",
     opened_with_notes: "Geöffnet, aber nicht alles übernommen",
     not_an_embroidery_file: "kein Stickmuster und keine Maschinendatei, die Broidy lesen kann",

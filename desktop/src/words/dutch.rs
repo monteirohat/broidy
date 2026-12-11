@@ -710,10 +710,13 @@ pub(super) const WORDS: Words = Words {
     no_files_here: "Geen borduurbestanden of afbeeldingen hier",
     no_files_hint: "Kies links een andere map.",
     folder_unread: "Deze map kon niet worden gelezen.",
+    reading_folder: "Map wordt gelezen…",
     unreadable: "Kon niet worden gelezen",
     choose_a_file: "Klik op een bestand om het te kiezen",
 
     couldnt_open: "Fout bij openen van",
+    opening: "Bezig met openen van",
+    slow_to_come: "Het bestand laat op zich wachten: misschien wordt het ergens anders bewaard en is het onderweg naar deze computer.",
     couldnt_save: "Fout bij opslaan van",
     opened_with_notes: "Geopend, maar niet alles is overgenomen",
     not_an_embroidery_file: "het is geen ontwerp of machinebestand dat Broidy kan lezen",

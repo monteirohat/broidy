@@ -41,6 +41,8 @@ use broidy_engine::raster;
 use eframe::egui::{self, Align, Key, KeyboardShortcut, Layout, Modifiers, Rect, Stroke, Ui, Vec2, vec2};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::mpsc::{Receiver, TryRecvError};
+use std::time::Duration;
 
 /// Something the menus do: the File menu, and the View menu.
 #[derive(Clone, Debug, PartialEq)]
@@ -371,6 +373,20 @@ struct Notice {
     lines: Vec<String>,
 }
 
+/// A file that's being read, to open: apart from the window, which one
+/// that's slow to come (kept somewhere else, and fetched when it's
+/// read) would hold up until it was all there.
+struct Opening {
+    file: PathBuf,
+    /// The file's bytes, once they're read, or why there are none.
+    read: Receiver<std::io::Result<Vec<u8>>>,
+}
+
+/// How long a file that's asked for is waited for before the window
+/// goes on without it: one that's on the computer is read well within
+/// it, and is opened as it's asked for.
+const SOON: Duration = Duration::from_millis(200);
+
 /// Where the menu bar is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MenuBar {
@@ -461,6 +477,8 @@ pub struct App {
     /// dialog.
     pub export_archive: fn(Option<&Path>, &str) -> Option<PathBuf>,
     notice: Option<Notice>,
+    /// The files asked for that are still being read, to open.
+    opening: Vec<Opening>,
     /// What an agent has just done to a design, to show on its cloth;
     /// and how many of the agents' calls that's from.
     agent_work: Option<AgentWork>,
@@ -560,6 +578,7 @@ impl App {
             export_folder: folder_asked,
             export_archive: archive_asked,
             notice: None,
+            opening: Vec::new(),
             agent_work: None,
             calls_seen: 0,
             leaving: None,
@@ -1187,14 +1206,14 @@ impl App {
                     let document = found(&self.tabs, &id).map(|place| &mut self.tabs[place].document);
                     let _ = answer.send(document.map(|document| document.select(&ids)).is_some());
                 }
-                What::Open(file, answer) => {
+                What::Open(file, bytes, answer) => {
                     // Beside the rest, like one that's started; one
                     // that's open already is that one. What couldn't
                     // be read is said to whoever asked, not here.
                     let open = (self.tabs.iter()).position(|tab| tab.document.source.as_deref() == Some(&*file));
                     let opened = match open {
                         Some(place) => Ok((self.tabs[place].goes_by(), Vec::new())),
-                        None => Document::open(&file).map(|(document, notes)| {
+                        None => Document::open_as(&file, bytes).map(|(document, notes)| {
                             let tab = Tab::of(document);
                             let id = tab.goes_by();
                             self.tabs.push(tab);
@@ -1529,7 +1548,35 @@ impl App {
             (self.gallery, self.at_home) = (None, false);
             return;
         }
-        match Document::open(file) {
+        if self.opening.iter().any(|opening| opening.file == file) {
+            return;
+        }
+        // Read apart from the window, which a file that's slow to come
+        // would hold up; one that's on the computer is there at once,
+        // and is opened as it's asked for.
+        let (give, read) = std::sync::mpsc::channel();
+        let from = file.to_path_buf();
+        std::thread::spawn(move || {
+            let _ = give.send(std::fs::read(from));
+        });
+        match read.recv_timeout(SOON) {
+            Ok(bytes) => self.opened(file, bytes),
+            Err(_) => self.opening.push(Opening {
+                file: file.to_path_buf(),
+                read,
+            }),
+        }
+    }
+
+    /// The files that are still being read, to open: by name.
+    pub fn opening(&self) -> Vec<String> {
+        self.opening.iter().map(|opening| name_of(&opening.file)).collect()
+    }
+
+    /// Opens a file that's been read (its bytes, or why there are none)
+    /// in a tab of its own, and says so if it couldn't.
+    fn opened(&mut self, file: &Path, bytes: std::io::Result<Vec<u8>>) {
+        match Document::open_as(file, bytes) {
             Ok((document, notes)) => {
                 self.tabs.push(Tab::of(document));
                 // (The design that was only there for there to be one
@@ -1658,6 +1705,7 @@ impl App {
         self.updates.show(&ctx);
         self.agents.show(&ctx, &mut self.settings);
         self.tell(&ctx);
+        self.await_files(&ctx);
         self.ask(&ctx);
         self.ask_color(&ctx);
         self.ask_fabric_color(&ctx);
@@ -2651,6 +2699,67 @@ impl App {
                     ui.ctx().request_repaint();
                 }
             });
+    }
+
+    /// Opens the files asked for that have come since, and says of one
+    /// that's still on its way that it is, over the rest of the window,
+    /// until it's there or it's given up on (Cancel, or Escape). What
+    /// there is to tell is answered first.
+    fn await_files(&mut self, ctx: &egui::Context) {
+        for opening in std::mem::take(&mut self.opening) {
+            match opening.read.try_recv() {
+                Ok(bytes) => self.opened(&opening.file, bytes),
+                Err(TryRecvError::Empty) => self.opening.push(opening),
+                // (Whatever was reading it is gone, without a word.)
+                Err(TryRecvError::Disconnected) => {
+                    self.opened(&opening.file, Err(std::io::ErrorKind::Interrupted.into()));
+                }
+            }
+        }
+        let Some(opening) = self.opening.first() else {
+            return;
+        };
+        // (Nothing says it's come: it's looked for again shortly.)
+        ctx.request_repaint_after(Duration::from_millis(100));
+        if self.notice.is_some() {
+            return;
+        }
+        let colors = theme::palette(ctx);
+        let mut given_up = false;
+        let shown = egui::Modal::new(egui::Id::unique("opening"))
+            .frame(
+                egui::Frame::popup(&ctx.global_style())
+                    .inner_margin(egui::Margin::same(20))
+                    .corner_radius(theme::TILE),
+            )
+            .show(ctx, |ui| {
+                ui.set_width(380.0);
+                ui.label(
+                    egui::RichText::new(format!("{} “{}”…", words().opening, name_of(&opening.file)))
+                        .font(theme::font(14.0, SEMIBOLD))
+                        .color(colors.text),
+                );
+                ui.add_space(4.0);
+                ui.label(
+                    egui::RichText::new(words().slow_to_come)
+                        .font(theme::regular(13.0))
+                        .color(colors.text_secondary),
+                );
+                ui.add_space(14.0);
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if widgets::capsule(ui, words().cancel, true, true).clicked() {
+                        given_up = true;
+                    }
+                });
+            });
+        // (Its keys aren't the gallery's while it's up: Enter there
+        // would ask for the file again.)
+        let escaped = ctx.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Escape));
+        ctx.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Enter));
+        if given_up || escaped || shown.should_close() {
+            // (Whatever's reading it reads on, to no one.)
+            self.opening.remove(0);
+        }
     }
 
     /// Shows what there is to tell, until it's answered.

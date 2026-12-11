@@ -715,7 +715,7 @@ mod tests {
         assert_eq!(found.len(), 3);
         // By its maker's: all of that maker's.
         let makers = listed("pfaff", &[], true);
-        assert_eq!((makers.len(), count(&makers)), (6, 5));
+        assert_eq!((makers.len(), count(&makers)), (12, 11));
         assert!(listed("no such machine", &[], true).is_empty());
 
         // The person's own come before the makers', under what
@@ -731,7 +731,7 @@ mod tests {
         );
         assert_eq!(with.len(), all.len() + 1);
         let found = listed("pfaff", &own, true);
-        assert_eq!((found.len(), count(&found)), (8, 6));
+        assert_eq!((found.len(), count(&found)), (14, 12));
     }
 
     #[test]

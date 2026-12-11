@@ -414,12 +414,43 @@ impl DensityMap {
 
 /// The side of a fine map's squares, mm: a quarter of a millimetre.
 pub const FINE: f64 = 0.25;
+/// The widest and the tallest a map of the thread is, mm: wider than
+/// any hoop. A plan that reaches further (a stitch gone astray far from
+/// the rest, which would have the map as big as the way to it) is
+/// mapped this far across, round where its stitches are.
+pub const WIDEST_MAP: f64 = 600.0;
+
+/// What of a plan is mapped: all its stitches reach, or, where that's
+/// further across than [`WIDEST_MAP`], that far round the place half
+/// its needle points are either side of.
+fn mapped(plan: &StitchPlan) -> Rect {
+    let bounds = plan.bounds();
+    if bounds.is_empty() {
+        return bounds;
+    }
+    let along = |least: f64, most: f64, of: fn(&Point) -> f64| {
+        if most - least <= WIDEST_MAP {
+            return (least, most);
+        }
+        let mut all: Vec<f64> = (plan.runs())
+            .flat_map(|run| run.points.iter().map(of))
+            .filter(|at| at.is_finite())
+            .collect();
+        let half = all.len() / 2;
+        let (_, middle, _) = all.select_nth_unstable_by(half, f64::total_cmp);
+        let from = (*middle - WIDEST_MAP / 2.0).clamp(least, most - WIDEST_MAP);
+        (from, from + WIDEST_MAP)
+    };
+    let (left, right) = along(bounds.min.x, bounds.max.x, |p| p.x);
+    let (top, bottom) = along(bounds.min.y, bounds.max.y, |p| p.y);
+    Rect::new(Point::new(left, top), Point::new(right, bottom))
+}
 
 /// The thread a plan lays in each square of cloth `side` across, mm (the
 /// thread itself, not yet to the square millimetre), from a corner on
 /// whole millimetres.
 fn gathered(plan: &StitchPlan, side: f64) -> DensityMap {
-    let bounds = plan.bounds();
+    let bounds = mapped(plan);
     if bounds.is_empty() {
         return DensityMap {
             origin: Point::ZERO,
@@ -440,6 +471,10 @@ fn gathered(plan: &StitchPlan, side: f64) -> DensityMap {
             let pieces = (length / piece).ceil().max(1.0) as usize;
             for k in 0..pieces {
                 let p = w[0].lerp(w[1], (k as f64 + 0.5) / pieces as f64);
+                // (Thread past what's mapped isn't in any square of it.)
+                if !bounds.contains(p) {
+                    continue;
+                }
                 let (x, y) = (
                     ((p.x - origin.x) / side).floor() as usize,
                     ((p.y - origin.y) / side).floor() as usize,
@@ -1377,6 +1412,61 @@ mod tests {
         // The object with the most thread there is the fill.
         assert_eq!(densest_object(&sewn, at), Some(d.objects[0].id));
         assert_eq!(densest_object(&sewn, pt(40.0, 0.0)), None);
+    }
+
+    #[test]
+    fn a_stitch_gone_astray_doesnt_make_the_map_of_the_thread_any_bigger_than_a_hoop() {
+        use crate::plan::{ColorBlock, Run, Span, StitchPlan};
+        let sewn = |points: Vec<Point>| StitchPlan {
+            name: "t".into(),
+            blocks: vec![ColorBlock {
+                color: Color::BLACK,
+                spool: None,
+                stop_before: false,
+                stop_asked: false,
+                runs: vec![Run {
+                    points,
+                    spans: vec![Span {
+                        start: 0,
+                        object: ObjectId(7),
+                        layer: Layer::Top,
+                    }],
+                    carried: false,
+                }],
+            }],
+            notes: Vec::new(),
+        };
+        // Thread laid thick in a patch 10 mm across, sewn to and fro.
+        let patch: Vec<Point> = (0..200)
+            .map(|k| pt(if k % 2 == 0 { 0.0 } else { 10.0 }, 0.05 * f64::from(k)))
+            .collect();
+        // The same with one stitch gone 700 mm off, each way: the map
+        // is no wider than the widest there is, round where the
+        // stitches are, and its heaviest square is where it was.
+        let mut astray = patch.clone();
+        astray.push(pt(700.0, 700.0));
+        let maps: [fn(&StitchPlan) -> DensityMap; 2] = [density_map_fine, density_map];
+        for map in maps {
+            let (at, thread) = map(&sewn(patch.clone())).heaviest().unwrap();
+            let map = map(&sewn(astray.clone()));
+            let most = (WIDEST_MAP / map.side) as usize + 8;
+            assert!(
+                map.columns <= most && map.rows <= most,
+                "{} × {}",
+                map.columns,
+                map.rows
+            );
+            let (found, heaviest) = map.heaviest().unwrap();
+            assert!(found.distance(at) <= 1.0, "{found:?} for {at:?}");
+            assert!((heaviest - thread).abs() <= thread * 0.1, "{heaviest} for {thread}");
+        }
+        // One that's wide and isn't astray (stitches all along it) is
+        // mapped round its middle.
+        let long: Vec<Point> = (0..=800).map(|k| pt(f64::from(k), 0.0)).collect();
+        let map = density_map(&sewn(long));
+        assert!(map.columns <= WIDEST_MAP as usize + 2);
+        let middle = map.origin.x + map.columns as f64 * map.side / 2.0;
+        assert!((middle - 400.0).abs() <= 2.0, "{middle}");
     }
 
     #[test]

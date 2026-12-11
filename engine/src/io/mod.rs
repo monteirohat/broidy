@@ -102,11 +102,23 @@ fn svg_open(out: &mut String, view: Rect) {
     );
 }
 
+/// Text as it's written in XML: what would be read as markup spelled
+/// out, and what no XML may hold left out (a control character, which
+/// a name can come by from a drawing, an agent or a paste: one in a
+/// file would leave it a file nothing opens).
 fn escape(text: &str) -> String {
-    text.replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
-        .replace('"', "&quot;")
+    let held = |c: &char| matches!(*c, '\t' | '\n' | '\r' | ' '..='\u{d7ff}' | '\u{e000}'..='\u{fffd}' | '\u{10000}'..);
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars().filter(held) {
+        match c {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            c => out.push(c),
+        }
+    }
+    out
 }
 
 /// A picture of a plan's stitches: each run a line in its thread's

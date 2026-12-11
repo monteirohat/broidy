@@ -1942,6 +1942,12 @@ has a tab. Top to bottom:
       show: they keep the frame.
     - However far a node, a handle or a stretch is dragged, it's one
       change to go back over.
+    - A change made to the design while the arrow holds something of it
+      (Undo or Redo, or an agent at work on the design) ends the drag
+      there: a node, a handle, a stretch, a bracket of lettering on its
+      line, the frame's handles, and what's being moved. Undo takes
+      back how far the node had gone; what an agent made stays as the
+      agent made it. It's pressed again to be dragged on.
 - **The player's bar**, in the tool's bar's place and its look while the
   player is open on the design, whatever the tool: right across the work
   area, 16 from its sides as from its foot, so the timeline is as long as
@@ -3088,7 +3094,25 @@ Not there yet, and set out part by part after this:
 - On the desktop the design's file is an SVG that holds the whole design (the
   engine's `io::design_to_svg` and `io::design_from_svg`).
 - It's saved with **Save** and **Save as**, not by itself; the file's name
-  shows in the window's title.
+  shows in the window's title. A file is written whole or not at all:
+  beside where it goes, and moved over what was there once it's all on
+  the disk, so what was saved before is there until the new one is.
+  The settings and the Agent panel's conversations are kept the same
+  way.
+- A file that's slow to come (one kept somewhere else, as on a cloud
+  drive, and fetched when it's read) doesn't hold the window up: it's
+  read apart from the window. One that's on the computer opens as it's
+  asked for; one that hasn't come within a fifth of a second is said to
+  be on its way in a panel over the window, as what there is to tell
+  is: "Opening “name”…" over "The file is slow to come: it may be kept
+  somewhere else, and on its way to this computer." in secondary, and
+  **Cancel** (Escape too), which gives it up: it isn't opened when it
+  comes. It opens in its tab when it's there, or is said not to have
+  opened. In the gallery, a folder whose files are slow to be told
+  apart says "Reading the folder…" under the capybara, where it would
+  say there's nothing there, with no count of files in the bar, and
+  shows them when they're known. A file an agent asks to open is read
+  on the server's side, not the window's.
 - Machine files (PES, DST and the others) are opened and exported.
 - **Export** (File › Export…, the bar's button beside Save, and the
   start screen's beside Gallery) writes a design out as files, as the

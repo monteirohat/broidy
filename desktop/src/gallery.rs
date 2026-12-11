@@ -23,7 +23,7 @@ use resvg::tiny_skia;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 use std::sync::{Arc, Mutex};
 
 /// A tile's picture is this wide, and the tile this much taller for the
@@ -38,6 +38,10 @@ const DRAWN: u32 = 304;
 /// How many pictures are kept at once. Past that, the ones looked at
 /// longest ago are let go, to be drawn again if they're come back to.
 const MOST_KEPT: usize = 400;
+/// How long a folder's files are waited for before the window goes on
+/// without them: a folder that's on the computer is listed well within
+/// it.
+const SOON: std::time::Duration = std::time::Duration::from_millis(200);
 /// The cloth a picture is shown on where its design doesn't say.
 const NATURAL: Color32 = theme::hex(0xFBF9F4);
 
@@ -429,6 +433,9 @@ pub struct Gallery {
     hidden: Vec<Found>,
     /// The folder couldn't be read.
     unread: bool,
+    /// The folder's files, while they're still being told apart: see
+    /// [`Gallery::go`].
+    listing: Option<Receiver<Option<Vec<Found>>>>,
     /// The file picked out, to open.
     chosen: Option<usize>,
     /// The chosen file is to be scrolled into view.
@@ -463,6 +470,7 @@ impl Gallery {
             filter: Filter::default(),
             hidden: Vec::new(),
             unread: false,
+            listing: None,
             chosen: None,
             reveal: false,
             reveal_folder: false,
@@ -510,12 +518,25 @@ impl Gallery {
     pub fn go(&mut self, folder: PathBuf) {
         // Pictures still being drawn for the folder left are dropped.
         self.pictures.turn.fetch_add(1, Ordering::Relaxed);
-        let found = embroidery_in(&folder);
-        self.unread = found.is_none();
-        self.files = found.unwrap_or_default();
-        self.hidden = Vec::new();
-        self.chosen = None;
-        self.show_only(self.filter);
+        // Its files are told apart off the window's thread: which of
+        // them are designs is read in each, and one that's slow to come
+        // (kept somewhere else, fetched when it's read) would hold the
+        // window up. A folder that's on the computer is listed at once.
+        let (give, listed) = channel();
+        let of = folder.clone();
+        std::thread::spawn(move || {
+            let _ = give.send(embroidery_in(&of));
+        });
+        match listed.recv_timeout(SOON) {
+            Ok(found) => {
+                self.listing = None;
+                self.lists(found);
+            }
+            Err(_) => {
+                self.listing = Some(listed);
+                self.lists(Some(Vec::new()));
+            }
+        }
         // Shown down the left, under the nearest place it's in: every
         // folder on the way to it is opened, and so is it, for the
         // folders in it to be gone on to.
@@ -534,6 +555,20 @@ impl Gallery {
         self.reveal_folder = true;
     }
 
+    /// The folder shown has these files: none, where it couldn't be read.
+    fn lists(&mut self, found: Option<Vec<Found>>) {
+        self.unread = found.is_none();
+        self.files = found.unwrap_or_default();
+        self.hidden = Vec::new();
+        self.chosen = None;
+        self.show_only(self.filter);
+    }
+
+    /// Whether the folder's files are still being told apart.
+    pub fn is_listing(&self) -> bool {
+        self.listing.is_some()
+    }
+
     /// Picks out a file, by its place in the list.
     pub fn choose(&mut self, index: usize) {
         if index < self.files.len() {
@@ -547,8 +582,22 @@ impl Gallery {
         self.chosen.map(|i| self.files[i].file.as_path())
     }
 
-    /// Takes in the pictures drawn since the last frame.
+    /// Takes in the folder's files, once they're told apart, and the
+    /// pictures drawn since the last frame.
     fn collect(&mut self, ctx: &egui::Context) {
+        match self.listing.as_ref().map(Receiver::try_recv) {
+            Some(Ok(found)) => {
+                self.listing = None;
+                self.lists(found);
+            }
+            // (Nothing says they've come: looked for again shortly.)
+            Some(Err(TryRecvError::Empty)) => ctx.request_repaint_after(std::time::Duration::from_millis(100)),
+            Some(Err(TryRecvError::Disconnected)) => {
+                self.listing = None;
+                self.lists(None);
+            }
+            None => {}
+        }
         let turn = self.pictures.turn.load(Ordering::Relaxed);
         while let Ok(made) = self.pictures.made.try_recv() {
             if made.turn != turn {
@@ -639,7 +688,11 @@ impl Gallery {
                     );
                     ui.add_space(4.0);
                     if !self.unread {
-                        widgets::quiet(ui, said.files_found(self.files.len()), 12.0);
+                        // (How many aren't known while they're still
+                        // being told apart.)
+                        if self.listing.is_none() {
+                            widgets::quiet(ui, said.files_found(self.files.len()), 12.0);
+                        }
                     }
                     // At its right end, the way to a newer version;
                     // which of the folder's files are shown, all of
@@ -890,7 +943,9 @@ impl Gallery {
         let middle = room.center() - vec2(0.0, room.height() * 0.08);
         let capybara = Rect::from_center_size(middle - vec2(0.0, 44.0), vec2(76.0, 46.0));
         icons::paint(ui.painter(), Icon::Capybara, capybara, faded(colors.text, 0.18));
-        let (said, hint) = if self.unread {
+        let (said, hint) = if self.listing.is_some() {
+            (words().reading_folder, "")
+        } else if self.unread {
             (words().folder_unread, "")
         } else {
             let none = match self.filter {

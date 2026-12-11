@@ -373,8 +373,11 @@ impl Settings {
         if let Some(folder) = file.parent() {
             let _ = std::fs::create_dir_all(folder);
         }
+        // (Whole or not at all: cut short, they'd be read as none the
+        // next time, and one's own threads, shapes and machines with
+        // them.)
         if let Ok(text) = serde_json::to_string_pretty(self) {
-            let _ = std::fs::write(file, text);
+            let _ = crate::files::write_whole(file, text.as_bytes());
         }
     }
 

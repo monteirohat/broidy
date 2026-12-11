@@ -255,9 +255,14 @@ pub enum What {
     /// Picks these in a design, and nothing else. False: there's no
     /// such design.
     Pick(String, Vec<ObjectId>, Sender<bool>),
-    /// Opens a file as a design beside the rest: what it goes by, and
-    /// what of the file was left out. Or why it couldn't be.
-    Open(PathBuf, Sender<Result<(String, Vec<String>), String>>),
+    /// Opens a file (with what was read of it: its bytes, or why there
+    /// are none) as a design beside the rest: what it goes by, and what
+    /// of the file was left out. Or why it couldn't be.
+    Open(
+        PathBuf,
+        std::io::Result<Vec<u8>>,
+        Sender<Result<(String, Vec<String>), String>>,
+    ),
     /// Saves a design to its file, or to this one, its file from then
     /// on: where it was saved, or why it couldn't be. None: there's no
     /// such design.
@@ -367,7 +372,10 @@ impl Host for Shelf {
     }
 
     fn open(&self, file: &Path) -> Result<(String, Vec<String>), String> {
-        self.asked(|answer| What::Open(file.to_path_buf(), answer))?
+        // (Read here, on the server's own thread: a file that's slow
+        // to come would hold the window up, read where the designs are.)
+        let bytes = std::fs::read(file);
+        self.asked(|answer| What::Open(file.to_path_buf(), bytes, answer))?
     }
 
     fn save(&self, id: &str, to: Option<&Path>) -> Result<PathBuf, String> {

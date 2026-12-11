@@ -610,6 +610,9 @@ pub(crate) struct Work {
     /// The nodes as they were when what's held of them was pressed: what
     /// it's dragged from, so nothing drifts.
     held: Option<Nodes>,
+    /// How many changes there had been to the design
+    /// ([`Document::changes`]) when it was last attended to here.
+    changes: u64,
     /// When the frame being shown began, seconds.
     now: f64,
     /// The last click on what's held of them, not dragged: when, and
@@ -914,11 +917,28 @@ impl Canvas {
             self.work.tool = Some(tool);
         }
         self.keys(ui, document, thread);
+        if std::mem::replace(&mut self.work.changes, document.changes()) != document.changes()
+            && matches!(
+                self.work.gesture,
+                Gesture::Moving { .. }
+                    | Gesture::Shaping { .. }
+                    | Gesture::Reshaping { .. }
+                    | Gesture::Bracketing { .. }
+            )
+        {
+            // The design was changed under what the arrow holds of it
+            // (the last change gone back over, an agent at work on it):
+            // it's let go of there. Dragged on, it would be put back as
+            // it was when it was pressed, over the change.
+            self.work.gesture = Gesture::None;
+            self.work.held = None;
+        }
         // With the fill angle tool on, the arrow sets which way the
         // rows of the fill picked run, and does nothing else.
         if self.aiming_rows(tool) {
             self.work.shown = None;
             self.aim_rows(ui, response, document);
+            self.work.changes = document.changes();
             return;
         }
         self.take_nodes(tool, document);
@@ -1036,6 +1056,8 @@ impl Canvas {
         if let Some(at) = hover.filter(|_| !space) {
             ui.ctx().set_cursor_icon(self.cursor(tool, at, document));
         }
+        // (What was done here isn't a change from under it.)
+        self.work.changes = document.changes();
     }
 
     /// What the pointer looks like over a point of the cloth.

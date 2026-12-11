@@ -108,7 +108,13 @@ Design ──plan::plan──▶ StitchPlan ──Stream::from_plan──▶ Str
 5. **`formats::Stream`** is the machine's view: absolute positions in
    0.1 mm with jumps, trims, color changes and ties, long moves split to
    what each format can carry. Each format module is a writer and a
-   reader of that stream and nothing else.
+   reader of that stream and nothing else. A needle point is the whole
+   place nearest it, but where that would make a stitch shorter than
+   it was planned: one a tenth of a millimetre long or more that
+   would come out under both 0.4 mm and its planned length, its ends
+   rounded toward each other, ends at the nearest whole place that
+   leaves it long enough (`in_units`). So rounding puts no stitch in a
+   file shorter than the shortest the plan was made with.
 
 ## Kinds of stitch
 
@@ -364,6 +370,18 @@ The column is then sewn in strips side by side along it
 (`Rails::strip`), one in each thread, each with its own underlay: a
 block of the plan for every thread.
 
+Across a wide column the underlay's stitches are as long as the top's.
+They're sewn in even parts as the top's are: none longer than the
+length the top is split at (`SatinParams::split`), or, under a top
+that isn't split, than the longest stitch a machine sews as one
+(12.1 mm); `underlay_longest` says another length, as a fill whose
+rows turn does for its own underlay. The stitch from the last of the
+underlay over to where the top begins is sewn the same way. A top
+stitch that's split is in parts enough for none to be longer than the
+split length wherever the parts are placed (`SPLIT_OVER`), and
+`split_from` says from what length on stitches are split, where that's
+shorter.
+
 ## Stitches set by hand
 
 An object can keep stitches of its own (`Object::stitches`): lengths
@@ -548,7 +566,10 @@ and groups. A photo's picture is drawn once and shown over its frame,
 so the drawing looks like the design in any program, and the picture
 is read back from there. `io::design_from_svg` reads all that as the
 design it was, lettering still words and photos still pictures,
-outlines to the ten thousandth of a millimetre. A shape redrawn in
+outlines to the ten thousandth of a millimetre. What a file of XML
+can't hold (a control character in a name, as a machine file's thread
+names sometimes have) is left out of what's written, so the file
+always opens again. A shape redrawn in
 another program is the object's new outline; one renamed there is sewn
 as its new name says and is otherwise the object it was; one added
 there is a new object. A program that keeps only what it knows leaves
@@ -606,6 +627,14 @@ neither setting on, it's the order the objects are listed in.
   object that can go next in the thread on the machine is sewn, or,
   with none, the first listed of any thread. What isn't sewn holds
   nothing back. With fewer than three objects there's nothing to group.
+  What's sewn on to the next object with no cut between stays with it
+  (`joined`): one set to run or jump on to the next
+  (`Object::carry_after`), and lines that meet end to end, as the
+  columns a letter is drawn in do, where the next begins in the thread
+  this one leaves on the machine and no cut is asked for between them.
+  Such an object waits for whatever the next waits for, and the next
+  is sewn straight after it, so grouping doesn't part what's sewn as
+  one.
   (`fewest_threads` is the same walk by other rules: it reads boxes a
   millimetre apart, leaves an object with a cut, a stop, a start or an
   end of its own where it is, and lets a thread's objects pass each
@@ -785,7 +814,11 @@ meets exactly what comes after it.
 
 `checks::density_map` gives the thread on each square millimetre as a
 `DensityMap`, for a picture of where a design is heavy; `heaviest` is
-its worst square. `density_map_fine` is the same in squares a quarter
+its worst square. A map is no wider or taller than `WIDEST_MAP`
+(600 mm, more than any hoop): a plan that reaches further, by a
+stitch gone astray far from the rest, is mapped that far across round
+the place half its needle points are either side of, and the thread
+outside isn't counted. `density_map_fine` is the same in squares a quarter
 of a millimetre across (`FINE`), each with the thread in the square
 millimetre round its middle: measured as the coarse map is, at four
 times as many places each way, so the heaviest square millimetre is

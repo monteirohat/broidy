@@ -55,6 +55,50 @@ fn units(p: Point) -> (i32, i32) {
     (u(p.x), u(p.y))
 }
 
+/// A stitch planned this long or longer, units (0.4 mm, the longest
+/// shortest stitch a machine is set to), is never shorter than this in
+/// a file; and one planned shorter never shorter than it was planned:
+/// see [`in_units`].
+const SHORT: f64 = 4.0;
+
+/// A run's needle points in units: each at the whole place nearest it.
+/// But a stitch a tenth of a millimetre long or more that would come
+/// out shorter than both [`SHORT`] and what it was planned at, its two
+/// ends rounded toward each other, ends at the nearest whole place
+/// that leaves it long enough (the furthest of those round it, where
+/// none does). So rounding doesn't make a stitch shorter than the
+/// shortest the plan was made with, and what a machine or a shop's
+/// check counts as too short isn't put in a file that had none.
+fn in_units(points: &[Point]) -> Vec<(i32, i32)> {
+    let mut whole: Vec<(i32, i32)> = Vec::with_capacity(points.len());
+    let mut before: Option<Point> = None;
+    for &p in points.iter().filter(|p| p.is_finite()) {
+        let mut to = units(p);
+        if let (Some(from), Some(&last)) = (before, whole.last()) {
+            let planned = from.distance(p) * UNITS_PER_MM;
+            let least = planned.min(SHORT) - 1e-9;
+            let long = |at: (i32, i32)| f64::from(at.0 - last.0).hypot(f64::from(at.1 - last.1));
+            if planned >= 1.0 && long(to) < least {
+                let (x, y) = (p.x * UNITS_PER_MM, p.y * UNITS_PER_MM);
+                let off = |at: &(i32, i32)| (f64::from(at.0) - x).hypot(f64::from(at.1) - y);
+                // (The places within two of the nearest, either way.)
+                let round: Vec<(i32, i32)> = (-2..=2)
+                    .flat_map(|dx| (-2..=2).map(move |dy| (dx, dy)))
+                    .map(|(dx, dy)| ((to.0 + dx).clamp(-LIMIT, LIMIT), (to.1 + dy).clamp(-LIMIT, LIMIT)))
+                    .collect();
+                let enough = (round.iter())
+                    .filter(|at| long(**at) >= least)
+                    .min_by(|one, other| off(one).total_cmp(&off(other)));
+                let furthest = round.iter().max_by(|one, other| long(**one).total_cmp(&long(**other)));
+                to = *enough.or(furthest).unwrap_or(&to);
+            }
+        }
+        whole.push(to);
+        before = Some(p);
+    }
+    whole
+}
+
 /// Where the needle is after a move of `by` from `at`, units. No hoop
 /// is a metre wide, so a file that takes the needle further than that
 /// from where it started is damaged, and adding up its moves can't
@@ -88,8 +132,7 @@ impl Stream {
         for block in &plan.blocks {
             let mut first_of_block = true;
             for run in &block.runs {
-                let mut points: Vec<(i32, i32)> =
-                    run.points.iter().filter(|p| p.is_finite()).map(|&p| units(p)).collect();
+                let mut points = in_units(&run.points);
                 points.dedup();
                 if points.len() < 2 {
                     continue;
@@ -308,6 +351,61 @@ impl Writer {
 mod tests {
     use super::*;
     use crate::plan::{ColorBlock, Run};
+
+    #[test]
+    fn a_short_stitch_isnt_made_shorter_by_the_rounding() {
+        let lengths = |points: &[(f64, f64)]| -> Vec<f64> {
+            let whole = in_units(&points.iter().map(|&(x, y)| pt(x, y)).collect::<Vec<_>>());
+            (whole.windows(2))
+                .map(|w| f64::from(w[1].0 - w[0].0).hypot(f64::from(w[1].1 - w[0].1)) / UNITS_PER_MM)
+                .collect()
+        };
+        // A stitch of 0.2 mm between two long ones: rounded to the
+        // nearest tenth each end, it would be 0.1 mm in the file.
+        let sewn = [(0.0, 0.0), (5.058, -0.035), (5.248, 0.030), (10.0, 0.0)];
+        let planned = pt(5.058, -0.035).distance(pt(5.248, 0.030));
+        assert!((0.2..0.21).contains(&planned));
+        let whole = lengths(&sewn);
+        assert_eq!(whole.len(), 3);
+        assert!(whole[1] >= planned - 1e-9, "{whole:?}");
+        // Its end is still within a tenth of where it was planned.
+        let ends = in_units(&sewn.map(|(x, y)| pt(x, y)));
+        let off = pt(f64::from(ends[2].0), f64::from(ends[2].1)).distance(pt(52.48, 0.30));
+        assert!(off < 1.0, "{off}");
+        // Every short stitch of a tight curve, whichever way it goes:
+        // none under 0.4 mm that wasn't planned so, and none of those
+        // shorter than planned.
+        let curve: Vec<(f64, f64)> = (0..200)
+            .map(|i| {
+                let turn = f64::from(i) * 0.37;
+                (1.3 * turn.cos() + 0.013 * f64::from(i), 1.3 * turn.sin())
+            })
+            .collect();
+        let planned: Vec<f64> = (curve.windows(2))
+            .map(|w| pt(w[0].0, w[0].1).distance(pt(w[1].0, w[1].1)))
+            .collect();
+        let whole = lengths(&curve);
+        assert_eq!(whole.len(), planned.len());
+        assert!(
+            planned.iter().all(|planned| (0.3..0.6).contains(planned)),
+            "{planned:?}"
+        );
+        for (whole, planned) in whole.iter().zip(&planned) {
+            assert!(*whole >= planned.min(0.4) - 1e-9, "{whole} of {planned}");
+        }
+        // What's on the tenths already stays where it is, and so does a
+        // long stitch, which is rounded as ever.
+        assert_eq!(
+            in_units(&[pt(0.0, 0.0), pt(0.3, 0.4), pt(0.3, 0.0)]),
+            [(0, 0), (3, 4), (3, 0)]
+        );
+        assert_eq!(in_units(&[pt(0.0, 0.0), pt(3.04, 0.04)]), [(0, 0), (30, 0)]);
+        // Two points nearer than a tenth of a tenth are one, as before.
+        assert_eq!(
+            in_units(&[pt(0.0, 0.0), pt(0.004, 0.0), pt(2.0, 0.0)]),
+            [(0, 0), (0, 0), (20, 0)]
+        );
+    }
 
     const RED: Color = Color::rgb(200, 0, 0);
     const BLUE: Color = Color::rgb(0, 0, 200);

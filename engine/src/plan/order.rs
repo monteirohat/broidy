@@ -18,6 +18,7 @@
 
 use crate::geom::{Area, FLATTEN_TOLERANCE, Point, Rect, distance_to_segment, polyline, segment_intersection};
 use crate::model::{Color, Design, Object, ObjectId, Settings, Stitch};
+use crate::plan::HOP;
 use std::cell::OnceCell;
 
 /// Objects this close, mm, count as overlapping: thread pulls stitches a
@@ -61,10 +62,16 @@ struct Seen {
     reach: f64,
     /// The machine is stopped after it.
     stops: bool,
-    /// A cut or a stop is asked for after it, it stops the machine
-    /// itself (an appliqué, for its cloth), or it has a start or an end
-    /// chosen by hand: it's left where it is among its neighbours.
+    /// A cut or a stop is asked for after it, it's set to run or jump
+    /// on to the next, it stops the machine itself (an appliqué, for
+    /// its cloth), or it has a start or an end chosen by hand: it's
+    /// left where it is among its neighbours.
     pinned: bool,
+    /// What's asked for after it: a cut, or to be sewn on to the next.
+    cut: bool,
+    carried: bool,
+    /// The next is to begin with a cut.
+    cut_before: bool,
 }
 
 fn seen(design: &Design) -> Vec<Seen> {
@@ -98,8 +105,12 @@ fn seen(design: &Design) -> Vec<Seen> {
                     .collect(),
                 reach: wide(o) / 2.0,
                 stops: o.stop_after,
+                cut: o.trim_after || o.stop_after,
+                carried: o.carry_after.is_some(),
+                cut_before: o.trim_before,
                 pinned: o.trim_after
                     || o.stop_after
+                    || o.carry_after.is_some()
                     || o.start.is_some()
                     || o.end.is_some()
                     || matches!(o.stitch, Stitch::Applique(_)),
@@ -202,17 +213,58 @@ fn held_by_layering(design: &Design, all: &[Seen]) -> Vec<Vec<usize>> {
         .collect()
 }
 
+/// For each object, the one it's sewn on to with no cut between, where
+/// there's one: the next that's sewn, begun in the thread this one
+/// leaves on the machine, with no cut asked for between them, where
+/// this one is set to run or jump on to it ([`Object::carry_after`]) or
+/// the two are lines that meet end to end (within [`HOP`], which is
+/// always sewn straight across: the columns a letter is drawn in, say).
+fn joined(all: &[Seen]) -> Vec<Option<usize>> {
+    let meet = |a: &Seen, b: &Seen| match (a.ends, b.ends) {
+        (Some((a1, a2)), Some((b1, b2))) => [a1, a2].iter().any(|a| [b1, b2].iter().any(|b| a.distance(*b) <= HOP)),
+        _ => false,
+    };
+    (0..all.len())
+        .map(|i| {
+            let next = (i + 1..all.len()).find(|&j| all[j].sewn)?;
+            let (a, b) = (&all[i], &all[next]);
+            let on = a.sewn && !a.cut && !b.cut_before && a.last == b.first && (a.carried || meet(a, b));
+            on.then_some(next)
+        })
+        .collect()
+}
+
+/// `held`, with what's sewn on to the next (see [`joined`]) kept with
+/// it: it waits for whatever the next waits for, so that once it's
+/// sewn the next can be, straight after it.
+fn held_together(mut held: Vec<Vec<usize>>, joined: &[Option<usize>]) -> Vec<Vec<usize>> {
+    // (From the last: one of a row of them waits for all the row does.)
+    for i in (0..held.len()).rev() {
+        let Some(next) = joined[i] else {
+            continue;
+        };
+        let more: Vec<usize> = (held[next].iter().copied())
+            .filter(|&j| j != i && !held[i].contains(&j))
+            .collect();
+        held[i].extend(more);
+    }
+    held
+}
+
 /// Objects one after another with as few changes of thread as `held`
 /// leaves room for: each time, the earliest that can go next in the
-/// thread that's on the machine; none: the earliest of any thread.
-fn fewest(all: &[Seen], held: &[Vec<usize>]) -> Vec<usize> {
+/// thread that's on the machine; none: the earliest of any thread. One
+/// that's sewn on to the next (`joined`) is followed by it.
+fn fewest(all: &[Seen], held: &[Vec<usize>], joined: &[Option<usize>]) -> Vec<usize> {
     let mut placed = vec![false; all.len()];
     let mut order: Vec<usize> = Vec::with_capacity(all.len());
     let mut thread: Option<Color> = None;
     while order.len() < all.len() {
         let ready = |i: usize, placed: &[bool]| !placed[i] && held[i].iter().all(|&j| placed[j]);
-        let next = (0..all.len())
-            .find(|&i| ready(i, &placed) && (!all[i].sewn || Some(all[i].first) == thread))
+        let next = (order.last())
+            .and_then(|&last| joined[last])
+            .filter(|&on| ready(on, &placed))
+            .or_else(|| (0..all.len()).find(|&i| ready(i, &placed) && (!all[i].sewn || Some(all[i].first) == thread)))
             .or_else(|| (0..all.len()).find(|&i| ready(i, &placed)))
             .expect("the first object not yet placed is always ready");
         placed[next] = true;
@@ -229,7 +281,7 @@ fn fewest(all: &[Seen], held: &[Vec<usize>]) -> Vec<usize> {
 /// between. Returned as ids, first sewn first, for [`Design::set_order`].
 pub fn fewest_threads(design: &Design) -> Vec<ObjectId> {
     let all = seen(design);
-    let order = fewest(&all, &held_by(&all));
+    let order = fewest(&all, &held_by(&all), &vec![None; all.len()]);
     order.into_iter().map(|i| all[i].id).collect()
 }
 
@@ -247,7 +299,9 @@ pub fn fewest_threads(design: &Design) -> Vec<ObjectId> {
 ///   other, measured on their shapes, or one inside what the other
 ///   covers); and where the machine is stopped after either
 ///   ([`Object::stop_after`]), which keeps what's listed before a stop
-///   before it and what's listed after it after. What isn't sewn holds
+///   before it and what's listed after it after. What's sewn on to the
+///   next with no cut between (set to run or jump on to it, or a line
+///   that meets it end to end) is kept with it: nothing comes between. What isn't sewn holds
 ///   nothing back, and is listed after what it's listed after. With
 ///   fewer than three objects there's nothing to group.
 ///
@@ -258,7 +312,9 @@ pub fn sewing(design: &Design) -> Vec<ObjectId> {
         for_cap(design)
     } else if design.settings.group_threads && design.objects.len() >= FEWEST_TO_GROUP {
         let all = seen(design);
-        let grouped = fewest(&all, &held_by_layering(design, &all));
+        let joined = joined(&all);
+        let held = held_together(held_by_layering(design, &all), &joined);
+        let grouped = fewest(&all, &held, &joined);
         // What isn't sewn goes after the object it's listed after,
         // wherever that one went.
         let mut order: Vec<usize> = grouped.into_iter().filter(|&i| all[i].sewn).collect();
@@ -952,5 +1008,80 @@ mod tests {
         assert_eq!(as_sewn(&d).0, vec![RED, BLUE, GOLD]);
         d.settings.group_threads = false;
         assert_eq!(as_sewn(&d).0, vec![RED, BLUE, RED, GOLD]);
+    }
+
+    #[test]
+    fn grouping_threads_keeps_an_object_with_the_one_its_sewn_on_to() {
+        use crate::model::Carry;
+        // A red, a blue, a red that runs on to the next, and a last red
+        // that lies over the blue. Grouped, the third could go straight
+        // after the first, in the thread that's on the machine; but the
+        // one it runs on to can't yet, and the two aren't to be parted.
+        let design = |carry: Option<Carry>, grouped: bool| {
+            let mut d = Design::new("t");
+            d.settings.group_threads = grouped;
+            let first = d.add(square(0.0, 0.0, RED));
+            let blue = d.add(square(40.0, 0.0, BLUE));
+            let from = d.add(square(20.0, 0.0, RED));
+            let to = d.add(square(45.0, 5.0, RED));
+            d.object_mut(from).unwrap().carry_after = carry;
+            (d, [first, blue, from, to])
+        };
+        let (d, [first, blue, from, to]) = design(Some(Carry::Run), true);
+        assert_eq!(sewing(&d), vec![first, blue, from, to]);
+        // Sewn as it is as listed: the two in one run of red, a way
+        // sewn between them.
+        let runs = |d: &Design| {
+            let plan = crate::plan::plan(d);
+            let block = plan.blocks.last().unwrap();
+            (block.color, block.runs.len())
+        };
+        assert_eq!(runs(&d), (RED, 1));
+        assert_eq!(runs(&d), runs(&design(Some(Carry::Run), false).0));
+        // A jump asked for holds them together the same.
+        assert_eq!(sewing(&design(Some(Carry::Jump), true).0), vec![first, blue, from, to]);
+        // With nothing asked between them, the third goes where the
+        // threads are fewest to begin with, as ever.
+        assert_eq!(sewing(&design(None, true).0), vec![first, from, blue, to]);
+        // A cut asked for after it takes the join away, and it's free again.
+        let (mut cut, _) = design(Some(Carry::Run), true);
+        cut.object_mut(from).unwrap().trim_after = true;
+        assert_eq!(sewing(&cut), vec![first, from, blue, to]);
+
+        // The one it runs on to isn't taken by something else of its
+        // thread either: a striped satin that begins in red, listed
+        // last and lying clear of them all.
+        let (mut d, [first, blue, from, to]) = design(Some(Carry::Run), true);
+        let striped = d.add(Object::new(
+            Path::line(pt(100.0, 0.0), pt(100.0, 20.0)),
+            Stitch::Satin(SatinStitch {
+                colors: vec![RED, BLUE],
+                ..SatinStitch::of_width(2.0)
+            }),
+            RED,
+        ));
+        let order = sewing(&d);
+        let at = |id: ObjectId| order.iter().position(|&o| o == id).unwrap();
+        assert_eq!(at(to), at(from) + 1, "{order:?}");
+        assert!(at(first) < at(from) && at(blue) < at(to));
+        let _ = striped;
+
+        // Two lines of one thread that meet end to end are sewn as one
+        // without being asked: they're kept together too.
+        let mut d = Design::new("t");
+        d.settings.group_threads = true;
+        let first = d.add(square(0.0, 30.0, RED));
+        let blue = d.add(square(40.0, 30.0, BLUE));
+        let stem = d.add(Object::new(
+            Path::line(pt(20.0, 0.0), pt(20.0, 20.0)),
+            Stitch::Run(RunStitch::default()),
+            RED,
+        ));
+        let bar = d.add(Object::new(
+            Path::line(pt(20.0, 20.5), pt(45.0, 35.0)),
+            Stitch::Run(RunStitch::default()),
+            RED,
+        ));
+        assert_eq!(sewing(&d), vec![first, blue, stem, bar]);
     }
 }

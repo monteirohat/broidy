@@ -449,6 +449,8 @@ pub fn satin_params(s: &SatinStitch, width: f64, cloth: &FabricPreset) -> SatinP
         underlay_inset: inset(s.underlay_inset, UNDERLAY_INSET),
         pull: s.pull.unwrap_or(cloth.satin_pull).max(0.0),
         split: s.split.unwrap_or(SATIN_SPLIT).max(0.0),
+        split_from: 0.0,
+        underlay_longest: 0.0,
         short_stitches: s.short_stitches.unwrap_or(true),
         lean: s.lean,
         even: s.even,
@@ -716,32 +718,21 @@ fn sew_turning(area: &Area, f: &FillStitch, cloth: &FabricPreset) -> Option<Sewn
         },
         underlay_inset: inset(f.underlay_inset, UNDERLAY_INSET),
         pull: f.pull.unwrap_or(cloth.fill_pull).max(0.0),
-        // (So that no part of a stitch is longer than the fill's.)
-        split: length / SPLIT_OVER,
+        // (So that no part of a stitch is longer than the fill's: sewn
+        // in parts from a length whose longest part would be.)
+        split: length,
+        split_from: length / SPLIT_OVER,
+        // The underlay's stitches across a wide column, no longer than
+        // the top's.
+        underlay_longest: UNDERLAY_LENGTH.max(length),
         // (Rows that fan round a bend are all sewn to its inside: there
         // are stitches enough in each to keep them from piling up.)
         short_stitches: true,
         ..SatinParams::default()
     };
-    // The underlay's stitches across a wide column, no longer than the
-    // top's.
-    let under = UNDERLAY_LENGTH.max(length);
     let sewn = |r: &Rails, from_end: bool| -> (Vec<Point>, usize) {
         let made = satin(r, &params, from_end);
-        let mut points: Vec<Point> = Vec::with_capacity(made.points.len());
-        for (i, &to) in made.points.iter().enumerate() {
-            match points.last().copied() {
-                // (And from the last of the underlay over to where the
-                // top begins.)
-                Some(from) if i <= made.underlay && made.underlay > 0 => {
-                    let parts = (from.distance(to) / under - 1e-9).ceil().max(1.0) as usize;
-                    points.extend((1..=parts).map(|j| from.lerp(to, j as f64 / parts as f64)));
-                }
-                _ => points.push(to),
-            }
-        }
-        let added = points.len() - made.points.len();
-        (points, made.underlay + added)
+        (made.points, made.underlay)
     };
     let pieces: Vec<Piece> = (rails.iter())
         .map(|r| {

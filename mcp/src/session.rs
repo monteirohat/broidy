@@ -427,13 +427,16 @@ fn stem(path: &std::path::Path) -> String {
         .to_string()
 }
 
-/// Writes a file whole or not at all: beside where it goes, then moved
-/// over what was there.
+/// Writes a file whole or not at all: beside where it goes, onto the
+/// disk, then moved over what was there.
 fn write_whole(path: &std::path::Path, bytes: &[u8]) -> Result<(), String> {
+    use std::io::Write as _;
     let mut beside = path.as_os_str().to_owned();
     beside.push(format!(".{}.part", std::process::id()));
     let beside = PathBuf::from(beside);
-    let written = std::fs::write(&beside, bytes).and_then(|()| std::fs::rename(&beside, path));
+    let written = std::fs::File::create(&beside)
+        .and_then(|mut part| part.write_all(bytes).and_then(|()| part.sync_all()))
+        .and_then(|()| std::fs::rename(&beside, path));
     written.map_err(|e| {
         let _ = std::fs::remove_file(&beside);
         format!("{} couldn't be written: {e}", path.display())

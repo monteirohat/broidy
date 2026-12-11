@@ -1885,6 +1885,171 @@ fn what_the_gallery_couldnt_open_is_answered_before_the_gallery_hears_a_key() {
     std::fs::remove_dir_all(folder).unwrap();
 }
 
+/// A file that's slow to come (one kept somewhere else, fetched when
+/// it's read) doesn't hold the window up: it's read apart, said to be
+/// on its way over the rest of the window, and opened when it's there;
+/// or given up on, and then it isn't opened.
+#[cfg(unix)]
+#[test]
+fn a_file_thats_slow_to_come_is_opened_without_holding_the_window_up() {
+    use std::io::Write as _;
+    use std::time::{Duration, Instant};
+    let folder = std::env::temp_dir().join(format!("broidy-slow-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&folder);
+    std::fs::create_dir_all(&folder).unwrap();
+    // A file that gives nothing until it's written to, and is read to
+    // its end once whoever writes is done: as one that's being fetched.
+    let slow = |name: &str| {
+        let file = folder.join(name);
+        let made = std::process::Command::new("mkfifo").arg(&file).status().unwrap();
+        assert!(made.success());
+        file
+    };
+    let comes = |file: &std::path::Path, bytes: &[u8]| {
+        let mut to = std::fs::OpenOptions::new().write(true).open(file).unwrap();
+        to.write_all(bytes).unwrap();
+    };
+    // Steps taken until something's so, or for a few seconds.
+    fn until(harness: &mut Harness<'_, App>, so: impl Fn(&mut Harness<'_, App>) -> bool) -> bool {
+        for _ in 0..300 {
+            harness.run_steps(1);
+            if so(harness) {
+                return true;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        false
+    }
+    let mut harness = harness(egui::Theme::Light, MenuBar::Systems);
+    harness.run_steps(2);
+    app(&mut harness).tools.take(Tool::Select);
+    harness.run_steps(1);
+    shape(&mut harness, "rectangle");
+    let design = io::design_to_svg(&app(&mut harness).document().design);
+    let was = app(&mut harness).document().title();
+
+    // Asked for, the window goes on without it. (Were it read here, it
+    // would never come: so it's let through after a while, to be seen
+    // to have held the window up.)
+    let cloud = slow("Cloud.svg");
+    let (asked, waited) = std::sync::mpsc::channel::<()>();
+    let stuck = cloud.clone();
+    std::thread::spawn(move || {
+        if waited.recv_timeout(Duration::from_secs(20)).is_err() {
+            drop(std::fs::OpenOptions::new().write(true).open(stuck));
+        }
+    });
+    let began = Instant::now();
+    app(&mut harness).open(&cloud);
+    let took = began.elapsed();
+    let _ = asked.send(());
+    assert!(took < Duration::from_secs(5), "the window was held up for {took:?}");
+    harness.run_steps(2);
+    assert_eq!(app(&mut harness).opening(), ["Cloud.svg"]);
+    assert!(harness.query_by_label("Opening “Cloud.svg”…").is_some());
+    assert_eq!(app(&mut harness).document().title(), was);
+    keep(&mut harness, "opening");
+    // It's there: opened, in a tab of its own, with nothing more said.
+    comes(&cloud, design.as_bytes());
+    assert!(until(&mut harness, |harness| app(harness).opening().is_empty()));
+    harness.run_steps(2);
+    assert_eq!(app(&mut harness).document().title(), "Cloud");
+    assert_eq!(app(&mut harness).document().design.objects.len(), 1);
+    assert!(harness.query_by_label("Opening “Cloud.svg”…").is_none());
+    assert_eq!(app(&mut harness).notice(), None);
+
+    // One given up on isn't opened when it comes.
+    let other = slow("Other.svg");
+    app(&mut harness).open(&other);
+    harness.run_steps(2);
+    assert_eq!(app(&mut harness).opening(), ["Other.svg"]);
+    harness.get_by_label("Cancel").click();
+    harness.run_steps(2);
+    assert!(app(&mut harness).opening().is_empty());
+    assert!(harness.query_by_label("Opening “Other.svg”…").is_none());
+    comes(&other, design.as_bytes());
+    std::thread::sleep(Duration::from_millis(50));
+    harness.run_steps(3);
+    assert_eq!(app(&mut harness).document().title(), "Cloud");
+
+    // And one that comes but can't be read is said not to have opened.
+    let torn = slow("Torn.svg");
+    app(&mut harness).open(&torn);
+    harness.run_steps(2);
+    comes(&torn, b"not a drawing");
+    assert!(until(&mut harness, |harness| app(harness).notice().is_some()));
+    let (title, _) = app(&mut harness).notice().unwrap();
+    assert_eq!(title, "Couldn't open “Torn.svg”");
+    assert_eq!(app(&mut harness).document().title(), "Cloud");
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
+/// A folder with a file in it that's slow to come doesn't hold the
+/// window up either: the gallery says it's reading the folder, and
+/// shows its files once they're told apart.
+#[cfg(unix)]
+#[test]
+fn a_folder_with_a_file_thats_slow_to_come_is_listed_without_holding_the_window_up() {
+    use std::io::Write as _;
+    use std::time::{Duration, Instant};
+    let folder = std::env::temp_dir().join(format!("broidy-slow-folder-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&folder);
+    std::fs::create_dir_all(&folder).unwrap();
+    let mut harness = harness(egui::Theme::Light, MenuBar::Systems);
+    harness.run_steps(2);
+    app(&mut harness).tools.take(Tool::Select);
+    harness.run_steps(1);
+    shape(&mut harness, "rectangle");
+    let design = io::design_to_svg(&app(&mut harness).document().design);
+    // A design that's there, and beside it a file that gives nothing
+    // until it's written to: as one that's being fetched.
+    std::fs::write(folder.join("Here.svg"), &design).unwrap();
+    let slow = folder.join("Slow.svg");
+    assert!(
+        std::process::Command::new("mkfifo")
+            .arg(&slow)
+            .status()
+            .unwrap()
+            .success()
+    );
+    // (Were it read on the window's thread, it would never come: it's
+    // let through after a while, to be seen to have held the window up.)
+    let (asked, waited) = std::sync::mpsc::channel::<()>();
+    let stuck = slow.clone();
+    std::thread::spawn(move || {
+        if waited.recv_timeout(Duration::from_secs(20)).is_err() {
+            drop(std::fs::OpenOptions::new().write(true).open(stuck));
+        }
+    });
+    let ctx = harness.ctx.clone();
+    let began = Instant::now();
+    app(&mut harness).settings.gallery_folder = Some(folder.clone());
+    app(&mut harness).run(Command::Gallery, &ctx);
+    harness.run_steps(2);
+    let took = began.elapsed();
+    let _ = asked.send(());
+    assert!(took < Duration::from_secs(5), "the window was held up for {took:?}");
+    assert!(app(&mut harness).gallery_mut().unwrap().is_listing());
+    // (It says it's reading the folder, in the picture kept of it.)
+    assert!(harness.query_by_label("Here.svg").is_none());
+    keep(&mut harness, "gallery-reading");
+    // It's come: the folder's designs are there.
+    let mut to = std::fs::OpenOptions::new().write(true).open(&slow).unwrap();
+    to.write_all(design.as_bytes()).unwrap();
+    drop(to);
+    for _ in 0..300 {
+        harness.run_steps(1);
+        if !app(&mut harness).gallery_mut().unwrap().is_listing() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    harness.run_steps(2);
+    assert!(!app(&mut harness).gallery_mut().unwrap().is_listing());
+    assert!(harness.query_by_label("Here.svg").is_some());
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
 #[test]
 fn a_design_is_saved_to_its_file_and_listed_as_opened_lately() {
     let folder = folder("saved");
@@ -5052,6 +5217,94 @@ fn click_twice_at(harness: &mut Harness<'_, App>, x: f64, y: f64) {
         harness.drop_at(at);
     }
     harness.run_steps(2);
+}
+
+/// A change made to the design while a node of it is held ends the
+/// drag: going back over the last change takes back how far the node
+/// had gone, and what an agent makes of the design meanwhile stays as
+/// the agent made it. The node isn't put back over the change, where
+/// the hand had it of the outline as it was when it was pressed.
+#[test]
+fn a_change_made_to_the_design_under_a_drag_ends_the_drag() {
+    use serde_json::json;
+    let mut harness = harness_stepping(egui::Theme::Light, MenuBar::Systems, 1.0 / 30.0);
+    harness.run_steps(3);
+    app(&mut harness).tools.take(Tool::Select);
+    harness.run_steps(1);
+    let id = shape(&mut harness, "rectangle");
+    let nodes = |harness: &mut Harness<'_, App>| objects(harness)[0].nodes().unwrap();
+    let corners = nodes(&mut harness);
+    harness.get_by_label("Nodes").click();
+    harness.run_steps(2);
+    let corner = corners.points[0].at;
+    let by = |harness: &mut Harness<'_, App>, x: f64, y: f64| app(harness).on_screen(pt(corner.x + x, corner.y + y));
+    let (on, part, far) = (
+        by(&mut harness, 0.0, 0.0),
+        by(&mut harness, -3.0, -2.0),
+        by(&mut harness, -6.0, -4.0),
+    );
+
+    // A corner held and taken some way, and the last change gone back
+    // over with it still held: it's where it was, and stays there
+    // however the pointer goes on and wherever it's let go.
+    press(&mut harness, on);
+    harness.hover_at(part);
+    harness.run_steps(1);
+    let taken = nodes(&mut harness).points[0].at;
+    assert!(taken.distance(pt(corner.x - 3.0, corner.y - 2.0)) < 0.3, "{taken:?}");
+    harness.key_press_modifiers(UNDO, egui::Key::Z);
+    harness.run_steps(1);
+    assert_eq!(nodes(&mut harness), corners);
+    harness.hover_at(far);
+    harness.run_steps(1);
+    assert_eq!(nodes(&mut harness), corners);
+    harness.drop_at(far);
+    harness.run_steps(2);
+    assert_eq!(nodes(&mut harness), corners);
+    // (Pressed again, it's dragged as ever.)
+    stroke(
+        &mut harness,
+        &[
+            (corner.x, corner.y),
+            (corner.x - 3.0, corner.y - 2.0),
+            (corner.x - 6.0, corner.y - 4.0),
+        ],
+    );
+    let again = nodes(&mut harness).points[0].at;
+    assert!(again.distance(pt(corner.x - 6.0, corner.y - 4.0)) < 0.3, "{again:?}");
+    harness.key_press_modifiers(UNDO, egui::Key::Z);
+    harness.run_steps(2);
+    assert_eq!(nodes(&mut harness), corners);
+
+    // An agent moves the shape while the corner's held: it's where the
+    // agent put it, the corner as far as it had been taken, and the
+    // hand's hold of it is over.
+    {
+        let app = app(&mut harness);
+        app.agents.listen_at(0);
+        app.agents.lend(&mut app.settings);
+    }
+    harness.run_steps(2);
+    let address = app(&mut harness).agents.address().expect("the server's address");
+    press(&mut harness, on);
+    harness.hover_at(part);
+    harness.run_steps(1);
+    called(
+        &mut harness,
+        &address,
+        "transform_objects",
+        json!({"design": "Untitled", "ids": [id], "move": [20, 0]}),
+    );
+    harness.run_steps(1);
+    let moved = nodes(&mut harness);
+    let there = pt(corner.x - 3.0 + 20.0, corner.y - 2.0);
+    assert!(moved.points[0].at.distance(there) < 0.3, "{:?}", moved.points[0].at);
+    assert!((1..4).all(|i| (moved.points[i].at.x - corners.points[i].at.x - 20.0).abs() < 1e-6));
+    harness.hover_at(far);
+    harness.run_steps(1);
+    harness.drop_at(far);
+    harness.run_steps(2);
+    assert_eq!(nodes(&mut harness), moved);
 }
 
 #[test]

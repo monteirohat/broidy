@@ -701,10 +701,13 @@ pub(super) const WORDS: Words = Words {
     no_files_here: "Burada nakış dosyası veya resim yok",
     no_files_hint: "Soldan başka bir klasör seçin.",
     folder_unread: "Bu klasör okunamadı.",
+    reading_folder: "Klasör okunuyor…",
     unreadable: "Okunamadı",
     choose_a_file: "Seçmek için bir dosyaya tıklayın",
 
     couldnt_open: "Açılamadı:",
+    opening: "Açılıyor:",
+    slow_to_come: "Dosyanın gelmesi uzun sürüyor: başka bir yerde saklanıyor ve bu bilgisayara geliyor olabilir.",
     couldnt_save: "Kaydedilemedi:",
     opened_with_notes: "Açıldı, ancak bazı şeyler dışarıda kaldı",
     not_an_embroidery_file: "Broidy’nin okuduğu bir tasarım veya makine dosyası değil",

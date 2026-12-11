@@ -806,10 +806,16 @@ pub struct Words {
     pub no_files_here: &'static str,
     pub no_files_hint: &'static str,
     pub folder_unread: &'static str,
+    /// While a folder's files are still being told apart.
+    pub reading_folder: &'static str,
     pub unreadable: &'static str,
     pub choose_a_file: &'static str,
 
     pub couldnt_open: &'static str,
+    /// Before the name of a file that's still being read, to open; and
+    /// why it may be taking so long.
+    pub opening: &'static str,
+    pub slow_to_come: &'static str,
     pub couldnt_save: &'static str,
     pub opened_with_notes: &'static str,
     pub not_an_embroidery_file: &'static str,
@@ -1592,10 +1598,13 @@ const ENGLISH: Words = Words {
     no_files_here: "No embroidery files or pictures here",
     no_files_hint: "Choose another folder on the left.",
     folder_unread: "This folder couldn't be read.",
+    reading_folder: "Reading the folder…",
     unreadable: "Couldn't be read",
     choose_a_file: "Click a file to choose it",
 
     couldnt_open: "Couldn't open",
+    opening: "Opening",
+    slow_to_come: "The file is slow to come: it may be kept somewhere else, and on its way to this computer.",
     couldnt_save: "Couldn't save",
     opened_with_notes: "Opened, with something left out",
     not_an_embroidery_file: "it isn't a design or a machine file Broidy reads",
@@ -2357,10 +2366,13 @@ const PORTUGUESE: Words = Words {
     no_files_here: "Nenhum arquivo de bordado ou imagem aqui",
     no_files_hint: "Escolha outra pasta à esquerda.",
     folder_unread: "Não foi possível ler esta pasta.",
+    reading_folder: "Lendo a pasta…",
     unreadable: "Não foi possível ler",
     choose_a_file: "Clique em um arquivo para escolher",
 
     couldnt_open: "Não foi possível abrir",
+    opening: "Abrindo",
+    slow_to_come: "O arquivo está demorando a chegar: pode estar guardado em outro lugar e a caminho deste computador.",
     couldnt_save: "Não foi possível salvar",
     opened_with_notes: "Aberto, com algo deixado de fora",
     not_an_embroidery_file: "não é um bordado nem um arquivo de máquina que o Broidy leia",

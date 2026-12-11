@@ -105,6 +105,8 @@ pub struct Document {
     picked_references: Vec<ReferenceId>,
     /// What the design was before each change, to go back to.
     history: History,
+    /// How many changes there have been to it: see [`Document::changes`].
+    changes: u64,
     /// The design as it was opened or last saved: what's different
     /// from it would be lost.
     kept: Design,
@@ -236,8 +238,15 @@ impl Kind {
 
 /// A file read as a design, with what's to be said of the reading.
 pub fn read(file: &Path) -> Result<(Design, Kind, Vec<String>), Refusal> {
+    read_as(file, std::fs::read(file))
+}
+
+/// What was read of a file, as a design: the file's bytes, or why
+/// there are none. (Reading them is what a file can be slow at, and
+/// can be done apart: see `App::open`.)
+pub fn read_as(file: &Path, bytes: std::io::Result<Vec<u8>>) -> Result<(Design, Kind, Vec<String>), Refusal> {
     let kind = Kind::by_name(file).ok_or_else(|| crate::words::words().not_an_embroidery_file.to_string())?;
-    let bytes = std::fs::read(file).map_err(|e| e.to_string())?;
+    let bytes = bytes.map_err(|e| e.to_string())?;
     let name = stem(file);
     match kind {
         Kind::MachineFile => {
@@ -316,6 +325,7 @@ impl Document {
             selection: Vec::new(),
             picked_references: Vec::new(),
             history: History::new(REMEMBERED),
+            changes: 0,
             trying: None,
             issues: Vec::new(),
             checked: None,
@@ -355,6 +365,7 @@ impl Document {
         match change(&mut self.design) {
             Some(done) => {
                 self.history.record(before);
+                self.changes += 1;
                 self.replan();
                 Some(done)
             }
@@ -391,6 +402,15 @@ impl Document {
         }
     }
 
+    /// How many changes there have been to the design: each one made
+    /// whole, gone back over or made again, whoever made it. (One that's
+    /// only being tried out isn't among them.) Whatever holds something
+    /// of the design as it was, to drag it by, lets go when there's been
+    /// another.
+    pub fn changes(&self) -> u64 {
+        self.changes
+    }
+
     /// Whether there's a change to go back over, and one gone back over
     /// to make again.
     pub fn can_undo(&self) -> bool {
@@ -409,6 +429,7 @@ impl Document {
         let view = self.design.view;
         let undone = self.history.undo(&mut self.design);
         if undone {
+            self.changes += 1;
             self.design.view = view;
             self.replan();
         }
@@ -421,6 +442,7 @@ impl Document {
         let view = self.design.view;
         let redone = self.history.redo(&mut self.design);
         if redone {
+            self.changes += 1;
             self.design.view = view;
             self.replan();
         }
@@ -1642,6 +1664,7 @@ impl Document {
         match change(&mut self.design) {
             Some(done) => {
                 self.history.record(before);
+                self.changes += 1;
                 let design = &self.design;
                 (self.picked_references).retain(|id| design.reference(*id).is_some());
                 self.unsaved = self.design != self.kept;
@@ -1775,7 +1798,12 @@ impl Document {
     /// Opens a file: a design, a machine file, or a drawing to make a
     /// design of. With it comes what was left out in the reading.
     pub fn open(file: &Path) -> Result<(Document, Vec<String>), Refusal> {
-        let (design, kind, notes) = read(file)?;
+        Document::open_as(file, std::fs::read(file))
+    }
+
+    /// Opens a file of which this was read (see [`read_as`]).
+    pub fn open_as(file: &Path, bytes: std::io::Result<Vec<u8>>) -> Result<(Document, Vec<String>), Refusal> {
+        let (design, kind, notes) = read_as(file, bytes)?;
         let mut document = Document::of(design);
         document.folder = file.parent().map(Path::to_path_buf);
         document.source = Some(file.to_path_buf());
@@ -1791,7 +1819,9 @@ impl Document {
         if self.unnamed || self.design.name.is_empty() {
             self.design.name = stem(file);
         }
-        std::fs::write(file, io::design_to_svg(&self.design)).map_err(|e| e.to_string())?;
+        // (Whole or not at all: what was saved before is there until
+        // this is.)
+        crate::files::write_whole(file, io::design_to_svg(&self.design).as_bytes()).map_err(|e| e.to_string())?;
         self.kept = self.design.clone();
         self.unsaved = false;
         self.unnamed = false;

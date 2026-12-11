@@ -715,10 +715,13 @@ pub(super) const WORDS: Words = Words {
     no_files_here: "Nie ma tu plików haftu ani obrazów",
     no_files_hint: "Wybierz inny folder po lewej.",
     folder_unread: "Nie udało się odczytać tego folderu.",
+    reading_folder: "Odczytywanie folderu…",
     unreadable: "Nie udało się odczytać",
     choose_a_file: "Kliknij plik, aby go wybrać",
 
     couldnt_open: "Nie udało się otworzyć pliku",
+    opening: "Otwieranie pliku",
+    slow_to_come: "Plik długo się wczytuje: być może jest przechowywany gdzie indziej i właśnie trafia na ten komputer.",
     couldnt_save: "Nie udało się zapisać pliku",
     opened_with_notes: "Otwarto, z pominięciem niektórych elementów",
     not_an_embroidery_file: "to nie jest projekt ani plik maszynowy, który Broidy odczytuje",

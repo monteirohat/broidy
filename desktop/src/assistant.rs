@@ -459,7 +459,7 @@ fn keep(folder: &Path, chat: &Chat) {
     let _ = std::fs::create_dir_all(folder);
     let file = |id: &str| folder.join(format!("{id}.json"));
     if let Ok(text) = serde_json::to_string(chat) {
-        let _ = std::fs::write(file(&chat.id), text);
+        let _ = crate::files::write_whole(&file(&chat.id), text.as_bytes());
     }
     let mut all = kept_in(folder);
     all.retain(|kept| kept.id != chat.id);
@@ -477,7 +477,7 @@ fn keep(folder: &Path, chat: &Chat) {
         let _ = std::fs::remove_file(file(&gone.id));
     }
     if let Ok(text) = serde_json::to_string_pretty(&all) {
-        let _ = std::fs::write(folder.join("index.json"), text);
+        let _ = crate::files::write_whole(&folder.join("index.json"), text.as_bytes());
     }
 }
 

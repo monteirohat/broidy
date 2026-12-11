@@ -704,10 +704,13 @@ pub(super) const WORDS: Words = Words {
     no_files_here: "Aquí no hay archivos de bordado ni imágenes",
     no_files_hint: "Elige otra carpeta a la izquierda.",
     folder_unread: "No se pudo leer esta carpeta.",
+    reading_folder: "Leyendo la carpeta…",
     unreadable: "No se pudo leer",
     choose_a_file: "Haz clic en un archivo para elegirlo",
 
     couldnt_open: "No se pudo abrir",
+    opening: "Abriendo",
+    slow_to_come: "El archivo tarda en llegar: puede que esté guardado en otro lugar y de camino a este ordenador.",
     couldnt_save: "No se pudo guardar",
     opened_with_notes: "Abierto, con algo omitido",
     not_an_embroidery_file: "no es un diseño ni un archivo de máquina que Broidy lea",

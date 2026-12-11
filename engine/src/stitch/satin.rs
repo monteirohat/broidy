@@ -711,8 +711,16 @@ pub struct SatinParams {
     pub underlay_inset: f64,
     /// How far each end of a stitch is carried past its rail.
     pub pull: f64,
-    /// Stitches longer than this are sewn in parts. 0: never.
+    /// Stitches longer than this are sewn in parts, none of them longer
+    /// than it. 0: never.
     pub split: f64,
+    /// Where it's shorter than `split`: stitches are sewn in parts from
+    /// this length on. 0: from `split`.
+    pub split_from: f64,
+    /// An underlay stitch longer than this is sewn in parts. 0: as the
+    /// top's are, at `split`; or, where they aren't split, at the
+    /// longest stitch a machine sews as one.
+    pub underlay_longest: f64,
     /// Shorten stitches on the inside of tight bends.
     pub short_stitches: bool,
     /// How far the stitches lean from straight across, degrees.
@@ -734,6 +742,8 @@ impl Default for SatinParams {
             underlay_inset: UNDERLAY_INSET,
             pull: 0.0,
             split: 0.0,
+            split_from: 0.0,
+            underlay_longest: 0.0,
             short_stitches: true,
             lean: 0.0,
             even: false,
@@ -795,9 +805,14 @@ const ZIGZAG_UNDERLAY_STEP: f64 = 1.5;
 /// shares of a part: spread so the splits of neighbouring stitches
 /// don't line up into a ridge across the column.
 const SPLIT_SHIFTS: [f64; 4] = [-0.3, 0.1, -0.1, 0.3];
-/// How many times as long as it's split to a split stitch's longest
-/// part can be, moved along as the parts are.
+/// How many times as long as an even share of it a split stitch's
+/// longest part can be, moved along as the parts are: it's sewn in
+/// parts enough for that one to be no longer than it's split at.
 pub const SPLIT_OVER: f64 = 1.3;
+/// The longest stitch a machine sews as one, mm (the checks'
+/// [`crate::checks::LONGEST_STITCH`]): what an underlay's stitches are
+/// split at under a top that isn't split.
+const LONGEST: f64 = 12.1;
 
 /// A column's stitches: underlay first, then the top.
 #[derive(Clone, Debug, PartialEq)]
@@ -840,13 +855,37 @@ pub fn satin(rails: &Rails, p: &SatinParams, from_end: bool) -> SatinStitches {
         at_end = !at_end || rails.closed;
     }
     points.dedup_by(|b, a| a.distance(*b) < 1e-9);
-    let underlay = points.len();
+    let under = points.len();
     if p.even {
         points.extend(top(&Column::spaced(rails, true), rails.closed, p, at_end));
     } else {
         points.extend(top(&col, rails.closed, p, at_end));
     }
-    SatinStitches { points, underlay }
+    if under == 0 {
+        return SatinStitches { points, underlay: 0 };
+    }
+    // Across a wide column an underlay's stitches are as long as the
+    // top's: sewn in even parts, none longer than a stitch may be; and
+    // so is the one from the last of the underlay over to where the
+    // top begins.
+    let most = match (p.underlay_longest > 0.0, p.split > 0.0) {
+        (true, _) => p.underlay_longest,
+        (false, true) => p.split,
+        (false, false) => LONGEST,
+    };
+    let mut sewn: Vec<Point> = Vec::with_capacity(points.len());
+    let mut underlay = under;
+    for (i, &to) in points.iter().enumerate() {
+        match sewn.last().copied() {
+            Some(from) if i <= under => {
+                let parts = (from.distance(to) / most - 1e-9).ceil().max(1.0) as usize;
+                sewn.extend((1..=parts).map(|j| from.lerp(to, j as f64 / parts as f64)));
+                underlay += parts - 1;
+            }
+            _ => sewn.push(to),
+        }
+    }
+    SatinStitches { points: sewn, underlay }
 }
 
 fn top(col: &Column, closed: bool, p: &SatinParams, backward: bool) -> Vec<Point> {
@@ -907,7 +946,14 @@ fn top(col: &Column, closed: bool, p: &SatinParams, backward: bool) -> Vec<Point
     }
     out.dedup_by(|b, a| a.distance(*b) < 1e-9);
     match p.style {
-        SatinStyle::Satin if p.split > 0.0 => split_long(&out, p.split),
+        SatinStyle::Satin if p.split > 0.0 => {
+            let from = if p.split_from > 0.0 {
+                p.split_from.min(p.split)
+            } else {
+                p.split
+            };
+            split_long(&out, from, p.split)
+        }
         SatinStyle::SStitch => s_stitched(&out),
         _ => out,
     }
@@ -940,15 +986,16 @@ fn s_stitched(points: &[Point]) -> Vec<Point> {
     out
 }
 
-/// Stitches longer than `max` sewn in parts, the parts placed so they
-/// don't line up from one stitch to the next.
-fn split_long(points: &[Point], max: f64) -> Vec<Point> {
+/// Stitches longer than `from` sewn in parts, the parts placed so they
+/// don't line up from one stitch to the next, and enough of them for
+/// none to be longer than `most` wherever it's placed.
+fn split_long(points: &[Point], from: f64, most: f64) -> Vec<Point> {
     let mut out = Vec::with_capacity(points.len());
     for (i, w) in points.windows(2).enumerate() {
         out.push(w[0]);
         let len = w[0].distance(w[1]);
-        if len > max {
-            let parts = (len / max).ceil() as usize;
+        if len > from {
+            let parts = (len / (most / SPLIT_OVER)).ceil() as usize;
             let shift = SPLIT_SHIFTS[i % SPLIT_SHIFTS.len()];
             // The shift is measured the same way across the column
             // whichever way this stitch happens to cross it: otherwise
@@ -1090,6 +1137,52 @@ mod tests {
     }
 
     #[test]
+    fn a_wide_columns_underlay_is_split_as_its_top_is() {
+        let wide = |split: f64| {
+            let p = SatinParams {
+                underlay: SatinUnderlay {
+                    center: false,
+                    edge: true,
+                    zigzag: true,
+                },
+                split,
+                ..SatinParams::default()
+            };
+            satin(&straight(15.0), &p, false)
+        };
+        // Across 15 mm the zigzag under it is 14 mm from side to side:
+        // sewn in parts no longer than the top's.
+        let s = wide(7.0);
+        let under = &s.points[..s.underlay];
+        assert!(longest(under) <= 7.0 + 1e-9, "{}", longest(under));
+        // And so is the stitch from the last of it over to the top.
+        assert!(longest(&s.points[..=s.underlay]) <= 7.0 + 1e-9);
+        // Where the top isn't split, at the longest stitch a machine
+        // sews as one.
+        let s = wide(0.0);
+        assert!(longest(&s.points[s.underlay..]) > 14.0);
+        assert!(
+            longest(&s.points[..=s.underlay]) <= LONGEST + 1e-9,
+            "{}",
+            longest(&s.points[..=s.underlay])
+        );
+        assert_eq!(LONGEST, crate::checks::LONGEST_STITCH);
+        // A column narrow enough is sewn under as it was: no point of
+        // its underlay off the lines it's sewn along.
+        let p = SatinParams {
+            underlay: SatinUnderlay {
+                center: false,
+                edge: true,
+                zigzag: true,
+            },
+            split: 7.0,
+            ..SatinParams::default()
+        };
+        let s = satin(&straight(6.0), &p, false);
+        assert!(s.points[..s.underlay].iter().all(|q| (q.y.abs() - 2.6).abs() < 1e-9));
+    }
+
+    #[test]
     fn long_stitches_are_split_off_the_line() {
         let r = straight(12.0);
         let whole = satin(&r, &SatinParams::default(), false);
@@ -1102,7 +1195,23 @@ mod tests {
             },
             false,
         );
-        assert!(longest(&s.points) <= 7.0 + 1.3, "{}", longest(&s.points));
+        // No part is longer than what it's split at, wherever the
+        // parts are moved to: across a column 12 mm wide, one 14, and
+        // one of 10 whose stitches lean (11.5 mm long).
+        assert!(longest(&s.points) <= 7.0 + 1e-9, "{}", longest(&s.points));
+        for (width, lean) in [(14.0, 0.0), (10.0, 30.0), (22.0, 0.0)] {
+            let split = SatinParams {
+                split: 7.0,
+                lean,
+                ..SatinParams::default()
+            };
+            let sewn = satin(&straight(width), &split, false);
+            assert!(
+                longest(&sewn.points) <= 7.0 + 1e-9,
+                "{width}: {}",
+                longest(&sewn.points)
+            );
+        }
         // The splits don't all fall on the middle line.
         let inner: Vec<f64> = s.points.iter().map(|p| p.y).filter(|y| y.abs() < 5.0).collect();
         assert!(inner.len() > 40);
