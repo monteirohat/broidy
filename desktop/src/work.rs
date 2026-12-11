@@ -176,8 +176,9 @@ enum Gesture {
     Painting { line: Vec<Point> },
     /// Moving what's picked.
     Moving { from: Point, to: Point },
-    /// Drawing a band round what's to be picked.
-    Banding { from: Point, to: Point },
+    /// Drawing a band round what's to be picked: in place of what's
+    /// picked, or (`also`, begun with Shift held) along with it.
+    Banding { from: Point, to: Point, also: bool },
     /// Holding one of the frame's handles.
     Shaping {
         handle: Handle,
@@ -584,7 +585,8 @@ pub(crate) struct Work {
     /// Where the pointer last was while held down.
     last: Pos2,
     /// Shift is held: a line, and the pen's points and handles, are kept
-    /// to the angles.
+    /// to the angles; and what the arrow is pressed on is picked along
+    /// with what's picked already.
     straight: bool,
     /// Command (Ctrl) is held: the middle bracket of lettering along a
     /// line only slides it, and doesn't take it across the line.
@@ -1221,6 +1223,11 @@ impl Canvas {
     /// so is a picture laid on the cloth to draw over, where no
     /// object's thread is over it; on nothing, nothing's picked any
     /// more and a band is begun.
+    ///
+    /// With Shift held, what's picked already stays picked: an object
+    /// pressed on, or a picture, is picked along with it, or let go
+    /// where it was picked (and then nothing's moved); and on nothing,
+    /// the band begun picks what it reaches besides.
     fn press_select(&mut self, p: Point, at: Pos2, document: &mut Document) -> Gesture {
         // With the nodes of what's picked showing: one of them, a handle
         // of the one picked, or a stretch between two is what's held.
@@ -1265,24 +1272,36 @@ impl Canvas {
                 to: p,
             };
         }
+        let also = self.work.straight;
+        let moving = |picked: bool| match picked {
+            true => Gesture::Moving { from: p, to: p },
+            false => Gesture::None,
+        };
         match document.object_at(p, self.pick_reach()) {
+            // (With all it's grouped with: a group is picked whole.)
+            Some(id) if also => moving(document.toggle_whole(id)),
             Some(id) => {
-                // (With all it's grouped with: a group is picked whole.)
                 if !document.selection().contains(&id) {
                     document.select_whole(&[id]);
                 }
-                Gesture::Moving { from: p, to: p }
+                moving(true)
             }
             None => match document.reference_at(p) {
+                Some(id) if also => {
+                    document.toggle_reference_picked(id);
+                    moving(document.picked_references().contains(&id))
+                }
                 Some(id) => {
                     if !document.picked_references().contains(&id) {
                         document.pick(&[], &[id]);
                     }
-                    Gesture::Moving { from: p, to: p }
+                    moving(true)
                 }
                 None => {
-                    document.select(&[]);
-                    Gesture::Banding { from: p, to: p }
+                    if !also {
+                        document.select(&[]);
+                    }
+                    Gesture::Banding { from: p, to: p, also }
                 }
             },
         }
@@ -1492,11 +1511,15 @@ impl Canvas {
                     document.transform_selection(Transform::translate(to - from));
                 }
             }
-            Gesture::Banding { from, to } => {
+            Gesture::Banding { from, to, also } => {
                 let across = self.spot(to) - self.spot(from);
                 if across.x.abs().max(across.y.abs()) >= LEAST_BAND {
                     let found = document.objects_within(Rect::of(&[from, to]));
-                    document.select_whole(&found);
+                    if also {
+                        document.select_whole_also(&found);
+                    } else {
+                        document.select_whole(&found);
+                    }
                 }
             }
             Gesture::Shaping {
@@ -2260,7 +2283,7 @@ impl Canvas {
             }
         }
 
-        if let Gesture::Banding { from, to } = &self.work.gesture {
+        if let Gesture::Banding { from, to, .. } = &self.work.gesture {
             let band = egui::Rect::from_two_pos(self.spot(*from), self.spot(*to));
             painter.rect(
                 band,

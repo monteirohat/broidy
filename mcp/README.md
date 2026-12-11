@@ -63,11 +63,11 @@ Anywhere a server is set up as a command (Claude Desktop, and others):
 | `remove_objects`, `duplicate_objects`, `reorder_objects`, `arrange_objects` | what they say |
 | `add_layer`, `update_layer`, `remove_layer`, `move_to_layer` | layers: what's sewn before what, hidden or locked together |
 | `group_objects`, `update_group`, `ungroup_objects` | groups: what's kept together |
-| `combine_shapes` | shapes made into others, as a pathfinder does: unite, minus front, minus back, intersect, exclude, divide, trim, merge, crop, outline |
+| `combine_shapes` | shapes made into others, as a pathfinder does: unite, minus front, minus back, intersect, exclude, divide, trim, merge, crop, outline; and, as the app's Path panel does, division (those behind cut in pieces by the one in front), cut path (outlines and lines cut by the front shape's outline), combine (all as one object drawn with the lines of them all) |
 | `cut_objects`, `build_shape` | a knife drawn across shapes and lines; the parts shapes' outlines cut the cloth into made one shape, or taken away |
 | `add_border`, `add_outline`, `offset_objects` | a border round an object's stitches, its own outline sewn as a line, a copy bigger or smaller all round |
 | `round_corners`, `smooth_objects`, `distort_objects`, `clean_up` | outlines put right: corners taken off, lines smoothed, pulled out of shape (free, pucker and bloat, roughen, tweak, twist, zigzag), and a design cleared of specks and points it doesn't need |
-| `join_objects`, `break_apart` | two lines joined by their nearest ends (or one closed); an object taken apart into its pieces, its satin columns, or an appliqué's steps |
+| `join_objects`, `break_apart` | two lines joined by their nearest ends (or one closed); an object taken apart into its pieces, the lines it's drawn with, its satin columns, or an appliqué's steps |
 | `narrow_to_satin`, `outline_stroke` | a shape drawn in where it's too wide for satin; a line made the shape it covers |
 | `text_to_shapes`, `adjust_text` | lettering made shapes (and words again); its case, and the room before single characters |
 | `get_stitches`, `set_stitches` | an object's needle points read, and set by hand (or given back to the engine) |

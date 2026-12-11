@@ -254,7 +254,20 @@ drawn again in curves (`Object::reshaped`).
   across it (a cut part of the way in closes again); a line is cut
   wherever the knife crosses it, with its curves kept.
 - `Design::release` takes apart an object drawn as several separate
-  things, a ring keeping its hole.
+  things, a ring keeping its hole; `Design::break_lines` takes it apart
+  line by line, so the line round a hole is a shape of its own; and
+  `Design::comes_apart` says how many objects either would make of it.
+- `Design::combine` makes several objects one, drawn with the lines of
+  them all and sewn as the one in front, nothing joined or cut
+  (`Design::combinable` says which of some objects it would take).
+  Shapes that go by different fill rules are made one under even-odd,
+  those that went by the other drawn again round what they covered.
+- `Design::cut_by_front` cuts the shapes behind the one in front in
+  pieces, what's under it and what isn't, and takes the one in front
+  away. `Design::cut_outlines` cuts with its outline instead: a shape
+  crossed is its outline in pieces, lines of running stitch, and a line
+  crossed is in pieces sewn as it was (`Design::cut_with` says what
+  would cut and what it would try).
 - `Design::offset_path` makes a copy so much bigger or smaller all
   round; `Design::outline_stroke` makes a line the shape it covers;
   `Design::add_outline` sews a shape's outline as a satin, a running

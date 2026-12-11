@@ -140,7 +140,7 @@ pub struct Settings {
 /// The panels that are closed until they're asked for, in the View
 /// menu or by what they're for being taken up (the Type tool shows the
 /// lettering): by name. The others are shown from the first.
-pub const CLOSED_AT_FIRST: [&str; 4] = ["lettering", "transform", "document", "assistant"];
+pub const CLOSED_AT_FIRST: [&str; 5] = ["lettering", "transform", "path", "document", "assistant"];
 /// The panels that float until they're docked: the others are docked
 /// at the right until they're put elsewhere.
 const FLOATS_AT_FIRST: [&str; 1] = ["assistant"];

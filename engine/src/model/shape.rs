@@ -563,39 +563,49 @@ impl Design {
         Some(self.put(changes).into_iter().flatten().collect())
     }
 
-    /// Takes an object drawn as several separate things apart: each of a
-    /// shape's separate pieces is an object, its holes still in it (a
-    /// ring stays a ring), and so is each line of an object sewn along
-    /// lines. Their curves are as they were. None, of what's all one
-    /// piece (or lettering, a photo, a satin between its two sides).
-    pub fn release(&mut self, id: ObjectId) -> Option<Vec<ObjectId>> {
+    /// The lines an object is drawn with, in the parts it can be taken
+    /// apart into: each line alone, or (`whole`) each of a shape's
+    /// separate pieces with its holes. None, of what can't be taken
+    /// apart at all (lettering, a photo, a satin between its two sides,
+    /// what's hidden or locked).
+    fn parts(&self, id: ObjectId, whole: bool) -> Option<Vec<Vec<Subpath>>> {
         let object = self.object(id)?;
         if !self.is_sewn(object) || self.is_locked(object) || !object.erasable() {
             return None;
         }
         let lines: Vec<&Subpath> = object.path.subpaths.iter().filter(|s| !s.segments.is_empty()).collect();
-        let mut parts: Vec<Vec<Subpath>> = Vec::new();
-        if object.stitch.covers_area() {
-            let pieces = object.area().polygons;
-            parts = vec![Vec::new(); pieces.len()];
-            for line in lines {
-                // Each line goes with the piece it's the edge of.
-                let far = |piece: &Polygon| {
-                    (piece.rings())
-                        .filter_map(|ring| polyline::nearest(&polyline::closed(ring), line.start))
-                        .map(|near| near.distance)
-                        .fold(f64::INFINITY, f64::min)
-                };
-                let nearest = (0..pieces.len()).min_by(|&a, &b| far(&pieces[a]).total_cmp(&far(&pieces[b])))?;
-                parts[nearest].push(line.clone());
-            }
-            parts.retain(|part| !part.is_empty());
-        } else {
-            parts.extend(lines.into_iter().map(|line| vec![line.clone()]));
+        if !whole || !object.stitch.covers_area() {
+            return Some(lines.into_iter().map(|line| vec![line.clone()]).collect());
         }
-        if parts.len() < 2 {
-            return None;
+        let pieces = object.area().polygons;
+        let mut parts: Vec<Vec<Subpath>> = vec![Vec::new(); pieces.len()];
+        for line in lines {
+            // Each line goes with the piece it's the edge of.
+            let far = |piece: &Polygon| {
+                (piece.rings())
+                    .filter_map(|ring| polyline::nearest(&polyline::closed(ring), line.start))
+                    .map(|near| near.distance)
+                    .fold(f64::INFINITY, f64::min)
+            };
+            let nearest = (0..pieces.len()).min_by(|&a, &b| far(&pieces[a]).total_cmp(&far(&pieces[b])))?;
+            parts[nearest].push(line.clone());
         }
+        parts.retain(|part| !part.is_empty());
+        Some(parts)
+    }
+
+    /// How many objects an object would be, taken apart: by
+    /// [`Design::release`] (`whole`), or by [`Design::break_lines`].
+    /// None at all, of what's all one and stays as it is.
+    pub fn comes_apart(&self, id: ObjectId, whole: bool) -> usize {
+        let parts = self.parts(id, whole).map_or(0, |parts| parts.len());
+        if parts < 2 { 0 } else { parts }
+    }
+
+    /// Each of an object's parts an object of its own, in its place.
+    fn apart(&mut self, id: ObjectId, whole: bool) -> Option<Vec<ObjectId>> {
+        let parts = self.parts(id, whole).filter(|parts| parts.len() > 1)?;
+        let object = self.object(id)?;
         let pieces = (parts.into_iter())
             .map(|subpaths| Object {
                 path: Path { subpaths },
@@ -603,6 +613,193 @@ impl Design {
             })
             .collect();
         self.put(vec![(id, pieces)]).pop()
+    }
+
+    /// Takes an object drawn as several separate things apart: each of a
+    /// shape's separate pieces is an object, its holes still in it (a
+    /// ring stays a ring), and so is each line of an object sewn along
+    /// lines. Their curves are as they were. None, of what's all one
+    /// piece (or lettering, a photo, a satin between its two sides).
+    pub fn release(&mut self, id: ObjectId) -> Option<Vec<ObjectId>> {
+        self.apart(id, true)
+    }
+
+    /// Takes an object apart line by line: each line it's drawn with
+    /// is an object, sewn as the object was, so the line round a hole
+    /// is a shape of its own, sewn over where the hole was. Their
+    /// curves are as they were. None, of what's drawn with one line
+    /// (or lettering, a photo, a satin between its two sides).
+    pub fn break_lines(&mut self, id: ObjectId) -> Option<Vec<ObjectId>> {
+        self.apart(id, false)
+    }
+
+    /// The objects among `ids` that [`Design::combine`] makes one, from
+    /// the back to the front: what's drawn with lines of its own. Not
+    /// lettering, a photo, a satin between its two sides, nor what's
+    /// hidden or locked.
+    pub fn combinable(&self, ids: &[ObjectId]) -> Vec<ObjectId> {
+        (self.objects.iter())
+            .filter(|object| ids.contains(&object.id))
+            .filter(|object| self.is_sewn(object) && !self.is_locked(object) && object.erasable())
+            .filter(|object| object.path.subpaths.iter().any(|line| !line.segments.is_empty()))
+            .map(|object| object.id)
+            .collect()
+    }
+
+    /// Makes the objects among `ids` one object drawn with the lines
+    /// of them all: the one in front, sewn as it is, and the others
+    /// are gone. Nothing is joined or cut: [`Design::break_lines`]
+    /// gives the lines back, each an object. Where it's a shape, what
+    /// one of them covered it still covers, but for where two of them
+    /// overlap, which is in or out as its rule says (a hole, under
+    /// even-odd). None, with fewer than two of them (see
+    /// [`Design::combinable`]).
+    pub fn combine(&mut self, ids: &[ObjectId]) -> Option<ObjectId> {
+        let picked = self.combinable(ids);
+        let (&front, behind) = picked.split_last()?;
+        if behind.is_empty() {
+            return None;
+        }
+        let into = self.object(front)?;
+        let drawn = |object: &Object| -> Vec<Subpath> {
+            (object.path.subpaths.iter())
+                .filter(|line| !line.segments.is_empty())
+                .cloned()
+                .collect()
+        };
+        // A shape drawn with several lines is what its rule makes of
+        // them. Where they don't all go by one rule, the one made
+        // goes by even-odd, and what went by the other is drawn again
+        // round what it covers.
+        let ruled = |object: &Object| object.stitch.covers_area() && drawn(object).len() > 1;
+        let rules: Vec<FillRule> = (picked.iter())
+            .filter_map(|id| self.object(*id))
+            .filter(|object| ruled(object))
+            .map(|object| object.fill_rule)
+            .collect();
+        let shape = into.stitch.covers_area();
+        let mixed = shape && rules.iter().any(|rule| *rule != rules[0]);
+        let rule = match rules.first() {
+            _ if mixed => FillRule::EvenOdd,
+            Some(rule) if shape => *rule,
+            _ => into.fill_rule,
+        };
+        let mut lines = Vec::new();
+        for object in picked.iter().filter_map(|id| self.object(*id)) {
+            if mixed && ruled(object) && object.fill_rule != FillRule::EvenOdd {
+                lines.extend(Fit::OUTLINE.outline(&object.area()).subpaths);
+            } else {
+                lines.extend(drawn(object));
+            }
+        }
+        let made = Object {
+            path: Path { subpaths: lines },
+            fill_rule: rule,
+            outlined: None,
+            ..into.clone()
+        };
+        let mut changes: Vec<(ObjectId, Vec<Object>)> = behind.iter().map(|id| (*id, Vec::new())).collect();
+        changes.push((front, vec![made]));
+        self.put(changes);
+        Some(front)
+    }
+
+    /// The object among `ids` that [`Design::cut_outlines`] cuts with,
+    /// the shape in front, and those it would try to cut: the other
+    /// shapes, and what's sewn along lines. None, with no shape among
+    /// them or nothing else.
+    pub fn cut_with(&self, ids: &[ObjectId]) -> Option<(ObjectId, Vec<ObjectId>)> {
+        let blade = self.shapes_of(ids).pop()?;
+        let others: Vec<ObjectId> = (self.objects.iter())
+            .filter(|object| ids.contains(&object.id) && object.id != blade)
+            .filter(|object| self.is_sewn(object) && !self.is_locked(object))
+            .filter(|object| object.shape().is_some() || (object.erasable() && !object.stitch.covers_area()))
+            .map(|object| object.id)
+            .collect();
+        (!others.is_empty()).then_some((blade, others))
+    }
+
+    /// Cuts the shapes among `ids` with the one in front of them: each
+    /// of the others it lies partly over is in pieces, what's under it
+    /// and what isn't, every piece a shape sewn as the one it was cut
+    /// from, and the one in front is gone. A shape it lies wholly
+    /// over, or not at all, is as it was. Returns what's there now in
+    /// place of them; or None, with nothing changed, where it cuts
+    /// none of them.
+    pub fn cut_by_front(&mut self, ids: &[ObjectId]) -> Option<Vec<ObjectId>> {
+        let picked = self.shapes(ids);
+        let ((blade_at, blade), behind) = picked.split_last()?;
+        let mut cut = false;
+        let mut changes: Vec<(ObjectId, Vec<Object>)> = Vec::with_capacity(picked.len());
+        for (place, area) in behind {
+            let object = &self.objects[*place];
+            let (under, beside) = (sound(&area.intersection(blade)), sound(&area.difference(blade)));
+            let pieces: Vec<Object> = if under.is_empty() || beside.is_empty() {
+                vec![object.clone()]
+            } else {
+                (under.polygons.iter().chain(&beside.polygons))
+                    .filter_map(|part| object.reshaped(&lone(part)))
+                    .collect()
+            };
+            cut |= pieces.len() > 1;
+            changes.push((object.id, pieces));
+        }
+        if !cut {
+            return None;
+        }
+        changes.push((self.objects[*blade_at].id, Vec::new()));
+        Some(self.put(changes).into_iter().flatten().collect())
+    }
+
+    /// Cuts the lines of the objects among `ids` with the outline of
+    /// the shape in front of them (see [`Design::cut_with`]): a shape
+    /// whose outline it crosses is that outline, in the pieces between
+    /// the crossings, each a line of running stitch in its thread; a
+    /// line it crosses is cut there, each piece sewn as the line was;
+    /// and the one in front is gone. What it doesn't cross is as it
+    /// was. Returns what's there now in place of them; or None, with
+    /// nothing changed, where it crosses none of them.
+    pub fn cut_outlines(&mut self, ids: &[ObjectId]) -> Option<Vec<ObjectId>> {
+        let (blade, others) = self.cut_with(ids)?;
+        let edge = self.object(blade)?.shape()?;
+        let rings: Vec<&Vec<Point>> = edge.rings().collect();
+        let knives: Vec<Vec<Point>> = rings.iter().map(|ring| polyline::closed(ring)).collect();
+        let mut cut = false;
+        let mut changes: Vec<(ObjectId, Vec<Object>)> = Vec::with_capacity(others.len() + 1);
+        for object in others.iter().filter_map(|id| self.object(*id)) {
+            let mut pieces: Vec<Object> = Vec::new();
+            let mut crossed = false;
+            if let Some(area) = object.shape() {
+                for ring in area.rings() {
+                    for (piece, closed) in cut_ring(ring, &rings) {
+                        crossed |= !closed;
+                        pieces.extend(Fit::OUTLINE.line(&piece, closed).map(|line| object.as_line(line)));
+                    }
+                }
+            } else {
+                pieces.push(object.clone());
+                for knife in &knives {
+                    let mut next = Vec::with_capacity(pieces.len());
+                    for piece in pieces {
+                        match piece.cut(knife) {
+                            Some(halves) => {
+                                crossed = true;
+                                next.extend(halves);
+                            }
+                            None => next.push(piece),
+                        }
+                    }
+                    pieces = next;
+                }
+            }
+            cut |= crossed;
+            changes.push((object.id, if crossed { pieces } else { vec![object.clone()] }));
+        }
+        if !cut {
+            return None;
+        }
+        changes.push((blade, Vec::new()));
+        Some(self.put(changes).into_iter().flatten().collect())
     }
 
     /// A copy of an object `by` mm bigger all round (smaller, when
@@ -1280,6 +1477,159 @@ mod tests {
         assert_eq!(d.release(lines).unwrap().len(), 2);
         let order: Vec<ObjectId> = d.objects.iter().map(|o| o.id).collect();
         assert_eq!(order[..3], [both, apart[1], whole]);
+    }
+
+    #[test]
+    fn a_shape_is_taken_apart_line_by_line_and_a_hole_is_a_shape() {
+        let mut d = Design::new("lines");
+        let mut ring = square(0.0, 0.0, 20.0);
+        ring.subpaths.extend(square(5.0, 5.0, 10.0).subpaths);
+        let mut ring = fill(ring, NAVY);
+        ring.fill_rule = FillRule::EvenOdd;
+        let ring = d.add(ring);
+        let whole = d.add(fill(square(0.0, 40.0, 10.0), RED));
+        // A ring is one piece, and two lines.
+        assert_eq!((d.comes_apart(ring, true), d.comes_apart(ring, false)), (0, 2));
+        assert_eq!((d.comes_apart(whole, true), d.comes_apart(whole, false)), (0, 0));
+        assert!(d.release(ring).is_none() && d.break_lines(whole).is_none());
+        let apart = d.break_lines(ring).unwrap();
+        assert_eq!((apart.len(), apart[0]), (2, ring));
+        assert!(near(covers(&d, apart[0]), 400.0) && near(covers(&d, apart[1]), 100.0));
+        assert!(
+            d.objects[..2]
+                .iter()
+                .all(|o| o.thread == NAVY && o.path.subpaths.len() == 1)
+        );
+        let order: Vec<ObjectId> = d.objects.iter().map(|o| o.id).collect();
+        assert_eq!(order, vec![ring, apart[1], whole]);
+        // Lettering is left as it is.
+        let mut words = fill(ring_of_two(), RED);
+        words.lettering = Some(Lettering::new("words", "a font", 10.0));
+        let words = d.add(words);
+        assert!(d.break_lines(words).is_none() && d.comes_apart(words, false) == 0);
+    }
+
+    /// Two squares apart, drawn as one path.
+    fn ring_of_two() -> Path {
+        let mut path = square(60.0, 0.0, 10.0);
+        path.subpaths.extend(square(80.0, 0.0, 10.0).subpaths);
+        path
+    }
+
+    #[test]
+    fn objects_are_made_one_with_the_lines_of_them_all() {
+        // Two shapes apart: one, in front, covering what both did.
+        let mut d = Design::new("combine");
+        let back = d.add(fill(square(0.0, 0.0, 20.0), NAVY));
+        let front = d.add(fill(square(40.0, 0.0, 20.0), RED));
+        let line = d.add(run(Path::line(pt(0.0, 30.0), pt(10.0, 30.0))));
+        let other = d.add(run(Path::line(pt(0.0, 32.0), pt(10.0, 32.0))));
+        assert_eq!(d.combinable(&[other, front, back]), vec![back, front, other]);
+        assert_eq!(d.combine(&[back, front]), Some(front));
+        assert!(d.object(back).is_none());
+        let one = d.object(front).unwrap();
+        assert_eq!((one.path.subpaths.len(), one.thread), (2, RED));
+        assert!(near(one.area().area(), 800.0));
+        // Lines too: one object sewn along both.
+        assert_eq!(d.combine(&[line, other]), Some(other));
+        let lines = d.object(other).unwrap();
+        assert!(matches!(lines.stitch, Stitch::Run(_)) && lines.path.subpaths.len() == 2);
+        let order: Vec<ObjectId> = d.objects.iter().map(|o| o.id).collect();
+        assert_eq!(order, vec![front, other]);
+        // And taken apart line by line again, they're as many as before.
+        assert_eq!(d.break_lines(front).unwrap().len(), 2);
+        // One alone isn't made one of, nor is lettering or what's locked.
+        let before = d.clone();
+        assert!(d.combine(&[other]).is_none());
+        let mut words = fill(square(5.0, 5.0, 20.0), RED);
+        words.lettering = Some(Lettering::new("words", "a font", 10.0));
+        let words = d.add(words);
+        assert!(d.combine(&[other, words]).is_none());
+        d.remove(words);
+        assert_eq!(d.objects, before.objects);
+    }
+
+    #[test]
+    fn shapes_made_one_cover_what_each_covered_whatever_their_rules() {
+        // A ring under even-odd, and two squares that overlap, one
+        // shape under non-zero.
+        let mut d = Design::new("rules");
+        let mut ring = square(0.0, 0.0, 20.0);
+        ring.subpaths.extend(square(5.0, 5.0, 10.0).subpaths);
+        let mut ring = fill(ring, NAVY);
+        ring.fill_rule = FillRule::EvenOdd;
+        let ring = d.add(ring);
+        let mut both = square(40.0, 0.0, 20.0);
+        both.subpaths.extend(square(50.0, 10.0, 20.0).subpaths);
+        let both = d.add(fill(both, RED));
+        assert!(near(covers(&d, ring), 300.0) && near(covers(&d, both), 700.0));
+        assert_eq!(d.combine(&[ring, both]), Some(both));
+        let one = d.object(both).unwrap();
+        assert_eq!(one.fill_rule, FillRule::EvenOdd);
+        assert!(near(one.area().area(), 1000.0), "{}", one.area().area());
+    }
+
+    #[test]
+    fn the_shape_in_front_cuts_those_behind_it_in_pieces() {
+        let (mut d, back, front) = two();
+        let far = d.add(fill(square(100.0, 0.0, 5.0), RED));
+        // Not what's in front of it, nor what it doesn't lie over.
+        let before = d.clone();
+        assert!(d.cut_by_front(&[back, far]).is_none() && d.cut_by_front(&[front]).is_none());
+        assert_eq!(d, before);
+        let pieces = d.cut_by_front(&[back, front]).unwrap();
+        assert_eq!((pieces.len(), pieces[0]), (2, back));
+        assert!(d.object(front).is_none());
+        assert!(near(covers(&d, pieces[0]), 100.0) && near(covers(&d, pieces[1]), 300.0));
+        assert!(pieces.iter().all(|id| d.object(*id).unwrap().thread == NAVY));
+        let order: Vec<ObjectId> = d.objects.iter().map(|o| o.id).collect();
+        assert_eq!(order, vec![pieces[0], pieces[1], far]);
+        // A shape it lies wholly over is as it was, and one beside it.
+        let mut d = Design::new("over");
+        let small = d.add(fill(square(4.0, 4.0, 4.0), NAVY));
+        let cut = d.add(fill(square(-10.0, 0.0, 20.0), NAVY));
+        let beside = d.add(fill(square(100.0, 0.0, 5.0), NAVY));
+        let blade = d.add(fill(square(0.0, 0.0, 20.0), RED));
+        let was = d.object(small).unwrap().path.clone();
+        let left = d.cut_by_front(&[small, cut, beside, blade]).unwrap();
+        assert_eq!(left.len(), 4);
+        assert_eq!((left[0], left[1], left[3]), (small, cut, beside));
+        assert_eq!(d.object(small).unwrap().path, was);
+    }
+
+    #[test]
+    fn the_outline_of_the_shape_in_front_cuts_the_lines_of_the_others() {
+        let (mut d, back, front) = two();
+        // A line right across the one in front, and one that misses it.
+        let across = d.add(run(Path::line(pt(-5.0, 25.0), pt(40.0, 25.0))));
+        let missed = d.add(run(Path::line(pt(-5.0, 50.0), pt(40.0, 50.0))));
+        assert_eq!(
+            d.cut_with(&[missed, across, front, back]),
+            Some((front, vec![back, across, missed]))
+        );
+        assert!(d.cut_with(&[across, missed]).is_none() && d.cut_with(&[front]).is_none());
+        let before = d.clone();
+        assert!(d.cut_outlines(&[front, missed]).is_none());
+        assert_eq!(d, before);
+        let left = d.cut_outlines(&[back, front, across, missed]).unwrap();
+        assert!(d.object(front).is_none());
+        // The shape's outline in two, the line in three, the other whole.
+        assert_eq!(left.len(), 6);
+        assert_eq!((left[0], left[2], left[5]), (back, across, missed));
+        assert!(
+            d.objects
+                .iter()
+                .all(|o| matches!(o.stitch, Stitch::Run(_)) && o.thread == NAVY)
+        );
+        let long = |id: ObjectId| polyline::length(&d.object(id).unwrap().path.flatten(0.01)[0].points);
+        let outline: Vec<f64> = left[..2].iter().map(|id| long(*id)).collect();
+        assert!(outline.iter().all(|&l| near(l, 20.0) || near(l, 60.0)), "{outline:?}");
+        let line: Vec<f64> = left[2..5].iter().map(|id| long(*id)).collect();
+        assert!(
+            near(line[0], 15.0) && near(line[1], 20.0) && near(line[2], 10.0),
+            "{line:?}"
+        );
+        assert!(near(long(missed), 45.0));
     }
 
     #[test]

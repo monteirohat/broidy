@@ -3778,6 +3778,74 @@ fn a_line_drawn_with_shift_held_keeps_to_the_angles() {
 }
 
 #[test]
+fn the_arrow_with_shift_held_picks_along_with_whats_picked() {
+    // Three lines, one under the other.
+    let mut harness = at_work(Tool::Line);
+    for down in [-30.0, 0.0, 30.0] {
+        stroke(&mut harness, &[(-30.0, down), (0.0, down), (30.0, down)]);
+    }
+    let lines: Vec<ObjectId> = objects(&mut harness).iter().map(|object| object.id).collect();
+    assert_eq!(lines.len(), 3);
+    app(&mut harness).tools.take(Tool::Select);
+    harness.run_steps(2);
+    let shift = |harness: &mut Harness<'_, App>, held: bool| {
+        let keys = if held {
+            egui::Modifiers::SHIFT
+        } else {
+            egui::Modifiers::NONE
+        };
+        harness.event(egui::Event::ModifiersChanged(keys));
+        harness.run_steps(1);
+    };
+
+    // A click picks one, alone; with Shift held, each one clicked is
+    // picked with it, and none of them is moved.
+    click_at(&mut harness, 0.0, -30.0);
+    assert_eq!(picked(&mut harness), [lines[0]]);
+    click_at(&mut harness, 0.0, 0.0);
+    assert_eq!(picked(&mut harness), [lines[1]]);
+    let before = objects(&mut harness);
+    shift(&mut harness, true);
+    click_at(&mut harness, 0.0, -30.0);
+    assert_eq!(picked(&mut harness), [lines[0], lines[1]]);
+    click_at(&mut harness, 0.0, 30.0);
+    assert_eq!(picked(&mut harness), lines);
+    keep(&mut harness, "select-shift-click");
+    // One that's picked, clicked, is let go; and dragged from there,
+    // nothing goes with the pointer.
+    click_at(&mut harness, 0.0, 0.0);
+    assert_eq!(picked(&mut harness), [lines[0], lines[2]]);
+    stroke(&mut harness, &[(0.0, 30.0), (10.0, 40.0), (20.0, 45.0)]);
+    assert_eq!(picked(&mut harness), [lines[0]]);
+    assert_eq!(objects(&mut harness), before);
+    // A click on nothing lets nothing go.
+    click_at(&mut harness, 40.0, 45.0);
+    assert_eq!(picked(&mut harness), [lines[0]]);
+    // A band picks what it reaches besides.
+    stroke(&mut harness, &[(-40.0, 20.0), (0.0, 30.0), (40.0, 40.0)]);
+    assert_eq!(picked(&mut harness), [lines[0], lines[2]]);
+    // One clicked that wasn't picked is, and goes where it's dragged
+    // with the rest.
+    stroke(&mut harness, &[(0.0, 0.0), (0.0, 3.0), (0.0, 6.0)]);
+    assert_eq!(picked(&mut harness), lines);
+    let moved = objects(&mut harness);
+    assert!(
+        (moved.iter().zip(&before)).all(|(now, was)| (now.bounds().min.y - was.bounds().min.y - 6.0).abs() < 0.2),
+        "all three, 6 mm down"
+    );
+
+    // Without it, as it was: a press on nothing lets everything go,
+    // and a band picks what it reaches alone.
+    shift(&mut harness, false);
+    click_at(&mut harness, 40.0, 45.0);
+    assert!(picked(&mut harness).is_empty());
+    click_at(&mut harness, 0.0, -24.0);
+    assert_eq!(picked(&mut harness), [lines[0]]);
+    stroke(&mut harness, &[(-40.0, 30.0), (0.0, 36.0), (40.0, 42.0)]);
+    assert_eq!(picked(&mut harness), [lines[2]]);
+}
+
+#[test]
 fn the_pen_with_shift_held_keeps_its_points_and_handles_to_the_angles() {
     let mut harness = at_work(Tool::Pen);
     click_at(&mut harness, -30.0, -20.0);
@@ -9273,6 +9341,179 @@ fn two_shapes_picked_are_made_into_others_from_the_transform_panel() {
     assert_eq!(picked(&mut harness).len(), 2);
 }
 
+/// A row of the Path panel, by its name.
+fn in_path<'a>(harness: &'a Harness<'_, App>, name: &'a str) -> egui_kittest::Node<'a> {
+    let left = harness.ctx.content_rect().right() - panels::WIDE;
+    (harness.query_all_by_label(name))
+        .filter(|node| node.accesskit_node().role() == egui::accesskit::Role::Button)
+        .find(|node| node.rect().left() >= left)
+        .unwrap_or_else(|| panic!("{name} in the Path panel"))
+}
+
+#[test]
+fn the_path_panel_makes_objects_from_the_ones_picked() {
+    use broidy_engine::model::{Design, Pathfinder};
+    // The Path panel alone down the side; the Transform panel over
+    // it only while something's typed there.
+    let mut harness = at_transform(Tool::Select);
+    app(&mut harness).settings.closes_panel(Panel::Path.name(), false);
+    let transform = |harness: &mut Harness<'_, App>, shown: bool| {
+        app(harness).settings.closes_panel(Panel::Transform.name(), !shown);
+        harness.run_steps(3);
+    };
+    transform(&mut harness, false);
+    let undo = |harness: &mut Harness<'_, App>| {
+        harness.key_press_modifiers(UNDO, egui::Key::Z);
+        harness.run_steps(3);
+    };
+    let both = |harness: &mut Harness<'_, App>| {
+        stroke(harness, &[(-49.0, -49.5), (0.0, 0.0), (49.0, 49.0)]);
+        harness.run_steps(3);
+    };
+    let pressable = |harness: &Harness<'_, App>, name: &str| !in_path(harness, name).accesskit_node().is_disabled();
+    let names = [
+        "Union",
+        "Difference",
+        "Intersection",
+        "Exclusion",
+        "Division",
+        "Cut Path",
+        "Combine",
+        "Break Apart",
+        "Split Path",
+        "Fracture",
+        "Flatten",
+    ];
+
+    // With nothing picked, all eleven are there, one under the other
+    // in three groups, and none can be pressed.
+    let places: Vec<egui::Rect> = names.iter().map(|name| in_path(&harness, name).rect()).collect();
+    assert!(places.windows(2).all(|two| two[0].bottom() <= two[1].top() + 0.5));
+    let gaps: Vec<f32> = places.windows(2).map(|two| two[1].top() - two[0].bottom()).collect();
+    let wide: Vec<usize> = (0..gaps.len()).filter(|&at| gaps[at] > 8.0).collect();
+    assert_eq!(wide, [5, 8], "{gaps:?}");
+    assert!(names.iter().all(|name| !pressable(&harness, name)));
+    // One says what it makes, and what it wants picked.
+    in_path(&harness, "Union").hover();
+    harness.run_steps(40);
+    harness.get_by_label("All of them as one shape, sewn as the one in front.");
+    harness.get_by_label("Select two shapes or more: fills, satins or appliqués.");
+    keep(&mut harness, "path-panel-nothing-picked");
+    let away = app(&mut harness).on_screen(pt(40.0, 40.0));
+    harness.hover_at(away);
+    harness.run_steps(3);
+
+    // Two shapes, one over the other: all but taking one apart.
+    let back = shape(&mut harness, "rectangle");
+    transform(&mut harness, true);
+    enter_in_transform(&mut harness, "X", "-12");
+    transform(&mut harness, false);
+    let front = shape(&mut harness, "circle");
+    both(&mut harness);
+    assert_eq!(picked(&mut harness).len(), 2);
+    for name in names {
+        let apart = name == "Break Apart" || name == "Split Path";
+        assert_eq!(pressable(&harness, name), !apart, "{name}");
+    }
+    harness.get_by_label("2 layers");
+    keep(&mut harness, "path-panel");
+
+    // Each pressed makes what the engine makes of the two, which is
+    // what's picked then; and it's one change to go back over.
+    type Way = fn(&mut Design, &[ObjectId]) -> Option<Vec<ObjectId>>;
+    let ways: [(&str, Way); 9] = [
+        ("Union", |design, ids| design.pathfinder(ids, Pathfinder::Unite)),
+        ("Difference", |design, ids| {
+            design.pathfinder(ids, Pathfinder::MinusFront)
+        }),
+        ("Intersection", |design, ids| {
+            design.pathfinder(ids, Pathfinder::Intersect)
+        }),
+        ("Exclusion", |design, ids| design.pathfinder(ids, Pathfinder::Exclude)),
+        ("Division", |design, ids| design.cut_by_front(ids)),
+        ("Cut Path", |design, ids| design.cut_outlines(ids)),
+        ("Combine", |design, ids| design.combine(ids).map(|one| vec![one])),
+        ("Fracture", |design, ids| design.pathfinder(ids, Pathfinder::Divide)),
+        ("Flatten", |design, ids| design.pathfinder(ids, Pathfinder::Trim)),
+    ];
+    let mut counts = Vec::new();
+    for (name, way) in ways {
+        let mut expected = app(&mut harness).document().design.clone();
+        let mut made = way(&mut expected, &[back, front]).expect(name);
+        in_path(&harness, name).click();
+        harness.run_steps(3);
+        let now = objects(&mut harness);
+        let outlines = |objects: &[Object]| -> Vec<_> {
+            objects
+                .iter()
+                .map(|object| (object.id, object.path.subpaths.clone()))
+                .collect()
+        };
+        assert_eq!(outlines(&now), outlines(&expected.objects), "{name}");
+        let mut chosen = picked(&mut harness);
+        chosen.sort();
+        made.sort();
+        assert_eq!(chosen, made, "{name}");
+        // Each has a name of its own.
+        let mut called: Vec<&str> = now.iter().map(|object| object.name.as_str()).collect();
+        assert!(called.iter().all(|name| !name.is_empty()), "{name}: {called:?}");
+        called.sort_unstable();
+        called.dedup();
+        assert_eq!(called.len(), now.len(), "{name}");
+        counts.push(now.len());
+        if name == "Division" {
+            keep(&mut harness, "path-divided");
+        }
+        undo(&mut harness);
+        assert_eq!(
+            objects(&mut harness).iter().map(|object| object.id).collect::<Vec<_>>(),
+            [back, front],
+            "{name}"
+        );
+        both(&mut harness);
+        assert_eq!(picked(&mut harness).len(), 2, "{name}");
+    }
+    // (One of the two; the back one in two by the front one; the
+    // three parts they cut each other into; the two, flattened.)
+    assert_eq!(counts[..5], [1, 1, 1, 1, 2], "{counts:?}");
+    assert_eq!(counts[6..], [1, 3, 2], "{counts:?}");
+
+    // Made one, they're one object drawn with two lines, which can be
+    // taken apart again: each line an object.
+    in_path(&harness, "Combine").click();
+    harness.run_steps(3);
+    assert_eq!(picked(&mut harness), [front]);
+    assert_eq!(objects(&mut harness)[0].path.subpaths.len(), 2);
+    assert!(pressable(&harness, "Break Apart") && !pressable(&harness, "Combine"));
+    harness.get_by_label("1 layer");
+    keep(&mut harness, "path-combined");
+    in_path(&harness, "Break Apart").click();
+    harness.run_steps(3);
+    assert_eq!((objects(&mut harness).len(), picked(&mut harness).len()), (2, 2));
+    assert!(!pressable(&harness, "Break Apart"));
+    undo(&mut harness);
+    undo(&mut harness);
+    assert_eq!(objects(&mut harness).len(), 2);
+
+    // Apart, there's nothing where they overlap: nothing's changed,
+    // and the panel's foot says so.
+    click_at(&mut harness, -45.0, -45.0);
+    click_at(&mut harness, 12.0, 0.0);
+    assert_eq!(picked(&mut harness), [front]);
+    transform(&mut harness, true);
+    enter_in_transform(&mut harness, "X", "38");
+    transform(&mut harness, false);
+    both(&mut harness);
+    assert_eq!(picked(&mut harness).len(), 2);
+    let before = objects(&mut harness);
+    in_path(&harness, "Intersection").click();
+    harness.run_steps(3);
+    assert_eq!(objects(&mut harness), before);
+    assert_eq!(picked(&mut harness).len(), 2);
+    harness.get_by_label("Nothing changed: nothing to make that way.");
+    keep(&mut harness, "path-panel-unchanged");
+}
+
 #[test]
 fn a_reference_image_picked_is_placed_and_resized_whole_from_the_transform_panel() {
     let folder = std::env::temp_dir().join(format!("broidy-screens-transform-reference-{}", std::process::id()));
@@ -9562,6 +9803,7 @@ fn the_view_menu_zooms_the_cloth_and_shows_and_closes_each_panel() {
         "Stitch",
         "Lettering",
         "Transform",
+        "Path",
         "Document",
     ];
     let down: Vec<f32> = rows.iter().map(|name| in_menu(&harness, name).rect().top()).collect();
@@ -9569,11 +9811,11 @@ fn the_view_menu_zooms_the_cloth_and_shows_and_closes_each_panel() {
     assert!(down[4] - down[3] > down[1] - down[0] + 4.0, "a line between: {down:?}");
     assert!(down[5] - down[4] > down[1] - down[0] + 4.0, "a line between: {down:?}");
     assert!(ringed(&in_menu(&harness, "Rulers")));
-    // (Three of them are closed until they're asked for.)
+    // (Four of them are closed until they're asked for.)
     for panel in ["Layers", "Sequence", "Stitch"] {
         assert!(ringed(&in_menu(&harness, panel)), "{panel}");
     }
-    for panel in ["Lettering", "Transform", "Document"] {
+    for panel in ["Lettering", "Transform", "Path", "Document"] {
         assert!(!ringed(&in_menu(&harness, panel)), "{panel}");
     }
     assert_eq!(in_menu(&harness, "Zoom In").accesskit_node().toggled(), None);
@@ -9617,7 +9859,7 @@ fn the_view_menu_zooms_the_cloth_and_shows_and_closes_each_panel() {
     let window = harness.ctx.content_rect();
     choose(&mut harness, "Layers");
     choose(&mut harness, "Stitch");
-    assert_eq!(app(&mut harness).panels_shown(), [false; 7]);
+    assert_eq!(app(&mut harness).panels_shown(), [false; 8]);
     assert!(!can(&harness, "Hide panel"));
     let right = app(&mut harness).on_screen(pt(0.0, 0.0)).x;
     assert!(right > window.center().x - 20.0, "{right}");
@@ -9646,7 +9888,7 @@ fn the_view_menu_zooms_the_cloth_and_shows_and_closes_each_panel() {
     assert!(!app(&mut harness).clean);
     assert_eq!(
         app(&mut harness).panels_shown(),
-        [true, true, true, false, false, false, false]
+        [true, true, true, false, false, false, false, false]
     );
     in_head(&harness, "Stitch", "Panel options");
 
@@ -9804,7 +10046,7 @@ fn the_systems_view_menu_does_the_same_by_its_commands() {
     harness.run_steps(2);
     assert_eq!(
         app(&mut harness).panels_shown(),
-        [false, true, true, false, false, false, false]
+        [false, true, true, false, false, false, false, false]
     );
     assert!(harness.query_by_label("Layers").is_none());
     app(&mut harness).run(Command::Panel(Panel::Layers), &ctx);
@@ -9812,7 +10054,7 @@ fn the_systems_view_menu_does_the_same_by_its_commands() {
     harness.run_steps(2);
     assert_eq!(
         app(&mut harness).panels_shown(),
-        [true, true, true, false, false, true, false]
+        [true, true, true, false, false, false, true, false]
     );
     harness.get_by_label("Document");
     app(&mut harness).run(Command::Panel(Panel::Document), &ctx);
@@ -9953,7 +10195,7 @@ fn the_type_tool_shows_the_lettering_panel_which_sets_the_next_words() {
     harness.run_steps(3);
     assert_eq!(
         app(&mut harness).panels_shown(),
-        [true, true, true, true, false, false, false]
+        [true, true, true, true, false, false, false, false]
     );
     keep(&mut harness, "lettering-with-the-rest");
     // Closed from the View menu, it stays closed with the tool still in

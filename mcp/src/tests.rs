@@ -1305,6 +1305,62 @@ fn shapes_are_made_of_shapes() {
     assert_eq!(parts["objects"].as_array().map(Vec::len), Some(3), "{parts}");
     agent.said("undo", json!({}));
 
+    // What the app's Path panel has besides. The front one cuts the
+    // back one in two, and goes.
+    let halves = agent.said("combine_shapes", json!({"ids": [back, front], "how": "division"}));
+    let cut = halves["objects"].as_array().expect("the pieces");
+    assert_eq!(cut.len(), 2, "{halves}");
+    assert_eq!((&cut[0]["id"], &cut[0]["kind"]), (&json!(back), &json!("fill")));
+    assert_eq!(cut[0]["bounds"], json!([0.0, -10.0, 10.0, 10.0]));
+    assert_eq!(cut[1]["bounds"], json!([-10.0, -10.0, 0.0, 10.0]));
+    assert!(agent.call("get_object", json!({"id": front})).is_err());
+    agent.said("undo", json!({}));
+    // Its outline cuts the back one's, and a line that crosses it.
+    let across = agent.add(
+        json!({"kind": "line", "from": [-30, 5], "to": [30, 5]}),
+        json!({"kind": "run"}),
+    );
+    let lines = agent.said(
+        "combine_shapes",
+        json!({"ids": [back, front, across], "how": "cut_path"}),
+    );
+    // (The line in three; and the back one's outline in four, cut at
+    // its corners too, where the two squares' sides run together.)
+    let cut = lines["objects"].as_array().expect("the pieces");
+    assert_eq!(cut.len(), 7, "{lines}");
+    assert!(cut.iter().all(|piece| piece["kind"] == "run"), "{lines}");
+    assert!(agent.call("get_object", json!({"id": front})).is_err());
+    agent.said("undo", json!({}));
+    agent.refused(
+        "combine_shapes",
+        json!({"ids": [across], "how": "cut_path"}),
+        "a shape, to cut with",
+    );
+    // All three as one object, drawn with the lines of them all; and
+    // taken apart again line by line.
+    let one = agent.said("combine_shapes", json!({"ids": [back, across], "how": "combine"}));
+    assert_eq!(one["objects"].as_array().map(Vec::len), Some(1), "{one}");
+    assert_eq!(
+        (&one["objects"][0]["id"], &one["objects"][0]["kind"]),
+        (&json!(across), &json!("run"))
+    );
+    assert!(agent.call("get_object", json!({"id": back})).is_err());
+    let apart = agent.said("break_apart", json!({"ids": [across], "into": "lines"}));
+    assert_eq!(apart["objects"].as_array().map(Vec::len), Some(2), "{apart}");
+    agent.refused(
+        "break_apart",
+        json!({"ids": [front], "into": "lines"}),
+        "more than one line",
+    );
+    agent.refused(
+        "combine_shapes",
+        json!({"ids": [front], "how": "combine"}),
+        "1 of those named can be",
+    );
+    agent.said("undo", json!({}));
+    agent.said("undo", json!({}));
+    agent.said("remove_objects", json!({"ids": [across]}));
+
     // A knife right across a shape cuts it in two, each piece in its place.
     let halves = agent.said("cut_objects", json!({"along": [[-5, -20], [-5, 20]]}));
     let cut = halves["objects"].as_array().expect("the pieces");

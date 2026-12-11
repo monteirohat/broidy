@@ -9,18 +9,35 @@ use broidy_engine::text;
 use serde_json::{Value, json};
 
 /// The ways shapes are combined, by what an agent calls each.
-pub const COMBINED: [(&str, Pathfinder); 10] = [
-    ("unite", Pathfinder::Unite),
-    ("minus_front", Pathfinder::MinusFront),
-    ("minus_back", Pathfinder::MinusBack),
-    ("intersect", Pathfinder::Intersect),
-    ("exclude", Pathfinder::Exclude),
-    ("divide", Pathfinder::Divide),
-    ("trim", Pathfinder::Trim),
-    ("merge", Pathfinder::Merge),
-    ("crop", Pathfinder::Crop),
-    ("outline", Pathfinder::Outline),
+pub const COMBINED: [(&str, Combined); 13] = [
+    ("unite", Combined::Finder(Pathfinder::Unite)),
+    ("minus_front", Combined::Finder(Pathfinder::MinusFront)),
+    ("minus_back", Combined::Finder(Pathfinder::MinusBack)),
+    ("intersect", Combined::Finder(Pathfinder::Intersect)),
+    ("exclude", Combined::Finder(Pathfinder::Exclude)),
+    ("divide", Combined::Finder(Pathfinder::Divide)),
+    ("trim", Combined::Finder(Pathfinder::Trim)),
+    ("merge", Combined::Finder(Pathfinder::Merge)),
+    ("crop", Combined::Finder(Pathfinder::Crop)),
+    ("outline", Combined::Finder(Pathfinder::Outline)),
+    ("division", Combined::Division),
+    ("cut_path", Combined::CutPath),
+    ("combine", Combined::Combine),
 ];
+
+/// A way `combine_shapes` makes objects of others: one of the
+/// engine's pathfinders, or one of the three the app's Path panel has
+/// besides them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Combined {
+    Finder(Pathfinder),
+    /// The shapes behind, cut in pieces by the one in front.
+    Division,
+    /// Outlines and lines, cut by the outline of the shape in front.
+    CutPath,
+    /// The objects as one, drawn with the lines of them all.
+    Combine,
+}
 
 /// The stitches an outline round an object is sewn in.
 const ROUND: [&str; 4] = ["run", "border", "satin", "blanket"];
@@ -182,16 +199,46 @@ impl Session {
         let asked = args::need_string(args, "how")?;
         let how = one_of(asked, "how", &COMBINED)?;
         let made = self.change(args, |design| {
-            let shapes = design.shapes_of(&ids).len();
-            if shapes < how.least() {
-                return Err(format!(
-                    "{asked} is made of {} or more shapes, and {shapes} of those named are: a shape is a fill of any kind, a satin column or an appliqué that's neither hidden nor locked. Not lettering (text_to_shapes makes it shapes), a photo, or what's sewn along a line.",
-                    how.least()
-                ));
+            // So many shapes among those named, or it's said why not.
+            let shapes = |least: usize| {
+                let shapes = design.shapes_of(&ids).len();
+                if shapes >= least {
+                    return Ok(());
+                }
+                Err(format!(
+                    "{asked} is made of {least} or more shapes, and {shapes} of those named are: a shape is a fill of any kind, a satin column or an appliqué that's neither hidden nor locked. Not lettering (text_to_shapes makes it shapes), a photo, or what's sewn along a line."
+                ))
+            };
+            match how {
+                Combined::Finder(how) => {
+                    shapes(how.least())?;
+                    design
+                        .pathfinder(&ids, how)
+                        .ok_or_else(|| "Nothing would be left of them: nothing was changed.".to_string())
+                }
+                Combined::Division => {
+                    shapes(2)?;
+                    design.cut_by_front(&ids).ok_or_else(|| {
+                        "The shape in front lies partly over none of the others: nothing was cut.".to_string()
+                    })
+                }
+                Combined::CutPath => {
+                    if design.cut_with(&ids).is_none() {
+                        return Err("cut_path is made of a shape, to cut with, and something else for its outline to cut: other shapes, or what's sewn along lines. Not lettering, a photo, nor what's hidden or locked.".to_string());
+                    }
+                    design.cut_outlines(&ids).ok_or_else(|| {
+                        "The outline of the shape in front crosses none of the others: nothing was cut.".to_string()
+                    })
+                }
+                Combined::Combine => {
+                    let objects = design.combinable(&ids).len();
+                    design.combine(&ids).map(|one| vec![one]).ok_or_else(|| {
+                        format!(
+                            "combine is made of 2 or more objects, and {objects} of those named can be: not lettering, a photo, a satin between its two sides, nor what's hidden or locked."
+                        )
+                    })
+                }
             }
-            design
-                .pathfinder(&ids, how)
-                .ok_or_else(|| "Nothing would be left of them: nothing was changed.".to_string())
         })?;
         Ok(said(self.rows(args, &made)?))
     }
@@ -374,6 +421,10 @@ impl Session {
                 let why = "None of them is drawn as several separate things: each is all one piece (or lettering, a photo, a satin between its two sides).";
                 self.each(args, &ids, why, |design, id| design.release(id))
             }
+            "lines" => {
+                let why = "None of them is drawn with more than one line: each is all one line (or lettering, a photo, a satin between its two sides).";
+                self.each(args, &ids, why, |design, id| design.break_lines(id))
+            }
             "columns" => {
                 let why = "None of them is a shape with strokes to find: a fill or a satin shape that's neither hidden nor locked.";
                 self.each(args, &ids, why, |design, id| design.break_into_columns(id))
@@ -383,7 +434,7 @@ impl Session {
                 self.each(args, &ids, why, |design, id| design.break_apart(id))
             }
             other => Err(format!(
-                "`into` is one of: pieces (each separate piece an object), columns (each stroke a satin column), steps (an appliqué's three steps). Not `{other}`."
+                "`into` is one of: pieces (each separate piece an object), lines (each line it's drawn with an object), columns (each stroke a satin column), steps (an appliqué's three steps). Not `{other}`."
             )),
         }
     }

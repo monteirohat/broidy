@@ -205,6 +205,16 @@ pub struct Words {
     pub shape_modes: &'static str,
     pub pathfinders: &'static str,
     pub shape_ways: [(&'static str, &'static str); 10],
+    /// The Path panel: its name; each of its ways of making objects
+    /// from the ones picked, with what it makes, in the panel's order;
+    /// what has to be picked for those that can't be done with what
+    /// is (shapes, something to cut with a shape in front of it,
+    /// objects, one drawn with several lines, one in several pieces);
+    /// and what its foot says of a way that found nothing to do.
+    pub path_panel: &'static str,
+    pub path_ways: [(&'static str, &'static str); 11],
+    pub path_needs: [&'static str; 5],
+    pub path_unchanged: &'static str,
     /// The Document panel: its name, and what it says.
     pub document_panel: &'static str,
     /// What the design is made for: the machine (or any), with the
@@ -901,6 +911,43 @@ const ENGLISH: Words = Words {
             "Their outlines, cut where they cross, each piece a line of running stitch.",
         ),
     ],
+    path_panel: "Path",
+    path_ways: [
+        ("Union", "All of them as one shape, sewn as the one in front."),
+        ("Difference", "The one at the back, less what the others cover."),
+        ("Intersection", "Where they all overlap, sewn as the one in front."),
+        ("Exclusion", "What they cover, less where they overlap."),
+        ("Division", "Each shape cut in pieces by the one in front, which goes."),
+        (
+            "Cut Path",
+            "Outlines and lines cut where the outline of the shape in front crosses them. A shape cut is its outline, in running stitch, and the one in front goes.",
+        ),
+        (
+            "Combine",
+            "All of them as one object, drawn with the lines of them all and sewn as the one in front.",
+        ),
+        (
+            "Break Apart",
+            "Each line an object is drawn with, an object of its own: the line round a hole is a shape.",
+        ),
+        (
+            "Split Path",
+            "Each separate piece an object of its own, its holes still in it.",
+        ),
+        (
+            "Fracture",
+            "Every part their outlines cut each other into, a shape of its own.",
+        ),
+        ("Flatten", "Each loses what's hidden under the ones in front of it."),
+    ],
+    path_needs: [
+        "Select two shapes or more: fills, satins or appliqués.",
+        "Select what's to be cut and, in front of it, the shape to cut it with.",
+        "Select two objects or more.",
+        "Select an object drawn with more than one line.",
+        "Select an object in separate pieces.",
+    ],
+    path_unchanged: "Nothing changed: nothing to make that way.",
     // The Document panel.
     document_panel: "Document",
     machine: "Machine",
@@ -1577,6 +1624,40 @@ const PORTUGUESE: Words = Words {
             "Os contornos, cortados onde se cruzam, cada pedaço uma linha de ponto corrido.",
         ),
     ],
+    path_panel: "Caminho",
+    path_ways: [
+        ("União", "Todas como uma só forma, bordada como a da frente."),
+        ("Diferença", "A de trás, menos o que as outras cobrem."),
+        ("Interseção", "Onde todas se sobrepõem, bordada como a da frente."),
+        ("Exclusão", "O que elas cobrem, menos onde se sobrepõem."),
+        ("Divisão", "Cada forma cortada em pedaços pela da frente, que some."),
+        (
+            "Cortar caminho",
+            "Contornos e linhas cortados onde o contorno da forma da frente os cruza. Uma forma cortada vira o seu contorno, em ponto corrido, e a da frente some.",
+        ),
+        (
+            "Combinar",
+            "Todos como um só objeto, desenhado com as linhas de todos e bordado como o da frente.",
+        ),
+        (
+            "Separar",
+            "Cada linha com que o objeto é desenhado vira um objeto: a linha em volta de um furo vira uma forma.",
+        ),
+        (
+            "Dividir caminho",
+            "Cada pedaço separado vira um objeto, com os furos que tem.",
+        ),
+        ("Fraturar", "Cada parte em que os contornos se cortam vira uma forma."),
+        ("Achatar", "Cada uma perde o que fica escondido sob as da frente."),
+    ],
+    path_needs: [
+        "Selecione duas formas ou mais: preenchimentos, cetins ou apliques.",
+        "Selecione o que será cortado e, na frente, a forma que corta.",
+        "Selecione dois objetos ou mais.",
+        "Selecione um objeto desenhado com mais de uma linha.",
+        "Selecione um objeto em pedaços separados.",
+    ],
+    path_unchanged: "Nada mudou: não havia o que fazer assim.",
     // The Document panel.
     document_panel: "Documento",
     machine: "Máquina",

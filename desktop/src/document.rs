@@ -631,6 +631,32 @@ impl Document {
         self.select(&whole);
     }
 
+    /// Picks objects along with what's picked already, each with all
+    /// it's grouped with: as a band drawn with Shift held does.
+    pub fn select_whole_also(&mut self, ids: &[ObjectId]) {
+        let mut picked = self.selection.clone();
+        picked.extend(self.with_their_groups(ids));
+        let references = self.picked_references.clone();
+        self.pick(&picked, &references);
+    }
+
+    /// Picks an object, with all it's grouped with, along with what's
+    /// picked already; or, where it's picked already, lets it and all
+    /// it's grouped with go: as a click on it with Shift held does.
+    /// Whether it's picked now.
+    pub fn toggle_whole(&mut self, id: ObjectId) -> bool {
+        let whole = self.with_their_groups(&[id]);
+        let was = self.selection.contains(&id);
+        let mut picked = self.selection.clone();
+        picked.retain(|other| !whole.contains(other));
+        if !was {
+            picked.extend(whole);
+        }
+        let references = self.picked_references.clone();
+        self.pick(&picked, &references);
+        !was
+    }
+
     /// The groups what's picked is in: the outermost of each, once.
     pub fn picked_groups(&self) -> Vec<GroupId> {
         let mut groups = Vec::new();
@@ -1403,6 +1429,76 @@ impl Document {
             self.select(made);
         }
         made.is_some()
+    }
+
+    /// Makes others of the objects picked, as `remake` does of them:
+    /// one change, and what it gives is what's picked. Whatever of it
+    /// is a new object, or is sewn another way than it was, is named
+    /// as a new object of its stitch is. False, with nothing changed,
+    /// where `remake` gives nothing.
+    fn remake_selection(&mut self, remake: impl FnOnce(&mut Design, &[ObjectId]) -> Option<Vec<ObjectId>>) -> bool {
+        let picked = self.selection.clone();
+        let made = self.change(|design| {
+            let sewn = |design: &Design, id: ObjectId| design.object(id).map(|object| object.stitch.kind());
+            let was: Vec<_> = picked.iter().map(|id| sewn(design, *id)).collect();
+            let made = remake(design, &picked)?;
+            let new: Vec<ObjectId> = (made.iter().copied())
+                .filter(|id| match picked.iter().position(|other| other == id) {
+                    Some(at) => was[at] != sewn(design, *id),
+                    None => true,
+                })
+                .collect();
+            rename(design, &new);
+            Some(made)
+        });
+        if let Some(made) = &made {
+            self.select(made);
+        }
+        made.is_some()
+    }
+
+    /// Cuts the shapes picked in pieces with the one in front of them,
+    /// which is gone (see [`Design::cut_by_front`]): one change, and
+    /// what's left is what's picked. False, where it cuts none of them.
+    pub fn cut_selection_by_front(&mut self) -> bool {
+        self.remake_selection(|design, picked| design.cut_by_front(picked))
+    }
+
+    /// Cuts the lines of what's picked with the outline of the shape
+    /// in front, which is gone (see [`Design::cut_outlines`]): one
+    /// change, and what's left is what's picked. False, where it
+    /// crosses none of them.
+    pub fn cut_selection_outlines(&mut self) -> bool {
+        self.remake_selection(|design, picked| design.cut_outlines(picked))
+    }
+
+    /// Makes the objects picked one, drawn with the lines of them all
+    /// (see [`Design::combine`]): one change, and the one made is
+    /// what's picked. False, with fewer than two that can be.
+    pub fn unite_selection_lines(&mut self) -> bool {
+        self.remake_selection(|design, picked| design.combine(picked).map(|one| vec![one]))
+    }
+
+    /// Takes each object picked apart: piece by piece, its holes in
+    /// each (`whole`, see [`Design::release`]), or line by line (see
+    /// [`Design::break_lines`]). One change, and the pieces are what's
+    /// picked, with what was all one already. False, where every one
+    /// of them is.
+    pub fn take_selection_apart(&mut self, whole: bool) -> bool {
+        self.remake_selection(|design, picked| {
+            let mut any = false;
+            let mut made = Vec::with_capacity(picked.len());
+            for &id in picked {
+                let pieces = if whole {
+                    design.release(id)
+                } else {
+                    design.break_lines(id)
+                };
+                any |= pieces.is_some();
+                made.extend(pieces.unwrap_or_else(|| vec![id]));
+            }
+            any.then_some(made)
+        })
     }
 
     /// Adds an object, to be sewn last: one change. It's named after
@@ -2848,6 +2944,30 @@ mod tests {
         assert!(document.resequence_before(ids[3], Some(ids[1])));
         assert_eq!(listed(&document), [ids[0], ids[3], ids[1], ids[2]]);
         assert_eq!(sewn(&document), [ids[0], ids[2], ids[3], ids[1]]);
+    }
+
+    #[test]
+    fn an_object_is_picked_along_with_whats_picked_or_let_go_with_its_group() {
+        let (mut document, ids) = squares();
+        // One, then another with it; and the first let go again.
+        document.select(&[ids[1]]);
+        assert!(document.toggle_whole(ids[0]));
+        assert_eq!(document.selection(), [ids[0], ids[1]]);
+        assert!(!document.toggle_whole(ids[1]));
+        assert_eq!(document.selection(), [ids[0]]);
+        // A group goes whole, either way.
+        document.select(&[ids[0], ids[2]]);
+        document.group_picked("Group").expect("a group");
+        document.select(&[ids[1]]);
+        assert!(document.toggle_whole(ids[2]));
+        assert_eq!(document.selection(), &ids[..3]);
+        assert!(!document.toggle_whole(ids[0]));
+        assert_eq!(document.selection(), [ids[1]]);
+        // And so it does with what a band reaches, besides what's picked.
+        document.select_whole_also(&[ids[0]]);
+        assert_eq!(document.selection(), &ids[..3]);
+        document.select_whole_also(&[]);
+        assert_eq!(document.selection(), &ids[..3]);
     }
 
     #[test]

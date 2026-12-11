@@ -228,6 +228,7 @@ never used for the interface).
   | Layers | Issues `exclamationmark.triangle.fill` (Lucide `triangle-alert`; in the list, a note is `info.circle.fill`, Lucide `info`) · Hide `eye` / `eye.slash` (Lucide `eye` / `eye-off`) · Lock `lock.fill` / `lock.open` (Lucide `lock` / `lock-open`) · Check `checkmark.circle.fill` / `circle` (Lucide `circle-check` / `circle`) · Close `xmark` |
   | Lettering | Align Left / Center / Right `text.alignleft` / `text.aligncenter` / `text.alignright` (Lucide `text-align-start` / `text-align-center` / `text-align-end`) · Previous / next pair `chevron.left` / `chevron.right` (Lucide the same) · the font's box `chevron.up.chevron.down` (on the desktop, Lucide `chevron-down`) · the font in use `checkmark` (Lucide `check`) |
   | Transform (the desktop's alone) | Keep proportions: Lucide `link-2`, and `unlink-2` while it's off · Fit to hoop `expand` · Unite `squares-unite` · Minus Front `squares-subtract` · Intersect `squares-intersect` · Exclude `squares-exclude` · Merge `merge` · Crop `crop` · Minus Back: `squares-subtract` turned half round, made from it · Broidy's own, drawn in the same lines as two squares with round corners, one over the other: Divide (both whole), Trim (the one in front whole, and what's left of the other a little apart from it), Outline (both in dashes) · Flip, Center, Turn and Copy as in Selection |
+  | Path (the desktop's alone) | The panel: Lucide `vector-square` · Union, Difference, Intersection and Exclusion: `squares-unite`, `squares-subtract`, `squares-intersect`, `squares-exclude`, as Transform has them · Division `slice` · Cut Path `scissors-line-dashed` · Combine `combine` · Break Apart `component` · Split Path `square-split-horizontal` · Fracture and Flatten: Broidy's own Divide and Trim, as Transform has them |
   | Agent (the desktop's alone) | Agent `sparkles` (in the tools' bar, and where the chat is empty) · Chat History: Lucide `history` · New Chat `plus` · Send `arrow-up` · Stop `square` · What You Can Ask For `square-slash` · the guide `book-open` |
   | Panels (the desktop's alone) | Hide / show the panels down the side: Lucide `panel-right-close` / `panel-right-open`, or `panel-left-close` / `panel-left-open` where they're docked at the left · Clean view `scan` · Pin `pin` while the panel floats, and while it's docked Broidy's own filled pin, made from it (the same drawing, its body filled) · Layers `layers` and Sequence `list-ordered` (each in its panel's head, and in the bar of icons) · List in Sewing Order `arrow-down-0-1` · Gantt Chart `chart-gantt` (in the Sequence panel's head, and in the chart's own) · Add `plus` · how strongly a reference picture shows `blend` · Panel options `menu` · the handle a row of the sequence is dragged by `grip-vertical` · after an object: a cut `scissors`, and drawn in lines of 1.7: an arc with a dot at each end (carried over), three dashes (sewn along), a square of 10 with corners of 2 (a stop) · Fold / open a panel, the arrow in its head: Lucide `chevron-down` while it's open, `chevron-right` while it's folded |
   | Player | Previous/next color `backward.end.fill` / `forward.end.fill` (Lucide `skip-back` / `skip-forward`) · Previous/next stitch `minus` / `plus` (Lucide the same) · Play `play.fill` / `pause.fill` (Lucide `play` / `pause`) · Speed `tortoise.fill` / `hare.fill` (Lucide `turtle` / `rabbit`) · Jump stitches as in Look · Trims `scissors` (Lucide `scissors`) · Stops `pause.circle` (Lucide `circle-pause`) · Color changes `paintpalette` (Lucide `palette`) · Close `xmark` (Lucide `x`) · on the desktop alone, Back to start (Lucide `rotate-ccw`) and Hide panels (the clean view's `scan`) · over the timeline: a cut `scissors`, a stop `pause.fill` (Lucide `pause`), another thread `drop.fill` (Lucide `droplet`) |
@@ -822,12 +823,13 @@ has a tab. Top to bottom:
 - **The panels**, 300 wide down a side of the work area, solid, with a
   line down the side the cloth is at: from under the bar to the foot, on
   which they stand (never over it, nor behind it), the tabs and the work
-  area beside them. There are seven: **Layers**, what's in the design,
+  area beside them. There are eight: **Layers**, what's in the design,
   **Sequence**, the order it's sewn in, **Stitch**, how what's
-  picked is sewn, and four that are closed until they're asked for,
+  picked is sewn, and five that are closed until they're asked for,
   in the View menu or by what they're for being taken up:
   **Lettering**, the words that are picked and how they're set,
   **Transform**, where what's picked is and how large,
+  **Path**, the objects made from the ones picked,
   **Document**, what the design is sewn on and how, and **Agent**, an AI
   agent asked from inside the app (above, with its button in the
   tools' bar), which floats until it's docked and has, in its head,
@@ -840,7 +842,7 @@ has a tab. Top to bottom:
   bar's right end puts those that are docked away. The app remembers
   where each is, and whether they're put away.
   - **Those at a side** stand one over the other, in the order Layers,
-    Sequence, Stitch, Lettering, Transform, Document, Agent, with a line between: they share the side's height
+    Sequence, Stitch, Lettering, Transform, Path, Document, Agent, with a line between: they share the side's height
     alike, and one that's folded takes its head's alone and leaves the
     rest to the others. A side with none docked at it has no column, and the
     cloth has its room.
@@ -1591,6 +1593,62 @@ has a tab. Top to bottom:
     object of its stitch is: one change. Where nothing would be left
     (Intersect, of shapes that don't overlap), nothing is changed.
 
+- **Path.** In its panel (Lucide `vector-square`), the objects made
+  from the ones picked: what a drawing program has in its Path menu,
+  by the names it has there. Eleven rows, always all there, 8 in from
+  the panel's sides and 8 under its head, scrolled where there's more
+  than fits; in three groups, a line between with 6 over it and under
+  it:
+  - **Union**, **Difference**, **Intersection**, **Exclusion**,
+    **Division**, **Cut Path**: shapes made of shapes. Union is all of
+    them as one shape, sewn as the one in front; Difference, the one
+    at the back less what the others cover; Intersection, where they
+    all overlap; Exclusion, what they cover less where they overlap
+    (the engine's Unite, Minus Front, Intersect and Exclude, which the
+    Transform panel has too). Division cuts each shape the one in
+    front lies partly over in pieces, what's under it and what isn't,
+    and the one in front goes. Cut Path cuts with the outline of the
+    shape in front: a shape whose outline it crosses is that outline
+    in the pieces between the crossings, lines of running stitch; a
+    line it crosses is in pieces sewn as the line was; what it doesn't
+    cross is as it was; and the one in front goes.
+  - **Combine**, **Break Apart**, **Split Path**: Combine makes the
+    objects picked one object drawn with the lines of them all, sewn
+    as the one in front, nothing joined or cut (lines too: one object
+    sewn along them all). Break Apart makes each line an object is
+    drawn with an object of its own, so the line round a hole is a
+    shape. Split Path makes each separate piece an object, its holes
+    still in it.
+  - **Fracture**, **Flatten**: Fracture makes every part the shapes'
+    outlines cut each other into a shape of its own, the topmost's
+    that covers it; Flatten leaves each less what's hidden under the
+    ones in front of it (the engine's Divide and Trim, which the
+    Transform panel has too).
+  - **A row** is 30 tall, the panel's width, with corners of 7: its
+    icon, 17, 6 in from its left, and 10 after it its name (13). The
+    quiet fill under the pointer, the pressed fill while it's pressed,
+    and a ring in the accent while the keys are at it. Hovered, it
+    says in a line what it makes.
+  - The one in front is the one sewn last. A shape is an object that
+    covers cloth (a fill of any kind, a satin column, an appliqué)
+    and isn't lettering, a photo, hidden or locked.
+  - A row that can't be done with what's picked is at 35% and can't
+    be pressed, and says, hovered, under what it makes, what it wants
+    picked (secondary): two shapes or more (Union, Difference,
+    Intersection, Exclusion, Division, Fracture, Flatten); what's to
+    be cut and, in front of it, the shape to cut it with (Cut Path);
+    two objects or more (Combine); an object drawn with more than one
+    line (Break Apart); an object in separate pieces (Split Path).
+  - Pressed, it's done to what's picked: one change, and what's made
+    is what's picked, each new object, and each sewn another way than
+    it was, named as a new object of its stitch is. Where there's
+    nothing for it to do (Intersection of shapes that don't overlap,
+    Division by a shape that lies over none of the others), nothing
+    is changed, and the foot says so for four seconds: "Nothing
+    changed: nothing to make that way."
+  - Its foot, otherwise: how many layers are picked ("2 layers");
+    nothing with nothing picked.
+
 - **Document.** In its panel, what the whole design is made for: the
   machine, the cloth and the hoop, and how it's sewn. What it shows is
   14 in from the panel's sides and 12 under its head, and is scrolled
@@ -1655,7 +1713,7 @@ has a tab. Top to bottom:
 
   | Tool | On the cloth |
   |---|---|
-  | Select | A click picks the object whose thread is under it (the one on top), or, with no thread there, the reference picture under it (the one over the others; not one that's locked or hidden); a drag on one moves what's picked; a press on nothing lets go, and dragged from there bands the objects it reaches (objects alone: no picture is picked by a band). The frame's handles resize, stretch and turn (§8). What's picked has a bar of its own under the cloth (the selection's bar, below), and with Nodes on in it the points of its outline in place of the frame. |
+  | Select | A click picks the object whose thread is under it (the one on top), or, with no thread there, the reference picture under it (the one over the others; not one that's locked or hidden); a drag on one moves what's picked; a press on nothing lets go, and dragged from there bands the objects it reaches (objects alone: no picture is picked by a band). With Shift held, what's picked stays picked: a click on an object, or on a picture, picks it along with the rest (an object with all it's grouped with), or, where it was picked, lets it go, and then nothing is moved; a press on nothing lets nothing go, and the band from there picks what it reaches besides. The frame's handles resize, stretch and turn (§8). What's picked has a bar of its own under the cloth (the selection's bar, below), and with Nodes on in it the points of its outline in place of the frame. |
   | Running stitch, Satin stitch, Fill stitch | Drawn by hand with the button down, sewn as it's drawn. Satin is 4 mm wide; Fill closes what was drawn. |
   | Line | A straight line from the press to the release. With Shift held it keeps to the nearest of the angles an eighth of a turn apart: level, upright, or half way between. Shift pressed or let go while it's drawn turns it there and back. |
   | Border | A click on an object sews a border round it, and picks the border. It goes round the outside of the object's stitches: as far past its outline as a fill's rows or a satin's stitches are carried for the pull on the design's cloth (0.2 mm round a fill on woven cloth), its corners as sharp as the outline's. |
@@ -2541,7 +2599,7 @@ The View menu, after that:
 | *(a line)* | | |
 | Gantt Chart | | With a check while the Gantt chart is shown under the cloth: chosen, it's shown; chosen again, it's closed (§7). The app remembers. The Sequence panel's head has the same |
 | *(a line)* | | |
-| Layers, Sequence, Stitch… | | Every panel there is, in the order they stand in, with a check before those that are shown: chosen, one that's shown is closed, and one that's closed is shown (§7). Agent, the last, chosen while the AI features are off, turns them on again |
+| Layers, Sequence, Stitch… | | Every panel there is (Layers, Sequence, Stitch, Lettering, Transform, Path, Document, Agent), in the order they stand in, with a check before those that are shown: chosen, one that's shown is closed, and one that's closed is shown (§7). Agent, the last, chosen while the AI features are off, turns them on again |
 
 Those eight between the lines are all that the eye in the foot turns
 on and off (§7), in its order and named as it names them, in a menu's

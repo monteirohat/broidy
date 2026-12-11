@@ -30,6 +30,7 @@
 //! | [`issues`]      | what's likely to go wrong when it's sewn, and how it's said |
 //! | `references`    | the pictures laid on the cloth to draw over, as pictures  |
 //! | [`layers`]      | the panel of what's in the design, down the side          |
+//! | [`path`]        | the Path panel: objects made from the ones picked         |
 //! | [`player`]      | the design sewn a stitch at a time, and the bar it's in   |
 //! | [`update`]      | whether there's a newer version, and a version's notes    |
 //! | [`help`]        | the Help menu's windows: about, what's new, support       |
@@ -59,6 +60,7 @@ pub mod layers;
 pub mod lettering;
 mod look;
 pub mod panels;
+pub mod path;
 pub mod photo;
 mod pictures;
 pub mod player;

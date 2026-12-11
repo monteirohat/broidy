@@ -161,6 +161,16 @@ pub enum Icon {
     Crop,
     Outline,
     MinusBack,
+    /// The Path panel, and those of its ways of making objects from
+    /// the ones picked that have no picture above: cut by the one in
+    /// front, lines cut by its outline, made one, taken apart line by
+    /// line, and piece by piece.
+    PathPanel,
+    Division,
+    CutPath,
+    Combine,
+    BreakApart,
+    SplitPath,
     /// In the Lettering panel: where the lines of words line up, at
     /// their left, their middle or their right.
     AlignLeft,
@@ -307,6 +317,12 @@ impl Icon {
             Icon::Crop => include_str!("../assets/icons/crop.svg"),
             Icon::Outline => include_str!("../assets/icons/tool-outline.svg"),
             Icon::MinusBack => include_str!("../assets/icons/squares-subtract-back.svg"),
+            Icon::PathPanel => include_str!("../assets/icons/vector-square.svg"),
+            Icon::Division => include_str!("../assets/icons/slice.svg"),
+            Icon::CutPath => include_str!("../assets/icons/scissors-line-dashed.svg"),
+            Icon::Combine => include_str!("../assets/icons/combine.svg"),
+            Icon::BreakApart => include_str!("../assets/icons/component.svg"),
+            Icon::SplitPath => include_str!("../assets/icons/square-split-horizontal.svg"),
             Icon::AlignLeft => include_str!("../assets/icons/text-align-start.svg"),
             Icon::AlignCenter => include_str!("../assets/icons/text-align-center.svg"),
             Icon::AlignRight => include_str!("../assets/icons/text-align-end.svg"),
@@ -514,6 +530,12 @@ mod tests {
             Icon::Crop,
             Icon::Outline,
             Icon::MinusBack,
+            Icon::PathPanel,
+            Icon::Division,
+            Icon::CutPath,
+            Icon::Combine,
+            Icon::BreakApart,
+            Icon::SplitPath,
             Icon::AlignLeft,
             Icon::AlignCenter,
             Icon::AlignRight,

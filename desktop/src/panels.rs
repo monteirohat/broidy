@@ -1,7 +1,8 @@
 //! The panels of the work area, and what every one of them does: the
 //! layers, the sequence the design is sewn in, how what's picked is
-//! sewn, the lettering, where what's picked is and how large, and what
-//! the design is sewn on and how.
+//! sewn, the lettering, where what's picked is and how large, the
+//! objects made from the ones picked, and what the design is sewn on
+//! and how.
 //!
 //! A panel has a head, with an arrow that folds it, its icon, its title
 //! and its buttons, and under it what it shows, down to its foot. Each is where it was last
@@ -37,6 +38,7 @@ use crate::document_panel::DocumentPanel;
 use crate::icons::{self, Icon};
 use crate::layers::Layers;
 use crate::lettering::LetteringPanel;
+use crate::path::PathPanel;
 use crate::pictures::Pictures;
 use crate::sequence::Sequence;
 use crate::settings::{Dock, Settings};
@@ -102,18 +104,20 @@ pub enum Panel {
     Stitch,
     Lettering,
     Transform,
+    Path,
     Document,
     /// An AI agent, asked from inside the app (see [`crate::assistant`]).
     Assistant,
 }
 
 impl Panel {
-    pub const ALL: [Panel; 7] = [
+    pub const ALL: [Panel; 8] = [
         Panel::Layers,
         Panel::Sequence,
         Panel::Stitch,
         Panel::Lettering,
         Panel::Transform,
+        Panel::Path,
         Panel::Document,
         Panel::Assistant,
     ];
@@ -126,6 +130,7 @@ impl Panel {
             Panel::Stitch => "stitch",
             Panel::Lettering => "lettering",
             Panel::Transform => "transform",
+            Panel::Path => "path",
             Panel::Document => "document",
             Panel::Assistant => "assistant",
         }
@@ -139,6 +144,7 @@ impl Panel {
             Panel::Stitch => words().stitch_panel,
             Panel::Lettering => words().lettering_panel,
             Panel::Transform => words().transform_panel,
+            Panel::Path => words().path_panel,
             Panel::Document => words().document_panel,
             Panel::Assistant => words().assistant.panel,
         }
@@ -151,6 +157,7 @@ impl Panel {
             Panel::Stitch => Icon::Needle,
             Panel::Lettering => Icon::Type,
             Panel::Transform => Icon::Transform,
+            Panel::Path => Icon::PathPanel,
             Panel::Document => Icon::DocumentSettings,
             Panel::Assistant => Icon::Assistant,
         }
@@ -201,6 +208,7 @@ pub struct Panels {
     pub stitch: StitchPanel,
     pub lettering: LetteringPanel,
     pub transform: TransformPanel,
+    pub path: PathPanel,
     pub document: DocumentPanel,
     pub assistant: AssistantPanel,
     /// What each object sews, for their rows.
@@ -1000,7 +1008,7 @@ impl Panels {
             Panel::Layers => self.layers.head(&mut inside, settings),
             Panel::Assistant => self.assistant.head(&mut inside, settings),
             Panel::Sequence => self.sequence.head(&mut inside, settings),
-            Panel::Stitch | Panel::Lettering | Panel::Transform | Panel::Document => {}
+            Panel::Stitch | Panel::Lettering | Panel::Transform | Panel::Path | Panel::Document => {}
         }
         if collapsed {
             if panel == Panel::Layers {
@@ -1023,6 +1031,7 @@ impl Panels {
             Panel::Stitch => (self.stitch).show(&mut body, document, settings.unit),
             Panel::Lettering => (self.lettering).show(&mut body, document, settings),
             Panel::Transform => (self.transform).show(&mut body, document, settings),
+            Panel::Path => (self.path).show(&mut body, document),
             Panel::Document => (self.document).show(&mut body, document, settings),
             Panel::Assistant => (self.assistant).show(&mut body, settings),
         }

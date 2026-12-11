@@ -16,12 +16,12 @@ pub(super) fn tools() -> Vec<Tool> {
         Tool {
             name: "combine_shapes",
             title: "Combine shapes",
-            description: "Makes shapes into others, as a drawing program's pathfinder does. The shape in front is the one sewn last. `how`: unite (all as one shape, the front one's); minus_front (the back one, less what the others cover); minus_back (the front one, less what the others cover); intersect (where they all overlap); exclude (what an odd number of them cover); divide (every part their outlines cut the cloth into is a shape of its own); trim (each loses what's hidden under those in front of it); merge (trim, and then those in the same thread sewn the same way are one); crop (what's inside the front one is kept of the others, and it goes); outline (their outlines, cut where they cross, each piece a line of running stitch). What's made keeps its shape's thread and stitch, and is where the shapes were in the sewing order. A shape is a fill of any kind, a satin column or an appliqué: not lettering, a photo, or a line.".into(),
+            description: "Makes shapes into others, as a drawing program's pathfinder does. The shape in front is the one sewn last. `how`: unite (all as one shape, the front one's); minus_front (the back one, less what the others cover); minus_back (the front one, less what the others cover); intersect (where they all overlap); exclude (what an odd number of them cover); divide (every part their outlines cut the cloth into is a shape of its own); trim (each loses what's hidden under those in front of it); merge (trim, and then those in the same thread sewn the same way are one); crop (what's inside the front one is kept of the others, and it goes); outline (their outlines, cut where they cross, each piece a line of running stitch); division (each of the others the front one lies partly over is in pieces, what's under it and what isn't, and it goes); cut_path (the front shape's outline cuts the others where it crosses them: a shape crossed is its outline in pieces, lines of running stitch, a line crossed is in pieces sewn as it was, and the front shape goes); combine (all as one object drawn with the lines of them all, sewn as the front one: nothing is joined or cut, and break_apart into lines gives them back). What's made keeps its shape's thread and stitch, and is where the shapes were in the sewing order. A shape is a fill of any kind, a satin column or an appliqué: not lettering, a photo, or a line (cut_path cuts lines too, and combine takes them). The app's Path panel calls unite Union, minus_front Difference, intersect Intersection, exclude Exclusion, divide Fracture and trim Flatten.".into(),
             arguments: json!({
                 "ids": ids(WHICH),
                 "group": group(),
                 "layer": layer(),
-                "how": {"type": "string", "enum": ["unite", "minus_front", "minus_back", "intersect", "exclude", "divide", "trim", "merge", "crop", "outline"]},
+                "how": {"type": "string", "enum": ["unite", "minus_front", "minus_back", "intersect", "exclude", "divide", "trim", "merge", "crop", "outline", "division", "cut_path", "combine"]},
             }),
             needed: &["how"],
             design: true,
@@ -189,12 +189,12 @@ pub(super) fn tools() -> Vec<Tool> {
         Tool {
             name: "break_apart",
             title: "Break objects apart",
-            description: format!("Takes objects apart, each part an object in the first's place. `into`: pieces (each separate piece of a shape, its holes still in it, and each line of an object sewn along lines); columns (each stroke found in a shape becomes a satin column between its two sides, to reshape or turn on its own); steps (an appliqué's three: the placement line, the tack-down and the satin cover, the machine stopping as it did).{several}"),
+            description: format!("Takes objects apart, each part an object in the first's place. `into`: pieces (each separate piece of a shape, its holes still in it, and each line of an object sewn along lines: the app's Split Path); lines (each line an object is drawn with, so the line round a hole is a shape of its own: the app's Break Apart); columns (each stroke found in a shape becomes a satin column between its two sides, to reshape or turn on its own); steps (an appliqué's three: the placement line, the tack-down and the satin cover, the machine stopping as it did).{several}"),
             arguments: json!({
                 "ids": ids(WHICH),
                 "group": group(),
                 "layer": layer(),
-                "into": {"type": "string", "enum": ["pieces", "columns", "steps"]},
+                "into": {"type": "string", "enum": ["pieces", "lines", "columns", "steps"]},
             }),
             needed: &["into"],
             design: true,
