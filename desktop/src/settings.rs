@@ -4,9 +4,11 @@
 //! and the chart last browsed; and of the shapes: the ones added lately,
 //! the person's own and the ones downloaded.
 
+use crate::machines::{self, OwnMachine};
 use crate::shapes::{DownloadedShape, OwnShape};
 use crate::threads::{self, NoTable, OwnChart, Thread};
 use crate::unit::Unit;
+use broidy_engine::machines::Machine;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -128,6 +130,27 @@ pub struct Settings {
     /// button, and the MCP server with its own.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub ai_off: bool,
+    /// The language the app speaks, by its code (see
+    /// [`crate::words::Language::code`]). None: the computer's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub language: Option<String>,
+    /// Whether the window is light or dark, or as the computer is.
+    #[serde(default, skip_serializing_if = "Appearance::is_usual")]
+    pub appearance: Appearance,
+    /// How large everything in the window is drawn, as a percentage
+    /// (one of [`INTERFACE_SIZES`]). None: as it is, 100.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub interface_size: Option<u16>,
+    /// A newer version of the app isn't looked for as it opens.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub updates_unasked: bool,
+    /// The machine a new design is made for, by what it goes by.
+    /// None: any machine.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub machine: Option<String>,
+    /// The machines the person made, in the order they were.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub own_machines: Vec<OwnMachine>,
     /// The file these are kept in. None: they're kept nowhere.
     #[serde(skip)]
     kept_in: Option<PathBuf>,
@@ -144,6 +167,28 @@ pub const CLOSED_AT_FIRST: [&str; 5] = ["lettering", "transform", "path", "docum
 /// The panels that float until they're docked: the others are docked
 /// at the right until they're put elsewhere.
 const FLOATS_AT_FIRST: [&str; 1] = ["assistant"];
+
+/// How large everything in the window can be drawn, as percentages.
+pub const INTERFACE_SIZES: [u16; 5] = [90, 100, 110, 125, 150];
+
+/// Whether the window is light or dark.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Appearance {
+    /// As the computer is.
+    #[default]
+    System,
+    Light,
+    Dark,
+}
+
+impl Appearance {
+    pub const ALL: [Appearance; 3] = [Appearance::System, Appearance::Light, Appearance::Dark];
+
+    fn is_usual(&self) -> bool {
+        *self == Appearance::default()
+    }
+}
 
 /// How the cloth is looked at: what the eye in the foot turns on and off
 /// that isn't the design's own.
@@ -395,6 +440,76 @@ impl Settings {
             self.ai_off = off;
             self.save();
         }
+    }
+
+    /// The app speaks this language from now on, by its code; or
+    /// (none) the computer's.
+    pub fn speaks(&mut self, language: Option<&str>) {
+        if self.language.as_deref() != language {
+            self.language = language.map(str::to_string);
+            self.save();
+        }
+    }
+
+    /// The window is light, dark or as the computer is from now on.
+    pub fn appears(&mut self, appearance: Appearance) {
+        if self.appearance != appearance {
+            self.appearance = appearance;
+            self.save();
+        }
+    }
+
+    /// How large everything in the window is drawn, as a percentage:
+    /// one of [`INTERFACE_SIZES`], or 100.
+    pub fn interface_size(&self) -> u16 {
+        (self.interface_size)
+            .filter(|size| INTERFACE_SIZES.contains(size))
+            .unwrap_or(100)
+    }
+
+    /// Everything in the window is drawn this large from now on.
+    pub fn sizes_interface(&mut self, percent: u16) {
+        let size = (percent != 100 && INTERFACE_SIZES.contains(&percent)).then_some(percent);
+        if self.interface_size != size {
+            self.interface_size = size;
+            self.save();
+        }
+    }
+
+    /// A newer version is looked for as the app opens, or isn't.
+    pub fn asks_for_updates(&mut self, asks: bool) {
+        if self.updates_unasked == asks {
+            self.updates_unasked = !asks;
+            self.save();
+        }
+    }
+
+    /// A new design is made for this machine from now on, by what it
+    /// goes by; or (none) for any.
+    pub fn makes_for(&mut self, machine: Option<&str>) {
+        if self.machine.as_deref() != machine {
+            self.machine = machine.map(str::to_string);
+            self.save();
+        }
+    }
+
+    /// The machine a new design is made for, where it's one there is.
+    pub fn new_designs_machine(&self) -> Option<Machine> {
+        machines::find(&self.own_machines, self.machine.as_deref()?)
+    }
+
+    /// The person's machines are these from now on. One that new
+    /// designs were made for and isn't among them any more: they're
+    /// made for any machine.
+    pub fn keeps_machines(&mut self, own: Vec<OwnMachine>) {
+        if self.own_machines == own {
+            return;
+        }
+        self.own_machines = own;
+        if self.machine.is_some() && self.new_designs_machine().is_none() {
+            self.machine = None;
+        }
+        self.save();
     }
 
     /// The folder the app keeps its own files in, beside these: none,

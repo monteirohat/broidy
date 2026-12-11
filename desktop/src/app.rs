@@ -20,7 +20,8 @@ use crate::photo;
 use crate::player::{self, Player, Shows};
 use crate::references;
 use crate::selection_bar::{self, SelectionBar};
-use crate::settings::{Dock, Settings};
+use crate::settings::{Appearance, Dock, Settings};
+use crate::settings_window::{self, Section, SettingsWindow};
 use crate::shape_picker::{self, ShapeGallery};
 use crate::shapes::Source;
 use crate::theme::{self, MEDIUM, SEMIBOLD};
@@ -30,7 +31,7 @@ use crate::tools::{self, Asked, Tool, Tools};
 use crate::unit::Unit;
 use crate::update::{self, Updates};
 use crate::widgets;
-use crate::words::words;
+use crate::words::{Language, words};
 use broidy_engine::geom::Point;
 use broidy_engine::io;
 use broidy_engine::model::{FillStitch, Object, Stitch};
@@ -111,9 +112,13 @@ pub enum Command {
     WhatsNew,
     /// Begins a message to the people who make the app.
     ContactSupport,
+    /// Shows the Settings window: what's set once for this computer.
+    Settings,
 }
 
 const NEW: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::N);
+/// The Settings window: the comma, as the systems have it.
+pub const SETTINGS: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::Comma);
 const FULL_SCREEN: KeyboardShortcut = KeyboardShortcut::new(Modifiers::NONE, Key::F11);
 const OPEN: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::O);
 const SAVE: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::S);
@@ -424,6 +429,11 @@ pub struct App {
     last_shown: Option<Which>,
     /// Whether there's a newer version of the app to get.
     pub updates: Updates,
+    /// The Settings window, while it's open; and whether the language
+    /// was set in it since that was last asked (see
+    /// [`App::speaks_anew`]).
+    settings_window: Option<SettingsWindow>,
+    spoke_anew: bool,
     /// What the Help menu has up; and where this version's notes are
     /// read from.
     help: Help,
@@ -525,6 +535,8 @@ impl App {
             spare: true,
             last_shown: settings.recent.first().cloned().map(Which::File),
             updates: Updates::default(),
+            settings_window: None,
+            spoke_anew: false,
             help: Help::default(),
             notes_source: update::Source::default(),
             agents,
@@ -560,9 +572,90 @@ impl App {
             clean: false,
             clean_for_player: false,
         };
+        // (As the computer is, the window is already: what it's in
+        // says which that is.)
+        if app.settings.appearance != Appearance::System || app.settings.interface_size() != 100 {
+            app.look_as_set(ctx);
+        }
         app.new_design();
         app.spare = true;
         app
+    }
+
+    /// Has the window light or dark, and its contents as large, as
+    /// the settings say.
+    fn look_as_set(&self, ctx: &egui::Context) {
+        ctx.set_theme(match self.settings.appearance {
+            Appearance::System => egui::ThemePreference::System,
+            Appearance::Light => egui::ThemePreference::Light,
+            Appearance::Dark => egui::ThemePreference::Dark,
+        });
+        let size = f32::from(self.settings.interface_size()) / 100.0;
+        if (ctx.zoom_factor() - size).abs() > 0.001 {
+            ctx.set_zoom_factor(size);
+        }
+    }
+
+    /// The part of the Settings window that's showing, while it's open.
+    pub fn settings_shown(&self) -> Option<Section> {
+        self.settings_window.as_ref().map(SettingsWindow::section)
+    }
+
+    /// Shows the Settings window at one of its parts.
+    pub fn show_settings(&mut self, section: Section) {
+        self.settings_window = Some(SettingsWindow::at(section));
+    }
+
+    /// Whether the language was set since this was last asked: what
+    /// says things once (the system's menu bar) is to say them again.
+    pub fn speaks_anew(&mut self) -> bool {
+        std::mem::take(&mut self.spoke_anew)
+    }
+
+    /// The Settings window, while it's open, and what it asks of the
+    /// app.
+    fn tend_settings(&mut self, ctx: &egui::Context) {
+        let Some(window) = &mut self.settings_window else {
+            return;
+        };
+        let shown = settings_window::Shown {
+            server: self.agents.state(),
+            address: self.agents.address(),
+            rulers: !self.settings.rulers_hidden,
+            hoop: self.tabs[self.current].document.design.hoop,
+        };
+        let (asked, done) = window.show(ctx, &mut self.settings, &shown);
+        if done {
+            self.settings_window = None;
+        }
+        for asked in asked {
+            match asked {
+                settings_window::Asked::Run(command) => self.run(command, ctx),
+                settings_window::Asked::Speak => {
+                    Language::chosen(self.settings.language.as_deref()).speak();
+                    self.spoke_anew = true;
+                }
+                settings_window::Asked::Look => self.look_as_set(ctx),
+                settings_window::Asked::Ai(true) => self.settings.turns_ai(false),
+                settings_window::Asked::Ai(false) => self.turn_ai_off(),
+                settings_window::Asked::Server(on) => self.agents.turn(on, &mut self.settings),
+                // (Its own window, in place of this one.)
+                settings_window::Asked::Connect => {
+                    self.settings_window = None;
+                    self.agents.open();
+                }
+            }
+        }
+    }
+
+    /// Puts everything for AI agents away: the agent at work stopped,
+    /// its panel closed, the MCP server off, and their buttons out of
+    /// the tools' bar.
+    fn turn_ai_off(&mut self) {
+        self.panels.assistant.stop_all();
+        self.settings.closes_panel(Panel::Assistant.name(), true);
+        self.agents.turn(false, &mut self.settings);
+        self.settings.turns_ai(true);
     }
 
     /// The start screen, with the design that's picked there.
@@ -733,10 +826,7 @@ impl App {
                 // and their buttons out of the tools' bar. It's said
                 // how they're turned on again.
                 Wanted::TurnOff => {
-                    self.panels.assistant.stop_all();
-                    self.settings.closes_panel(Panel::Assistant.name(), true);
-                    self.agents.turn(false, &mut self.settings);
-                    self.settings.turns_ai(true);
+                    self.turn_ai_off();
                     self.notice = Some(Notice {
                         title: said.assistant.off_title.to_string(),
                         lines: vec![said.assistant.off_about.to_string()],
@@ -828,7 +918,12 @@ impl App {
             1 => words().untitled.to_string(),
             n => format!("{} {n}", words().untitled),
         };
-        self.tabs.push(Tab::of(Document::new(&name)));
+        // (Made for the machine new designs are made for, if one is.)
+        let document = match self.settings.new_designs_machine() {
+            Some(machine) => Document::new_for(&name, &machine),
+            None => Document::new(&name),
+        };
+        self.tabs.push(Tab::of(document));
         self.show_tab(self.tabs.len() - 1);
         self.spare = false;
     }
@@ -1150,6 +1245,17 @@ impl App {
             // new one asked for.)
             Command::New => {
                 if std::mem::take(&mut self.spare) {
+                    // (For the machine new designs are made for now,
+                    // which may not be the one it was made for.)
+                    let machine = self.settings.new_designs_machine();
+                    let spare = &mut self.tabs[0].document;
+                    if spare.design.machine != machine.as_ref().map(|machine| machine.id.clone()) {
+                        let name = spare.design.name.clone();
+                        *spare = match &machine {
+                            Some(machine) => Document::new_for(&name, machine),
+                            None => Document::new(&name),
+                        };
+                    }
                     self.show_tab(0);
                 } else {
                     self.new_design();
@@ -1282,6 +1388,7 @@ impl App {
             }
             Command::CheckForUpdates => self.updates.ask(ctx, self.notes_source.clone()),
             Command::About => self.help.about(),
+            Command::Settings => self.show_settings(Section::default()),
             Command::WhatsNew => (self.help).whats_new(ctx, self.notes_source.clone(), update::VERSION),
             Command::ContactSupport => self.help.contact(),
         }
@@ -1430,6 +1537,7 @@ impl App {
                 (&SAVE_AS, Command::SaveAs),
                 (&SAVE, Command::Save),
                 (&NEW, Command::New),
+                (&SETTINGS, Command::Settings),
                 (&OPEN, Command::Open),
                 (&EXPORT, Command::Export),
                 (&FULL_SCREEN, Command::FullScreen),
@@ -1448,6 +1556,7 @@ impl App {
         // What's being told is answered first: its keys aren't the
         // gallery's while it's up.
         self.choose_shape(&ctx);
+        self.tend_settings(&ctx);
         self.help.show(&ctx);
         self.updates.show(&ctx);
         self.agents.show(&ctx, &mut self.settings);
@@ -1485,6 +1594,7 @@ impl App {
                 home::Outcome::Delete(which) => self.delete_design(which),
                 home::Outcome::Export(which) => self.export_design(which),
                 home::Outcome::New => commands.push(Command::New),
+                home::Outcome::Settings => commands.push(Command::Settings),
                 home::Outcome::Gallery => commands.push(Command::Gallery),
                 home::Outcome::Open(file) => commands.push(Command::OpenFile(file)),
                 home::Outcome::Show(tab) => {
@@ -1856,6 +1966,17 @@ impl App {
                             if row.inner.clicked() {
                                 commands.push(command);
                             }
+                        }
+                        // Under a line, at the menu's foot: what's
+                        // set once for this computer. (Where the
+                        // menu is the system's, it's in the app's own.)
+                        ui.add_space(3.0);
+                        ui.separator();
+                        ui.add_space(3.0);
+                        let name = format!("{}…", said.settings.title);
+                        let keys = ui.ctx().format_shortcut(&SETTINGS);
+                        if widgets::menu_row(ui, &name, Some(&keys), None).clicked() {
+                            commands.push(Command::Settings);
                         }
                     });
                     // What the cloth is seen at, and which of the

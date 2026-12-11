@@ -230,6 +230,7 @@ never used for the interface).
   | Transform (the desktop's alone) | Keep proportions: Lucide `link-2`, and `unlink-2` while it's off · Fit to hoop `expand` · Unite `squares-unite` · Minus Front `squares-subtract` · Intersect `squares-intersect` · Exclude `squares-exclude` · Merge `merge` · Crop `crop` · Minus Back: `squares-subtract` turned half round, made from it · Broidy's own, drawn in the same lines as two squares with round corners, one over the other: Divide (both whole), Trim (the one in front whole, and what's left of the other a little apart from it), Outline (both in dashes) · Flip, Center, Turn and Copy as in Selection |
   | Path (the desktop's alone) | The panel: Lucide `vector-square` · Union, Difference, Intersection and Exclusion: `squares-unite`, `squares-subtract`, `squares-intersect`, `squares-exclude`, as Transform has them · Division `slice` · Cut Path `scissors-line-dashed` · Combine `combine` · Break Apart `component` · Split Path `square-split-horizontal` · Fracture and Flatten: Broidy's own Divide and Trim, as Transform has them |
   | Agent (the desktop's alone) | Agent `sparkles` (in the tools' bar, and where the chat is empty) · Chat History: Lucide `history` · New Chat `plus` · Send `arrow-up` · Stop `square` · What You Can Ask For `square-slash` · the guide `book-open` |
+  | Settings (the desktop's alone) | Settings, on the start screen: Lucide `settings` · in the window's list of parts: General `sliders-horizontal` · Appearance `palette` · Agent `sparkles` · Machines `spool` · on a machine's line: Duplicate `copy` · Delete `trash-2`, in the error color · on a hoop's line: Move Up `arrow-up` · Remove Hoop `x` |
   | Panels (the desktop's alone) | Hide / show the panels down the side: Lucide `panel-right-close` / `panel-right-open`, or `panel-left-close` / `panel-left-open` where they're docked at the left · Clean view `scan` · Pin `pin` while the panel floats, and while it's docked Broidy's own filled pin, made from it (the same drawing, its body filled) · Layers `layers` and Sequence `list-ordered` (each in its panel's head, and in the bar of icons) · List in Sewing Order `arrow-down-0-1` · Gantt Chart `chart-gantt` (in the Sequence panel's head, and in the chart's own) · Add `plus` · how strongly a reference picture shows `blend` · Panel options `menu` · the handle a row of the sequence is dragged by `grip-vertical` · after an object: a cut `scissors`, and drawn in lines of 1.7: an arc with a dot at each end (carried over), three dashes (sewn along), a square of 10 with corners of 2 (a stop) · after a letter of a text, in the Layers panel: the same cut, arc and dashes, and `circle-dashed` where it's left to Broidy · Fold / open a panel, the arrow in its head: Lucide `chevron-down` while it's open, `chevron-right` while it's folded |
   | Player | Previous/next color `backward.end.fill` / `forward.end.fill` (Lucide `skip-back` / `skip-forward`) · Previous/next stitch `minus` / `plus` (Lucide the same) · Play `play.fill` / `pause.fill` (Lucide `play` / `pause`) · Speed `tortoise.fill` / `hare.fill` (Lucide `turtle` / `rabbit`) · Jump stitches as in Look · Trims `scissors` (Lucide `scissors`) · Stops `pause.circle` (Lucide `circle-pause`) · Color changes `paintpalette` (Lucide `palette`) · Close `xmark` (Lucide `x`) · on the desktop alone, Back to start (Lucide `rotate-ccw`) and Hide panels (the clean view's `scan`) · over the timeline: a cut `scissors`, a stop `pause.fill` (Lucide `pause`), another thread `drop.fill` (Lucide `droplet`) |
   | Other | Get shapes `arrow.down.circle` (Lucide `circle-arrow-down`; in the catalog, `check` for a shape the app has and `circle-check` for one downloaded) · Search `magnifyingglass` · Note `info.circle.fill` · Pressure `pencil.tip` · Fill direction `angle` |
@@ -675,7 +676,8 @@ has a tab. Top to bottom:
     - **Turn Off AI Features** stops the agent at work, closes the
       panel, turns the MCP server off and takes both buttons out of
       the tools' bar; a notice says so, and that View › Agent turns
-      them on again, which it does, showing the panel.
+      them on again, which it does, showing the panel, as does the
+      switch in Settings › Agent (§12).
   - **New color** is a panel like the one that asks about saving: the
     color as it stands, a round dab 120 across; a field 280 × 140 of the
     hue's every strength and lightness, to press or drag on, and under it
@@ -1696,6 +1698,8 @@ has a tab. Top to bottom:
     machine" or the machine's name. Pressed, **the machines** (a
     popover under the box, 272 wide): a search ("Search machines"), and
     under a line a list 300 tall that scrolls, Any machine first, then
+    the person's own machines under "My machines" (the ones made in
+    Settings, §12; none, and the name isn't there), then
     each maker's name (11 semibold, secondary) over its machines, a row
     28 tall each, a check in the accent on the one chosen (a name too
     long for the row is cut short, and said whole when hovered). The
@@ -2267,8 +2271,10 @@ foot, under the menu. The window's title is "Broidy" alone while it shows.
   Export does: what the Delete key does to the design that's picked
   (below), asking first. At the right end, 16 in, the mark (30) and "Broidy" (16
   bold), and before them, once there's a newer version, Update. Before
-  those, while there are designs to show, two icon buttons (30, 2
-  apart) say how they're shown: **Show as a grid** (Lucide
+  those, 6 apart, **Settings**, an icon button (30, Lucide `settings`):
+  the Settings window (§12), over this screen. Before it, while there
+  are designs to show, two icon buttons (30, 2 apart) say how they're
+  shown: **Show as a grid** (Lucide
   `layout-grid`) and **Show as a list** (`list`), the one in use in the
   accent on the accent wash. Cards to begin with; the choice is
   remembered from one run to the next. Nothing of the work area's bar
@@ -2606,8 +2612,10 @@ The Edit menu, after it:
 |---|---|---|
 | Group | Ctrl+G | Makes one group of what's picked in the design that's showing (§7, the layers). It waits (35%) with fewer than two things picked |
 | Ungroup | Ctrl+Shift+G | Lets what's picked out of its groups. It waits while nothing picked is in a group |
+| *(a line)* | | |
+| Settings… | Ctrl+, | The Settings window ("Settings", below). Windows and Linux: on the Mac it's in the Broidy menu, ⌘, |
 
-Both wait on the start screen and in the gallery, where no design is
+Group and Ungroup wait on the start screen and in the gallery, where no design is
 showing, and while a window is up over the work area. On the Mac the
 system puts its own items under them, after a line, as it does in any
 app's Edit menu (Writing Tools, AutoFill, Start Dictation…, Emoji &
@@ -2661,7 +2669,8 @@ The Help menu, the last:
 
 On the Mac it's the system's Help menu (with the system's own search at
 its head), and About Broidy is in the Broidy menu too, where the Mac
-has it, with Check for Updates… under it there. That menu is the app's
+has it, with Check for Updates… under it there and, between two
+lines after that, Settings… (⌘,). That menu is the app's
 own, the first after the apple, and it's called Broidy: the Mac names
 it by what the program says of itself (its `Info.plist`, which
 `desktop/build.rs` puts into the program itself, there being no bundle
@@ -2713,6 +2722,107 @@ Two more items stand at the head of the Mac's View menu that aren't
 Broidy's: Show Tab Bar and Show All Tabs, which the system adds to any
 app's View menu for its own tabs of windows. Broidy has one window and
 tabs of its own, so they do nothing for it.
+
+### Settings
+
+What's set once for this computer, whatever the design: a window over
+everything else (740 × 520, no taller than the app's window has room
+for; corners of 14), brought up by Settings… (the Broidy menu on the
+Mac, ⌘,; the foot of Edit on Windows and Linux, Ctrl+,) and by the gear
+on the start screen. Everything is so as it's set: there's nothing to
+confirm. **Done**, in the accent at the right of its foot (56 tall,
+over a line), puts it away, and so do Escape and a press beside it.
+Escape while a field is typed in leaves the field, and while a list is
+open puts the list away.
+
+Down its left (184 wide, a line after it), "Settings" (16 bold) and
+its four parts, a row each (34 tall, corners of 8): its icon (16) and
+its name (13.5 medium), in the accent on the accent wash while it's
+the one showing. Beside them, the part's name (18 bold) over what it
+has, 22 in from the sides, which scrolls where there's more than fits.
+A setting is a row 38 tall, its name at the left (13 medium) and what
+sets it at the right; a group of them has its name over it in small
+capitals (11 semibold, secondary), a line between groups, and what
+needs saying is said under its row (12, secondary).
+
+- **General.**
+  - **Language:** a box (230 wide) with a menu: Same as the Computer
+    (to begin with), then each language the app speaks, called as it
+    calls itself (English, Português (Brasil)). Chosen, everything is
+    said in it at once, the Mac's menu bar too.
+  - **Unit:** the unit sizes are shown in, as the foot has it
+    (Millimeters (mm), Centimeters (cm), Inches (in), Points (pt),
+    Pixels (px)).
+  - **Updates:** a switch, "Check for updates when Broidy opens", on
+    to begin with: off, the app doesn't look for a newer version as
+    it starts ("Versions and updates", below). Under it "Version
+    0.1.0" and **Check Now**, a quiet capsule: Check for Updates…,
+    what it finds said over the window.
+- **Appearance.**
+  - **Theme:** a rail of three (260 wide): System (to begin with: as
+    the computer is), Light, Dark.
+  - **Interface size:** a rail of five (320 wide): 90%, 100%, 110%,
+    125%, 150%. "Draws everything in the window larger or smaller.":
+    the cloth with the rest, at once.
+  - **On the cloth:** a switch each for Rulers, Needle Points, Jump
+    Stitches, Realistic Thread, Sewing Order and Embroidery Area: what
+    the eye in the foot and the View menu turn on and off that the app
+    remembers, in their order. Any of the three turns one on and the
+    others show it on.
+- **Agent.**
+  - **AI features:** a switch, on to begin with, and under it what
+    off means ("Off, everything for AI agents is hidden, any at work
+    stop, and none can connect. Your chats are kept."). Off, the part
+    has the switch alone, and what Turn Off AI Features in the Agent
+    panel does is done (§7), with nothing said over it; on again, it's
+    all back.
+  - **Agent panel's agent:** a box with a menu of the agents the panel
+    can talk to (Codex, Claude Code, Antigravity), "None chosen" until
+    one is: the one the Agent panel is set up for.
+  - **MCP Server:** a switch, "Run when Broidy opens": the server's
+    own switch (§7), on and off now too. Under it what the server is
+    for, how it is (a dot in the state's color and Stopped, Running or
+    why it couldn't start) and, while it runs, **Address**, the address
+    an agent reaches it at (12, secondary, cut short where it's too
+    long) with **Copy** ("Copied" for two seconds after). **Connect an
+    Agent…**, a quiet capsule, shows the server's own window in place
+    of this one: how each agent is given the address is that window's
+    to say, and New Code is there alone.
+- **Machines.**
+  - **New designs are for:** a box (270 wide) with the machine's name,
+    "Any machine" to begin with; pressed, the machines as the Document
+    panel lists them (§7), the person's own first. "A new design
+    starts in this machine's hoop, with its shortest stitch."
+  - **My machines:** the person's own, a line each (34 tall): its name
+    (13 medium) and after it, quietly, its first hoop and the file it
+    reads ("130 × 180 mm · JEF"); at its right Duplicate (`copy`) and
+    Delete (`trash-2`, in the error color), 28 each. "None yet. Make
+    one, or copy one of the list to change it." while there are none.
+    Under them **New Machine** (called My Machine, with the hoop of the
+    design that's showing, writing DST) and **Copy a Listed Machine…**
+    (the machines to choose from, and the one chosen copied with its
+    hoops, its file and its shortest stitch, called by its name with
+    "copy" after it): either is listed and picked at once. A line
+    clicked is picked, on the accent wash, to change under the list;
+    clicked again, it's put away. A machine deleted that new designs
+    were for leaves them for any machine.
+  - **The one picked**, under a line: **Name** (a field 270 wide; no
+    longer than 60 letters, and never none); **Hoops**, a line each
+    with its two sides (fields 74 wide, a × between, the unit after,
+    in the unit sizes are shown in), and where there's more than one,
+    Move Up (`arrow-up`, on all but the first) and Remove Hoop (`x`);
+    **Add Hoop** (another as the last is; twelve at most), "The first
+    is the one a new design starts in."; **File it reads**, a box with
+    a menu: Not said, then every file the app exports; and **Shortest
+    stitch**, a field in mm (0.1 to 2), "none" while it's empty. What's
+    typed is the machine's as soon as it can be read; a field given the
+    keys has all of it picked.
+
+  A machine of the person's own is kept with the app's settings, not in
+  the design: a design made for one keeps its hoop and its shortest
+  stitch itself, and opened on a computer that hasn't the machine it's
+  a design for any machine. Agents choose among the listed machines
+  alone.
 
 ### First version
 
@@ -2805,7 +2915,7 @@ Not there yet, and set out part by part after this:
 - A release is a release of the repository on GitHub tagged `v` and its
   version: `v0.1.1`.
 - As it starts, once, off to the side so the window never waits, the app
-  reads GitHub's list of the repository's releases and finds the newest
+  (unless Settings › General has that switched off) reads GitHub's list of the repository's releases and finds the newest
   that's out (not a draft, nor a pre-release, nor one whose version isn't
   three numbers), by its numbers: 1.0.10 is after 1.0.9.
   Where that's newer than the version it is, **Update** is in the bar

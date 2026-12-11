@@ -59,6 +59,8 @@ pub enum Outcome {
     Delete(Which),
     /// This design written out as files: Export's window, for it.
     Export(Which),
+    /// The Settings window.
+    Settings,
 }
 
 /// One of the designs there are.
@@ -581,6 +583,11 @@ fn bar(
                     if let Some(release) = newer {
                         ui.add_space(6.0);
                         update::button(ui, release);
+                    }
+                    // (Before them: the app's settings.)
+                    ui.add_space(6.0);
+                    if widgets::icon_button(ui, Icon::Settings, said.settings.title, 30.0).clicked() {
+                        outcome = Outcome::Settings;
                     }
                     if let Some(list) = list {
                         ui.add_space(6.0);

@@ -173,6 +173,11 @@ pub enum Icon {
     SplitPath,
     /// What the thread does after a letter, left to Broidy.
     Automatic,
+    /// The Settings window, and those of its parts that have no
+    /// picture above: General, and Machines.
+    Settings,
+    General,
+    Machines,
     /// In the Lettering panel: where the lines of words line up, at
     /// their left, their middle or their right.
     AlignLeft,
@@ -326,6 +331,9 @@ impl Icon {
             Icon::BreakApart => include_str!("../assets/icons/component.svg"),
             Icon::SplitPath => include_str!("../assets/icons/square-split-horizontal.svg"),
             Icon::Automatic => include_str!("../assets/icons/circle-dashed.svg"),
+            Icon::Settings => include_str!("../assets/icons/settings.svg"),
+            Icon::General => include_str!("../assets/icons/sliders-horizontal.svg"),
+            Icon::Machines => include_str!("../assets/icons/spool.svg"),
             Icon::AlignLeft => include_str!("../assets/icons/text-align-start.svg"),
             Icon::AlignCenter => include_str!("../assets/icons/text-align-center.svg"),
             Icon::AlignRight => include_str!("../assets/icons/text-align-end.svg"),
@@ -540,6 +548,9 @@ mod tests {
             Icon::BreakApart,
             Icon::SplitPath,
             Icon::Automatic,
+            Icon::Settings,
+            Icon::General,
+            Icon::Machines,
             Icon::AlignLeft,
             Icon::AlignCenter,
             Icon::AlignRight,

@@ -60,6 +60,14 @@ struct Window {
 
 impl eframe::App for Window {
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
+        // The language was set otherwise: the menu bar, which says
+        // things once, is put up again to say them in it.
+        #[cfg(target_os = "macos")]
+        if self.app.speaks_anew() && self.menu.is_some() {
+            self.menu = broidy_desktop::system_menu::SystemMenu::new(ui.ctx());
+        }
+        #[cfg(not(target_os = "macos"))]
+        self.app.speaks_anew();
         #[cfg(target_os = "macos")]
         if let Some(menu) = &mut self.menu {
             for command in menu.commands(self.app.settings.recent_listed()) {
@@ -104,7 +112,10 @@ impl eframe::App for Window {
 }
 
 fn main() -> eframe::Result {
-    Language::of_the_computer().speak();
+    // (The language the settings say, or the computer's: before
+    // anything is said.)
+    let settings = Settings::load();
+    Language::chosen(settings.language.as_deref()).speak();
     let viewport = egui::ViewportBuilder::default()
         .with_title("Broidy")
         .with_app_id("broidy")
@@ -118,7 +129,7 @@ fn main() -> eframe::Result {
     eframe::run_native(
         "Broidy",
         options,
-        Box::new(|created| {
+        Box::new(move |created| {
             let ctx = &created.egui_ctx;
             #[cfg(target_os = "macos")]
             let window = {
@@ -129,21 +140,23 @@ fn main() -> eframe::Result {
                     MenuBar::InWindow
                 };
                 Window {
-                    app: App::new(ctx, Settings::load(), bar),
+                    app: App::new(ctx, settings, bar),
                     menu,
                 }
             };
             #[cfg(not(target_os = "macos"))]
             let window = Window {
-                app: App::new(ctx, Settings::load(), MenuBar::InWindow),
+                app: App::new(ctx, settings, MenuBar::InWindow),
             };
             // Started with files (one double-clicked, where the system
             // opens its kind with Broidy, or named on the command line):
             // each opens straight in the work area, not the start screen.
             let mut window = window;
             // Whether there's a newer version is looked for once, as the
-            // app starts.
-            (window.app.updates).look(ctx, broidy_desktop::update::Source::Repository);
+            // app starts, unless the settings say not to.
+            if !window.app.settings.updates_unasked {
+                (window.app.updates).look(ctx, broidy_desktop::update::Source::Repository);
+            }
             for file in std::env::args_os().skip(1).map(std::path::PathBuf::from) {
                 if file.is_file() {
                     window.app.open(&file);

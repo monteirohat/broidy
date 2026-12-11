@@ -276,18 +276,23 @@ fn the_designs_are_shown_as_cards_or_as_a_list_from_the_bar() {
     let folder = folder("home-list");
     for (theme, name) in [(egui::Theme::Light, "home-list"), (egui::Theme::Dark, "home-list-dark")] {
         let (mut harness, _) = at_home_with_five(&folder, theme);
-        // Two buttons before the mark, cards then list: cards to begin with.
-        let (grid, list, broidy, gallery) = (
+        // Two buttons before the settings' and the mark, cards then
+        // list: cards to begin with.
+        let (grid, list, gear, broidy, gallery) = (
             harness.get_by_label("Show as a grid").rect(),
             harness.get_by_label("Show as a list").rect(),
+            harness.get_by_label("Settings").rect(),
             harness.get_by_label("Broidy").rect(),
             harness.get_by_label("Gallery").rect(),
         );
         assert!(
-            gallery.right() < grid.left() && grid.right() <= list.left() && list.right() < broidy.left(),
-            "{grid:?} {list:?} {broidy:?}"
+            gallery.right() < grid.left() && grid.right() <= list.left() && list.right() < gear.left(),
+            "{grid:?} {list:?} {gear:?}"
         );
-        assert!(broidy.left() - list.right() < 70.0, "{list:?} {broidy:?}");
+        assert!(
+            gear.right() < broidy.left() && broidy.left() - list.right() < 110.0,
+            "{list:?} {gear:?} {broidy:?}"
+        );
         assert!((grid.center().y - broidy.center().y).abs() < 2.0);
         assert!(!app(&mut harness).settings.home_list);
         let cards = ["Rose", "Bluebell", "Marigold", "Violet"].map(|name| card(&harness, name).rect());
@@ -14711,4 +14716,600 @@ fn a_texts_layer_opens_to_its_letters_each_with_what_the_thread_does_after_it() 
     tap(&mut harness, "Hide the Letters of Bom");
     assert!(harness.query_by_label("After letter 1").is_none());
     assert!(harness.query_by_label("Show the Letters of Bom").is_some());
+}
+
+use broidy_desktop::settings::Appearance;
+use broidy_desktop::settings_window::Section;
+
+/// What's called so in the Settings window, or in what it has open
+/// over it: right of the window's left edge and under its top, from
+/// the top down.
+fn in_settings<'a>(harness: &'a Harness<'_, App>, name: &'a str) -> Vec<egui_kittest::Node<'a>> {
+    let title = (harness.query_all_by_label("Settings"))
+        .find(|node| node.accesskit_node().role() == egui::accesskit::Role::Label)
+        .expect("the Settings window")
+        .rect();
+    let mut found: Vec<_> = (harness.query_all_by_label(name))
+        .filter(|node| {
+            let at = node.rect();
+            at.left() > title.left() - 30.0 && at.left() < title.left() + 740.0 && at.top() > title.top() - 30.0
+        })
+        .collect();
+    found.sort_by(|one, other| one.rect().top().total_cmp(&other.rect().top()));
+    found
+}
+
+/// Presses what's called so in the Settings window: the highest of
+/// them, scrolled to if it's out of sight.
+fn tap_settings(harness: &mut Harness<'_, App>, name: &str) {
+    if let Some(node) = in_settings(harness, name).first() {
+        node.scroll_to_me();
+    }
+    harness.run_steps(4);
+    {
+        let found = in_settings(harness, name);
+        found.first().unwrap_or_else(|| panic!("{name} in Settings")).click();
+    }
+    harness.run_steps(3);
+}
+
+/// The field of the Settings window that's told by this name.
+fn settings_field<'a>(harness: &'a Harness<'_, App>, name: &str) -> egui_kittest::Node<'a> {
+    (harness.query_all_by_role(egui::accesskit::Role::TextInput))
+        .find(|node| node.accesskit_node().label().as_deref() == Some(name))
+        .unwrap_or_else(|| panic!("the field of the {name}"))
+}
+
+/// Types in a field of the Settings window, in place of what's there,
+/// and leaves the keys in it.
+fn type_setting(harness: &mut Harness<'_, App>, name: &str, typed: &str) {
+    settings_field(harness, name).scroll_to_me();
+    harness.run_steps(4);
+    settings_field(harness, name).click();
+    harness.run_steps(3);
+    harness.event(egui::Event::Text(typed.into()));
+    harness.run_steps(3);
+}
+
+#[test]
+fn settings_open_from_the_edit_menu_by_their_keys_and_from_the_start_screen() {
+    let mut harness = harness(egui::Theme::Light, MenuBar::InWindow);
+    harness.run_steps(3);
+    assert_eq!(app(&mut harness).settings_shown(), None);
+    // At the foot of Edit, under the rest.
+    harness.get_by_label("Edit").click();
+    harness.run_steps(2);
+    let (ungroup, settings) = (
+        in_menu(&harness, "Ungroup").rect(),
+        in_menu(&harness, "Settings…").rect(),
+    );
+    assert!(settings.top() > ungroup.bottom(), "{settings:?} {ungroup:?}");
+    in_menu(&harness, "Settings…").click();
+    harness.run_steps(3);
+    assert_eq!(app(&mut harness).settings_shown(), Some(Section::General));
+
+    // Down its left, its four parts in their order, the first showing.
+    let names = ["General", "Appearance", "Agent", "Machines"];
+    let down: Vec<egui::Rect> = (names.iter())
+        .map(|name| in_settings(&harness, name)[0].rect())
+        .collect();
+    assert!(
+        down.windows(2).all(|two| two[0].bottom() <= two[1].top() + 0.5),
+        "{down:?}"
+    );
+    assert!(down.iter().all(|at| (at.left() - down[0].left()).abs() < 0.5));
+    let done = in_settings(&harness, "Done")[0].rect();
+    assert!(done.left() > down[0].right() && done.top() > down[3].bottom());
+    keep(&mut harness, "settings-general");
+    // One clicked is the one showing, and the only one marked.
+    for (name, section) in names.iter().zip(Section::ALL) {
+        tap_settings(&mut harness, name);
+        assert_eq!(app(&mut harness).settings_shown(), Some(section));
+        for other in names {
+            assert_eq!(ringed(&in_settings(&harness, other)[0]), other == *name, "{other}");
+        }
+        keep(&mut harness, &format!("settings-{}", name.to_lowercase()));
+    }
+
+    // Done puts it away; its keys bring it back, at its first part; and
+    // so does Escape put it away.
+    tap_settings(&mut harness, "Done");
+    assert_eq!(app(&mut harness).settings_shown(), None);
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Comma);
+    harness.run_steps(3);
+    assert_eq!(app(&mut harness).settings_shown(), Some(Section::General));
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(3);
+    assert_eq!(app(&mut harness).settings_shown(), None);
+
+    // The system's menu asks for it by its command.
+    let ctx = harness.ctx.clone();
+    app(&mut harness).run(Command::Settings, &ctx);
+    harness.run_steps(3);
+    assert_eq!(app(&mut harness).settings_shown(), Some(Section::General));
+}
+
+#[test]
+fn the_start_screen_has_a_button_for_the_settings() {
+    let mut harness = harness_at_home(egui::Theme::Light, MenuBar::Systems, Settings::default());
+    harness.run_steps(3);
+    // In its bar along the top, at the right.
+    let gear = harness.get_by_label("Settings").rect();
+    assert!(gear.left() > 1180.0 * 0.75 && gear.bottom() < 52.0, "{gear:?}");
+    harness.get_by_label("Settings").click();
+    harness.run_steps(3);
+    assert_eq!(app(&mut harness).settings_shown(), Some(Section::General));
+    assert_eq!(in_settings(&harness, "Machines").len(), 1);
+    keep(&mut harness, "settings-at-home");
+    tap_settings(&mut harness, "Done");
+    assert_eq!(app(&mut harness).settings_shown(), None);
+}
+
+#[test]
+fn the_general_settings_choose_the_language_the_unit_and_the_looking_for_updates() {
+    let mut harness = at_work(Tool::Select);
+    app(&mut harness).show_settings(Section::General);
+    harness.run_steps(3);
+
+    // The unit sizes are shown in: the foot's, chosen here too.
+    assert_eq!(app(&mut harness).settings.unit, Unit::Millimeters);
+    tap_settings(&mut harness, "Unit: Millimeters (mm)");
+    assert!(ringed(&in_settings(&harness, "Millimeters (mm)")[0]));
+    keep(&mut harness, "settings-units");
+    tap_settings(&mut harness, "Inches (in)");
+    assert_eq!(app(&mut harness).settings.unit, Unit::Inches);
+    assert_eq!(in_settings(&harness, "Unit: Inches (in)").len(), 1);
+    assert!(
+        in_settings(&harness, "Millimeters (mm)").is_empty(),
+        "the list has gone"
+    );
+
+    // The language: the computer's, until one is chosen; the app is
+    // told to say everything again.
+    assert_eq!(app(&mut harness).settings.language, None);
+    assert!(!app(&mut harness).speaks_anew());
+    tap_settings(&mut harness, "Language: Same as the Computer");
+    assert!(ringed(&in_settings(&harness, "Same as the Computer")[0]));
+    assert_eq!(in_settings(&harness, "Português (Brasil)").len(), 1);
+    tap_settings(&mut harness, "English");
+    assert_eq!(app(&mut harness).settings.language.as_deref(), Some("en"));
+    assert_eq!(in_settings(&harness, "Language: English").len(), 1);
+    assert!(app(&mut harness).speaks_anew() && !app(&mut harness).speaks_anew());
+
+    // A newer version is looked for as the app opens, until it's
+    // switched off.
+    let name = "Check for updates when Broidy opens";
+    assert!(ringed(&in_settings(&harness, name)[0]));
+    tap_settings(&mut harness, name);
+    assert!(app(&mut harness).settings.updates_unasked);
+    assert!(!ringed(&in_settings(&harness, name)[0]));
+    tap_settings(&mut harness, name);
+    assert!(!app(&mut harness).settings.updates_unasked);
+
+    // And it's looked for now: what's found is said over the window.
+    let listed = format!(
+        r#"[{{"tag_name": "v{}", "draft": false, "prerelease": false}}]"#,
+        update::VERSION
+    );
+    app(&mut harness).notes_source = update::Source::Handed(listed.into_bytes());
+    assert_eq!(in_settings(&harness, &format!("Version {}", update::VERSION)).len(), 0);
+    tap_settings(&mut harness, "Check Now");
+    for _ in 0..10 {
+        harness.run_steps(2);
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    harness.get_by_label("Broidy is up to date");
+    keep(&mut harness, "settings-check-now");
+    harness.get_by_label("OK").click();
+    harness.run_steps(3);
+    assert_eq!(app(&mut harness).updates.asked(), None);
+    assert_eq!(app(&mut harness).settings_shown(), Some(Section::General));
+}
+
+#[test]
+fn the_appearance_settings_choose_the_theme_the_interface_size_and_what_the_cloth_shows() {
+    let mut harness = at_work(Tool::Select);
+    app(&mut harness).show_settings(Section::Appearance);
+    harness.run_steps(3);
+    let theme = |harness: &Harness<'_, App>| harness.ctx.options(|options| options.theme_preference);
+
+    // As the computer is, until it's light or dark whatever that is.
+    assert_eq!(app(&mut harness).settings.appearance, Appearance::System);
+    assert!(ringed(&in_settings(&harness, "System")[0]));
+    tap_settings(&mut harness, "Dark");
+    assert_eq!(app(&mut harness).settings.appearance, Appearance::Dark);
+    assert_eq!(theme(&harness), egui::ThemePreference::Dark);
+    assert_eq!(harness.ctx.theme(), egui::Theme::Dark);
+    assert!(ringed(&in_settings(&harness, "Dark")[0]) && !ringed(&in_settings(&harness, "System")[0]));
+    keep(&mut harness, "settings-dark");
+    tap_settings(&mut harness, "Light");
+    assert_eq!(app(&mut harness).settings.appearance, Appearance::Light);
+    assert_eq!(harness.ctx.theme(), egui::Theme::Light);
+    tap_settings(&mut harness, "System");
+    assert_eq!(theme(&harness), egui::ThemePreference::System);
+
+    // Everything in the window is drawn larger, or smaller, at once.
+    assert_eq!(app(&mut harness).settings.interface_size(), 100);
+    assert!(ringed(&in_settings(&harness, "100%")[0]));
+    let wide = in_settings(&harness, "Done")[0].rect().width();
+    tap_settings(&mut harness, "125%");
+    harness.run_steps(3);
+    assert_eq!(app(&mut harness).settings.interface_size(), 125);
+    assert!((harness.ctx.zoom_factor() - 1.25).abs() < 0.001);
+    assert!(ringed(&in_settings(&harness, "125%")[0]));
+    // (A point is more of the screen: the window has fewer of them.)
+    assert!((harness.ctx.content_rect().width() - 1180.0 / 1.25).abs() < 1.0);
+    assert!((in_settings(&harness, "Done")[0].rect().width() - wide).abs() < 0.5);
+    keep(&mut harness, "settings-larger");
+    tap_settings(&mut harness, "90%");
+    harness.run_steps(3);
+    assert!((harness.ctx.zoom_factor() - 0.9).abs() < 0.001);
+    tap_settings(&mut harness, "100%");
+    harness.run_steps(3);
+    assert_eq!(app(&mut harness).settings.interface_size, None);
+    assert!((harness.ctx.zoom_factor() - 1.0).abs() < 0.001);
+
+    // What the cloth shows, as the eye in the foot has it: the rulers
+    // at first, and nothing else.
+    let look = |harness: &mut Harness<'_, App>| {
+        let app = app(harness);
+        let look = app.settings.look;
+        [
+            app.rulers_shown(),
+            look.needle_points,
+            look.jumps,
+            look.realistic_thread,
+            look.sewing_order,
+            look.sewing_area,
+        ]
+    };
+    let names = [
+        "Rulers",
+        "Needle Points",
+        "Jump Stitches",
+        "Realistic Thread",
+        "Sewing Order",
+        "Embroidery Area",
+    ];
+    assert_eq!(look(&mut harness), [true, false, false, false, false, false]);
+    for (at, name) in names.iter().enumerate() {
+        let was = look(&mut harness);
+        assert_eq!(ringed(&in_settings(&harness, name)[0]), was[at], "{name}");
+        tap_settings(&mut harness, name);
+        let mut now = was;
+        now[at] = !was[at];
+        assert_eq!(look(&mut harness), now, "{name}");
+        assert_eq!(ringed(&in_settings(&harness, name)[0]), now[at], "{name}");
+    }
+    assert_eq!(look(&mut harness), [false, true, true, true, true, true]);
+    keep(&mut harness, "settings-cloth");
+}
+
+#[test]
+fn the_agent_settings_turn_the_ai_features_choose_the_agent_and_run_the_server() {
+    use broidy_desktop::agents::State;
+    let mut harness = at_work(Tool::Select);
+    app(&mut harness).show_settings(Section::Agent);
+    harness.run_steps(3);
+    let buttons = |harness: &Harness<'_, App>, name: &str| {
+        (harness.query_all_by_label(name))
+            .filter(|node| node.accesskit_node().role() == egui::accesskit::Role::Button)
+            .count()
+    };
+
+    // The agent the Agent panel talks to: none, until one's chosen.
+    assert_eq!(app(&mut harness).settings.assistant, None);
+    tap_settings(&mut harness, "Agent panel's agent: None chosen");
+    let offered: Vec<f32> = ["Codex", "Claude Code", "Antigravity"]
+        .iter()
+        .map(|name| in_settings(&harness, name)[0].rect().top())
+        .collect();
+    assert!(offered.windows(2).all(|two| two[0] < two[1]), "{offered:?}");
+    assert!(!ringed(&in_settings(&harness, "Claude Code")[0]));
+    keep(&mut harness, "settings-agents");
+    tap_settings(&mut harness, "Claude Code");
+    assert_eq!(app(&mut harness).settings.assistant.as_deref(), Some("claude"));
+    assert_eq!(in_settings(&harness, "Agent panel's agent: Claude Code").len(), 1);
+
+    // The MCP server: off, and nothing of an address; switched on, it
+    // runs, as it will when the app next opens, and its address is
+    // there to copy.
+    let name = "Run when Broidy opens";
+    assert!(!ringed(&in_settings(&harness, name)[0]));
+    assert_eq!(in_settings(&harness, "Stopped").len(), 1);
+    assert!(in_settings(&harness, "Copy").is_empty());
+    app(&mut harness).agents.listen_at(0);
+    tap_settings(&mut harness, name);
+    assert_eq!(app(&mut harness).agents.state(), State::Running);
+    assert!(app(&mut harness).settings.mcp_server);
+    assert!(ringed(&in_settings(&harness, name)[0]));
+    assert_eq!(in_settings(&harness, "Running").len(), 1);
+    let address = app(&mut harness).agents.address().expect("its address");
+    assert_eq!(in_settings(&harness, &address).len(), 1);
+    keep(&mut harness, "settings-server-running");
+    tap_settings(&mut harness, "Copy");
+    assert_eq!(in_settings(&harness, "Copied").len(), 1);
+    tap_settings(&mut harness, name);
+    assert_eq!(app(&mut harness).agents.state(), State::Off);
+    assert!(!app(&mut harness).settings.mcp_server);
+    assert!(in_settings(&harness, &address).is_empty());
+
+    // The AI features switched off: the server stops, the agent's
+    // button and the plug leave the tools' bar, and the window has the
+    // switch alone, with nothing said over it.
+    app(&mut harness).agents.listen_at(0);
+    tap_settings(&mut harness, name);
+    assert_eq!(app(&mut harness).agents.state(), State::Running);
+    assert_eq!(buttons(&harness, "Agent"), 2, "the part, and the tools' button");
+    assert!(ringed(&in_settings(&harness, "AI features")[0]));
+    tap_settings(&mut harness, "AI features");
+    assert!(app(&mut harness).settings.ai_off);
+    assert_eq!(app(&mut harness).agents.state(), State::Off);
+    assert!(!app(&mut harness).settings.mcp_server);
+    assert!(app(&mut harness).notice().is_none());
+    assert_eq!(app(&mut harness).settings_shown(), Some(Section::Agent));
+    assert!(!ringed(&in_settings(&harness, "AI features")[0]));
+    assert!(in_settings(&harness, name).is_empty());
+    assert!(in_settings(&harness, "Agent panel's agent: Claude Code").is_empty());
+    assert!(in_settings(&harness, "Connect an Agent…").is_empty());
+    assert_eq!(buttons(&harness, "Agent"), 1);
+    assert!(harness.query_by_label("MCP Server: Stopped").is_none());
+    keep(&mut harness, "settings-ai-off");
+    // On again, they're all back, the agent chosen still.
+    tap_settings(&mut harness, "AI features");
+    assert!(!app(&mut harness).settings.ai_off);
+    assert_eq!(buttons(&harness, "Agent"), 2);
+    assert_eq!(in_settings(&harness, "Agent panel's agent: Claude Code").len(), 1);
+    harness.get_by_label("MCP Server: Stopped");
+
+    // How an agent is given the server is the server's own window's to
+    // say: it's shown in place of this one.
+    assert!(!app(&mut harness).agents.is_open());
+    tap_settings(&mut harness, "Connect an Agent…");
+    assert_eq!(app(&mut harness).settings_shown(), None);
+    assert!(app(&mut harness).agents.is_open());
+}
+
+#[test]
+fn the_machines_settings_say_what_new_designs_are_for_and_keep_machines_of_ones_own() {
+    let mut harness = harness(egui::Theme::Light, MenuBar::InWindow);
+    harness.run_steps(3);
+    app(&mut harness).show_settings(Section::Machines);
+    harness.run_steps(3);
+    let own = |harness: &mut Harness<'_, App>| app(harness).settings.own_machines.clone();
+    // (What the list over the window offers: under the box it hangs
+    // from, not the rows of the window's own list, further left.)
+    let offered = |harness: &Harness<'_, App>, name: &str| {
+        let boxed = (harness.query_all_by_role(egui::accesskit::Role::Button))
+            .find(|node| {
+                (node.accesskit_node().label()).is_some_and(|label| label.starts_with("New designs are for: "))
+            })
+            .expect("the box of what new designs are for")
+            .rect();
+        (harness.query_all_by_label(name))
+            .find(|node| node.rect().left() > boxed.left() - 20.0)
+            .map(|node| node.rect().center())
+    };
+    let choose = |harness: &mut Harness<'_, App>, name: &str| {
+        let at = offered(harness, name).unwrap_or_else(|| panic!("{name} offered"));
+        harness.hover_at(at);
+        harness.run_steps(1);
+        harness.drag_at(at);
+        harness.run_steps(1);
+        harness.drop_at(at);
+        harness.run_steps(3);
+    };
+
+    // New designs are for any machine, and there are none of one's own.
+    assert_eq!(app(&mut harness).settings.machine, None);
+    assert_eq!(in_settings(&harness, "New designs are for: Any machine").len(), 1);
+    assert_eq!(
+        in_settings(&harness, "None yet. Make one, or copy one of the list to change it.").len(),
+        1
+    );
+    keep(&mut harness, "settings-machines");
+
+    // A new one is listed, picked, and under the list to change: called
+    // My Machine, with the hoop of the design showing, writing DST.
+    tap_settings(&mut harness, "New Machine");
+    let made = own(&mut harness);
+    assert_eq!(made.len(), 1);
+    assert_eq!(
+        (made[0].id.as_str(), made[0].name.as_str(), made[0].format.as_deref()),
+        ("own-my-machine", "My Machine", Some("dst"))
+    );
+    assert_eq!((&made[0].hoops, made[0].min_stitch), (&vec![[100.0, 100.0]], None));
+    assert!(ringed(&in_settings(&harness, "My Machine")[0]));
+    assert_eq!(
+        settings_field(&harness, "Name").accesskit_node().value().as_deref(),
+        Some("My Machine")
+    );
+    keep(&mut harness, "settings-machine-new");
+
+    // Its name, typed, is its name as it's typed; what it goes by in a
+    // design stays.
+    type_setting(&mut harness, "Name", "Garage Pfaff");
+    assert_eq!(own(&mut harness)[0].name, "Garage Pfaff");
+    assert_eq!(own(&mut harness)[0].id, "own-my-machine");
+    assert_eq!(in_settings(&harness, "Garage Pfaff").len(), 1);
+    // Its hoop's sides, typed in the unit sizes are shown in.
+    type_setting(&mut harness, "Hoop width 1", "130");
+    type_setting(&mut harness, "Hoop height 1", "180,5");
+    assert_eq!(own(&mut harness)[0].hoops, [[130.0, 180.5]]);
+    // (Escape, while something's typed, leaves the field: the window
+    // stays.)
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(3);
+    assert_eq!(app(&mut harness).settings_shown(), Some(Section::Machines));
+    // Another hoop is as the last, to be typed otherwise; moved up,
+    // it's the one a design starts in; and any but the last is removed.
+    assert!(in_settings(&harness, "Remove Hoop 1").is_empty(), "the only one stays");
+    tap_settings(&mut harness, "Add Hoop");
+    assert_eq!(own(&mut harness)[0].hoops, [[130.0, 180.5], [130.0, 180.5]]);
+    type_setting(&mut harness, "Hoop width 2", "260");
+    type_setting(&mut harness, "Hoop height 2", "200");
+    assert_eq!(own(&mut harness)[0].hoops, [[130.0, 180.5], [260.0, 200.0]]);
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(3);
+    keep(&mut harness, "settings-machine-hoops");
+    tap_settings(&mut harness, "Move Up 2");
+    assert_eq!(own(&mut harness)[0].hoops, [[260.0, 200.0], [130.0, 180.5]]);
+    assert_eq!(
+        settings_field(&harness, "Hoop width 1")
+            .accesskit_node()
+            .value()
+            .as_deref(),
+        Some("260")
+    );
+    tap_settings(&mut harness, "Remove Hoop 1");
+    assert_eq!(own(&mut harness)[0].hoops, [[130.0, 180.5]]);
+    // The file it reads, and its shortest stitch: none, with nothing
+    // typed.
+    tap_settings(&mut harness, "File it reads: DST");
+    assert!(ringed(&in_settings(&harness, "DST")[0]));
+    tap_settings(&mut harness, "PES");
+    assert_eq!(own(&mut harness)[0].format.as_deref(), Some("pes"));
+    tap_settings(&mut harness, "File it reads: PES");
+    tap_settings(&mut harness, "Not said");
+    assert_eq!(own(&mut harness)[0].format, None);
+    tap_settings(&mut harness, "File it reads: Not said");
+    tap_settings(&mut harness, "JEF");
+    type_setting(&mut harness, "Shortest stitch", "0,4");
+    assert_eq!(own(&mut harness)[0].min_stitch, Some(0.4));
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(3);
+    keep(&mut harness, "settings-machine-set");
+
+    // It's offered for new designs, before the makers', under a name
+    // of its own; chosen, a new design is for it: in its hoop, with its
+    // shortest stitch.
+    tap_settings(&mut harness, "New designs are for: Any machine");
+    assert!(offered(&harness, "My machines").is_some() && offered(&harness, "Brother").is_some());
+    keep(&mut harness, "settings-machines-offered");
+    choose(&mut harness, "Garage Pfaff");
+    assert_eq!(app(&mut harness).settings.machine.as_deref(), Some("own-my-machine"));
+    assert_eq!(in_settings(&harness, "New designs are for: Garage Pfaff").len(), 1);
+    let ctx = harness.ctx.clone();
+    app(&mut harness).run(Command::New, &ctx);
+    harness.run_steps(3);
+    {
+        let app = app(&mut harness);
+        let design = &app.document().design;
+        assert_eq!(design.machine.as_deref(), Some("own-my-machine"));
+        assert_eq!(design.hoop, Hoop::new(130.0, 180.5));
+        assert_eq!(design.settings.min_stitch, 0.4);
+        let machine = broidy_desktop::machines::of(&app.settings.own_machines, design).expect("the design's machine");
+        assert_eq!(
+            (machine.name.as_str(), machine.format),
+            ("Garage Pfaff", Some(Format::Jef))
+        );
+    }
+
+    // Another of it, by the button on its line, is its copy: picked,
+    // with all it has.
+    tap_settings(&mut harness, "Duplicate Garage Pfaff");
+    let two = own(&mut harness);
+    assert_eq!(two.len(), 2);
+    assert_eq!(
+        (two[1].id.as_str(), two[1].name.as_str()),
+        ("own-garage-pfaff-copy", "Garage Pfaff copy")
+    );
+    assert_eq!(
+        (&two[1].hoops, two[1].format.as_deref(), two[1].min_stitch),
+        (&two[0].hoops, Some("jef"), Some(0.4))
+    );
+    assert!(
+        ringed(&in_settings(&harness, "Garage Pfaff copy")[0]) && !ringed(&in_settings(&harness, "Garage Pfaff")[0])
+    );
+    // One of the list is copied to change: its hoops, its file and its
+    // shortest stitch, under its name with "copy" after it.
+    tap_settings(&mut harness, "Copy a Listed Machine…");
+    machine_search(&harness).click();
+    harness.run_steps(2);
+    harness.event(egui::Event::Text("memory craft 550".into()));
+    harness.run_steps(3);
+    {
+        let found = harness.get_by_label("Janome Memory Craft 550E").rect().center();
+        harness.hover_at(found);
+        harness.run_steps(1);
+        harness.drag_at(found);
+        harness.run_steps(1);
+        harness.drop_at(found);
+        harness.run_steps(3);
+    }
+    let three = own(&mut harness);
+    assert_eq!(three.len(), 3);
+    let listed = machines::find("janome-550e").unwrap();
+    assert_eq!(three[2].name, "Janome Memory Craft 550E copy");
+    assert_eq!(three[2].hoops.len(), listed.hoops.len());
+    assert_eq!(three[2].hoops[0], [200.0, 360.0]);
+    assert_eq!(
+        (three[2].format.as_deref(), three[2].min_stitch),
+        (Some("jef"), listed.min_stitch)
+    );
+    keep(&mut harness, "settings-machines-three");
+
+    // A line clicked picks its machine to change; clicked again, it's
+    // put away.
+    tap_settings(&mut harness, "Garage Pfaff");
+    assert!(ringed(&in_settings(&harness, "Garage Pfaff")[0]));
+    assert_eq!(
+        settings_field(&harness, "Name").accesskit_node().value().as_deref(),
+        Some("Garage Pfaff")
+    );
+    tap_settings(&mut harness, "Garage Pfaff");
+    assert!(!ringed(&in_settings(&harness, "Garage Pfaff")[0]));
+    let named = (harness.query_all_by_role(egui::accesskit::Role::TextInput))
+        .filter(|node| node.accesskit_node().label().as_deref() == Some("Name"))
+        .count();
+    assert_eq!(named, 0, "nothing to change");
+
+    // Deleted, it's gone from the list; and new designs, which were
+    // for it, are for any machine again. The design made for it keeps
+    // its hoop.
+    tap_settings(&mut harness, "Delete Garage Pfaff");
+    let left = own(&mut harness);
+    assert_eq!(left.len(), 2);
+    assert!(left.iter().all(|machine| machine.name != "Garage Pfaff"));
+    assert_eq!(app(&mut harness).settings.machine, None);
+    assert_eq!(in_settings(&harness, "New designs are for: Any machine").len(), 1);
+    assert_eq!(app(&mut harness).document().design.hoop, Hoop::new(130.0, 180.5));
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(3);
+    assert_eq!(app(&mut harness).settings_shown(), None);
+}
+
+#[test]
+fn a_machine_of_ones_own_is_chosen_for_a_design_in_the_document_panel() {
+    let mut settings = Settings::default();
+    let mut mine = broidy_desktop::machines::OwnMachine::new("Garage Pfaff", Hoop::new(130.0, 180.0), &[]);
+    mine.min_stitch = Some(0.5);
+    settings.keeps_machines(vec![mine]);
+    let mut harness = harness_remembering(egui::Theme::Light, MenuBar::InWindow, 0.25, settings);
+    harness.run_steps(3);
+    for other in [Panel::Layers, Panel::Sequence, Panel::Stitch] {
+        app(&mut harness).settings.closes_panel(other.name(), true);
+    }
+    let ctx = harness.ctx.clone();
+    app(&mut harness).run(Command::Panel(Panel::Document), &ctx);
+    harness.run_steps(3);
+    // Its machines are offered first, under a name of their own, then
+    // the makers'.
+    tap_document(&mut harness, "Machine: Any machine");
+    let down: Vec<f32> = ["Any machine", "My machines", "Garage Pfaff", "Brother"]
+        .iter()
+        .map(|name| in_document(&harness, name)[0].rect().top())
+        .collect();
+    assert!(down.windows(2).all(|two| two[0] < two[1]), "{down:?}");
+    keep(&mut harness, "document-machines-own");
+    in_document(&harness, "Garage Pfaff")[0].click();
+    harness.run_steps(3);
+    let design = app(&mut harness).document().design.clone();
+    assert_eq!(design.machine.as_deref(), Some("own-garage-pfaff"));
+    assert_eq!(
+        (design.hoop, design.settings.min_stitch),
+        (Hoop::new(130.0, 180.0), 0.5)
+    );
+    assert_eq!(in_document(&harness, "Machine: Garage Pfaff").len(), 1);
+    assert_eq!(in_document(&harness, "DST · shortest stitch 0.5 mm").len(), 1);
 }

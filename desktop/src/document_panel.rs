@@ -1,8 +1,9 @@
 //! The Document panel: what the design is made for, in a panel of the
 //! work area (see [`crate::panels`] for what a panel does).
 //!
-//! Down it: the machine, chosen from the list the engine has, a maker's
-//! together, or any; the cloth it's sewn on; the hoop, one of the
+//! Down it: the machine, chosen from the person's own (made in
+//! Settings) and the list the engine has, a maker's together, or any;
+//! the cloth it's sewn on; the hoop, one of the
 //! machine's, one of the usual sizes, or one of a size of its own, with
 //! its two sides to type; and how the whole design is sewn: fills cut
 //! back under what covers them, threads grouped, the order a cap needs,
@@ -15,6 +16,7 @@
 
 use crate::document::{Document, HOOP_SIDES};
 use crate::icons::{self, Icon};
+use crate::machines::OwnMachine;
 use crate::panels;
 use crate::settings::Settings;
 use crate::stitch::{beside, rule, slider_row};
@@ -50,23 +52,33 @@ const FIELD: f32 = 26.0;
 const CROSS: f32 = 18.0;
 
 /// A line of the list of machines: any machine, a maker's name over its
-/// machines, or a machine.
+/// machines (or what the person's own are called together), or a
+/// machine.
 #[derive(Clone, Copy)]
-enum Line {
+enum Line<'a> {
     Any,
-    Maker(&'static str),
-    Machine(&'static Machine),
+    Maker(&'a str),
+    Machine(&'a Machine),
 }
 
-/// The list of machines as it's shown: any machine, then each maker's
-/// name over its machines. Searched, the machines with what's searched
-/// for in their name or their maker's, whatever its letters' case, each
-/// still under its maker; and no "any machine".
-fn listed(search: &str) -> Vec<Line> {
+/// The list of machines as it's shown: any machine (where `any` is
+/// offered), then the person's `own` under what they're called
+/// together, then each maker's name over its machines. Searched, the
+/// machines with what's searched for in their name or their maker's,
+/// whatever its letters' case, each still under its maker; and no "any
+/// machine".
+fn listed<'a>(search: &str, own: &'a [Machine], any: bool) -> Vec<Line<'a>> {
     let wanted = search.trim().to_lowercase();
     let mut lines = Vec::new();
-    if wanted.is_empty() {
+    if wanted.is_empty() && any {
         lines.push(Line::Any);
+    }
+    let mine: Vec<&Machine> = (own.iter())
+        .filter(|machine| wanted.is_empty() || machine.name.to_lowercase().contains(&wanted))
+        .collect();
+    if !mine.is_empty() {
+        lines.push(Line::Maker(words().settings.my_machines));
+        lines.extend(mine.into_iter().map(Line::Machine));
     }
     for maker in machines::brands() {
         let found = |machine: &&Machine| {
@@ -120,11 +132,11 @@ fn side_typed(typed: &str, unit: Unit) -> Option<f64> {
 /// What the foot says: of a design made for a machine, the file the
 /// machine reads and the shortest stitch sewn; of any other, and where
 /// neither is known, the hoop's size.
-fn summary(document: &Document, unit: Unit) -> String {
+fn summary(document: &Document, unit: Unit, own: &[OwnMachine]) -> String {
     let said = words();
     let design = &document.design;
     let mut parts: Vec<String> = Vec::new();
-    if let Some(machine) = design.machine() {
+    if let Some(machine) = crate::machines::of(own, design) {
         parts.extend(machine.format.map(|format| format.extension().to_uppercase()));
         if design.settings.min_stitch > 0.0 {
             let least = said.setting(design.settings.min_stitch, 2, unit);
@@ -137,10 +149,10 @@ fn summary(document: &Document, unit: Unit) -> String {
     parts.join(" · ")
 }
 
-/// The popover of machines, under the machine's box: any machine, then
-/// each maker's, found by typing some of a name.
+/// The popover of machines, under the machine's box: any machine, the
+/// person's own, then each maker's, found by typing some of a name.
 #[derive(Default)]
-struct MachinePicker {
+pub(crate) struct MachinePicker {
     open: bool,
     search: String,
     /// The machine chosen is still to be brought in sight.
@@ -149,10 +161,17 @@ struct MachinePicker {
 
 impl MachinePicker {
     /// The popover, while it's open: `button` opens and closes it.
-    /// `chosen` is the machine checked in it; none, any machine. Gives
-    /// what's picked, when something is (none: any machine): it has
-    /// closed by then.
-    fn show(&mut self, button: &Response, chosen: Option<&Machine>) -> Option<Option<&'static Machine>> {
+    /// `chosen` is the machine checked in it; none, any machine, which
+    /// is offered where `any` is. `own` are the person's. Gives what's
+    /// picked, when something is (none: any machine): it has closed by
+    /// then.
+    pub(crate) fn show(
+        &mut self,
+        button: &Response,
+        chosen: Option<&Machine>,
+        own: &[Machine],
+        any: bool,
+    ) -> Option<Option<Machine>> {
         if button.clicked() {
             self.open = !self.open;
             if self.open {
@@ -175,7 +194,7 @@ impl MachinePicker {
             .align(egui::RectAlign::BOTTOM_END)
             .gap(4.0)
             .frame(frame)
-            .show(|ui| picked = self.contents(ui, chosen));
+            .show(|ui| picked = self.contents(ui, chosen, own, any));
         let away = shown.is_some_and(|shown| shown.response.clicked_elsewhere()) && !button.clicked();
         if !open || away || picked.is_some() {
             self.open = false;
@@ -183,7 +202,13 @@ impl MachinePicker {
         picked
     }
 
-    fn contents(&mut self, ui: &mut Ui, chosen: Option<&Machine>) -> Option<Option<&'static Machine>> {
+    fn contents(
+        &mut self,
+        ui: &mut Ui,
+        chosen: Option<&Machine>,
+        own: &[Machine],
+        any: bool,
+    ) -> Option<Option<Machine>> {
         let colors = theme::palette(ui.ctx());
         let said = words();
         ui.set_width(LIST_WIDE);
@@ -203,7 +228,7 @@ impl MachinePicker {
         ui.painter()
             .hline(line.x_range(), line.center().y, Stroke::new(1.0, colors.divider));
 
-        let lines = listed(&self.search);
+        let lines = listed(&self.search, own, any);
         let tall = LIST_TALL.min(ui.ctx().content_rect().height() - 200.0).max(3.0 * LINE);
         let mut area = egui::ScrollArea::vertical()
             .id_salt("machines")
@@ -240,7 +265,7 @@ impl MachinePicker {
                         Line::Maker(maker) => maker_line(ui, maker),
                         Line::Machine(machine) => {
                             if machine_line(ui, &machine.name, is_chosen(machine)).clicked() {
-                                picked = Some(Some(machine));
+                                picked = Some(Some(machine.clone()));
                             }
                         }
                     }
@@ -430,7 +455,7 @@ impl DocumentPanel {
     /// design is made for and how it's sewn; and its foot.
     pub fn show(&mut self, ui: &mut Ui, document: &mut Document, settings: &mut Settings) {
         let unit = settings.unit;
-        let room = panels::foot(ui, summary(document, unit));
+        let room = panels::foot(ui, summary(document, unit, &settings.own_machines));
         let mut list = panels::list(ui, room);
         egui::ScrollArea::vertical().auto_shrink(false).show(&mut list, |ui| {
             egui::Frame::new()
@@ -438,9 +463,11 @@ impl DocumentPanel {
                 .show(ui, |ui| {
                     ui.spacing_mut().item_spacing = Vec2::ZERO;
                     ui.set_width(ui.available_width());
-                    self.machine_row(ui, document);
+                    let own: Vec<Machine> = (settings.own_machines.iter()).filter_map(OwnMachine::machine).collect();
+                    let chosen = crate::machines::of(&settings.own_machines, &document.design);
+                    self.machine_row(ui, document, chosen.as_ref(), &own);
                     fabric_row(ui, document);
-                    self.hoop_rows(ui, document, unit);
+                    self.hoop_rows(ui, document, unit, chosen.as_ref());
                     ui.add_space(8.0);
                     rule(ui);
                     self.sewing_rows(ui, document, unit);
@@ -456,8 +483,9 @@ impl DocumentPanel {
 
     /// The machine the design is made for: its name under "Machine", in
     /// a box as wide as the panel's room (a machine's name is long),
-    /// which opens the machines there are.
-    fn machine_row(&mut self, ui: &mut Ui, document: &mut Document) {
+    /// which opens the machines there are: `chosen` is the one it's
+    /// made for, and `own` the person's.
+    fn machine_row(&mut self, ui: &mut Ui, document: &mut Document, chosen: Option<&Machine>, own: &[Machine]) {
         let colors = theme::palette(ui.ctx());
         let said = words();
         let (line, _) = ui.allocate_exact_size(vec2(ui.available_width(), 20.0), Sense::hover());
@@ -470,13 +498,12 @@ impl DocumentPanel {
             name,
             colors.text_secondary,
         );
-        let chosen = document.design.machine();
         let shown = chosen.map_or(said.any_machine, |machine| machine.name.as_str());
         let wide = ui.available_width();
         let button = widgets::choice_box(ui, said.machine, shown, wide);
         ui.add_space(8.0);
-        if let Some(picked) = self.machines.show(&button, chosen) {
-            document.set_machine(picked);
+        if let Some(picked) = self.machines.show(&button, chosen, own, true) {
+            document.set_machine(picked.as_ref());
         }
     }
 
@@ -484,13 +511,13 @@ impl DocumentPanel {
     /// machine's own first, then the usual ones, then one of a size of
     /// its own); and, of one of a size of its own, its two sides to
     /// type.
-    fn hoop_rows(&mut self, ui: &mut Ui, document: &mut Document, unit: Unit) {
+    fn hoop_rows(&mut self, ui: &mut Ui, document: &mut Document, unit: Unit, machine: Option<&Machine>) {
         let said = words();
         let hoop = document.design.hoop;
         if self.seen != Some(hoop) {
             (self.custom, self.seen) = (false, Some(hoop));
         }
-        let (own, usual) = hoops_offered(document.design.machine());
+        let (own, usual) = hoops_offered(machine);
         let same = |other: &Hoop| machines::same_hoop(*other, hoop);
         let custom = self.custom || !own.iter().chain(&usual).any(same);
         let size = |hoop: &Hoop| said.size(hoop.width, hoop.height, unit);
@@ -660,7 +687,7 @@ mod tests {
     #[test]
     fn the_machines_are_listed_under_their_makers_and_searched_by_either_name() {
         // Any machine first, then every maker's name over its machines.
-        let all = listed("");
+        let all = listed("", &[], true);
         assert!(matches!(all[0], Line::Any));
         let makers: Vec<&str> = (all.iter())
             .filter_map(|line| match line {
@@ -676,7 +703,7 @@ mod tests {
 
         // Searched by some of a machine's name, whatever its letters'
         // case: its maker over it, and no "any machine".
-        let found = listed("  memory CRAFT 5 ");
+        let found = listed("  memory CRAFT 5 ", &[], true);
         assert!(matches!(found[0], Line::Maker("Janome")));
         let names: Vec<&str> = (found.iter())
             .filter_map(|line| match line {
@@ -687,9 +714,24 @@ mod tests {
         assert_eq!(names, ["Janome Memory Craft 550E", "Janome Memory Craft 500E"]);
         assert_eq!(found.len(), 3);
         // By its maker's: all of that maker's.
-        let makers = listed("pfaff");
+        let makers = listed("pfaff", &[], true);
         assert_eq!((makers.len(), count(&makers)), (6, 5));
-        assert!(listed("no such machine").is_empty());
+        assert!(listed("no such machine", &[], true).is_empty());
+
+        // The person's own come before the makers', under what
+        // they're called together; and "any machine" only where it's
+        // offered.
+        let mine = OwnMachine::new("Garage Pfaff", Hoop::new(120.0, 120.0), &[])
+            .machine()
+            .unwrap();
+        let own = [mine];
+        let with = listed("", &own, false);
+        assert!(
+            matches!((with[0], with[1]), (Line::Maker("My machines"), Line::Machine(first)) if first.id == "own-garage-pfaff")
+        );
+        assert_eq!(with.len(), all.len() + 1);
+        let found = listed("pfaff", &own, true);
+        assert_eq!((found.len(), count(&found)), (8, 6));
     }
 
     #[test]
@@ -726,6 +768,7 @@ mod tests {
     #[test]
     fn the_foot_says_the_machines_file_and_shortest_stitch_or_the_hoops_size() {
         let mut document = Document::new("made for");
+        let summary = |document: &Document, unit: Unit| summary(document, unit, &[]);
         assert_eq!(summary(&document, Unit::Millimeters), "100 × 100 mm");
         // A machine with a shortest stitch of its own.
         assert!(document.set_machine(machines::find("brother-pr")));

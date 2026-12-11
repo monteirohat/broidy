@@ -269,6 +269,16 @@ impl Document {
         document
     }
 
+    /// A new design made for a machine: in its usual hoop, with its
+    /// shortest stitch. Nothing of it is a change yet.
+    pub fn new_for(name: &str, machine: &broidy_engine::machines::Machine) -> Document {
+        let mut design = Design::new(name);
+        design.set_machine(Some(machine));
+        let mut document = Document::of(design);
+        document.unnamed = true;
+        document
+    }
+
     /// A design made of something brought in (a picture, sewn as a
     /// photo), not yet saved anywhere: all of it would be lost.
     pub fn brought_in(design: Design) -> Document {

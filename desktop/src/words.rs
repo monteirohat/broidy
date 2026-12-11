@@ -13,6 +13,36 @@ pub enum Language {
 static SPOKEN: AtomicU8 = AtomicU8::new(0);
 
 impl Language {
+    /// Each of them, in the order they're offered.
+    pub const ALL: [Language; 2] = [Language::English, Language::Portuguese];
+
+    /// What it goes by in the app's settings.
+    pub fn code(self) -> &'static str {
+        match self {
+            Language::English => "en",
+            Language::Portuguese => "pt",
+        }
+    }
+
+    /// What it's called, in itself.
+    pub fn name(self) -> &'static str {
+        match self {
+            Language::English => "English",
+            Language::Portuguese => "Português (Brasil)",
+        }
+    }
+
+    /// The one that goes by `code`, if the app speaks it.
+    pub fn of_code(code: &str) -> Option<Language> {
+        Language::ALL.into_iter().find(|language| language.code() == code)
+    }
+
+    /// The language the settings say, by its code; or, where they say
+    /// none the app speaks, the computer's.
+    pub fn chosen(code: Option<&str>) -> Language {
+        (code.and_then(Language::of_code)).unwrap_or_else(Language::of_the_computer)
+    }
+
     /// The language the computer is set to, where the app speaks it:
     /// English otherwise.
     pub fn of_the_computer() -> Language {
@@ -719,6 +749,8 @@ pub struct Words {
     pub color_table_empty: &'static str,
     /// The Agent panel, and all it says.
     pub assistant: crate::assistant_words::AssistantWords,
+    /// The Settings window's.
+    pub settings: crate::settings_words::SettingsWords,
     /// The server an agent draws through, its button and its window.
     pub mcp_server: &'static str,
     /// The server's state, said under its name and on its button.
@@ -1456,6 +1488,7 @@ const ENGLISH: Words = Words {
     not_a_color_table: "It isn't a color table Broidy reads: a GIMP palette (.gpl), as Inkscape and GIMP keep their colors in.",
     color_table_empty: "The color table has no colors in it.",
     assistant: crate::assistant_words::ENGLISH,
+    settings: crate::settings_words::ENGLISH,
     mcp_server: "MCP Server",
     mcp_stopped: "Stopped",
     mcp_running: "Running",
@@ -2188,6 +2221,7 @@ const PORTUGUESE: Words = Words {
     not_a_color_table: "Não é uma tabela de cores que o Broidy lê: uma paleta do GIMP (.gpl), como as que o Inkscape e o GIMP usam.",
     color_table_empty: "A tabela de cores não tem nenhuma cor.",
     assistant: crate::assistant_words::PORTUGUESE,
+    settings: crate::settings_words::PORTUGUESE,
     mcp_server: "Servidor MCP",
     mcp_stopped: "Parado",
     mcp_running: "Em execução",
