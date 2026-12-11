@@ -6,12 +6,18 @@
 //! it starts, in a box one unit a side with its middle at zero, y down,
 //! its longer side filling the box. The same outline is what an app
 //! shows the shape by and what's sewn.
+//!
+//! One in the catalog may be more than that: an [`Emblem`], a line sewn
+//! as a line with circles and words on arcs within it, as a round badge
+//! is.
 
 mod art;
 pub mod catalog;
+mod emblem;
 mod said;
 mod trace;
 
+pub use emblem::{Emblem, Part};
 pub use trace::{MOST, in_drawing, in_file, in_picture};
 
 use crate::geom::{Path, Point, Transform, pt};

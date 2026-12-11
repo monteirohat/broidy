@@ -20,10 +20,30 @@
 //! }
 //! ```
 //!
+//! A shape that's more than an outline to fill (see [`Emblem`]) has
+//! `emblem` in place of an outline, and its `outline` empty:
+//!
+//! ```json
+//! {
+//!   "id": "round-badge-1", "file": "patches/round-badge-1.svg", "group": "patches",
+//!   "title": { "en": "Round badge 1", "pt-BR": "Emblema redondo 1" },
+//!   "outline": "",
+//!   "emblem": {
+//!     "line": "0,-5000 …",
+//!     "parts": [
+//!       { "kind": "circle", "radius": 0.3 },
+//!       { "kind": "words", "radius": 0.35, "height": 0.09 }
+//!     ]
+//!   }
+//! }
+//! ```
+//!
 //! A catalog of a later version than this engine knows is read for what
-//! it can be: what's new in it is passed over.
+//! it can be: what's new in it is passed over. (So an app from before
+//! there were emblems, which takes a shape by its outline, passes them
+//! over.)
 
-use super::{fitted, outline_from, outline_kept};
+use super::{Emblem, fitted, outline_from, outline_kept};
 use crate::geom::{Point, Rect, polyline};
 use crate::text::Fonts;
 use serde::{Deserialize, Serialize};
@@ -75,16 +95,31 @@ pub struct CatalogShape {
     pub group: String,
     pub title: Names,
     /// The way round it, as an outline is kept ([`outline_kept`]): one
-    /// line round, in a box one unit a side about zero, y down.
+    /// line round, in a box one unit a side about zero, y down. Empty,
+    /// of an emblem.
     #[serde(default)]
     pub outline: String,
+    /// What it is where it isn't an outline to fill: its line, and
+    /// what's within it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub emblem: Option<Emblem>,
 }
 
 impl CatalogShape {
-    /// The way round it: none, where what's kept isn't an outline.
+    /// The way round it: none, where what's kept isn't an outline (as
+    /// of an emblem: see [`CatalogShape::line`]).
     pub fn outline(&self) -> Vec<Point> {
         let outline = outline_from(&self.outline);
         if usable(&outline) { outline } else { Vec::new() }
+    }
+
+    /// The line round it, whichever it is: its outline, or an emblem's
+    /// line. None, where what's kept isn't one.
+    pub fn line(&self) -> Vec<Point> {
+        match &self.emblem {
+            Some(emblem) => Some(emblem.line()).filter(|line| usable(line)).unwrap_or_default(),
+            None => self.outline(),
+        }
     }
 
     /// What it's called in `language` (see [`said_in`]).
@@ -153,16 +188,16 @@ impl std::error::Error for CatalogError {}
 
 impl Catalog {
     /// A catalog as an app downloads it, with only the shapes there are
-    /// to use: each with an outline, an id, and an id not taken by one
-    /// before it. (One that isn't is passed over, not the catalog.) A
-    /// shape in a group the catalog doesn't name is in a group of that
-    /// name.
+    /// to use: each with an outline (or an emblem's line), an id, and an
+    /// id not taken by one before it. (One that isn't is passed over,
+    /// not the catalog.) A shape in a group the catalog doesn't name is
+    /// in a group of that name.
     pub fn read(json: &[u8]) -> Result<Catalog, CatalogError> {
         let mut catalog = Catalog::from_json(json)?;
         let mut seen = std::collections::HashSet::new();
         catalog
             .shapes
-            .retain(|shape| !shape.id.is_empty() && !shape.outline().is_empty() && seen.insert(shape.id.clone()));
+            .retain(|shape| !shape.id.is_empty() && !shape.line().is_empty() && seen.insert(shape.id.clone()));
         for shape in &catalog.shapes {
             if !catalog.groups.iter().any(|group| group.id == shape.group) {
                 let title = Names::from([(FIRST_LANGUAGE.to_string(), shape.group.clone())]);
@@ -196,8 +231,8 @@ impl Catalog {
 
     /// What's in the way of publishing the catalog as it is, each said
     /// in a line: ids not there or said twice, groups not named, names
-    /// not in every one of [`LANGUAGES`], outlines that aren't. None,
-    /// where it's ready.
+    /// not in every one of [`LANGUAGES`], outlines that aren't, emblems
+    /// whose parts aren't within them. None, where it's ready.
     pub fn problems(&self) -> Vec<String> {
         let mut problems = Vec::new();
         let mut groups = std::collections::HashSet::new();
@@ -234,8 +269,24 @@ impl Catalog {
             if shape.file.is_empty() {
                 problems.push(format!("shape {id:?}: no drawing"));
             }
-            if shape.outline().is_empty() {
-                problems.push(format!("shape {id:?}: its outline isn't one"));
+            match &shape.emblem {
+                None if shape.outline().is_empty() => {
+                    problems.push(format!("shape {id:?}: its outline isn't one"));
+                }
+                None => {}
+                Some(emblem) => {
+                    if shape.line().is_empty() {
+                        problems.push(format!("shape {id:?}: its emblem's line isn't one"));
+                    }
+                    // (An app from before there were emblems takes a
+                    // shape by its outline: it's to pass this one over.)
+                    if !shape.outline.is_empty() {
+                        problems.push(format!("shape {id:?}: an emblem has no outline beside its line"));
+                    }
+                    if let Some(why) = emblem.problem() {
+                        problems.push(format!("shape {id:?}: {why}"));
+                    }
+                }
             }
         }
         problems
@@ -324,6 +375,17 @@ mod tests {
             group: group.to_string(),
             title: names("Box", "Caixa"),
             outline: outline.to_string(),
+            emblem: None,
+        };
+        // A line with a circle within it, and one whose circle is
+        // outside it, with an outline beside its line.
+        let emblem = |id: &str, radius: f64, outline: &str| CatalogShape {
+            outline: outline.to_string(),
+            emblem: Some(Emblem {
+                line: square.clone(),
+                parts: vec![super::super::Part::Circle { radius }],
+            }),
+            ..shape(id, "basic", "")
         };
         let catalog = Catalog {
             version: VERSION,
@@ -340,14 +402,24 @@ mod tests {
                 shape("line", "basic", "-5000,0 5000,0 0,0"),
                 // In a group not named.
                 shape("box-2", "boxes", &square),
+                emblem("ring", 0.3, ""),
+                emblem("ring-2", 0.8, &square),
             ],
         };
         let json = catalog.to_json();
         assert!(json.ends_with("}\n") && json.contains("\n  \"version\": 1,"));
         let read = Catalog::read(json.as_bytes()).unwrap();
         let ids: Vec<&str> = read.shapes.iter().map(|s| s.id.as_str()).collect();
-        assert_eq!(ids, ["box", "box-2"]);
+        assert_eq!(ids, ["box", "box-2", "ring", "ring-2"]);
         assert_eq!(read.shape("box").unwrap().outline().len(), 4);
+        // An emblem is kept with its line and its parts, and has no
+        // outline: its line is the way round it.
+        assert!(json.contains("\"emblem\": {\n        \"line\": \""));
+        assert_eq!(json.matches("\"emblem\"").count(), 2);
+        let ring = read.shape("ring").unwrap();
+        assert_eq!((ring.outline().len(), ring.line().len()), (0, 4));
+        assert_eq!(ring.emblem.as_ref().unwrap().parts.len(), 1);
+        assert_eq!(read.shape("box").unwrap().line().len(), 4);
         // The group not named is one, by its id.
         assert_eq!(read.groups.len(), 2);
         assert_eq!(read.groups[1].title_in("pt-BR"), "boxes");
@@ -358,10 +430,12 @@ mod tests {
             "shape \"empty\": its outline isn't one",
             "shape \"line\": its outline isn't one",
             "shape \"box-2\": its group \"boxes\" isn't one of the groups",
+            "shape \"ring-2\": an emblem has no outline beside its line",
+            "shape \"ring-2\": a circle of radius 0.8 isn't within it",
         ] {
             assert!(problems.iter().any(|p| p == said), "{said}: {problems:?}");
         }
-        assert_eq!(problems.len(), 5, "{problems:?}");
+        assert_eq!(problems.len(), 7, "{problems:?}");
         // What isn't a catalog isn't read.
         assert!(Catalog::read(b"<html>").is_err());
         // One of a later version, with more to it, is read for what it can.

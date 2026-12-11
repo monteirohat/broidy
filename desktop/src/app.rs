@@ -24,7 +24,7 @@ use crate::selection_bar::{self, SelectionBar};
 use crate::settings::{Appearance, Dock, Settings};
 use crate::settings_window::{self, Section, SettingsWindow};
 use crate::shape_picker::{self, ShapeGallery};
-use crate::shapes::Source;
+use crate::shapes::{self, Source};
 use crate::theme::{self, MEDIUM, SEMIBOLD};
 use crate::thread_picker::{Answered, NewColor};
 use crate::threads;
@@ -35,9 +35,8 @@ use crate::widgets;
 use crate::words::{Language, words};
 use broidy_engine::geom::Point;
 use broidy_engine::io;
-use broidy_engine::model::{FillStitch, Object, Stitch};
+use broidy_engine::model::Object;
 use broidy_engine::raster;
-use broidy_engine::shapes;
 use eframe::egui::{self, Align, Key, KeyboardShortcut, Layout, Modifiers, Rect, Stroke, Ui, Vec2, vec2};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -1885,16 +1884,18 @@ impl App {
                 }
             }
             // A shape in the middle of the hoop, two fifths of it across,
-            // filled and picked, with Select in hand to move it.
+            // filled and picked, with Select in hand to move it. An
+            // emblem is seven tenths of it across, for its words to be
+            // of a size to sew, and all it's made of is a group.
             // (And the latest of the ones added lately.)
             Asked::Shape(shape) => {
                 self.settings.used_shape(&shape.id);
                 let hoop = document.design.hoop;
-                let side = (0.4 * hoop.width.min(hoop.height)).round();
-                let fill = Stitch::Fill(FillStitch::default());
-                let path = shapes::path(&shape.outline, side, Point::ZERO);
-                let id = document.add(Object::new(path, fill, self.tools.thread()));
-                document.select(&[id]);
+                let share = if shape.emblem.is_some() { 0.7 } else { 0.4 };
+                let side = (share * hoop.width.min(hoop.height)).round();
+                let objects = shapes::objects(&shape, side, self.tools.thread());
+                let ids = document.add_together(objects, shape.title());
+                document.select(&ids);
                 self.tools.take(Tool::Select);
             }
             Asked::MoreShapes => self.shape_gallery = Some(ShapeGallery::new(&self.settings)),

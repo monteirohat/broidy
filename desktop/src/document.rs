@@ -1568,6 +1568,27 @@ impl Document {
         (self.change(|design| Some(design.add(object)))).expect("an object added is a change")
     }
 
+    /// Adds objects that come together (a ready shape's), to be sewn
+    /// last in the order they're given: one change. Each is named as
+    /// one added alone is, and more than one are a group called `name`.
+    pub fn add_together(&mut self, objects: Vec<Object>, name: &str) -> Vec<ObjectId> {
+        (self.change(|design| {
+            let ids: Vec<ObjectId> = (objects.into_iter())
+                .map(|mut object| {
+                    if object.name.is_empty() {
+                        object.name = name_among(design, &object.stitch, None);
+                    }
+                    design.add(object)
+                })
+                .collect();
+            if ids.len() > 1 {
+                design.group(&ids, name);
+            }
+            (!ids.is_empty()).then_some(ids)
+        }))
+        .unwrap_or_default()
+    }
+
     /// What a new object sewn with `stitch` is called: numbered among
     /// its own kind, past any number still in use.
     pub fn name_for(&self, stitch: &Stitch) -> String {

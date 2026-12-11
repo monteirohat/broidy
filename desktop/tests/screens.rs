@@ -2677,6 +2677,116 @@ fn shapes_the_app_hasnt_are_downloaded_from_the_catalog() {
 }
 
 #[test]
+fn shapes_for_patches_are_downloaded_shields_to_fill_and_round_badges_with_their_words_on_arcs() {
+    let mut harness = shape_gallery(egui::Theme::Light);
+    app(&mut harness).shape_source = Source::Handed(catalog());
+    harness.get_by_label("Get shapes").click();
+    harness.run_steps(3);
+    let seek = |harness: &mut Harness<'_, App>, word: &str| {
+        field(harness).click();
+        harness.run_steps(2);
+        field(harness).type_text(word);
+        harness.run_steps(3);
+    };
+
+    // The shields, six of them, and the round badges, with a circle
+    // within and words over the top (and of the second, round the
+    // bottom too).
+    seek(&mut harness, "shield");
+    for number in 1..=6 {
+        assert!(can(&harness, &format!("Shield {number}, Download")));
+    }
+    keep(&mut harness, "shape-catalog-shields");
+    harness.get_by_label("Shield 1, Download").click();
+    harness.run_steps(3);
+    harness.get_by_label("Clear").click();
+    harness.run_steps(3);
+    seek(&mut harness, "round");
+    assert!(can(&harness, "Round badge 1, Download"));
+    keep(&mut harness, "shape-catalog-round-badges");
+    harness.get_by_label("Round badge 2, Download").click();
+    harness.run_steps(3);
+    let downloaded = app(&mut harness).settings.downloaded_shapes.clone();
+    let ids: Vec<&str> = downloaded.iter().map(|shape| shape.id.as_str()).collect();
+    assert_eq!(ids, ["round-badge-2", "shield-1"]);
+    // (Kept from one day to the next with what's within it.)
+    let kept = serde_json::to_string(&downloaded).unwrap();
+    assert!(kept.contains(r#""emblem":{"line":"#) && kept.contains(r#"{"kind":"words","radius":-0.44,"height":0.09}"#));
+    let badge = downloaded[0].item();
+    assert_eq!(badge.emblem.as_ref().map(|emblem| emblem.parts.len()), Some(3));
+    assert!(badge.outline.len() > 30 && downloaded[1].item().emblem.is_none());
+    harness.get_by_label("Done").click();
+    harness.run_steps(3);
+    keep(&mut harness, "shape-gallery-patches");
+
+    // A shield is a shape as any other: filled, two fifths of the hoop
+    // down its longer side.
+    harness.get_by_label("Shield 1").click();
+    harness.run_steps(3);
+    let drawn = objects(&mut harness);
+    assert_eq!(drawn.len(), 1);
+    assert!(matches!(drawn[0].stitch, Stitch::Fill(_)));
+    let shield = drawn[0].path.tight_bounds();
+    assert!(
+        (shield.height() - 40.0).abs() < 0.1 && shield.width() < 36.0,
+        "{shield:?}"
+    );
+
+    // A round badge is its circle within, its words on their arcs and
+    // its ring, seven tenths of the hoop across: all picked, a group by
+    // the shape's name, and one change to go back over.
+    harness.get_by_label("Shapes").click();
+    harness.run_steps(3);
+    harness.get_by_label("More shapes…").click();
+    harness.run_steps(3);
+    harness.get_by_label("Round badge 2").click();
+    harness.run_steps(3);
+    let drawn = objects(&mut harness);
+    assert_eq!(drawn.len(), 5);
+    let badge = &drawn[1..];
+    assert_eq!(
+        picked(&mut harness),
+        badge.iter().map(|object| object.id).collect::<Vec<_>>()
+    );
+    let satin = |object: &Object| match &object.stitch {
+        Stitch::Satin(satin) => (satin.column, satin.width),
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(satin(&badge[0]), (SatinColumn::Centerline, 1.4));
+    assert!((badge[0].path.tight_bounds().width() - 42.0).abs() < 0.1);
+    for (words, upper) in [(&badge[1], true), (&badge[2], false)] {
+        let set = words.lettering.as_ref().expect("lettering");
+        assert_eq!((set.text.as_str(), set.bold), ("YOUR TEXT", true));
+        let radius = if upper { 24.5 } else { -30.8 };
+        assert!(matches!(set.baseline, Baseline::Arc { radius: on } if (on - radius).abs() < 1e-6));
+        // Sewn as the Type tool's words are, in the band between the
+        // circle and the ring.
+        assert!(matches!(&words.stitch, Stitch::Satin(satin) if satin.column == SatinColumn::Auto));
+        let bounds = words.path.tight_bounds();
+        assert_eq!(bounds.center().y < 0.0, upper, "{bounds:?}");
+        assert!(bounds.center().x.abs() < 1.0 && bounds.width() < 66.0, "{bounds:?}");
+        assert_eq!(words.name, "YOUR TEXT");
+    }
+    assert_eq!(satin(&badge[3]), (SatinColumn::Centerline, 2.8));
+    let ring = badge[3].path.tight_bounds();
+    assert!(
+        (ring.width() - 70.0).abs() < 0.1 && ring.center().length() < 0.1,
+        "{ring:?}"
+    );
+    let groups = app(&mut harness).document().design.groups.clone();
+    assert_eq!(groups.len(), 1);
+    assert_eq!(groups[0].name, "Round badge 2");
+    assert!(badge.iter().all(|object| object.group == Some(groups[0].id)));
+    assert!(drawn[0].group.is_none());
+    harness.run_steps(6);
+    keep(&mut harness, "round-badge-on-the-cloth");
+    harness.key_press_modifiers(UNDO, egui::Key::Z);
+    harness.run_steps(3);
+    assert_eq!(objects(&mut harness).len(), 1);
+    assert!(app(&mut harness).document().design.groups.is_empty());
+}
+
+#[test]
 fn a_catalog_that_cant_be_read_is_said_so_and_asked_for_again() {
     let mut harness = shape_gallery(egui::Theme::Light);
     app(&mut harness).shape_source = Source::Handed(b"<html>not the catalog</html>".to_vec());

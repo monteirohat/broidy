@@ -61,7 +61,14 @@ fn updated(folder: &Path) -> Result<(Catalog, Vec<String>), String> {
         let drawing = folder.join(&shape.file);
         match std::fs::read(&drawing) {
             Ok(svg) => match outline_of_drawing(&svg) {
-                Ok(outline) => shape.outline = outline,
+                // (An emblem's drawing is of its line: it has no outline.)
+                Ok(outline) => match &mut shape.emblem {
+                    Some(emblem) => {
+                        emblem.line = outline;
+                        shape.outline.clear();
+                    }
+                    None => shape.outline = outline,
+                },
                 Err(why) => problems.push(format!("shape {:?}: {}: {why}", shape.id, shape.file)),
             },
             Err(e) => problems.push(format!("shape {:?}: {}: {e}", shape.id, shape.file)),

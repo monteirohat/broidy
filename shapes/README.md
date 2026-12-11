@@ -39,3 +39,55 @@ there to download, in **Shapes › Get shapes**, without a new app.
    says what's wrong (a drawing of two shapes, a title missing). The
    tests check the same: `cargo test -p shapes`.
 4. Commit and push: the app reads `index.json` from `main`.
+
+## Shapes for patches
+
+The group `patches` has the shapes a patch is made on: shields
+(`shield-1` to `shield-6`), outlines as any other, and round badges
+(`round-badge-1`, `round-badge-2`), which are emblems.
+
+## An emblem
+
+A shape that's more than an outline to fill: a line sewn as a line (a
+satin along it), with circles and words on arcs within it, as a round
+badge has its ring, a circle inside it and its words between the two.
+Added to a design it's all of them, grouped: the words say "YOUR TEXT"
+in the app's language until they're changed, and are lettering as any
+other.
+
+In `index.json` it has `emblem` in place of an outline:
+
+```json
+{
+  "id": "round-badge-2",
+  "file": "patches/round-badge-2.svg",
+  "group": "patches",
+  "title": { "en": "Round badge 2", "pt-BR": "Emblema redondo 2" },
+  "outline": "",
+  "emblem": {
+    "line": "",
+    "parts": [
+      { "kind": "circle", "radius": 0.3 },
+      { "kind": "words", "radius": 0.35, "height": 0.09 },
+      { "kind": "words", "radius": -0.44, "height": 0.09 }
+    ]
+  }
+}
+```
+
+- Its drawing is of its line alone (the ring), and `cargo run -p shapes
+  -- shapes` writes that into `line`. `outline` stays empty: an app from
+  before there were emblems takes a shape by its outline, and so passes
+  this one over.
+- `parts` are what's within the line, in the order they're sewn (the
+  line is sewn last). Their numbers are shares of the shape's size, its
+  longer side, about its middle: the line of a round badge is 0.5 from
+  it.
+  - `circle`: a circle of `radius`, sewn as a line.
+  - `words`: words standing on a circle of `radius`, their capitals
+    `height` tall. With a radius above zero they go over the top of the
+    circle, outside it; with one below zero, round its bottom, inside
+    it, their heads towards the middle. Both read from left to right. So
+    words over the top and round the bottom of the same band stand on
+    its inner edge and on its outer edge: 0.35 and -0.44 for capitals
+    0.09 tall.

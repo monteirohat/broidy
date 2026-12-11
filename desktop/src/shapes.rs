@@ -3,11 +3,14 @@
 //! ones downloaded from the catalog; and the catalog itself, read from
 //! where it's kept.
 
+use crate::document;
+use crate::lettering::{self, Next};
 use crate::settings::Settings;
-use crate::words::Language;
-use broidy_engine::geom::Point;
+use crate::words::{self, Language};
+use broidy_engine::geom::{Path, Point, pt};
+use broidy_engine::model::{Color, FillStitch, Lettering, Object, Stitch};
 use broidy_engine::shapes::catalog::{self, Catalog, CatalogShape, Names};
-use broidy_engine::shapes::{self as engine, Group};
+use broidy_engine::shapes::{self as engine, Emblem, Group};
 use eframe::egui::{self, Color32, ColorImage, Id, Painter, Rect, TextureHandle, TextureOptions};
 use resvg::tiny_skia;
 use serde::{Deserialize, Serialize};
@@ -25,7 +28,8 @@ pub fn language() -> &'static str {
 
 /// A shape there is to add to a design: a ready one, one the person
 /// added, or one downloaded. The same outline is what's shown to choose
-/// it by and what's sewn.
+/// it by and what's sewn; an emblem has more than its outline to show
+/// and to sew.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ShapeItem {
     /// "heart", "label-3", or "own-" and something of its own.
@@ -39,6 +43,10 @@ pub struct ShapeItem {
     /// The way round it, back to where it starts: in a box one unit a
     /// side with its middle at zero, y down.
     pub outline: Vec<Point>,
+    /// What it is where it isn't an outline to fill: a line (the
+    /// outline here) sewn as a line, with circles and words on arcs
+    /// within it.
+    pub emblem: Option<Emblem>,
 }
 
 impl ShapeItem {
@@ -63,6 +71,7 @@ fn built() -> &'static Ready {
                 group: Some(shape.group.id().to_string()),
                 names: shape.titles,
                 outline: shape.outline,
+                emblem: None,
                 id: shape.id,
             })
             .collect(),
@@ -109,6 +118,7 @@ impl OwnShape {
             names: Names::from([(String::new(), self.name.clone())]),
             group: None,
             outline: engine::outline_from(&self.outline),
+            emblem: None,
         }
     }
 
@@ -142,7 +152,11 @@ pub struct DownloadedShape {
     pub group: String,
     /// What it's called in each language (`en`, `pt-BR`).
     pub titles: Names,
+    /// Empty, of an emblem.
+    #[serde(default)]
     outline: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    emblem: Option<Emblem>,
 }
 
 impl DownloadedShape {
@@ -152,6 +166,7 @@ impl DownloadedShape {
             group: shape.group.clone(),
             titles: shape.title.clone(),
             outline: shape.outline.clone(),
+            emblem: shape.emblem.clone(),
         }
     }
 
@@ -160,7 +175,56 @@ impl DownloadedShape {
             id: self.id.clone(),
             names: self.titles.clone(),
             group: Some(self.group.clone()),
-            outline: engine::outline_from(&self.outline),
+            // (An emblem's line is the way round it.)
+            outline: match &self.emblem {
+                Some(emblem) => emblem.line(),
+                None => engine::outline_from(&self.outline),
+            },
+            emblem: self.emblem.clone(),
+        }
+    }
+}
+
+/// What an emblem's arcs say until they're changed: "YOUR TEXT", as the
+/// app says it.
+fn emblem_words() -> String {
+    words::capitals(words::words().your_text)
+}
+
+/// How an emblem's words are set: as the Type tool's first are (its
+/// font, bold, the room between its letters). With no font there is,
+/// in none: the emblem is without its words.
+fn emblem_set() -> (Lettering, Option<lettering::Kind>) {
+    match Next::usual() {
+        Some(next) => (next.set, Some(next.kind)),
+        None => (Lettering::new("", "", 10.0), None),
+    }
+}
+
+/// An emblem's objects, its longer side `size` long about `middle`, its
+/// words sewn as the Type tool's first are.
+fn emblem_objects(emblem: &Emblem, size: f64, middle: Point, thread: Color) -> Vec<Object> {
+    let (set, kind) = emblem_set();
+    let mut objects = emblem.objects(size, middle, thread, &emblem_words(), &set, document::fonts());
+    for object in &mut objects {
+        if let (Some(kind), true) = (kind, object.lettering.is_some()) {
+            lettering::sew_as(object, kind);
+        }
+    }
+    objects
+}
+
+/// A shape as it's put on the cloth, `side` mm its longer side, its
+/// middle at the hoop's, in `thread`: its outline filled; or, of an
+/// emblem, its line and circles in satin and its words on their arcs
+/// (saying "YOUR TEXT" until they're changed), in the order they're
+/// sewn.
+pub fn objects(shape: &ShapeItem, side: f64, thread: Color) -> Vec<Object> {
+    match &shape.emblem {
+        Some(emblem) => emblem_objects(emblem, side, Point::ZERO, thread),
+        None => {
+            let path: Path = engine::path(&shape.outline, side, Point::ZERO);
+            vec![Object::new(path, Stitch::Fill(FillStitch::default()), thread)]
         }
     }
 }
@@ -273,26 +337,70 @@ struct Drawn {
     textures: HashMap<(u64, u32), Option<TextureHandle>>,
 }
 
-/// A shape's picture as pixels: its outline in white, faintly filled, to
-/// tint; `across` pixels a side and `room` more round it, the line `pen`
-/// wide.
-fn pixels(outline: &[Point], across: f32, room: f32, pen: f32) -> Option<ColorImage> {
-    let side = (across + 2.0 * room).ceil().max(1.0) as u32;
-    let mut pixmap = tiny_skia::Pixmap::new(side, side)?;
-    let mut way = tiny_skia::PathBuilder::new();
-    for (place, point) in outline.iter().enumerate() {
-        let (x, y) = (
-            room + (0.5 + point.x as f32) * across,
-            room + (0.5 + point.y as f32) * across,
-        );
+/// A way through `points`, closed or not, for a picture.
+fn way(points: impl Iterator<Item = (f32, f32)>, closed: bool, into: &mut tiny_skia::PathBuilder) {
+    for (place, (x, y)) in points.enumerate() {
         if place == 0 {
-            way.move_to(x, y);
+            into.move_to(x, y);
         } else {
-            way.line_to(x, y);
+            into.line_to(x, y);
         }
     }
-    way.close();
-    let way = way.finish()?;
+    if closed {
+        into.close();
+    }
+}
+
+/// What's within an emblem's line, in a picture `across` pixels a side
+/// with `room` round it: its circles in a line thinner than its own,
+/// its words as they're set.
+fn within(emblem: &Emblem, across: f32, room: f32, pen: f32, pixmap: &mut tiny_skia::Pixmap) {
+    let middle = f64::from(room + across / 2.0);
+    let mut objects = emblem_objects(emblem, f64::from(across), pt(middle, middle), Color::rgb(0, 0, 0));
+    // (Its line is last, and drawn already.)
+    objects.pop();
+    let mut paint = tiny_skia::Paint {
+        anti_alias: true,
+        ..Default::default()
+    };
+    paint.set_color_rgba8(255, 255, 255, 255);
+    let flat = tiny_skia::Transform::identity();
+    for object in &objects {
+        let mut drawn = tiny_skia::PathBuilder::new();
+        for piece in object.path.flatten(0.05) {
+            let points = piece.points.iter().map(|p| (p.x as f32, p.y as f32));
+            way(points, piece.closed || object.lettering.is_some(), &mut drawn);
+        }
+        let Some(drawn) = drawn.finish() else {
+            continue;
+        };
+        if object.lettering.is_some() {
+            pixmap.fill_path(&drawn, &paint, tiny_skia::FillRule::Winding, flat, None);
+        } else {
+            let line = tiny_skia::Stroke {
+                width: pen * 0.6,
+                ..Default::default()
+            };
+            pixmap.stroke_path(&drawn, &paint, &line, flat, None);
+        }
+    }
+}
+
+/// A shape's picture as pixels: its outline in white, faintly filled, to
+/// tint, and what's within it, of an emblem; `across` pixels a side and
+/// `room` more round it, the line `pen` wide.
+fn pixels(outline: &[Point], emblem: Option<&Emblem>, across: f32, room: f32, pen: f32) -> Option<ColorImage> {
+    let side = (across + 2.0 * room).ceil().max(1.0) as u32;
+    let mut pixmap = tiny_skia::Pixmap::new(side, side)?;
+    let mut round = tiny_skia::PathBuilder::new();
+    let points = (outline.iter()).map(|point| {
+        (
+            room + (0.5 + point.x as f32) * across,
+            room + (0.5 + point.y as f32) * across,
+        )
+    });
+    way(points, true, &mut round);
+    let way = round.finish()?;
     let mut paint = tiny_skia::Paint {
         anti_alias: true,
         ..Default::default()
@@ -308,6 +416,9 @@ fn pixels(outline: &[Point], across: f32, room: f32, pen: f32) -> Option<ColorIm
         ..Default::default()
     };
     pixmap.stroke_path(&way, &paint, &line, flat, None);
+    if let Some(emblem) = emblem {
+        within(emblem, across, room, pen, &mut pixmap);
+    }
     Some(ColorImage::from_rgba_premultiplied(
         [side as usize, side as usize],
         pixmap.data(),
@@ -315,7 +426,8 @@ fn pixels(outline: &[Point], across: f32, room: f32, pen: f32) -> Option<ColorIm
 }
 
 /// Paints a picture of a shape in `rect` (a square): its outline in
-/// `tint`, faintly filled.
+/// `tint`, faintly filled, with what's within it, of an emblem (its
+/// words as the app says them).
 pub fn paint(painter: &Painter, shape: &ShapeItem, rect: Rect, tint: Color32) {
     let ctx = painter.ctx();
     let sharp = ctx.pixels_per_point();
@@ -323,6 +435,9 @@ pub fn paint(painter: &Painter, shape: &ShapeItem, rect: Rect, tint: Color32) {
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     for point in &shape.outline {
         (point.x.to_bits(), point.y.to_bits()).hash(&mut hasher);
+    }
+    if let Some(emblem) = &shape.emblem {
+        (serde_json::to_string(&emblem.parts).unwrap_or_default(), emblem_words()).hash(&mut hasher);
     }
     let key = (hasher.finish(), across as u32);
     let drawn = ctx.data_mut(|data| {
@@ -336,7 +451,7 @@ pub fn paint(painter: &Painter, shape: &ShapeItem, rect: Rect, tint: Color32) {
         .or_insert_with(|| {
             // (A larger picture has a heavier line.)
             let pen = if rect.width() > 48.0 { 2.2 } else { 1.8 };
-            let image = pixels(&shape.outline, across, ROOM * sharp, pen * sharp)?;
+            let image = pixels(&shape.outline, shape.emblem.as_ref(), across, ROOM * sharp, pen * sharp)?;
             Some(ctx.load_texture(format!("shape-{}", shape.id), image, TextureOptions::LINEAR))
         })
         .clone();
@@ -411,9 +526,61 @@ mod tests {
     }
 
     #[test]
+    fn an_emblem_is_kept_with_whats_within_it_and_pictured_and_added_with_it() {
+        let index = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../shapes/index.json");
+        let catalog = Source::Handed(std::fs::read(index).unwrap()).load().unwrap();
+        let downloaded = DownloadedShape::of(catalog.shape("round-badge-2").expect("no round badge"));
+        let badge = downloaded.item();
+        assert_eq!(badge.title(), "Round badge 2");
+        assert_eq!(badge.group.as_deref(), Some("patches"));
+        // Its line is the way round it, and what's within it is kept
+        // from one day to the next.
+        assert!(badge.outline.len() > 30 && badge.emblem.is_some());
+        let kept = serde_json::to_string(&downloaded).unwrap();
+        assert_eq!(serde_json::from_str::<DownloadedShape>(&kept).unwrap(), downloaded);
+        // (One kept before there were emblems is read as it was.)
+        let before = r#"{"id": "fish", "group": "animals", "titles": {"en": "Fish"}, "outline": "-5000,-5000 5000,-5000 0,5000"}"#;
+        assert!(
+            serde_json::from_str::<DownloadedShape>(before)
+                .unwrap()
+                .item()
+                .emblem
+                .is_none()
+        );
+
+        // Its picture has, within its line, its circle (0.3 of 120
+        // pixels from the middle) and its words.
+        let plain = pixels(&badge.outline, None, 120.0, 4.0, 2.0).unwrap();
+        let whole = pixels(&badge.outline, badge.emblem.as_ref(), 120.0, 4.0, 2.0).unwrap();
+        assert_eq!(plain[(100, 64)].a(), 36);
+        // (A thin line, between two pixels there: each has its share.)
+        assert!(whole[(100, 64)].a() > 80, "{:?}", whole[(100, 64)]);
+        let inked = |image: &ColorImage| image.pixels.iter().filter(|pixel| pixel.a() > 200).count();
+        assert!(
+            inked(&whole) > inked(&plain) + 400,
+            "{} {}",
+            inked(&whole),
+            inked(&plain)
+        );
+
+        // Added, it's its circle, its words over the top and round the
+        // bottom, and its line; a shield is its outline, filled.
+        let thread = Color::rgb(1, 2, 3);
+        let objects = objects(&badge, 70.0, thread);
+        let words: Vec<&str> = (objects.iter())
+            .filter_map(|object| object.lettering.as_ref().map(|set| set.text.as_str()))
+            .collect();
+        assert_eq!((objects.len(), words), (4, vec!["YOUR TEXT", "YOUR TEXT"]));
+        assert!(matches!(objects[1].stitch, Stitch::Satin(_)) && objects[3].lettering.is_none());
+        let shield = DownloadedShape::of(catalog.shape("shield-1").expect("no shield")).item();
+        let filled = super::objects(&shield, 40.0, thread);
+        assert!(shield.emblem.is_none() && filled.len() == 1 && matches!(filled[0].stitch, Stitch::Fill(_)));
+    }
+
+    #[test]
     fn a_shapes_picture_has_its_outline_and_a_faint_fill() {
         let square = vec![pt(-0.5, -0.5), pt(0.5, -0.5), pt(0.5, 0.5), pt(-0.5, 0.5)];
-        let image = pixels(&square, 40.0, 4.0, 2.0).unwrap();
+        let image = pixels(&square, None, 40.0, 4.0, 2.0).unwrap();
         assert_eq!(image.size, [48, 48]);
         // Nothing in the room round it, its line at the edge, faint inside.
         assert_eq!(image[(0, 0)].a(), 0);

@@ -779,7 +779,15 @@ has a tab. Top to bottom:
     corners of 14, at least 112 wide and 122 tall, 12 from the next: the
     shape 64 across, its name under it (13). The pointer over one edges
     it in the accent; pressed, its shape is added as from the popover and
-    the gallery closes. The other button on one of the person's own, or
+    the gallery closes. An emblem (a round badge, among the shapes for
+    patches there are to download) is shown with what's within its line,
+    its circle and its words on their arcs, and added it's all of them:
+    seven tenths of the hoop across, for its words to be of a size to
+    sew; the ring and the circle in satin along them, the words ("YOUR
+    TEXT", as the app says it) lettering as the Type tool's first is,
+    over the top of the band between the two and round its bottom; all
+    picked, a group by the shape's name, and one change to go back
+    over. The other button on one of the person's own, or
     on one downloaded, offers Delete. Escape, the round button and a
     press outside the panel put it away.
     - **Add a shape** asks for files (the system's dialog: SVG, PNG and
