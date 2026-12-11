@@ -2810,11 +2810,27 @@ needs saying is said under its row (12, secondary).
 - **General.**
   - **Language:** a box (230 wide) with a menu: Same as the Computer
     (to begin with), then each language the app speaks, called as it
-    calls itself (English, Português (Brasil)). Chosen, everything is
-    said in it at once, the Mac's menu bar too.
+    calls itself and in that order (Deutsch, English, Español,
+    Français, Italiano, Nederlands, Polski, Português (Brasil),
+    Türkçe). Chosen, everything is said in it at once, the Mac's menu
+    bar too: the interface's words, the names of the shapes and of the
+    designs to download, how so many of a thing are said (Polish has
+    its three ways) and how a number is written (12,480 and 2.5 in
+    English; 12.480 and 2,5 in most of the others; a space in French
+    and Polish for the thousands). A computer set to a language the
+    app doesn't speak has it in English. What's set in small capitals
+    is put in capitals as the language writes them (Turkish has the
+    dot on the capital of its dotted i: MAKİNELERİM), and where a
+    language's word is longer than the English one the room is the
+    word's: the Agent panel's Install buttons are as wide as the word
+    needs, and the letters before the Transform panel's fields have
+    the room of the widest (Spanish says An and Al).
   - **Unit:** the unit sizes are shown in, as the foot has it
     (Millimeters (mm), Centimeters (cm), Inches (in), Points (pt),
-    Pixels (px)).
+    Pixels (px)). A unit whose name is what follows its numbers is
+    named once (German's Zoll). A length typed with inches after it is
+    taken in whichever language's way of saying them (in, pol, Zoll,
+    pulg, po, cal, inç, or the sign ″).
   - **Updates:** a switch, "Check for updates when Broidy opens", on
     to begin with: off, the app doesn't look for a newer version as
     it starts ("Versions and updates", below). Under it "Version

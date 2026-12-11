@@ -29,7 +29,9 @@
 
 use crate::io::{self, SvgOptions};
 use crate::plan;
-pub use crate::shapes::catalog::{CatalogError, CatalogGroup, FIRST_LANGUAGE, LANGUAGES, Names, said_in};
+pub use crate::shapes::catalog::{
+    CatalogError, CatalogGroup, FIRST_LANGUAGE, LANGUAGES, MORE_LANGUAGES, Names, said_in,
+};
 use crate::text::Fonts;
 use serde::{Deserialize, Serialize};
 

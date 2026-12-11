@@ -612,7 +612,7 @@ impl DocumentPanel {
         let colors = theme::palette(ui.ctx());
         let said = words();
         ui.add_space(12.0);
-        let title = egui::RichText::new(said.sewing.to_uppercase())
+        let title = egui::RichText::new(crate::words::capitals(said.sewing))
             .font(theme::font(11.0, SEMIBOLD))
             .color(colors.text_secondary);
         ui.add(egui::Label::new(title).selectable(false));

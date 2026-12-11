@@ -25,6 +25,10 @@ there to download, in **Shapes › Get shapes**, without a new app.
 
    An id is letters, digits and dashes, and is the shape's for good.
    A new group goes in `groups`, with its title in each language.
+   English and Brazilian Portuguese (`en`, `pt-BR`) are needed; the
+   other languages the apps speak (`de`, `es`, `fr`, `it`, `nl`, `pl`,
+   `tr`) may be given too, and a title not said in one of them is shown
+   in English there.
 3. Work out the outlines, and check the catalog:
 
    ```sh

@@ -14869,7 +14869,26 @@ fn the_general_settings_choose_the_language_the_unit_and_the_looking_for_updates
     assert!(!app(&mut harness).speaks_anew());
     tap_settings(&mut harness, "Language: Same as the Computer");
     assert!(ringed(&in_settings(&harness, "Same as the Computer")[0]));
-    assert_eq!(in_settings(&harness, "Português (Brasil)").len(), 1);
+    // (Each language the app speaks, by what it's called in itself.)
+    let spoken = [
+        "Deutsch",
+        "English",
+        "Español",
+        "Français",
+        "Italiano",
+        "Nederlands",
+        "Polski",
+        "Português (Brasil)",
+        "Türkçe",
+    ];
+    let mut tops = Vec::new();
+    for language in spoken {
+        let found = in_settings(&harness, language);
+        assert_eq!(found.len(), 1, "{language}");
+        tops.push(found[0].rect().top());
+    }
+    assert!(tops.windows(2).all(|pair| pair[0] < pair[1]), "{tops:?}");
+    keep(&mut harness, "settings-languages");
     tap_settings(&mut harness, "English");
     assert_eq!(app(&mut harness).settings.language.as_deref(), Some("en"));
     assert_eq!(in_settings(&harness, "Language: English").len(), 1);
@@ -15599,4 +15618,73 @@ fn the_designs_window_says_when_the_catalog_couldnt_be_loaded_and_is_put_away() 
     harness.run_steps(3);
     assert!(!app(&mut harness).getting_designs());
     assert!(app(&mut harness).at_home());
+}
+
+/// The app as it's seen in each language it speaks, for someone to look
+/// the pictures over: the work area with a shape picked and the File
+/// menu open, the Settings window and the start screen. The language
+/// is the whole program's, so this is run alone:
+/// `BROIDY_SCREENS=… cargo test -p broidy-desktop --test screens every_language -- --ignored`.
+#[test]
+#[ignore = "speaks each language in turn, which every other test would hear"]
+fn every_language_is_seen_on_the_screen() {
+    use broidy_desktop::words::{Language, words};
+    for language in Language::ALL {
+        language.speak();
+        let code = language.code();
+        let mut harness = harness(egui::Theme::Light, MenuBar::InWindow);
+        harness.run_steps(3);
+        app(&mut harness).tools.take(Tool::Select);
+        shape(&mut harness, "heart");
+        harness.run_steps(3);
+        keep(&mut harness, &format!("language-{code}-work"));
+        in_menu(&harness, words().file).click();
+        harness.run_steps(3);
+        keep(&mut harness, &format!("language-{code}-file"));
+        harness.key_press(egui::Key::Escape);
+        harness.run_steps(2);
+        in_menu(&harness, words().edit).click();
+        harness.run_steps(3);
+        keep(&mut harness, &format!("language-{code}-edit"));
+        harness.key_press(egui::Key::Escape);
+        harness.run_steps(2);
+        in_menu(&harness, words().view).click();
+        harness.run_steps(3);
+        keep(&mut harness, &format!("language-{code}-view"));
+        harness.key_press(egui::Key::Escape);
+        harness.run_steps(2);
+        for (section, name) in [
+            (Section::General, "general"),
+            (Section::Appearance, "appearance"),
+            (Section::Agent, "agent"),
+            (Section::Machines, "machines"),
+        ] {
+            app(&mut harness).show_settings(section);
+            harness.run_steps(3);
+            keep(&mut harness, &format!("language-{code}-settings-{name}"));
+        }
+        // The panels with the tightest rooms for their words: Transform's
+        // letters before its fields, and the Agent panel's buttons.
+        harness.key_press(egui::Key::Escape);
+        harness.run_steps(2);
+        click_at(&mut harness, 0.0, 0.0);
+        for panel in [Panel::Layers, Panel::Sequence, Panel::Stitch] {
+            app(&mut harness).settings.closes_panel(panel.name(), true);
+        }
+        for panel in [Panel::Transform, Panel::Assistant] {
+            app(&mut harness).settings.closes_panel(panel.name(), false);
+        }
+        harness.run_steps(4);
+        keep(&mut harness, &format!("language-{code}-panels"));
+
+        let mut harness = harness_at_home(egui::Theme::Light, MenuBar::Systems, Settings::default());
+        app(&mut harness).designs_source = designs_kept();
+        harness.run_steps(3);
+        keep(&mut harness, &format!("language-{code}-home"));
+        let ctx = harness.ctx.clone();
+        app(&mut harness).show_designs(&ctx);
+        harness.run_steps(6);
+        keep(&mut harness, &format!("language-{code}-designs"));
+    }
+    Language::English.speak();
 }

@@ -244,7 +244,7 @@ impl Chooser {
 fn heading(ui: &mut Ui, title: &str) {
     let colors = theme::palette(ui.ctx());
     ui.add_space(12.0);
-    let title = egui::RichText::new(title.to_uppercase())
+    let title = egui::RichText::new(crate::words::capitals(title))
         .font(theme::font(11.0, SEMIBOLD))
         .color(colors.text_secondary);
     ui.add(egui::Label::new(title).selectable(false));

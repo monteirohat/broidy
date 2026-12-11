@@ -1,4 +1,14 @@
-//! The app's words, in English and in Brazilian Portuguese.
+//! The app's words, in each language it speaks: English and Brazilian
+//! Portuguese here, and each of the others in a file of its own under
+//! `words`.
+
+mod dutch;
+mod french;
+mod german;
+mod italian;
+mod polish;
+mod spanish;
+mod turkish;
 
 use crate::unit::Unit;
 use std::sync::atomic::{AtomicU8, Ordering};
@@ -6,29 +16,72 @@ use std::sync::atomic::{AtomicU8, Ordering};
 /// The languages the app speaks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Language {
+    German,
     English,
+    Spanish,
+    French,
+    Italian,
+    Dutch,
+    Polish,
     Portuguese,
+    Turkish,
 }
 
+/// The one being spoken: where it comes in [`Language::ALL`], and one
+/// more. Nought: none was said yet, which is English.
 static SPOKEN: AtomicU8 = AtomicU8::new(0);
 
 impl Language {
-    /// Each of them, in the order they're offered.
-    pub const ALL: [Language; 2] = [Language::English, Language::Portuguese];
+    /// Each of them, in the order they're offered: by what each is
+    /// called in itself.
+    pub const ALL: [Language; 9] = [
+        Language::German,
+        Language::English,
+        Language::Spanish,
+        Language::French,
+        Language::Italian,
+        Language::Dutch,
+        Language::Polish,
+        Language::Portuguese,
+        Language::Turkish,
+    ];
 
     /// What it goes by in the app's settings.
     pub fn code(self) -> &'static str {
         match self {
+            Language::German => "de",
             Language::English => "en",
+            Language::Spanish => "es",
+            Language::French => "fr",
+            Language::Italian => "it",
+            Language::Dutch => "nl",
+            Language::Polish => "pl",
             Language::Portuguese => "pt",
+            Language::Turkish => "tr",
+        }
+    }
+
+    /// What it goes by where a thing has a name in each language: the
+    /// catalogs of shapes and of designs.
+    pub fn names_code(self) -> &'static str {
+        match self {
+            Language::Portuguese => "pt-BR",
+            other => other.code(),
         }
     }
 
     /// What it's called, in itself.
     pub fn name(self) -> &'static str {
         match self {
+            Language::German => "Deutsch",
             Language::English => "English",
+            Language::Spanish => "Español",
+            Language::French => "Français",
+            Language::Italian => "Italiano",
+            Language::Dutch => "Nederlands",
+            Language::Polish => "Polski",
             Language::Portuguese => "Português (Brasil)",
+            Language::Turkish => "Türkçe",
         }
     }
 
@@ -46,21 +99,54 @@ impl Language {
     /// The language the computer is set to, where the app speaks it:
     /// English otherwise.
     pub fn of_the_computer() -> Language {
-        match sys_locale::get_locale() {
-            Some(locale) if locale.to_ascii_lowercase().starts_with("pt") => Language::Portuguese,
-            _ => Language::English,
-        }
+        Language::of_locale(&sys_locale::get_locale().unwrap_or_default())
+    }
+
+    /// The language of a place as a computer names it ("pt-BR",
+    /// "de_DE.UTF-8"), where the app speaks it: English otherwise.
+    pub fn of_locale(locale: &str) -> Language {
+        let locale = locale.to_ascii_lowercase();
+        let language = locale.split(['-', '_', '.']).next().unwrap_or_default();
+        Language::of_code(language).unwrap_or(Language::English)
     }
 
     /// Has the app speak this language from now on.
     pub fn speak(self) {
-        SPOKEN.store(self as u8, Ordering::Relaxed);
+        let at = Language::ALL.iter().position(|other| *other == self).unwrap_or(0);
+        SPOKEN.store(at as u8 + 1, Ordering::Relaxed);
     }
 
     pub fn spoken() -> Language {
-        match SPOKEN.load(Ordering::Relaxed) {
-            1 => Language::Portuguese,
-            _ => Language::English,
+        let at = SPOKEN.load(Ordering::Relaxed) as usize;
+        (at.checked_sub(1).and_then(|at| Language::ALL.get(at).copied())).unwrap_or(Language::English)
+    }
+}
+
+/// How a language says so many of a thing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Counting {
+    /// One of it one way, any other number another.
+    Two,
+    /// As [`Counting::Two`], with none of it said as one is: French.
+    NoneAsOne,
+    /// One, a few (2, 3, 4, 22…) and many (5, 11, 12, 25…) each their
+    /// own way: Polish.
+    Few,
+}
+
+/// A thing counted, as it's said of one of it, of a few and of many.
+/// (A language that says a few as it says many has those two alike.)
+pub type Counted = [&'static str; 3];
+
+impl Counting {
+    /// How so many of a thing are said, of the ways there are.
+    pub fn said(self, n: u64, ways: Counted) -> &'static str {
+        let [one, few, many] = ways;
+        match self {
+            _ if n == 1 => one,
+            Counting::NoneAsOne if n == 0 => one,
+            Counting::Few if (2..=4).contains(&(n % 10)) && !(12..=14).contains(&(n % 100)) => few,
+            _ => many,
         }
     }
 }
@@ -126,6 +212,9 @@ pub struct Words {
     pub choose_folder_next: &'static str,
     pub selection_remembered: &'static str,
     pub replace: &'static str,
+    /// "Export {}" and "Replace {}?", with so many files where the braces are.
+    export_files: &'static str,
+    replace_files: &'static str,
     already_has: &'static str,
     /// The worksheet's kinds of file, and what's under each; and the
     /// button for everything at once, with what it says to hover for
@@ -145,7 +234,7 @@ pub struct Words {
     /// How long ago: just now, and then a minute, an hour, a day, a
     /// week, a month and a year, each for one and for more.
     now: &'static str,
-    ago: [(&'static str, &'static str); 6],
+    ago: [Counted; 6],
     /// The Lettering panel: its name, and what it says.
     pub lettering_panel: &'static str,
     /// The words' font: what its row is called, and its button says.
@@ -714,15 +803,18 @@ pub struct Words {
     pub opened_with_notes: &'static str,
     pub not_an_embroidery_file: &'static str,
 
-    stitch: (&'static str, &'static str),
-    thread: (&'static str, &'static str),
-    file_found: (&'static str, &'static str),
-    design_found: (&'static str, &'static str),
-    layer: (&'static str, &'static str),
-    object_found: (&'static str, &'static str),
-    issue: (&'static str, &'static str),
-    color_block: (&'static str, &'static str),
-    /// What sets a number's thousands apart.
+    stitch: Counted,
+    thread: Counted,
+    file_found: Counted,
+    design_found: Counted,
+    layer: Counted,
+    object_found: Counted,
+    issue: Counted,
+    color_block: Counted,
+    /// How so many of a thing are said.
+    pub counting: Counting,
+    /// What sets a number's thousands apart. (Where it's a comma, a
+    /// number's parts are set apart by a point; anywhere else, by a comma.)
     thousands: char,
     /// The Help menu, and what it has.
     pub help: &'static str,
@@ -857,6 +949,8 @@ const ENGLISH: Words = Words {
     choose_folder_next: "Choose the folder when exporting",
     selection_remembered: "Your selection is remembered.",
     replace: "Replace",
+    export_files: "Export {}",
+    replace_files: "Replace {}?",
     production_worksheet: "Production worksheet",
     web_page: "Web page",
     pdf_document: "PDF document",
@@ -870,12 +964,12 @@ const ENGLISH: Words = Words {
     first_embroidery_hint: "Start a new design and draw it with the tools, or open an embroidery file from the Gallery.",
     now: "now",
     ago: [
-        ("1 minute ago", "{} minutes ago"),
-        ("1 hour ago", "{} hours ago"),
-        ("yesterday", "{} days ago"),
-        ("last week", "{} weeks ago"),
-        ("last month", "{} months ago"),
-        ("last year", "{} years ago"),
+        ["1 minute ago", "{} minutes ago", "{} minutes ago"],
+        ["1 hour ago", "{} hours ago", "{} hours ago"],
+        ["yesterday", "{} days ago", "{} days ago"],
+        ["last week", "{} weeks ago", "{} weeks ago"],
+        ["last month", "{} months ago", "{} months ago"],
+        ["last year", "{} years ago", "{} years ago"],
     ],
     // The Lettering panel.
     lettering_panel: "Lettering",
@@ -1474,14 +1568,15 @@ const ENGLISH: Words = Words {
     opened_with_notes: "Opened, with something left out",
     not_an_embroidery_file: "it isn't a design or a machine file Broidy reads",
 
-    stitch: ("stitch", "stitches"),
-    thread: ("thread", "threads"),
-    file_found: ("file", "files"),
-    design_found: ("design", "designs"),
-    layer: ("layer", "layers"),
-    object_found: ("object", "objects"),
-    issue: ("issue", "issues"),
-    color_block: ("color", "colors"),
+    stitch: ["stitch", "stitches", "stitches"],
+    thread: ["thread", "threads", "threads"],
+    file_found: ["file", "files", "files"],
+    design_found: ["design", "designs", "designs"],
+    layer: ["layer", "layers", "layers"],
+    object_found: ["object", "objects", "objects"],
+    issue: ["issue", "issues", "issues"],
+    color_block: ["color", "colors", "colors"],
+    counting: Counting::Two,
     thousands: ',',
     help: "Help",
     whats_new: "What's New in Broidy",
@@ -1588,6 +1683,8 @@ const PORTUGUESE: Words = Words {
     choose_folder_next: "Escolha a pasta ao exportar",
     selection_remembered: "Sua seleção fica guardada.",
     replace: "Substituir",
+    export_files: "Exportar {}",
+    replace_files: "Substituir {}?",
     production_worksheet: "Ficha de produção",
     web_page: "Página da web",
     pdf_document: "Documento PDF",
@@ -1601,12 +1698,12 @@ const PORTUGUESE: Words = Words {
     first_embroidery_hint: "Comece um bordado novo e desenhe com as ferramentas, ou abra um arquivo de bordado pela Galeria.",
     now: "agora",
     ago: [
-        ("há 1 minuto", "há {} minutos"),
-        ("há 1 hora", "há {} horas"),
-        ("ontem", "há {} dias"),
-        ("semana passada", "há {} semanas"),
-        ("mês passado", "há {} meses"),
-        ("ano passado", "há {} anos"),
+        ["há 1 minuto", "há {} minutos", "há {} minutos"],
+        ["há 1 hora", "há {} horas", "há {} horas"],
+        ["ontem", "há {} dias", "há {} dias"],
+        ["semana passada", "há {} semanas", "há {} semanas"],
+        ["mês passado", "há {} meses", "há {} meses"],
+        ["ano passado", "há {} anos", "há {} anos"],
     ],
     // The Lettering panel.
     lettering_panel: "Letras",
@@ -2217,14 +2314,15 @@ const PORTUGUESE: Words = Words {
     opened_with_notes: "Aberto, com algo deixado de fora",
     not_an_embroidery_file: "não é um bordado nem um arquivo de máquina que o Broidy leia",
 
-    stitch: ("ponto", "pontos"),
-    thread: ("linha", "linhas"),
-    file_found: ("arquivo", "arquivos"),
-    design_found: ("bordado", "bordados"),
-    layer: ("camada", "camadas"),
-    object_found: ("objeto", "objetos"),
-    issue: ("problema", "problemas"),
-    color_block: ("cor", "cores"),
+    stitch: ["ponto", "pontos", "pontos"],
+    thread: ["linha", "linhas", "linhas"],
+    file_found: ["arquivo", "arquivos", "arquivos"],
+    design_found: ["bordado", "bordados", "bordados"],
+    layer: ["camada", "camadas", "camadas"],
+    object_found: ["objeto", "objetos", "objetos"],
+    issue: ["problema", "problemas", "problemas"],
+    color_block: ["cor", "cores", "cores"],
+    counting: Counting::Two,
     thousands: '.',
     help: "Ajuda",
     whats_new: "Novidades do Broidy",
@@ -2284,6 +2382,31 @@ const PORTUGUESE: Words = Words {
     copied: "Copiado",
 };
 
+/// A text in capitals, as the language spoken writes them: Turkish has
+/// a dot on the capital of its dotted i, and none on the other's.
+pub fn capitals(text: &str) -> String {
+    match Language::spoken() {
+        Language::Turkish => text.replace('i', "İ").to_uppercase(),
+        _ => text.to_uppercase(),
+    }
+}
+
+/// A text in small letters, whichever language it's in: Turkish's dotted
+/// capital I is the plain small one.
+fn small(text: &str) -> String {
+    text.replace('İ', "i").to_lowercase()
+}
+
+/// Whether what's typed after a number says it's in inches: the sign for
+/// them, or what follows a number of them in any language the app speaks.
+pub fn means_inches(typed: &str) -> bool {
+    let typed = small(typed.trim());
+    matches!(typed.as_str(), "\"" | "″")
+        || Language::ALL
+            .iter()
+            .any(|language| small(language.words().inches) == typed)
+}
+
 /// The words of the language the app is speaking.
 pub fn words() -> &'static Words {
     Language::spoken().words()
@@ -2293,8 +2416,15 @@ impl Language {
     /// Everything the app says, in this language.
     pub fn words(self) -> &'static Words {
         match self {
+            Language::German => &german::WORDS,
             Language::English => &ENGLISH,
+            Language::Spanish => &spanish::WORDS,
+            Language::French => &french::WORDS,
+            Language::Italian => &italian::WORDS,
+            Language::Dutch => &dutch::WORDS,
+            Language::Polish => &polish::WORDS,
             Language::Portuguese => &PORTUGUESE,
+            Language::Turkish => &turkish::WORDS,
         }
     }
 }
@@ -2320,8 +2450,8 @@ impl Words {
         out
     }
 
-    fn counted(&self, n: usize, (one, many): (&str, &str)) -> String {
-        format!("{} {}", self.number(n), if n == 1 { one } else { many })
+    fn counted(&self, n: usize, ways: Counted) -> String {
+        format!("{} {}", self.number(n), self.counting.said(n as u64, ways))
     }
 
     /// "3 issues".
@@ -2406,11 +2536,11 @@ impl Words {
             () if days < 365 => (4, days / 30),
             () => (5, days / 365),
         };
-        let (one, many) = self.ago[which];
+        let ways = self.ago[which];
         if n == 1 {
-            one.to_string()
+            ways[0].to_string()
         } else {
-            many.replace("{}", &self.number(n as usize))
+            (self.counting.said(n, ways)).replace("{}", &self.number(n as usize))
         }
     }
 
@@ -2477,12 +2607,12 @@ impl Words {
 
     /// "Export 3 files", on Export's button.
     pub fn export_files(&self, n: usize) -> String {
-        format!("{} {}", self.export, self.counted(n, self.file_found))
+        self.export_files.replace("{}", &self.counted(n, self.file_found))
     }
 
     /// "Replace 2 files?", of the files a folder has already.
     pub fn replace_files(&self, n: usize) -> String {
-        format!("{} {}?", self.replace, self.counted(n, self.file_found))
+        self.replace_files.replace("{}", &self.counted(n, self.file_found))
     }
 
     /// "“Sewing” already has Rose.dst, Rose.pes."
@@ -2569,10 +2699,16 @@ impl Words {
         }
     }
 
-    /// A unit by its name, with what follows a number in it: "Millimeters (mm)".
+    /// A unit by its name, with what follows a number in it: "Millimeters
+    /// (mm)"; the name alone where that's what follows its numbers too
+    /// (German's "Zoll").
     pub fn unit_name(&self, unit: Unit) -> String {
         let at = Unit::ALL.iter().position(|other| *other == unit).unwrap_or(0);
-        format!("{} ({})", self.units[at], self.unit_symbol(unit))
+        let (name, symbol) = (self.units[at], self.unit_symbol(unit));
+        match small(name) == small(symbol) {
+            true => name.to_owned(),
+            false => format!("{name} ({symbol})"),
+        }
     }
 
     /// A size on the cloth: "100 × 100 mm".
@@ -2622,8 +2758,8 @@ impl Words {
             text = "0".into();
         }
         match self.thousands {
-            '.' => text.replace('.', ","),
-            _ => text,
+            ',' => text,
+            _ => text.replace('.', ","),
         }
     }
 }
@@ -2631,6 +2767,191 @@ impl Words {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_unit_whose_name_follows_its_numbers_is_named_once() {
+        assert_eq!(ENGLISH.unit_name(Unit::Inches), "Inches (in)");
+        assert_eq!(Language::German.words().unit_name(Unit::Inches), "Zoll");
+        assert_eq!(Language::Turkish.words().unit_name(Unit::Inches), "İnç");
+        assert_eq!(Language::Polish.words().unit_name(Unit::Inches), "Cale (cal)");
+        for language in Language::ALL {
+            assert!(means_inches(language.words().unit_symbol(Unit::Inches)), "{language:?}");
+        }
+        assert!(!means_inches("mm") && !means_inches(""));
+    }
+
+    #[test]
+    fn files_are_counted_where_each_language_has_them_in_what_it_asks() {
+        assert_eq!(ENGLISH.export_files(3), "Export 3 files");
+        assert_eq!(ENGLISH.replace_files(1), "Replace 1 file?");
+        assert_eq!(PORTUGUESE.replace_files(2), "Substituir 2 arquivos?");
+        assert_eq!(Language::German.words().export_files(3), "3 Dateien exportieren");
+        assert_eq!(Language::Spanish.words().replace_files(2), "¿Reemplazar 2 archivos?");
+    }
+
+    #[test]
+    fn the_computers_language_is_spoken_where_the_app_speaks_it() {
+        assert_eq!(Language::of_locale("pt-BR"), Language::Portuguese);
+        assert_eq!(Language::of_locale("pt_PT"), Language::Portuguese);
+        assert_eq!(Language::of_locale("de_DE.UTF-8"), Language::German);
+        assert_eq!(Language::of_locale("es-MX"), Language::Spanish);
+        assert_eq!(Language::of_locale("fr"), Language::French);
+        assert_eq!(Language::of_locale("IT-it"), Language::Italian);
+        assert_eq!(Language::of_locale("nl-BE"), Language::Dutch);
+        assert_eq!(Language::of_locale("pl-PL"), Language::Polish);
+        assert_eq!(Language::of_locale("tr-TR"), Language::Turkish);
+        assert_eq!(Language::of_locale("en-GB"), Language::English);
+        // One the app doesn't speak is English; so is none.
+        assert_eq!(Language::of_locale("ja-JP"), Language::English);
+        assert_eq!(Language::of_locale(""), Language::English);
+        // Each goes by a code of its own, and is called something.
+        for language in Language::ALL {
+            assert_eq!(Language::of_code(language.code()), Some(language));
+            assert!(!language.name().is_empty());
+        }
+        assert_eq!(Language::Portuguese.names_code(), "pt-BR");
+        assert_eq!(Language::Polish.names_code(), "pl");
+        // They're offered by what each is called in itself.
+        let names: Vec<&str> = Language::ALL.iter().map(|language| language.name()).collect();
+        let mut sorted = names.clone();
+        sorted.sort();
+        assert_eq!(names, sorted);
+    }
+
+    #[test]
+    fn so_many_of_a_thing_are_said_as_each_language_says_them() {
+        let ways = ["one", "few", "many"];
+        for (n, said) in [(0, "many"), (1, "one"), (2, "many"), (5, "many"), (22, "many")] {
+            assert_eq!(Counting::Two.said(n, ways), said, "{n}");
+        }
+        for (n, said) in [(0, "one"), (1, "one"), (2, "many"), (21, "many")] {
+            assert_eq!(Counting::NoneAsOne.said(n, ways), said, "{n}");
+        }
+        let polish = [
+            (0, "many"),
+            (1, "one"),
+            (2, "few"),
+            (4, "few"),
+            (5, "many"),
+            (11, "many"),
+            (12, "many"),
+            (14, "many"),
+            (21, "many"),
+            (22, "few"),
+            (25, "many"),
+            (112, "many"),
+            (124, "few"),
+        ];
+        for (n, said) in polish {
+            assert_eq!(Counting::Few.said(n, ways), said, "{n}");
+        }
+        // In the languages themselves: Polish has its three ways, and
+        // French says none of a thing as it says one.
+        let after = |said: String| said.split_once(' ').map(|(_, thing)| thing.to_string()).unwrap();
+        let polish = Language::Polish.words();
+        let (one, few, many) = (
+            after(polish.stitches(1)),
+            after(polish.stitches(3)),
+            after(polish.stitches(7)),
+        );
+        assert!(one != few && few != many && one != many, "{one}, {few}, {many}");
+        assert_eq!(after(polish.stitches(23)), few);
+        assert_eq!(after(polish.stitches(13)), many);
+        assert_ne!(polish.ago(3 * 3600), polish.ago(6 * 3600).replace('6', "3"));
+        let french = Language::French.words();
+        assert_eq!(after(french.stitches(0)), after(french.stitches(1)));
+        assert_ne!(after(french.stitches(2)), after(french.stitches(1)));
+        // A number's thousands and its parts are set apart as each does.
+        assert_eq!(french.number(12_480), "12\u{a0}480");
+        assert_eq!(french.figure(2.5, 1), "2,5");
+        assert_eq!(Language::German.words().number(12_480), "12.480");
+        assert_eq!(Language::German.words().figure(0.125, 3), "0,125");
+    }
+
+    #[test]
+    fn every_language_fills_in_what_its_words_leave_room_for() {
+        for language in Language::ALL {
+            let said = language.words();
+            let whole = |text: String| {
+                assert!(!text.trim().is_empty(), "{language:?}: nothing said");
+                assert!(!text.contains(['{', '}']), "{language:?}: {text}");
+                text
+            };
+            let has = |text: String, part: &str| {
+                let text = whole(text);
+                assert!(text.contains(part), "{language:?}: {part} isn't in {text}");
+            };
+            for n in [0, 1, 2, 3, 5, 12, 22, 1_200] {
+                has(said.stitches(n), &said.number(n));
+                whole(said.issues_found(n));
+                whole(said.thread_count(n));
+                whole(said.layer_count(n));
+                whole(said.object_count(n));
+                whole(said.color_count(n));
+                whole(said.files_found(n));
+                whole(said.designs_found(n));
+                has(said.export_files(n), &said.counted(n, said.file_found));
+                has(said.replace_files(n), &said.counted(n, said.file_found));
+                has(said.replace_files(n), "?");
+                whole(said.assistant.steps(n));
+                whole(said.assistant.turns(n as u64));
+            }
+            for seconds in [
+                0, 59, 60, 150, 3_600, 9_000, 86_400, 200_000, 700_000, 3_000_000, 40_000_000, 90_000_000,
+            ] {
+                whole(said.ago(seconds));
+                whole(said.assistant.ago(seconds));
+            }
+            has(said.ago(5 * 60), "5");
+            has(said.after_object("Rose"), "Rose");
+            has(said.after_letter(2), "2");
+            has(said.version_is("1.2.3"), "1.2.3");
+            has(said.whats_new_in("1.2.3"), "1.2.3");
+            has(said.sent_with("Broidy 1.2.3"), "Broidy 1.2.3");
+            has(said.mcp_couldnt_start("the why"), "the why");
+            has(said.mcp_port_taken(7265), "7265");
+            has(said.mcp_add_to("~/config.json"), "~/config.json");
+            has(said.mcp_tools(66), "66");
+            has(said.update_available("1.2.3"), "1.2.3");
+            has(said.newest_there_is("1.2.3"), "1.2.3");
+            has(said.you_have("1.2.3"), "1.2.3");
+            has(said.last_edited("xyz"), "xyz");
+            has(said.already_has("Sewing", "Rose.dst"), "Sewing");
+            has(said.already_has("Sewing", "Rose.dst"), "Rose.dst");
+            has(said.stitches_a_second(40.0), "40");
+            has(said.sewn_at(600.0), "600");
+            has(said.satin_named(2.0, Unit::Millimeters), "2 mm");
+            // (The calls come before the requests, as they're counted.)
+            let counts = whole(said.mcp_counts(3, 12));
+            let (calls, requests) = (counts.find('3').unwrap(), counts.find("12").unwrap());
+            assert!(calls < requests, "{language:?}: {counts}");
+            let kinds = ["SVG".to_string(), "PES".to_string()];
+            has(said.gallery_opens(&kinds, &["PNG".to_string()]), "SVG, PES");
+            for unit in Unit::ALL {
+                whole(said.unit_name(unit));
+                has(said.size(100.0, 62.5, unit), "×");
+            }
+            // What's asked for by name after a slash: each name one word
+            // in small letters, none said twice, and found again by it.
+            let asks = said.assistant.asks_from("");
+            assert!(asks.len() >= 6, "{language:?}");
+            for request in &asks {
+                let name = request.name;
+                assert!(
+                    !name.is_empty() && !name.contains(char::is_whitespace),
+                    "{language:?}: {name}"
+                );
+                assert_eq!(name, name.to_lowercase(), "{language:?}");
+                assert_eq!(
+                    asks.iter().filter(|other| other.name == name).count(),
+                    1,
+                    "{language:?}: {name}"
+                );
+                let asked = said.assistant.asked(&format!("/{name} a rose"));
+                assert_eq!(asked, format!("{} a rose", request.ask), "{language:?}");
+            }
+        }
+    }
 
     #[test]
     fn numbers_have_their_thousands_set_apart() {

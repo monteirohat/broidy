@@ -4,22 +4,43 @@
     {
       "id": "patches",
       "title": {
+        "de": "Aufnäher",
         "en": "Patches",
-        "pt-BR": "Patches"
+        "es": "Parches",
+        "fr": "Écussons",
+        "it": "Toppe",
+        "nl": "Patches",
+        "pl": "Naszywki",
+        "pt-BR": "Patches",
+        "tr": "Armalar"
       }
     },
     {
       "id": "nature",
       "title": {
+        "de": "Natur",
         "en": "Nature",
-        "pt-BR": "Natureza"
+        "es": "Naturaleza",
+        "fr": "Nature",
+        "it": "Natura",
+        "nl": "Natuur",
+        "pl": "Natura",
+        "pt-BR": "Natureza",
+        "tr": "Doğa"
       }
     },
     {
       "id": "animals",
       "title": {
+        "de": "Tiere",
         "en": "Animals",
-        "pt-BR": "Animais"
+        "es": "Animales",
+        "fr": "Animaux",
+        "it": "Animali",
+        "nl": "Dieren",
+        "pl": "Zwierzęta",
+        "pt-BR": "Animais",
+        "tr": "Hayvanlar"
       }
     }
   ],
@@ -29,8 +50,15 @@
       "file": "patches/heart-patch.svg",
       "group": "patches",
       "title": {
+        "de": "Herz-Aufnäher",
         "en": "Heart Patch",
-        "pt-BR": "Patch de coração"
+        "es": "Parche de corazón",
+        "fr": "Écusson cœur",
+        "it": "Toppa a cuore",
+        "nl": "Hartpatch",
+        "pl": "Naszywka z sercem",
+        "pt-BR": "Patch de coração",
+        "tr": "Kalp Arması"
       },
       "hoop": [
         100.0,
@@ -48,8 +76,15 @@
       "file": "patches/star-badge.svg",
       "group": "patches",
       "title": {
+        "de": "Stern-Abzeichen",
         "en": "Star Badge",
-        "pt-BR": "Emblema de estrela"
+        "es": "Insignia de estrella",
+        "fr": "Badge étoile",
+        "it": "Distintivo con stella",
+        "nl": "Sterembleem",
+        "pl": "Odznaka z gwiazdą",
+        "pt-BR": "Emblema de estrela",
+        "tr": "Yıldız Rozeti"
       },
       "hoop": [
         100.0,
@@ -67,8 +102,15 @@
       "file": "patches/hello-label.svg",
       "group": "patches",
       "title": {
+        "de": "Hello-Etikett",
         "en": "Hello Label",
-        "pt-BR": "Etiqueta Hello"
+        "es": "Etiqueta Hello",
+        "fr": "Étiquette Hello",
+        "it": "Etichetta Hello",
+        "nl": "Hello-etiket",
+        "pl": "Etykieta Hello",
+        "pt-BR": "Etiqueta Hello",
+        "tr": "Hello Etiketi"
       },
       "hoop": [
         100.0,
@@ -86,8 +128,15 @@
       "file": "nature/daisy.svg",
       "group": "nature",
       "title": {
+        "de": "Gänseblümchen",
         "en": "Daisy",
-        "pt-BR": "Margarida"
+        "es": "Margarita",
+        "fr": "Marguerite",
+        "it": "Margherita",
+        "nl": "Madeliefje",
+        "pl": "Stokrotka",
+        "pt-BR": "Margarida",
+        "tr": "Papatya"
       },
       "hoop": [
         100.0,
@@ -105,8 +154,15 @@
       "file": "nature/sun-and-cloud.svg",
       "group": "nature",
       "title": {
+        "de": "Sonne und Wolke",
         "en": "Sun and Cloud",
-        "pt-BR": "Sol e nuvem"
+        "es": "Sol y nube",
+        "fr": "Soleil et nuage",
+        "it": "Sole e nuvola",
+        "nl": "Zon en wolk",
+        "pl": "Słońce i chmura",
+        "pt-BR": "Sol e nuvem",
+        "tr": "Güneş ve Bulut"
       },
       "hoop": [
         100.0,
@@ -124,8 +180,15 @@
       "file": "nature/butterfly.svg",
       "group": "nature",
       "title": {
+        "de": "Schmetterling",
         "en": "Butterfly",
-        "pt-BR": "Borboleta"
+        "es": "Mariposa",
+        "fr": "Papillon",
+        "it": "Farfalla",
+        "nl": "Vlinder",
+        "pl": "Motyl",
+        "pt-BR": "Borboleta",
+        "tr": "Kelebek"
       },
       "hoop": [
         100.0,
@@ -143,8 +206,15 @@
       "file": "nature/monstera.svg",
       "group": "nature",
       "title": {
+        "de": "Monstera",
         "en": "Monstera",
-        "pt-BR": "Costela-de-adão"
+        "es": "Monstera",
+        "fr": "Monstera",
+        "it": "Monstera",
+        "nl": "Monstera",
+        "pl": "Monstera",
+        "pt-BR": "Costela-de-adão",
+        "tr": "Deve Tabanı"
       },
       "hoop": [
         100.0,
@@ -162,8 +232,15 @@
       "file": "animals/cat.svg",
       "group": "animals",
       "title": {
+        "de": "Katze",
         "en": "Cat",
-        "pt-BR": "Gato"
+        "es": "Gato",
+        "fr": "Chat",
+        "it": "Gatto",
+        "nl": "Kat",
+        "pl": "Kot",
+        "pt-BR": "Gato",
+        "tr": "Kedi"
       },
       "hoop": [
         100.0,

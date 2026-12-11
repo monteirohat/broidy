@@ -140,8 +140,10 @@ pub struct AssistantWords {
     pub stop: &'static str,
     pub stopped: &'static str,
     pub done: &'static str,
-    pub turn: (&'static str, &'static str),
-    pub step: (&'static str, &'static str),
+    pub turn: crate::words::Counted,
+    pub step: crate::words::Counted,
+    /// How so many of a thing are said.
+    pub counting: crate::words::Counting,
     pub failed: &'static str,
     pub show_steps: &'static str,
     pub hide_steps: &'static str,
@@ -198,12 +200,12 @@ impl AssistantWords {
 
     /// "3 steps".
     pub fn steps(&self, n: usize) -> String {
-        format!("{n} {}", if n == 1 { self.step.0 } else { self.step.1 })
+        format!("{n} {}", self.counting.said(n as u64, self.step))
     }
 
     /// "3 turns".
     pub fn turns(&self, n: u64) -> String {
-        format!("{n} {}", if n == 1 { self.turn.0 } else { self.turn.1 })
+        format!("{n} {}", self.counting.said(n, self.turn))
     }
 
     /// How long ago something was, said shortly: "12 min ago".
@@ -341,8 +343,9 @@ pub const ENGLISH: AssistantWords = AssistantWords {
     stop: "Stop",
     stopped: "Stopped.",
     done: "Done",
-    turn: ("turn", "turns"),
-    step: ("step", "steps"),
+    turn: ["turn", "turns", "turns"],
+    step: ["step", "steps", "steps"],
+    counting: crate::words::Counting::Two,
     failed: "failed",
     show_steps: "Show",
     hide_steps: "Hide",
@@ -512,8 +515,9 @@ pub const PORTUGUESE: AssistantWords = AssistantWords {
     stop: "Parar",
     stopped: "Parado.",
     done: "Concluído",
-    turn: ("rodada", "rodadas"),
-    step: ("passo", "passos"),
+    turn: ["rodada", "rodadas", "rodadas"],
+    step: ["passo", "passos", "passos"],
+    counting: crate::words::Counting::Two,
     failed: "com falha",
     show_steps: "Mostrar",
     hide_steps: "Ocultar",

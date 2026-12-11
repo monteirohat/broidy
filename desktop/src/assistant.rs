@@ -1336,6 +1336,19 @@ impl AssistantPanel {
         let line = Stroke::new(1.0, colors.divider);
         (ui.painter()).rect_stroke(list, corners, line, StrokeKind::Inside);
         let busy = self.installing.is_some();
+        // (The buttons are all as wide as the longer of their two words
+        // needs, in whichever language, and no narrower than they were.)
+        let wide = [said.use_it, said.install]
+            .into_iter()
+            .map(|word| {
+                let font = theme::font(13.0, MEDIUM);
+                (ui.painter())
+                    .layout_no_wrap(word.to_string(), font, colors.text)
+                    .size()
+                    .x
+                    + 20.0
+            })
+            .fold(70.0, f32::max);
         for (row, agent) in OFFERED.into_iter().enumerate() {
             let rect = Rect::from_min_size(list.min + vec2(0.0, row as f32 * ROW), vec2(list.width(), ROW));
             if row > 0 {
@@ -1353,7 +1366,7 @@ impl AssistantPanel {
                 None if found => said.installed.to_string(),
                 None => format!("{} · {}", agent.maker(), said.accounts[place(agent)]),
             };
-            let button = Rect::from_center_size(pos2(rect.right() - 12.0 - 35.0, middle), vec2(70.0, 28.0));
+            let button = Rect::from_center_size(pos2(rect.right() - 12.0 - wide / 2.0, middle), vec2(wide, 28.0));
             let words_from = rect.left() + 48.0;
             let room = button.left() - 8.0 - words_from;
             // (Whose it is, where there's room for that before the

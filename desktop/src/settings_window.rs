@@ -165,7 +165,7 @@ pub struct SettingsWindow {
 fn group(ui: &mut Ui, name: &str) {
     let colors = theme::palette(ui.ctx());
     ui.add_space(10.0);
-    let title = egui::RichText::new(name.to_uppercase())
+    let title = egui::RichText::new(crate::words::capitals(name))
         .font(theme::font(11.0, SEMIBOLD))
         .color(colors.text_secondary);
     ui.add(egui::Label::new(title).selectable(false));

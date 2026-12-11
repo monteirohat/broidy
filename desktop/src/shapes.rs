@@ -20,10 +20,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 /// The language the app speaks, as the shapes' names are said in.
 pub fn language() -> &'static str {
-    match Language::spoken() {
-        Language::Portuguese => "pt-BR",
-        Language::English => "en",
-    }
+    Language::spoken().names_code()
 }
 
 /// A shape there is to add to a design: a ready one, one the person

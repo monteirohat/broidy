@@ -40,6 +40,11 @@ pub const FIRST_LANGUAGE: &str = "en";
 /// published (see [`Catalog::problems`]).
 pub const LANGUAGES: [&str; 2] = ["en", "pt-BR"];
 
+/// The other languages a name may be said in: the rest of those an app
+/// speaks. A name not said in one of them is said in
+/// [`FIRST_LANGUAGE`] there (see [`said_in`]).
+pub const MORE_LANGUAGES: [&str; 7] = ["de", "es", "fr", "it", "nl", "pl", "tr"];
+
 /// What a name is in each language: by language tag (`en`, `pt-BR`).
 pub type Names = BTreeMap<String, String>;
 

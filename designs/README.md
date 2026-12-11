@@ -31,6 +31,10 @@ lettering: something to download and to try the catalog with.
 
    An id is letters, digits and dashes, and is the design's for good.
    A new group goes in `groups`, with its title in each language.
+   English and Brazilian Portuguese (`en`, `pt-BR`) are needed; the
+   other languages the app speaks (`de`, `es`, `fr`, `it`, `nl`, `pl`,
+   `tr`) may be given too, and a title not said in one of them is shown
+   in English there.
 3. Work out what's said of each design, and check the catalog:
 
    ```sh

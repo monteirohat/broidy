@@ -583,7 +583,7 @@ fn section(ui: &mut Ui, group: For, name: &str, picked: &[Kind], on_fabric: bool
         ui.set_width(room);
         ui.add(
             egui::Label::new(
-                egui::RichText::new(name.to_uppercase())
+                egui::RichText::new(crate::words::capitals(name))
                     .font(theme::font(11.0, SEMIBOLD))
                     .color(colors.text_secondary),
             )

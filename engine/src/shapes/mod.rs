@@ -9,6 +9,7 @@
 
 mod art;
 pub mod catalog;
+mod said;
 mod trace;
 
 pub use trace::{MOST, in_drawing, in_file, in_picture};
@@ -75,10 +76,11 @@ impl Group {
         self.said().0
     }
 
-    /// Its title in each language there is (see [`catalog::LANGUAGES`]).
+    /// Its title in each language there is (see [`catalog::LANGUAGES`]
+    /// and [`catalog::MORE_LANGUAGES`]).
     pub fn titles(self) -> Names {
         let (en, pt) = self.said();
-        names(en, pt)
+        names(&format!("group:{}", self.id()), None, en, pt)
     }
 
     /// Its title in English and in Portuguese.
@@ -99,12 +101,21 @@ impl Group {
     }
 }
 
-/// A title in each language there is, from English and Portuguese.
-fn names(en: &str, pt: &str) -> Names {
-    Names::from([
-        ("en".to_string(), en.to_string()),
-        ("pt-BR".to_string(), pt.to_string()),
-    ])
+/// A title in each language there is: in English and in Portuguese as
+/// they're given, and in the others as what goes by `key` is called in
+/// them (see [`said`]); one of a family has its `number` after it.
+fn names(key: &str, number: Option<u32>, en: &str, pt: &str) -> Names {
+    let numbered = |name: &str| match number {
+        Some(number) => format!("{name} {number}"),
+        None => name.to_string(),
+    };
+    let mut names = Names::from([("en".to_string(), numbered(en)), ("pt-BR".to_string(), numbered(pt))]);
+    for (language, said) in said::SAID {
+        if let Some((_, name)) = said.iter().find(|(named, _)| *named == key) {
+            names.insert(language.to_string(), numbered(name));
+        }
+    }
+    names
 }
 
 /// A shape there is to add to a design.
@@ -114,7 +125,8 @@ pub struct Shape {
     pub id: String,
     /// Its title in English.
     pub title: String,
-    /// Its title in each language there is (see [`catalog::LANGUAGES`]).
+    /// Its title in each language there is (see [`catalog::LANGUAGES`]
+    /// and [`catalog::MORE_LANGUAGES`]).
     pub titles: Names,
     pub group: Group,
     /// The way round it.
@@ -351,31 +363,37 @@ pub fn outline_kept(outline: &[Point]) -> String {
         .join(" ")
 }
 
-/// Which group a family of shapes is in, and what one of it is called in
-/// English and in Portuguese.
-fn family(name: &str, number: u32) -> Option<(Group, String, String)> {
-    let numbered = |en: &str, pt: &str| (format!("{en} {number}"), format!("{pt} {number}"));
-    let (group, (en, pt)) = match name {
-        "lightning" => (Group::Symbols, ("Lightning".to_string(), "Raio".to_string())),
-        "star" => (Group::Stars, numbered("Star", "Estrela")),
-        "flower" => (Group::Flowers, numbered("Flower", "Flor")),
-        "badge" => (Group::Badges, numbered("Badge", "Selo")),
-        "label" => (Group::Labels, numbered("Label", "Etiqueta")),
-        "blob" => (Group::Blobs, numbered("Blob", "Mancha")),
-        "abstract" => (Group::Abstract, numbered("Abstract", "Abstrata")),
+/// Which group a family of shapes is in, what the family is called in
+/// English and in Portuguese, and whether each of it has its number
+/// after that.
+fn family(name: &str) -> Option<(Group, &'static str, &'static str, bool)> {
+    Some(match name {
+        "lightning" => (Group::Symbols, "Lightning", "Raio", false),
+        "star" => (Group::Stars, "Star", "Estrela", true),
+        "flower" => (Group::Flowers, "Flower", "Flor", true),
+        "badge" => (Group::Badges, "Badge", "Selo", true),
+        "label" => (Group::Labels, "Label", "Etiqueta", true),
+        "blob" => (Group::Blobs, "Blob", "Mancha", true),
+        "abstract" => (Group::Abstract, "Abstract", "Abstrata", true),
         _ => return None,
-    };
-    Some((group, en, pt))
+    })
 }
 
-fn shape(id: String, en: &str, pt: &str, group: Group, outline: Vec<Point>) -> Shape {
+/// A shape that goes by `id`, called by its `titles`.
+fn shape(id: String, titles: Names, group: Group, outline: Vec<Point>) -> Shape {
     Shape {
+        title: catalog::said_in(&titles, catalog::FIRST_LANGUAGE).to_string(),
         id,
-        title: en.to_string(),
-        titles: names(en, pt),
+        titles,
         group,
         outline,
     }
+}
+
+/// A shape that goes by a name, called by it in each language.
+fn named(id: &str, en: &str, pt: &str, group: Group, outline: Vec<Point>) -> Shape {
+    let titles = names(&format!("shape:{id}"), None, en, pt);
+    shape(id.to_string(), titles, group, outline)
 }
 
 /// The shapes offered straight from the tools: the plain ones. (The
@@ -383,7 +401,7 @@ fn shape(id: String, en: &str, pt: &str, group: Group, outline: Vec<Point>) -> S
 pub fn usual() -> Vec<Shape> {
     WORKED_OUT
         .iter()
-        .map(|&(id, en, pt, group)| shape(id.to_string(), en, pt, group, fitted(&worked_out(id))))
+        .map(|&(id, en, pt, group)| named(id, en, pt, group, fitted(&worked_out(id))))
         .collect()
 }
 
@@ -396,13 +414,14 @@ pub fn ready() -> Vec<Shape> {
         let Some((_, kept)) = art::DRAWN.iter().find(|(name, _)| *name == id) else {
             continue;
         };
-        shapes.push(shape(id.to_string(), en, pt, group, outline_from(kept)));
+        shapes.push(named(id, en, pt, group, outline_from(kept)));
     }
     for (name, number, kept) in art::FAMILIES {
-        let Some((group, en, pt)) = family(name, number) else {
+        let Some((group, en, pt, numbered)) = family(name) else {
             continue;
         };
-        shapes.push(shape(format!("{name}-{number}"), &en, &pt, group, outline_from(kept)));
+        let titles = names(&format!("family:{name}"), numbered.then_some(number), en, pt);
+        shapes.push(shape(format!("{name}-{number}"), titles, group, outline_from(kept)));
     }
     shapes
 }
@@ -416,6 +435,34 @@ pub fn find(id: &str) -> Option<Shape> {
 mod tests {
     use super::*;
     use crate::geom::{Rect, polyline};
+
+    #[test]
+    fn the_ready_shapes_and_their_groups_are_named_in_the_further_languages_too() {
+        let languages = catalog::LANGUAGES.iter().chain(&catalog::MORE_LANGUAGES);
+        for language in languages {
+            for group in Group::ALL {
+                let titles = group.titles();
+                let said = titles
+                    .get(*language)
+                    .unwrap_or_else(|| panic!("{} in {language}", group.id()));
+                assert!(!said.trim().is_empty());
+            }
+            for shape in ready() {
+                let said = (shape.titles.get(*language)).unwrap_or_else(|| panic!("{} in {language}", shape.id));
+                assert!(!said.trim().is_empty(), "{} in {language}", shape.id);
+            }
+        }
+        // One of a family has its number after the family's name, in
+        // whichever language; the one that's alone of its family doesn't.
+        let star = find("star-3").unwrap();
+        assert_eq!(star.title, "Star 3");
+        assert_eq!(star.title_in("pt-BR"), "Estrela 3");
+        assert!(star.title_in("de").ends_with(" 3"), "{}", star.title_in("de"));
+        assert_eq!(find("lightning-1").unwrap().title, "Lightning");
+        assert!(!find("lightning-1").unwrap().title_in("fr").contains('1'));
+        // A language there's none of is English.
+        assert_eq!(find("heart").unwrap().title_in("ja"), "Heart");
+    }
     use crate::model::{Color, Design, FillStitch, Object, Stitch};
 
     #[test]

@@ -900,7 +900,7 @@ fn section(ui: &mut Ui, name: &str) {
     let colors = theme::palette(ui.ctx());
     ui.add_space(14.0);
     ui.label(
-        egui::RichText::new(name.to_uppercase())
+        egui::RichText::new(crate::words::capitals(name))
             .font(theme::font(11.0, SEMIBOLD))
             .color(colors.text_secondary),
     );
@@ -1074,7 +1074,7 @@ impl Agents {
                             ui.add_space(14.0);
                             ui.horizontal(|ui| {
                                 ui.label(
-                                    egui::RichText::new(words.mcp_activity.to_uppercase())
+                                    egui::RichText::new(crate::words::capitals(words.mcp_activity))
                                         .font(theme::font(11.0, SEMIBOLD))
                                         .color(colors.text_secondary),
                                 );

@@ -135,9 +135,9 @@ fn length_typed(typed: &str, shown_in: Unit) -> Option<f64> {
         "" => shown_in,
         "mm" => Unit::Millimeters,
         "cm" => Unit::Centimeters,
-        "in" | "pol" | "\"" | "″" => Unit::Inches,
         "pt" => Unit::Points,
         "px" => Unit::Pixels,
+        _ if crate::words::means_inches(after) => Unit::Inches,
         _ => return None,
     };
     Some(number * unit.mm())
@@ -557,13 +557,31 @@ impl TransformPanel {
         let wide = ui.available_width();
         // A row of two fields: the room of the nine points, then a
         // letter and its field, twice, the proportions' room between.
-        let each = ((wide - SMALL - 8.0 - 2.0 * LETTER - BETWEEN) / 2.0).floor();
+        // (The letters have the room the widest of them needs: a
+        // language may say a side in two, as Spanish does.)
+        let lettering = [
+            said.position_across,
+            said.position_down,
+            said.size_across,
+            said.size_down,
+        ]
+        .into_iter()
+        .map(|letter| {
+            let font = theme::regular(12.5);
+            let set = ui
+                .painter()
+                .layout_no_wrap(letter.to_string(), font, egui::Color32::PLACEHOLDER);
+            (set.size().x + 3.0).ceil()
+        })
+        .fold(LETTER, f32::max);
+        let each = ((wide - SMALL - 8.0 - 2.0 * lettering - BETWEEN) / 2.0).floor();
         let two = |row: Rect| {
             let first = row.left() + SMALL + 8.0;
-            let second = first + LETTER + each + BETWEEN;
+            let second = first + lettering + each + BETWEEN;
             let lettered = |from: f32| {
-                let letter = Rect::from_min_size(pos2(from, row.top()), vec2(LETTER, row.height()));
-                let field = Rect::from_min_size(pos2(from + LETTER, row.center().y - FIELD / 2.0), vec2(each, FIELD));
+                let letter = Rect::from_min_size(pos2(from, row.top()), vec2(lettering, row.height()));
+                let field =
+                    Rect::from_min_size(pos2(from + lettering, row.center().y - FIELD / 2.0), vec2(each, FIELD));
                 (letter, field)
             };
             (lettered(first), lettered(second))
@@ -775,6 +793,12 @@ mod tests {
         // in that, whatever is shown.
         assert_eq!(length_typed("2", Unit::Centimeters), Some(20.0));
         assert_eq!(length_typed("2 in", mm), Some(50.8));
+        // Inches, by what follows them in any language the app speaks.
+        for inches in [
+            "2 pol", "2 Zoll", "2 pulg", "2 po", "2 cal", "2 inç", "2 İNÇ", "2\"", "2″",
+        ] {
+            assert_eq!(length_typed(inches, mm), Some(50.8), "{inches}");
+        }
         assert_eq!(length_typed("2 pol", Unit::Centimeters), Some(50.8));
         assert_eq!(length_typed("2\"", mm), Some(50.8));
         assert_eq!(length_typed("1,5cm", Unit::Inches), Some(15.0));
