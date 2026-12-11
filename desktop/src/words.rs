@@ -335,6 +335,8 @@ pub struct Words {
     object_names: [&'static str; 4],
     /// What the time to sew is, to hover for: `{}` is the speed.
     sewn_at: &'static str,
+    /// What the size beside the foot's eye is, to hover for.
+    pub artwork_size: &'static str,
     /// What the choice of unit is called.
     pub unit: &'static str,
     /// The units' names, in the order of [`Unit::ALL`].
@@ -391,6 +393,8 @@ pub struct Words {
     /// The objects' numbers in the sewing order, as the eye's list has
     /// them and as the View menu does.
     pub sewing_order: &'static str,
+    /// The eye's: a line round all the design sews.
+    pub sewing_area: &'static str,
     pub view_sewing_order: &'static str,
     pub realistic_thread: &'static str,
     pub preview_on: &'static str,
@@ -671,6 +675,8 @@ pub struct Words {
     pub couldnt_add: &'static str,
     pub not_a_color_table: &'static str,
     pub color_table_empty: &'static str,
+    /// The Agent panel, and all it says.
+    pub assistant: crate::assistant_words::AssistantWords,
     /// The server an agent draws through, its button and its window.
     pub mcp_server: &'static str,
     /// The server's state, said under its name and on its button.
@@ -1009,6 +1015,7 @@ const ENGLISH: Words = Words {
     text: "Text",
     object_names: ["Run", "Satin", "Fill", "Border"],
     sewn_at: "Estimated time to sew, at {} stitches a minute",
+    artwork_size: "The size of the embroidery itself: what a machine goes by, whatever the hoop",
     unit: "Unit",
     units: ["Millimeters", "Centimeters", "Inches", "Points", "Pixels"],
     inches: "in",
@@ -1052,6 +1059,7 @@ const ENGLISH: Words = Words {
     needle_points: "Needle points",
     jump_stitches: "Jump stitches",
     sewing_order: "Sewing order",
+    sewing_area: "Embroidery area",
     view_sewing_order: "Sewing Order",
     realistic_thread: "Realistic thread",
     preview_on: "Preview on",
@@ -1351,6 +1359,7 @@ const ENGLISH: Words = Words {
     couldnt_add: "Couldn't add",
     not_a_color_table: "It isn't a color table Broidy reads: a GIMP palette (.gpl), as Inkscape and GIMP keep their colors in.",
     color_table_empty: "The color table has no colors in it.",
+    assistant: crate::assistant_words::ENGLISH,
     mcp_server: "MCP Server",
     mcp_stopped: "Stopped",
     mcp_running: "Running",
@@ -1681,6 +1690,7 @@ const PORTUGUESE: Words = Words {
     text: "Texto",
     object_names: ["Corrido", "Cetim", "Preenchimento", "Borda"],
     sewn_at: "Tempo estimado de bordado, a {} pontos por minuto",
+    artwork_size: "O tamanho do bordado em si: é o que a máquina considera, seja qual for o bastidor",
     unit: "Unidade",
     units: ["Milímetros", "Centímetros", "Polegadas", "Pontos", "Pixels"],
     inches: "pol",
@@ -1724,6 +1734,7 @@ const PORTUGUESE: Words = Words {
     needle_points: "Pontos da agulha",
     jump_stitches: "Pontos de salto",
     sewing_order: "Ordem do bordado",
+    sewing_area: "Área de bordado",
     view_sewing_order: "Ordem do bordado",
     realistic_thread: "Linha realista",
     preview_on: "Visualizar sobre",
@@ -2029,6 +2040,7 @@ const PORTUGUESE: Words = Words {
     couldnt_add: "Não foi possível adicionar",
     not_a_color_table: "Não é uma tabela de cores que o Broidy lê: uma paleta do GIMP (.gpl), como as que o Inkscape e o GIMP usam.",
     color_table_empty: "A tabela de cores não tem nenhuma cor.",
+    assistant: crate::assistant_words::PORTUGUESE,
     mcp_server: "Servidor MCP",
     mcp_stopped: "Parado",
     mcp_running: "Em execução",

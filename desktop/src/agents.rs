@@ -771,6 +771,13 @@ impl Agents {
         }
     }
 
+    /// Runs it for as long as the app does, for the agent asked from
+    /// the Agent panel to work through: whether it runs when the app
+    /// is opened stays as it was set.
+    pub fn lend(&mut self, settings: &mut Settings) {
+        self.start(settings);
+    }
+
     fn start(&mut self, settings: &mut Settings) {
         if self.listening.is_some() {
             return;

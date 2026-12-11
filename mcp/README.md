@@ -100,6 +100,14 @@ are such programs: in the desktop app, the plug at the end of the tools'
 bar turns the server on, and it answers at an address on the computer
 (`http://127.0.0.1:7265/mcp/` and a code), each message a POST.
 
+The desktop app can ask an agent itself, from its Agent panel: `ask` is
+how each of the three it offers (Codex, Claude Code, Antigravity) is
+started for one message with this server and nothing else of the computer
+(`ask::run`), how what it prints as it works is read (`ask::Reader`: what
+it says, each tool it uses, how it ends), what the app tells it of itself
+first (`ask::BRIEF`), and how its maker installs it and says whether it's
+signed in.
+
 `list_designs` then says which designs there are, `new_design` starts one
 by its name, and every other tool takes a design's id (or its name) as
 `design`. A design is read from the program again after each change, so

@@ -76,6 +76,18 @@ pub enum Asked {
     ColorTables,
     /// The MCP server's window, to be brought up.
     Agents,
+    /// The Agent panel, to be shown or closed.
+    Assistant,
+}
+
+/// How the AI features are, for their buttons at the bar's end: the
+/// MCP server, whether the Agent panel is showing, whether an agent is
+/// at work, and whether it's answered out of sight.
+pub struct Ai<'a> {
+    pub server: &'a agents::State,
+    pub panel_shown: bool,
+    pub working: bool,
+    pub unread: bool,
 }
 
 /// How wide the bar is, and a tool's button in it.
@@ -431,13 +443,7 @@ impl Tools {
     /// from. At the bar's end, the MCP server's plug, which says how
     /// the `server` is and brings its window up. Gives what's asked for
     /// in the bar, if anything is.
-    pub fn show(
-        &mut self,
-        ui: &mut Ui,
-        picked: Color,
-        settings: &mut Settings,
-        server: &agents::State,
-    ) -> Option<Asked> {
+    pub fn show(&mut self, ui: &mut Ui, picked: Color, settings: &mut Settings, ai: Option<Ai>) -> Option<Asked> {
         let colors = theme::palette(ui.ctx());
         let mut asked = None;
         egui::Panel::left("tools")
@@ -509,10 +515,19 @@ impl Tools {
                     if !self.picker.is_open() {
                         response.on_hover_text(format!("{said}: {}", in_use.title()));
                     }
-                    // At the bar's end, the MCP server: its plug says
-                    // how it is.
-                    let end = room.bottom() - 6.0 - BUTTON;
+                    // At the bar's end, what's for AI agents, unless
+                    // that's turned off: the Agent panel's button, and
+                    // under it the MCP server, whose plug says how it is.
+                    let Some(ai) = ai else {
+                        return;
+                    };
+                    let server = ai.server;
+                    let end = room.bottom() - 6.0 - 2.0 * BUTTON - 2.0;
                     ui.add_space((end - ui.cursor().top()).max(7.0));
+                    let agent = crate::assistant::button(ui, BUTTON, ai.panel_shown, ai.working, ai.unread);
+                    if agent.clicked() {
+                        asked = Some(Asked::Assistant);
+                    }
                     let (plug, response) = ui.allocate_exact_size(Vec2::splat(BUTTON), Sense::click());
                     let (how, _) = agents::said_of(server, ui);
                     let said = format!("{}: {how}", words().mcp_server);

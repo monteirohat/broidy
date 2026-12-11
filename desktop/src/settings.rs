@@ -114,6 +114,14 @@ pub struct Settings {
     /// last chosen. None: never chosen, and a DST is.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     export_formats: Option<Vec<String>>,
+    /// The agent the Agent panel talks to, by its key. None: none was
+    /// ever chosen, and the panel shows how to set one up.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub assistant: Option<String>,
+    /// Everything for AI agents is put away: the Agent panel, its
+    /// button, and the MCP server with its own.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub ai_off: bool,
     /// The file these are kept in. None: they're kept nowhere.
     #[serde(skip)]
     kept_in: Option<PathBuf>,
@@ -126,7 +134,10 @@ pub struct Settings {
 /// The panels that are closed until they're asked for, in the View
 /// menu or by what they're for being taken up (the Type tool shows the
 /// lettering): by name. The others are shown from the first.
-pub const CLOSED_AT_FIRST: [&str; 3] = ["lettering", "transform", "document"];
+pub const CLOSED_AT_FIRST: [&str; 4] = ["lettering", "transform", "document", "assistant"];
+/// The panels that float until they're docked: the others are docked
+/// at the right until they're put elsewhere.
+const FLOATS_AT_FIRST: [&str; 1] = ["assistant"];
 
 /// How the cloth is looked at: what the eye in the foot turns on and off
 /// that isn't the design's own.
@@ -148,6 +159,11 @@ pub struct Look {
     /// sewing, as the Sequence panel counts them.
     #[serde(default)]
     pub sewing_order: bool,
+    /// A line goes round all the design sews: the embroidery's own
+    /// size, which the foot says and a machine goes by, whatever the
+    /// hoop.
+    #[serde(default)]
+    pub sewing_area: bool,
 }
 
 impl Look {
@@ -192,6 +208,9 @@ pub struct Floating {
     pub at: Option<[f32; 2]>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tall: Option<f32>,
+    /// How wide it is, where it's one that's made wider by its sides.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wide: Option<f32>,
 }
 
 /// The folder the app keeps its own files in, as each system has it.
@@ -336,6 +355,28 @@ impl Settings {
         }
     }
 
+    /// The Agent panel talks to this agent from now on.
+    pub fn assists_with(&mut self, agent: &str) {
+        if self.assistant.as_deref() != Some(agent) {
+            self.assistant = Some(agent.to_string());
+            self.save();
+        }
+    }
+
+    /// Everything for AI agents is put away, or brought back.
+    pub fn turns_ai(&mut self, off: bool) {
+        if self.ai_off != off {
+            self.ai_off = off;
+            self.save();
+        }
+    }
+
+    /// The folder the app keeps its own files in, beside these: none,
+    /// where these are kept nowhere.
+    pub fn folder(&self) -> Option<PathBuf> {
+        Some(self.kept_in.as_ref()?.parent()?.to_path_buf())
+    }
+
     /// The MCP server's address ends in this from now on.
     pub fn mcp_coded(&mut self, code: &str) {
         if self.mcp_code.as_deref() != Some(code) {
@@ -394,7 +435,12 @@ impl Settings {
     /// Where a panel is: docked at the window's left or at its right,
     /// or floating.
     pub fn at(&self, panel: &str) -> Dock {
-        self.placed.get(panel).map_or(Dock::default(), |placed| placed.at)
+        let first = if FLOATS_AT_FIRST.contains(&panel) {
+            Dock::Float
+        } else {
+            Dock::default()
+        };
+        self.placed.get(panel).map_or(first, |placed| placed.at)
     }
 
     /// A panel is docked at the window's left, or at its right, or
@@ -403,7 +449,8 @@ impl Settings {
     pub fn docks_panel(&mut self, panel: &str, at: Dock) {
         let mut placed = self.placed.get(panel).copied().unwrap_or_default();
         let shown = at != Dock::Float && self.panels_hidden;
-        if placed.at != at || shown {
+        // (Where it is now may be where its kind is at first.)
+        if self.at(panel) != at || shown {
             placed.at = at;
             if at != Dock::Float {
                 placed.last_left = at == Dock::Left;
@@ -734,6 +781,7 @@ mod tests {
         let dragged = Floating {
             at: Some([120.0, 64.5]),
             tall: None,
+            wide: None,
         };
         settings.floats("layers", dragged);
         assert_eq!(settings.floating("layers"), dragged);

@@ -32,11 +32,15 @@
 //! | [`update`]      | whether there's a newer version, and a version's notes    |
 //! | [`help`]        | the Help menu's windows: about, what's new, support       |
 //! | [`agents`]      | the MCP server inside the app, its plug and its window    |
+//! | [`assistant`]   | the Agent panel: an AI agent asked from inside the app   |
+//! | `assistant_words` | what that panel says                                   |
 //! | [`app`]         | the window, its menu and bars, and what each command does |
 //! | `system_menu`   | the Mac's own menu bar                                    |
 
 pub mod agents;
 pub mod app;
+pub mod assistant;
+pub mod assistant_words;
 pub mod canvas;
 pub mod document;
 pub mod document_panel;

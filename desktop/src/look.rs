@@ -152,6 +152,11 @@ impl LookMenu {
                 look.sewing_order = !look.sewing_order;
                 look
             }),
+            (Icon::SewingArea, said.sewing_area, look.sewing_area, {
+                let mut look = look;
+                look.sewing_area = !look.sewing_area;
+                look
+            }),
         ];
         for (icon, name, on, other) in turned {
             if toggle(ui, icon, name, on).clicked() {

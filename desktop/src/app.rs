@@ -2,6 +2,7 @@
 //! gallery, and what each command does.
 
 use crate::agents::{self, Agents};
+use crate::assistant::Wanted;
 use crate::canvas::{self, Canvas, ClothView, NATURAL_CLOTH, Played, Seen};
 use crate::document::{self, DESIGN_EXTENSION, Document};
 use crate::export;
@@ -24,7 +25,7 @@ use crate::shapes::Source;
 use crate::theme::{self, MEDIUM, SEMIBOLD};
 use crate::thread_picker::{Answered, NewColor};
 use crate::threads;
-use crate::tools::{Asked, Tool, Tools};
+use crate::tools::{self, Asked, Tool, Tools};
 use crate::unit::Unit;
 use crate::update::{self, Updates};
 use crate::widgets;
@@ -299,6 +300,42 @@ enum Exported {
 }
 
 /// Something to tell the person, that waits for their OK.
+/// What an agent has just done to a design, through the MCP server.
+#[derive(Clone, Debug, PartialEq)]
+struct AgentWork {
+    /// The design's tab, where it was one design's.
+    tab: Option<u64>,
+    /// The part of the design that was changed, mm: none, where it's
+    /// the design as a whole, or nothing of it.
+    area: Option<broidy_engine::geom::Rect>,
+    /// The tool that was called: not known until its call is over.
+    tool: String,
+    /// When, by the window's clock: not known until it's next drawn.
+    since: Option<f64>,
+    /// A design was written since the last call that's over.
+    written: bool,
+}
+
+/// How long what an agent has just done is shown on the cloth, in seconds.
+const AGENT_SHOWN: f64 = 2.5;
+
+/// The part of a design that a change is to: the box round the objects
+/// that are new or other than they were; or, with none, round those
+/// that are gone. None, where the objects are as they were.
+fn touched(
+    was: &broidy_engine::model::Design,
+    now: &broidy_engine::model::Design,
+) -> Option<broidy_engine::geom::Rect> {
+    use broidy_engine::geom::Rect;
+    let round = |objects: &mut dyn Iterator<Item = &Object>| {
+        let all = objects.fold(Rect::EMPTY, |all, object| all.union(object.bounds()));
+        (!all.is_empty()).then_some(all)
+    };
+    let other = |object: &&Object| !was.objects.iter().any(|before| before == *object);
+    let gone = |object: &&Object| !now.objects.iter().any(|after| after.id == object.id);
+    round(&mut now.objects.iter().filter(other)).or_else(|| round(&mut was.objects.iter().filter(gone)))
+}
+
 struct Notice {
     title: String,
     lines: Vec<String>,
@@ -389,6 +426,10 @@ pub struct App {
     /// dialog.
     pub export_archive: fn(Option<&Path>, &str) -> Option<PathBuf>,
     notice: Option<Notice>,
+    /// What an agent has just done to a design, to show on its cloth;
+    /// and how many of the agents' calls that's from.
+    agent_work: Option<AgentWork>,
+    calls_seen: usize,
     /// The tab being closed with changes that aren't saved, while it's
     /// asked whether to save them.
     leaving: Option<usize>,
@@ -473,6 +514,8 @@ impl App {
             export_folder: folder_asked,
             export_archive: archive_asked,
             notice: None,
+            agent_work: None,
+            calls_seen: 0,
             leaving: None,
             new_color: None,
             shape_gallery: None,
@@ -616,7 +659,70 @@ impl App {
     /// Whether a panel is shown: not closed in the View menu. (Where
     /// it's docked, floating or put away is another matter.)
     pub fn panel_shown(&self, panel: Panel) -> bool {
-        !self.settings.is_closed(panel.name())
+        // (The agent's isn't, while the AI features are off.)
+        let off = panel == Panel::Assistant && self.settings.ai_off;
+        !off && !self.settings.is_closed(panel.name())
+    }
+
+    /// Shows a panel that's closed, and closes one that's shown. The
+    /// agent's, shown, turns the AI features on again where they were
+    /// off, and has the keys for a message.
+    fn toggle_panel(&mut self, panel: Panel) {
+        if self.panel_shown(panel) {
+            self.settings.closes_panel(panel.name(), true);
+            return;
+        }
+        if panel == Panel::Assistant {
+            self.settings.turns_ai(false);
+            self.panels.assistant.focus();
+        }
+        self.panels.bring(panel, &mut self.settings);
+        (self.clean, self.clean_for_player) = (false, false);
+    }
+
+    /// Has the Agent panel know how the MCP server is, takes what the
+    /// agent at work has done since the last drawing, and does what the
+    /// panel asks of the app.
+    fn tend_assistant(&mut self, ctx: &egui::Context) {
+        // (What it asked as it was last drawn comes first: the server
+        // it asked for is running by the time it looks for it.)
+        self.give_assistant(ctx);
+        self.panels.assistant.address = self.agents.address();
+        self.panels.assistant.server_failed = match self.agents.state() {
+            agents::State::Failed(why) => Some(why),
+            _ => None,
+        };
+        self.panels.assistant.tend(ctx, &mut self.settings);
+        self.give_assistant(ctx);
+    }
+
+    /// Does what the Agent panel asks of the app.
+    fn give_assistant(&mut self, ctx: &egui::Context) {
+        let said = words();
+        for wanted in self.panels.assistant.wanted() {
+            match wanted {
+                // (For as long as the app runs: whether it's on when
+                // the app is opened stays as it was set.)
+                Wanted::Server => {
+                    self.agents.lend(&mut self.settings);
+                    ctx.request_repaint();
+                }
+                // Everything for AI agents is put away: the agent at
+                // work stopped, its panel closed, the MCP server off,
+                // and their buttons out of the tools' bar. It's said
+                // how they're turned on again.
+                Wanted::TurnOff => {
+                    self.panels.assistant.stop_all();
+                    self.settings.closes_panel(Panel::Assistant.name(), true);
+                    self.agents.turn(false, &mut self.settings);
+                    self.settings.turns_ai(true);
+                    self.notice = Some(Notice {
+                        title: said.assistant.off_title.to_string(),
+                        lines: vec![said.assistant.off_about.to_string()],
+                    });
+                }
+            }
+        }
     }
 
     /// Which of the panels are shown, in their order.
@@ -641,6 +747,13 @@ impl App {
     /// Whether the rulers are shown along the work area.
     pub fn rulers_shown(&self) -> bool {
         !self.settings.rulers_hidden
+    }
+
+    /// Where on the screen all the design sews is, in the design
+    /// that's showing: the embroidery's area. None, with nothing sewn.
+    pub fn sewn_area_on_screen(&self) -> Option<egui::Rect> {
+        let tab = &self.tabs[self.current];
+        tab.canvas.sewn_area(&tab.document)
     }
 
     /// Whether the objects on the cloth have their numbers in the
@@ -790,8 +903,17 @@ impl App {
                 What::Write(id, design, answer) => {
                     let place = found(&self.tabs, &id);
                     if let Some(place) = place {
+                        let tab = self.tabs[place].id;
                         let document = &mut self.tabs[place].document;
                         if document.design != *design {
+                            // (What of it is changed shows on the cloth.)
+                            self.agent_work = Some(AgentWork {
+                                tab: Some(tab),
+                                area: touched(&document.design, &design),
+                                tool: String::new(),
+                                since: None,
+                                written: true,
+                            });
                             document.change(|was| {
                                 *was = *design;
                                 Some(())
@@ -876,6 +998,66 @@ impl App {
             let tabs: Vec<u64> = self.tabs.iter().map(|tab| tab.id).collect();
             self.agents.keep_only(&tabs);
         }
+        // A call that's over says which tool it was: of what was just
+        // written, or, with nothing written, of the design it names
+        // (or of none: then it's shown on the one that's showing).
+        let (calls, _) = self.agents.counts();
+        if calls != std::mem::replace(&mut self.calls_seen, calls)
+            && let Some(call) = self.agents.calls().into_iter().next()
+        {
+            match &mut self.agent_work {
+                Some(work) if work.written => (work.tool, work.since, work.written) = (call.tool, None, false),
+                _ => {
+                    let named = |tab: &&Tab| Some(tab.document.title()) == call.design;
+                    self.agent_work = Some(AgentWork {
+                        tab: self.tabs.iter().find(named).map(|tab| tab.id),
+                        area: None,
+                        tool: call.tool,
+                        since: None,
+                        written: false,
+                    });
+                }
+            }
+        }
+    }
+
+    /// What's shown on the cloth of the design that's showing while an
+    /// agent is at work: what it's just done there, for a moment; and
+    /// while the Agent panel's is at it with nothing just done, that
+    /// it's working, on the whole of the hoop.
+    fn agent_at_work(&mut self, ctx: &egui::Context) -> Option<canvas::AtWork> {
+        use crate::assistant_words::Doing;
+        let said = &words().assistant;
+        let now = ctx.input(|input| input.time);
+        if let Some(work) = &mut self.agent_work {
+            let since = *work.since.get_or_insert(now);
+            if now - since >= AGENT_SHOWN {
+                self.agent_work = None;
+            }
+        }
+        let here = self.tabs[self.current].id;
+        match &self.agent_work {
+            Some(work) if work.tab.is_none_or(|tab| tab == here) => Some(canvas::AtWork {
+                area: work.area,
+                doing: said.doing(Doing::with(&work.tool)),
+            }),
+            Some(_) => None,
+            None => (self.panels.assistant.glance().0).then(|| canvas::AtWork {
+                area: None,
+                doing: said.doing(Doing::Working),
+            }),
+        }
+    }
+
+    /// Where on the screen an agent is shown at work, and what it's
+    /// said to be doing, in the design that's showing: none, with no
+    /// agent at it.
+    pub fn agent_shown(&mut self, ctx: &egui::Context) -> Option<(egui::Rect, &'static str)> {
+        let at_work = self.agent_at_work(ctx)?;
+        let tab = &self.tabs[self.current];
+        let hoop = &tab.document.design.hoop;
+        let hoop = vec2(hoop.width as f32, hoop.height as f32);
+        Some((tab.canvas.agent_area(at_work, hoop), at_work.doing))
     }
 
     /// Whether the gallery is showing.
@@ -1013,13 +1195,7 @@ impl App {
             // A panel that's shown is closed; one that's closed is
             // shown where and as it was, and to be seen: out of the
             // clean view, if that was on.
-            Command::Panel(panel) => {
-                let shown = self.panel_shown(panel);
-                self.settings.closes_panel(panel.name(), shown);
-                if !shown {
-                    (self.clean, self.clean_for_player) = (false, false);
-                }
-            }
+            Command::Panel(panel) => self.toggle_panel(panel),
             Command::Rulers => {
                 let shown = self.rulers_shown();
                 self.settings.shows_rulers(!shown);
@@ -1173,6 +1349,7 @@ impl App {
     fn show(&mut self, ui: &mut Ui) {
         let ctx = ui.ctx().clone();
         self.answer_agents();
+        self.tend_assistant(&ctx);
         let mut commands = Vec::new();
         let mut adding = None;
         if self.menu_bar == MenuBar::InWindow {
@@ -1270,7 +1447,14 @@ impl App {
             if !self.clean {
                 let picked = (self.document().thread_picked()).unwrap_or(self.tools.thread());
                 let server = self.agents.state();
-                if let Some(asked) = self.tools.show(ui, picked, &mut self.settings, &server) {
+                let (working, unread) = self.panels.assistant.glance();
+                let ai = (!self.settings.ai_off).then_some(tools::Ai {
+                    server: &server,
+                    panel_shown: self.panel_shown(Panel::Assistant),
+                    working,
+                    unread,
+                });
+                if let Some(asked) = self.tools.show(ui, picked, &mut self.settings, ai) {
                     self.give(asked);
                 }
             }
@@ -1318,6 +1502,7 @@ impl App {
             let unit = self.settings.unit;
             let mut look = self.settings.look;
             look.realistic_thread &= self.yarn;
+            let agent = self.agent_at_work(&ctx);
             let (tab, tools) = (&mut self.tabs[self.current], &self.tools);
             // Time goes by while the player's sewing.
             let total = tab.document.stats.stitches;
@@ -1344,6 +1529,7 @@ impl App {
                 fabrics: &mut self.fabrics,
                 rulers: !self.settings.rulers_hidden,
                 played,
+                agent,
             };
             self.selection_bar.hear(&ctx, &mut tab.document);
             // (Escape puts the fill angle tool down, before the cloth
@@ -1450,6 +1636,7 @@ impl App {
             }
             Asked::NewColor => self.new_color = Some(NewColor::default()),
             Asked::Agents => self.agents.open(),
+            Asked::Assistant => self.toggle_panel(Panel::Assistant),
             // A color table's file is asked for, and added to the
             // charts of threads.
             Asked::ColorTable => {
@@ -2014,6 +2201,15 @@ impl App {
                                 self.fabric_color = Some(NewColor::of(cloth, said.fabric_color, said.ok));
                             }
                             None => {}
+                        }
+                        // After the eye, how large the embroidery itself
+                        // is: the box round all that's sewn, which is
+                        // what a machine goes by, whatever the hoop.
+                        let sewn = document.stats.bounds;
+                        if document.stats.stitches > 0 {
+                            ui.add_space(6.0);
+                            let size = said.size(sewn.width(), sewn.height(), self.settings.unit);
+                            widgets::quiet(ui, size, 12.0).on_hover_text(said.artwork_size);
                         }
                     })
                     .response

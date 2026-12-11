@@ -1,0 +1,562 @@
+//! What the Agent panel says, in English and in Brazilian Portuguese.
+//! (The agents' own names, and their makers', are the same in both.)
+
+/// Something to ask an agent for by a short name, written after a
+/// slash where a message is: what it's for, and what the agent is
+/// asked, before what's written after the name.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Request {
+    pub name: &'static str,
+    pub about: &'static str,
+    pub ask: &'static str,
+}
+
+/// What an agent is doing with a tool, as it's said of a step.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Doing {
+    Working,
+    Reading,
+    Drawing,
+    Lettering,
+    Restyling,
+    Placing,
+    Ordering,
+    Grouping,
+    Removing,
+    Duplicating,
+    Combining,
+    Reshaping,
+    Stitching,
+    Tracing,
+    Simplifying,
+    Checking,
+    Looking,
+    Opening,
+    SettingUp,
+    Selecting,
+    Saving,
+    Undoing,
+    Redoing,
+}
+
+impl Doing {
+    /// What an agent is doing while it uses one of the server's tools.
+    pub fn with(tool: &str) -> Doing {
+        match tool {
+            "list_designs" | "get_design" | "get_object" | "get_stitches" | "list_fonts" | "list_shapes"
+            | "list_machines" | "get_selection" => Doing::Reading,
+            "add_shape" | "new_swatch" | "add_photo" | "repeat_objects" | "use_as_motif" => Doing::Drawing,
+            "add_text" | "adjust_text" | "text_to_shapes" => Doing::Lettering,
+            "update_object" | "aim_fill" | "set_after" | "find_thread" => Doing::Restyling,
+            "transform_objects" | "fit_in_hoop" => Doing::Placing,
+            "reorder_objects" | "arrange_objects" | "add_layer" | "update_layer" | "remove_layer" | "move_to_layer" => {
+                Doing::Ordering
+            }
+            "group_objects" | "update_group" | "ungroup_objects" => Doing::Grouping,
+            "remove_objects" | "erase" | "remove_reference" => Doing::Removing,
+            "duplicate_objects" => Doing::Duplicating,
+            "combine_shapes" | "build_shape" | "join_objects" => Doing::Combining,
+            "cut_objects" | "add_border" | "add_outline" | "offset_objects" | "round_corners" | "clean_up"
+            | "smooth_objects" | "break_apart" | "distort_objects" | "narrow_to_satin" | "outline_stroke" | "snip" => {
+                Doing::Reshaping
+            }
+            "set_stitches" => Doing::Stitching,
+            "add_reference" | "trace_reference" => Doing::Tracing,
+            "simplify_design" => Doing::Simplifying,
+            "check_design" | "measure" => Doing::Checking,
+            "preview" => Doing::Looking,
+            "new_design" | "import_design" | "open_design" => Doing::Opening,
+            "set_design" => Doing::SettingUp,
+            "select_objects" => Doing::Selecting,
+            "save_design" | "export" => Doing::Saving,
+            "undo" => Doing::Undoing,
+            "redo" => Doing::Redoing,
+            _ => Doing::Working,
+        }
+    }
+}
+
+/// The panel's words, in one language. In them `{agent}` is the
+/// agent's name, `{maker}` its maker's, `{program}` what it's started
+/// with, `{account}` whose account it's signed in with, `{terminal}`
+/// where a command is typed, `{why}` what went wrong and `{n}` a number.
+pub struct AssistantWords {
+    /// The panel, its button and its place in the View menu.
+    pub panel: &'static str,
+    /// Before the agent's name, in the panel's head.
+    pub agent: &'static str,
+    pub choose: &'static str,
+    pub setup: &'static str,
+    /// After the panel's name, on its button, while an agent is at work.
+    pub working: &'static str,
+    pub history: &'static str,
+    pub no_chats: &'static str,
+    pub untitled_chat: &'static str,
+    pub new_chat: &'static str,
+    pub new_chat_tip: &'static str,
+    pub turn_off: &'static str,
+    pub turn_off_tip: &'static str,
+    /// What's said once they're off, and how they're had back.
+    pub off_title: &'static str,
+    pub off_about: &'static str,
+    pub setup_title: &'static str,
+    pub setup_about: &'static str,
+    pub guide_title: &'static str,
+    pub guide_about: &'static str,
+    pub guide_name: &'static str,
+    /// Whose account each is signed in with: Claude Code's, Codex's,
+    /// Antigravity's.
+    pub accounts: [&'static str; 3],
+    pub installed: &'static str,
+    pub install: &'static str,
+    pub install_tip: &'static str,
+    pub installing: &'static str,
+    pub downloading: &'static str,
+    pub use_it: &'static str,
+    pub use_tip: &'static str,
+    pub installer_stopped: &'static str,
+    pub installer_stopped_at: &'static str,
+    pub installer_not_started: &'static str,
+    pub not_found_yet: &'static str,
+    pub from_terminal: &'static str,
+    /// Its maker's own way, with Homebrew, with npm, with WinGet.
+    pub ways: [&'static str; 4],
+    pub copy: &'static str,
+    pub copied: &'static str,
+    pub then_sign_in: &'static str,
+    /// Where a command is typed: on a Mac, and elsewhere.
+    pub terminal: (&'static str, &'static str),
+    pub check_again: &'static str,
+    pub check_again_tip: &'static str,
+    pub looking: &'static str,
+    pub empty: &'static str,
+    pub prompt_hint: &'static str,
+    pub prompt: &'static str,
+    pub prompt_tip: &'static str,
+    /// The button that lists what there is to ask for by a name.
+    pub requests: &'static str,
+    pub asks: [Request; 14],
+    pub send: &'static str,
+    pub stop: &'static str,
+    pub stopped: &'static str,
+    pub done: &'static str,
+    pub turn: (&'static str, &'static str),
+    pub step: (&'static str, &'static str),
+    pub failed: &'static str,
+    pub show_steps: &'static str,
+    pub hide_steps: &'static str,
+    /// What an agent is doing, by [`Doing`].
+    pub doing: [&'static str; 23],
+    pub wrapping_up: &'static str,
+    pub sign_in_title: &'static str,
+    pub sign_in_about: &'static str,
+    pub not_signed_in: &'static str,
+    pub forgotten: &'static str,
+    pub stopped_at: &'static str,
+    pub exited: &'static str,
+    pub not_started: &'static str,
+    pub not_installed: &'static str,
+    pub server_down: &'static str,
+    pub out_of_time: &'static str,
+    pub other_agent: &'static str,
+    pub just_now: &'static str,
+    pub minutes_ago: &'static str,
+    pub hours_ago: &'static str,
+    pub yesterday: &'static str,
+    pub days_ago: &'static str,
+}
+
+impl AssistantWords {
+    /// The requests whose names begin with what's `typed` after the
+    /// slash, whatever its letters' case: all of them, with nothing.
+    pub fn asks_from(&self, typed: &str) -> Vec<Request> {
+        let typed = typed.to_lowercase();
+        (self.asks.iter().copied())
+            .filter(|request| request.name.starts_with(&typed))
+            .collect()
+    }
+
+    /// A message as an agent is to read it: one that begins with a
+    /// request's name after a slash asks what the request does, with
+    /// what's written after the name; any other is as it's written.
+    pub fn asked(&self, message: &str) -> String {
+        let Some(after) = message.strip_prefix('/') else {
+            return message.to_string();
+        };
+        let (name, rest) = after.split_once(char::is_whitespace).unwrap_or((after, ""));
+        let name = name.to_lowercase();
+        match (self.asks.iter().find(|request| request.name == name), rest.trim()) {
+            (Some(request), "") => request.ask.to_string(),
+            (Some(request), rest) => format!("{} {rest}", request.ask),
+            (None, _) => message.to_string(),
+        }
+    }
+
+    pub fn doing(&self, doing: Doing) -> &'static str {
+        self.doing[doing as usize]
+    }
+
+    /// "3 steps".
+    pub fn steps(&self, n: usize) -> String {
+        format!("{n} {}", if n == 1 { self.step.0 } else { self.step.1 })
+    }
+
+    /// "3 turns".
+    pub fn turns(&self, n: u64) -> String {
+        format!("{n} {}", if n == 1 { self.turn.0 } else { self.turn.1 })
+    }
+
+    /// How long ago something was, said shortly: "12 min ago".
+    pub fn ago(&self, seconds: u64) -> String {
+        let n = |text: &str, n: u64| text.replace("{n}", &n.to_string());
+        match seconds {
+            0..60 => self.just_now.to_string(),
+            60..3600 => n(self.minutes_ago, seconds / 60),
+            3600..86_400 => n(self.hours_ago, seconds / 3600),
+            86_400..172_800 => self.yesterday.to_string(),
+            _ => n(self.days_ago, seconds / 86_400),
+        }
+    }
+}
+
+pub const ENGLISH: AssistantWords = AssistantWords {
+    panel: "Agent",
+    agent: "Agent:",
+    choose: "Choose Agent",
+    setup: "Setup",
+    working: "working",
+    history: "Chat History",
+    no_chats: "No earlier chats yet.",
+    untitled_chat: "Untitled chat",
+    new_chat: "New Chat",
+    new_chat_tip: "New chat: the agent forgets this conversation",
+    turn_off: "Turn Off AI Features",
+    turn_off_tip: "Off, everything for AI agents is hidden, any at work stop, and none can connect. Your chats are kept.",
+    off_title: "AI features are off",
+    off_about: "The Agent panel, its button and the MCP server are put away, and no agent can connect. Choose View › Agent to turn them on again.",
+    setup_title: "Set up an AI assistant",
+    setup_about: "It works on your design while you watch.",
+    guide_title: "New to AI assistants?",
+    guide_about: "Read the guide to get started",
+    guide_name: "Read the guide",
+    accounts: ["Claude account", "ChatGPT account", "Google account"],
+    installed: "Installed",
+    install: "Install",
+    install_tip: "Install {agent} with {maker}'s own installer",
+    installing: "Installing",
+    downloading: "Downloading. This takes a minute or two.",
+    use_it: "Use",
+    use_tip: "Use {agent} in this panel",
+    installer_stopped: "The {agent} installer stopped.",
+    installer_stopped_at: "The {agent} installer stopped: {why}",
+    installer_not_started: "Couldn't start the installer: {why}",
+    not_found_yet: "The installer finished, but Broidy can't find `{program}` yet. Quit Broidy and open it again.",
+    from_terminal: "Install from a terminal instead",
+    ways: ["Recommended", "Or with Homebrew", "Or with npm", "Or with WinGet"],
+    copy: "Copy",
+    copied: "Copied",
+    then_sign_in: "Then run `{program}` once in {terminal} and sign in with your {account}.",
+    terminal: ("Terminal", "a terminal"),
+    check_again: "Check Again",
+    check_again_tip: "Look for them again, after installing one",
+    looking: "Looking for the agents on this computer…",
+    empty: "Ask {agent} for a design, or a change to this one. It works on the canvas as you watch.",
+    prompt_hint: "Describe a design…",
+    prompt: "Prompt",
+    prompt_tip: "Enter sends · Shift-Enter for a new line · / lists what you can ask for",
+    requests: "What You Can Ask For",
+    asks: [
+        Request {
+            name: "design",
+            about: "A new design, from what you describe",
+            ask: "Make this as a new design:",
+        },
+        Request {
+            name: "shape",
+            about: "A shape: a circle, a star, a heart…",
+            ask: "Add this shape to the design:",
+        },
+        Request {
+            name: "text",
+            about: "Lettering: level, round an arc or along a line",
+            ask: "Add this lettering to the design:",
+        },
+        Request {
+            name: "photo",
+            about: "A picture sewn from its light and dark",
+            ask: "Sew this picture into the design (the file's path follows):",
+        },
+        Request {
+            name: "trace",
+            about: "A picture made shapes to sew",
+            ask: "Lay this picture in the design and make shapes of it to sew (the file's path follows):",
+        },
+        Request {
+            name: "stitch",
+            about: "How what's selected is sewn",
+            ask: "Change how what I have selected is sewn:",
+        },
+        Request {
+            name: "color",
+            about: "The threads of what's selected, or of the design",
+            ask: "Change the thread colors, of what I have selected or of the whole design if nothing is:",
+        },
+        Request {
+            name: "border",
+            about: "A border round what's selected",
+            ask: "Add a border round what I have selected:",
+        },
+        Request {
+            name: "repeat",
+            about: "What's selected repeated: a row, a ring, a spiral",
+            ask: "Repeat what I have selected:",
+        },
+        Request {
+            name: "fit",
+            about: "The design fitted to its hoop",
+            ask: "Fit the design to its hoop.",
+        },
+        Request {
+            name: "simplify",
+            about: "Fewer threads, small pieces gone, lines joined",
+            ask: "Simplify the design: fewer threads, without what is too small to sew, its lines joined.",
+        },
+        Request {
+            name: "check",
+            about: "What would sew badly, found and put right",
+            ask: "Check this design and put right what would sew badly.",
+        },
+        Request {
+            name: "explain",
+            about: "What the design holds: size, stitches, threads, time",
+            ask: "Tell me what this design holds: its size, stitches, threads and sewing time, and what I should know before sewing it. Change nothing.",
+        },
+        Request {
+            name: "export",
+            about: "A machine's file of the design",
+            ask: "Export the design to a file (the format or the path follows):",
+        },
+    ],
+    send: "Send",
+    stop: "Stop",
+    stopped: "Stopped.",
+    done: "Done",
+    turn: ("turn", "turns"),
+    step: ("step", "steps"),
+    failed: "failed",
+    show_steps: "Show",
+    hide_steps: "Hide",
+    doing: [
+        "Working",
+        "Reading",
+        "Drawing",
+        "Lettering",
+        "Restyling",
+        "Placing",
+        "Ordering",
+        "Grouping",
+        "Removing",
+        "Duplicating",
+        "Combining shapes",
+        "Reshaping",
+        "Setting stitches",
+        "Tracing",
+        "Simplifying",
+        "Checking",
+        "Looking",
+        "Opening",
+        "Setting up",
+        "Selecting",
+        "Saving",
+        "Undoing",
+        "Redoing",
+    ],
+    wrapping_up: "Wrapping up",
+    sign_in_title: "Sign in to {agent}",
+    sign_in_about: "{agent} is installed, but isn't signed in. Run `{program}` once in {terminal} and sign in with your {account}; then check again.",
+    not_signed_in: "{agent} isn't signed in. Run `{program}` once in {terminal} to sign in, then send again.",
+    forgotten: "{agent} can't pick up the earlier conversation (it's no longer there). Send your message again to go on in a new one; it won't remember what was said before.",
+    stopped_at: "Stopped: {why}",
+    exited: "{agent} stopped (exit code {n}).",
+    not_started: "Couldn't start {agent}: {why}",
+    not_installed: "{agent} isn't installed (no `{program}` command found). Choose Setup to install it.",
+    server_down: "The agent works through Broidy's MCP server, which couldn't start: {why}",
+    out_of_time: "Out of time: stopped after {n} minutes. Its changes are kept, but the last one may be unfinished. Ask it to carry on, or undo them.",
+    other_agent: "This chat was with {agent}: {now} starts a new conversation from here.",
+    just_now: "just now",
+    minutes_ago: "{n} min ago",
+    hours_ago: "{n} h ago",
+    yesterday: "yesterday",
+    days_ago: "{n} days ago",
+};
+
+pub const PORTUGUESE: AssistantWords = AssistantWords {
+    panel: "Agente",
+    agent: "Agente:",
+    choose: "Escolher agente",
+    setup: "Configurar",
+    working: "trabalhando",
+    history: "Histórico de conversas",
+    no_chats: "Ainda não há conversas anteriores.",
+    untitled_chat: "Conversa sem título",
+    new_chat: "Nova conversa",
+    new_chat_tip: "Nova conversa: o agente esquece esta",
+    turn_off: "Desativar recursos de IA",
+    turn_off_tip: "Desativados, tudo o que é para agentes de IA fica oculto, os que estiverem trabalhando param e nenhum pode se conectar. Suas conversas são mantidas.",
+    off_title: "Os recursos de IA estão desativados",
+    off_about: "O painel Agente, seu botão e o servidor MCP foram guardados, e nenhum agente pode se conectar. Escolha Visualizar › Agente para ativá-los de novo.",
+    setup_title: "Configure um assistente de IA",
+    setup_about: "Ele trabalha no seu bordado enquanto você acompanha.",
+    guide_title: "Novo em assistentes de IA?",
+    guide_about: "Leia o guia para começar",
+    guide_name: "Ler o guia",
+    accounts: ["conta Claude", "conta ChatGPT", "conta Google"],
+    installed: "Instalado",
+    install: "Instalar",
+    install_tip: "Instalar o {agent} com o instalador da própria {maker}",
+    installing: "Instalando",
+    downloading: "Baixando. Leva um ou dois minutos.",
+    use_it: "Usar",
+    use_tip: "Usar o {agent} neste painel",
+    installer_stopped: "O instalador do {agent} parou.",
+    installer_stopped_at: "O instalador do {agent} parou: {why}",
+    installer_not_started: "Não foi possível iniciar o instalador: {why}",
+    not_found_yet: "O instalador terminou, mas o Broidy ainda não encontra o `{program}`. Feche o Broidy e abra de novo.",
+    from_terminal: "Instalar pelo terminal",
+    ways: ["Recomendado", "Ou com o Homebrew", "Ou com o npm", "Ou com o WinGet"],
+    copy: "Copiar",
+    copied: "Copiado",
+    then_sign_in: "Depois rode `{program}` uma vez {terminal} e entre com a sua {account}.",
+    terminal: ("no Terminal", "num terminal"),
+    check_again: "Verificar de novo",
+    check_again_tip: "Procurar os agentes de novo, depois de instalar um",
+    looking: "Procurando os agentes neste computador…",
+    empty: "Peça ao {agent} um bordado, ou uma mudança neste. Ele trabalha no tecido enquanto você acompanha.",
+    prompt_hint: "Descreva um bordado…",
+    prompt: "Pedido",
+    prompt_tip: "Enter envia · Shift-Enter para uma nova linha · / lista o que você pode pedir",
+    requests: "O que você pode pedir",
+    asks: [
+        Request {
+            name: "desenho",
+            about: "Um desenho novo, a partir do que você descrever",
+            ask: "Faça isto como um desenho novo:",
+        },
+        Request {
+            name: "forma",
+            about: "Uma forma: círculo, estrela, coração…",
+            ask: "Adicione esta forma ao desenho:",
+        },
+        Request {
+            name: "texto",
+            about: "Letras: em linha, em arco ou ao longo de uma linha",
+            ask: "Adicione este texto ao desenho:",
+        },
+        Request {
+            name: "foto",
+            about: "Uma imagem bordada pelos seus claros e escuros",
+            ask: "Borde esta imagem no desenho (o caminho do arquivo vem a seguir):",
+        },
+        Request {
+            name: "vetorizar",
+            about: "Uma imagem transformada em formas para bordar",
+            ask: "Coloque esta imagem no desenho e faça dela formas para bordar (o caminho do arquivo vem a seguir):",
+        },
+        Request {
+            name: "ponto",
+            about: "Como o que está selecionado é bordado",
+            ask: "Mude como é bordado o que eu selecionei:",
+        },
+        Request {
+            name: "cor",
+            about: "As linhas do que está selecionado, ou do desenho",
+            ask: "Mude as cores das linhas, do que eu selecionei ou do desenho todo se não houver seleção:",
+        },
+        Request {
+            name: "borda",
+            about: "Uma borda em volta do que está selecionado",
+            ask: "Adicione uma borda em volta do que eu selecionei:",
+        },
+        Request {
+            name: "repetir",
+            about: "A seleção repetida: em fila, em anel, em espiral",
+            ask: "Repita o que eu selecionei:",
+        },
+        Request {
+            name: "ajustar",
+            about: "O desenho ajustado ao bastidor",
+            ask: "Ajuste o desenho ao bastidor.",
+        },
+        Request {
+            name: "simplificar",
+            about: "Menos linhas, sem peças pequenas, traços unidos",
+            ask: "Simplifique o desenho: menos linhas, sem o que é pequeno demais para bordar, com os traços unidos.",
+        },
+        Request {
+            name: "verificar",
+            about: "O que bordaria mal, encontrado e corrigido",
+            ask: "Verifique este desenho e corrija o que bordaria mal.",
+        },
+        Request {
+            name: "explicar",
+            about: "O que o desenho tem: tamanho, pontos, linhas, tempo",
+            ask: "Diga o que este desenho tem: tamanho, pontos, linhas e tempo de bordado, e o que eu devo saber antes de bordar. Não mude nada.",
+        },
+        Request {
+            name: "exportar",
+            about: "Um arquivo do desenho para a máquina",
+            ask: "Exporte o desenho para um arquivo (o formato ou o caminho vem a seguir):",
+        },
+    ],
+    send: "Enviar",
+    stop: "Parar",
+    stopped: "Parado.",
+    done: "Concluído",
+    turn: ("rodada", "rodadas"),
+    step: ("passo", "passos"),
+    failed: "com falha",
+    show_steps: "Mostrar",
+    hide_steps: "Ocultar",
+    doing: [
+        "Trabalhando",
+        "Lendo",
+        "Desenhando",
+        "Escrevendo",
+        "Ajustando o estilo",
+        "Posicionando",
+        "Ordenando",
+        "Agrupando",
+        "Removendo",
+        "Duplicando",
+        "Combinando formas",
+        "Remodelando",
+        "Definindo pontos",
+        "Vetorizando",
+        "Simplificando",
+        "Verificando",
+        "Olhando",
+        "Abrindo",
+        "Configurando",
+        "Selecionando",
+        "Salvando",
+        "Desfazendo",
+        "Refazendo",
+    ],
+    wrapping_up: "Finalizando",
+    sign_in_title: "Entre no {agent}",
+    sign_in_about: "O {agent} está instalado, mas sem conta conectada. Rode `{program}` uma vez {terminal} e entre com a sua {account}; depois verifique de novo.",
+    not_signed_in: "O {agent} está sem conta conectada. Rode `{program}` uma vez {terminal} para entrar e envie de novo.",
+    forgotten: "O {agent} não consegue retomar a conversa anterior (ela não existe mais). Envie a mensagem de novo para seguir numa nova; ele não vai lembrar do que foi dito antes.",
+    stopped_at: "Parou: {why}",
+    exited: "O {agent} parou (código de saída {n}).",
+    not_started: "Não foi possível iniciar o {agent}: {why}",
+    not_installed: "O {agent} não está instalado (comando `{program}` não encontrado). Escolha Configurar para instalar.",
+    server_down: "O agente trabalha pelo servidor MCP do Broidy, que não pôde iniciar: {why}",
+    out_of_time: "Tempo esgotado: parado depois de {n} minutos. As mudanças foram mantidas, mas a última pode estar incompleta. Peça para continuar, ou desfaça.",
+    other_agent: "Esta conversa foi com o {agent}: o {now} começa uma nova a partir daqui.",
+    just_now: "agora há pouco",
+    minutes_ago: "há {n} min",
+    hours_ago: "há {n} h",
+    yesterday: "ontem",
+    days_ago: "há {n} dias",
+};

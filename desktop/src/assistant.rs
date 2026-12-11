@@ -1,0 +1,2186 @@
+//! The Agent panel: an AI agent asked from inside the app.
+//!
+//! The agents are command-line programs made by others (Codex, Claude
+//! Code, Antigravity). One is started in the background for each
+//! message, told of Broidy's MCP server and of nothing else on the
+//! computer, so what it does it does to the designs open here, as the
+//! person watches; the panel shows what it says and each step it
+//! takes. How each is started and read is the server crate's
+//! ([`broidy_mcp::ask`]): this is the programs found and installed,
+//! the one at work, the conversation, and the panel that shows them.
+//!
+//! The panel is one of the work area's (see [`crate::panels`]), closed
+//! until its button in the tools' bar is pressed, and floating until
+//! it's docked. In its head, in the title's place, the agent it talks
+//! to, to choose another or Setup; then the chats there were, and a
+//! new one. Setup shows the three agents, each to install with its
+//! maker's own installer or to use, and how to install one from a
+//! terminal. With an agent chosen and installed, it's the
+//! conversation, and under it the field a message is written in.
+
+use crate::agents;
+use crate::assistant_words::{AssistantWords, Doing, Request};
+use crate::icons::{self, Icon};
+use crate::settings::Settings;
+use crate::theme::{self, MEDIUM, SEMIBOLD, faded};
+use crate::widgets;
+use crate::words::words;
+use broidy_mcp::ask::{self, Failure, Os, Reader, Told, Way};
+use broidy_mcp::connect::Agent;
+use eframe::egui::{
+    self, Align, Align2, Color32, CornerRadius, Key, Layout, Rect, Response, Role, Sense, Stroke, StrokeKind, Ui, Vec2,
+    WidgetInfo, pos2, vec2,
+};
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeSet, VecDeque};
+use std::ffi::OsString;
+use std::io::{BufRead, BufReader, Read, Write};
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::sync::mpsc::{Receiver, Sender, channel};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+/// The agents, in the order they're offered.
+pub const OFFERED: [Agent; 3] = [Agent::Codex, Agent::ClaudeCode, Agent::Antigravity];
+/// The guide to setting an agent up.
+pub const GUIDE: &str = "https://github.com/monteirohat/broidy/blob/main/docs/ai-assistant.md";
+/// The longest an agent is let work on one message.
+const LONGEST: Duration = Duration::from_secs(15 * 60);
+/// How many chats are kept.
+const CHATS_KEPT: usize = 50;
+/// How long a program that's asked something short is waited for.
+const PATIENCE: Duration = Duration::from_secs(8);
+/// The room round what the panel shows.
+const ROOM: f32 = 12.0;
+/// How tall a row is, of what there is to ask for by a name.
+const REQUEST: f32 = 40.0;
+
+/// Where an agent comes among those there are, for what's kept of each.
+fn place(agent: Agent) -> usize {
+    Agent::ALL.iter().position(|other| *other == agent).unwrap_or(0)
+}
+
+/// A text with each `{name}` in it put in.
+fn put(text: &str, with: &[(&str, &str)]) -> String {
+    let mut text = text.to_string();
+    for (name, value) in with {
+        text = text.replace(&format!("{{{name}}}"), value);
+    }
+    text
+}
+
+/// A text about an agent, with its names put in.
+fn about(text: &str, agent: Agent) -> String {
+    let said = &words().assistant;
+    let terminal = if Os::HERE == Os::Mac {
+        said.terminal.0
+    } else {
+        said.terminal.1
+    };
+    put(
+        text,
+        &[
+            ("agent", agent.name()),
+            ("maker", agent.maker()),
+            ("program", agent.program()),
+            ("account", said.accounts[place(agent)]),
+            ("terminal", terminal),
+        ],
+    )
+}
+
+fn now() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |since| since.as_secs())
+}
+
+// --- the programs --------------------------------------------------------------
+
+/// The agents' programs found on this computer, and the folders a
+/// program started from a terminal would find its own in.
+#[derive(Clone, Debug, Default)]
+struct Found {
+    path: Option<OsString>,
+    programs: [Option<PathBuf>; 3],
+}
+
+/// A program run to its end, and no longer than `limit`: whether it
+/// ended without an error, and all it printed. None, where it couldn't
+/// be started or didn't end.
+fn asked(mut command: Command, limit: Duration) -> Option<(bool, String)> {
+    let mut child = command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .ok()?;
+    let read = |stream: Option<Box<dyn Read + Send>>| {
+        std::thread::spawn(move || {
+            let mut all = String::new();
+            if let Some(mut stream) = stream {
+                let mut bytes = Vec::new();
+                let _ = stream.read_to_end(&mut bytes);
+                all = String::from_utf8_lossy(&bytes).into_owned();
+            }
+            all
+        })
+    };
+    let out = read(child.stdout.take().map(|out| Box::new(out) as Box<dyn Read + Send>));
+    let err = read(child.stderr.take().map(|err| Box::new(err) as Box<dyn Read + Send>));
+    let began = Instant::now();
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) if began.elapsed() < limit => std::thread::sleep(Duration::from_millis(40)),
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return None;
+            }
+        }
+    };
+    let printed = format!("{}{}", out.join().unwrap_or_default(), err.join().unwrap_or_default());
+    Some((status.success(), printed))
+}
+
+/// The folders a terminal looks for programs in: the app's own are
+/// fewer where it's started from the desktop, and the agents are
+/// installed where a terminal finds them.
+fn terminals_path() -> Option<OsString> {
+    if cfg!(windows) {
+        return None;
+    }
+    let shell = std::env::var_os("SHELL").unwrap_or_else(|| "/bin/zsh".into());
+    let mut command = Command::new(shell);
+    command.args(["-ilc", "printf '__BROIDY__%s__BROIDY__' \"$PATH\""]);
+    let (_, printed) = asked(command, PATIENCE)?;
+    let path = printed.split("__BROIDY__").nth(1)?;
+    (!path.is_empty()).then(|| path.into())
+}
+
+/// Where an agent's program is, among `folders`.
+fn program_in(agent: Agent, folders: &[PathBuf]) -> Option<PathBuf> {
+    let name = agent.program();
+    let names: Vec<String> = if cfg!(windows) {
+        vec![format!("{name}.exe"), format!("{name}.cmd")]
+    } else {
+        vec![name.to_string()]
+    };
+    (folders.iter())
+        .flat_map(|folder| names.iter().map(move |name| folder.join(name)))
+        .find(|file| file.is_file())
+}
+
+/// Looks for the agents' programs: where a terminal would, where the
+/// app itself would, and where their installers put them.
+fn find() -> Found {
+    let path = terminals_path();
+    let var = |name: &str| std::env::var_os(name).map(PathBuf::from);
+    let mut folders: Vec<PathBuf> = Vec::new();
+    for listed in [path.clone(), std::env::var_os("PATH")].into_iter().flatten() {
+        folders.extend(std::env::split_paths(&listed));
+    }
+    if let Some(home) = var("HOME").or(var("USERPROFILE")) {
+        for under in [
+            ".local/bin",
+            ".claude/local",
+            ".npm-global/bin",
+            ".bun/bin",
+            ".cargo/bin",
+        ] {
+            folders.push(home.join(under));
+        }
+    }
+    if cfg!(windows) {
+        folders.extend(var("APPDATA").map(|folder| folder.join("npm")));
+        if let Some(local) = var("LOCALAPPDATA") {
+            folders.push(local.join("Programs/OpenAI/Codex/bin"));
+            folders.push(local.join("agy/bin"));
+        }
+    } else {
+        folders.extend(["/opt/homebrew/bin", "/usr/local/bin"].map(PathBuf::from));
+    }
+    Found {
+        path,
+        programs: Agent::ALL.map(|agent| program_in(agent, &folders)),
+    }
+}
+
+/// A command for one of the agents' programs, which finds what it
+/// needs where a terminal would, and opens no window of its own.
+fn command(program: &Path, path: Option<&OsString>) -> Command {
+    let mut command = Command::new(program);
+    if let Some(path) = path {
+        command.env("PATH", path);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt as _;
+        command.creation_flags(0x0800_0000);
+    }
+    command
+}
+
+// --- a program at work ------------------------------------------------------------
+
+/// What a program at work has printed.
+enum Out {
+    Line(String),
+    /// What it says of itself, beside its work.
+    Aside(String),
+    /// It prints no more.
+    Over,
+}
+
+/// Has every line of `stream` sent on, and the window drawn again for each.
+fn read_lines(stream: impl Read + Send + 'static, to: Sender<Out>, aside: bool, ctx: egui::Context) {
+    std::thread::spawn(move || {
+        for line in BufReader::new(stream).lines().map_while(Result::ok) {
+            let out = if aside { Out::Aside(line) } else { Out::Line(line) };
+            if to.send(out).is_err() {
+                return;
+            }
+            ctx.request_repaint();
+        }
+        if !aside {
+            let _ = to.send(Out::Over);
+            ctx.request_repaint();
+        }
+    });
+}
+
+/// Stops a program, and whatever it started.
+fn stop(child: &mut Child) {
+    // (One that's ended has no number of its own any more.)
+    if let Ok(Some(_)) = child.try_wait() {
+        return;
+    }
+    #[cfg(unix)]
+    {
+        // (It was started in a group of its own, which goes by its number.)
+        let _ = Command::new("/bin/kill")
+            .args(["-TERM", &format!("-{}", child.id())])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+    }
+    #[cfg(windows)]
+    {
+        let _ = command(Path::new("taskkill"), None)
+            .args(["/PID", &child.id().to_string(), "/T", "/F"])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
+/// An agent at work on a message.
+struct Turn {
+    agent: Agent,
+    child: Child,
+    out: Receiver<Out>,
+    reader: Reader,
+    began: Instant,
+    /// The last it said of itself, beside its work.
+    asides: VecDeque<String>,
+    /// It prints no more: since when.
+    over: Option<Instant>,
+}
+
+impl Turn {
+    /// Starts an agent's program for a message, in a folder of its own.
+    fn start(
+        program: &Path,
+        path: Option<&OsString>,
+        folder: &Path,
+        run: ask::Run,
+        agent: Agent,
+        ctx: &egui::Context,
+    ) -> std::io::Result<Turn> {
+        std::fs::create_dir_all(folder)?;
+        for (file, text) in &run.files {
+            let file = folder.join(file);
+            if let Some(within) = file.parent() {
+                std::fs::create_dir_all(within)?;
+            }
+            std::fs::write(file, text)?;
+        }
+        let mut command = command(program, path);
+        command
+            .args(&run.args)
+            .current_dir(folder)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        #[cfg(unix)]
+        {
+            use std::os::unix::process::CommandExt as _;
+            command.process_group(0);
+        }
+        let mut child = command.spawn()?;
+        // What it's given to read, and no more.
+        if let Some(mut input) = child.stdin.take() {
+            let text = run.input;
+            std::thread::spawn(move || {
+                let _ = input.write_all(text.as_bytes());
+            });
+        }
+        let (to, out) = channel();
+        if let Some(stream) = child.stdout.take() {
+            read_lines(stream, to.clone(), false, ctx.clone());
+        }
+        if let Some(stream) = child.stderr.take() {
+            read_lines(stream, to, true, ctx.clone());
+        }
+        Ok(Turn {
+            agent,
+            child,
+            out,
+            reader: Reader::new(agent),
+            began: Instant::now(),
+            asides: VecDeque::new(),
+            over: None,
+        })
+    }
+}
+
+impl Drop for Turn {
+    fn drop(&mut self) {
+        stop(&mut self.child);
+    }
+}
+
+/// An agent's program being installed, by its maker's installer.
+struct Installing {
+    agent: Agent,
+    child: Child,
+    out: Receiver<Out>,
+    /// The last lines it printed.
+    printed: VecDeque<String>,
+    over: bool,
+}
+
+impl Drop for Installing {
+    fn drop(&mut self) {
+        stop(&mut self.child);
+    }
+}
+
+/// A line as it's read, without what a terminal is told beside it
+/// (colors, the cursor's place), nor the arrows and dots it begins with.
+fn plain(line: &str) -> String {
+    let mut plain = String::new();
+    let mut letters = line.chars().peekable();
+    while let Some(letter) = letters.next() {
+        if letter == '\u{1b}' {
+            if letters.peek() == Some(&'[') {
+                letters.next();
+                for told in letters.by_ref() {
+                    if told.is_ascii_alphabetic() {
+                        break;
+                    }
+                }
+            }
+        } else if !letter.is_control() {
+            plain.push(letter);
+        }
+    }
+    let begins = |c: char| c.is_whitespace() || "=>-•*·✓✔→▸".contains(c);
+    plain.trim_start_matches(begins).trim().to_string()
+}
+
+// --- the conversation ---------------------------------------------------------------
+
+/// A line of a chat.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Line {
+    /// What the person wrote.
+    You(String),
+    /// What the agent said.
+    Said(String),
+    /// A tool the agent used: what it was given, in short, and why it
+    /// failed, if it did.
+    Step {
+        tool: String,
+        given: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        failed: Option<String>,
+        /// What it goes by while its turn lasts, and that it isn't over.
+        #[serde(skip)]
+        id: String,
+        #[serde(skip)]
+        running: bool,
+    },
+    Error(String),
+    /// The agent's done: in how many turns and how long, where it said.
+    Done(String),
+    Info(String),
+}
+
+/// A chat with an agent.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+struct Chat {
+    id: String,
+    title: String,
+    /// The agent it's with, by its key, and what that agent's
+    /// conversation goes by, to go on with it.
+    agent: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    session: Option<String>,
+    updated: u64,
+    lines: Vec<Line>,
+}
+
+/// A chat that's kept, as the list of them has it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+struct Kept {
+    id: String,
+    title: String,
+    agent: String,
+    updated: u64,
+    lines: usize,
+}
+
+/// The chats that are kept in a folder, the latest first.
+fn kept_in(folder: &Path) -> Vec<Kept> {
+    std::fs::read_to_string(folder.join("index.json"))
+        .ok()
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or_default()
+}
+
+/// Keeps a chat in a folder, the latest of them; the oldest past what's
+/// kept go.
+fn keep(folder: &Path, chat: &Chat) {
+    let _ = std::fs::create_dir_all(folder);
+    let file = |id: &str| folder.join(format!("{id}.json"));
+    if let Ok(text) = serde_json::to_string(chat) {
+        let _ = std::fs::write(file(&chat.id), text);
+    }
+    let mut all = kept_in(folder);
+    all.retain(|kept| kept.id != chat.id);
+    all.insert(
+        0,
+        Kept {
+            id: chat.id.clone(),
+            title: chat.title.clone(),
+            agent: chat.agent.clone(),
+            updated: chat.updated,
+            lines: chat.lines.len(),
+        },
+    );
+    for gone in all.drain(CHATS_KEPT.min(all.len())..) {
+        let _ = std::fs::remove_file(file(&gone.id));
+    }
+    if let Ok(text) = serde_json::to_string_pretty(&all) {
+        let _ = std::fs::write(folder.join("index.json"), text);
+    }
+}
+
+// --- the panel ------------------------------------------------------------------------
+
+/// Something the panel asks of the app.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Wanted {
+    /// The MCP server running, for an agent to work through.
+    Server,
+    /// Everything for AI agents put away.
+    TurnOff,
+}
+
+/// The Agent panel, and what it keeps from one drawing to the next.
+#[derive(Default)]
+pub struct AssistantPanel {
+    /// Where the server is reached, while it runs; and why it doesn't,
+    /// where it was to and couldn't. The app says, at each drawing.
+    pub address: Option<String>,
+    pub server_failed: Option<String>,
+    wanted: Vec<Wanted>,
+    /// The server was asked for, for the message that waits.
+    asked_server: bool,
+    found: Option<Found>,
+    finding: Option<Receiver<Found>>,
+    /// Setup is shown, whatever agent is chosen.
+    setup: bool,
+    chat: Chat,
+    draft: String,
+    turn: Option<Turn>,
+    /// A message that waits for the server to run.
+    waiting: Option<String>,
+    installing: Option<Installing>,
+    /// What's said under the agents, in Setup: why an installer
+    /// stopped, or that its program isn't found yet.
+    install_said: Option<String>,
+    /// Whether each agent is signed in, where that's known.
+    signed: [Option<bool>; 3],
+    checking: Vec<(Agent, Receiver<Option<bool>>)>,
+    /// Which runs of steps are shown whole: each by the line it begins at.
+    unfolded: BTreeSet<usize>,
+    /// How to install from a terminal is shown.
+    terminal_shown: bool,
+    /// What was copied just now, and when.
+    copied: Option<(String, f64)>,
+    /// The field is to have the keys.
+    focus: bool,
+    /// How tall what's written in the field is.
+    field_tall: f32,
+    /// What there is to ask for by a name is listed over the field.
+    requests_shown: bool,
+    /// What's written was put there: the field's caret goes after it.
+    caret_to_end: bool,
+    /// The agent's answered since the panel was last in sight.
+    unread: bool,
+    /// The panel was drawn, this time round; and the time before.
+    seen: bool,
+    in_sight: bool,
+}
+
+impl AssistantPanel {
+    /// The agent the panel talks to, where one was chosen.
+    pub fn agent(&self, settings: &Settings) -> Option<Agent> {
+        settings.assistant.as_deref().and_then(Agent::of)
+    }
+
+    /// Whether an agent is at work, and whether it's answered since the
+    /// panel was last in sight.
+    pub fn glance(&self) -> (bool, bool) {
+        (self.turn.is_some() || self.waiting.is_some(), self.unread)
+    }
+
+    /// What the panel asks of the app, since it was last asked.
+    pub fn wanted(&mut self) -> Vec<Wanted> {
+        std::mem::take(&mut self.wanted)
+    }
+
+    /// The field is to have the keys, the next time it's drawn.
+    pub fn focus(&mut self) {
+        self.focus = true;
+    }
+
+    /// The agents' programs are looked for in these folders alone, and
+    /// are started as they're found there. (For a test.)
+    pub fn look_in(&mut self, folders: &[PathBuf]) {
+        self.finding = None;
+        self.found = Some(Found {
+            path: None,
+            programs: Agent::ALL.map(|agent| program_in(agent, folders)),
+        });
+    }
+
+    /// What's written in the field, not yet sent.
+    pub fn draft(&self) -> &str {
+        &self.draft
+    }
+
+    /// The lines of the chat that's showing.
+    pub fn lines(&self) -> &[Line] {
+        &self.chat.lines
+    }
+
+    /// Stops whatever's at work: an agent, an installer.
+    pub fn stop_all(&mut self) {
+        self.stop_turn();
+        self.installing = None;
+        self.waiting = None;
+    }
+
+    fn program(&self, agent: Agent) -> Option<&PathBuf> {
+        self.found.as_ref()?.programs[place(agent)].as_ref()
+    }
+
+    fn path(&self) -> Option<&OsString> {
+        self.found.as_ref()?.path.as_ref()
+    }
+
+    /// Looks for the agents' programs, away from the window.
+    fn find(&mut self, ctx: &egui::Context) {
+        let (to, finding) = channel();
+        let ctx = ctx.clone();
+        std::thread::spawn(move || {
+            let _ = to.send(find());
+            ctx.request_repaint();
+        });
+        self.finding = Some(finding);
+    }
+
+    /// Asks an agent's program whether it's signed in, away from the window.
+    fn check(&mut self, agent: Agent, ctx: &egui::Context) {
+        let Some(program) = self.program(agent).cloned() else {
+            return;
+        };
+        if self.checking.iter().any(|(of, _)| *of == agent) {
+            return;
+        }
+        let path = self.path().cloned();
+        let (to, checking) = channel();
+        let ctx = ctx.clone();
+        std::thread::spawn(move || {
+            let mut command = command(&program, path.as_ref());
+            command.args(ask::sign_in_check(agent));
+            let signed = asked(command, PATIENCE).and_then(|(worked, printed)| ask::signed_in(agent, worked, &printed));
+            let _ = to.send(signed);
+            ctx.request_repaint();
+        });
+        self.checking.push((agent, checking));
+    }
+
+    /// The folder the app keeps its own files in, or the system's for
+    /// what isn't kept.
+    fn folder(settings: &Settings) -> PathBuf {
+        (settings.folder()).unwrap_or_else(|| std::env::temp_dir().join("broidy"))
+    }
+
+    /// Does what there is to do between one drawing and the next: takes
+    /// what the programs at work have printed, and starts what waits.
+    /// Called at each drawing, whether or not the panel is in sight.
+    pub fn tend(&mut self, ctx: &egui::Context, settings: &mut Settings) {
+        self.in_sight = std::mem::take(&mut self.seen);
+        if let Some(found) = self.finding.as_ref().and_then(|finding| finding.try_recv().ok()) {
+            (self.found, self.finding) = (Some(found), None);
+            if let Some(agent) = self.agent(settings) {
+                self.check(agent, ctx);
+            }
+            // (An installer that's just ended has its program found, or not.)
+            if let Some(said) = &self.install_said
+                && said.is_empty()
+            {
+                let agent = self.agent(settings);
+                let missing = agent.filter(|agent| self.program(*agent).is_none());
+                self.install_said = missing.map(|agent| about(words().assistant.not_found_yet, agent));
+            }
+        }
+        let mut signed = self.signed;
+        self.checking.retain(|(agent, checking)| match checking.try_recv() {
+            Ok(known) => {
+                signed[place(*agent)] = known;
+                false
+            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => true,
+            Err(_) => false,
+        });
+        self.signed = signed;
+        self.tend_installer(ctx);
+        self.tend_turn(ctx, settings);
+        if self.waiting.is_some() {
+            self.begin(ctx, settings);
+        }
+    }
+
+    fn tend_installer(&mut self, ctx: &egui::Context) {
+        let said = &words().assistant;
+        let Some(installing) = &mut self.installing else {
+            return;
+        };
+        while let Ok(out) = installing.out.try_recv() {
+            match out {
+                Out::Line(line) | Out::Aside(line) => {
+                    let line = plain(&line);
+                    if !line.is_empty() {
+                        installing.printed.push_back(line);
+                        if installing.printed.len() > 40 {
+                            installing.printed.pop_front();
+                        }
+                    }
+                }
+                Out::Over => installing.over = true,
+            }
+        }
+        if !installing.over {
+            return;
+        }
+        let Ok(Some(status)) = installing.child.try_wait() else {
+            ctx.request_repaint_after(Duration::from_millis(100));
+            return;
+        };
+        let agent = installing.agent;
+        if status.success() {
+            // (Its program is looked for again: found, the agent is
+            // there to use; not found, that's said.)
+            self.install_said = Some(String::new());
+            self.find(ctx);
+        } else {
+            let last: Vec<&str> = installing
+                .printed
+                .iter()
+                .rev()
+                .take(3)
+                .rev()
+                .map(String::as_str)
+                .collect();
+            self.install_said = Some(if last.is_empty() {
+                about(said.installer_stopped, agent)
+            } else {
+                put(&about(said.installer_stopped_at, agent), &[("why", &last.join(" "))])
+            });
+        }
+        self.installing = None;
+    }
+
+    fn tend_turn(&mut self, ctx: &egui::Context, settings: &mut Settings) {
+        let said = &words().assistant;
+        let Some(turn) = &mut self.turn else {
+            return;
+        };
+        let mut told = Vec::new();
+        while let Ok(out) = turn.out.try_recv() {
+            match out {
+                Out::Line(line) => told.extend(turn.reader.line(&line)),
+                Out::Aside(line) => {
+                    let line = plain(&line);
+                    if !line.is_empty() {
+                        turn.asides.push_back(line);
+                        if turn.asides.len() > 20 {
+                            turn.asides.pop_front();
+                        }
+                    }
+                }
+                Out::Over => {
+                    told.extend(turn.reader.close());
+                    turn.over = Some(Instant::now());
+                }
+            }
+        }
+        let agent = turn.agent;
+        for told in told {
+            self.take(told, agent);
+        }
+        let Some(turn) = &mut self.turn else {
+            return;
+        };
+        // Too long at it, it's stopped.
+        if turn.began.elapsed() > LONGEST {
+            let minutes = (LONGEST.as_secs() / 60).to_string();
+            self.stop_turn();
+            self.settle(false);
+            (self.chat.lines).push(Line::Error(put(said.out_of_time, &[("n", &minutes)])));
+            self.kept(settings);
+            return;
+        }
+        let Some(over) = turn.over else {
+            // (The time it's been at it is shown, a second at a time.)
+            ctx.request_repaint_after(Duration::from_millis(500));
+            return;
+        };
+        // It prints no more: it's over once it's gone, which it's given
+        // a moment for.
+        let status = match turn.child.try_wait() {
+            Ok(Some(status)) => Some(status),
+            Ok(None) if over.elapsed() < Duration::from_secs(2) => {
+                ctx.request_repaint_after(Duration::from_millis(100));
+                return;
+            }
+            _ => None,
+        };
+        let worked = status.is_none_or(|status| status.success());
+        let last_aside = turn.asides.back().cloned();
+        let code = status.and_then(|status| status.code());
+        self.turn = None;
+        self.settle(worked);
+        let ended = (self.chat.lines.iter().rev())
+            .take_while(|line| !matches!(line, Line::You(_)))
+            .any(|line| matches!(line, Line::Done(_) | Line::Error(_)));
+        if !ended {
+            self.chat.lines.push(if worked {
+                Line::Done(String::new())
+            } else {
+                Line::Error(last_aside.unwrap_or_else(|| {
+                    let code = code.map_or("?".to_string(), |code| code.to_string());
+                    put(&about(said.exited, agent), &[("n", &code)])
+                }))
+            });
+        }
+        // (After a turn that came to nothing, whether it's signed in
+        // is asked again.)
+        if matches!(self.chat.lines.last(), Some(Line::Error(_))) {
+            self.check(agent, ctx);
+        }
+        if !self.in_sight {
+            self.unread = true;
+        }
+        self.kept(settings);
+    }
+
+    /// Something an agent's program told is put in the chat.
+    fn take(&mut self, told: Told, agent: Agent) {
+        let said = &words().assistant;
+        match told {
+            Told::Session(session) => {
+                self.chat.agent = agent.key().to_string();
+                self.chat.session = Some(session);
+            }
+            Told::Said(text) => self.chat.lines.push(Line::Said(text)),
+            Told::Began { id, tool, given } => self.chat.lines.push(Line::Step {
+                tool,
+                given,
+                failed: None,
+                id,
+                running: true,
+            }),
+            Told::Ended { id: ended, failed: why } => {
+                let step = (self.chat.lines.iter_mut().rev())
+                    .find(|line| matches!(line, Line::Step { id, running: true, .. } if *id == ended));
+                if let Some(Line::Step { failed, running, .. }) = step {
+                    (*failed, *running) = (why, false);
+                }
+            }
+            Told::Done(took) => {
+                self.settle(true);
+                let took = took.map(|(turns, seconds)| format!("{} · {} s", said.turns(turns), seconds.round()));
+                self.chat.lines.push(Line::Done(took.unwrap_or_default()));
+            }
+            Told::Failed(failure) => {
+                self.settle(false);
+                let why = match failure {
+                    Failure::Said(why) => why,
+                    Failure::Stopped(at) => put(said.stopped_at, &[("why", &at)]),
+                    Failure::SignedOut => {
+                        self.signed[place(agent)] = Some(false);
+                        about(said.not_signed_in, agent)
+                    }
+                    Failure::Forgotten => {
+                        self.chat.session = None;
+                        about(said.forgotten, agent)
+                    }
+                };
+                // (Said twice of one message, it's shown once.)
+                let again = (self.chat.lines.iter().rev())
+                    .take_while(|line| !matches!(line, Line::You(_)))
+                    .any(|line| *line == Line::Error(why.clone()));
+                if !again {
+                    self.chat.lines.push(Line::Error(why));
+                }
+            }
+        }
+    }
+
+    /// The steps that never ended are over: as they went, or failed.
+    fn settle(&mut self, worked: bool) {
+        for line in &mut self.chat.lines {
+            if let Line::Step { running, failed, .. } = line
+                && *running
+            {
+                *running = false;
+                if !worked && failed.is_none() {
+                    *failed = Some(String::new());
+                }
+            }
+        }
+    }
+
+    /// The agent at work is stopped.
+    fn stop_turn(&mut self) {
+        self.turn = None;
+    }
+
+    /// The chat is kept, where chats are.
+    fn kept(&mut self, settings: &Settings) {
+        self.chat.updated = now();
+        if let Some(folder) = settings.folder() {
+            keep(&folder.join("chats"), &self.chat);
+        }
+    }
+
+    /// Sends what's written to the agent.
+    fn send(&mut self, ctx: &egui::Context, settings: &mut Settings) {
+        let text = self.draft.trim().to_string();
+        if text.is_empty() || self.turn.is_some() || self.waiting.is_some() {
+            return;
+        }
+        self.draft.clear();
+        if self.chat.id.is_empty() {
+            let since = SystemTime::now().duration_since(UNIX_EPOCH);
+            self.chat.id = format!("{:x}", since.map_or(0, |since| since.as_nanos()));
+        }
+        if self.chat.title.is_empty() {
+            let first = text.lines().next().unwrap_or_default();
+            self.chat.title = first.chars().take(80).collect();
+        }
+        // (A request by its name is shown as it was written, and asked
+        // of the agent in full.)
+        let asked = words().assistant.asked(&text);
+        self.chat.lines.push(Line::You(text));
+        (self.waiting, self.asked_server) = (Some(asked), false);
+        self.begin(ctx, settings);
+    }
+
+    /// Starts the agent on the message that waits, once the server it
+    /// works through is running.
+    fn begin(&mut self, ctx: &egui::Context, settings: &mut Settings) {
+        let said = &words().assistant;
+        let (Some(text), Some(agent)) = (self.waiting.clone(), self.agent(settings)) else {
+            self.waiting = None;
+            return;
+        };
+        let Some(address) = self.address.clone() else {
+            if !self.asked_server {
+                self.asked_server = true;
+                self.wanted.push(Wanted::Server);
+                ctx.request_repaint();
+            } else {
+                let why = self.server_failed.clone().unwrap_or_default();
+                (self.chat.lines).push(Line::Error(put(said.server_down, &[("why", &why)])));
+                self.waiting = None;
+            }
+            return;
+        };
+        self.waiting = None;
+        let Some(program) = self.program(agent).cloned() else {
+            (self.chat.lines).push(Line::Error(about(said.not_installed, agent)));
+            return;
+        };
+        // (A conversation is gone on with by the agent it was with.)
+        let session = (self.chat.session.clone()).filter(|_| self.chat.agent == agent.key());
+        self.chat.agent = agent.key().to_string();
+        let tools: Vec<&str> = (broidy_mcp::offered_with(Some(agents::HOLDS)).iter())
+            .map(|tool| tool.name)
+            .collect();
+        let home = std::env::var("HOME").or(std::env::var("USERPROFILE")).ok();
+        let run = ask::run(&ask::Ask {
+            agent,
+            prompt: &text,
+            address: &address,
+            session: session.as_deref(),
+            brief: ask::BRIEF,
+            tools: &tools,
+            home: home.as_deref(),
+        });
+        let mut folder = Self::folder(settings).join("assistant");
+        if agent == Agent::Antigravity {
+            folder = folder.join("antigravity");
+        }
+        match Turn::start(&program, self.path(), &folder, run, agent, ctx) {
+            Ok(turn) => self.turn = Some(turn),
+            Err(why) => {
+                let why = put(&about(said.not_started, agent), &[("why", &why.to_string())]);
+                self.chat.lines.push(Line::Error(why));
+            }
+        }
+    }
+
+    /// A new chat: whatever's at work stops, and the agent begins a
+    /// conversation of its own with the next message.
+    fn new_chat(&mut self) {
+        self.stop_all();
+        self.chat = Chat::default();
+        self.unfolded.clear();
+    }
+
+    /// Has the panel talk to this agent from now on: a new chat, where
+    /// it's another.
+    fn choose(&mut self, agent: Agent, ctx: &egui::Context, settings: &mut Settings) {
+        if self.agent(settings) != Some(agent) && !self.chat.lines.is_empty() {
+            self.new_chat();
+        }
+        settings.assists_with(agent.key());
+        (self.setup, self.install_said) = (false, None);
+        self.check(agent, ctx);
+    }
+
+    /// Starts an agent's maker's installer, away from the window.
+    fn install(&mut self, agent: Agent, ctx: &egui::Context, settings: &mut Settings) {
+        let said = &words().assistant;
+        settings.assists_with(agent.key());
+        self.install_said = None;
+        let (program, args) = ask::installer(agent, Os::HERE);
+        let mut path = OsString::from("/usr/bin:/bin:/usr/sbin:/sbin");
+        if let Some(own) = self.path().cloned().or(std::env::var_os("PATH")) {
+            path.push(":");
+            path.push(own);
+        }
+        let mut command = command(Path::new(program), (!cfg!(windows)).then_some(&path));
+        command
+            .args(args)
+            .env("CODEX_NON_INTERACTIVE", "1")
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        #[cfg(unix)]
+        {
+            use std::os::unix::process::CommandExt as _;
+            command.process_group(0);
+        }
+        match command.spawn() {
+            Ok(mut child) => {
+                let (to, out) = channel();
+                if let Some(stream) = child.stdout.take() {
+                    read_lines(stream, to.clone(), false, ctx.clone());
+                }
+                if let Some(stream) = child.stderr.take() {
+                    read_lines(stream, to, true, ctx.clone());
+                }
+                self.installing = Some(Installing {
+                    agent,
+                    child,
+                    out,
+                    printed: VecDeque::new(),
+                    over: false,
+                });
+            }
+            Err(why) => {
+                self.install_said = Some(put(said.installer_not_started, &[("why", &why.to_string())]));
+            }
+        }
+    }
+
+    /// Opens a chat that was kept, to read it or go on with it.
+    fn open(&mut self, id: &str, settings: &Settings) {
+        let Some(folder) = settings.folder() else {
+            return;
+        };
+        let read = std::fs::read_to_string(folder.join("chats").join(format!("{id}.json")));
+        let Some(chat) = read.ok().and_then(|text| serde_json::from_str::<Chat>(&text).ok()) else {
+            return;
+        };
+        self.stop_all();
+        self.chat = chat;
+        self.unfolded.clear();
+        self.setup = false;
+        // With another agent now, it's said that this one starts anew.
+        let said = &words().assistant;
+        let with = Agent::of(&self.chat.agent);
+        if let (Some(with), Some(now)) = (with, self.agent(settings))
+            && with != now
+        {
+            let told = put(said.other_agent, &[("agent", with.name()), ("now", now.name())]);
+            if self.chat.lines.last() != Some(&Line::Info(told.clone())) {
+                self.chat.lines.push(Line::Info(told));
+            }
+        }
+    }
+}
+
+// --- as it's drawn -----------------------------------------------------------------------
+
+/// What the panel shows under its head.
+#[derive(Clone, Copy, PartialEq)]
+enum Page {
+    Setup,
+    /// The programs are still being looked for.
+    Looking,
+    Chat(Agent),
+}
+
+impl AssistantPanel {
+    fn page(&self, settings: &Settings) -> Page {
+        let agent = self.agent(settings);
+        let installing = self.installing.as_ref().map(|installing| installing.agent);
+        match agent {
+            _ if self.setup => Page::Setup,
+            None => Page::Setup,
+            Some(_) if self.found.is_none() => Page::Looking,
+            Some(agent) if self.program(agent).is_none() || installing == Some(agent) => Page::Setup,
+            Some(_) if self.install_said.as_ref().is_some_and(|said| !said.is_empty()) => Page::Setup,
+            Some(agent) => Page::Chat(agent),
+        }
+    }
+
+    /// In the head, in the title's place: the agent the panel talks to,
+    /// as a button that offers Setup and the agents.
+    pub fn title(&mut self, ui: &mut Ui, settings: &mut Settings) {
+        let colors = theme::palette(ui.ctx());
+        let said = &words().assistant;
+        let name = match self.page(settings) {
+            Page::Setup => said.setup,
+            Page::Looking | Page::Chat(_) => self.agent(settings).map_or(said.setup, Agent::name),
+        };
+        // (It leaves the head's buttons their room: four of them, 28
+        // across and 2 apart, 8 from the edge. Where the name wouldn't
+        // be whole after "Agent:", it stands alone.)
+        let room = (ui.available_width() - (4.0 * 28.0 + 3.0 * 2.0 + 8.0) - 2.0).max(60.0);
+        let font = theme::font(14.0, SEMIBOLD);
+        let whole = (ui.painter()).layout_no_wrap(name.to_string(), font.clone(), colors.text);
+        let before = (ui.painter()).layout_no_wrap(said.agent.to_string(), theme::regular(14.0), colors.text_secondary);
+        let ends = 5.0 + 3.0 + 12.0 + 5.0;
+        let before = (before.size().x + 5.0 + whole.size().x + ends <= room).then_some(before);
+        let led = before.as_ref().map_or(0.0, |before| before.size().x + 5.0);
+        let named = widgets::fitted(ui, name, font, colors.text, (room - led - ends).max(20.0));
+        let wide = led + named.size().x + ends;
+        let (rect, response) = ui.allocate_exact_size(vec2(wide, 26.0), Sense::click());
+        response.widget_info(|| WidgetInfo::labeled(Role::Button, true, format!("{}: {name}", said.choose)));
+        if ui.is_rect_visible(rect) {
+            let open = egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(&response));
+            if open || response.hovered() {
+                (ui.painter()).rect_filled(rect, CornerRadius::same(6), colors.quiet_fill());
+            }
+            let middle = rect.center().y;
+            let mut x = rect.left() + 5.0;
+            if let Some(before) = before {
+                let at = pos2(x, middle - before.size().y / 2.0);
+                x += before.size().x + 5.0;
+                (ui.painter()).galley(at, before, colors.text_secondary);
+            }
+            (ui.painter()).galley(pos2(x, middle - named.size().y / 2.0), named.clone(), colors.text);
+            x += named.size().x + 3.0;
+            let arrow = Rect::from_center_size(pos2(x + 6.0, middle + 1.0), Vec2::splat(12.0));
+            icons::paint(ui.painter(), Icon::Opened, arrow, colors.text_secondary);
+        }
+        let ctx = ui.ctx().clone();
+        let page = self.page(settings);
+        let chosen = self.agent(settings);
+        egui::Popup::menu(&response).gap(4.0).show(|ui| {
+            ui.set_min_width(170.0);
+            if ui
+                .add(egui::Button::new(said.setup).selected(page == Page::Setup))
+                .clicked()
+            {
+                self.setup = true;
+            }
+            ui.separator();
+            for agent in OFFERED {
+                let on = page != Page::Setup && chosen == Some(agent);
+                if ui.add(egui::Button::new(agent.name()).selected(on)).clicked() {
+                    self.choose(agent, &ctx, settings);
+                }
+            }
+        });
+    }
+
+    /// The panel's own buttons in its head, from the right: a new
+    /// chat, and before it the chats there were.
+    pub fn head(&mut self, ui: &mut Ui, settings: &mut Settings) {
+        let said = &words().assistant;
+        let colors = theme::palette(ui.ctx());
+        let any = !self.chat.lines.is_empty() || self.turn.is_some();
+        let new = widgets::icon_button_when(ui, Icon::Add, said.new_chat, 28.0, any);
+        if new.on_hover_text(said.new_chat_tip).clicked() {
+            self.new_chat();
+            self.focus = true;
+        }
+        let history = widgets::icon_button(ui, Icon::History, said.history, 28.0);
+        let mut opened = None;
+        egui::Popup::menu(&history)
+            .align(egui::RectAlign::BOTTOM_END)
+            .gap(4.0)
+            .show(|ui| {
+                ui.set_min_width(260.0);
+                ui.set_max_width(300.0);
+                let chats = (settings.folder()).map_or(Vec::new(), |folder| kept_in(&folder.join("chats")));
+                if chats.is_empty() {
+                    ui.label(egui::RichText::new(said.no_chats).color(colors.text_secondary));
+                }
+                let now = now();
+                egui::ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
+                    for chat in &chats {
+                        let title = if chat.title.is_empty() {
+                            said.untitled_chat
+                        } else {
+                            &chat.title
+                        };
+                        let short: String = title.chars().take(34).collect();
+                        let cut = if short.len() < title.len() { "…" } else { "" };
+                        let row = format!("{short}{cut}  ·  {}", said.ago(now.saturating_sub(chat.updated)));
+                        let here = chat.id == self.chat.id;
+                        let with = Agent::of(&chat.agent).map_or("", Agent::name);
+                        let about = format!("{with} · {}", chat.lines);
+                        if (ui.add(egui::Button::new(row).selected(here)).on_hover_text(about)).clicked() {
+                            opened = Some(chat.id.clone());
+                        }
+                    }
+                });
+            });
+        if let Some(id) = opened {
+            self.open(&id, settings);
+        }
+    }
+
+    /// What its menu has over where the panel goes: everything for AI
+    /// agents turned off.
+    pub fn menu(&mut self, ui: &mut Ui) {
+        let said = &words().assistant;
+        if ui.button(said.turn_off).on_hover_text(said.turn_off_tip).clicked() {
+            self.wanted.push(Wanted::TurnOff);
+        }
+        ui.separator();
+    }
+
+    /// Under the head: Setup, or the chat with the agent that's chosen.
+    pub fn show(&mut self, ui: &mut Ui, settings: &mut Settings) {
+        (self.seen, self.unread) = (true, false);
+        if self.found.is_none() && self.finding.is_none() {
+            self.find(ui.ctx());
+        }
+        match self.page(settings) {
+            Page::Setup => self.setup_page(ui, settings),
+            Page::Looking => {
+                let colors = theme::palette(ui.ctx());
+                let room = ui.max_rect();
+                let middle = Rect::from_center_size(room.center(), vec2(room.width() - 2.0 * ROOM, 60.0));
+                let within = egui::UiBuilder::new()
+                    .max_rect(middle)
+                    .layout(Layout::top_down(Align::Center));
+                let mut inside = ui.new_child(within);
+                inside.add(egui::Spinner::new().size(18.0).color(colors.text_secondary));
+                inside.add_space(10.0);
+                widgets::quiet(&mut inside, words().assistant.looking, 12.0);
+            }
+            Page::Chat(agent) => self.chat_page(ui, agent, settings),
+        }
+    }
+
+    // --- Setup ---
+
+    fn setup_page(&mut self, ui: &mut Ui, settings: &mut Settings) {
+        let colors = theme::palette(ui.ctx());
+        let said = &words().assistant;
+        let ctx = ui.ctx().clone();
+        egui::ScrollArea::vertical()
+            .id_salt("assistant-setup")
+            .auto_shrink(false)
+            .show(ui, |ui| {
+                egui::Frame::new()
+                    .inner_margin(egui::Margin::same(ROOM as i8))
+                    .show(ui, |ui| {
+                        ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
+                        ui.label(
+                            egui::RichText::new(said.setup_title)
+                                .font(theme::font(15.0, SEMIBOLD))
+                                .color(colors.text),
+                        );
+                        ui.add_space(6.0);
+                        ui.add(egui::Label::new(
+                            egui::RichText::new(said.setup_about)
+                                .font(theme::regular(13.0))
+                                .color(colors.text_secondary),
+                        ));
+                        ui.add_space(10.0);
+                        self.guide(ui);
+                        ui.add_space(10.0);
+                        self.agents(ui, &ctx, settings);
+                        if let Some(told) = self.install_said.clone().filter(|said| !said.is_empty()) {
+                            ui.add_space(8.0);
+                            callout(ui, &told, colors.warning);
+                        }
+                        ui.add_space(12.0);
+                        self.by_terminal(ui, &ctx);
+                        ui.add_space(14.0);
+                        // At its foot, everything for AI agents turned off.
+                        let off = ui.add(
+                            egui::Label::new(
+                                egui::RichText::new(said.turn_off)
+                                    .font(theme::regular(12.0))
+                                    .color(colors.text_secondary)
+                                    .underline(),
+                            )
+                            .selectable(false)
+                            .sense(Sense::click()),
+                        );
+                        off.widget_info(|| WidgetInfo::labeled(Role::Button, true, said.turn_off));
+                        if off
+                            .on_hover_cursor(egui::CursorIcon::PointingHand)
+                            .on_hover_text(said.turn_off_tip)
+                            .clicked()
+                        {
+                            self.wanted.push(Wanted::TurnOff);
+                        }
+                    });
+            });
+    }
+
+    /// The way to the guide: a card with the accent round it.
+    fn guide(&self, ui: &mut Ui) {
+        let colors = theme::palette(ui.ctx());
+        let said = &words().assistant;
+        let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 52.0), Sense::click());
+        response.widget_info(|| WidgetInfo::labeled(Role::Link, true, said.guide_name));
+        if ui.is_rect_visible(rect) {
+            let corners = CornerRadius::same(10);
+            if response.hovered() {
+                ui.painter().rect_filled(rect, corners, colors.accent_wash_soft());
+            }
+            (ui.painter()).rect_stroke(rect, corners, Stroke::new(1.5, colors.accent), StrokeKind::Inside);
+            let sign = Rect::from_center_size(pos2(rect.left() + 26.0, rect.center().y), Vec2::splat(20.0));
+            icons::paint(ui.painter(), Icon::Guide, sign, colors.accent);
+            let from = pos2(rect.left() + 48.0, rect.center().y);
+            let ink = colors.text;
+            let title = theme::font(13.0, MEDIUM);
+            widgets::words_at(
+                ui,
+                from - vec2(0.0, 9.0),
+                Align2::LEFT_CENTER,
+                said.guide_title,
+                title,
+                ink,
+            );
+            let about = theme::regular(13.0);
+            widgets::words_at(
+                ui,
+                from + vec2(0.0, 9.0),
+                Align2::LEFT_CENTER,
+                said.guide_about,
+                about,
+                ink,
+            );
+        }
+        if response
+            .on_hover_cursor(egui::CursorIcon::PointingHand)
+            .on_hover_text(GUIDE)
+            .clicked()
+        {
+            ui.ctx().open_url(egui::OpenUrl::new_tab(GUIDE));
+        }
+    }
+
+    /// The agents, a row each: whose it is or that it's installed, and
+    /// the button that installs it or has the panel use it.
+    fn agents(&mut self, ui: &mut Ui, ctx: &egui::Context, settings: &mut Settings) {
+        let colors = theme::palette(ui.ctx());
+        let said = &words().assistant;
+        const ROW: f32 = 54.0;
+        let (list, _) = ui.allocate_exact_size(vec2(ui.available_width(), 3.0 * ROW), Sense::hover());
+        let corners = CornerRadius::same(10);
+        ui.painter().rect_filled(list, corners, colors.quiet_fill());
+        let line = Stroke::new(1.0, colors.divider);
+        (ui.painter()).rect_stroke(list, corners, line, StrokeKind::Inside);
+        let busy = self.installing.is_some();
+        for (row, agent) in OFFERED.into_iter().enumerate() {
+            let rect = Rect::from_min_size(list.min + vec2(0.0, row as f32 * ROW), vec2(list.width(), ROW));
+            if row > 0 {
+                ui.painter().hline(rect.x_range(), rect.top(), line);
+            }
+            let middle = rect.center().y;
+            mark(ui, agent, pos2(rect.left() + 26.0, middle), 26.0);
+            let installing = self.installing.as_ref().filter(|installing| installing.agent == agent);
+            let found = self.program(agent).is_some();
+            let under = match installing {
+                Some(installing) => (installing.printed.iter().rev())
+                    .find(|line| !line.starts_with("http"))
+                    .cloned()
+                    .unwrap_or_else(|| said.downloading.to_string()),
+                None if found => said.installed.to_string(),
+                None => format!("{} · {}", agent.maker(), said.accounts[place(agent)]),
+            };
+            let button = Rect::from_center_size(pos2(rect.right() - 12.0 - 35.0, middle), vec2(70.0, 28.0));
+            let words_from = rect.left() + 48.0;
+            let room = button.left() - 8.0 - words_from;
+            // (Whose it is, where there's room for that before the
+            // account it's signed in with.)
+            let fits = |text: &str| {
+                let font = theme::regular(12.0);
+                (ui.painter())
+                    .layout_no_wrap(text.to_string(), font, colors.text)
+                    .size()
+                    .x
+                    <= room
+            };
+            let under = match installing.is_none() && !found && !fits(&under) {
+                true => said.accounts[place(agent)].to_string(),
+                false => under,
+            };
+            let name = theme::font(14.0, SEMIBOLD);
+            widgets::words_at(
+                ui,
+                pos2(words_from, middle - 9.0),
+                Align2::LEFT_CENTER,
+                agent.name(),
+                name,
+                colors.text,
+            );
+            let under = widgets::fitted(ui, &under, theme::regular(12.0), colors.text_secondary, room);
+            let at = pos2(words_from, middle + 9.0 - under.size().y / 2.0);
+            ui.painter().galley(at, under, colors.text_secondary);
+
+            if installing.is_some() {
+                let spinner = Rect::from_center_size(button.center(), Vec2::splat(18.0));
+                egui::Spinner::new().color(colors.text_secondary).paint_at(ui, spinner);
+                let waits = ui.interact(
+                    button,
+                    egui::Id::unique(("assistant-installing", agent.key())),
+                    Sense::hover(),
+                );
+                waits.widget_info(|| WidgetInfo::labeled(Role::ProgressIndicator, true, said.installing));
+                continue;
+            }
+            let (word, tip, solid) = match found {
+                true => (said.use_it, said.use_tip, false),
+                false => (said.install, said.install_tip, true),
+            };
+            // (None is installed while another is.)
+            let enabled = found || (!busy && self.found.is_some());
+            let sense = if enabled { Sense::click() } else { Sense::hover() };
+            let response = ui.interact(button, egui::Id::unique(("assistant-agent", agent.key())), sense);
+            let named = format!("{word} {}", agent.name());
+            response.widget_info(|| WidgetInfo::labeled(Role::Button, enabled, &named));
+            let share = if enabled { 1.0 } else { 0.35 };
+            let round = CornerRadius::same(8);
+            let (fill, ink) = match (solid, response.hovered()) {
+                (true, true) => (faded(colors.accent, 0.9), colors.on_accent),
+                (true, false) => (colors.accent, colors.on_accent),
+                (false, true) => (colors.pressed_fill(), colors.text),
+                (false, false) => (Color32::TRANSPARENT, colors.text),
+            };
+            ui.painter().rect_filled(button, round, faded(fill, share));
+            if !solid {
+                (ui.painter()).rect_stroke(
+                    button,
+                    round,
+                    Stroke::new(1.0, faded(colors.text, 0.25)),
+                    StrokeKind::Inside,
+                );
+            }
+            let font = theme::font(13.0, MEDIUM);
+            widgets::words_at(
+                ui,
+                button.center(),
+                Align2::CENTER_CENTER,
+                word,
+                font,
+                faded(ink, share),
+            );
+            if response.on_hover_text(about(tip, agent)).clicked() {
+                match found {
+                    true => self.choose(agent, ctx, settings),
+                    false => self.install(agent, ctx, settings),
+                }
+            }
+        }
+    }
+
+    /// How each agent is installed from a terminal, folded until it's
+    /// asked for: every way with its command to copy, how it's signed
+    /// in, and a button that looks for the programs again.
+    fn by_terminal(&mut self, ui: &mut Ui, ctx: &egui::Context) {
+        let colors = theme::palette(ui.ctx());
+        let said = &words().assistant;
+        let (rect, fold) = ui.allocate_exact_size(vec2(ui.available_width(), 24.0), Sense::click());
+        fold.widget_info(|| WidgetInfo::selected(Role::Button, true, self.terminal_shown, said.from_terminal));
+        let arrow = if self.terminal_shown { Icon::Opened } else { Icon::Shut };
+        let sign = Rect::from_center_size(pos2(rect.left() + 13.0, rect.center().y), Vec2::splat(12.0));
+        icons::paint(ui.painter(), arrow, sign, colors.text_secondary);
+        let at = pos2(rect.left() + 26.0, rect.center().y);
+        let ink = colors.text_secondary;
+        widgets::words_at(
+            ui,
+            at,
+            Align2::LEFT_CENTER,
+            said.from_terminal,
+            theme::regular(13.0),
+            ink,
+        );
+        if fold.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+            self.terminal_shown = !self.terminal_shown;
+        }
+        if !self.terminal_shown {
+            return;
+        }
+        let time = ui.input(|input| input.time);
+        for agent in OFFERED {
+            ui.add_space(10.0);
+            ui.label(
+                egui::RichText::new(agent.name())
+                    .font(theme::font(13.0, SEMIBOLD))
+                    .color(colors.text),
+            );
+            for (way, typed) in ask::ways(agent, Os::HERE) {
+                ui.add_space(6.0);
+                let how = match way {
+                    Way::Makers => said.ways[0],
+                    Way::Homebrew => said.ways[1],
+                    Way::Npm => said.ways[2],
+                    Way::WinGet => said.ways[3],
+                };
+                widgets::quiet(ui, how, 11.0);
+                ui.add_space(3.0);
+                egui::Frame::new()
+                    .fill(colors.quiet_fill())
+                    .corner_radius(CornerRadius::same(6))
+                    .inner_margin(egui::Margin::symmetric(8, 6))
+                    .show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        ui.add(egui::Label::new(
+                            egui::RichText::new(typed).font(theme::code(11.0)).color(colors.text),
+                        ));
+                    });
+                ui.add_space(4.0);
+                let just = (self.copied.as_ref()).is_some_and(|(what, when)| what == typed && time - when < 1.5);
+                let word = if just { said.copied } else { said.copy };
+                let copy = ui.add(
+                    egui::Label::new(
+                        egui::RichText::new(word)
+                            .font(theme::font(12.0, MEDIUM))
+                            .color(colors.accent),
+                    )
+                    .selectable(false)
+                    .sense(Sense::click()),
+                );
+                copy.widget_info(|| WidgetInfo::labeled(Role::Button, true, format!("{}: {typed}", said.copy)));
+                if copy.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                    ui.ctx().copy_text(typed.to_string());
+                    self.copied = Some((typed.to_string(), time));
+                }
+            }
+            ui.add_space(6.0);
+            ui.add(egui::Label::new(
+                egui::RichText::new(about(said.then_sign_in, agent))
+                    .font(theme::regular(12.0))
+                    .color(colors.text_secondary),
+            ));
+        }
+        ui.add_space(12.0);
+        let again = widgets::capsule(ui, said.check_again, false, self.finding.is_none());
+        if again.on_hover_text(said.check_again_tip).clicked() {
+            self.install_said = None;
+            self.find(ctx);
+        }
+    }
+
+    // --- the chat ---
+
+    fn chat_page(&mut self, ui: &mut Ui, agent: Agent, settings: &mut Settings) {
+        let colors = theme::palette(ui.ctx());
+        let said = &words().assistant;
+        let ctx = ui.ctx().clone();
+        let room = ui.max_rect();
+        let line = 18.0;
+        let field_tall = self.field_tall.clamp(line, 5.0 * line);
+        let foot_tall = field_tall + 2.0 * ROOM + 4.0;
+        let (over, foot) = room.split_top_bottom_at_y(room.bottom() - foot_tall);
+        // Between them, what there is to ask for by a name: listed by
+        // its button, and while a name is being written after a slash,
+        // those that begin as it does.
+        let naming = (self.draft.strip_prefix('/'))
+            .filter(|name| !name.contains(char::is_whitespace))
+            .map(str::to_lowercase);
+        let listed: Vec<Request> = match &naming {
+            Some(name) => said.asks_from(name),
+            None if self.requests_shown => said.asks.to_vec(),
+            None => Vec::new(),
+        };
+        let tray_tall = match listed.len() {
+            0 => 0.0,
+            some => (some as f32 * REQUEST).min(4.5 * REQUEST) + 9.0,
+        };
+        let (over, tray) = over.split_top_bottom_at_y((over.bottom() - tray_tall).max(over.top()));
+
+        // Over the field, the chat: the latest of it in sight.
+        let within = egui::UiBuilder::new()
+            .max_rect(over)
+            .layout(Layout::top_down(Align::Min));
+        let mut chat = ui.new_child(within);
+        chat.set_clip_rect(over.intersect(ui.clip_rect()));
+        let signed_out = self.signed[place(agent)] == Some(false) && self.turn.is_none();
+        if self.chat.lines.is_empty() && !signed_out {
+            let middle = Rect::from_center_size(over.center(), vec2(over.width() - 4.0 * ROOM, 110.0));
+            let within = egui::UiBuilder::new()
+                .max_rect(middle)
+                .layout(Layout::top_down(Align::Center));
+            let mut inside = chat.new_child(within);
+            let (sign, _) = inside.allocate_exact_size(Vec2::splat(26.0), Sense::hover());
+            icons::paint(
+                inside.painter(),
+                Icon::Assistant,
+                sign,
+                faded(colors.text_secondary, 0.8),
+            );
+            inside.add_space(12.0);
+            inside.add(egui::Label::new(
+                egui::RichText::new(about(said.empty, agent))
+                    .font(theme::regular(13.0))
+                    .color(colors.text_secondary),
+            ));
+        } else {
+            egui::ScrollArea::vertical()
+                .id_salt("assistant-chat")
+                .auto_shrink(false)
+                .stick_to_bottom(true)
+                .show(&mut chat, |ui| {
+                    egui::Frame::new()
+                        .inner_margin(egui::Margin::same(ROOM as i8))
+                        .show(ui, |ui| {
+                            ui.set_width(ui.available_width());
+                            ui.spacing_mut().item_spacing = vec2(0.0, 10.0);
+                            self.transcript(ui);
+                            if let Some(turn) = &self.turn {
+                                let doing = (self.chat.lines.iter().rev())
+                                    .find_map(|line| match line {
+                                        Line::Step {
+                                            tool, running: true, ..
+                                        } => Some(said.doing(Doing::with(tool))),
+                                        _ => None,
+                                    })
+                                    .unwrap_or(match turn.over {
+                                        Some(_) => said.wrapping_up,
+                                        None => said.doing(Doing::Working),
+                                    });
+                                let at = turn.began.elapsed().as_secs();
+                                ui.horizontal(|ui| {
+                                    ui.spacing_mut().item_spacing.x = 8.0;
+                                    ui.add(egui::Spinner::new().size(13.0).color(colors.text_secondary));
+                                    widgets::quiet(ui, format!("{doing} · {}:{:02}", at / 60, at % 60), 12.0);
+                                });
+                            }
+                            if signed_out {
+                                self.sign_in(ui, agent, &ctx);
+                            }
+                        });
+                });
+        }
+
+        // Under it, the field a message is written in, and the button
+        // that sends it: while the agent works, the one that stops it.
+        ui.painter().hline(
+            (foot.left() + ROOM)..=(foot.right() - ROOM),
+            foot.top() + 0.5,
+            Stroke::new(1.0, colors.divider),
+        );
+        let button = Rect::from_center_size(
+            pos2(foot.right() - ROOM - 15.0, foot.bottom() - ROOM - 13.0),
+            Vec2::splat(30.0),
+        );
+        // (Before it, the button that lists what there is to ask for.)
+        let lists = Rect::from_center_size(pos2(button.left() - 6.0 - 14.0, button.center().y), Vec2::splat(28.0));
+        let field = Rect::from_min_max(
+            pos2(foot.left() + ROOM + 4.0, foot.top() + ROOM + 2.0),
+            pos2(lists.left() - 6.0, foot.bottom() - ROOM),
+        );
+        let id = egui::Id::unique("assistant-prompt");
+        let within = egui::UiBuilder::new()
+            .max_rect(field)
+            .layout(Layout::top_down(Align::Min));
+        let mut inside = ui.new_child(within);
+        inside.set_clip_rect(field.expand(2.0).intersect(ui.clip_rect()));
+        let font = theme::regular(13.0);
+        let output = egui::ScrollArea::vertical()
+            .id_salt("assistant-prompt-rows")
+            .max_height(5.0 * line)
+            .show(&mut inside, |ui| {
+                egui::TextEdit::multiline(&mut self.draft)
+                    .id(id)
+                    .font(font)
+                    .text_color(colors.text)
+                    .hint_text(egui::RichText::new(said.prompt_hint).color(colors.text_secondary))
+                    .frame(egui::Frame::NONE)
+                    .margin(egui::Margin::ZERO)
+                    .desired_width(ui.available_width())
+                    .desired_rows(1)
+                    .return_key(egui::KeyboardShortcut::new(egui::Modifiers::SHIFT, Key::Enter))
+                    .show(ui)
+            })
+            .inner;
+        let typed = output.response.response.clone();
+        typed.widget_info(|| {
+            let mut told = WidgetInfo::text_edit(true, &self.draft, &self.draft, said.prompt_hint);
+            told.label = Some(said.prompt.to_string());
+            told
+        });
+        let tall = output.galley.rect.height().max(line);
+        if (tall - self.field_tall).abs() > 0.5 {
+            self.field_tall = tall;
+            ctx.request_repaint();
+        }
+        if std::mem::take(&mut self.focus) {
+            typed.request_focus();
+        }
+        if std::mem::take(&mut self.caret_to_end) {
+            let end = egui::text::CCursor::new(self.draft.chars().count());
+            let mut state = output.state.clone();
+            (state.cursor).set_char_range(Some(egui::text_selection::CCursorRange::one(end)));
+            state.store(&ctx, id);
+        }
+        // (Something written is the list's to follow, or to leave.)
+        if typed.changed() {
+            self.requests_shown = false;
+        }
+        let mut entered =
+            typed.has_focus() && ui.input(|input| input.key_pressed(Key::Enter) && !input.modifiers.shift);
+        let _ = typed.on_hover_text(said.prompt_tip);
+
+        // The list, and its button. A name chosen is written in the
+        // field, a slash before it, for what's wanted to be written
+        // after; Enter on part of a name writes the first that begins
+        // so, where it would have sent.
+        let mut chosen = None;
+        if let (Some(name), Some(first)) = (&naming, listed.first())
+            && entered
+            && first.name != name
+        {
+            (chosen, entered) = (Some(first.name), false);
+        }
+        if !listed.is_empty() {
+            chosen = chosen.or(self.requests(ui, tray, &listed));
+        }
+        let listing = egui::UiBuilder::new()
+            .max_rect(lists)
+            .layout(Layout::left_to_right(Align::Center));
+        let mut at = ui.new_child(listing);
+        let shown = self.requests_shown || (naming.is_some() && !listed.is_empty());
+        if widgets::icon_button_chosen(&mut at, Icon::Requests, said.requests, 28.0, shown).clicked() {
+            self.requests_shown = !shown;
+            if shown && naming.is_some() {
+                self.draft.clear();
+            }
+            self.focus = true;
+        }
+        if self.requests_shown && ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, Key::Escape)) {
+            self.requests_shown = false;
+        }
+        if let Some(name) = chosen {
+            self.draft = format!("/{name} ");
+            (self.requests_shown, self.focus, self.caret_to_end) = (false, true, true);
+            ctx.request_repaint();
+        }
+
+        let working = self.turn.is_some() || self.waiting.is_some();
+        let can_send = !self.draft.trim().is_empty();
+        let (icon, name, enabled) = match working {
+            true => (Icon::Stop, said.stop, true),
+            false => (Icon::Up, said.send, can_send),
+        };
+        let sense = if enabled { Sense::click() } else { Sense::hover() };
+        let pressed = ui.interact(button, egui::Id::unique("assistant-send"), sense);
+        pressed.widget_info(|| WidgetInfo::labeled(Role::Button, enabled, name));
+        let (fill, ink) = match (working, can_send) {
+            (true, _) => (colors.pressed_fill(), colors.text),
+            (false, true) => (colors.accent, colors.on_accent),
+            (false, false) => (colors.pressed_fill(), colors.text_secondary),
+        };
+        let fill = if pressed.hovered() && enabled {
+            faded(fill, 0.85)
+        } else {
+            fill
+        };
+        ui.painter().circle_filled(button.center(), 15.0, fill);
+        let across = if working { 11.0 } else { 16.0 };
+        icons::paint(
+            ui.painter(),
+            icon,
+            Rect::from_center_size(button.center(), Vec2::splat(across)),
+            ink,
+        );
+        let pressed = pressed.on_hover_text(name).clicked();
+        if working && pressed {
+            self.stop_all();
+            self.settle(false);
+            self.chat.lines.push(Line::Info(said.stopped.to_string()));
+            self.kept(settings);
+        } else if !working && (pressed || entered) {
+            self.send(&ctx, settings);
+            self.focus = true;
+        }
+    }
+
+    /// What there is to ask for by a name, listed over the field: each
+    /// a row to press, its name after a slash and under it what it's
+    /// for. Gives the one that's pressed.
+    fn requests(&mut self, ui: &mut Ui, tray: Rect, listed: &[Request]) -> Option<&'static str> {
+        let colors = theme::palette(ui.ctx());
+        ui.painter().hline(
+            (tray.left() + ROOM)..=(tray.right() - ROOM),
+            tray.top() + 0.5,
+            Stroke::new(1.0, colors.divider),
+        );
+        let room = Rect::from_min_max(tray.min + vec2(6.0, 5.0), tray.max - vec2(6.0, 4.0));
+        let within = egui::UiBuilder::new()
+            .max_rect(room)
+            .layout(Layout::top_down(Align::Min));
+        let mut list = ui.new_child(within);
+        list.set_clip_rect(room.intersect(ui.clip_rect()));
+        let mut chosen = None;
+        egui::ScrollArea::vertical()
+            .id_salt("assistant-requests")
+            .auto_shrink(false)
+            .show(&mut list, |ui| {
+                ui.spacing_mut().item_spacing = Vec2::ZERO;
+                for request in listed {
+                    let (row, response) = ui.allocate_exact_size(vec2(ui.available_width(), REQUEST), Sense::click());
+                    let named = format!("/{}", request.name);
+                    response
+                        .widget_info(|| WidgetInfo::labeled(Role::Button, true, format!("{named}, {}", request.about)));
+                    if response.clicked() {
+                        chosen = Some(request.name);
+                    }
+                    if !ui.is_rect_visible(row) {
+                        continue;
+                    }
+                    if response.hovered() {
+                        (ui.painter()).rect_filled(row, CornerRadius::same(6), colors.quiet_fill());
+                    }
+                    let from = row.left() + 8.0;
+                    let name = theme::code(12.0);
+                    widgets::words_at(
+                        ui,
+                        pos2(from, row.top() + 12.0),
+                        Align2::LEFT_CENTER,
+                        &named,
+                        name,
+                        colors.text,
+                    );
+                    let wide = row.width() - 16.0;
+                    let about = widgets::fitted(ui, request.about, theme::regular(12.0), colors.text_secondary, wide);
+                    let at = pos2(from, row.top() + 28.0 - about.size().y / 2.0);
+                    ui.painter().galley(at, about, colors.text_secondary);
+                    response.on_hover_text(request.ask);
+                }
+            });
+        chosen
+    }
+
+    /// The chat's lines, one under the other; the steps that follow one
+    /// another as one line, to be unfolded.
+    fn transcript(&mut self, ui: &mut Ui) {
+        let colors = theme::palette(ui.ctx());
+        let said = &words().assistant;
+        let lines = self.chat.lines.clone();
+        let mut at = 0;
+        while at < lines.len() {
+            match &lines[at] {
+                Line::You(text) => {
+                    egui::Frame::new()
+                        .fill(colors.accent_wash_soft())
+                        .corner_radius(CornerRadius::same(8))
+                        .inner_margin(egui::Margin::symmetric(10, 7))
+                        .show(ui, |ui| {
+                            ui.set_width(ui.available_width());
+                            ui.add(egui::Label::new(
+                                egui::RichText::new(text).font(theme::regular(13.0)).color(colors.text),
+                            ));
+                        });
+                }
+                Line::Said(text) => {
+                    ui.add(egui::Label::new(
+                        egui::RichText::new(text).font(theme::regular(13.0)).color(colors.text),
+                    ));
+                }
+                Line::Error(text) => callout(ui, text, colors.warning),
+                Line::Done(took) => {
+                    let told = if took.is_empty() {
+                        said.done.to_string()
+                    } else {
+                        format!("{} · {took}", said.done)
+                    };
+                    widgets::quiet(ui, told, 12.0);
+                }
+                Line::Info(text) => {
+                    ui.add(egui::Label::new(
+                        egui::RichText::new(text)
+                            .font(theme::regular(12.0))
+                            .color(colors.text_secondary),
+                    ));
+                }
+                Line::Step { .. } => {
+                    let run = lines[at..]
+                        .iter()
+                        .take_while(|line| matches!(line, Line::Step { .. }))
+                        .count();
+                    self.steps(ui, at, &lines[at..at + run]);
+                    at += run - 1;
+                }
+            }
+            at += 1;
+        }
+    }
+
+    /// A run of steps, as one line: what the agent is doing while one
+    /// of them isn't over, and then how many there were and what they
+    /// did. Clicked, each is shown under it.
+    fn steps(&mut self, ui: &mut Ui, from: usize, steps: &[Line]) {
+        let colors = theme::palette(ui.ctx());
+        let said = &words().assistant;
+        let each: Vec<(&str, &str, bool, Option<&str>)> = (steps.iter())
+            .filter_map(|step| match step {
+                Line::Step {
+                    tool,
+                    given,
+                    failed,
+                    running,
+                    ..
+                } => Some((tool.as_str(), given.as_str(), *running, failed.as_deref())),
+                _ => None,
+            })
+            .collect();
+        let running = each.iter().find(|step| step.2).map(|step| step.0);
+        let failed = each.iter().filter(|step| step.3.is_some()).count();
+        // What they did, each kind once, with how many times past one.
+        let mut did: Vec<(Doing, usize)> = Vec::new();
+        for step in &each {
+            let doing = Doing::with(step.0);
+            match did.iter_mut().find(|(done, _)| *done == doing) {
+                Some((_, times)) => *times += 1,
+                None => did.push((doing, 1)),
+            }
+        }
+        let did: Vec<String> = (did.iter())
+            .map(|(doing, times)| match times {
+                1 => said.doing(*doing).to_string(),
+                _ => format!("{} ×{times}", said.doing(*doing)),
+            })
+            .collect();
+        let mut told = match running {
+            Some(tool) => format!("{}… · {}", said.doing(Doing::with(tool)), said.steps(each.len())),
+            None => format!("{} · {}", said.steps(each.len()), did.join(" · ")),
+        };
+        if failed > 0 {
+            told = format!("{told} · {failed} {}", said.failed);
+        }
+        let open = self.unfolded.contains(&from);
+        let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 20.0), Sense::click());
+        let does = if open { said.hide_steps } else { said.show_steps };
+        response.widget_info(|| WidgetInfo::selected(Role::Button, true, open, format!("{does}: {told}")));
+        let sign = Rect::from_center_size(pos2(rect.left() + 8.0, rect.center().y), Vec2::splat(13.0));
+        match (running, failed) {
+            (Some(_), _) => egui::Spinner::new().color(colors.text_secondary).paint_at(ui, sign),
+            (None, 0) => {
+                (ui.painter()).circle_filled(sign.center(), 2.5, colors.text_secondary);
+            }
+            (None, _) => icons::paint(ui.painter(), Icon::Issue, sign, colors.warning),
+        }
+        let room = rect.width() - 22.0;
+        let line = widgets::fitted(ui, &told, theme::regular(12.0), colors.text_secondary, room);
+        let at = pos2(rect.left() + 22.0, rect.center().y - line.size().y / 2.0);
+        ui.painter().galley(at, line, colors.text_secondary);
+        if response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+            if open {
+                self.unfolded.remove(&from);
+            } else {
+                self.unfolded.insert(from);
+            }
+        }
+        if !open {
+            return;
+        }
+        for (tool, given, running, failed) in each {
+            let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), 18.0), Sense::hover());
+            let ink = match (running, failed) {
+                (_, Some(_)) => colors.warning,
+                (true, None) => colors.text,
+                (false, None) => colors.text_secondary,
+            };
+            let doing = said.doing(Doing::with(tool));
+            let mut x = row.left() + 22.0;
+            let at = |x: f32| pos2(x, row.center().y);
+            x = widgets::words_at(ui, at(x), Align2::LEFT_CENTER, doing, theme::regular(12.0), ink).right() + 6.0;
+            let name = widgets::fitted(
+                ui,
+                tool,
+                theme::code(11.0),
+                colors.text_secondary,
+                (row.right() - x).max(10.0),
+            );
+            let wide = name.size().x;
+            (ui.painter()).galley(
+                pos2(x, row.center().y - name.size().y / 2.0),
+                name,
+                colors.text_secondary,
+            );
+            x += wide + 6.0;
+            let after = failed.filter(|why| !why.is_empty()).unwrap_or(given);
+            if row.right() - x > 24.0 && !after.is_empty() {
+                let rest = widgets::fitted(ui, after, theme::regular(11.0), faded(ink, 0.8), row.right() - x);
+                (ui.painter()).galley(pos2(x, row.center().y - rest.size().y / 2.0), rest, faded(ink, 0.8));
+            }
+        }
+    }
+
+    /// What's said while the agent chosen isn't signed in: how to sign
+    /// it in, and a button that asks it again whether it is.
+    fn sign_in(&mut self, ui: &mut Ui, agent: Agent, ctx: &egui::Context) {
+        let colors = theme::palette(ui.ctx());
+        let said = &words().assistant;
+        let mut again = false;
+        egui::Frame::new()
+            .fill(colors.quiet_fill())
+            .corner_radius(CornerRadius::same(10))
+            .inner_margin(egui::Margin::same(12))
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.spacing_mut().item_spacing = vec2(0.0, 6.0);
+                ui.label(
+                    egui::RichText::new(about(said.sign_in_title, agent))
+                        .font(theme::font(13.0, SEMIBOLD))
+                        .color(colors.text),
+                );
+                ui.add(egui::Label::new(
+                    egui::RichText::new(about(said.sign_in_about, agent))
+                        .font(theme::regular(12.0))
+                        .color(colors.text_secondary),
+                ));
+                ui.add_space(4.0);
+                let checking = self.checking.iter().any(|(of, _)| *of == agent);
+                again = widgets::capsule(ui, said.check_again, true, !checking).clicked();
+            });
+        if again {
+            self.signed[place(agent)] = None;
+            self.check(agent, ctx);
+        }
+    }
+}
+
+/// Something that went wrong, said on a wash of its color.
+fn callout(ui: &mut Ui, text: &str, ink: Color32) {
+    let colors = theme::palette(ui.ctx());
+    egui::Frame::new()
+        .fill(faded(ink, 0.12))
+        .corner_radius(CornerRadius::same(8))
+        .inner_margin(egui::Margin::symmetric(10, 7))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.add(egui::Label::new(
+                egui::RichText::new(text).font(theme::regular(12.0)).color(colors.text),
+            ));
+        });
+}
+
+/// An agent's mark: its maker's initial on a round ground. (The makers'
+/// own marks are theirs, and aren't the app's to show.)
+fn mark(ui: &Ui, agent: Agent, at: egui::Pos2, across: f32) {
+    let colors = theme::palette(ui.ctx());
+    ui.painter().circle_filled(at, across / 2.0, colors.pressed_fill());
+    let initial = &agent.maker()[..1];
+    widgets::words_at(
+        ui,
+        at,
+        Align2::CENTER_CENTER,
+        initial,
+        theme::font(13.0, SEMIBOLD),
+        colors.text,
+    );
+}
+
+/// The panel's button in the tools' bar: its sign, lit while the panel
+/// is showing; a dot at its corner while an agent is at work or has
+/// answered out of sight.
+pub fn button(ui: &mut Ui, side: f32, shown: bool, working: bool, unread: bool) -> Response {
+    let colors = theme::palette(ui.ctx());
+    let said: &AssistantWords = &words().assistant;
+    let (rect, response) = ui.allocate_exact_size(Vec2::splat(side), Sense::click());
+    let name = if working {
+        format!("{} · {}", said.panel, said.working)
+    } else {
+        said.panel.to_string()
+    };
+    response.widget_info(|| WidgetInfo::selected(Role::Button, true, shown, &name));
+    if ui.is_rect_visible(rect) {
+        let ground = if shown {
+            colors.accent_wash()
+        } else if response.is_pointer_button_down_on() {
+            colors.pressed_fill()
+        } else if response.hovered() || response.has_focus() {
+            colors.quiet_fill()
+        } else {
+            Color32::TRANSPARENT
+        };
+        ui.painter().rect_filled(rect, CornerRadius::same(8), ground);
+        let ink = if shown || working { colors.accent } else { colors.icon() };
+        icons::paint(
+            ui.painter(),
+            Icon::Assistant,
+            Rect::from_center_size(rect.center(), Vec2::splat(20.0)),
+            ink,
+        );
+        if !shown && (working || unread) {
+            let at = rect.right_top() + vec2(-7.0, 7.0);
+            ui.painter().circle_filled(at, 4.0, colors.bar);
+            ui.painter().circle_filled(at, 3.0, colors.accent);
+        }
+        if working {
+            ui.ctx().request_repaint_after(Duration::from_millis(500));
+        }
+    }
+    response.on_hover_text(name)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_text_has_its_names_put_in_and_a_printed_line_is_read_plain() {
+        assert_eq!(
+            put("{a} and {b}, {a}", &[("a", "one"), ("b", "two")]),
+            "one and two, one"
+        );
+        assert_eq!(
+            about("Run `{program}` for {agent} by {maker}", Agent::Antigravity),
+            "Run `agy` for Antigravity by Google"
+        );
+        assert_eq!(plain("\u{1b}[32m==> \u{1b}[0mDownloading Codex\r"), "Downloading Codex");
+        assert_eq!(plain("  ✓ Installed"), "Installed");
+    }
+
+    #[test]
+    fn a_request_by_its_name_is_asked_in_full_with_whats_written_after_it() {
+        let english = &crate::assistant_words::ENGLISH;
+        assert_eq!(
+            english.asked("/check"),
+            "Check this design and put right what would sew badly."
+        );
+        assert_eq!(
+            english.asked("/Shape  a red heart, 30 mm"),
+            "Add this shape to the design: a red heart, 30 mm"
+        );
+        // What isn't one is as it's written.
+        assert_eq!(english.asked("/nothing of the kind"), "/nothing of the kind");
+        assert_eq!(english.asked("A bee, 2/3 of the hoop"), "A bee, 2/3 of the hoop");
+        // Those that begin as what's written, whatever its case.
+        let names = |typed: &str| -> Vec<&str> { english.asks_from(typed).iter().map(|ask| ask.name).collect() };
+        assert_eq!(names("EX"), ["explain", "export"]);
+        assert_eq!(names("").len(), english.asks.len());
+        assert!(names("zz").is_empty());
+        // In each language: a name once, in small letters with no
+        // room in it, and what's asked on one line.
+        let portuguese = &crate::assistant_words::PORTUGUESE;
+        assert_eq!(
+            portuguese.asked("/verificar"),
+            "Verifique este desenho e corrija o que bordaria mal."
+        );
+        for said in [english, portuguese] {
+            for (place, ask) in said.asks.iter().enumerate() {
+                assert!(
+                    said.asks[..place].iter().all(|other| other.name != ask.name),
+                    "{}",
+                    ask.name
+                );
+                assert!(ask.name.chars().all(|c| c.is_lowercase()), "{}", ask.name);
+                assert!(!ask.about.is_empty() && !ask.ask.contains(['\n', '"']), "{}", ask.name);
+            }
+        }
+    }
+
+    #[test]
+    fn chats_are_kept_the_latest_first_and_no_more_than_so_many() {
+        let folder = std::env::temp_dir().join(format!("broidy-chats-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        for n in 0..CHATS_KEPT + 2 {
+            let chat = Chat {
+                id: format!("c{n}"),
+                title: format!("Chat {n}"),
+                agent: "claude".into(),
+                session: Some("s".into()),
+                updated: n as u64,
+                lines: vec![Line::You("A bee".into()), Line::Said("Done.".into())],
+            };
+            keep(&folder, &chat);
+        }
+        let kept = kept_in(&folder);
+        assert_eq!(kept.len(), CHATS_KEPT);
+        assert_eq!((kept[0].id.as_str(), kept[0].lines), ("c51", 2));
+        // The oldest are gone, their files with them.
+        assert!(!folder.join("c0.json").exists() && !folder.join("c1.json").exists());
+        assert!(folder.join("c2.json").exists());
+        // Kept again, one comes first, once.
+        let again: Chat = serde_json::from_str(&std::fs::read_to_string(folder.join("c7.json")).unwrap()).unwrap();
+        assert_eq!(again.lines, [Line::You("A bee".into()), Line::Said("Done.".into())]);
+        keep(&folder, &again);
+        let kept = kept_in(&folder);
+        assert_eq!(kept[0].id, "c7");
+        assert_eq!(kept.iter().filter(|kept| kept.id == "c7").count(), 1);
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn every_tool_of_the_server_says_what_an_agent_is_doing_with_it() {
+        let working: Vec<&str> = (broidy_mcp::offered_with(Some(agents::HOLDS)).iter())
+            .map(|tool| tool.name)
+            .filter(|tool| Doing::with(tool) == Doing::Working)
+            .collect();
+        assert!(working.is_empty(), "{working:?}");
+        assert_eq!(Doing::with("shell"), Doing::Working);
+        for said in [&crate::assistant_words::ENGLISH, &crate::assistant_words::PORTUGUESE] {
+            assert_eq!(said.doing(Doing::Redoing), *said.doing.last().unwrap());
+            assert!(said.doing.iter().all(|doing| !doing.is_empty()));
+        }
+    }
+}

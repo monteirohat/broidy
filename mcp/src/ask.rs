@@ -1,0 +1,1028 @@
+//! Having an agent asked: how each agent's program is run for one
+//! message from a person, and what it prints while it works.
+//!
+//! The agents are command-line programs, made by others, that work on
+//! their own once they're given something to do. Each is run its own
+//! way and says how it's going its own way; this is the three of them
+//! made one: [`run`] says how a program is started for a message, with
+//! the server for it to work through and nothing else of the computer
+//! to reach, and a [`Reader`] makes of each line it prints what there is
+//! to tell a person ([`Told`]). It also says how each is installed
+//! ([`ways`], [`installer`]) and how to find whether it's signed in
+//! ([`signed_in`]).
+//!
+//! Nothing here starts a program: whoever shows the conversation does.
+
+use crate::connect::{Agent, NAME};
+use serde_json::{Value, json};
+use std::collections::BTreeMap;
+
+/// What an agent is told of where it is, before the first message.
+pub const BRIEF: &str = "\
+You are the design assistant inside Broidy, an embroidery design app. The person is watching the cloth \
+while you work: every call to the broidy tools changes the design they see, and each call is one step \
+they can undo.
+
+- Work only through the broidy tools; you have nothing else of the computer.
+- Read before you change: list_designs and get_design say what is open and what it holds, and \
+get_selection says what the person has picked, which is what \"this\" or \"these\" means.
+- Sizes are millimetres. Keep the design inside its hoop, and lettering at least 5 mm tall.
+- When you have changed the design, run check_design and put right what it finds that matters; use \
+preview when you need to see your work.
+- Don't open, save or export files unless the person asks for it.
+- Ask at most one short question, and only when you can't go on without its answer.
+- Answer in the language the person writes in, in plain text: what you say is shown as written, \
+without Markdown. Finish with one or two sentences on what you made or changed.";
+
+/// One message to an agent.
+#[derive(Clone, Copy, Debug)]
+pub struct Ask<'a> {
+    pub agent: Agent,
+    /// What the person wrote.
+    pub prompt: &'a str,
+    /// Where the server is reached: its address.
+    pub address: &'a str,
+    /// The conversation this goes on with, as the agent named it
+    /// ([`Told::Session`]); none starts another.
+    pub session: Option<&'a str>,
+    /// What the agent is told before anything ([`BRIEF`]).
+    pub brief: &'a str,
+    /// The server's tools, by name: for the agent that's to be told
+    /// which to have at hand.
+    pub tools: &'a [&'a str],
+    /// The person's own folder, where the agent that's kept to a list
+    /// of what it may read needs one of its own files in it.
+    pub home: Option<&'a str>,
+}
+
+/// How a program is started for a message.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Run {
+    /// What it's started with, after its own name.
+    pub args: Vec<String>,
+    /// What it's given to read once it's started, and no more.
+    pub input: String,
+    /// What it's to find in the folder it's started in: each file's
+    /// place there, and the whole of it.
+    pub files: Vec<(&'static str, String)>,
+}
+
+/// How an agent's program is started for a message: through the server
+/// alone, with none of its own tools that run commands, write files or
+/// fetch pages.
+pub fn run(ask: &Ask) -> Run {
+    let texts = |args: &[&str]| args.iter().map(|arg| arg.to_string()).collect::<Vec<_>>();
+    match ask.agent {
+        // No tool of its own, and of the servers only this one, whose
+        // every tool it may call without asking. The message is read.
+        Agent::ClaudeCode => {
+            let server = json!({"mcpServers": {NAME: {"type": "http", "url": ask.address}}}).to_string();
+            let mut args = texts(&["-p", "--output-format", "stream-json", "--verbose", "--mcp-config"]);
+            args.push(server);
+            args.extend(texts(&["--strict-mcp-config", "--tools", "", "--allowedTools"]));
+            args.push(format!("mcp__{NAME}"));
+            args.extend(["--append-system-prompt".to_string(), ask.brief.to_string()]);
+            if let Some(session) = ask.session {
+                args.extend(["--resume".to_string(), session.to_string()]);
+            }
+            Run {
+                args,
+                input: ask.prompt.to_string(),
+                files: Vec::new(),
+            }
+        }
+        // Run once, in its own sandbox, which reads and writes nothing
+        // of its own accord; the server given for this run alone, its
+        // tools approved. What it's told first goes before the first
+        // message, which is read.
+        Agent::Codex => {
+            let mut args = texts(&["exec"]);
+            if let Some(session) = ask.session {
+                args.extend(["resume".to_string(), session.to_string()]);
+            }
+            args.extend(texts(&["--json", "--skip-git-repo-check"]));
+            for feature in ["plugins", "apps", "browser_use", "computer_use"] {
+                args.extend(["-c".to_string(), format!("features.{feature}=false")]);
+            }
+            let quoted = Value::String(ask.address.to_string()).to_string();
+            args.extend(["-c".to_string(), format!("mcp_servers.{NAME}.url={quoted}")]);
+            args.extend([
+                "-c".to_string(),
+                format!("mcp_servers.{NAME}.default_tools_approval_mode=\"approve\""),
+            ]);
+            args.push("-".to_string());
+            let input = match ask.session {
+                Some(_) => ask.prompt.to_string(),
+                None => format!("{}\n\n{}", ask.brief, ask.prompt),
+            };
+            Run {
+                args,
+                input,
+                files: Vec::new(),
+            }
+        }
+        // Its servers and what it's told first are files in the folder
+        // it's started in; what it may do is given for this run alone:
+        // the server's tools, and no command, file written or page.
+        Agent::Antigravity => {
+            let mut allow = vec![format!("mcp({NAME}/*)")];
+            if let Some(home) = ask.home {
+                let home = home.trim_end_matches(['/', '\\']);
+                allow.push(format!("read_file({home}/.gemini/antigravity-cli/mcp/{NAME})"));
+            }
+            let settings = json!({
+                "agentMode": "",
+                "permissions": {
+                    "allow": allow,
+                    "deny": ["command(*)", "write_file(*)", "read_url(*)", "execute_url(*)", "download_url(*)"],
+                },
+            });
+            let mut args = texts(&["--output-format", "stream-json", "--sandbox", "--settings"]);
+            args.push(settings.to_string());
+            if let Some(session) = ask.session {
+                args.extend(["--conversation".to_string(), session.to_string()]);
+            }
+            // (A message that begins as a flag does isn't one.)
+            let prompt = match ask.prompt.starts_with('-') {
+                true => format!(" {}", ask.prompt),
+                false => ask.prompt.to_string(),
+            };
+            args.extend(["-p".to_string(), prompt]);
+            let at_hand: BTreeMap<&str, Value> =
+                (ask.tools.iter()).map(|tool| (*tool, json!({"eager": true}))).collect();
+            let servers = json!({"mcpServers": {NAME: {"serverUrl": ask.address, "tools": at_hand}}});
+            Run {
+                args,
+                input: String::new(),
+                files: vec![
+                    (
+                        ".agents/mcp_config.json",
+                        serde_json::to_string_pretty(&servers).unwrap_or_default(),
+                    ),
+                    ("AGENTS.md", ask.brief.to_string()),
+                ],
+            }
+        }
+    }
+}
+
+/// Why a turn came to nothing.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Failure {
+    /// What the agent itself said of it.
+    Said(String),
+    /// It stopped, and gave only a word for why ("max_turns", "canceled").
+    Stopped(String),
+    /// It isn't signed in.
+    SignedOut,
+    /// The conversation it was to go on with is no longer there.
+    Forgotten,
+}
+
+/// What an agent's program has to tell, as it works.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Told {
+    /// What its conversation goes by, to go on with it later.
+    Session(String),
+    /// Something it says to the person.
+    Said(String),
+    /// It's begun to use a tool: what the step goes by in this turn,
+    /// the tool's name, and what it was given, in short.
+    Began {
+        id: String,
+        tool: String,
+        given: String,
+    },
+    /// That step is over: why it failed, if it did.
+    Ended {
+        id: String,
+        failed: Option<String>,
+    },
+    /// It's done: in how many turns of its own and how many seconds,
+    /// where it says.
+    Done(Option<(u64, f64)>),
+    Failed(Failure),
+}
+
+/// Reads what an agent's program prints, a line at a time.
+#[derive(Debug)]
+pub struct Reader {
+    agent: Agent,
+    /// What it's saying, a piece at a time, by the step it's said in:
+    /// told whole once the step is over.
+    saying: BTreeMap<i64, String>,
+    /// The steps that were told of as begun.
+    begun: Vec<String>,
+    /// Something was said this turn.
+    said: bool,
+}
+
+/// The most that's told of what a tool was given.
+const GIVEN: usize = 80;
+
+impl Reader {
+    pub fn new(agent: Agent) -> Reader {
+        Reader {
+            agent,
+            saying: BTreeMap::new(),
+            begun: Vec::new(),
+            said: false,
+        }
+    }
+
+    /// What a line it printed tells. (What isn't one of its messages
+    /// tells nothing.)
+    pub fn line(&mut self, line: &str) -> Vec<Told> {
+        let Ok(message) = serde_json::from_str::<Value>(line.trim()) else {
+            return Vec::new();
+        };
+        let told = match self.agent {
+            Agent::ClaudeCode => self.claude(&message),
+            Agent::Codex => self.codex(&message),
+            Agent::Antigravity => self.antigravity(&message),
+        };
+        self.said |= told.iter().any(|told| matches!(told, Told::Said(_)));
+        told
+    }
+
+    fn claude(&mut self, message: &Value) -> Vec<Told> {
+        let mut told = Vec::new();
+        let parts = |message: &Value| message["message"]["content"].as_array().cloned().unwrap_or_default();
+        match message["type"].as_str() {
+            Some("system") if message["subtype"] == "init" => {
+                told.extend(message["session_id"].as_str().map(|id| Told::Session(id.to_string())));
+            }
+            Some("assistant") => {
+                for part in parts(message) {
+                    match part["type"].as_str() {
+                        Some("text") => told.extend(said(part["text"].as_str())),
+                        Some("tool_use") => told.push(Told::Began {
+                            id: part["id"].as_str().unwrap_or_default().to_string(),
+                            tool: tool_name(part["name"].as_str().unwrap_or_default()),
+                            given: given(&part["input"]),
+                        }),
+                        _ => {}
+                    }
+                }
+            }
+            Some("user") => {
+                for part in parts(message) {
+                    if part["type"] == "tool_result" {
+                        let failed = (part["is_error"] == true).then(|| first_text(&part["content"]));
+                        told.push(Told::Ended {
+                            id: part["tool_use_id"].as_str().unwrap_or_default().to_string(),
+                            failed,
+                        });
+                    }
+                }
+            }
+            Some("result") => {
+                let why = message["result"].as_str().unwrap_or_default().trim();
+                if message["is_error"] == true || message["subtype"] != "success" {
+                    told.push(Told::Failed(if why.contains("No conversation found") {
+                        Failure::Forgotten
+                    } else if signed_out_said(why) {
+                        Failure::SignedOut
+                    } else if !why.is_empty() {
+                        Failure::Said(why.to_string())
+                    } else {
+                        Failure::Stopped(message["subtype"].as_str().unwrap_or("error").to_string())
+                    }));
+                } else {
+                    // (What it ended on is what it said last, told
+                    // already; here it's only said where nothing was.)
+                    if !self.said {
+                        told.extend(said(Some(why)));
+                    }
+                    let took =
+                        (message["num_turns"].as_u64()).zip(message["duration_ms"].as_f64().map(|ms| ms / 1000.0));
+                    told.push(Told::Done(took));
+                }
+            }
+            _ => {}
+        }
+        told
+    }
+
+    fn codex(&mut self, message: &Value) -> Vec<Told> {
+        let mut told = Vec::new();
+        let item = &message["item"];
+        let id = || item["id"].as_str().unwrap_or_default().to_string();
+        match (message["type"].as_str(), item["type"].as_str()) {
+            (Some("thread.started"), _) => {
+                told.extend(message["thread_id"].as_str().map(|id| Told::Session(id.to_string())));
+            }
+            (Some("item.started"), Some("mcp_tool_call")) => told.push(Told::Began {
+                id: id(),
+                tool: tool_name(item["tool"].as_str().unwrap_or_default()),
+                given: given(&item["arguments"]),
+            }),
+            (Some("item.started"), Some("command_execution")) => told.push(Told::Began {
+                id: id(),
+                tool: "shell".to_string(),
+                given: short(item["command"].as_str().unwrap_or_default()),
+            }),
+            (Some("item.completed"), Some("agent_message")) => told.extend(said(item["text"].as_str())),
+            (Some("item.completed"), Some("mcp_tool_call")) => {
+                let failed = (item["status"] == "failed" || !item["error"].is_null()).then(|| {
+                    let why = item["error"]["message"].as_str().map(str::to_string);
+                    why.unwrap_or_else(|| first_text(&item["result"]["content"]))
+                });
+                told.push(Told::Ended { id: id(), failed });
+            }
+            (Some("item.completed"), Some("command_execution")) => {
+                let failed = (item["status"] != "completed").then(String::new);
+                told.push(Told::Ended { id: id(), failed });
+            }
+            (Some("turn.completed"), _) => told.push(Told::Done(None)),
+            (Some("turn.failed"), _) => told.push(Told::Failed(codex_failure(
+                message["error"]["message"].as_str().unwrap_or_default(),
+            ))),
+            (Some("error"), _) => {
+                let why = message["message"].as_str().unwrap_or_default();
+                // (It says so each time it tries the network again.)
+                if !why.starts_with("Reconnecting") {
+                    told.push(Told::Failed(codex_failure(why)));
+                }
+            }
+            _ => {}
+        }
+        told
+    }
+
+    fn antigravity(&mut self, message: &Value) -> Vec<Told> {
+        let mut told = Vec::new();
+        let Some(event) = message["event"].as_str() else {
+            return told;
+        };
+        let about = &message[event];
+        match event {
+            "init" => {
+                let id = (message["conversation_id"].as_str()).or(about["conversation_id"].as_str());
+                told.extend(id.map(|id| Told::Session(id.to_string())));
+            }
+            "step_update" => {
+                let index = about["step_index"].as_i64().unwrap_or(-1);
+                let done = about["state"] == "DONE";
+                match about["step_type"].as_str() {
+                    Some("agent_response") => {
+                        if let Some(piece) = about["text_delta"].as_str() {
+                            self.saying.entry(index).or_default().push_str(piece);
+                        }
+                        if done {
+                            told.extend(self.spoken(Some(index)));
+                        }
+                    }
+                    Some("tool") => {
+                        let id = index.to_string();
+                        let info = &about["tool_info"];
+                        let mut name = (info["name"].as_str())
+                            .or(about["tool_name"].as_str())
+                            .unwrap_or_default();
+                        let mut with = &info["parameters"];
+                        // (Its way to a server's tool is a tool of
+                        // its own: what's told is the server's.)
+                        if name == "call_mcp_tool" {
+                            let inner = ["tool_name", "toolName", "tool"];
+                            name = (inner.iter().find_map(|key| with[key].as_str())).unwrap_or(name);
+                            let within = ["arguments", "args", "input"];
+                            with = (within.iter().map(|key| &with[key]))
+                                .find(|inner| !inner.is_null())
+                                .unwrap_or(with);
+                        }
+                        if !self.begun.contains(&id) {
+                            // (What it was saying comes before what it does.)
+                            told.extend(self.spoken(None));
+                            self.begun.push(id.clone());
+                            told.push(Told::Began {
+                                id: id.clone(),
+                                tool: tool_name(name),
+                                given: given(with),
+                            });
+                        }
+                        if done {
+                            let why = info["error"]["message"].as_str().unwrap_or_default();
+                            let failed = (!info["error"].is_null() && info["error"] != "").then(|| why.to_string());
+                            told.push(Told::Ended { id, failed });
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            "result" => {
+                told.extend(self.spoken(None));
+                let nothing_said = !self.said && !told.iter().any(|told| matches!(told, Told::Said(_)));
+                if nothing_said {
+                    told.extend(said(about["response"].as_str()));
+                }
+                if about["status"] == "SUCCESS" {
+                    let took = about["num_turns"].as_u64().zip(about["duration_seconds"].as_f64());
+                    told.push(Told::Done(took));
+                } else {
+                    let why = (about["error"].as_str())
+                        .or(about["error"]["message"].as_str())
+                        .unwrap_or_default()
+                        .trim();
+                    told.push(Told::Failed(if why.to_lowercase().contains("authentication") {
+                        Failure::SignedOut
+                    } else if !why.is_empty() {
+                        Failure::Said(why.to_string())
+                    } else {
+                        let status = about["status"].as_str().unwrap_or("error");
+                        Failure::Stopped(status.to_lowercase())
+                    }));
+                }
+            }
+            _ => {}
+        }
+        told
+    }
+
+    /// What it was saying a piece at a time, whole: in one step, or
+    /// (None) in every step there is.
+    fn spoken(&mut self, step: Option<i64>) -> Vec<Told> {
+        let steps: Vec<i64> = match step {
+            Some(step) => vec![step],
+            None => self.saying.keys().copied().collect(),
+        };
+        (steps.into_iter())
+            .filter_map(|step| self.saying.remove(&step))
+            .filter_map(|text| said(Some(&text)))
+            .collect()
+    }
+
+    /// Its program is over, with nothing more to read: what was still
+    /// being said, and every step that never ended, ended.
+    pub fn close(&mut self) -> Vec<Told> {
+        self.spoken(None)
+    }
+}
+
+/// Something said, where it's more than nothing.
+fn said(text: Option<&str>) -> Option<Told> {
+    let text = text?.trim();
+    (!text.is_empty()).then(|| Told::Said(text.to_string()))
+}
+
+/// A tool by its own name: without the server's before it, as the
+/// agents write one.
+fn tool_name(name: &str) -> String {
+    let own = [format!("mcp__{NAME}__"), format!("mcp_{NAME}_"), format!("{NAME}__")];
+    let name = (own.iter().find_map(|before| name.strip_prefix(before.as_str()))).unwrap_or(name);
+    name.to_string()
+}
+
+/// What a tool was given, in short: each thing by its name, without
+/// what's too long to say (a drawing, a list of points).
+fn given(arguments: &Value) -> String {
+    // (Some agents give them as text to be read.)
+    let read;
+    let arguments = match arguments.as_str().map(serde_json::from_str::<Value>) {
+        Some(Ok(inner)) => {
+            read = inner;
+            &read
+        }
+        _ => arguments,
+    };
+    let Some(named) = arguments.as_object() else {
+        return String::new();
+    };
+    let each: Vec<String> = (named.iter())
+        .filter(|(_, value)| !value.is_null())
+        .map(|(name, value)| match value {
+            Value::String(text) => format!("{name}: {text}"),
+            Value::Array(all) if all.len() > 4 => format!("{name}: {} items", all.len()),
+            Value::Object(_) => format!("{name}: …"),
+            other => format!("{name}: {other}"),
+        })
+        .collect();
+    short(&each.join(", "))
+}
+
+/// A text cut to what's told of what a tool was given, on one line.
+fn short(text: &str) -> String {
+    let line = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    match line.char_indices().nth(GIVEN) {
+        Some((cut, _)) => format!("{}…", &line[..cut]),
+        None => line,
+    }
+}
+
+/// The first text there is in what a tool answered: a text itself, or
+/// the parts it's in.
+fn first_text(content: &Value) -> String {
+    let text = (content.as_str())
+        .or_else(|| content.as_array()?.iter().find_map(|part| part["text"].as_str()))
+        .unwrap_or_default();
+    text.lines().next().unwrap_or_default().trim().to_string()
+}
+
+fn signed_out_said(why: &str) -> bool {
+    let why = why.to_lowercase();
+    [
+        "not logged in",
+        "please run /login",
+        "invalid api key",
+        "authentication_error",
+    ]
+    .iter()
+    .any(|sign| why.contains(sign))
+}
+
+fn codex_failure(why: &str) -> Failure {
+    let lower = why.to_lowercase();
+    if lower.contains("not logged in") || lower.contains("401 unauthorized") {
+        Failure::SignedOut
+    } else if lower.contains("no rollout found") || lower.contains("session not found") {
+        Failure::Forgotten
+    } else if why.trim().is_empty() {
+        Failure::Stopped("failed".to_string())
+    } else {
+        Failure::Said(why.trim().to_string())
+    }
+}
+
+// --- installing, and signing in ------------------------------------------------
+
+/// The kind of computer a program is installed on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Os {
+    Mac,
+    Windows,
+    Linux,
+}
+
+impl Os {
+    /// The one this is.
+    pub const HERE: Os = if cfg!(target_os = "macos") {
+        Os::Mac
+    } else if cfg!(windows) {
+        Os::Windows
+    } else {
+        Os::Linux
+    };
+}
+
+/// A way to install an agent's program.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Way {
+    /// Its maker's own installer, which is what its maker says to use.
+    Makers,
+    Homebrew,
+    Npm,
+    WinGet,
+}
+
+/// The ways there are to install an agent's program on a computer,
+/// its maker's first: each with the command to run in a terminal.
+pub fn ways(agent: Agent, os: Os) -> Vec<(Way, &'static str)> {
+    match (agent, os) {
+        (Agent::Codex, Os::Mac) => vec![
+            (Way::Makers, "curl -fsSL https://chatgpt.com/codex/install.sh | sh"),
+            (Way::Homebrew, "brew install --cask codex"),
+        ],
+        (Agent::Codex, Os::Linux) => vec![
+            (Way::Makers, "curl -fsSL https://chatgpt.com/codex/install.sh | sh"),
+            (Way::Npm, "npm install -g @openai/codex"),
+        ],
+        (Agent::Codex, Os::Windows) => vec![
+            (
+                Way::Makers,
+                "powershell -ExecutionPolicy ByPass -c \"irm https://chatgpt.com/codex/install.ps1 | iex\"",
+            ),
+            (Way::Npm, "npm install -g @openai/codex"),
+        ],
+        (Agent::ClaudeCode, Os::Mac) => vec![
+            (Way::Makers, "curl -fsSL https://claude.ai/install.sh | bash"),
+            (Way::Homebrew, "brew install --cask claude-code"),
+        ],
+        (Agent::ClaudeCode, Os::Linux) => vec![
+            (Way::Makers, "curl -fsSL https://claude.ai/install.sh | bash"),
+            (Way::Npm, "npm install -g @anthropic-ai/claude-code"),
+        ],
+        (Agent::ClaudeCode, Os::Windows) => vec![
+            (Way::Makers, "irm https://claude.ai/install.ps1 | iex"),
+            (Way::WinGet, "winget install Anthropic.ClaudeCode"),
+        ],
+        (Agent::Antigravity, Os::Mac | Os::Linux) => {
+            vec![(
+                Way::Makers,
+                "curl -fsSL https://antigravity.google/cli/install.sh | bash",
+            )]
+        }
+        (Agent::Antigravity, Os::Windows) => {
+            vec![(Way::Makers, "irm https://antigravity.google/cli/install.ps1 | iex")]
+        }
+    }
+}
+
+/// Its maker's installer, to be run without a terminal: the program
+/// that runs it, and what that's started with. The installer is
+/// fetched whole before any of it is run, so one that couldn't be
+/// fetched is one that failed.
+pub fn installer(agent: Agent, os: Os) -> (&'static str, Vec<String>) {
+    let (page, shell) = match agent {
+        Agent::Codex => ("https://chatgpt.com/codex/install", "sh"),
+        Agent::ClaudeCode => ("https://claude.ai/install", "bash"),
+        Agent::Antigravity => ("https://antigravity.google/cli/install", "bash"),
+    };
+    match os {
+        Os::Windows => (
+            "powershell.exe",
+            [
+                "-NoProfile",
+                "-NonInteractive",
+                "-ExecutionPolicy",
+                "Bypass",
+                "-Command",
+            ]
+            .iter()
+            .map(|arg| arg.to_string())
+            .chain([format!("irm {page}.ps1 | iex")])
+            .collect(),
+        ),
+        Os::Mac | Os::Linux => (
+            "/bin/sh",
+            vec![
+                "-c".to_string(),
+                format!("s=$(curl -fsSL {page}.sh) || exit $?; printf '%s\\n' \"$s\" | {shell}"),
+            ],
+        ),
+    }
+}
+
+/// What an agent's program is started with to say whether it's signed
+/// in, without asking anything.
+pub fn sign_in_check(agent: Agent) -> &'static [&'static str] {
+    match agent {
+        Agent::ClaudeCode => &["auth", "status", "--json"],
+        Agent::Codex => &["login", "status"],
+        Agent::Antigravity => &["models"],
+    }
+}
+
+/// Whether it's signed in, from how that ended (`worked`: without an
+/// error) and all it printed. None, where it can't be told.
+pub fn signed_in(agent: Agent, worked: bool, printed: &str) -> Option<bool> {
+    let lower = printed.to_lowercase();
+    match agent {
+        Agent::ClaudeCode => {
+            let said = (printed.find('{')).and_then(|from| serde_json::from_str::<Value>(&printed[from..]).ok())?;
+            said["loggedIn"].as_bool()
+        }
+        Agent::Codex if lower.contains("not logged in") => Some(false),
+        Agent::Codex => (worked && lower.contains("logged in")).then_some(true),
+        Agent::Antigravity if lower.contains("please sign in") || lower.contains("not logged in") => Some(false),
+        Agent::Antigravity => worked.then_some(true),
+    }
+}
+
+/// What's typed in a terminal to sign an agent's program in: started
+/// once, it asks.
+pub fn sign_in_command(agent: Agent) -> &'static str {
+    agent.program()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const AT: &str = "http://127.0.0.1:7265/mcp/abcd2345";
+
+    fn ask(agent: Agent, session: Option<&'static str>) -> Ask<'static> {
+        Ask {
+            agent,
+            prompt: "A bee on a honeycomb",
+            address: AT,
+            session,
+            brief: "Be brief.",
+            tools: &["get_design", "add_shape"],
+            home: Some("/Users/ana"),
+        }
+    }
+
+    fn after<'a>(args: &'a [String], flag: &str) -> &'a str {
+        let at = args
+            .iter()
+            .position(|arg| arg == flag)
+            .unwrap_or_else(|| panic!("{flag} in {args:?}"));
+        &args[at + 1]
+    }
+
+    #[test]
+    fn claude_code_is_run_with_the_server_alone_and_reads_the_message() {
+        let run = run(&ask(Agent::ClaudeCode, None));
+        assert_eq!(&run.args[..4], ["-p", "--output-format", "stream-json", "--verbose"]);
+        let servers: Value = serde_json::from_str(after(&run.args, "--mcp-config")).unwrap();
+        assert_eq!(servers["mcpServers"]["broidy"], json!({"type": "http", "url": AT}));
+        assert!(run.args.contains(&"--strict-mcp-config".to_string()));
+        // None of its own tools, and the server's without asking.
+        assert_eq!(after(&run.args, "--tools"), "");
+        assert_eq!(after(&run.args, "--allowedTools"), "mcp__broidy");
+        assert_eq!(after(&run.args, "--append-system-prompt"), "Be brief.");
+        assert!(!run.args.contains(&"--resume".to_string()));
+        assert_eq!(run.input, "A bee on a honeycomb");
+        assert!(run.files.is_empty());
+        // Going on with a conversation, it's told which.
+        let run = super::run(&ask(Agent::ClaudeCode, Some("8279638c")));
+        assert_eq!(after(&run.args, "--resume"), "8279638c");
+    }
+
+    #[test]
+    fn codex_is_run_once_with_the_server_for_that_run_and_told_first_what_it_is() {
+        let run = run(&ask(Agent::Codex, None));
+        assert_eq!(&run.args[..3], ["exec", "--json", "--skip-git-repo-check"]);
+        assert!(run.args.contains(&format!("mcp_servers.broidy.url=\"{AT}\"")));
+        assert!(
+            run.args
+                .contains(&"mcp_servers.broidy.default_tools_approval_mode=\"approve\"".to_string())
+        );
+        assert!(run.args.contains(&"features.computer_use=false".to_string()));
+        // Every setting has its -c before it, and the message is read.
+        let settings = run.args.iter().filter(|arg| arg.contains('=')).count();
+        assert_eq!(run.args.iter().filter(|arg| *arg == "-c").count(), settings);
+        assert_eq!(run.args.last().map(String::as_str), Some("-"));
+        assert_eq!(run.input, "Be brief.\n\nA bee on a honeycomb");
+        // Going on, it's the conversation's, and isn't told again.
+        let run = super::run(&ask(Agent::Codex, Some("0199a213")));
+        assert_eq!(&run.args[..4], ["exec", "resume", "0199a213", "--json"]);
+        assert_eq!(run.input, "A bee on a honeycomb");
+    }
+
+    #[test]
+    fn antigravity_finds_the_server_in_its_folder_and_may_use_nothing_else() {
+        let run = run(&ask(Agent::Antigravity, None));
+        assert_eq!(&run.args[..3], ["--output-format", "stream-json", "--sandbox"]);
+        let settings: Value = serde_json::from_str(after(&run.args, "--settings")).unwrap();
+        assert_eq!(settings["agentMode"], "");
+        assert_eq!(
+            settings["permissions"]["allow"],
+            json!([
+                "mcp(broidy/*)",
+                "read_file(/Users/ana/.gemini/antigravity-cli/mcp/broidy)"
+            ])
+        );
+        let denied = settings["permissions"]["deny"].as_array().unwrap();
+        assert!(denied.contains(&json!("command(*)")) && denied.contains(&json!("write_file(*)")));
+        // The message is the last thing it's started with.
+        assert_eq!(&run.args[run.args.len() - 2..], ["-p", "A bee on a honeycomb"]);
+        assert_eq!(run.input, "");
+        let [(servers, entry), (told, brief)] = &run.files[..] else {
+            panic!("two files");
+        };
+        assert_eq!((*servers, *told), (".agents/mcp_config.json", "AGENTS.md"));
+        let entry: Value = serde_json::from_str(entry).unwrap();
+        assert_eq!(entry["mcpServers"]["broidy"]["serverUrl"], AT);
+        assert_eq!(
+            entry["mcpServers"]["broidy"]["tools"]["add_shape"],
+            json!({"eager": true})
+        );
+        assert_eq!(brief, "Be brief.");
+        // Going on, the conversation is named; and a message that
+        // begins as a flag does is none.
+        let mut again = ask(Agent::Antigravity, Some("c-12"));
+        again.prompt = "-- smaller";
+        let run = super::run(&again);
+        assert_eq!(after(&run.args, "--conversation"), "c-12");
+        assert_eq!(run.args.last().map(String::as_str), Some(" -- smaller"));
+    }
+
+    fn read(agent: Agent, lines: &[&str]) -> Vec<Told> {
+        let mut reader = Reader::new(agent);
+        let mut told: Vec<Told> = lines.iter().flat_map(|line| reader.line(line)).collect();
+        told.extend(reader.close());
+        told
+    }
+
+    #[test]
+    fn what_claude_code_prints_is_a_session_what_it_says_its_steps_and_an_end() {
+        let told = read(
+            Agent::ClaudeCode,
+            &[
+                r#"{"type":"system","subtype":"init","session_id":"8279","tools":[]}"#,
+                "not a message at all",
+                r#"{"type":"assistant","message":{"content":[{"type":"text","text":"Let me look."},{"type":"tool_use","id":"t1","name":"mcp__broidy__get_design","input":{"design":"Rose"}}]},"session_id":"8279"}"#,
+                r#"{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t1","content":[{"type":"text","text":"{}"}]}]}}"#,
+                r#"{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t2","name":"mcp__broidy__add_shape","input":{"kind":"circle","points":[1,2,3,4,5,6]}}]}}"#,
+                r#"{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t2","is_error":true,"content":[{"type":"text","text":"No such kind.\nTry another."}]}]}}"#,
+                r#"{"type":"assistant","message":{"content":[{"type":"text","text":"Done: a bee."}]}}"#,
+                r#"{"type":"result","subtype":"success","is_error":false,"result":"Done: a bee.","num_turns":3,"duration_ms":4200,"session_id":"8279"}"#,
+            ],
+        );
+        assert_eq!(
+            told,
+            [
+                Told::Session("8279".into()),
+                Told::Said("Let me look.".into()),
+                Told::Began {
+                    id: "t1".into(),
+                    tool: "get_design".into(),
+                    given: "design: Rose".into()
+                },
+                Told::Ended {
+                    id: "t1".into(),
+                    failed: None
+                },
+                Told::Began {
+                    id: "t2".into(),
+                    tool: "add_shape".into(),
+                    given: "kind: circle, points: 6 items".into()
+                },
+                Told::Ended {
+                    id: "t2".into(),
+                    failed: Some("No such kind.".into())
+                },
+                Told::Said("Done: a bee.".into()),
+                Told::Done(Some((3, 4.2))),
+            ]
+        );
+        // Where it failed, it's said why, or what it stopped at.
+        let failed = |result: &str| read(Agent::ClaudeCode, &[result]);
+        assert_eq!(
+            failed(r#"{"type":"result","subtype":"success","is_error":true,"result":"Credit balance is too low"}"#),
+            [Told::Failed(Failure::Said("Credit balance is too low".into()))]
+        );
+        assert_eq!(
+            failed(r#"{"type":"result","subtype":"error_max_turns","is_error":false}"#),
+            [Told::Failed(Failure::Stopped("error_max_turns".into()))]
+        );
+        assert_eq!(
+            failed(
+                r#"{"type":"result","subtype":"success","is_error":true,"result":"Not logged in · Please run /login"}"#
+            ),
+            [Told::Failed(Failure::SignedOut)]
+        );
+        assert_eq!(
+            failed(
+                r#"{"type":"result","subtype":"error_during_execution","is_error":true,"result":"No conversation found with session ID: 12"}"#
+            ),
+            [Told::Failed(Failure::Forgotten)]
+        );
+    }
+
+    #[test]
+    fn what_codex_prints_is_read_the_same() {
+        let told = read(
+            Agent::Codex,
+            &[
+                r#"{"type":"thread.started","thread_id":"0199a213"}"#,
+                r#"{"type":"turn.started"}"#,
+                r#"{"type":"item.started","item":{"id":"item_1","type":"mcp_tool_call","server":"broidy","tool":"get_design","arguments":{},"status":"in_progress"}}"#,
+                r#"{"type":"item.completed","item":{"id":"item_1","type":"mcp_tool_call","server":"broidy","tool":"get_design","status":"completed","result":{"content":[{"type":"text","text":"{}"}]},"error":null}}"#,
+                r#"{"type":"item.started","item":{"id":"item_2","type":"mcp_tool_call","tool":"add_text","arguments":"{\"text\":\"Ana\"}","status":"in_progress"}}"#,
+                r#"{"type":"item.completed","item":{"id":"item_2","type":"mcp_tool_call","tool":"add_text","status":"failed","error":{"message":"No such font."}}}"#,
+                r#"{"type":"error","message":"Reconnecting... 1/5"}"#,
+                r#"{"type":"item.completed","item":{"id":"item_3","type":"agent_message","text":"A name in satin."}}"#,
+                r#"{"type":"turn.completed","usage":{"input_tokens":24763,"output_tokens":122}}"#,
+            ],
+        );
+        assert_eq!(
+            told,
+            [
+                Told::Session("0199a213".into()),
+                Told::Began {
+                    id: "item_1".into(),
+                    tool: "get_design".into(),
+                    given: "".into()
+                },
+                Told::Ended {
+                    id: "item_1".into(),
+                    failed: None
+                },
+                Told::Began {
+                    id: "item_2".into(),
+                    tool: "add_text".into(),
+                    given: "text: Ana".into()
+                },
+                Told::Ended {
+                    id: "item_2".into(),
+                    failed: Some("No such font.".into())
+                },
+                Told::Said("A name in satin.".into()),
+                Told::Done(None),
+            ]
+        );
+        assert_eq!(
+            read(
+                Agent::Codex,
+                &[r#"{"type":"turn.failed","error":{"message":"model quota exceeded"}}"#]
+            ),
+            [Told::Failed(Failure::Said("model quota exceeded".into()))]
+        );
+    }
+
+    #[test]
+    fn what_antigravity_prints_a_piece_at_a_time_is_told_whole() {
+        let told = read(
+            Agent::Antigravity,
+            &[
+                r#"{"event":"init","conversation_id":"c-12","init":{"cwd":"/tmp","tools":[]}}"#,
+                r#"{"event":"step_update","step_update":{"conversation_id":"c-12","step_index":1,"state":"ACTIVE","step_type":"agent_response","text_delta":"Let me "}}"#,
+                r#"{"event":"step_update","step_update":{"step_index":1,"state":"ACTIVE","step_type":"agent_response","text_delta":"look."}}"#,
+                r#"{"event":"step_update","step_update":{"step_index":2,"state":"ACTIVE","step_type":"tool","tool_info":{"name":"call_mcp_tool","parameters":{"tool_name":"mcp_broidy_get_design","arguments":{"design":"Rose"}}}}}"#,
+                r#"{"event":"step_update","step_update":{"step_index":2,"state":"ACTIVE","step_type":"tool","tool_info":{"name":"call_mcp_tool","parameters":{"tool_name":"mcp_broidy_get_design","arguments":{"design":"Rose"}}}}}"#,
+                r#"{"event":"step_update","step_update":{"step_index":2,"state":"DONE","step_type":"tool","tool_info":{"name":"call_mcp_tool","parameters":{"tool_name":"mcp_broidy_get_design"},"output":"{}"}}}"#,
+                r#"{"event":"step_update","step_update":{"step_index":3,"state":"DONE","step_type":"tool","tool_name":"add_shape","tool_info":{"name":"add_shape","parameters":{},"error":{"type":"x","message":"No such kind."}}}}"#,
+                r#"{"event":"step_update","step_update":{"step_index":4,"state":"ACTIVE","step_type":"agent_response","text_delta":"A rose."}}"#,
+                r#"{"event":"result","result":{"conversation_id":"c-12","status":"SUCCESS","response":"A rose.","duration_seconds":12.5,"num_turns":2}}"#,
+            ],
+        );
+        assert_eq!(
+            told,
+            [
+                Told::Session("c-12".into()),
+                Told::Said("Let me look.".into()),
+                Told::Began {
+                    id: "2".into(),
+                    tool: "get_design".into(),
+                    given: "design: Rose".into()
+                },
+                Told::Ended {
+                    id: "2".into(),
+                    failed: None
+                },
+                Told::Began {
+                    id: "3".into(),
+                    tool: "add_shape".into(),
+                    given: "".into()
+                },
+                Told::Ended {
+                    id: "3".into(),
+                    failed: Some("No such kind.".into())
+                },
+                Told::Said("A rose.".into()),
+                Told::Done(Some((2, 12.5))),
+            ]
+        );
+        // With nothing said a piece at a time, what it answered is.
+        assert_eq!(
+            read(
+                Agent::Antigravity,
+                &[
+                    r#"{"event":"result","result":{"status":"SUCCESS","response":"OK","num_turns":1,"duration_seconds":1.0}}"#
+                ]
+            ),
+            [Told::Said("OK".into()), Told::Done(Some((1, 1.0)))]
+        );
+        assert_eq!(
+            read(
+                Agent::Antigravity,
+                &[r#"{"event":"result","result":{"status":"ERROR","error":"authentication required"}}"#]
+            ),
+            [Told::Failed(Failure::SignedOut)]
+        );
+        assert_eq!(
+            read(
+                Agent::Antigravity,
+                &[r#"{"event":"result","result":{"status":"CANCELED"}}"#]
+            ),
+            [Told::Failed(Failure::Stopped("canceled".into()))]
+        );
+    }
+
+    #[test]
+    fn what_a_tool_was_given_is_told_in_short() {
+        let long = json!({"text": "a ".repeat(100)});
+        let told = given(&long);
+        assert!(told.chars().count() == GIVEN + 1 && told.ends_with('…'), "{told}");
+        assert_eq!(
+            given(&json!({"at": {"x": 1}, "angle": 30, "none": null})),
+            "angle: 30, at: …"
+        );
+        assert_eq!(given(&json!("not named")), "");
+        assert_eq!(tool_name("mcp__broidy__add_shape"), "add_shape");
+        assert_eq!(tool_name("mcp_broidy_add_shape"), "add_shape");
+        assert_eq!(tool_name("shell"), "shell");
+    }
+
+    #[test]
+    fn each_agent_has_its_makers_installer_and_a_way_to_say_its_signed_in() {
+        for agent in Agent::ALL {
+            for os in [Os::Mac, Os::Windows, Os::Linux] {
+                let ways = ways(agent, os);
+                assert_eq!(ways[0].0, Way::Makers, "{agent:?} {os:?}");
+                let (program, args) = installer(agent, os);
+                let last = args.last().unwrap();
+                match os {
+                    Os::Windows => assert!(program == "powershell.exe" && last.ends_with(".ps1 | iex")),
+                    _ => assert!(program == "/bin/sh" && last.contains("curl -fsSL https://") && args[0] == "-c"),
+                }
+            }
+        }
+        assert!(installer(Agent::Codex, Os::Mac).1[1].ends_with("| sh"));
+        assert!(installer(Agent::ClaudeCode, Os::Linux).1[1].ends_with("| bash"));
+
+        assert_eq!(sign_in_check(Agent::ClaudeCode), ["auth", "status", "--json"]);
+        assert_eq!(signed_in(Agent::ClaudeCode, true, r#"{"loggedIn": true}"#), Some(true));
+        assert_eq!(
+            signed_in(Agent::ClaudeCode, false, "{\n \"loggedIn\": false\n}"),
+            Some(false)
+        );
+        assert_eq!(signed_in(Agent::ClaudeCode, false, "no such command"), None);
+        assert_eq!(signed_in(Agent::Codex, true, "Logged in using ChatGPT"), Some(true));
+        assert_eq!(signed_in(Agent::Codex, false, "Not logged in"), Some(false));
+        assert_eq!(signed_in(Agent::Codex, false, "error"), None);
+        assert_eq!(signed_in(Agent::Antigravity, true, "gemini-4"), Some(true));
+        assert_eq!(signed_in(Agent::Antigravity, false, "Please sign in."), Some(false));
+    }
+}

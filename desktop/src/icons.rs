@@ -99,6 +99,13 @@ pub enum Icon {
     /// What's picked made one group, and let out of its groups.
     Group,
     Ungroup,
+    /// The Agent panel and its button; the chats there were; the guide
+    /// to setting an agent up; and what stops one at work.
+    Assistant,
+    History,
+    Guide,
+    Stop,
+    Requests,
     FlipHorizontal,
     FlipVertical,
     TurnLeft,
@@ -114,6 +121,7 @@ pub enum Icon {
     /// In the head of the layers' panel: listed in the order they're
     /// sewn, and the panel's menu.
     SewingOrder,
+    SewingArea,
     Menu,
     /// The clean view: the cloth without the tools or the panels.
     CleanView,
@@ -248,6 +256,11 @@ impl Icon {
             Icon::CenterInHoop => include_str!("../assets/icons/crosshair.svg"),
             Icon::Group => include_str!("../assets/icons/group.svg"),
             Icon::Ungroup => include_str!("../assets/icons/ungroup.svg"),
+            Icon::Assistant => include_str!("../assets/icons/sparkles.svg"),
+            Icon::History => include_str!("../assets/icons/history.svg"),
+            Icon::Guide => include_str!("../assets/icons/book-open.svg"),
+            Icon::Stop => include_str!("../assets/icons/square.svg"),
+            Icon::Requests => include_str!("../assets/icons/square-slash.svg"),
             // (Lucide names the two by the line they're turned over
             // across; here it's by which way what's picked goes: left to
             // right is the one with a shape either side of an upright line.)
@@ -261,6 +274,7 @@ impl Icon {
             Icon::HidePanelLeft => include_str!("../assets/icons/panel-left-close.svg"),
             Icon::ShowPanelLeft => include_str!("../assets/icons/panel-left-open.svg"),
             Icon::SewingOrder => include_str!("../assets/icons/arrow-down-0-1.svg"),
+            Icon::SewingArea => include_str!("../assets/icons/square-dashed.svg"),
             Icon::Menu => include_str!("../assets/icons/menu.svg"),
             Icon::CleanView => include_str!("../assets/icons/scan.svg"),
             Icon::Layers => include_str!("../assets/icons/layers.svg"),
@@ -453,6 +467,11 @@ mod tests {
             Icon::CenterInHoop,
             Icon::Group,
             Icon::Ungroup,
+            Icon::Assistant,
+            Icon::History,
+            Icon::Guide,
+            Icon::Stop,
+            Icon::Requests,
             Icon::FlipHorizontal,
             Icon::FlipVertical,
             Icon::TurnLeft,
@@ -463,6 +482,7 @@ mod tests {
             Icon::HidePanelLeft,
             Icon::ShowPanelLeft,
             Icon::SewingOrder,
+            Icon::SewingArea,
             Icon::Menu,
             Icon::CleanView,
             Icon::Layers,

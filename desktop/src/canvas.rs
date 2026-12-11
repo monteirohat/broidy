@@ -65,6 +65,22 @@ const NEEDLES_FROM: f32 = 3.0;
 const JUMP: Color32 = Color32::from_rgba_premultiplied(80, 80, 80, 230);
 const JUMP_WIDE: f32 = 1.5;
 const JUMP_DASH: (f32, f32) = (5.0, 4.0);
+/// The line round the embroidery's area: a color of its own, that
+/// isn't the accent's (what's picked has that) nor the player's red.
+const AREA: Color32 = theme::hex(0xD6249F);
+/// What shows an agent at work on the design: a violet of its own.
+const AGENT: Color32 = theme::hex(0x7C4DFF);
+/// How far out from what it's changed its line goes round.
+const AGENT_OUT: f32 = 6.0;
+/// How long the band of light takes to pass across, in seconds; and
+/// how fast the line's dashes go round, a second.
+const AGENT_PASS: f64 = 1.6;
+const AGENT_MARCH: f64 = 24.0;
+/// Broidy's capybara in the agent's tag: this large, as wide to tall
+/// as it's drawn.
+const AGENT_SIGN: Vec2 = vec2(20.0, 12.0);
+/// The dashes of the line round the embroidery's area, and the gaps between.
+const AREA_DASH: (f32, f32) = (6.0, 4.0);
 /// An object's number in the sewing order: light figures in a dark
 /// pill so tall, with a light line round it, to be read over any
 /// thread and any cloth; and how far apart two of them are kept.
@@ -91,6 +107,16 @@ pub struct Seen<'a> {
     pub rulers: bool,
     /// The player is sewing the design: how far it's got.
     pub played: Option<Played>,
+    /// An agent is at work on the design: what on, and what it's doing.
+    pub agent: Option<AtWork>,
+}
+
+/// An agent at work on a design: the part of it the agent has just
+/// changed (mm; the whole hoop, with none), and what it's doing, in a word.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct AtWork {
+    pub area: Option<geom::Rect>,
+    pub doing: &'static str,
 }
 
 /// How far the player has got with a design: how many of its needle
@@ -451,6 +477,12 @@ impl Canvas {
         if played.is_none() && look.sewing_order {
             self.order(&painter, document);
         }
+        if look.sewing_area {
+            self.area(&painter, document, unit);
+        }
+        if let Some(at_work) = seen.agent.filter(|_| played.is_none()) {
+            self.agent(ui, &painter, at_work, hoop);
+        }
         if played.is_none() {
             let hover = response.hover_pos().filter(|at| view.contains(*at));
             self.overlay(&painter, document, tools, colors, hover, unit);
@@ -751,6 +783,156 @@ impl Canvas {
     /// what it sews. Those that would lie over one another (shapes one
     /// inside another have the same middle) stand side by side, the
     /// earlier sewn at the left.
+    /// Where on the screen all the design sews is: the embroidery's
+    /// own size, whatever the hoop. None, with nothing sewn.
+    pub(crate) fn sewn_area(&self, document: &Document) -> Option<Rect> {
+        let sewn = document.stats.bounds;
+        let corner = |at: geom::Point| self.on_screen(vec2(at.x as f32, at.y as f32));
+        (document.stats.stitches > 0).then(|| Rect::from_min_max(corner(sewn.min), corner(sewn.max)))
+    }
+
+    /// Where on the screen an agent is at work: round the part of the
+    /// design it's just changed, a little out from it; or the hoop.
+    pub(crate) fn agent_area(&self, at_work: AtWork, hoop: Vec2) -> Rect {
+        let corner = |at: geom::Point| self.on_screen(vec2(at.x as f32, at.y as f32));
+        match at_work.area {
+            Some(area) => Rect::from_min_max(corner(area.min), corner(area.max)).expand(AGENT_OUT),
+            None => Rect::from_min_max(self.on_screen(-hoop / 2.0), self.on_screen(hoop / 2.0)),
+        }
+    }
+
+    /// An agent at work on the design: round what it's just changed, a
+    /// dashed line whose dashes go round it; over that, a wash and a
+    /// slanted band of light that passes across it, again and again;
+    /// and hung under its lower left corner, a tag with Broidy's
+    /// capybara that says what the agent is doing. It moves for as long
+    /// as it's shown.
+    fn agent(&self, ui: &Ui, painter: &Painter, at_work: AtWork, hoop: Vec2) {
+        let area = self.agent_area(at_work, hoop);
+        if !self.view.intersects(area) {
+            return;
+        }
+        let time = ui.input(|input| input.time);
+        ui.ctx().request_repaint();
+        let within = painter.with_clip_rect(area.intersect(self.view));
+        within.rect_filled(area, 0.0, faded(AGENT, 0.05));
+        // The band: as wide as a third of what it crosses (no narrower
+        // than 48), leaning as far as half the height, from out of
+        // sight at the left to out of sight at the right.
+        let wide = (area.width() / 3.0).max(48.0);
+        let lean = area.height() / 2.0;
+        let passed = ((time / AGENT_PASS).fract()) as f32;
+        let from = area.left() - wide + passed * (area.width() + wide + lean);
+        let light = faded(AGENT, 0.22);
+        let mut band = Mesh::default();
+        for (across, ink) in [(0.0, Color32::TRANSPARENT), (0.5, light), (1.0, Color32::TRANSPARENT)] {
+            let x = from + across * wide;
+            for (x, y) in [(x, area.top()), (x - lean, area.bottom())] {
+                band.vertices.push(Vertex {
+                    pos: pos2(x, y),
+                    uv: WHITE_UV,
+                    color: ink,
+                });
+            }
+        }
+        band.indices.extend([0, 1, 2, 2, 1, 3, 2, 3, 4, 4, 3, 5]);
+        within.add(Shape::mesh(band));
+        // The line, its dashes going round.
+        let round = [
+            area.left_top(),
+            area.right_top(),
+            area.right_bottom(),
+            area.left_bottom(),
+            area.left_top(),
+        ];
+        let gone = -((time * AGENT_MARCH) % f64::from(AREA_DASH.0 + AREA_DASH.1)) as f32;
+        painter.extend(Shape::dashed_line_with_offset(
+            &round,
+            Stroke::new(1.5, AGENT),
+            &[AREA_DASH.0],
+            &[AREA_DASH.1],
+            gone,
+        ));
+        // The tag: Broidy's capybara, and what the agent is doing.
+        let doing = painter.layout_no_wrap(at_work.doing.to_string(), theme::font(11.0, MEDIUM), Color32::WHITE);
+        let tag = vec2(
+            6.0 + AGENT_SIGN.x + 5.0 + doing.size().x + 7.0,
+            doing.size().y.max(AGENT_SIGN.y) + 5.0,
+        );
+        let under = area.bottom() + tag.y <= self.view.bottom();
+        let top = if under { area.bottom() } else { area.bottom() - tag.y };
+        let tag = Rect::from_min_size(pos2(area.left() - 0.75, top), tag);
+        let corners = match under {
+            true => CornerRadius {
+                nw: 0,
+                ne: 0,
+                sw: 3,
+                se: 3,
+            },
+            false => CornerRadius {
+                nw: 0,
+                ne: 3,
+                sw: 0,
+                se: 0,
+            },
+        };
+        painter.rect_filled(tag, corners, AGENT);
+        let sign = Rect::from_min_size(pos2(tag.left() + 6.0, tag.center().y - AGENT_SIGN.y / 2.0), AGENT_SIGN);
+        crate::icons::paint(painter, crate::icons::Icon::Capybara, sign, Color32::WHITE);
+        painter.galley(
+            pos2(sign.right() + 5.0, tag.center().y - doing.size().y / 2.0),
+            doing,
+            Color32::WHITE,
+        );
+    }
+
+    /// The embroidery's area: a dashed line round all the design sews,
+    /// and on it, over its top left corner, a tag that says its size
+    /// (inside the corner, where there's no room over it).
+    fn area(&self, painter: &Painter, document: &Document, unit: Unit) {
+        let Some(area) = self.sewn_area(document).filter(|area| self.view.intersects(*area)) else {
+            return;
+        };
+        let round = [
+            area.left_top(),
+            area.right_top(),
+            area.right_bottom(),
+            area.left_bottom(),
+            area.left_top(),
+        ];
+        painter.extend(Shape::dashed_line(
+            &round,
+            Stroke::new(1.5, AREA),
+            AREA_DASH.0,
+            AREA_DASH.1,
+        ));
+        let sewn = document.stats.bounds;
+        let size = words().size(sewn.width(), sewn.height(), unit);
+        let size = painter.layout_no_wrap(size, theme::font(11.0, MEDIUM), Color32::WHITE);
+        let tag = size.size() + vec2(12.0, 5.0);
+        // (Its side is the line's own, which is half out of the area.)
+        let left = area.left() - 0.75;
+        let over = area.top() - tag.y >= self.view.top();
+        let top = if over { area.top() - tag.y } else { area.top() };
+        let tag = Rect::from_min_size(pos2(left, top), tag);
+        let corners = match over {
+            true => CornerRadius {
+                nw: 3,
+                ne: 3,
+                sw: 0,
+                se: 0,
+            },
+            false => CornerRadius {
+                nw: 0,
+                ne: 0,
+                sw: 0,
+                se: 3,
+            },
+        };
+        painter.rect_filled(tag, corners, AREA);
+        painter.galley(tag.center() - size.size() / 2.0, size, Color32::WHITE);
+    }
+
     fn order(&self, painter: &Painter, document: &Document) {
         let mut stood: Vec<Rect> = Vec::new();
         for (number, at) in document.numbered() {

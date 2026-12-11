@@ -221,13 +221,14 @@ never used for the interface).
   | Editor, left bar | Designs `chevron.left` · Undo `arrow.uturn.backward` (Lucide `undo-2`) · Redo `arrow.uturn.forward` (Lucide `redo-2`) · Clear design `circle.slash` |
   | Editor, right bar | Layers `square.3.layers.3d` · Sequence `list.number` · Stitches (own needle) · Design `gearshape` · Export `square.and.arrow.up` |
   | View bar | Shapes `seal.fill` (Lucide `badge`) · Thread `scribble.variable` (Lucide `line-squiggle`) · Stitch Lines `point.topleft.down.to.point.bottomright.curvepath` (Lucide `spline`) · Player `play.circle` (Lucide `circle-play`) |
-  | Tools | Select `cursorarrow` · Hand `hand.raised` (Lucide `hand`; the desktop's alone) · Blob Brush `paintbrush` · Eraser `eraser` · Scissors `scissors` · Shapes `square.on.circle` · Type `textformat` · Measure (the desktop's alone, and Broidy's own, Lucide having no tape measure: drawn in its lines, a case with round corners and its hub, the tape out of its foot and the hook at the tape's end) · on the desktop, at the bar's end, MCP Server `powerplug` (Lucide `plug`) · in the threads' popover, Add color table `plus` (Lucide `plus`) |
+  | Tools | Select `cursorarrow` · Hand `hand.raised` (Lucide `hand`; the desktop's alone) · Blob Brush `paintbrush` · Eraser `eraser` · Scissors `scissors` · Shapes `square.on.circle` · Type `textformat` · Measure (the desktop's alone, and Broidy's own, Lucide having no tape measure: drawn in its lines, a case with round corners and its hub, the tape out of its foot and the hook at the tape's end) · on the desktop, at the bar's end, Agent `sparkles` (Lucide `sparkles`) and under it MCP Server `powerplug` (Lucide `plug`) · in the threads' popover, Add color table `plus` (Lucide `plus`) |
   | Zoom | In `plus.magnifyingglass` · Out `minus.magnifyingglass` · Fit hoop `arrow.up.left.and.arrow.down.right` · Fit between panels `arrow.right.and.line.vertical.and.arrow.left` · Rulers `ruler` |
-  | Look | Open `eye` (Lucide `eye`) · Grid `grid` (Lucide `grid-3x3`) · Rulers (the desktop's alone, Lucide `ruler`) · Needle points `circle.dotted` (Lucide `circle-dot-dashed`) · Jump stitches `point.topleft.down.to.point.bottomright.curvepath` (Lucide `spline`) · Realistic thread `wand.and.sparkles` (Lucide `wand-sparkles`) · Sewing order (the desktop's alone, Lucide `arrow-down-0-1`) |
+  | Look | Open `eye` (Lucide `eye`) · Grid `grid` (Lucide `grid-3x3`) · Rulers (the desktop's alone, Lucide `ruler`) · Needle points `circle.dotted` (Lucide `circle-dot-dashed`) · Jump stitches `point.topleft.down.to.point.bottomright.curvepath` (Lucide `spline`) · Realistic thread `wand.and.sparkles` (Lucide `wand-sparkles`) · Sewing order (the desktop's alone, Lucide `arrow-down-0-1`) · Embroidery area (the desktop's alone, Lucide `square-dashed`) |
   | Selection | Nodes `point.3.connected.trianglepath.dotted` (Lucide `waypoints`) · Split `arrow.triangle.branch` (Lucide `split`) · Copy `doc.on.doc` (Lucide `copy`) · Center `scope` (Lucide `crosshair`) · Group / Ungroup (the desktop's alone, Lucide `group` / `ungroup`; a group's row in the layers has `group` too, and a folder's `folder`) · Flip ⟷ / ↕ (Lucide `flip-vertical-2` / `flip-horizontal-2`: Lucide names them by the line they mirror across, so the one with a shape either side of an upright line is the flip left to right) · Turn `rotate.left` / `rotate.right` (Lucide `rotate-ccw-square` / `rotate-cw-square`) · Delete `trash` (Lucide `trash-2`; red) |
   | Layers | Issues `exclamationmark.triangle.fill` (Lucide `triangle-alert`; in the list, a note is `info.circle.fill`, Lucide `info`) · Hide `eye` / `eye.slash` (Lucide `eye` / `eye-off`) · Lock `lock.fill` / `lock.open` (Lucide `lock` / `lock-open`) · Check `checkmark.circle.fill` / `circle` (Lucide `circle-check` / `circle`) · Close `xmark` |
   | Lettering | Align Left / Center / Right `text.alignleft` / `text.aligncenter` / `text.alignright` (Lucide `text-align-start` / `text-align-center` / `text-align-end`) · Previous / next pair `chevron.left` / `chevron.right` (Lucide the same) · the font's box `chevron.up.chevron.down` (on the desktop, Lucide `chevron-down`) · the font in use `checkmark` (Lucide `check`) |
   | Transform (the desktop's alone) | Keep proportions: Lucide `link-2`, and `unlink-2` while it's off · Fit to hoop `expand` · Unite `squares-unite` · Minus Front `squares-subtract` · Intersect `squares-intersect` · Exclude `squares-exclude` · Merge `merge` · Crop `crop` · Minus Back: `squares-subtract` turned half round, made from it · Broidy's own, drawn in the same lines as two squares with round corners, one over the other: Divide (both whole), Trim (the one in front whole, and what's left of the other a little apart from it), Outline (both in dashes) · Flip, Center, Turn and Copy as in Selection |
+  | Agent (the desktop's alone) | Agent `sparkles` (in the tools' bar, and where the chat is empty) · Chat History: Lucide `history` · New Chat `plus` · Send `arrow-up` · Stop `square` · What You Can Ask For `square-slash` · the guide `book-open` |
   | Panels (the desktop's alone) | Hide / show the panels down the side: Lucide `panel-right-close` / `panel-right-open`, or `panel-left-close` / `panel-left-open` where they're docked at the left · Clean view `scan` · Pin `pin` while the panel floats, and while it's docked Broidy's own filled pin, made from it (the same drawing, its body filled) · Layers `layers` and Sequence `list-ordered` (each in its panel's head, and in the bar of icons) · List in Sewing Order `arrow-down-0-1` · Add `plus` · how strongly a reference picture shows `blend` · Panel options `menu` · the handle a row of the sequence is dragged by `grip-vertical` · after an object: a cut `scissors`, and drawn in lines of 1.7: an arc with a dot at each end (carried over), three dashes (sewn along), a square of 10 with corners of 2 (a stop) · Fold / open a panel, the arrow in its head: Lucide `chevron-down` while it's open, `chevron-right` while it's folded |
   | Player | Previous/next color `backward.end.fill` / `forward.end.fill` (Lucide `skip-back` / `skip-forward`) · Previous/next stitch `minus` / `plus` (Lucide the same) · Play `play.fill` / `pause.fill` (Lucide `play` / `pause`) · Speed `tortoise.fill` / `hare.fill` (Lucide `turtle` / `rabbit`) · Jump stitches as in Look · Trims `scissors` (Lucide `scissors`) · Stops `pause.circle` (Lucide `circle-pause`) · Color changes `paintpalette` (Lucide `palette`) · Close `xmark` (Lucide `x`) · on the desktop alone, Back to start (Lucide `rotate-ccw`) and Hide panels (the clean view's `scan`) · over the timeline: a cut `scissors`, a stop `pause.fill` (Lucide `pause`), another thread `drop.fill` (Lucide `droplet`) |
   | Other | Get shapes `arrow.down.circle` (Lucide `circle-arrow-down`; in the catalog, `check` for a shape the app has and `circle-check` for one downloaded) · Search `magnifyingglass` · Note `info.circle.fill` · Pressure `pencil.tip` · Fill direction `angle` |
@@ -400,7 +401,9 @@ has a tab. Top to bottom:
     with the tape drawn a little way out of it);
     then a line 22 across and the thread a new stroke is sewn in, a dot
     20 across (navy, `#1D2F5F`, to start with). At the bar's end, 6
-    above the window's foot, the MCP server's plug (below).
+    above the window's foot, the MCP server's plug, and 2 over it the
+    Agent panel's button (both below; neither while the AI features
+    are off).
   - The dot opens the threads beside it, in a popover laid out as the
     iPad's is: 348 wide with 16 of room round it, its parts 10 apart, its
     top at the dot's (higher, where it wouldn't all be in the window from
@@ -461,6 +464,16 @@ has a tab. Top to bottom:
       - The one in use is ringed in the accent (2.5 round a dab, 3 round
         a swatch), its name in bold. What the pointer's over has a faint
         ring.
+  - **The Agent panel's button**, over the plug: a button as a tool's
+    (32 × 32, corners of 8, the icon `sparkles` 20). Pressed, it shows
+    the Agent panel (below) with the keys in its field, and pressed
+    again closes it, as View › Agent does; it's lit as a tool in hand
+    is (the accent on the accent wash) while the panel is shown. While
+    an agent is at work the icon is in the accent, and with the panel
+    closed a dot in the accent (6 across, ringed in the bar's color) at
+    the button's top right says an agent is at work or has answered out
+    of sight. Its name to hover for is "Agent", and "Agent · working"
+    meanwhile.
   - **The MCP server's plug**, the last thing in the bar: a button as a
     tool's (32 × 32, corners of 8, the icon `plug` 18). The icon says
     how the server is: plain (the icons' own color) while it's off;
@@ -537,6 +550,131 @@ has a tab. Top to bottom:
     Layers panel's folders (§7) and show there as an agent makes them.
     What couldn't be read of a file an agent opens is said to the
     agent, not in a window here.
+  - **The Agent panel** is an AI agent asked from inside the app: one of
+    three command-line programs made by others, **Codex** (OpenAI),
+    **Claude Code** (Anthropic) and **Antigravity** (Google), which the
+    app starts in the background for each message, told of Broidy's MCP
+    server and of nothing else on the computer (no shell, no files, no
+    web), so what it does it does to the designs open here, a step at a
+    time, as the person watches. The server is run for it while the app
+    is open, whether or not it's turned on in its window; the plug says
+    it runs. It's a panel as the others are (below), closed until its
+    button or View › Agent shows it, and floating until it's docked:
+    at the lower left of the work area, beside its button. Floating,
+    it's made wider and narrower by its sides, as it's made taller by
+    its foot's lower edge: the pointer over the last 4 of its left or
+    its right is the arrows that say so, and that side dragged takes
+    the side with it, the other staying; no narrower than the 300 a
+    panel is, nor past the window. The app remembers how wide. (It's
+    the one panel that is: the others are laid out for 300. Docked, or
+    out beside its icon, it's 300 as they are.)
+    - **Its head** has no icon. In the title's place, a button, "Agent:"
+      (14, secondary) and the agent's name (14 semibold) with a
+      `chevron-down` (12) after it, on the quiet fill while the pointer
+      is over it; where the name wouldn't be whole after "Agent:", it
+      stands alone. It opens a menu: Setup, a line, then Codex, Claude
+      Code, Antigravity, the one the panel talks to marked. Its buttons,
+      before the menu and the pin: Chat History (`history`), a list of
+      the chats there were (the latest first, each its first line and
+      how long ago; 50 are kept, beside the settings), to read or go on
+      with; and New Chat (`plus`), which leaves the conversation (the
+      agent forgets it) and stops what's at work. The panel's menu has
+      "Turn Off AI Features" over its other items.
+    - **Setup** is what it shows with no agent chosen, or one that isn't
+      installed: "Set up an AI assistant" (15 semibold), "It works on
+      your design while you watch." (13, secondary); a card ringed in
+      the accent (1.5, corners of 10, 52 tall) with `book-open` and
+      "New to AI assistants? / Read the guide to get started", which
+      opens the guide (docs/ai-assistant.md) in the browser; then the
+      three agents in one tile (corners of 10, a line between), each
+      row 54 tall: a round ground 26 across with its maker's initial
+      (the makers' own marks are theirs, and aren't shown), its name
+      (14 semibold), under it whose it is and the account it's signed
+      in with ("OpenAI · ChatGPT account"; the account alone where
+      that's too wide; "Installed" once it is), and at the right a
+      button 70 × 28: **Install**, solid in the accent, which runs the
+      maker's own installer in the background, the row saying what it
+      prints beside a spinner; or **Use**, outlined, which has the
+      panel talk to that agent. What an installer stopped at is said
+      under the tile, on a wash of `warning`. Under that, "Install
+      from a terminal instead", folded: opened, each agent's ways to
+      install it (the maker's, Homebrew, npm, WinGet, as the system
+      has them), each command in a code block with Copy under it, how
+      it's signed in, and Check Again, which looks for the programs
+      again. Last, "Turn Off AI Features", underlined.
+    - **The chat**, with an agent chosen and installed: while it's
+      empty, `sparkles` (26, secondary) over "Ask Claude Code for a
+      design, or a change to this one. It works on the canvas as you
+      watch.", centered. Then, one under the other 10 apart, with the
+      latest in sight: what the person wrote on the soft accent wash
+      (corners of 8); what the agent says, as plain text (13); its
+      steps, those that follow one another as one line (12, secondary)
+      which says what it's doing while one isn't over ("Drawing… ·
+      3 steps", with a spinner) and then what they were ("3 steps ·
+      Reading · Drawing · Checking", with how many failed), and which,
+      pressed, lists each under it: what it did, the tool's name in
+      monospace, and in short what it was given or why it failed; what
+      went wrong, on a wash of `warning`; and "Done · 4 turns · 7 s".
+      While the agent works, a spinner with what it's doing and for how
+      long ("Drawing · 0:12"). An agent is let work 15 minutes on one
+      message.
+    - **The field**, at the panel's foot under a line: "Describe a
+      design…" where nothing's written, growing to five lines. Enter
+      sends and Shift+Enter starts a new line. At its right a round
+      button 30 across: Send (`arrow-up`), in the accent once there's
+      something to send; while the agent works it's Stop (`square`),
+      which stops it and says "Stopped." in the chat. The next message
+      goes on with the same conversation, until New Chat.
+    - **What You Can Ask For**, a button that's its icon alone
+      (`square-slash`, 28 × 28) before Send, lit while its list is
+      shown: the list is between the chat and the field, under a line,
+      four and a half rows tall and scrolled past that. Each row (40
+      tall, on the quiet fill under the pointer) is a request by a
+      name: the name after a slash (monospace 12) and under it what
+      it's for (12, secondary): `/design`, `/shape`, `/text`, `/photo`,
+      `/trace`, `/stitch`, `/color`, `/border`, `/repeat`, `/fit`,
+      `/simplify`, `/check`, `/explain`, `/export` (in Portuguese
+      their names are Portuguese: `/desenho`, `/forma`, `/verificar`…).
+      A row pressed writes its name in the field, the slash before it
+      and a space after, for what's wanted to be written there
+      ("/shape a red heart, 30 mm"). A slash written at the start of
+      the field shows the list too, those that begin as what's written
+      after it, and Enter then writes the first of them out where it
+      would have sent. Sent, the message is shown as it was written,
+      and the agent is asked what the name stands for, in full, with
+      what was written after it; a name that isn't one of them is sent
+      as it is. The button pressed again, Escape, or anything else
+      written puts the list away.
+    - **On the cloth, an agent at work shows**, whichever agent it is:
+      the panel's, or any other that calls the MCP server. Round what
+      a call has just changed (the objects that are new or other than
+      they were, or where those it took away were), 6 out from them:
+      a dashed line (1.5, dashes of 6 with 4 between) whose dashes go
+      round it, 24 a second; over what's inside, a faint wash and a
+      slanted band of light, a third as wide as it, that passes across
+      from left to right every 1.6 seconds; and hung under its lower
+      left corner, flush with its left side, a tag with Broidy's capybara (the
+      flat shape the start screen shows, white, 20 × 12) and what the
+      agent is doing, as the chat's steps say it ("Drawing",
+      "Lettering", "Checking"…; white, 11 medium): it's Broidy's hand
+      on the cloth the capybara stands for, whichever agent asks. All of
+      it in a violet of its own, `#7C4DFF`: not the accent (what's
+      picked), nor the embroidery area's magenta. A call that changes
+      nothing (reading, checking, a picture of the stitches) shows the
+      same over the whole hoop. It's shown for 2.5 seconds after a
+      call, in the design it was about (not on another design's
+      cloth), and while the panel's agent is at it between calls it's
+      the whole hoop with "Working". It isn't shown while the player
+      is open, and it's never sewn or exported.
+    - **An agent that isn't signed in** is said so in the chat, in a
+      tile: "Sign in to Claude Code", how (its program run once in a
+      terminal, with the account it's its maker's), and Check Again.
+      Signing in is the agent's own, in a terminal: the app has no
+      part in it, and keeps no key or password.
+    - **Turn Off AI Features** stops the agent at work, closes the
+      panel, turns the MCP server off and takes both buttons out of
+      the tools' bar; a notice says so, and that View › Agent turns
+      them on again, which it does, showing the panel.
   - **New color** is a panel like the one that asks about saving: the
     color as it stands, a round dab 120 across; a field 280 × 140 of the
     hue's every strength and lightness, to press or drag on, and under it
@@ -684,13 +822,16 @@ has a tab. Top to bottom:
 - **The panels**, 300 wide down a side of the work area, solid, with a
   line down the side the cloth is at: from under the bar to the foot, on
   which they stand (never over it, nor behind it), the tabs and the work
-  area beside them. There are six: **Layers**, what's in the design,
+  area beside them. There are seven: **Layers**, what's in the design,
   **Sequence**, the order it's sewn in, **Stitch**, how what's
-  picked is sewn, and three that are closed until they're asked for,
+  picked is sewn, and four that are closed until they're asked for,
   in the View menu or by what they're for being taken up:
   **Lettering**, the words that are picked and how they're set,
-  **Transform**, where what's picked is and how large, and
-  **Document**, what the design is sewn on and how. What's said here of a panel
+  **Transform**, where what's picked is and how large,
+  **Document**, what the design is sewn on and how, and **Agent**, an AI
+  agent asked from inside the app (above, with its button in the
+  tools' bar), which floats until it's docked and has, in its head,
+  the agent it talks to where the others have their icon and name. What's said here of a panel
   is so of them all, and of each there'll be: it's what a panel does. Each
   is where it was put, on its own: at the right when the app first
   opens, the layers over the sequence and that over the stitch panel;
@@ -699,7 +840,7 @@ has a tab. Top to bottom:
   bar's right end puts those that are docked away. The app remembers
   where each is, and whether they're put away.
   - **Those at a side** stand one over the other, in the order Layers,
-    Sequence, Stitch, Lettering, Transform, Document, with a line between: they share the side's height
+    Sequence, Stitch, Lettering, Transform, Document, Agent, with a line between: they share the side's height
     alike, and one that's folded takes its head's alone and leaves the
     rest to the others. A side with none docked at it has no column, and the
     cloth has its room.
@@ -1663,7 +1804,12 @@ has a tab. Top to bottom:
   closed.
 - **The foot**, 30 tall, solid, with a line over it:
   - left: zoom out, the zoom field, zoom in, fit the hoop, and the eye
-    (the buttons icon-only, 24);
+    (the buttons icon-only, 24); and, 6 after the eye, **the size of
+    the embroidery itself** ("48 × 70.1 mm", 12, secondary, in the unit
+    chosen): the box round every needle point of what's sewn, which is
+    what a machine goes by when it's sent the file, whatever the hoop
+    the design was made for. Hovered, it says so. A design with nothing
+    to sew has none;
   - middle: the design's name in semibold, the hoop's size with the unit
     box after it, and the stitch count with the time to sew after it in
     brackets, a tilde before it for its being an estimate ("1,128 stitches
@@ -1745,6 +1891,18 @@ has a tab. Top to bottom:
       and put in another order, they aren't shown while the player is
       open, and they aren't sewn or exported. It's what Sewing Order
       in the View menu turns on and off (§12).
+    - **Embroidery area** (the desktop's alone): a dashed line (1.5,
+      dashes of 6 with 4 between, in a magenta of its own, `#D6249F`:
+      not the accent, which what's picked has, nor the player's red)
+      round all the design sews, in every view and in the player: the embroidery's own
+      size, which the foot says after the eye and a machine goes by,
+      whatever the hoop. On the line, over its top left corner and
+      flush with its left side, a tag in the same magenta says that
+      size in the unit in use ("40.4 × 39.8 mm": white, 11 medium, 6
+      of room at its sides, its upper corners of 3); where there's no
+      room over the line, it's inside the corner. It follows the design
+      as it's changed, there's none with nothing sewn, and it isn't
+      sewn or exported.
     The last four are the app's, the same for every design, and
     remembered between runs.
   - A line, then **Preview on** (11 medium, secondary) over two rows:
@@ -2289,7 +2447,7 @@ The View menu, after that:
 | Rulers | | With a check while the rulers are shown along the top and the left of the work area, as they are to begin with: chosen, they're hidden, and the table has their room; chosen again, they're back. The app remembers. The eye in the foot has the same (§7) |
 | Sewing Order | | With a check while each object has its number in the sewing order over it on the cloth: chosen, the numbers are shown; chosen again, they're gone. The app remembers. The eye in the foot has the same (§7) |
 | *(a line)* | | |
-| Layers, Sequence, Stitch… | | Every panel there is, in the order they stand in, with a check before those that are shown: chosen, one that's shown is closed, and one that's closed is shown (§7) |
+| Layers, Sequence, Stitch… | | Every panel there is, in the order they stand in, with a check before those that are shown: chosen, one that's shown is closed, and one that's closed is shown (§7). Agent, the last, chosen while the AI features are off, turns them on again |
 
 The Window menu, after it:
 

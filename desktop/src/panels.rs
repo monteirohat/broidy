@@ -31,6 +31,7 @@
 //!
 //! The clean view has none of them, wherever they are.
 
+use crate::assistant::AssistantPanel;
 use crate::document::Document;
 use crate::document_panel::DocumentPanel;
 use crate::icons::{self, Icon};
@@ -62,6 +63,9 @@ pub const LEAST: f32 = HEAD + FOOT + 96.0;
 /// How much of the foot's lower edge is held to make it taller or
 /// shorter: this far up into the foot, and the line under it.
 const EDGE: f32 = 5.0;
+/// And how far in from a floating panel's side the pointer takes the
+/// side, to make the panel wider or narrower.
+const SIDE: f32 = 4.0;
 /// How wide the bar of icons the docked panels are put away into is,
 /// and how far from it a panel is that's out beside its icon.
 pub const STRIP: f32 = 44.0;
@@ -99,16 +103,19 @@ pub enum Panel {
     Lettering,
     Transform,
     Document,
+    /// An AI agent, asked from inside the app (see [`crate::assistant`]).
+    Assistant,
 }
 
 impl Panel {
-    pub const ALL: [Panel; 6] = [
+    pub const ALL: [Panel; 7] = [
         Panel::Layers,
         Panel::Sequence,
         Panel::Stitch,
         Panel::Lettering,
         Panel::Transform,
         Panel::Document,
+        Panel::Assistant,
     ];
 
     /// What the settings keep where it is under.
@@ -120,6 +127,7 @@ impl Panel {
             Panel::Lettering => "lettering",
             Panel::Transform => "transform",
             Panel::Document => "document",
+            Panel::Assistant => "assistant",
         }
     }
 
@@ -132,6 +140,7 @@ impl Panel {
             Panel::Lettering => words().lettering_panel,
             Panel::Transform => words().transform_panel,
             Panel::Document => words().document_panel,
+            Panel::Assistant => words().assistant.panel,
         }
     }
 
@@ -143,7 +152,15 @@ impl Panel {
             Panel::Lettering => Icon::Type,
             Panel::Transform => Icon::Transform,
             Panel::Document => Icon::DocumentSettings,
+            Panel::Assistant => Icon::Assistant,
         }
+    }
+
+    /// Whether it's made wider and narrower by its sides, while it
+    /// floats: the agent's, whose chat wants the room. (The others are
+    /// laid out for the width they have.)
+    pub fn widens(self) -> bool {
+        self == Panel::Assistant
     }
 
     /// What it's drawn in while it floats.
@@ -185,6 +202,7 @@ pub struct Panels {
     pub lettering: LetteringPanel,
     pub transform: TransformPanel,
     pub document: DocumentPanel,
+    pub assistant: AssistantPanel,
     /// What each object sews, for their rows.
     pictures: Pictures,
     /// A panel's head is held, to drag it about while it floats (taken
@@ -201,6 +219,10 @@ pub struct Panels {
     /// A panel's foot's lower edge is held, to make it taller or
     /// shorter: how far under the edge it was taken.
     sizing: Option<(Panel, f32)>,
+    /// A side of a floating panel is held, to make the panel wider or
+    /// narrower: whether it's the left one, and how far from the side
+    /// it was taken.
+    widening: Option<(Panel, bool, f32)>,
     /// One was let go, where it was dragged to or as tall as it was
     /// made: that's to be written down.
     let_go: bool,
@@ -240,7 +262,9 @@ impl Panels {
         self.pictures.refresh(document);
         self.at = Panel::ALL.map(|panel| {
             let name = panel.name();
-            (!settings.is_closed(name)).then(|| settings.at(name))
+            // (The agent's has no place while the AI features are off.)
+            let off = panel == Panel::Assistant && settings.ai_off;
+            (!off && !settings.is_closed(name)).then(|| settings.at(name))
         });
         self.flyout = None;
         // (What the layers were in the middle of is put by with them.)
@@ -612,7 +636,13 @@ impl Panels {
         let most = (window.height() - 2.0).max(LEAST);
         let tall = kept.tall.unwrap_or(FLOAT_TALL.min(room.height()));
         let tall = if collapsed { HEAD } else { tall.clamp(LEAST, most) };
-        let size = vec2(WIDE, tall);
+        // (The agent's is as wide as it was made by its sides.)
+        let widest = (window.width() - 2.0).max(WIDE);
+        let wide = match panel.widens() {
+            true => kept.wide.unwrap_or(WIDE).clamp(WIDE, widest),
+            false => WIDE,
+        };
+        let size = vec2(wide, tall);
         let whole = size + Vec2::splat(2.0);
         let (low, high) = (window.min, (window.max - whole).max(window.min));
         let in_window = |at: Pos2| pos2(at.x.clamp(low.x, high.x), at.y.clamp(low.y, high.y));
@@ -631,7 +661,11 @@ impl Panels {
             kept.at = Some(to);
         }
         let step = (panel as usize) as f32;
-        let first = pos2(room.right() - whole.x - step * 24.0, room.top() + step * HEAD);
+        let mut first = pos2(room.right() - whole.x - step * 24.0, room.top() + step * HEAD);
+        if panel == Panel::Assistant {
+            // (The agent's is beside its button, at the foot of the tools.)
+            first = pos2(room.left(), room.bottom() - whole.y);
+        }
         let at = in_window(kept.at.map_or(first, |[x, y]| pos2(x, y)));
         let id = panel.float_id();
         egui::Area::new(id)
@@ -645,6 +679,13 @@ impl Panels {
                 // it's folded: it has no foot.)
                 if !collapsed && let Some(tall) = self.edge(ui, id, panel, rect, window.bottom() - 1.0) {
                     kept.tall = Some(tall);
+                }
+                // And the agent's sides make it wider or narrower, no
+                // further than the window's.
+                if panel.widens()
+                    && let Some((left, wide)) = self.sides(ui, id, panel, rect, window.shrink(1.0))
+                {
+                    (kept.at, kept.wide) = (Some([left - 1.0, at.y]), Some(wide));
                 }
             });
         // (Its head may have been taken just now.)
@@ -731,6 +772,51 @@ impl Panels {
             (self.sizing, self.let_go) = (None, true);
         }
         tall
+    }
+
+    /// The sides of a panel floating at `rect`: held, one makes the
+    /// panel wider or narrower, the other side staying where it is,
+    /// and the pointer says so over it. No narrower than a panel is
+    /// docked, nor past `within`. Gives where the panel's left is and
+    /// how wide it's made, while a side is held.
+    fn sides(&mut self, ui: &mut Ui, id: egui::Id, panel: Panel, rect: Rect, within: Rect) -> Option<(f32, f32)> {
+        let mut made = None;
+        for left in [true, false] {
+            // (The foot's lower edge is the height's.)
+            let (from, to) = match left {
+                true => (rect.left() - 1.0, rect.left() + SIDE),
+                false => (rect.right() - SIDE, rect.right() + 1.0),
+            };
+            let side = Rect::from_min_max(pos2(from, rect.top()), pos2(to, (rect.bottom() - EDGE).max(rect.top())));
+            let held = ui
+                .interact(side, id.with(("wide", left)), Sense::drag())
+                .on_hover_and_drag_cursor(egui::CursorIcon::ResizeHorizontal);
+            let pointer = held.interact_pointer_pos();
+            let edge = if left { rect.left() } else { rect.right() };
+            if held.drag_started() {
+                self.widening = pointer.map(|pointer| (panel, left, pointer.x - edge));
+            }
+            let taken = (self.widening)
+                .filter(|(of, side, _)| *of == panel && *side == left)
+                .map(|(_, _, taken)| taken);
+            if let Some((taken, pointer)) = taken.zip(pointer) {
+                let to = pointer.x - taken;
+                made = Some(match left {
+                    true => {
+                        let to = to.clamp(within.left(), (rect.right() - WIDE).max(within.left()));
+                        (to, rect.right() - to)
+                    }
+                    false => {
+                        let to = to.clamp(rect.left() + WIDE, within.right().max(rect.left() + WIDE));
+                        (rect.left(), to - rect.left())
+                    }
+                });
+            }
+            if held.drag_stopped() {
+                (self.widening, self.let_go) = (None, true);
+            }
+        }
+        made
     }
 
     /// A panel in a frame of its own, over what's under it: solid,
@@ -841,6 +927,12 @@ impl Panels {
             };
             let named = format!("{does} {}", panel.title());
             fold |= widgets::icon_button(ui, arrow, &named, 22.0).clicked();
+            // (The agent's has, in their place, the agent it talks to,
+            // to choose another.)
+            if panel == Panel::Assistant {
+                self.assistant.title(ui, settings);
+                return;
+            }
             ui.add_space(4.0);
             let (sign, _) = ui.allocate_exact_size(Vec2::splat(18.0), Sense::hover());
             icons::paint(ui.painter(), panel.icon(), sign, colors.text);
@@ -879,6 +971,9 @@ impl Panels {
             .align(egui::RectAlign::BOTTOM_END)
             .gap(4.0)
             .show(|ui| {
+                if panel == Panel::Assistant {
+                    self.assistant.menu(ui);
+                }
                 let places = [
                     (said.dock_left, Dock::Left),
                     (said.dock_right, Dock::Right),
@@ -903,6 +998,7 @@ impl Panels {
         // And before that, the buttons that are the panel's own.
         match panel {
             Panel::Layers => self.layers.head(&mut inside, settings),
+            Panel::Assistant => self.assistant.head(&mut inside, settings),
             Panel::Sequence | Panel::Stitch | Panel::Lettering | Panel::Transform | Panel::Document => {}
         }
         if collapsed {
@@ -927,6 +1023,18 @@ impl Panels {
             Panel::Lettering => (self.lettering).show(&mut body, document, settings),
             Panel::Transform => (self.transform).show(&mut body, document, settings),
             Panel::Document => (self.document).show(&mut body, document, settings),
+            Panel::Assistant => (self.assistant).show(&mut body, settings),
+        }
+    }
+
+    /// Shows a panel that was closed, to be seen: out beside its icon,
+    /// where the docked panels are put away and it's one of them.
+    pub fn bring(&mut self, panel: Panel, settings: &mut Settings) {
+        let name = panel.name();
+        settings.closes_panel(name, false);
+        settings.collapses(name, false);
+        if settings.panels_hidden && settings.at(name) != Dock::Float {
+            (self.out, self.out_folded) = (Some(panel), false);
         }
     }
 }

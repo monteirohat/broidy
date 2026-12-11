@@ -762,6 +762,37 @@ fn the_foot_has_the_zoom_on_the_left_and_the_design_in_the_middle() {
     );
     assert!(name.right() < sides.left() && sides.right() < unit.left() && unit.right() < stitches.left());
     assert!(unit.left() - sides.right() < 8.0, "{sides:?} {unit:?}");
+    // After the eye, how large the embroidery itself is, with its unit:
+    // the box round all that's sewn, which isn't the hoop's.
+    let sewn = app(&mut harness).document().stats.bounds;
+    assert!(sewn.width() > 1.0 && sewn.width() < 100.0 && sewn.height() > 1.0 && sewn.height() < 100.0);
+    let said =
+        broidy_desktop::words::words().size(sewn.width(), sewn.height(), broidy_desktop::unit::Unit::Millimeters);
+    assert!(said.ends_with(" mm") && said != "100 × 100 mm", "{said}");
+    let (eye, size) = (
+        harness.get_by_label_contains("view options").rect(),
+        harness.get_by_label(&said).rect(),
+    );
+    assert!(
+        size.left() > eye.right() && size.left() - eye.right() < 12.0 && size.right() < name.left(),
+        "{eye:?} {size:?} {name:?}"
+    );
+    assert!((size.center().y - eye.center().y).abs() < 2.0);
+    // In another unit, it's told in that.
+    app(&mut harness)
+        .settings
+        .shows_in(broidy_desktop::unit::Unit::Centimeters);
+    harness.run_steps(2);
+    let said =
+        broidy_desktop::words::words().size(sewn.width(), sewn.height(), broidy_desktop::unit::Unit::Centimeters);
+    assert!(
+        said.ends_with(" cm") && harness.query_by_label(&said).is_some(),
+        "{said}"
+    );
+    app(&mut harness)
+        .settings
+        .shows_in(broidy_desktop::unit::Unit::Millimeters);
+    harness.run_steps(2);
     // The threads aren't told there.
     assert_eq!(harness.query_all_by_label_contains("threads").count(), 0);
     keep(&mut harness, "foot");
@@ -6416,6 +6447,7 @@ fn a_floating_panel_is_where_it_was_left_and_as_tall_the_next_time() {
     let left = Floating {
         at: Some([200.0, 150.0]),
         tall: Some(300.0),
+        wide: None,
     };
     settings.floats(Panel::Layers.name(), left);
     settings.keep();
@@ -9585,7 +9617,7 @@ fn the_view_menu_zooms_the_cloth_and_shows_and_closes_each_panel() {
     let window = harness.ctx.content_rect();
     choose(&mut harness, "Layers");
     choose(&mut harness, "Stitch");
-    assert_eq!(app(&mut harness).panels_shown(), [false; 6]);
+    assert_eq!(app(&mut harness).panels_shown(), [false; 7]);
     assert!(!can(&harness, "Hide panel"));
     let right = app(&mut harness).on_screen(pt(0.0, 0.0)).x;
     assert!(right > window.center().x - 20.0, "{right}");
@@ -9614,7 +9646,7 @@ fn the_view_menu_zooms_the_cloth_and_shows_and_closes_each_panel() {
     assert!(!app(&mut harness).clean);
     assert_eq!(
         app(&mut harness).panels_shown(),
-        [true, true, true, false, false, false]
+        [true, true, true, false, false, false, false]
     );
     in_head(&harness, "Stitch", "Panel options");
 
@@ -9772,13 +9804,16 @@ fn the_systems_view_menu_does_the_same_by_its_commands() {
     harness.run_steps(2);
     assert_eq!(
         app(&mut harness).panels_shown(),
-        [false, true, true, false, false, false]
+        [false, true, true, false, false, false, false]
     );
     assert!(harness.query_by_label("Layers").is_none());
     app(&mut harness).run(Command::Panel(Panel::Layers), &ctx);
     app(&mut harness).run(Command::Panel(Panel::Document), &ctx);
     harness.run_steps(2);
-    assert_eq!(app(&mut harness).panels_shown(), [true, true, true, false, false, true]);
+    assert_eq!(
+        app(&mut harness).panels_shown(),
+        [true, true, true, false, false, true, false]
+    );
     harness.get_by_label("Document");
     app(&mut harness).run(Command::Panel(Panel::Document), &ctx);
     harness.get_by_label("Layers");
@@ -9916,7 +9951,10 @@ fn the_type_tool_shows_the_lettering_panel_which_sets_the_next_words() {
     assert!(!app(&mut harness).panel_shown(Panel::Lettering));
     app(&mut harness).tools.take(Tool::Type);
     harness.run_steps(3);
-    assert_eq!(app(&mut harness).panels_shown(), [true, true, true, true, false, false]);
+    assert_eq!(
+        app(&mut harness).panels_shown(),
+        [true, true, true, true, false, false, false]
+    );
     keep(&mut harness, "lettering-with-the-rest");
     // Closed from the View menu, it stays closed with the tool still in
     // hand; and the tool taken again shows it again.
@@ -13342,4 +13380,583 @@ fn the_plug_at_the_tools_end_says_how_the_mcp_server_is_and_an_agent_draws_throu
     harness.run_steps(3);
     assert!(!app(&mut harness).agents.is_open());
     harness.get_by_label("MCP Server: Stopped");
+}
+
+/// A folder of this test's own, for the agents' programs to be looked
+/// for in: empty, until a test puts one there.
+fn programs(name: &str) -> PathBuf {
+    let folder = std::env::temp_dir().join(format!("broidy-screens-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&folder);
+    std::fs::create_dir_all(&folder).unwrap();
+    folder
+}
+
+#[test]
+fn the_agents_button_stands_over_the_plug_and_opens_its_panel_on_setup() {
+    let folder = programs("no-agents");
+    let mut harness = at_work(Tool::Select);
+    app(&mut harness)
+        .panels
+        .assistant
+        .look_in(std::slice::from_ref(&folder));
+    // At the end of the tools' bar, over the MCP server's plug.
+    let button = harness.get_by_label("Agent").rect();
+    let plug = harness.get_by_label("MCP Server: Stopped").rect();
+    assert!((plug.top() - button.bottom() - 2.0).abs() < 1.0, "{button:?} {plug:?}");
+    assert!((plug.center().x - button.center().x).abs() < 1.0);
+    assert_eq!(button.size(), plug.size());
+    assert!(!app(&mut harness).panel_shown(Panel::Assistant));
+    keep(&mut harness, "agent-button");
+
+    // Pressed, it shows the panel, floating beside it: with no agent
+    // chosen yet, on Setup, which offers the three to install, the
+    // guide, and everything for AI turned off.
+    harness.get_by_label("Agent").click();
+    harness.run_steps(3);
+    assert!(app(&mut harness).panel_shown(Panel::Assistant));
+    assert_eq!(app(&mut harness).settings.at("assistant"), Dock::Float);
+    let title = harness.get_by_label("Choose Agent: Setup").rect();
+    assert!(title.left() < 120.0 && title.top() > button.top() - 520.0, "{title:?}");
+    harness.get_by_label("Set up an AI assistant");
+    harness.get_by_label("It works on your design while you watch.");
+    harness.get_by_label("Read the guide");
+    let rows: Vec<f32> = ["Install Codex", "Install Claude Code", "Install Antigravity"]
+        .map(|name| harness.get_by_label(name).rect().center().y)
+        .to_vec();
+    assert!(rows[0] < rows[1] && rows[1] < rows[2], "{rows:?}");
+    assert!(can(&harness, "Install Codex"));
+    harness.get_by_label("Turn Off AI Features");
+    // (In its head, the chats there were and a new one, which has
+    // nothing to leave yet; then the panel's menu and its pin.)
+    assert!(!can(&harness, "New Chat"));
+    harness.get_by_label("Chat History");
+    keep(&mut harness, "agent-setup");
+
+    // How each is installed from a terminal is folded until asked for.
+    let claude = "curl -fsSL https://claude.ai/install.sh | bash";
+    assert!(harness.query_by_label(claude).is_none());
+    harness.get_by_label("Install from a terminal instead").click();
+    harness.run_steps(3);
+    harness.get_by_label(claude);
+    harness.get_by_label("Check Again");
+    keep(&mut harness, "agent-setup-terminal");
+
+    // The agents, offered where the panel's title would be.
+    harness.get_by_label("Choose Agent: Setup").click();
+    harness.run_steps(3);
+    let offered: Vec<f32> = ["Setup", "Codex", "Claude Code", "Antigravity"]
+        .map(|name| in_menu(&harness, name).rect().center().y)
+        .to_vec();
+    assert!(offered.windows(2).all(|pair| pair[0] < pair[1]), "{offered:?}");
+    keep(&mut harness, "agent-menu");
+    // One that isn't installed, chosen, is still to install: Setup stays.
+    in_menu(&harness, "Codex").click();
+    harness.run_steps(3);
+    assert_eq!(app(&mut harness).settings.assistant.as_deref(), Some("codex"));
+    harness.get_by_label("Choose Agent: Setup");
+    harness.get_by_label("Install Codex");
+
+    // Pressed again, the button closes the panel.
+    harness.get_by_label("Agent").click();
+    harness.run_steps(3);
+    assert!(!app(&mut harness).panel_shown(Panel::Assistant));
+    assert!(harness.query_by_label("Set up an AI assistant").is_none());
+    let _ = std::fs::remove_dir_all(folder);
+}
+
+#[cfg(unix)]
+#[test]
+fn an_agent_asked_from_the_panel_draws_on_the_cloth_through_the_apps_server() {
+    use broidy_desktop::agents::State;
+    use broidy_desktop::assistant::Line;
+    use std::os::unix::fs::PermissionsExt as _;
+    // A program that stands for Claude Code: it says it's signed in,
+    // and, asked something, calls a tool of the server it's told of
+    // and prints what Claude Code would.
+    let folder = programs("an-agent");
+    let program = folder.join("claude");
+    let script = r##"#!/bin/sh
+if [ "$1" = "auth" ]; then echo '{"loggedIn": true}'; exit 0; fi
+url=""; again=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --mcp-config) url=$(printf '%s' "$2" | sed 's/.*"url":"\([^"]*\)".*/\1/'); shift;;
+    --resume) again="$2"; shift;;
+  esac
+  shift
+done
+asked=$(cat)
+echo '{"type":"system","subtype":"init","session_id":"s-1"}'
+if [ -n "$again" ]; then
+  echo '{"type":"assistant","message":{"content":[{"type":"text","text":"Going on with '"$again"': '"$asked"'"}]}}'
+  echo '{"type":"result","subtype":"success","is_error":false,"num_turns":1,"duration_ms":400,"result":"","session_id":"s-1"}'
+  exit 0
+fi
+echo '{"type":"assistant","message":{"content":[{"type":"text","text":"On it."},{"type":"tool_use","id":"t1","name":"mcp__broidy__add_shape","input":{"design":"Untitled"}}]}}'
+curl -s -X POST -H 'Content-Type: application/json' -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"add_shape","arguments":{"design":"Untitled","shape":{"kind":"circle","radius":12},"stitch":{"kind":"fill"},"thread":"#1d4ed8","name":"From the panel"}}}' "$url" > /dev/null
+echo '{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t1","is_error":false,"content":"ok"}]}}'
+echo '{"type":"assistant","message":{"content":[{"type":"text","text":"A circle, as asked."}]}}'
+echo '{"type":"result","subtype":"success","is_error":false,"num_turns":2,"duration_ms":1500,"result":"","session_id":"s-1"}'
+"##;
+    std::fs::write(&program, script).unwrap();
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+    let mut harness = at_work(Tool::Select);
+    app(&mut harness)
+        .panels
+        .assistant
+        .look_in(std::slice::from_ref(&folder));
+    app(&mut harness).agents.listen_at(0);
+    harness.get_by_label("Agent").click();
+    harness.run_steps(3);
+    // Setup says which are installed: that one is there to use.
+    harness.get_by_label("Install Codex");
+    harness.get_by_label("Use Claude Code").click();
+    harness.run_steps(3);
+    assert_eq!(app(&mut harness).settings.assistant.as_deref(), Some("claude"));
+    harness.get_by_label("Choose Agent: Claude Code");
+    harness.get_by_label("Ask Claude Code for a design, or a change to this one. It works on the canvas as you watch.");
+    assert!(!can(&harness, "Send"));
+    keep(&mut harness, "agent-chat-empty");
+
+    // What's written is sent: the agent is started with the app's
+    // server, which runs for it though it's off in the settings, and
+    // what it does there is on the cloth.
+    let wait = |harness: &mut Harness<'_, App>| {
+        for _ in 0..2000 {
+            harness.run_steps(1);
+            if !app(harness).panels.assistant.glance().0 {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        harness.run_steps(2);
+        assert!(!app(harness).panels.assistant.glance().0, "the agent is still at it");
+    };
+    harness.get_by_label("Prompt").click();
+    harness.run_steps(2);
+    harness.get_by_label("Prompt").type_text("A circle");
+    harness.run_steps(2);
+    assert!(can(&harness, "Send"));
+    harness.get_by_label("Send").click();
+    wait(&mut harness);
+    assert_eq!(app(&mut harness).agents.state(), State::Running);
+    assert!(!app(&mut harness).settings.mcp_server);
+    let drawn = objects(&mut harness);
+    assert_eq!(drawn.len(), 1, "{:?}", app(&mut harness).panels.assistant.lines());
+    assert_eq!(drawn[0].name, "From the panel");
+    let lines = app(&mut harness).panels.assistant.lines().to_vec();
+    assert_eq!(lines.len(), 5, "{lines:?}");
+    assert_eq!(lines[0], Line::You("A circle".into()));
+    assert_eq!(lines[1], Line::Said("On it.".into()));
+    assert!(
+        matches!(&lines[2], Line::Step { tool, failed: None, running: false, .. } if tool == "add_shape"),
+        "{lines:?}"
+    );
+    assert_eq!(lines[3], Line::Said("A circle, as asked.".into()));
+    assert_eq!(lines[4], Line::Done("2 turns · 2 s".into()));
+    // It's all there to read: the step as one line, to unfold.
+    harness.get_by_label("A circle");
+    harness.get_by_label("A circle, as asked.");
+    harness.get_by_label("Done · 2 turns · 2 s");
+    harness.get_by_label("Show: 1 step · Drawing").click();
+    harness.run_steps(2);
+    harness.get_by_label("Hide: 1 step · Drawing");
+    keep(&mut harness, "agent-chat");
+
+    // The next message goes on with the same conversation, sent with Enter.
+    harness.get_by_label("Prompt").click();
+    harness.run_steps(2);
+    harness.get_by_label("Prompt").type_text("Bigger");
+    harness.run_steps(2);
+    harness.key_press(egui::Key::Enter);
+    wait(&mut harness);
+    let lines = app(&mut harness).panels.assistant.lines().to_vec();
+    assert_eq!(
+        lines[5..7],
+        [
+            Line::You("Bigger".into()),
+            Line::Said("Going on with s-1: Bigger".into())
+        ]
+    );
+
+    // What there is to ask for by a name is listed by its button, over
+    // the field: one pressed is written there, a slash before it, for
+    // what's wanted to be written after.
+    let check = "/check, What would sew badly, found and put right";
+    let design = "/design, A new design, from what you describe";
+    assert!(harness.query_by_label(design).is_none());
+    harness.get_by_label("What You Can Ask For").click();
+    harness.run_steps(3);
+    harness.get_by_label(check);
+    keep(&mut harness, "agent-requests");
+    harness.get_by_label(design).click();
+    harness.run_steps(3);
+    assert_eq!(app(&mut harness).panels.assistant.draft(), "/design ");
+    assert!(harness.query_by_label(check).is_none());
+    // A slash written lists them too, those that begin as what's
+    // written after it; Enter writes the first of them out, and then
+    // sends it: shown as it was written, and asked of the agent in full.
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+    harness.run_steps(2);
+    harness.get_by_label("Prompt").type_text("/ex");
+    harness.run_steps(3);
+    harness.get_by_label("/explain, What the design holds: size, stitches, threads, time");
+    harness.get_by_label("/export, A machine's file of the design");
+    assert!(harness.query_by_label(check).is_none());
+    keep(&mut harness, "agent-requests-typed");
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+    harness.run_steps(2);
+    harness.get_by_label("Prompt").type_text("/che");
+    harness.run_steps(3);
+    harness.get_by_label(check);
+    harness.key_press(egui::Key::Enter);
+    harness.run_steps(3);
+    assert_eq!(app(&mut harness).panels.assistant.draft(), "/check ");
+    assert_eq!(app(&mut harness).panels.assistant.lines().len(), 8);
+    harness.key_press(egui::Key::Enter);
+    wait(&mut harness);
+    let lines = app(&mut harness).panels.assistant.lines().to_vec();
+    assert_eq!(lines[8], Line::You("/check".into()));
+    assert_eq!(
+        lines[9],
+        Line::Said("Going on with s-1: Check this design and put right what would sew badly.".into())
+    );
+
+    // A new chat leaves it, and the agent begins again.
+    assert!(can(&harness, "New Chat"));
+    harness.get_by_label("New Chat").click();
+    harness.run_steps(3);
+    assert!(app(&mut harness).panels.assistant.lines().is_empty());
+    harness.get_by_label("Prompt").click();
+    harness.run_steps(2);
+    harness.get_by_label("Prompt").type_text("Another");
+    harness.run_steps(2);
+    harness.get_by_label("Send").click();
+    wait(&mut harness);
+    assert_eq!(
+        app(&mut harness).panels.assistant.lines()[1],
+        Line::Said("On it.".into())
+    );
+    assert_eq!(objects(&mut harness).len(), 2);
+    let _ = std::fs::remove_dir_all(folder);
+}
+
+#[test]
+fn ai_features_turned_off_are_put_away_until_the_view_menu_shows_the_agent_again() {
+    let folder = programs("ai-off");
+    let mut harness = at_work(Tool::Select);
+    app(&mut harness)
+        .panels
+        .assistant
+        .look_in(std::slice::from_ref(&folder));
+    harness.get_by_label("Agent").click();
+    harness.run_steps(3);
+    harness.get_by_label("Turn Off AI Features").click();
+    harness.run_steps(3);
+    // Off: the panel is closed, its button and the plug are gone from
+    // the tools' bar, and it's said how they come back.
+    assert!(app(&mut harness).settings.ai_off);
+    assert!(!app(&mut harness).panel_shown(Panel::Assistant));
+    assert!(!app(&mut harness).settings.mcp_server);
+    assert_eq!(
+        app(&mut harness).notice().map(|(title, _)| title.to_string()),
+        Some("AI features are off".to_string())
+    );
+    keep(&mut harness, "agent-off");
+    harness.get_by_label("OK").click();
+    harness.run_steps(3);
+    assert!(harness.query_by_label("Agent").is_none());
+    assert!(harness.query_by_label("MCP Server: Stopped").is_none());
+    assert!(harness.query_by_label("Set up an AI assistant").is_none());
+    harness.get_by_label("Thread color");
+
+    // View › Agent turns them on again, and shows the panel.
+    let ctx = harness.ctx.clone();
+    app(&mut harness).run(Command::Panel(Panel::Assistant), &ctx);
+    harness.run_steps(3);
+    assert!(!app(&mut harness).settings.ai_off);
+    assert!(app(&mut harness).panel_shown(Panel::Assistant));
+    harness.get_by_label("Agent");
+    harness.get_by_label("MCP Server: Stopped");
+    harness.get_by_label("Set up an AI assistant");
+    let _ = std::fs::remove_dir_all(folder);
+}
+
+/// One of the real agents, asked from the panel for a shape: run by
+/// hand, with the agent named in `BROIDY_REAL_AGENT` (claude, codex or
+/// antigravity) installed and signed in on this computer. It's that
+/// account's to spend.
+#[test]
+#[ignore = "runs a real agent, on its account"]
+fn a_real_agent_asked_from_the_panel_draws_on_the_cloth() {
+    use broidy_desktop::assistant::Line;
+    let key = std::env::var("BROIDY_REAL_AGENT").expect("BROIDY_REAL_AGENT names the agent");
+    let folders: Vec<PathBuf> = std::env::split_paths(&std::env::var_os("PATH").unwrap()).collect();
+    let mut harness = at_work(Tool::Select);
+    app(&mut harness).panels.assistant.look_in(&folders);
+    app(&mut harness).agents.listen_at(0);
+    app(&mut harness).settings.assistant = Some(key);
+    harness.get_by_label("Agent").click();
+    harness.run_steps(3);
+    harness.get_by_label("Prompt").click();
+    harness.run_steps(2);
+    harness
+        .get_by_label("Prompt")
+        .type_text("Add one small red filled circle, 20 mm across, in the middle.");
+    harness.run_steps(2);
+    harness.get_by_label("Send").click();
+    for _ in 0..60_000 {
+        harness.run_steps(1);
+        if !app(&mut harness).panels.assistant.glance().0 {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    harness.run_steps(3);
+    let lines = app(&mut harness).panels.assistant.lines().to_vec();
+    println!("{lines:#?}");
+    keep(&mut harness, "agent-real");
+    assert!(matches!(lines.last(), Some(Line::Done(_))), "{lines:?}");
+    assert!(!objects(&mut harness).is_empty(), "{lines:?}");
+}
+
+#[test]
+fn the_eye_shows_a_line_round_the_embroiderys_area() {
+    let mut harness = at_work(Tool::Select);
+    shape(&mut harness, "circle");
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(2);
+    assert!(picked(&mut harness).is_empty());
+    let ink = |harness: &mut Harness<'_, App>, at: egui::Pos2| {
+        let picture = harness.render().expect("the screen is drawn");
+        picture.get_pixel((at.x * 2.0) as u32, (at.y * 2.0) as u32).0
+    };
+    // All the design sews is what the foot says the size of: where
+    // that is on the screen. Its corner is bare cloth, a circle's.
+    let sewn = app(&mut harness).document().stats.bounds;
+    let area = app(&mut harness).sewn_area_on_screen().expect("something's sewn");
+    let corner = app(&mut harness).on_screen(sewn.min);
+    assert!((area.min - corner).length() < 0.01, "{area:?} {corner:?}");
+    assert!((area.max - app(&mut harness).on_screen(sewn.max)).length() < 0.01);
+    // (And where the tag with its size will be, on the line over that corner.)
+    let marks = [
+        corner + egui::vec2(3.0, 0.0),
+        area.right_bottom() - egui::vec2(0.0, 3.0),
+        corner + egui::vec2(2.5, -9.0),
+    ];
+    let bare = marks.map(|mark| ink(&mut harness, mark));
+    assert!(!app(&mut harness).settings.look.sewing_area);
+
+    // The eye in the foot turns it on, after the sewing order: a
+    // dashed line goes round it.
+    harness.get_by_label("Show view options").click();
+    harness.run_steps(3);
+    assert!(!ringed(&look_row(&harness, "Embroidery area")));
+    let down = ["Sewing order", "Embroidery area", "Fabric color"].map(|name| look_row(&harness, name).rect().top());
+    assert!(down[0] < down[1] && down[1] < down[2], "{down:?}");
+    look_row(&harness, "Embroidery area").click();
+    harness.run_steps(2);
+    assert!(ringed(&look_row(&harness, "Embroidery area")));
+    assert!(app(&mut harness).settings.look.sewing_area);
+    keep(&mut harness, "look-embroidery-area");
+    harness.get_by_label("Hide view options").click();
+    harness.run_steps(3);
+    for (mark, bare) in marks.iter().zip(bare) {
+        let now = ink(&mut harness, *mark);
+        // (A color of its own: not the accent's, which what's picked has.)
+        assert!(
+            now != bare && now[0] > now[1] + 100 && now[0] > now[2],
+            "{now:?} {bare:?}"
+        );
+    }
+    keep(&mut harness, "embroidery-area");
+
+    // It follows the design: with nothing sewn there's none, and
+    // turned off the cloth is as it was.
+    let ctx = harness.ctx.clone();
+    app(&mut harness).run(Command::Undo, &ctx);
+    harness.run_steps(3);
+    assert!(app(&mut harness).sewn_area_on_screen().is_none());
+    app(&mut harness).run(Command::Redo, &ctx);
+    harness.run_steps(3);
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(2);
+    harness.get_by_label("Show view options").click();
+    harness.run_steps(3);
+    look_row(&harness, "Embroidery area").click();
+    harness.run_steps(2);
+    harness.get_by_label("Hide view options").click();
+    harness.run_steps(3);
+    assert!(!app(&mut harness).settings.look.sewing_area);
+    assert_eq!(marks.map(|mark| ink(&mut harness, mark)), bare);
+}
+
+#[test]
+fn the_agent_panel_is_made_wider_and_narrower_by_its_sides() {
+    let folder = programs("agent-wide");
+    let mut harness = at_work(Tool::Select);
+    app(&mut harness)
+        .panels
+        .assistant
+        .look_in(std::slice::from_ref(&folder));
+    harness.get_by_label("Agent").click();
+    harness.run_steps(3);
+    // As wide as the others, until a side is taken: its pin is 8 from
+    // its right, and the arrow that folds it 8 from its left.
+    let sides = |harness: &Harness<'_, App>| {
+        let title = harness.get_by_label("Choose Agent: Setup").rect();
+        let pin = (harness.query_all_by_label("Pin"))
+            .map(|pin| pin.rect())
+            .find(|pin| (pin.center().y - title.center().y).abs() < 14.0 && pin.left() < 700.0)
+            .expect("the agent's pin");
+        let fold = harness.get_by_label("Collapse Agent").rect();
+        (fold.left() - 8.0, pin.right() + 8.0, title.center().y)
+    };
+    let (left, right, head) = sides(&harness);
+    assert!((right - left - panels::WIDE).abs() < 0.5, "{left} {right}");
+    assert_eq!(app(&mut harness).settings.floating("assistant").wide, None);
+
+    // Over a side, the pointer says the panel is made wider there.
+    let on_right = egui::pos2(right - 1.5, head + 120.0);
+    harness.hover_at(on_right);
+    harness.run_steps(2);
+    assert_eq!(
+        harness.output().platform_output.cursor_icon,
+        egui::CursorIcon::ResizeHorizontal
+    );
+    // Its right side dragged out makes it wider, its left staying.
+    pull(&mut harness, on_right, on_right + egui::vec2(140.0, 0.0));
+    let (now_left, now_right, _) = sides(&harness);
+    assert!(
+        (now_left - left).abs() < 0.5 && (now_right - right - 140.0).abs() < 0.5,
+        "{now_left} {now_right}"
+    );
+    let kept = app(&mut harness).settings.floating("assistant");
+    assert!(
+        (kept.wide.expect("how wide it was made") - 440.0).abs() < 0.5,
+        "{kept:?}"
+    );
+    // (The agents' rows have the room: whose each is, whole.)
+    keep(&mut harness, "agent-wider");
+
+    // Its left side dragged in makes it narrower, its right staying;
+    // and no narrower than the others are.
+    let on_left = egui::pos2(left + 1.5, head + 120.0);
+    harness.hover_at(on_left);
+    harness.run_steps(2);
+    assert_eq!(
+        harness.output().platform_output.cursor_icon,
+        egui::CursorIcon::ResizeHorizontal
+    );
+    pull(&mut harness, on_left, on_left + egui::vec2(60.0, 0.0));
+    let (now_left, now_right, _) = sides(&harness);
+    assert!(
+        (now_left - left - 60.0).abs() < 0.5 && (now_right - right - 140.0).abs() < 0.5,
+        "{now_left} {now_right}"
+    );
+    let from = egui::pos2(now_left + 1.5, head + 120.0);
+    pull(&mut harness, from, from + egui::vec2(400.0, 0.0));
+    let (now_left, now_right, _) = sides(&harness);
+    assert!(
+        (now_right - now_left - panels::WIDE).abs() < 0.5,
+        "{now_left} {now_right}"
+    );
+    assert!((now_right - right - 140.0).abs() < 0.5);
+    let kept = app(&mut harness).settings.floating("assistant");
+    assert_eq!(kept.wide, Some(panels::WIDE));
+
+    // The others stay as wide as they are: a side of theirs isn't held.
+    assert!(!Panel::Layers.widens() && Panel::Assistant.widens());
+    let _ = std::fs::remove_dir_all(folder);
+}
+
+#[test]
+fn an_agent_at_work_shows_on_the_cloth_where_its_just_changed_the_design() {
+    use serde_json::json;
+    let mut harness = at_work(Tool::Select);
+    let ctx = harness.ctx.clone();
+    {
+        let app = app(&mut harness);
+        app.agents.listen_at(0);
+        app.agents.lend(&mut app.settings);
+    }
+    harness.run_steps(2);
+    let address = app(&mut harness).agents.address().expect("the server's address");
+    // With no agent at it, nothing shows.
+    assert_eq!(app(&mut harness).agent_shown(&ctx), None);
+
+    // A call that reads says so over the whole hoop, for a moment.
+    called(&mut harness, &address, "list_designs", json!({}));
+    harness.run_steps(1);
+    let hoop = egui::Rect::from_min_max(
+        app(&mut harness).on_screen(pt(-50.0, -50.0)),
+        app(&mut harness).on_screen(pt(50.0, 50.0)),
+    );
+    let (area, doing) = app(&mut harness).agent_shown(&ctx).expect("the agent at work");
+    assert_eq!(doing, "Reading");
+    assert!(
+        (area.min - hoop.min).length() < 0.5 && (area.max - hoop.max).length() < 0.5,
+        "{area:?}"
+    );
+
+    // One that draws shows round what it drew, a little out from it,
+    // and says it's drawing.
+    called(
+        &mut harness,
+        &address,
+        "add_shape",
+        json!({
+            "design": "Untitled",
+            "shape": {"kind": "circle", "radius": 12},
+            "stitch": {"kind": "fill"},
+            "thread": "#1d4ed8",
+        }),
+    );
+    harness.run_steps(1);
+    let drawn = objects(&mut harness)[0].bounds();
+    let round = egui::Rect::from_min_max(
+        app(&mut harness).on_screen(drawn.min),
+        app(&mut harness).on_screen(drawn.max),
+    )
+    .expand(6.0);
+    let (area, doing) = app(&mut harness).agent_shown(&ctx).expect("the agent at work");
+    assert_eq!(doing, "Drawing");
+    assert!(
+        (area.min - round.min).length() < 0.5 && (area.max - round.max).length() < 0.5,
+        "{area:?} {round:?}"
+    );
+    // (Its line and its tag are in a color of their own: on the line's
+    // corner, and in the tag hung under it.)
+    let picture = harness.render().expect("the screen is drawn");
+    let ink = |at: egui::Pos2| picture.get_pixel((at.x * 2.0) as u32, (at.y * 2.0) as u32).0;
+    let violet = |ink: [u8; 4]| ink[2] > 200 && ink[2] > ink[0] + 60 && ink[0] > ink[1];
+    let tag = ink(area.left_bottom() + egui::vec2(2.0, 8.0));
+    assert!(violet(tag), "{tag:?}");
+    keep(&mut harness, "agent-at-work");
+
+    // It moves while it's shown, and is gone a moment after.
+    let before = harness.render().expect("the screen is drawn").into_raw();
+    harness.run_steps(1);
+    assert!(app(&mut harness).agent_shown(&ctx).is_some());
+    assert!(harness.render().expect("the screen is drawn").into_raw() != before);
+    harness.run_steps(12);
+    assert_eq!(app(&mut harness).agent_shown(&ctx), None);
+
+    // One that takes something away shows where it was.
+    let id = objects(&mut harness)[0].id;
+    called(
+        &mut harness,
+        &address,
+        "remove_objects",
+        json!({"design": "Untitled", "ids": [id]}),
+    );
+    harness.run_steps(1);
+    assert!(objects(&mut harness).is_empty());
+    let (area, doing) = app(&mut harness).agent_shown(&ctx).expect("the agent at work");
+    assert_eq!(doing, "Removing");
+    assert!(
+        (area.min - round.min).length() < 0.5 && (area.max - round.max).length() < 0.5,
+        "{area:?} {round:?}"
+    );
 }
