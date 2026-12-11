@@ -70,6 +70,7 @@ impl eframe::App for Window {
                 self.app.rulers_shown(),
                 self.app.sewing_order_shown(),
             );
+            menu.offers(self.app.can_group(ui.ctx()), self.app.can_ungroup(ui.ctx()));
         }
         // (As the app is shown wherever it is: it's told what draws the
         // window, to draw thread as yarn with it.)

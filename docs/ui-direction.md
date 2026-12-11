@@ -902,12 +902,12 @@ has a tab. Top to bottom:
     change to go back over. Let go where it was, nothing changes;
     pressed and let go within the 6, it's a click, and picks.
   - **A group** is objects picked and moved as one; it says nothing of
-    when they're sewn. Made with Group (the selection's bar, §8,
-    Ctrl+G, or a layer's menu) of what's picked, two objects or more,
-    it's called "Group 1", the next "Group 2". A click on the cloth on
+    when they're sewn. Made with Group (the selection's bar, §8, the
+    Edit menu, Ctrl+G, or a layer's menu) of what's picked, two objects
+    or more, it's called "Group 1", the next "Group 2". A click on the cloth on
     one of its objects, or the band round one, picks them all; a row
     clicked in the panel still picks that layer alone. Ungroup (the
-    bar, Ctrl+Shift+G, a layer's menu or the group's) lets what's
+    bar, the Edit menu, Ctrl+Shift+G, a layer's menu or the group's) lets what's
     picked out of its groups, the outermost of each, and leaves it
     picked. A group made of something that's in a group already holds
     that group whole; only the outermost has a row. Each is one change.
@@ -1539,7 +1539,8 @@ has a tab. Top to bottom:
       (Ctrl+Shift+G)") lets what's picked out of its groups (§7, the
       layers). Group waits (35%) with fewer than two things picked (a
       group counts as one), Ungroup while none of them is in a group.
-      The keys do the same.
+      The keys do the same, and so do Group and Ungroup in the Edit
+      menu (§12).
     - **Flip horizontal** turns it over left to right and **Flip
       vertical** top to bottom, about the middle of the box round it all.
     - **Turn left** and **Turn right** turn it a quarter, about that
@@ -2263,7 +2264,20 @@ and Linux. The File menu (⌘ in place of Ctrl on the Mac):
 | *(a line)* | | |
 | Export | Ctrl+E | The Export window (see Files): for the design in the work area, and on the start screen for the one that's picked there. It does nothing in the gallery |
 
-The View menu, after it:
+The Edit menu, after it:
+
+| Item | Shortcut | What it does |
+|---|---|---|
+| Group | Ctrl+G | Makes one group of what's picked in the design that's showing (§7, the layers). It waits (35%) with fewer than two things picked |
+| Ungroup | Ctrl+Shift+G | Lets what's picked out of its groups. It waits while nothing picked is in a group |
+
+Both wait on the start screen and in the gallery, where no design is
+showing, and while a window is up over the work area. On the Mac the
+system puts its own items under them, after a line, as it does in any
+app's Edit menu (Writing Tools, AutoFill, Start Dictation…, Emoji &
+Symbols).
+
+The View menu, after that:
 
 | Item | Shortcut | What it does |
 |---|---|---|
@@ -2277,7 +2291,7 @@ The View menu, after it:
 | *(a line)* | | |
 | Layers, Sequence, Stitch… | | Every panel there is, in the order they stand in, with a check before those that are shown: chosen, one that's shown is closed, and one that's closed is shown (§7) |
 
-The Window menu, after that:
+The Window menu, after it:
 
 | Item | Shortcut | What it does |
 |---|---|---|

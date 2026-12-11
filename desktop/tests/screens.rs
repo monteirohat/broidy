@@ -9637,6 +9637,116 @@ fn the_view_menu_zooms_the_cloth_and_shows_and_closes_each_panel() {
 }
 
 #[test]
+fn the_edit_menu_groups_whats_picked_and_lets_it_go() {
+    let mut harness = harness(egui::Theme::Light, MenuBar::InWindow);
+    harness.run_steps(3);
+    for under in [Panel::Sequence, Panel::Stitch] {
+        app(&mut harness).settings.collapses(under.name(), true);
+    }
+    app(&mut harness).tools.take(Tool::Line);
+    harness.run_steps(1);
+    for down in [-20.0, 0.0] {
+        stroke(&mut harness, &[(-30.0, down), (30.0, down)]);
+    }
+    app(&mut harness).tools.take(Tool::Select);
+    harness.run_steps(2);
+    let drawn = objects(&mut harness);
+    let ids: Vec<ObjectId> = drawn.iter().map(|object| object.id).collect();
+    let groups = |harness: &mut Harness<'_, App>| app(harness).document().design.groups.len();
+    let open = |harness: &mut Harness<'_, App>| {
+        harness.get_by_label("Edit").click();
+        harness.run_steps(2);
+    };
+    let waits = |harness: &Harness<'_, App>, name: &str| in_menu(harness, name).accesskit_node().is_disabled();
+
+    // Between File and View, in the bar of menus.
+    let at = |name: &str| harness.get_by_label(name).rect();
+    let (file, edit, view) = (at("File"), at("Edit"), at("View"));
+    assert!(edit.left() >= file.right() && view.left() >= edit.right());
+    assert!((edit.center().y - file.center().y).abs() < 1.0);
+
+    // Its two, one under the other; with one thing picked there's no
+    // group to make, nor one to let go.
+    click_at(&mut harness, 0.0, -20.0);
+    assert_eq!(picked(&mut harness), [ids[0]]);
+    open(&mut harness);
+    let (group, ungroup) = (in_menu(&harness, "Group").rect(), in_menu(&harness, "Ungroup").rect());
+    assert!(ungroup.top() >= group.bottom() - 0.5 && (ungroup.left() - group.left()).abs() < 0.5);
+    assert!(waits(&harness, "Group") && waits(&harness, "Ungroup"));
+    keep(&mut harness, "edit-menu");
+    // (Chosen while it waits, it does nothing.)
+    in_menu(&harness, "Group").click();
+    harness.run_steps(3);
+    assert_eq!(groups(&mut harness), 0);
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(2);
+
+    // Two picked: Group makes one group of them.
+    click_at(&mut harness, 0.0, -20.0);
+    harness
+        .get_by_label(&drawn[1].name)
+        .click_modifiers(egui::Modifiers::COMMAND);
+    harness.run_steps(2);
+    assert_eq!(picked(&mut harness), ids);
+    open(&mut harness);
+    assert!(!waits(&harness, "Group") && waits(&harness, "Ungroup"));
+    in_menu(&harness, "Group").click();
+    harness.run_steps(3);
+    assert_eq!(groups(&mut harness), 1);
+    let now = objects(&mut harness);
+    assert!(now[0].group.is_some() && now[0].group == now[1].group);
+    assert_eq!(picked(&mut harness), ids);
+
+    // And Ungroup lets them go again, still picked.
+    open(&mut harness);
+    assert!(waits(&harness, "Group") && !waits(&harness, "Ungroup"));
+    in_menu(&harness, "Ungroup").click();
+    harness.run_steps(3);
+    assert_eq!(groups(&mut harness), 0);
+    assert!(objects(&mut harness).iter().all(|object| object.group.is_none()));
+    assert_eq!(picked(&mut harness), ids);
+}
+
+#[test]
+fn the_systems_edit_menu_does_the_same_by_its_commands() {
+    let (mut harness, drawn) = three_lines();
+    let ids: Vec<ObjectId> = drawn.iter().map(|object| object.id).collect();
+    // (No Edit in the window: it's along the top of the screen.)
+    assert!(harness.query_by_label("Edit").is_none());
+    let ctx = harness.ctx.clone();
+    let groups = |harness: &mut Harness<'_, App>| app(harness).document().design.groups.len();
+
+    // What the menu offers: nothing with one thing picked, and chosen
+    // all the same (by its keys, say) it does nothing.
+    click_at(&mut harness, 0.0, -20.0);
+    assert_eq!(picked(&mut harness), [ids[0]]);
+    assert!(!app(&mut harness).can_group(&ctx) && !app(&mut harness).can_ungroup(&ctx));
+    app(&mut harness).run(Command::Group, &ctx);
+    harness.run_steps(2);
+    assert_eq!(groups(&mut harness), 0);
+
+    harness
+        .get_by_label(&drawn[1].name)
+        .click_modifiers(egui::Modifiers::COMMAND);
+    harness.run_steps(2);
+    assert_eq!(picked(&mut harness), [ids[0], ids[1]]);
+    assert!(app(&mut harness).can_group(&ctx) && !app(&mut harness).can_ungroup(&ctx));
+    app(&mut harness).run(Command::Group, &ctx);
+    harness.run_steps(2);
+    assert_eq!(groups(&mut harness), 1);
+    assert_eq!(app(&mut harness).document().design.groups[0].name, "Group 1");
+    assert!(!app(&mut harness).can_group(&ctx) && app(&mut harness).can_ungroup(&ctx));
+
+    // Not on the start screen: there's no design showing there.
+    app(&mut harness).run(Command::Designs, &ctx);
+    harness.run_steps(2);
+    assert!(!app(&mut harness).can_ungroup(&ctx));
+    app(&mut harness).run(Command::Ungroup, &ctx);
+    harness.run_steps(2);
+    assert_eq!(groups(&mut harness), 1);
+}
+
+#[test]
 fn the_systems_view_menu_does_the_same_by_its_commands() {
     let mut harness = harness(egui::Theme::Light, MenuBar::Systems);
     harness.run_steps(3);

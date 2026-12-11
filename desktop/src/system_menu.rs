@@ -16,6 +16,10 @@ pub struct SystemMenu {
     recent: Submenu,
     /// The files Open Recent lists now.
     listed: Vec<PathBuf>,
+    /// Group and Ungroup in the Edit menu, each to be chosen while
+    /// there's a group to make of what's picked, or one to let go.
+    group: MenuItem,
+    ungroup: MenuItem,
     /// The rulers in the View menu, with a check while they're shown;
     /// and the objects' numbers in the sewing order, the same way.
     rulers: CheckMenuItem,
@@ -69,6 +73,11 @@ impl SystemMenu {
             ],
         )
         .ok()?;
+        // What's done to what's picked: made one group, or let out of
+        // its groups.
+        let group = item("group", said.group, key(CMD_OR_CTRL, Code::KeyG));
+        let ungroup = item("ungroup", said.ungroup, key(CMD_OR_CTRL | Modifiers::SHIFT, Code::KeyG));
+        let edit = Submenu::with_items(said.edit, true, &[&group, &ungroup]).ok()?;
         // What the cloth is seen at; between two lines, the rulers and
         // the sewing order's numbers, each with a check while it's
         // shown; and the panels, each with a check while it's shown.
@@ -118,7 +127,7 @@ impl SystemMenu {
             ],
         )
         .ok()?;
-        let menu = Menu::with_items(&[&own, &file, &view, &window, &help]).ok()?;
+        let menu = Menu::with_items(&[&own, &file, &edit, &view, &window, &help]).ok()?;
         menu.init_for_nsapp();
         #[cfg(target_os = "macos")]
         help.set_as_help_menu_for_nsapp();
@@ -134,6 +143,8 @@ impl SystemMenu {
             _menu: menu,
             recent,
             listed: Vec::new(),
+            group,
+            ungroup,
             rulers,
             sewing_order,
             panels,
@@ -175,6 +186,8 @@ impl SystemMenu {
                 "save" => Some(Command::Save),
                 "save-as" => Some(Command::SaveAs),
                 "export" => Some(Command::Export),
+                "group" => Some(Command::Group),
+                "ungroup" => Some(Command::Ungroup),
                 "zoom-in" => Some(Command::ZoomIn),
                 "zoom-out" => Some(Command::ZoomOut),
                 "zoom-to-fit" => Some(Command::ZoomToFit),
@@ -197,6 +210,16 @@ impl SystemMenu {
             self.list(recent);
         }
         commands
+    }
+
+    /// Has the Edit menu offer Group and Ungroup while there's a group
+    /// to make, or one to let go.
+    pub fn offers(&self, group: bool, ungroup: bool) {
+        for (item, can) in [(&self.group, group), (&self.ungroup, ungroup)] {
+            if item.is_enabled() != can {
+                item.set_enabled(can);
+            }
+        }
     }
 
     /// Has the View menu check the rulers while they're shown, the

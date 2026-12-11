@@ -38,6 +38,7 @@ impl Language {
 /// Everything the app says, in one language.
 pub struct Words {
     pub file: &'static str,
+    pub edit: &'static str,
     pub view: &'static str,
     pub view_zoom_in: &'static str,
     pub view_zoom_out: &'static str,
@@ -717,6 +718,7 @@ pub struct Words {
 
 const ENGLISH: Words = Words {
     file: "File",
+    edit: "Edit",
     view: "View",
     view_zoom_in: "Zoom In",
     view_zoom_out: "Zoom Out",
@@ -1379,6 +1381,7 @@ const ENGLISH: Words = Words {
 
 const PORTUGUESE: Words = Words {
     file: "Arquivo",
+    edit: "Editar",
     view: "Visualizar",
     view_zoom_in: "Ampliar",
     view_zoom_out: "Reduzir",

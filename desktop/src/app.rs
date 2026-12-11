@@ -17,7 +17,7 @@ use crate::panels::{self, Panel, Panels};
 use crate::photo;
 use crate::player::{self, Player, Shows};
 use crate::references;
-use crate::selection_bar::SelectionBar;
+use crate::selection_bar::{self, SelectionBar};
 use crate::settings::{Dock, Settings};
 use crate::shape_picker::{self, ShapeGallery};
 use crate::shapes::Source;
@@ -62,6 +62,10 @@ pub enum Command {
     Undo,
     /// Makes the change last gone back over again.
     Redo,
+    /// Makes one group of what's picked in the design that's showing.
+    Group,
+    /// Lets what's picked there out of its groups.
+    Ungroup,
     /// The cloth of the design that's showing a stop nearer, or a stop
     /// further off.
     ZoomIn,
@@ -616,6 +620,24 @@ impl App {
     }
 
     /// Which of the panels are shown, in their order.
+    /// Whether the Edit menu's Group has a group to make: of what's
+    /// picked in the design that's showing, in the work area, with
+    /// nothing waiting for an answer over it.
+    pub fn can_group(&self, ctx: &egui::Context) -> bool {
+        self.edits(ctx) && self.document().can_group()
+    }
+
+    /// Whether its Ungroup has one to let go.
+    pub fn can_ungroup(&self, ctx: &egui::Context) -> bool {
+        self.edits(ctx) && self.document().can_ungroup()
+    }
+
+    /// Whether the Edit menu has a design to change: the one showing
+    /// in the work area, with nothing waiting for an answer over it.
+    fn edits(&self, ctx: &egui::Context) -> bool {
+        self.at_work() && ctx.memory(|memory| memory.top_modal_layer().is_none())
+    }
+
     /// Whether the rulers are shown along the work area.
     pub fn rulers_shown(&self) -> bool {
         !self.settings.rulers_hidden
@@ -967,6 +989,15 @@ impl App {
                 tab.canvas.redo(&mut tab.document);
             }
             Command::Undo | Command::Redo => {}
+            // (Of what's picked in the design that's showing, while
+            // there's a group to make of it, or one to let go.)
+            Command::Group if self.can_group(ctx) => {
+                self.tabs[self.current].document.group_picked(words().a_group);
+            }
+            Command::Ungroup if self.can_ungroup(ctx) => {
+                self.tabs[self.current].document.ungroup_picked();
+            }
+            Command::Group | Command::Ungroup => {}
             // (Of the cloth that's showing: the gallery has none.)
             Command::ZoomIn | Command::ZoomOut | Command::ZoomToFit | Command::ActualSize if self.at_work() => {
                 let canvas = &mut self.tabs[self.current].canvas;
@@ -1530,6 +1561,34 @@ impl App {
                         ui.separator();
                         if item(ui, &format!("{}…", words().export), Some(&EXPORT)) {
                             commands.push(Command::Export);
+                        }
+                    });
+                    // What's done to what's picked: made one group,
+                    // or let out of its groups, each waiting while
+                    // there's none to make or to let go.
+                    ui.menu_button(words().edit, |ui| {
+                        let said = words();
+                        ui.set_width(230.0);
+                        ui.spacing_mut().item_spacing.y = 0.0;
+                        for (name, keys, can, command) in [
+                            (
+                                said.group,
+                                &selection_bar::GROUP,
+                                self.can_group(ui.ctx()),
+                                Command::Group,
+                            ),
+                            (
+                                said.ungroup,
+                                &selection_bar::UNGROUP,
+                                self.can_ungroup(ui.ctx()),
+                                Command::Ungroup,
+                            ),
+                        ] {
+                            let keys = ui.ctx().format_shortcut(keys);
+                            let row = ui.add_enabled_ui(can, |ui| widgets::menu_row(ui, name, Some(&keys), None));
+                            if row.inner.clicked() {
+                                commands.push(command);
+                            }
                         }
                     });
                     // What the cloth is seen at, and which of the
