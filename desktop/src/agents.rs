@@ -265,12 +265,13 @@ pub enum What {
 }
 
 /// What the app's designs hold, for the server to offer its tools by:
-/// the whole of a design, files of this computer, and what's picked on
-/// the screen. Not layers and groups, which nothing here shows yet.
+/// the whole of a design, files of this computer, what's picked on the
+/// screen, and layers and groups: the Layers panel shows them, an
+/// engine's layer as a folder there.
 pub const HOLDS: Holds = Holds {
     whole: true,
     files: true,
-    arranged: false,
+    arranged: true,
     picks: true,
 };
 

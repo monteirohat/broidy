@@ -6,8 +6,8 @@ use crate::transform::Spot;
 use broidy_engine::geom::{Point, Rect, Transform, pt};
 use broidy_engine::io::{self, SvgOptions};
 use broidy_engine::model::{
-    After, AsDrawn, Baseline, Color, Design, History, Object, ObjectId, Pathfinder, Reference, ReferenceId,
-    SashikoStitch, Stitch,
+    After, AsDrawn, Baseline, Color, Design, GroupId, History, LayerId, Object, ObjectId, Pathfinder, Reference,
+    ReferenceId, SashikoStitch, Stitch,
 };
 use broidy_engine::plan::{self, Event, Stats, StitchPlan};
 use broidy_engine::text::Fonts;
@@ -94,6 +94,10 @@ pub struct Document {
     /// A new design, not yet given a name: it takes its file's when
     /// it's first saved.
     unnamed: bool,
+    /// Where on its path the lettering picked has its room, while
+    /// that's said in the Lettering panel or by its brackets on the
+    /// cloth: the design keeps only where that leaves the lettering.
+    pub lettering_room: Option<crate::lettering::Room>,
     /// The objects that are picked, in the order they're sewn.
     selection: Vec<ObjectId>,
     /// The pictures laid on the cloth to draw over that are picked
@@ -298,6 +302,7 @@ impl Document {
             folder: None,
             source: None,
             unnamed: false,
+            lettering_room: None,
             selection: Vec::new(),
             picked_references: Vec::new(),
             history: History::new(REMEMBERED),
@@ -583,7 +588,253 @@ impl Document {
         self.change(|design| {
             let order = |design: &Design| design.objects.iter().map(|object| object.id).collect::<Vec<_>>();
             let before = order(design);
-            (design.reorder(id, to) && order(design) != before).then_some(())
+            // Put among a folder's objects, it's that folder's from
+            // then on; among those in none, in none. (Between two
+            // folders, it stays in its own where that's one of them.)
+            let was = design.object(id)?.layer;
+            let others: Vec<Option<LayerId>> = (design.objects.iter())
+                .filter(|object| object.id != id)
+                .map(|object| object.layer)
+                .collect();
+            let (earlier, later) = (to.checked_sub(1).and_then(|at| others.get(at)), others.get(to));
+            let folder = match (earlier, later) {
+                (Some(earlier), Some(later)) if earlier == later => *earlier,
+                (earlier, later) if earlier == Some(&was) || later == Some(&was) => was,
+                (_, Some(later)) => *later,
+                (Some(earlier), None) => *earlier,
+                (None, None) => was,
+            };
+            design.object_mut(id)?.layer = folder;
+            (design.reorder(id, to) && (order(design) != before || folder != was)).then_some(())
+        })
+        .is_some()
+    }
+
+    /// The objects named, and with each all it's grouped with: every
+    /// object of the outermost group it's in. In the order they're
+    /// sewn.
+    pub fn with_their_groups(&self, ids: &[ObjectId]) -> Vec<ObjectId> {
+        let design = &self.design;
+        let groups: Vec<GroupId> = ids.iter().filter_map(|id| design.outermost_group(*id)).collect();
+        (design.objects.iter())
+            .filter(|object| {
+                ids.contains(&object.id) || design.outermost_group(object.id).is_some_and(|of| groups.contains(&of))
+            })
+            .map(|object| object.id)
+            .collect()
+    }
+
+    /// Picks objects as a click on the cloth does: each with all it's
+    /// grouped with, and nothing else.
+    pub fn select_whole(&mut self, ids: &[ObjectId]) {
+        let whole = self.with_their_groups(ids);
+        self.select(&whole);
+    }
+
+    /// The groups what's picked is in: the outermost of each, once.
+    pub fn picked_groups(&self) -> Vec<GroupId> {
+        let mut groups = Vec::new();
+        for id in &self.selection {
+            if let Some(group) = self.design.outermost_group(*id)
+                && !groups.contains(&group)
+            {
+                groups.push(group);
+            }
+        }
+        groups
+    }
+
+    /// Whether what's picked can be made a group: two things or more,
+    /// each an object in no group or a whole group.
+    pub fn can_group(&self) -> bool {
+        let loose = (self.selection.iter())
+            .filter(|id| self.design.outermost_group(**id).is_none())
+            .count();
+        loose + self.picked_groups().len() >= 2
+    }
+
+    /// Whether something picked is in a group, to be let out of it.
+    pub fn can_ungroup(&self) -> bool {
+        !self.picked_groups().is_empty()
+    }
+
+    /// What a new group or folder is called: `word` and a number, past
+    /// any still in use among `names`.
+    fn named_next<'a>(word: &str, names: impl Iterator<Item = &'a str>) -> String {
+        let taken = names
+            .filter_map(|name| name.strip_prefix(word)?.trim().parse::<usize>().ok())
+            .max()
+            .unwrap_or(0);
+        format!("{word} {}", taken + 1)
+    }
+
+    /// Makes one group of what's picked, called `word` and a number:
+    /// picked, moved and turned as one from then on. One change. None,
+    /// with less than two things picked.
+    pub fn group_picked(&mut self, word: &str) -> Option<GroupId> {
+        if !self.can_group() {
+            return None;
+        }
+        let picked = self.with_their_groups(&self.selection.clone());
+        let name = Document::named_next(word, self.design.groups.iter().map(|group| group.name.as_str()));
+        let made = self.change(|design| design.group(&picked, name))?;
+        self.select(&picked);
+        Some(made)
+    }
+
+    /// Lets what's picked out of its groups, the outermost of each:
+    /// what they held is loose again, and still picked. One change.
+    pub fn ungroup_picked(&mut self) -> bool {
+        let groups = self.picked_groups();
+        let picked = self.with_their_groups(&self.selection.clone());
+        let done = (self.change(|design| {
+            let undone = groups.iter().filter(|group| design.ungroup(**group)).count();
+            (undone > 0).then_some(())
+        }))
+        .is_some();
+        if done {
+            self.select(&picked);
+        }
+        done
+    }
+
+    /// Undoes one group: one change.
+    pub fn ungroup(&mut self, group: GroupId) -> bool {
+        self.change(|design| design.ungroup(group).then_some(())).is_some()
+    }
+
+    /// Calls a group something else: one change.
+    pub fn rename_group(&mut self, group: GroupId, name: &str) -> bool {
+        self.change(|design| {
+            let info = (design.group_info_mut(group)).filter(|info| !name.is_empty() && info.name != name)?;
+            info.name = name.to_string();
+            Some(())
+        })
+        .is_some()
+    }
+
+    /// Takes everything in a group off the cloth, or puts it back; and
+    /// locks it all where it is, or lets it go. One change each.
+    pub fn set_group_hidden(&mut self, group: GroupId, hidden: bool) -> bool {
+        self.change(|design| {
+            let mut changed = false;
+            for id in design.group_objects(group) {
+                if let Some(object) = design.object_mut(id).filter(|object| object.hidden != hidden) {
+                    (object.hidden, changed) = (hidden, true);
+                }
+            }
+            changed.then_some(())
+        })
+        .is_some()
+    }
+
+    pub fn set_group_locked(&mut self, group: GroupId, locked: bool) -> bool {
+        self.change(|design| {
+            let mut changed = false;
+            for id in design.group_objects(group) {
+                if let Some(object) = design.object_mut(id).filter(|object| object.locked != locked) {
+                    (object.locked, changed) = (locked, true);
+                }
+            }
+            changed.then_some(())
+        })
+        .is_some()
+    }
+
+    /// A new folder, sewn after the others, called `word` and a
+    /// number: what's picked that isn't locked goes into it. One
+    /// change.
+    pub fn add_folder(&mut self, word: &str) -> LayerId {
+        let name = Document::named_next(word, self.design.layers.iter().map(|layer| layer.name.as_str()));
+        let picked = self.selection.clone();
+        (self.change(|design| {
+            let folder = design.add_layer(name);
+            for id in picked {
+                if design.object(id).is_some_and(|object| !design.is_locked(object)) {
+                    design.set_layer(id, Some(folder));
+                }
+            }
+            Some(folder)
+        }))
+        .expect("a folder added is a change")
+    }
+
+    /// Calls a folder something else: one change.
+    pub fn rename_folder(&mut self, folder: LayerId, name: &str) -> bool {
+        self.change(|design| {
+            let layer = (design.layer_mut(folder)).filter(|layer| !name.is_empty() && layer.name != name)?;
+            layer.name = name.to_string();
+            Some(())
+        })
+        .is_some()
+    }
+
+    /// Takes all that's in a folder off the cloth, or puts it back: one
+    /// change. What's in it isn't sewn while it's off.
+    pub fn set_folder_hidden(&mut self, folder: LayerId, hidden: bool) -> bool {
+        self.change(|design| {
+            let layer = design.layer_mut(folder).filter(|layer| layer.hidden != hidden)?;
+            layer.hidden = hidden;
+            Some(())
+        })
+        .is_some()
+    }
+
+    /// Locks all that's in a folder where it is, or lets it go: one
+    /// change.
+    pub fn set_folder_locked(&mut self, folder: LayerId, locked: bool) -> bool {
+        self.change(|design| {
+            let layer = design.layer_mut(folder).filter(|layer| layer.locked != locked)?;
+            layer.locked = locked;
+            Some(())
+        })
+        .is_some()
+    }
+
+    /// Takes a folder away and keeps what was in it, in no folder: one
+    /// change.
+    pub fn remove_folder(&mut self, folder: LayerId) -> bool {
+        self.change(|design| design.merge_layer(folder, None).then_some(()))
+            .is_some()
+    }
+
+    /// Takes a folder away with all that was in it: one change.
+    pub fn delete_folder(&mut self, folder: LayerId) -> bool {
+        self.change(|design| {
+            design.layer(folder)?;
+            design.remove_layer(folder);
+            Some(())
+        })
+        .is_some()
+    }
+
+    /// Has a folder sewn later (`later`), after the one that came after
+    /// it, or earlier: one change, where there's another to pass.
+    pub fn move_folder(&mut self, folder: LayerId, later: bool) -> bool {
+        self.change(|design| {
+            let at = design.layers.iter().position(|layer| layer.id == folder)?;
+            let to = if later {
+                (at + 1 < design.layers.len()).then_some(at + 1)?
+            } else {
+                at.checked_sub(1)?
+            };
+            design.move_layer(folder, to).then_some(())
+        })
+        .is_some()
+    }
+
+    /// Puts objects in a folder (or in none), after what's there: one
+    /// change, where one of them wasn't there already. Locked ones
+    /// stay where they are.
+    pub fn move_to_folder(&mut self, ids: &[ObjectId], folder: Option<LayerId>) -> bool {
+        self.change(|design| {
+            let mut moved = false;
+            for id in ids {
+                let free =
+                    (design.object(*id)).is_some_and(|object| object.layer != folder && !design.is_locked(object));
+                moved |= free && design.set_layer(*id, folder);
+            }
+            moved.then_some(())
         })
         .is_some()
     }
@@ -2597,6 +2848,93 @@ mod tests {
         assert!(document.resequence_before(ids[3], Some(ids[1])));
         assert_eq!(listed(&document), [ids[0], ids[3], ids[1], ids[2]]);
         assert_eq!(sewn(&document), [ids[0], ids[2], ids[3], ids[1]]);
+    }
+
+    #[test]
+    fn objects_are_grouped_put_in_folders_and_sewn_among_a_folders_own() {
+        let (mut document, ids) = squares();
+        let listed = |document: &Document| document.design.objects.iter().map(|o| o.id).collect::<Vec<_>>();
+        let folder_of = |document: &Document, id: ObjectId| document.design.object(id).unwrap().layer;
+
+        // One thing picked is no group; two are, and a click on either
+        // then picks both. Ungrouped, they're loose and still picked.
+        document.select(&[ids[0]]);
+        assert!(!document.can_group() && document.group_picked("Group").is_none());
+        document.select(&[ids[0], ids[2]]);
+        let group = document.group_picked("Group").expect("a group");
+        assert_eq!(document.design.group_info(group).unwrap().name, "Group 1");
+        assert_eq!(document.with_their_groups(&[ids[2]]), [ids[0], ids[2]]);
+        document.select_whole(&[ids[2]]);
+        assert_eq!(document.selection(), [ids[0], ids[2]]);
+        // (A group and one more thing make a group of the two.)
+        document.select_whole(&[ids[0], ids[1]]);
+        assert!(document.can_group());
+        let outer = document.group_picked("Group").expect("a group round it");
+        assert_eq!(document.design.group_info(outer).unwrap().name, "Group 2");
+        assert_eq!(document.with_their_groups(&[ids[1]]), [ids[0], ids[1], ids[2]]);
+        assert!(document.ungroup_picked());
+        assert_eq!(document.with_their_groups(&[ids[1]]), [ids[1]]);
+        assert_eq!(document.with_their_groups(&[ids[0]]), [ids[0], ids[2]]);
+        assert!(document.ungroup(group) && !document.can_ungroup());
+        assert!(document.undo() && document.undo() && document.undo() && document.undo());
+        assert!(document.design.groups.is_empty());
+
+        // A new folder has what's picked in it, sewn after what's in
+        // none; another is sewn after it.
+        document.select(&[ids[1]]);
+        let back = document.add_folder("Folder");
+        assert_eq!(document.design.layer(back).unwrap().name, "Folder 1");
+        assert_eq!(listed(&document), [ids[0], ids[2], ids[3], ids[1]]);
+        document.select(&[ids[3]]);
+        let front = document.add_folder("Folder");
+        assert_eq!(document.design.layer(front).unwrap().name, "Folder 2");
+        assert_eq!(listed(&document), [ids[0], ids[2], ids[1], ids[3]]);
+
+        // Sewn among a folder's own, an object is that folder's; among
+        // those in none, in none.
+        assert!(document.resequence_before(ids[0], Some(ids[3])));
+        assert_eq!(listed(&document), [ids[2], ids[1], ids[0], ids[3]]);
+        assert_eq!(folder_of(&document, ids[0]), Some(front));
+        assert!(document.resequence_before(ids[0], None));
+        assert_eq!(
+            (listed(&document), folder_of(&document, ids[0])),
+            (vec![ids[2], ids[1], ids[3], ids[0]], Some(front))
+        );
+        assert!(document.resequence_before(ids[3], Some(ids[2])));
+        assert_eq!(
+            (listed(&document), folder_of(&document, ids[3])),
+            (vec![ids[3], ids[2], ids[1], ids[0]], None)
+        );
+
+        // Put in a folder by name, and in none; a folder sewn earlier
+        // takes what's in it along.
+        assert!(document.move_to_folder(&[ids[2], ids[3]], Some(back)));
+        assert_eq!(listed(&document), [ids[1], ids[2], ids[3], ids[0]]);
+        assert!(!document.move_to_folder(&[ids[2]], Some(back)));
+        assert!(document.move_folder(front, false) && !document.move_folder(front, false));
+        assert_eq!(listed(&document), [ids[0], ids[1], ids[2], ids[3]]);
+        assert!(document.move_to_folder(&[ids[1]], None));
+        assert_eq!(listed(&document), [ids[1], ids[0], ids[2], ids[3]]);
+
+        // Hidden, a folder's objects aren't sewn; removed, they stay;
+        // deleted, they go with it.
+        let sewn = document.stats.stitches;
+        assert!(document.set_folder_hidden(back, true) && document.stats.stitches < sewn);
+        assert!(document.set_folder_hidden(back, false) && document.stats.stitches == sewn);
+        assert!(document.set_folder_locked(back, true));
+        assert!(!document.move_to_folder(&[ids[2]], None), "it's locked there");
+        assert!(document.set_folder_locked(back, false));
+        assert!(document.rename_folder(back, "Back") && !document.rename_folder(back, "Back"));
+        assert!(document.remove_folder(front));
+        assert_eq!((document.design.layers.len(), document.design.objects.len()), (1, 4));
+        assert_eq!(folder_of(&document, ids[0]), None);
+        assert!(document.delete_folder(back));
+        assert_eq!(
+            (document.design.layers.len(), listed(&document)),
+            (0, vec![ids[1], ids[0]])
+        );
+        assert!(document.undo());
+        assert_eq!(document.design.objects.len(), 4);
     }
 
     #[test]

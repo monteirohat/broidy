@@ -683,6 +683,67 @@ pub fn baseline_at(path: &Path, at: Point) -> Option<(Baseline, f64)> {
     ))
 }
 
+/// A place on the line lettering is set along, where the lettering's
+/// placement puts it on the cloth: for the marks that show where along
+/// the line the lettering has its room.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Stand {
+    pub at: Point,
+    /// The way the words read along the line there: 1 long.
+    pub reads: Point,
+    /// The way the letters stand up from it: 1 long.
+    pub up: Point,
+}
+
+/// The line lettering is set along, as its points: closed, where it
+/// goes back to its start. None, where it's set along none of any
+/// length.
+fn line_along(lettering: &Lettering) -> Option<(Vec<Point>, f64)> {
+    let Baseline::Along { line, .. } = &lettering.baseline else {
+        return None;
+    };
+    let first = line.subpaths.iter().find(|s| !s.segments.is_empty())?;
+    let mut points = first.flatten(FINE);
+    if first.closed && points.first() != points.last() {
+        points.push(points[0]);
+    }
+    let length = polyline::length(&points);
+    (length > 1e-6).then_some((points, length))
+}
+
+/// Where a part of the way along the line a lettering is set on is, on
+/// the cloth: `part` from 0 at the line's start to 1 at its end, as it
+/// was drawn (whichever side of it the letters are on). None, of
+/// lettering that isn't along a line.
+pub fn stand_along(lettering: &Lettering, part: f64) -> Option<Stand> {
+    let Baseline::Along { line, flip, .. } = &lettering.baseline else {
+        return None;
+    };
+    let along = Along::new(line, part, None, *flip)?;
+    let (at, facing) = along.stand(along.start, 0.5);
+    let placed = lettering.placement;
+    let way = |v: Point| placed.apply_vector(v).normalized();
+    Some(Stand {
+        at: placed.apply(at),
+        reads: way(facing),
+        up: way(Point::new(facing.y, -facing.x)),
+    })
+}
+
+/// How far along the line a lettering is set on the place nearest `at`,
+/// a place on the cloth, is: from 0 at the line's start to 1 at its
+/// end, as it was drawn. With how far from the line `at` is on the
+/// letters' side, mm: less than nothing, on its other side. None, of
+/// lettering that isn't along a line.
+pub fn part_along(lettering: &Lettering, at: Point) -> Option<(f64, f64)> {
+    let (points, length) = line_along(lettering)?;
+    let on = lettering.placement.inverse()?.apply(at);
+    let near = polyline::nearest(&points, on)?;
+    let part = (near.along / length).clamp(0.0, 1.0);
+    let stand = stand_along(lettering, part)?;
+    Some((part, (at - stand.at).dot(stand.up)))
+}
+
 /// A letter of a lettering, where it stands: for a caret between
 /// letters, for picking one, and for what the thread does from one to
 /// the next (see [`Lettering::link`]).
@@ -2041,6 +2102,47 @@ mod tests {
         let kept = serde_json::to_string(&round).unwrap();
         assert!(kept.contains(r#""baseline":{"kind":"arc","radius":-25.0}"#), "{kept}");
         assert_eq!(serde_json::from_str::<Lettering>(&kept).unwrap(), round);
+    }
+
+    #[test]
+    fn a_part_of_the_line_words_are_along_is_found_on_the_cloth_and_back() {
+        let along = |flip: bool| Lettering {
+            baseline: Baseline::Along {
+                line: Path::line(pt(0.0, 0.0), pt(60.0, 0.0)),
+                start: 0.0,
+                end: None,
+                flip,
+            },
+            placement: Transform::translate(pt(5.0, 20.0)),
+            ..set("HI", 10.0)
+        };
+        let near = |a: Point, b: Point| a.distance(b) < 1e-9;
+        // A quarter of the way along, where its placement puts the line:
+        // the words read on along it, the letters standing above it.
+        let stand = stand_along(&along(false), 0.25).unwrap();
+        assert!(near(stand.at, pt(20.0, 20.0)), "{stand:?}");
+        assert!(
+            near(stand.reads, pt(1.0, 0.0)) && near(stand.up, pt(0.0, -1.0)),
+            "{stand:?}"
+        );
+        // On its other side it's the same place, read the other way.
+        let stand = stand_along(&along(true), 0.25).unwrap();
+        assert!(near(stand.at, pt(20.0, 20.0)), "{stand:?}");
+        assert!(
+            near(stand.reads, pt(-1.0, 0.0)) && near(stand.up, pt(0.0, 1.0)),
+            "{stand:?}"
+        );
+        // And back: the part nearest a place, and how far off the line
+        // it is on the letters' side.
+        let (part, off) = part_along(&along(false), pt(35.0, 16.0)).unwrap();
+        assert!((part - 0.5).abs() < 1e-9 && (off - 4.0).abs() < 1e-9, "{part} {off}");
+        let (part, off) = part_along(&along(true), pt(35.0, 16.0)).unwrap();
+        assert!((part - 0.5).abs() < 1e-9 && (off + 4.0).abs() < 1e-9, "{part} {off}");
+        // Past an end of it, it's the end.
+        assert_eq!(part_along(&along(false), pt(90.0, 20.0)).unwrap().0, 1.0);
+        // Words that aren't along a line have neither.
+        assert!(stand_along(&set("HI", 10.0), 0.5).is_none());
+        assert!(part_along(&set("HI", 10.0), pt(0.0, 0.0)).is_none());
     }
 
     #[test]

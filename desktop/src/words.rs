@@ -445,6 +445,22 @@ pub struct Words {
     // and what goes before its name at the button it's shown more
     // strongly or less by.
     pub reference_image: &'static str,
+    // Groups (objects picked, moved and turned as one) and folders (a
+    // stretch of the sewing order with a name), in the Layers panel
+    // and the bar of what's picked.
+    pub group: &'static str,
+    pub ungroup: &'static str,
+    pub a_group: &'static str,
+    pub new_folder: &'static str,
+    pub a_folder: &'static str,
+    pub move_to_folder: &'static str,
+    pub no_folder: &'static str,
+    pub remove_folder: &'static str,
+    pub delete_folder: &'static str,
+    pub move_up: &'static str,
+    pub move_down: &'static str,
+    pub fold: &'static str,
+    pub unfold: &'static str,
     pub pictures: &'static str,
     pub a_reference_image: &'static str,
     pub opacity: &'static str,
@@ -612,6 +628,8 @@ pub struct Words {
     file_found: (&'static str, &'static str),
     design_found: (&'static str, &'static str),
     layer: (&'static str, &'static str),
+    object_found: (&'static str, &'static str),
+    issue: (&'static str, &'static str),
     color_block: (&'static str, &'static str),
     /// What sets a number's thousands apart.
     thousands: char,
@@ -1096,6 +1114,19 @@ const ENGLISH: Words = Words {
     lock_layer: "Lock",
     unlock_layer: "Unlock",
     reference_image: "Reference Image…",
+    group: "Group",
+    ungroup: "Ungroup",
+    a_group: "Group",
+    new_folder: "New Folder",
+    a_folder: "Folder",
+    move_to_folder: "Move to Folder",
+    no_folder: "No Folder",
+    remove_folder: "Remove Folder",
+    delete_folder: "Delete Folder and Contents",
+    move_up: "Move Up",
+    move_down: "Move Down",
+    fold: "Fold",
+    unfold: "Unfold",
     pictures: "Pictures",
     a_reference_image: "Reference image",
     opacity: "Opacity",
@@ -1286,6 +1317,8 @@ const ENGLISH: Words = Words {
     file_found: ("file", "files"),
     design_found: ("design", "designs"),
     layer: ("layer", "layers"),
+    object_found: ("object", "objects"),
+    issue: ("issue", "issues"),
     color_block: ("color", "colors"),
     thousands: ',',
     help: "Help",
@@ -1752,6 +1785,19 @@ const PORTUGUESE: Words = Words {
     lock_layer: "Bloquear",
     unlock_layer: "Desbloquear",
     reference_image: "Imagem de referência…",
+    group: "Agrupar",
+    ungroup: "Desagrupar",
+    a_group: "Grupo",
+    new_folder: "Nova pasta",
+    a_folder: "Pasta",
+    move_to_folder: "Mover para a pasta",
+    no_folder: "Nenhuma pasta",
+    remove_folder: "Remover pasta",
+    delete_folder: "Excluir pasta e conteúdo",
+    move_up: "Mover para cima",
+    move_down: "Mover para baixo",
+    fold: "Recolher",
+    unfold: "Expandir",
     pictures: "Imagens",
     a_reference_image: "Imagem de referência",
     opacity: "Opacidade",
@@ -1948,6 +1994,8 @@ const PORTUGUESE: Words = Words {
     file_found: ("arquivo", "arquivos"),
     design_found: ("bordado", "bordados"),
     layer: ("camada", "camadas"),
+    object_found: ("objeto", "objetos"),
+    issue: ("problema", "problemas"),
     color_block: ("cor", "cores"),
     thousands: '.',
     help: "Ajuda",
@@ -2046,6 +2094,11 @@ impl Words {
         format!("{} {}", self.number(n), if n == 1 { one } else { many })
     }
 
+    /// "3 issues".
+    pub fn issues_found(&self, n: usize) -> String {
+        self.counted(n, self.issue)
+    }
+
     /// "12,480 stitches".
     pub fn stitches(&self, n: usize) -> String {
         self.counted(n, self.stitch)
@@ -2085,6 +2138,11 @@ impl Words {
     /// "3 layers".
     pub fn layer_count(&self, n: usize) -> String {
         self.counted(n, self.layer)
+    }
+
+    /// "3 objects", of what a group or a folder holds.
+    pub fn object_count(&self, n: usize) -> String {
+        self.counted(n, self.object_found)
     }
 
     /// "4 colors", of the color blocks a design is sewn in.

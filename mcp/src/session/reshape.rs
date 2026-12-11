@@ -196,6 +196,37 @@ impl Session {
         Ok(said(self.rows(args, &made)?))
     }
 
+    pub fn cut_objects(&mut self, args: &Args) -> Said {
+        let only = self.chosen(args, "ids", true)?;
+        let line = places(args, "along")?
+            .filter(|line| line.len() >= 2)
+            .ok_or("`along` is needed: where the knife goes, [[x, y], [x, y], …], two places or more")?;
+        let pieces = self.change(args, |design| {
+            design.cut(&line, &only).ok_or_else(|| {
+                "The knife cut nothing there: it has to go right across a shape, or cross a line (not lettering, a photo, nor what's hidden or locked).".to_string()
+            })
+        })?;
+        Ok(said(self.rows(args, &pieces)?))
+    }
+
+    pub fn build_shape(&mut self, args: &Args) -> Said {
+        let ids = self.named(args, "build a shape of")?;
+        let line = places(args, "along")?.ok_or(
+            "`along` is needed: the places gone over, [[x, y], …]: every part with one of them in it is taken (one place takes one part)",
+        )?;
+        let take_away = args::flag(args, "take_away")?;
+        let built = self.change(args, |design| {
+            design.build(&ids, &line, take_away).ok_or_else(|| {
+                "None of those places is in a part of the shapes named: a shape is a fill of any kind, a satin column or an appliqué that's neither hidden nor locked.".to_string()
+            })
+        })?;
+        let mut rows = self.rows(args, &built.left)?;
+        rows["left"] = rows["objects"].take();
+        let made: Vec<_> = built.shape.into_iter().collect();
+        rows["objects"] = self.rows(args, &made)?["objects"].take();
+        Ok(said(rows))
+    }
+
     pub fn add_border(&mut self, args: &Args) -> Said {
         let ids = self.named(args, "sew a border round")?;
         let why =

@@ -224,7 +224,7 @@ never used for the interface).
   | Tools | Select `cursorarrow` · Hand `hand.raised` (Lucide `hand`; the desktop's alone) · Blob Brush `paintbrush` · Eraser `eraser` · Scissors `scissors` · Shapes `square.on.circle` · Type `textformat` · Measure (the desktop's alone, and Broidy's own, Lucide having no tape measure: drawn in its lines, a case with round corners and its hub, the tape out of its foot and the hook at the tape's end) · on the desktop, at the bar's end, MCP Server `powerplug` (Lucide `plug`) · in the threads' popover, Add color table `plus` (Lucide `plus`) |
   | Zoom | In `plus.magnifyingglass` · Out `minus.magnifyingglass` · Fit hoop `arrow.up.left.and.arrow.down.right` · Fit between panels `arrow.right.and.line.vertical.and.arrow.left` · Rulers `ruler` |
   | Look | Open `eye` (Lucide `eye`) · Grid `grid` (Lucide `grid-3x3`) · Rulers (the desktop's alone, Lucide `ruler`) · Needle points `circle.dotted` (Lucide `circle-dot-dashed`) · Jump stitches `point.topleft.down.to.point.bottomright.curvepath` (Lucide `spline`) · Realistic thread `wand.and.sparkles` (Lucide `wand-sparkles`) · Sewing order (the desktop's alone, Lucide `arrow-down-0-1`) |
-  | Selection | Nodes `point.3.connected.trianglepath.dotted` (Lucide `waypoints`) · Split `arrow.triangle.branch` (Lucide `split`) · Copy `doc.on.doc` (Lucide `copy`) · Center `scope` (Lucide `crosshair`) · Flip ⟷ / ↕ (Lucide `flip-vertical-2` / `flip-horizontal-2`: Lucide names them by the line they mirror across, so the one with a shape either side of an upright line is the flip left to right) · Turn `rotate.left` / `rotate.right` (Lucide `rotate-ccw-square` / `rotate-cw-square`) · Delete `trash` (Lucide `trash-2`; red) |
+  | Selection | Nodes `point.3.connected.trianglepath.dotted` (Lucide `waypoints`) · Split `arrow.triangle.branch` (Lucide `split`) · Copy `doc.on.doc` (Lucide `copy`) · Center `scope` (Lucide `crosshair`) · Group / Ungroup (the desktop's alone, Lucide `group` / `ungroup`; a group's row in the layers has `group` too, and a folder's `folder`) · Flip ⟷ / ↕ (Lucide `flip-vertical-2` / `flip-horizontal-2`: Lucide names them by the line they mirror across, so the one with a shape either side of an upright line is the flip left to right) · Turn `rotate.left` / `rotate.right` (Lucide `rotate-ccw-square` / `rotate-cw-square`) · Delete `trash` (Lucide `trash-2`; red) |
   | Layers | Issues `exclamationmark.triangle.fill` (Lucide `triangle-alert`; in the list, a note is `info.circle.fill`, Lucide `info`) · Hide `eye` / `eye.slash` (Lucide `eye` / `eye-off`) · Lock `lock.fill` / `lock.open` (Lucide `lock` / `lock-open`) · Check `checkmark.circle.fill` / `circle` (Lucide `circle-check` / `circle`) · Close `xmark` |
   | Lettering | Align Left / Center / Right `text.alignleft` / `text.aligncenter` / `text.alignright` (Lucide `text-align-start` / `text-align-center` / `text-align-end`) · Previous / next pair `chevron.left` / `chevron.right` (Lucide the same) · the font's box `chevron.up.chevron.down` (on the desktop, Lucide `chevron-down`) · the font in use `checkmark` (Lucide `check`) |
   | Transform (the desktop's alone) | Keep proportions: Lucide `link-2`, and `unlink-2` while it's off · Fit to hoop `expand` · Unite `squares-unite` · Minus Front `squares-subtract` · Intersect `squares-intersect` · Exclude `squares-exclude` · Merge `merge` · Crop `crop` · Minus Back: `squares-subtract` turned half round, made from it · Broidy's own, drawn in the same lines as two squares with round corners, one over the other: Divide (both whole), Trim (the one in front whole, and what's left of the other a little apart from it), Outline (both in dashes) · Flip, Center, Turn and Copy as in Selection |
@@ -516,23 +516,27 @@ has a tab. Top to bottom:
     and makes again as the person does). A design an agent starts is a
     new tab beside the rest; the one showing stays showing.
     The app tells the server what its designs hold, and the server
-    offers its tools by that (56 of them): the whole of a design (its
-    name, notes, cloth and machine; shapes made of shapes and outlines
-    put right; words made shapes; stitches set by hand; a picture laid
-    to draw over and made shapes; the design made simpler, fitted to
-    its hoop, repeated; a fill's rows aimed; the eraser, the scissors,
-    what the thread does after an object, the tape measure), files of
+    offers its tools by that (65 of them): the whole of a design (its
+    name, notes, cloth and machine; stitches set by hand; a picture
+    laid to draw over and made shapes; a swatch; besides what any
+    program's designs have: shapes made of shapes, cut with a knife
+    and built of their parts, and outlines put right; words made
+    shapes; the design made simpler, fitted to its hoop, repeated; a
+    fill's rows aimed; the eraser, the scissors, what the thread does
+    after an object, the tape measure), files of
     this computer (a file opened as a tab beside the rest, without
     leaving the one showing, and one that's open already not opened
     again; a design saved to its file or to another, its file from
     then on; a photo sewn from a picture's file; and Export's kinds of
     file written where the agent says: a machine's, the worksheet as a
     page or a PDF, a picture, the drawing, or all of them as one zip),
-    and what's picked on the screen (an agent is told which objects
-    the person has picked, and picks others, which shows as picked).
+    what's picked on the screen (an agent is told which objects
+    the person has picked, and picks others, which shows as picked),
+    and how it's arranged: its groups, made and let go, and its
+    layers, added, set, moved, merged and removed, which are the
+    Layers panel's folders (§7) and show there as an agent makes them.
     What couldn't be read of a file an agent opens is said to the
-    agent, not in a window here. Layers and groups aren't named to an
-    agent here, until the app shows them itself.
+    agent, not in a window here.
   - **New color** is a panel like the one that asks about saving: the
     color as it stands, a round dab 120 across; a field 280 × 140 of the
     hue's every strength and lightness, to press or drag on, and under it
@@ -778,7 +782,7 @@ has a tab. Top to bottom:
   - **Add** (`plus`), the layers' own too, the first of the head's
     buttons from the left, before their order: pressed, a menu under
     it with what there is to add to the
-    design, which is **Reference Image…** (below).
+    design: **Reference Image…** and **New Folder** (both below).
   - **Panel options** (`menu`), before the pin: a menu under it with where
     the panel can be: **Dock Left**, **Dock Right**, **Float**, in
     that order. Where it is already isn't offered: the other two
@@ -897,6 +901,57 @@ has a tab. Top to bottom:
     they're sewn, as far up it where the last sewn is listed first. One
     change to go back over. Let go where it was, nothing changes;
     pressed and let go within the 6, it's a click, and picks.
+  - **A group** is objects picked and moved as one; it says nothing of
+    when they're sewn. Made with Group (the selection's bar, §8,
+    Ctrl+G, or a layer's menu) of what's picked, two objects or more,
+    it's called "Group 1", the next "Group 2". A click on the cloth on
+    one of its objects, or the band round one, picks them all; a row
+    clicked in the panel still picks that layer alone. Ungroup (the
+    bar, Ctrl+Shift+G, a layer's menu or the group's) lets what's
+    picked out of its groups, the outermost of each, and leaves it
+    picked. A group made of something that's in a group already holds
+    that group whole; only the outermost has a row. Each is one change.
+  - **A folder** is a stretch of the sewing with a name: what's in it
+    is sewn together, one folder after another, and what's in none is
+    sewn before them all. (It's what the engine, the design's file and
+    an agent call a layer; here the layers are the objects.) **New
+    Folder**, in Add, makes one, "Folder 1", the next "Folder 2", with
+    what's picked put in it, and its name is typed at once, as a
+    layer's is. One change.
+  - **A group's or a folder's row**, over the rows of what it holds,
+    34 tall: an arrow (14, secondary) that folds its rows away and
+    brings them back ("Fold Group 1", "Unfold Group 1" to hover for;
+    which are folded isn't kept with the design); its icon (15,
+    secondary: `group`, or `folder`); its name (13 semibold) and,
+    8 after it, how many it holds ("3 objects", 11, secondary); then
+    the check, the eye and the lock a layer has, which here pick, hide
+    and lock all it holds (a folder's eye and lock are its own, and
+    what's in it is neither sewn nor moved while they're on; a group's
+    are its objects', on when all of them are). The rows of what it
+    holds are set in 14 under it, and a group's in a folder 14 more. A
+    group whose objects aren't sewn one after another has its row over
+    each run of them.
+    - A click picks all it holds; with Ctrl held (⌘ on a Mac), with
+      what's picked, or lets them go. Picked whole, its row is on the
+      soft accent wash.
+    - Clicked twice, or with Rename in its menu, its name is typed in
+      its row, as a layer's is.
+    - Right-clicked, a group's menu: Rename and Ungroup. A folder's:
+      Rename; Move Up and Move Down (a place up or down the list among
+      the folders, so sewn later or earlier, the one that can't go
+      further at 35%); under a line, **Remove Folder** (the folder is
+      gone, what was in it stays, in no folder) and **Delete Folder
+      and Contents** (what's in it goes with it). Each one change.
+    - A folder with nothing in it keeps its row, where it comes among
+      the others.
+  - A layer's menu has, after Delete, under a line: **Group** (at
+    35% unless it's one of two things or more that are picked),
+    **Ungroup** (at 35% unless it's in a group, which is the one let
+    go), and **Move to Folder**, a menu of the folders by name, the
+    one it's in at 35%, and under a line **No Folder**; where the
+    layer is one of those picked, they all go. A row dragged and let
+    go among a folder's rows is in that folder from then on, and one
+    let go among rows in none is in none.
   - **Reference Image…**, in Add: the system's dialog asks for a
     picture (PNG, JPEG, BMP or GIF), and it's laid on the cloth to draw
     over: in the middle of the hoop, as large as goes in it with 5 mm
@@ -1223,7 +1278,8 @@ has a tab. Top to bottom:
       room the letters are lined up in, as Align says; with the end
       at 100% and not yet set, they're lined up at the start), and
       **Side** with a switch, **Flip**, that stands them on the
-      path's other side.
+      path's other side. The cloth has the same three to drag: the
+      brackets (§8, lettering on a path).
     - **Stitch:** a rail of **Satin**, **Fill** and **Run**; satin
       for the next words. In a font made for embroidery (below), whose
       letters are single lines, Satin is a satin 1 mm wide along the
@@ -1412,7 +1468,7 @@ has a tab. Top to bottom:
   | Blob Brush | Paints a fill 4 mm wide, one shape with the fills of its thread it runs onto. A ring round the pointer shows how much it covers. |
   | Eraser | Rubs out 3 mm wide, from what's picked or, with nothing picked, from everything. |
   | Scissors | Pointed at a line, shows where they'd cut; a click cuts it in two there (a closed line is opened), the pieces picked. |
-  | Type | A click starts words there, typed in place: a box that's nothing but its edge (1 px, accent, no fill; 6 px of room at the sides and 3 over and under; at least three times as wide as it's tall, growing with the words) with the caret blinking in it (1.5 px, accent, half a second on and half off, steady while typing), and the words shown sewn as they're typed, in the thread chosen, set as the Lettering panel has the next words (their font, bold and italic, the height of their capitals, their tracking and leading, their arc, and the stitch they're sewn in). The click is where their line is lined up: its middle while they're centred, as they are to begin with, its start or its end otherwise. New words begin as the ones typed for the next in the panel, where some were (the caret after them), and with nothing picked, so the panel has the next words in hand while they're typed. The arrows, Home, End, the selecting and the clipboard keys work as in any field; what's chosen is washed in the accent at 25%. A click in the box puts the caret there. Enter, or a click anywhere else, sews them; Escape gives them up. A click on lettering types its words again, in the same box, lying as the lettering lies. |
+  | Type | A click starts words there, typed in place: a box that's nothing but its edge (1 px, accent, no fill; 6 px of room at the sides and 3 over and under; at least three times as wide as it's tall, growing with the words) with the caret blinking in it (1.5 px, accent, half a second on and half off, steady while typing), and the words shown sewn as they're typed, in the thread chosen, set as the Lettering panel has the next words (their font, bold and italic, the height of their capitals, their tracking and leading, their arc, and the stitch they're sewn in). The click is where their line is lined up: its middle while they're centred, as they are to begin with, its start or its end otherwise. New words begin as the ones typed for the next in the panel, where some were (the caret after them), and with nothing picked, so the panel has the next words in hand while they're typed. The arrows, Home, End, the selecting and the clipboard keys work as in any field; what's chosen is washed in the accent at 25%. A click in the box puts the caret there. Enter, or a click anywhere else, sews them; Escape gives them up. A click on lettering types its words again, in the same box, lying as the lettering lies. An open line that was drawn (not a closed shape, which is Type on a Path's), pointed at within a click's reach, lights up as Type on a Path lights it, and a click there starts the words along it as that tool does. |
   | Type on a Path | Over something that was drawn (not lettering, nor a photo; sewn, and not locked), within a click's reach of its line, the line lights up: its outline, 1.5 px in the accent. The line is the edge of a shape, not what's inside it; of something with several lines, the one nearest; of two things as near, the one in front. A click there starts words along it, typed in place as Type's are and set as the Lettering panel has the next words, but lined up at their start, which is where the line was clicked: on along an open line (straight on past its end), round a closed one from there, the letters outside it whichever way it was drawn. While they're typed what was drawn isn't shown sewn, only its line lit, and the box is round the words as they are. Enter, or a click anywhere else, sews them, and they're in the design in the place of what was drawn, which is the path they're on from then on (as Put on a Path leaves it, in the Lettering panel: On a path, with Straighten, Start, End and Flip): one change, the words picked. Escape, or no words typed, leaves what was drawn as it was. A click on lettering types its words again, as with Type, its line lit while they're typed if it's on one; a click on nothing does nothing. |
   | Measure | A drag draws a line from the press to the pointer and says how long it is beside it; the tool's bar reads its distance, angle, width and height. Its ends are taken to the points and lines near them; with Shift held it keeps to the angles, as a line does. Nothing is drawn, picked or changed (the tools' bar, above). |
 
@@ -1458,7 +1514,8 @@ has a tab. Top to bottom:
   buttons, 30, each with its name to hover for; 10 inside its ends, 4 from
   one to the next, and a rule 22 tall between its groups. From the left:
   **Nodes** (on the accent's wash while it's on) and, while it is,
-  **Split**; a rule; **Copy** and **Center in hoop**; a rule; **Flip
+  **Split**; a rule; **Copy**, **Center in hoop**, **Group** and
+  **Ungroup**; a rule; **Flip
   horizontal** and **Flip vertical**; a rule; **Turn left**, **Turn
   right** and the angle; a rule; **Delete**, in red. With another tool in
   hand, or nothing picked, there's no bar; and it gives way to the
@@ -1477,6 +1534,12 @@ has a tab. Top to bottom:
       from the same file and called the same.
     - **Center in hoop** puts what's picked, together as it is, in the
       middle of the hoop.
+    - **Group** ("Group (Ctrl+G)" to hover for, ⌘G on the Mac) makes
+      one group of what's picked, and **Ungroup** ("Ungroup
+      (Ctrl+Shift+G)") lets what's picked out of its groups (§7, the
+      layers). Group waits (35%) with fewer than two things picked (a
+      group counts as one), Ungroup while none of them is in a group.
+      The keys do the same.
     - **Flip horizontal** turns it over left to right and **Flip
       vertical** top to bottom, about the middle of the box round it all.
     - **Turn left** and **Turn right** turn it a quarter, about that
@@ -1614,8 +1677,11 @@ has a tab. Top to bottom:
     alone (24), whether the panels are showing or put away. While
     something's likely to go wrong when the design is sewn (with a layer
     or with the whole design) it's the sign, `triangle-alert` in the
-    color of the worst of them; with nothing found it's `check` in
-    secondary. It opens the list, which says "No issues" where there
+    color of the worst of them, with how many there are before it
+    ("3", 11 semibold, in that color, 2 from the sign; it opens the
+    list too, and is read as "3 issues found");
+    with nothing found it's `check` in
+    secondary, and no number. It opens the list, which says "No issues" where there
     are none.
   - It runs from the tools to the window's right edge: the panels stand
     on it.
@@ -1860,7 +1926,9 @@ foot, under the menu. The window's title is "Broidy" alone while it shows.
   read from its file for it, with no tab made of it, and one that can't
   be read is said to be so, as when it's opened; one that's open is
   written as it is in its tab. The capsule waits (35%) while there's no
-  design. At the right end, 16 in, the mark (30) and "Broidy" (16
+  design. And 8 after it **Delete**, a quiet capsule that waits as
+  Export does: what the Delete key does to the design that's picked
+  (below), asking first. At the right end, 16 in, the mark (30) and "Broidy" (16
   bold), and before them, once there's a newer version, Update. Before
   those, while there are designs to show, two icon buttons (30, 2
   apart) say how they're shown: **Show as a grid** (Lucide
@@ -2029,6 +2097,27 @@ above it.
     handle in its middle. A corner keeps the proportions (the longer side
     from 3 mm to 1 m); a side stretches the one way. The handles show with
     Select in hand; with another tool, what's picked has the frame alone.
+  - **Lettering on a path**, the one thing picked with Select in hand
+    (sewn, not locked, its nodes not showing), has the line it's along
+    drawn (1, the accent at 60%) and on it **three brackets**, what
+    the Lettering panel's Start, End and Flip set (§7): one at each
+    end of the room the letters have on the line, a stem across the
+    line (16 to the letters' side, 5 to the other) with a foot of 5 at
+    each end turned into the room; and between them one that's the
+    stem alone with a ball (7 across) at its head. In the accent at
+    1.5 (2.5 while it's held) on an edge of the paper's color. Within
+    7 of one, the pointer is an open hand, closed while it's dragged,
+    and a press there takes the bracket before the frame's handles.
+    - An end's bracket dragged goes along the line to where the
+      pointer is nearest it: the room starts or ends there.
+    - The middle one slides the room along the line as it is, round a
+      closed line the shorter way; taken across the line, more than 6
+      past it, it stands the letters on the line's other side (Flip),
+      and back again. With Ctrl held (⌘ on a Mac) it only slides.
+    - With no end set yet, the end's bracket is at the line's end, and
+      the middle one moves the start alone.
+    - The letters are shown as they'd be all the while; let go, it's
+      one change, and the panel's Start, End and Flip say the same.
 - **Dragging out a selection:** a solid accent line with the accent at 10%
   inside.
 - **Points** (Nodes, Pen, Curvature):
@@ -2172,7 +2261,7 @@ and Linux. The File menu (⌘ in place of Ctrl on the Mac):
 | Save | Ctrl+S | Saves the design to its file (asks where, the first time) |
 | Save as | Ctrl+Shift+S | Saves it to a new file |
 | *(a line)* | | |
-| Export | | The Export window (see Files): for the design in the work area, and on the start screen for the one that's picked there. It does nothing in the gallery |
+| Export | Ctrl+E | The Export window (see Files): for the design in the work area, and on the start screen for the one that's picked there. It does nothing in the gallery |
 
 The View menu, after it:
 
@@ -2389,11 +2478,12 @@ Not there yet, and set out part by part after this:
   start screen's beside Gallery) writes a design out as files, as the
   iPad's Export sheet does: the one that's showing, or the one picked on
   the start screen.
-  Its window is a panel in the middle, 520 wide: "Export" and the round
-  grey close; then the kinds of file, tiles four to a row and 10 apart,
+  Its window is a panel in the middle, 520 wide: "Export", with the
+  design's name after it in secondary (cut short where it doesn't
+  fit), and the round grey close; then the kinds of file, tiles four to a row and 10 apart,
   74 tall with corners of 14, each with its files' endings in code
   (".dst", ".exp + .inf") over whose it is or what it is in Small,
-  secondary. MACHINE FILE has its six in two rows; under them, side by
+  secondary. MACHINE FILE has its eight in two rows; under them, side by
   side in one row, each name over its own tiles: IMAGE, ARTWORK, and
   PRODUCTION WORKSHEET over its two (the iPad's sheet has no worksheet,
   and stacks the rest):
@@ -2404,8 +2494,10 @@ Not there yet, and set out part by part after this:
   | .exp | Melco | `Name.exp` |
   | .exp + .inf | Bernina EXP | `Name.exp` and `Name.inf`, the thread colors a BERNINA reads beside it |
   | .pes | Brother · Baby Lock | `Name.pes` |
+| .pec | Brother · older | `Name.pec` |
   | .jef | Janome · Elna | `Name.jef` |
   | .vp3 | Husqvarna · Pfaff | `Name.vp3` |
+| .pen | Brother Skitch | `Name.pen` |
   | .png | Transparent preview, or Preview on its fabric | `Name.png` |
   | .svg | Broidy design | `Name.svg`, the design as Save keeps it |
   | .html | Web page | `Name-worksheet.html`, the production worksheet as a page a browser opens and prints |

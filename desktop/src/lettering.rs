@@ -751,14 +751,108 @@ struct Typed {
     said: String,
 }
 
-/// Where on its path the lettering in hand has its room: kept while
-/// it's the panel's to say, since the lettering itself keeps only where
-/// that leaves it.
+/// Where on its path the lettering in hand has its room, as its words
+/// read along it (0 where they'd begin at the path's start, 1 at its
+/// end): kept with the design that's open while it's the panel's and
+/// the brackets' on the cloth to say, since the lettering itself keeps
+/// only where that leaves it.
 #[derive(Clone, Copy, Debug, PartialEq)]
-struct Room {
-    of: ObjectId,
-    start: f64,
-    end: Option<f64>,
+pub struct Room {
+    pub of: ObjectId,
+    pub start: f64,
+    pub end: Option<f64>,
+}
+
+impl Room {
+    /// Where the room ends, as it's shown: at the path's end, with no
+    /// end of its own.
+    pub fn ends(self) -> f64 {
+        self.end.unwrap_or(1.0)
+    }
+
+    /// The middle of the room as it's shown: round a closed path, on
+    /// from its start.
+    pub fn middle(self, closed: bool) -> f64 {
+        let room = self.ends() - self.start;
+        let room = if closed && room < 0.0 {
+            room.rem_euclid(1.0)
+        } else {
+            room.max(0.0)
+        };
+        let middle = self.start + room / 2.0;
+        if closed { middle.rem_euclid(1.0) } else { middle }
+    }
+
+    /// The room started at another place. (Along an open path, it
+    /// doesn't end before it starts.)
+    pub fn started(self, at: f64, closed: bool) -> Room {
+        let start = at.clamp(0.0, 1.0);
+        let end = self.end.map(|end| if closed { end } else { end.max(start) });
+        Room { start, end, ..self }
+    }
+
+    /// The room ended at another place: not before its start, along an
+    /// open path.
+    pub fn ended(self, at: f64, closed: bool) -> Room {
+        let end = at.clamp(0.0, 1.0);
+        Room {
+            end: Some(if closed { end } else { end.max(self.start) }),
+            ..self
+        }
+    }
+
+    /// The room slid `by` so much of the path's length along it, as
+    /// long as it was: no further than an end of an open path, and on
+    /// round a closed one.
+    pub fn slid(self, by: f64, closed: bool) -> Room {
+        if closed {
+            let round = |at: f64| at.rem_euclid(1.0);
+            return Room {
+                start: round(self.start + by),
+                // (All the way round is still all the way round.)
+                end: self.end.map(|end| if end + by == 1.0 { 1.0 } else { round(end + by) }),
+                ..self
+            };
+        }
+        let last = self.end.map_or(self.start, |end| end.max(self.start));
+        let by = by.clamp(-self.start, (1.0 - last).max(0.0));
+        Room {
+            start: self.start + by,
+            end: self.end.map(|end| end + by),
+            ..self
+        }
+    }
+
+    /// The same stretch of the path as the words read on its other
+    /// side: from its other end.
+    pub fn turned(self) -> Room {
+        Room {
+            start: (1.0 - self.ends()).clamp(0.0, 1.0),
+            end: Some((1.0 - self.start).clamp(0.0, 1.0)),
+            ..self
+        }
+    }
+}
+
+/// The room on its path of the lettering picked, where it's on one, and
+/// whether the path goes back to its start: what's `kept` of it, while
+/// that's still where the lettering is; else from where it's set, with
+/// no end. It's what's kept from then on.
+pub fn room_on(kept: &mut Option<Room>, picked: Option<ObjectId>, shown: &Lettering) -> Option<(Room, bool)> {
+    let Baseline::Along { line, start, flip, .. } = &shown.baseline else {
+        return None;
+    };
+    let closed = line.subpaths.first().is_some_and(|line| line.closed);
+    let of = picked?;
+    let still = kept.filter(|room| {
+        room.of == of && (along_start(room.start, room.end, shown.align, closed, *flip) - start).abs() < 1e-6
+    });
+    let room = still.unwrap_or_else(|| {
+        let (start, end) = room_of(*start, *flip);
+        Room { of, start, end }
+    });
+    *kept = Some(room);
+    Some((room, closed))
 }
 
 /// The Lettering panel, and what it keeps from one drawing to the next.
@@ -798,7 +892,6 @@ pub struct LetteringPanel {
     /// It was told to wait just now: the Type tool is to be taken in
     /// hand.
     type_asked: bool,
-    room: Option<Room>,
 }
 
 impl Default for LetteringPanel {
@@ -820,7 +913,6 @@ impl Default for LetteringPanel {
             asked: None,
             picking_path: false,
             type_asked: false,
-            room: None,
         }
     }
 }
@@ -1297,7 +1389,7 @@ impl LetteringPanel {
             (Align::Middle, said.align_center, Icon::AlignCenter),
             (Align::End, said.align_right, Icon::AlignRight),
         ];
-        let along = self.room_on(hand.picked, shown);
+        let along = room_on(&mut hand.document.lettering_room, hand.picked, shown);
         for (align, name, icon) in ways {
             let pressed = mark(&mut inside, name, shown.align == align, |painter, rect, ink| {
                 icons::paint(
@@ -1310,35 +1402,14 @@ impl LetteringPanel {
             if pressed.on_hover_text(name).clicked() {
                 hand.change(|lettering| {
                     lettering.align = align;
-                    if let (Some((from, to, closed)), Baseline::Along { start, flip, .. }) =
+                    if let (Some((room, closed)), Baseline::Along { start, flip, .. }) =
                         (along, &mut lettering.baseline)
                     {
-                        *start = along_start(from, to, align, closed, *flip);
+                        *start = along_start(room.start, room.end, align, closed, *flip);
                     }
                 });
             }
         }
-    }
-
-    /// The room on its path of the lettering in hand, where it's on
-    /// one, and whether the path goes back to its start: what's kept of
-    /// it here, while that's still where the lettering is; else from
-    /// where it's set, with no end.
-    fn room_on(&mut self, picked: Option<ObjectId>, shown: &Lettering) -> Option<(f64, Option<f64>, bool)> {
-        let Baseline::Along { line, start, flip, .. } = &shown.baseline else {
-            return None;
-        };
-        let closed = line.subpaths.first().is_some_and(|line| line.closed);
-        let of = picked?;
-        let kept = self.room.filter(|room| {
-            room.of == of && (along_start(room.start, room.end, shown.align, closed, *flip) - start).abs() < 1e-6
-        });
-        let room = kept.unwrap_or_else(|| {
-            let (start, end) = room_of(*start, *flip);
-            Room { of, start, end }
-        });
-        self.room = Some(room);
-        Some((room.start, room.end, closed))
     }
 
     /// What the letters stand on: a straight line, an arc (over the top
@@ -1348,12 +1419,10 @@ impl LetteringPanel {
         let said = words();
         if let Baseline::Along { flip, .. } = &shown.baseline {
             let flip = *flip;
-            let Some((from, to, closed)) = self.room_on(hand.picked, shown) else {
+            let Some((had, closed)) = room_on(&mut hand.document.lettering_room, hand.picked, shown) else {
                 return;
             };
-            let Some(of) = hand.picked else {
-                return;
-            };
+            let (from, to) = (had.start, had.end);
             let room = titled(ui, said.baseline);
             let on = widgets::fitted(
                 ui,
@@ -1384,18 +1453,14 @@ impl LetteringPanel {
             let (start, end) = (from * 100.0, to.unwrap_or(1.0) * 100.0);
             let mut set = None;
             if let Some(start) = slider_row(ui, said.path_start, start, 0.0..=100.0, 1.0, &percent(start)) {
-                let start = start.round() / 100.0;
-                // (Along an open path, the room doesn't end before it starts.)
-                let end = to.map(|end| if closed { end } else { end.max(start) });
-                set = Some((start, end));
+                set = Some(had.started(start.round() / 100.0, closed));
             }
             if let Some(end) = slider_row(ui, said.path_end, end, 0.0..=100.0, 1.0, &percent(end)) {
-                let end = end.round() / 100.0;
-                set = Some((from, Some(if closed { end } else { end.max(from) })));
+                set = Some(had.ended(end.round() / 100.0, closed));
             }
-            if let Some((start, end)) = set {
-                self.room = Some(Room { of, start, end });
-                let onto = along_start(start, end, align, closed, flip);
+            if let Some(room) = set {
+                hand.document.lettering_room = Some(room);
+                let onto = along_start(room.start, room.end, align, closed, flip);
                 hand.adjust(|lettering| {
                     if let Baseline::Along { start, .. } = &mut lettering.baseline {
                         *start = onto;
@@ -1405,13 +1470,9 @@ impl LetteringPanel {
             let turned = toggle_row(ui, said.path_side, said.flip, flip);
             if let Some(turned) = turned {
                 // (Where it is along the path, from its other end.)
-                let (start, end) = ((1.0 - to.unwrap_or(1.0)).clamp(0.0, 1.0), (1.0 - from).clamp(0.0, 1.0));
-                self.room = Some(Room {
-                    of,
-                    start,
-                    end: Some(end),
-                });
-                let onto = along_start(start, Some(end), align, closed, turned);
+                let room = had.turned();
+                hand.document.lettering_room = Some(room);
+                let onto = along_start(room.start, room.end, align, closed, turned);
                 hand.change(|lettering| {
                     if let Baseline::Along { start, flip, .. } = &mut lettering.baseline {
                         (*start, *flip) = (onto, turned);

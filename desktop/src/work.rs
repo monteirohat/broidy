@@ -3,7 +3,7 @@
 
 use crate::canvas::Canvas;
 use crate::document::{self, Document, Flat, Thread};
-use crate::lettering::{self, Next, OnCloth};
+use crate::lettering::{self, Next, OnCloth, Room};
 use crate::theme::{self, MEDIUM, Palette, faded};
 use crate::tools::{Tool, ToolSettings, Tools};
 use crate::unit::Unit;
@@ -73,6 +73,14 @@ const LEAST_LEFT: f32 = 2.0;
 
 // On the cloth, in millimetres.
 /// A click picks thread at least this near, however far the zoom is out.
+/// How far a bracket of lettering along a line reaches, in points: up
+/// from the line on the letters' side, down across it, and along it
+/// into the lettering's room at each of its ends.
+const BRACKET: (f32, f32, f32) = (16.0, 5.0, 5.0);
+/// How near one a press takes it, and how far across the line the
+/// middle one is taken before the lettering is on its other side.
+const NEAR_BRACKET: f32 = 7.0;
+const BRACKET_ACROSS: f32 = 6.0;
 const LEAST_PICK: f64 = 0.75;
 /// What's picked moves only when it's dragged further than this.
 const LEAST_MOVE: f64 = 0.2;
@@ -118,6 +126,45 @@ struct Shown {
     picked: Option<usize>,
 }
 
+/// One of the three marks on the line of the lettering picked that's
+/// along one: where its room on the line starts, its middle, and where
+/// it ends.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Bracket {
+    Start,
+    Middle,
+    End,
+}
+
+/// The brackets of the lettering picked: the lettering, its room on
+/// its line as its words read along it, whether the line goes back to
+/// its start, and whether the letters are on its other side.
+#[derive(Clone, Debug, PartialEq)]
+struct Brackets {
+    lettering: Lettering,
+    room: Room,
+    closed: bool,
+    flip: bool,
+}
+
+impl Brackets {
+    /// How far along the line, as its words read, a bracket is.
+    fn at(&self, bracket: Bracket) -> f64 {
+        match bracket {
+            Bracket::Start => self.room.start,
+            Bracket::Middle => self.room.middle(self.closed),
+            Bracket::End => self.room.ends(),
+        }
+    }
+
+    /// How far along the line as the words read a part of it as it was
+    /// drawn is, and the other way about: from its other end, of words
+    /// on its other side.
+    fn read(&self, part: f64) -> f64 {
+        if self.flip { 1.0 - part } else { part }
+    }
+}
+
 /// What the pointer, held down, is in the middle of.
 #[derive(Clone, Debug, Default, PartialEq)]
 enum Gesture {
@@ -157,6 +204,19 @@ enum Gesture {
         pressed: Pos2,
         from: Point,
         to: Point,
+        dragged: bool,
+    },
+    /// Holding a bracket of the lettering picked, on its line.
+    Bracketing {
+        bracket: Bracket,
+        /// Where it was pressed, on the screen.
+        pressed: Pos2,
+        /// The lettering's room on its line when it was pressed, and
+        /// whether the letters were on its other side.
+        room: Room,
+        flip: bool,
+        /// How far along the line, as the words read, it was pressed.
+        from: f64,
         dragged: bool,
     },
     /// Aiming the scissors.
@@ -526,6 +586,9 @@ pub(crate) struct Work {
     /// Shift is held: a line, and the pen's points and handles, are kept
     /// to the angles.
     straight: bool,
+    /// Command (Ctrl) is held: the middle bracket of lettering along a
+    /// line only slides it, and doesn't take it across the line.
+    only_slides: bool,
     /// How the tools are set, as of when the tool in hand was last shown.
     set: ToolSettings,
     /// Where the words being typed stand.
@@ -857,6 +920,7 @@ impl Canvas {
         }
         self.take_nodes(tool, document);
 
+        self.work.only_slides = ui.input(|input| input.modifiers.command);
         let shift = ui.input(|input| input.modifiers.shift);
         if shift != self.work.straight {
             self.work.straight = shift;
@@ -926,6 +990,18 @@ impl Canvas {
             // The outline as it is with what's held where the pointer is.
             self.reshape(hold, from, to, document);
         }
+        if let Gesture::Bracketing {
+            bracket,
+            room,
+            flip,
+            from,
+            dragged: true,
+            ..
+        } = self.work.gesture
+        {
+            // The lettering as it is with the bracket where the pointer is.
+            self.bracket_to(bracket, room, flip, from, document);
+        }
         // (What was done may have left another outline to show them of.)
         self.take_nodes(tool, document);
         if twice && self.work.placing.is_some() && self.work.gesture == Gesture::None {
@@ -948,6 +1024,9 @@ impl Canvas {
                 (Tool::TypeOnPath, Some(at)) if !self.work.lettering.picking_path => {
                     (self.line_to_type_on(self.place(at), document)).and_then(|(_, baseline)| line_of(&baseline))
                 }
+                (Tool::Type, Some(at)) if !self.work.lettering.picking_path => {
+                    (self.open_line_to_type_on(self.place(at), document)).and_then(|(_, baseline)| line_of(&baseline))
+                }
                 _ => None,
             };
         }
@@ -960,7 +1039,9 @@ impl Canvas {
     fn cursor(&self, tool: Tool, at: Pos2, document: &Document) -> CursorIcon {
         match tool {
             Tool::Select if matches!(self.work.gesture, Gesture::Reshaping { .. }) => CursorIcon::Grabbing,
+            Tool::Select if matches!(self.work.gesture, Gesture::Bracketing { .. }) => CursorIcon::Grabbing,
             Tool::Select if self.hold_at(at).is_some() => CursorIcon::PointingHand,
+            Tool::Select if self.bracket_at(at, document).is_some() => CursorIcon::Grab,
             Tool::Select => {
                 // (The frame's handles aren't there while nodes show.)
                 let handle = (document.extent())
@@ -1073,6 +1154,13 @@ impl Canvas {
         if away {
             document.delete_selection();
         }
+        // What's picked made one group, or let out of its groups. (The
+        // one with Shift first, as above.)
+        if pressed(Modifiers::COMMAND | Modifiers::SHIFT, Key::G) {
+            document.ungroup_picked();
+        } else if pressed(Modifiers::COMMAND, Key::G) {
+            document.group_picked(words().a_group);
+        }
         // Escape takes what was measured off the cloth, before it lets
         // go of what's picked.
         if self.work.measured.is_some() && pressed(Modifiers::NONE, Key::Escape) {
@@ -1151,6 +1239,20 @@ impl Canvas {
                 dragged: false,
             };
         }
+        // A bracket of the lettering picked, on its line, before the
+        // frame round it.
+        if let Some((bracket, brackets)) = self.bracket_at(at, document)
+            && let Some((part, _)) = text::part_along(&brackets.lettering, p)
+        {
+            return Gesture::Bracketing {
+                bracket,
+                pressed: at,
+                room: brackets.room,
+                flip: brackets.flip,
+                from: brackets.read(part),
+                dragged: false,
+            };
+        }
         // (They show in place of the frame: it has no handles then.)
         if self.work.shown.is_none()
             && let Some(frame) = document.extent()
@@ -1165,8 +1267,9 @@ impl Canvas {
         }
         match document.object_at(p, self.pick_reach()) {
             Some(id) => {
+                // (With all it's grouped with: a group is picked whole.)
                 if !document.selection().contains(&id) {
-                    document.select(&[id]);
+                    document.select_whole(&[id]);
                 }
                 Gesture::Moving { from: p, to: p }
             }
@@ -1291,6 +1394,7 @@ impl Canvas {
                 *dragged |= (at - *pressed).length() >= DRAGGED;
                 *to = p;
             }
+            Gesture::Bracketing { pressed, dragged, .. } => *dragged |= (at - *pressed).length() >= DRAGGED,
             Gesture::Placed {
                 index,
                 pressed,
@@ -1392,7 +1496,7 @@ impl Canvas {
                 let across = self.spot(to) - self.spot(from);
                 if across.x.abs().max(across.y.abs()) >= LEAST_BAND {
                     let found = document.objects_within(Rect::of(&[from, to]));
-                    document.select(&found);
+                    document.select_whole(&found);
                 }
             }
             Gesture::Shaping {
@@ -1459,6 +1563,20 @@ impl Canvas {
                     self.work.measured = None;
                 }
             }
+            Gesture::Bracketing {
+                bracket,
+                room,
+                flip,
+                from,
+                dragged,
+                ..
+            } => {
+                if dragged {
+                    // However far it was dragged, it's one change.
+                    self.bracket_to(bracket, room, flip, from, document);
+                    document.settle();
+                }
+            }
             Gesture::Aiming => {
                 let snip = (document.design).snip_at(p, self.mm(SNIP), document.selection());
                 if let Some(snip) = snip
@@ -1491,9 +1609,14 @@ impl Canvas {
                             document.put_lettering_along(line);
                         }
                     }
-                    // On lettering, its words are typed again; anywhere
-                    // else, new ones.
-                    (Tool::Type, under) => self.begin_typing(p, under, None, document),
+                    // On lettering, its words are typed again; on a line
+                    // that was drawn and left open, new ones along it;
+                    // anywhere else, new ones from there.
+                    (Tool::Type, under) => {
+                        let on = self.open_line_to_type_on(p, document);
+                        let under = under.filter(|_| on.is_none());
+                        self.begin_typing(p, under, on, document);
+                    }
                     (Tool::TypeOnPath, under) => {
                         // On lettering, its words are typed again, as with
                         // the Type tool; on a line that was drawn, new ones
@@ -1512,6 +1635,133 @@ impl Canvas {
         }
     }
 
+    /// The brackets of the lettering picked, where it's along a line
+    /// and they show: with Select in hand, it the one thing picked, in
+    /// sight and not locked, and no nodes showing in their place.
+    fn brackets(&self, document: &Document) -> Option<Brackets> {
+        if self.work.tool != Some(Tool::Select) || self.work.shown.is_some() || self.work.typing.is_some() {
+            return None;
+        }
+        let object = (document.lettering_picked())
+            .filter(|object| document.design.is_sewn(object) && document.picked_references().is_empty())?;
+        let lettering = object.lettering.clone()?;
+        let Baseline::Along { flip, .. } = lettering.baseline else {
+            return None;
+        };
+        // (What's kept of its room is the panel's too: here it's only read.)
+        let mut kept = document.lettering_room;
+        let (room, closed) = lettering::room_on(&mut kept, Some(object.id), &lettering)?;
+        Some(Brackets {
+            lettering,
+            room,
+            closed,
+            flip,
+        })
+    }
+
+    /// Where a bracket is on the screen: the place on the line it marks,
+    /// and from there the way the words read and the way the letters
+    /// stand, each 1 long.
+    fn bracket_stand(&self, brackets: &Brackets, bracket: Bracket) -> Option<(Pos2, Vec2, Vec2)> {
+        let stand = text::stand_along(&brackets.lettering, brackets.read(brackets.at(bracket)))?;
+        let at = self.spot(stand.at);
+        let way = |v: Point| (self.spot(stand.at + v) - at).normalized();
+        Some((at, way(stand.reads), way(stand.up)))
+    }
+
+    /// The lines a bracket is drawn with, on the screen: its stem
+    /// first, across the line and up on the letters' side; then, of the
+    /// one at each end of the room, its two feet into the room.
+    fn bracket_lines(&self, brackets: &Brackets, bracket: Bracket) -> Vec<[Pos2; 2]> {
+        let Some((at, reads, up)) = self.bracket_stand(brackets, bracket) else {
+            return Vec::new();
+        };
+        let (head, foot) = (at + up * BRACKET.0, at - up * BRACKET.1);
+        let into = match bracket {
+            Bracket::Start => reads * BRACKET.2,
+            Bracket::End => -reads * BRACKET.2,
+            Bracket::Middle => return vec![[foot, head]],
+        };
+        vec![[foot, head], [head, head + into], [foot, foot + into]]
+    }
+
+    /// The bracket of the lettering picked that's at a point of the
+    /// screen: the nearest of those near enough, the middle one first
+    /// where they're as near.
+    fn bracket_at(&self, at: Pos2, document: &Document) -> Option<(Bracket, Brackets)> {
+        let brackets = self.brackets(document)?;
+        let far = |bracket: Bracket| {
+            let stem = *self.bracket_lines(&brackets, bracket).first()?;
+            let (along, long) = (stem[1] - stem[0], (stem[1] - stem[0]).length_sq());
+            let part = if long > 0.0 {
+                ((at - stem[0]).dot(along) / long).clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+            Some((at - (stem[0] + along * part)).length())
+        };
+        let nearest = [Bracket::Middle, Bracket::Start, Bracket::End]
+            .into_iter()
+            .filter_map(|bracket| Some((bracket, far(bracket)?)))
+            .filter(|(_, far)| *far <= NEAR_BRACKET)
+            .min_by(|a, b| a.1.total_cmp(&b.1))?;
+        Some((nearest.0, brackets))
+    }
+
+    /// The lettering picked as it is with a bracket of it brought to
+    /// where the pointer is: tried out, from its `room` on its line and
+    /// its side of it (`flip`) when the bracket was pressed, `from` so
+    /// far along it. The one at either end of the room is taken there;
+    /// the middle one slides the room along the line and, taken across
+    /// it, puts the lettering on its other side (it only slides, with
+    /// Command or Ctrl held).
+    fn bracket_to(&mut self, bracket: Bracket, room: Room, flip: bool, from: f64, document: &mut Document) {
+        let Some(lettering) = (document.lettering_picked())
+            .filter(|object| object.id == room.of)
+            .and_then(|object| object.lettering.clone())
+        else {
+            return;
+        };
+        let Baseline::Along { line, flip: now, .. } = &lettering.baseline else {
+            return;
+        };
+        let closed = line.subpaths.first().is_some_and(|line| line.closed);
+        let Some((part, off)) = text::part_along(&lettering, self.place(self.work.last)) else {
+            return;
+        };
+        // (As it read when the bracket was pressed, on the side the
+        // letters were then.)
+        let to = if flip { 1.0 - part } else { part };
+        let off = if *now == flip { off } else { -off };
+        let (room, flip) = match bracket {
+            Bracket::Start => (room.started(to, closed), flip),
+            Bracket::End => (room.ended(to, closed), flip),
+            Bracket::Middle => {
+                // (Round a closed line, the shorter way there.)
+                let by = if closed {
+                    (to - from + 0.5).rem_euclid(1.0) - 0.5
+                } else {
+                    to - from
+                };
+                let slid = room.slid(by, closed);
+                if !self.work.only_slides && off < -self.mm(BRACKET_ACROSS) {
+                    (slid.turned(), !flip)
+                } else {
+                    (slid, flip)
+                }
+            }
+        };
+        let onto = lettering::along_start(room.start, room.end, lettering.align, closed, flip);
+        document.lettering_room = Some(room);
+        document.adjust_picked(|object| {
+            lettering::set_again(object, &|lettering| {
+                if let Baseline::Along { start, flip: side, .. } = &mut lettering.baseline {
+                    (*start, *side) = (onto, flip);
+                }
+            });
+        });
+    }
+
     /// What a click at `p` with the Type on a Path tool types new words
     /// along: something that was drawn whose line is there, and what
     /// the words stand on. None, where lettering is clicked (its words
@@ -1522,6 +1772,16 @@ impl Canvas {
             .and_then(|id| document.design.object(id))
             .is_some_and(|object| object.lettering.is_some());
         if words { None } else { document.line_at(p, reach) }
+    }
+
+    /// What a click at `p` with the Type tool types new words along: a
+    /// line that was drawn and left open, as Type on a Path takes one.
+    /// None, of a shape that's closed (the words are put where it's
+    /// clicked, over it), of lettering, or where no line is.
+    fn open_line_to_type_on(&self, p: Point, document: &Document) -> Option<(ObjectId, Baseline)> {
+        self.line_to_type_on(p, document).filter(|(_, baseline)| {
+            line_of(baseline).is_some_and(|line| line.subpaths.first().is_some_and(|line| !line.closed))
+        })
     }
 
     /// Begins the typing of words where the cloth was clicked, at `p`:
@@ -1935,6 +2195,41 @@ impl Canvas {
                             painter.circle(at, HANDLE / 2.0, paper, line);
                         }
                     }
+                }
+            }
+        }
+
+        if matches!(self.work.gesture, Gesture::None | Gesture::Bracketing { .. })
+            && let Some(brackets) = self.brackets(document)
+        {
+            // The line the lettering picked is along, and on it the
+            // brackets of its room there: one at each end, their feet
+            // into it, and between them the one that slides it, a ball
+            // at its head.
+            if let Some(along) = line_of(&brackets.lettering.baseline) {
+                for flat in along
+                    .transformed(brackets.lettering.placement)
+                    .flatten(FLATTEN_TOLERANCE)
+                {
+                    let points: Vec<Pos2> = flat.points.iter().map(|p| self.spot(*p)).collect();
+                    stretches(painter, &points, flat.closed, Stroke::new(1.0, faded(accent, 0.6)));
+                }
+            }
+            let held = match self.work.gesture {
+                Gesture::Bracketing { bracket, .. } => Some(bracket),
+                _ => None,
+            };
+            for bracket in [Bracket::Start, Bracket::End, Bracket::Middle] {
+                let lines = self.bracket_lines(&brackets, bracket);
+                let wide = if held == Some(bracket) { 2.5 } else { 1.5 };
+                for ends in &lines {
+                    painter.line_segment(*ends, Stroke::new(wide + 2.0, paper));
+                }
+                for ends in &lines {
+                    painter.line_segment(*ends, Stroke::new(wide, accent));
+                }
+                if let (Bracket::Middle, Some(stem)) = (bracket, lines.first()) {
+                    painter.circle(stem[1], 3.5, paper, Stroke::new(wide, accent));
                 }
             }
         }

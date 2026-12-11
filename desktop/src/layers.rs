@@ -9,6 +9,16 @@
 //! or deletes it unless it's locked. Its row dragged up or down the
 //! list has it sewn earlier or later.
 //!
+//! Layers that are a group, picked and moved as one, have a row over
+//! them, and so have those kept in a folder, which is a stretch of the
+//! sewing with a name (what the engine calls a layer): the row says
+//! what it is and how many it holds, folds them away, and picks, hides
+//! and locks them all. A folder is made from Add, with what's picked
+//! in it; a layer goes into one from its menu, or dragged among its
+//! rows. A group's menu lets its objects go; a folder's moves it up or
+//! down the list, takes it away leaving what's in it, or deletes it
+//! and all it holds.
+//!
 //! A layer that something's likely to go wrong with when the design is
 //! sewn has the sign of it after its stitches (see [`crate::issues`]).
 //!
@@ -23,7 +33,8 @@
 //!
 //! The panel's head has two buttons of the layers' own, before its
 //! menu and its pin. The first, Add, offers what there is to bring
-//! into the design from elsewhere: a reference image. The other lists
+//! into the design from elsewhere, a reference image, and makes a
+//! folder. The other lists
 //! the layers in the order they're sewn (off, as it is at first, the
 //! last sewn is first, as they lie on the cloth). Its foot says how
 //! many layers there are.
@@ -39,7 +50,7 @@ use crate::settings::Settings;
 use crate::theme::{self, MEDIUM, SEMIBOLD, faded};
 use crate::widgets;
 use crate::words::words;
-use broidy_engine::model::{Object, ObjectId, Reference, ReferenceId};
+use broidy_engine::model::{Design, GroupId, LayerId, Object, ObjectId, Reference, ReferenceId};
 use broidy_engine::plan::order;
 use eframe::egui::{
     self, Align, Align2, Color32, CornerRadius, Key, Layout, Margin, Modifiers, Rect, Response, Role, Sense, Stroke,
@@ -51,6 +62,10 @@ use std::collections::HashMap;
 const ROW: f32 = 48.0;
 /// How wide each of a row's three buttons is.
 const SWITCH: f32 = 28.0;
+/// How tall a folder's or a group's row is, and how far what's in one
+/// is set in from the row's left.
+const HEAD: f32 = 34.0;
+const INDENT: f32 = 14.0;
 /// How wide the slider a reference picture is shown more strongly or
 /// less by is, and what's said at each of its ends; and how far from
 /// its row's left the button that opens it is.
@@ -74,9 +89,86 @@ enum Layer {
     Picture(ReferenceId),
 }
 
+/// A row that stands for several layers: a folder, which is a stretch
+/// of the sewing order with a name (what's in one is sewn before what's
+/// in the next, and hidden or locked together); or a group, which is
+/// objects picked, moved and turned as one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Head {
+    Folder(LayerId),
+    Group(GroupId),
+}
+
+/// What a name is being typed for: a layer, or a folder or a group.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Named {
+    Layer(Layer),
+    Head(Head),
+}
+
+/// A row of the list of what's sewn: a folder's or a group's, or an
+/// object's (which, of the design's), each set in so many steps.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Entry {
+    Head(Head, usize),
+    Object(usize, usize),
+}
+
+/// The rows of what's sewn, down the list: the objects as they're
+/// `listed`, and over each run of them that's in a folder the folder's
+/// row, and over each run that's in a group (the outermost it's in) the
+/// group's. What's in one that's `folded` has no row. A folder with
+/// nothing in it has its row too, where it comes among the others.
+fn entries(design: &Design, listed: &[usize], ordered: bool, folded: &[Head]) -> Vec<Entry> {
+    let place = |folder: Option<LayerId>| {
+        folder
+            .and_then(|id| design.layers.iter().position(|layer| layer.id == id))
+            .map_or(0, |at| at + 1)
+    };
+    let mut rows: Vec<(usize, Entry)> = Vec::new();
+    let (mut in_folder, mut in_group): (Option<LayerId>, Option<GroupId>) = (None, None);
+    let mut seen: Vec<LayerId> = Vec::new();
+    for &index in listed {
+        let object = &design.objects[index];
+        let folder = object.layer.filter(|id| design.layer(*id).is_some());
+        let group = design.outermost_group(object.id);
+        let at = place(folder);
+        if folder != in_folder {
+            (in_folder, in_group) = (folder, None);
+            if let Some(folder) = folder {
+                rows.push((at, Entry::Head(Head::Folder(folder), 0)));
+                seen.push(folder);
+            }
+        }
+        let shut = folder.is_some_and(|folder| folded.contains(&Head::Folder(folder)));
+        let level = usize::from(folder.is_some());
+        if group != in_group {
+            in_group = group;
+            if let (Some(group), false) = (group, shut) {
+                rows.push((at, Entry::Head(Head::Group(group), level)));
+            }
+        }
+        if shut || group.is_some_and(|group| folded.contains(&Head::Group(group))) {
+            continue;
+        }
+        rows.push((at, Entry::Object(index, level + usize::from(group.is_some()))));
+    }
+    for (k, layer) in design.layers.iter().enumerate() {
+        if seen.contains(&layer.id) {
+            continue;
+        }
+        let at = k + 1;
+        let before = (rows.iter())
+            .position(|(other, _)| if ordered { *other > at } else { *other < at })
+            .unwrap_or(rows.len());
+        rows.insert(before, (at, Entry::Head(Head::Folder(layer.id), 0)));
+    }
+    rows.into_iter().map(|(_, entry)| entry).collect()
+}
+
 /// A layer being given another name.
 struct Renaming {
-    id: Layer,
+    id: Named,
     typed: String,
     /// It hasn't been given the keys yet.
     fresh: bool,
@@ -88,6 +180,9 @@ struct Renaming {
 struct Place<'a> {
     /// Where it comes in the sewing, counted from 1.
     number: usize,
+    /// How many steps its row is set in: one for the folder it's in,
+    /// one for its group.
+    level: usize,
     last: bool,
     held: bool,
     flagged: &'a [&'a Issue],
@@ -114,10 +209,32 @@ enum Ask {
     Name(Layer, String),
     Copy(Layer),
     Delete(Layer),
-    /// A layer, sewn at another place in the order, counted from none.
-    Move(ObjectId, usize),
     /// Sewn just before another, or (before none) last.
     Before(ObjectId, Option<ObjectId>),
+    /// Of a folder's or a group's row: all that's in it picked, alone;
+    /// or with what's picked, or let go where it all was.
+    PickAll(Head),
+    ToggleAll(Head),
+    /// What's in it shown under it, or not.
+    Fold(Head),
+    HideAll(Head, bool),
+    LockAll(Head, bool),
+    RenameHead(Head),
+    NameHead(Head, String),
+    /// What's picked made one group; a group undone, or (none said)
+    /// the groups what's picked is in.
+    Group,
+    Ungroup(Option<GroupId>),
+    /// A new folder, with what's picked in it.
+    NewFolder,
+    /// An object (with the others picked, where it's one of them) put
+    /// in a folder, or in none.
+    MoveTo(ObjectId, Option<LayerId>),
+    /// A folder taken away, what's in it kept; taken away with what's
+    /// in it; sewn later than the next, or earlier.
+    RemoveFolder(LayerId),
+    DeleteFolder(LayerId),
+    MoveFolder(LayerId, bool),
     /// A reference picture, laid at another place among the pictures,
     /// counted from none, the one under the others first.
     Lay(ReferenceId, usize),
@@ -150,6 +267,11 @@ pub struct Layers {
     laying: Option<ReferenceId>,
     /// What Add in the panel's head was asked for, until it's heard.
     adding: Option<Addition>,
+    /// The folders and groups whose rows are folded: what's in them
+    /// isn't listed under them.
+    folded: Vec<Head>,
+    /// A new folder was asked for with Add, until it's made.
+    new_folder: bool,
     /// The reference picture whose slider is open.
     opacity_of: Option<ReferenceId>,
     /// How strongly it shows is being tried out with the slider.
@@ -212,6 +334,9 @@ impl Layers {
                 if ui.button(said.reference_image).clicked() {
                     self.adding = Some(Addition::ReferenceImage);
                 }
+                if ui.button(said.new_folder).clicked() {
+                    self.new_folder = true;
+                }
             });
     }
 
@@ -224,7 +349,8 @@ impl Layers {
         let room = panels::foot(ui, said.layer_count(document.design.objects.len()));
         let mut list = panels::list(ui, room);
         let ui = &mut list;
-        if document.design.objects.is_empty() && document.design.references.is_empty() {
+        let bare = document.design.objects.is_empty() && document.design.references.is_empty();
+        if bare && document.design.layers.is_empty() && !self.new_folder {
             (self.renaming, self.dragging, self.laying) = (None, None, None);
             self.shut_opacity(document);
             ui.add_space(20.0);
@@ -276,6 +402,9 @@ impl Layers {
         // F2 names the one that's picked, while the keys are no field's.
         let elsewhere = ui.memory(|memory| memory.focused().is_some() || memory.top_modal_layer().is_some());
         let mut ask = None;
+        if std::mem::take(&mut self.new_folder) {
+            ask = Some(Ask::NewFolder);
+        }
         let one = match (document.selection(), document.picked_references()) {
             ([one], []) => Some(Layer::Object(*one)),
             ([], [one]) => Some(Layer::Picture(*one)),
@@ -301,7 +430,6 @@ impl Layers {
         let (mut sliding, mut away) = (false, false);
         egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
             let (objects, references) = (&document.design.objects, &document.design.references);
-            let rows = objects.len() + references.len();
             if !by_hand {
                 sequence::set_for_you(ui);
             }
@@ -311,10 +439,29 @@ impl Layers {
                 (0..objects.len()).rev().collect()
             };
             let mut placed: Vec<Placed> = Vec::with_capacity(objects.len());
-            for (row, index) in listed.into_iter().enumerate() {
+            // (Over each run of them in a folder, and each in a group,
+            // its row; under one that's folded, none.)
+            let entries = entries(&document.design, &listed, ordered, &self.folded);
+            let rows = entries.len() + references.len();
+            // (A group whose objects aren't all sewn one after another
+            // has a row over each run of them: its name is typed in the
+            // first.)
+            let mut headed: Vec<Head> = Vec::new();
+            for (row, entry) in entries.into_iter().enumerate() {
+                let (index, level) = match entry {
+                    Entry::Head(head, level) => {
+                        let run = headed.iter().filter(|other| **other == head).count();
+                        headed.push(head);
+                        let asked = self.head_row(ui, document, head, (level, run), ordered, &mut renaming);
+                        ask = asked.or(ask.take());
+                        continue;
+                    }
+                    Entry::Object(index, level) => (index, level),
+                };
                 let object = &objects[index];
                 let place = Place {
                     number: numbers[index],
+                    level,
                     last: row + 1 == rows,
                     held: dragging == Some(object.id),
                     flagged: flags.get(&object.id).map_or(&[][..], |flagged| &flagged[..]),
@@ -332,15 +479,15 @@ impl Layers {
             }
             // A row that's held is sewn where it's let go: listed as
             // they're sewn, before the object whose row it's let go
-            // over; or (the last listed first) as far up the list as
-            // it's let go up the rows.
+            // over; or (the last listed first) before the one whose row
+            // is over where it's let go, and last where none is. (Among
+            // a folder's rows, it's that folder's from then on.)
             if let Some((id, to)) = panels::held_row(ui, &mut dragging, &placed) {
-                ask = Some(if ordered {
-                    let mut others = placed.iter().map(|placed| placed.id).filter(|other| *other != id);
-                    Ask::Before(id, others.nth(to))
-                } else {
-                    Ask::Move(id, placed.len() - 1 - to)
-                });
+                let others: Vec<ObjectId> = (placed.iter().map(|placed| placed.id))
+                    .filter(|other| *other != id)
+                    .collect();
+                let before = if ordered { Some(to) } else { to.checked_sub(1) };
+                ask = Some(Ask::Before(id, before.and_then(|at| others.get(at).copied())));
             }
             // Under them, whichever way they're listed, what lies under
             // them all: the pictures to draw over, the one over the
@@ -453,7 +600,7 @@ impl Layers {
                     }
                 };
                 self.renaming = name.map(|typed| Renaming {
-                    id: layer,
+                    id: Named::Layer(layer),
                     typed,
                     fresh: true,
                 });
@@ -478,11 +625,99 @@ impl Layers {
                 self.shut_opacity(document);
                 document.remove_reference(id);
             }
-            Some(Ask::Move(id, to)) => {
-                document.resequence(id, to);
-            }
             Some(Ask::Before(id, before)) => {
                 document.resequence_before(id, before);
+            }
+            Some(Ask::PickAll(head)) => {
+                let all = held_by(&document.design, head);
+                document.select(&all);
+            }
+            Some(Ask::ToggleAll(head)) => {
+                // All of it with what's picked; or, where it all was,
+                // none of it.
+                let all = held_by(&document.design, head);
+                let mut picked = document.selection().to_vec();
+                if all.iter().all(|id| picked.contains(id)) {
+                    picked.retain(|id| !all.contains(id));
+                } else {
+                    picked.extend(all);
+                }
+                let references = document.picked_references().to_vec();
+                document.pick(&picked, &references);
+            }
+            Some(Ask::Fold(head)) => match self.folded.iter().position(|folded| *folded == head) {
+                Some(at) => {
+                    self.folded.remove(at);
+                }
+                None => self.folded.push(head),
+            },
+            Some(Ask::HideAll(Head::Folder(id), hidden)) => {
+                document.set_folder_hidden(id, hidden);
+            }
+            Some(Ask::HideAll(Head::Group(id), hidden)) => {
+                document.set_group_hidden(id, hidden);
+            }
+            Some(Ask::LockAll(Head::Folder(id), locked)) => {
+                document.set_folder_locked(id, locked);
+            }
+            Some(Ask::LockAll(Head::Group(id), locked)) => {
+                document.set_group_locked(id, locked);
+            }
+            Some(Ask::RenameHead(head)) => {
+                let name = match head {
+                    Head::Folder(id) => document.design.layer(id).map(|layer| layer.name.clone()),
+                    Head::Group(id) => document.design.group_info(id).map(|group| group.name.clone()),
+                };
+                self.renaming = name.map(|typed| Renaming {
+                    id: Named::Head(head),
+                    typed,
+                    fresh: true,
+                });
+            }
+            Some(Ask::NameHead(head, name)) => {
+                match head {
+                    Head::Folder(id) => document.rename_folder(id, &name),
+                    Head::Group(id) => document.rename_group(id, &name),
+                };
+                self.renaming = None;
+            }
+            Some(Ask::Group) => {
+                document.group_picked(said.a_group);
+            }
+            Some(Ask::Ungroup(Some(group))) => {
+                document.ungroup(group);
+            }
+            Some(Ask::Ungroup(None)) => {
+                document.ungroup_picked();
+            }
+            Some(Ask::NewFolder) => {
+                // Named at once, where it is.
+                let folder = Head::Folder(document.add_folder(said.a_folder));
+                let typed = (document.design.layers.last()).map_or(String::new(), |layer| layer.name.clone());
+                self.folded.retain(|folded| *folded != folder);
+                self.renaming = Some(Renaming {
+                    id: Named::Head(folder),
+                    typed,
+                    fresh: true,
+                });
+            }
+            Some(Ask::MoveTo(id, folder)) => {
+                let picked = document.selection();
+                let all = if picked.contains(&id) {
+                    picked.to_vec()
+                } else {
+                    vec![id]
+                };
+                document.move_to_folder(&all, folder);
+            }
+            Some(Ask::RemoveFolder(id)) => {
+                document.remove_folder(id);
+            }
+            Some(Ask::DeleteFolder(id)) => {
+                document.delete_folder(id);
+            }
+            Some(Ask::MoveFolder(id, later)) => {
+                document.move_folder(id, later);
             }
             Some(Ask::Lay(id, to)) => {
                 document.move_reference(id, to);
@@ -507,6 +742,176 @@ impl Layers {
         }
     }
 
+    /// A folder's row, or a group's, over the rows of what's in it: the
+    /// arrow that folds them away, what it is, its name and how many
+    /// objects it holds; then, as a layer has them, its check (all in
+    /// it picked, or let go), its eye and its lock, which are those of
+    /// all that's in it. A click picks all that's in it; clicked twice,
+    /// it's given another name. Its menu: another name; of a group, to
+    /// undo it; of a folder, a place up or down among the folders, and
+    /// to take it away, with what's in it or without. (`run`: which of
+    /// its rows this is, of a group that has one over each run of its
+    /// objects in the sewing.)
+    fn head_row(
+        &self,
+        ui: &mut Ui,
+        document: &Document,
+        head: Head,
+        (level, run): (usize, usize),
+        ordered: bool,
+        renaming: &mut Option<Renaming>,
+    ) -> Option<Ask> {
+        let colors = theme::palette(ui.ctx());
+        let said = words();
+        let design = &document.design;
+        let ids = held_by(design, head);
+        let all = |is: fn(&Object) -> bool| !ids.is_empty() && ids.iter().all(|id| design.object(*id).is_some_and(is));
+        let (name, within, hidden, locked, icon) = match head {
+            Head::Folder(id) => {
+                let folder = design.layer(id)?;
+                (
+                    folder.name.as_str(),
+                    ("folder", id.0, run),
+                    folder.hidden,
+                    folder.locked,
+                    Icon::Folder,
+                )
+            }
+            Head::Group(id) => {
+                let group = design.group_info(id)?;
+                let (hidden, locked) = (all(|object| object.hidden), all(|object| object.locked));
+                (group.name.as_str(), ("group", id.0, run), hidden, locked, Icon::Group)
+            }
+        };
+        let name = match (name.is_empty(), head) {
+            (false, _) => name,
+            (true, Head::Folder(_)) => said.a_folder,
+            (true, Head::Group(_)) => said.a_group,
+        };
+        let folded = self.folded.contains(&head);
+        let picked = !ids.is_empty() && ids.iter().all(|id| document.selection().contains(id));
+
+        let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), HEAD), Sense::hover());
+        let switches = rect.right() - 4.0 - 3.0 * SWITCH;
+        let left = rect.left() + level as f32 * INDENT + 4.0;
+        let arrow = Rect::from_min_max(pos2(left, rect.top()), pos2(left + 22.0, rect.bottom()));
+        let main = Rect::from_min_max(pos2(arrow.right(), rect.top()), pos2(switches, rect.bottom()));
+        let within = ui.scope_id().with(within);
+        let response = ui.interact(main, within, Sense::click());
+        response.widget_info(|| WidgetInfo::selected(Role::Button, true, picked, name));
+        let keys = ui.input(|input| input.modifiers);
+        let also = keys.command || keys.ctrl;
+        let mut ask = None;
+        if response.clicked() {
+            ask = Some(if also { Ask::ToggleAll(head) } else { Ask::PickAll(head) });
+        }
+        if response.double_clicked() && !also {
+            ask = Some(Ask::RenameHead(head));
+        }
+        response.context_menu(|ui| {
+            if ui.button(said.rename).clicked() {
+                ask = Some(Ask::RenameHead(head));
+            }
+            match head {
+                Head::Group(id) => {
+                    if ui.button(said.ungroup).clicked() {
+                        ask = Some(Ask::Ungroup(Some(id)));
+                    }
+                }
+                Head::Folder(id) => {
+                    // (Up the list is sewn later, unless they're listed
+                    // as they're sewn.)
+                    let at = design.layers.iter().position(|folder| folder.id == id);
+                    let (first, last) = (at == Some(0), at.is_some_and(|at| at + 1 == design.layers.len()));
+                    let (top, bottom) = if ordered { (first, last) } else { (last, first) };
+                    if ui.add_enabled(!top, egui::Button::new(said.move_up)).clicked() {
+                        ask = Some(Ask::MoveFolder(id, !ordered));
+                    }
+                    if ui.add_enabled(!bottom, egui::Button::new(said.move_down)).clicked() {
+                        ask = Some(Ask::MoveFolder(id, ordered));
+                    }
+                    ui.separator();
+                    if ui.button(said.remove_folder).clicked() {
+                        ask = Some(Ask::RemoveFolder(id));
+                    }
+                    if ui.button(said.delete_folder).clicked() {
+                        ask = Some(Ask::DeleteFolder(id));
+                    }
+                }
+            }
+        });
+
+        let named = run == 0
+            && renaming
+                .as_ref()
+                .is_some_and(|renaming| renaming.id == Named::Head(head));
+        if named && renaming.as_ref().is_some_and(|renaming| renaming.fresh) {
+            // (Where it can be seen, to be typed.)
+            ui.scroll_to_rect(rect, None);
+        }
+        if ui.is_rect_visible(rect) || named {
+            let painter = ui.painter();
+            if picked {
+                painter.rect_filled(rect, CornerRadius::ZERO, colors.accent_wash_soft());
+            } else if response.hovered() {
+                painter.rect_filled(rect, CornerRadius::ZERO, colors.quiet_fill());
+            }
+            let under = Stroke::new(1.0, colors.divider);
+            painter.hline((rect.left() + 14.0)..=rect.right(), rect.bottom() - 0.5, under);
+            let share = if hidden { pictures::OFF } else { 1.0 };
+            let middle = rect.center().y;
+            let sign = Rect::from_center_size(pos2(arrow.right() + 9.0, middle), Vec2::splat(15.0));
+            icons::paint(painter, icon, sign, faded(colors.text_secondary, share));
+            let words_from = sign.right() + 8.0;
+            if named {
+                let field = Rect::from_min_max(
+                    pos2(words_from - 6.0, middle - 13.0),
+                    pos2(switches - 2.0, middle + 13.0),
+                );
+                match name_field(ui, field, within.with("name"), renaming) {
+                    Some(Some(name)) => ask = Some(Ask::NameHead(head, name)),
+                    // (Given up: the name it has stays.)
+                    Some(None) => *renaming = None,
+                    None => {}
+                }
+            } else {
+                // Its name and, after it, how many objects it holds.
+                let count = said.object_count(ids.len());
+                let counted = ui
+                    .painter()
+                    .layout_no_wrap(count, theme::regular(11.0), colors.text_secondary);
+                let room = (switches - 4.0 - words_from - counted.size().x - 8.0).max(20.0);
+                let ink = faded(colors.text, share);
+                let called = widgets::fitted(ui, name, theme::font(13.0, SEMIBOLD), ink, room);
+                let after = words_from + called.size().x + 8.0;
+                ui.painter()
+                    .galley(pos2(words_from, middle - called.size().y / 2.0), called, ink);
+                let ink = faded(colors.text_secondary, share);
+                ui.painter()
+                    .galley(pos2(after, middle - counted.size().y / 2.0), counted, ink);
+            }
+        }
+        // The arrow: what's in it listed under it, or folded away.
+        let (way, does) = if folded {
+            (Icon::Shut, said.unfold)
+        } else {
+            (Icon::Opened, said.fold)
+        };
+        let does = format!("{does} {name}");
+        let ink = colors.text_secondary;
+        if switch(ui, arrow, within.with("fold"), way, 14.0, ink, does, !folded).clicked() {
+            ask = Some(Ask::Fold(head));
+        }
+        let at = Rect::from_min_max(pos2(switches, rect.top()), rect.right_bottom());
+        (switches_of(ui, at, within, name, picked, hidden, locked))
+            .map(|switch| match switch {
+                Switch::Check => Ask::ToggleAll(head),
+                Switch::Eye => Ask::HideAll(head, !hidden),
+                Switch::Lock => Ask::LockAll(head, !locked),
+            })
+            .or(ask)
+    }
+
     /// A layer's row: its thread, where it comes in the sewing, a
     /// picture of it, its name and how many stitches it is; then its
     /// check, its eye and its lock. Faded while it's off the cloth.
@@ -522,6 +927,7 @@ impl Layers {
     ) -> Row {
         let Place {
             number,
+            level,
             last,
             held,
             flagged,
@@ -540,9 +946,48 @@ impl Layers {
         response.widget_info(|| WidgetInfo::selected(Role::Button, true, picked, name));
         // (Dragged: pulled from where it was pressed, not held there.)
         let taken = !held && panels::pulled(ui, &response);
-        let mut ask = pressed(ui, &response, layer, object.locked);
+        // Its menu has, under what every layer's has: what's picked made
+        // one group, or let out of its groups; and the folder it's put
+        // in (with the others picked, where it's one of them).
+        let design = &document.design;
+        let grouped = design.outermost_group(id).is_some();
+        let mut ask = pressed(ui, &response, layer, object.locked, |ui, ask| {
+            ui.separator();
+            if ui
+                .add_enabled(picked && document.can_group(), egui::Button::new(said.group))
+                .clicked()
+            {
+                *ask = Some(Ask::Group);
+            }
+            if ui.add_enabled(grouped, egui::Button::new(said.ungroup)).clicked() {
+                *ask = Some(Ask::Ungroup(design.outermost_group(id)));
+            }
+            ui.menu_button(said.move_to_folder, |ui| {
+                let here = object.layer.filter(|folder| design.layer(*folder).is_some());
+                for folder in design.layers.iter().rev() {
+                    let there = here == Some(folder.id);
+                    if ui
+                        .add_enabled(!there, egui::Button::new(folder.name.as_str()))
+                        .clicked()
+                    {
+                        *ask = Some(Ask::MoveTo(id, Some(folder.id)));
+                    }
+                }
+                if !design.layers.is_empty() {
+                    ui.separator();
+                }
+                if ui
+                    .add_enabled(here.is_some(), egui::Button::new(said.no_folder))
+                    .clicked()
+                {
+                    *ask = Some(Ask::MoveTo(id, None));
+                }
+            });
+        });
 
-        let named = renaming.as_ref().is_some_and(|renaming| renaming.id == layer);
+        let named = renaming
+            .as_ref()
+            .is_some_and(|renaming| renaming.id == Named::Layer(layer));
         if named && renaming.as_ref().is_some_and(|renaming| renaming.fresh) {
             // (Where it can be seen, to be typed.)
             ui.scroll_to_rect(rect, None);
@@ -567,8 +1012,10 @@ impl Layers {
         let share = if object.hidden { pictures::OFF } else { 1.0 };
         let middle = rect.center().y;
 
-        // Its thread, where it comes in the sewing, and a picture of it.
-        let words_from = pictures.lead(ui, rect, object, number);
+        // Its thread, where it comes in the sewing, and a picture of it:
+        // set in, under the row of the folder or the group it's in.
+        let set_in = rect.with_min_x(rect.left() + level as f32 * INDENT);
+        let words_from = pictures.lead(ui, set_in, object, number);
 
         // Its name, and under it how many stitches it is; or the field
         // its name is typed in.
@@ -651,9 +1098,11 @@ impl Layers {
         response.widget_info(|| WidgetInfo::selected(Role::Button, true, picked, name));
         // (Dragged: pulled from where it was pressed, not held there.)
         let taken = !held && panels::pulled(ui, &response);
-        let mut ask = pressed(ui, &response, layer, reference.locked);
+        let mut ask = pressed(ui, &response, layer, reference.locked, |_, _| {});
 
-        let named = renaming.as_ref().is_some_and(|renaming| renaming.id == layer);
+        let named = renaming
+            .as_ref()
+            .is_some_and(|renaming| renaming.id == Named::Layer(layer));
         if named && renaming.as_ref().is_some_and(|renaming| renaming.fresh) {
             // (Where it can be seen, to be typed.)
             ui.scroll_to_rect(rect, None);
@@ -754,7 +1203,13 @@ impl Layers {
 /// Shift held, with all from the one last clicked to it. Clicked
 /// twice, it's given another name. And its menu: another name for it;
 /// another of it; or none of it, unless it's locked.
-fn pressed(ui: &Ui, row: &Response, layer: Layer, locked: bool) -> Option<Ask> {
+fn pressed(
+    ui: &Ui,
+    row: &Response,
+    layer: Layer,
+    locked: bool,
+    more: impl FnOnce(&mut Ui, &mut Option<Ask>),
+) -> Option<Ask> {
     let said = words();
     let mut ask = None;
     // (Ctrl on a Mac too, beside its own ⌘.)
@@ -780,8 +1235,17 @@ fn pressed(ui: &Ui, row: &Response, layer: Layer, locked: bool) -> Option<Ask> {
         if !locked && ui.button(said.delete).clicked() {
             ask = Some(Ask::Delete(layer));
         }
+        more(ui, &mut ask);
     });
     ask
+}
+
+/// The objects a folder or a group holds, in the order they're sewn.
+fn held_by(design: &Design, head: Head) -> Vec<ObjectId> {
+    match head {
+        Head::Folder(id) => design.layer_objects(Some(id)),
+        Head::Group(id) => design.group_objects(id),
+    }
 }
 
 /// The three buttons at a row's right, in `at`, for the layer called

@@ -1190,6 +1190,47 @@ fn shapes_are_made_of_shapes() {
     assert_eq!(parts["objects"].as_array().map(Vec::len), Some(3), "{parts}");
     agent.said("undo", json!({}));
 
+    // A knife right across a shape cuts it in two, each piece in its place.
+    let halves = agent.said("cut_objects", json!({"along": [[-5, -20], [-5, 20]]}));
+    let cut = halves["objects"].as_array().expect("the pieces");
+    assert_eq!(cut.len(), 2, "{halves}");
+    assert_eq!(cut[0]["id"], back);
+    let mut ends: Vec<f64> = cut
+        .iter()
+        .map(|piece| piece["bounds"][2].as_f64().expect("a number"))
+        .collect();
+    ends.sort_by(f64::total_cmp);
+    assert!((ends[0] + 5.0).abs() < 0.1 && (ends[1] - 10.0).abs() < 0.1, "{halves}");
+    agent.refused("cut_objects", json!({"along": [[-5, -20], [-5, -15]]}), "cut nothing");
+    agent.refused("cut_objects", json!({"along": [[0, 0]]}), "two places or more");
+    agent.refused(
+        "cut_objects",
+        json!({"along": [[5, -20], [5, 20]], "ids": [999]}),
+        "no object 999",
+    );
+    agent.said("undo", json!({}));
+    // The builder: the part where two overlap, and one beside it, made one shape.
+    let built = agent.said("build_shape", json!({"ids": [back, front], "along": [[-5, 0], [5, 0]]}));
+    assert_eq!(built["objects"].as_array().map(Vec::len), Some(1), "{built}");
+    assert_eq!(built["objects"][0]["bounds"], json!([-10.0, -10.0, 10.0, 10.0]));
+    assert_eq!(built["left"].as_array().map(Vec::len), Some(1), "{built}");
+    assert_eq!(built["left"][0]["bounds"], json!([10.0, -10.0, 20.0, 10.0]));
+    agent.said("undo", json!({}));
+    // Taken away, the overlap is a hole in both.
+    let holed = agent.said(
+        "build_shape",
+        json!({"ids": [back, front], "along": [[5, 0]], "take_away": true}),
+    );
+    assert_eq!(holed["objects"], json!([]));
+    assert_eq!(holed["left"].as_array().map(Vec::len), Some(2), "{holed}");
+    assert_eq!(holed["left"][0]["bounds"], json!([-10.0, -10.0, 0.0, 10.0]));
+    agent.refused(
+        "build_shape",
+        json!({"ids": [back, front], "along": [[50, 50]]}),
+        "None of those places",
+    );
+    agent.said("undo", json!({}));
+
     // What it needs is said: two shapes, and a line isn't one.
     let line = agent.add(
         json!({"kind": "line", "from": [-30, 0], "to": [30, 0]}),
@@ -2042,8 +2083,25 @@ fn a_hosts_designs_are_worked_on_where_they_are() {
     }
     assert_eq!(crate::offered(true).len(), tools.len());
     assert!(crate::offered(false).len() > tools.len());
-    // (What's offered where the least is held stays what it was.)
-    assert_eq!(tools.len(), 19);
+    // Where the least is held: what needs no more of a design than its
+    // objects, their outlines, stitches and threads. Shapes made of
+    // shapes are among it; what needs its cloth, its pictures, a
+    // machine, a file or needle points kept as they were set isn't.
+    assert_eq!(tools.len(), 45);
+    for there in ["combine_shapes", "cut_objects", "get_stitches", "erase", "measure"] {
+        assert!(names.contains(&there), "{there} isn't offered");
+    }
+    for gone in [
+        "redo",
+        "list_machines",
+        "new_swatch",
+        "trace_reference",
+        "set_stitches",
+        "save_design",
+        "get_selection",
+    ] {
+        assert!(!names.contains(&gone), "{gone} is offered");
+    }
 
     // A design is started, and goes by what the app says.
     assert_eq!(agent.said("list_designs", json!({}))["designs"], json!([]));
@@ -2203,7 +2261,26 @@ fn a_host_that_holds_more_is_offered_more() {
     ] {
         assert!(names.contains(&there), "{there} isn't offered");
     }
-    assert_eq!((tools.len(), crate::offered(false).len()), (56, 59));
+    assert_eq!((tools.len(), crate::offered(false).len()), (58, 61));
+    // One that shows layers and groups too has their tools besides, and
+    // `group` and `layer` wherever objects are named.
+    let arranged = crate::Holds {
+        arranged: true,
+        ..holds
+    };
+    let with = crate::offered_with(Some(arranged));
+    assert_eq!(with.len(), 65);
+    for there in [
+        "add_layer",
+        "update_layer",
+        "remove_layer",
+        "move_to_layer",
+        "group_objects",
+        "update_group",
+        "ungroup_objects",
+    ] {
+        assert!(with.iter().any(|tool| tool.name == there), "{there} isn't offered");
+    }
 
     // All that a design says is kept there.
     let started = agent.said(

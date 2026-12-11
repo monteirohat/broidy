@@ -96,6 +96,9 @@ pub enum Icon {
     Split,
     Copy,
     CenterInHoop,
+    /// What's picked made one group, and let out of its groups.
+    Group,
+    Ungroup,
     FlipHorizontal,
     FlipVertical,
     TurnLeft,
@@ -243,6 +246,8 @@ impl Icon {
             Icon::Split => include_str!("../assets/icons/split.svg"),
             Icon::Copy => include_str!("../assets/icons/copy.svg"),
             Icon::CenterInHoop => include_str!("../assets/icons/crosshair.svg"),
+            Icon::Group => include_str!("../assets/icons/group.svg"),
+            Icon::Ungroup => include_str!("../assets/icons/ungroup.svg"),
             // (Lucide names the two by the line they're turned over
             // across; here it's by which way what's picked goes: left to
             // right is the one with a shape either side of an upright line.)
@@ -446,6 +451,8 @@ mod tests {
             Icon::Split,
             Icon::Copy,
             Icon::CenterInHoop,
+            Icon::Group,
+            Icon::Ungroup,
             Icon::FlipHorizontal,
             Icon::FlipVertical,
             Icon::TurnLeft,

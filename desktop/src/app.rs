@@ -95,6 +95,7 @@ const FULL_SCREEN: KeyboardShortcut = KeyboardShortcut::new(Modifiers::NONE, Key
 const OPEN: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::O);
 const SAVE: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::S);
 const SAVE_AS: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::S);
+const EXPORT: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::E);
 const UNDO: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::Z);
 const REDO: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::Z);
 
@@ -1151,6 +1152,7 @@ impl App {
                 (&SAVE, Command::Save),
                 (&NEW, Command::New),
                 (&OPEN, Command::Open),
+                (&EXPORT, Command::Export),
                 (&FULL_SCREEN, Command::FullScreen),
             ] {
                 if pressed(shortcut) {
@@ -1526,7 +1528,7 @@ impl App {
                             commands.push(Command::SaveAs);
                         }
                         ui.separator();
-                        if item(ui, &format!("{}…", words().export), None) {
+                        if item(ui, &format!("{}…", words().export), Some(&EXPORT)) {
                             commands.push(Command::Export);
                         }
                     });
@@ -1632,6 +1634,7 @@ impl App {
             format!("{} ({})", said.save, key(&SAVE)),
             format!("{} ({})", said.undo, key(&UNDO)),
             format!("{} ({})", said.redo, key(&REDO)),
+            format!("{} ({})", said.export, key(&EXPORT)),
         ];
         // What there is to go back over, and to make again, in the
         // design that's showing.
@@ -1665,7 +1668,7 @@ impl App {
                     if widgets::bar_button(ui, Icon::Save, said.save, &hints[2], false).clicked() {
                         commands.push(Command::Save);
                     }
-                    if widgets::bar_button(ui, Icon::Export, said.export, said.export, false).clicked() {
+                    if widgets::bar_button(ui, Icon::Export, said.export, &hints[5], false).clicked() {
                         commands.push(Command::Export);
                     }
                     // A line, then back and forth over the changes.
@@ -1975,6 +1978,7 @@ impl App {
                 // wrong: its sign in the color of the worst of it, or,
                 // with nothing found, a quiet check.
                 let told = issues::told(document);
+                let found = told.len();
                 let (sign, ink) = match issues::worst(told.iter().map(|(issue, _)| *issue)) {
                     Some(worst) => (Icon::Issue, issues::ink(worst, colors)),
                     None => (Icon::Check, colors.text_secondary),
@@ -1988,6 +1992,33 @@ impl App {
                 let mut inside = ui.new_child(egui::UiBuilder::new().max_rect(place));
                 if widgets::icon_button_tinted(&mut inside, sign, said.issues, 24.0, ink, true).clicked() {
                     self.listing_issues = true;
+                }
+                // Beside the sign, how many there are, in its color:
+                // before it, for the sign to stay where it is. It
+                // opens the list too.
+                if found > 0 {
+                    let count = said.number(found);
+                    let wide = (ui.painter())
+                        .layout_no_wrap(count.clone(), theme::font(11.0, SEMIBOLD), ink)
+                        .size()
+                        .x;
+                    let beside = Rect::from_min_max(
+                        egui::pos2(place.left() - 2.0 - wide, whole.top()),
+                        egui::pos2(place.left() - 2.0, whole.bottom()),
+                    );
+                    let pressed = ui.interact(beside, egui::Id::unique("issues-count"), egui::Sense::click());
+                    pressed
+                        .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, said.issues_found(found)));
+                    ui.painter().text(
+                        beside.right_center(),
+                        egui::Align2::RIGHT_CENTER,
+                        count,
+                        theme::font(11.0, SEMIBOLD),
+                        ink,
+                    );
+                    if pressed.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                        self.listing_issues = true;
+                    }
                 }
 
                 // In the middle, what the design is: as wide as it was

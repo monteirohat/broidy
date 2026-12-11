@@ -22,6 +22,12 @@ const ANGLE: Vec2 = vec2(52.0, 26.0);
 const SLIDER: f32 = 220.0;
 const ENDS: f32 = 40.0;
 
+/// The keys that make one group of what's picked, and let it out of
+/// its groups.
+pub(crate) const GROUP: egui::KeyboardShortcut = egui::KeyboardShortcut::new(egui::Modifiers::COMMAND, egui::Key::G);
+pub(crate) const UNGROUP: egui::KeyboardShortcut =
+    egui::KeyboardShortcut::new(egui::Modifiers::COMMAND.plus(egui::Modifiers::SHIFT), egui::Key::G);
+
 /// The bar, and what's open of it.
 #[derive(Default)]
 pub(crate) struct SelectionBar {
@@ -126,6 +132,17 @@ impl SelectionBar {
         let can = document.can_change_selection();
         if widgets::icon_button_when(ui, Icon::CenterInHoop, said.center_in_hoop, BUTTON, can).clicked() {
             document.center_selection();
+        }
+        divider(ui);
+        // What's picked made one group, picked, moved and turned as one
+        // from then on; and let out of the groups it's in.
+        let group = format!("{} ({})", said.group, ui.ctx().format_shortcut(&GROUP));
+        if widgets::icon_button_when(ui, Icon::Group, &group, BUTTON, document.can_group()).clicked() {
+            document.group_picked(said.a_group);
+        }
+        let ungroup = format!("{} ({})", said.ungroup, ui.ctx().format_shortcut(&UNGROUP));
+        if widgets::icon_button_when(ui, Icon::Ungroup, &ungroup, BUTTON, document.can_ungroup()).clicked() {
+            document.ungroup_picked();
         }
         divider(ui);
         if widgets::icon_button_when(ui, Icon::FlipHorizontal, said.flip_horizontal, BUTTON, can).clicked() {

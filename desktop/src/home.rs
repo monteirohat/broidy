@@ -340,7 +340,13 @@ impl Home {
         }
 
         let picked = self.picked.as_ref().filter(|_| !cards.is_empty());
-        let mut outcome = bar(ui, newer, picked, (!cards.is_empty()).then_some(list));
+        let mut outcome = bar(
+            ui,
+            newer,
+            picked,
+            (!cards.is_empty()).then_some(list),
+            &mut self.deleting,
+        );
         // The keys are the designs' while nothing else has them.
         let free = self.deleting.is_none()
             && ctx.memory(|memory| memory.focused().is_none() && memory.top_modal_layer().is_none());
@@ -517,8 +523,16 @@ struct Shown<'a> {
 /// app's name, with the way to a newer version of the app before them,
 /// where there's one, and before those, while there are designs to
 /// show, how they're shown: as cards, or as a list (`list`, set here).
-/// It gives what was asked for in it.
-fn bar(ui: &mut Ui, newer: Option<&Release>, picked: Option<&Which>, list: Option<&mut bool>) -> Outcome {
+/// After the gallery, what's done to the design that's picked, each
+/// waiting for one: Export, and Delete, which asks first as the Delete
+/// key does (`deleting`, set here). It gives what was asked for in it.
+fn bar(
+    ui: &mut Ui,
+    newer: Option<&Release>,
+    picked: Option<&Which>,
+    list: Option<&mut bool>,
+    deleting: &mut Option<Which>,
+) -> Outcome {
     let colors = theme::palette(ui.ctx());
     let said = words();
     let mut outcome = Outcome::Stay;
@@ -547,6 +561,11 @@ fn bar(ui: &mut Ui, newer: Option<&Release>, picked: Option<&Which>, list: Optio
                     && let Some(picked) = picked
                 {
                     outcome = Outcome::Export(picked.clone());
+                }
+                if widgets::capsule(ui, said.delete, false, picked.is_some()).clicked()
+                    && let Some(picked) = picked
+                {
+                    *deleting = Some(picked.clone());
                 }
                 // (From the right: the name, the mark before it, and
                 // before them the newer version.)

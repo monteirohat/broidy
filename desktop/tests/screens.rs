@@ -426,10 +426,27 @@ fn delete_asks_before_a_design_is_deleted_from_the_start_screen() {
     assert!(files[1].is_file());
     harness.get_by_label("Your designs, 5 designs · last edited now");
 
-    // Answered yes, by its button: the file is gone, and so is its
-    // card, and it's not among the files opened lately.
-    key(&mut harness, egui::Key::Delete);
+    // The bar's Delete, after Export, asks the same of the one picked.
+    let (export, delete) = (
+        harness.get_by_label("Export").rect(),
+        harness.get_by_label("Delete").rect(),
+    );
+    assert!(
+        (delete.left() - export.right() - 8.0).abs() < 0.5,
+        "{export:?} {delete:?}"
+    );
+    assert!((delete.center().y - export.center().y).abs() < 0.5);
     harness.get_by_label("Delete").click();
+    harness.run_steps(3);
+    harness.get_by_label("Delete “Bluebell”?");
+    assert!(files[1].is_file());
+    // Answered yes, by the window's button: the file is gone, and so
+    // is its card, and it's not among the files opened lately.
+    let yes = (harness.query_all_by_label("Delete"))
+        .max_by(|a, b| a.rect().top().total_cmp(&b.rect().top()))
+        .expect("the window's Delete");
+    assert!(yes.rect().top() > delete.bottom());
+    yes.click();
     harness.run_steps(3);
     assert!(!files[1].exists());
     assert!(!app(&mut harness).settings.recent.contains(&files[1]));
@@ -477,6 +494,12 @@ fn delete_asks_before_a_design_is_deleted_from_the_start_screen() {
     assert!(!files[3].exists());
     assert_eq!(app(&mut harness).tab_names(), ["Untitled"]);
     harness.get_by_label("Your designs, 2 designs · last edited now");
+    // With no design there is, there's none for the bar's Delete.
+    for _ in 0..2 {
+        key(&mut harness, egui::Key::Delete);
+        key(&mut harness, egui::Key::Enter);
+    }
+    assert!(harness.get_by_label("Delete").accesskit_node().is_disabled());
     std::fs::remove_dir_all(folder).unwrap();
 }
 
@@ -1252,7 +1275,7 @@ fn export_on_the_start_screen_writes_the_design_thats_picked_there() {
     key(&mut harness, egui::Key::ArrowRight);
     harness.get_by_label("File").click();
     harness.run_steps(4);
-    harness.get_by_label("Export…").click();
+    harness.get_by_label_contains("Export…").click();
     harness.run_steps(4);
     key(&mut harness, egui::Key::Enter);
     assert!(into.join("Marigold.dst").is_file());
@@ -1426,12 +1449,23 @@ fn export_is_in_the_file_menu_and_in_the_bar_and_shows_the_kinds_of_file() {
         harness.run_steps(4);
         let (save_as, export) = (
             harness.get_by_label_contains("Save as…").rect(),
-            harness.get_by_label("Export…").rect(),
+            harness.get_by_label_contains("Export…").rect(),
         );
         assert!(save_as.bottom() <= export.top(), "{save_as:?} {export:?}");
-        harness.get_by_label("Export…").click();
+        harness.get_by_label_contains("Export…").click();
         harness.run_steps(4);
         assert_eq!(app(&mut harness).exporting(), Some(false));
+        // Which design it is, after the window's name and before its
+        // close button.
+        let close = harness.get_by_label("Close").rect();
+        let named = (harness.query_all_by_label("Rose"))
+            .map(|name| name.rect())
+            .find(|name| (name.center().y - close.center().y).abs() < 6.0)
+            .expect("the design's name in the window's head");
+        assert!(
+            named.right() < close.left() && named.left() > close.left() - 520.0,
+            "{named:?}"
+        );
 
         // The kinds of file under what they're for, four to a row: a
         // DST chosen until another is.
@@ -1451,8 +1485,10 @@ fn export_is_in_the_file_menu_and_in_the_bar_and_shows_the_kinds_of_file() {
             ".exp, Melco",
             ".exp + .inf, Bernina EXP",
             ".pes, Brother · Baby Lock",
+            ".pec, Brother · older",
             ".jef, Janome · Elna",
             ".vp3, Husqvarna · Pfaff",
+            ".pen, Brother Skitch",
             ".png, Transparent preview",
             ".svg, Broidy design",
             ".html, Web page",
@@ -1464,28 +1500,29 @@ fn export_is_in_the_file_menu_and_in_the_bar_and_shows_the_kinds_of_file() {
         assert!((places[4].left() - places[0].left()).abs() < 0.5, "{places:?}");
         // (The picture, the drawing and the worksheet's two share a
         // row, each under its own name.)
-        assert!(places[6].top() > places[5].bottom());
-        for pair in places[6..].windows(2) {
+        // (The machines' fill two rows.)
+        assert!((places[7].right() - places[3].right()).abs() < 0.5, "{places:?}");
+        assert!((places[7].top() - places[4].top()).abs() < 0.5, "{places:?}");
+        assert!(places[8].top() > places[7].bottom());
+        for pair in places[8..].windows(2) {
             assert!((pair[1].left() - pair[0].right() - 10.0).abs() < 0.5, "{places:?}");
             assert!((pair[1].top() - pair[0].top()).abs() < 0.5, "{places:?}");
         }
-        assert!((places[9].right() - places[3].right()).abs() < 0.5, "{places:?}");
+        assert!((places[11].right() - places[3].right()).abs() < 0.5, "{places:?}");
         let (artwork, worksheet) = (
             harness.get_by_label("ARTWORK").rect(),
             harness.get_by_label("PRODUCTION WORKSHEET").rect(),
         );
-        assert!((artwork.left() - places[7].left()).abs() < 0.5 && (worksheet.left() - places[8].left()).abs() < 0.5);
+        assert!((artwork.left() - places[9].left()).abs() < 0.5 && (worksheet.left() - places[10].left()).abs() < 0.5);
         let chosen: Vec<bool> = tiles.iter().map(|tile| exports(&harness, tile)).collect();
-        assert_eq!(
-            chosen,
-            [true, false, false, false, false, false, false, false, false, false]
-        );
+        assert_eq!(chosen.iter().filter(|chosen| **chosen).count(), 1);
+        assert!(chosen[0]);
         harness.get_by_label("Export 1 file");
 
         // A press chooses a kind, another leaves it: the button says
         // how many files that makes (a BERNINA's are two), and the
         // choice is remembered.
-        for tile in [tiles[2], tiles[3], tiles[6]] {
+        for tile in [tiles[2], tiles[3], tiles[8]] {
             harness.get_by_label(tile).click();
             harness.run_steps(2);
         }
@@ -1498,9 +1535,16 @@ fn export_is_in_the_file_menu_and_in_the_bar_and_shows_the_kinds_of_file() {
         harness.get_by_label("Export 4 files");
 
         // Escape puts it away, and so does its close button; the bar's
-        // button, beside Save, brings it back as it was left.
+        // button, beside Save, brings it back as it was left, and so
+        // does its key, which the button says to hover for and the
+        // menu beside its name.
         key(&mut harness, egui::Key::Escape);
         assert_eq!(app(&mut harness).exporting(), None);
+        harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::E);
+        harness.run_steps(4);
+        assert_eq!(app(&mut harness).exporting(), Some(false));
+        harness.get_by_label("Export 4 files");
+        key(&mut harness, egui::Key::Escape);
         harness.get_by_label("Export").click();
         harness.run_steps(4);
         harness.get_by_label("Export 4 files");
@@ -1645,7 +1689,7 @@ fn export_waits_for_something_drawn_and_for_the_work_area() {
     key(&mut harness, egui::Key::Escape);
     harness.get_by_label("File").click();
     harness.run_steps(4);
-    harness.get_by_label("Export…").click();
+    harness.get_by_label_contains("Export…").click();
     harness.run_steps(4);
     assert_eq!(app(&mut harness).exporting(), Some(false));
     key(&mut harness, egui::Key::Enter);
@@ -1659,7 +1703,7 @@ fn export_waits_for_something_drawn_and_for_the_work_area() {
     assert!(harness.get_by_label("Export").accesskit_node().is_disabled());
     harness.get_by_label("File").click();
     harness.run_steps(4);
-    harness.get_by_label("Export…").click();
+    harness.get_by_label_contains("Export…").click();
     harness.run_steps(4);
     assert_eq!(app(&mut harness).exporting(), None);
 }
@@ -5047,6 +5091,253 @@ fn layers_are_picked_together_with_ctrl_held_and_in_a_row_with_shift() {
     assert_eq!(picked(&mut harness), [ids[4]]);
 }
 
+/// Three level lines down the cloth, with Select in hand and the panels
+/// under the layers folded, for the layers' rows to be in sight.
+fn three_lines<'a>() -> (Harness<'a, App>, Vec<Object>) {
+    let mut harness = at_work(Tool::Line);
+    for under in [Panel::Sequence, Panel::Stitch] {
+        app(&mut harness).settings.collapses(under.name(), true);
+    }
+    for down in [-20.0, 0.0, 20.0] {
+        stroke(&mut harness, &[(-30.0, down), (30.0, down)]);
+    }
+    app(&mut harness).tools.take(Tool::Select);
+    harness.run_steps(2);
+    let drawn = objects(&mut harness);
+    (harness, drawn)
+}
+
+#[test]
+fn whats_picked_is_made_a_group_thats_picked_moved_and_listed_as_one() {
+    let (mut harness, drawn) = three_lines();
+    let ids: Vec<ObjectId> = drawn.iter().map(|object| object.id).collect();
+    let can =
+        |harness: &Harness<'_, App>, label: &str| !harness.get_by_label_contains(label).accesskit_node().is_disabled();
+    let groups = |harness: &mut Harness<'_, App>| app(harness).document().design.groups.clone();
+
+    // One thing picked is no group to make; two are.
+    click_at(&mut harness, 0.0, -20.0);
+    assert_eq!(picked(&mut harness), [ids[0]]);
+    assert!(!can(&harness, "Group (") && !can(&harness, "Ungroup ("));
+    harness
+        .get_by_label(&drawn[1].name)
+        .click_modifiers(egui::Modifiers::COMMAND);
+    harness.run_steps(2);
+    assert_eq!(picked(&mut harness), [ids[0], ids[1]]);
+    assert!(can(&harness, "Group ("));
+    harness.get_by_label_contains("Group (").click();
+    harness.run_steps(2);
+    let made = groups(&mut harness);
+    assert_eq!(made.len(), 1);
+    assert_eq!(made[0].name, "Group 1");
+    let now = objects(&mut harness);
+    assert_eq!(
+        (now[0].group, now[1].group, now[2].group),
+        (Some(made[0].id), Some(made[0].id), None)
+    );
+    assert_eq!(picked(&mut harness), [ids[0], ids[1]]);
+    assert!(!can(&harness, "Group (") && can(&harness, "Ungroup ("));
+    // The layers have its row, over the rows of what's in it.
+    let head = harness.get_by_label("Group 1").rect();
+    let (first, second) = (
+        harness.get_by_label(&drawn[0].name).rect(),
+        harness.get_by_label(&drawn[1].name).rect(),
+    );
+    assert!(
+        head.bottom() <= second.top() + 1.0 && second.bottom() <= first.top() + 1.0,
+        "{head} {second} {first}"
+    );
+    keep(&mut harness, "layers-group");
+
+    // A click on one of them on the cloth picks the group whole, and
+    // it's moved as one; so does a band drawn over one of them.
+    click_at(&mut harness, 40.0, 40.0);
+    assert!(picked(&mut harness).is_empty());
+    click_at(&mut harness, 0.0, 0.0);
+    assert_eq!(picked(&mut harness), [ids[0], ids[1]]);
+    stroke(&mut harness, &[(0.0, 0.0), (0.0, 3.0), (0.0, 5.0)]);
+    let moved = objects(&mut harness);
+    for at in [0, 1] {
+        let (was, is) = (drawn[at].path.tight_bounds(), moved[at].path.tight_bounds());
+        assert!((is.min.y - was.min.y - 5.0).abs() < 0.01, "{at}: {was:?} {is:?}");
+    }
+    assert_eq!(moved[2].path, drawn[2].path);
+    click_at(&mut harness, 40.0, 40.0);
+    stroke(&mut harness, &[(-40.0, -22.0), (-20.0, -12.0), (-10.0, -10.0)]);
+    assert_eq!(picked(&mut harness), [ids[0], ids[1]]);
+
+    // In the layers, a row of one of them picks it alone; the group's
+    // row, all of it. Folded, its rows are put away.
+    harness.get_by_label(&drawn[0].name).click();
+    harness.run_steps(2);
+    assert_eq!(picked(&mut harness), [ids[0]]);
+    harness.get_by_label("Group 1").click();
+    harness.run_steps(2);
+    assert_eq!(picked(&mut harness), [ids[0], ids[1]]);
+    harness.get_by_label("Fold Group 1").click();
+    harness.run_steps(2);
+    assert!(harness.query_by_label(&drawn[0].name).is_none() && harness.query_by_label(&drawn[1].name).is_none());
+    harness.get_by_label(&drawn[2].name);
+    harness.get_by_label("Unfold Group 1").click();
+    harness.run_steps(2);
+    harness.get_by_label(&drawn[0].name);
+
+    // Its eye takes all of it off the cloth, and puts it back.
+    harness.get_by_label("Hide Group 1").click();
+    harness.run_steps(2);
+    let off = objects(&mut harness);
+    assert_eq!((off[0].hidden, off[1].hidden, off[2].hidden), (true, true, false));
+    harness.get_by_label("Show Group 1").click();
+    harness.run_steps(2);
+    assert!(objects(&mut harness).iter().all(|object| !object.hidden));
+
+    // Ungrouped with its keys, they're loose again, and still picked;
+    // grouped again with the others' keys. Each is one change.
+    harness.get_by_label("Group 1").click();
+    harness.run_steps(2);
+    let (group, ungroup) = (
+        egui::Modifiers::COMMAND,
+        egui::Modifiers::COMMAND | egui::Modifiers::SHIFT,
+    );
+    harness.key_press_modifiers(ungroup, egui::Key::G);
+    harness.run_steps(2);
+    assert!(groups(&mut harness).is_empty());
+    assert!(objects(&mut harness).iter().all(|object| object.group.is_none()));
+    assert_eq!(picked(&mut harness), [ids[0], ids[1]]);
+    assert!(harness.query_by_label("Group 1").is_none());
+    harness.key_press_modifiers(group, egui::Key::G);
+    harness.run_steps(2);
+    assert_eq!(groups(&mut harness).len(), 1);
+    let ctx = harness.ctx.clone();
+    app(&mut harness).run(Command::Undo, &ctx);
+    harness.run_steps(2);
+    assert!(groups(&mut harness).is_empty());
+
+    // A layer's menu makes the group too, and undoes it.
+    harness.get_by_label(&drawn[1].name).click_secondary();
+    harness.run_steps(2);
+    harness.get_by_label("Group").click();
+    harness.run_steps(2);
+    assert_eq!(groups(&mut harness).len(), 1);
+    harness.get_by_label(&drawn[1].name).click_secondary();
+    harness.run_steps(2);
+    harness.get_by_label("Ungroup").click();
+    harness.run_steps(2);
+    assert!(groups(&mut harness).is_empty());
+}
+
+#[test]
+fn the_layers_have_folders_that_are_named_hidden_locked_and_taken_away() {
+    let (mut harness, drawn) = three_lines();
+    let ids: Vec<ObjectId> = drawn.iter().map(|object| object.id).collect();
+    let folders = |harness: &mut Harness<'_, App>| app(harness).document().design.layers.clone();
+    let order = |harness: &mut Harness<'_, App>| objects(harness).iter().map(|object| object.id).collect::<Vec<_>>();
+
+    // A new folder, from Add in the layers' head, has what's picked in
+    // it, and is named at once: it's sewn after what's in none.
+    click_at(&mut harness, 0.0, 0.0);
+    assert_eq!(picked(&mut harness), [ids[1]]);
+    harness.get_by_label("Add").click();
+    harness.run_steps(2);
+    harness.get_by_label("New Folder").click();
+    harness.run_steps(3);
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+    harness.run_steps(1);
+    harness.event(egui::Event::Text("Front".into()));
+    harness.run_steps(1);
+    harness.key_press(egui::Key::Enter);
+    harness.run_steps(3);
+    let made = folders(&mut harness);
+    assert_eq!(made.len(), 1);
+    assert_eq!(made[0].name, "Front");
+    let front = made[0].id;
+    assert_eq!(order(&mut harness), [ids[0], ids[2], ids[1]]);
+    assert_eq!(objects(&mut harness)[2].layer, Some(front));
+    // Its row is over the row of what's in it, which is set in.
+    let head = harness.get_by_label("Front").rect();
+    let inside = harness.get_by_label(&drawn[1].name).rect();
+    let loose = harness.get_by_label(&drawn[2].name).rect();
+    assert!(
+        head.bottom() <= inside.top() + 1.0 && inside.bottom() <= loose.top() + 1.0,
+        "{head} {inside} {loose}"
+    );
+    keep(&mut harness, "layers-folder");
+
+    // Its row picks what's in it; its eye takes it all off the cloth,
+    // and none of it is sewn; its lock keeps the arrow off it.
+    click_at(&mut harness, 40.0, 40.0);
+    harness.get_by_label("Front").click();
+    harness.run_steps(2);
+    assert_eq!(picked(&mut harness), [ids[1]]);
+    let sewn = app(&mut harness).document().stats.stitches;
+    harness.get_by_label("Hide Front").click();
+    harness.run_steps(2);
+    assert!(folders(&mut harness)[0].hidden);
+    assert!(app(&mut harness).document().stats.stitches < sewn);
+    harness.get_by_label("Show Front").click();
+    harness.run_steps(2);
+    assert_eq!(app(&mut harness).document().stats.stitches, sewn);
+    harness.get_by_label("Lock Front").click();
+    harness.run_steps(2);
+    assert!(folders(&mut harness)[0].locked);
+    click_at(&mut harness, 40.0, 40.0);
+    click_at(&mut harness, 0.0, 0.0);
+    assert!(picked(&mut harness).is_empty());
+    harness.get_by_label("Unlock Front").click();
+    harness.run_steps(2);
+
+    // A layer's menu puts it in a folder, and takes it out of them all.
+    harness.get_by_label(&drawn[0].name).click_secondary();
+    harness.run_steps(2);
+    harness.get_by_label("Move to Folder").click();
+    harness.run_steps(2);
+    let named: Vec<_> = harness.query_all_by_label("Front").collect();
+    assert_eq!(named.len(), 2, "its row, and it in the menu");
+    let item = named
+        .iter()
+        .max_by(|a, b| a.rect().left().total_cmp(&b.rect().left()))
+        .unwrap();
+    item.click();
+    harness.run_steps(3);
+    assert_eq!(order(&mut harness), [ids[2], ids[1], ids[0]]);
+    assert_eq!(objects(&mut harness)[2].layer, Some(front));
+    harness.get_by_label(&drawn[1].name).click_secondary();
+    harness.run_steps(2);
+    harness.get_by_label("Move to Folder").click();
+    harness.run_steps(2);
+    harness.get_by_label("No Folder").click();
+    harness.run_steps(3);
+    assert_eq!(order(&mut harness), [ids[2], ids[1], ids[0]]);
+    assert_eq!(objects(&mut harness)[1].layer, None);
+
+    // Folded, what's in it has no row.
+    harness.get_by_label("Fold Front").click();
+    harness.run_steps(2);
+    assert!(harness.query_by_label(&drawn[0].name).is_none());
+    harness.get_by_label("Unfold Front").click();
+    harness.run_steps(2);
+
+    // Removed, what was in it stays, in no folder; deleted with what's
+    // in it, that goes too. Each is one change to go back over.
+    harness.get_by_label("Front").click_secondary();
+    harness.run_steps(2);
+    harness.get_by_label("Remove Folder").click();
+    harness.run_steps(2);
+    assert!(folders(&mut harness).is_empty());
+    assert_eq!(objects(&mut harness).len(), 3);
+    assert!(objects(&mut harness).iter().all(|object| object.layer.is_none()));
+    let ctx = harness.ctx.clone();
+    app(&mut harness).run(Command::Undo, &ctx);
+    harness.run_steps(2);
+    assert_eq!(folders(&mut harness).len(), 1);
+    harness.get_by_label("Front").click_secondary();
+    harness.run_steps(2);
+    harness.get_by_label("Delete Folder and Contents").click();
+    harness.run_steps(2);
+    assert!(folders(&mut harness).is_empty());
+    assert_eq!(order(&mut harness), [ids[2], ids[1]]);
+}
+
 #[test]
 fn a_layer_clicked_twice_is_given_another_name_in_its_row() {
     // (Two clicks four tenths of a second apart, as an unhurried hand
@@ -5173,6 +5464,19 @@ fn whats_likely_to_go_wrong_is_signed_on_its_layer_and_listed() {
         "{sign:?} {version:?}"
     );
     assert!((sign.center().y - foot.center().y).abs() < 2.0, "{sign:?} {foot:?}");
+    // The sign is where it was with nothing found, and how many there
+    // are is said just before it; that opens the list as the sign does.
+    assert!((sign.center().x - none.center().x).abs() < 1.0, "{sign:?} {none:?}");
+    let count = harness.get_by_label("2 issues").rect();
+    assert!(
+        count.right() <= sign.left() && sign.left() - count.right() < 4.0,
+        "{count:?} {sign:?}"
+    );
+    assert!((count.center().y - sign.center().y).abs() < 2.0);
+    harness.get_by_label("2 issues").click();
+    harness.run_steps(3);
+    harness.get_by_label("Past the hoop's edge");
+    key(&mut harness, egui::Key::Escape);
     keep(&mut harness, "layers-issues");
     // (It's there with the panels put away, too.)
     harness.get_by_label("Hide panel").click();
@@ -10259,6 +10563,171 @@ fn type_on_a_path_types_words_along_the_line_thats_clicked() {
 }
 
 #[test]
+fn type_takes_an_open_line_thats_clicked_and_no_closed_shape() {
+    let mut harness = at_work(Tool::Line);
+    stroke(&mut harness, &[(-30.0, 10.0), (30.0, 10.0)]);
+    let drawn = objects(&mut harness);
+    assert_eq!(drawn.len(), 1);
+    let line = drawn[0].clone();
+    app(&mut harness).tools.take(Tool::Type);
+    harness.run_steps(2);
+
+    // Over the open line it lights up, as with Type on a Path; clicked,
+    // the words are typed along it from there and are in its place.
+    let over = app(&mut harness).on_screen(pt(-15.0, 10.2));
+    harness.hover_at(over);
+    harness.run_steps(2);
+    keep(&mut harness, "type-over-an-open-line");
+    click_at(&mut harness, -15.0, 10.2);
+    harness.run_steps(2);
+    harness.event(egui::Event::Text("Oi".into()));
+    harness.run_steps(2);
+    harness.key_press(egui::Key::Enter);
+    harness.run_steps(3);
+    let typed = objects(&mut harness);
+    assert_eq!(typed.len(), 1);
+    assert_eq!(set_of(&mut harness, 0).text, "Oi");
+    let (on, start, flip) = along(&mut harness, 0);
+    assert_eq!(on, line.path);
+    assert!((start - 0.25).abs() < 0.01 && !flip, "{start} {flip}");
+
+    // Away from any line, the words are new ones from where it's
+    // clicked, on a level line.
+    click_at(&mut harness, 0.0, -25.0);
+    harness.run_steps(2);
+    harness.event(egui::Event::Text("Ana".into()));
+    harness.run_steps(2);
+    harness.key_press(egui::Key::Enter);
+    harness.run_steps(3);
+    assert_eq!(objects(&mut harness).len(), 2);
+    assert_eq!(set_of(&mut harness, 1).text, "Ana");
+    assert_eq!(set_of(&mut harness, 1).baseline, Baseline::Level);
+
+    // A closed shape's edge isn't a line to type along with this tool:
+    // the words go where it's clicked, and the shape stays.
+    let mut harness = at_work(Tool::Select);
+    shape(&mut harness, "circle");
+    let ring = objects(&mut harness)[0].clone();
+    let round = ring.path.tight_bounds();
+    app(&mut harness).tools.take(Tool::Type);
+    harness.run_steps(2);
+    click_at(&mut harness, round.center().x, round.min.y);
+    harness.run_steps(2);
+    harness.event(egui::Event::Text("Oi".into()));
+    harness.run_steps(2);
+    harness.key_press(egui::Key::Enter);
+    harness.run_steps(3);
+    let both = objects(&mut harness);
+    assert_eq!(both.len(), 2);
+    assert_eq!(both[0], ring);
+    assert_eq!(set_of(&mut harness, 1).baseline, Baseline::Level);
+}
+
+#[test]
+fn lettering_on_a_path_has_three_brackets_on_the_cloth() {
+    let mut harness = at_work(Tool::Line);
+    stroke(&mut harness, &[(-30.0, 10.0), (30.0, 10.0)]);
+    app(&mut harness).tools.take(Tool::TypeOnPath);
+    harness.run_steps(2);
+    click_at(&mut harness, -15.0, 10.2);
+    harness.run_steps(2);
+    harness.event(egui::Event::Text("Oi".into()));
+    harness.run_steps(2);
+    harness.key_press(egui::Key::Enter);
+    harness.run_steps(3);
+    app(&mut harness).tools.take(Tool::Select);
+    harness.run_steps(2);
+    assert_eq!(picked(&mut harness).len(), 1);
+    keep(&mut harness, "path-brackets");
+    // Where its room on the line is, as the panel and the brackets
+    // have it, and where that leaves the words: where they start, and
+    // on which side.
+    fn room(harness: &mut Harness<'_, App>) -> (f64, Option<f64>) {
+        let room = app(harness).document().lettering_room.expect("a room");
+        (
+            (room.start * 1000.0).round() / 1000.0,
+            room.end.map(|end| (end * 1000.0).round() / 1000.0),
+        )
+    }
+    fn stands(harness: &mut Harness<'_, App>) -> (f64, bool) {
+        let (_, start, flip) = along(harness, 0);
+        ((start * 1000.0).round() / 1000.0, flip)
+    }
+    assert_eq!(stands(&mut harness), (0.25, false));
+
+    // The bracket at the room's start, taken along the line: the words
+    // start there.
+    stroke(&mut harness, &[(-15.0, 10.0), (-8.0, 10.0), (0.0, 10.0)]);
+    assert_eq!((room(&mut harness), stands(&mut harness)), ((0.5, None), (0.5, false)));
+    keep(&mut harness, "path-brackets-start");
+    // The middle one, between there and the line's end, slides them.
+    stroke(&mut harness, &[(15.0, 10.0), (12.0, 10.0), (9.0, 10.0)]);
+    assert_eq!((room(&mut harness), stands(&mut harness)), ((0.4, None), (0.4, false)));
+    // The one at the room's end is taken where it's to end: words set
+    // from its start stay where they are.
+    stroke(&mut harness, &[(30.0, 10.0), (20.0, 10.0), (15.0, 10.0)]);
+    assert_eq!(
+        (room(&mut harness), stands(&mut harness)),
+        ((0.4, Some(0.75)), (0.4, false))
+    );
+    // The Lettering panel says the same room.
+    assert_eq!(
+        (set_to(&harness, "Start"), set_to(&harness, "End")),
+        ("40%".to_string(), "75%".to_string())
+    );
+    // Slid again, the whole room goes along.
+    stroke(&mut harness, &[(4.5, 10.0), (6.0, 10.0), (7.5, 10.0)]);
+    assert_eq!(
+        (room(&mut harness), stands(&mut harness)),
+        ((0.45, Some(0.8)), (0.45, false))
+    );
+
+    // Taken across the line, the middle one puts the words on its other
+    // side: the same stretch of it, read from its other end.
+    stroke(&mut harness, &[(7.5, 10.0), (7.5, 13.0), (7.5, 16.0)]);
+    assert_eq!(
+        (room(&mut harness), stands(&mut harness)),
+        ((0.2, Some(0.55)), (0.8, true))
+    );
+    keep(&mut harness, "path-brackets-across");
+    // With Command held it only slides: they stay on their side.
+    harness.event(egui::Event::ModifiersChanged(egui::Modifiers::COMMAND));
+    stroke(&mut harness, &[(7.5, 10.0), (7.5, 7.0), (7.5, 4.0)]);
+    harness.event(egui::Event::ModifiersChanged(egui::Modifiers::NONE));
+    harness.run_steps(1);
+    assert_eq!(
+        (room(&mut harness), stands(&mut harness)),
+        ((0.2, Some(0.55)), (0.8, true))
+    );
+    // Without, back across they go.
+    stroke(&mut harness, &[(7.5, 10.0), (7.5, 7.0), (7.5, 4.0)]);
+    assert_eq!(
+        (room(&mut harness), stands(&mut harness)),
+        ((0.45, Some(0.8)), (0.45, false))
+    );
+
+    // Each of those is one change to go back over.
+    let ctx = harness.ctx.clone();
+    app(&mut harness).run(Command::Undo, &ctx);
+    harness.run_steps(2);
+    assert_eq!(stands(&mut harness), (0.8, true));
+    app(&mut harness).run(Command::Undo, &ctx);
+    harness.run_steps(2);
+    assert_eq!(stands(&mut harness), (0.45, false));
+    app(&mut harness).run(Command::Undo, &ctx);
+    app(&mut harness).run(Command::Undo, &ctx);
+    harness.run_steps(2);
+    assert_eq!(stands(&mut harness), (0.5, false));
+
+    // They're Select's: with nodes showing in the frame's place, or
+    // another tool in hand, there are none to take.
+    app(&mut harness).tools.take(Tool::Scissors);
+    harness.run_steps(2);
+    stroke(&mut harness, &[(0.0, 10.0), (5.0, 10.0), (10.0, 10.0)]);
+    assert_eq!(stands(&mut harness), (0.5, false));
+}
+
+#[test]
 fn type_on_a_path_goes_round_a_shape_from_where_its_edge_is_clicked() {
     let mut harness = at_work(Tool::Select);
     let circle = shape(&mut harness, "circle");
@@ -12393,15 +12862,15 @@ fn an_agent_has_the_whole_of_a_design_its_files_and_whats_picked_through_the_app
     harness.run_steps(3);
     let address = app(&mut harness).agents.address().expect("its address");
 
-    // What it's offered here: the whole of a design, files and what's
-    // picked; a file is opened, not made a design in a file of its
-    // own, and there are no layers or groups to name yet.
+    // What it's offered here: the whole of a design, files, what's
+    // picked, and layers and groups; a file is opened, not made a
+    // design in a file of its own.
     let listed = r#"{"jsonrpc":"2.0","id":3,"method":"tools/list","params":{}}"#;
     let (_, said) = posted(&mut harness, &address, "", listed);
     let said: serde_json::Value = serde_json::from_str(&said).unwrap();
     let tools = said["result"]["tools"].as_array().expect("the tools");
     let names: Vec<&str> = tools.iter().filter_map(|tool| tool["name"].as_str()).collect();
-    assert_eq!(names.len(), 56, "{names:?}");
+    assert_eq!(names.len(), 65, "{names:?}");
     for there in [
         "export",
         "add_photo",
@@ -12415,14 +12884,16 @@ fn an_agent_has_the_whole_of_a_design_its_files_and_whats_picked_through_the_app
         "trace_reference",
         "set_stitches",
         "measure",
+        "add_layer",
+        "move_to_layer",
+        "group_objects",
+        "ungroup_objects",
     ] {
         assert!(names.contains(&there), "{there} isn't offered");
     }
-    for gone in ["import_design", "add_layer", "group_objects"] {
-        assert!(!names.contains(&gone), "{gone} is offered");
-    }
+    assert!(!names.contains(&"import_design"));
     // And the window says as many.
-    harness.get_by_label("Tools (56)");
+    harness.get_by_label("Tools (65)");
 
     // All that a design says is kept: its name, its notes, its machine.
     let designs = called(&mut harness, &address, "list_designs", json!({}));
@@ -12477,6 +12948,53 @@ fn an_agent_has_the_whole_of_a_design_its_files_and_whats_picked_through_the_app
     called(&mut harness, &address, "undo", json!({"design": design}));
     assert_eq!(objects(&mut harness).len(), 3);
     called(&mut harness, &address, "redo", json!({"design": design}));
+    assert_eq!(objects(&mut harness).len(), 2);
+
+    // A group and a layer an agent makes are the app's: the group is
+    // picked whole on the cloth, and the layer is a folder in the Layers
+    // panel, with what was put in it.
+    let both: Vec<serde_json::Value> = (objects(&mut harness).iter())
+        .map(|object| json!(object.id.0))
+        .collect();
+    let grouped = called(
+        &mut harness,
+        &address,
+        "group_objects",
+        json!({"design": design, "ids": both, "name": "Pair"}),
+    );
+    assert!(grouped["group"].is_u64(), "{grouped}");
+    harness.run_steps(2);
+    assert_eq!(app(&mut harness).document().design.groups.len(), 1);
+    // (Its row is in the layers; a click on either of them on the cloth
+    // would pick both.)
+    harness.get_by_label("Pair");
+    let first = ObjectId(both[0].as_u64().unwrap());
+    assert_eq!(app(&mut harness).document().with_their_groups(&[first]).len(), 2);
+    let layered = called(
+        &mut harness,
+        &address,
+        "add_layer",
+        json!({"design": design, "name": "Ground", "objects": [both[0]]}),
+    );
+    assert!(layered["layer"].is_u64(), "{layered}");
+    harness.run_steps(2);
+    assert_eq!(app(&mut harness).document().design.layers.len(), 1);
+    harness.get_by_label("Ground");
+    called(
+        &mut harness,
+        &address,
+        "ungroup_objects",
+        json!({"design": design, "group": grouped["group"]}),
+    );
+    called(
+        &mut harness,
+        &address,
+        "remove_layer",
+        json!({"design": design, "id": layered["layer"]}),
+    );
+    harness.run_steps(2);
+    assert!(app(&mut harness).document().design.groups.is_empty());
+    assert!(app(&mut harness).document().design.layers.is_empty());
     assert_eq!(objects(&mut harness).len(), 2);
 
     // Saved where it's said, its file from then on; and written for the machine.

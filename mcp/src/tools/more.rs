@@ -30,7 +30,7 @@ pub(super) fn tools(fabric: &Value, replace: &Value) -> Vec<Tool> {
             design: true,
             looks: true,
             removes: false,
-            at: At::Whole,
+            at: At::All,
             run: Session::get_stitches,
         },
         Tool {
@@ -113,7 +113,7 @@ pub(super) fn tools(fabric: &Value, replace: &Value) -> Vec<Tool> {
             design: true,
             looks: false,
             removes: true,
-            at: At::Whole,
+            at: At::All,
             run: Session::simplify_design,
         },
         Tool {
@@ -127,7 +127,7 @@ pub(super) fn tools(fabric: &Value, replace: &Value) -> Vec<Tool> {
             design: true,
             looks: false,
             removes: false,
-            at: At::Whole,
+            at: At::All,
             run: Session::fit_in_hoop,
         },
         Tool {
@@ -148,7 +148,7 @@ pub(super) fn tools(fabric: &Value, replace: &Value) -> Vec<Tool> {
             design: true,
             looks: false,
             removes: false,
-            at: At::Whole,
+            at: At::All,
             run: Session::repeat_objects,
         },
         Tool {
@@ -183,7 +183,7 @@ pub(super) fn tools(fabric: &Value, replace: &Value) -> Vec<Tool> {
             design: true,
             looks: false,
             removes: false,
-            at: At::Whole,
+            at: At::All,
             run: Session::aim_fill,
         },
         Tool {
@@ -199,7 +199,7 @@ pub(super) fn tools(fabric: &Value, replace: &Value) -> Vec<Tool> {
             design: true,
             looks: false,
             removes: true,
-            at: At::Whole,
+            at: At::All,
             run: Session::use_as_motif,
         },
         Tool {
@@ -218,7 +218,7 @@ pub(super) fn tools(fabric: &Value, replace: &Value) -> Vec<Tool> {
             design: true,
             looks: false,
             removes: true,
-            at: At::Whole,
+            at: At::All,
             run: Session::erase,
         },
         Tool {
@@ -236,7 +236,7 @@ pub(super) fn tools(fabric: &Value, replace: &Value) -> Vec<Tool> {
             design: true,
             looks: false,
             removes: false,
-            at: At::Whole,
+            at: At::All,
             run: Session::snip,
         },
         Tool {
@@ -252,7 +252,7 @@ pub(super) fn tools(fabric: &Value, replace: &Value) -> Vec<Tool> {
             design: true,
             looks: false,
             removes: false,
-            at: At::Whole,
+            at: At::All,
             run: Session::set_after,
         },
         Tool {
@@ -268,7 +268,7 @@ pub(super) fn tools(fabric: &Value, replace: &Value) -> Vec<Tool> {
             design: true,
             looks: true,
             removes: false,
-            at: At::Whole,
+            at: At::All,
             run: Session::measure,
         },
     ]

@@ -65,7 +65,7 @@ impl SystemMenu {
                     key(CMD_OR_CTRL | Modifiers::SHIFT, Code::KeyS),
                 ),
                 &line(),
-                &item("export", &format!("{}…", said.export), None),
+                &item("export", &format!("{}…", said.export), key(CMD_OR_CTRL, Code::KeyE)),
             ],
         )
         .ok()?;

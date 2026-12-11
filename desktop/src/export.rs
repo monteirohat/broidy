@@ -46,8 +46,13 @@ pub enum Kind {
     /// `.exp`.
     ExpInf,
     Pes,
+    /// What Brother's machines read before PES: the stitches and the
+    /// threads' numbers in the maker's own chart, and no more.
+    Pec,
     Jef,
     Vp3,
+    /// What a Brother Skitch is sent: no thread colors.
+    Pen,
     Png,
     Svg,
     /// The production worksheet, as a page a browser opens.
@@ -67,13 +72,15 @@ enum For {
 }
 
 impl Kind {
-    pub const ALL: [Kind; 10] = [
+    pub const ALL: [Kind; 12] = [
         Kind::Dst,
         Kind::Exp,
         Kind::ExpInf,
         Kind::Pes,
+        Kind::Pec,
         Kind::Jef,
         Kind::Vp3,
+        Kind::Pen,
         Kind::Png,
         Kind::Svg,
         Kind::Worksheet,
@@ -87,8 +94,10 @@ impl Kind {
             Kind::Exp => "exp",
             Kind::ExpInf => "exp+inf",
             Kind::Pes => "pes",
+            Kind::Pec => "pec",
             Kind::Jef => "jef",
             Kind::Vp3 => "vp3",
+            Kind::Pen => "pen",
             Kind::Png => "png",
             Kind::Svg => "svg",
             Kind::Worksheet => "worksheet-html",
@@ -103,8 +112,10 @@ impl Kind {
             Kind::Exp => ".exp",
             Kind::ExpInf => ".exp + .inf",
             Kind::Pes => ".pes",
+            Kind::Pec => ".pec",
             Kind::Jef => ".jef",
             Kind::Vp3 => ".vp3",
+            Kind::Pen => ".pen",
             Kind::Png => ".png",
             Kind::Svg => ".svg",
             Kind::Worksheet => ".html",
@@ -120,8 +131,10 @@ impl Kind {
             Kind::Exp => "Melco",
             Kind::ExpInf => "Bernina EXP",
             Kind::Pes => "Brother · Baby Lock",
+            Kind::Pec => "Brother · older",
             Kind::Jef => "Janome · Elna",
             Kind::Vp3 => "Husqvarna · Pfaff",
+            Kind::Pen => "Brother Skitch",
             Kind::Png if on_fabric => words().preview_on_fabric,
             Kind::Png => words().transparent_preview,
             Kind::Svg => words().broidy_design,
@@ -138,8 +151,10 @@ impl Kind {
             Kind::Dst => &[".dst"],
             Kind::Exp => &[".exp"],
             Kind::Pes => &[".pes"],
+            Kind::Pec => &[".pec"],
             Kind::Jef => &[".jef"],
             Kind::Vp3 => &[".vp3"],
+            Kind::Pen => &[".pen"],
             Kind::Png => &[".png"],
             Kind::Svg => &[".svg"],
             Kind::Worksheet => &["-worksheet.html"],
@@ -400,6 +415,7 @@ impl Window {
             .show(ctx, |ui| {
                 ui.set_width(WIDE);
                 ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 8.0;
                     ui.label(
                         egui::RichText::new(said.export)
                             .font(theme::font(14.0, SEMIBOLD))
@@ -407,6 +423,18 @@ impl Window {
                     );
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         close = widgets::close_button(ui, said.close).clicked();
+                        // Which design it is, after the window's name:
+                        // cut short where it's longer than the room.
+                        ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                            ui.add(
+                                egui::Label::new(
+                                    egui::RichText::new(name_of(document))
+                                        .font(theme::regular(14.0))
+                                        .color(colors.text_secondary),
+                                )
+                                .truncate(),
+                            );
+                        });
                     });
                 });
                 let wide = (WIDE - (ACROSS - 1) as f32 * BETWEEN) / ACROSS as f32;

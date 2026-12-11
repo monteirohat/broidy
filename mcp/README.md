@@ -64,6 +64,7 @@ Anywhere a server is set up as a command (Claude Desktop, and others):
 | `add_layer`, `update_layer`, `remove_layer`, `move_to_layer` | layers: what's sewn before what, hidden or locked together |
 | `group_objects`, `update_group`, `ungroup_objects` | groups: what's kept together |
 | `combine_shapes` | shapes made into others, as a pathfinder does: unite, minus front, minus back, intersect, exclude, divide, trim, merge, crop, outline |
+| `cut_objects`, `build_shape` | a knife drawn across shapes and lines; the parts shapes' outlines cut the cloth into made one shape, or taken away |
 | `add_border`, `add_outline`, `offset_objects` | a border round an object's stitches, its own outline sewn as a line, a copy bigger or smaller all round |
 | `round_corners`, `smooth_objects`, `distort_objects`, `clean_up` | outlines put right: corners taken off, lines smoothed, pulled out of shape (free, pucker and bloat, roughen, tweak, twist, zigzag), and a design cleared of specks and points it doesn't need |
 | `join_objects`, `break_apart` | two lines joined by their nearest ends (or one closed); an object taken apart into its pieces, its satin columns, or an appliqué's steps |
@@ -109,16 +110,18 @@ says with `Host::holds`:
 
 | `Holds` | the program | the tools it adds |
 |---------|-------------|-------------------|
-| (none) | keeps only what it has a place for | the nineteen that need nothing more: drawing, lettering, changing, moving, the sewing order, checking, previewing, threads, fonts, shapes, undo |
-| `whole` | keeps a design as the engine has it | the whole of `set_design`, `new_swatch`, `list_machines`, `redo` (`Host::redo`), and every tool for shapes, outlines, words, stitches by hand, reference pictures, the whole design, fills, the eraser, the scissors and measuring |
+| (none) | keeps only what it has a place for: objects with their outlines, stitches and threads, in a hoop | the forty-five that need nothing more: drawing, lettering, changing, moving, the sewing order, checking, previewing, threads, fonts, shapes, undo; and every tool that makes objects of objects or reads them: shapes combined, cut and built, borders, outlines, corners, words made shapes and adjusted, the whole design made simpler, fitted and repeated, fills aimed and motifs, the eraser, the scissors, what the thread does after an object, needle points read, and measuring |
+| `whole` | keeps a design as the engine has it | the whole of `set_design`, `new_swatch`, `list_machines`, `redo` (`Host::redo`), `set_stitches` (needle points kept as they're set), and the pictures laid to draw over (`remove_reference`, `trace_reference`) |
 | `files` | is on a computer whose files an agent can name | `export`, `add_photo`, `add_reference` (with `whole`), and `open_design` and `save_design` (`Host::open`, `Host::save`) in place of `import_design` |
 | `arranged` | shows layers and groups | the tools for layers and groups, and `group` and `layer` wherever objects are named |
 | `picks` | has objects picked on its screen | `get_selection` and `select_objects` (`Host::picked`, `Host::pick`) |
 
-A program that says nothing holds the least, and is offered what it was
-before there was more to say. The desktop app holds the whole of a
-design, files and what's picked; `broidy_mcp::offered_with` gives the tools
-as a person is told of them, for a program to list.
+A program that says nothing holds the least: the iPad app does, and is
+offered those forty-five. The desktop app holds the whole of a
+design, files and what's picked, and shows how a design is arranged
+(its groups, and its layers as the folders of its Layers panel): it's
+offered all 65. `broidy_mcp::offered_with` gives the tools as a
+person is told of them, for a program to list.
 
 Words are set in the fonts the program gives `Session::hosted`. Broidy's
 own are built in for the server that stands alone, by the `own-fonts`

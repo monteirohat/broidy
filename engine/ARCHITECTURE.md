@@ -418,6 +418,14 @@ isn't on it. With it comes what the words stand on,
 path with several), from where it's nearest, and round a closed line
 on the side that's outside it, whichever way it was drawn.
 
+For lettering that's along a line to be set by hand on the cloth,
+`text::stand_along` gives where a part of that line is, from 0 at its
+start to 1 at its end (`Stand`: the place, the way the words read
+there and the way the letters stand, each 1 long), and
+`text::part_along` goes back: the part of the line nearest a point of
+the cloth, and how far the point is off the line, to the letters' side
+(less than nothing, on the other).
+
 `text::letters` gives each letter's box where it stands (`LetterBox`,
 as tall as its line), for picking a letter. `text::carets` gives where
 a caret stands before each character and after the last of each line

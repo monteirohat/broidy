@@ -27,8 +27,43 @@ pub(super) fn tools() -> Vec<Tool> {
             design: true,
             looks: false,
             removes: true,
-            at: At::Whole,
+            at: At::All,
             run: Session::combine_shapes,
+        },
+        Tool {
+            name: "cut_objects",
+            title: "Cut with a knife",
+            description: "Draws a knife along a line over the design: a shape it goes right across is cut in two (or more), each piece a shape sewn as the first was, and a line it crosses is cut there. The pieces of an object are in its place in the sewing order. Not lettering, a photo, nor what's hidden or locked.".into(),
+            arguments: json!({
+                "along": {"type": "array", "items": {"type": "array", "items": {"type": "number"}}, "description": "Where the knife goes, [[x, y], [x, y], …] in mm: from outside a shape to outside it again."},
+                "ids": ids("Only these objects. With `group` or `layer`: those too. With none at all, whatever it goes over."),
+                "group": group(),
+                "layer": layer(),
+            }),
+            needed: &["along"],
+            design: true,
+            looks: false,
+            removes: false,
+            at: At::All,
+            run: Session::cut_objects,
+        },
+        Tool {
+            name: "build_shape",
+            title: "Build a shape of shapes' parts",
+            description: "The shape builder: the outlines of the shapes named cut the cloth into parts (where two overlap, the overlap is a part and what's left of each is another), and the parts that `along` goes over are made one shape, sewn as the shape the line starts on; the shapes they were parts of lose them. With `take_away`, no shape is made of them and they're gone: a hole where two overlapped. `objects` is the shape made, and `left` what's left of the others.".into(),
+            arguments: json!({
+                "ids": ids(WHICH),
+                "group": group(),
+                "layer": layer(),
+                "along": {"type": "array", "items": {"type": "array", "items": {"type": "number"}}, "description": "The places gone over, [[x, y], …] in mm, in order: a line through the parts, or one place in each."},
+                "take_away": {"type": "boolean", "description": "Take the parts away, and make no shape of them."},
+            }),
+            needed: &["along"],
+            design: true,
+            looks: false,
+            removes: true,
+            at: At::All,
+            run: Session::build_shape,
         },
         Tool {
             name: "add_border",
@@ -43,7 +78,7 @@ pub(super) fn tools() -> Vec<Tool> {
             design: true,
             looks: false,
             removes: false,
-            at: At::Whole,
+            at: At::All,
             run: Session::add_border,
         },
         Tool {
@@ -60,7 +95,7 @@ pub(super) fn tools() -> Vec<Tool> {
             design: true,
             looks: false,
             removes: false,
-            at: At::Whole,
+            at: At::All,
             run: Session::add_outline,
         },
         Tool {
@@ -77,7 +112,7 @@ pub(super) fn tools() -> Vec<Tool> {
             design: true,
             looks: false,
             removes: false,
-            at: At::Whole,
+            at: At::All,
             run: Session::offset_objects,
         },
         Tool {
@@ -95,7 +130,7 @@ pub(super) fn tools() -> Vec<Tool> {
             design: true,
             looks: false,
             removes: false,
-            at: At::Whole,
+            at: At::All,
             run: Session::round_corners,
         },
         Tool {
@@ -114,7 +149,7 @@ pub(super) fn tools() -> Vec<Tool> {
             design: true,
             looks: false,
             removes: true,
-            at: At::Whole,
+            at: At::All,
             run: Session::clean_up,
         },
         Tool {
@@ -133,7 +168,7 @@ pub(super) fn tools() -> Vec<Tool> {
             design: true,
             looks: false,
             removes: false,
-            at: At::Whole,
+            at: At::All,
             run: Session::smooth_objects,
         },
         Tool {
@@ -148,7 +183,7 @@ pub(super) fn tools() -> Vec<Tool> {
             design: true,
             looks: false,
             removes: true,
-            at: At::Whole,
+            at: At::All,
             run: Session::join_objects,
         },
         Tool {
@@ -165,7 +200,7 @@ pub(super) fn tools() -> Vec<Tool> {
             design: true,
             looks: false,
             removes: false,
-            at: At::Whole,
+            at: At::All,
             run: Session::break_apart,
         },
         Tool {
@@ -183,7 +218,7 @@ pub(super) fn tools() -> Vec<Tool> {
             design: true,
             looks: false,
             removes: false,
-            at: At::Whole,
+            at: At::All,
             run: Session::distort_objects,
         },
         Tool {
@@ -199,7 +234,7 @@ pub(super) fn tools() -> Vec<Tool> {
             design: true,
             looks: false,
             removes: false,
-            at: At::Whole,
+            at: At::All,
             run: Session::narrow_to_satin,
         },
         Tool {
@@ -216,7 +251,7 @@ pub(super) fn tools() -> Vec<Tool> {
             design: true,
             looks: false,
             removes: false,
-            at: At::Whole,
+            at: At::All,
             run: Session::outline_stroke,
         },
         Tool {
@@ -233,7 +268,7 @@ pub(super) fn tools() -> Vec<Tool> {
             design: true,
             looks: false,
             removes: false,
-            at: At::Whole,
+            at: At::All,
             run: Session::text_to_shapes,
         },
         Tool {
@@ -249,7 +284,7 @@ pub(super) fn tools() -> Vec<Tool> {
             design: true,
             looks: false,
             removes: false,
-            at: At::Whole,
+            at: At::All,
             run: Session::adjust_text,
         },
     ]
