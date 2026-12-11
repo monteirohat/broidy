@@ -2444,10 +2444,20 @@ The View menu, after that:
 | Zoom to Fit | Ctrl+0 | Its hoop whole in the view |
 | Actual Size | Ctrl+1 | The cloth at the size it is: 100% |
 | *(a line)* | | |
-| Rulers | | With a check while the rulers are shown along the top and the left of the work area, as they are to begin with: chosen, they're hidden, and the table has their room; chosen again, they're back. The app remembers. The eye in the foot has the same (§7) |
-| Sewing Order | | With a check while each object has its number in the sewing order over it on the cloth: chosen, the numbers are shown; chosen again, they're gone. The app remembers. The eye in the foot has the same (§7) |
+| Grid | | With a check while the grid is ruled on the cloth of the design that's showing: chosen, it's taken off; chosen again, it's back as far apart as it was. It's the design's own, kept with it, and the item waits where no design is showing (the start screen, the gallery) |
+| Rulers | | With a check while the rulers are shown along the top and the left of the work area, as they are to begin with: chosen, they're hidden, and the table has their room; chosen again, they're back. The app remembers |
+| Needle Points | | With a check while a dot shows where the needle goes down at each stitch. The app remembers |
+| Jump Stitches | | With a check while the way the needle goes without sewing, from one piece of thread to the next, shows on the cloth. The app remembers |
+| Realistic Thread | | With a check while thread is drawn as yarn. The app remembers |
+| Sewing Order | | With a check while each object has its number in the sewing order over it on the cloth: chosen, the numbers are shown; chosen again, they're gone. The app remembers |
+| Embroidery Area | | With a check while a dashed line goes round all the design sews, with its size in a tag on it. The app remembers |
 | *(a line)* | | |
 | Layers, Sequence, Stitch… | | Every panel there is, in the order they stand in, with a check before those that are shown: chosen, one that's shown is closed, and one that's closed is shown (§7). Agent, the last, chosen while the AI features are off, turns them on again |
+
+Those seven between the lines are all that the eye in the foot turns
+on and off (§7), in its order and named as it names them, in a menu's
+capitals: either turns one on and the other shows it on. What the eye
+has under them, the cloth's color and its weave, are the eye's alone.
 
 The Window menu, after it:
 

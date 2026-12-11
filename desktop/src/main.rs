@@ -67,8 +67,9 @@ impl eframe::App for Window {
             }
             menu.shows(
                 &self.app.panels_shown(),
+                self.app.grid_shown(),
                 self.app.rulers_shown(),
-                self.app.sewing_order_shown(),
+                self.app.settings.look,
             );
             menu.offers(self.app.can_group(ui.ctx()), self.app.can_ungroup(ui.ctx()));
         }

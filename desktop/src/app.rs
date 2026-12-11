@@ -77,11 +77,23 @@ pub enum Command {
     ActualSize,
     /// Shows a panel, or closes it.
     Panel(Panel),
+    /// Rules the grid on the cloth of the design that's showing, or
+    /// takes it off.
+    Grid,
     /// Shows the rulers along the work area, or hides them.
     Rulers,
+    /// Shows a dot where the needle goes down at each stitch, or takes
+    /// the dots off.
+    NeedlePoints,
+    /// Shows the way the needle goes without sewing, or hides it.
+    JumpStitches,
+    /// Draws thread as yarn, or as a line again.
+    RealisticThread,
     /// Numbers the objects on the cloth in the order they're sewn, or
     /// takes the numbers off.
     SewingOrder,
+    /// Draws a line round all the design sews, or takes it off.
+    SewingArea,
     /// Has the window fill the screen, or takes it back out of that.
     FullScreen,
     /// Looks for a newer version of the app now, and says what it
@@ -756,6 +768,12 @@ impl App {
         tab.canvas.sewn_area(&tab.document)
     }
 
+    /// Whether the grid is ruled on the cloth of the design that's
+    /// showing. None, where no design is showing.
+    pub fn grid_shown(&self) -> Option<bool> {
+        self.at_work().then(|| self.tabs[self.current].document.has_grid())
+    }
+
     /// Whether the objects on the cloth have their numbers in the
     /// sewing order over them.
     pub fn sewing_order_shown(&self) -> bool {
@@ -1200,9 +1218,23 @@ impl App {
                 let shown = self.rulers_shown();
                 self.settings.shows_rulers(!shown);
             }
-            Command::SewingOrder => {
+            // (Of the design that's showing: the grid is its own.)
+            Command::Grid if self.at_work() => self.tabs[self.current].document.toggle_grid(),
+            Command::Grid => {}
+            Command::NeedlePoints
+            | Command::JumpStitches
+            | Command::RealisticThread
+            | Command::SewingOrder
+            | Command::SewingArea => {
                 let mut look = self.settings.look;
-                look.sewing_order = !look.sewing_order;
+                let turned = match command {
+                    Command::NeedlePoints => &mut look.needle_points,
+                    Command::JumpStitches => &mut look.jumps,
+                    Command::RealisticThread => &mut look.realistic_thread,
+                    Command::SewingOrder => &mut look.sewing_order,
+                    _ => &mut look.sewing_area,
+                };
+                *turned = !*turned;
                 self.settings.looks(look);
             }
             Command::FullScreen => {
@@ -1800,16 +1832,31 @@ impl App {
                             ui.separator();
                             ui.add_space(3.0);
                         };
-                        // Between two lines, the rulers, and the
-                        // objects' numbers in the sewing order, each
-                        // with a check while it's shown.
+                        // Between two lines, what the eye in the foot
+                        // turns on and off, in its order, each with a
+                        // check while it's shown. The grid is the
+                        // design's own: it waits where none is showing.
                         line(ui);
-                        if widgets::menu_row(ui, said.rulers, None, Some(self.rulers_shown())).clicked() {
-                            commands.push(Command::Rulers);
-                        }
-                        let numbered = self.sewing_order_shown();
-                        if widgets::menu_row(ui, said.view_sewing_order, None, Some(numbered)).clicked() {
-                            commands.push(Command::SewingOrder);
+                        let (grid, look) = (self.grid_shown(), self.settings.look);
+                        for (name, shown, command) in [
+                            (said.grid, grid, Command::Grid),
+                            (said.rulers, Some(self.rulers_shown()), Command::Rulers),
+                            (said.view_needle_points, Some(look.needle_points), Command::NeedlePoints),
+                            (said.view_jump_stitches, Some(look.jumps), Command::JumpStitches),
+                            (
+                                said.view_realistic_thread,
+                                Some(look.realistic_thread),
+                                Command::RealisticThread,
+                            ),
+                            (said.view_sewing_order, Some(look.sewing_order), Command::SewingOrder),
+                            (said.view_sewing_area, Some(look.sewing_area), Command::SewingArea),
+                        ] {
+                            let row = ui.add_enabled_ui(shown.is_some(), |ui| {
+                                widgets::menu_row(ui, name, None, Some(shown.unwrap_or(false)))
+                            });
+                            if row.inner.clicked() {
+                                commands.push(command);
+                            }
                         }
                         line(ui);
                         for panel in Panel::ALL {

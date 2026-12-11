@@ -12046,6 +12046,119 @@ fn the_view_menu_hides_the_rulers_and_shows_them_again() {
 }
 
 #[test]
+fn the_view_menu_has_all_that_the_eye_in_the_foot_turns_on_and_off() {
+    let mut harness = harness(egui::Theme::Light, MenuBar::InWindow);
+    harness.run_steps(3);
+    let open = |harness: &mut Harness<'_, App>| {
+        harness.get_by_label("View").click();
+        harness.run_steps(2);
+    };
+    let shut = |harness: &mut Harness<'_, App>| {
+        harness.key_press(egui::Key::Escape);
+        harness.run_steps(2);
+    };
+    // They stand in the eye's order, between the zoom and the panels,
+    // each with a check while it's on: the grid and the rulers to
+    // begin with.
+    const NAMES: [&str; 7] = [
+        "Grid",
+        "Rulers",
+        "Needle Points",
+        "Jump Stitches",
+        "Realistic Thread",
+        "Sewing Order",
+        "Embroidery Area",
+    ];
+    open(&mut harness);
+    let tops: Vec<f32> = (["Actual Size"].iter().chain(&NAMES).chain(&["Layers"]))
+        .map(|name| in_menu(&harness, name).rect().top())
+        .collect();
+    assert!(tops.windows(2).all(|pair| pair[0] < pair[1]), "{tops:?}");
+    let checked = NAMES.map(|name| ringed(&in_menu(&harness, name)));
+    assert_eq!(checked, [true, true, false, false, false, false, false]);
+    keep(&mut harness, "view-menu-look");
+    shut(&mut harness);
+
+    // Chosen, each is turned on, with its check from then on, as the
+    // eye has it; chosen again, it's off. The app remembers them.
+    let looked = |harness: &mut Harness<'_, App>| {
+        let look = app(harness).settings.look;
+        [
+            look.needle_points,
+            look.jumps,
+            look.realistic_thread,
+            look.sewing_order,
+            look.sewing_area,
+        ]
+    };
+    for (i, name) in NAMES[2..].iter().enumerate() {
+        open(&mut harness);
+        in_menu(&harness, name).click();
+        harness.run_steps(3);
+        let mut on = [false; 5];
+        on[i] = true;
+        assert_eq!(looked(&mut harness), on, "{name}");
+        open(&mut harness);
+        assert!(ringed(&in_menu(&harness, name)), "{name}");
+        shut(&mut harness);
+        // (The eye's own row for it is lit.)
+        harness.get_by_label("Show view options").click();
+        harness.run_steps(2);
+        let lit = (harness.query_all_by_role(egui::accesskit::Role::Button))
+            .filter(|row| ringed(row))
+            .filter_map(|row| row.accesskit_node().label())
+            .any(|label| label.eq_ignore_ascii_case(name));
+        assert!(lit, "{name} in the eye");
+        shut(&mut harness);
+        open(&mut harness);
+        in_menu(&harness, name).click();
+        harness.run_steps(3);
+        assert_eq!(looked(&mut harness), [false; 5], "{name}");
+    }
+
+    // The grid is the design's own: off the cloth, and ruled again.
+    assert_eq!(app(&mut harness).grid_shown(), Some(true));
+    open(&mut harness);
+    in_menu(&harness, "Grid").click();
+    harness.run_steps(3);
+    assert!(!app(&mut harness).document().has_grid());
+    open(&mut harness);
+    assert!(!ringed(&in_menu(&harness, "Grid")));
+    in_menu(&harness, "Grid").click();
+    harness.run_steps(3);
+    assert!(app(&mut harness).document().has_grid());
+
+    // The system's menu does the same by their commands.
+    let ctx = harness.ctx.clone();
+    for command in [
+        Command::Grid,
+        Command::NeedlePoints,
+        Command::JumpStitches,
+        Command::RealisticThread,
+        Command::SewingArea,
+    ] {
+        app(&mut harness).run(command, &ctx);
+    }
+    harness.run_steps(2);
+    assert_eq!(looked(&mut harness), [true, true, true, false, true]);
+    assert_eq!(app(&mut harness).grid_shown(), Some(false));
+
+    // On the start screen no design is showing: the grid waits there,
+    // and its command does nothing; the rest are the app's, as ever.
+    harness.get_by_label("Designs").click();
+    harness.run_steps(3);
+    assert_eq!(app(&mut harness).grid_shown(), None);
+    open(&mut harness);
+    assert!(in_menu(&harness, "Grid").accesskit_node().is_disabled());
+    assert!(!in_menu(&harness, "Rulers").accesskit_node().is_disabled());
+    assert!(ringed(&in_menu(&harness, "Embroidery Area")));
+    shut(&mut harness);
+    app(&mut harness).run(Command::Grid, &ctx);
+    harness.run_steps(2);
+    assert_eq!(app(&mut harness).grid_shown(), None);
+}
+
+#[test]
 fn the_window_menu_has_the_window_fill_the_screen() {
     let mut harness = harness(egui::Theme::Light, MenuBar::InWindow);
     harness.run_steps(3);

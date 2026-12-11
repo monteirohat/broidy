@@ -2,6 +2,7 @@
 
 use crate::app::Command;
 use crate::panels::Panel;
+use crate::settings::Look;
 use crate::words::words;
 use eframe::egui;
 use muda::accelerator::{Accelerator, CMD_OR_CTRL, Code, Modifiers};
@@ -20,10 +21,16 @@ pub struct SystemMenu {
     /// there's a group to make of what's picked, or one to let go.
     group: MenuItem,
     ungroup: MenuItem,
-    /// The rulers in the View menu, with a check while they're shown;
-    /// and the objects' numbers in the sewing order, the same way.
+    /// What the eye in the foot turns on and off, in the View menu:
+    /// each with a check while it's shown. The grid is the design's
+    /// own, and waits where none is showing.
+    grid: CheckMenuItem,
     rulers: CheckMenuItem,
+    needle_points: CheckMenuItem,
+    jump_stitches: CheckMenuItem,
+    realistic_thread: CheckMenuItem,
     sewing_order: CheckMenuItem,
+    sewing_area: CheckMenuItem,
     /// The panels in the View menu, each with a check while it's shown.
     panels: Vec<(Panel, CheckMenuItem)>,
     chosen: Receiver<String>,
@@ -78,11 +85,18 @@ impl SystemMenu {
         let group = item("group", said.group, key(CMD_OR_CTRL, Code::KeyG));
         let ungroup = item("ungroup", said.ungroup, key(CMD_OR_CTRL | Modifiers::SHIFT, Code::KeyG));
         let edit = Submenu::with_items(said.edit, true, &[&group, &ungroup]).ok()?;
-        // What the cloth is seen at; between two lines, the rulers and
-        // the sewing order's numbers, each with a check while it's
-        // shown; and the panels, each with a check while it's shown.
-        let rulers = CheckMenuItem::with_id("rulers", said.rulers, true, true, None);
-        let sewing_order = CheckMenuItem::with_id("sewing-order", said.view_sewing_order, true, false, None);
+        // What the cloth is seen at; between two lines, what the eye in
+        // the foot turns on and off, in its order, each with a check
+        // while it's shown; and the panels, each with a check while
+        // it's shown.
+        let check = |id: &str, name: &str, checked: bool| CheckMenuItem::with_id(id, name, true, checked, None);
+        let grid = check("grid", said.grid, true);
+        let rulers = check("rulers", said.rulers, true);
+        let needle_points = check("needle-points", said.view_needle_points, false);
+        let jump_stitches = check("jump-stitches", said.view_jump_stitches, false);
+        let realistic_thread = check("realistic-thread", said.view_realistic_thread, false);
+        let sewing_order = check("sewing-order", said.view_sewing_order, false);
+        let sewing_area = check("sewing-area", said.view_sewing_area, false);
         let view = Submenu::with_items(
             said.view,
             true,
@@ -92,8 +106,13 @@ impl SystemMenu {
                 &item("zoom-to-fit", said.zoom_to_fit, key(CMD_OR_CTRL, Code::Digit0)),
                 &item("actual-size", said.actual_size, key(CMD_OR_CTRL, Code::Digit1)),
                 &line(),
+                &grid,
                 &rulers,
+                &needle_points,
+                &jump_stitches,
+                &realistic_thread,
                 &sewing_order,
+                &sewing_area,
                 &line(),
             ],
         )
@@ -145,8 +164,13 @@ impl SystemMenu {
             listed: Vec::new(),
             group,
             ungroup,
+            grid,
             rulers,
+            needle_points,
+            jump_stitches,
+            realistic_thread,
             sewing_order,
+            sewing_area,
             panels,
             chosen,
         };
@@ -192,8 +216,13 @@ impl SystemMenu {
                 "zoom-out" => Some(Command::ZoomOut),
                 "zoom-to-fit" => Some(Command::ZoomToFit),
                 "actual-size" => Some(Command::ActualSize),
+                "grid" => Some(Command::Grid),
                 "rulers" => Some(Command::Rulers),
+                "needle-points" => Some(Command::NeedlePoints),
+                "jump-stitches" => Some(Command::JumpStitches),
+                "realistic-thread" => Some(Command::RealisticThread),
                 "sewing-order" => Some(Command::SewingOrder),
+                "sewing-area" => Some(Command::SewingArea),
                 "about" | "about-in-help" => Some(Command::About),
                 "check-for-updates" => Some(Command::CheckForUpdates),
                 "whats-new" => Some(Command::WhatsNew),
@@ -222,15 +251,26 @@ impl SystemMenu {
         }
     }
 
-    /// Has the View menu check the rulers while they're shown, the
-    /// sewing order while the objects are numbered, and the panels that
-    /// are shown, in their order, and no others.
-    pub fn shows(&self, shown: &[bool], rulers: bool, sewing_order: bool) {
-        if self.rulers.is_checked() != rulers {
-            self.rulers.set_checked(rulers);
+    /// Has the View menu check what the eye in the foot has on (the
+    /// grid, of the design that's showing: it waits where there's
+    /// none), and the panels that are shown, in their order, and no
+    /// others.
+    pub fn shows(&self, shown: &[bool], grid: Option<bool>, rulers: bool, look: Look) {
+        if self.grid.is_enabled() != grid.is_some() {
+            self.grid.set_enabled(grid.is_some());
         }
-        if self.sewing_order.is_checked() != sewing_order {
-            self.sewing_order.set_checked(sewing_order);
+        for (item, on) in [
+            (&self.grid, grid.unwrap_or(false)),
+            (&self.rulers, rulers),
+            (&self.needle_points, look.needle_points),
+            (&self.jump_stitches, look.jumps),
+            (&self.realistic_thread, look.realistic_thread),
+            (&self.sewing_order, look.sewing_order),
+            (&self.sewing_area, look.sewing_area),
+        ] {
+            if item.is_checked() != on {
+                item.set_checked(on);
+            }
         }
         for ((_, item), shown) in self.panels.iter().zip(shown) {
             if item.is_checked() != *shown {
