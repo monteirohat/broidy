@@ -225,6 +225,14 @@ impl Lettering {
         true
     }
 
+    /// What's been said the thread does after letter `after` on its way
+    /// to the next: None, where it's left to the planner.
+    pub fn linked(&self, after: usize) -> Option<Link> {
+        (self.links.iter())
+            .find(|link| link.after == after)
+            .map(|link| link.how)
+    }
+
     /// Says what the thread does after letter `after` on its way to the
     /// next (None: left to the planner again). It's so once the
     /// lettering is set again (see [`crate::text::reset`]), and for as

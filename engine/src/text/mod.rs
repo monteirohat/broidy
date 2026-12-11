@@ -761,14 +761,31 @@ pub struct LetterBox {
     /// of the line where the letter starts and where it ends, then at
     /// the head where it ends and where it starts.
     pub corners: [Point; 4],
+    /// Which of the words' characters it is: from the first of them to
+    /// just past the last, counted as a caret's place is (a line break
+    /// is one). More than one, of letters that run into each other.
+    pub chars: (usize, usize),
 }
 
 impl LetterBox {
     fn placed(self, t: Transform) -> LetterBox {
         LetterBox {
-            line: self.line,
             corners: self.corners.map(|corner| t.apply(corner)),
+            ..self
         }
+    }
+
+    /// What it says: its characters, of the lettering's `words`.
+    pub fn said(&self, words: &str) -> String {
+        let (from, to) = self.chars;
+        words.chars().skip(from).take(to.saturating_sub(from)).collect()
+    }
+
+    /// Whether a point is in the box, or on its edge.
+    pub fn holds(&self, p: Point) -> bool {
+        let side = |a: Point, b: Point| (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x);
+        let sides = [0, 1, 2, 3].map(|k| side(self.corners[k], self.corners[(k + 1) % 4]));
+        sides.iter().all(|side| *side >= -1e-9) || sides.iter().all(|side| *side <= 1e-9)
     }
 
     pub fn middle(&self) -> Point {
@@ -929,8 +946,28 @@ fn set_all(lettering: &Lettering, fonts: &Fonts) -> Result<Set, TextError> {
         // A letter's box, as tall as the line, put where `stood` puts
         // the letter.
         let tall_as = line.tight_bounds();
+        // Which of the words' characters a letter is: those whose room
+        // along the line has its middle in the letter's; or, of a
+        // letter with none (a piece of one that's in pieces), the one
+        // whose room is nearest.
+        let (first, rooms) = (before, &set.stops);
+        let middle = |i: usize| (rooms[i] + rooms[i + 1]) / 2.0 * wide;
+        let chars = |letter: &Letter| {
+            let count = rooms.len().saturating_sub(1);
+            let mut within = (0..count).filter(|&i| (letter.from - SAME..=letter.to + SAME).contains(&middle(i)));
+            let nearest = || {
+                (0..count).min_by(|&a, &b| {
+                    let far = |i: usize| (middle(i) - letter.middle()).abs();
+                    far(a).total_cmp(&far(b))
+                })
+            };
+            let from = within.next().or_else(nearest).unwrap_or(0);
+            let to = within.next_back().unwrap_or(from);
+            (first + from, first + to + 1)
+        };
         let boxed = |letter: &Letter, stood: Transform| LetterBox {
             line: k,
+            chars: chars(letter),
             corners: [
                 Point::new(letter.from, tall_as.max.y),
                 Point::new(letter.to, tall_as.max.y),
@@ -1361,6 +1398,32 @@ mod tests {
         made.create_outlines();
         assert!(matches!(restore(made, &Fonts::new()), Err(TextError::NoFont(_))));
         assert!(made.outlined.is_some() && made.lettering.is_none());
+    }
+
+    #[test]
+    fn each_letter_says_which_of_the_words_characters_it_is() {
+        let fonts = testing::fonts();
+        // A space between two words, and a second line.
+        let mut words = set("HI YOU\nOK", 10.0);
+        let said = |words: &Lettering| -> Vec<String> {
+            let boxes = letters(words, &fonts).unwrap();
+            boxes.iter().map(|b| b.said(&words.text)).collect()
+        };
+        assert_eq!(said(&words), ["H", "I", "Y", "O", "U", "O", "K"]);
+        let boxes = letters(&words, &fonts).unwrap();
+        let chars: Vec<(usize, usize)> = boxes.iter().map(|b| b.chars).collect();
+        assert_eq!(chars, [(0, 1), (1, 2), (3, 4), (4, 5), (5, 6), (7, 8), (8, 9)]);
+        // Each holds its own middle, and not its neighbour's.
+        assert!(boxes[0].holds(boxes[0].middle()) && !boxes[0].holds(boxes[1].middle()));
+        // Round an arc and turned, they're the same letters still.
+        words.baseline = Baseline::Arc { radius: 30.0 };
+        words.placement = Transform::rotate(40.0);
+        assert_eq!(said(&words), ["H", "I", "Y", "O", "U", "O", "K"]);
+        let boxes = letters(&words, &fonts).unwrap();
+        assert!(boxes.iter().all(|b| b.holds(b.middle())));
+        assert!(!boxes[2].holds(boxes[3].middle()));
+        // A letter with its dot is one, and says so.
+        assert_eq!(said(&set("ij", 10.0)), ["i", "j"]);
     }
 
     #[test]

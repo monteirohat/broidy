@@ -171,6 +171,8 @@ pub enum Icon {
     Combine,
     BreakApart,
     SplitPath,
+    /// What the thread does after a letter, left to Broidy.
+    Automatic,
     /// In the Lettering panel: where the lines of words line up, at
     /// their left, their middle or their right.
     AlignLeft,
@@ -323,6 +325,7 @@ impl Icon {
             Icon::Combine => include_str!("../assets/icons/combine.svg"),
             Icon::BreakApart => include_str!("../assets/icons/component.svg"),
             Icon::SplitPath => include_str!("../assets/icons/square-split-horizontal.svg"),
+            Icon::Automatic => include_str!("../assets/icons/circle-dashed.svg"),
             Icon::AlignLeft => include_str!("../assets/icons/text-align-start.svg"),
             Icon::AlignCenter => include_str!("../assets/icons/text-align-center.svg"),
             Icon::AlignRight => include_str!("../assets/icons/text-align-end.svg"),
@@ -536,6 +539,7 @@ mod tests {
             Icon::Combine,
             Icon::BreakApart,
             Icon::SplitPath,
+            Icon::Automatic,
             Icon::AlignLeft,
             Icon::AlignCenter,
             Icon::AlignRight,

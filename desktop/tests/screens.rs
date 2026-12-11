@@ -14612,3 +14612,103 @@ fn an_agent_at_work_shows_on_the_cloth_where_its_just_changed_the_design() {
         "{area:?} {round:?}"
     );
 }
+
+#[test]
+fn a_texts_layer_opens_to_its_letters_each_with_what_the_thread_does_after_it() {
+    use broidy_engine::model::{LetterLink, Link};
+    // A text, with the layers shown alone down the side.
+    let mut harness = at_lettering();
+    tap_lettering(&mut harness, "Add to Design");
+    word(&mut harness, &["Bom"]);
+    leave_words(&mut harness);
+    let id = picked(&mut harness)[0];
+    app(&mut harness).tools.take(Tool::Select);
+    app(&mut harness).settings.closes_panel(Panel::Lettering.name(), true);
+    app(&mut harness).settings.closes_panel(Panel::Layers.name(), false);
+    harness.run_steps(3);
+    let links = |harness: &mut Harness<'_, App>| set_of(harness, 0).links;
+    let runs = |harness: &mut Harness<'_, App>| app(harness).document().plan.runs().count();
+    let tap = |harness: &mut Harness<'_, App>, name: &str| {
+        harness.get_by_label(name).click();
+        harness.run_steps(3);
+    };
+
+    // Its row has the arrow that lists its letters under it: none
+    // listed until it's pressed, then a row each, as they stand, every
+    // one but the last with what the thread does after it.
+    assert!(harness.query_by_label("After letter 1").is_none());
+    tap(&mut harness, "Show the Letters of Bom");
+    for letter in ["B", "o", "m"] {
+        assert!(harness.query_by_label(letter).is_some(), "{letter}");
+    }
+    assert!(harness.query_by_label("After letter 2").is_some());
+    assert!(harness.query_by_label("After letter 3").is_none());
+    assert!(harness.query_by_label("Hide the Letters of Bom").is_some());
+    keep(&mut harness, "letters-under-a-text");
+
+    // The button's menu: left to Broidy until something's said.
+    assert!(links(&mut harness).is_empty());
+    tap(&mut harness, "After letter 1");
+    let ways = ["Automatic", "Trim After", "Jump to Next", "Run to Next"];
+    let chosen = |harness: &Harness<'_, App>| ways.map(|way| ringed(&harness.get_by_label(way)));
+    assert_eq!(chosen(&harness), [true, false, false, false]);
+    keep(&mut harness, "letters-after-menu");
+    // One chosen is what the thread does there from then on, where the
+    // two letters now stand, and the others are put away.
+    tap(&mut harness, "Run to Next");
+    assert!(harness.query_by_label("Run to Next").is_none());
+    let said = links(&mut harness);
+    assert!(
+        matches!(
+            said[..],
+            [LetterLink {
+                after: 0,
+                how: Link::Run,
+                gate: Some(_)
+            }]
+        ),
+        "{said:?}"
+    );
+    tap(&mut harness, "After letter 1");
+    assert_eq!(chosen(&harness), [false, false, false, true]);
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(3);
+    // Sewn along from each letter to the next, and then cut after the
+    // first: one more length of thread than there was.
+    tap(&mut harness, "After letter 2");
+    tap(&mut harness, "Run to Next");
+    let along = runs(&mut harness);
+    tap(&mut harness, "After letter 1");
+    tap(&mut harness, "Trim After");
+    assert_eq!(runs(&mut harness), along + 1);
+    let hows = |harness: &mut Harness<'_, App>| -> Vec<(usize, Link)> {
+        links(harness).iter().map(|link| (link.after, link.how)).collect()
+    };
+    assert_eq!(hows(&mut harness), [(0, Link::Trim), (1, Link::Run)]);
+    // (It's a text still, with the words it had.)
+    assert_eq!(set_of(&mut harness, 0).text, "Bom");
+    keep(&mut harness, "letters-linked");
+    // Each is a change, gone back over; and left to Broidy again,
+    // nothing's said of it any more.
+    undo(&mut harness);
+    assert_eq!(hows(&mut harness), [(0, Link::Run), (1, Link::Run)]);
+    tap(&mut harness, "After letter 2");
+    tap(&mut harness, "Automatic");
+    assert_eq!(hows(&mut harness), [(0, Link::Run)]);
+
+    // A click on a letter's row picks its text.
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(2);
+    assert!(picked(&mut harness).is_empty());
+    tap(&mut harness, "o");
+    assert_eq!(picked(&mut harness), [id]);
+    // While the text is locked, what its thread does stays as it is.
+    tap(&mut harness, "Lock Bom");
+    tap(&mut harness, "After letter 1");
+    assert!(harness.query_by_label("Trim After").is_none());
+    tap(&mut harness, "Unlock Bom");
+    // And the arrow puts the letters away again.
+    tap(&mut harness, "Hide the Letters of Bom");
+    assert!(harness.query_by_label("After letter 1").is_none());
+    assert!(harness.query_by_label("Show the Letters of Bom").is_some());
+}

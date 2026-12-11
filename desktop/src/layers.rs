@@ -22,6 +22,13 @@
 //! A layer that something's likely to go wrong with when the design is
 //! sewn has the sign of it after its stitches (see [`crate::issues`]).
 //!
+//! A layer that's a text has an arrow before its three buttons, which
+//! lists its letters under it, a row each, as they stand on their
+//! lines: a picture of the letter's thread, what it says and how many
+//! stitches it is; and, of each but the last, a button for what the
+//! thread does after it on its way to the next: left to Broidy, cut,
+//! carried over, or sewn along. The text stays a text.
+//!
 //! Under the layers that are sewn, the pictures laid on the cloth to
 //! draw over, which aren't: a row each, and a layer like the others in
 //! all a row does. It's picked, checked, hidden, locked, named, copied
@@ -43,14 +50,14 @@ use crate::document::Document;
 use crate::icons::{self, Icon};
 use crate::issues::{self, Issue};
 use crate::panels::{self, Placed};
-use crate::pictures::{self, Pictures};
+use crate::pictures::{self, Letter, Pictures};
 use crate::references;
 use crate::sequence;
 use crate::settings::Settings;
 use crate::theme::{self, MEDIUM, SEMIBOLD, faded};
 use crate::widgets;
 use crate::words::words;
-use broidy_engine::model::{Design, GroupId, LayerId, Object, ObjectId, Reference, ReferenceId};
+use broidy_engine::model::{After, Design, GroupId, LayerId, Link, Object, ObjectId, Reference, ReferenceId};
 use broidy_engine::plan::order;
 use eframe::egui::{
     self, Align, Align2, Color32, CornerRadius, Key, Layout, Margin, Modifiers, Rect, Response, Role, Sense, Stroke,
@@ -66,6 +73,11 @@ const SWITCH: f32 = 28.0;
 /// is set in from the row's left.
 const HEAD: f32 = 34.0;
 const INDENT: f32 = 14.0;
+/// How wide the arrow that lists a text's letters under it is; and
+/// what the thread can do after a letter, on its way to the next: left
+/// to Broidy, or what's said of it.
+const LETTERS: f32 = 22.0;
+const LINKS: [Option<Link>; 4] = [None, Some(Link::Trim), Some(Link::Jump), Some(Link::Run)];
 /// How wide the slider a reference picture is shown more strongly or
 /// less by is, and what's said at each of its ends; and how far from
 /// its row's left the button that opens it is.
@@ -242,6 +254,11 @@ enum Ask {
     /// less by opened, or put away; and shown this strongly, tried out.
     Opacity(Option<ReferenceId>),
     Fade(ReferenceId, f64),
+    /// Of a text: its letters listed under it, or not; and what the
+    /// thread does after one of them (counted from none) on its way
+    /// to the next, or (none said) that left to Broidy.
+    Letters(ObjectId),
+    Link(ObjectId, usize, Option<Link>),
 }
 
 /// One of the three buttons at a row's right.
@@ -270,6 +287,8 @@ pub struct Layers {
     /// The folders and groups whose rows are folded: what's in them
     /// isn't listed under them.
     folded: Vec<Head>,
+    /// The texts whose letters are listed under them.
+    lettered: Vec<ObjectId>,
     /// A new folder was asked for with Add, until it's made.
     new_folder: bool,
     /// The reference picture whose slider is open.
@@ -459,10 +478,16 @@ impl Layers {
                     Entry::Object(index, level) => (index, level),
                 };
                 let object = &objects[index];
+                // (Under a text whose letters are listed, their rows.)
+                let letters = match self.lettered.contains(&object.id) {
+                    true => pictures.letters(object.id),
+                    false => &[],
+                };
+                let last = row + 1 == rows;
                 let place = Place {
                     number: numbers[index],
                     level,
-                    last: row + 1 == rows,
+                    last: last && letters.is_empty(),
                     held: dragging == Some(object.id),
                     flagged: flags.get(&object.id).map_or(&[][..], |flagged| &flagged[..]),
                 };
@@ -476,6 +501,11 @@ impl Layers {
                     top: row.rect.top(),
                     row: row.rect,
                 });
+                for (at, letter) in letters.iter().enumerate() {
+                    let of = (at, letters.len());
+                    let asked = letter_row(ui, document, object, letter, of, level, last && at + 1 == letters.len());
+                    ask = asked.or(ask.take());
+                }
             }
             // A row that's held is sewn where it's let go: listed as
             // they're sewn, before the object whose row it's let go
@@ -732,6 +762,15 @@ impl Layers {
                 // (For the slider to say what it's set to now.)
                 ui.ctx().request_repaint();
             }
+            Some(Ask::Letters(id)) => match self.lettered.iter().position(|text| *text == id) {
+                Some(at) => {
+                    self.lettered.remove(at);
+                }
+                None => self.lettered.push(id),
+            },
+            Some(Ask::Link(id, after, how)) => {
+                document.link_letter(id, after, how);
+            }
             None => {}
         }
         // The slider let go of: however far it was dragged, it was one
@@ -913,9 +952,10 @@ impl Layers {
     }
 
     /// A layer's row: its thread, where it comes in the sewing, a
-    /// picture of it, its name and how many stitches it is; then its
-    /// check, its eye and its lock. Faded while it's off the cloth.
-    /// Pressed and dragged, it's taken to be moved.
+    /// picture of it, its name and how many stitches it is; then, of a
+    /// text, the arrow that lists its letters under it; and its check,
+    /// its eye and its lock. Faded while it's off the cloth. Pressed
+    /// and dragged, it's taken to be moved.
     fn row(
         &self,
         ui: &mut Ui,
@@ -940,7 +980,11 @@ impl Layers {
 
         let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), ROW), Sense::hover());
         let switches = rect.right() - 4.0 - 3.0 * SWITCH;
-        let main = Rect::from_min_max(rect.min, pos2(switches, rect.bottom()));
+        // (Before them, of a text with letters to list, the arrow that
+        // lists them.)
+        let lettered = object.lettering.is_some() && !pictures.letters(id).is_empty();
+        let ends = if lettered { switches - LETTERS } else { switches };
+        let main = Rect::from_min_max(rect.min, pos2(ends, rect.bottom()));
         let within = ui.scope_id().with(("layer", id.0));
         let response = ui.interact(main, within, Sense::click_and_drag());
         response.widget_info(|| WidgetInfo::selected(Role::Button, true, picked, name));
@@ -1019,12 +1063,9 @@ impl Layers {
 
         // Its name, and under it how many stitches it is; or the field
         // its name is typed in.
-        let room = switches - 4.0 - words_from;
+        let room = ends - 4.0 - words_from;
         if named {
-            let field = Rect::from_min_max(
-                pos2(words_from - 6.0, middle - 13.0),
-                pos2(switches - 2.0, middle + 13.0),
-            );
+            let field = Rect::from_min_max(pos2(words_from - 6.0, middle - 13.0), pos2(ends - 2.0, middle + 13.0));
             match name_field(ui, field, within.with("name"), renaming) {
                 Some(Some(name)) => ask = Some(Ask::Name(layer, name)),
                 // (Given up: the name it has stays.)
@@ -1054,6 +1095,20 @@ impl Layers {
             }
         }
 
+        if lettered {
+            let opened = self.lettered.contains(&id);
+            let (way, does) = if opened {
+                (Icon::Opened, said.hide_letters)
+            } else {
+                (Icon::Shut, said.show_letters)
+            };
+            let arrow = Rect::from_min_max(pos2(ends, rect.top()), pos2(switches, rect.bottom()));
+            let does = format!("{does} {name}");
+            let ink = faded(colors.text_secondary, share);
+            if switch(ui, arrow, within.with("letters"), way, 14.0, ink, does, opened).clicked() {
+                ask = Some(Ask::Letters(id));
+            }
+        }
         let at = Rect::from_min_max(pos2(switches, rect.top()), rect.right_bottom());
         ask = (switches_of(ui, at, within, name, picked, object.hidden, object.locked))
             .map(|switch| match switch {
@@ -1196,6 +1251,134 @@ impl Layers {
             .or(ask);
         (Row { rect, ask, taken }, press_elsewhere)
     }
+}
+
+/// What the thread does after a letter is called: left to Broidy, or
+/// as the Sequence panel calls it after an object.
+fn link_called(how: Option<Link>) -> &'static str {
+    let said = words();
+    match how {
+        None => said.automatic,
+        Some(Link::Trim) => said.trim_after,
+        Some(Link::Jump) => said.jump_to_next,
+        Some(Link::Run) => said.run_to_next,
+    }
+}
+
+/// A picture of it, about `middle`: a ring of dashes, left to Broidy;
+/// or the Sequence panel's picture of it.
+fn link_picture(ui: &Ui, how: Option<Link>, middle: egui::Pos2, ink: Color32) {
+    let after = match how {
+        None => {
+            let sign = Rect::from_center_size(middle, Vec2::splat(15.0));
+            return icons::paint(ui.painter(), Icon::Automatic, sign, ink);
+        }
+        Some(Link::Trim) => After::Trim,
+        Some(Link::Jump) => After::Jump,
+        Some(Link::Run) => After::Run,
+    };
+    sequence::picture(ui, after, middle, ink);
+}
+
+/// The row of one of a text's letters (`at` of so many, counted from
+/// none), under the text's and set in from it: a picture of its thread,
+/// what it says and how many stitches it is; and, unless it's the last,
+/// the button for what the thread does after it on its way to the
+/// next, with a menu of what it can: in the accent, once that's said,
+/// and not to be pressed while the text is locked. A click on the row
+/// picks the text. Faded while the text is off the cloth.
+fn letter_row(
+    ui: &mut Ui,
+    document: &Document,
+    object: &Object,
+    letter: &Letter,
+    (at, of): (usize, usize),
+    level: usize,
+    last: bool,
+) -> Option<Ask> {
+    let colors = theme::palette(ui.ctx());
+    let said = words();
+    let id = object.id;
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), HEAD), Sense::hover());
+    let within = ui.scope_id().with(("letter", id.0, at));
+    let middle = rect.center().y;
+    let mut ask = None;
+
+    let button = Rect::from_center_size(pos2(rect.right() - 4.0 - SWITCH / 2.0, middle), Vec2::splat(26.0));
+    let how = object.lettering.as_ref().and_then(|lettering| lettering.linked(at));
+    let locked = document.design.is_locked(object);
+    let pressed = (at + 1 < of).then(|| {
+        let pressed = ui.interact(button, within.with("after"), Sense::click());
+        pressed.widget_info(|| WidgetInfo::labeled(Role::Button, !locked, said.after_letter(at + 1)));
+        let pressed = pressed.on_hover_text(format!("{}: {}", said.after_this_letter, link_called(how)));
+        if !locked {
+            egui::Popup::menu(&pressed)
+                .align(egui::RectAlign::BOTTOM_END)
+                .gap(4.0)
+                .show(|ui| {
+                    ui.spacing_mut().item_spacing = vec2(0.0, 2.0);
+                    for way in LINKS {
+                        let drawn = |ui: &Ui, middle, ink| link_picture(ui, way, middle, ink);
+                        if sequence::choice(ui, link_called(way), way == how, drawn).clicked() {
+                            ask = Some(Ask::Link(id, at, way));
+                            ui.close();
+                        }
+                    }
+                });
+        }
+        pressed
+    });
+    let ends = pressed.as_ref().map_or(rect.right(), |_| button.left() - 2.0);
+    let body = Rect::from_min_max(rect.min, pos2(ends, rect.bottom()));
+    let body = ui.interact(body, within, Sense::click());
+    let picked = document.selection().contains(&id);
+    body.widget_info(|| WidgetInfo::selected(Role::Button, true, picked, &letter.said));
+    if body.clicked() {
+        ask = Some(Ask::Pick(Layer::Object(id)));
+    }
+    if !ui.is_rect_visible(rect) {
+        return ask;
+    }
+
+    let painter = ui.painter();
+    if picked {
+        painter.rect_filled(rect, CornerRadius::ZERO, colors.accent_wash_soft());
+    } else if body.hovered() {
+        painter.rect_filled(rect, CornerRadius::ZERO, colors.quiet_fill());
+    }
+    if !last {
+        let under = Stroke::new(1.0, colors.divider);
+        painter.hline((rect.left() + 14.0)..=rect.right(), rect.bottom() - 0.5, under);
+    }
+    let share = if object.hidden { pictures::OFF } else { 1.0 };
+    // Its picture, set in under the text's; what it says and, after
+    // that, how many stitches it is.
+    let left = rect.left() + (level + 1) as f32 * INDENT + 46.0;
+    pictures::letter(ui, pos2(left + pictures::LETTER_ACROSS / 2.0, middle), letter, share);
+    let words_from = left + pictures::LETTER_ACROSS + 10.0;
+    let count = said.stitches(letter.stitches);
+    let counted = painter.layout_no_wrap(count, theme::regular(11.0), colors.text_secondary);
+    let room = (ends - 4.0 - words_from - counted.size().x - 8.0).max(20.0);
+    let ink = faded(colors.text, share);
+    let called = widgets::fitted(ui, &letter.said, theme::font(13.0, SEMIBOLD), ink, room);
+    let after = words_from + called.size().x + 8.0;
+    painter.galley(pos2(words_from, middle - called.size().y / 2.0), called, ink);
+    let ink = faded(colors.text_secondary, share);
+    painter.galley(pos2(after, middle - counted.size().y / 2.0), counted, ink);
+
+    if let Some(pressed) = pressed {
+        let ground = if !locked && (pressed.is_pointer_button_down_on() || pressed.hovered()) {
+            colors.pressed_fill()
+        } else {
+            colors.quiet_fill()
+        };
+        painter.rect_filled(button, CornerRadius::same(7), ground);
+        // (In the accent, once it's said what the thread does here.)
+        let ink = if how.is_some() { colors.accent } else { colors.icon() };
+        let ink = faded(ink, if locked { 0.35 } else { share });
+        link_picture(ui, how, button.center(), ink);
+    }
+    ask
 }
 
 /// What a press on a layer's row asks for: a click picks it, alone;

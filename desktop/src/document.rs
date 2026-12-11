@@ -6,7 +6,7 @@ use crate::transform::Spot;
 use broidy_engine::geom::{Point, Rect, Transform, pt};
 use broidy_engine::io::{self, SvgOptions};
 use broidy_engine::model::{
-    After, AsDrawn, Baseline, Color, Design, GroupId, History, LayerId, Object, ObjectId, Pathfinder, Reference,
+    After, AsDrawn, Baseline, Color, Design, GroupId, History, LayerId, Link, Object, ObjectId, Pathfinder, Reference,
     ReferenceId, SashikoStitch, Stitch,
 };
 use broidy_engine::plan::{self, Event, Stats, StitchPlan};
@@ -578,6 +578,28 @@ impl Document {
             let object = design.object_mut(id).filter(|object| object.after() != after)?;
             object.set_after(after);
             Some(())
+        })
+        .is_some()
+    }
+
+    /// What the thread does after one of a lettering's letters, on its
+    /// way to the next (none said: left to the planner again): one
+    /// change, the lettering set again where it is for it. Letters are
+    /// counted from none, as the engine counts them (see
+    /// [`broidy_engine::text::letters`]). False, with the design as it
+    /// was, of an object that isn't lettering or is locked, or where
+    /// that's what its thread does there already.
+    pub fn link_letter(&mut self, id: ObjectId, after: usize, how: Option<Link>) -> bool {
+        self.change(|design| {
+            let locked = design.object(id).is_none_or(|object| design.is_locked(object));
+            let object = design.object_mut(id).filter(|_| !locked)?;
+            let lettering = object.lettering.as_mut()?;
+            (lettering.linked(after) != how).then_some(())?;
+            lettering.link(after, how);
+            // (Its place is found as the lettering is set: with no such
+            // letter, or none after it, nothing came of it.)
+            crate::lettering::reset(object).then_some(())?;
+            (object.lettering.as_ref()?.linked(after) == how).then_some(())
         })
         .is_some()
     }
@@ -2944,6 +2966,56 @@ mod tests {
         assert!(document.resequence_before(ids[3], Some(ids[1])));
         assert_eq!(listed(&document), [ids[0], ids[3], ids[1], ids[2]]);
         assert_eq!(sewn(&document), [ids[0], ids[2], ids[3], ids[1]]);
+    }
+
+    #[test]
+    fn what_the_thread_does_after_a_letter_is_a_change_to_a_text_that_isnt_locked() {
+        let mut document = Document::new("words");
+        let next = crate::lettering::Next::usual().expect("the usual font");
+        let id = document.add(next.at(pt(0.0, 0.0), Color::rgb(29, 47, 95)).expect("words"));
+        let links = |document: &Document| -> Vec<(usize, Link, bool)> {
+            let lettering = document.design.object(id).unwrap().lettering.as_ref().unwrap();
+            (lettering.links.iter())
+                .map(|link| (link.after, link.how, link.gate.is_some()))
+                .collect()
+        };
+        let letters =
+            broidy_engine::text::letters(document.design.object(id).unwrap().lettering.as_ref().unwrap(), fonts())
+                .unwrap()
+                .len();
+        assert!(letters >= 3, "{letters}");
+        let outline = document.design.object(id).unwrap().path.clone();
+
+        // Said of a letter with another after it: it has its place
+        // between the two, and the text is where it was.
+        assert!(document.link_letter(id, 0, Some(Link::Trim)));
+        assert!(document.link_letter(id, 1, Some(Link::Run)));
+        assert_eq!(links(&document), [(0, Link::Trim, true), (1, Link::Run, true)]);
+        assert_eq!(document.design.object(id).unwrap().path, outline);
+        // The same again is no change; nor is it of the last letter, of
+        // one that isn't there, or of a text that's locked.
+        let before = document.design.clone();
+        assert!(!document.link_letter(id, 0, Some(Link::Trim)));
+        assert!(!document.link_letter(id, letters - 1, Some(Link::Jump)));
+        assert!(!document.link_letter(id, letters + 5, Some(Link::Jump)));
+        assert!(!document.link_letter(id, letters - 1, None));
+        assert_eq!(document.design, before);
+        document.set_locked(id, true);
+        assert!(!document.link_letter(id, 0, Some(Link::Jump)));
+        document.set_locked(id, false);
+        // Left to the planner again, nothing's said of it; and each
+        // was one change.
+        assert!(document.link_letter(id, 0, None));
+        assert_eq!(links(&document), [(1, Link::Run, true)]);
+        assert!(document.undo());
+        assert_eq!(document.design, before);
+        // What isn't lettering has no letters.
+        let square = document.add(Object::new(
+            Outline::rect(Rect::centered(pt(0.0, 30.0), 10.0, 10.0)),
+            Stitch::Fill(FillStitch::default()),
+            Color::rgb(200, 16, 46),
+        ));
+        assert!(!document.link_letter(square, 0, Some(Link::Trim)));
     }
 
     #[test]

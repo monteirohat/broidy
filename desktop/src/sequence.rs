@@ -334,7 +334,8 @@ fn row(ui: &mut Ui, pictures: &Pictures, object: &Object, number: usize, last: b
             .show(|ui| {
                 ui.spacing_mut().item_spacing = vec2(0.0, 2.0);
                 for way in WAYS {
-                    if choice(ui, way, way == after).clicked() {
+                    let drawn = |ui: &Ui, middle, ink| picture(ui, way, middle, ink);
+                    if choice(ui, called(way), way == after, drawn).clicked() {
                         ask = Some(Ask::After(id, way));
                         ui.close();
                     }
@@ -405,12 +406,12 @@ fn row(ui: &mut Ui, pictures: &Pictures, object: &Object, number: usize, last: b
     Row { rect, ask, taken }
 }
 
-/// One of the things the thread can do after an object, to choose: a
-/// picture of it and what it's called, with a check at the one that's
+/// One of the things the thread can do after an object (or after a
+/// letter of a text), to choose: a picture of it, `drawn` about a place
+/// in an ink, and what it's called, with a check at the one that's
 /// chosen, which is in the accent.
-fn choice(ui: &mut Ui, way: After, chosen: bool) -> Response {
+pub(crate) fn choice(ui: &mut Ui, name: &str, chosen: bool, drawn: impl FnOnce(&Ui, egui::Pos2, Color32)) -> Response {
     let colors = theme::palette(ui.ctx());
-    let name = called(way);
     let (rect, response) = ui.allocate_exact_size(vec2(230.0, 30.0), Sense::click());
     response.widget_info(|| WidgetInfo::selected(Role::Button, true, chosen, name));
     if ui.is_rect_visible(rect) {
@@ -422,7 +423,7 @@ fn choice(ui: &mut Ui, way: After, chosen: bool) -> Response {
         }
         let ink = if chosen { colors.accent } else { colors.text };
         let middle = rect.center().y;
-        picture(ui, way, pos2(rect.left() + 8.0 + 10.0, middle), ink);
+        drawn(ui, pos2(rect.left() + 8.0 + 10.0, middle), ink);
         painter.text(
             pos2(rect.left() + 38.0, middle),
             Align2::LEFT_CENTER,
@@ -441,7 +442,7 @@ fn choice(ui: &mut Ui, way: After, chosen: bool) -> Response {
 /// A picture of what the thread does after an object, about `middle`:
 /// scissors, for a cut; an arc, carried over; a line of stitches, sewn
 /// along; a square, the machine stopped.
-fn picture(ui: &Ui, after: After, middle: egui::Pos2, ink: Color32) {
+pub(crate) fn picture(ui: &Ui, after: After, middle: egui::Pos2, ink: Color32) {
     let painter = ui.painter();
     let rect = Rect::from_center_size(middle, vec2(20.0, 14.0));
     let line = Stroke::new(1.7, ink);

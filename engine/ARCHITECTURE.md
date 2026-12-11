@@ -440,7 +440,11 @@ the cloth, and how far the point is off the line, to the letters' side
 (less than nothing, on the other).
 
 `text::letters` gives each letter's box where it stands (`LetterBox`,
-as tall as its line), for picking a letter. `text::carets` gives where
+as tall as its line), for picking a letter; each says which of the
+words' characters it is (`chars`, counted as a caret's place is, and
+`said` for the characters themselves), and `holds` whether a point of
+the cloth is in it, so an app can list a text's letters and tell its
+stitches apart by them. `text::carets` gives where
 a caret stands before each character and after the last of each line
 (`Caret`: from the line's foot to its head, as tall as the font's
 letters go and leaning as they lean), and `caret_near` the one nearest a
@@ -453,6 +457,8 @@ When the lettering is set, each link is given a line between its two
 letters (between their two lines, where the next starts a new one),
 and the planner does as it says wherever the thread's way from one
 piece of the lettering to the next crosses that line.
+`Lettering::linked` gives what's been said after a letter, or nothing
+where it's left to the planner.
 
 A letter the chosen font hasn't got is set in another of the fonts
 that has it; one that no font has isn't sewn (the font's empty box

@@ -230,7 +230,7 @@ never used for the interface).
   | Transform (the desktop's alone) | Keep proportions: Lucide `link-2`, and `unlink-2` while it's off · Fit to hoop `expand` · Unite `squares-unite` · Minus Front `squares-subtract` · Intersect `squares-intersect` · Exclude `squares-exclude` · Merge `merge` · Crop `crop` · Minus Back: `squares-subtract` turned half round, made from it · Broidy's own, drawn in the same lines as two squares with round corners, one over the other: Divide (both whole), Trim (the one in front whole, and what's left of the other a little apart from it), Outline (both in dashes) · Flip, Center, Turn and Copy as in Selection |
   | Path (the desktop's alone) | The panel: Lucide `vector-square` · Union, Difference, Intersection and Exclusion: `squares-unite`, `squares-subtract`, `squares-intersect`, `squares-exclude`, as Transform has them · Division `slice` · Cut Path `scissors-line-dashed` · Combine `combine` · Break Apart `component` · Split Path `square-split-horizontal` · Fracture and Flatten: Broidy's own Divide and Trim, as Transform has them |
   | Agent (the desktop's alone) | Agent `sparkles` (in the tools' bar, and where the chat is empty) · Chat History: Lucide `history` · New Chat `plus` · Send `arrow-up` · Stop `square` · What You Can Ask For `square-slash` · the guide `book-open` |
-  | Panels (the desktop's alone) | Hide / show the panels down the side: Lucide `panel-right-close` / `panel-right-open`, or `panel-left-close` / `panel-left-open` where they're docked at the left · Clean view `scan` · Pin `pin` while the panel floats, and while it's docked Broidy's own filled pin, made from it (the same drawing, its body filled) · Layers `layers` and Sequence `list-ordered` (each in its panel's head, and in the bar of icons) · List in Sewing Order `arrow-down-0-1` · Gantt Chart `chart-gantt` (in the Sequence panel's head, and in the chart's own) · Add `plus` · how strongly a reference picture shows `blend` · Panel options `menu` · the handle a row of the sequence is dragged by `grip-vertical` · after an object: a cut `scissors`, and drawn in lines of 1.7: an arc with a dot at each end (carried over), three dashes (sewn along), a square of 10 with corners of 2 (a stop) · Fold / open a panel, the arrow in its head: Lucide `chevron-down` while it's open, `chevron-right` while it's folded |
+  | Panels (the desktop's alone) | Hide / show the panels down the side: Lucide `panel-right-close` / `panel-right-open`, or `panel-left-close` / `panel-left-open` where they're docked at the left · Clean view `scan` · Pin `pin` while the panel floats, and while it's docked Broidy's own filled pin, made from it (the same drawing, its body filled) · Layers `layers` and Sequence `list-ordered` (each in its panel's head, and in the bar of icons) · List in Sewing Order `arrow-down-0-1` · Gantt Chart `chart-gantt` (in the Sequence panel's head, and in the chart's own) · Add `plus` · how strongly a reference picture shows `blend` · Panel options `menu` · the handle a row of the sequence is dragged by `grip-vertical` · after an object: a cut `scissors`, and drawn in lines of 1.7: an arc with a dot at each end (carried over), three dashes (sewn along), a square of 10 with corners of 2 (a stop) · after a letter of a text, in the Layers panel: the same cut, arc and dashes, and `circle-dashed` where it's left to Broidy · Fold / open a panel, the arrow in its head: Lucide `chevron-down` while it's open, `chevron-right` while it's folded |
   | Player | Previous/next color `backward.end.fill` / `forward.end.fill` (Lucide `skip-back` / `skip-forward`) · Previous/next stitch `minus` / `plus` (Lucide the same) · Play `play.fill` / `pause.fill` (Lucide `play` / `pause`) · Speed `tortoise.fill` / `hare.fill` (Lucide `turtle` / `rabbit`) · Jump stitches as in Look · Trims `scissors` (Lucide `scissors`) · Stops `pause.circle` (Lucide `circle-pause`) · Color changes `paintpalette` (Lucide `palette`) · Close `xmark` (Lucide `x`) · on the desktop alone, Back to start (Lucide `rotate-ccw`) and Hide panels (the clean view's `scan`) · over the timeline: a cut `scissors`, a stop `pause.fill` (Lucide `pause`), another thread `drop.fill` (Lucide `droplet`) |
   | Other | Get shapes `arrow.down.circle` (Lucide `circle-arrow-down`; in the catalog, `check` for a shape the app has and `circle-check` for one downloaded) · Search `magnifyingglass` · Note `info.circle.fill` · Pressure `pencil.tip` · Fill direction `angle` |
 
@@ -1033,6 +1033,40 @@ has a tab. Top to bottom:
   - Right-clicked, a menu: Rename; Copy (another of it, sewn after it, a little
     down and to the right, and picked) and Delete (not for one that's
     locked).
+  - **A text's letters.** The row of a layer that's a text has, before
+    its three buttons, an arrow 22 wide (14, secondary: `chevron-right`,
+    "Show the Letters of Bom" to hover for; `chevron-down` once
+    they're shown, "Hide the Letters of Bom"; which texts are opened
+    isn't kept with the design, and none is at first). Opened, its
+    letters are listed under it, a row each, 34 tall, in the order
+    they stand on their lines, line after line (a space isn't one,
+    and letters of a script that run into each other are one row):
+    a picture of the letter, 26 across with corners of 5 on `#F1EFEA`,
+    set in 14 from the text's own, its thread in lines of 1, stood
+    upright as it's read however the text is turned or set round an
+    arc, at the size a line's height fits the picture (smaller, of a
+    letter wider than that); what it says (13 semibold) and, 8 after
+    it, how many of the text's stitches are its ("180 stitches", 11,
+    secondary: the letters' together are the text's). At the right
+    end of every letter's row but the last, a button 26 across on the
+    quiet fill with corners of 7, "After letter 2", for **what the
+    thread does after it on its way to the next letter**: its menu,
+    as the Sequence panel's after an object (rows 230 × 30, a check
+    at the one chosen, which is in the accent), has **Automatic**
+    (Lucide `circle-dashed`, 15: left to Broidy, which cuts, carries
+    or sews along as the way is long or short; what every letter has
+    until something's said), **Trim After**, **Jump to Next** and
+    **Run to Next**, with the pictures the sequence has. The button
+    shows the one chosen: in the icon's ink while it's Automatic, in
+    the accent once it's said; to hover for, "After this letter: Trim
+    After". Each choice is one change to go back over, kept with the
+    design, and the text stays a text: its words, font and size are
+    changed as before, and what was said stays between the same two
+    letters, counted along the lines, for as long as there are such
+    letters. While the text is locked the button is at 35% and opens
+    nothing. A click on a letter's row picks the text; the rows are
+    on the soft accent wash with it, and at 40% while it's off the
+    cloth.
   - **Pressed and dragged**, anywhere on it but its buttons, a row is
     taken to be sewn earlier or later, as a row of the sequence is by
     its handle (below): once it's pulled further than 6, with no

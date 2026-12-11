@@ -513,6 +513,15 @@ pub struct Words {
     pub run_to_next: &'static str,
     pub after_this_object: &'static str,
     after_object: &'static str,
+    /// A text's letters, listed under its layer: shown or put away
+    /// (said before the text's name);
+    /// and what the thread does after one of them, on its way to the
+    /// next (left to Broidy, it's [`Words::automatic`]; or as the
+    /// Sequence panel calls it).
+    pub show_letters: &'static str,
+    pub hide_letters: &'static str,
+    pub after_this_letter: &'static str,
+    after_letter: &'static str,
     pub move_layer: &'static str,
     // The Stitch panel: what it's called; the kinds of stitch there
     // are to give what's picked, in the order the engine has them
@@ -1229,6 +1238,10 @@ const ENGLISH: Words = Words {
     run_to_next: "Run to Next",
     after_this_object: "After this object",
     after_object: "After {}",
+    show_letters: "Show the Letters of",
+    hide_letters: "Hide the Letters of",
+    after_this_letter: "After this letter",
+    after_letter: "After letter {}",
     move_layer: "Move",
     stitch_panel: "Stitch",
     use_as_motif: "Use as Motif",
@@ -1951,6 +1964,10 @@ const PORTUGUESE: Words = Words {
     run_to_next: "Ponto corrido até o próximo",
     after_this_object: "Depois deste objeto",
     after_object: "Depois de {}",
+    show_letters: "Mostrar as letras de",
+    hide_letters: "Ocultar as letras de",
+    after_this_letter: "Depois desta letra",
+    after_letter: "Depois da letra {}",
     move_layer: "Mover",
     stitch_panel: "Ponto",
     use_as_motif: "Usar como motivo",
@@ -2299,6 +2316,13 @@ impl Words {
     /// is called: "After Rose".
     pub fn after_object(&self, name: &str) -> String {
         self.after_object.replace("{}", name)
+    }
+
+    /// What the button that says what the thread does after one of a
+    /// text's letters is called, by where the letter comes, counted
+    /// from 1: "After letter 2".
+    pub fn after_letter(&self, number: usize) -> String {
+        self.after_letter.replace("{}", &self.number(number))
     }
 
     /// How long ago something was, so many seconds back: "now", "8
