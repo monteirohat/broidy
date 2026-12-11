@@ -733,6 +733,7 @@ fn drawn(tool: Tool, pen: &[PenPoint], thread: Color, set: &ToolSettings) -> Opt
         }
         Tool::Satin => Object::pressed(pen, set.satin(), thread),
         Tool::Fill => Object::drawn(pen, Stitch::Fill(set.fill()), thread),
+        Tool::Brush => set.paintbrush().stroke(pen, thread),
         _ => None,
     }
 }
@@ -1196,7 +1197,7 @@ impl Canvas {
         let p = self.place(at);
         self.work.gesture = match tool {
             Tool::Select => self.press_select(p, at, document),
-            Tool::Run | Tool::Line | Tool::Satin | Tool::Fill => Gesture::Drawing {
+            Tool::Run | Tool::Line | Tool::Satin | Tool::Fill | Tool::Brush => Gesture::Drawing {
                 pen: vec![PenPoint::new(p, 1.0)],
             },
             Tool::BlobBrush | Tool::Eraser => Gesture::Painting { line: vec![p] },
@@ -2345,6 +2346,9 @@ impl Canvas {
         // (As wide as it's set, and the eraser square where it's set so.)
         let brush = match tool {
             Tool::BlobBrush => Some((tools.set.brush_size, false, faded(color(tools.thread()), 0.55))),
+            // (The paintbrush's stroke is seen sewn as it's drawn: the
+            // ring alone says how wide it is.)
+            Tool::Brush => Some((tools.set.paint_size, false, Color32::TRANSPARENT)),
             Tool::Eraser => Some((
                 tools.set.eraser_size,
                 tools.set.eraser_square,
@@ -2750,6 +2754,20 @@ mod tests {
         assert!(drawn(Tool::Run, &pen[..1], NAVY, &ToolSettings::default()).is_none());
         assert!(drawn(Tool::Line, &pen[..1], NAVY, &ToolSettings::default()).is_none());
         assert!(drawn(Tool::Select, &pen, NAVY, &ToolSettings::default()).is_none());
+        // The brush, in the style it's set to: a satin to begin with.
+        let mut set = ToolSettings::default();
+        assert!(matches!(
+            drawn(Tool::Brush, &pen, NAVY, &set).unwrap().stitch,
+            Stitch::Satin(_)
+        ));
+        set.paint_style = broidy_engine::model::BrushStyle::Grass;
+        assert!(matches!(
+            drawn(Tool::Brush, &pen, NAVY, &set).unwrap().stitch,
+            Stitch::Run(_)
+        ));
+        assert!(drawn(Tool::Brush, &pen[..1], NAVY, &set).is_none());
+        set.paint_style = broidy_engine::model::BrushStyle::Stars;
+        assert!(drawn(Tool::Brush, &pen[..1], NAVY, &set).is_some());
     }
 
     #[test]

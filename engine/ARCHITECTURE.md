@@ -184,6 +184,20 @@ stitch lies across the column as the pen was held.
 as the outline of an area (a tap is a dot), and `pen::joined` is two
 such outlines as one. `Object::brushed` makes an object of it.
 
+`model::Paintbrush` is a brush with a style (`BrushStyle`) and a size:
+`stroke` makes of the pen's line what that style sews. The solid ones
+are satins: as wide as the brush (Round), swelling and thinning along
+the stroke (Tapered), as wide as a nib held at an angle draws that way
+(Calligraphy), or with stitches that end unevenly (Feathered); all but
+the first are satins between rails (`pen::railed`, the two sides set
+apart). The rest are one line of running stitch: a dry brush's hairs
+sewn there and back (Bristles), a line from side to side (Scribble),
+blades of grass, and figures (stars, hearts, leaves) joined along the
+stroke, over each on the way out and under each on the way back. What
+looks like chance in them is a hash of how far along the stroke it is,
+so a stroke is the same each time and what's drawn so far doesn't
+change as the pen goes on.
+
 ## Editing a path
 
 `geom::Fit` turns a row of points into as few curves as stay within a

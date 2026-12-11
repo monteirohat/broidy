@@ -11,6 +11,7 @@ mod spanish;
 mod turkish;
 
 use crate::unit::Unit;
+use broidy_engine::model::BrushStyle;
 use std::sync::atomic::{AtomicU8, Ordering};
 
 /// The languages the app speaks.
@@ -400,6 +401,9 @@ pub struct Words {
     pub satin_column: &'static str,
     pub fill: &'static str,
     pub blob_brush: &'static str,
+    /// The paintbrush, and its styles in the order the engine has them.
+    pub brush: &'static str,
+    brush_styles: [&'static str; 10],
     pub pen: &'static str,
     pub curvature: &'static str,
     pub eraser: &'static str,
@@ -1180,6 +1184,19 @@ const ENGLISH: Words = Words {
     satin_column: "Satin Column",
     fill: "Fill stitch",
     blob_brush: "Blob Brush",
+    brush: "Brush",
+    brush_styles: [
+        "Round",
+        "Tapered",
+        "Calligraphy",
+        "Feathered",
+        "Bristles",
+        "Scribble",
+        "Grass",
+        "Stars",
+        "Hearts",
+        "Leaves",
+    ],
     pen: "Pen",
     curvature: "Curvature",
     eraser: "Eraser",
@@ -1908,6 +1925,19 @@ const PORTUGUESE: Words = Words {
     satin_column: "Coluna de cetim",
     fill: "Ponto de preenchimento",
     blob_brush: "Pincel de bolhas",
+    brush: "Pincel",
+    brush_styles: [
+        "Redondo",
+        "Afilado",
+        "Caligrafia",
+        "Esfumado",
+        "Cerdas",
+        "Rabisco",
+        "Grama",
+        "Estrelas",
+        "Corações",
+        "Folhas",
+    ],
     pen: "Caneta",
     curvature: "Curvatura",
     eraser: "Borracha",
@@ -2737,6 +2767,12 @@ impl Words {
             Unit::Inches => places + 2,
         };
         format!("{} {}", self.figure(unit.of(mm), places), self.unit_symbol(unit))
+    }
+
+    /// What a style of the paintbrush is called.
+    pub fn brush_style(&self, style: BrushStyle) -> &'static str {
+        let at = BrushStyle::ALL.iter().position(|other| *other == style).unwrap_or(0);
+        self.brush_styles[at]
     }
 
     /// What a satin ready to pick is called, after its width: "Satin 2 mm",

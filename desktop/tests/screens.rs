@@ -1012,10 +1012,11 @@ fn the_arrows_over_the_tools_show_them_all_in_two_columns_and_back() {
         ["Running stitch", "Line"],
         ["Border", "Satin stitch"],
         ["Satin Column", "Fill stitch"],
-        ["Blob Brush", "Pen"],
-        ["Curvature", "Eraser"],
-        ["Scissors", "Shapes"],
-        ["Type", "Type on a Path"],
+        ["Blob Brush", "Brush"],
+        ["Pen", "Curvature"],
+        ["Eraser", "Scissors"],
+        ["Shapes", "Type"],
+        ["Type on a Path", "Measure"],
     ];
     let rows: Vec<[egui::Rect; 2]> = (every.iter())
         .map(|row| row.map(|tool| harness.get_by_label(tool).rect()))
@@ -1033,10 +1034,9 @@ fn the_arrows_over_the_tools_show_them_all_in_two_columns_and_back() {
     assert!(tab(&harness, "Rose").left() >= tools::WIDE_IN_TWO);
     let wider = tools::WIDE_IN_TWO - tools::WIDE;
     assert_eq!(harness.get_by_label("Zoom out").rect().left(), beside + wider);
-    // (The last of them, the seventeenth, is alone in its row.)
+    // (The last of them, the eighteenth, ends the last row.)
     let measure = harness.get_by_label("Measure").rect();
-    assert_eq!(measure.left(), rows[0][0].left());
-    assert!(measure.top() >= rows[7][0].bottom());
+    assert_eq!(measure, rows[8][1]);
     assert!(harness.get_by_label("Thread color").rect().top() >= measure.bottom());
     keep(&mut harness, "tools-two-columns");
     // One clicked is in hand; with the other button, it has none to offer.
@@ -4528,6 +4528,92 @@ fn a_measures_ends_are_taken_to_the_points_and_lines_near_them() {
 }
 
 #[test]
+fn the_brush_draws_a_stroke_in_the_style_set_in_the_bar_under_the_cloth() {
+    use broidy_engine::model::BrushStyle;
+    let mut harness = at_work(Tool::Brush);
+    harness.run_steps(3);
+    // It has a place of its own in the bar, after the fills', and its
+    // bar has a button for each style, Round set to begin with, over
+    // how wide it is.
+    assert_eq!(tools::PLACES[5], [Tool::Brush]);
+    assert!(ringed(&harness.get_by_label("Brush")));
+    let names = [
+        "Round",
+        "Tapered",
+        "Calligraphy",
+        "Feathered",
+        "Bristles",
+        "Scribble",
+        "Grass",
+        "Stars",
+        "Hearts",
+        "Leaves",
+    ];
+    keep(&mut harness, "brush-bar");
+    let buttons: Vec<egui::Rect> = names.iter().map(|name| harness.get_by_label(name).rect()).collect();
+    assert!(
+        buttons
+            .windows(2)
+            .all(|pair| (pair[1].left() - pair[0].right() - 4.0).abs() < 0.01)
+    );
+    assert!(ringed(&harness.get_by_label("Round")) && !ringed(&harness.get_by_label("Grass")));
+    let size = harness.get_by_label("Size").rect();
+    assert!(size.top() > buttons[0].bottom());
+    assert_eq!(set_to(&harness, "Size"), "4 mm");
+
+    // A stroke in each style, one under the other: each an object of
+    // its own, a satin or a running stitch as its style is sewn.
+    for (row, (name, style)) in names.iter().zip(BrushStyle::ALL).enumerate() {
+        harness.get_by_label(name).click();
+        harness.run_steps(2);
+        assert!(ringed(&harness.get_by_label(name)), "{name}");
+        assert_eq!(app(&mut harness).tools.set.paint_style, style);
+        let y = -40.0 + row as f64 * 8.0;
+        let places: Vec<(f64, f64)> = (0..=16)
+            .map(|i| {
+                let x = -32.0 + i as f64 * 4.0;
+                (x, y + 1.5 * (x / 7.0).sin())
+            })
+            .collect();
+        stroke(&mut harness, &places);
+        let drawn = objects(&mut harness);
+        assert_eq!(drawn.len(), row + 1, "{name}");
+        let object = &drawn[row];
+        let satin = row < 4;
+        assert_eq!(matches!(object.stitch, Stitch::Satin(_)), satin, "{name}");
+        assert_eq!(matches!(object.stitch, Stitch::Run(_)), !satin, "{name}");
+        let round = object.path.tight_bounds();
+        assert!(round.width() > 58.0 && round.width() < 70.0, "{name}: {round:?}");
+        assert!((round.center().y - y).abs() < 4.0, "{name}: {round:?}");
+        // (Nothing's picked after it: the next stroke is drawn at once.)
+        assert!(picked(&mut harness).is_empty());
+    }
+    keep(&mut harness, "brush-styles");
+
+    // A tap with a brush that stamps leaves one figure; with another, nothing.
+    let had = objects(&mut harness).len();
+    click_at(&mut harness, 40.0, 40.0);
+    let drawn = objects(&mut harness);
+    assert_eq!(drawn.len(), had + 1);
+    let leaf = drawn[had].path.tight_bounds();
+    // (A leaf 4 mm long, turned a little off level.)
+    assert!(leaf.center().distance(pt(40.0, 40.0)) < 0.5, "{leaf:?}");
+    assert!(
+        leaf.width() > 3.2 && leaf.width() < 4.0 && leaf.height() > 2.0,
+        "{leaf:?}"
+    );
+    harness.get_by_label("Round").click();
+    harness.run_steps(2);
+    click_at(&mut harness, 40.0, 30.0);
+    assert_eq!(objects(&mut harness).len(), had + 1);
+    // Each stroke is a change to go back over.
+    let ctx = harness.ctx.clone();
+    app(&mut harness).run(Command::Undo, &ctx);
+    harness.run_steps(2);
+    assert_eq!(objects(&mut harness).len(), had);
+}
+
+#[test]
 fn every_tool_is_taken_by_a_key_of_its_own() {
     let mut harness = at_work(Tool::Select);
     let keys = [
@@ -4539,6 +4625,7 @@ fn every_tool_is_taken_by_a_key_of_its_own() {
         (egui::Key::C, Tool::SatinColumn),
         (egui::Key::F, Tool::Fill),
         (egui::Key::B, Tool::BlobBrush),
+        (egui::Key::D, Tool::Brush),
         (egui::Key::P, Tool::Pen),
         (egui::Key::U, Tool::Curvature),
         (egui::Key::E, Tool::Eraser),

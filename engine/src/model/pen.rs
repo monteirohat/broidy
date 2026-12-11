@@ -143,7 +143,15 @@ pub fn column(pen: &[PenPoint], width: f64) -> Option<Path> {
         .iter()
         .map(|q| (width * (LIGHTEST + (1.0 - LIGHTEST) * q.pressure.clamp(0.0, 1.0))).clamp(WIDTHS.0, WIDTHS.1))
         .collect();
-    let (a, b) = sides(&places, &widths)?;
+    let halves: Vec<f64> = widths.iter().map(|width| width * 0.5).collect();
+    railed(&places, &halves, &halves)
+}
+
+/// A satin column along `line` that reaches `lefts[i]` mm to one side of
+/// `line[i]` and `rights[i]` to the other: its two sides, then a rung
+/// across them every so far (see [`column()`]). None, of less than a line.
+pub(super) fn railed(line: &[Point], lefts: &[f64], rights: &[f64]) -> Option<Path> {
+    let (a, b) = sides(line, lefts, rights)?;
     let mut path = Path::polyline(&a, false);
     path.subpaths.extend(Path::polyline(&b, false).subpaths);
     for i in (RUNG_EVERY..a.len().saturating_sub(1)).step_by(RUNG_EVERY) {
@@ -281,11 +289,12 @@ pub fn joined(one: &Path, other: &Path) -> Path {
     Fit::OUTLINE.outline(&area(one).union(&area(other)))
 }
 
-/// The two sides of a column along `line` that's `widths[i]` wide at
-/// `line[i]`, a point of each for every point of the line.
-fn sides(line: &[Point], widths: &[f64]) -> Option<(Vec<Point>, Vec<Point>)> {
+/// The two sides of a column along `line` that reaches `lefts[i]` to one
+/// side of `line[i]` and `rights[i]` to the other, a point of each for
+/// every point of the line.
+fn sides(line: &[Point], lefts: &[f64], rights: &[f64]) -> Option<(Vec<Point>, Vec<Point>)> {
     let n = line.len();
-    if n < 2 || widths.len() != n {
+    if n < 2 || lefts.len() != n || rights.len() != n {
         return None;
     }
     let toward = |i: usize, j: usize| (line[j] - line[i]).normalized();
@@ -302,9 +311,9 @@ fn sides(line: &[Point], widths: &[f64]) -> Option<(Vec<Point>, Vec<Point>)> {
         // Wider at a bend, so the column keeps its width round it, but
         // not so wide that a sharp turn throws a spike.
         let miter = (1.0 / along.dot(after).abs().max(0.5)).min(2.0);
-        let out = along.perp() * (widths[i] * 0.5 * miter);
-        a.push(line[i] + out);
-        b.push(line[i] - out);
+        let out = along.perp() * miter;
+        a.push(line[i] + out * lefts[i]);
+        b.push(line[i] - out * rights[i]);
     }
     Some((a, b))
 }

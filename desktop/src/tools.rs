@@ -11,7 +11,9 @@ use crate::thread_picker::{Chosen, ThreadPicker};
 use crate::threads::Thread;
 use crate::widgets;
 use crate::words::words;
-use broidy_engine::model::{Brush, Color, Eraser, FillStitch, RunStitch, SatinStitch, SatinStyle};
+use broidy_engine::model::{
+    Brush, BrushStyle, Color, Eraser, FillStitch, Paintbrush, RunStitch, SatinStitch, SatinStyle,
+};
 use eframe::egui::{self, Color32, CornerRadius, Key, Modifiers, Pos2, Rect, Sense, Stroke, Ui, Vec2, pos2, vec2};
 
 /// A tool to work on the cloth with.
@@ -27,6 +29,9 @@ pub enum Tool {
     SatinColumn,
     Fill,
     BlobBrush,
+    /// Draws a stroke by hand in the style of a brush: a satin that
+    /// swells and thins, bristles, grass, figures along it.
+    Brush,
     Pen,
     Curvature,
     Eraser,
@@ -42,12 +47,13 @@ pub enum Tool {
 
 /// The places in the bar, top to bottom, each with the tools that share
 /// it: the first is the one it shows until another is taken.
-pub const PLACES: [&[Tool]; 10] = [
+pub const PLACES: [&[Tool]; 11] = [
     &[Tool::Select],
     &[Tool::Hand],
     &[Tool::Run, Tool::Line, Tool::Border],
     &[Tool::Satin, Tool::SatinColumn],
     &[Tool::Fill, Tool::BlobBrush],
+    &[Tool::Brush],
     &[Tool::Pen, Tool::Curvature],
     &[Tool::Eraser, Tool::Scissors],
     &[Tool::Shapes],
@@ -110,6 +116,7 @@ impl Tool {
             Tool::SatinColumn => Icon::SatinColumn,
             Tool::Fill => Icon::Fill,
             Tool::BlobBrush => Icon::BlobBrush,
+            Tool::Brush => Icon::Brush,
             Tool::Pen => Icon::Pen,
             Tool::Curvature => Icon::Curvature,
             Tool::Eraser => Icon::Eraser,
@@ -134,6 +141,7 @@ impl Tool {
             Tool::SatinColumn => said.satin_column,
             Tool::Fill => said.fill,
             Tool::BlobBrush => said.blob_brush,
+            Tool::Brush => said.brush,
             Tool::Pen => said.pen,
             Tool::Curvature => said.curvature,
             Tool::Eraser => said.eraser,
@@ -149,7 +157,8 @@ impl Tool {
     /// held. The ones drawing programs have for the tool, where they
     /// have one (V, H, P, B, E, T); else a letter of its name (the
     /// first that's free), or of what it does (X cuts; a border is an
-    /// outline; A adds a shape).
+    /// outline; A adds a shape; the brush draws, every letter of its
+    /// own name being another's).
     pub fn key(self) -> Key {
         match self {
             Tool::Select => Key::V,
@@ -161,6 +170,7 @@ impl Tool {
             Tool::SatinColumn => Key::C,
             Tool::Fill => Key::F,
             Tool::BlobBrush => Key::B,
+            Tool::Brush => Key::D,
             Tool::Pen => Key::P,
             Tool::Curvature => Key::U,
             Tool::Eraser => Key::E,
@@ -246,6 +256,9 @@ pub struct ToolSettings {
     /// it takes out, 0 to 100.
     pub brush_size: f64,
     pub brush_smoothness: f64,
+    /// The paintbrush's style, and how wide it paints.
+    pub paint_style: BrushStyle,
+    pub paint_size: f64,
 }
 
 impl Default for ToolSettings {
@@ -261,6 +274,8 @@ impl Default for ToolSettings {
             eraser_square: false,
             brush_size: 4.0,
             brush_smoothness: 40.0,
+            paint_style: BrushStyle::default(),
+            paint_size: 4.0,
         }
     }
 }
@@ -305,6 +320,11 @@ impl ToolSettings {
     /// are a millimetre.
     pub fn brush(&self, per_mm: f64) -> Brush {
         Brush::new(self.brush_size).steadying(self.brush_smoothness / 100.0, per_mm)
+    }
+
+    /// The paintbrush as it's set.
+    pub fn paintbrush(&self) -> Paintbrush {
+        Paintbrush::new(self.paint_style, self.paint_size)
     }
 
     /// The satin ready to pick the satin tool is set as, if it's set as
@@ -755,11 +775,14 @@ mod tests {
     #[test]
     fn every_tool_has_one_place_in_the_bar() {
         let all: Vec<Tool> = PLACES.iter().flat_map(|tools| tools.iter().copied()).collect();
-        assert_eq!(all.len(), 17);
-        // Select first, and the hand under it; Type on a Path behind
-        // Type; and Measure last, under them, in a place of its own.
+        assert_eq!(all.len(), 18);
+        // Select first, and the hand under it; the Brush in a place of
+        // its own after the Blob Brush's; Type on a Path behind Type;
+        // and Measure last, under them, in a place of its own.
         assert_eq!(all[..2], [Tool::Select, Tool::Hand]);
-        assert_eq!(all[14..], [Tool::Type, Tool::TypeOnPath, Tool::Measure]);
+        assert_eq!(PLACES[Tool::Brush.place()], [Tool::Brush]);
+        assert_eq!(Tool::Brush.place(), Tool::BlobBrush.place() + 1);
+        assert_eq!(all[15..], [Tool::Type, Tool::TypeOnPath, Tool::Measure]);
         assert_eq!(PLACES[Tool::Measure.place()], [Tool::Measure]);
         assert_eq!(Tool::Measure.place(), Tool::Type.place() + 1);
         assert_eq!(Tool::Type.place(), Tool::TypeOnPath.place());

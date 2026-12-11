@@ -221,7 +221,7 @@ never used for the interface).
   | Editor, left bar | Designs `chevron.left` · Undo `arrow.uturn.backward` (Lucide `undo-2`) · Redo `arrow.uturn.forward` (Lucide `redo-2`) · Clear design `circle.slash` |
   | Editor, right bar | Layers `square.3.layers.3d` · Sequence `list.number` · Stitches (own needle) · Design `gearshape` · Export `square.and.arrow.up` |
   | View bar | Shapes `seal.fill` (Lucide `badge`) · Thread `scribble.variable` (Lucide `line-squiggle`) · Stitch Lines `point.topleft.down.to.point.bottomright.curvepath` (Lucide `spline`) · Player `play.circle` (Lucide `circle-play`) |
-  | Tools | Select `cursorarrow` · Hand `hand.raised` (Lucide `hand`; the desktop's alone) · Blob Brush `paintbrush` · Eraser `eraser` · Scissors `scissors` · Shapes `square.on.circle` · Type `textformat` · Measure (the desktop's alone, and Broidy's own, Lucide having no tape measure: drawn in its lines, a case with round corners and its hub, the tape out of its foot and the hook at the tape's end) · on the desktop, at the bar's end, Agent `sparkles` (Lucide `sparkles`) and under it MCP Server `powerplug` (Lucide `plug`) · in the threads' popover, Add color table `plus` (Lucide `plus`) |
+  | Tools | Select `cursorarrow` · Hand `hand.raised` (Lucide `hand`; the desktop's alone) · Blob Brush `paintbrush` · Brush (the desktop's alone, Lucide `brush`) · Eraser `eraser` · Scissors `scissors` · Shapes `square.on.circle` · Type `textformat` · Measure (the desktop's alone, and Broidy's own, Lucide having no tape measure: drawn in its lines, a case with round corners and its hub, the tape out of its foot and the hook at the tape's end) · on the desktop, at the bar's end, Agent `sparkles` (Lucide `sparkles`) and under it MCP Server `powerplug` (Lucide `plug`) · in the threads' popover, Add color table `plus` (Lucide `plus`) |
   | Zoom | In `plus.magnifyingglass` · Out `minus.magnifyingglass` · Fit hoop `arrow.up.left.and.arrow.down.right` · Fit between panels `arrow.right.and.line.vertical.and.arrow.left` · Rulers `ruler` |
   | Look | Open `eye` (Lucide `eye`) · Grid `grid` (Lucide `grid-3x3`) · Rulers (the desktop's alone, Lucide `ruler`) · Needle points `circle.dotted` (Lucide `circle-dot-dashed`) · Jump stitches `point.topleft.down.to.point.bottomright.curvepath` (Lucide `spline`) · Realistic thread `wand.and.sparkles` (Lucide `wand-sparkles`) · Sewing order (the desktop's alone, Lucide `arrow-down-0-1`) · Embroidery area (the desktop's alone, Lucide `square-dashed`) · Density heatmap (the desktop's alone, Lucide `flame`) |
   | Selection | Nodes `point.3.connected.trianglepath.dotted` (Lucide `waypoints`) · Split `arrow.triangle.branch` (Lucide `split`) · Round Corners (the desktop's alone, Lucide `square-round-corner`) · Copy `doc.on.doc` (Lucide `copy`) · Center `scope` (Lucide `crosshair`) · Group / Ungroup (the desktop's alone, Lucide `group` / `ungroup`; a group's row in the layers has `group` too, and a folder's `folder`) · Flip ⟷ / ↕ (Lucide `flip-vertical-2` / `flip-horizontal-2`: Lucide names them by the line they mirror across, so the one with a shape either side of an upright line is the flip left to right) · Turn `rotate.left` / `rotate.right` (Lucide `rotate-ccw-square` / `rotate-cw-square`) · Delete `trash` (Lucide `trash-2`; red) |
@@ -388,9 +388,9 @@ has a tab. Top to bottom:
     widen the bar to two columns (78 wide, the buttons 2 apart) with
     every tool in it, two to a row in the order below, none behind
     another: Select and Hand, Running stitch and Line, Border and Satin
-    stitch, Satin Column and Fill stitch, Blob Brush and Pen, Curvature
-    and Eraser, Scissors and Shapes, Type and Type on a Path, and
-    Measure alone at the left of the last row. They then
+    stitch, Satin Column and Fill stitch, Blob Brush and Brush, Pen and
+    Curvature, Eraser and Scissors, Shapes and Type, Type on a Path and
+    Measure. They then
     point left
     (`chevrons-left`), and put the bar back to one column, each place
     showing the tool last taken of those that share it. The work area
@@ -710,12 +710,13 @@ has a tab. Top to bottom:
     | Satin stitch | S | | Type | T |
     | Satin Column | C | | Type on a Path | Y |
     | Fill stitch | F | | Measure | M |
-    | Blob Brush | B | | | |
+    | Blob Brush | B | | Brush | D |
 
     They're the ones drawing programs have for the tool where they have
     one (V, H, P, B, E, T); else a letter of its name, the first that's
     free (R, L, S, C, F, U, Y, M), or of what it does (X cuts, as ⌘X
-    does; a border is an outline, O; A adds a shape). The keys are the
+    does; a border is an outline, O; A adds a shape; the Brush draws, D,
+    every letter of its name being another tool's). The keys are the
     same in every language. They're the tools' only while the keys are
     the cloth's: not while words are typed onto it or into a field, nor
     while something waits for an answer; and with Ctrl, Alt or ⌘ held a
@@ -1759,6 +1760,7 @@ has a tab. Top to bottom:
   | Pen | A click places a corner; pulled as it's placed, a smooth point with its handles. A press on the first point closes the shape; on the last, ends the line. With Shift held a point keeps to the angles from the one before it, and its handles to the angles from it, as a line does. |
   | Curvature | A click places a point and the curve runs through them all. A click on a point makes it a corner or smooth again; a drag moves it; a click on the first closes the shape. |
   | Blob Brush | Paints a fill 4 mm wide, one shape with the fills of its thread it runs onto. A ring round the pointer shows how much it covers. |
+  | Brush | Drawn by hand with the button down, sewn as it's drawn in the style its bar is set to, 4 mm wide to begin with: a new object each stroke, a satin or a running stitch, set and reshaped afterwards as any other. A ring round the pointer shows how wide it is. A tap leaves one figure, with a style that stamps them, and nothing with another. Grass stands to the left of the way the stroke goes: up, of one drawn left to right. |
   | Eraser | Rubs out 3 mm wide, from what's picked or, with nothing picked, from everything. |
   | Scissors | Pointed at a line, shows where they'd cut; a click cuts it in two there (a closed line is opened), the pieces picked. |
   | Type | A click starts words there, typed in place: a box that's nothing but its edge (1 px, accent, no fill; 6 px of room at the sides and 3 over and under; at least three times as wide as it's tall, growing with the words) with the caret blinking in it (1.5 px, accent, half a second on and half off, steady while typing), and the words shown sewn as they're typed, in the thread chosen, set as the Lettering panel has the next words (their font, bold and italic, the height of their capitals, their tracking and leading, their arc, and the stitch they're sewn in). The click is where their line is lined up: its middle while they're centred, as they are to begin with, its start or its end otherwise. New words begin as the ones typed for the next in the panel, where some were (the caret after them), and with nothing picked, so the panel has the next words in hand while they're typed. The arrows, Home, End, the selecting and the clipboard keys work as in any field; what's chosen is washed in the accent at 25%. A click in the box puts the caret there. Enter, or a click anywhere else, sews them; Escape gives them up. A click on lettering types its words again, in the same box, lying as the lettering lies. An open line that was drawn (not a closed shape, which is Type on a Path's), pointed at within a click's reach, lights up as Type on a Path lights it, and a click there starts the words along it as that tool does. |
@@ -1787,9 +1789,28 @@ has a tab. Top to bottom:
     | Satin stitch | Width, 1 to 8 mm by 0.5 (4); Spacing, 0.3 to 1 mm by 0.05 (0.4). Over them, satins ready to pick as capsules: Satin 2 mm, Satin 3 mm, Satin 5 mm, Open Zigzag; the one it's set as is solid accent |
     | Fill stitch | Angle of its rows, −90° to 90° by 5 (0°); Spacing, 0.2 to 0.8 mm by 0.05 (0.25) |
     | Blob Brush | Size, 1 to 40 mm by 0.5 (4); Smoothness, 0 to 100% by 5 (40%): how much of the hand's tremor is taken out |
+    | Brush | Size, 1 to 12 mm by 0.5 (4), its slider as long as the row over it. Over it, its styles: ten buttons (40 × 28, corners of 8, 4 apart), each a picture of the stroke the engine itself makes in that style of one wave of the pen, its name to hover for; the one it's set to is in the accent on the accent's wash with a line round it (1.5). In order: Round (to begin with), Tapered, Calligraphy, Feathered, Bristles, Scribble, Grass, Stars, Hearts, Leaves (what each sews, below) |
     | Eraser | Size, 1 to 40 mm by 0.5 (3); then a rule and two round buttons, Square eraser and Round eraser, the one it is solid accent on the accent's wash |
     | Measure | Nothing to set: once something's measured, what it reads, each its name (13, secondary) and, 8 after it, what it is (13 medium, in room of its own for the bar not to move as it's dragged out): Distance; Angle, in degrees to a tenth from level, the way a clock's hands go, −180° to 180° (as what's picked is turned, and a fill's rows: to the right is 0°, down the cloth 90°); Width and Height, how far apart the two places are across the cloth and up and down it. Lengths in the unit chosen in the foot. No bar until something's measured |
 
+  - **The Brush's styles** are the families a painting program's
+    brushes come in, each made of the stitches that look most like it
+    (thread has no soft edge and no gray, and the pictures of such
+    brushes aren't traced: the shapes are Broidy's own):
+
+    | Style | From | Sewn as |
+    |---|---|---|
+    | Round | a hard round tip | a satin as wide as the brush all along |
+    | Tapered | a pointed brush pressed and lifted | a satin that swells from a quarter of the brush's width at its start to all of it, over three times the brush's size (or half the stroke), and thins again to its end |
+    | Calligraphy | a square or diamond tip: a flat nib | a satin as a nib held up to the right at 45° draws: as wide as the brush across the nib, a quarter of it along |
+    | Feathered | a soft tip | a satin whose stitches end unevenly, each side by itself, as far in as half way to the middle |
+    | Bristles | a dry brush, charcoal | lines of running stitch side by side, about 0.8 mm apart (2 to 10 of them), each straying a little and starting and stopping where it will, sewn there and back in turn as one line |
+    | Scribble | spatter and speckle | a running stitch that goes from side to side of the stroke, as far each time as chance has it |
+    | Grass | the grass tip | blades standing on the stroke, a stitch each, of uneven height and lean |
+    | Stars, Hearts, Leaves | the tips that stamp a figure | the figure in running stitch, as large as the brush, one and a quarter times its size apart along the stroke, joined so the whole is one line: over each figure on the way out, under each on the way back. Every other leaf is turned off the stroke one way, and the rest the other |
+
+    The same stroke drawn again is sewn the same: what looks like chance
+    in a style is the same every time.
   - **A slider** is a rail 4 tall with a white knob 16 across, the rail in
     the accent as far as the knob. Pressed or dragged, it's set to where
     the pointer is; with the keys on it (Tab), the arrows step it.
@@ -2422,6 +2443,7 @@ The cloth fills the window. Over it:
   - Run (with Line and Border);
   - Satin (with Satin Column);
   - Fill (with Blob Brush);
+  - Brush (on the desktop);
   - Pen (with Curvature);
   - Eraser (with Scissors);
   - Shapes;
