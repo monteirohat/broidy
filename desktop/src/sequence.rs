@@ -23,6 +23,7 @@ use crate::document::Document;
 use crate::icons::{self, Icon};
 use crate::panels::{self, Placed};
 use crate::pictures::{self, Pictures};
+use crate::settings::Settings;
 use crate::theme::{self, BOLD, SEMIBOLD, faded};
 use crate::threads::Thread;
 use crate::widgets;
@@ -78,6 +79,15 @@ pub struct Sequence {
 }
 
 impl Sequence {
+    /// The sequence's own button in the panel's head: the Gantt chart,
+    /// shown under the cloth while it's lit.
+    pub fn head(&mut self, ui: &mut Ui, settings: &mut Settings) {
+        let shown = settings.gantt;
+        if widgets::icon_button_chosen(ui, Icon::Gantt, words().gantt_chart, 28.0, shown).clicked() {
+            settings.shows_gantt(!shown);
+        }
+    }
+
     /// What the panel shows under its head: the blocks and their
     /// objects, scrolled once they don't fit; and its foot, with the
     /// whole of it in a line.
@@ -171,7 +181,7 @@ pub(crate) fn set_for_you(ui: &mut Ui) {
 
 /// The whole of the sewing, in a line: how many color blocks, how many
 /// stitches, and about how long at the machine.
-fn summary(document: &Document) -> String {
+pub(crate) fn summary(document: &Document) -> String {
     let said = words();
     let blocks = (document.plan.blocks.iter())
         .filter(|block| !block.runs.is_empty())

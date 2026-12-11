@@ -31,6 +31,8 @@ pub struct SystemMenu {
     realistic_thread: CheckMenuItem,
     sewing_order: CheckMenuItem,
     sewing_area: CheckMenuItem,
+    /// The Gantt chart under the cloth, with a check while it's shown.
+    gantt: CheckMenuItem,
     /// The panels in the View menu, each with a check while it's shown.
     panels: Vec<(Panel, CheckMenuItem)>,
     chosen: Receiver<String>,
@@ -97,6 +99,7 @@ impl SystemMenu {
         let realistic_thread = check("realistic-thread", said.view_realistic_thread, false);
         let sewing_order = check("sewing-order", said.view_sewing_order, false);
         let sewing_area = check("sewing-area", said.view_sewing_area, false);
+        let gantt = check("gantt", said.gantt_chart, false);
         let view = Submenu::with_items(
             said.view,
             true,
@@ -113,6 +116,8 @@ impl SystemMenu {
                 &realistic_thread,
                 &sewing_order,
                 &sewing_area,
+                &line(),
+                &gantt,
                 &line(),
             ],
         )
@@ -171,6 +176,7 @@ impl SystemMenu {
             realistic_thread,
             sewing_order,
             sewing_area,
+            gantt,
             panels,
             chosen,
         };
@@ -223,6 +229,7 @@ impl SystemMenu {
                 "realistic-thread" => Some(Command::RealisticThread),
                 "sewing-order" => Some(Command::SewingOrder),
                 "sewing-area" => Some(Command::SewingArea),
+                "gantt" => Some(Command::Gantt),
                 "about" | "about-in-help" => Some(Command::About),
                 "check-for-updates" => Some(Command::CheckForUpdates),
                 "whats-new" => Some(Command::WhatsNew),
@@ -253,9 +260,9 @@ impl SystemMenu {
 
     /// Has the View menu check what the eye in the foot has on (the
     /// grid, of the design that's showing: it waits where there's
-    /// none), and the panels that are shown, in their order, and no
-    /// others.
-    pub fn shows(&self, shown: &[bool], grid: Option<bool>, rulers: bool, look: Look) {
+    /// none), the Gantt chart while it's shown, and the panels that
+    /// are shown, in their order, and no others.
+    pub fn shows(&self, shown: &[bool], grid: Option<bool>, rulers: bool, look: Look, gantt: bool) {
         if self.grid.is_enabled() != grid.is_some() {
             self.grid.set_enabled(grid.is_some());
         }
@@ -267,6 +274,7 @@ impl SystemMenu {
             (&self.realistic_thread, look.realistic_thread),
             (&self.sewing_order, look.sewing_order),
             (&self.sewing_area, look.sewing_area),
+            (&self.gantt, gantt),
         ] {
             if item.is_checked() != on {
                 item.set_checked(on);

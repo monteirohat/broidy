@@ -17,6 +17,7 @@
 //! | `yarn`          | thread drawn as yarn, by a shader of the app's own        |
 //! | `look`          | how the cloth is looked at: what the foot's eye brings up |
 //! | [`gallery`]     | folders, and their embroidery files as pictures           |
+//! | [`gantt`]       | the Gantt chart: the sequence against the time to sew it  |
 //! | [`threads`]     | the threads to choose from: the app's, one's own, charts  |
 //! | `thread_picker` | where a thread is chosen, and a color of one's own asked  |
 //! | [`shapes`]      | the shapes to add: ready, one's own, downloaded, catalog  |
@@ -47,6 +48,7 @@ pub mod document_panel;
 pub mod export;
 pub mod fabric;
 pub mod gallery;
+pub mod gantt;
 pub mod help;
 pub mod home;
 pub mod icons;

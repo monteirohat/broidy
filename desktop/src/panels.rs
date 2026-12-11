@@ -999,7 +999,8 @@ impl Panels {
         match panel {
             Panel::Layers => self.layers.head(&mut inside, settings),
             Panel::Assistant => self.assistant.head(&mut inside, settings),
-            Panel::Sequence | Panel::Stitch | Panel::Lettering | Panel::Transform | Panel::Document => {}
+            Panel::Sequence => self.sequence.head(&mut inside, settings),
+            Panel::Stitch | Panel::Lettering | Panel::Transform | Panel::Document => {}
         }
         if collapsed {
             if panel == Panel::Layers {

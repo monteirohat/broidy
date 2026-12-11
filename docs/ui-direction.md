@@ -229,7 +229,7 @@ never used for the interface).
   | Lettering | Align Left / Center / Right `text.alignleft` / `text.aligncenter` / `text.alignright` (Lucide `text-align-start` / `text-align-center` / `text-align-end`) · Previous / next pair `chevron.left` / `chevron.right` (Lucide the same) · the font's box `chevron.up.chevron.down` (on the desktop, Lucide `chevron-down`) · the font in use `checkmark` (Lucide `check`) |
   | Transform (the desktop's alone) | Keep proportions: Lucide `link-2`, and `unlink-2` while it's off · Fit to hoop `expand` · Unite `squares-unite` · Minus Front `squares-subtract` · Intersect `squares-intersect` · Exclude `squares-exclude` · Merge `merge` · Crop `crop` · Minus Back: `squares-subtract` turned half round, made from it · Broidy's own, drawn in the same lines as two squares with round corners, one over the other: Divide (both whole), Trim (the one in front whole, and what's left of the other a little apart from it), Outline (both in dashes) · Flip, Center, Turn and Copy as in Selection |
   | Agent (the desktop's alone) | Agent `sparkles` (in the tools' bar, and where the chat is empty) · Chat History: Lucide `history` · New Chat `plus` · Send `arrow-up` · Stop `square` · What You Can Ask For `square-slash` · the guide `book-open` |
-  | Panels (the desktop's alone) | Hide / show the panels down the side: Lucide `panel-right-close` / `panel-right-open`, or `panel-left-close` / `panel-left-open` where they're docked at the left · Clean view `scan` · Pin `pin` while the panel floats, and while it's docked Broidy's own filled pin, made from it (the same drawing, its body filled) · Layers `layers` and Sequence `list-ordered` (each in its panel's head, and in the bar of icons) · List in Sewing Order `arrow-down-0-1` · Add `plus` · how strongly a reference picture shows `blend` · Panel options `menu` · the handle a row of the sequence is dragged by `grip-vertical` · after an object: a cut `scissors`, and drawn in lines of 1.7: an arc with a dot at each end (carried over), three dashes (sewn along), a square of 10 with corners of 2 (a stop) · Fold / open a panel, the arrow in its head: Lucide `chevron-down` while it's open, `chevron-right` while it's folded |
+  | Panels (the desktop's alone) | Hide / show the panels down the side: Lucide `panel-right-close` / `panel-right-open`, or `panel-left-close` / `panel-left-open` where they're docked at the left · Clean view `scan` · Pin `pin` while the panel floats, and while it's docked Broidy's own filled pin, made from it (the same drawing, its body filled) · Layers `layers` and Sequence `list-ordered` (each in its panel's head, and in the bar of icons) · List in Sewing Order `arrow-down-0-1` · Gantt Chart `chart-gantt` (in the Sequence panel's head, and in the chart's own) · Add `plus` · how strongly a reference picture shows `blend` · Panel options `menu` · the handle a row of the sequence is dragged by `grip-vertical` · after an object: a cut `scissors`, and drawn in lines of 1.7: an arc with a dot at each end (carried over), three dashes (sewn along), a square of 10 with corners of 2 (a stop) · Fold / open a panel, the arrow in its head: Lucide `chevron-down` while it's open, `chevron-right` while it's folded |
   | Player | Previous/next color `backward.end.fill` / `forward.end.fill` (Lucide `skip-back` / `skip-forward`) · Previous/next stitch `minus` / `plus` (Lucide the same) · Play `play.fill` / `pause.fill` (Lucide `play` / `pause`) · Speed `tortoise.fill` / `hare.fill` (Lucide `turtle` / `rabbit`) · Jump stitches as in Look · Trims `scissors` (Lucide `scissors`) · Stops `pause.circle` (Lucide `circle-pause`) · Color changes `paintpalette` (Lucide `palette`) · Close `xmark` (Lucide `x`) · on the desktop alone, Back to start (Lucide `rotate-ccw`) and Hide panels (the clean view's `scan`) · over the timeline: a cut `scissors`, a stop `pause.fill` (Lucide `pause`), another thread `drop.fill` (Lucide `droplet`) |
   | Other | Get shapes `arrow.down.circle` (Lucide `circle-arrow-down`; in the catalog, `check` for a shape the app has and `circle-check` for one downloaded) · Search `magnifyingglass` · Note `info.circle.fill` · Pressure `pencil.tip` · Fill direction `angle` |
 
@@ -1203,6 +1203,62 @@ has a tab. Top to bottom:
     "Cap order is on: the order is set for you. Turn it off in the
     Document panel to order by hand."). What the thread does after an
     object is chosen as ever.
+  - **In its head, the Gantt chart's button** (`chart-gantt`, 28, the
+    sequence's own, before the panel's menu; "Gantt Chart" to hover
+    for): lit while the chart is shown under the cloth; pressed, it
+    shows it, and pressed again closes it, as View › Gantt Chart does.
+- **The Gantt chart.** The sequence against the time it takes to sew:
+  a strip under the cloth, on the foot, from the tools to the panels,
+  on the bars' ground with a line over it. It's closed until it's asked
+  for (the Sequence panel's button, or the View menu), the app
+  remembers that it's shown, and the clean view hasn't it. The cloth
+  has the room that's left over it, and the panels that float, float
+  there.
+  - 200 tall to begin with. Its top edge (5, the pointer an up-and-down
+    arrow over it) is dragged to make it taller or shorter: no shorter
+    than 112, no taller than six tenths of the room it and the cloth
+    have. The app remembers how tall.
+  - **Its head**, 32: `chart-gantt` (16), "Gantt Chart" (13 semibold),
+    then the whole of the sewing in a line, as the Sequence's foot has
+    it (11, secondary; "Estimated time to sew, at 600 stitches a
+    minute" to hover for); and at its right end the round grey button
+    that closes it ("Close Gantt Chart").
+  - **Down its left**, 220 wide (no more than 38% of the strip), what
+    the Sequence lists, in the order it's sewn: a color block's row, 26
+    (its number at the machine, 11 bold, white on an accent capsule 18
+    tall; a dot of its thread, 12 across; what the thread's called,
+    12.5 semibold), and under it a row for each of its objects, 24
+    (where it comes in the sewing, 11, secondary; its name, 12.5). An
+    object that's hidden or sews nothing is at 45%. The rows scroll,
+    names and chart as one, once they don't fit.
+  - **Beside them, the chart**, under a line of time 22 tall that
+    stays while the rows scroll. Time starts at the first stitch, 10
+    in from the chart's left, and the whole of the sewing fits the
+    width, with 64 kept at the right for the last bar's time. Marks
+    along it no nearer than 72, at 1, 2, 5, 10, 15 or 30 seconds, 1, 2,
+    5, 10, 15 or 30 minutes, 1 or 2 hours, each with its time as a
+    clock has it ("0:45", "12:05", "1:02:10"; 10.5, secondary) and a
+    faint line down the chart.
+  - **An object's bar**, 14 tall with corners of 3, in its thread with
+    a faint dark line round it: from when its first stitch is sewn to
+    when its last is, no narrower than 2; after it, how long that is
+    ("45 s", "1 min 20 s", "1 h 05 min"; 10.5, secondary). An object
+    sewn in several threads has a bar for each, in that thread. **A
+    block's line**, 4 thick, in its thread, over all its objects, with
+    how long the block takes after it (10.5 medium).
+  - **What the machine waits for** between them is a band down the
+    whole chart, the text's color at 4% for a cut of the thread (8
+    seconds) and at 8% for a change of thread or a stop (30 seconds
+    each), since nothing is sewn then: so the chart ends at the time
+    the foot says. On the line of time, at the band's right end where
+    there's room, its sign (12, secondary: `scissors`, `palette`,
+    `circle-pause`; a mark's time gives way to it), and hovered there,
+    what it is and how long ("Color change · 30 s").
+  - **A row hovered** is on the quiet fill, and says the object's
+    name, from when to when it's sewn, how long and how many stitches.
+    **Clicked, it picks its object on the cloth**, alone; the rows of
+    what's picked are on the soft accent wash.
+  - With nothing to sew: "Nothing drawn yet.", in its middle.
 - **Stitch.** In its panel, how what's picked is sewn: the kind of
   stitch it is, and everything there is to set of that kind. What it
   shows is 14 in from the panel's sides and 12 under its head, and is
@@ -2451,6 +2507,8 @@ The View menu, after that:
 | Realistic Thread | | With a check while thread is drawn as yarn. The app remembers |
 | Sewing Order | | With a check while each object has its number in the sewing order over it on the cloth: chosen, the numbers are shown; chosen again, they're gone. The app remembers |
 | Embroidery Area | | With a check while a dashed line goes round all the design sews, with its size in a tag on it. The app remembers |
+| *(a line)* | | |
+| Gantt Chart | | With a check while the Gantt chart is shown under the cloth: chosen, it's shown; chosen again, it's closed (§7). The app remembers. The Sequence panel's head has the same |
 | *(a line)* | | |
 | Layers, Sequence, Stitch… | | Every panel there is, in the order they stand in, with a check before those that are shown: chosen, one that's shown is closed, and one that's closed is shown (§7). Agent, the last, chosen while the AI features are off, turns them on again |
 

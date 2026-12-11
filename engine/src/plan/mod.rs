@@ -861,16 +861,66 @@ pub struct Stats {
     pub bounds: Rect,
 }
 
+/// What a machine is taken to wait at a cut of the thread, and at a
+/// change of thread or a stop, seconds.
+const PER_TRIM: f64 = 8.0;
+const PER_CHANGE: f64 = 30.0;
+
 impl Stats {
     /// How long it takes to sew, in seconds, at `stitches_per_minute`,
     /// allowing for each cut and each change of thread.
     pub fn seconds(&self, stitches_per_minute: f64) -> f64 {
-        const PER_TRIM: f64 = 8.0;
-        const PER_CHANGE: f64 = 30.0;
         self.stitches as f64 * 60.0 / stitches_per_minute.max(1.0)
             + self.trims as f64 * PER_TRIM
             + (self.color_changes + self.stops) as f64 * PER_CHANGE
     }
+}
+
+/// When each part of a plan is sewn, counted in seconds from its first
+/// stitch: for a chart of the sewing against the time it takes.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Schedule {
+    /// The stretches of sewing, in the order they're sewn: each an
+    /// object's, in one thread, with nothing between its stitches.
+    pub stretches: Vec<Stretch>,
+    /// What the machine waits for between them, in the same order.
+    pub waits: Vec<Wait>,
+    /// How long it all takes: what [`Stats::seconds`] says.
+    pub seconds: f64,
+}
+
+/// A stretch of one object's stitches, sewn without a break.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Stretch {
+    pub object: ObjectId,
+    pub color: Color,
+    /// The place of its color block in the plan.
+    pub block: usize,
+    /// When its first stitch is sewn and when its last is, seconds.
+    pub from: f64,
+    pub to: f64,
+    /// How many needle points it is.
+    pub stitches: usize,
+}
+
+/// A wait of the machine between two stretches of sewing.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Wait {
+    pub from: f64,
+    pub to: f64,
+    pub kind: Waited,
+}
+
+/// What a machine waits for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Waited {
+    /// The thread is cut, and sewn again elsewhere.
+    Cut,
+    /// The thread is changed for another.
+    Change,
+    /// The machine is stopped, with the thread it has (see
+    /// [`ColorBlock::stop_before`]).
+    Stop,
 }
 
 impl StitchPlan {
@@ -1031,6 +1081,68 @@ impl StitchPlan {
             steps.push(step);
         }
         steps
+    }
+
+    /// When each object is sewn, at `stitches_per_minute`: its
+    /// stretches of sewing one after another, with a wait at each cut
+    /// (none where the thread is carried), each change of thread and
+    /// each stop, reckoned as [`Stats::seconds`] reckons them, so the
+    /// whole comes to the same time. Stretches of one object that
+    /// follow one another in a block without a wait are one.
+    pub fn schedule(&self, stitches_per_minute: f64) -> Schedule {
+        let a_stitch = 60.0 / stitches_per_minute.max(1.0);
+        let mut schedule = Schedule::default();
+        let mut now = 0.0;
+        for (b, block) in self.blocks.iter().enumerate() {
+            if b > 0 {
+                let kind = if block.stop_before {
+                    Waited::Stop
+                } else {
+                    Waited::Change
+                };
+                schedule.waits.push(Wait {
+                    from: now,
+                    to: now + PER_CHANGE,
+                    kind,
+                });
+                now += PER_CHANGE;
+            }
+            for (r, run) in block.runs.iter().enumerate() {
+                if r > 0 && !run.carried {
+                    schedule.waits.push(Wait {
+                        from: now,
+                        to: now + PER_TRIM,
+                        kind: Waited::Cut,
+                    });
+                    now += PER_TRIM;
+                }
+                for (k, span) in run.spans.iter().enumerate() {
+                    let end = run.spans.get(k + 1).map_or(run.points.len(), |next| next.start);
+                    let stitches = end.saturating_sub(span.start);
+                    if stitches == 0 {
+                        continue;
+                    }
+                    let to = now + stitches as f64 * a_stitch;
+                    match schedule.stretches.last_mut() {
+                        Some(last) if last.object == span.object && last.block == b && last.to == now => {
+                            last.to = to;
+                            last.stitches += stitches;
+                        }
+                        _ => schedule.stretches.push(Stretch {
+                            object: span.object,
+                            color: block.color,
+                            block: b,
+                            from: now,
+                            to,
+                            stitches,
+                        }),
+                    }
+                    now = to;
+                }
+            }
+        }
+        schedule.seconds = now;
+        schedule
     }
 
     /// How many needle points each object has, carried thread included.
@@ -1327,6 +1439,64 @@ mod tests {
                 .count(),
             0
         );
+    }
+
+    #[test]
+    fn a_schedule_says_when_each_object_is_sewn_and_what_the_machine_waits_for() {
+        let mut d = Design::new("t");
+        let a = d.add(Object::new(rect(0.0, 0.0, 20.0, 10.0), fill(), RED));
+        // (Far from the first: the thread is cut to get there.)
+        let b = d.add(Object::new(Path::line(pt(80.0, 0.0), pt(95.0, 0.0)), run(), RED));
+        let c = d.add(Object::new(Path::line(pt(0.0, 30.0), pt(10.0, 30.0)), run(), BLUE));
+        let e = d.add(Object::new(Path::line(pt(0.0, 40.0), pt(10.0, 40.0)), run(), BLUE));
+        d.object_mut(c).unwrap().set_after(After::Stop);
+        let p = plan(&d);
+        let schedule = p.schedule(600.0);
+
+        // Each object's stretch, in the order they're sewn, one after
+        // another: none begins before the one before it ends.
+        let whose: Vec<ObjectId> = schedule.stretches.iter().map(|sewn| sewn.object).collect();
+        assert_eq!(whose, [a, b, c, e]);
+        assert_eq!(schedule.stretches[0].from, 0.0);
+        assert!(schedule.stretches.windows(2).all(|pair| pair[0].to <= pair[1].from));
+        // A stretch lasts as long as its stitches take: ten a second.
+        let counted = p.object_stitches();
+        for sewn in &schedule.stretches {
+            assert_eq!(sewn.stitches, counted[&sewn.object]);
+            assert!((sewn.to - sewn.from - sewn.stitches as f64 / 10.0).abs() < 1e-9);
+        }
+        assert_eq!((schedule.stretches[0].color, schedule.stretches[2].color), (RED, BLUE));
+        assert_eq!(
+            (
+                schedule.stretches[1].block,
+                schedule.stretches[2].block,
+                schedule.stretches[3].block
+            ),
+            (0, 1, 2)
+        );
+
+        // Between them the machine waits: for the cut, 8 seconds; for
+        // the other thread, 30; and for the stop that was asked, 30.
+        let waited: Vec<(Waited, f64)> = (schedule.waits.iter())
+            .map(|wait| (wait.kind, wait.to - wait.from))
+            .collect();
+        assert_eq!(
+            waited,
+            [(Waited::Cut, 8.0), (Waited::Change, 30.0), (Waited::Stop, 30.0)]
+        );
+        for (wait, pair) in schedule.waits.iter().zip(schedule.stretches.windows(2)) {
+            assert_eq!((wait.from, wait.to), (pair[0].to, pair[1].from));
+        }
+        // The whole of it is the time the plan's figures say.
+        assert_eq!(schedule.seconds, schedule.stretches[3].to);
+        assert!((schedule.seconds - p.stats().seconds(600.0)).abs() < 1e-6);
+        // At twice the speed the sewing takes half as long, and the
+        // waits what they did.
+        let faster = p.schedule(1200.0);
+        assert!((faster.stretches[0].to - schedule.stretches[0].to / 2.0).abs() < 1e-9);
+        assert_eq!(faster.waits[0].to - faster.waits[0].from, 8.0);
+        // Nothing sewn, nothing scheduled.
+        assert_eq!(plan(&Design::new("t")).schedule(600.0), Schedule::default());
     }
 
     #[test]

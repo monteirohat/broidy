@@ -6692,8 +6692,8 @@ fn the_sequence_lists_the_sewing_a_color_block_at_a_time_and_whats_done_after_ea
     let mut harness = at_work(Tool::Line);
     let window = harness.ctx.content_rect();
     // Docked under the layers, at the same side: its head, with the
-    // pin and the menu every panel has and no button of its own; and
-    // nothing to list yet.
+    // pin and the menu every panel has (and before them its own
+    // button, the Gantt chart's); and nothing to list yet.
     let (layers, title) = (
         harness.get_by_label("Layers").rect(),
         harness.get_by_label("Sequence").rect(),
@@ -12156,6 +12156,197 @@ fn the_view_menu_has_all_that_the_eye_in_the_foot_turns_on_and_off() {
     app(&mut harness).run(Command::Grid, &ctx);
     harness.run_steps(2);
     assert_eq!(app(&mut harness).grid_shown(), None);
+}
+
+#[test]
+fn the_gantt_chart_under_the_cloth_shows_the_sequence_against_the_time_it_takes() {
+    use broidy_desktop::gantt::{self, lasting};
+    use broidy_engine::plan::Waited;
+    let mut harness = harness(egui::Theme::Light, MenuBar::InWindow);
+    harness.run_steps(3);
+    app(&mut harness).tools.take(Tool::Line);
+    harness.run_steps(1);
+    // Two lines in one thread, then one in another.
+    stroke(&mut harness, &[(-30.0, -10.0), (30.0, -10.0)]);
+    stroke(&mut harness, &[(-30.0, 0.0), (30.0, 0.0)]);
+    let red = (broidy_desktop::threads::basic().iter())
+        .find(|thread| thread.name == "Red")
+        .expect("a red among the app's own")
+        .clone();
+    app(&mut harness).tools.set_thread(red);
+    stroke(&mut harness, &[(-30.0, 10.0), (30.0, 10.0)]);
+    harness.run_steps(2);
+    let drawn = objects(&mut harness);
+    let ids: Vec<ObjectId> = drawn.iter().map(|object| object.id).collect();
+
+    // It isn't there until it's asked for: by the button in the
+    // Sequence panel's head, lit from then on. The app remembers.
+    assert!(!app(&mut harness).settings.gantt);
+    assert!(harness.query_by_label("Close Gantt Chart").is_none());
+    let middle = app(&mut harness).on_screen(pt(0.0, 0.0));
+    in_head(&harness, "Sequence", "Gantt Chart").click();
+    harness.run_steps(3);
+    assert!(app(&mut harness).settings.gantt);
+    // It's a strip under the cloth, on the foot, from the tools to the
+    // panels: its head's title at the left, the button that closes it
+    // at the right. The cloth has the room that's left, over it.
+    let (close, foot, tools, panel) = (
+        harness.get_by_label("Close Gantt Chart").rect(),
+        harness.get_by_label("Fit the hoop").rect(),
+        harness.get_by_label("Select").rect(),
+        harness.ctx.content_rect().right() - panels::WIDE,
+    );
+    let top = close.center().y - 16.0;
+    assert!((foot.top() - top - gantt::TALL).abs() < 8.0, "{close:?} {foot:?}");
+    assert!(
+        close.right() < panel && close.right() > panel - 40.0,
+        "{close:?} {panel}"
+    );
+    let title = (harness.query_all_by_label("Gantt Chart"))
+        .map(|node| node.rect())
+        .find(|rect| (rect.center().y - close.center().y).abs() < 6.0 && rect.right() < close.left())
+        .expect("the strip's title");
+    assert!(
+        title.left() > tools.right() && title.left() < tools.right() + 60.0,
+        "{title:?}"
+    );
+    let raised = app(&mut harness).on_screen(pt(0.0, 0.0));
+    assert!(raised.y < middle.y - 40.0 && raised.y < top, "{middle:?} {raised:?}");
+    // The whole of the sewing is in its head, as the Sequence's foot
+    // has it.
+    let whole = (harness.query_all_by_label_contains("2 colors · 78 stitches · ~"))
+        .map(|node| node.rect())
+        .find(|rect| (rect.center().y - close.center().y).abs() < 6.0);
+    assert!(whole.is_some());
+
+    // The times are the engine's: three stretches of sewing, with a
+    // cut between the first two and a change of thread before the
+    // third.
+    let schedule = app(&mut harness).gantt.schedule().clone();
+    let kinds: Vec<Waited> = schedule.waits.iter().map(|wait| wait.kind).collect();
+    assert_eq!(kinds, [Waited::Cut, Waited::Change]);
+    assert_eq!(schedule.stretches.len(), 3);
+    // Each object has a bar, in the order they're sewn, a row under
+    // the one before; begun where the wait before it ends.
+    let bars: Vec<(ObjectId, egui::Rect)> = app(&mut harness).gantt.drawn().to_vec();
+    assert_eq!(bars.iter().map(|(id, _)| *id).collect::<Vec<_>>(), ids);
+    let bars: Vec<egui::Rect> = bars.into_iter().map(|(_, bar)| bar).collect();
+    assert!(
+        bars.windows(2)
+            .all(|pair| pair[0].right() < pair[1].left() && pair[0].bottom() < pair[1].top())
+    );
+    assert!(
+        bars.iter()
+            .all(|bar| bar.top() > close.bottom() && bar.bottom() < foot.top())
+    );
+    assert!(
+        bars.iter()
+            .all(|bar| bar.left() > tools.right() + 100.0 && bar.right() < panel)
+    );
+    // Along the line of time: as wide as its sewing is long, and as far
+    // from the one before as the machine waits.
+    let a_second = f64::from(bars[2].right() - bars[0].left()) / schedule.seconds;
+    for (bar, stretch) in bars.iter().zip(&schedule.stretches) {
+        let wide = (stretch.to - stretch.from) * a_second;
+        assert!((f64::from(bar.width()) - wide).abs() < 1.0, "{bar:?} {stretch:?}");
+    }
+    let (cut, change) = (bars[1].left() - bars[0].right(), bars[2].left() - bars[1].right());
+    assert!((f64::from(cut) - 8.0 * a_second).abs() < 1.0, "{cut}");
+    assert!((f64::from(change) - 30.0 * a_second).abs() < 1.0, "{change}");
+    // A bar is in its thread: navy, and red.
+    let ink = |harness: &mut Harness<'_, App>, at: egui::Pos2| {
+        let picture = harness.render().expect("the screen is drawn");
+        picture.get_pixel((at.x * 2.0) as u32, (at.y * 2.0) as u32).0
+    };
+    let (navy, red) = (ink(&mut harness, bars[0].center()), ink(&mut harness, bars[2].center()));
+    assert!(navy[2] > navy[0] + 30 && red[0] > red[2] + 80, "{navy:?} {red:?}");
+    // A color block has a row over its objects, with how long it takes;
+    // and an object's says from when to when it's sewn.
+    let blocks = [
+        format!("1 · Navy · {}", lasting(schedule.stretches[1].to)),
+        format!(
+            "2 · Red · {}",
+            lasting(schedule.stretches[2].to - schedule.stretches[2].from)
+        ),
+    ];
+    let rows: Vec<String> = (drawn.iter().zip(&schedule.stretches))
+        .map(|(object, stretch)| {
+            let (from, to) = (gantt::clock(stretch.from), gantt::clock(stretch.to));
+            format!("{}, {from}–{to}", object.name)
+        })
+        .collect();
+    let down = [
+        harness.get_by_label(&blocks[0]).rect(),
+        harness.get_by_label(&rows[0]).rect(),
+        harness.get_by_label(&rows[1]).rect(),
+        harness.get_by_label(&blocks[1]).rect(),
+        harness.get_by_label(&rows[2]).rect(),
+    ];
+    assert!(
+        down.windows(2).all(|pair| pair[0].bottom() <= pair[1].top() + 0.5),
+        "{down:?}"
+    );
+    keep(&mut harness, "gantt");
+
+    // A row clicked picks its object on the cloth, and is lit.
+    app(&mut harness).tools.take(Tool::Select);
+    harness.run_steps(1);
+    harness.get_by_label(&rows[2]).click();
+    harness.run_steps(3);
+    assert_eq!(picked(&mut harness), [ids[2]]);
+    assert!(ringed(&harness.get_by_label(&rows[2])) && !ringed(&harness.get_by_label(&rows[0])));
+    keep(&mut harness, "gantt-picked");
+
+    // Its top edge dragged up makes it taller, and the app remembers
+    // how tall; no shorter than its least, however far it's dragged
+    // down.
+    let edge = egui::pos2(title.center().x + 200.0, top + 2.0);
+    pull(&mut harness, edge, edge - egui::vec2(0.0, 60.0));
+    let tall = app(&mut harness).settings.gantt_tall.expect("how tall it is");
+    assert!((tall - gantt::TALL - 60.0).abs() < 6.0, "{tall}");
+    let close = harness.get_by_label("Close Gantt Chart").rect();
+    assert!((close.center().y - 16.0 - (top - 60.0)).abs() < 6.0, "{close:?}");
+    let edge = egui::pos2(edge.x, close.center().y - 14.0);
+    pull(&mut harness, edge, edge + egui::vec2(0.0, 400.0));
+    assert_eq!(app(&mut harness).settings.gantt_tall, Some(gantt::SHORTEST));
+
+    // Its own button closes it; the View menu shows it again, with a
+    // check there while it's shown, and closes it.
+    harness.get_by_label("Close Gantt Chart").click();
+    harness.run_steps(3);
+    assert!(!app(&mut harness).settings.gantt);
+    assert!(harness.query_by_label("Close Gantt Chart").is_none());
+    assert_eq!(app(&mut harness).on_screen(pt(0.0, 0.0)), middle);
+    harness.get_by_label("View").click();
+    harness.run_steps(2);
+    let (area, chart, layers) = (
+        in_menu(&harness, "Embroidery Area").rect(),
+        in_menu(&harness, "Gantt Chart").rect(),
+        in_menu(&harness, "Layers").rect(),
+    );
+    assert!(area.bottom() < chart.top() && chart.bottom() < layers.top());
+    assert!(!ringed(&in_menu(&harness, "Gantt Chart")));
+    in_menu(&harness, "Gantt Chart").click();
+    harness.run_steps(3);
+    assert!(app(&mut harness).settings.gantt);
+    harness.get_by_label("Close Gantt Chart");
+    harness.get_by_label("View").click();
+    harness.run_steps(2);
+    assert!(ringed(&in_menu(&harness, "Gantt Chart")));
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(2);
+    // The system's menu does the same by its command.
+    let ctx = harness.ctx.clone();
+    app(&mut harness).run(Command::Gantt, &ctx);
+    harness.run_steps(2);
+    assert!(!app(&mut harness).settings.gantt);
+
+    // With nothing drawn, it says so.
+    app(&mut harness).run(Command::New, &ctx);
+    app(&mut harness).run(Command::Gantt, &ctx);
+    harness.run_steps(3);
+    assert!(app(&mut harness).gantt.drawn().is_empty());
+    keep(&mut harness, "gantt-empty");
 }
 
 #[test]

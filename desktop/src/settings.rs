@@ -98,6 +98,12 @@ pub struct Settings {
     /// shown.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub rulers_hidden: bool,
+    /// The Gantt chart is shown under the cloth; and how tall it is
+    /// there, once its top edge was dragged.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub gantt: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gantt_tall: Option<f32>,
     /// The order the panels come in down a side, by name, where they
     /// were ever put in another than their own: those that aren't here
     /// come after those that are, in their own order.
@@ -343,6 +349,22 @@ impl Settings {
     pub fn shows_rulers(&mut self, shown: bool) {
         if self.rulers_hidden == shown {
             self.rulers_hidden = !shown;
+            self.save();
+        }
+    }
+
+    /// The Gantt chart is shown under the cloth, or isn't, from now on.
+    pub fn shows_gantt(&mut self, shown: bool) {
+        if self.gantt != shown {
+            self.gantt = shown;
+            self.save();
+        }
+    }
+
+    /// The Gantt chart is this tall from now on.
+    pub fn gantt_is_tall(&mut self, tall: f32) {
+        if self.gantt_tall != Some(tall) {
+            self.gantt_tall = Some(tall);
             self.save();
         }
     }

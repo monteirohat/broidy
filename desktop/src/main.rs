@@ -70,6 +70,7 @@ impl eframe::App for Window {
                 self.app.grid_shown(),
                 self.app.rulers_shown(),
                 self.app.settings.look,
+                self.app.settings.gantt,
             );
             menu.offers(self.app.can_group(ui.ctx()), self.app.can_ungroup(ui.ctx()));
         }

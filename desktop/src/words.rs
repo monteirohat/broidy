@@ -402,6 +402,14 @@ pub struct Words {
     pub view_jump_stitches: &'static str,
     pub view_realistic_thread: &'static str,
     pub view_sewing_area: &'static str,
+    /// The Gantt chart under the cloth: what it's called, in the View
+    /// menu, in the Sequence panel's head and in its own; what closes
+    /// it; what its top edge does; and a cut of the thread, among what
+    /// the machine waits for.
+    pub gantt_chart: &'static str,
+    pub close_gantt: &'static str,
+    pub resize_gantt: &'static str,
+    pub gantt_cut: &'static str,
     pub realistic_thread: &'static str,
     pub preview_on: &'static str,
     pub fabric_color: &'static str,
@@ -1071,6 +1079,10 @@ const ENGLISH: Words = Words {
     view_jump_stitches: "Jump Stitches",
     view_realistic_thread: "Realistic Thread",
     view_sewing_area: "Embroidery Area",
+    gantt_chart: "Gantt Chart",
+    close_gantt: "Close Gantt Chart",
+    resize_gantt: "Resize Gantt Chart",
+    gantt_cut: "Thread cut",
     realistic_thread: "Realistic thread",
     preview_on: "Preview on",
     fabric_color: "Fabric color",
@@ -1750,6 +1762,10 @@ const PORTUGUESE: Words = Words {
     view_jump_stitches: "Pontos de salto",
     view_realistic_thread: "Linha realista",
     view_sewing_area: "Área de bordado",
+    gantt_chart: "Gráfico de Gantt",
+    close_gantt: "Fechar gráfico de Gantt",
+    resize_gantt: "Redimensionar gráfico de Gantt",
+    gantt_cut: "Corte de linha",
     realistic_thread: "Linha realista",
     preview_on: "Visualizar sobre",
     fabric_color: "Cor do tecido",

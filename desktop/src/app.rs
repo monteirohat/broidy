@@ -8,6 +8,7 @@ use crate::document::{self, DESIGN_EXTENSION, Document};
 use crate::export;
 use crate::fabric::Fabrics;
 use crate::gallery::{Gallery, Outcome};
+use crate::gantt::Gantt;
 use crate::help::Help;
 use crate::home::{self, Home, Which};
 use crate::icons::{self, Icon};
@@ -94,6 +95,8 @@ pub enum Command {
     SewingOrder,
     /// Draws a line round all the design sews, or takes it off.
     SewingArea,
+    /// Shows the Gantt chart under the cloth, or closes it.
+    Gantt,
     /// Has the window fill the screen, or takes it back out of that.
     FullScreen,
     /// Looks for a newer version of the app now, and says what it
@@ -466,6 +469,8 @@ pub struct App {
     /// What comes up from the eye in the foot: how the cloth is looked
     /// at.
     look_menu: LookMenu,
+    /// The Gantt chart under the cloth, while it's shown.
+    pub gantt: Gantt,
     /// The color of the cloth being asked for, while it is.
     fabric_color: Option<NewColor>,
     /// A picture's file opened, being set to be sewn as a photo or made
@@ -539,6 +544,7 @@ impl App {
             tools: Tools::default(),
             view: ClothView::default(),
             look_menu: LookMenu::default(),
+            gantt: Gantt::default(),
             fabric_color: None,
             photo: None,
             fabrics: Fabrics::default(),
@@ -1218,6 +1224,7 @@ impl App {
                 let shown = self.rulers_shown();
                 self.settings.shows_rulers(!shown);
             }
+            Command::Gantt => self.settings.shows_gantt(!self.settings.gantt),
             // (Of the design that's showing: the grid is its own.)
             Command::Grid if self.at_work() => self.tabs[self.current].document.toggle_grid(),
             Command::Grid => {}
@@ -1501,6 +1508,15 @@ impl App {
             let document = &mut self.tabs[self.current].document;
             (self.panels).docked(ui, document, &mut self.settings, self.clean);
             self.tab_strip(ui);
+            // Under the cloth, over the foot, between the tools and the
+            // panels: the Gantt chart, while it's shown. The clean view
+            // hasn't it.
+            if self.settings.gantt && !self.clean {
+                let document = &mut self.tabs[self.current].document;
+                if self.gantt.show(ui, document, &mut self.settings) {
+                    self.settings.shows_gantt(false);
+                }
+            }
             let document = &mut self.tabs[self.current].document;
             (self.panels).floating(ui, document, &mut self.settings, self.clean);
             // The Stitch panel's own: the sashiko's chooser, while it's
@@ -1857,6 +1873,12 @@ impl App {
                             if row.inner.clicked() {
                                 commands.push(command);
                             }
+                        }
+                        // The Gantt chart under the cloth, the same
+                        // way, between two lines of its own.
+                        line(ui);
+                        if widgets::menu_row(ui, said.gantt_chart, None, Some(self.settings.gantt)).clicked() {
+                            commands.push(Command::Gantt);
                         }
                         line(ui);
                         for panel in Panel::ALL {

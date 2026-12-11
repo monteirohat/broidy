@@ -578,6 +578,14 @@ neither setting on, it's the order the objects are listed in.
 Neither keeps a layer's objects together: an object clear of everything
 between may be sewn among another layer's.
 
+`StitchPlan::schedule` says when each part of a plan is sewn, for a chart
+of the sewing against its time: the stretches of each object's stitches
+one after another, in seconds from the first stitch at a speed given,
+and between them what the machine waits for (`Waited`): 8 seconds at a
+cut of the thread, none where it's carried, 30 at a change of thread or
+a stop. These are the allowances `Stats::seconds` makes, so a schedule
+ends at the time the plan's figures say.
+
 ## Thread sewn over a fill
 
 From one piece of an object to the next the planner sews straight
