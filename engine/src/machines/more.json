@@ -1,0 +1,13 @@
+{
+  "machines": [
+    {
+      "id": "brother-nv880e",
+      "brand": "Brother",
+      "name": "Brother Innov-is NV880E",
+      "hoops": ["160x260", "150x150", "100x100"],
+      "default_hoop": "160x260",
+      "format": "pes",
+      "source": "Brother New Zealand's Innov-is NV880E summary sheet: embroidery area 160 × 260 mm; frames included 160 × 260, 150 × 150 and 100 × 100 mm; one USB port for a flash drive, and Wireless LAN with Design Database Transfer. It reads PES, as Brother's home machines do. Untested from Broidy."
+    }
+  ]
+}

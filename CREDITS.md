@@ -108,7 +108,9 @@ threads, for matching a design to them; the makers' names are theirs.
 
 - The list of machines: `engine/src/machines/profiles.json`, the machines
   a design can be made for (each one's maker, name, hoops and the file it
-  reads), is ZigZag's `src/machine/profiles.json`, unchanged.
+  reads), is ZigZag's `src/machine/profiles.json`, unchanged. (The
+  machines it hasn't are Broidy's own, in `engine/src/machines/more.json`,
+  each with where what's said of it is from.)
 - Part of the thread chart of Madeira Polyneon:
   `engine/src/threads/madeira_shared.rs`, the 43 numbers that Madeira's
   shade card shows in a color another number has too, each with its

@@ -8,11 +8,18 @@
 //! one first), the file it reads and, where it asks for one, its
 //! shortest stitch. What else the file says of a machine isn't read.
 //!
-//! A machine is added by adding an entry to that file: `id` (lowercase
-//! letters, digits and dashes, no two alike), `brand`, `name`, `hoops`
-//! (each `"130x180"`: across and down, mm), `default_hoop` (one of
-//! them), `format` (a file extension the engine writes, or none) and
-//! optionally `min_stitch_mm`.
+//! The machines that list hasn't are in `machines/more.json`, Broidy's
+//! own, written the same way: each comes after the last of its maker's
+//! in the list (or, of a maker the list hasn't, at the end), and one
+//! that goes by what a machine of the list does is left out, the
+//! list's standing.
+//!
+//! A machine is added by adding an entry to `more.json`: `id`
+//! (lowercase letters, digits and dashes, no two alike), `brand`,
+//! `name`, `hoops` (each `"130x180"`: across and down, mm),
+//! `default_hoop` (one of them), `format` (a file extension the engine
+//! writes, or none) and optionally `min_stitch_mm`; and `source`, where
+//! what's said of it is from.
 
 use crate::formats::Format;
 use crate::model::{Design, Hoop};
@@ -38,6 +45,8 @@ pub struct Machine {
 
 /// The list of machines, as it's kept.
 const LIST: &str = include_str!("profiles.json");
+/// The machines the list hasn't: Broidy's own.
+const MORE: &str = include_str!("more.json");
 
 /// The list's file: its machines, and of each what's read.
 #[derive(Deserialize)]
@@ -90,11 +99,31 @@ fn read(list: &str) -> Result<Vec<Machine>, serde_json::Error> {
         .collect())
 }
 
-/// Every machine there is, in the order the list has them: a maker's
-/// together.
+/// `list` with the machines of `more` it hasn't: each after the last of
+/// its maker's (at the end, of a maker the list hasn't), and none that
+/// goes by what a machine there already does.
+fn with(mut list: Vec<Machine>, more: Vec<Machine>) -> Vec<Machine> {
+    for machine in more {
+        if list.iter().any(|has| has.id == machine.id) {
+            continue;
+        }
+        let after = list.iter().rposition(|has| has.brand == machine.brand);
+        list.insert(after.map_or(list.len(), |last| last + 1), machine);
+    }
+    list
+}
+
+/// Every machine there is, in the order the list has them, Broidy's
+/// own among them: a maker's together.
 pub fn all() -> &'static [Machine] {
     static ALL: std::sync::OnceLock<Vec<Machine>> = std::sync::OnceLock::new();
-    ALL.get_or_init(|| read(LIST).expect("the list of machines is kept as it's read"))
+    ALL.get_or_init(|| {
+        let list = read(LIST).expect("the list of machines is kept as it's read");
+        with(
+            list,
+            read(MORE).expect("Broidy's own machines are kept as they're read"),
+        )
+    })
 }
 
 /// The machine that goes by `id`.
@@ -182,12 +211,22 @@ mod tests {
     #[test]
     fn every_machine_of_the_list_is_well_formed() {
         let kept: Kept = serde_json::from_str(LIST).unwrap();
+        let more: Kept = serde_json::from_str(MORE).unwrap();
         let machines = all();
-        // None is left out, and they're in the order the list has them.
-        assert_eq!((kept.machines.len(), machines.len()), (75, 75));
-        for (entry, machine) in kept.machines.iter().zip(machines) {
+        // None is left out: the list's in the order it has them, and
+        // Broidy's own among them.
+        assert_eq!((kept.machines.len(), more.machines.len(), machines.len()), (75, 1, 76));
+        let listed: Vec<&Machine> = (machines.iter())
+            .filter(|machine| kept.machines.iter().any(|entry| entry.id == machine.id))
+            .collect();
+        assert_eq!(listed.len(), 75);
+        for (entry, machine) in kept.machines.iter().zip(&listed) {
+            assert_eq!(entry.id, machine.id);
+        }
+        let entries = kept.machines.iter().chain(&more.machines);
+        for entry in entries {
+            let machine = find(&entry.id).unwrap_or_else(|| panic!("{} isn't there", entry.id));
             let id = &machine.id;
-            assert_eq!(&entry.id, id);
             assert!(
                 !id.is_empty()
                     && id
@@ -224,6 +263,59 @@ mod tests {
             );
         }
         assert_eq!(find("no-such-machine"), None);
+    }
+
+    #[test]
+    fn broidys_own_machines_are_with_their_makers_in_the_list() {
+        // The Innov-is NV880E, which the list hasn't: after the last of
+        // Brother's, before the next maker's first.
+        let machines = all();
+        let at = machines
+            .iter()
+            .position(|machine| machine.id == "brother-nv880e")
+            .unwrap();
+        let nv880e = &machines[at];
+        assert_eq!(
+            (nv880e.brand.as_str(), nv880e.name.as_str()),
+            ("Brother", "Brother Innov-is NV880E")
+        );
+        assert_eq!(
+            nv880e.hoops,
+            [
+                Hoop::new(160.0, 260.0),
+                Hoop::new(150.0, 150.0),
+                Hoop::new(100.0, 100.0)
+            ]
+        );
+        assert_eq!(nv880e.format, Some(Format::Pes));
+        assert_eq!(machines[at - 1].brand, "Brother");
+        assert_ne!(machines[at + 1].brand, "Brother");
+        // A maker's machines are together, each maker once.
+        let makers = brands();
+        let mut seen: Vec<&str> = Vec::new();
+        for machine in machines {
+            if seen.last() != Some(&machine.brand.as_str()) {
+                assert!(!seen.contains(&machine.brand.as_str()), "{} twice", machine.brand);
+                seen.push(&machine.brand);
+            }
+        }
+        assert_eq!(seen, makers);
+
+        // One of a maker the list hasn't goes at the end, and one that
+        // goes by what a machine of the list does is left out.
+        let one = |id: &str, brand: &str| Machine {
+            id: id.to_string(),
+            brand: brand.to_string(),
+            name: id.to_string(),
+            hoops: vec![Hoop::new(100.0, 100.0)],
+            format: None,
+            min_stitch: None,
+        };
+        let list = vec![one("a-1", "A"), one("b-1", "B")];
+        let joined = with(list, vec![one("a-2", "A"), one("c-1", "C"), one("b-1", "X")]);
+        let ids: Vec<&str> = joined.iter().map(|machine| machine.id.as_str()).collect();
+        assert_eq!(ids, ["a-1", "a-2", "b-1", "c-1"]);
+        assert_eq!(joined[2].brand, "B");
     }
 
     #[test]

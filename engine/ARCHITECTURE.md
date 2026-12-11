@@ -655,7 +655,11 @@ sews. `all()` is every machine, a maker's together; `brands()` the
 makers; `find(id)` one by what it goes by. The list is
 `src/machines/profiles.json`, kept whole and as it came, under the
 Apache License beside it; the engine reads those facts from it and
-nothing else it says. A machine is added by adding an entry there.
+nothing else it says. The machines that list hasn't are Broidy's own,
+in `src/machines/more.json`, written the same way with where what's
+said of each is from: each comes after the last of its maker's in the
+list, and one that goes by what a machine of the list does is left
+out. A machine is added by adding an entry there.
 
 A design keeps the machine it's made for by what it goes by
 (`Design::machine`, in its file only when one is chosen).
