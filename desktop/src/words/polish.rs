@@ -724,6 +724,9 @@ pub(super) const WORDS: Words = Words {
     slow_to_come: "Plik długo się wczytuje: być może jest przechowywany gdzie indziej i właśnie trafia na ten komputer.",
     couldnt_save: "Nie udało się zapisać pliku",
     opened_with_notes: "Otwarto, z pominięciem niektórych elementów",
+    font_missing: "Brakuje czcionki",
+    font_missing_line: "Czcionki „{font}” nie ma na tym komputerze. Napis nią złożony jest haftowany tak, jak został zapisany; aby go zmienić, wybierz najpierw inną czcionkę.",
+    font_not_here: "Tej czcionki nie ma na tym komputerze. Wybierz inną, aby zmienić napis.",
     not_an_embroidery_file: "to nie jest projekt ani plik maszynowy, który Broidy odczytuje",
 
     stitch: ["ścieg", "ściegi", "ściegów"],
@@ -977,6 +980,8 @@ const ASSISTANT: AssistantWords = AssistantWords {
     efforts: ["Niski", "Średni", "Wysoki", "Bardzo wysoki", "Maksymalny"],
     usage: "Rozmiar rozmowy",
     used: "Zajęte {percent}% tego, co agent mieści naraz: {tokens} z {of} tokenów",
+    fix_with: "Napraw z {agent}",
+    fix_issue: "Napraw ten problem: {issue}",
 };
 
 const SETTINGS: SettingsWords = SettingsWords {

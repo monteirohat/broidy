@@ -1577,6 +1577,18 @@ has a tab. Top to bottom:
     picked is set otherwise, the next words are set as it is, but for
     what they say, where they are, a path, and the room of single
     pairs.
+  - **A font that isn't on the computer.** A design keeps its
+    lettering's outline, so it opens and sews without the font it was
+    set in; the words can't be set again (typed, sized, spaced) until
+    they have a font there is. It's said twice: as the design is
+    opened, in a notice titled "A font is missing" with a line for each
+    such font ("“Nowhere Sans” isn't on this computer. The lettering
+    set in it sews as it was saved; to change it, choose another font
+    for it first."; with something left out of the file too, the lines
+    come after that notice's own); and in this panel, with such
+    lettering picked, under the font's box (12, in `warning`): "This
+    font isn't on this computer. Choose another to change the
+    lettering." Another font chosen, it's lettering like any other.
   - **The fonts** (a popover under the font's box, 272 wide): a search
     ("Search fonts"), a rail of **All**, **Run** and **Satin**, and
     under a line the fonts by name, whatever their letters' case, in a
@@ -1737,7 +1749,8 @@ has a tab. Top to bottom:
   over, kept in the design's file, and has the stitches worked out
   again.
   - Its foot: with a machine, the file it reads and the shortest stitch
-    the design keeps to ("PES · shortest stitch 0.4 mm"); with none,
+    the design keeps to ("PES · shortest stitch 0.4 mm"; 0.3 mm is what a
+    design keeps to where its machine asks for none); with none,
     the hoop's size ("100 × 100 mm").
   - **Machine:** under its name, a box as wide as the panel with "Any
     machine" or the machine's name. Pressed, **the machines** (a
@@ -2096,6 +2109,18 @@ has a tab. Top to bottom:
   - One about a layer has an arrow at its right and, clicked, picks
     that layer out with Select in hand, brings its row into sight in
     the panel and closes the list.
+  - With an agent set up in the Agent panel (chosen, and its program
+    on the computer; not while the AI features are off), each has a
+    button at its right, before the arrow: `sparkles` in the accent
+    (28 × 28), "Fix with Claude Code" by the agent's name. Pressed, it
+    closes the list, picks the layer the issue is about with Select in
+    hand, shows the Agent panel, and asks the agent to put that one
+    issue right: the chat shows "Fix this issue: Thread too short to
+    hold (2 · Run 2)" as the person's, and the agent is asked in full
+    (what's wrong as the list says it, which object of which design,
+    to change only what it takes and check again). While the agent is
+    at work the buttons are faded and can't be pressed. With no agent
+    set up there's no such button.
   - Done (the solid accent capsule), Enter or Escape closes it. With
     none left to tell: "No issues".
 

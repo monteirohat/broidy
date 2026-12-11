@@ -719,6 +719,9 @@ pub(super) const WORDS: Words = Words {
     slow_to_come: "Het bestand laat op zich wachten: misschien wordt het ergens anders bewaard en is het onderweg naar deze computer.",
     couldnt_save: "Fout bij opslaan van",
     opened_with_notes: "Geopend, maar niet alles is overgenomen",
+    font_missing: "Er ontbreekt een lettertype",
+    font_missing_line: "‘{font}’ staat niet op deze computer. De tekst die ermee is gezet wordt geborduurd zoals hij is bewaard; kies er eerst een ander lettertype voor om hem te wijzigen.",
+    font_not_here: "Dit lettertype staat niet op deze computer. Kies een ander om de tekst te wijzigen.",
     not_an_embroidery_file: "het is geen ontwerp of machinebestand dat Broidy kan lezen",
 
     stitch: ["steek", "steken", "steken"],
@@ -972,6 +975,8 @@ const ASSISTANT: AssistantWords = AssistantWords {
     efforts: ["Laag", "Gemiddeld", "Hoog", "Zeer hoog", "Maximaal"],
     usage: "Grootte van het gesprek",
     used: "{percent}% van wat de agent in één keer vasthoudt is bezet: {tokens} van {of} tokens",
+    fix_with: "Oplossen met {agent}",
+    fix_issue: "Los dit probleem op: {issue}",
 };
 
 const SETTINGS: SettingsWords = SettingsWords {

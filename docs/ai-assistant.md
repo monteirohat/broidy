@@ -126,6 +126,12 @@ The bar under the field has three more things:
   has said so (Claude Code does). When it's nearly full, start a new chat
   with the **+** in the panel's head.
 
+**Fixing an issue.** When the sign in the window's foot says the design
+has issues, open the list: with an assistant set up, each issue has a
+small sparkles button at its right. Press it and the assistant is asked
+to put that one issue right; the chat shows what was asked, and the layer
+the issue is about is selected so you see which.
+
 While it works you see each step in the chat and on the cloth: a violet
 dashed line runs round what it has just changed, with a band of light
 passing over it and a tag with Broidy's capybara saying what it's doing (Drawing, Lettering,

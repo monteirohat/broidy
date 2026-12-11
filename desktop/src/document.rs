@@ -288,6 +288,13 @@ impl Document {
         document
     }
 
+    /// The fonts this design's lettering is set in that the computer
+    /// hasn't, by family: that lettering sews as it is, and can't be
+    /// set again until it's given another font.
+    pub fn fonts_missing(&self) -> Vec<String> {
+        broidy_engine::text::missing(&self.design, fonts())
+    }
+
     /// A design made of something brought in (a picture, sewn as a
     /// photo), not yet saved anywhere: all of it would be lost.
     pub fn brought_in(design: Design) -> Document {
@@ -3033,7 +3040,7 @@ mod tests {
             (document.design.machine(), document.design.hoop),
             (None, Hoop::default())
         );
-        assert_eq!(document.design.settings.min_stitch, 0.2);
+        assert_eq!(document.design.settings.min_stitch, 0.3);
         assert!(!document.set_machine(None));
 
         // Another cloth: what isn't set of the fill is that cloth's, so

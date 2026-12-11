@@ -713,6 +713,9 @@ pub(super) const WORDS: Words = Words {
     slow_to_come: "El archivo tarda en llegar: puede que esté guardado en otro lugar y de camino a este ordenador.",
     couldnt_save: "No se pudo guardar",
     opened_with_notes: "Abierto, con algo omitido",
+    font_missing: "Falta una fuente",
+    font_missing_line: "«{font}» no está en este ordenador. El texto compuesto con ella se borda tal como se guardó; para cambiarlo, elige antes otra fuente para él.",
+    font_not_here: "Esta fuente no está en este ordenador. Elige otra para cambiar el texto.",
     not_an_embroidery_file: "no es un diseño ni un archivo de máquina que Broidy lea",
 
     stitch: ["puntada", "puntadas", "puntadas"],
@@ -966,6 +969,8 @@ const ASSISTANT: AssistantWords = AssistantWords {
     efforts: ["Bajo", "Medio", "Alto", "Muy alto", "Máximo"],
     usage: "Tamaño de la conversación",
     used: "{percent} % de lo que el agente retiene a la vez está ocupado: {tokens} de {of} tokens",
+    fix_with: "Corregir con {agent}",
+    fix_issue: "Corrige este problema: {issue}",
 };
 
 const SETTINGS: SettingsWords = SettingsWords {

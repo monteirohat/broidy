@@ -188,6 +188,11 @@ pub struct AssistantWords {
     /// share and the two counts put in.
     pub usage: &'static str,
     pub used: &'static str,
+    /// In the list of issues: the button that asks the agent to put
+    /// one right ({agent}), and what's shown in the chat as asked
+    /// ({issue}).
+    pub fix_with: &'static str,
+    pub fix_issue: &'static str,
 }
 
 impl AssistantWords {
@@ -425,6 +430,8 @@ pub const ENGLISH: AssistantWords = AssistantWords {
     efforts: ["Low", "Medium", "High", "Extra High", "Max"],
     usage: "Conversation Size",
     used: "{percent}% of what the agent holds at once is taken up: {tokens} of {of} tokens",
+    fix_with: "Fix with {agent}",
+    fix_issue: "Fix this issue: {issue}",
 };
 
 pub const PORTUGUESE: AssistantWords = AssistantWords {
@@ -609,4 +616,6 @@ pub const PORTUGUESE: AssistantWords = AssistantWords {
     efforts: ["Baixo", "Médio", "Alto", "Muito alto", "Máximo"],
     usage: "Tamanho da conversa",
     used: "{percent}% do que o agente guarda de uma vez está ocupado: {tokens} de {of} tokens",
+    fix_with: "Corrigir com {agent}",
+    fix_issue: "Corrija este problema: {issue}",
 };

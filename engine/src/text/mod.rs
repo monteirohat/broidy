@@ -158,6 +158,21 @@ impl Fonts {
     }
 }
 
+/// The fonts a design's lettering is set in that aren't among `fonts`,
+/// by family, each once, in the order the design sews them. Such
+/// lettering sews as it is (it keeps its outline), and can't be set
+/// again (its words, its size, its spacing) until it's given a font
+/// there is. (Lettering made a shape isn't counted: it's a shape.)
+pub fn missing(design: &crate::model::Design, fonts: &Fonts) -> Vec<String> {
+    let mut missing: Vec<String> = Vec::new();
+    for lettering in design.objects.iter().filter_map(|object| object.lettering.as_ref()) {
+        if !fonts.has(&lettering.font) && !missing.contains(&lettering.font) {
+            missing.push(lettering.font.clone());
+        }
+    }
+    missing
+}
+
 /// Why words couldn't be set.
 #[derive(Clone, Debug, PartialEq)]
 pub enum TextError {
@@ -1573,6 +1588,39 @@ mod tests {
         // Spaces take room, and marks that mean something to XML are letters like any other.
         assert!(outline(&set("H I", 10.0), &fonts).unwrap().tight_bounds().width() > plain.width() + 2.0);
         assert!(outline(&set("<&>\"'", 10.0), &fonts).is_ok());
+    }
+
+    #[test]
+    fn the_fonts_a_designs_lettering_names_that_arent_there_are_listed_once_each() {
+        let fonts = testing::fonts();
+        let mut design = crate::model::Design::new("t");
+        let here = object(set("HI", 12.0), &fonts, Color::BLACK).unwrap();
+        let family = here.lettering.as_ref().unwrap().font.clone();
+        design.add(here.clone());
+        assert!(missing(&design, &fonts).is_empty());
+        // Set elsewhere, in fonts that aren't among these: twice in
+        // one, once in another, and one made a shape since.
+        for (gone, shape) in [
+            ("Nowhere", false),
+            ("Elsewhere", false),
+            ("Nowhere", false),
+            ("Lost", true),
+        ] {
+            let mut words = here.clone();
+            words.lettering.as_mut().unwrap().font = gone.to_string();
+            if shape {
+                words.create_outlines();
+            }
+            design.add(words);
+        }
+        assert_eq!(missing(&design, &fonts), ["Nowhere", "Elsewhere"]);
+        // With none at all, the one that was there is missing too.
+        assert_eq!(
+            missing(&design, &Fonts::new()),
+            [family.as_str(), "Nowhere", "Elsewhere"]
+        );
+        // They sew all the same, as they were set.
+        assert!(crate::plan::plan(&design).stitch_count() > 4 * 100);
     }
 
     #[test]

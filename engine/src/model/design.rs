@@ -625,7 +625,7 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Settings {
-            min_stitch: 0.2,
+            min_stitch: 0.3,
             lock: Lock::default(),
             remove_overlaps: true,
             overlap: 0.5,

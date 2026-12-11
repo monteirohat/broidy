@@ -1239,7 +1239,8 @@ impl App {
                     let open = (self.tabs.iter()).position(|tab| tab.document.source.as_deref() == Some(&*file));
                     let opened = match open {
                         Some(place) => Ok((self.tabs[place].goes_by(), Vec::new())),
-                        None => Document::open_as(&file, bytes).map(|(document, notes)| {
+                        None => Document::open_as(&file, bytes).map(|(document, mut notes)| {
+                            notes.extend(fonts_missing(&document));
                             let tab = Tab::of(document);
                             let id = tab.goes_by();
                             self.tabs.push(tab);
@@ -1614,10 +1615,18 @@ impl App {
                 self.show_tab(self.tabs.len() - 1);
                 self.settings.opened(file);
                 (self.gallery, self.at_home) = (None, false);
+                // What was left out of it, and lettering whose font
+                // the computer hasn't: said once, as it's opened.
+                let fonts = fonts_missing(&self.tabs[self.current].document);
                 if !notes.is_empty() {
                     self.notice = Some(Notice {
                         title: words().opened_with_notes.to_string(),
-                        lines: notes,
+                        lines: notes.into_iter().chain(fonts).collect(),
+                    });
+                } else if !fonts.is_empty() {
+                    self.notice = Some(Notice {
+                        title: words().font_missing.to_string(),
+                        lines: fonts,
                     });
                 }
             }
@@ -2045,14 +2054,51 @@ impl App {
         if !self.listing_issues {
             return;
         }
-        let document = &mut self.tabs[self.current].document;
-        let listed = issues::list(ctx, &issues::told(document));
+        // (The agent the Agent panel is set up for, if it's there to
+        // ask: not while the AI features are off.)
+        let agent = if self.settings.ai_off {
+            None
+        } else {
+            self.panels.assistant.ready(ctx, &self.settings)
+        };
+        let asking = agent.map(|agent| issues::Asking {
+            agent: agent.name(),
+            busy: self.panels.assistant.glance().0,
+        });
+        let tab = &mut self.tabs[self.current];
+        let design = tab.goes_by();
+        let document = &mut tab.document;
+        let listed = issues::list(ctx, &issues::told(document), asking.as_ref());
         match listed {
             Some(Listed::Layer(id)) => {
                 document.select(&[id]);
                 self.tools.take(Tool::Select);
                 // (Out beside its icon, where the panels are put away.)
                 self.panels.reveal(id, &mut self.settings);
+                self.listing_issues = false;
+            }
+            // The agent is asked to put one right: the list is put
+            // away, the layer it's about picked for the agent and the
+            // person both to see which, and the Agent panel shown with
+            // what's asked, as the agent sets about it.
+            Some(Listed::Fix(which)) => {
+                let asked = (issues::told(document).get(which)).map(|(issue, layer)| {
+                    (
+                        issue.object,
+                        issues::asked_to_fix(issue, *layer, &design, &document.title()),
+                    )
+                });
+                if let Some((object, (shown, asked))) = asked {
+                    if let Some(id) = object {
+                        document.select(&[id]);
+                        self.tools.take(Tool::Select);
+                    }
+                    if self.settings.is_closed(Panel::Assistant.name()) {
+                        self.panels.bring(Panel::Assistant, &mut self.settings);
+                        (self.clean, self.clean_for_player) = (false, false);
+                    }
+                    (self.panels.assistant).ask(shown, asked, ctx, &mut self.settings);
+                }
                 self.listing_issues = false;
             }
             Some(Listed::Done) => self.listing_issues = false,
@@ -3208,6 +3254,14 @@ impl App {
 }
 
 /// A file's name, without the folders it's in.
+/// What's said of a design whose lettering names fonts the computer
+/// hasn't: a line for each font.
+fn fonts_missing(document: &Document) -> Vec<String> {
+    (document.fonts_missing().iter())
+        .map(|font| words().font_missing_line.replace("{font}", font))
+        .collect()
+}
+
 fn name_of(file: &Path) -> String {
     file.file_name()
         .map(|name| name.to_string_lossy().into_owned())

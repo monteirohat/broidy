@@ -38,6 +38,13 @@ pub struct FillParams {
     /// in straight pieces. It sets the rows' direction (from its one
     /// end to its other), and `angle` isn't read.
     pub guide: Option<Vec<Point>>,
+    /// The shortest stitch that's sewn. Where the step from one row's
+    /// end to the next row's start would be shorter (rows closer than
+    /// this), the next row starts a hair inside its end, as far from
+    /// where the last one stopped as this: the rows stay level, each
+    /// with its own needle points, and no stitch is too short to keep.
+    /// 0: rows start at their ends whatever the step.
+    pub shortest: f64,
 }
 
 impl Default for FillParams {
@@ -52,6 +59,7 @@ impl Default for FillParams {
             pattern: FillPattern::Plain,
             fade: 0.0,
             guide: None,
+            shortest: 0.0,
         }
     }
 }
@@ -329,12 +337,27 @@ fn sew(section: &Section, bounds: Rect, ys: &[f64], p: &FillParams) -> Vec<Point
             (span.sew1, span.sew0)
         };
         if let Some(&prev) = out.last() {
-            // To this row's start. Where the outline slants or steps,
-            // that's some way off: go along this row's own line, which
-            // its stitches will cover, not straight across open cloth.
-            let foot = pt(prev.x.clamp(span.sew0, span.sew1), y);
-            push_stitches(&mut out, foot, p.length);
-            push_stitches(&mut out, pt(from, y), p.length);
+            // To this row's start. Where that's a step too short to
+            // sew, the row starts a hair inside its end: as far along
+            // it as makes the step the shortest stitch there is. (No
+            // further in than its first needle point would be, nor in a
+            // row with no room for it.)
+            let way = (to - from).signum();
+            let down = (y - prev.y).abs();
+            let least = p.shortest + 1e-6;
+            let inside = (prev.distance(pt(from, y)) < p.shortest && down < least)
+                .then(|| prev.x + way * (least * least - down * down).sqrt())
+                .filter(|x| (x - from).abs() < margin && way * (to - x) >= p.shortest);
+            if let Some(x) = inside {
+                out.push(pt(x, y));
+            } else {
+                // Where the outline slants or steps, the start is some
+                // way off: go along this row's own line, which its
+                // stitches will cover, not straight across open cloth.
+                let foot = pt(prev.x.clamp(span.sew0, span.sew1), y);
+                push_stitches(&mut out, foot, p.length);
+                push_stitches(&mut out, pt(from, y), p.length);
+            }
         } else {
             out.push(pt(from, y));
         }
@@ -400,6 +423,57 @@ mod tests {
 
     fn longest(points: &[Point]) -> f64 {
         points.windows(2).map(|w| w[0].distance(w[1])).fold(0.0, f64::max)
+    }
+
+    #[test]
+    fn rows_closer_than_the_shortest_stitch_start_a_hair_inside_their_end() {
+        // Rows a quarter of a millimetre apart, and no stitch under
+        // 0.3 mm kept: the step from a row's end to the next one's
+        // start is as long as that, the next row starting inside its
+        // end, and every row is level with its own needle points.
+        let p = FillParams {
+            pull: 0.2,
+            shortest: 0.3,
+            ..FillParams::default()
+        };
+        let s = fill(&rect(20.0, 10.0), &p);
+        assert_eq!(s.len(), 1);
+        let pts = &s[0];
+        let shortest = pts.windows(2).map(|w| w[0].distance(w[1])).fold(f64::MAX, f64::min);
+        assert!((0.3..0.3001).contains(&shortest), "{shortest}");
+        let mut rows = 0;
+        for w in pts.windows(2) {
+            if (w[0].y - w[1].y).abs() > 1e-9 {
+                // (A turn: from the end, past the outline, to a hair
+                // inside the next row's, which the pull still carries
+                // past the outline.)
+                rows += 1;
+                let (end, start) = (w[0], w[1]);
+                assert!((end.x - 20.2).abs() < 1e-9 || (end.x + 0.2).abs() < 1e-9, "{end:?}");
+                let inside = (start.x - end.x).abs();
+                assert!((0.16..0.17).contains(&inside), "{end:?} {start:?}");
+                assert!(!(0.0..=20.0).contains(&start.x), "{start:?}");
+            }
+        }
+        assert_eq!(rows, 39);
+        // With the same asked of rows further apart than that, and with
+        // nothing asked, rows start at their ends.
+        let apart = FillParams {
+            spacing: 0.4,
+            ..p.clone()
+        };
+        let plain = FillParams {
+            shortest: 0.0,
+            ..p.clone()
+        };
+        for p in [apart, plain] {
+            let s = fill(&rect(20.0, 10.0), &p);
+            assert!(s[0].iter().all(|q| q.x > -0.2 - 1e-9 && q.x < 20.2 + 1e-9));
+            assert!(
+                s[0].windows(2)
+                    .all(|w| (w[0].y - w[1].y).abs() < 1e-9 || (w[0].x - w[1].x).abs() < 1e-9)
+            );
+        }
     }
 
     #[test]

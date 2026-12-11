@@ -710,6 +710,9 @@ pub(super) const WORDS: Words = Words {
     slow_to_come: "Dosyanın gelmesi uzun sürüyor: başka bir yerde saklanıyor ve bu bilgisayara geliyor olabilir.",
     couldnt_save: "Kaydedilemedi:",
     opened_with_notes: "Açıldı, ancak bazı şeyler dışarıda kaldı",
+    font_missing: "Bir yazı tipi eksik",
+    font_missing_line: "“{font}” bu bilgisayarda yok. Onunla yazılan yazı kaydedildiği gibi işlenir; değiştirmek için önce ona başka bir yazı tipi seçin.",
+    font_not_here: "Bu yazı tipi bu bilgisayarda yok. Yazıyı değiştirmek için başka birini seçin.",
     not_an_embroidery_file: "Broidy’nin okuduğu bir tasarım veya makine dosyası değil",
 
     stitch: ["dikiş", "dikiş", "dikiş"],
@@ -963,6 +966,8 @@ const ASSISTANT: AssistantWords = AssistantWords {
     efforts: ["Düşük", "Orta", "Yüksek", "Çok yüksek", "En yüksek"],
     usage: "Konuşmanın boyutu",
     used: "Ajanın bir seferde tutabildiğinin %{percent} kadarı dolu: {tokens} / {of} belirteç",
+    fix_with: "{agent} ile düzelt",
+    fix_issue: "Bu sorunu düzelt: {issue}",
 };
 
 const SETTINGS: SettingsWords = SettingsWords {

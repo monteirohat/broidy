@@ -141,6 +141,9 @@ pub fn ink(severity: Severity, colors: &Palette) -> Color32 {
     }
 }
 
+/// How wide and tall the button that asks the agent of an issue is.
+const ASK: f32 = 28.0;
+
 /// The finding of a design's issues, off to one side, where it doesn't
 /// hold the window up.
 #[derive(Default)]
@@ -201,13 +204,65 @@ pub fn told(document: &Document) -> Vec<(&Issue, Option<(usize, &str)>)> {
 pub enum Listed {
     /// One about a layer was chosen.
     Layer(ObjectId),
+    /// The agent is to put one right: which of those told.
+    Fix(usize),
     Done,
+}
+
+/// The agent there is to ask to put an issue right: what it's called,
+/// and whether it's at work (and can't be asked just now).
+pub struct Asking<'a> {
+    pub agent: &'a str,
+    pub busy: bool,
+}
+
+/// What a row of the list was pressed for.
+#[derive(PartialEq)]
+enum Pressed {
+    Nothing,
+    Row,
+    Fix,
+}
+
+/// An issue as an agent is asked to put it right: what's shown in the
+/// chat as asked, in the app's language, and what the agent is asked,
+/// with what's wrong as the list says it, of which object (`layer`:
+/// where it comes in the sewing, and its name) of which design (what
+/// the design goes by with the agent, and its title).
+pub fn asked_to_fix(issue: &Issue, layer: Option<(usize, &str)>, design: &str, title: &str) -> (String, String) {
+    let said = words();
+    let mut shown = said.assistant.fix_issue.replace("{issue}", issue.title());
+    if let Some((number, name)) = layer {
+        shown += &format!(" ({number} · {name})");
+    }
+    let english = crate::words::Language::English.words();
+    let about = match (issue.object, layer) {
+        (Some(id), Some((number, name))) => format!(
+            "It's about the object {} (\"{name}\"), number {number} in the sewing order, which is selected in the app.",
+            id.0
+        ),
+        _ => "It's about the design as a whole.".to_string(),
+    };
+    let asked = format!(
+        "Fix this issue, which Broidy's checks found in the design {design} (\"{title}\"): {}. {} {about} \
+         Change only what it takes to put this one right, then check the design again (check_design) and say in a \
+         line or two what you changed. If it can't be put right without changing how the design looks, say what \
+         you'd do and ask first.",
+        issue.title_in(english),
+        issue.detail_in(english),
+    );
+    (shown, asked)
 }
 
 /// The list of what's likely to go wrong when the design is sewn, until
 /// it's closed: what each is, the layer it's about, and what to do
-/// about it.
-pub fn list(ctx: &egui::Context, told: &[(&Issue, Option<(usize, &str)>)]) -> Option<Listed> {
+/// about it. With an agent to ask (`asking`), each has a button that
+/// asks it to put that one right.
+pub fn list(
+    ctx: &egui::Context,
+    told: &[(&Issue, Option<(usize, &str)>)],
+    asking: Option<&Asking<'_>>,
+) -> Option<Listed> {
     let colors = theme::palette(ctx);
     let said = words();
     let mut listed = None;
@@ -234,10 +289,13 @@ pub fn list(ctx: &egui::Context, told: &[(&Issue, Option<(usize, &str)>)]) -> Op
             } else {
                 egui::ScrollArea::vertical().max_height(420.0).show(ui, |ui| {
                     for (index, (issue, layer)) in told.iter().enumerate() {
-                        if issue_row(ui, issue, *layer, index + 1 == told.len())
-                            && let Some(id) = issue.object
-                        {
-                            listed = Some(Listed::Layer(id));
+                        match (
+                            issue_row(ui, issue, *layer, index + 1 == told.len(), asking),
+                            issue.object,
+                        ) {
+                            (Pressed::Fix, _) => listed = Some(Listed::Fix(index)),
+                            (Pressed::Row, Some(id)) => listed = Some(Listed::Layer(id)),
+                            _ => {}
                         }
                     }
                 });
@@ -259,12 +317,21 @@ pub fn list(ctx: &egui::Context, told: &[(&Issue, Option<(usize, &str)>)]) -> Op
 }
 
 /// An issue in the list: its sign, what it is, whose it is, and all
-/// there is to say of it. Whether it was chosen: one about a layer can be.
-fn issue_row(ui: &mut Ui, issue: &Issue, layer: Option<(usize, &str)>, last: bool) -> bool {
+/// there is to say of it; at its right, with an agent to ask, the
+/// button that asks it to put the issue right. What it was pressed
+/// for: one about a layer can be chosen.
+fn issue_row(
+    ui: &mut Ui,
+    issue: &Issue,
+    layer: Option<(usize, &str)>,
+    last: bool,
+    asking: Option<&Asking<'_>>,
+) -> Pressed {
     let colors = theme::palette(ui.ctx());
     let said = words();
     let wide = ui.available_width();
-    let room = wide - 30.0 - if layer.is_some() { 22.0 } else { 0.0 };
+    let arrow = if layer.is_some() { 22.0 } else { 0.0 };
+    let room = wide - 30.0 - arrow - if asking.is_some() { ASK + 4.0 } else { 0.0 };
     let set = |text: String, font: egui::FontId, ink: Color32| ui.painter().layout(text, font, ink, room);
     let title = set(issue.title().to_string(), theme::font(14.0, SEMIBOLD), colors.text);
     let whose = match layer {
@@ -313,7 +380,27 @@ fn issue_row(ui: &mut Ui, issue: &Issue, layer: Option<(usize, &str)>, last: boo
             icons::paint(painter, Icon::Shut, arrow, faded(colors.text, 0.3));
         }
     }
-    response.clicked()
+    // (Over the row, which is pressed everywhere else.)
+    let mut fix = false;
+    if let Some(asking) = asking {
+        let at = Rect::from_center_size(
+            pos2(rect.right() - arrow - ASK / 2.0 - 2.0, rect.center().y),
+            Vec2::splat(ASK),
+        );
+        let within = egui::UiBuilder::new()
+            .max_rect(at)
+            .layout(Layout::left_to_right(Align::Center));
+        let mut inside = ui.new_child(within);
+        let name = said.assistant.fix_with.replace("{agent}", asking.agent);
+        // (In the accent: of all the row, the one thing that does something about it.)
+        fix = widgets::icon_button_tinted(&mut inside, Icon::Assistant, &name, ASK, colors.accent, !asking.busy)
+            .clicked();
+    }
+    match (fix, response.clicked()) {
+        (true, _) => Pressed::Fix,
+        (false, true) => Pressed::Row,
+        (false, false) => Pressed::Nothing,
+    }
 }
 
 #[cfg(test)]

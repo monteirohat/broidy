@@ -728,6 +728,9 @@ pub(super) const WORDS: Words = Words {
     slow_to_come: "Die Datei lässt auf sich warten: Vielleicht liegt sie woanders und ist auf dem Weg zu diesem Computer.",
     couldnt_save: "Fehler beim Speichern von",
     opened_with_notes: "Geöffnet, aber nicht alles übernommen",
+    font_missing: "Eine Schrift fehlt",
+    font_missing_line: "„{font}“ ist auf diesem Computer nicht vorhanden. Der damit gesetzte Text wird so gestickt, wie er gespeichert wurde; um ihn zu ändern, wählen Sie zuerst eine andere Schrift dafür.",
+    font_not_here: "Diese Schrift ist auf diesem Computer nicht vorhanden. Wählen Sie eine andere, um den Text zu ändern.",
     not_an_embroidery_file: "kein Stickmuster und keine Maschinendatei, die Broidy lesen kann",
 
     stitch: ["Stich", "Stiche", "Stiche"],
@@ -981,6 +984,8 @@ const ASSISTANT: AssistantWords = AssistantWords {
     efforts: ["Niedrig", "Mittel", "Hoch", "Sehr hoch", "Maximal"],
     usage: "Größe der Unterhaltung",
     used: "{percent} % dessen, was der Agent auf einmal behält, sind belegt: {tokens} von {of} Tokens",
+    fix_with: "Mit {agent} beheben",
+    fix_issue: "Behebe dieses Problem: {issue}",
 };
 
 const SETTINGS: SettingsWords = SettingsWords {

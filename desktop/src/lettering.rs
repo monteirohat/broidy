@@ -1269,6 +1269,18 @@ impl LetteringPanel {
         let mut inside = beside(ui, said.font, room, true);
         let wide = room.width();
         let button = widgets::choice_box(&mut inside, said.font, &shown.font, wide);
+        // (Lettering opened without its font: said here, where words
+        // typed and sizes set change nothing until it has another.)
+        if hand.picked.is_some() && !document::fonts().has(&shown.font) {
+            let colors = theme::palette(ui.ctx());
+            ui.add_space(2.0);
+            ui.label(
+                egui::RichText::new(said.font_not_here)
+                    .font(theme::regular(12.0))
+                    .color(colors.warning),
+            );
+            ui.add_space(4.0);
+        }
         let Some(family) = self.fonts.show(&button, &shown.font) else {
             return;
         };

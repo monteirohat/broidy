@@ -174,7 +174,14 @@ pub fn plan(design: &Design) -> StitchPlan {
             builder.after(object);
             continue;
         }
-        let sewn = sew::sew_as(object, area.as_ref(), &cloth, &design.images, design.settings.cap_order);
+        let sewn = sew::sew_as(
+            object,
+            area.as_ref(),
+            &cloth,
+            &design.images,
+            design.settings.cap_order,
+            design.settings.min_stitch,
+        );
         for message in &sewn.notes {
             builder.note(object.id, message);
         }
@@ -2476,7 +2483,8 @@ mod tests {
             let p = sewn(Some(line));
             assert!(p.notes.is_empty());
             let lean = leaning(&p);
-            assert!((0.25..=1.8).contains(&lean), "{row:?}: {lean}");
+            // (No steeper than a line is followed at its steepest.)
+            assert!((0.25..=2.0).contains(&lean), "{row:?}: {lean}");
             // As much thread as straight rows take, or a little more.
             let (bent, level) = (p.stats().thread_length, straight.stats().thread_length);
             assert!(bent > level * 0.97 && bent < level * 1.3, "{row:?}: {bent} {level}");

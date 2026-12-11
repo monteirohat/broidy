@@ -327,6 +327,26 @@ the pictures it was drawn over with it), and `repeat` makes copies each
 a step from the last. A group moves as one, by the box round what it sews (a
 satin's width counts), and nothing locked moves.
 
+## The shortest stitch, and how a fill's rows turn by it
+
+`Settings::min_stitch` is the shortest stitch a design keeps: 0.3 mm
+unless it's set otherwise (a machine's own, by `Design::set_machine`; 0
+for a machine file opened to edit, whose stitches stay as they came). A
+design's file says its own, so one saved when the usual was 0.2 mm
+sews as it did. Within a piece of thread a needle point closer than
+that to the one before it is dropped (`polyline::dedupe`).
+
+A fill's rows are usually closer together than that (0.25 mm on woven
+cloth), so the step from one row's end to the next row's start would be
+dropped, and the next row's first stitch would lean from the row above.
+`FillParams::shortest` is the planner's `min_stitch` handed to the
+fill: where that step would be shorter, the next row starts a hair
+inside its end, as far from where the last row stopped as the shortest
+stitch (0.17 mm in, for rows 0.25 mm apart and 0.3 mm). Every row stays
+level, with its own needle points, and the pull compensation still
+carries it past the outline. A row with no room for it, and rows further
+apart than the shortest stitch, start at their ends as before.
+
 ## A fill's figure, and rows that turn
 
 `FillStitch::pattern` is the figure a fill's needle points make
@@ -434,7 +454,10 @@ computer's or tablet's own (`add_system`; both behind the
 `system-fonts` feature, which is on unless it's turned off). `text::object` sets a `Lettering` (words, font, size,
 spacing, alignment) as an object whose path is the letters' outline;
 the lettering stays on the object, so `text::reset` can set it again
-when the words change.
+when the words change. A design opened where its font isn't sews as it
+was saved and can't be set again: `text::missing` lists the families a
+design's lettering names that the fonts handed over haven't, for an app
+to say so.
 
 Lettering can be bold and italic (in the family's own face where it has
 one, or one of a variable font; otherwise the plain face is made

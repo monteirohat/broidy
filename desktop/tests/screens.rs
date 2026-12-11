@@ -11132,6 +11132,102 @@ fn the_fonts_are_picked_from_a_list_thats_searched_and_the_stitch_follows_the_fo
 }
 
 #[test]
+fn a_design_with_lettering_in_a_font_the_computer_hasnt_says_so_when_its_opened() {
+    // A design whose words were set where there was a font this
+    // computer hasn't: it keeps their outline, and the font's name.
+    let folder = programs("font-missing");
+    let fonts = broidy_desktop::document::fonts();
+    let mut words = broidy_engine::text::object(Lettering::new("CAMP", "Graduate", 12.0), fonts, Color::rgb(0, 0, 120))
+        .expect("words set");
+    let outline = words.path.clone();
+    words.lettering.as_mut().unwrap().font = "Nowhere Sans".into();
+    let mut design = Design::new("Badge");
+    let id = design.add(words);
+    let file = folder.join("Badge.svg");
+    std::fs::write(&file, io::design_to_svg(&design)).unwrap();
+
+    let mut harness = at_lettering();
+    app(&mut harness).open(&file);
+    harness.run_steps(3);
+    // It's opened, sewn as it was kept, and what's missing is said.
+    assert_eq!(app(&mut harness).tab_names(), ["Untitled", "Badge"]);
+    let (kept, was) = (objects(&mut harness)[0].path.tight_bounds(), outline.tight_bounds());
+    assert!(
+        kept.min.distance(was.min) < 0.01 && kept.max.distance(was.max) < 0.01,
+        "{kept:?} {was:?}"
+    );
+    assert!(app(&mut harness).document().stats.stitches > 100);
+    let line = "“Nowhere Sans” isn't on this computer. The lettering set in it sews as it was saved; \
+                to change it, choose another font for it first.";
+    assert_eq!(
+        app(&mut harness).notice(),
+        Some(("A font is missing", [line.to_string()].as_slice()))
+    );
+    keep(&mut harness, "font-missing");
+    harness.key_press(egui::Key::Enter);
+    harness.run_steps(3);
+    assert_eq!(app(&mut harness).notice(), None);
+
+    // Picked, the Lettering panel says it under the font's box, where
+    // words typed and sizes set would otherwise change nothing with
+    // nothing said.
+    let here = "This font isn't on this computer. Choose another to change the lettering.";
+    assert!(in_lettering(&harness, here).is_empty());
+    let (area, round) = (objects(&mut harness)[0].area(), outline.tight_bounds());
+    let within = (1..40)
+        .flat_map(|across| (1..20).map(move |down| (across as f64 / 40.0, down as f64 / 20.0)))
+        .map(|(across, down)| {
+            pt(
+                round.min.x + across * round.width(),
+                round.min.y + down * round.height(),
+            )
+        })
+        .find(|at| area.contains(*at) && area.contains(pt(at.x + 0.3, at.y)) && area.contains(pt(at.x - 0.3, at.y)))
+        .expect("a place on a letter");
+    app(&mut harness).tools.take(Tool::Select);
+    harness.run_steps(2);
+    click_at(&mut harness, within.x, within.y);
+    assert_eq!(picked(&mut harness), [id]);
+    if !app(&mut harness).panel_shown(Panel::Lettering) {
+        let ctx = harness.ctx.clone();
+        app(&mut harness).run(Command::Panel(Panel::Lettering), &ctx);
+        harness.run_steps(3);
+    }
+    let (said, font) = (
+        in_lettering(&harness, here)[0].rect(),
+        in_lettering(&harness, "Font: Nowhere Sans")[0].rect(),
+    );
+    assert!(
+        said.top() >= font.bottom() && said.top() - font.bottom() < 12.0,
+        "{font:?} {said:?}"
+    );
+    keep(&mut harness, "font-missing-panel");
+    // Another font chosen, it's lettering like any other again.
+    tap_lettering(&mut harness, "Font: Nowhere Sans");
+    font_search(&harness).click();
+    harness.run_steps(2);
+    harness.event(egui::Event::Text("GRAD".into()));
+    harness.run_steps(3);
+    in_lettering(&harness, "Graduate")[0].click();
+    harness.run_steps(3);
+    assert_eq!(set_of(&mut harness, 0).font, "Graduate");
+    assert!(in_lettering(&harness, here).is_empty());
+
+    // A design whose fonts are all here says nothing.
+    let mut design = Design::new("Plain");
+    design.add(
+        broidy_engine::text::object(Lettering::new("CAMP", "Graduate", 12.0), fonts, Color::rgb(0, 0, 120)).unwrap(),
+    );
+    let file = folder.join("Plain.svg");
+    std::fs::write(&file, io::design_to_svg(&design)).unwrap();
+    app(&mut harness).open(&file);
+    harness.run_steps(3);
+    assert_eq!(app(&mut harness).tab_names(), ["Untitled", "Badge", "Plain"]);
+    assert_eq!(app(&mut harness).notice(), None);
+    let _ = std::fs::remove_dir_all(folder);
+}
+
+#[test]
 fn lettering_stretched_by_its_frame_says_how_wide_and_is_reset() {
     let mut harness = at_lettering();
     tap_lettering(&mut harness, "Add to Design");
@@ -11945,7 +12041,7 @@ fn the_document_panel_says_what_the_design_is_made_for_and_chooses_its_machine()
     );
     assert_eq!(in_document(&harness, "Machine: Janome Memory Craft 550E").len(), 1);
     assert_eq!(in_document(&harness, "Hoop: 200 × 360 mm").len(), 1);
-    assert_eq!(in_document(&harness, "JEF · shortest stitch 0.2 mm").len(), 1);
+    assert_eq!(in_document(&harness, "JEF · shortest stitch 0.3 mm").len(), 1);
     keep(&mut harness, "document-machine-chosen");
     // One change: gone back over, it's for any machine again, in the
     // hoop it had.
@@ -15139,6 +15235,185 @@ echo '{"type":"result","subtype":"success","is_error":false,"num_turns":1,"durat
     harness.run_steps(3);
     assert!(harness.query_by_label_contains("Conversation Size").is_none());
     let _ = std::fs::remove_dir_all(folder);
+}
+
+#[cfg(unix)]
+#[test]
+fn an_issue_in_the_list_is_given_to_the_agent_thats_set_up_to_fix() {
+    use broidy_desktop::assistant::Line;
+    use std::os::unix::fs::PermissionsExt as _;
+    // A program that stands for Claude Code: it keeps what it was
+    // asked beside itself, and takes its time answering.
+    let folder = programs("agent-fixes");
+    let program = folder.join("claude");
+    let script = r##"#!/bin/sh
+if [ "$1" = "auth" ]; then echo '{"loggedIn": true}'; exit 0; fi
+here=$(dirname "$0")
+cat > "$here/asked"
+echo '{"type":"system","subtype":"init","session_id":"s-1"}'
+while [ ! -e "$here/go" ]; do sleep 0.02; done
+echo '{"type":"assistant","message":{"content":[{"type":"text","text":"Put right."}]}}'
+echo '{"type":"result","subtype":"success","is_error":false,"num_turns":1,"duration_ms":400,"result":"","session_id":"s-1"}'
+"##;
+    std::fs::write(&program, script).unwrap();
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+    // A scrap of thread that won't hold, and a line past the hoop's edge.
+    let mut harness = at_work(Tool::Line);
+    stroke(&mut harness, &[(-30.0, -10.0), (30.0, -10.0)]);
+    stroke(&mut harness, &[(0.0, 30.0), (1.2, 30.0)]);
+    stroke(&mut harness, &[(30.0, 10.0), (60.0, 10.0)]);
+    checked(&mut harness);
+    let drawn = objects(&mut harness);
+    let fix = "Fix with Claude Code";
+
+    // With no agent set up, the list is as it is without one: nothing
+    // to ask with.
+    app(&mut harness)
+        .panels
+        .assistant
+        .look_in(std::slice::from_ref(&folder));
+    app(&mut harness).agents.listen_at(0);
+    harness.get_by_label("Issues").click();
+    harness.run_steps(3);
+    harness.get_by_label("Thread too short to hold");
+    assert!(harness.query_by_label(fix).is_none());
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(3);
+
+    // With one set up, each issue has a button at its right that asks
+    // it to put that one right, before the arrow of one about a layer.
+    harness.get_by_label("Agent").click();
+    harness.run_steps(3);
+    harness.get_by_label("Use Claude Code").click();
+    harness.run_steps(3);
+    harness.get_by_label("Agent").click();
+    harness.run_steps(3);
+    assert!(!app(&mut harness).panel_shown(Panel::Assistant));
+    harness.get_by_label("Issues").click();
+    harness.run_steps(3);
+    let rows = [
+        harness.get_by_label("Past the hoop's edge").rect(),
+        harness.get_by_label("Thread too short to hold").rect(),
+    ];
+    let buttons: Vec<egui::Rect> = harness.query_all_by_label(fix).map(|button| button.rect()).collect();
+    assert_eq!(buttons.len(), 2);
+    for (row, button) in rows.iter().zip(&buttons) {
+        assert!(
+            row.contains_rect(*button) && button.center().x > row.center().x + 120.0,
+            "{row:?} {button:?}"
+        );
+        assert!((button.center().y - row.center().y).abs() < 1.0);
+    }
+    assert!(buttons.iter().all(|button| can_at(&harness, fix, *button)));
+    keep(&mut harness, "issues-agent");
+
+    // Pressed, the list is put away, the layer it's about is picked,
+    // the Agent panel is shown, and the agent is asked: what's wrong
+    // as the list says it, of which object of which design.
+    harness
+        .query_all_by_label(fix)
+        .find(|button| button.rect() == buttons[1])
+        .unwrap()
+        .click();
+    harness.run_steps(3);
+    assert!(harness.query_by_label("Done").is_none());
+    assert_eq!(picked(&mut harness), [drawn[1].id]);
+    assert!(app(&mut harness).panel_shown(Panel::Assistant));
+    for _ in 0..500 {
+        harness.run_steps(1);
+        if folder.join("asked").exists() && !std::fs::read_to_string(folder.join("asked")).unwrap().is_empty() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    let lines = app(&mut harness).panels.assistant.lines().to_vec();
+    assert_eq!(
+        lines[0],
+        Line::You(format!(
+            "Fix this issue: Thread too short to hold (2 · {})",
+            drawn[1].name
+        ))
+    );
+    let asked = std::fs::read_to_string(folder.join("asked")).unwrap();
+    let detail = app(&mut harness).document().issues()[1].detail();
+    assert!(
+        asked.starts_with("Fix this issue, which Broidy's checks found in the design design-"),
+        "{asked}"
+    );
+    assert!(
+        asked.contains(&format!("Thread too short to hold. {detail}")),
+        "{asked}"
+    );
+    let about = format!(
+        "It's about the object {} (\"{}\"), number 2 in the sewing order",
+        drawn[1].id.0, drawn[1].name
+    );
+    assert!(asked.contains(&about) && asked.contains("check_design"), "{asked}");
+
+    // While the agent is at work there's no asking it for another.
+    harness.get_by_label("Issues").click();
+    harness.run_steps(3);
+    let buttons: Vec<egui::Rect> = harness.query_all_by_label(fix).map(|button| button.rect()).collect();
+    assert_eq!(buttons.len(), 2);
+    assert!(buttons.iter().all(|button| !can_at(&harness, fix, *button)));
+    keep(&mut harness, "issues-agent-at-work");
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(3);
+    std::fs::write(folder.join("go"), "").unwrap();
+    for _ in 0..2000 {
+        harness.run_steps(1);
+        if !app(&mut harness).panels.assistant.glance().0 {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    harness.run_steps(2);
+    assert_eq!(
+        app(&mut harness).panels.assistant.lines()[1],
+        Line::Said("Put right.".into())
+    );
+
+    // One about the design as a whole is asked the same way, of no object.
+    harness.get_by_label("Issues").click();
+    harness.run_steps(3);
+    let first = harness.query_all_by_label(fix).next().unwrap().rect();
+    assert!(can_at(&harness, fix, first));
+    harness.query_all_by_label(fix).next().unwrap().click();
+    harness.run_steps(3);
+    for _ in 0..2000 {
+        harness.run_steps(1);
+        if !app(&mut harness).panels.assistant.glance().0 {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    let asked = std::fs::read_to_string(folder.join("asked")).unwrap();
+    assert!(
+        asked.contains("Past the hoop's edge. ") && asked.contains("It's about the design as a whole."),
+        "{asked}"
+    );
+    assert_eq!(
+        app(&mut harness).panels.assistant.lines()[3],
+        Line::You("Fix this issue: Past the hoop's edge".into())
+    );
+
+    // With the AI features off, the list has no such button.
+    app(&mut harness).settings.turns_ai(true);
+    harness.get_by_label("Issues").click();
+    harness.run_steps(3);
+    harness.get_by_label("Past the hoop's edge");
+    assert!(harness.query_by_label(fix).is_none());
+    let _ = std::fs::remove_dir_all(folder);
+}
+
+/// Whether the button called so at a place can be pressed.
+#[cfg(unix)]
+fn can_at(harness: &Harness<'_, App>, name: &str, at: egui::Rect) -> bool {
+    let button = (harness.query_all_by_label(name))
+        .find(|button| button.rect() == at)
+        .expect("the button there");
+    !button.accesskit_node().is_disabled()
 }
 
 #[test]

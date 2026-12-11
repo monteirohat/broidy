@@ -581,6 +581,34 @@ impl AssistantPanel {
         (self.turn.is_some() || self.waiting.is_some(), self.unread)
     }
 
+    /// The agent there is to ask: the one the panel talks to, where
+    /// its program is on the computer and isn't being installed. (The
+    /// programs are looked for the first time it's asked, away from
+    /// the window: none, until they're found.)
+    pub fn ready(&mut self, ctx: &egui::Context, settings: &Settings) -> Option<Agent> {
+        if self.found.is_none() && self.finding.is_none() {
+            self.find(ctx);
+        }
+        let installing = self.installing.as_ref().map(|installing| installing.agent);
+        (self.agent(settings)).filter(|agent| self.program(*agent).is_some() && installing != Some(*agent))
+    }
+
+    /// Asks the agent something that wasn't written in the field (the
+    /// field keeps what's written there): `shown` in the chat, as the
+    /// person's, and `asked` of the agent. False, with nothing asked,
+    /// while the agent is at work.
+    pub fn ask(&mut self, shown: String, asked: String, ctx: &egui::Context, settings: &mut Settings) -> bool {
+        if self.turn.is_some() || self.waiting.is_some() {
+            return false;
+        }
+        self.setup = false;
+        self.say(shown, asked);
+        self.to_lay.clear();
+        self.asked_to_lay = false;
+        self.begin(ctx, settings);
+        true
+    }
+
     /// What the panel asks of the app, since it was last asked.
     pub fn wanted(&mut self) -> Vec<Wanted> {
         std::mem::take(&mut self.wanted)
@@ -923,21 +951,27 @@ impl AssistantPanel {
             return;
         }
         self.draft.clear();
+        // (A request by its name is shown as it was written, and asked
+        // of the agent in full.)
+        let asked = words().assistant.asked(&text);
+        self.say(text, asked);
+        (self.to_lay, self.asked_to_lay) = (std::mem::take(&mut self.attached), false);
+        self.begin(ctx, settings);
+    }
+
+    /// A message of the person's in the chat (the chat's first names
+    /// it), which waits to be asked of the agent as `asked`.
+    fn say(&mut self, shown: String, asked: String) {
         if self.chat.id.is_empty() {
             let since = SystemTime::now().duration_since(UNIX_EPOCH);
             self.chat.id = format!("{:x}", since.map_or(0, |since| since.as_nanos()));
         }
         if self.chat.title.is_empty() {
-            let first = text.lines().next().unwrap_or_default();
+            let first = shown.lines().next().unwrap_or_default();
             self.chat.title = first.chars().take(80).collect();
         }
-        // (A request by its name is shown as it was written, and asked
-        // of the agent in full.)
-        let asked = words().assistant.asked(&text);
-        self.chat.lines.push(Line::You(text));
+        self.chat.lines.push(Line::You(shown));
         (self.waiting, self.asked_server) = (Some(asked), false);
-        (self.to_lay, self.asked_to_lay) = (std::mem::take(&mut self.attached), false);
-        self.begin(ctx, settings);
     }
 
     /// Attaches a picture to the message being written: no more than a

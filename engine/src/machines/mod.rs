@@ -202,7 +202,7 @@ mod tests {
         // A machine's own shortest stitch becomes the design's.
         let least = d.settings.min_stitch;
         d.set_machine(find("brother-pr"));
-        assert_eq!((least, d.settings.min_stitch), (0.2, 0.4));
+        assert_eq!((least, d.settings.min_stitch), (0.3, 0.4));
         // It's kept in the design's file by what it goes by.
         let read = Design::from_json(&d.to_json()).unwrap();
         assert_eq!(read.machine().map(|machine| machine.id.as_str()), Some("brother-pr"));

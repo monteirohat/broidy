@@ -1245,7 +1245,7 @@ mod tests {
     #[test]
     fn stitches_too_short_and_tiny_ones_in_a_row_are_said() {
         use crate::plan::{ColorBlock, Run, Span, StitchPlan};
-        let d = Design::new("t");
+        let mut d = Design::new("t");
         let sewn = |points: Vec<Point>| StitchPlan {
             name: "t".into(),
             blocks: vec![ColorBlock {
@@ -1279,8 +1279,10 @@ mod tests {
             matches!(short[0].problem, Problem::ShortStitch { stitches: 2, shortest } if (shortest - 0.1).abs() < 1e-9)
         );
         assert!(!issues.iter().any(|i| matches!(i.problem, Problem::TinyStitches { .. })));
-        // Twelve of a quarter of a millimetre, one after another: none
-        // too short to keep, and all of them together fray the thread.
+        // Twelve of a quarter of a millimetre, one after another, in a
+        // design set to keep stitches as short as 0.2 mm: none too
+        // short to keep, and all of them together fray the thread.
+        d.settings.min_stitch = 0.2;
         let mut points: Vec<Point> = (0..5).map(|k| pt(2.0 * k as f64, 0.0)).collect();
         points.extend((1..=12).map(|k| pt(8.0 + 0.25 * k as f64, 0.0)));
         points.extend((1..5).map(|k| pt(11.0 + 2.0 * k as f64, 0.0)));

@@ -45,18 +45,21 @@ const EDGE_WALK_LENGTH: f64 = 2.0;
 /// outline encloses (a fill cut back under what's sewn over it).
 /// `images`: the design's pictures, for its photos.
 pub fn sew(object: &Object, area: Option<&Area>, cloth: &FabricPreset, images: &[Image]) -> Sewn {
-    sew_as(object, area, cloth, images, false)
+    sew_as(object, area, cloth, images, false, 0.0)
 }
 
 /// An object's stitches (see [`sew`]). `from_brim`: as a cap is sewn
 /// (see [`crate::model::Settings::cap_order`]), a fill's rows and its
-/// underlay's from the brim up.
+/// underlay's from the brim up. `shortest`: the shortest stitch the
+/// design keeps (see [`crate::model::Settings::min_stitch`]), which a
+/// fill's rows turn by (see [`FillParams::shortest`]).
 pub(super) fn sew_as(
     object: &Object,
     area: Option<&Area>,
     cloth: &FabricPreset,
     images: &[Image],
     from_brim: bool,
+    shortest: f64,
 ) -> Sewn {
     let flat = object.path.flatten(FLATTEN_TOLERANCE);
     let own_area = || area.cloned().unwrap_or_else(|| object.area());
@@ -108,10 +111,10 @@ pub(super) fn sew_as(
             }
         }
         Stitch::Satin(s) if s.column == SatinColumn::Auto => {
-            sew_auto_satin(&own_area(), s, object.thread, cloth, from_brim)
+            sew_auto_satin(&own_area(), s, object.thread, cloth, from_brim, shortest)
         }
         Stitch::Satin(s) => sew_satin(object, s, cloth),
-        Stitch::Fill(f) => sew_fill(&own_area(), f, cloth, from_brim),
+        Stitch::Fill(f) => sew_fill(&own_area(), f, cloth, from_brim, shortest),
         Stitch::Contour(c) => {
             let spacing = c.spacing.unwrap_or(CONTOUR_SPACING).max(MIN_SPACING);
             let length = c.length.unwrap_or(cloth.run_length).max(MIN_LENGTH);
@@ -524,7 +527,14 @@ fn satin_pieces(rails: &[Rails], s: &SatinStitch, cloth: &FabricPreset) -> Vec<P
 
 /// A shape's strokes as satin columns; a shape that has none, or is too
 /// wide for them, as a fill (and a note says so).
-fn sew_auto_satin(area: &Area, s: &SatinStitch, own: Color, cloth: &FabricPreset, from_brim: bool) -> Sewn {
+fn sew_auto_satin(
+    area: &Area,
+    s: &SatinStitch,
+    own: Color,
+    cloth: &FabricPreset,
+    from_brim: bool,
+    shortest: f64,
+) -> Sewn {
     match auto_rails(area, s.corners) {
         Ok(rails) => Sewn {
             groups: satin_groups(&rails, s, own, cloth),
@@ -532,7 +542,7 @@ fn sew_auto_satin(area: &Area, s: &SatinStitch, own: Color, cloth: &FabricPreset
             notes: Vec::new(),
         },
         Err(why) => {
-            let mut sewn = sew_fill(area, &FillStitch::default(), cloth, from_brim);
+            let mut sewn = sew_fill(area, &FillStitch::default(), cloth, from_brim, shortest);
             sewn.notes.push(format!("{why}: it's sewn as a fill."));
             sewn
         }
@@ -596,8 +606,9 @@ fn rows_from_brim(mut sections: Vec<Piece>, angle: f64) -> Vec<Piece> {
 }
 
 /// `from_brim`: its rows and its underlay's are sewn from the brim up
-/// (see [`rows_from_brim`]).
-fn sew_fill(area: &Area, f: &FillStitch, cloth: &FabricPreset, from_brim: bool) -> Sewn {
+/// (see [`rows_from_brim`]). `shortest`: the shortest stitch that's
+/// kept, which its rows turn by.
+fn sew_fill(area: &Area, f: &FillStitch, cloth: &FabricPreset, from_brim: bool, shortest: f64) -> Sewn {
     let mut notes = Vec::new();
     if f.turning {
         match sew_turning(area, f, cloth) {
@@ -633,6 +644,7 @@ fn sew_fill(area: &Area, f: &FillStitch, cloth: &FabricPreset, from_brim: bool) 
             .as_ref()
             .and_then(|guide| guide.flatten(FLATTEN_TOLERANCE).into_iter().next())
             .map(|line| line.points),
+        shortest: shortest.max(0.0),
     };
     // (Rows along a line go the way it does, from end to end.)
     let heading = match params.guide.as_deref() {
@@ -671,6 +683,7 @@ fn sew_fill(area: &Area, f: &FillStitch, cloth: &FabricPreset, from_brim: bool) 
             pattern: FillPattern::Plain,
             fade: 0.0,
             guide: None,
+            shortest: shortest.max(0.0),
         };
         let rows: Vec<Piece> = fill(area, &under)
             .into_iter()
