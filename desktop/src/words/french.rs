@@ -990,6 +990,18 @@ const ASSISTANT: AssistantWords = AssistantWords {
     hours_ago: "il y a {n} h",
     yesterday: "hier",
     days_ago: "il y a {n} j",
+    attach: "Joindre une image",
+    attach_tip: "Pose une image sur le dessin pour que l'agent la regarde et dessine par-dessus.",
+    attached: "Joint",
+    not_attached: "Impossible de joindre «\u{a0}{name}\u{a0}»\u{a0}: {why}",
+    unattach: "Retirer {name}",
+    model_and_effort: "Modèle et effort",
+    model: "Modèle",
+    effort: "Effort",
+    agents_own: "Par défaut",
+    efforts: ["Faible", "Moyen", "Élevé", "Très élevé", "Maximal"],
+    usage: "Taille de la conversation",
+    used: "{percent}\u{a0}% de ce que l'agent retient à la fois est occupé\u{a0}: {tokens} jetons sur {of}",
 };
 
 const SETTINGS: SettingsWords = SettingsWords {

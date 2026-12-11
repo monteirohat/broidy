@@ -166,6 +166,28 @@ pub struct AssistantWords {
     pub hours_ago: &'static str,
     pub yesterday: &'static str,
     pub days_ago: &'static str,
+    /// The bar under the message: the button that attaches a picture,
+    /// what it does, what's said of the ones attached once the message
+    /// is sent, of one that couldn't be, and the button that takes one
+    /// off again (with its name put in).
+    pub attach: &'static str,
+    pub attach_tip: &'static str,
+    pub attached: &'static str,
+    pub not_attached: &'static str,
+    pub unattach: &'static str,
+    /// The model and the effort the agent is asked for: the button's
+    /// name, the two lists' heads, the agent's own choice of either,
+    /// and the efforts from the least ([`broidy_mcp::ask::EFFORTS`]).
+    pub model_and_effort: &'static str,
+    pub model: &'static str,
+    pub effort: &'static str,
+    pub agents_own: &'static str,
+    pub efforts: [&'static str; 5],
+    /// The ring that shows how much of what the agent holds at once the
+    /// conversation takes up: its name, and what it says, with the
+    /// share and the two counts put in.
+    pub usage: &'static str,
+    pub used: &'static str,
 }
 
 impl AssistantWords {
@@ -391,6 +413,18 @@ pub const ENGLISH: AssistantWords = AssistantWords {
     hours_ago: "{n} h ago",
     yesterday: "yesterday",
     days_ago: "{n} days ago",
+    attach: "Attach a Picture",
+    attach_tip: "Lays a picture on the design for the agent to look at and draw over.",
+    attached: "Attached",
+    not_attached: "“{name}” couldn't be attached: {why}",
+    unattach: "Remove {name}",
+    model_and_effort: "Model and Effort",
+    model: "Model",
+    effort: "Effort",
+    agents_own: "Default",
+    efforts: ["Low", "Medium", "High", "Extra High", "Max"],
+    usage: "Conversation Size",
+    used: "{percent}% of what the agent holds at once is taken up: {tokens} of {of} tokens",
 };
 
 pub const PORTUGUESE: AssistantWords = AssistantWords {
@@ -563,4 +597,16 @@ pub const PORTUGUESE: AssistantWords = AssistantWords {
     hours_ago: "há {n} h",
     yesterday: "ontem",
     days_ago: "há {n} dias",
+    attach: "Anexar imagem",
+    attach_tip: "Põe uma imagem no desenho para o agente ver e desenhar por cima.",
+    attached: "Anexado",
+    not_attached: "Não foi possível anexar “{name}”: {why}",
+    unattach: "Remover {name}",
+    model_and_effort: "Modelo e esforço",
+    model: "Modelo",
+    effort: "Esforço",
+    agents_own: "Padrão",
+    efforts: ["Baixo", "Médio", "Alto", "Muito alto", "Máximo"],
+    usage: "Tamanho da conversa",
+    used: "{percent}% do que o agente guarda de uma vez está ocupado: {tokens} de {of} tokens",
 };

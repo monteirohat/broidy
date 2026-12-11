@@ -2,7 +2,7 @@
 //! gallery, and what each command does.
 
 use crate::agents::{self, Agents};
-use crate::assistant::Wanted;
+use crate::assistant::{Laid, Wanted};
 use crate::canvas::{self, Canvas, ClothView, NATURAL_CLOTH, Played, Seen};
 use crate::clipboard::Clipboard;
 use crate::designs::{self, GetDesigns};
@@ -884,6 +884,32 @@ impl App {
                 // the app is opened stays as it was set.)
                 Wanted::Server => {
                     self.agents.lend(&mut self.settings);
+                    ctx.request_repaint();
+                }
+                // The pictures attached to a message: laid on the
+                // design that's showing, each one change, for the
+                // agent to look at and draw over.
+                Wanted::Lay(files) => {
+                    let tab = &mut self.tabs[self.current];
+                    let (design, title) = (tab.goes_by(), tab.document.title());
+                    let laid = (files.iter())
+                        .map(|file| {
+                            let name =
+                                (file.file_stem()).map_or_else(String::new, |stem| stem.to_string_lossy().into_owned());
+                            std::fs::read(file)
+                                .map_err(|why| why.to_string())
+                                .and_then(|bytes| tab.document.add_reference(&name, bytes))
+                                .map(|reference| Laid {
+                                    design: design.clone(),
+                                    title: title.clone(),
+                                    reference: reference.0,
+                                    name,
+                                })
+                                .map_err(|why| (name_of(file), why))
+                        })
+                        .collect();
+                    self.spare = false;
+                    self.panels.assistant.laid(laid);
                     ctx.request_repaint();
                 }
                 // Everything for AI agents is put away: the agent at

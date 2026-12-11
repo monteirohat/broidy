@@ -2,10 +2,11 @@
 //! of where it's heavy with thread.
 
 use broidy_engine::checks::{DensityMap, density_color};
-use broidy_engine::geom::{Point, Rect};
+use broidy_engine::geom::{Point, Rect, Transform};
 use broidy_engine::io;
 use broidy_engine::model::{Color, Hoop};
 use broidy_engine::plan::StitchPlan;
+use broidy_engine::raster::Raster;
 use resvg::{tiny_skia, usvg};
 
 /// The cloth a design is shown on where it doesn't say its own.
@@ -113,8 +114,47 @@ pub fn density_png(
 /// (mm), its longer side `pixels` long, each thread in its color on
 /// cloth of the color `cloth`, with the hoop's edge drawn in dashes.
 pub fn png(plan: &StitchPlan, hoop: Hoop, view: Rect, pixels: u32, cloth: Color) -> Result<Vec<u8>, String> {
+    png_over(plan, hoop, view, pixels, cloth, &[])
+}
+
+/// [`png`], with pictures laid on the cloth under the stitches: each
+/// with what takes it, as a square of one by one, to its place on the
+/// page (mm), as a design keeps the pictures it's drawn over.
+pub fn png_over(
+    plan: &StitchPlan,
+    hoop: Hoop,
+    view: Rect,
+    pixels: u32,
+    cloth: Color,
+    under: &[(Raster, Transform)],
+) -> Result<Vec<u8>, String> {
     let (mut picture, per_mm) = ground(view, pixels, cloth)?;
     let place = |x: f64, y: f64| ((x - view.min.x) as f32 * per_mm, (y - view.min.y) as f32 * per_mm);
+    for (laid, at) in under {
+        let (wide, tall) = (laid.width(), laid.height());
+        let Some(mut pixmap) = tiny_skia::Pixmap::new(wide, tall) else {
+            continue;
+        };
+        for (to, [red, green, blue, alpha]) in pixmap.pixels_mut().iter_mut().zip(laid.rgba().as_chunks::<4>().0) {
+            *to = tiny_skia::ColorU8::from_rgba(*red, *green, *blue, *alpha).premultiply();
+        }
+        // From its own pixels to the square, to the page, to the picture.
+        let per = f64::from(per_mm);
+        let (across, down) = (per / f64::from(wide), per / f64::from(tall));
+        let onto = tiny_skia::Transform::from_row(
+            (at.a * across) as f32,
+            (at.b * across) as f32,
+            (at.c * down) as f32,
+            (at.d * down) as f32,
+            ((at.e - view.min.x) * per) as f32,
+            ((at.f - view.min.y) * per) as f32,
+        );
+        let paint = tiny_skia::PixmapPaint {
+            quality: tiny_skia::FilterQuality::Bilinear,
+            ..tiny_skia::PixmapPaint::default()
+        };
+        picture.draw_pixmap(0, 0, pixmap.as_ref(), &paint, onto, None);
+    }
     edge(&mut picture, hoop, view, per_mm);
     let edge = hoop.rect();
 

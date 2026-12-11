@@ -78,7 +78,7 @@ Anywhere a server is set up as a command (Claude Desktop, and others):
 | `set_after` | what the thread does after an object: cut, carried, sewn on to the next (by a way of one's own), or the machine stopped |
 | `measure` | from one place to another: how far, the angle, across and down, its ends taken to the design's points where asked |
 | `check_design` | stitches, size, threads, time, and what's likely to sew badly |
-| `preview` | a picture of the stitches: the whole hoop, or a part seen closer |
+| `preview` | a picture of the stitches: the whole hoop, or a part seen closer; with `references`, over the pictures laid on the design to draw over |
 | `density_map` | where the thread is heavy: a picture of the cloth in a color by how much thread there is round each place, a ring round the heaviest, and in words where that is, how much, whose object, and how much of what's sewn is how heavy |
 | `export` | a file of the design, by its path's ending: a machine's (dst, exp, pes, pec, jef, vp3, pen), the production worksheet (html, pdf), a picture (png), the drawing (svg), or all of them as one archive (zip) |
 | `find_thread` | the nearest spool to a color in each maker's chart |

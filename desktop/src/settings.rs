@@ -131,6 +131,12 @@ pub struct Settings {
     /// ever chosen, and the panel shows how to set one up.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub assistant: Option<String>,
+    /// The model and the effort the Agent panel asks each agent for, by
+    /// the agent's key: of an agent with none here, its own choice.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub assistant_models: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub assistant_efforts: BTreeMap<String, String>,
     /// Everything for AI agents is put away: the Agent panel, its
     /// button, and the MCP server with its own.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -438,6 +444,31 @@ impl Settings {
     pub fn assists_with(&mut self, agent: &str) {
         if self.assistant.as_deref() != Some(agent) {
             self.assistant = Some(agent.to_string());
+            self.save();
+        }
+    }
+
+    /// The Agent panel asks an agent for this model from now on, or
+    /// (None) leaves the agent its own choice; and likewise how hard
+    /// it's to think.
+    pub fn assists_on(&mut self, agent: &str, model: Option<&str>) {
+        let was = self.assistant_models.get(agent).map(String::as_str);
+        if was != model {
+            match model {
+                Some(model) => self.assistant_models.insert(agent.to_string(), model.to_string()),
+                None => self.assistant_models.remove(agent),
+            };
+            self.save();
+        }
+    }
+
+    pub fn assists_at(&mut self, agent: &str, effort: Option<&str>) {
+        let was = self.assistant_efforts.get(agent).map(String::as_str);
+        if was != effort {
+            match effort {
+                Some(effort) => self.assistant_efforts.insert(agent.to_string(), effort.to_string()),
+                None => self.assistant_efforts.remove(agent),
+            };
             self.save();
         }
     }

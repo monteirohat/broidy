@@ -12,6 +12,7 @@ use broidy_engine::model::{
     PhotoStitch, Spool, Stitch,
 };
 use broidy_engine::plan::{self, StitchPlan};
+use broidy_engine::raster::Raster;
 use broidy_engine::shapes;
 use broidy_engine::text::{self, Fonts};
 use broidy_engine::threads::Chart;
@@ -1821,11 +1822,31 @@ impl Session {
 
     pub fn preview(&mut self, args: &Args) -> Said {
         let (pixels, view, plan, hoop, cloth) = self.pictured(args)?;
-        let png = picture::png(&plan, hoop, view, pixels, cloth)?;
+        // The pictures laid on the design to draw over, where they're
+        // asked for: under the stitches, as they lie, but for the ones
+        // that are hidden.
+        let mut under = Vec::new();
+        if args::flag(args, "references")? {
+            let design = &self.at(args)?.design;
+            for laid in design.references.iter().filter(|laid| !laid.hidden) {
+                let read = design.image(laid.image).map(|image| Raster::decode(image.data()));
+                if let Some(Ok(raster)) = read {
+                    under.push((raster, laid.place));
+                }
+            }
+        }
+        let png = picture::png_over(&plan, hoop, view, pixels, cloth, &under)?;
+        let note = match under.len() {
+            0 => "Every stitch as it's sewn, in its thread's color. The dashed line is the hoop's edge.",
+            _ => {
+                "Every stitch as it's sewn, in its thread's color, over the pictures laid on the design to draw over. The dashed line is the hoop's edge."
+            }
+        };
         let about = json!({
             "view": bounds(view),
             "stitches": plan.stitch_count(),
-            "note": "Every stitch as it's sewn, in its thread's color. The dashed line is the hoop's edge.",
+            "references": under.len(),
+            "note": note,
         });
         Ok(vec![
             json!({"type": "image", "data": picture::base64(&png), "mimeType": "image/png"}),

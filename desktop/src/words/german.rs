@@ -969,6 +969,18 @@ const ASSISTANT: AssistantWords = AssistantWords {
     hours_ago: "vor {n} Std.",
     yesterday: "gestern",
     days_ago: "vor {n} Tagen",
+    attach: "Bild anhängen",
+    attach_tip: "Legt ein Bild auf das Stickmuster, das der Agent ansehen und nachzeichnen kann.",
+    attached: "Angehängt",
+    not_attached: "„{name}“ konnte nicht angehängt werden: {why}",
+    unattach: "{name} entfernen",
+    model_and_effort: "Modell und Aufwand",
+    model: "Modell",
+    effort: "Aufwand",
+    agents_own: "Standard",
+    efforts: ["Niedrig", "Mittel", "Hoch", "Sehr hoch", "Maximal"],
+    usage: "Größe der Unterhaltung",
+    used: "{percent} % dessen, was der Agent auf einmal behält, sind belegt: {tokens} von {of} Tokens",
 };
 
 const SETTINGS: SettingsWords = SettingsWords {

@@ -14932,6 +14932,215 @@ echo '{"type":"result","subtype":"success","is_error":false,"num_turns":2,"durat
     let _ = std::fs::remove_dir_all(folder);
 }
 
+#[cfg(unix)]
+#[test]
+fn the_bar_under_the_agents_field_attaches_pictures_and_chooses_the_model_and_the_effort() {
+    use broidy_desktop::assistant::Line;
+    use std::os::unix::fs::PermissionsExt as _;
+    // A program that stands for Claude Code: it keeps what it was
+    // started with and what it was asked beside itself, and says how
+    // much of what its model holds the conversation takes up.
+    let folder = programs("agents-bar");
+    let program = folder.join("claude");
+    let script = r##"#!/bin/sh
+if [ "$1" = "auth" ]; then echo '{"loggedIn": true}'; exit 0; fi
+here=$(dirname "$0")
+echo "$@" > "$here/started-with"
+cat > "$here/asked"
+echo '{"type":"system","subtype":"init","session_id":"s-1"}'
+echo '{"type":"assistant","message":{"model":"claude-stand-in","usage":{"input_tokens":1000,"cache_creation_input_tokens":20000,"cache_read_input_tokens":28000,"output_tokens":1000},"content":[{"type":"text","text":"Seen."}]}}'
+echo '{"type":"result","subtype":"success","is_error":false,"num_turns":1,"duration_ms":400,"result":"","session_id":"s-1","modelUsage":{"claude-stand-in":{"contextWindow":200000}}}'
+"##;
+    std::fs::write(&program, script).unwrap();
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    // A picture, and a file that's called one and isn't.
+    let sketch = folder.join("sketch.bmp");
+    std::fs::write(&sketch, bmp(60, 30, [220, 30, 30])).unwrap();
+    let notes = folder.join("notes.png");
+    std::fs::write(&notes, "not a picture").unwrap();
+    let other = folder.join("other.bmp");
+    std::fs::write(&other, bmp(20, 20, [30, 30, 220])).unwrap();
+
+    let mut harness = at_work(Tool::Select);
+    app(&mut harness)
+        .panels
+        .assistant
+        .look_in(std::slice::from_ref(&folder));
+    app(&mut harness).agents.listen_at(0);
+    harness.get_by_label("Agent").click();
+    harness.run_steps(3);
+    harness.get_by_label("Use Claude Code").click();
+    harness.run_steps(3);
+
+    // Under the field, a bar: a picture to attach and what there is to
+    // ask for at its left; the model and the effort, then the button
+    // that sends, at its right. Nothing of the conversation's size
+    // before the agent has said it.
+    let field = harness.get_by_label("Prompt").rect();
+    let bar: Vec<egui::Rect> = [
+        "Attach a Picture",
+        "What You Can Ask For",
+        "Model and Effort: Default",
+        "Send",
+    ]
+    .map(|name| harness.get_by_label(name).rect())
+    .to_vec();
+    assert!(
+        bar.iter().all(|button| button.top() >= field.bottom()),
+        "{field:?} {bar:?}"
+    );
+    assert!(
+        bar.iter()
+            .all(|button| (button.center().y - bar[0].center().y).abs() < 1.0),
+        "{bar:?}"
+    );
+    assert!(
+        bar.windows(2).all(|pair| pair[0].right() <= pair[1].left() + 1.0),
+        "{bar:?}"
+    );
+    assert!(bar[2].left() - bar[1].right() > 40.0, "{bar:?}");
+    assert!(harness.query_by_label_contains("Conversation Size").is_none());
+    keep(&mut harness, "agent-bar");
+
+    // The model and the effort: each listed, the agent's own first;
+    // what's chosen is said by the button and kept for that agent.
+    harness.get_by_label("Model and Effort: Default").click();
+    harness.run_steps(3);
+    let listed: Vec<f32> = [
+        "Fable",
+        "Opus",
+        "Sonnet",
+        "Haiku",
+        "Low",
+        "Medium",
+        "High",
+        "Extra High",
+        "Max",
+    ]
+    .map(|name| in_menu(&harness, name).rect().center().y)
+    .to_vec();
+    assert!(listed.windows(2).all(|pair| pair[0] < pair[1]), "{listed:?}");
+    keep(&mut harness, "agent-bar-models");
+    in_menu(&harness, "Sonnet").click();
+    harness.run_steps(3);
+    harness.get_by_label("Model and Effort: Sonnet").click();
+    harness.run_steps(3);
+    in_menu(&harness, "High").click();
+    harness.run_steps(3);
+    harness.get_by_label("Model and Effort: Sonnet · High");
+    let settings = &app(&mut harness).settings;
+    assert_eq!(
+        settings.assistant_models.get("claude").map(String::as_str),
+        Some("sonnet")
+    );
+    assert_eq!(
+        settings.assistant_efforts.get("claude").map(String::as_str),
+        Some("high")
+    );
+
+    // Pictures attached are named over the field, each with a button
+    // that takes it off again.
+    for file in [&sketch, &other, &notes] {
+        app(&mut harness).panels.assistant.attach(file.clone());
+    }
+    harness.run_steps(3);
+    let chip = harness.get_by_label("Remove sketch.bmp").rect();
+    let field = harness.get_by_label("Prompt").rect();
+    assert!(chip.bottom() <= field.top() + 1.0, "{chip:?} {field:?}");
+    // (Two to a row, each within the panel.)
+    let (second, third) = (
+        harness.get_by_label("Remove other.bmp").rect(),
+        harness.get_by_label("Remove notes.png").rect(),
+    );
+    assert!(
+        (second.center().y - chip.center().y).abs() < 1.0 && second.left() > chip.right(),
+        "{chip:?} {second:?}"
+    );
+    assert!(
+        third.top() >= chip.bottom() && third.right() <= field.right(),
+        "{chip:?} {third:?} {field:?}"
+    );
+    assert!(third.bottom() <= field.top() + 1.0, "{third:?} {field:?}");
+    keep(&mut harness, "agent-bar-attached");
+    harness.get_by_label("Remove other.bmp").click();
+    harness.run_steps(3);
+    assert!(harness.query_by_label("Remove other.bmp").is_none());
+    assert_eq!(
+        app(&mut harness).panels.assistant.attached(),
+        [sketch.clone(), notes.clone()]
+    );
+
+    // Sent, they're laid on the design that's showing before the
+    // agent is asked, which is told where they are; one that couldn't
+    // be is said. The agent is started on the model and at the effort
+    // chosen.
+    harness.get_by_label("Prompt").click();
+    harness.run_steps(2);
+    harness.get_by_label("Prompt").type_text("Draw over it");
+    harness.run_steps(2);
+    harness.get_by_label("Send").click();
+    for _ in 0..2000 {
+        harness.run_steps(1);
+        if !app(&mut harness).panels.assistant.glance().0 {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    harness.run_steps(2);
+    let lines = app(&mut harness).panels.assistant.lines().to_vec();
+    assert_eq!(lines.len(), 5, "{lines:?}");
+    assert_eq!(lines[0], Line::You("Draw over it".into()));
+    assert!(
+        matches!(&lines[1], Line::Error(why) if why.starts_with("“notes.png” couldn't be attached: ")),
+        "{lines:?}"
+    );
+    assert_eq!(lines[2], Line::Info("Attached: sketch".into()));
+    assert_eq!(lines[3], Line::Said("Seen.".into()));
+    assert!(app(&mut harness).panels.assistant.attached().is_empty());
+    assert!(harness.query_by_label("Remove sketch.bmp").is_none());
+    let design = app(&mut harness).document().design.clone();
+    assert_eq!(design.references.len(), 1);
+    assert_eq!(design.reference_name(design.references[0].id), "sketch");
+    let asked = std::fs::read_to_string(folder.join("asked")).unwrap();
+    assert!(asked.starts_with("Draw over it\n\n[Attached by the person"), "{asked}");
+    let reference = format!("as reference {}, to draw over.", design.references[0].id.0);
+    assert!(
+        asked.contains("the picture \"sketch\" is laid on the design ") && asked.contains(&reference),
+        "{asked}"
+    );
+    assert!(
+        asked.contains("`references: true`") && !asked.contains("notes"),
+        "{asked}"
+    );
+    let started = std::fs::read_to_string(folder.join("started-with")).unwrap();
+    assert!(started.contains("--model sonnet --effort high"), "{started}");
+
+    // What the agent said of the conversation's size is a ring in the
+    // bar, after what there is to ask for.
+    let ring = harness
+        .get_by_label("Conversation Size: 25% of what the agent holds at once is taken up: 50,000 of 200,000 tokens")
+        .rect();
+    let lists = harness.get_by_label("What You Can Ask For").rect();
+    let chip = harness.get_by_label("Model and Effort: Sonnet · High").rect();
+    assert!(
+        lists.right() <= ring.left() && ring.right() <= chip.left(),
+        "{lists:?} {ring:?} {chip:?}"
+    );
+    keep(&mut harness, "agent-bar-used");
+
+    // Laying the picture was one change, to go back over.
+    let ctx = harness.ctx.clone();
+    app(&mut harness).run(Command::Undo, &ctx);
+    harness.run_steps(3);
+    assert!(app(&mut harness).document().design.references.is_empty());
+
+    // A new chat has no size yet.
+    harness.get_by_label("New Chat").click();
+    harness.run_steps(3);
+    assert!(harness.query_by_label_contains("Conversation Size").is_none());
+    let _ = std::fs::remove_dir_all(folder);
+}
+
 #[test]
 fn ai_features_turned_off_are_put_away_until_the_view_menu_shows_the_agent_again() {
     let folder = programs("ai-off");

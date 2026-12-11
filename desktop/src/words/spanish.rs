@@ -954,6 +954,18 @@ const ASSISTANT: AssistantWords = AssistantWords {
     hours_ago: "hace {n} h",
     yesterday: "ayer",
     days_ago: "hace {n} días",
+    attach: "Adjuntar imagen",
+    attach_tip: "Pone una imagen en el diseño para que el agente la vea y dibuje encima.",
+    attached: "Adjunto",
+    not_attached: "No se pudo adjuntar «{name}»: {why}",
+    unattach: "Quitar {name}",
+    model_and_effort: "Modelo y esfuerzo",
+    model: "Modelo",
+    effort: "Esfuerzo",
+    agents_own: "Predeterminado",
+    efforts: ["Bajo", "Medio", "Alto", "Muy alto", "Máximo"],
+    usage: "Tamaño de la conversación",
+    used: "{percent} % de lo que el agente retiene a la vez está ocupado: {tokens} de {of} tokens",
 };
 
 const SETTINGS: SettingsWords = SettingsWords {

@@ -951,6 +951,18 @@ const ASSISTANT: AssistantWords = AssistantWords {
     hours_ago: "{n} sa önce",
     yesterday: "dün",
     days_ago: "{n} gün önce",
+    attach: "Resim ekle",
+    attach_tip: "Ajanın bakıp üzerinden çizebilmesi için tasarıma bir resim koyar.",
+    attached: "Eklendi",
+    not_attached: "“{name}” eklenemedi: {why}",
+    unattach: "{name} öğesini kaldır",
+    model_and_effort: "Model ve efor",
+    model: "Model",
+    effort: "Efor",
+    agents_own: "Varsayılan",
+    efforts: ["Düşük", "Orta", "Yüksek", "Çok yüksek", "En yüksek"],
+    usage: "Konuşmanın boyutu",
+    used: "Ajanın bir seferde tutabildiğinin %{percent} kadarı dolu: {tokens} / {of} belirteç",
 };
 
 const SETTINGS: SettingsWords = SettingsWords {

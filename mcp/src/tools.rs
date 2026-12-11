@@ -569,7 +569,7 @@ fn first() -> Vec<Tool> {
         Tool {
             name: "preview",
             title: "Picture of the stitches",
-            description: "A picture of the design as it's sewn: every stitch in its thread's color, the hoop's edge in dashes. The whole hoop, or a part of it seen closer.".into(),
+            description: "A picture of the design as it's sewn: every stitch in its thread's color, the hoop's edge in dashes. The whole hoop, or a part of it seen closer. With `references`, the pictures laid on the design to draw over are under the stitches: the way to look at a picture the person gave, and to see how what's sewn sits on it.".into(),
             arguments: json!({
                 "around": ids("Show these objects, close up."),
                 "group": group(),
@@ -577,6 +577,7 @@ fn first() -> Vec<Tool> {
                 "view": {"type": "array", "items": {"type": "number"}, "minItems": 4, "maxItems": 4, "description": "Show this part of the cloth, mm: [left, top, right, bottom]."},
                 "pixels": {"type": "integer", "minimum": 256, "maximum": 2048, "description": "The picture's longer side. 1024 where it isn't said."},
                 "cloth_color": {"type": "string", "description": "The cloth's color in the picture, \"#rrggbb\"."},
+                "references": {"type": "boolean", "description": "Show the pictures laid on the design (add_reference, or ones the person laid there) under the stitches, as they lie. Not shown where it isn't said."},
             }),
             needed: &[],
             design: true,

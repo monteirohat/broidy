@@ -1818,6 +1818,17 @@ fn a_picture_is_laid_to_draw_over_and_made_shapes() {
     assert_eq!(design["references"].as_array().map(Vec::len), Some(2), "{design}");
     assert_eq!(design["references"][1]["name"], "Small");
     assert_eq!(design["stitches"], 0);
+    // Seen in the preview only where they're asked for: under the
+    // stitches, as they lie.
+    let bare = agent.call("preview", json!({"pixels": 256})).expect("a picture");
+    let over = (agent.call("preview", json!({"pixels": 256, "references": true}))).expect("one with the pictures");
+    assert_ne!(over[0]["data"], bare[0]["data"]);
+    let about = |said: &[Value]| serde_json::from_str::<Value>(said[1]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(
+        (&about(&bare)["references"], &about(&over)["references"]),
+        (&json!(0), &json!(2))
+    );
+    assert!(about(&over)["note"].as_str().unwrap().contains("over the pictures"));
     // It's in the design's file: another server has it too.
     let mut other = Agent::new("traced-again");
     let again = other.said("get_design", json!({"design": agent.path("traced.svg")}));

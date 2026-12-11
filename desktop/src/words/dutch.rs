@@ -960,6 +960,18 @@ const ASSISTANT: AssistantWords = AssistantWords {
     hours_ago: "{n} uur geleden",
     yesterday: "gisteren",
     days_ago: "{n} dagen geleden",
+    attach: "Afbeelding bijvoegen",
+    attach_tip: "Legt een afbeelding op het ontwerp, zodat de agent die kan bekijken en overtekenen.",
+    attached: "Bijgevoegd",
+    not_attached: "‘{name}’ kon niet worden bijgevoegd: {why}",
+    unattach: "{name} verwijderen",
+    model_and_effort: "Model en inspanning",
+    model: "Model",
+    effort: "Inspanning",
+    agents_own: "Standaard",
+    efforts: ["Laag", "Gemiddeld", "Hoog", "Zeer hoog", "Maximaal"],
+    usage: "Grootte van het gesprek",
+    used: "{percent}% van wat de agent in één keer vasthoudt is bezet: {tokens} van {of} tokens",
 };
 
 const SETTINGS: SettingsWords = SettingsWords {

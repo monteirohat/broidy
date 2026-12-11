@@ -83,8 +83,8 @@ you want and press Enter (Shift+Enter starts a new line):
 - "This" and "these" mean what you have selected on the cloth, so you can
   pick an object first and say "make this red".
 
-Not sure what to ask? The button with a slash in a square, beside Send,
-lists what the assistant can do in Broidy, each under a short name:
+Not sure what to ask? The button with a slash in a square, under the
+field, lists what the assistant can do in Broidy, each under a short name:
 
 | Name | What it does |
 |---|---|
@@ -108,6 +108,23 @@ Press one and it's written in the field; add what you want after it
 list. These are shortcuts, not limits: you can always just write what you
 want in your own words. (With Broidy in Portuguese the names are
 Portuguese: `/desenho`, `/forma`, `/verificar`…)
+
+The bar under the field has three more things:
+
+- **+ attaches a picture** (PNG, JPEG, BMP or GIF, up to four). When you
+  send the message, each picture is laid on your design as a reference
+  image, where you see it too, and the assistant is told it's there to
+  look at and draw over: "Trace this", "Draw the outline of this leaf in
+  satin". It's a layer like any other reference image: hide it or remove
+  it when you're done, or undo.
+- **The model and the effort** (it says "Default" at first) lets you
+  choose which of your assistant's models answers and how hard it thinks:
+  a lighter model and a low effort are quicker, a stronger model and a
+  high effort do better on a hard design. Default leaves both to the
+  assistant. Your choice is kept for each assistant.
+- **A small ring** shows how full the conversation is, once the assistant
+  has said so (Claude Code does). When it's nearly full, start a new chat
+  with the **+** in the panel's head.
 
 While it works you see each step in the chat and on the cloth: a violet
 dashed line runs round what it has just changed, with a band of light

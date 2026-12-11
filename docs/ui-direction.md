@@ -229,7 +229,7 @@ never used for the interface).
   | Lettering | Align Left / Center / Right `text.alignleft` / `text.aligncenter` / `text.alignright` (Lucide `text-align-start` / `text-align-center` / `text-align-end`) · Previous / next pair `chevron.left` / `chevron.right` (Lucide the same) · the font's box `chevron.up.chevron.down` (on the desktop, Lucide `chevron-down`) · the font in use `checkmark` (Lucide `check`) |
   | Transform (the desktop's alone) | Keep proportions: Lucide `link-2`, and `unlink-2` while it's off · Fit to hoop `expand` · Unite `squares-unite` · Minus Front `squares-subtract` · Intersect `squares-intersect` · Exclude `squares-exclude` · Merge `merge` · Crop `crop` · Minus Back: `squares-subtract` turned half round, made from it · Broidy's own, drawn in the same lines as two squares with round corners, one over the other: Divide (both whole), Trim (the one in front whole, and what's left of the other a little apart from it), Outline (both in dashes) · Flip, Center, Turn and Copy as in Selection |
   | Path (the desktop's alone) | The panel: Lucide `vector-square` · Union, Difference, Intersection and Exclusion: `squares-unite`, `squares-subtract`, `squares-intersect`, `squares-exclude`, as Transform has them · Division `slice` · Cut Path `scissors-line-dashed` · Combine `combine` · Break Apart `component` · Split Path `square-split-horizontal` · Fracture and Flatten: Broidy's own Divide and Trim, as Transform has them |
-  | Agent (the desktop's alone) | Agent `sparkles` (in the tools' bar, and where the chat is empty) · Chat History: Lucide `history` · New Chat `plus` · Send `arrow-up` · Stop `square` · What You Can Ask For `square-slash` · the guide `book-open` |
+  | Agent (the desktop's alone) | Agent `sparkles` (in the tools' bar, and where the chat is empty) · Chat History: Lucide `history` · New Chat `plus` · Send `arrow-up` · Stop `square` · Attach a Picture `plus` · What You Can Ask For `square-slash` · the model and effort's arrow `chevron-down` · the guide `book-open` |
   | Settings (the desktop's alone) | Settings, on the start screen: Lucide `settings` · in the window's list of parts: General `sliders-horizontal` · Appearance `palette` · Agent `sparkles` · Machines `spool` · on a machine's line: Duplicate `copy` · Delete `trash-2`, in the error color · on a hoop's line: Move Up `arrow-up` · Remove Hoop `x` |
   | Panels (the desktop's alone) | Hide / show the panels down the side: Lucide `panel-right-close` / `panel-right-open`, or `panel-left-close` / `panel-left-open` where they're docked at the left · Clean view `scan` · Pin `pin` while the panel floats, and while it's docked Broidy's own filled pin, made from it (the same drawing, its body filled) · Layers `layers` and Sequence `list-ordered` (each in its panel's head, and in the bar of icons) · List in Sewing Order `arrow-down-0-1` · Gantt Chart `chart-gantt` (in the Sequence panel's head, and in the chart's own) · Add `plus` · how strongly a reference picture shows `blend` · Panel options `menu` · the handle a row of the sequence is dragged by `grip-vertical` · after an object: a cut `scissors`, and drawn in lines of 1.7: an arc with a dot at each end (carried over), three dashes (sewn along), a square of 10 with corners of 2 (a stop) · after a letter of a text, in the Layers panel: the same cut, arc and dashes, and `circle-dashed` where it's left to Broidy · Fold / open a panel, the arrow in its head: Lucide `chevron-down` while it's open, `chevron-right` while it's folded |
   | Player | Previous/next color `backward.end.fill` / `forward.end.fill` (Lucide `skip-back` / `skip-forward`) · Previous/next stitch `minus` / `plus` (Lucide the same) · Play `play.fill` / `pause.fill` (Lucide `play` / `pause`) · Speed `tortoise.fill` / `hare.fill` (Lucide `turtle` / `rabbit`) · Jump stitches as in Look · Trims `scissors` (Lucide `scissors`) · Stops `pause.circle` (Lucide `circle-pause`) · Color changes `paintpalette` (Lucide `palette`) · Close `xmark` (Lucide `x`) · on the desktop alone, Back to start (Lucide `rotate-ccw`) and Hide panels (the clean view's `scan`) · over the timeline: a cut `scissors`, a stop `pause.fill` (Lucide `pause`), another thread `drop.fill` (Lucide `droplet`) |
@@ -622,13 +622,49 @@ has a tab. Top to bottom:
       message.
     - **The field**, at the panel's foot under a line: "Describe a
       design…" where nothing's written, growing to five lines. Enter
-      sends and Shift+Enter starts a new line. At its right a round
-      button 30 across: Send (`arrow-up`), in the accent once there's
-      something to send; while the agent works it's Stop (`square`),
-      which stops it and says "Stopped." in the chat. The next message
-      goes on with the same conversation, until New Chat.
-    - **What You Can Ask For**, a button that's its icon alone
-      (`square-slash`, 28 × 28) before Send, lit while its list is
+      sends and Shift+Enter starts a new line. The next message goes
+      on with the same conversation, until New Chat.
+    - **The bar**, under the field (30 tall): at its left Attach a
+      Picture (`plus`, 28 × 28) and What You Can Ask For
+      (`square-slash`, 28 × 28), then the conversation's size once the
+      agent has said it; at its right the model and the effort, and
+      last a round button 30 across: Send (`arrow-up`), in the accent
+      once there's something to send; while the agent works it's Stop
+      (`square`), which stops it and says "Stopped." in the chat.
+    - **Attach a Picture** asks for pictures of the computer's files
+      (PNG, JPEG, BMP, GIF; four to a message at most, each once).
+      Those attached are named over the field, two to a row: each a
+      capsule (22 tall, on the quiet fill) with its file's name (12)
+      and a cross that takes it off again. Sent with the message, each
+      is laid on the design that's showing as a reference image (one
+      change, to go back over, and a row of the Layers'), "Attached:
+      sketch" is said in the chat (12, secondary), and the agent is
+      told which reference each is and that the picture of the
+      stitches shows them when asked to. One that couldn't be laid is
+      said on a wash of `warning`, and the message goes without it.
+    - **The model and the effort**, a button that's its words (12
+      medium, secondary) and a small arrow down, on the quiet fill
+      under the pointer and while its menu is open: "Default" while
+      neither is chosen, the model's name once one is, and "Sonnet ·
+      High" with an effort too. Its menu opens over it, its right side
+      flush with the button's: under "Model", Default and the agent's
+      models (Claude Code: Fable, Opus, Sonnet, Haiku; Codex and
+      Antigravity: theirs); under a line, "Effort": Default, Low,
+      Medium, High, Extra High, Max; the one chosen of each on the
+      accent wash. What's chosen is kept for that agent, and is what
+      it's started with from the next message on; Default leaves the
+      choice to the agent.
+    - **The conversation's size**, a ring 13 across after What You Can
+      Ask For: a circle in the divider's color (2 thick) with as much
+      of it in the accent, round from the top, as the conversation
+      takes up of what the agent's model holds at once; from nine
+      tenths on it's in `warning`. Under the pointer it says "25% of
+      what the agent holds at once is taken up: 50,000 of 200,000
+      tokens". It's there once the agent has said both (Claude Code
+      does; Codex and Antigravity say how many tokens, not of how
+      many, so with them there's no ring), is kept with the chat, and
+      a new chat has none.
+    - **What You Can Ask For** is lit while its list is
       shown: the list is between the chat and the field, under a line,
       four and a half rows tall and scrolled past that. Each row (40
       tall, on the quiet fill under the pointer) is a request by a

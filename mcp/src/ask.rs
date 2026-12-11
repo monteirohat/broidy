@@ -53,6 +53,48 @@ pub struct Ask<'a> {
     /// The person's own folder, where the agent that's kept to a list
     /// of what it may read needs one of its own files in it.
     pub home: Option<&'a str>,
+    /// The model it's to work with, as its program is asked for one
+    /// (see [`choices`]), and how hard it's to think ([`EFFORTS`]).
+    /// None: the agent's own choice.
+    pub model: Option<&'a str>,
+    pub effort: Option<&'a str>,
+}
+
+/// How hard an agent can be asked to think, from the least: what each
+/// of the three programs takes by these names. (Which of them a model
+/// has is the model's to say: asked for one it hasn't, the program
+/// says so.)
+pub const EFFORTS: [&str; 5] = ["low", "medium", "high", "xhigh", "max"];
+
+/// The models an agent's program can be asked to work with, as their
+/// makers' pages list them: each by what the program is asked for it
+/// by, and what it's called. An agent's own choice, which is what it
+/// works with unasked, isn't among them.
+pub fn choices(agent: Agent) -> &'static [(&'static str, &'static str)] {
+    match agent {
+        // (Each name is the latest of its kind.)
+        Agent::ClaudeCode => &[
+            ("fable", "Fable"),
+            ("opus", "Opus"),
+            ("sonnet", "Sonnet"),
+            ("haiku", "Haiku"),
+        ],
+        Agent::Codex => &[
+            ("gpt-6.2-astra", "GPT-6.2 Astra"),
+            ("gpt-6.2-sol", "GPT-6.2 Sol"),
+            ("gpt-6.1-sol", "GPT-6.1 Sol"),
+            ("gpt-6.1-terra", "GPT-6.1 Terra"),
+            ("gpt-6-astra", "GPT-6 Astra"),
+            ("gpt-6-luna", "GPT-6 Luna"),
+        ],
+        // (Asked for by what it's called, as its own page does.)
+        Agent::Antigravity => &[
+            ("Gemini 4 Neon", "Gemini 4 Neon"),
+            ("Gemini 4 Carbon", "Gemini 4 Carbon"),
+            ("Gemini 4 Hydrogen", "Gemini 4 Hydrogen"),
+            ("Gemini 4 Argon", "Gemini 4 Argon"),
+        ],
+    }
 }
 
 /// How a program is started for a message.
@@ -85,6 +127,12 @@ pub fn run(ask: &Ask) -> Run {
             if let Some(session) = ask.session {
                 args.extend(["--resume".to_string(), session.to_string()]);
             }
+            if let Some(model) = ask.model {
+                args.extend(["--model".to_string(), model.to_string()]);
+            }
+            if let Some(effort) = ask.effort {
+                args.extend(["--effort".to_string(), effort.to_string()]);
+            }
             Run {
                 args,
                 input: ask.prompt.to_string(),
@@ -110,6 +158,13 @@ pub fn run(ask: &Ask) -> Run {
                 "-c".to_string(),
                 format!("mcp_servers.{NAME}.default_tools_approval_mode=\"approve\""),
             ]);
+            if let Some(model) = ask.model {
+                args.extend(["-m".to_string(), model.to_string()]);
+            }
+            if let Some(effort) = ask.effort {
+                let quoted = Value::String(effort.to_string()).to_string();
+                args.extend(["-c".to_string(), format!("model_reasoning_effort={quoted}")]);
+            }
             args.push("-".to_string());
             let input = match ask.session {
                 Some(_) => ask.prompt.to_string(),
@@ -141,6 +196,12 @@ pub fn run(ask: &Ask) -> Run {
             args.push(settings.to_string());
             if let Some(session) = ask.session {
                 args.extend(["--conversation".to_string(), session.to_string()]);
+            }
+            if let Some(model) = ask.model {
+                args.extend(["--model".to_string(), model.to_string()]);
+            }
+            if let Some(effort) = ask.effort {
+                args.extend(["--effort".to_string(), effort.to_string()]);
             }
             // (A message that begins as a flag does isn't one.)
             let prompt = match ask.prompt.starts_with('-') {
@@ -198,6 +259,13 @@ pub enum Told {
         id: String,
         failed: Option<String>,
     },
+    /// How much of what it can hold at once the conversation takes up
+    /// now, in tokens, and how much that is: told by the agent that says
+    /// both.
+    Used {
+        tokens: u64,
+        of: u64,
+    },
     /// It's done: in how many turns of its own and how many seconds,
     /// where it says.
     Done(Option<(u64, f64)>),
@@ -215,6 +283,9 @@ pub struct Reader {
     begun: Vec<String>,
     /// Something was said this turn.
     said: bool,
+    /// What the conversation took up when it last answered, in tokens,
+    /// and the model that answered.
+    holding: Option<(u64, String)>,
 }
 
 /// The most that's told of what a tool was given.
@@ -227,6 +298,7 @@ impl Reader {
             saying: BTreeMap::new(),
             begun: Vec::new(),
             said: false,
+            holding: None,
         }
     }
 
@@ -253,6 +325,20 @@ impl Reader {
                 told.extend(message["session_id"].as_str().map(|id| Told::Session(id.to_string())));
             }
             Some("assistant") => {
+                // What it read to answer and what it answered is what
+                // the conversation takes up from here on.
+                let usage = &message["message"]["usage"];
+                let counted = [
+                    "input_tokens",
+                    "cache_creation_input_tokens",
+                    "cache_read_input_tokens",
+                    "output_tokens",
+                ];
+                let tokens: u64 = counted.iter().filter_map(|key| usage[key].as_u64()).sum();
+                if tokens > 0 {
+                    let model = message["message"]["model"].as_str().unwrap_or_default();
+                    self.holding = Some((tokens, model.to_string()));
+                }
                 for part in parts(message) {
                     match part["type"].as_str() {
                         Some("text") => told.extend(said(part["text"].as_str())),
@@ -293,6 +379,15 @@ impl Reader {
                     // already; here it's only said where nothing was.)
                     if !self.said {
                         told.extend(said(Some(why)));
+                    }
+                    // (How much its model holds is said at the end,
+                    // of each model that worked.)
+                    if let Some((tokens, model)) = self.holding.take() {
+                        let holds = |of: &Value| of["contextWindow"].as_u64();
+                        let models = message["modelUsage"].as_object();
+                        let of = holds(&message["modelUsage"][model.as_str()])
+                            .or_else(|| models.and_then(|models| models.values().filter_map(holds).max()));
+                        told.extend(of.filter(|of| *of > 0).map(|of| Told::Used { tokens, of }));
                     }
                     let took =
                         (message["num_turns"].as_u64()).zip(message["duration_ms"].as_f64().map(|ms| ms / 1000.0));
@@ -698,7 +793,75 @@ mod tests {
             brief: "Be brief.",
             tools: &["get_design", "add_shape"],
             home: Some("/Users/ana"),
+            model: None,
+            effort: None,
         }
+    }
+
+    #[test]
+    fn each_agent_is_asked_for_a_model_and_an_effort_its_own_way_and_for_neither_unasked() {
+        for agent in [Agent::ClaudeCode, Agent::Codex, Agent::Antigravity] {
+            let unasked = run(&ask(agent, None)).args;
+            assert!(
+                !unasked
+                    .iter()
+                    .any(|arg| arg == "--model" || arg == "-m" || arg.contains("effort"))
+            );
+            assert!(!choices(agent).is_empty());
+        }
+        let with = |agent: Agent, model: &'static str| {
+            let mut ask = ask(agent, Some("c-12"));
+            (ask.model, ask.effort) = (Some(model), Some("high"));
+            run(&ask)
+        };
+        let run = with(Agent::ClaudeCode, "sonnet");
+        assert_eq!(
+            (after(&run.args, "--model"), after(&run.args, "--effort")),
+            ("sonnet", "high")
+        );
+        assert_eq!(after(&run.args, "--resume"), "c-12");
+        // (Codex: a setting, with its -c before it, and the message still read.)
+        let run = with(Agent::Codex, "gpt-6.1-sol");
+        assert_eq!(after(&run.args, "-m"), "gpt-6.1-sol");
+        let at = run
+            .args
+            .iter()
+            .position(|arg| arg == "model_reasoning_effort=\"high\"")
+            .unwrap();
+        assert_eq!(run.args[at - 1], "-c");
+        assert_eq!(run.args.last().map(String::as_str), Some("-"));
+        // (Antigravity: before the message, which is the last thing.)
+        let run = with(Agent::Antigravity, "Gemini 4 Carbon");
+        assert_eq!(
+            (after(&run.args, "--model"), after(&run.args, "--effort")),
+            ("Gemini 4 Carbon", "high")
+        );
+        assert_eq!(&run.args[run.args.len() - 2..], ["-p", "A bee on a honeycomb"]);
+    }
+
+    #[test]
+    fn claude_code_says_how_much_of_what_it_holds_the_conversation_takes_up() {
+        let mut reader = Reader::new(Agent::ClaudeCode);
+        let answer = json!({"type": "assistant", "message": {"model": "claude-haiku-5-5", "content": [{"type": "text", "text": "ok"}],
+            "usage": {"input_tokens": 2, "cache_creation_input_tokens": 15102, "cache_read_input_tokens": 300, "output_tokens": 4}}});
+        assert_eq!(reader.line(&answer.to_string()), [Told::Said("ok".to_string())]);
+        let done = json!({"type": "result", "subtype": "success", "is_error": false, "result": "ok", "num_turns": 1, "duration_ms": 2000,
+            "modelUsage": {"claude-haiku-5-5": {"inputTokens": 1176, "contextWindow": 1000000}}});
+        assert_eq!(
+            reader.line(&done.to_string()),
+            [
+                Told::Used {
+                    tokens: 15408,
+                    of: 1000000
+                },
+                Told::Done(Some((1, 2.0)))
+            ]
+        );
+        // Where it doesn't say how much it holds, nothing's told of it.
+        let mut reader = Reader::new(Agent::ClaudeCode);
+        reader.line(&answer.to_string());
+        let bare = json!({"type": "result", "subtype": "success", "is_error": false, "result": "ok"});
+        assert_eq!(reader.line(&bare.to_string()), [Told::Done(None)]);
     }
 
     fn after<'a>(args: &'a [String], flag: &str) -> &'a str {

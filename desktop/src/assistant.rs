@@ -54,6 +54,10 @@ const PATIENCE: Duration = Duration::from_secs(8);
 const ROOM: f32 = 12.0;
 /// How tall a row is, of what there is to ask for by a name.
 const REQUEST: f32 = 40.0;
+/// The bar under the message is this tall; and a picture attached to
+/// the message is named over the message in a row this tall.
+const BAR: f32 = 30.0;
+const CHIP: f32 = 22.0;
 
 /// Where an agent comes among those there are, for what's kept of each.
 fn place(agent: Agent) -> usize {
@@ -433,6 +437,11 @@ struct Chat {
     session: Option<String>,
     updated: u64,
     lines: Vec<Line>,
+    /// How much of what the agent holds at once the conversation took
+    /// up when it last answered, in tokens, and how much that is: where
+    /// the agent says.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    used: Option<(u64, u64)>,
 }
 
 /// A chat that's kept, as the list of them has it.
@@ -484,13 +493,29 @@ fn keep(folder: &Path, chat: &Chat) {
 // --- the panel ------------------------------------------------------------------------
 
 /// Something the panel asks of the app.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Wanted {
     /// The MCP server running, for an agent to work through.
     Server,
     /// Everything for AI agents put away.
     TurnOff,
+    /// These pictures laid on the design that's showing, for the agent
+    /// to look at and draw over: answered with [`AssistantPanel::laid`].
+    Lay(Vec<PathBuf>),
 }
+
+/// A picture attached to a message, laid on a design: the design, by
+/// what an agent calls it and what it's called, and the picture there.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Laid {
+    pub design: String,
+    pub title: String,
+    pub reference: u64,
+    pub name: String,
+}
+
+/// The most pictures a message has attached.
+const MOST_ATTACHED: usize = 4;
 
 /// The Agent panel, and what it keeps from one drawing to the next.
 #[derive(Default)]
@@ -511,6 +536,11 @@ pub struct AssistantPanel {
     turn: Option<Turn>,
     /// A message that waits for the server to run.
     waiting: Option<String>,
+    /// The pictures attached to the message being written; and those of
+    /// the message that waits, until they're laid on the design.
+    attached: Vec<PathBuf>,
+    to_lay: Vec<PathBuf>,
+    asked_to_lay: bool,
     installing: Option<Installing>,
     /// What's said under the agents, in Setup: why an installer
     /// stopped, or that its program isn't found yet.
@@ -586,6 +616,7 @@ impl AssistantPanel {
         self.stop_turn();
         self.installing = None;
         self.waiting = None;
+        self.to_lay.clear();
     }
 
     fn program(&self, agent: Agent) -> Option<&PathBuf> {
@@ -827,6 +858,7 @@ impl AssistantPanel {
                     (*failed, *running) = (why, false);
                 }
             }
+            Told::Used { tokens, of } => self.chat.used = Some((tokens, of)),
             Told::Done(took) => {
                 self.settle(true);
                 let took = took.map(|(turns, seconds)| format!("{} · {} s", said.turns(turns), seconds.round()));
@@ -904,7 +936,58 @@ impl AssistantPanel {
         let asked = words().assistant.asked(&text);
         self.chat.lines.push(Line::You(text));
         (self.waiting, self.asked_server) = (Some(asked), false);
+        (self.to_lay, self.asked_to_lay) = (std::mem::take(&mut self.attached), false);
         self.begin(ctx, settings);
+    }
+
+    /// Attaches a picture to the message being written: no more than a
+    /// few, and each once.
+    pub fn attach(&mut self, file: PathBuf) {
+        if self.attached.len() < MOST_ATTACHED && !self.attached.contains(&file) {
+            self.attached.push(file);
+        }
+    }
+
+    /// The pictures attached to the message being written.
+    pub fn attached(&self) -> &[PathBuf] {
+        &self.attached
+    }
+
+    /// The pictures of the message that waits are on the design, or
+    /// couldn't be put there (why, with the file's name): it's said in
+    /// the chat, the agent is told where they are and how to look at
+    /// them, and the message goes.
+    pub fn laid(&mut self, laid: Vec<Result<Laid, (String, String)>>) {
+        let said = &words().assistant;
+        self.to_lay.clear();
+        let mut on = Vec::new();
+        for picture in laid {
+            match picture {
+                Ok(laid) => on.push(laid),
+                Err((name, why)) => {
+                    let why = put(said.not_attached, &[("name", &name), ("why", &why)]);
+                    self.chat.lines.push(Line::Error(why));
+                }
+            }
+        }
+        if on.is_empty() {
+            return;
+        }
+        let names: Vec<&str> = on.iter().map(|laid| laid.name.as_str()).collect();
+        (self.chat.lines).push(Line::Info(format!("{}: {}", said.attached, names.join(", "))));
+        if let Some(message) = &mut self.waiting {
+            message.push_str("\n\n[Attached by the person, for you to look at:");
+            for laid in &on {
+                message.push_str(&format!(
+                    " the picture \"{}\" is laid on the design {} (\"{}\") as reference {}, to draw over.",
+                    laid.name, laid.design, laid.title, laid.reference
+                ));
+            }
+            message.push_str(
+                " Look with the preview tool, `references: true`; trace_reference makes shapes of one, \
+                 and remove_reference takes one away when it's no longer wanted.]",
+            );
+        }
     }
 
     /// Starts the agent on the message that waits, once the server it
@@ -915,6 +998,14 @@ impl AssistantPanel {
             self.waiting = None;
             return;
         };
+        // (What's attached is on the design before the agent is asked.)
+        if !self.to_lay.is_empty() {
+            if !std::mem::replace(&mut self.asked_to_lay, true) {
+                self.wanted.push(Wanted::Lay(self.to_lay.clone()));
+                ctx.request_repaint();
+            }
+            return;
+        }
         let Some(address) = self.address.clone() else {
             if !self.asked_server {
                 self.asked_server = true;
@@ -947,6 +1038,8 @@ impl AssistantPanel {
             brief: ask::BRIEF,
             tools: &tools,
             home: home.as_deref(),
+            model: settings.assistant_models.get(agent.key()).map(String::as_str),
+            effort: settings.assistant_efforts.get(agent.key()).map(String::as_str),
         });
         let mut folder = Self::folder(settings).join("assistant");
         if agent == Agent::Antigravity {
@@ -1549,7 +1642,9 @@ impl AssistantPanel {
         let room = ui.max_rect();
         let line = 18.0;
         let field_tall = self.field_tall.clamp(line, 5.0 * line);
-        let foot_tall = field_tall + 2.0 * ROOM + 4.0;
+        // (Two to a row, for each to keep its name and its button.)
+        let chips_tall = self.attached.len().div_ceil(2) as f32 * (CHIP + 6.0);
+        let foot_tall = ROOM + chips_tall + field_tall + 8.0 + BAR + 10.0;
         let (over, foot) = room.split_top_bottom_at_y(room.bottom() - foot_tall);
         // Between them, what there is to ask for by a name: listed by
         // its button, and while a name is being written after a slash,
@@ -1632,22 +1727,36 @@ impl AssistantPanel {
                 });
         }
 
-        // Under it, the field a message is written in, and the button
-        // that sends it: while the agent works, the one that stops it.
+        // Under it, the field a message is written in, the pictures
+        // attached to it named over it; and under the field a bar: at
+        // its left what's added to a message (a picture, a request by
+        // its name) and how much the conversation takes up, at its
+        // right the model and effort asked for and the button that
+        // sends the message: while the agent works, the one that stops
+        // it.
         ui.painter().hline(
             (foot.left() + ROOM)..=(foot.right() - ROOM),
             foot.top() + 0.5,
             Stroke::new(1.0, colors.divider),
         );
-        let button = Rect::from_center_size(
-            pos2(foot.right() - ROOM - 15.0, foot.bottom() - ROOM - 13.0),
-            Vec2::splat(30.0),
+        let bar = Rect::from_min_max(
+            pos2(foot.left() + ROOM - 2.0, foot.bottom() - 10.0 - BAR),
+            pos2(foot.right() - ROOM, foot.bottom() - 10.0),
         );
-        // (Before it, the button that lists what there is to ask for.)
-        let lists = Rect::from_center_size(pos2(button.left() - 6.0 - 14.0, button.center().y), Vec2::splat(28.0));
+        let button = Rect::from_center_size(pos2(bar.right() - 15.0, bar.center().y), Vec2::splat(30.0));
+        let adds = Rect::from_center_size(pos2(bar.left() + 14.0, bar.center().y), Vec2::splat(28.0));
+        let lists = adds.translate(vec2(30.0, 0.0));
+        let ring = Rect::from_center_size(pos2(lists.right() + 6.0 + 10.0, bar.center().y), Vec2::splat(20.0));
+        if !self.attached.is_empty() {
+            let chips = Rect::from_min_size(
+                pos2(foot.left() + ROOM + 2.0, foot.top() + ROOM),
+                vec2(foot.width() - 2.0 * ROOM - 4.0, chips_tall - 6.0),
+            );
+            self.chips(ui, chips);
+        }
         let field = Rect::from_min_max(
-            pos2(foot.left() + ROOM + 4.0, foot.top() + ROOM + 2.0),
-            pos2(lists.left() - 6.0, foot.bottom() - ROOM),
+            pos2(foot.left() + ROOM + 4.0, foot.top() + ROOM + chips_tall),
+            pos2(foot.right() - ROOM - 4.0, bar.top() - 8.0),
         );
         let id = egui::Id::unique("assistant-prompt");
         let within = egui::UiBuilder::new()
@@ -1715,6 +1824,28 @@ impl AssistantPanel {
         if !listed.is_empty() {
             chosen = chosen.or(self.requests(ui, tray, &listed));
         }
+        // The bar: a picture attached (asked for, of the computer's files).
+        let adding = egui::UiBuilder::new()
+            .max_rect(adds)
+            .layout(Layout::left_to_right(Align::Center));
+        let mut at = ui.new_child(adding);
+        let can_add = self.attached.len() < MOST_ATTACHED;
+        let add = widgets::icon_button_when(&mut at, Icon::Add, said.attach, 28.0, can_add);
+        if add.on_hover_text(said.attach_tip).clicked() {
+            let pictures = broidy_engine::raster::FILE_EXTENSIONS;
+            let asked = rfd::FileDialog::new().add_filter(words().pictures, &pictures);
+            for file in asked.pick_files().unwrap_or_default() {
+                self.attach(file);
+            }
+            self.focus = true;
+        }
+        let used = self.chat.used.filter(|(_, of)| *of > 0);
+        if let Some((tokens, of)) = used {
+            self.ring(ui, ring, tokens, of);
+        }
+        let from = if used.is_some() { ring.right() } else { lists.right() };
+        self.model_and_effort(ui, agent, from + 8.0, button.left() - 8.0, bar.center().y, settings);
+
         let listing = egui::UiBuilder::new()
             .max_rect(lists)
             .layout(Layout::left_to_right(Align::Center));
@@ -1773,6 +1904,158 @@ impl AssistantPanel {
             self.send(&ctx, settings);
             self.focus = true;
         }
+    }
+
+    /// The pictures attached to the message being written, each named
+    /// in a capsule with a button that takes it off again, two to a
+    /// row.
+    fn chips(&mut self, ui: &mut Ui, room: Rect) {
+        let colors = theme::palette(ui.ctx());
+        let said = &words().assistant;
+        let most = (room.width() - 6.0) / 2.0;
+        let mut off = None;
+        for (place, file) in self.attached.iter().enumerate() {
+            let name = (file.file_name()).map_or_else(String::new, |name| name.to_string_lossy().into_owned());
+            let shown = widgets::fitted(
+                ui,
+                &name,
+                theme::regular(12.0),
+                colors.text,
+                most - 8.0 - 4.0 - 18.0 - 3.0,
+            );
+            let corner = room.min + vec2((place % 2) as f32 * (most + 6.0), (place / 2) as f32 * (CHIP + 6.0));
+            let chip = Rect::from_min_size(corner, vec2(8.0 + shown.size().x + 4.0 + 18.0 + 3.0, CHIP));
+            (ui.painter()).rect_filled(chip, CornerRadius::same((CHIP / 2.0) as u8), colors.quiet_fill());
+            let at = pos2(chip.left() + 8.0, chip.center().y - shown.size().y / 2.0);
+            ui.painter().galley(at, shown, colors.text);
+            let cross = Rect::from_center_size(pos2(chip.right() - 3.0 - 9.0, chip.center().y), Vec2::splat(18.0));
+            let within = egui::UiBuilder::new()
+                .max_rect(cross)
+                .layout(Layout::left_to_right(Align::Center));
+            let mut inside = ui.new_child(within);
+            let take_off = put(said.unattach, &[("name", &name)]);
+            if widgets::icon_button(&mut inside, Icon::Close, &take_off, 18.0).clicked() {
+                off = Some(place);
+            }
+        }
+        if let Some(place) = off {
+            self.attached.remove(place);
+            self.focus = true;
+        }
+    }
+
+    /// How much of what the agent holds at once the conversation takes
+    /// up: a ring, filled round from the top as far as that, which says
+    /// it in words when it's hovered.
+    fn ring(&self, ui: &mut Ui, room: Rect, tokens: u64, of: u64) {
+        let colors = theme::palette(ui.ctx());
+        let said = &words().assistant;
+        let share = (tokens as f64 / of as f64).clamp(0.0, 1.0);
+        let percent = ((share * 100.0).round() as usize).max(usize::from(tokens > 0));
+        let says = put(
+            said.used,
+            &[
+                ("percent", &percent.to_string()),
+                ("tokens", &words().number(tokens as usize)),
+                ("of", &words().number(of as usize)),
+            ],
+        );
+        let response = ui.interact(room, egui::Id::unique("assistant-usage"), Sense::hover());
+        response.widget_info(|| WidgetInfo::labeled(Role::ProgressIndicator, true, format!("{}: {says}", said.usage)));
+        let (middle, round) = (room.center(), 6.5);
+        (ui.painter()).circle_stroke(middle, round, Stroke::new(2.0, colors.divider));
+        // (Nearly full, it's in the color that warns.)
+        let ink = if share >= 0.9 { colors.warning } else { colors.accent };
+        let steps = ((share * 48.0).ceil() as usize).max(1);
+        let around: Vec<egui::Pos2> = (0..=steps)
+            .map(|step| {
+                let turn = (share * step as f64 / steps as f64 * std::f64::consts::TAU) as f32;
+                middle + round * vec2(turn.sin(), -turn.cos())
+            })
+            .collect();
+        (ui.painter()).add(egui::Shape::line(around, Stroke::new(2.0, ink)));
+        response.on_hover_text(says);
+    }
+
+    /// The model and the effort the agent is asked for, as a button at
+    /// the bar's right, before the one that sends: it says both (the
+    /// model alone where no effort is asked for) and lists what there
+    /// is to choose of each, the agent's own choice first. What's
+    /// chosen is the agent's from the next message on, and is kept.
+    fn model_and_effort(
+        &mut self,
+        ui: &mut Ui,
+        agent: Agent,
+        from: f32,
+        to: f32,
+        middle: f32,
+        settings: &mut Settings,
+    ) {
+        let colors = theme::palette(ui.ctx());
+        let said = &words().assistant;
+        let key = agent.key();
+        let model = settings.assistant_models.get(key).cloned();
+        let effort = settings.assistant_efforts.get(key).cloned();
+        let models = ask::choices(agent);
+        let model_said = (model.as_deref())
+            .map(|model| (models.iter().find(|(id, _)| *id == model)).map_or(model, |(_, name)| name))
+            .unwrap_or(said.agents_own);
+        let effort_said = (effort.as_deref())
+            .and_then(|effort| ask::EFFORTS.iter().position(|level| *level == effort))
+            .map(|level| said.efforts[level]);
+        let shown = match effort_said {
+            Some(effort) => format!("{model_said} · {effort}"),
+            None => model_said.to_string(),
+        };
+        let room = (to - from - 8.0 - 3.0 - 12.0 - 6.0).max(24.0);
+        let words = widgets::fitted(ui, &shown, theme::font(12.0, MEDIUM), colors.text_secondary, room);
+        let wide = 8.0 + words.size().x + 3.0 + 12.0 + 6.0;
+        let chip = Rect::from_min_max(pos2(to - wide, middle - 13.0), pos2(to, middle + 13.0));
+        let response = ui.interact(chip, egui::Id::unique("assistant-model"), Sense::click());
+        response.widget_info(|| WidgetInfo::labeled(Role::Button, true, format!("{}: {shown}", said.model_and_effort)));
+        let open = egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(&response));
+        if open || response.hovered() {
+            (ui.painter()).rect_filled(chip, CornerRadius::same(6), colors.quiet_fill());
+        }
+        let at = pos2(chip.left() + 8.0, middle - words.size().y / 2.0);
+        let after = at.x + words.size().x + 3.0;
+        ui.painter().galley(at, words, colors.text_secondary);
+        let arrow = Rect::from_center_size(pos2(after + 6.0, middle + 1.0), Vec2::splat(12.0));
+        icons::paint(ui.painter(), Icon::Opened, arrow, colors.text_secondary);
+        let response = response.on_hover_text(said.model_and_effort);
+        egui::Popup::menu(&response)
+            .align(egui::RectAlign::TOP_END)
+            .gap(4.0)
+            .show(|ui| {
+                ui.set_min_width(180.0);
+                widgets::quiet(ui, said.model, 11.0);
+                if ui
+                    .add(egui::Button::new(said.agents_own).selected(model.is_none()))
+                    .clicked()
+                {
+                    settings.assists_on(key, None);
+                }
+                for (id, name) in models {
+                    let on = model.as_deref() == Some(*id);
+                    if ui.add(egui::Button::new(*name).selected(on)).clicked() {
+                        settings.assists_on(key, Some(id));
+                    }
+                }
+                ui.separator();
+                widgets::quiet(ui, said.effort, 11.0);
+                if ui
+                    .add(egui::Button::new(said.agents_own).selected(effort.is_none()))
+                    .clicked()
+                {
+                    settings.assists_at(key, None);
+                }
+                for (level, name) in ask::EFFORTS.iter().zip(said.efforts) {
+                    let on = effort.as_deref() == Some(*level);
+                    if ui.add(egui::Button::new(name).selected(on)).clicked() {
+                        settings.assists_at(key, Some(level));
+                    }
+                }
+            });
     }
 
     /// What there is to ask for by a name, listed over the field: each
@@ -2164,6 +2447,7 @@ mod tests {
                 session: Some("s".into()),
                 updated: n as u64,
                 lines: vec![Line::You("A bee".into()), Line::Said("Done.".into())],
+                used: None,
             };
             keep(&folder, &chat);
         }
