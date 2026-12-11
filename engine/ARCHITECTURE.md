@@ -282,14 +282,16 @@ drawn again in curves (`Object::reshaped`).
 
 `Subpath::cornered` takes corners off a line (`Corner`: rounded, bitten
 out, cut straight), each as far as the lines either side have length
-for. `Path::distorted` pulls a path out of shape (`Distort`: free
+for; `Subpath::corner_reach` says the largest radius any of its corners
+can be taken off by, past which a larger one changes nothing. `Path::distorted` pulls a path out of shape (`Distort`: free
 distort, pucker and bloat, roughen, tweak, twist, zigzag); what goes by
 chance takes a seed, and goes the same way from the same one.
 `Subpath::smoothed` draws a stretch of a line again in fewer curves and
 `Subpath::joined` makes two lines one by their nearest ends.
 
-`model::reshape` does these to objects: `Design::round_corners`,
-`distort` (each in its own box, or all as one drawing), `smooth` (where
+`model::reshape` does these to objects: `Design::round_corners` (and
+`corner_reach`, how far it's worth asking of it for some objects: what
+a slider for it goes to), `distort` (each in its own box, or all as one drawing), `smooth` (where
 a tool was drawn along), `join`, and `clean_up`, which clears a design
 of points on their own, of specks too small to sew and of points its
 outlines don't need. Lettering and photos keep their outlines.

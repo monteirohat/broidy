@@ -224,7 +224,7 @@ never used for the interface).
   | Tools | Select `cursorarrow` · Hand `hand.raised` (Lucide `hand`; the desktop's alone) · Blob Brush `paintbrush` · Eraser `eraser` · Scissors `scissors` · Shapes `square.on.circle` · Type `textformat` · Measure (the desktop's alone, and Broidy's own, Lucide having no tape measure: drawn in its lines, a case with round corners and its hub, the tape out of its foot and the hook at the tape's end) · on the desktop, at the bar's end, Agent `sparkles` (Lucide `sparkles`) and under it MCP Server `powerplug` (Lucide `plug`) · in the threads' popover, Add color table `plus` (Lucide `plus`) |
   | Zoom | In `plus.magnifyingglass` · Out `minus.magnifyingglass` · Fit hoop `arrow.up.left.and.arrow.down.right` · Fit between panels `arrow.right.and.line.vertical.and.arrow.left` · Rulers `ruler` |
   | Look | Open `eye` (Lucide `eye`) · Grid `grid` (Lucide `grid-3x3`) · Rulers (the desktop's alone, Lucide `ruler`) · Needle points `circle.dotted` (Lucide `circle-dot-dashed`) · Jump stitches `point.topleft.down.to.point.bottomright.curvepath` (Lucide `spline`) · Realistic thread `wand.and.sparkles` (Lucide `wand-sparkles`) · Sewing order (the desktop's alone, Lucide `arrow-down-0-1`) · Embroidery area (the desktop's alone, Lucide `square-dashed`) · Density heatmap (the desktop's alone, Lucide `flame`) |
-  | Selection | Nodes `point.3.connected.trianglepath.dotted` (Lucide `waypoints`) · Split `arrow.triangle.branch` (Lucide `split`) · Copy `doc.on.doc` (Lucide `copy`) · Center `scope` (Lucide `crosshair`) · Group / Ungroup (the desktop's alone, Lucide `group` / `ungroup`; a group's row in the layers has `group` too, and a folder's `folder`) · Flip ⟷ / ↕ (Lucide `flip-vertical-2` / `flip-horizontal-2`: Lucide names them by the line they mirror across, so the one with a shape either side of an upright line is the flip left to right) · Turn `rotate.left` / `rotate.right` (Lucide `rotate-ccw-square` / `rotate-cw-square`) · Delete `trash` (Lucide `trash-2`; red) |
+  | Selection | Nodes `point.3.connected.trianglepath.dotted` (Lucide `waypoints`) · Split `arrow.triangle.branch` (Lucide `split`) · Round Corners (the desktop's alone, Lucide `square-round-corner`) · Copy `doc.on.doc` (Lucide `copy`) · Center `scope` (Lucide `crosshair`) · Group / Ungroup (the desktop's alone, Lucide `group` / `ungroup`; a group's row in the layers has `group` too, and a folder's `folder`) · Flip ⟷ / ↕ (Lucide `flip-vertical-2` / `flip-horizontal-2`: Lucide names them by the line they mirror across, so the one with a shape either side of an upright line is the flip left to right) · Turn `rotate.left` / `rotate.right` (Lucide `rotate-ccw-square` / `rotate-cw-square`) · Delete `trash` (Lucide `trash-2`; red) |
   | Layers | Issues `exclamationmark.triangle.fill` (Lucide `triangle-alert`; in the list, a note is `info.circle.fill`, Lucide `info`) · Hide `eye` / `eye.slash` (Lucide `eye` / `eye-off`) · Lock `lock.fill` / `lock.open` (Lucide `lock` / `lock-open`) · Check `checkmark.circle.fill` / `circle` (Lucide `circle-check` / `circle`) · Close `xmark` |
   | Lettering | Align Left / Center / Right `text.alignleft` / `text.aligncenter` / `text.alignright` (Lucide `text-align-start` / `text-align-center` / `text-align-end`) · Previous / next pair `chevron.left` / `chevron.right` (Lucide the same) · the font's box `chevron.up.chevron.down` (on the desktop, Lucide `chevron-down`) · the font in use `checkmark` (Lucide `check`) |
   | Transform (the desktop's alone) | Keep proportions: Lucide `link-2`, and `unlink-2` while it's off · Fit to hoop `expand` · Unite `squares-unite` · Minus Front `squares-subtract` · Intersect `squares-intersect` · Exclude `squares-exclude` · Merge `merge` · Crop `crop` · Minus Back: `squares-subtract` turned half round, made from it · Broidy's own, drawn in the same lines as two squares with round corners, one over the other: Divide (both whole), Trim (the one in front whole, and what's left of the other a little apart from it), Outline (both in dashes) · Flip, Center, Turn and Copy as in Selection |
@@ -1807,7 +1807,7 @@ has a tab. Top to bottom:
   buttons, 30, each with its name to hover for; 10 inside its ends, 4 from
   one to the next, and a rule 22 tall between its groups. From the left:
   **Nodes** (on the accent's wash while it's on) and, while it is,
-  **Split**; a rule; **Copy**, **Center in hoop**, **Group** and
+  **Split**; **Round Corners**; a rule; **Copy**, **Center in hoop**, **Group** and
   **Ungroup**; a rule; **Flip
   horizontal** and **Flip vertical**; a rule; **Turn left**, **Turn
   right** and the angle; a rule; **Delete**, in red. With another tool in
@@ -1853,6 +1853,33 @@ has a tab. Top to bottom:
       when the drag began, so nothing drifts; however far it went, it's
       one change. With the keys on it, the arrows turn it a degree.
     - Escape, or a click anywhere else, shuts it.
+  - **Round Corners** (Lucide `square-round-corner`) takes the corners
+    off the outlines of the objects picked: every corner of each, as
+    the engine's `round_corners` does for an agent. It waits (35%)
+    where nothing picked has a corner to take off: a line that's
+    straight or smooth all the way, lettering, a photo, what's locked,
+    a reference picture.
+    - Pressed, it's on the accent's wash and opens a popover over it,
+      as the angle's: how far back from each corner (17 semibold, in
+      the unit sizes are shown in, "6.5 mm") over a slider 220 wide,
+      from 0 to as far as any corner picked can go (half the shorter
+      of the two lines it's between, where the next corner is taken
+      off too, and no further than half the longer side of the box
+      round its object), by a tenth of a millimetre, with the two ends
+      said beside it (11, secondary); and under it a rail of three,
+      as wide: **Round** (an arc that runs smoothly into the lines
+      either side; to begin with), **Inverted** (an arc about the
+      corner itself, a bite out of it) and **Chamfer** (a straight
+      line across).
+    - What's set is seen on the cloth as it's set, sewn: each time
+      from the outlines as they were when the popover opened, so the
+      radius is made smaller as freely as larger and the way changed.
+      A corner whose lines are too short for the radius is taken off
+      as far as they allow.
+    - Escape, the button again, or a click anywhere else shuts it, and
+      what was set is one change to go back over; with nothing set,
+      there's none. Opened again, it starts from 0, the way last
+      chosen: the corners already off are part of the outline now.
   - What's locked stays as it is: with nothing picked but what's locked,
     everything but Nodes and Copy is at 35%.
   - **Nodes** shows the points the outline of the one object picked goes

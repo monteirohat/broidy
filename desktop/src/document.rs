@@ -3,7 +3,7 @@
 
 use crate::issues::Issue;
 use crate::transform::Spot;
-use broidy_engine::geom::{Point, Rect, Transform, pt};
+use broidy_engine::geom::{Corner, Point, Rect, Transform, pt};
 use broidy_engine::io::{self, SvgOptions};
 use broidy_engine::model::{
     After, AsDrawn, Baseline, Color, Design, GroupId, History, LayerId, Link, Object, ObjectId, Pathfinder, Reference,
@@ -1305,6 +1305,32 @@ impl Document {
         } else {
             self.try_out(turn);
         }
+    }
+
+    /// How far the corners of what's picked can be taken off, mm (see
+    /// [`Design::corner_reach`]): of the outlines as they were before
+    /// anything began to be tried out. None, where nothing picked has
+    /// a corner to take off.
+    pub fn corner_reach(&self, kind: Corner) -> Option<f64> {
+        let design = self.trying.as_ref().unwrap_or(&self.design);
+        design.corner_reach(&self.selection, kind)
+    }
+
+    /// Takes the corners off what's picked, each by `radius`, mm, or as
+    /// near it as its lines have the length for. Tried out: called
+    /// over and over as a radius and a way are chosen, each time from
+    /// the outlines as they were before the first, it's one change
+    /// once it's settled ([`Document::settle`]).
+    pub fn round_selection_to(&mut self, radius: f64, kind: Corner) {
+        let picked = self.selection.clone();
+        self.try_out(|design| {
+            design.round_corners(&picked, radius, kind);
+        });
+    }
+
+    /// Whether a change is being tried out, and isn't yet kept.
+    pub fn trying(&self) -> bool {
+        self.trying.is_some()
     }
 
     /// How much room what's sized to the hoop leaves at each of its
@@ -2711,6 +2737,46 @@ mod tests {
         assert!(document.flip_selection(false));
         assert!(document.undo() && document.undo() && !document.can_undo());
         assert_eq!(document.design, sample());
+    }
+
+    #[test]
+    fn corners_tried_off_over_and_over_are_one_change() {
+        let (mut document, square, line) = square_and_line();
+        let was = document.design.clone();
+        let segments = |document: &Document| document.design.object(square).unwrap().path.subpaths[0].segments.len();
+        // A line has no corner to take off, nor has nothing picked.
+        document.select(&[line]);
+        assert_eq!(document.corner_reach(Corner::Round), None);
+        document.select(&[]);
+        assert_eq!(document.corner_reach(Corner::Round), None);
+        document.select(&[square]);
+        let reach = document.corner_reach(Corner::Round).expect("the square's corners");
+        // Each radius tried is from the square as it was: its four
+        // sides and an arc at each corner, however many are tried.
+        for radius in [reach * 0.2, reach * 0.6, reach * 0.4] {
+            document.round_selection_to(radius, Corner::Round);
+            assert_eq!(segments(&document), 8);
+        }
+        // (And how far they go is still said of the square as it was.)
+        assert_eq!(document.corner_reach(Corner::Round), Some(reach));
+        assert!(document.trying());
+        // Another way, tried: of the same square.
+        document.round_selection_to(reach * 0.4, Corner::Chamfer);
+        let cut = &document.design.object(square).unwrap().path.subpaths[0];
+        assert_eq!(cut.segments.len(), 8);
+        assert!(
+            cut.segments
+                .iter()
+                .all(|segment| matches!(segment, broidy_engine::geom::Segment::Line(_)))
+        );
+        assert!(document.settle() && !document.trying());
+        assert!(document.undo());
+        assert_eq!(document.design, was);
+        // Tried, and set back to none: no change at all.
+        document.round_selection_to(reach * 0.5, Corner::Inverted);
+        document.round_selection_to(0.0, Corner::Inverted);
+        assert!(!document.settle());
+        assert_eq!(document.design, was);
     }
 
     #[test]

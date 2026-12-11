@@ -15313,3 +15313,140 @@ fn a_machine_of_ones_own_is_chosen_for_a_design_in_the_document_panel() {
     assert_eq!(in_document(&harness, "Machine: Garage Pfaff").len(), 1);
     assert_eq!(in_document(&harness, "DST · shortest stitch 0.5 mm").len(), 1);
 }
+
+#[test]
+fn round_corners_in_the_arrows_bar_takes_the_corners_off_whats_picked() {
+    use broidy_engine::geom::{Corner, Subpath};
+    let mut harness = at_work(Tool::Select);
+    let id = shape(&mut harness, "rectangle");
+    let outline = |harness: &mut Harness<'_, App>| -> Subpath {
+        let all = objects(harness);
+        all.iter().find(|object| object.id == id).unwrap().path.subpaths[0].clone()
+    };
+    let curves = |outline: &Subpath| {
+        (outline.segments.iter())
+            .filter(|segment| matches!(segment, Segment::Cubic(..)))
+            .count()
+    };
+    let sliders = |harness: &Harness<'_, App>| {
+        (harness.query_all_by_role(egui::accesskit::Role::Slider))
+            .filter(|node| (node.accesskit_node().label()).is_some_and(|label| label.starts_with("Corner radius")))
+            .count()
+    };
+    let was = outline(&mut harness);
+    assert_eq!(curves(&was), 0);
+    let changes = |harness: &mut Harness<'_, App>| app(harness).document().can_undo();
+
+    // In the bar under the cloth, after Nodes and before Copy: plain,
+    // until it's pressed.
+    let (nodes, round, copy) = (
+        harness.get_by_label("Nodes").rect(),
+        harness.get_by_label("Round Corners").rect(),
+        harness.get_by_label("Copy").rect(),
+    );
+    assert!(
+        nodes.right() <= round.left() && round.right() <= copy.left(),
+        "{round:?}"
+    );
+    assert_eq!(sliders(&harness), 0);
+
+    // Pressed, over it: how far, none yet, on a slider,
+    // and the three ways, the first chosen.
+    harness.get_by_label("Round Corners").click();
+    harness.run_steps(3);
+    assert_eq!(sliders(&harness), 1);
+    assert_eq!(set_to(&harness, "Corner radius"), "0 mm");
+    let rail = slider(&harness, "Corner radius").rect();
+    assert!(rail.bottom() < round.top());
+    let ways = ["Round", "Inverted", "Chamfer"];
+    let places: Vec<egui::Rect> = ways.iter().map(|way| harness.get_by_label(way).rect()).collect();
+    assert!(places.windows(2).all(|two| two[0].right() <= two[1].left() + 0.5));
+    assert!(places[0].top() > rail.bottom() && places[0].bottom() < round.top());
+    assert!(ringed(&harness.get_by_label("Round")) && !ringed(&harness.get_by_label("Chamfer")));
+    assert_eq!(outline(&mut harness), was);
+    keep(&mut harness, "round-corners");
+
+    // Dragged along, the corners come off on the cloth as it goes: an
+    // arc at each of the four, and nothing yet to go back over that
+    // wasn't before.
+    let at = |share: f32| egui::pos2(rail.left() + rail.width() * share, rail.center().y);
+    press(&mut harness, at(0.2));
+    let slight = outline(&mut harness);
+    assert_eq!((slight.segments.len(), curves(&slight)), (8, 4));
+    for share in [0.3, 0.4, 0.5] {
+        harness.hover_at(at(share));
+        harness.run_steps(1);
+    }
+    harness.drop_at(at(0.5));
+    harness.run_steps(2);
+    let rounded = outline(&mut harness);
+    assert_eq!((rounded.segments.len(), curves(&rounded)), (8, 4));
+    assert_ne!(rounded, slight);
+    assert!(app(&mut harness).document().trying());
+    // (As far as the slider goes is as far as the corners can: half
+    // the rectangle's short side.)
+    let reach = app(&mut harness).document().corner_reach(Corner::Round).unwrap();
+    let around = objects(&mut harness)[0].bounds();
+    let short = around.height().min(around.width());
+    assert!((reach - short / 2.0).abs() < 1e-6, "{reach} {short}");
+    let set: f64 = set_to(&harness, "Corner radius")
+        .trim_end_matches(" mm")
+        .parse()
+        .unwrap();
+    assert!(set > reach * 0.4 && set < reach * 0.6, "{set} of {reach}");
+    keep(&mut harness, "round-corners-round");
+
+    // Another way, chosen: the same corners, of the rectangle as it
+    // was, cut straight across; or bitten out.
+    harness.get_by_label("Chamfer").click();
+    harness.run_steps(3);
+    let cut = outline(&mut harness);
+    assert_eq!((cut.segments.len(), curves(&cut)), (8, 0));
+    assert!(ringed(&harness.get_by_label("Chamfer")) && !ringed(&harness.get_by_label("Round")));
+    keep(&mut harness, "round-corners-chamfer");
+    harness.get_by_label("Inverted").click();
+    harness.run_steps(3);
+    let bitten = outline(&mut harness);
+    assert_eq!((bitten.segments.len(), curves(&bitten)), (8, 4));
+    assert_ne!(bitten, rounded);
+    keep(&mut harness, "round-corners-inverted");
+
+    // Escape shuts it, with the rectangle picked still and its corners
+    // off: one change, which Undo goes back over whole.
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(3);
+    assert_eq!(sliders(&harness), 0);
+    assert_eq!(picked(&mut harness), [id]);
+    assert!(!app(&mut harness).document().trying());
+    assert_eq!(outline(&mut harness), bitten);
+    undo(&mut harness);
+    assert_eq!(outline(&mut harness), was);
+    assert!(changes(&mut harness), "the rectangle's still there to go back over");
+
+    // Opened again, it's the way last chosen, from none; and shut with
+    // nothing set, there's no change.
+    harness.get_by_label("Round Corners").click();
+    harness.run_steps(3);
+    assert!(ringed(&harness.get_by_label("Inverted")));
+    assert_eq!(set_to(&harness, "Corner radius"), "0 mm");
+    harness.get_by_label("Round Corners").click();
+    harness.run_steps(3);
+    assert_eq!(sliders(&harness), 0);
+    assert_eq!(outline(&mut harness), was);
+    undo(&mut harness);
+    assert!(
+        objects(&mut harness).is_empty(),
+        "that went back over the rectangle itself"
+    );
+
+    // What has no corner has none to take off: with a straight line
+    // picked, the button waits.
+    app(&mut harness).tools.take(Tool::Line);
+    harness.run_steps(1);
+    stroke(&mut harness, &[(-30.0, -30.0), (30.0, -30.0)]);
+    app(&mut harness).tools.take(Tool::Select);
+    harness.run_steps(2);
+    click_at(&mut harness, 0.0, -30.0);
+    assert_eq!(picked(&mut harness).len(), 1);
+    assert!(harness.get_by_label("Round Corners").accesskit_node().is_disabled());
+}

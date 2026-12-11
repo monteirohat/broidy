@@ -94,6 +94,7 @@ pub enum Icon {
     /// right and top to bottom; turned a quarter, either way; taken away.
     Nodes,
     Split,
+    RoundCorners,
     Copy,
     CenterInHoop,
     /// What's picked made one group, and let out of its groups.
@@ -273,6 +274,7 @@ impl Icon {
             Icon::Export => include_str!("../assets/icons/share.svg"),
             Icon::Nodes => include_str!("../assets/icons/waypoints.svg"),
             Icon::Split => include_str!("../assets/icons/split.svg"),
+            Icon::RoundCorners => include_str!("../assets/icons/square-round-corner.svg"),
             Icon::Copy => include_str!("../assets/icons/copy.svg"),
             Icon::CenterInHoop => include_str!("../assets/icons/crosshair.svg"),
             Icon::Group => include_str!("../assets/icons/group.svg"),
@@ -496,6 +498,7 @@ mod tests {
             Icon::Export,
             Icon::Nodes,
             Icon::Split,
+            Icon::RoundCorners,
             Icon::Copy,
             Icon::CenterInHoop,
             Icon::Group,

@@ -479,6 +479,11 @@ pub struct Words {
     // What's done to what's picked, in the bar under the cloth.
     pub nodes: &'static str,
     pub split: &'static str,
+    /// The corners of what's picked taken off: the button, how far
+    /// back from each (the slider), and the three ways.
+    pub round_corners: &'static str,
+    pub corner_radius: &'static str,
+    pub corner_kinds: [&'static str; 3],
     pub copy: &'static str,
     pub center_in_hoop: &'static str,
     pub flip_horizontal: &'static str,
@@ -1220,6 +1225,9 @@ const ENGLISH: Words = Words {
     round_eraser: "Round eraser",
     nodes: "Nodes",
     split: "Split",
+    round_corners: "Round Corners",
+    corner_radius: "Corner radius",
+    corner_kinds: ["Round", "Inverted", "Chamfer"],
     copy: "Copy",
     center_in_hoop: "Center in hoop",
     flip_horizontal: "Flip horizontal",
@@ -1947,6 +1955,9 @@ const PORTUGUESE: Words = Words {
     round_eraser: "Borracha redonda",
     nodes: "Nós",
     split: "Dividir",
+    round_corners: "Arredondar cantos",
+    corner_radius: "Raio do canto",
+    corner_kinds: ["Redondo", "Invertido", "Chanfro"],
     copy: "Copiar",
     center_in_hoop: "Centralizar no bastidor",
     flip_horizontal: "Refletir na horizontal",

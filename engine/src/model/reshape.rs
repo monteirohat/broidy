@@ -152,6 +152,28 @@ impl Design {
         self.redraw(ids, |object| Some(object.path.cornered(radius, kind)))
     }
 
+    /// The largest radius, mm, worth asking of [`Design::round_corners`]
+    /// for `ids`: as far as any corner of theirs can be taken off, and
+    /// no further than half the longer side of the box round its
+    /// object (a slight bend between long lines could be rounded far
+    /// past the object itself). None, where none of them has a corner
+    /// to take off: lettering, photos, what's hidden or locked, and
+    /// outlines that run smoothly all the way.
+    pub fn corner_reach(&self, ids: &[ObjectId], kind: Corner) -> Option<f64> {
+        if ids.is_empty() {
+            return None;
+        }
+        (self.redrawable(ids).iter())
+            .filter_map(|&id| self.object(id))
+            .filter_map(|object| {
+                let within = object.bounds();
+                let most = within.width().max(within.height()) / 2.0;
+                object.path.corner_reach(kind).map(|reach| reach.min(most))
+            })
+            .filter(|reach| *reach > 0.0)
+            .max_by(f64::total_cmp)
+    }
+
     /// Pulls the outlines of `ids` out of shape (see [`Distort`]).
     /// `together`: as one drawing, in the box round them all, and not
     /// each in its own. Which of them changed.
@@ -370,6 +392,22 @@ mod tests {
         let mut locked = fill(square(90.0, 20.0));
         locked.locked = true;
         let locked = d.add(locked);
+        // How far they can come off: half a side, for a square; and for
+        // none, of lettering, of what's locked or of nothing.
+        assert!((d.corner_reach(&[a, words, locked], Corner::Round).unwrap() - 10.0).abs() < 1e-6);
+        assert_eq!(d.corner_reach(&[words, locked], Corner::Round), None);
+        assert_eq!(d.corner_reach(&[], Corner::Round), None);
+        // (A slight bend between long lines: no further than half the
+        // box round it.)
+        let bend = d.add(fill(Path {
+            subpaths: vec![Subpath {
+                start: pt(0.0, 100.0),
+                segments: vec![Segment::Line(pt(50.0, 100.0)), Segment::Line(pt(100.0, 104.0))],
+                closed: false,
+            }],
+        }));
+        assert!((d.corner_reach(&[bend], Corner::Round).unwrap() - 50.0).abs() < 1e-6);
+        d.remove(bend);
         assert_eq!(d.round_corners(&[a, words, locked], 4.0, Corner::Round), vec![a]);
         assert!(d.object(a).unwrap().area().area() < 390.0);
         assert_eq!(d.object(b).unwrap().path, square(30.0, 20.0));

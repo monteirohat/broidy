@@ -1772,7 +1772,7 @@ impl App {
                 let tool = self.tools.in_hand();
                 let measured = tab.canvas.work.measured();
                 crate::settings_bar::show(&ctx, view, tool, &mut self.tools.set, unit, measured);
-                (self.selection_bar).show(&ctx, view, tool, &mut tab.canvas, &mut tab.document);
+                (self.selection_bar).show(&ctx, view, tool, &mut tab.canvas, &mut tab.document, unit);
             }
             self.list_issues(&ctx);
         }

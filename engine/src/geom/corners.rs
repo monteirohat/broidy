@@ -93,6 +93,43 @@ impl Subpath {
             .collect()
     }
 
+    /// The largest radius, mm, any of the subpath's corners can be
+    /// taken off by (see [`Subpath::cornered`]): past it, a larger one
+    /// changes nothing more. None, with no corner.
+    pub fn corner_reach(&self, kind: Corner) -> Option<f64> {
+        let segments = self.round();
+        let n = segments.len();
+        let corners = self.corners();
+        if corners.is_empty() || n < 2 {
+            return None;
+        }
+        let long: Vec<f64> = (0..n)
+            .map(|i| measured(&segments[i], self.from(&segments, i))[CHORDS])
+            .collect();
+        // The most each end of a segment can be cut back: half of it,
+        // where its other end is a corner too.
+        let spare = |i: usize, at_start: bool| {
+            let other = if at_start { (i + 1) % n } else { i };
+            let shared = corners.contains(&other) && (self.closed || other != 0);
+            long[i] * if shared { 0.5 } else { 1.0 }
+        };
+        (corners.iter())
+            .map(|&i| {
+                let before = (i + n - 1) % n;
+                let back = spare(before, false).min(spare(i, true));
+                match kind {
+                    Corner::Inverted => back,
+                    Corner::Round | Corner::Chamfer => {
+                        let u = heading(&segments[before], self.from(&segments, before), 1.0);
+                        let v = heading(&segments[i], self.from(&segments, i), 0.0);
+                        back / (turn(u, v) / 2.0).tan().max(1e-9)
+                    }
+                }
+            })
+            .filter(|reach| reach.is_finite() && *reach > LEAST)
+            .max_by(f64::total_cmp)
+    }
+
     /// The subpath with its corners taken off (see [`Corner`]): each
     /// rounded to `radius`, mm, or as near it as the lines either side
     /// have the length for (two corners at the ends of one line share
@@ -210,6 +247,15 @@ impl Path {
             subpaths: self.subpaths.iter().map(|s| s.cornered(radius, kind, &[])).collect(),
         }
     }
+
+    /// The largest radius, mm, any corner of any of its lines can be
+    /// taken off by (see [`Subpath::corner_reach`]). None, with no
+    /// corner.
+    pub fn corner_reach(&self, kind: Corner) -> Option<f64> {
+        (self.subpaths.iter())
+            .filter_map(|subpath| subpath.corner_reach(kind))
+            .max_by(f64::total_cmp)
+    }
 }
 
 #[cfg(test)]
@@ -223,6 +269,46 @@ mod tests {
 
     fn area(path: &Path) -> f64 {
         Area::from_path(path, FillRule::NonZero, 0.005).area()
+    }
+
+    #[test]
+    fn how_far_corners_can_be_taken_off_is_by_the_lines_either_side() {
+        // A rectangle's corners share its sides half each: the short
+        // side's half is as far as any goes, whichever the kind.
+        let rect = Path::rect(Rect::new(pt(0.0, 0.0), pt(40.0, 20.0)));
+        for kind in [Corner::Round, Corner::Inverted, Corner::Chamfer] {
+            let reach = rect.corner_reach(kind).expect("corners");
+            assert!((reach - 10.0).abs() < 1e-6, "{kind:?} {reach}");
+            // (Past it, nothing more is taken off.)
+            assert_eq!(rect.cornered(reach, kind), rect.cornered(reach * 3.0, kind));
+            assert_ne!(rect.cornered(reach, kind), rect.cornered(reach * 0.9, kind));
+        }
+        // An open bend has one corner, with each line whole to itself;
+        // a slighter turn is rounded further for as much cut back.
+        let bend = Subpath {
+            start: pt(0.0, 0.0),
+            segments: vec![Segment::Line(pt(10.0, 0.0)), Segment::Line(pt(10.0, 30.0))],
+            closed: false,
+        };
+        assert!((bend.corner_reach(Corner::Round).unwrap() - 10.0).abs() < 1e-6);
+        let slight = Subpath {
+            start: pt(0.0, 0.0),
+            segments: vec![Segment::Line(pt(10.0, 0.0)), Segment::Line(pt(20.0, 10.0))],
+            closed: false,
+        };
+        assert!(slight.corner_reach(Corner::Round).unwrap() > 20.0);
+        assert!((slight.corner_reach(Corner::Inverted).unwrap() - 10.0).abs() < 1e-6);
+        // What has no corner has none to take off.
+        let line = Subpath {
+            start: pt(0.0, 0.0),
+            segments: vec![Segment::Line(pt(10.0, 0.0))],
+            closed: false,
+        };
+        assert_eq!(line.corner_reach(Corner::Round), None);
+        assert_eq!(
+            Path::ellipse(pt(10.0, 10.0), 10.0, 6.0).corner_reach(Corner::Round),
+            None
+        );
     }
 
     #[test]
