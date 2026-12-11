@@ -157,6 +157,11 @@ impl LookMenu {
                 look.sewing_area = !look.sewing_area;
                 look
             }),
+            (Icon::Density, said.density_heatmap, look.density, {
+                let mut look = look;
+                look.density = !look.density;
+                look
+            }),
         ];
         for (icon, name, on, other) in turned {
             if toggle(ui, icon, name, on).clicked() {

@@ -122,6 +122,8 @@ pub enum Icon {
     /// sewn, and the panel's menu.
     SewingOrder,
     SewingArea,
+    /// The eye's: the density heatmap.
+    Density,
     /// The Gantt chart: in the Sequence panel's head, and in its own.
     Gantt,
     Menu,
@@ -278,6 +280,7 @@ impl Icon {
             Icon::SewingOrder => include_str!("../assets/icons/arrow-down-0-1.svg"),
             Icon::SewingArea => include_str!("../assets/icons/square-dashed.svg"),
             Icon::Gantt => include_str!("../assets/icons/chart-gantt.svg"),
+            Icon::Density => include_str!("../assets/icons/flame.svg"),
             Icon::Menu => include_str!("../assets/icons/menu.svg"),
             Icon::CleanView => include_str!("../assets/icons/scan.svg"),
             Icon::Layers => include_str!("../assets/icons/layers.svg"),
@@ -487,6 +490,7 @@ mod tests {
             Icon::SewingOrder,
             Icon::SewingArea,
             Icon::Gantt,
+            Icon::Density,
             Icon::Menu,
             Icon::CleanView,
             Icon::Layers,

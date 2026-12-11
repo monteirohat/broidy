@@ -173,6 +173,8 @@ pub struct Canvas {
     pub(crate) rows: crate::rows::Rows,
     /// The design's stitches as yarn, as they were last drawn.
     spun: Option<Spun>,
+    /// The density heatmap of the design, as it was last drawn.
+    pub(crate) heat: crate::heat::Heat,
 }
 
 impl Default for Canvas {
@@ -185,6 +187,7 @@ impl Default for Canvas {
             work: Work::default(),
             rows: crate::rows::Rows::default(),
             spun: None,
+            heat: crate::heat::Heat::default(),
         }
     }
 }
@@ -473,6 +476,14 @@ impl Canvas {
             None if look.jumps => self.jumps(&painter, document),
             None => {}
         }
+        // Where the design is heavy with thread, over its stitches:
+        // of the whole of it, so not while the player sews it.
+        let heat = played.is_none() && look.density;
+        if heat {
+            let (center, middle, scale) = (view.center(), self.middle, self.scale());
+            let on_screen = |at: geom::Point| center + (vec2(at.x as f32, at.y as f32) - middle) * scale;
+            self.heat.show(&painter, document, on_screen);
+        }
         // (The player counts the sewing its own way.)
         if played.is_none() && look.sewing_order {
             self.order(&painter, document);
@@ -486,6 +497,17 @@ impl Canvas {
         if played.is_none() {
             let hover = response.hover_pos().filter(|at| view.contains(*at));
             self.overlay(&painter, document, tools, colors, hover, unit);
+        }
+        // Its legend, with the thread there is under the pointer.
+        if heat {
+            let here = (response.hover_pos())
+                .filter(|at| view.contains(*at))
+                .map(|at| self.on_cloth(at))
+                .map(|at| self.heat.at(pt(f64::from(at.x), f64::from(at.y))))
+                .filter(|thread| *thread > 0.0);
+            self.heat.legend(&painter, view, here);
+        } else {
+            self.heat.put_away();
         }
         if seen.rulers {
             self.rulers(&ui.painter_at(whole), whole, colors, unit);

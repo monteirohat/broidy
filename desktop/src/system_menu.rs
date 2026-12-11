@@ -31,6 +31,7 @@ pub struct SystemMenu {
     realistic_thread: CheckMenuItem,
     sewing_order: CheckMenuItem,
     sewing_area: CheckMenuItem,
+    density: CheckMenuItem,
     /// The Gantt chart under the cloth, with a check while it's shown.
     gantt: CheckMenuItem,
     /// The panels in the View menu, each with a check while it's shown.
@@ -99,6 +100,7 @@ impl SystemMenu {
         let realistic_thread = check("realistic-thread", said.view_realistic_thread, false);
         let sewing_order = check("sewing-order", said.view_sewing_order, false);
         let sewing_area = check("sewing-area", said.view_sewing_area, false);
+        let density = check("density-heatmap", said.view_density_heatmap, false);
         let gantt = check("gantt", said.gantt_chart, false);
         let view = Submenu::with_items(
             said.view,
@@ -116,6 +118,7 @@ impl SystemMenu {
                 &realistic_thread,
                 &sewing_order,
                 &sewing_area,
+                &density,
                 &line(),
                 &gantt,
                 &line(),
@@ -176,6 +179,7 @@ impl SystemMenu {
             realistic_thread,
             sewing_order,
             sewing_area,
+            density,
             gantt,
             panels,
             chosen,
@@ -229,6 +233,7 @@ impl SystemMenu {
                 "realistic-thread" => Some(Command::RealisticThread),
                 "sewing-order" => Some(Command::SewingOrder),
                 "sewing-area" => Some(Command::SewingArea),
+                "density-heatmap" => Some(Command::DensityHeatmap),
                 "gantt" => Some(Command::Gantt),
                 "about" | "about-in-help" => Some(Command::About),
                 "check-for-updates" => Some(Command::CheckForUpdates),
@@ -274,6 +279,7 @@ impl SystemMenu {
             (&self.realistic_thread, look.realistic_thread),
             (&self.sewing_order, look.sewing_order),
             (&self.sewing_area, look.sewing_area),
+            (&self.density, look.density),
             (&self.gantt, gantt),
         ] {
             if item.is_checked() != on {

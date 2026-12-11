@@ -402,6 +402,15 @@ pub struct Words {
     pub view_jump_stitches: &'static str,
     pub view_realistic_thread: &'static str,
     pub view_sewing_area: &'static str,
+    /// The density heatmap: what the eye calls it, and its legend; what
+    /// the View menu does; how much thread there is under the pointer
+    /// ("Here 6.2") or at the heaviest place ("Most 23.1"); and what
+    /// the legend's amounts are of, with where too dense begins.
+    pub density_heatmap: &'static str,
+    pub view_density_heatmap: &'static str,
+    pub density_here: &'static str,
+    pub density_most: &'static str,
+    pub density_measure: &'static str,
     /// The Gantt chart under the cloth: what it's called, in the View
     /// menu, in the Sequence panel's head and in its own; what closes
     /// it; what its top edge does; and a cut of the thread, among what
@@ -1079,6 +1088,11 @@ const ENGLISH: Words = Words {
     view_jump_stitches: "Jump Stitches",
     view_realistic_thread: "Realistic Thread",
     view_sewing_area: "Embroidery Area",
+    density_heatmap: "Density heatmap",
+    view_density_heatmap: "Density Heatmap",
+    density_here: "Here {}",
+    density_most: "Most {}",
+    density_measure: "mm of thread per mm² · too dense from {}",
     gantt_chart: "Gantt Chart",
     close_gantt: "Close Gantt Chart",
     resize_gantt: "Resize Gantt Chart",
@@ -1762,6 +1776,11 @@ const PORTUGUESE: Words = Words {
     view_jump_stitches: "Pontos de salto",
     view_realistic_thread: "Linha realista",
     view_sewing_area: "Área de bordado",
+    density_heatmap: "Mapa de calor",
+    view_density_heatmap: "Mapa de calor",
+    density_here: "Aqui {}",
+    density_most: "Máximo {}",
+    density_measure: "mm de linha por mm² · denso demais a partir de {}",
     gantt_chart: "Gráfico de Gantt",
     close_gantt: "Fechar gráfico de Gantt",
     resize_gantt: "Redimensionar gráfico de Gantt",

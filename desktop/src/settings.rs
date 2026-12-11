@@ -170,6 +170,10 @@ pub struct Look {
     /// hoop.
     #[serde(default)]
     pub sewing_area: bool,
+    /// Where the design is heavy with thread shows over its stitches:
+    /// the density heatmap.
+    #[serde(default)]
+    pub density: bool,
 }
 
 impl Look {

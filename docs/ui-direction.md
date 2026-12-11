@@ -223,7 +223,7 @@ never used for the interface).
   | View bar | Shapes `seal.fill` (Lucide `badge`) · Thread `scribble.variable` (Lucide `line-squiggle`) · Stitch Lines `point.topleft.down.to.point.bottomright.curvepath` (Lucide `spline`) · Player `play.circle` (Lucide `circle-play`) |
   | Tools | Select `cursorarrow` · Hand `hand.raised` (Lucide `hand`; the desktop's alone) · Blob Brush `paintbrush` · Eraser `eraser` · Scissors `scissors` · Shapes `square.on.circle` · Type `textformat` · Measure (the desktop's alone, and Broidy's own, Lucide having no tape measure: drawn in its lines, a case with round corners and its hub, the tape out of its foot and the hook at the tape's end) · on the desktop, at the bar's end, Agent `sparkles` (Lucide `sparkles`) and under it MCP Server `powerplug` (Lucide `plug`) · in the threads' popover, Add color table `plus` (Lucide `plus`) |
   | Zoom | In `plus.magnifyingglass` · Out `minus.magnifyingglass` · Fit hoop `arrow.up.left.and.arrow.down.right` · Fit between panels `arrow.right.and.line.vertical.and.arrow.left` · Rulers `ruler` |
-  | Look | Open `eye` (Lucide `eye`) · Grid `grid` (Lucide `grid-3x3`) · Rulers (the desktop's alone, Lucide `ruler`) · Needle points `circle.dotted` (Lucide `circle-dot-dashed`) · Jump stitches `point.topleft.down.to.point.bottomright.curvepath` (Lucide `spline`) · Realistic thread `wand.and.sparkles` (Lucide `wand-sparkles`) · Sewing order (the desktop's alone, Lucide `arrow-down-0-1`) · Embroidery area (the desktop's alone, Lucide `square-dashed`) |
+  | Look | Open `eye` (Lucide `eye`) · Grid `grid` (Lucide `grid-3x3`) · Rulers (the desktop's alone, Lucide `ruler`) · Needle points `circle.dotted` (Lucide `circle-dot-dashed`) · Jump stitches `point.topleft.down.to.point.bottomright.curvepath` (Lucide `spline`) · Realistic thread `wand.and.sparkles` (Lucide `wand-sparkles`) · Sewing order (the desktop's alone, Lucide `arrow-down-0-1`) · Embroidery area (the desktop's alone, Lucide `square-dashed`) · Density heatmap (the desktop's alone, Lucide `flame`) |
   | Selection | Nodes `point.3.connected.trianglepath.dotted` (Lucide `waypoints`) · Split `arrow.triangle.branch` (Lucide `split`) · Copy `doc.on.doc` (Lucide `copy`) · Center `scope` (Lucide `crosshair`) · Group / Ungroup (the desktop's alone, Lucide `group` / `ungroup`; a group's row in the layers has `group` too, and a folder's `folder`) · Flip ⟷ / ↕ (Lucide `flip-vertical-2` / `flip-horizontal-2`: Lucide names them by the line they mirror across, so the one with a shape either side of an upright line is the flip left to right) · Turn `rotate.left` / `rotate.right` (Lucide `rotate-ccw-square` / `rotate-cw-square`) · Delete `trash` (Lucide `trash-2`; red) |
   | Layers | Issues `exclamationmark.triangle.fill` (Lucide `triangle-alert`; in the list, a note is `info.circle.fill`, Lucide `info`) · Hide `eye` / `eye.slash` (Lucide `eye` / `eye-off`) · Lock `lock.fill` / `lock.open` (Lucide `lock` / `lock-open`) · Check `checkmark.circle.fill` / `circle` (Lucide `circle-check` / `circle`) · Close `xmark` |
   | Lettering | Align Left / Center / Right `text.alignleft` / `text.aligncenter` / `text.alignright` (Lucide `text-align-start` / `text-align-center` / `text-align-end`) · Previous / next pair `chevron.left` / `chevron.right` (Lucide the same) · the font's box `chevron.up.chevron.down` (on the desktop, Lucide `chevron-down`) · the font in use `checkmark` (Lucide `check`) |
@@ -1959,8 +1959,30 @@ has a tab. Top to bottom:
       room over the line, it's inside the corner. It follows the design
       as it's changed, there's none with nothing sewn, and it isn't
       sewn or exported.
-    The last four are the app's, the same for every design, and
-    remembered between runs.
+    - **Density heatmap** (the desktop's alone, `flame`): where the
+      design is heavy with thread, shown over its stitches. The engine
+      counts the thread on each square millimetre of cloth, and each
+      square has a color by how much that is, on one ramp that only
+      gets darker: `#FEF0D9` with none, `#FDCC8A` at 5 mm of thread,
+      `#FC8D59` at 10, `#E34A33` at 15 and `#B30000` from 20 on, which
+      is where the Issues list finds stitching too dense (a layer of
+      fill or satin is about 5). The squares are laid over the cloth as
+      one picture, smoothed from one to the next, covering 94% of the
+      thread under them; a square with less than 1.5 mm fades toward
+      nothing. One warm hue, lighter to darker, because it says how
+      much, and so it isn't the accent's blue, the agent's violet or
+      the embroidery area's magenta. In the upper right corner of the
+      cloth's room, 12 in, its legend: a card on the popovers' ground
+      with corners of 8 and a line round it, at least 208 wide and 78
+      tall; "Density heatmap" (11.5 semibold) and, at its right, the
+      thread under the pointer ("Here 6.2") or, with the pointer off
+      the stitches, at the heaviest place ("Most 23.1"; 11 medium);
+      the ramp as a bar 8 tall with its amounts under it (0, 5, 10, 15,
+      "20+"; 10, secondary); and "mm of thread per mm² · too dense from
+      20" (10, secondary). It follows the design as it's changed, isn't
+      shown while the player sews, and is never sewn or exported.
+    All of these but the grid are the app's, the same for every design,
+    and remembered between runs.
   - A line, then **Preview on** (11 medium, secondary) over two rows:
     - **Fabric color**, with a dab of the cloth's color at its right: it
       puts the popover away and asks for a color in the panel a color of
@@ -2507,12 +2529,13 @@ The View menu, after that:
 | Realistic Thread | | With a check while thread is drawn as yarn. The app remembers |
 | Sewing Order | | With a check while each object has its number in the sewing order over it on the cloth: chosen, the numbers are shown; chosen again, they're gone. The app remembers |
 | Embroidery Area | | With a check while a dashed line goes round all the design sews, with its size in a tag on it. The app remembers |
+| Density Heatmap | | With a check while the cloth shows where the design is heavy with thread, over its stitches, with its legend (§7). The app remembers |
 | *(a line)* | | |
 | Gantt Chart | | With a check while the Gantt chart is shown under the cloth: chosen, it's shown; chosen again, it's closed (§7). The app remembers. The Sequence panel's head has the same |
 | *(a line)* | | |
 | Layers, Sequence, Stitch… | | Every panel there is, in the order they stand in, with a check before those that are shown: chosen, one that's shown is closed, and one that's closed is shown (§7). Agent, the last, chosen while the AI features are off, turns them on again |
 
-Those seven between the lines are all that the eye in the foot turns
+Those eight between the lines are all that the eye in the foot turns
 on and off (§7), in its order and named as it names them, in a menu's
 capitals: either turns one on and the other shows it on. What the eye
 has under them, the cloth's color and its weave, are the eye's alone.

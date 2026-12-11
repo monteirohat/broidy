@@ -95,6 +95,9 @@ pub enum Command {
     SewingOrder,
     /// Draws a line round all the design sews, or takes it off.
     SewingArea,
+    /// Shows where the design is heavy with thread, over its stitches,
+    /// or takes that off.
+    DensityHeatmap,
     /// Shows the Gantt chart under the cloth, or closes it.
     Gantt,
     /// Has the window fill the screen, or takes it back out of that.
@@ -780,6 +783,23 @@ impl App {
         self.at_work().then(|| self.tabs[self.current].document.has_grid())
     }
 
+    /// How much thread the density heatmap last drawn has on the square
+    /// millimetre a point of the cloth is in, mm; and on the heaviest
+    /// square of all, if anything's sewn.
+    pub fn density_at(&self, at: Point) -> f64 {
+        self.tabs[self.current].canvas.heat.at(at)
+    }
+
+    pub fn density_heaviest(&self) -> Option<f64> {
+        self.tabs[self.current].canvas.heat.heaviest()
+    }
+
+    /// Where the density heatmap's legend is on the screen, while it's
+    /// shown.
+    pub fn density_legend_on_screen(&self) -> Option<egui::Rect> {
+        self.tabs[self.current].canvas.heat.legend_shown()
+    }
+
     /// Whether the objects on the cloth have their numbers in the
     /// sewing order over them.
     pub fn sewing_order_shown(&self) -> bool {
@@ -1232,14 +1252,16 @@ impl App {
             | Command::JumpStitches
             | Command::RealisticThread
             | Command::SewingOrder
-            | Command::SewingArea => {
+            | Command::SewingArea
+            | Command::DensityHeatmap => {
                 let mut look = self.settings.look;
                 let turned = match command {
                     Command::NeedlePoints => &mut look.needle_points,
                     Command::JumpStitches => &mut look.jumps,
                     Command::RealisticThread => &mut look.realistic_thread,
                     Command::SewingOrder => &mut look.sewing_order,
-                    _ => &mut look.sewing_area,
+                    Command::SewingArea => &mut look.sewing_area,
+                    _ => &mut look.density,
                 };
                 *turned = !*turned;
                 self.settings.looks(look);
@@ -1866,6 +1888,7 @@ impl App {
                             ),
                             (said.view_sewing_order, Some(look.sewing_order), Command::SewingOrder),
                             (said.view_sewing_area, Some(look.sewing_area), Command::SewingArea),
+                            (said.view_density_heatmap, Some(look.density), Command::DensityHeatmap),
                         ] {
                             let row = ui.add_enabled_ui(shown.is_some(), |ui| {
                                 widgets::menu_row(ui, name, None, Some(shown.unwrap_or(false)))

@@ -12060,7 +12060,7 @@ fn the_view_menu_has_all_that_the_eye_in_the_foot_turns_on_and_off() {
     // They stand in the eye's order, between the zoom and the panels,
     // each with a check while it's on: the grid and the rulers to
     // begin with.
-    const NAMES: [&str; 7] = [
+    const NAMES: [&str; 8] = [
         "Grid",
         "Rulers",
         "Needle Points",
@@ -12068,6 +12068,7 @@ fn the_view_menu_has_all_that_the_eye_in_the_foot_turns_on_and_off() {
         "Realistic Thread",
         "Sewing Order",
         "Embroidery Area",
+        "Density Heatmap",
     ];
     open(&mut harness);
     let tops: Vec<f32> = (["Actual Size"].iter().chain(&NAMES).chain(&["Layers"]))
@@ -12075,7 +12076,7 @@ fn the_view_menu_has_all_that_the_eye_in_the_foot_turns_on_and_off() {
         .collect();
     assert!(tops.windows(2).all(|pair| pair[0] < pair[1]), "{tops:?}");
     let checked = NAMES.map(|name| ringed(&in_menu(&harness, name)));
-    assert_eq!(checked, [true, true, false, false, false, false, false]);
+    assert_eq!(checked, [true, true, false, false, false, false, false, false]);
     keep(&mut harness, "view-menu-look");
     shut(&mut harness);
 
@@ -12089,13 +12090,14 @@ fn the_view_menu_has_all_that_the_eye_in_the_foot_turns_on_and_off() {
             look.realistic_thread,
             look.sewing_order,
             look.sewing_area,
+            look.density,
         ]
     };
     for (i, name) in NAMES[2..].iter().enumerate() {
         open(&mut harness);
         in_menu(&harness, name).click();
         harness.run_steps(3);
-        let mut on = [false; 5];
+        let mut on = [false; 6];
         on[i] = true;
         assert_eq!(looked(&mut harness), on, "{name}");
         open(&mut harness);
@@ -12113,7 +12115,7 @@ fn the_view_menu_has_all_that_the_eye_in_the_foot_turns_on_and_off() {
         open(&mut harness);
         in_menu(&harness, name).click();
         harness.run_steps(3);
-        assert_eq!(looked(&mut harness), [false; 5], "{name}");
+        assert_eq!(looked(&mut harness), [false; 6], "{name}");
     }
 
     // The grid is the design's own: off the cloth, and ruled again.
@@ -12136,11 +12138,12 @@ fn the_view_menu_has_all_that_the_eye_in_the_foot_turns_on_and_off() {
         Command::JumpStitches,
         Command::RealisticThread,
         Command::SewingArea,
+        Command::DensityHeatmap,
     ] {
         app(&mut harness).run(command, &ctx);
     }
     harness.run_steps(2);
-    assert_eq!(looked(&mut harness), [true, true, true, false, true]);
+    assert_eq!(looked(&mut harness), [true, true, true, false, true, true]);
     assert_eq!(app(&mut harness).grid_shown(), Some(false));
 
     // On the start screen no design is showing: the grid waits there,
@@ -12347,6 +12350,96 @@ fn the_gantt_chart_under_the_cloth_shows_the_sequence_against_the_time_it_takes(
     harness.run_steps(3);
     assert!(app(&mut harness).gantt.drawn().is_empty());
     keep(&mut harness, "gantt-empty");
+}
+
+#[test]
+fn the_density_heatmap_shows_over_the_stitches_where_a_design_is_heavy_with_thread() {
+    use broidy_desktop::heat;
+    use broidy_engine::checks::DENSE;
+    let mut harness = at_work(Tool::Line);
+    // A line, and under it a circle that's filled: little thread on a
+    // square of cloth, and a good deal.
+    stroke(&mut harness, &[(-30.0, -35.0), (30.0, -35.0)]);
+    app(&mut harness).tools.take(Tool::Select);
+    shape(&mut harness, "circle");
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(2);
+    assert!(picked(&mut harness).is_empty());
+    let ink = |harness: &mut Harness<'_, App>, at: egui::Pos2| {
+        let picture = harness.render().expect("the screen is drawn");
+        picture.get_pixel((at.x * 2.0) as u32, (at.y * 2.0) as u32).0
+    };
+    let (filled, bare) = (
+        app(&mut harness).on_screen(pt(0.5, 0.5)),
+        app(&mut harness).on_screen(pt(40.5, 40.5)),
+    );
+    let before = [ink(&mut harness, filled), ink(&mut harness, bare)];
+    // (Thread in the app's first color, navy: more blue than red.)
+    assert!(before[0][2] > before[0][0], "{before:?}");
+    assert!(!app(&mut harness).settings.look.density);
+    assert_eq!(app(&mut harness).density_legend_on_screen(), None);
+
+    // The eye in the foot turns it on, after the embroidery's area.
+    harness.get_by_label("Show view options").click();
+    harness.run_steps(3);
+    let down = ["Embroidery area", "Density heatmap", "Fabric color"].map(|name| look_row(&harness, name).rect().top());
+    assert!(down[0] < down[1] && down[1] < down[2], "{down:?}");
+    assert!(!ringed(&look_row(&harness, "Density heatmap")));
+    look_row(&harness, "Density heatmap").click();
+    harness.run_steps(2);
+    assert!(ringed(&look_row(&harness, "Density heatmap")));
+    assert!(app(&mut harness).settings.look.density);
+    harness.get_by_label("Hide view options").click();
+    harness.run_steps(3);
+
+    // The map is the engine's: a fill has a few millimetres of thread
+    // to the square, the line less, and bare cloth none.
+    let (fill, line, none) = (
+        app(&mut harness).density_at(pt(0.5, 0.5)),
+        app(&mut harness).density_at(pt(0.5, -35.0)),
+        app(&mut harness).density_at(pt(40.5, 40.5)),
+    );
+    assert!(
+        (3.0..12.0).contains(&fill) && line > 0.0 && line < fill && none == 0.0,
+        "{fill} {line}"
+    );
+    let most = app(&mut harness).density_heaviest().expect("something's sewn");
+    assert!(most >= fill && most < DENSE, "{most}");
+    // Over the fill, the cloth shows the color of that much thread, not
+    // the thread's own: warm, as all the ramp is. Bare cloth is as it
+    // was.
+    let now = [ink(&mut harness, filled), ink(&mut harness, bare)];
+    let meant = heat::ink(fill);
+    assert!(now[0][0] > now[0][2] + 60, "{now:?}");
+    for (channel, (seen, meant)) in now[0].iter().zip(meant.to_array()).enumerate().take(3) {
+        assert!(
+            (i32::from(*seen) - i32::from(meant)).abs() < 40,
+            "{channel}: {now:?} {meant:?}"
+        );
+    }
+    assert_eq!(now[1], before[1]);
+
+    // Its legend is in the upper right corner of the cloth's room: the
+    // ramp across it, from pale at its left to dark red at its right.
+    let legend = app(&mut harness).density_legend_on_screen().expect("the legend");
+    let room_right = harness.ctx.content_rect().right() - panels::WIDE;
+    assert!((room_right - legend.right() - 12.0).abs() < 1.0, "{legend:?}");
+    let bar = legend.top() + 33.0;
+    let (pale, dark) = (
+        ink(&mut harness, egui::pos2(legend.left() + 16.0, bar)),
+        ink(&mut harness, egui::pos2(legend.right() - 16.0, bar)),
+    );
+    assert!(pale[1] > 200 && dark[1] < 60 && dark[0] > 150, "{pale:?} {dark:?}");
+    keep(&mut harness, "density-heatmap");
+
+    // The View menu's command takes it off again, and the legend with
+    // it: the thread shows in its own color.
+    let ctx = harness.ctx.clone();
+    app(&mut harness).run(Command::DensityHeatmap, &ctx);
+    harness.run_steps(3);
+    assert!(!app(&mut harness).settings.look.density);
+    assert_eq!(app(&mut harness).density_legend_on_screen(), None);
+    assert_eq!(ink(&mut harness, filled), before[0]);
 }
 
 #[test]
