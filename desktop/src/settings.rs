@@ -2,8 +2,9 @@
 //! lately, the folder the gallery was left in, the unit sizes are shown
 //! in; of the threads: the ones chosen lately, the person's own colors
 //! and the chart last browsed; and of the shapes: the ones added lately,
-//! the person's own and the ones downloaded.
+//! the person's own and the ones downloaded; and the designs downloaded.
 
+use crate::designs::DownloadedDesign;
 use crate::machines::{self, OwnMachine};
 use crate::shapes::{DownloadedShape, OwnShape};
 use crate::threads::{self, NoTable, OwnChart, Thread};
@@ -61,6 +62,10 @@ pub struct Settings {
     /// The shapes downloaded from the catalog, the latest first.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub downloaded_shapes: Vec<DownloadedShape>,
+    /// The designs downloaded from the catalog, each with the file
+    /// it was kept in, the latest first.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub downloaded_designs: Vec<DownloadedDesign>,
     /// How the cloth is looked at, whatever the design.
     #[serde(default, skip_serializing_if = "Look::is_usual")]
     pub look: Look,
@@ -804,6 +809,29 @@ impl Settings {
         self.downloaded_shapes.retain(|other| other.id != shape);
         self.recent_shapes.retain(|other| other != shape);
         self.save();
+    }
+
+    /// A design of the catalog was downloaded, and kept in `file`: it's
+    /// among the designs there are, the latest of them.
+    pub fn downloaded_design(&mut self, design: &str, file: &Path) {
+        self.downloaded_designs.retain(|other| other.id != design);
+        self.downloaded_designs.insert(
+            0,
+            DownloadedDesign {
+                id: design.to_string(),
+                file: file.to_path_buf(),
+            },
+        );
+        self.opened(file);
+    }
+
+    /// The file a design of the catalog was downloaded to, while it's
+    /// still there: one deleted since is there to download again.
+    pub fn design_kept(&self, design: &str) -> Option<&Path> {
+        (self.downloaded_designs.iter())
+            .find(|other| other.id == design)
+            .map(|other| other.file.as_path())
+            .filter(|file| file.is_file())
     }
 
     pub fn gallery_shows(&mut self, folder: &Path) {

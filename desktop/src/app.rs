@@ -4,6 +4,7 @@
 use crate::agents::{self, Agents};
 use crate::assistant::Wanted;
 use crate::canvas::{self, Canvas, ClothView, NATURAL_CLOTH, Played, Seen};
+use crate::designs::{self, GetDesigns};
 use crate::document::{self, DESIGN_EXTENSION, Document};
 use crate::export;
 use crate::fabric::Fabrics;
@@ -467,6 +468,10 @@ pub struct App {
     shape_gallery: Option<ShapeGallery>,
     /// Where the catalog of shapes is read from.
     pub shape_source: Source,
+    /// The window of the designs there are to download, while it's
+    /// open; and where their catalog is read from.
+    get_designs: Option<GetDesigns>,
+    pub designs_source: designs::Source,
     menu_bar: MenuBar,
     /// The window's title as it was last set.
     titled: String,
@@ -552,6 +557,8 @@ impl App {
             new_color: None,
             shape_gallery: None,
             shape_source: Source::default(),
+            get_designs: None,
+            designs_source: designs::Source::default(),
             menu_bar,
             titled: String::new(),
             said_wide: 0.0,
@@ -604,6 +611,35 @@ impl App {
     /// Shows the Settings window at one of its parts.
     pub fn show_settings(&mut self, section: Section) {
         self.settings_window = Some(SettingsWindow::at(section));
+    }
+
+    /// Whether the window of the designs there are to download is open.
+    pub fn getting_designs(&self) -> bool {
+        self.get_designs.is_some()
+    }
+
+    /// Shows the designs there are to download, their catalog asked
+    /// for.
+    pub fn show_designs(&mut self, ctx: &egui::Context) {
+        self.get_designs = Some(GetDesigns::asking(&self.designs_source, ctx));
+    }
+
+    /// The window of the designs there are to download, while it's
+    /// open: one downloaded is among the start screen's from then on,
+    /// and one opened from it is opened in the work area.
+    fn tend_designs(&mut self, ctx: &egui::Context) {
+        let Some(window) = &mut self.get_designs else {
+            return;
+        };
+        let unit = self.settings.unit;
+        match window.show(ctx, &mut self.settings, &self.designs_source, unit) {
+            designs::Outcome::Stay => {}
+            designs::Outcome::Close => self.get_designs = None,
+            designs::Outcome::Open(file) => {
+                self.get_designs = None;
+                self.run(Command::OpenFile(file), ctx);
+            }
+        }
     }
 
     /// Whether the language was set since this was last asked: what
@@ -1557,6 +1593,7 @@ impl App {
         // gallery's while it's up.
         self.choose_shape(&ctx);
         self.tend_settings(&ctx);
+        self.tend_designs(&ctx);
         self.help.show(&ctx);
         self.updates.show(&ctx);
         self.agents.show(&ctx, &mut self.settings);
@@ -1595,6 +1632,7 @@ impl App {
                 home::Outcome::Export(which) => self.export_design(which),
                 home::Outcome::New => commands.push(Command::New),
                 home::Outcome::Settings => commands.push(Command::Settings),
+                home::Outcome::GetDesigns => self.show_designs(&ctx),
                 home::Outcome::Gallery => commands.push(Command::Gallery),
                 home::Outcome::Open(file) => commands.push(Command::OpenFile(file)),
                 home::Outcome::Show(tab) => {

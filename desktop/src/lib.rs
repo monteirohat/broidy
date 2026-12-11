@@ -45,6 +45,7 @@ pub mod app;
 pub mod assistant;
 pub mod assistant_words;
 pub mod canvas;
+pub mod designs;
 pub mod document;
 pub mod document_panel;
 pub mod export;

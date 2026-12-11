@@ -59,9 +59,10 @@ Everything is in millimetres, from the middle of the hoop.
 | `desktop/` | Broidy for Mac, Windows and Linux: the `broidy` app, in its first version. It opens designs and machine files, shows them on the cloth, browses folders of them as pictures, and saves a design as an SVG. It can run the MCP server itself, for an agent on the same computer to draw in the designs that are open. How it looks is set down in [docs/ui-direction.md](docs/ui-direction.md). |
 | `mcp/` | `broidy-mcp`, an [MCP](https://modelcontextprotocol.io) server over the engine, for an agent to draw designs with: see [mcp/README.md](mcp/README.md). |
 | `shapes/` | The catalog of shapes the apps download from: see [shapes/README.md](shapes/README.md). |
+| `designs/` | The catalog of designs to download, in the desktop app's **Get designs**: see [designs/README.md](designs/README.md). |
 | `fonts/` | The lettering fonts, and their licenses. |
 | `vendor/` | Other people's code kept as it came: VectorCraft's Image Trace, which the engine finds a picture's outlines with. See [vendor/README.md](vendor/README.md). |
-| `tools/` | Making the single-line fonts (`linefont`), keeping the shapes' catalog (`shapes`), and the thread charts. |
+| `tools/` | Making the single-line fonts (`linefont`), keeping the shapes' catalog (`shapes`) and the designs' (`designs`), and the thread charts. |
 
 ## Building and testing
 

@@ -1278,15 +1278,14 @@ fn export_on_the_start_screen_writes_the_design_thats_picked_there() {
     std::fs::create_dir_all(&into).unwrap();
     let (mut harness, files) = at_home_with_five(&folder, egui::Theme::Light);
     app(&mut harness).export_folder = |_| Some(exported_from_home());
-    // In the bar, after the gallery.
-    let (gallery, export) = (
+    // In the bar, after the gallery and the designs to download.
+    let (gallery, get, export) = (
         harness.get_by_label("Gallery").rect(),
+        harness.get_by_label("Get designs").rect(),
         harness.get_by_label("Export").rect(),
     );
-    assert!(
-        (export.left() - gallery.right() - 8.0).abs() < 0.5,
-        "{gallery:?} {export:?}"
-    );
+    assert!((get.left() - gallery.right() - 8.0).abs() < 0.5, "{gallery:?} {get:?}");
+    assert!((export.left() - get.right() - 8.0).abs() < 0.5, "{get:?} {export:?}");
     assert!((export.center().y - gallery.center().y).abs() < 0.5);
 
     // Of the design that's picked: a file that isn't open is read for
@@ -15449,4 +15448,155 @@ fn round_corners_in_the_arrows_bar_takes_the_corners_off_whats_picked() {
     click_at(&mut harness, 0.0, -30.0);
     assert_eq!(picked(&mut harness).len(), 1);
     assert!(harness.get_by_label("Round Corners").accesskit_node().is_disabled());
+}
+
+/// The catalog of designs as the repository keeps it, read from its
+/// folder: nothing here asks the repository itself.
+fn designs_kept() -> broidy_desktop::designs::Source {
+    broidy_desktop::designs::Source::Folder(Path::new(env!("CARGO_MANIFEST_DIR")).join("../designs"))
+}
+
+/// The card, in the Get designs window, of the design called so: what
+/// it's read as.
+fn design_to_get(harness: &Harness<'_, App>, name: &str) -> Option<(String, egui::Rect)> {
+    let starts = format!("{name}, ");
+    (harness.query_all_by_role(egui::accesskit::Role::Label))
+        .filter_map(|node| {
+            let read = node.accesskit_node();
+            Some((read.value().or_else(|| read.label())?, node.rect()))
+        })
+        .find(|(label, _)| label.starts_with(&starts))
+}
+
+/// The buttons called so, as they're read: across, then down.
+fn buttons_called<'a>(harness: &'a Harness<'_, App>, name: &str) -> Vec<egui_kittest::Node<'a>> {
+    let mut found: Vec<_> = (harness.query_all_by_role(egui::accesskit::Role::Button))
+        .filter(|node| node.accesskit_node().label().as_deref() == Some(name))
+        .collect();
+    found.sort_by(|one, other| {
+        let (one, other) = (one.rect(), other.rect());
+        (one.top().round(), one.left())
+            .partial_cmp(&(other.top().round(), other.left()))
+            .unwrap()
+    });
+    found
+}
+
+#[test]
+fn get_designs_on_the_start_screen_downloads_a_design_to_open() {
+    let home = folder("get-designs");
+    let mut harness = harness_at_home(
+        egui::Theme::Light,
+        MenuBar::Systems,
+        Settings::kept_in(home.join("settings.json")),
+    );
+    app(&mut harness).designs_source = designs_kept();
+    harness.run_steps(3);
+    assert!(!app(&mut harness).getting_designs());
+
+    // In the start screen's bar, after the gallery.
+    let (gallery, get) = (
+        harness.get_by_label("Gallery").rect(),
+        harness.get_by_label("Get designs").rect(),
+    );
+    assert!(get.bottom() < 52.0 && get.left() > gallery.right(), "{get:?}");
+    assert!(get.left() - gallery.right() < 12.0, "{get:?} is next to {gallery:?}");
+    harness.get_by_label("Get designs").click();
+    harness.run_steps(6);
+    assert!(app(&mut harness).getting_designs());
+
+    // The designs of the catalog, by their groups, each with what's
+    // said of it; none downloaded yet.
+    let headings: Vec<String> = (harness.query_all_by_role(egui::accesskit::Role::Heading))
+        .filter_map(|node| node.accesskit_node().label())
+        .collect();
+    for heading in ["Get designs", "Patches", "Nature"] {
+        assert!(headings.iter().any(|said| said == heading), "{heading} in {headings:?}");
+    }
+    let (heart, at) = design_to_get(&harness, "Heart Patch").expect("the heart's card");
+    assert!(heart.starts_with("Heart Patch, 62.4 × 56.9 mm, "), "{heart}");
+    assert!(
+        heart.contains(" stitches · 3 colors") && !heart.contains("Downloaded"),
+        "{heart}"
+    );
+    assert!(design_to_get(&harness, "Star Badge").is_some());
+    assert!(design_to_get(&harness, "Daisy").is_some());
+    let offered = buttons_called(&harness, "Download").len();
+    assert!(offered >= 6, "{offered}");
+    assert!(buttons_called(&harness, "Open").is_empty());
+    keep(&mut harness, "get-designs");
+
+    // Downloaded: its file is among the app's own, called by its title,
+    // it's the latest of the designs the start screen has, and its card
+    // has Open in place of Download.
+    {
+        let buttons = buttons_called(&harness, "Download");
+        let first = buttons[0].rect();
+        assert!(at.contains(first.center()), "{first:?} is on the heart's card, {at:?}");
+        buttons[0].click();
+    }
+    harness.run_steps(4);
+    let file = home.join("designs").join("Heart Patch.svg");
+    assert!(file.is_file());
+    assert_eq!(app(&mut harness).settings.recent.first(), Some(&file));
+    assert_eq!(buttons_called(&harness, "Download").len(), offered - 1);
+    let (heart, at) = design_to_get(&harness, "Heart Patch").unwrap();
+    assert!(heart.ends_with(", Downloaded"), "{heart}");
+    card(&harness, "Heart Patch");
+    keep(&mut harness, "get-designs-downloaded");
+
+    // Open, on its card: the window's put away, and the design is in
+    // the work area.
+    {
+        let buttons = buttons_called(&harness, "Open");
+        assert_eq!(buttons.len(), 1);
+        assert!(at.contains(buttons[0].rect().center()));
+        buttons[0].click();
+    }
+    harness.run_steps(6);
+    assert!(!app(&mut harness).getting_designs());
+    assert!(!app(&mut harness).at_home());
+    assert_eq!(objects(&mut harness).len(), 3);
+    std::fs::remove_dir_all(home).unwrap();
+}
+
+#[test]
+fn the_designs_window_says_when_the_catalog_couldnt_be_loaded_and_is_put_away() {
+    let mut harness = harness_at_home(egui::Theme::Dark, MenuBar::Systems, Settings::default());
+    // (A catalog that isn't there.)
+    let nowhere = folder("no-designs").join("none");
+    app(&mut harness).designs_source = broidy_desktop::designs::Source::Folder(nowhere);
+    harness.run_steps(3);
+    harness.get_by_label("Get designs").click();
+    harness.run_steps(4);
+    harness.get_by_label("Couldn't load the designs");
+    harness.get_by_label("Check the connection and try again.");
+    assert!(buttons_called(&harness, "Download").is_empty());
+    keep(&mut harness, "get-designs-failed");
+
+    // Asked for again, where it's there now.
+    app(&mut harness).designs_source = designs_kept();
+    harness.get_by_label("Try again").click();
+    harness.run_steps(6);
+    assert!(harness.query_by_label("Couldn't load the designs").is_none());
+    assert!(design_to_get(&harness, "Heart Patch").is_some());
+    // With the settings kept nowhere there's nowhere to keep one: it
+    // says so on the card, and nothing's among the designs.
+    buttons_called(&harness, "Download")[0].click();
+    harness.run_steps(4);
+    assert!(app(&mut harness).settings.recent.is_empty());
+    assert!(buttons_called(&harness, "Open").is_empty());
+    keep(&mut harness, "get-designs-couldnt");
+
+    // Escape puts the window away; so does Done.
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(3);
+    assert!(!app(&mut harness).getting_designs());
+    harness.get_by_label("Get designs").click();
+    harness.run_steps(4);
+    assert!(app(&mut harness).getting_designs());
+    buttons_called(&harness, "Done")[0].click();
+    harness.run_steps(3);
+    assert!(!app(&mut harness).getting_designs());
+    assert!(app(&mut harness).at_home());
 }

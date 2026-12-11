@@ -2288,7 +2288,9 @@ foot, under the menu. The window's title is "Broidy" alone while it shows.
   it, as the iPad's start screen has: at the left, 16 in, **New**, a solid
   accent capsule (a new design, in the work area), and 8 after it
   **Gallery**, a quiet capsule (the gallery, in this screen's place until
-  it's left), and 8 after that **Export**, another quiet capsule: the
+  it's left), and 8 after that **Get designs**, a quiet capsule: the
+  window of the designs there are to download (below), over this screen.
+  And 8 after it **Export**, another quiet capsule: the
   Export window (§12, Files) for the design that's picked, where the
   iPad asks "Export which design?". One that's a file and isn't open is
   read from its file for it, with no tab made of it, and one that can't
@@ -2312,6 +2314,39 @@ foot, under the menu. The window's title is "Broidy" alone while it shows.
   (12, secondary, cut short at its end where it doesn't fit); of a
   design with no file yet, "Not saved yet".
 
+- **Get designs** is a window over the screen (860 × 640, or what the
+  app's window has room for; a popover's frame, corners 14), the
+  catalog of designs read as it's opened: the `designs` folder of the
+  repository as it is on `main`, so a design added there is there to
+  download with no new version of the app. Its head (56 tall, a line
+  under it) has "Get designs" (16 semibold) and, at the right, **Done**;
+  Escape and a press beside the window put it away too. Under it, the
+  designs by their groups, each group under its title (15 semibold), 24
+  from the edges: cards 16 apart, as many across as keep each no
+  narrower than 170 (four in the window at its full width). A card
+  (corners 18, the card's color, a faint edge) has, 10 in, the design's
+  picture three by four (corners 12) as the start screen draws one, on
+  its cloth; under it its name (13.5 semibold), the size of what it sews
+  in the unit sizes are shown in, and its stitches and threads ("4,757
+  stitches · 3 colors"; 11.5, secondary); and along its foot its button.
+  **Download**, a solid accent capsule, keeps the design: its file is
+  written among the app's own (the `designs` folder beside its
+  settings), called by the design's title, and it's the latest of "Your
+  designs" behind the window. A card of one that's kept has a
+  "Downloaded" badge (accent, 11 semibold) at its picture's corner and
+  **Open**, a quiet capsule, in place of Download: the window is put
+  away and the design is in the work area. One whose file was deleted
+  since is there to download again. A design's file is asked for the
+  first time its card is seen: until it's come the picture has a
+  spinner and Download waits (35%); one that didn't come says "Couldn't
+  be read" and has **Try again**. A design that couldn't be written
+  says "Couldn't download" (the error color) in place of what's said of
+  it. While the catalog is on its way: a spinner over "Loading
+  designs…"; where it couldn't be had: "Couldn't load the designs",
+  "Check the connection and try again." and **Try again**; and of a
+  catalog with nothing in it, "No designs yet". A card is read as one:
+  its name, its size, its stitches and threads, and that it's
+  downloaded.
 - **With no designs:** the zigzag line in the accent (260 × 64, 2.5 thick),
   "Draw your first embroidery" (24 bold), one line of help (14, secondary,
   at most 420 wide, centred) and a **New design** capsule, a little above

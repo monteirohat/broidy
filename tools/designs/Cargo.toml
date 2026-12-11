@@ -1,0 +1,11 @@
+[package]
+name = "designs"
+description = "Keeps Broidy's catalog of designs: what's said of each design worked out from its file, and the catalog checked"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+broidy-engine = { path = "../../engine" }

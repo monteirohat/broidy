@@ -12,7 +12,7 @@ use crate::unit::Unit;
 use crate::update::{self, Release};
 use crate::widgets;
 use crate::words::words;
-use broidy_engine::model::Color;
+use broidy_engine::model::{Color, Design};
 use broidy_engine::plan;
 use eframe::egui::{
     self, Align, Align2, Color32, ColorImage, CornerRadius, Key, Layout, Modifiers, Rect, ScrollArea, Sense, Stroke,
@@ -61,6 +61,8 @@ pub enum Outcome {
     Export(Which),
     /// The Settings window.
     Settings,
+    /// The designs there are to download: their window.
+    GetDesigns,
 }
 
 /// One of the designs there are.
@@ -130,7 +132,20 @@ fn pictured(threads: &[document::Thread], hoop: (f64, f64), sewn: broidy_engine:
 /// A file's design as a picture, with what its card says of it.
 fn picture(file: &Path) -> Option<(ColorImage, Details)> {
     let (design, _, _) = document::read(file).ok()?;
-    let sewn = plan::plan(&design);
+    picture_of(&design)
+}
+
+/// A design as a card shows it, wherever it's from: its picture, and
+/// the cloth it's sewn on, where it says. None, of one with nothing
+/// sewn.
+pub fn pictured_design(design: &Design) -> Option<(ColorImage, Option<Color>)> {
+    let (image, details) = picture_of(design)?;
+    (!details.empty).then_some((image, details.cloth))
+}
+
+/// A design as a picture, with what its card says of it.
+fn picture_of(design: &Design) -> Option<(ColorImage, Details)> {
+    let sewn = plan::plan(design);
     let hoop = (design.hoop.width, design.hoop.height);
     let details = Details {
         hoop,
@@ -521,7 +536,8 @@ struct Shown<'a> {
 }
 
 /// The start screen's own bar, across the top: at its left end a new
-/// design, then the gallery; and at its right end the mark and the
+/// design, then the gallery, then the designs there are to download;
+/// and at its right end the mark and the
 /// app's name, with the way to a newer version of the app before them,
 /// where there's one, and before those, while there are designs to
 /// show, how they're shown: as cards, or as a list (`list`, set here).
@@ -557,6 +573,9 @@ fn bar(
                 }
                 if widgets::capsule(ui, said.gallery, false, true).clicked() {
                     outcome = Outcome::Gallery;
+                }
+                if widgets::capsule(ui, said.get_designs, false, true).clicked() {
+                    outcome = Outcome::GetDesigns;
                 }
                 // (Of the design that's picked: it waits for one.)
                 if widgets::capsule(ui, said.export, false, picked.is_some()).clicked()
@@ -1001,7 +1020,7 @@ mod tests {
     use super::*;
     use broidy_engine::geom::{Path as Outline, pt};
     use broidy_engine::io;
-    use broidy_engine::model::{Design, Object, RunStitch, Stitch};
+    use broidy_engine::model::{Object, RunStitch, Stitch};
 
     #[test]
     fn a_row_has_as_many_cards_as_keep_each_from_being_too_wide() {

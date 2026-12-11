@@ -41,6 +41,7 @@
 //! | [`checks`]  | what's likely to go wrong when a plan is sewn                      |
 //! | [`io`]      | machine files opened as designs, SVG drawings in, SVG pictures and the worksheet out |
 //! | [`shapes`]  | ready shapes to draw with, the catalog of more to download, and the shapes found in a drawing or a picture |
+//! | [`designs`] | the catalog of designs to download, and what's said of each before it is |
 //! | [`weave`]   | the cloth a design is previewed on, as a picture: only to look at   |
 //!
 //! # Units
@@ -53,6 +54,7 @@
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 pub mod checks;
+pub mod designs;
 pub mod formats;
 pub mod geom;
 pub mod io;

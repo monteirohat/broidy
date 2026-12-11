@@ -55,6 +55,7 @@ of the ones below.
 | `checks`  | `check(&Design, &StitchPlan) -> Vec<Issue>`: what's wrong with a design or may sew badly (see "What's checked"), and `density_map`, the thread on each square millimetre |
 | `io`      | A machine file opened as a design of manual stitches (Coloreel's CSE too); an SVG drawing brought in as objects (`svg`); SVG pictures of a design and of a plan; the printable `worksheet` and `proof`; everything at once as a `bundle`, and `zip` |
 | `shapes`  | The ready shapes (`ready`, 119 of them in 11 groups) and the shapes found in a drawing or a picture (`in_drawing`, `in_picture`) |
+| `designs` | The catalog of designs to download, the `designs` folder of the repository: its index (`Catalog`, read as an app takes it with `Catalog::read` and checked with `problems`), and what's said of a design before it's downloaded, worked out from its file (`facts_of_design`: the hoop, the size of what's sewn, the stitches and the threads) |
 
 ## From drawing to machine file
 

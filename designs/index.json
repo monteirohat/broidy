@@ -1,0 +1,180 @@
+{
+  "version": 1,
+  "groups": [
+    {
+      "id": "patches",
+      "title": {
+        "en": "Patches",
+        "pt-BR": "Patches"
+      }
+    },
+    {
+      "id": "nature",
+      "title": {
+        "en": "Nature",
+        "pt-BR": "Natureza"
+      }
+    },
+    {
+      "id": "animals",
+      "title": {
+        "en": "Animals",
+        "pt-BR": "Animais"
+      }
+    }
+  ],
+  "designs": [
+    {
+      "id": "heart-patch",
+      "file": "patches/heart-patch.svg",
+      "group": "patches",
+      "title": {
+        "en": "Heart Patch",
+        "pt-BR": "Patch de coração"
+      },
+      "hoop": [
+        100.0,
+        100.0
+      ],
+      "size": [
+        62.4,
+        56.9
+      ],
+      "stitches": 4757,
+      "colors": 3
+    },
+    {
+      "id": "star-badge",
+      "file": "patches/star-badge.svg",
+      "group": "patches",
+      "title": {
+        "en": "Star Badge",
+        "pt-BR": "Emblema de estrela"
+      },
+      "hoop": [
+        100.0,
+        100.0
+      ],
+      "size": [
+        62.4,
+        62.3
+      ],
+      "stitches": 6660,
+      "colors": 2
+    },
+    {
+      "id": "hello-label",
+      "file": "patches/hello-label.svg",
+      "group": "patches",
+      "title": {
+        "en": "Hello Label",
+        "pt-BR": "Etiqueta Hello"
+      },
+      "hoop": [
+        100.0,
+        100.0
+      ],
+      "size": [
+        76.4,
+        55.2
+      ],
+      "stitches": 8829,
+      "colors": 2
+    },
+    {
+      "id": "daisy",
+      "file": "nature/daisy.svg",
+      "group": "nature",
+      "title": {
+        "en": "Daisy",
+        "pt-BR": "Margarida"
+      },
+      "hoop": [
+        100.0,
+        100.0
+      ],
+      "size": [
+        44.5,
+        73.4
+      ],
+      "stitches": 4030,
+      "colors": 3
+    },
+    {
+      "id": "sun-and-cloud",
+      "file": "nature/sun-and-cloud.svg",
+      "group": "nature",
+      "title": {
+        "en": "Sun and Cloud",
+        "pt-BR": "Sol e nuvem"
+      },
+      "hoop": [
+        100.0,
+        100.0
+      ],
+      "size": [
+        65.9,
+        62.2
+      ],
+      "stitches": 4449,
+      "colors": 2
+    },
+    {
+      "id": "butterfly",
+      "file": "nature/butterfly.svg",
+      "group": "nature",
+      "title": {
+        "en": "Butterfly",
+        "pt-BR": "Borboleta"
+      },
+      "hoop": [
+        100.0,
+        100.0
+      ],
+      "size": [
+        64.3,
+        58.4
+      ],
+      "stitches": 5317,
+      "colors": 2
+    },
+    {
+      "id": "monstera",
+      "file": "nature/monstera.svg",
+      "group": "nature",
+      "title": {
+        "en": "Monstera",
+        "pt-BR": "Costela-de-adão"
+      },
+      "hoop": [
+        100.0,
+        100.0
+      ],
+      "size": [
+        63.4,
+        70.4
+      ],
+      "stitches": 6107,
+      "colors": 2
+    },
+    {
+      "id": "cat",
+      "file": "animals/cat.svg",
+      "group": "animals",
+      "title": {
+        "en": "Cat",
+        "pt-BR": "Gato"
+      },
+      "hoop": [
+        100.0,
+        100.0
+      ],
+      "size": [
+        57.8,
+        66.3
+      ],
+      "stitches": 4974,
+      "colors": 1
+    }
+  ]
+}
