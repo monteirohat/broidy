@@ -759,6 +759,7 @@ pub(super) const WORDS: Words = Words {
     version_is: "Version {}",
     about_line: "Dessinez une broderie, voyez-la brodée et créez le fichier que brode votre machine.",
     about_rights: "© Les auteurs de Broidy. Licence MIT.",
+    about_thanks: "Avec nos remerciements à ZigZag et à celles et ceux qui le font.",
     credits: "Crédits",
     on_github: "GitHub",
     whats_new_in: "Nouveautés de Broidy {}",

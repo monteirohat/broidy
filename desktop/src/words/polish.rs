@@ -734,6 +734,7 @@ pub(super) const WORDS: Words = Words {
     version_is: "Wersja {}",
     about_line: "Narysuj haft, zobacz, jak powstaje, i przygotuj plik dla swojej maszyny.",
     about_rights: "© Autorzy Broidy. Licencja MIT.",
+    about_thanks: "Z podziękowaniem dla ZigZag i jego twórców.",
     credits: "Podziękowania",
     on_github: "GitHub",
     whats_new_in: "Co nowego w Broidy {}",

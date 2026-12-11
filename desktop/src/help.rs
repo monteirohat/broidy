@@ -160,7 +160,8 @@ impl Help {
     }
 
     /// The mark, the app's name and its version; whose it is, and under
-    /// what license; and the ways to its credits and its repository.
+    /// what license; its thanks; and the ways to its credits and its
+    /// repository.
     fn show_about(&mut self, ctx: &egui::Context) {
         if !self.about {
             return;
@@ -189,6 +190,12 @@ impl Help {
                     ui.add_space(10.0);
                     ui.label(
                         egui::RichText::new(words.about_rights)
+                            .font(theme::regular(11.5))
+                            .color(colors.text_secondary),
+                    );
+                    ui.add_space(10.0);
+                    ui.label(
+                        egui::RichText::new(words.about_thanks)
                             .font(theme::regular(11.5))
                             .color(colors.text_secondary),
                     );

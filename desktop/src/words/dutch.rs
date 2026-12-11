@@ -729,6 +729,7 @@ pub(super) const WORDS: Words = Words {
     version_is: "Versie {}",
     about_line: "Teken borduurwerk, zie hoe het geborduurd wordt en maak het bestand dat je machine borduurt.",
     about_rights: "© De auteurs van Broidy. MIT-licentie.",
+    about_thanks: "Met dank aan ZigZag en de mensen die het maken.",
     credits: "Credits",
     on_github: "GitHub",
     whats_new_in: "Nieuw in Broidy {}",

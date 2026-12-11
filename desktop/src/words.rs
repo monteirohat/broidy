@@ -829,6 +829,9 @@ pub struct Words {
     /// What the app is, in a line.
     pub about_line: &'static str,
     pub about_rights: &'static str,
+    /// The thanks under them: thanks alone, what's whose being in the
+    /// credits.
+    pub about_thanks: &'static str,
     pub credits: &'static str,
     pub on_github: &'static str,
     /// "What's new in Broidy 1.0.1".
@@ -1601,6 +1604,7 @@ const ENGLISH: Words = Words {
     version_is: "Version {}",
     about_line: "Draw embroidery, see it sewn, and make the file your machine sews.",
     about_rights: "© The Broidy authors. MIT License.",
+    about_thanks: "With thanks to ZigZag and the people who make it.",
     credits: "Credits",
     on_github: "GitHub",
     whats_new_in: "What's new in Broidy {}",
@@ -2360,6 +2364,7 @@ const PORTUGUESE: Words = Words {
     version_is: "Versão {}",
     about_line: "Desenhe bordados, veja como são bordados e gere o arquivo que a sua máquina borda.",
     about_rights: "© Os autores do Broidy. Licença MIT.",
+    about_thanks: "Com um agradecimento ao ZigZag e a quem o faz.",
     credits: "Créditos",
     on_github: "GitHub",
     whats_new_in: "Novidades do Broidy {}",

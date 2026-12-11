@@ -720,6 +720,7 @@ pub(super) const WORDS: Words = Words {
     version_is: "Sürüm {}",
     about_line: "Nakışı çizin, işlenişini izleyin ve makinenizin işleyeceği dosyayı oluşturun.",
     about_rights: "© Broidy yazarları. MIT Lisansı.",
+    about_thanks: "ZigZag'e ve onu yapanlara teşekkürlerle.",
     credits: "Emeği Geçenler",
     on_github: "GitHub",
     whats_new_in: "Broidy {} sürümündeki yenilikler",

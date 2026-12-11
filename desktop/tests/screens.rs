@@ -13413,12 +13413,27 @@ fn the_help_menu_says_what_the_app_is_whats_new_in_it_and_takes_a_message_to_sup
     assert!(down[3] - down[2] > down[2] - down[1], "{down:?}");
     keep(&mut harness, "help-menu");
 
-    // About: the app's name and version, whose it is, and the ways to
-    // its credits and its repository.
+    // About: the app's name and version, whose it is, its thanks, and
+    // the ways to its credits and its repository.
     in_menu(&harness, "About Broidy").click();
     harness.run_steps(3);
     harness.get_by_label(&format!("Version {}", update::VERSION));
-    harness.get_by_label("© The Broidy authors. MIT License.");
+    let rights = harness.get_by_label("© The Broidy authors. MIT License.").rect();
+    // The thanks are under whose it is and over the buttons, a line
+    // as that one is.
+    let thanks = harness
+        .get_by_label("With thanks to ZigZag and the people who make it.")
+        .rect();
+    let credits = harness.get_by_label("Credits").rect();
+    assert!(thanks.top() > rights.bottom() && thanks.bottom() < credits.top());
+    assert!(
+        thanks.width() <= 320.0 && (thanks.height() - rights.height()).abs() < 0.5,
+        "{thanks:?}"
+    );
+    assert!(
+        (thanks.center().x - rights.center().x).abs() < 1.0,
+        "{thanks:?} {rights:?}"
+    );
     keep(&mut harness, "about");
     harness.get_by_label("Credits").click();
     harness.run_steps(1);

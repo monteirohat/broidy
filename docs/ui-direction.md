@@ -2767,7 +2767,9 @@ by a press outside:
 - **About Broidy**, 320 wide, everything centred: the mark, 64 across;
   "Broidy" (20 bold); "Version 0.1.0" (13, secondary); "Draw
   embroidery, see it sewn, and make the file your machine sews." (13);
-  "© The Broidy authors. MIT License." (11.5, secondary); **Credits** and **GitHub**, quiet capsules
+  "© The Broidy authors. MIT License." (11.5, secondary); the thanks,
+  "With thanks to ZigZag and the people who make it." (11.5,
+  secondary; thanks alone, what's whose being in the credits); **Credits** and **GitHub**, quiet capsules
   side by side, which show the repository's `CREDITS.md` and the
   repository in the browser; and **OK**, in the accent. Enter closes it
   too.

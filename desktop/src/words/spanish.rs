@@ -723,6 +723,7 @@ pub(super) const WORDS: Words = Words {
     version_is: "Versión {}",
     about_line: "Dibuja bordados, míralos bordarse y genera el archivo que borda tu máquina.",
     about_rights: "© Los autores de Broidy. Licencia MIT.",
+    about_thanks: "Con agradecimiento a ZigZag y a quienes lo hacen.",
     credits: "Créditos",
     on_github: "GitHub",
     whats_new_in: "Novedades de Broidy {}",

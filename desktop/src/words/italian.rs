@@ -731,6 +731,7 @@ pub(super) const WORDS: Words = Words {
     version_is: "Versione {}",
     about_line: "Disegna ricami, guarda come vengono ricamati e crea il file per la tua macchina.",
     about_rights: "© Gli autori di Broidy. Licenza MIT.",
+    about_thanks: "Con un ringraziamento a ZigZag e a chi lo realizza.",
     credits: "Riconoscimenti",
     on_github: "GitHub",
     whats_new_in: "Novità di Broidy {}",

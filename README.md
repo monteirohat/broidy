@@ -81,9 +81,14 @@ machine file layouts and thread charts from open projects, published
 stitch methods, and open fonts. A picture's outlines are found by
 [VectorCraft](https://github.com/storytold/vectorcraft)'s Image Trace,
 whose code is in `vendor/`, under the MIT License. The list of machines, eighteen
-makers' lines of thread, part of Isacord's and Madeira's thread charts and part of the Brazilian Portuguese are from [ZigZag](https://github.com/simpsoka/zigzag),
+makers' lines of thread, part of Isacord's and Madeira's thread charts and part of what the app says, in English and in its other languages, are from [ZigZag](https://github.com/simpsoka/zigzag),
 under the Apache License 2.0. [CREDITS.md](CREDITS.md) says whose, what
 was taken or learned from each, and under what license.
+
+## Thanks
+
+To [ZigZag](https://github.com/simpsoka/zigzag), the open source
+embroidery editor, and to the people who make it: thank you.
 
 ## License
 

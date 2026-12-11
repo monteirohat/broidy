@@ -135,17 +135,33 @@ threads, for matching a design to them; the makers' names are theirs.
   patchempire.com's thread color charts. (ZigZag's tables of Sulky
   Rayon and Robison-Anton Rayon aren't taken: libembroidery's have
   every thread of theirs.)
-- Part of the Brazilian Portuguese: where a text of the desktop app in
-  Portuguese (`desktop/src/words.rs`) is word for word the same as in
-  ZigZag's translation (`po/pt_BR.po`), it's ZigZag's. That's about 230
-  of its 510 texts in Portuguese, mostly the names of menus, tools,
-  stitches, settings and fabrics, such as "Num demarcador", "Pincel de
-  bolhas", "Linha realista", "Ponto corrido até o próximo" and "Malha
-  furadinha".
+- Part of what the desktop app says: where a text of its interface
+  (`desktop/src/words.rs`, `assistant_words.rs` and `settings_words.rs`
+  for English and Brazilian Portuguese, a file each in
+  `desktop/src/words/` for the other languages) is word for word the
+  same as ZigZag has it in that language (`po/zigzag.pot` for its
+  English, `po/pt_BR.po` and the files beside it for its translations),
+  it's ZigZag's. In English that's about 410 of the app's 945 texts, and
+  in Brazilian Portuguese about 370: mostly the names of menus, tools,
+  stitches, settings and fabrics, such as "Blob Brush", "Realistic
+  Thread", "Num demarcador", "Pincel de bolhas", "Ponto corrido até o
+  próximo" and "Malha furadinha", and with them some sentences of the
+  Agent panel's, such as "It works on your design while you watch." The
+  other seven languages (German, Spanish, French, Italian, Dutch, Polish
+  and Turkish) were translated for Broidy from its English; between
+  about 280 and 360 of each one's texts are word for word what ZigZag's
+  translation into that language says, nearly all of them names of one
+  to three words, and they're counted as ZigZag's as the others are.
 
 All four stay under the Apache License 2.0: Broidy's MIT License doesn't
 cover them. The rest of Broidy, the engine included, is its own code and
 isn't taken from ZigZag.
+
+Broidy learned from ZigZag as well, without taking its code: a good deal
+of what the app does was built after seeing how ZigZag does it, the
+Agent panel and the seventeen kinds of cloth a design is previewed on
+(the same ones, by the same names) among them. The thanks for all of it
+are in the [README](README.md#thanks) and in the app's About window.
 
 ### VectorCraft
 

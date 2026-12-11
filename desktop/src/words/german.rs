@@ -738,6 +738,7 @@ pub(super) const WORDS: Words = Words {
     version_is: "Version {}",
     about_line: "Stickereien zeichnen, gestickt sehen und die Datei erstellen, die die Maschine stickt.",
     about_rights: "© Die Broidy-Autoren. MIT-Lizenz.",
+    about_thanks: "Mit Dank an ZigZag und alle, die daran arbeiten.",
     credits: "Danksagungen",
     on_github: "GitHub",
     whats_new_in: "Neues in Broidy {}",
