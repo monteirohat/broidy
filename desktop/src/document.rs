@@ -1589,6 +1589,43 @@ impl Document {
         .unwrap_or_default()
     }
 
+    /// Pastes a drawing copied in another program, an SVG: its shapes
+    /// added as the engine brings a drawing in ([`io::add_svg`]), sewn
+    /// last, the middle of what's drawn at the middle of the hoop and at
+    /// the size it was drawn, each called what the drawing calls it or
+    /// as a new object of its stitch is, and all of them picked: one
+    /// change. Gives what of the drawing was left out; or, with nothing
+    /// changed, why none of it could be pasted.
+    pub fn paste(&mut self, drawing: &[u8]) -> Result<Vec<String>, Refusal> {
+        let options = SvgOptions {
+            fonts: fonts().clone(),
+            ..SvgOptions::default()
+        };
+        let mut refused = Refusal::new();
+        let pasted = self.change(|design| match io::add_svg(design, drawing, &options) {
+            Ok((ids, notes)) => {
+                for &id in &ids {
+                    let unnamed = design.object(id).filter(|object| object.name.is_empty());
+                    let Some(stitch) = unnamed.map(|object| object.stitch.clone()) else {
+                        continue;
+                    };
+                    let name = name_among(design, &stitch, Some(id));
+                    if let Some(object) = design.object_mut(id) {
+                        object.name = name;
+                    }
+                }
+                Some((ids, notes))
+            }
+            Err(why) => {
+                refused = why.to_string();
+                None
+            }
+        });
+        let (ids, notes) = pasted.ok_or(refused)?;
+        self.select(&ids);
+        Ok(notes)
+    }
+
     /// What a new object sewn with `stitch` is called: numbered among
     /// its own kind, past any number still in use.
     pub fn name_for(&self, stitch: &Stitch) -> String {

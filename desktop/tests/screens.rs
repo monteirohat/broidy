@@ -4,6 +4,7 @@
 
 use broidy_desktop::app::{App, Command, MenuBar};
 use broidy_desktop::canvas::ClothView;
+use broidy_desktop::clipboard::Clipboard;
 use broidy_desktop::home::Which;
 use broidy_desktop::panels::{self, Panel};
 use broidy_desktop::settings::{Dock, Floating, Settings};
@@ -112,6 +113,8 @@ fn harness_from<'a>(
         .wgpu()
         .build_eframe(move |created| {
             let mut app = App::new(&created.egui_ctx, settings, menu_bar);
+            // (Never the clipboard of whoever runs the tests.)
+            app.clipboard = Clipboard::Handed(None);
             if in_the_work_area {
                 app.run(Command::New, &created.egui_ctx);
             }
@@ -10180,6 +10183,172 @@ fn the_edit_menu_groups_whats_picked_and_lets_it_go() {
     assert_eq!(groups(&mut harness), 0);
     assert!(objects(&mut harness).iter().all(|object| object.group.is_none()));
     assert_eq!(picked(&mut harness), ids);
+}
+
+/// What Inkscape puts on the clipboard, in the kind that's its own,
+/// for three things copied out of a page in millimetres: a box 30 × 20,
+/// a ring 24 across with a 2 mm line, and a thin wave.
+const COPIED_IN_INKSCAPE: &[u8] = include_bytes!("copied-in-inkscape.svg");
+
+#[test]
+fn paste_adds_a_drawing_copied_in_another_program_to_the_design() {
+    let mut harness = harness(egui::Theme::Light, MenuBar::InWindow);
+    harness.run_steps(3);
+    for under in [Panel::Sequence, Panel::Stitch] {
+        app(&mut harness).settings.collapses(under.name(), true);
+    }
+    app(&mut harness).tools.take(Tool::Line);
+    harness.run_steps(1);
+    stroke(&mut harness, &[(-30.0, -30.0), (30.0, -30.0)]);
+    let line = objects(&mut harness)[0].id;
+    let open = |harness: &mut Harness<'_, App>| {
+        harness.get_by_label("Edit").click();
+        harness.run_steps(2);
+    };
+    let waits = |harness: &Harness<'_, App>, name: &str| in_menu(harness, name).accesskit_node().is_disabled();
+    let said = |harness: &mut Harness<'_, App>| {
+        (app(harness).notice()).map(|(title, lines)| (title.to_string(), lines.to_vec()))
+    };
+
+    // Paste heads the Edit menu, with its keys, over a line and the
+    // two that group; it's there to choose with a design showing.
+    open(&mut harness);
+    let (paste, group) = (in_menu(&harness, "Paste").rect(), in_menu(&harness, "Group").rect());
+    assert!(group.top() > paste.bottom() + 4.0 && (group.left() - paste.left()).abs() < 0.5);
+    assert!(!waits(&harness, "Paste"));
+    keep(&mut harness, "edit-menu-paste");
+
+    // With no drawing on the clipboard that's said, and nothing changes.
+    in_menu(&harness, "Paste").click();
+    harness.run_steps(3);
+    let (title, lines) = said(&mut harness).expect("it's said");
+    assert_eq!(title, "Nothing to paste");
+    assert_eq!(
+        lines,
+        [
+            "There's no drawing on the clipboard. Copy shapes in a drawing program, such as Inkscape, and paste them here."
+        ]
+    );
+    key(&mut harness, egui::Key::Enter);
+    assert!(said(&mut harness).is_none());
+    assert_eq!(objects(&mut harness).len(), 1);
+
+    // What was copied in Inkscape comes in as it was drawn: the box a
+    // fill 30 × 20 mm in its red, the ring's fill and its line a satin
+    // 2 mm wide, the wave a running stitch; sewn after what was there,
+    // the middle of them all at the hoop's, all picked with the arrow
+    // in hand, each called what the drawing calls its shape.
+    app(&mut harness).clipboard = Clipboard::Handed(Some(COPIED_IN_INKSCAPE.to_vec()));
+    open(&mut harness);
+    in_menu(&harness, "Paste").click();
+    harness.run_steps(3);
+    assert!(said(&mut harness).is_none());
+    let now = objects(&mut harness);
+    assert_eq!(now.len(), 5);
+    assert_eq!(now[0].id, line);
+    let pasted: Vec<ObjectId> = now[1..].iter().map(|object| object.id).collect();
+    assert_eq!(picked(&mut harness), pasted);
+    assert_eq!(app(&mut harness).tools.in_hand(), Tool::Select);
+    let names: Vec<&str> = now[1..].iter().map(|object| object.name.as_str()).collect();
+    assert_eq!(names, ["box", "dot", "dot", "wave"]);
+    let bounds = |object: &Object| object.path.tight_bounds();
+    let (wide, high) = (bounds(&now[1]).width(), bounds(&now[1]).height());
+    assert!(
+        (wide - 30.0).abs() < 1e-3 && (high - 20.0).abs() < 1e-3,
+        "{wide} × {high}"
+    );
+    assert_eq!(now[1].thread, Color::rgb(0xc0, 0x39, 0x2b));
+    assert!(matches!(now[1].stitch, Stitch::Fill(_)));
+    assert!(matches!(&now[3].stitch, Stitch::Satin(satin) if (satin.width - 2.0).abs() < 1e-3));
+    assert!(matches!(now[4].stitch, Stitch::Run(_)));
+    let all = now[1..]
+        .iter()
+        .fold(Rect::EMPTY, |all, object| all.union(bounds(object)));
+    assert!(all.center().distance(pt(0.0, 0.0)) < 1e-3, "{all:?}");
+    keep(&mut harness, "pasted");
+
+    // The key that pastes does the same (it comes as what the
+    // clipboard has, a text or a picture): once more, over the first.
+    harness.event(egui::Event::Paste("box".into()));
+    harness.run_steps(3);
+    assert_eq!(objects(&mut harness).len(), 9);
+    assert_eq!(picked(&mut harness).len(), 4);
+    // One change each: gone back over, the second pasting is away
+    // whole, then the first.
+    harness.key_press_modifiers(UNDO, egui::Key::Z);
+    harness.run_steps(2);
+    assert_eq!(objects(&mut harness).len(), 5);
+    harness.key_press_modifiers(UNDO, egui::Key::Z);
+    harness.run_steps(2);
+    assert_eq!(objects(&mut harness).len(), 1);
+
+    // While words are typed (onto the cloth, here) the key is theirs:
+    // what's pasted is text among them, and no drawing comes in.
+    let ctx = harness.ctx.clone();
+    assert!(app(&mut harness).can_paste(&ctx));
+    app(&mut harness).tools.take(Tool::Type);
+    harness.run_steps(1);
+    click_at(&mut harness, 5.0, 20.0);
+    harness.run_steps(2);
+    assert!(!app(&mut harness).can_paste(&ctx));
+    harness.event(egui::Event::Paste("Oi".into()));
+    harness.run_steps(3);
+    assert_eq!(objects(&mut harness).len(), 1);
+    assert!(said(&mut harness).is_none());
+    key(&mut harness, egui::Key::Enter);
+    let typed = objects(&mut harness);
+    assert_eq!(typed.len(), 2);
+    assert_eq!(
+        typed[1].lettering.as_ref().map(|lettering| lettering.text.as_str()),
+        Some("Oi")
+    );
+    harness.key_press_modifiers(UNDO, egui::Key::Z);
+    harness.run_steps(2);
+    assert_eq!(objects(&mut harness).len(), 1);
+    assert!(app(&mut harness).can_paste(&ctx));
+
+    // A drawing with something in it that isn't sewn is pasted without
+    // that, which is said.
+    let with_a_picture = br##"<svg xmlns="http://www.w3.org/2000/svg" width="40mm" height="40mm" viewBox="0 0 40 40">
+        <rect width="10" height="10"/>
+        <image width="2" height="1" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAYAAAD0In+KAAAAEUlEQVR4nGP4z8DwH4QZYAwAR8oH+WdZbrcAAAAASUVORK5CYII="/>
+    </svg>"##;
+    app(&mut harness).clipboard = Clipboard::Handed(Some(with_a_picture.to_vec()));
+    app(&mut harness).run(Command::Paste, &ctx);
+    harness.run_steps(3);
+    let (title, lines) = said(&mut harness).expect("it's said");
+    assert_eq!(title, "Pasted, with something left out");
+    assert!(
+        lines.len() == 1 && lines[0].starts_with("1 picture left out"),
+        "{lines:?}"
+    );
+    assert_eq!(objects(&mut harness).len(), 2);
+    // (An object the drawing gives no name is called as a new one is.)
+    assert_eq!(objects(&mut harness)[1].name, "Fill 1");
+    key(&mut harness, egui::Key::Enter);
+
+    // One with nothing in it to sew can't be, and that's said.
+    let nothing = br#"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"/>"#;
+    app(&mut harness).clipboard = Clipboard::Handed(Some(nothing.to_vec()));
+    app(&mut harness).run(Command::Paste, &ctx);
+    harness.run_steps(3);
+    let (title, lines) = said(&mut harness).expect("it's said");
+    assert_eq!(title, "Couldn't paste");
+    assert_eq!(lines, ["there's nothing in the drawing to sew"]);
+    assert_eq!(objects(&mut harness).len(), 2);
+    key(&mut harness, egui::Key::Enter);
+
+    // Not on the start screen: there's no design showing there, and
+    // the menu's Paste waits.
+    app(&mut harness).clipboard = Clipboard::Handed(Some(COPIED_IN_INKSCAPE.to_vec()));
+    app(&mut harness).run(Command::Designs, &ctx);
+    harness.run_steps(2);
+    assert!(!app(&mut harness).can_paste(&ctx));
+    open(&mut harness);
+    assert!(waits(&harness, "Paste"));
+    app(&mut harness).run(Command::Paste, &ctx);
+    harness.run_steps(2);
+    assert!(said(&mut harness).is_none());
 }
 
 #[test]

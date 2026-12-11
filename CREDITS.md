@@ -220,13 +220,16 @@ VectorCraft's tracer is built with), `resvg` (in `mcp` and `desktop`),
 `roxmltree` (in `tools/linefont`), and in `desktop`, `eframe` and `egui`
 (the window and everything drawn in it), `rfd`, `muda`, `sys-locale`,
 `trash` (which moves a deleted design's file to the system's Trash),
-`ureq` (which reads the catalog of shapes) and, for its tests,
+`clipboard-rs` (which reads a drawing copied in another program off the
+clipboard), `ureq` (which reads the catalog of shapes) and, for its tests,
 `egui_kittest`; and what they in turn depend on, among them `tiny-skia`
 (BSD 3-Clause License), which `resvg` draws with, and, under `ureq`,
 `rustls` with `aws-lc-rs` (ISC and Apache 2.0 Licenses, with parts under
 the MIT and BSD 3-Clause Licenses), `rustls-webpki` and `untrusted` (ISC
 License), `subtle` (BSD 3-Clause License) and `webpki-roots` (Mozilla's
-root certificates, under the CDLA-Permissive-2.0 License).
+root certificates, under the CDLA-Permissive-2.0 License); and, on
+Windows, `clipboard-win` (Boost Software License 1.0), which `egui` and
+`clipboard-rs` reach the clipboard with.
 
 ## Fonts
 

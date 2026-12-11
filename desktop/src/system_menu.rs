@@ -17,6 +17,9 @@ pub struct SystemMenu {
     recent: Submenu,
     /// The files Open Recent lists now.
     listed: Vec<PathBuf>,
+    /// Paste in the Edit menu, to be chosen while its key is the
+    /// design's: a field that's being typed in has the key otherwise.
+    paste: MenuItem,
     /// Group and Ungroup in the Edit menu, each to be chosen while
     /// there's a group to make of what's picked, or one to let go.
     group: MenuItem,
@@ -89,11 +92,13 @@ impl SystemMenu {
             ],
         )
         .ok()?;
-        // What's done to what's picked: made one group, or let out of
-        // its groups.
+        // A drawing copied in another program pasted into the design;
+        // and, under a line, what's done to what's picked: made one
+        // group, or let out of its groups.
+        let paste = item("paste", said.paste, key(CMD_OR_CTRL, Code::KeyV));
         let group = item("group", said.group, key(CMD_OR_CTRL, Code::KeyG));
         let ungroup = item("ungroup", said.ungroup, key(CMD_OR_CTRL | Modifiers::SHIFT, Code::KeyG));
-        let edit = Submenu::with_items(said.edit, true, &[&group, &ungroup]).ok()?;
+        let edit = Submenu::with_items(said.edit, true, &[&paste, &line(), &group, &ungroup]).ok()?;
         // What the cloth is seen at; between two lines, what the eye in
         // the foot turns on and off, in its order, each with a check
         // while it's shown; and the panels, each with a check while
@@ -176,6 +181,7 @@ impl SystemMenu {
             _menu: menu,
             recent,
             listed: Vec::new(),
+            paste,
             group,
             ungroup,
             grid,
@@ -226,6 +232,7 @@ impl SystemMenu {
                 "save" => Some(Command::Save),
                 "save-as" => Some(Command::SaveAs),
                 "export" => Some(Command::Export),
+                "paste" => Some(Command::Paste),
                 "group" => Some(Command::Group),
                 "ungroup" => Some(Command::Ungroup),
                 "zoom-in" => Some(Command::ZoomIn),
@@ -260,10 +267,12 @@ impl SystemMenu {
         commands
     }
 
-    /// Has the Edit menu offer Group and Ungroup while there's a group
-    /// to make, or one to let go.
-    pub fn offers(&self, group: bool, ungroup: bool) {
-        for (item, can) in [(&self.group, group), (&self.ungroup, ungroup)] {
+    /// Has the Edit menu offer Paste while its key is the design's (one
+    /// that isn't offered leaves its key to the window, for the field
+    /// that's being typed in), and Group and Ungroup while there's a
+    /// group to make, or one to let go.
+    pub fn offers(&self, paste: bool, group: bool, ungroup: bool) {
+        for (item, can) in [(&self.paste, paste), (&self.group, group), (&self.ungroup, ungroup)] {
             if item.is_enabled() != can {
                 item.set_enabled(can);
             }

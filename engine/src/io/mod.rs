@@ -13,7 +13,7 @@ pub mod zip;
 
 pub use bundle::{Bundle, bundle};
 pub use cse::read_cse;
-pub use svg::{Imported, Place, SvgError, SvgOptions, design_from_svg, import_svg, is_design_svg};
+pub use svg::{Imported, Place, SvgError, SvgOptions, add_svg, design_from_svg, import_svg, is_design_svg, is_svg};
 pub use worksheet::{Job, Paper, Worksheet, proof, worksheet, worksheet_pdf};
 
 use crate::formats::{self, Format, ReadError};

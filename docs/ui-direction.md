@@ -2702,16 +2702,49 @@ The Edit menu, after it:
 
 | Item | Shortcut | What it does |
 |---|---|---|
+| Paste | Ctrl+V | Adds the drawing on the clipboard, copied in another program, to the design that's showing ("Pasting a drawing", below) |
+| *(a line)* | | |
 | Group | Ctrl+G | Makes one group of what's picked in the design that's showing (§7, the layers). It waits (35%) with fewer than two things picked |
 | Ungroup | Ctrl+Shift+G | Lets what's picked out of its groups. It waits while nothing picked is in a group |
 | *(a line)* | | |
 | Settings… | Ctrl+, | The Settings window ("Settings", below). Windows and Linux: on the Mac it's in the Broidy menu, ⌘, |
 
-Group and Ungroup wait on the start screen and in the gallery, where no design is
+Paste, Group and Ungroup wait on the start screen and in the gallery, where no design is
 showing, and while a window is up over the work area. On the Mac the
 system puts its own items under them, after a line, as it does in any
 app's Edit menu (Writing Tools, AutoFill, Start Dictation…, Emoji &
 Symbols).
+
+**Pasting a drawing.** Shapes copied in a drawing program (Inkscape,
+or any other that puts what it copies on the clipboard as SVG) are
+pasted into the design that's showing: Edit › Paste, or Ctrl+V (⌘V on
+a Mac). They come in as a drawing that's opened does: what's filled a
+fill, a wide line a satin, a thin one a running stitch, each in its
+color and called what the drawing calls it. They're at the size they
+were drawn, the middle of them all at the middle of the hoop, sewn
+after what was there, and all picked with the arrow in hand, ready to
+be moved; it's one change to go back over. Text that is an SVG's code,
+copied from anywhere, is pasted the same way.
+
+- The key is a field's while one is being typed in (a name, a size,
+  words on the cloth, the Agent panel's message): what's pasted there
+  is text, as ever. On the Mac the menu's Paste waits meanwhile, which
+  is what leaves the key to the field.
+- What a drawing has that isn't sewn (a picture, text in a font that
+  isn't there) is left out, and a note says so: "Pasted, with something
+  left out", over what was.
+- With no drawing on the clipboard: "Nothing to paste", over "There's
+  no drawing on the clipboard. Copy shapes in a drawing program, such
+  as Inkscape, and paste them here." With one that has nothing in it to
+  sew: "Couldn't paste", over why.
+- Only the kinds of clipboard data that may be a drawing are asked
+  for (`image/svg+xml`, the Mac's `public.svg-image`, Inkscape's own,
+  any other that says SVG, then plain text), so a program that offers
+  what it copied in forty kinds isn't made to write them all.
+- Where the window has its own menu bar (Windows, Linux) the key
+  reaches the app as what the clipboard has, a text or a picture; a
+  drawing program gives both beside the drawing. With neither there,
+  the menu's Paste still pastes.
 
 The View menu, after that:
 

@@ -4,6 +4,7 @@
 use crate::agents::{self, Agents};
 use crate::assistant::Wanted;
 use crate::canvas::{self, Canvas, ClothView, NATURAL_CLOTH, Played, Seen};
+use crate::clipboard::Clipboard;
 use crate::designs::{self, GetDesigns};
 use crate::document::{self, DESIGN_EXTENSION, Document};
 use crate::export;
@@ -65,6 +66,9 @@ pub enum Command {
     Undo,
     /// Makes the change last gone back over again.
     Redo,
+    /// Adds the drawing on the clipboard, copied in another program,
+    /// to the design that's showing.
+    Paste,
     /// Makes one group of what's picked in the design that's showing.
     Group,
     /// Lets what's picked there out of its groups.
@@ -126,6 +130,9 @@ const SAVE_AS: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND.plus(
 const EXPORT: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::E);
 const UNDO: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::Z);
 const REDO: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::Z);
+/// Paste, as the menu says it. (The key itself comes as what was
+/// pasted, not as a key: see [`App::show`].)
+const PASTE: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::V);
 
 /// The zoom while it's being typed.
 #[derive(Default)]
@@ -467,6 +474,9 @@ pub struct App {
     shape_gallery: Option<ShapeGallery>,
     /// Where the catalog of shapes is read from.
     pub shape_source: Source,
+    /// Where Paste takes a drawing copied in another program from: the
+    /// system's clipboard.
+    pub clipboard: Clipboard,
     /// The window of the designs there are to download, while it's
     /// open; and where their catalog is read from.
     get_designs: Option<GetDesigns>,
@@ -556,6 +566,7 @@ impl App {
             new_color: None,
             shape_gallery: None,
             shape_source: Source::default(),
+            clipboard: Clipboard::default(),
             get_designs: None,
             designs_source: designs::Source::default(),
             menu_bar,
@@ -882,6 +893,44 @@ impl App {
     /// Whether its Ungroup has one to let go.
     pub fn can_ungroup(&self, ctx: &egui::Context) -> bool {
         self.edits(ctx) && self.document().can_ungroup()
+    }
+
+    /// Whether the key that pastes is the design's: there's one to
+    /// change, and no field is being typed in, whose key it is then.
+    pub fn can_paste(&self, ctx: &egui::Context) -> bool {
+        self.edits(ctx) && ctx.memory(|memory| memory.focused().is_none())
+    }
+
+    /// Pastes the drawing on the clipboard into the design that's
+    /// showing, with the arrow in hand for what came, all of it picked;
+    /// and says what was left out of it, or that there was none to
+    /// paste, or why it couldn't be.
+    fn paste(&mut self) {
+        let said = words();
+        let Some(drawing) = self.clipboard.drawing() else {
+            self.notice = Some(Notice {
+                title: said.nothing_to_paste.to_string(),
+                lines: vec![said.no_drawing_copied.to_string()],
+            });
+            return;
+        };
+        match self.tabs[self.current].document.paste(&drawing) {
+            Ok(notes) => {
+                self.tools.take(Tool::Select);
+                if !notes.is_empty() {
+                    self.notice = Some(Notice {
+                        title: said.pasted_with_notes.to_string(),
+                        lines: notes,
+                    });
+                }
+            }
+            Err(why) => {
+                self.notice = Some(Notice {
+                    title: said.couldnt_paste.to_string(),
+                    lines: vec![why],
+                });
+            }
+        }
     }
 
     /// Whether the Edit menu has a design to change: the one showing
@@ -1366,6 +1415,9 @@ impl App {
                 tab.canvas.redo(&mut tab.document);
             }
             Command::Undo | Command::Redo => {}
+            // (Into the design that's showing.)
+            Command::Paste if self.edits(ctx) => self.paste(),
+            Command::Paste => {}
             // (Of what's picked in the design that's showing, while
             // there's a group to make of it, or one to let go.)
             Command::Group if self.can_group(ctx) => {
@@ -1580,6 +1632,15 @@ impl App {
                 if pressed(shortcut) {
                     commands.push(command);
                 }
+            }
+            // (The key that pastes comes as what the clipboard has, a
+            // text or a picture, not as a key: a drawing program gives
+            // what it copies as a picture too.)
+            let pasted = ctx.input(|input| {
+                (input.events.iter()).any(|event| matches!(event, egui::Event::Paste(_) | egui::Event::PasteImage(_)))
+            });
+            if pasted && self.can_paste(&ctx) {
+                commands.push(Command::Paste);
             }
             self.menu(ui, &mut commands);
         }
@@ -1979,13 +2040,24 @@ impl App {
                             commands.push(Command::Export);
                         }
                     });
-                    // What's done to what's picked: made one group,
-                    // or let out of its groups, each waiting while
-                    // there's none to make or to let go.
+                    // A drawing copied in another program pasted
+                    // into the design; and, under a line, what's done
+                    // to what's picked: made one group, or let out of
+                    // its groups, each waiting while there's none to
+                    // make or to let go.
                     ui.menu_button(words().edit, |ui| {
                         let said = words();
                         ui.set_width(230.0);
                         ui.spacing_mut().item_spacing.y = 0.0;
+                        let keys = ui.ctx().format_shortcut(&PASTE);
+                        let can = self.edits(ui.ctx());
+                        let row = ui.add_enabled_ui(can, |ui| widgets::menu_row(ui, said.paste, Some(&keys), None));
+                        if row.inner.clicked() {
+                            commands.push(Command::Paste);
+                        }
+                        ui.add_space(3.0);
+                        ui.separator();
+                        ui.add_space(3.0);
                         for (name, keys, can, command) in [
                             (
                                 said.group,

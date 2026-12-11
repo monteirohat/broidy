@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<!-- Created with Inkscape (http://www.inkscape.org/) -->
+
+<svg
+   version="1.1"
+   id="svg1"
+   xml:space="preserve"
+   width="227.6467"
+   height="159.55939"
+   xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
+   xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
+   xmlns="http://www.w3.org/2000/svg"
+   xmlns:svg="http://www.w3.org/2000/svg"><defs
+     id="defs1" /><sodipodi:namedview
+     id="namedview1"
+     pagecolor="#ffffff"
+     bordercolor="#000000"
+     borderopacity="0.25"
+     inkscape:showpageshadow="2"
+     inkscape:pageopacity="0.0"
+     inkscape:pagecheckerboard="0"
+     inkscape:deskcolor="#d1d1d1" /><inkscape:clipboard
+     min="37.271149,37.795276"
+     max="264.91785,197.35466"
+     geom-min="37.795276,37.795276"
+     geom-max="264.56693,196.41999" /><g
+     id="g1"
+     transform="matrix(3.7795276,0,0,3.7795276,-37.27115,-37.795276)"><rect
+       id="box"
+       x="10"
+       y="10"
+       width="30"
+       height="20"
+       fill="#c0392b" /><circle
+       id="dot"
+       cx="55"
+       cy="35"
+       r="12"
+       fill="#2a6fb0"
+       stroke="#1b2a41"
+       stroke-width="2" /><path
+       id="wave"
+       d="M 10,50 C 25,40 40,60 70,48"
+       fill="none"
+       stroke="#2e8b57"
+       stroke-width="0.5" /></g></svg>

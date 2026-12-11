@@ -555,6 +555,15 @@ there is a new object. A program that keeps only what it knows leaves
 the drawing and its names, and then each object is what its name says:
 lettering its outlines, a photo its frame.
 
+A drawing is also brought into a design that's there already, which is
+what pasting one is (`io::add_svg`): its objects as `import_svg` gives
+them, at the size they were drawn about the hoop's middle, added to be
+sewn last, in no layer and no group (those of a design the drawing was
+saved from aren't this one's). One that can't be read, or has nothing
+to sew, leaves the design as it was. `io::is_svg` tells an SVG by its
+first tag without reading the rest, for picking a drawing out among
+what a clipboard holds.
+
 ## Threads
 
 An object's `thread` is a color. Where it was picked from a maker's

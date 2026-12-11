@@ -623,6 +623,13 @@ pub struct Words {
     // Groups (objects picked, moved and turned as one) and folders (a
     // stretch of the sewing order with a name), in the Layers panel
     // and the bar of what's picked.
+    // The Edit menu's Paste, of a drawing copied in another program,
+    // and what's said of one pasted, or of none.
+    pub paste: &'static str,
+    pub nothing_to_paste: &'static str,
+    pub no_drawing_copied: &'static str,
+    pub couldnt_paste: &'static str,
+    pub pasted_with_notes: &'static str,
     pub group: &'static str,
     pub ungroup: &'static str,
     pub a_group: &'static str,
@@ -1387,6 +1394,11 @@ const ENGLISH: Words = Words {
     unlock_layer: "Unlock",
     reference_image: "Reference Image…",
     group: "Group",
+    paste: "Paste",
+    nothing_to_paste: "Nothing to paste",
+    no_drawing_copied: "There's no drawing on the clipboard. Copy shapes in a drawing program, such as Inkscape, and paste them here.",
+    couldnt_paste: "Couldn't paste",
+    pasted_with_notes: "Pasted, with something left out",
     ungroup: "Ungroup",
     a_group: "Group",
     new_folder: "New Folder",
@@ -2141,6 +2153,11 @@ const PORTUGUESE: Words = Words {
     unlock_layer: "Desbloquear",
     reference_image: "Imagem de referência…",
     group: "Agrupar",
+    paste: "Colar",
+    nothing_to_paste: "Nada para colar",
+    no_drawing_copied: "Não há desenho na área de transferência. Copie formas num programa de desenho, como o Inkscape, e cole aqui.",
+    couldnt_paste: "Não foi possível colar",
+    pasted_with_notes: "Colado, com algo deixado de fora",
     ungroup: "Desagrupar",
     a_group: "Grupo",
     new_folder: "Nova pasta",

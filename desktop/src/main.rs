@@ -80,7 +80,11 @@ impl eframe::App for Window {
                 self.app.settings.look,
                 self.app.settings.gantt,
             );
-            menu.offers(self.app.can_group(ui.ctx()), self.app.can_ungroup(ui.ctx()));
+            menu.offers(
+                self.app.can_paste(ui.ctx()),
+                self.app.can_group(ui.ctx()),
+                self.app.can_ungroup(ui.ctx()),
+            );
         }
         // (As the app is shown wherever it is: it's told what draws the
         // window, to draw thread as yarn with it.)

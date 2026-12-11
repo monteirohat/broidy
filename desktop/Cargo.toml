@@ -42,6 +42,9 @@ sys-locale = "0.3"
 # The catalog of shapes to download, read from the repository.
 ureq = "3"
 trash = "5"
+# What's on the clipboard that isn't text: a drawing copied in another
+# program.
+clipboard-rs = { version = "0.3", default-features = false, features = ["wayland"] }
 
 # The Mac's own menu bar.
 [target.'cfg(target_os = "macos")'.dependencies]

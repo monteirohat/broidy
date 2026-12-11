@@ -13,7 +13,7 @@
 
 use super::names::{Part, Said};
 use crate::geom::{FillRule, Point, Rect, Transform};
-use crate::model::{Color, Design, FillStitch, Object, RunStitch, SatinStitch, Stitch};
+use crate::model::{Color, Design, FillStitch, Object, ObjectId, RunStitch, SatinStitch, Stitch};
 use crate::text::Fonts;
 
 /// A CSS pixel, mm: what an SVG's lengths are measured in once resolved.
@@ -273,6 +273,66 @@ pub fn is_design_svg(data: &[u8]) -> bool {
     let end = find(tag, b">").unwrap_or(data.len());
     let kept = [b" ", super::KEPT.as_bytes(), b"=\""].concat();
     data[tag..end].windows(kept.len()).any(|w| w == kept)
+}
+
+/// Whether what's here is an SVG at all: text whose first tag is
+/// `svg`, told without reading the rest. For telling a drawing among
+/// what a clipboard holds, where anything may be.
+pub fn is_svg(data: &[u8]) -> bool {
+    // (As far as its first tag is sure to be; what's cut mid-letter
+    // there is past it.)
+    let start = &data[..data.len().min(64 * 1024)];
+    let text = match std::str::from_utf8(start) {
+        Ok(text) => text,
+        Err(e) => std::str::from_utf8(&start[..e.valid_up_to()]).unwrap_or_default(),
+    };
+    let mut rest = text.trim_start_matches('\u{feff}').trim_start();
+    // What may come before it: the XML's own line, notes, a doctype.
+    loop {
+        let end = if rest.starts_with("<?") {
+            "?>"
+        } else if rest.starts_with("<!--") {
+            "-->"
+        } else if rest.starts_with("<!") {
+            ">"
+        } else {
+            break;
+        };
+        let Some(at) = rest.find(end) else {
+            return false;
+        };
+        rest = rest[at + end.len()..].trim_start();
+    }
+    let Some(tag) = rest.strip_prefix('<') else {
+        return false;
+    };
+    let name = tag.split(|c: char| c.is_whitespace() || c == '>' || c == '/').next();
+    name.is_some_and(|name| name == "svg" || name.ends_with(":svg"))
+}
+
+/// A drawing's shapes added to a design that's there already, as what's
+/// pasted into it is: each an object sewn last, in the drawing's order,
+/// where [`import_svg`] puts it (the middle of what's drawn at the
+/// middle of the hoop, at the size it was drawn), in no layer and no
+/// group: those of a design it was saved in aren't this one's. Gives
+/// the new objects' ids, with what of the drawing was left out. A
+/// drawing that can't be brought in leaves the design as it was.
+pub fn add_svg(
+    design: &mut Design,
+    data: &[u8],
+    options: &SvgOptions,
+) -> Result<(Vec<ObjectId>, Vec<String>), SvgError> {
+    let imported = import_svg(data, options)?;
+    if imported.objects.is_empty() {
+        return Err(SvgError::Empty);
+    }
+    let ids = (imported.objects.into_iter())
+        .map(|mut object| {
+            (object.layer, object.group) = (None, None);
+            design.add(object)
+        })
+        .collect();
+    Ok((ids, imported.notes))
 }
 
 /// A design opened from an SVG. One that was saved as an SVG
@@ -1178,5 +1238,134 @@ mod tests {
             import_svg(b"not a drawing", &SvgOptions::default()),
             Err(SvgError::Malformed(_))
         ));
+    }
+
+    /// What Inkscape puts on the clipboard for a 30 × 20 mm box, a
+    /// ring 24 mm across with a 2 mm line and a thin wave, copied out
+    /// of a page in millimetres: lengths in pixels, the shapes in a
+    /// group that scales them.
+    const COPIED: &str = r##"<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<!-- Created with Inkscape (http://www.inkscape.org/) -->
+
+<svg
+   version="1.1"
+   id="svg1"
+   xml:space="preserve"
+   width="227.6467"
+   height="159.55939"
+   xmlns="http://www.w3.org/2000/svg"
+   xmlns:svg="http://www.w3.org/2000/svg"><defs
+     id="defs1" /><g
+     id="g1"
+     transform="matrix(3.7795276,0,0,3.7795276,-37.27115,-37.795276)"><rect
+       id="box"
+       x="10"
+       y="10"
+       width="30"
+       height="20"
+       fill="#c0392b" /><circle
+       id="dot"
+       cx="55"
+       cy="35"
+       r="12"
+       fill="#2a6fb0"
+       stroke="#1b2a41"
+       stroke-width="2" /><path
+       id="wave"
+       d="M 10,50 C 25,40 40,60 70,48"
+       fill="none"
+       stroke="#2e8b57"
+       stroke-width="0.5" /></g></svg>
+"##;
+
+    #[test]
+    fn an_svg_is_told_by_its_first_tag() {
+        assert!(is_svg(COPIED.as_bytes()));
+        assert!(is_svg(b"\xef\xbb\xbf  <svg/>"));
+        assert!(is_svg(
+            br#"<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "x.dtd"><svg:svg xmlns:svg="s">"#
+        ));
+        // What isn't one: other text, other XML, a web page with one
+        // in it, a picture, nothing.
+        assert!(!is_svg(b"a note that says <svg> somewhere"));
+        assert!(!is_svg(br#"<?xml version="1.0"?><html><svg/></html>"#));
+        assert!(!is_svg(b"<svgs/>"));
+        assert!(!is_svg(b"<!-- never closed <svg/>"));
+        assert!(!is_svg(b"\x89PNG\r\n\x1a\n"));
+        assert!(!is_svg(b""));
+    }
+
+    #[test]
+    fn a_drawing_copied_elsewhere_is_added_to_a_design_at_its_size_about_the_hoops_middle() {
+        let mut design = Design::new("patch");
+        let there = design.add(Object::new(
+            Path::rect(Rect::new(pt(-40.0, -40.0), pt(-30.0, -30.0))),
+            Stitch::Fill(FillStitch::default()),
+            Color::BLACK,
+        ));
+        let (ids, notes) = add_svg(&mut design, COPIED.as_bytes(), &SvgOptions::default()).unwrap();
+        assert!(notes.is_empty(), "{notes:?}");
+        // Sewn after what was there, in the drawing's order: the box,
+        // the ring's fill and its line, the wave.
+        assert_eq!(design.objects.len(), 5);
+        assert_eq!(design.objects[0].id, there);
+        assert_eq!(ids, design.objects[1..].iter().map(|o| o.id).collect::<Vec<_>>());
+        let of = |id: ObjectId| design.object(id).unwrap();
+        let bounds = |id: ObjectId| of(id).path.tight_bounds();
+        // At the size it was drawn: the box 30 × 20 mm, the ring 24 across.
+        let (wide, high) = (bounds(ids[0]).width(), bounds(ids[0]).height());
+        assert!(
+            (wide - 30.0).abs() < 1e-3 && (high - 20.0).abs() < 1e-3,
+            "{wide} × {high}"
+        );
+        assert!((bounds(ids[1]).width() - 24.0).abs() < 1e-3);
+        assert!(matches!(of(ids[0]).stitch, Stitch::Fill(_)));
+        assert_eq!(of(ids[0]).thread, Color::rgb(0xc0, 0x39, 0x2b));
+        // The ring's 2 mm line a satin as wide, the thin wave a running stitch.
+        assert!(matches!(&of(ids[2]).stitch, Stitch::Satin(s) if (s.width - 2.0).abs() < 1e-3));
+        assert!(matches!(of(ids[3]).stitch, Stitch::Run(_)));
+        // The middle of what's drawn at the middle of the hoop.
+        let all = ids.iter().fold(Rect::EMPTY, |r, id| r.union(bounds(*id)));
+        assert!(close(all.center(), Point::ZERO), "{all:?}");
+
+        // A design saved as a drawing, pasted: its objects come without
+        // the layer and the group they were in there.
+        let mut saved = Design::new("saved");
+        let a = saved.add(Object::new(
+            Path::rect(Rect::new(pt(0.0, 0.0), pt(10.0, 10.0))),
+            Stitch::Fill(FillStitch::default()),
+            Color::BLACK,
+        ));
+        let b = saved.add(Object::new(
+            Path::rect(Rect::new(pt(20.0, 0.0), pt(30.0, 10.0))),
+            Stitch::Fill(FillStitch::default()),
+            Color::BLACK,
+        ));
+        saved.group(&[a, b], "twins").unwrap();
+        let (pasted, _) = add_svg(&mut design, design_to_svg(&saved).as_bytes(), &SvgOptions::default()).unwrap();
+        assert_eq!(pasted.len(), 2);
+        assert!(
+            pasted
+                .iter()
+                .all(|id| of_in(&design, *id).group.is_none() && of_in(&design, *id).layer.is_none())
+        );
+        assert!(design.groups.is_empty());
+
+        // What can't be brought in leaves the design as it was.
+        let before = design.clone();
+        assert!(matches!(
+            add_svg(&mut design, b"not a drawing", &SvgOptions::default()),
+            Err(SvgError::Malformed(_))
+        ));
+        let empty = r#"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"/>"#;
+        assert_eq!(
+            add_svg(&mut design, empty.as_bytes(), &SvgOptions::default()).err(),
+            Some(SvgError::Empty)
+        );
+        assert_eq!(design, before);
+    }
+
+    fn of_in(design: &Design, id: ObjectId) -> &Object {
+        design.object(id).unwrap()
     }
 }

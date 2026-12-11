@@ -12,6 +12,7 @@
 //! | [`unit`]        | the unit sizes are shown in                               |
 //! | [`settings`]    | what's remembered between runs                            |
 //! | [`document`]    | the design in the work area, and its file                 |
+//! | [`clipboard`]   | a drawing copied in another program, for Paste to take    |
 //! | [`canvas`]      | the work area: table, hoop, cloth, thread, rulers         |
 //! | [`fabric`]      | the weaves a design is previewed on, as pictures          |
 //! | `yarn`          | thread drawn as yarn, by a shader of the app's own        |
@@ -45,6 +46,7 @@ pub mod app;
 pub mod assistant;
 pub mod assistant_words;
 pub mod canvas;
+pub mod clipboard;
 pub mod designs;
 pub mod document;
 pub mod document_panel;
