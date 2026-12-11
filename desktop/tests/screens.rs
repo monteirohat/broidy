@@ -12403,8 +12403,20 @@ fn the_density_heatmap_shows_over_the_stitches_where_a_design_is_heavy_with_thre
         (3.0..12.0).contains(&fill) && line > 0.0 && line < fill && none == 0.0,
         "{fill} {line}"
     );
-    let most = app(&mut harness).density_heaviest().expect("something's sewn");
+    let (heaviest, most) = app(&mut harness).density_heaviest().expect("something's sewn");
     assert!(most >= fill && most < DENSE, "{most}");
+    // It's counted a square millimetre at a time, at every quarter of
+    // one: a finer map than whole millimetres make.
+    assert_eq!(app(&mut harness).density_side(), Some(0.25));
+    // Round the heaviest place, a ring: a dark line 16 across, over the
+    // map there.
+    let mark = app(&mut harness).density_mark_on_screen().expect("the mark");
+    assert!((mark - app(&mut harness).on_screen(heaviest)).length() < 0.01);
+    assert_eq!(app(&mut harness).density_at(heaviest), most);
+    for side in [egui::vec2(8.0, 0.0), egui::vec2(-8.0, 0.0), egui::vec2(0.0, 8.0)] {
+        let line = ink(&mut harness, mark + side);
+        assert!(line[0] < 160 && line[1] < 160 && line[2] < 160, "{side:?} {line:?}");
+    }
     // Over the fill, the cloth shows the color of that much thread, not
     // the thread's own: warm, as all the ramp is. Bare cloth is as it
     // was.
@@ -12439,6 +12451,7 @@ fn the_density_heatmap_shows_over_the_stitches_where_a_design_is_heavy_with_thre
     harness.run_steps(3);
     assert!(!app(&mut harness).settings.look.density);
     assert_eq!(app(&mut harness).density_legend_on_screen(), None);
+    assert_eq!(app(&mut harness).density_mark_on_screen(), None);
     assert_eq!(ink(&mut harness, filled), before[0]);
 }
 
@@ -13415,7 +13428,7 @@ fn an_agent_has_the_whole_of_a_design_its_files_and_whats_picked_through_the_app
     let said: serde_json::Value = serde_json::from_str(&said).unwrap();
     let tools = said["result"]["tools"].as_array().expect("the tools");
     let names: Vec<&str> = tools.iter().filter_map(|tool| tool["name"].as_str()).collect();
-    assert_eq!(names.len(), 65, "{names:?}");
+    assert_eq!(names.len(), 66, "{names:?}");
     for there in [
         "export",
         "add_photo",
@@ -13438,7 +13451,7 @@ fn an_agent_has_the_whole_of_a_design_its_files_and_whats_picked_through_the_app
     }
     assert!(!names.contains(&"import_design"));
     // And the window says as many.
-    harness.get_by_label("Tools (65)");
+    harness.get_by_label("Tools (66)");
 
     // All that a design says is kept: its name, its notes, its machine.
     let designs = called(&mut harness, &address, "list_designs", json!({}));

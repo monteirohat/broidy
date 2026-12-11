@@ -790,8 +790,18 @@ impl App {
         self.tabs[self.current].canvas.heat.at(at)
     }
 
-    pub fn density_heaviest(&self) -> Option<f64> {
+    pub fn density_heaviest(&self) -> Option<(Point, f64)> {
         self.tabs[self.current].canvas.heat.heaviest()
+    }
+
+    /// How long a side of that map's squares is, mm; and where on the
+    /// screen the mark round its heaviest place is, while it's shown.
+    pub fn density_side(&self) -> Option<f64> {
+        self.tabs[self.current].canvas.heat.side()
+    }
+
+    pub fn density_mark_on_screen(&self) -> Option<egui::Pos2> {
+        self.tabs[self.current].canvas.heat.mark_shown()
     }
 
     /// Where the density heatmap's legend is on the screen, while it's

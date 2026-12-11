@@ -736,7 +736,16 @@ meets exactly what comes after it.
 
 `checks::density_map` gives the thread on each square millimetre as a
 `DensityMap`, for a picture of where a design is heavy; `heaviest` is
-its worst square.
+its worst square. `density_map_fine` is the same in squares a quarter
+of a millimetre across (`FINE`), each with the thread in the square
+millimetre round its middle: measured as the coarse map is, at four
+times as many places each way, so the heaviest square millimetre is
+found wherever it lies and not only on the whole millimetres. That's
+the map the check for dense stitching reads, and the one shown:
+`smoothed` reads it between its squares' middles, `density_color` is
+the color each amount is shown in (`DENSITY_RAMP`: one warm hue that
+only gets darker, up to `DENSE`), and `densest_object` says whose a
+heavy place is.
 
 ## A design made simpler, and a swatch
 

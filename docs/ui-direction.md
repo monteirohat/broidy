@@ -529,7 +529,7 @@ has a tab. Top to bottom:
     and makes again as the person does). A design an agent starts is a
     new tab beside the rest; the one showing stays showing.
     The app tells the server what its designs hold, and the server
-    offers its tools by that (65 of them): the whole of a design (its
+    offers its tools by that (66 of them): the whole of a design (its
     name, notes, cloth and machine; stitches set by hand; a picture
     laid to draw over and made shapes; a swatch; besides what any
     program's designs have: shapes made of shapes, cut with a knife
@@ -1961,22 +1961,30 @@ has a tab. Top to bottom:
       sewn or exported.
     - **Density heatmap** (the desktop's alone, `flame`): where the
       design is heavy with thread, shown over its stitches. The engine
-      counts the thread on each square millimetre of cloth, and each
-      square has a color by how much that is, on one ramp that only
-      gets darker: `#FEF0D9` with none, `#FDCC8A` at 5 mm of thread,
+      counts the thread in the square millimetre round every quarter
+      of a millimetre of cloth (so the map is that fine, and still
+      says thread to the square millimetre), and each of those squares
+      has a color by how much that is, on one ramp that only gets
+      darker: `#FEF0D9` with none, `#FDCC8A` at 5 mm of thread,
       `#FC8D59` at 10, `#E34A33` at 15 and `#B30000` from 20 on, which
       is where the Issues list finds stitching too dense (a layer of
       fill or satin is about 5). The squares are laid over the cloth as
       one picture, smoothed from one to the next, covering 94% of the
       thread under them; a square with less than 1.5 mm fades toward
-      nothing. One warm hue, lighter to darker, because it says how
+      nothing. (A design too large for a picture of that many squares
+      is mapped in whole millimetres.) Round the heaviest place, a
+      ring: 16 across, a line of 1.5 in `#1E1E1E` over a white one two
+      wider, to show on any of the ramp's colors and on the cloth. It's
+      the place the Issues list means where it says stitching is too
+      dense, found on the same map. One warm hue, lighter to darker, because it says how
       much, and so it isn't the accent's blue, the agent's violet or
       the embroidery area's magenta. In the upper right corner of the
       cloth's room, 12 in, its legend: a card on the popovers' ground
       with corners of 8 and a line round it, at least 208 wide and 78
       tall; "Density heatmap" (11.5 semibold) and, at its right, the
       thread under the pointer ("Here 6.2") or, with the pointer off
-      the stitches, at the heaviest place ("Most 23.1"; 11 medium);
+      the stitches, at the heaviest place, after its ring at 9 ("Most
+      23.1"; 11 medium);
       the ramp as a bar 8 tall with its amounts under it (0, 5, 10, 15,
       "20+"; 10, secondary); and "mm of thread per mm² · too dense from
       20" (10, secondary). It follows the design as it's changed, isn't

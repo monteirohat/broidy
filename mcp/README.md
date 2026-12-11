@@ -79,6 +79,7 @@ Anywhere a server is set up as a command (Claude Desktop, and others):
 | `measure` | from one place to another: how far, the angle, across and down, its ends taken to the design's points where asked |
 | `check_design` | stitches, size, threads, time, and what's likely to sew badly |
 | `preview` | a picture of the stitches: the whole hoop, or a part seen closer |
+| `density_map` | where the thread is heavy: a picture of the cloth in a color by how much thread there is round each place, a ring round the heaviest, and in words where that is, how much, whose object, and how much of what's sewn is how heavy |
 | `export` | a file of the design, by its path's ending: a machine's (dst, exp, pes, pec, jef, vp3, pen), the production worksheet (html, pdf), a picture (png), the drawing (svg), or all of them as one archive (zip) |
 | `find_thread` | the nearest spool to a color in each maker's chart |
 | `list_fonts`, `list_shapes` | the fonts and ready shapes there are |
@@ -118,17 +119,17 @@ says with `Host::holds`:
 
 | `Holds` | the program | the tools it adds |
 |---------|-------------|-------------------|
-| (none) | keeps only what it has a place for: objects with their outlines, stitches and threads, in a hoop | the forty-five that need nothing more: drawing, lettering, changing, moving, the sewing order, checking, previewing, threads, fonts, shapes, undo; and every tool that makes objects of objects or reads them: shapes combined, cut and built, borders, outlines, corners, words made shapes and adjusted, the whole design made simpler, fitted and repeated, fills aimed and motifs, the eraser, the scissors, what the thread does after an object, needle points read, and measuring |
+| (none) | keeps only what it has a place for: objects with their outlines, stitches and threads, in a hoop | the forty-six that need nothing more: drawing, lettering, changing, moving, the sewing order, checking, previewing, where the thread is heavy, threads, fonts, shapes, undo; and every tool that makes objects of objects or reads them: shapes combined, cut and built, borders, outlines, corners, words made shapes and adjusted, the whole design made simpler, fitted and repeated, fills aimed and motifs, the eraser, the scissors, what the thread does after an object, needle points read, and measuring |
 | `whole` | keeps a design as the engine has it | the whole of `set_design`, `new_swatch`, `list_machines`, `redo` (`Host::redo`), `set_stitches` (needle points kept as they're set), and the pictures laid to draw over (`remove_reference`, `trace_reference`) |
 | `files` | is on a computer whose files an agent can name | `export`, `add_photo`, `add_reference` (with `whole`), and `open_design` and `save_design` (`Host::open`, `Host::save`) in place of `import_design` |
 | `arranged` | shows layers and groups | the tools for layers and groups, and `group` and `layer` wherever objects are named |
 | `picks` | has objects picked on its screen | `get_selection` and `select_objects` (`Host::picked`, `Host::pick`) |
 
 A program that says nothing holds the least: the iPad app does, and is
-offered those forty-five. The desktop app holds the whole of a
+offered those forty-six. The desktop app holds the whole of a
 design, files and what's picked, and shows how a design is arranged
 (its groups, and its layers as the folders of its Layers panel): it's
-offered all 65. `broidy_mcp::offered_with` gives the tools as a
+offered all 66. `broidy_mcp::offered_with` gives the tools as a
 person is told of them, for a program to list.
 
 Words are set in the fonts the program gives `Session::hosted`. Broidy's

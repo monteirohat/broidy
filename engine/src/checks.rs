@@ -351,105 +351,238 @@ fn stitches(design: &Design, plan: &StitchPlan, issues: &mut Vec<Issue>) {
     }
 }
 
-/// How much thread lies on each square millimetre of cloth: for a
-/// picture of where a design is heavy.
+/// How much thread lies on the cloth, square by square: for a picture of
+/// where a design is heavy.
 #[derive(Clone, Debug, PartialEq)]
 pub struct DensityMap {
-    /// The corner of the first square (its least x and y), on whole
-    /// millimetres.
+    /// The corner of the first square (its least x and y).
     pub origin: Point,
+    /// How long a square's side is, mm.
+    pub side: f64,
     /// How many squares across, and down.
     pub columns: usize,
     pub rows: usize,
-    /// Thread in each square, mm, row after row from the origin.
+    /// Thread to the square millimetre at each square, mm, row after
+    /// row from the origin: of a square a millimetre across, all the
+    /// thread in it; of a smaller one, all the thread in the square
+    /// millimetre round its middle.
     pub thread: Vec<f64>,
 }
 
 impl DensityMap {
-    /// The thread over the square `p` is in: none, off the map.
+    /// The thread at the square `p` is in: none, off the map.
     pub fn at(&self, p: Point) -> f64 {
-        let (x, y) = ((p.x - self.origin.x).floor(), (p.y - self.origin.y).floor());
+        let (x, y) = (
+            ((p.x - self.origin.x) / self.side).floor(),
+            ((p.y - self.origin.y) / self.side).floor(),
+        );
         if x < 0.0 || y < 0.0 || x >= self.columns as f64 || y >= self.rows as f64 {
             return 0.0;
         }
         self.thread[y as usize * self.columns + x as usize]
     }
 
-    /// The heaviest square: its middle, and the thread over it.
+    /// The thread at `p`, smoothed between the middles of the squares
+    /// round it: for a picture with more points to it than the map has
+    /// squares.
+    pub fn smoothed(&self, p: Point) -> f64 {
+        let (x, y) = (
+            (p.x - self.origin.x) / self.side - 0.5,
+            (p.y - self.origin.y) / self.side - 0.5,
+        );
+        let (left, top) = (x.floor(), y.floor());
+        let (across, down) = (x - left, y - top);
+        let square = |column: f64, row: f64| {
+            if column < 0.0 || row < 0.0 || column >= self.columns as f64 || row >= self.rows as f64 {
+                return 0.0;
+            }
+            self.thread[row as usize * self.columns + column as usize]
+        };
+        let over = square(left, top) * (1.0 - across) + square(left + 1.0, top) * across;
+        let under = square(left, top + 1.0) * (1.0 - across) + square(left + 1.0, top + 1.0) * across;
+        over * (1.0 - down) + under * down
+    }
+
+    /// The heaviest square: its middle, and the thread there.
     pub fn heaviest(&self) -> Option<(Point, f64)> {
         let (k, &thread) = (self.thread.iter().enumerate()).max_by(|a, b| a.1.total_cmp(b.1).then(b.0.cmp(&a.0)))?;
         let (x, y) = ((k % self.columns) as f64, (k / self.columns) as f64);
-        Some((self.origin + Point::new(x + 0.5, y + 0.5), thread))
+        let middle = Point::new((x + 0.5) * self.side, (y + 0.5) * self.side);
+        Some((self.origin + middle, thread))
     }
 }
 
-/// The thread a plan lays on each square millimetre of cloth.
-pub fn density_map(plan: &StitchPlan) -> DensityMap {
+/// The side of a fine map's squares, mm: a quarter of a millimetre.
+pub const FINE: f64 = 0.25;
+
+/// The thread a plan lays in each square of cloth `side` across, mm (the
+/// thread itself, not yet to the square millimetre), from a corner on
+/// whole millimetres.
+fn gathered(plan: &StitchPlan, side: f64) -> DensityMap {
     let bounds = plan.bounds();
     if bounds.is_empty() {
         return DensityMap {
             origin: Point::ZERO,
+            side,
             columns: 0,
             rows: 0,
             thread: Vec::new(),
         };
     }
     let origin = Point::new(bounds.min.x.floor(), bounds.min.y.floor());
-    let columns = (bounds.max.x - origin.x).floor() as usize + 1;
-    let rows = (bounds.max.y - origin.y).floor() as usize + 1;
+    let columns = ((bounds.max.x - origin.x) / side).floor() as usize + 1;
+    let rows = ((bounds.max.y - origin.y) / side).floor() as usize + 1;
     let mut thread = vec![0.0; columns * rows];
-    const PIECE: f64 = 0.5;
+    let piece = (side / 2.0).min(0.5);
     for run in plan.runs() {
         for w in run.points.windows(2) {
             let length = w[0].distance(w[1]);
-            let pieces = (length / PIECE).ceil().max(1.0) as usize;
+            let pieces = (length / piece).ceil().max(1.0) as usize;
             for k in 0..pieces {
                 let p = w[0].lerp(w[1], (k as f64 + 0.5) / pieces as f64);
-                let (x, y) = ((p.x - origin.x).floor() as usize, (p.y - origin.y).floor() as usize);
+                let (x, y) = (
+                    ((p.x - origin.x) / side).floor() as usize,
+                    ((p.y - origin.y) / side).floor() as usize,
+                );
                 thread[y.min(rows - 1) * columns + x.min(columns - 1)] += length / pieces as f64;
             }
         }
     }
     DensityMap {
         origin,
+        side,
         columns,
         rows,
         thread,
     }
 }
 
-fn density(plan: &StitchPlan, issues: &mut Vec<Issue>) {
-    // The worst place says it all: a dense area is hundreds of squares.
-    if let Some((at, thread)) = density_map(plan).heaviest()
-        && thread > DENSE
-    {
-        // Whose it is: the object with the most thread there.
-        let inside = |p: Point| (p.x - at.x).abs() <= 0.5 && (p.y - at.y).abs() <= 0.5;
-        let mut theirs: HashMap<ObjectId, f64> = HashMap::new();
-        const PIECE: f64 = 0.5;
-        for run in plan.runs() {
-            for (i, w) in run.points.windows(2).enumerate() {
-                if !inside(w[0]) && !inside(w[1]) && w[0].distance(w[1]) < PIECE {
-                    continue;
-                }
-                let Some(span) = run.span_at(i + 1) else { continue };
-                let length = w[0].distance(w[1]);
-                let pieces = (length / PIECE).ceil().max(1.0) as usize;
-                let within = (0..pieces)
-                    .filter(|&k| inside(w[0].lerp(w[1], (k as f64 + 0.5) / pieces as f64)))
-                    .count();
-                if within > 0 {
-                    *theirs.entry(span.object).or_insert(0.0) += length * within as f64 / pieces as f64;
-                }
+/// The thread a plan lays on each square millimetre of cloth, the
+/// squares on whole millimetres.
+pub fn density_map(plan: &StitchPlan) -> DensityMap {
+    gathered(plan, 1.0)
+}
+
+/// The same, finer: in squares [`FINE`] across, each with the thread
+/// there is in the square millimetre round its middle. So it's measured
+/// as the coarse map is, a square millimetre at a time, but at four
+/// times as many places each way: the heaviest square millimetre is
+/// found wherever it lies, not only where the whole millimetres fall.
+pub fn density_map_fine(plan: &StitchPlan) -> DensityMap {
+    let small = gathered(plan, FINE);
+    if small.thread.is_empty() {
+        return small;
+    }
+    // (A square millimetre is so many small squares each way.)
+    let wide = (1.0 / FINE).round() as usize;
+    let (columns, rows) = (small.columns + wide - 1, small.rows + wide - 1);
+    // Along each row, the thread in every stretch a millimetre long:
+    // the one that ends at small square `x`, for each place there is.
+    let mut along = vec![0.0; columns * small.rows];
+    for y in 0..small.rows {
+        let mut sum = 0.0;
+        for x in 0..columns {
+            if x < small.columns {
+                sum += small.thread[y * small.columns + x];
+            }
+            if x >= wide {
+                sum -= small.thread[y * small.columns + x - wide];
+            }
+            along[y * columns + x] = sum;
+        }
+    }
+    // And down each column of those, the same.
+    let mut thread = vec![0.0; columns * rows];
+    for x in 0..columns {
+        let mut sum = 0.0;
+        for y in 0..rows {
+            if y < small.rows {
+                sum += along[y * columns + x];
+            }
+            if y >= wide {
+                sum -= along[(y - wide) * columns + x];
+            }
+            // (What's left of taking away as much as was added: never
+            // less than nothing.)
+            thread[y * columns + x] = f64::max(sum, 0.0);
+        }
+    }
+    // The square millimetre that ends at small square `x` has its
+    // middle half a millimetre before that square's far side: the
+    // square of the map it's the thread of is round that middle.
+    let before = (wide as f64 - 1.0) / 2.0 * FINE;
+    DensityMap {
+        origin: small.origin - Point::new(before, before),
+        side: FINE,
+        columns,
+        rows,
+        thread,
+    }
+}
+
+/// The color a map of the thread shows each amount in, mm to the square
+/// millimetre: one warm hue that only gets darker, from none to
+/// [`DENSE`], so more thread always reads as more.
+pub const DENSITY_RAMP: [(f64, Color); 5] = [
+    (0.0, Color::rgb(0xFE, 0xF0, 0xD9)),
+    (DENSE * 0.25, Color::rgb(0xFD, 0xCC, 0x8A)),
+    (DENSE * 0.5, Color::rgb(0xFC, 0x8D, 0x59)),
+    (DENSE * 0.75, Color::rgb(0xE3, 0x4A, 0x33)),
+    (DENSE, Color::rgb(0xB3, 0x00, 0x00)),
+];
+
+/// The color of this much thread to the square millimetre on that
+/// ramp: between two of its amounts, a color between theirs; past too
+/// dense, the darkest.
+pub fn density_color(thread: f64) -> Color {
+    let thread = thread.clamp(0.0, DENSE);
+    let k = (DENSITY_RAMP.iter().rposition(|(from, _)| *from <= thread))
+        .unwrap_or(0)
+        .min(DENSITY_RAMP.len() - 2);
+    let ((from, low), (to, high)) = (DENSITY_RAMP[k], DENSITY_RAMP[k + 1]);
+    let along = (thread - from) / (to - from);
+    let mix = |a: u8, b: u8| (f64::from(a) + (f64::from(b) - f64::from(a)) * along).round() as u8;
+    Color::rgb(mix(low.r, high.r), mix(low.g, high.g), mix(low.b, high.b))
+}
+
+/// The object with the most thread in the square millimetre round `at`:
+/// whose a heavy place is.
+pub fn densest_object(plan: &StitchPlan, at: Point) -> Option<ObjectId> {
+    let inside = |p: Point| (p.x - at.x).abs() <= 0.5 && (p.y - at.y).abs() <= 0.5;
+    let mut theirs: HashMap<ObjectId, f64> = HashMap::new();
+    const PIECE: f64 = 0.5;
+    for run in plan.runs() {
+        for (i, w) in run.points.windows(2).enumerate() {
+            if !inside(w[0]) && !inside(w[1]) && w[0].distance(w[1]) < PIECE {
+                continue;
+            }
+            let Some(span) = run.span_at(i + 1) else { continue };
+            let length = w[0].distance(w[1]);
+            let pieces = (length / PIECE).ceil().max(1.0) as usize;
+            let within = (0..pieces)
+                .filter(|&k| inside(w[0].lerp(w[1], (k as f64 + 0.5) / pieces as f64)))
+                .count();
+            if within > 0 {
+                *theirs.entry(span.object).or_insert(0.0) += length * within as f64 / pieces as f64;
             }
         }
-        let object = (theirs.into_iter())
-            .max_by(|a, b| a.1.total_cmp(&b.1).then(b.0.cmp(&a.0)))
-            .map(|(id, _)| id);
+    }
+    (theirs.into_iter())
+        .max_by(|a, b| a.1.total_cmp(&b.1).then(b.0.cmp(&a.0)))
+        .map(|(id, _)| id)
+}
+
+fn density(plan: &StitchPlan, issues: &mut Vec<Issue>) {
+    // The worst place says it all: a dense area is hundreds of squares.
+    // (The heaviest square millimetre wherever it lies: the fine map's.)
+    if let Some((at, thread)) = density_map_fine(plan).heaviest()
+        && thread > DENSE
+    {
         issues.push(Issue {
             severity: Severity::Note,
             problem: Problem::Dense { thread_per_mm2: thread },
-            object,
+            // Whose it is: the object with the most thread there.
+            object: densest_object(plan, at),
             at: Some(at),
         });
     }
@@ -1198,6 +1331,73 @@ mod tests {
         let (at, most) = map.heaviest().unwrap();
         assert!(most >= map.at(pt(0.0, 0.0)) && map.at(at) == most);
         assert_eq!(density_map(&plan(&Design::new("t"))).heaviest(), None);
+    }
+
+    #[test]
+    fn a_fine_map_measures_a_square_millimetre_at_every_quarter_of_one() {
+        let mut d = Design::new("t");
+        d.add(Object::new(
+            rect(-10.5, -5.5, 20.0, 10.0),
+            Stitch::Fill(FillStitch::default()),
+            Color::BLACK,
+        ));
+        let sewn = plan(&d);
+        let (coarse, fine) = (density_map(&sewn), density_map_fine(&sewn));
+        // Squares a quarter of a millimetre across, round the same
+        // cloth and a little over its edges: a square millimetre whose
+        // middle is just off the stitches still has some of them in it.
+        assert_eq!((coarse.side, fine.side), (1.0, FINE));
+        assert_eq!(fine.origin, coarse.origin - pt(0.375, 0.375));
+        assert_eq!(fine.thread.len(), fine.columns * fine.rows);
+        assert!(fine.columns >= coarse.columns * 4 - 4 && fine.columns <= coarse.columns * 4 + 3);
+        // Each is the thread in the square millimetre round its middle:
+        // at the middle of a whole millimetre, what the coarse map has
+        // there (but for what a stitch that crosses the square's edge
+        // gives to one side of it or the other, counted in smaller
+        // pieces here).
+        for at in [pt(0.5, 0.5), pt(-4.5, 2.5), pt(7.5, -3.5), pt(-10.5, -5.5)] {
+            let (whole, round) = (coarse.at(at), fine.at(at));
+            assert!((whole - round).abs() < 0.5, "{at:?}: {whole} {round}");
+        }
+        // Off the stitches there's none; in the fill, a few millimetres
+        // everywhere, and between two squares' middles something
+        // between theirs.
+        assert_eq!(fine.at(pt(40.0, 0.0)), 0.0);
+        assert!((3.0..12.0).contains(&fine.at(pt(0.1, -0.3))));
+        // (The squares' middles are on the quarters of a millimetre.)
+        let (one, next) = (fine.at(pt(0.0, 0.25)), fine.at(pt(0.0, 0.5)));
+        let between = fine.smoothed(pt(0.0, 0.375));
+        assert!((between - (one + next) / 2.0).abs() < 1e-9, "{one} {next} {between}");
+        assert!((fine.smoothed(pt(0.0, 0.25)) - one).abs() < 1e-9);
+        // Its heaviest square millimetre is at least the coarse map's:
+        // found wherever it lies.
+        let ((_, most), (at, finest)) = (coarse.heaviest().unwrap(), fine.heaviest().unwrap());
+        assert!(finest >= most - 0.5 && fine.at(at) == finest, "{most} {finest}");
+        assert_eq!(density_map_fine(&plan(&Design::new("t"))).heaviest(), None);
+        // The object with the most thread there is the fill.
+        assert_eq!(densest_object(&sewn, at), Some(d.objects[0].id));
+        assert_eq!(densest_object(&sewn, pt(40.0, 0.0)), None);
+    }
+
+    #[test]
+    fn more_thread_is_always_a_darker_color_up_to_too_dense() {
+        // At each of the ramp's amounts, its color; between two, one
+        // between theirs.
+        for (thread, color) in DENSITY_RAMP {
+            assert_eq!(density_color(thread), color);
+        }
+        let between = density_color(DENSE * 0.375);
+        assert!(between.g < DENSITY_RAMP[1].1.g && between.g > DENSITY_RAMP[2].1.g);
+        // Darker with every step, from none to too dense.
+        let light = |c: Color| 0.2126 * f64::from(c.r) + 0.7152 * f64::from(c.g) + 0.0722 * f64::from(c.b);
+        let steps: Vec<f64> = (0..=40)
+            .map(|k| light(density_color(DENSE * f64::from(k) / 40.0)))
+            .collect();
+        assert!(steps.windows(2).all(|pair| pair[1] < pair[0]), "{steps:?}");
+        // Past too dense it's the darkest there is, and less than none
+        // is none.
+        assert_eq!(density_color(DENSE * 3.0), DENSITY_RAMP[4].1);
+        assert_eq!(density_color(-1.0), DENSITY_RAMP[0].1);
     }
 
     #[test]

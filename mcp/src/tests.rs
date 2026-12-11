@@ -231,6 +231,121 @@ fn every_tool_says_what_its_for_and_what_its_called_with() {
 }
 
 #[test]
+fn where_a_design_is_heavy_with_thread_is_shown_and_said() {
+    use resvg::tiny_skia::Pixmap;
+    let mut agent = Agent::new("heavy");
+    // A fill, and over a corner of it three more: that corner is heavy.
+    let patch = agent.patch();
+    let mut over = Vec::new();
+    for _ in 0..3 {
+        let piled = agent.said(
+            "add_shape",
+            json!({
+                "shape": {"kind": "path", "d": "M 8 2 L 18 2 L 18 9 L 8 9 Z"},
+                "stitch": {"kind": "fill"},
+                "thread": "#c81e1e",
+            }),
+        );
+        over.push(piled["objects"][0]["id"].clone());
+    }
+    agent.said("set_design", json!({"settings": {"remove_overlaps": false}}));
+
+    let seen = agent.call("density_map", json!({"pixels": 400})).expect("a picture");
+    assert_eq!(seen[0]["mimeType"], "image/png");
+    let about: Value = serde_json::from_str(seen[1]["text"].as_str().expect("what it says")).expect("JSON");
+    // It's measured a square millimetre at a time, at every quarter of
+    // one; too dense from 20.
+    assert_eq!(
+        (about["square_mm"].as_f64(), about["too_dense_from"].as_f64()),
+        (Some(0.25), Some(20.0))
+    );
+    assert_eq!(about["view"], json!([-50.0, -50.0, 50.0, 50.0]));
+    // The heaviest place is where the fills are piled: one of those
+    // over the patch has the most thread there, and it's too dense.
+    let heaviest = &about["heaviest"];
+    let (x, y) = (heaviest["at"][0].as_f64().unwrap(), heaviest["at"][1].as_f64().unwrap());
+    assert!((7.0..=19.0).contains(&x) && (1.0..=10.0).contains(&y), "{heaviest}");
+    assert!(heaviest["thread"].as_f64() > Some(15.0), "{heaviest}");
+    assert_eq!(heaviest["too_dense"], json!(heaviest["thread"].as_f64() > Some(20.0)));
+    assert!(
+        over.contains(&heaviest["object"]) || heaviest["object"] == patch,
+        "{heaviest}"
+    );
+    // Most of what's sewn is the patch alone, light; the pile is a
+    // small part of it, heavier. The bands are the ramp's, from pale to
+    // dark red, and between them all of what's sewn.
+    let bands = about["bands"].as_array().expect("the bands");
+    assert_eq!(bands.len(), 5);
+    assert_eq!(
+        (&bands[0]["from"], &bands[0]["to"], &bands[0]["color"]),
+        (&json!(0.0), &json!(5.0), &json!("#fef0d9"))
+    );
+    assert_eq!(
+        (&bands[4]["from"], &bands[4]["to"], &bands[4]["color"]),
+        (&json!(20.0), &Value::Null, &json!("#b30000"))
+    );
+    let shares: Vec<f64> = bands.iter().map(|band| band["share"].as_f64().unwrap()).collect();
+    assert!((shares.iter().sum::<f64>() - 1.0).abs() < 0.01, "{shares:?}");
+    let light = shares[0] + shares[1];
+    assert!(
+        light > 0.6 && light < 1.0 && shares[2] + shares[3] + shares[4] > 0.02,
+        "{shares:?}"
+    );
+    let sewn = about["sewn_mm2"].as_f64().unwrap();
+    assert!((700.0..1000.0).contains(&sewn), "{sewn}");
+
+    // The picture: bare cloth where nothing's sewn, a pale color over
+    // the patch, a darker and redder one over the pile, and the dark
+    // ring round the heaviest place.
+    // (The picture's bytes, from the base64 they're sent as.)
+    let letters = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let (mut png, mut bits, mut held) = (Vec::new(), 0u32, 0);
+    for letter in seen[0]["data"].as_str().expect("the picture").bytes() {
+        let Some(six) = letters.iter().position(|known| *known == letter) else {
+            continue;
+        };
+        (bits, held) = (bits << 6 | six as u32, held + 6);
+        if held >= 8 {
+            held -= 8;
+            png.push((bits >> held) as u8);
+        }
+    }
+    let picture = Pixmap::decode_png(&png).expect("a PNG");
+    assert_eq!((picture.width(), picture.height()), (400, 400));
+    let at = |x: f64, y: f64| {
+        let pixel = picture
+            .pixel(((x + 50.0) * 4.0) as u32, ((y + 50.0) * 4.0) as u32)
+            .unwrap();
+        [pixel.red(), pixel.green(), pixel.blue()]
+    };
+    let (bare, pale, dark) = (at(-40.0, -40.0), at(-10.0, 0.0), at(13.0, 5.5));
+    assert_eq!(bare, [244, 241, 234]);
+    assert!(pale[0] > 230 && pale[1] > 170 && pale[1] > pale[2], "{pale:?}");
+    assert!(dark[1] < pale[1] - 40 && dark[0] > dark[2] + 60, "{pale:?} {dark:?}");
+    // (12 pixels across in a picture this size: a millimetre and a half
+    // from its middle.)
+    let ring = at(x + 1.5, y);
+    assert!(ring.iter().all(|channel| *channel < 140), "{ring:?}");
+
+    // A part of the cloth seen closer is another picture; and with
+    // nothing sewn there's no heaviest place, and nothing in a band.
+    let close = agent
+        .call("density_map", json!({"around": [patch], "pixels": 256}))
+        .expect("a closer one");
+    assert_ne!(close[0]["data"], seen[0]["data"]);
+    let mut bare = Agent::new("bare");
+    bare.start("bare.svg", json!({}));
+    let none = bare.call("density_map", json!({})).expect("a picture all the same");
+    let about: Value = serde_json::from_str(none[1]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(
+        (&about["heaviest"], about["sewn_mm2"].as_f64()),
+        (&Value::Null, Some(0.0))
+    );
+    let refused = agent.call("density_map", json!({"pixels": 100000}));
+    assert!(refused.is_err_and(|why| why.contains("`pixels`")));
+}
+
+#[test]
 fn a_design_is_drawn_checked_looked_at_and_written_for_the_machine() {
     let mut agent = Agent::new("whole");
     let patch = agent.patch();
@@ -2087,7 +2202,7 @@ fn a_hosts_designs_are_worked_on_where_they_are() {
     // objects, their outlines, stitches and threads. Shapes made of
     // shapes are among it; what needs its cloth, its pictures, a
     // machine, a file or needle points kept as they were set isn't.
-    assert_eq!(tools.len(), 45);
+    assert_eq!(tools.len(), 46);
     for there in ["combine_shapes", "cut_objects", "get_stitches", "erase", "measure"] {
         assert!(names.contains(&there), "{there} isn't offered");
     }
@@ -2261,7 +2376,7 @@ fn a_host_that_holds_more_is_offered_more() {
     ] {
         assert!(names.contains(&there), "{there} isn't offered");
     }
-    assert_eq!((tools.len(), crate::offered(false).len()), (58, 61));
+    assert_eq!((tools.len(), crate::offered(false).len()), (59, 62));
     // One that shows layers and groups too has their tools besides, and
     // `group` and `layer` wherever objects are named.
     let arranged = crate::Holds {
@@ -2269,7 +2384,7 @@ fn a_host_that_holds_more_is_offered_more() {
         ..holds
     };
     let with = crate::offered_with(Some(arranged));
-    assert_eq!(with.len(), 65);
+    assert_eq!(with.len(), 66);
     for there in [
         "add_layer",
         "update_layer",

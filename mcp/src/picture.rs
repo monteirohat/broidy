@@ -1,6 +1,8 @@
-//! A picture of a design's stitches, for an agent to look at.
+//! A picture of a design's stitches, for an agent to look at; and one
+//! of where it's heavy with thread.
 
-use broidy_engine::geom::Rect;
+use broidy_engine::checks::{DensityMap, density_color};
+use broidy_engine::geom::{Point, Rect};
 use broidy_engine::io;
 use broidy_engine::model::{Color, Hoop};
 use broidy_engine::plan::StitchPlan;
@@ -13,10 +15,15 @@ pub const CLOTH: Color = Color::rgb(244, 241, 234);
 /// it is where it isn't said.
 pub const PIXELS: (u32, u32, u32) = (256, 2048, 1024);
 
-/// A PNG of a plan's stitches: the part of the cloth `view` takes in
-/// (mm), its longer side `pixels` long, each thread in its color on
-/// cloth of the color `cloth`, with the hoop's edge drawn in dashes.
-pub fn png(plan: &StitchPlan, hoop: Hoop, view: Rect, pixels: u32, cloth: Color) -> Result<Vec<u8>, String> {
+/// A square of a density map shows in full from this much thread on,
+/// mm to the square millimetre, and fades toward the cloth with less;
+/// and how much of the cloth under it it covers, at most.
+const SHOWS_FROM: f64 = 1.5;
+const COVERS: f64 = 0.94;
+
+/// Cloth of the color `cloth` to draw on: the part `view` takes in (mm),
+/// its longer side `pixels` long. With how many pixels a millimetre is.
+fn ground(view: Rect, pixels: u32, cloth: Color) -> Result<(tiny_skia::Pixmap, f32), String> {
     let longer = view.width().max(view.height());
     if longer.is_nan() || longer <= 0.0 {
         return Err("There's nothing in that view to draw.".into());
@@ -26,9 +33,13 @@ pub fn png(plan: &StitchPlan, hoop: Hoop, view: Rect, pixels: u32, cloth: Color)
     let mut picture = tiny_skia::Pixmap::new(side(view.width()), side(view.height()))
         .ok_or("The picture couldn't be made at that size.")?;
     picture.fill(tiny_skia::Color::from_rgba8(cloth.r, cloth.g, cloth.b, 255));
-    let place = |x: f64, y: f64| ((x - view.min.x) as f32 * per_mm, (y - view.min.y) as f32 * per_mm);
+    Ok((picture, per_mm))
+}
 
-    // The hoop's edge: grey, so it shows on light cloth and on dark.
+/// The hoop's edge, in dashes: grey, so it shows on light cloth and on
+/// dark.
+fn edge(picture: &mut tiny_skia::Pixmap, hoop: Hoop, view: Rect, per_mm: f32) {
+    let place = |x: f64, y: f64| ((x - view.min.x) as f32 * per_mm, (y - view.min.y) as f32 * per_mm);
     let edge = hoop.rect();
     let ((left, top), (right, bottom)) = (place(edge.min.x, edge.min.y), place(edge.max.x, edge.max.y));
     if let Some(edge) = tiny_skia::Rect::from_ltrb(left, top, right, bottom) {
@@ -42,6 +53,70 @@ pub fn png(plan: &StitchPlan, hoop: Hoop, view: Rect, pixels: u32, cloth: Color)
         let path = tiny_skia::PathBuilder::from_rect(edge);
         picture.stroke_path(&path, &paint, &stroke, tiny_skia::Transform::identity(), None);
     }
+}
+
+/// A PNG of where a design is heavy with thread: the part of the cloth
+/// `view` takes in (mm), its longer side `pixels` long, each place in
+/// the color of the thread `map` has round it (see
+/// [`broidy_engine::checks::density_color`]) on cloth of the color
+/// `cloth`, the hoop's edge in dashes, and a ring round `heaviest`.
+pub fn density_png(
+    map: &DensityMap,
+    heaviest: Option<Point>,
+    hoop: Hoop,
+    view: Rect,
+    pixels: u32,
+    cloth: Color,
+) -> Result<Vec<u8>, String> {
+    let (mut picture, per_mm) = ground(view, pixels, cloth)?;
+    let (wide, a_pixel) = (picture.width() as usize, 1.0 / f64::from(per_mm));
+    let under = [f64::from(cloth.r), f64::from(cloth.g), f64::from(cloth.b)];
+    for (k, pixel) in picture.pixels_mut().iter_mut().enumerate() {
+        let (x, y) = ((k % wide) as f64 + 0.5, (k / wide) as f64 + 0.5);
+        let thread = map.smoothed(Point::new(view.min.x + x * a_pixel, view.min.y + y * a_pixel));
+        if thread <= 0.0 {
+            continue;
+        }
+        let shows = (thread / SHOWS_FROM).min(1.0) * COVERS;
+        let ink = density_color(thread);
+        let mix = |over: u8, under: f64| (under + (f64::from(over) - under) * shows).round() as u8;
+        let mixed = [mix(ink.r, under[0]), mix(ink.g, under[1]), mix(ink.b, under[2])];
+        if let Some(mixed) = tiny_skia::PremultipliedColorU8::from_rgba(mixed[0], mixed[1], mixed[2], 255) {
+            *pixel = mixed;
+        }
+    }
+    edge(&mut picture, hoop, view, per_mm);
+    // The ring: a dark line with a white one under it, to show on any
+    // of the map's colors and on the cloth.
+    if let Some(at) = heaviest {
+        let (x, y) = ((at.x - view.min.x) as f32 * per_mm, (at.y - view.min.y) as f32 * per_mm);
+        let across = (pixels as f32 / 64.0).clamp(12.0, 28.0);
+        if let Some(ring) = tiny_skia::PathBuilder::from_circle(x, y, across / 2.0) {
+            for (rgb, width) in [((255, 255, 255), 4.5), ((30, 30, 30), 2.0)] {
+                let mut paint = tiny_skia::Paint::default();
+                paint.set_color_rgba8(rgb.0, rgb.1, rgb.2, 255);
+                paint.anti_alias = true;
+                let stroke = tiny_skia::Stroke {
+                    width,
+                    ..tiny_skia::Stroke::default()
+                };
+                picture.stroke_path(&ring, &paint, &stroke, tiny_skia::Transform::identity(), None);
+            }
+        }
+    }
+    picture
+        .encode_png()
+        .map_err(|e| format!("The picture couldn't be written: {e}"))
+}
+
+/// A PNG of a plan's stitches: the part of the cloth `view` takes in
+/// (mm), its longer side `pixels` long, each thread in its color on
+/// cloth of the color `cloth`, with the hoop's edge drawn in dashes.
+pub fn png(plan: &StitchPlan, hoop: Hoop, view: Rect, pixels: u32, cloth: Color) -> Result<Vec<u8>, String> {
+    let (mut picture, per_mm) = ground(view, pixels, cloth)?;
+    let place = |x: f64, y: f64| ((x - view.min.x) as f32 * per_mm, (y - view.min.y) as f32 * per_mm);
+    edge(&mut picture, hoop, view, per_mm);
+    let edge = hoop.rect();
 
     // The stitches, as the engine draws them on a page that's the hoop.
     let drawing = io::plan_to_svg(plan, hoop);

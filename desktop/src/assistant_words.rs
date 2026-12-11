@@ -63,7 +63,7 @@ impl Doing {
             "set_stitches" => Doing::Stitching,
             "add_reference" | "trace_reference" => Doing::Tracing,
             "simplify_design" => Doing::Simplifying,
-            "check_design" | "measure" => Doing::Checking,
+            "check_design" | "measure" | "density_map" => Doing::Checking,
             "preview" => Doing::Looking,
             "new_design" | "import_design" | "open_design" => Doing::Opening,
             "set_design" => Doing::SettingUp,

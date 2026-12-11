@@ -117,6 +117,9 @@ const PHOTO_STYLES: [(&str, &[&str]); 2] = [
 ];
 
 /// What export writes besides a machine's file, by the path's ending.
+/// A place of the cloth counts as sewn in a density map from this much
+/// thread round it, mm to the square millimetre.
+const SEWN: f64 = 0.5;
 const ALSO_WRITTEN: [&str; 5] = ["html", "pdf", "png", "svg", "zip"];
 
 /// The biggest picture file a photo is made of.
@@ -1756,7 +1759,12 @@ impl Session {
         })))
     }
 
-    pub fn preview(&mut self, args: &Args) -> Said {
+    /// What a picture is asked to show: how long its longer side is, in
+    /// pixels, and which part of the cloth it takes in (the one that's
+    /// said; or round the objects named, with a little cloth round
+    /// them; or the whole hoop); with the design's plan, its hoop and
+    /// the cloth's color.
+    fn pictured(&mut self, args: &Args) -> Result<(u32, Rect, StitchPlan, Hoop, Color), String> {
         let (fewest, most, usual) = picture::PIXELS;
         let pixels = match args.get("pixels") {
             None | Some(Value::Null) => usual,
@@ -1805,11 +1813,65 @@ impl Session {
             }
         };
         let cloth = cloth.or(design.view.cloth).unwrap_or(picture::CLOTH);
-        let png = picture::png(&plan, design.hoop, view, pixels, cloth)?;
+        Ok((pixels, view, plan, design.hoop, cloth))
+    }
+
+    pub fn preview(&mut self, args: &Args) -> Said {
+        let (pixels, view, plan, hoop, cloth) = self.pictured(args)?;
+        let png = picture::png(&plan, hoop, view, pixels, cloth)?;
         let about = json!({
             "view": bounds(view),
             "stitches": plan.stitch_count(),
             "note": "Every stitch as it's sewn, in its thread's color. The dashed line is the hoop's edge.",
+        });
+        Ok(vec![
+            json!({"type": "image", "data": picture::base64(&png), "mimeType": "image/png"}),
+            json!({"type": "text", "text": about.to_string()}),
+        ])
+    }
+
+    /// Where the design is heavy with thread: a picture of it, and in
+    /// words the heaviest place and how much of what's sewn is how
+    /// heavy.
+    pub fn density_map(&mut self, args: &Args) -> Said {
+        let (pixels, view, plan, hoop, cloth) = self.pictured(args)?;
+        let map = checks::density_map_fine(&plan);
+        let heaviest = map.heaviest().filter(|(_, thread)| *thread > 0.0);
+        let png = picture::density_png(&map, heaviest.map(|(at, _)| at), hoop, view, pixels, cloth)?;
+        // How much of the cloth that's sewn has how much thread: by the
+        // ramp's amounts, each band with the color it begins at.
+        let a_square = map.side * map.side;
+        let sewn = map.thread.iter().filter(|thread| **thread >= SEWN).count() as f64 * a_square;
+        let ramp = checks::DENSITY_RAMP;
+        let bands: Vec<Value> = (ramp.iter().enumerate())
+            .map(|(k, (from, color))| {
+                let to = ramp.get(k + 1).map(|(to, _)| *to);
+                let within = |thread: &&f64| **thread >= from.max(SEWN) && to.is_none_or(|to| **thread < to);
+                let area = map.thread.iter().filter(within).count() as f64 * a_square;
+                let share = if sewn > 0.0 { area / sewn } else { 0.0 };
+                json!({
+                    "from": mm(*from),
+                    "to": to.map(mm),
+                    "color": color.to_hex(),
+                    "mm2": mm(area),
+                    "share": (share * 1000.0).round() / 1000.0,
+                })
+            })
+            .collect();
+        let about = json!({
+            "view": bounds(view),
+            "measured": "mm of thread in the square millimetre round each place",
+            "square_mm": map.side,
+            "too_dense_from": mm(checks::DENSE),
+            "heaviest": heaviest.map(|(at, thread)| json!({
+                "thread": mm(thread),
+                "at": [mm(at.x), mm(at.y)],
+                "object": checks::densest_object(&plan, at).map(|id| id.0),
+                "too_dense": thread > checks::DENSE,
+            })),
+            "sewn_mm2": mm(sewn),
+            "bands": bands,
+            "note": "Each place is in the color of the thread round it: pale with little, darker with more, dark red from where it's too dense to sew well (a layer of fill or satin is about 5). The ring is round the heaviest place. The dashed line is the hoop's edge.",
         });
         Ok(vec![
             json!({"type": "image", "data": picture::base64(&png), "mimeType": "image/png"}),
