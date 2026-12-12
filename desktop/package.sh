@@ -5,7 +5,14 @@
 #   Mac      target/package/Broidy-<version>-macos.dmg           Broidy.app, for both kinds of Mac, in a
 #                                                                disk image, to drag to Applications
 #            target/package/Broidy-<version>-macos.zip           the same app, zipped
-#   Windows  target/package/Broidy-<version>-windows-x64.zip     Broidy.exe
+#   Windows  target/package/Broidy-<version>-windows-x64-setup.exe  the installer, which puts Broidy among
+#                                                                the programs (desktop/windows/installer.iss,
+#                                                                made by Inno Setup 6, which has to be there)
+#            target/package/Broidy-<version>-windows-x64.zip     Broidy.exe, to run where it's unzipped
+#            target/package/Broidy-<version>-windows-x64-store.msix  the Microsoft Store's package, to hand
+#                                                                to the store, which signs it
+#                                                                (desktop/windows/store, packed by the
+#                                                                Windows SDK's makeappx, which has to be there)
 #   Linux    target/package/broidy-<version>-linux-<arch>.tar.gz broidy, its icon and its desktop entry
 #
 # each with the licenses of what the app includes. Build first:
@@ -157,6 +164,43 @@ MINGW* | MSYS* | CYGWIN*)
     cp target/release/Broidy.exe "$out/$name/Broidy.exe"
     licenses "$out/$name/licenses"
     (cd "$out" && 7z a -tzip "$name.zip" "$name" > /dev/null)
+
+    # The installer, of the same folder.
+    maker="$(command -v ISCC || command -v iscc || true)"
+    if [ -z "$maker" ] && [ -f "/c/Program Files (x86)/Inno Setup 6/ISCC.exe" ]; then
+        maker="/c/Program Files (x86)/Inno Setup 6/ISCC.exe"
+    fi
+    if [ -z "$maker" ]; then
+        echo "The installer is made by Inno Setup 6, which isn't here: https://jrsoftware.org/isdl.php" >&2
+        exit 1
+    fi
+    BROIDY_VERSION="$version" "$maker" desktop/windows/installer.iss > "$out/installer.log" || {
+        cat "$out/installer.log" >&2
+        exit 1
+    }
+    rm "$out/installer.log"
+
+    # The Microsoft Store's package. The store takes no version that
+    # starts with 0 and keeps the fourth number for itself: the first
+    # number is one more than the app's there, so 0.2.0 is 1.2.0.0 and
+    # 1.0.0 will be 2.0.0.0, each after the one before it.
+    kit="$(ls -d "/c/Program Files (x86)/Windows Kits/10/bin/10."*/x64 2> /dev/null | sort -V | tail -1)"
+    if [ -z "$kit" ] || [ ! -f "$kit/makeappx.exe" ]; then
+        echo "The store's package is packed by the Windows SDK's makeappx, which isn't here." >&2
+        exit 1
+    fi
+    theirs="$((${version%%.*} + 1)).${version#*.}.0"
+    room="$out/store"
+    mkdir -p "$room/Assets"
+    cp "$out/$name/Broidy.exe" "$room/Broidy.exe"
+    cp -R "$out/$name/licenses" "$room/licenses"
+    cp desktop/windows/store/*.png "$room/Assets/"
+    sed "s/Version=\"VERSION\"/Version=\"$theirs\"/" desktop/windows/store/AppxManifest.xml > "$room/AppxManifest.xml"
+    MSYS_NO_PATHCONV=1 "$kit/makeappx.exe" pack /o /d "$room" /p "$out/$name-store.msix" > "$out/store.log" || {
+        cat "$out/store.log" >&2
+        exit 1
+    }
+    rm -r "$room" "$out/store.log"
     ;;
 *)
     echo "desktop/package.sh doesn't know this system: $(uname -s)" >&2

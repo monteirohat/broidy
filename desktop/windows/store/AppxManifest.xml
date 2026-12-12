@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  What the Microsoft Store's package says of Broidy. desktop/package.sh
+  puts the version where VERSION is and packs it, with Broidy.exe, the
+  licenses and the pictures beside this file, as
+  Broidy-<version>-windows-x64-store.msix, which is handed to the store in
+  Partner Center; the store signs it, so it's signed by no one here and
+  isn't a file to install by hand.
+
+  The Identity's Name and Publisher and the publisher's name are the
+  store's own for this app, as Partner Center says them (Product identity):
+  a package under other names is refused there.
+-->
+<Package
+    xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+    xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+    xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+    IgnorableNamespaces="uap rescap">
+  <Identity
+      Name="AndrMonteiro.Broidy"
+      Publisher="CN=1F7606A3-2B92-4BF8-BBA8-D7BC4A7AE2EE"
+      Version="VERSION"
+      ProcessorArchitecture="x64" />
+  <Properties>
+    <DisplayName>Broidy</DisplayName>
+    <PublisherDisplayName>André Monteiro</PublisherDisplayName>
+    <Logo>Assets\StoreLogo.png</Logo>
+  </Properties>
+  <Dependencies>
+    <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.17763.0" MaxVersionTested="10.0.26100.0" />
+  </Dependencies>
+  <!-- The languages the app speaks. -->
+  <Resources>
+    <Resource Language="en-US" />
+    <Resource Language="pt-BR" />
+    <Resource Language="de-DE" />
+    <Resource Language="es-ES" />
+    <Resource Language="fr-FR" />
+    <Resource Language="it-IT" />
+    <Resource Language="nl-NL" />
+    <Resource Language="pl-PL" />
+    <Resource Language="tr-TR" />
+  </Resources>
+  <Applications>
+    <Application Id="Broidy" Executable="Broidy.exe" EntryPoint="Windows.FullTrustApplication">
+      <uap:VisualElements
+          DisplayName="Broidy"
+          Description="Embroidery designs: draw them, see them sewn, and write your machine's file."
+          BackgroundColor="transparent"
+          Square150x150Logo="Assets\Square150x150Logo.png"
+          Square44x44Logo="Assets\Square44x44Logo.png">
+        <uap:DefaultTile Wide310x150Logo="Assets\Wide310x150Logo.png" />
+      </uap:VisualElements>
+    </Application>
+  </Applications>
+  <Capabilities>
+    <Capability Name="internetClient" />
+    <rescap:Capability Name="runFullTrust" />
+  </Capabilities>
+</Package>

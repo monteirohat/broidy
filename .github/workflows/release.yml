@@ -1,6 +1,9 @@
 # Builds Broidy for Mac, Windows and Linux, and puts the files on a
 # release: for the Mac a disk image (.dmg) and the app zipped, for Windows
-# and for Linux a file each.
+# an installer (-setup.exe) and the app zipped, for Linux a file. It makes
+# the Microsoft Store's package too (-store.msix), which is kept with the
+# run for a month (the artifact store-Windows), to hand to the store in
+# Partner Center.
 #
 # To release a version: set it in Cargo.toml ([workspace.package] version),
 # commit, and push a tag of the same number with a v before it:
@@ -154,16 +157,53 @@ jobs:
           BROIDY_NOTARY_TEAM: ${{ secrets.APPLE_TEAM_ID }}
           BROIDY_NOTARY_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
         run: bash desktop/package.sh "${{ steps.version.outputs.version }}"
+      # Windows: the installer is run as someone would, without its
+      # windows: Broidy has to be among this one's programs after it, with
+      # its way in the Start menu, and gone after it's taken out again.
+      - name: The installer tried
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $setup = Get-Item target/package/Broidy-*-windows-x64-setup.exe
+          $there = "$env:LOCALAPPDATA\Programs\Broidy"
+          $way = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Broidy.lnk"
+          $ran = Start-Process -Wait -PassThru -FilePath $setup.FullName `
+            -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/CURRENTUSER', '/NORESTART'
+          if ($ran.ExitCode -ne 0) { throw "The installer ended with $($ran.ExitCode)." }
+          foreach ($file in "$there\Broidy.exe", "$there\Broidy.ico", "$there\licenses\LICENSE", $way) {
+            if (-not (Test-Path $file)) { throw "The installer didn't put $file there." }
+          }
+          $out = Start-Process -Wait -PassThru -FilePath "$there\unins000.exe" `
+            -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART'
+          if ($out.ExitCode -ne 0) { throw "Taking it out ended with $($out.ExitCode)." }
+          # What takes it out goes on a moment after it says it's done.
+          foreach ($try in 1..20) {
+            if (-not (Test-Path "$there\Broidy.exe")) { break }
+            Start-Sleep -Seconds 1
+          }
+          if ((Test-Path "$there\Broidy.exe") -or (Test-Path $way)) { throw "Broidy is still there after it was taken out." }
+          Write-Host "Installed, and taken out again."
       - name: The keychain put away
         if: always() && runner.os == 'macOS'
         run: |
           rm -f "$RUNNER_TEMP/notary.p8"
           security delete-keychain "$RUNNER_TEMP/signing.keychain-db" 2> /dev/null || true
+      # Windows: the Microsoft Store's package is kept apart, with the
+      # run: it's handed to the store in Partner Center, not put on the
+      # release, being signed by no one until the store signs it.
+      - uses: actions/upload-artifact@v7
+        if: runner.os == 'Windows'
+        with:
+          name: store-${{ matrix.name }}
+          path: target/package/*.msix
+          if-no-files-found: error
+          retention-days: 30
       - uses: actions/upload-artifact@v7
         with:
           name: broidy-${{ matrix.name }}
           path: |
             target/package/*.dmg
+            target/package/*.exe
             target/package/*.zip
             target/package/*.tar.gz
           if-no-files-found: error
@@ -181,6 +221,7 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           path: files
+          pattern: broidy-*
           merge-multiple: true
       - name: The draft, with the files
         env:

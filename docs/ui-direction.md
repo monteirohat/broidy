@@ -3346,8 +3346,8 @@ Not there yet, and set out part by part after this:
 - of the stitch panel: Pressure sets width, a satin's, which waits for
   the pen's pressure;
 - the other menus (Edit among them: undo and redo are keys and the
-  bar's buttons), dropping a file on the window, and the installers with
-  their icons and file types.
+  bar's buttons), dropping a file on the window, the app's own icon on
+  the Windows program's file, and file types of its own.
 
 ### Versions and updates
 
@@ -3374,8 +3374,30 @@ Not there yet, and set out part by part after this:
     is asked with (the workflow's first lines name them); without them
     it's signed by no one, and the Mac asks before it opens it the first
     time.
-  - `Broidy-<version>-windows-x64.zip`: **Broidy.exe**, which needs
-    nothing installed beside it.
+  - `Broidy-<version>-windows-x64-setup.exe`: the installer
+    (`desktop/windows/installer.iss`, made by Inno Setup), in the nine
+    languages the app speaks. It puts Broidy among the programs of the
+    one who runs it, with no administrator asked for, or of everyone
+    where that's chosen; a way to it in the Start menu and, where it's
+    ticked, on the desktop, with the app's icon
+    (`desktop/windows/Broidy.ico`, made from the icon by
+    `desktop/windows/icon.swift`); and it's taken out again from
+    Windows' list of installed apps. The workflow installs it and takes
+    it out again, without its windows, before it keeps it. And
+    `Broidy-<version>-windows-x64.zip`: **Broidy.exe**, which needs
+    nothing installed beside it. Neither is signed.
+
+    For the Microsoft Store the workflow makes a package too,
+    `Broidy-<version>-windows-x64-store.msix` (what it says of the app
+    is `desktop/windows/store/AppxManifest.xml`, with the pictures
+    beside it; the Windows SDK's makeappx packs it): **Broidy.exe** as a
+    program of the desktop's own (full trust), its licenses, the icon
+    for the Start menu and the store, and the nine languages. It isn't
+    put on the release: it's kept with the run (the artifact
+    `store-Windows`) to be handed to the store in Partner Center, which
+    signs it. The store takes no version that starts with 0, so the
+    package's first number is one more than the app's: 0.2.0 is 1.2.0.0
+    there.
   - `broidy-<version>-linux-x86_64.tar.gz`: `broidy`, its icon, its
     desktop entry (`desktop/linux/broidy.desktop`) and a page on having
     it among the applications.
@@ -3390,8 +3412,8 @@ Not there yet, and set out part by part after this:
   (§7). Where there's none, or the list can't be reached or read, nothing
   is said.
 - Update shows the release's page in the browser; the app doesn't
-  download or install the new version itself (there are no installers
-  yet to do it with).
+  download or install the new version itself: whoever has it gets the
+  file for their system there.
 - **Check for Updates…** (the Broidy menu on the Mac, under About; the
   Help menu on Windows and Linux) looks again, now, and says what it
   finds whatever it is, in the panel things are told in (380 wide):

@@ -3,6 +3,7 @@
 * text=auto eol=lf
 *.png binary
 *.icns binary
+*.ico binary
 *.ttf binary
 *.otf binary
 *.pes binary
