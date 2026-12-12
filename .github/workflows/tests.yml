@@ -3,9 +3,11 @@
 # every test passes on the three systems Broidy is for.
 #
 # A pull request from someone outside the repository doesn't run this by
-# itself: it waits for a maintainer to press "Approve and run" on the pull
-# request (Settings › Actions › General › Approval for running fork pull
-# request workflows). It's given no secrets and can't write to the
+# itself where the repository says it's to wait: a maintainer presses
+# "Approve and run" on the pull request. Whose wait is set in Settings ›
+# Actions › General › Approval for running fork pull request workflows: a
+# newcomer's first, or everyone's from outside ("Require approval for all
+# external contributors"). It's given no secrets and can't write to the
 # repository.
 name: Tests
 
@@ -79,4 +81,12 @@ jobs:
         run: rustup toolchain install stable --profile minimal && rustup default stable
       - uses: Swatinem/rust-cache@v2
       - name: Tests
+        if: runner.os != 'Linux'
         run: cargo test --workspace --no-fail-fast
+      # Linux draws the desktop's screens in software, which doesn't hold
+      # with many drawn at once: its tests there go one at a time.
+      - name: Tests
+        if: runner.os == 'Linux'
+        run: |
+          cargo test --workspace --exclude broidy-desktop --no-fail-fast
+          cargo test -p broidy-desktop --no-fail-fast -- --test-threads=1

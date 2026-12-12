@@ -84,7 +84,7 @@ And look your change over for these:
 2. Make your change, in commits that each say what they do.
 3. Open a pull request against `main`, and say what it changes and why.
 
-The checks don't start by themselves on a pull request from outside the
+The checks may not start by themselves on a pull request from outside the
 repository: a maintainer starts them after looking at what it changes. If
 one fails, the pull request's page says which and why.
 
