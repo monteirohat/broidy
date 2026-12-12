@@ -4,6 +4,8 @@ The catalog of designs: embroidery designs to download in Broidy, one
 file each, and `index.json`, which lists them. They're there to
 download, in **Get designs** on the start screen, without a new app.
 
+![Get designs, in the desktop app: the catalog's designs by their groups, each to download](../docs/images/get-designs.png)
+
 The ones here now are samples, made in Broidy from its own shapes and
 lettering: something to download and to try the catalog with.
 

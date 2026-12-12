@@ -1,0 +1,14 @@
+# Text is kept and checked out with the same line ends on every system:
+# the catalogs' indexes and the tests read files as they were written.
+* text=auto eol=lf
+*.png binary
+*.icns binary
+*.ttf binary
+*.otf binary
+*.pes binary
+*.dst binary
+*.jef binary
+*.exp binary
+*.vp3 binary
+*.pec binary
+*.pen binary

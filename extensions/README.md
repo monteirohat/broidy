@@ -5,9 +5,11 @@ showing in Broidy's desktop app, a folder each, and `index.json`, which
 lists them. They're there to download, in **Extensions › Get
 Extensions…**, without a new app.
 
-[docs/extensions.md](../docs/extensions.md) says what an extension is
-and how to write one. The one here now, `scatter-stars`, is the example
-that guide goes by: something to download, and to start from.
+[docs/extensions.md](../docs/extensions.md) says what an extension is and
+everything one can say of itself, and
+[docs/writing-an-extension.md](../docs/writing-an-extension.md) builds a
+first one step by step. The one here now, `scatter-stars`, is a finished
+example: something to download, and to start from.
 
 ## Adding an extension
 

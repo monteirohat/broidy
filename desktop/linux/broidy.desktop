@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Broidy
+Comment=Draw embroidery designs and save the files machines sew
+Exec=broidy %f
+Icon=broidy
+Terminal=false
+Categories=Graphics;VectorGraphics;
+Keywords=embroidery;stitch;sewing;
+StartupWMClass=broidy

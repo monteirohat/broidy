@@ -10,8 +10,11 @@ It can be written in any language that can make an HTTP request: Python, a
 shell script, JavaScript, Rust. Broidy starts it, tells it where to reach
 the design, and waits for it to finish.
 
-This page is for whoever writes one. If you were given an extension and only
-want to use it, read the first two sections.
+If you were given an extension and only want to use it, read the first
+three sections. If you want to write one,
+[Writing an extension for Broidy](writing-an-extension.md) builds one from
+nothing, a step at a time; the rest of this page is what to look things up
+in once you have.
 
 ## Installing one
 
@@ -21,6 +24,8 @@ with what it does, whether it changes the design or only reads it, and who
 made it. Press **Download** on the one you want. It's in the **Extensions**
 menu at once; Broidy doesn't have to be restarted. When the catalog has a
 newer version of one you have, its button says **Update**.
+
+![The Extensions window, on the extensions to download](images/extensions.png)
 
 The catalog is the [`extensions`](../extensions) folder of Broidy's
 repository: what's in it was looked at before it was let in. It needs a
@@ -71,6 +76,8 @@ Open a design, then choose the extension in the **Extensions** menu. If it
 asks for anything (how many, what size, which color), a window asks you
 first. Press **Run**.
 
+![An extension asking what it asks before it runs](images/extension-asking.png)
+
 **An extension is a program.** It runs on your computer and can do there
 whatever you can: read your files, use the network. Broidy can't look inside
 it. The first time you run one, and again whenever its files have changed,
@@ -89,10 +96,15 @@ What Broidy does guarantee is about the design:
 
 ## Writing one
 
-Start from the example in this repository,
-[`extensions/scatter-stars`](../extensions/scatter-stars): add it with
-**Add Extension…** (choose its `extension.json`) and it's in the menu. It's about a hundred lines
-of Python with nothing to install.
+[Writing an extension for Broidy](writing-an-extension.md) is where to
+start: it builds a small one step by step, from an empty folder to a button
+in Broidy's window. What follows is the whole of what an extension can say
+and is told.
+
+There's a finished example in this repository too,
+[`extensions/scatter-stars`](../extensions/scatter-stars): get it with
+**Extensions › Get Extensions…** and it's in the menu. It's about a hundred
+lines of Python with nothing to install.
 
 ### The folder
 

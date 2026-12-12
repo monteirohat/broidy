@@ -1,0 +1,128 @@
+# Builds Broidy for Mac, Windows and Linux, and puts the three files on a
+# release.
+#
+# To release a version: set it in Cargo.toml ([workspace.package] version),
+# commit, and push a tag of the same number with a v before it:
+#
+#     git tag v0.2.0 && git push origin v0.2.0
+#
+# The release is made as a draft, with the files and the notes GitHub
+# writes from what changed: read it over on the Releases page and press
+# Publish. The app tells people there's a new version once it's published,
+# not before.
+#
+# Run by hand (Actions › Release › Run workflow) it only builds: the three
+# files are kept with the run for a week, to try before releasing.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  build:
+    name: Build (${{ matrix.name }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # For both kinds of Mac, in one app.
+          - name: Mac
+            os: macos-latest
+            build: --target aarch64-apple-darwin --target x86_64-apple-darwin
+          - name: Windows
+            os: windows-latest
+            build: ""
+          # An older Ubuntu, for the app to run on the systems that are
+          # older than the latest.
+          - name: Linux
+            os: ubuntu-22.04
+            build: ""
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "11.0"
+      # Windows: the TLS library's assembly as it comes built, with no
+      # assembler to install.
+      AWS_LC_SYS_PREBUILT_NASM: 1
+    steps:
+      - uses: actions/checkout@v7
+      - name: The version
+        id: version
+        shell: bash
+        run: |
+          version=$(grep -m1 '^version = ' Cargo.toml | cut -d'"' -f2)
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::The tag is $GITHUB_REF_NAME, and Cargo.toml says the version is $version: the tag has to be v$version."
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: What the build needs
+        if: runner.os == 'Linux'
+        run: >-
+          sudo apt-get update && sudo apt-get install -y
+          pkg-config libfontconfig1-dev libxkbcommon-dev libwayland-dev
+          libx11-dev libxcursor-dev libxi-dev libxrandr-dev libxcb1-dev
+      - name: Rust
+        shell: bash
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          if [ "$RUNNER_OS" = macOS ]; then
+            rustup target add aarch64-apple-darwin x86_64-apple-darwin
+          fi
+      - uses: Swatinem/rust-cache@v2
+      - name: Build
+        shell: bash
+        run: |
+          # Windows: the C runtime inside the program, so that it needs
+          # nothing installed beside it.
+          if [ "$RUNNER_OS" = Windows ]; then
+            export RUSTFLAGS="-C target-feature=+crt-static"
+          fi
+          cargo build --release -p broidy-desktop ${{ matrix.build }}
+      - name: Package
+        shell: bash
+        run: bash desktop/package.sh "${{ steps.version.outputs.version }}"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: broidy-${{ matrix.name }}
+          path: |
+            target/package/*.zip
+            target/package/*.tar.gz
+          if-no-files-found: error
+          retention-days: 7
+
+  release:
+    name: Release
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: files
+          merge-multiple: true
+      - name: The draft, with the files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          ls -l files
+          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" files/* --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" files/* --draft --verify-tag \
+              --title "Broidy ${GITHUB_REF_NAME#v}" --generate-notes
+          fi

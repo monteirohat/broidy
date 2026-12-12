@@ -1,12 +1,108 @@
 # Broidy
 
-Broidy's embroidery engine, in Rust: shapes in, stitches and machine files
-out. It has no window and draws nothing. An app hands it a design and gets
-back the stitches to show, check and play, and the file a machine sews.
+Broidy is an open source embroidery editor. You draw a design, see it as
+the thread it will be sewn in, watch it sew a stitch at a time, and save
+the file your machine reads.
 
-It's what [Broidy for iPad](https://github.com/monteirohat/broidy-app) is
-built on, and Broidy for Mac, Linux and Windows, whose first version is here
-too, in `desktop/`.
+This repository is **Broidy for Mac, Windows and Linux**, and the engine
+under it: the part that turns shapes into stitches, which
+[Broidy for iPad](https://github.com/monteirohat/broidy-app) is built on
+too.
+
+![Broidy's work area: a heart patch as the thread it's sewn in, the tools down the left, and the Layers, Sequence and Stitch panels down the right](docs/images/work-area.png)
+
+## Get it
+
+Each version is on the [Releases](https://github.com/monteirohat/broidy/releases)
+page, for the three systems:
+
+| System | File | To start it |
+|---|---|---|
+| Mac (Apple silicon and Intel, macOS 11 or later) | `Broidy-…-macos.zip` | Unzip it and move **Broidy** to Applications. |
+| Windows (64-bit) | `Broidy-…-windows-x64.zip` | Unzip it and open **Broidy.exe**. |
+| Linux (x86-64) | `broidy-…-linux-x86_64.tar.gz` | Unpack it and run `./broidy`; its `README.txt` says how to have it among your applications. |
+
+Broidy isn't signed with a paid developer certificate, so the first time
+you open it the system asks whether you're sure:
+
+- **Mac:** open it once, then go to **System Settings › Privacy &
+  Security**, where it says Broidy was blocked, and choose **Open Anyway**.
+- **Windows:** in the blue window, choose **More info**, then **Run
+  anyway**.
+
+Or build it yourself: see [Building and testing](#building-and-testing).
+
+## What the app does
+
+**It starts on your designs.** The ones you've worked on, a gallery of any
+folder of embroidery files as pictures, and **Get designs**: ready designs
+to download, open and change.
+
+![The start screen with the designs downloaded from the catalog](docs/images/start.png)
+
+**You draw with stitches.** Running stitch, satin, satin columns, fills,
+borders, a brush in ten styles, a pen for curves, over a hundred ready
+shapes, and lettering: straight, round an arc or along a line you drew.
+Every object has its stitch, with that stitch's own settings, and its
+thread, from the charts of the makers. A photo can be sewn from its light
+and dark; a picture can be laid under the design to draw over, or traced
+into shapes.
+
+**You see what will be sewn.** The cloth shows the design as shapes, as
+thread (plainly, or as yarn with its plies) or as stitch lines with every
+needle point. The **Sequence** panel is the order it's sewn in, color by
+color, and can be seen as a chart against time. A heatmap shows where the
+thread piles up. The **Issues** list says what's likely to go wrong at the
+machine, and where: stitches too long or too short, a satin too narrow, a
+design bigger than its hoop.
+
+**The player sews it for you first**, a stitch at a time, as fast or as
+slow as you like, with the jumps, trims, stops and color changes marked.
+
+![The player part of the way through a badge](docs/images/player.png)
+
+**It opens and writes machines' files.** DST, EXP, PES, PEC, JEF, VP3 and
+PEN, for the machines of the makers it knows, each with its hoops; a
+production worksheet to print; and its own file, which is an SVG any
+drawing program opens.
+
+**An AI assistant can draw in it.** In the **Agent** panel you say what you
+want, and an assistant you have (Codex, Claude Code or Antigravity) works
+on the design in front of you through Broidy's
+[MCP server](mcp/README.md), a step at a time, while you watch.
+[docs/ai-assistant.md](docs/ai-assistant.md) takes you from nothing
+installed to your first request.
+
+**Extensions add what it doesn't do.** An extension is a small program,
+yours or someone else's, that works on the design that's open: from the
+**Extensions** menu, or from a button of its own. **Get Extensions** lists
+the ones there are to download. Writing one takes a text editor and a
+quarter of an hour:
+[Writing an extension for Broidy](docs/writing-an-extension.md).
+
+![An extension that scatters stars, after it ran on a butterfly; its button is in the bar](docs/images/extension-ran.png)
+
+It speaks nine languages (German, English, Spanish, French, Italian,
+Dutch, Polish, Brazilian Portuguese and Turkish), in light and in dark.
+
+## The guides
+
+| | |
+|---|---|
+| [An AI assistant in Broidy](docs/ai-assistant.md) | Setting up an assistant and asking it for a design. |
+| [Extensions for Broidy](docs/extensions.md) | Installing, managing and running extensions, and everything one can say and is told. |
+| [Writing an extension for Broidy](docs/writing-an-extension.md) | A first extension, step by step. |
+| [The MCP server](mcp/README.md) | The tools an agent, or an extension, draws with. |
+| [Visual identity and UI direction](docs/ui-direction.md) | How the desktop app looks and behaves, in full. |
+| [The engine's architecture](engine/ARCHITECTURE.md) | How the engine is put together. |
+| [Contributing](CONTRIBUTING.md) | Building, testing and sending a pull request. |
+
+## The engine
+
+Under the apps is Broidy's embroidery engine, in Rust: shapes in, stitches
+and machine files out. It has no window and draws nothing. An app hands it
+a design and gets back the stitches to show, check and play, and the file a
+machine sews.
 
 ```rust
 use broidy_engine::formats::{self, Format};
@@ -25,7 +121,7 @@ assert!(checks::check(&design, &stitches).is_empty());
 let file = formats::write(&stitches, Format::Pes, design.settings.lock);
 ```
 
-## What it does
+### What it does
 
 - **Stitches**: running, satin, blanket and manual along a line; fill,
   contour, appliqué, meander, ripple, cross-stitch, tartan and motif over
@@ -56,24 +152,44 @@ Everything is in millimetres, from the middle of the hoop.
 | Folder | What's in it |
 |---|---|
 | `engine/` | The engine: the `broidy-engine` crate. |
-| `desktop/` | Broidy for Mac, Windows and Linux: the `broidy` app, in its first version. It opens designs and machine files, shows them on the cloth, browses folders of them as pictures, and saves a design as an SVG. It can run the MCP server itself, for an agent on the same computer to draw in the designs that are open. It speaks nine languages: German, English, Spanish, French, Italian, Dutch, Polish, Brazilian Portuguese and Turkish. How it looks is set down in [docs/ui-direction.md](docs/ui-direction.md). |
+| `desktop/` | Broidy for Mac, Windows and Linux: the `broidy` app. It runs the MCP server itself, for an agent on the same computer, or an extension, to draw in the designs that are open. How it looks and behaves is set down in [docs/ui-direction.md](docs/ui-direction.md). |
 | `mcp/` | `broidy-mcp`, an [MCP](https://modelcontextprotocol.io) server over the engine, for an agent to draw designs with: see [mcp/README.md](mcp/README.md). |
-| `extensions/` | The catalog of extensions to download, in the desktop app's **Get Extensions**: programs of one's own, run from its Extensions menu on the design that's showing. See [extensions/README.md](extensions/README.md); [docs/extensions.md](docs/extensions.md) says how to write one. |
+| `extensions/` | The catalog of extensions to download, in the desktop app's **Get Extensions**: programs of one's own, run from its Extensions menu on the design that's showing. See [extensions/README.md](extensions/README.md); [docs/writing-an-extension.md](docs/writing-an-extension.md) says how to write one. |
 | `shapes/` | The catalog of shapes the apps download from: see [shapes/README.md](shapes/README.md). |
 | `designs/` | The catalog of designs to download, in the desktop app's **Get designs**: see [designs/README.md](designs/README.md). |
 | `fonts/` | The lettering fonts, and their licenses. |
 | `vendor/` | Other people's code kept as it came: VectorCraft's Image Trace, which the engine finds a picture's outlines with. See [vendor/README.md](vendor/README.md). |
-| `tools/` | Making the single-line fonts (`linefont`), keeping the shapes' catalog (`shapes`) and the designs' (`designs`), and the thread charts. |
+| `docs/` | The guides, and the pictures in them. |
+| `tools/` | Making the single-line fonts (`linefont`), keeping the catalogs of shapes (`shapes`), designs (`designs`) and extensions (`extensions`), and the thread charts. |
 
 ## Building and testing
 
-With Rust installed:
+With [Rust](https://rustup.rs) installed (1.95 or later):
 
 ```sh
-cargo build --release
-cargo test --workspace
 cargo run --release -p broidy-desktop   # the desktop app
+cargo test --workspace                  # every test
 ```
+
+On Linux the build needs a few of the system's packages:
+[CONTRIBUTING.md](CONTRIBUTING.md#building) lists them.
+
+`bash desktop/package.sh <version>` puts what was built for release into
+the file people download, on the system it's run on. The
+[Release workflow](.github/workflows/release.yml) does that on the three
+systems when a version's tag is pushed, and its first lines say how a
+version is released.
+
+The pictures on this page and in the guides are taken from the app itself,
+by a test: `cargo test -p broidy-desktop --test screens
+the_pictures_the_readme_shows -- --ignored` takes them again.
+
+## Contributing
+
+Bugs put right, designs, shapes, extensions and translations are all
+welcome: [CONTRIBUTING.md](CONTRIBUTING.md) says how. Found something
+wrong, or want something it doesn't do?
+[Open an issue](https://github.com/monteirohat/broidy/issues).
 
 ## Credits
 

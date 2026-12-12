@@ -17407,6 +17407,100 @@ fn the_example_extension_scatters_its_stars_clear_of_whats_there() {
     assert_eq!(objects(&mut harness).len(), 1);
 }
 
+/// (Where there's a Python to run it with: it's the extension the guide
+/// to writing one builds, read out of the guide's own page, so that what
+/// the page says to type is what works.)
+#[cfg(unix)]
+#[test]
+fn the_guides_extension_frames_whats_in_the_design() {
+    let found = std::env::var_os("PATH")
+        .is_some_and(|path| std::env::split_paths(&path).any(|folder| folder.join("python3").is_file()));
+    if !found {
+        return;
+    }
+    let guide = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../docs/writing-an-extension.md"))
+        .expect("the guide");
+    // The first piece of code of a kind, from a heading on.
+    let written = |from: &str, kind: &str| {
+        let after = &guide[guide.find(from).unwrap_or_else(|| panic!("{from} in the guide"))..];
+        let starts = format!("```{kind}\n");
+        let code = &after[after.find(&starts).unwrap_or_else(|| panic!("{kind} after {from}")) + starts.len()..];
+        code[..code.find("```").expect("where the code ends")].to_string()
+    };
+    let (mut harness, folder) = extended("extension-guide", &[]);
+    let own = folder.join("extensions/frame");
+    std::fs::create_dir_all(&own).unwrap();
+    std::fs::write(own.join("extension.json"), written("## The whole of it", "json")).unwrap();
+    std::fs::write(own.join("frame.py"), written("## The whole of it", "python")).unwrap();
+    std::fs::write(own.join("frame.svg"), written("## 7. Give it a button", "svg")).unwrap();
+    let ctx = harness.ctx.clone();
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+    harness.run_steps(3);
+
+    // It has its button in the bar, with the picture the guide draws.
+    assert_eq!(app(&mut harness).extensions_listed().len(), 1);
+    harness.get_by_label("Frame");
+
+    // On a design with nothing in it, it says so, and nothing's changed.
+    extension_chosen(&mut harness, "Frame…");
+    harness.get_by_label("Sews a frame round what's in the design.");
+    harness.get_by_label("Clear of the design (mm)");
+    harness.get_by_label("python3 frame.py");
+    run_button(&harness).click();
+    harness.run_steps(2);
+    until(&mut harness, "its end", |harness| !app(harness).extensions.is_running());
+    let (title, lines) = app(&mut harness).notice().expect("why it didn't finish");
+    assert_eq!(
+        (title, lines),
+        (
+            "“Frame” didn't finish",
+            &[
+                "There's nothing to frame yet.".to_string(),
+                "The design is as it was.".to_string()
+            ][..]
+        )
+    );
+    harness.key_press(egui::Key::Enter);
+    harness.run_steps(3);
+    assert!(objects(&mut harness).is_empty() && !app(&mut harness).document().can_undo());
+
+    // Round a line, the frame is 4 mm clear of it all round, in satin,
+    // and says how big it is; one change to go back over.
+    app(&mut harness).tools.take(Tool::Line);
+    harness.run_steps(1);
+    stroke(&mut harness, &[(-30.0, 0.0), (30.0, 0.0)]);
+    let line = objects(&mut harness)[0].bounds();
+    extension_chosen(&mut harness, "Frame…");
+    run_button(&harness).click();
+    harness.run_steps(2);
+    until(&mut harness, "its end", |harness| !app(harness).extensions.is_running());
+    let (title, lines) = app(&mut harness).notice().expect("what it printed");
+    assert_eq!(title, "Frame");
+    assert_eq!(
+        lines,
+        &[format!(
+            "A frame of {:.0} × {:.0} mm added.",
+            line.width() + 8.0,
+            line.height() + 8.0
+        )][..]
+    );
+    harness.key_press(egui::Key::Enter);
+    harness.run_steps(3);
+    let drawn = objects(&mut harness);
+    assert_eq!(drawn.len(), 2);
+    let frame = &drawn[1];
+    assert_eq!(frame.name, "Frame");
+    assert!(matches!(frame.stitch, Stitch::Satin(_)), "{:?}", frame.stitch);
+    let around = frame.path.bounds();
+    assert!(
+        (around.min.x - (line.min.x - 4.0)).abs() < 0.01 && (around.max.y - (line.max.y + 4.0)).abs() < 0.01,
+        "{around:?} round {line:?}"
+    );
+    app(&mut harness).run(Command::Undo, &ctx);
+    harness.run_steps(2);
+    assert_eq!(objects(&mut harness).len(), 1);
+}
+
 #[cfg(unix)]
 #[test]
 fn extensions_are_added_listed_run_and_removed_in_their_window() {
@@ -17944,4 +18038,144 @@ fn extensions_have_buttons_in_the_bar_and_among_the_tools() {
     harness.run_steps(3);
     assert!(app(&mut harness).extensions.is_managing());
     assert!(!app(&mut harness).runs_extensions(&ctx));
+}
+
+/// The pictures the README and the guides show, written anew in
+/// `docs/images`: the catalog's designs to download and on the start
+/// screen, one of them in the work area as the thread it's sewn in, the
+/// player part of the way through another, the extensions to download,
+/// and the one there is asking what it asks and what it did. Run alone,
+/// when the app looks other than it did (it needs Python, which the
+/// extension is written in):
+/// `cargo test -p broidy-desktop --test screens the_pictures_the_readme_shows -- --ignored`.
+#[cfg(unix)]
+#[test]
+#[ignore = "writes the pictures in docs/images anew"]
+fn the_pictures_the_readme_shows() {
+    let pictures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../docs/images");
+    std::fs::create_dir_all(&pictures).unwrap();
+    // (With the pointer off the window: it's drawn where it is.)
+    let shown = |harness: &mut Harness<'_, App>, name: &str| {
+        harness.event(egui::Event::PointerGone);
+        harness.run_steps(3);
+        let picture = harness.render().expect("the screen is drawn");
+        picture.save(pictures.join(format!("{name}.png"))).unwrap();
+    };
+    let click = |harness: &mut Harness<'_, App>, at: egui::Rect| {
+        harness.hover_at(at.center());
+        harness.run_steps(2);
+        harness.drag_at(at.center());
+        harness.run_steps(1);
+        harness.drop_at(at.center());
+        harness.run_steps(4);
+    };
+    // (Its files in a folder of the tests', named from where it's run:
+    // the start screen says where the design picked is.)
+    let room = std::env::temp_dir().join(format!("broidy-pictures-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&room);
+    std::fs::create_dir_all(room.join("Broidy")).unwrap();
+    std::env::set_current_dir(&room).unwrap();
+    let home = PathBuf::from("Broidy");
+    let mut settings = Settings::kept_in(home.join("settings.json"));
+    settings.look.realistic_thread = true;
+    let mut harness = harness_at_home(egui::Theme::Light, MenuBar::InWindow, settings);
+    app(&mut harness).designs_source = designs_kept();
+    app(&mut harness).extensions_source =
+        broidy_desktop::extension_catalog::Source::Folder(Path::new(env!("CARGO_MANIFEST_DIR")).join("../extensions"));
+    app(&mut harness).agents.listen_at(0);
+    app(&mut harness).extensions.search_in(None);
+    harness.run_steps(3);
+
+    // The designs to download; and every one of them downloaded, on the
+    // start screen.
+    harness.get_by_label("Get designs").click();
+    harness.run_steps(6);
+    settle(&mut harness);
+    shown(&mut harness, "get-designs");
+    // (The ones further down the list are scrolled to, and are there to
+    // press only once they're in sight.)
+    let mut none = 0;
+    while none < 4 {
+        let offered: Vec<egui::Rect> = (buttons_called(&harness, "Download").iter())
+            .map(|button| button.rect())
+            .collect();
+        none = if offered.is_empty() { none + 1 } else { 0 };
+        match offered.iter().find(|at| at.top() > 120.0 && at.bottom() < 700.0) {
+            Some(at) => click(&mut harness, *at),
+            None => {
+                harness.hover_at(egui::pos2(590.0, 400.0));
+                harness.event(egui::Event::MouseWheel {
+                    unit: egui::MouseWheelUnit::Point,
+                    delta: egui::vec2(0.0, -120.0),
+                    phase: egui::TouchPhase::Move,
+                    source: egui::MouseWheelSource::Wheel,
+                    modifiers: egui::Modifiers::NONE,
+                });
+                harness.run_steps(3);
+            }
+        }
+    }
+    assert_eq!(std::fs::read_dir(home.join("designs")).unwrap().count(), 8);
+    buttons_called(&harness, "Done")[0].click();
+    harness.run_steps(3);
+    settle(&mut harness);
+    shown(&mut harness, "start");
+
+    // One of them in the work area, as the thread it's sewn in, with a
+    // piece of it picked; and the player, part of the way through
+    // another.
+    let design = |name: &str| home.join("designs").join(format!("{name}.svg"));
+    app(&mut harness).open(&design("Heart Patch"));
+    harness.run_steps(6);
+    app(&mut harness).tools.take(Tool::Select);
+    harness.run_steps(1);
+    click_at(&mut harness, -20.0, -12.0);
+    harness.run_steps(4);
+    shown(&mut harness, "work-area");
+    app(&mut harness).open(&design("Star Badge"));
+    harness.run_steps(6);
+    view_button(&harness, "Player").click();
+    harness.run_steps(2);
+    let total = app(&mut harness).document().stats.stitches;
+    for _ in 0..400 {
+        if played(&mut harness) * 5 >= total * 3 {
+            break;
+        }
+        harness.run_steps(1);
+    }
+    harness.get_by_label("Pause").click();
+    harness.run_steps(2);
+    shown(&mut harness, "player");
+    harness.get_by_label("Close player").click();
+    harness.run_steps(3);
+
+    // The extensions to download, the one there is downloaded; it asking
+    // what it asks, its button in the bar behind it; and what it did.
+    app(&mut harness).open(&design("Butterfly"));
+    harness.run_steps(6);
+    extension_chosen(&mut harness, "Get Extensions…");
+    until(&mut harness, "the catalog", |harness| {
+        harness.query_by_label("Download").is_some()
+    });
+    let at = harness.get_by_label("Download").rect();
+    click(&mut harness, at);
+    until(&mut harness, "its files", |harness| {
+        harness.query_by_label("Download").is_none()
+    });
+    shown(&mut harness, "extensions");
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(3);
+    harness.get_by_label("Scatter Stars").click();
+    harness.run_steps(4);
+    shown(&mut harness, "extension-asking");
+    let sewn = objects(&mut harness).len();
+    run_button(&harness).click();
+    harness.run_steps(2);
+    until(&mut harness, "its end", |harness| !app(harness).extensions.is_running());
+    assert!(objects(&mut harness).len() > sewn, "{:?}", app(&mut harness).notice());
+    harness.key_press(egui::Key::Enter);
+    harness.run_steps(4);
+    shown(&mut harness, "extension-ran");
+    drop(harness);
+    std::fs::remove_dir_all(room).unwrap();
 }

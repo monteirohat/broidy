@@ -2872,7 +2872,9 @@ they were given, that works on the design that's showing: a folder in
 the `extensions` folder beside the app's settings, with an
 `extension.json` that says what it's called, what it runs, whether it
 changes the design, and what it's to be asked first
-([docs/extensions.md](extensions.md) is the guide to writing one). The
+([docs/writing-an-extension.md](writing-an-extension.md) is the guide to
+writing one, and [docs/extensions.md](extensions.md) has everything one
+can say and is told). The
 folder is looked in again each time the menu is asked for (a second
 apart at most): one put there is in the menu without the app started
 again.
@@ -3353,7 +3355,25 @@ Not there yet, and set out part by part after this:
   too (`Cargo.toml`'s, for the whole workspace): one number for them all.
   The foot says it in its right corner.
 - A release is a release of the repository on GitHub tagged `v` and its
-  version: `v0.1.1`.
+  version: `v0.1.1`. Pushing that tag has the Release workflow
+  (`.github/workflows/release.yml`) build the app on the three systems
+  and put a file for each on the release, which it makes as a draft, to
+  be read over and published by hand:
+  - `Broidy-<version>-macos.zip`: **Broidy.app**, one program for both
+    kinds of Mac, with the app's icon in the Mac's shape
+    (`desktop/macos/Broidy.icns`, made from the icon by
+    `desktop/macos/icon.swift`) and what the system is told of it
+    (`desktop/macos/Bundle.plist`: its name, `app.broidy.desktop`,
+    macOS 11 at least). It's signed by no one, so the Mac asks before it
+    opens it the first time.
+  - `Broidy-<version>-windows-x64.zip`: **Broidy.exe**, which needs
+    nothing installed beside it.
+  - `broidy-<version>-linux-x86_64.tar.gz`: `broidy`, its icon, its
+    desktop entry (`desktop/linux/broidy.desktop`) and a page on having
+    it among the applications.
+
+  Each has the licenses of what the app includes. `desktop/package.sh`
+  makes the file on the system it's run on.
 - As it starts, once, off to the side so the window never waits, the app
   (unless Settings › General has that switched off) reads GitHub's list of the repository's releases and finds the newest
   that's out (not a draft, nor a pre-release, nor one whose version isn't
