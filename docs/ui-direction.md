@@ -324,6 +324,15 @@ has a tab. Top to bottom:
     that's showing (§8), and is in the accent on the accent wash while
     it's open; pressed again, it closes it. While it's open the Shapes
     view is at 35% and can't be chosen.
+  - After Player, where an extension has asked for a button here
+    ("Extensions' buttons", under the Extensions menu): one more
+    upright line, then a button for each such extension, by name. Each
+    is as the bar's own are: its picture (18) over its name (10 pt
+    medium), which is cut short with an ellipsis past 86 wide. Pressed,
+    it runs its extension as its item in the menu does; it's at 35%
+    where that item waits. Only as many as there's room for before the
+    buttons at the bar's right end are shown; with none, there's no
+    line.
   - At the bar's right end, 10 from the window's edge, a button that's
     its icon alone (32 × 32): **Hide panel** (`panel-right-close`) puts
     the panels down the side of the work area away, to a bar of their
@@ -402,7 +411,13 @@ has a tab. Top to bottom:
     line); Measure (its icon Broidy's own too: a tape measure, its case
     with the tape drawn a little way out of it);
     then a line 22 across and the thread a new stroke is sewn in, a dot
-    20 across (navy, `#1D2F5F`, to start with). At the bar's end, 6
+    20 across (navy, `#1D2F5F`, to start with). Under the thread,
+    where an extension has asked for a button here ("Extensions'
+    buttons", under the Extensions menu): another line 22 across, then
+    a button for each such extension, by name, as a tool's that isn't
+    in hand (32 × 32, its picture 18), one under another, or two to a
+    row with the bar in two columns. Only as many rows as there's room
+    for over what's at the bar's end. At the bar's end, 6
     above the window's foot, the MCP server's plug, and 2 over it the
     Agent panel's button (both below; neither while the AI features
     are off).
@@ -2847,8 +2862,9 @@ The Extensions menu, after it:
 | *(each extension there is)* | | Runs it on the design that's showing ("Extensions", below). By the name it gives itself, in the order of their names, with three dots after one that asks something first. It waits (35%) on the start screen and in the gallery, and while a window is up over the work area. One whose `extension.json` can't be gone by is there by its folder's name, "(can't be read)" after it, always waiting; why is what it says when hovered (in the window's menu) |
 | No Extensions Yet | | In place of them where there are none: it only says so, waiting |
 | *(a line)* | | |
+| Get Extensions… | | The Extensions window, at the extensions there are to download ("The extensions to download", below) |
 | Add Extension… | | The system's dialog, to choose an extension where it is on the computer: the `.zip` it came as, or the `extension.json` in its folder. It's added to those there are ("Adding and removing extensions", below). It waits where the settings are kept nowhere |
-| Manage Extensions… | | The Extensions window: those there are, each to run, to show in its folder and to remove ("The Extensions window", below) |
+| Manage Extensions… | | The Extensions window, at those there are: each to run, to show in its folder and to remove ("The Extensions window", below) |
 | Open Extensions Folder | | Shows the folder they're kept in, in the system's file manager, made first where it isn't there. It waits where the settings are kept nowhere |
 
 **Extensions.** An extension is a program of the person's own, or one
@@ -2912,16 +2928,52 @@ again.
   again in a moment. Its calls are in the server's window with the
   agents', under the extension's name.
 
-**The Extensions window.** Extensions › Manage Extensions… shows it
-over everything else (560 wide, the notice's frame, 20 of room all
-round): where the extensions there are are seen, as in a code editor's
+**Extensions' buttons.** An extension may have a button of its own in
+the window, besides its item in the menu: its `extension.json` says
+where, `"button": {"place": "bar"}` or `{"place": "tools"}`, and may
+name its picture, `"icon": "star.svg"`.
+
+- **In the bar** over the work area: after Player, past an upright
+  line (the bar, above). **Among the tools**: under the thread, past a
+  line (the tools, above). An extension has one button, in one of the
+  two; one that names a place this version doesn't know has none, and
+  is in the menu as ever.
+- **Its picture** is an SVG file in the extension's folder (64 KB at
+  most, and no more than twice as tall as it's wide), drawn as the
+  app's own icons are: in the bar's icon color wherever it has ink,
+  whatever its own colors, so it's right in the light and in the dark.
+  With none, or with one that can't be drawn, it's the picture every
+  extension has: a piece that fits on to the rest (Broidy's own).
+- **Pressed**, it's the extension chosen in the menu: asked about the
+  first time, asked what it asks, then run on the design that's
+  showing. It waits (35%) where the menu's item does: with no design
+  being worked on, a window up over the work area, or an extension
+  running.
+- **Hovered**, it says the extension's name and, under it, what the
+  extension says it does. A screen reader reads its name.
+- The buttons are in the menu's order. Those there's no room for
+  aren't shown: the menu has every extension. They're not in the clean
+  view, which has no tools, nor on the start screen or in the gallery,
+  which have bars of their own.
+
+**The Extensions window.** Extensions › Manage Extensions… and
+Extensions › Get Extensions… show it over everything else (560 wide,
+the notice's frame, 20 of room all round): where the extensions there
+are are seen, and the ones there are to download, as in a code editor's
 list of them.
 
 - **Its head**: "Extensions" (16 pt semibold) at the left; at the
   right a capsule, Add Extension…, which is the menu's.
+- **Its two lists**, chosen under the head in a rail of two (320 wide,
+  the one chosen raised): **Installed**, the extensions there are,
+  which Manage Extensions… shows it at; and **Get Extensions**, the
+  ones there are to download, which Get Extensions… shows it at ("The
+  extensions to download", below). Choosing the other puts away what
+  was asked of a removal.
 - **The list**, between two lines, 360 tall whatever it holds (less in
   a window too short for it), scrolling when they don't all fit: so the
-  window stays where it is as extensions are added and removed. A row
+  window stays where it is as extensions are added and removed, and as
+  the one list is changed for the other. Of the ones there are, a row
   each, a line between rows, in the menu's order:
   - at the left, the extension's name (13.5 pt semibold) with its
     version after it, quiet (12 pt), where it says one; under it what
@@ -2943,11 +2995,54 @@ list of them.
   (the Recycle Bin, on Windows), it's out of the list and the menu,
   and it's no longer one that was let run. Escape, or the bin again,
   puts the question away.
-- With none: "No extensions here yet. Add Extension takes the .zip one
-  came as, or the extension.json in its folder." (13 pt, quiet).
+- With none: "No extensions here yet. Get Extensions has some to
+  download; Add Extension takes the .zip one came as, or the
+  extension.json in its folder." (13 pt, quiet).
 - **Its foot**: Open Extensions Folder, a capsule, at the left; Done
   (the accent) at the right. Escape, or a press outside it, puts it
   away too.
+
+**The extensions to download.** The window's second list is the
+catalog of extensions: the `extensions` folder of the engine's
+repository, read as it is on its main branch each time the list is
+first shown in a window, so an extension added there is there to
+download without a new app. (What's in it is what was let into the
+repository; one downloaded is still asked about the first time it's
+run, as any is.)
+
+- **A row each**, in the catalog's order (by name), as a row of the
+  other list is: the extension's name and its version, what it says it
+  does, and "Changes the design" or "Reads the design" with whose it
+  is. At the row's right, on the name's line, one of:
+  - **Download** (a capsule, the accent), of one that isn't there: its
+    files are fetched, each from its folder beside the catalog's index,
+    and it's put among the others by the name of its folder there. It's
+    in the menu at once, and in the other list.
+  - **Update** (a capsule, the accent), of one that's there in another
+    version than the catalog's (or whose `extension.json` can't be gone
+    by): the same, the one that was there put in the Trash first.
+  - "Installed" (12 pt, quiet), of one that's there in the catalog's
+    version.
+  - a spinner (18), while its files are on their way. They come
+    whichever list is showing; putting the window away lets them go.
+  - **Try Again** (a capsule), of one whose files didn't all come, with
+    "Couldn't download" under what's said of it, in the error color.
+    Nothing of it is put there.
+  Download, Update and Try Again wait where the settings are kept
+  nowhere.
+- **Until the catalog has come**, in the list's place and as tall: a
+  spinner (22) over "Loading extensions…" (13 pt, quiet). **Where it
+  couldn't be read**: "Couldn't load the extensions" (15 pt semibold),
+  "Check the connection and try again." under it, and Try Again (the
+  accent), which asks for it anew. **With nothing in it**: "No
+  extensions to download yet", and "There's nothing to download for
+  now."
+- An extension of the catalog is no more than 64 files and 2 MB, each
+  file named in letters, digits, dashes, dots and underlines in its own
+  folder; one the index says otherwise of isn't listed. One downloaded
+  that couldn't be put among the others (its `extension.json` can't be
+  gone by, or the one there couldn't go to the Trash) is said in the
+  notice "The extension couldn't be added".
 
 **Adding and removing extensions.** Add Extension… (in the menu, and
 in the window's head) asks for one file with the system's dialog: the

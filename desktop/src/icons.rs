@@ -197,6 +197,8 @@ pub enum Icon {
     Opacity,
     /// The MCP server, an agent's way in.
     Plug,
+    /// An extension that has no picture of its own.
+    Extension,
     /// Something's likely to go wrong when the design is sewn; and
     /// something's worth knowing of it.
     Issue,
@@ -347,6 +349,7 @@ impl Icon {
             Icon::Unlocked => include_str!("../assets/icons/lock-open.svg"),
             Icon::Add => include_str!("../assets/icons/plus.svg"),
             Icon::Plug => include_str!("../assets/icons/plug.svg"),
+            Icon::Extension => include_str!("../assets/icons/extension.svg"),
             Icon::Opacity => include_str!("../assets/icons/blend.svg"),
             Icon::Issue => include_str!("../assets/icons/triangle-alert.svg"),
             Icon::Note => include_str!("../assets/icons/info.svg"),
@@ -364,8 +367,18 @@ impl Icon {
 /// An icon's drawing as pixels, `width` across: as it's drawn, or (to
 /// tint) white wherever it has ink.
 pub fn pixels(icon: Icon, width: u32) -> Option<ColorImage> {
-    let tree = usvg::Tree::from_str(icon.drawing(), &usvg::Options::default()).ok()?;
+    drawn(icon.drawing(), width, icon.in_color(), f32::INFINITY)
+}
+
+/// An SVG as pixels, `width` across: in its own colors, or (to tint)
+/// white wherever it has ink. None, of what isn't an SVG, or is more
+/// than `tallest` times as tall as it's wide.
+fn drawn(svg: &str, width: u32, in_color: bool, tallest: f32) -> Option<ColorImage> {
+    let tree = usvg::Tree::from_str(svg, &usvg::Options::default()).ok()?;
     let scale = width as f32 / tree.size().width();
+    if !scale.is_finite() || tree.size().height() > tree.size().width() * tallest {
+        return None;
+    }
     let height = (tree.size().height() * scale).round().max(1.0) as u32;
     let mut pixmap = tiny_skia::Pixmap::new(width.max(1), height)?;
     resvg::render(
@@ -374,7 +387,7 @@ pub fn pixels(icon: Icon, width: u32) -> Option<ColorImage> {
         &mut pixmap.as_mut(),
     );
     let mut rgba = pixmap.take();
-    if !icon.in_color() {
+    if !in_color {
         for pixel in rgba.as_chunks_mut::<4>().0 {
             let ink = pixel[3];
             pixel.copy_from_slice(&[ink; 4]);
@@ -386,10 +399,112 @@ pub fn pixels(icon: Icon, width: u32) -> Option<ColorImage> {
     ))
 }
 
+/// A drawing that isn't one of the app's own icons, to paint as one is:
+/// an extension's picture, an SVG that came with it. It's tinted as an
+/// icon is, wherever it has ink.
+#[derive(Clone, Debug)]
+pub struct Drawing {
+    svg: Arc<str>,
+    /// What tells it from another: what its text comes to.
+    key: u64,
+}
+
+impl PartialEq for Drawing {
+    fn eq(&self, other: &Drawing) -> bool {
+        self.key == other.key && self.svg == other.svg
+    }
+}
+
+impl Drawing {
+    /// The most a drawing's file may be.
+    pub const MOST: u64 = 64 * 1024;
+
+    /// The drawing an SVG's text is. None, of what isn't one that can
+    /// be painted in a button: not an SVG, one with nothing in it, or
+    /// one more than twice as tall as it's wide.
+    pub fn of(svg: &str) -> Option<Drawing> {
+        use std::hash::{Hash as _, Hasher as _};
+        let image = drawn(svg, 32, false, 2.0)?;
+        if !image.pixels.iter().any(|pixel| pixel.a() > 40) {
+            return None;
+        }
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        svg.hash(&mut hasher);
+        Some(Drawing {
+            svg: svg.into(),
+            key: hasher.finish(),
+        })
+    }
+}
+
+/// What a button is drawn with: one of the app's icons, or a drawing
+/// that came from elsewhere.
+#[derive(Clone, Copy, Debug)]
+pub enum Picture<'a> {
+    Icon(Icon),
+    Drawing(&'a Drawing),
+}
+
+impl From<Icon> for Picture<'_> {
+    fn from(icon: Icon) -> Self {
+        Picture::Icon(icon)
+    }
+}
+
 /// The icons drawn so far, each at the sizes it's been asked for.
 #[derive(Default)]
 struct Drawn {
     textures: HashMap<(Icon, u32), Option<TextureHandle>>,
+    /// Drawings from elsewhere, each by what its text comes to.
+    others: HashMap<(u64, u32), Option<TextureHandle>>,
+}
+
+/// The most drawings from elsewhere kept drawn: past it they're all let
+/// go, and drawn again as they're asked for.
+const MOST_OTHERS: usize = 256;
+
+fn texture_of(ctx: &egui::Context, drawing: &Drawing, width: u32) -> Option<TextureHandle> {
+    let kept = ctx.data_mut(|data| {
+        data.get_temp_mut_or_default::<Arc<Mutex<Drawn>>>(Id::unique("broidy-icons"))
+            .clone()
+    });
+    let mut kept = kept.lock().ok()?;
+    if kept.others.len() >= MOST_OTHERS && !kept.others.contains_key(&(drawing.key, width)) {
+        kept.others.clear();
+    }
+    kept.others
+        .entry((drawing.key, width))
+        .or_insert_with(|| {
+            let image = drawn(&drawing.svg, width, false, 2.0)?;
+            let name = format!("drawing-{:016x}-{width}", drawing.key);
+            Some(ctx.load_texture(name, image, TextureOptions::LINEAR))
+        })
+        .clone()
+}
+
+/// Paints what a button is drawn with to fill `rect`, in `tint`: an
+/// icon, or a drawing from elsewhere, kept whole in the room there is
+/// (and, where it can't be drawn after all, nothing).
+pub fn paint_picture(painter: &Painter, picture: Picture<'_>, rect: Rect, tint: Color32) {
+    let drawing = match picture {
+        Picture::Icon(icon) => return paint(painter, icon, rect, tint),
+        Picture::Drawing(drawing) => drawing,
+    };
+    let ctx = painter.ctx();
+    let width = (rect.width() * ctx.pixels_per_point()).round().max(1.0) as u32;
+    let Some(texture) = texture_of(ctx, drawing, width) else {
+        return;
+    };
+    let whole = Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
+    // (As wide as the room, unless it's taller than it's wide: then as
+    // tall as the room.)
+    let tall = texture.size()[1] as f32 / texture.size()[0] as f32;
+    let size = if tall > 1.0 {
+        egui::vec2(rect.height() / tall, rect.height())
+    } else {
+        egui::vec2(rect.width(), rect.width() * tall)
+    };
+    painter.image(texture.id(), Rect::from_center_size(rect.center(), size), whole, tint);
 }
 
 fn texture(ctx: &egui::Context, icon: Icon, width: u32) -> Option<TextureHandle> {
@@ -567,6 +682,7 @@ mod tests {
             Icon::Add,
             Icon::Opacity,
             Icon::Plug,
+            Icon::Extension,
             Icon::Issue,
             Icon::Note,
             Icon::Capybara,
@@ -610,5 +726,35 @@ mod tests {
         let mark = pixels(Icon::Mark, 48).unwrap();
         let middle_left = mark.pixels[24 * 48 + 4];
         assert!(middle_left.b() > middle_left.r(), "{middle_left:?}");
+    }
+
+    #[test]
+    fn a_drawing_from_elsewhere_is_one_that_can_be_painted_in_a_button() {
+        let star = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="red" stroke-width="2">
+            <path d="M12 3 L15 21 L3 9 H21 L9 21 Z"/></svg>"#;
+        let drawing = Drawing::of(star).expect("a drawing");
+        // The same text is the same drawing; another is another.
+        assert_eq!(drawing, Drawing::of(star).unwrap());
+        assert_ne!(drawing, Drawing::of(&star.replace("red", "blue")).unwrap());
+        // It's white wherever it has ink, whatever its own colors: to tint.
+        let image = drawn(star, 32, false, 2.0).unwrap();
+        assert_eq!(image.size, [32, 32]);
+        let inked: Vec<_> = image.pixels.iter().filter(|pixel| pixel.a() > 200).collect();
+        assert!(
+            !inked.is_empty()
+                && inked
+                    .iter()
+                    .all(|pixel| pixel.r() == pixel.a() && pixel.g() == pixel.a())
+        );
+        // What isn't an SVG, has nothing in it, or is far taller than
+        // it's wide isn't one.
+        for wrong in [
+            "",
+            "not a drawing",
+            r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"></svg>"#,
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="1" height="90000"><rect width="1" height="90000"/></svg>"#,
+        ] {
+            assert_eq!(Drawing::of(wrong), None, "{wrong}");
+        }
     }
 }

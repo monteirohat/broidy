@@ -15,18 +15,32 @@ want to use it, read the first two sections.
 
 ## Installing one
 
+**From Broidy's catalog.** Choose **Extensions › Get Extensions…**: the
+Extensions window opens on the list of the ones there are to download, each
+with what it does, whether it changes the design or only reads it, and who
+made it. Press **Download** on the one you want. It's in the **Extensions**
+menu at once; Broidy doesn't have to be restarted. When the catalog has a
+newer version of one you have, its button says **Update**.
+
+The catalog is the [`extensions`](../extensions) folder of Broidy's
+repository: what's in it was looked at before it was let in. It needs a
+connection.
+
+**From a file someone gave you.**
+
 1. In Broidy, choose **Extensions › Add Extension…**
 2. Choose the extension: the `.zip` file you downloaded, as it is, or, if
    you have it as a folder, the `extension.json` file inside that folder.
 3. The **Extensions** window opens with it in the list, and it's in the
-   **Extensions** menu. Broidy doesn't have to be restarted.
+   **Extensions** menu.
 
-Adding an extension you already have replaces it: that's how you update one.
-The one that was there goes to the Trash.
+Adding or updating an extension you already have replaces it. The one that
+was there goes to the Trash.
 
 ## Seeing the ones you have
 
-**Extensions › Manage Extensions…** lists every extension that's installed:
+**Extensions › Manage Extensions…** opens the Extensions window on its
+**Installed** list, with every extension that's installed:
 its name and version, what it does, whether it changes the design or only
 reads it, and who made it. From each row you can:
 
@@ -86,6 +100,7 @@ of Python with nothing to install.
 scatter-stars/
   extension.json    what it is
   scatter.py        the program
+  star.svg          the picture of its button
 ```
 
 The folder's name is what Broidy knows the extension by. Folders whose names
@@ -99,6 +114,7 @@ begin with `.` or `_` are skipped.
   "description": "Scatters stars over the hoop, each clear of the others.",
   "run": ["python3", "scatter.py"],
   "changes": true,
+  "button": {"place": "bar", "icon": "star.svg"},
   "params": [
     {"id": "count", "label": "Stars", "kind": "number", "default": 12, "min": 1, "max": 60},
     {"id": "thread", "label": "Thread color", "kind": "text", "default": "#D4A017"},
@@ -113,10 +129,11 @@ begin with `.` or `_` are skipped.
 | `name` | needed | What it's called in the menu. Up to 80 characters. |
 | `run` | needed | The program to run and its arguments, as a list. The first is looked for in the extension's own folder, then where a terminal would find it. |
 | `description` | | A sentence or two on what it does, shown before it runs and in the Extensions window. |
-| `version` | | Which version this is, as you write it: `"1.2"`. Shown after the name in the Extensions window. |
+| `version` | | Which version this is, as you write it: `"1.2"`. Shown after the name in the Extensions window. In the catalog, it's what tells Broidy there's an update: change it whenever you change the extension. |
 | `author` | | Who made it. Shown in the Extensions window. |
 | `changes` | | `true` if it changes the design. Left out, it can only read: every tool that would change the design is refused. |
 | `params` | | What to ask the person before it runs: up to 24, each as below. |
+| `button` | | A button of its own in Broidy's window, besides the menu item: see [A button in the window](#a-button-in-the-window). |
 
 Each of the `params` has an `id` (a small letter, then small letters, digits
 and `_`; it's how your program gets the value), a `label` (what the person
@@ -130,6 +147,32 @@ reads; the `id`, if you leave it out) and a `kind`:
 | `choice` | a list | `options` (needed), `default` (the first) | the option chosen, a string |
 
 A number outside `min` and `max` isn't accepted: your program never sees one.
+
+### A button in the window
+
+An extension is always in the **Extensions** menu. It can also have a button
+that runs it, in one of two places:
+
+```json
+"button": {"place": "bar", "icon": "star.svg"}
+```
+
+| `place` | Where the button is |
+|---|---|
+| `bar` | In the bar over the design, after **Player**, past a line: its picture with the extension's name under it. |
+| `tools` | In the tools' bar down the left, under the thread color, past a line: its picture alone, with the name when it's pointed at. |
+
+`icon` is an SVG file in the extension's folder. Draw it as Broidy's own
+icons are drawn and it will sit well among them: a 24 × 24 `viewBox`, lines 2
+wide with round ends, nothing filled. Only its shape is used: Broidy paints
+it in the bar's own color, light or dark, whatever colors the file has. Keep
+it under 64 KB. Leave `icon` out and the button has the picture every
+extension has.
+
+Pressing the button is the same as choosing the extension in the menu.
+A long name is cut short under a bar button, so a short one reads best. If
+many extensions ask for buttons, Broidy shows as many as there's room for;
+the menu always has them all.
 Keys Broidy doesn't know are ignored. If the file can't be read, the
 extension is in the menu greyed out, by its folder's name; hover over it (on
 Windows and Linux) to see what's wrong.
@@ -229,6 +272,13 @@ of a repository works, if the repository is one extension). A script that
 begins with `#!` is made runnable when it's unpacked, whatever the archive
 says.
 
+### Putting it in the catalog
+
+To have your extension in **Get Extensions** for everyone, add its folder to
+the [`extensions`](../extensions) folder of Broidy's repository with a pull
+request: [extensions/README.md](../extensions/README.md) says how, and what
+one of the catalog has to say of itself.
+
 ### Things to keep in mind
 
 - **Make it executable**, if `run` names a script directly
@@ -249,8 +299,8 @@ says.
 ## What isn't there yet
 
 - No extensions on the iPad: there, apps can't run other programs.
-- No catalog to download extensions from, as there is for shapes and
-  designs. They're shared as folders.
-- An extension is an item in the Extensions menu, and a row in the
-  Extensions window. It can't add a button to a bar, a panel or a tool of its
-  own to the window: it's asked a few things, runs, and is done.
+- The names in `extension.json`, and so in the catalog, are in one
+  language.
+- An extension is an item in the Extensions menu, a row in the Extensions
+  window and, if it asks, a button in a bar. It can't add a panel or a tool
+  of its own to the window: it's asked a few things, runs, and is done.

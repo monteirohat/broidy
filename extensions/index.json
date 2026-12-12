@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "extensions": [
+    {
+      "id": "scatter-stars",
+      "name": "Scatter Stars",
+      "description": "Scatters stars over the hoop, each clear of the others and of what's sewn already. Needs Python 3.",
+      "version": "1.1",
+      "author": "The Broidy authors",
+      "changes": true,
+      "files": [
+        "extension.json",
+        "scatter.py",
+        "star.svg"
+      ]
+    }
+  ]
+}

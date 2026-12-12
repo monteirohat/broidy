@@ -416,7 +416,7 @@ struct Shown<'a> {
 
 /// A few things said in the middle of the room there is, in place of
 /// the designs.
-fn in_the_middle(ui: &mut Ui, said: impl FnOnce(&mut Ui)) {
+pub(crate) fn in_the_middle(ui: &mut Ui, said: impl FnOnce(&mut Ui)) {
     let room = ui.available_size();
     ui.allocate_ui_with_layout(room, Layout::top_down(Align::Center), |ui| {
         ui.set_min_size(room);
@@ -427,7 +427,7 @@ fn in_the_middle(ui: &mut Ui, said: impl FnOnce(&mut Ui)) {
 
 /// What there is to tell in place of the designs: in a few words, and
 /// what to do about it under them.
-fn told(ui: &mut Ui, title: &str, more: &str) {
+pub(crate) fn told(ui: &mut Ui, title: &str, more: &str) {
     let colors = theme::palette(ui.ctx());
     ui.label(
         egui::RichText::new(title)

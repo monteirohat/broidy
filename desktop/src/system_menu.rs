@@ -45,6 +45,7 @@ pub struct SystemMenu {
     extensions: Submenu,
     extended: Vec<(String, String, bool)>,
     extension_items: Vec<MenuItem>,
+    extensions_get: MenuItem,
     extensions_add: MenuItem,
     extensions_manage: MenuItem,
     extensions_folder: MenuItem,
@@ -177,6 +178,7 @@ impl SystemMenu {
         // The extensions there are, listed as they're found; and, under
         // a line, the folder they're kept in.
         let extensions = Submenu::new(said.extensions.menu, true);
+        let extensions_get = item("extensions-get", said.extensions.get, None);
         let extensions_add = item("extensions-add", said.extensions.add, None);
         let extensions_manage = item("extensions-manage", said.extensions.manage, None);
         let extensions_folder = item("extensions-folder", said.extensions.open_folder, None);
@@ -212,6 +214,7 @@ impl SystemMenu {
             extensions,
             extended: Vec::new(),
             extension_items: Vec::new(),
+            extensions_get,
             extensions_add,
             extensions_manage,
             extensions_folder,
@@ -237,6 +240,7 @@ impl SystemMenu {
                 .append(&MenuItem::new(words().extensions.none, false, None));
         }
         let _ = self.extensions.append(&PredefinedMenuItem::separator());
+        let _ = self.extensions.append(&self.extensions_get);
         let _ = self.extensions.append(&self.extensions_add);
         let _ = self.extensions.append(&self.extensions_manage);
         let _ = self.extensions.append(&self.extensions_folder);
@@ -317,6 +321,7 @@ impl SystemMenu {
                 "whats-new" => Some(Command::WhatsNew),
                 "contact-support" => Some(Command::ContactSupport),
                 "extensions-folder" => Some(Command::ExtensionsFolder),
+                "extensions-get" => Some(Command::GetExtensions),
                 "extensions-add" => Some(Command::AddExtension),
                 "extensions-manage" => Some(Command::ManageExtensions),
                 extension if extension.starts_with("extension-") => (extension.strip_prefix("extension-"))

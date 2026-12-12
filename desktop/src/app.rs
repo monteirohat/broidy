@@ -8,7 +8,8 @@ use crate::clipboard::Clipboard;
 use crate::designs::{self, GetDesigns};
 use crate::document::{self, DESIGN_EXTENSION, Document};
 use crate::export;
-use crate::extensions::{self, Extensions, How, Managed, NotAdded};
+use crate::extension_catalog;
+use crate::extensions::{self, Extensions, How, Managed, NotAdded, Place};
 use crate::fabric::Fabrics;
 use crate::gallery::{Gallery, Outcome};
 use crate::gantt::Gantt;
@@ -131,6 +132,8 @@ pub enum Command {
     AddExtension,
     /// Shows the window that lists the extensions there are.
     ManageExtensions,
+    /// Shows that window at the extensions there are to download.
+    GetExtensions,
 }
 
 const NEW: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::N);
@@ -324,6 +327,11 @@ fn unit_box(ui: &mut Ui, unit: Unit) -> Option<Unit> {
     chosen
 }
 
+/// The room the buttons at the right end of the work area's bar take:
+/// the two that are always there, and the one to a newer version, when
+/// there's one. (The buttons extensions have in the bar keep clear of it.)
+const RIGHT_END: f32 = 84.0;
+const UPDATE_ROOM: f32 = 150.0;
 /// How tall the strip of tabs is.
 const TAB_TALL: f32 = 30.0;
 /// The dot on the tab of a design with changes that aren't saved, across.
@@ -512,6 +520,8 @@ pub struct App {
     pub reveals: fn(&Path) -> Result<(), String>,
     /// What asks for an extension to add: the system's own dialog.
     pub adds_extension: fn() -> Option<PathBuf>,
+    /// Where the extensions there are to download are read from.
+    pub extensions_source: extension_catalog::Source,
     /// The window of the designs there are to download, while it's
     /// open; and where their catalog is read from.
     get_designs: Option<GetDesigns>,
@@ -606,6 +616,7 @@ impl App {
             extensions: Extensions::default(),
             reveals: extensions::reveal,
             adds_extension: extensions::asked_for,
+            extensions_source: extension_catalog::Source::default(),
             get_designs: None,
             designs_source: designs::Source::default(),
             menu_bar,
@@ -1556,10 +1567,11 @@ impl App {
             Command::Extension(_) => {}
             Command::ExtensionsFolder => self.reveal_extension(None),
             // (Not under a window that's up over the rest.)
-            Command::AddExtension | Command::ManageExtensions
+            Command::AddExtension | Command::ManageExtensions | Command::GetExtensions
                 if ctx.memory(|memory| memory.top_modal_layer().is_some()) => {}
             Command::AddExtension => self.add_extension(),
             Command::ManageExtensions => self.extensions.manage(),
+            Command::GetExtensions => self.extensions.get(),
         }
     }
 
@@ -1595,22 +1607,25 @@ impl App {
         };
         match extensions::add(&from, &into, self.discards) {
             Ok(_) => self.extensions.manage(),
-            Err(why) => {
-                let said = &words().extensions;
-                let why = match why {
-                    NotAdded::NoManifest => said.no_manifest.to_string(),
-                    NotAdded::Several => said.several.to_string(),
-                    NotAdded::TooBig => said.too_big.to_string(),
-                    NotAdded::NotZip => said.not_zip.to_string(),
-                    NotAdded::Unreadable(why) => said.bad_manifest.replace("{why}", &why),
-                    NotAdded::Failed(why) => why,
-                };
-                self.notice = Some(Notice {
-                    title: said.not_added.to_string(),
-                    lines: vec![why],
-                });
-            }
+            Err(why) => self.not_added(why),
         }
+    }
+
+    /// Says why an extension couldn't be added.
+    fn not_added(&mut self, why: NotAdded) {
+        let said = &words().extensions;
+        let why = match why {
+            NotAdded::NoManifest => said.no_manifest.to_string(),
+            NotAdded::Several => said.several.to_string(),
+            NotAdded::TooBig => said.too_big.to_string(),
+            NotAdded::NotZip => said.not_zip.to_string(),
+            NotAdded::Unreadable(why) => said.bad_manifest.replace("{why}", &why),
+            NotAdded::Failed(why) => why,
+        };
+        self.notice = Some(Notice {
+            title: said.not_added.to_string(),
+            lines: vec![why],
+        });
     }
 
     /// Does what the window that lists the extensions asks.
@@ -1627,6 +1642,18 @@ impl App {
                     }
                 }
                 Managed::Run(_) => {}
+                // One downloaded, put among the others: in the place
+                // of the one that was there by its name, which goes to
+                // the Trash first.
+                Managed::Install(id, files) => {
+                    let Some(folder) = extensions::folder(&self.settings) else {
+                        continue;
+                    };
+                    match extensions::add_files(&id, &files, &folder, self.discards) {
+                        Ok(()) => self.extensions.relist(),
+                        Err(why) => self.not_added(why),
+                    }
+                }
                 // Into the Trash, its folder and all: and it's no
                 // longer one that was let run.
                 Managed::Remove(id) => {
@@ -1720,7 +1747,8 @@ impl App {
         // (The window that lists them, while it's up and nothing's
         // being said over it.)
         if drawn && self.notice.is_none() {
-            let asked = (self.extensions).show_window(ctx, &self.settings, self.at_work());
+            let (can, source) = (self.at_work(), &self.extensions_source);
+            let asked = (self.extensions).show_window(ctx, &self.settings, can, source);
             self.manage_extensions(asked, ctx);
         }
         if drawn && let Some(start) = self.extensions.ask(ctx, &mut self.settings) {
@@ -2059,8 +2087,13 @@ impl App {
                     working,
                     unread,
                 });
-                if let Some(asked) = self.tools.show(ui, picked, &mut self.settings, ai) {
-                    self.give(asked);
+                // (With the buttons extensions have among the tools.)
+                let theirs = self.extensions.buttons(&self.settings, Place::Tools);
+                let runs = self.runs_extensions(&ctx);
+                match (self.tools).show(ui, picked, &mut self.settings, ai, &theirs, runs) {
+                    Some(Asked::Extension(id)) => self.run(Command::Extension(id), &ctx),
+                    Some(asked) => self.give(asked),
+                    None => {}
                 }
             }
             // What's likely to go wrong when it's sewn is found again
@@ -2251,6 +2284,8 @@ impl App {
             Asked::NewColor => self.new_color = Some(NewColor::default()),
             Asked::Agents => self.agents.open(),
             Asked::Assistant => self.toggle_panel(Panel::Assistant),
+            // (Run where the bar is shown, as its item in the menu is.)
+            Asked::Extension(_) => {}
             // A color table's file is asked for, and added to the
             // charts of threads.
             Asked::ColorTable => {
@@ -2560,8 +2595,12 @@ impl App {
                         ui.add_space(3.0);
                         ui.separator();
                         ui.add_space(3.0);
-                        // One added from where it is on the computer;
-                        // the window that lists them; and their folder.
+                        // The ones there are to download; one added
+                        // from where it is on the computer; the window
+                        // that lists them; and their folder.
+                        if widgets::menu_row(ui, said.get, None, None).clicked() {
+                            commands.push(Command::GetExtensions);
+                        }
                         let row = ui.add_enabled_ui(kept, |ui| widgets::menu_row(ui, said.add, None, None));
                         if row.inner.clicked() {
                             commands.push(Command::AddExtension);
@@ -2644,6 +2683,9 @@ impl App {
         let update = self.updates.found().cloned();
         let can_undo = at_work && tab.canvas.can_undo(&tab.document);
         let can_redo = at_work && tab.canvas.can_redo(&tab.document);
+        // The buttons extensions have here, and whether one runs now.
+        let theirs = self.extensions.buttons(&self.settings, Place::Bar);
+        let runs = self.runs_extensions(ui.ctx());
         egui::Panel::top("bar")
             .exact_size(52.0)
             .show_separator_line(false)
@@ -2703,6 +2745,28 @@ impl App {
                     // And the design sewn a stitch at a time, to watch.
                     if widgets::bar_choice(ui, Icon::Player, said.player, said.player, playing, at_work).clicked() {
                         self.toggle_player();
+                    }
+                    // Past one more line, the buttons extensions have
+                    // here, each to run its extension: as many as
+                    // there's room for before what's at the bar's
+                    // right end. (The rest are in the menu, as all are.)
+                    let kept = RIGHT_END + if update.is_some() { UPDATE_ROOM } else { 0.0 };
+                    let mut room = ui.available_width() - kept - 9.0;
+                    let mut lined = false;
+                    for extension in &theirs {
+                        room -= widgets::bar_button_wide(ui, &extension.name) + 4.0;
+                        if room < 0.0 {
+                            break;
+                        }
+                        if !std::mem::replace(&mut lined, true) {
+                            ui.add_space(4.0);
+                            widgets::rule(ui, 28.0);
+                            ui.add_space(4.0);
+                        }
+                        let (picture, name) = (extension.picture(), &extension.name);
+                        if widgets::bar_button_pictured(ui, picture, name, &extension.about, runs).clicked() {
+                            commands.push(Command::Extension(extension.id.clone()));
+                        }
                     }
                     // At the bar's right end: the panels docked down a
                     // side of the work area put away, and brought back.

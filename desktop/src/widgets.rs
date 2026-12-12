@@ -1,6 +1,6 @@
 //! The buttons and small parts the bars are made of.
 
-use crate::icons::{self, Icon};
+use crate::icons::{self, Icon, Picture};
 use crate::theme::{self, MEDIUM, SEMIBOLD, faded};
 use crate::words::words;
 use broidy_engine::model::Color;
@@ -48,27 +48,58 @@ pub fn bar_button(ui: &mut Ui, icon: Icon, name: &str, hint: &str, chosen: bool)
 /// A bar's button that can't always be pressed: where it can't, it's
 /// shown at 35% and does nothing.
 pub fn bar_button_when(ui: &mut Ui, icon: Icon, name: &str, hint: &str, chosen: bool, enabled: bool) -> Response {
-    let response = bar_button_drawn(ui, icon, name, chosen, enabled);
+    let response = bar_button_drawn(ui, icon.into(), name, chosen, enabled, f32::INFINITY);
     named(&response, enabled, name);
     response.on_hover_text(hint)
+}
+
+/// The most room the name under a bar's button has, where the button
+/// isn't one of the app's own: a longer one is cut short.
+const LONGEST_NAME: f32 = 86.0;
+
+/// A bar's button that isn't one of the app's own, drawn with a
+/// picture from elsewhere: an extension's. Its name is cut short where
+/// it's long, and said whole to whoever reads the window aloud.
+pub fn bar_button_pictured(ui: &mut Ui, picture: Picture<'_>, name: &str, hint: &str, enabled: bool) -> Response {
+    let response = bar_button_drawn(ui, picture, name, false, enabled, LONGEST_NAME);
+    named(&response, enabled, name);
+    response.on_hover_text(hint)
+}
+
+/// How wide a bar's button that isn't one of the app's own is, by its
+/// name: to tell whether there's room for it.
+pub fn bar_button_wide(ui: &Ui, name: &str) -> f32 {
+    let caption = fitted(ui, name, theme::font(10.0, MEDIUM), Color32::WHITE, LONGEST_NAME);
+    (caption.size().x + 14.0).max(52.0)
 }
 
 /// A bar's button that's one of a few to choose between, `chosen` where
 /// it's the one: called `called` in full, with a shorter name under its
 /// icon.
 pub fn bar_choice(ui: &mut Ui, icon: Icon, name: &str, called: &str, chosen: bool, enabled: bool) -> Response {
-    let response = bar_button_drawn(ui, icon, name, chosen, enabled);
+    let response = bar_button_drawn(ui, icon.into(), name, chosen, enabled, f32::INFINITY);
     let label = called.to_string();
     response.widget_info(move || WidgetInfo::selected(Role::Button, enabled, chosen, &label));
     response.on_hover_text(called)
 }
 
-fn bar_button_drawn(ui: &mut Ui, icon: Icon, name: &str, chosen: bool, enabled: bool) -> Response {
+fn bar_button_drawn(
+    ui: &mut Ui,
+    picture: Picture<'_>,
+    name: &str,
+    chosen: bool,
+    enabled: bool,
+    longest: f32,
+) -> Response {
     let colors = theme::palette(ui.ctx());
     let caption = theme::font(10.0, MEDIUM);
     let ink = if chosen { colors.accent } else { colors.icon() };
     let ink = if enabled { ink } else { faded(ink, 0.35) };
-    let words = ui.painter().layout_no_wrap(name.to_string(), caption, ink);
+    let words = if longest.is_finite() {
+        fitted(ui, name, caption, ink, longest)
+    } else {
+        ui.painter().layout_no_wrap(name.to_string(), caption, ink)
+    };
     // As wide as its name needs, and never narrower than the rest.
     let size = vec2((words.size().x + 14.0).max(52.0), 44.0);
     let sense = if enabled { Sense::click() } else { Sense::hover() };
@@ -79,8 +110,8 @@ fn bar_button_drawn(ui: &mut Ui, icon: Icon, name: &str, chosen: bool, enabled: 
             ui.painter().rect_filled(rect, corners, ground(ui, &response, chosen));
         }
         focus_ring(ui, &response, rect, corners);
-        let picture = Rect::from_center_size(rect.center_top() + vec2(0.0, 15.0), Vec2::splat(18.0));
-        icons::paint(ui.painter(), icon, picture, ink);
+        let room = Rect::from_center_size(rect.center_top() + vec2(0.0, 15.0), Vec2::splat(18.0));
+        icons::paint_picture(ui.painter(), picture, room, ink);
         let at = rect.center_bottom() - vec2(words.size().x / 2.0, 5.0 + words.size().y);
         ui.painter().galley(at, words, ink);
     }

@@ -2,6 +2,7 @@
 //! time, some sharing a place in the bar with others behind them.
 
 use crate::agents;
+use crate::extensions::Shortcut;
 use crate::icons::{self, Icon};
 use crate::settings::Settings;
 use crate::shape_picker::{self, ShapePicker};
@@ -84,6 +85,45 @@ pub enum Asked {
     Agents,
     /// The Agent panel, to be shown or closed.
     Assistant,
+    /// An extension, by what it goes by, to be run on the design
+    /// that's showing: its button in the bar was pressed.
+    Extension(String),
+}
+
+/// An extension's button in the bar, as a tool's is that isn't in hand:
+/// its picture, with its name (and what it does) to hover for. Where it
+/// can't be run now, it's shown at 35% and does nothing.
+fn extension_button(ui: &mut Ui, extension: &Shortcut, enabled: bool) -> egui::Response {
+    let colors = theme::palette(ui.ctx());
+    let sense = if enabled { Sense::click() } else { Sense::hover() };
+    let (rect, response) = ui.allocate_exact_size(Vec2::splat(BUTTON), sense);
+    let name = extension.name.clone();
+    response.widget_info(move || egui::WidgetInfo::labeled(egui::Role::Button, enabled, &name));
+    if ui.is_rect_visible(rect) {
+        let corners = CornerRadius::same(8);
+        let ground = if !enabled {
+            Color32::TRANSPARENT
+        } else if response.is_pointer_button_down_on() {
+            colors.pressed_fill()
+        } else if response.hovered() || response.has_focus() {
+            colors.quiet_fill()
+        } else {
+            Color32::TRANSPARENT
+        };
+        ui.painter().rect_filled(rect, corners, ground);
+        if response.has_focus() {
+            let ring = Stroke::new(2.0, colors.accent);
+            ui.painter().rect_stroke(rect, corners, ring, egui::StrokeKind::Outside);
+        }
+        let ink = if enabled {
+            colors.icon()
+        } else {
+            theme::faded(colors.icon(), 0.35)
+        };
+        let room = Rect::from_center_size(rect.center(), Vec2::splat(18.0));
+        icons::paint_picture(ui.painter(), extension.picture(), room, ink);
+    }
+    response.on_hover_text(&extension.about)
 }
 
 /// How the AI features are, for their buttons at the bar's end: the
@@ -463,7 +503,20 @@ impl Tools {
     /// from. At the bar's end, the MCP server's plug, which says how
     /// the `server` is and brings its window up. Gives what's asked for
     /// in the bar, if anything is.
-    pub fn show(&mut self, ui: &mut Ui, picked: Color, settings: &mut Settings, ai: Option<Ai>) -> Option<Asked> {
+    ///
+    /// Under the thread, past a line, are the buttons `extensions` have
+    /// here, as many of them as there's room for down the bar (two to a
+    /// row, where it's two columns wide): each runs its extension, and
+    /// they wait unless one `runs` now.
+    pub fn show(
+        &mut self,
+        ui: &mut Ui,
+        picked: Color,
+        settings: &mut Settings,
+        ai: Option<Ai>,
+        extensions: &[Shortcut],
+        runs: bool,
+    ) -> Option<Asked> {
         let colors = theme::palette(ui.ctx());
         let mut asked = None;
         egui::Panel::left("tools")
@@ -535,6 +588,36 @@ impl Tools {
                     if !self.picker.is_open() {
                         response.on_hover_text(format!("{said}: {}", in_use.title()));
                     }
+                    // Where the bar's own buttons end: over what's for
+                    // AI agents, where that's there.
+                    let end = match ai {
+                        Some(_) => room.bottom() - 6.0 - 2.0 * BUTTON - 2.0,
+                        None => room.bottom() - 6.0,
+                    };
+                    // Past another line, the buttons extensions have
+                    // here: as many rows of them as there's room for.
+                    let across = if self.in_two { 2 } else { 1 };
+                    let room_for = ((end - 7.0 - ui.cursor().top() - 13.0) / (BUTTON + 2.0))
+                        .floor()
+                        .max(0.0) as usize;
+                    let theirs = &extensions[..extensions.len().min(room_for * across)];
+                    if !theirs.is_empty() {
+                        ui.add_space(5.0);
+                        let (rule, _) = ui.allocate_exact_size(vec2(self.wide() - 22.0, 1.0), Sense::hover());
+                        ui.painter().hline(rule.x_range(), rule.center().y, line);
+                        ui.add_space(5.0);
+                        let row = vec2(across as f32 * BUTTON + (across - 1) as f32 * 2.0, BUTTON);
+                        for some in theirs.chunks(across) {
+                            ui.allocate_ui_with_layout(row, egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                                ui.spacing_mut().item_spacing = vec2(2.0, 0.0);
+                                for extension in some {
+                                    if extension_button(ui, extension, runs).clicked() {
+                                        asked = Some(Asked::Extension(extension.id.clone()));
+                                    }
+                                }
+                            });
+                        }
+                    }
                     // At the bar's end, what's for AI agents, unless
                     // that's turned off: the Agent panel's button, and
                     // under it the MCP server, whose plug says how it is.
@@ -542,7 +625,6 @@ impl Tools {
                         return;
                     };
                     let server = ai.server;
-                    let end = room.bottom() - 6.0 - 2.0 * BUTTON - 2.0;
                     ui.add_space((end - ui.cursor().top()).max(7.0));
                     let agent = crate::assistant::button(ui, BUTTON, ai.panel_shown, ai.working, ai.unread);
                     if agent.clicked() {

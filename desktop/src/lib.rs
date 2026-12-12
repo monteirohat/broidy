@@ -52,6 +52,7 @@ pub mod designs;
 pub mod document;
 pub mod document_panel;
 pub mod export;
+pub mod extension_catalog;
 mod extension_words;
 pub mod extensions;
 pub mod fabric;

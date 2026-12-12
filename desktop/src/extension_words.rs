@@ -66,6 +66,18 @@ pub struct ExtensionWords {
     pub not_zip: &'static str,
     /// `{why}`: what's wrong with its `extension.json`.
     pub bad_manifest: &'static str,
+    /// In the menu: the extensions there are to download. (Without its
+    /// dots, it's what the window calls its list of them.)
+    pub get: &'static str,
+    /// What the window calls its list of the ones there are.
+    pub installed_list: &'static str,
+    /// Said of one of the catalog that's there already.
+    pub is_installed: &'static str,
+    /// While the catalog is on its way, where it couldn't be read, and
+    /// where there's nothing in it.
+    pub loading: &'static str,
+    pub couldnt_load: &'static str,
+    pub none_to_get: &'static str,
 }
 
 pub const ENGLISH: ExtensionWords = ExtensionWords {
@@ -92,7 +104,7 @@ pub const ENGLISH: ExtensionWords = ExtensionWords {
     add: "Add Extension…",
     manage: "Manage Extensions…",
     add_kinds: "Extensions (zip, extension.json)",
-    none_installed: "No extensions here yet. Add Extension takes the .zip one came as, or the extension.json in its folder.",
+    none_installed: "No extensions here yet. Get Extensions has some to download; Add Extension takes the .zip one came as, or the extension.json in its folder.",
     changes_short: "Changes the design",
     reads_short: "Reads the design",
     by: "by {author}",
@@ -107,6 +119,12 @@ pub const ENGLISH: ExtensionWords = ExtensionWords {
     too_big: "It's too big to be an extension.",
     not_zip: "It's neither an extension.json nor a .zip that can be read.",
     bad_manifest: "Its extension.json can't be read: {why}",
+    get: "Get Extensions…",
+    installed_list: "Installed",
+    is_installed: "Installed",
+    loading: "Loading extensions…",
+    couldnt_load: "Couldn't load the extensions",
+    none_to_get: "No extensions to download yet",
 };
 
 pub const PORTUGUESE: ExtensionWords = ExtensionWords {
@@ -133,7 +151,7 @@ pub const PORTUGUESE: ExtensionWords = ExtensionWords {
     add: "Adicionar extensão…",
     manage: "Gerenciar extensões…",
     add_kinds: "Extensões (zip, extension.json)",
-    none_installed: "Nenhuma extensão aqui ainda. Adicionar extensão aceita o .zip em que ela veio ou o extension.json da pasta dela.",
+    none_installed: "Nenhuma extensão aqui ainda. Em Baixar extensões há algumas para baixar; Adicionar extensão aceita o .zip em que ela veio ou o extension.json da pasta dela.",
     changes_short: "Altera o bordado",
     reads_short: "Lê o bordado",
     by: "por {author}",
@@ -148,6 +166,12 @@ pub const PORTUGUESE: ExtensionWords = ExtensionWords {
     too_big: "É grande demais para ser uma extensão.",
     not_zip: "Não é um extension.json nem um .zip que possa ser lido.",
     bad_manifest: "O extension.json dela não pôde ser lido: {why}",
+    get: "Baixar extensões…",
+    installed_list: "Instaladas",
+    is_installed: "Instalada",
+    loading: "Carregando extensões…",
+    couldnt_load: "Não foi possível carregar as extensões",
+    none_to_get: "Nenhuma extensão para baixar ainda",
 };
 
 pub const GERMAN: ExtensionWords = ExtensionWords {
@@ -174,7 +198,7 @@ pub const GERMAN: ExtensionWords = ExtensionWords {
     add: "Erweiterung hinzufügen …",
     manage: "Erweiterungen verwalten …",
     add_kinds: "Erweiterungen (zip, extension.json)",
-    none_installed: "Hier gibt es noch keine Erweiterungen. „Erweiterung hinzufügen“ nimmt die .zip-Datei, in der sie kam, oder die extension.json in ihrem Ordner.",
+    none_installed: "Hier gibt es noch keine Erweiterungen. Unter „Erweiterungen laden“ gibt es welche zum Laden; „Erweiterung hinzufügen“ nimmt die .zip-Datei, in der sie kam, oder die extension.json in ihrem Ordner.",
     changes_short: "Ändert das Stickmuster",
     reads_short: "Liest das Stickmuster",
     by: "von {author}",
@@ -189,6 +213,12 @@ pub const GERMAN: ExtensionWords = ExtensionWords {
     too_big: "Das ist zu groß für eine Erweiterung.",
     not_zip: "Das ist weder eine extension.json noch eine lesbare .zip-Datei.",
     bad_manifest: "Ihre extension.json ist nicht lesbar: {why}",
+    get: "Erweiterungen laden…",
+    installed_list: "Installiert",
+    is_installed: "Installiert",
+    loading: "Erweiterungen werden geladen…",
+    couldnt_load: "Erweiterungen konnten nicht geladen werden",
+    none_to_get: "Noch keine Erweiterungen zum Laden",
 };
 
 pub const SPANISH: ExtensionWords = ExtensionWords {
@@ -215,7 +245,7 @@ pub const SPANISH: ExtensionWords = ExtensionWords {
     add: "Añadir extensión…",
     manage: "Gestionar extensiones…",
     add_kinds: "Extensiones (zip, extension.json)",
-    none_installed: "Aún no hay extensiones aquí. Añadir extensión acepta el .zip en que vino o el extension.json de su carpeta.",
+    none_installed: "Aún no hay extensiones aquí. En Obtener extensiones hay algunas para descargar; Añadir extensión acepta el .zip en que vino o el extension.json de su carpeta.",
     changes_short: "Cambia el diseño",
     reads_short: "Lee el diseño",
     by: "de {author}",
@@ -230,6 +260,12 @@ pub const SPANISH: ExtensionWords = ExtensionWords {
     too_big: "Es demasiado grande para ser una extensión.",
     not_zip: "No es un extension.json ni un .zip que se pueda leer.",
     bad_manifest: "Su extension.json no se pudo leer: {why}",
+    get: "Obtener extensiones…",
+    installed_list: "Instaladas",
+    is_installed: "Instalada",
+    loading: "Cargando extensiones…",
+    couldnt_load: "No se pudieron cargar las extensiones",
+    none_to_get: "Aún no hay extensiones para descargar",
 };
 
 pub const FRENCH: ExtensionWords = ExtensionWords {
@@ -256,7 +292,7 @@ pub const FRENCH: ExtensionWords = ExtensionWords {
     add: "Ajouter une extension…",
     manage: "Gérer les extensions…",
     add_kinds: "Extensions (zip, extension.json)",
-    none_installed: "Pas encore d'extensions ici. Ajouter une extension accepte le .zip dans lequel elle est arrivée, ou le fichier extension.json de son dossier.",
+    none_installed: "Pas encore d'extensions ici. Obtenir des extensions en propose à télécharger ; Ajouter une extension accepte le .zip dans lequel elle est arrivée, ou le fichier extension.json de son dossier.",
     changes_short: "Modifie le dessin",
     reads_short: "Lit le dessin",
     by: "par {author}",
@@ -271,6 +307,12 @@ pub const FRENCH: ExtensionWords = ExtensionWords {
     too_big: "C'est trop volumineux pour être une extension.",
     not_zip: "Ce n'est ni un fichier extension.json ni un .zip lisible.",
     bad_manifest: "Son fichier extension.json est illisible\u{a0}: {why}",
+    get: "Obtenir des extensions…",
+    installed_list: "Installées",
+    is_installed: "Installée",
+    loading: "Chargement des extensions…",
+    couldnt_load: "Impossible de charger les extensions",
+    none_to_get: "Aucune extension à télécharger pour l'instant",
 };
 
 pub const ITALIAN: ExtensionWords = ExtensionWords {
@@ -297,7 +339,7 @@ pub const ITALIAN: ExtensionWords = ExtensionWords {
     add: "Aggiungi estensione…",
     manage: "Gestisci estensioni…",
     add_kinds: "Estensioni (zip, extension.json)",
-    none_installed: "Ancora nessuna estensione qui. Aggiungi estensione accetta il file .zip con cui è arrivata o il file extension.json della sua cartella.",
+    none_installed: "Ancora nessuna estensione qui. In Scarica estensioni ce ne sono alcune da scaricare; Aggiungi estensione accetta il file .zip con cui è arrivata o il file extension.json della sua cartella.",
     changes_short: "Modifica il disegno",
     reads_short: "Legge il disegno",
     by: "di {author}",
@@ -312,6 +354,12 @@ pub const ITALIAN: ExtensionWords = ExtensionWords {
     too_big: "È troppo grande per essere un'estensione.",
     not_zip: "Non è un file extension.json né un .zip leggibile.",
     bad_manifest: "Il suo file extension.json è illeggibile: {why}",
+    get: "Scarica estensioni…",
+    installed_list: "Installate",
+    is_installed: "Installata",
+    loading: "Caricamento delle estensioni…",
+    couldnt_load: "Impossibile caricare le estensioni",
+    none_to_get: "Ancora nessuna estensione da scaricare",
 };
 
 pub const DUTCH: ExtensionWords = ExtensionWords {
@@ -338,7 +386,7 @@ pub const DUTCH: ExtensionWords = ExtensionWords {
     add: "Extensie toevoegen…",
     manage: "Extensies beheren…",
     add_kinds: "Extensies (zip, extension.json)",
-    none_installed: "Hier zijn nog geen extensies. Extensie toevoegen neemt het .zip-bestand waarin ze kwam, of de extension.json in haar map.",
+    none_installed: "Hier zijn nog geen extensies. Bij Extensies ophalen staan er enkele om te downloaden; Extensie toevoegen neemt het .zip-bestand waarin ze kwam, of de extension.json in haar map.",
     changes_short: "Wijzigt het ontwerp",
     reads_short: "Leest het ontwerp",
     by: "door {author}",
@@ -353,6 +401,12 @@ pub const DUTCH: ExtensionWords = ExtensionWords {
     too_big: "Het is te groot om een extensie te zijn.",
     not_zip: "Het is geen extension.json en ook geen leesbaar .zip-bestand.",
     bad_manifest: "De extension.json is niet te lezen: {why}",
+    get: "Extensies ophalen…",
+    installed_list: "Geïnstalleerd",
+    is_installed: "Geïnstalleerd",
+    loading: "Extensies laden…",
+    couldnt_load: "De extensies konden niet worden geladen",
+    none_to_get: "Nog geen extensies om te downloaden",
 };
 
 pub const POLISH: ExtensionWords = ExtensionWords {
@@ -379,7 +433,7 @@ pub const POLISH: ExtensionWords = ExtensionWords {
     add: "Dodaj rozszerzenie…",
     manage: "Zarządzaj rozszerzeniami…",
     add_kinds: "Rozszerzenia (zip, extension.json)",
-    none_installed: "Nie ma tu jeszcze rozszerzeń. Dodaj rozszerzenie przyjmuje plik .zip, w którym przyszło, albo plik extension.json z jego folderu.",
+    none_installed: "Nie ma tu jeszcze rozszerzeń. W „Pobierz rozszerzenia” jest kilka do pobrania; Dodaj rozszerzenie przyjmuje plik .zip, w którym przyszło, albo plik extension.json z jego folderu.",
     changes_short: "Zmienia projekt",
     reads_short: "Odczytuje projekt",
     by: "autor: {author}",
@@ -394,6 +448,12 @@ pub const POLISH: ExtensionWords = ExtensionWords {
     too_big: "Jest zbyt duże jak na rozszerzenie.",
     not_zip: "To nie jest plik extension.json ani plik .zip, który da się odczytać.",
     bad_manifest: "Nie można odczytać jego pliku extension.json: {why}",
+    get: "Pobierz rozszerzenia…",
+    installed_list: "Zainstalowane",
+    is_installed: "Zainstalowane",
+    loading: "Wczytywanie rozszerzeń…",
+    couldnt_load: "Nie udało się wczytać rozszerzeń",
+    none_to_get: "Nie ma jeszcze rozszerzeń do pobrania",
 };
 
 pub const TURKISH: ExtensionWords = ExtensionWords {
@@ -420,7 +480,7 @@ pub const TURKISH: ExtensionWords = ExtensionWords {
     add: "Uzantı Ekle…",
     manage: "Uzantıları Yönet…",
     add_kinds: "Uzantılar (zip, extension.json)",
-    none_installed: "Burada henüz uzantı yok. Uzantı Ekle, uzantının geldiği .zip dosyasını ya da klasöründeki extension.json dosyasını kabul eder.",
+    none_installed: "Burada henüz uzantı yok. Uzantı İndir'de indirilebilecek birkaç uzantı var; Uzantı Ekle, uzantının geldiği .zip dosyasını ya da klasöründeki extension.json dosyasını kabul eder.",
     changes_short: "Tasarımı değiştirir",
     reads_short: "Tasarımı okur",
     by: "yapan: {author}",
@@ -435,4 +495,10 @@ pub const TURKISH: ExtensionWords = ExtensionWords {
     too_big: "Bir uzantı olamayacak kadar büyük.",
     not_zip: "Bu bir extension.json dosyası da, okunabilir bir .zip dosyası da değil.",
     bad_manifest: "extension.json dosyası okunamadı: {why}",
+    get: "Uzantı İndir…",
+    installed_list: "Yüklü",
+    is_installed: "Yüklü",
+    loading: "Uzantılar yükleniyor…",
+    couldnt_load: "Uzantılar yüklenemedi",
+    none_to_get: "Henüz indirilecek uzantı yok",
 };

@@ -1,0 +1,11 @@
+[package]
+name = "extensions"
+description = "Keeps Broidy's catalog of extensions: its index written from the extensions' folders, and the catalog checked"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+broidy-engine = { path = "../../engine" }

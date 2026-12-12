@@ -55,6 +55,7 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 pub mod checks;
 pub mod designs;
+pub mod extensions;
 pub mod formats;
 pub mod geom;
 pub mod io;

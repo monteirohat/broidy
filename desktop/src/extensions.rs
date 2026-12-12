@@ -21,15 +21,16 @@
 
 use crate::assistant;
 use crate::document::Together;
-use crate::icons::Icon;
+use crate::extension_catalog::{Available, Files, Source};
+use crate::icons::{Drawing, Icon, Picture};
 use crate::settings::Settings;
 use crate::settings_window::{field, row};
 use crate::theme::{self, SEMIBOLD};
 use crate::widgets;
 use crate::words::{Language, words};
+pub use broidy_engine::extensions::{Button, Kind, MANIFEST, Manifest, Param, Place};
 use broidy_engine::io::zip;
 use eframe::egui::{self, Align, Key, Layout, Modifiers, Sense, Stroke, vec2};
-use serde::Deserialize;
 use serde_json::{Map, Value};
 use std::collections::{HashMap, VecDeque};
 use std::ffi::OsString;
@@ -40,14 +41,10 @@ use std::sync::OnceLock;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::{Duration, Instant};
 
-/// The file that makes a folder an extension.
-pub const MANIFEST: &str = "extension.json";
 /// The most an `extension.json` may be, and a program's file that's
 /// read to tell whether the extension is the one that was let run.
 const MOST_MANIFEST: u64 = 256 * 1024;
 const MOST_PROGRAM: u64 = 8 * 1024 * 1024;
-/// The most it may ask before it runs.
-const MOST_PARAMS: usize = 24;
 /// How many of the lines it printed are kept to say.
 const LINES_KEPT: usize = 12;
 /// How often the folder is looked in again, while the menu is asked for.
@@ -65,160 +62,10 @@ const MOST_FILES: usize = 2000;
 /// list may be.
 const LIST_WIDE: f32 = 560.0;
 const LIST_TALL: f32 = 360.0;
+/// How wide the choice of its two lists is.
+const LISTS_WIDE: f32 = 320.0;
 
-// --- what an extension says of itself -----------------------------------------------
-
-/// An extension's `extension.json`.
-#[derive(Clone, Debug, PartialEq, Deserialize)]
-pub struct Manifest {
-    /// What it's called in the menu.
-    pub name: String,
-    /// What it does, in a sentence or two: said before it's run.
-    #[serde(default)]
-    pub description: String,
-    /// Which version of it this is, and whose it is: said where the
-    /// extensions there are are listed.
-    #[serde(default)]
-    pub version: String,
-    #[serde(default)]
-    pub author: String,
-    /// The program it runs, and what the program is given: the
-    /// program is looked for in the extension's own folder first, then
-    /// where a terminal would find it.
-    pub run: Vec<String>,
-    /// It changes the design. (Otherwise it reads it alone, and is
-    /// refused anything else.)
-    #[serde(default)]
-    pub changes: bool,
-    /// What it's to be asked before it runs.
-    #[serde(default)]
-    pub params: Vec<Param>,
-}
-
-/// Something an extension is to be asked before it runs.
-#[derive(Clone, Debug, PartialEq, Deserialize)]
-pub struct Param {
-    /// What it goes by, for the program: small letters, digits and `_`.
-    pub id: String,
-    /// What it's asked as. (None: by its `id`.)
-    #[serde(default)]
-    pub label: String,
-    #[serde(flatten)]
-    pub kind: Kind,
-}
-
-/// What kind of thing is asked, and what it is until it's set.
-#[derive(Clone, Debug, PartialEq, Deserialize)]
-#[serde(tag = "kind", rename_all = "lowercase")]
-pub enum Kind {
-    /// On or off.
-    Toggle {
-        #[serde(default)]
-        default: bool,
-    },
-    /// A number, between two where they're said.
-    Number {
-        #[serde(default)]
-        default: f64,
-        #[serde(default)]
-        min: Option<f64>,
-        #[serde(default)]
-        max: Option<f64>,
-    },
-    /// Something typed.
-    Text {
-        #[serde(default)]
-        default: String,
-    },
-    /// One of a few. (Until it's set: the one said, or the first.)
-    Choice {
-        options: Vec<String>,
-        #[serde(default)]
-        default: Option<String>,
-    },
-}
-
-impl Param {
-    /// What it's asked as.
-    pub fn label(&self) -> &str {
-        if self.label.trim().is_empty() {
-            &self.id
-        } else {
-            self.label.trim()
-        }
-    }
-}
-
-impl Manifest {
-    /// What an `extension.json` says, or why it can't be gone by.
-    pub fn read(text: &str) -> Result<Manifest, String> {
-        let mut manifest: Manifest = serde_json::from_str(text).map_err(|why| why.to_string())?;
-        manifest.name = manifest.name.trim().to_string();
-        if manifest.name.is_empty() {
-            return Err("\"name\" is empty".to_string());
-        }
-        if manifest.name.chars().count() > 80 {
-            return Err("\"name\" is longer than 80 characters".to_string());
-        }
-        if manifest.run.first().is_none_or(|program| program.trim().is_empty()) {
-            return Err("\"run\" names no program".to_string());
-        }
-        if manifest.params.len() > MOST_PARAMS {
-            return Err(format!("there are more than {MOST_PARAMS} \"params\""));
-        }
-        for (place, param) in manifest.params.iter().enumerate() {
-            let id = &param.id;
-            let mut letters = id.chars();
-            let begins = letters.next().is_some_and(|first| first.is_ascii_lowercase());
-            let goes_on = letters.all(|letter| letter.is_ascii_lowercase() || letter.is_ascii_digit() || letter == '_');
-            if !begins || !goes_on || id.len() > 32 {
-                return Err(format!(
-                    "the id \"{id}\" isn't a small letter followed by small letters, digits and _ (32 at most)"
-                ));
-            }
-            if manifest.params[..place].iter().any(|other| other.id == *id) {
-                return Err(format!("two of the \"params\" have the id \"{id}\""));
-            }
-            match &param.kind {
-                Kind::Number { default, min, max } => {
-                    let all = [Some(*default), *min, *max];
-                    if all.iter().flatten().any(|number| !number.is_finite()) {
-                        return Err(format!("\"{id}\" has a number that isn't one"));
-                    }
-                    if let (Some(min), Some(max)) = (min, max)
-                        && min > max
-                    {
-                        return Err(format!("\"{id}\" has a \"min\" over its \"max\""));
-                    }
-                }
-                Kind::Choice { options, default } => {
-                    if options.is_empty() || options.len() > 64 {
-                        return Err(format!("\"{id}\" has to have from 1 to 64 \"options\""));
-                    }
-                    if let Some(default) = default
-                        && !options.contains(default)
-                    {
-                        return Err(format!("\"{id}\" has no option \"{default}\" to start at"));
-                    }
-                }
-                Kind::Toggle { .. } | Kind::Text { .. } => {}
-            }
-        }
-        Ok(manifest)
-    }
-
-    /// The program it runs, as it would be typed.
-    pub fn typed(&self) -> String {
-        let quoted = |part: &String| {
-            if part.is_empty() || part.contains(char::is_whitespace) {
-                format!("\"{part}\"")
-            } else {
-                part.clone()
-            }
-        };
-        self.run.iter().map(quoted).collect::<Vec<_>>().join(" ")
-    }
-}
+// --- the ones there are ---------------------------------------------------------------
 
 /// An extension: a folder among the extensions, and what its
 /// `extension.json` says, or why that can't be gone by.
@@ -228,6 +75,9 @@ pub struct Extension {
     pub id: String,
     pub folder: PathBuf,
     pub manifest: Result<Manifest, String>,
+    /// The picture of its button, where it has a button and a picture
+    /// of its own that can be drawn.
+    pub icon: Option<Drawing>,
 }
 
 /// Reads up to `most` bytes of a file.
@@ -249,12 +99,30 @@ impl Extension {
             Ok(bytes) if bytes.len() as u64 > MOST_MANIFEST => Err(format!("its {MANIFEST} is too long")),
             Ok(bytes) => Manifest::read(&String::from_utf8_lossy(&bytes)),
         };
-        Extension { id, folder, manifest }
+        // (Its button's picture, read with it: a drawing in its folder.)
+        let icon = (manifest.as_ref().ok())
+            .and_then(|manifest| manifest.button.as_ref())
+            .filter(|button| !button.icon.is_empty())
+            .and_then(|button| read_some(&folder.join(&button.icon), Drawing::MOST).ok())
+            .filter(|bytes| bytes.len() as u64 <= Drawing::MOST)
+            .and_then(|bytes| Drawing::of(&String::from_utf8_lossy(&bytes)));
+        Extension {
+            id,
+            folder,
+            manifest,
+            icon,
+        }
     }
 
     /// What it's called: by its `extension.json`, or by its folder.
     pub fn name(&self) -> &str {
         self.manifest.as_ref().map_or(&self.id, |manifest| &manifest.name)
+    }
+
+    /// Which version of it this is, as it says. None: its file can't be
+    /// gone by.
+    pub fn version(&self) -> Option<&str> {
+        self.manifest.as_ref().ok().map(|manifest| manifest.version.trim())
     }
 
     /// What its files come to: its `extension.json`, and whatever of
@@ -279,6 +147,28 @@ impl Extension {
             }
         }
         format!("{print:016x}")
+    }
+}
+
+/// A button an extension has in the window: what the extension goes
+/// by, what it's called, what's said of it when it's pointed at, and
+/// its picture, where it has one of its own.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Shortcut {
+    pub id: String,
+    pub name: String,
+    pub about: String,
+    pub drawing: Option<Drawing>,
+}
+
+impl Shortcut {
+    /// What its button is drawn with: its own picture, or the one
+    /// every extension has.
+    pub fn picture(&self) -> Picture<'_> {
+        match &self.drawing {
+            Some(drawing) => Picture::Drawing(drawing),
+            None => Picture::Icon(Icon::Extension),
+        }
     }
 }
 
@@ -399,6 +289,36 @@ fn copy_folder(from: &Path, to: &Path, room: &mut Room) -> Result<(), NotAdded> 
     Ok(())
 }
 
+/// Writes one of an extension's files, in a folder made for it where
+/// there's none. (What it came as doesn't say which of its files are
+/// programs: one that begins as a script does is one.)
+fn put(file: &Path, bytes: &[u8]) -> Result<(), NotAdded> {
+    if let Some(folder) = file.parent() {
+        std::fs::create_dir_all(folder).map_err(failed)?;
+    }
+    std::fs::write(file, bytes).map_err(failed)?;
+    #[cfg(unix)]
+    if bytes.starts_with(b"#!") {
+        use std::os::unix::fs::PermissionsExt as _;
+        let _ = std::fs::set_permissions(file, std::fs::Permissions::from_mode(0o755));
+    }
+    Ok(())
+}
+
+/// Puts an extension whose files are in `staged` among those in `into`,
+/// by `name`: not one whose `extension.json` can't be gone by. One
+/// that's there by that name is put away first with `discard`.
+fn placed(staged: &Path, name: &str, into: &Path, discard: fn(&Path) -> Result<(), String>) -> Result<(), NotAdded> {
+    if let Err(why) = Extension::in_folder(staged.to_path_buf()).manifest {
+        return Err(NotAdded::Unreadable(why));
+    }
+    let place = into.join(name);
+    if place.exists() {
+        discard(&place).map_err(NotAdded::Failed)?;
+    }
+    std::fs::rename(staged, &place).map_err(failed)
+}
+
 /// Writes the one extension an archive holds into a folder: gives the
 /// name of the folder it was in there, where it was in one.
 fn unpack(archive: &[u8], to: &Path, room: &mut Room) -> Result<Option<String>, NotAdded> {
@@ -432,17 +352,7 @@ fn unpack(archive: &[u8], to: &Path, room: &mut Room) -> Result<Option<String>, 
         }
         room.take(bytes.len() as u64)?;
         let file = rest.iter().fold(to.to_path_buf(), |file, part| file.join(part));
-        if let Some(folder) = file.parent() {
-            std::fs::create_dir_all(folder).map_err(failed)?;
-        }
-        std::fs::write(&file, bytes).map_err(failed)?;
-        // (An archive read this way doesn't say which of its files are
-        // programs: one that begins as a script does is one.)
-        #[cfg(unix)]
-        if bytes.starts_with(b"#!") {
-            use std::os::unix::fs::PermissionsExt as _;
-            let _ = std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755));
-        }
+        put(&file, bytes)?;
     }
     Ok(within.last().map(|name| (*name).to_string()))
 }
@@ -498,15 +408,48 @@ pub fn add(from: &Path, into: &Path, discard: fn(&Path) -> Result<(), String>) -
                 tidy(&within.or(stem).unwrap_or_default())
             }
         };
-        if let Err(why) = Extension::in_folder(staged.clone()).manifest {
-            return Err(NotAdded::Unreadable(why));
-        }
-        let place = into.join(&name);
-        if place.exists() {
-            discard(&place).map_err(NotAdded::Failed)?;
-        }
-        std::fs::rename(&staged, &place).map_err(failed)?;
+        placed(&staged, &name, into, discard)?;
         Ok(name)
+    };
+    let added = stage();
+    let _ = std::fs::remove_dir_all(&staged);
+    added
+}
+
+/// Adds an extension that came as its files, each by where it goes in
+/// its folder (`lib/shapes.py`), to the folder they're kept in: as the
+/// one that goes by `id`, which is its folder's name there. One that
+/// was there by that name is put away first with `discard`, and so is
+/// replaced. Why it wasn't added, with nothing changed, where it wasn't.
+pub fn add_files(
+    id: &str,
+    files: &Files,
+    into: &Path,
+    discard: fn(&Path) -> Result<(), String>,
+) -> Result<(), NotAdded> {
+    let named = |name: &str| NotAdded::Failed(format!("{name:?} isn't a name a file of it can have"));
+    if tidy(id) != id {
+        return Err(named(id));
+    }
+    std::fs::create_dir_all(into).map_err(failed)?;
+    let staged = into.join(format!(".adding-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&staged);
+    let mut room = Room {
+        bytes: MOST_ADDED,
+        files: MOST_FILES,
+    };
+    let mut stage = || -> Result<(), NotAdded> {
+        for (name, bytes) in files {
+            // (Never one that would land outside the folder.)
+            let parts: Vec<&str> = name.split('/').collect();
+            let plain = |part: &&str| !part.is_empty() && !part.starts_with('.') && !part.contains(['\\', ':']);
+            if !parts.iter().all(plain) {
+                return Err(named(name));
+            }
+            room.take(bytes.len() as u64)?;
+            put(&parts.iter().fold(staged.clone(), |file, part| file.join(part)), bytes)?;
+        }
+        placed(&staged, id, into, discard)
     };
     let added = stage();
     let _ = std::fs::remove_dir_all(&staged);
@@ -743,11 +686,72 @@ pub struct Extensions {
     managing: Option<Managing>,
 }
 
-/// The window that lists the extensions there are.
+/// The window that lists the extensions there are, and the ones there
+/// are to download.
 #[derive(Default)]
 struct Managing {
     /// The one it's being asked whether to remove, by what it goes by.
     removing: Option<String>,
+    /// Which list is showing: the ones there are (0), or the ones
+    /// there are to download (1).
+    list: usize,
+    /// The ones there are to download, once that list has been shown.
+    available: Option<Available>,
+}
+
+/// A line across the window, between two rows of a list.
+pub(crate) fn rule(ui: &mut egui::Ui) {
+    let colors = theme::palette(ui.ctx());
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 1.0), Sense::hover());
+    ui.painter()
+        .hline(rect.x_range(), rect.center().y, Stroke::new(1.0, colors.divider));
+}
+
+/// Something said in a list of the window, on as many lines as it takes.
+pub(crate) fn quiet(ui: &mut egui::Ui, text: &str, size: f32, ink: egui::Color32) {
+    let text = egui::RichText::new(text).font(theme::regular(size)).color(ink);
+    ui.add(egui::Label::new(text).wrap().selectable(false));
+}
+
+/// What an extension may do to the design, and whose it says it is.
+pub(crate) fn may(changes: bool, author: &str) -> String {
+    let said = &words().extensions;
+    let mut may = match changes {
+        true => said.changes_short.to_string(),
+        false => said.reads_short.to_string(),
+    };
+    if !author.trim().is_empty() {
+        may += " · ";
+        may += &said.by.replace("{author}", author.trim());
+    }
+    may
+}
+
+/// What a row of the window says of its extension, `wide`: its name,
+/// with its version after it where it says one, and under it these
+/// lines, each of its size and in its ink (one that says nothing isn't
+/// there).
+pub(crate) fn about(ui: &mut egui::Ui, wide: f32, name: &str, version: &str, lines: &[(String, f32, egui::Color32)]) {
+    let colors = theme::palette(ui.ctx());
+    ui.vertical(|ui| {
+        ui.set_width(wide);
+        ui.spacing_mut().item_spacing.y = 3.0;
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 7.0;
+            let name = egui::RichText::new(name)
+                .font(theme::font(13.5, SEMIBOLD))
+                .color(colors.text);
+            ui.add(egui::Label::new(name).selectable(false));
+            if !version.trim().is_empty() {
+                quiet(ui, version.trim(), 12.0, colors.text_secondary);
+            }
+        });
+        for (line, size, ink) in lines {
+            if !line.trim().is_empty() {
+                quiet(ui, line.trim(), *size, *ink);
+            }
+        }
+    });
 }
 
 /// What the window that lists the extensions asks of the app.
@@ -762,6 +766,9 @@ pub enum Managed {
     /// This one's folder is to be shown, or (None) the folder they're
     /// all kept in.
     Reveal(Option<String>),
+    /// This one, downloaded, is to be put among the others: what it
+    /// goes by, and its files as they came.
+    Install(String, Files),
 }
 
 impl Default for Extensions {
@@ -804,6 +811,26 @@ impl Extensions {
         &self.listed
     }
 
+    /// The buttons the extensions there are have at a place in the
+    /// window, by name: of those that can be gone by, and say so.
+    pub fn buttons(&mut self, settings: &Settings, place: Place) -> Vec<Shortcut> {
+        let has = |extension: &Extension| {
+            let manifest = extension.manifest.as_ref().ok()?;
+            let button = manifest.button.as_ref().filter(|button| button.place == place)?;
+            let about = match manifest.description.trim() {
+                "" => manifest.name.clone(),
+                about => format!("{}\n{about}", manifest.name),
+            };
+            Some(Shortcut {
+                id: extension.id.clone(),
+                name: manifest.name.clone(),
+                about,
+                drawing: extension.icon.clone().filter(|_| !button.icon.is_empty()),
+            })
+        };
+        self.list(settings).iter().filter_map(has).collect()
+    }
+
     /// The folder is looked in again the next time they're listed.
     pub fn relist(&mut self) {
         self.looked = None;
@@ -812,6 +839,15 @@ impl Extensions {
     /// Shows the window that lists them.
     pub fn manage(&mut self) {
         self.managing = Some(Managing::default());
+        self.relist();
+    }
+
+    /// Shows that window at the ones there are to download.
+    pub fn get(&mut self) {
+        self.managing = Some(Managing {
+            list: 1,
+            ..Managing::default()
+        });
         self.relist();
     }
 
@@ -825,15 +861,24 @@ impl Extensions {
         self.managing.is_some()
     }
 
-    /// The window that lists the extensions there are, while it's up:
-    /// under its name, with Add Extension at its right, a row each: its
+    /// The window that lists the extensions, while it's up. Under its
+    /// name, with Add Extension at its right, the choice of two lists:
+    /// the ones there are, and the ones there are to download, read
+    /// from `source` the first time they're shown
+    /// ([`Available::show`]). Of the ones there are, a row each: its
     /// name (and its version), what it says it does, and whether it
     /// changes the design or reads it (and whose it is); at the row's
     /// right Run (waiting unless one `can_run`), its folder shown, and
     /// Remove, which asks first, under the row. One whose file can't be
     /// gone by says why, and isn't run. At the foot, the folder they're
     /// kept in, and Done. Gives what it asks of the app.
-    pub fn show_window(&mut self, ctx: &egui::Context, settings: &Settings, can_run: bool) -> Vec<Managed> {
+    pub fn show_window(
+        &mut self,
+        ctx: &egui::Context,
+        settings: &Settings,
+        can_run: bool,
+        source: &Source,
+    ) -> Vec<Managed> {
         if self.managing.is_none() {
             return Vec::new();
         }
@@ -846,15 +891,11 @@ impl Extensions {
         let said = words();
         let mut asked = Vec::new();
         let mut done = false;
-        let line = |ui: &mut egui::Ui| {
-            let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 1.0), Sense::hover());
-            ui.painter()
-                .hline(rect.x_range(), rect.center().y, Stroke::new(1.0, colors.divider));
-        };
-        let quiet = |ui: &mut egui::Ui, text: &str, size: f32, ink: egui::Color32| {
-            let text = egui::RichText::new(text).font(theme::regular(size)).color(ink);
-            ui.add(egui::Label::new(text).wrap().selectable(false));
-        };
+        // (What was being downloaded comes whichever list is showing.)
+        if let Some(available) = &mut managing.available {
+            let came = available.take_in();
+            asked.extend(came.into_iter().map(|(id, files)| Managed::Install(id, files)));
+        }
         let shown = egui::Modal::new(egui::Id::unique("extensions"))
             .frame(
                 egui::Frame::popup(&ctx.global_style())
@@ -876,101 +917,98 @@ impl Extensions {
                     });
                 });
                 ui.add_space(12.0);
-                line(ui);
-                let tall = LIST_TALL.min(ui.ctx().content_rect().height() - 220.0).max(120.0);
-                // (As tall with one as with many: the window stays
-                // where it is as they're added and removed.)
-                egui::ScrollArea::vertical()
-                    .max_height(tall)
-                    .auto_shrink([false, false])
-                    .show(ui, |ui| {
-                        if listed.is_empty() {
-                            ui.add_space(22.0);
-                            quiet(ui, said.extensions.none_installed, 13.0, colors.text_secondary);
-                            ui.add_space(22.0);
-                        }
-                        for (place, extension) in listed.iter().enumerate() {
-                            if place > 0 {
-                                line(ui);
+                let lists = [
+                    said.extensions.installed_list,
+                    said.extensions.get.trim_end_matches('…'),
+                ];
+                let across = LISTS_WIDE.min(ui.available_width());
+                if widgets::segmented(ui, "extensions-list", &lists, &mut managing.list, across) {
+                    managing.removing = None;
+                }
+                ui.add_space(12.0);
+                rule(ui);
+                let tall = LIST_TALL.min(ui.ctx().content_rect().height() - 262.0).max(120.0);
+                if managing.list == 1 {
+                    let available = (managing.available).get_or_insert_with(|| Available::asking(source, ui.ctx()));
+                    available.show(ui, source, &listed, kept, tall);
+                } else {
+                    // (As tall with one as with many: the window stays
+                    // where it is as they're added and removed.)
+                    egui::ScrollArea::vertical()
+                        .id_salt("extensions-there-are")
+                        .max_height(tall)
+                        .auto_shrink([false, false])
+                        .show(ui, |ui| {
+                            if listed.is_empty() {
+                                ui.add_space(22.0);
+                                quiet(ui, said.extensions.none_installed, 13.0, colors.text_secondary);
+                                ui.add_space(22.0);
                             }
-                            ui.add_space(10.0);
-                            let removing = managing.removing.as_deref() == Some(&extension.id);
-                            ui.horizontal_top(|ui| {
-                                let wide = ui.available_width() - 156.0;
-                                ui.vertical(|ui| {
-                                    ui.set_width(wide);
-                                    ui.spacing_mut().item_spacing.y = 3.0;
-                                    ui.horizontal(|ui| {
-                                        ui.spacing_mut().item_spacing.x = 7.0;
-                                        let name = egui::RichText::new(extension.name())
-                                            .font(theme::font(13.5, SEMIBOLD))
-                                            .color(colors.text);
-                                        ui.add(egui::Label::new(name).selectable(false));
-                                        if let Ok(manifest) = &extension.manifest
-                                            && !manifest.version.trim().is_empty()
-                                        {
-                                            quiet(ui, manifest.version.trim(), 12.0, colors.text_secondary);
-                                        }
-                                    });
-                                    match &extension.manifest {
-                                        Ok(manifest) => {
-                                            if !manifest.description.trim().is_empty() {
-                                                quiet(ui, manifest.description.trim(), 12.5, colors.text_secondary);
-                                            }
-                                            let mut may = match manifest.changes {
-                                                true => said.extensions.changes_short.to_string(),
-                                                false => said.extensions.reads_short.to_string(),
-                                            };
-                                            if !manifest.author.trim().is_empty() {
-                                                may += " · ";
-                                                may += &said.extensions.by.replace("{author}", manifest.author.trim());
-                                            }
-                                            quiet(ui, &may, 11.5, colors.text_secondary);
-                                        }
+                            for (place, extension) in listed.iter().enumerate() {
+                                if place > 0 {
+                                    rule(ui);
+                                }
+                                ui.add_space(10.0);
+                                let removing = managing.removing.as_deref() == Some(&extension.id);
+                                ui.horizontal_top(|ui| {
+                                    let wide = ui.available_width() - 156.0;
+                                    let lines = match &extension.manifest {
+                                        Ok(manifest) => vec![
+                                            (manifest.description.clone(), 12.5, colors.text_secondary),
+                                            (may(manifest.changes, &manifest.author), 11.5, colors.text_secondary),
+                                        ],
                                         Err(why) => {
-                                            let why = said.extensions.unreadable.replace("{why}", why);
-                                            quiet(ui, &why, 12.0, colors.warning);
+                                            vec![(
+                                                said.extensions.unreadable.replace("{why}", why),
+                                                12.0,
+                                                colors.warning,
+                                            )]
                                         }
-                                    }
-                                });
-                                ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
-                                    ui.spacing_mut().item_spacing.x = 4.0;
-                                    if widgets::icon_button(ui, Icon::Delete, said.extensions.remove, 28.0).clicked() {
-                                        managing.removing = (!removing).then(|| extension.id.clone());
-                                    }
-                                    if widgets::icon_button(ui, Icon::Folder, said.extensions.show_folder, 28.0)
-                                        .clicked()
-                                    {
-                                        asked.push(Managed::Reveal(Some(extension.id.clone())));
-                                    }
-                                    if extension.manifest.is_ok()
-                                        && widgets::capsule(ui, said.extensions.run, false, can_run).clicked()
-                                    {
-                                        asked.push(Managed::Run(extension.id.clone()));
-                                    }
-                                });
-                            });
-                            if removing {
-                                ui.add_space(8.0);
-                                ui.horizontal(|ui| {
-                                    let ask = said.extensions.remove_ask.replace("{name}", extension.name());
-                                    let ask = egui::RichText::new(ask).font(theme::regular(12.5)).color(colors.text);
-                                    ui.add(egui::Label::new(ask).selectable(false));
-                                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                        if widgets::capsule(ui, said.extensions.remove, true, true).clicked() {
-                                            asked.push(Managed::Remove(extension.id.clone()));
-                                            managing.removing = None;
+                                    };
+                                    let version = extension.version().unwrap_or_default();
+                                    about(ui, wide, extension.name(), version, &lines);
+                                    ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
+                                        ui.spacing_mut().item_spacing.x = 4.0;
+                                        if widgets::icon_button(ui, Icon::Delete, said.extensions.remove, 28.0)
+                                            .clicked()
+                                        {
+                                            managing.removing = (!removing).then(|| extension.id.clone());
                                         }
-                                        if widgets::capsule(ui, said.cancel, false, true).clicked() {
-                                            managing.removing = None;
+                                        if widgets::icon_button(ui, Icon::Folder, said.extensions.show_folder, 28.0)
+                                            .clicked()
+                                        {
+                                            asked.push(Managed::Reveal(Some(extension.id.clone())));
+                                        }
+                                        if extension.manifest.is_ok()
+                                            && widgets::capsule(ui, said.extensions.run, false, can_run).clicked()
+                                        {
+                                            asked.push(Managed::Run(extension.id.clone()));
                                         }
                                     });
                                 });
+                                if removing {
+                                    ui.add_space(8.0);
+                                    ui.horizontal(|ui| {
+                                        let ask = said.extensions.remove_ask.replace("{name}", extension.name());
+                                        let ask =
+                                            egui::RichText::new(ask).font(theme::regular(12.5)).color(colors.text);
+                                        ui.add(egui::Label::new(ask).selectable(false));
+                                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                            if widgets::capsule(ui, said.extensions.remove, true, true).clicked() {
+                                                asked.push(Managed::Remove(extension.id.clone()));
+                                                managing.removing = None;
+                                            }
+                                            if widgets::capsule(ui, said.cancel, false, true).clicked() {
+                                                managing.removing = None;
+                                            }
+                                        });
+                                    });
+                                }
+                                ui.add_space(10.0);
                             }
-                            ui.add_space(10.0);
-                        }
-                    });
-                line(ui);
+                        });
+                }
+                rule(ui);
                 ui.add_space(14.0);
                 ui.horizontal(|ui| {
                     if widgets::capsule(ui, said.extensions.open_folder, false, kept).clicked() {
@@ -1401,63 +1439,92 @@ mod tests {
     }"##;
 
     #[test]
-    fn an_extension_says_what_it_is_in_its_file() {
-        let manifest = Manifest::read(WHOLE).unwrap();
-        assert_eq!(manifest.name, "Scatter");
-        assert_eq!(manifest.run, ["python3", "scatter.py"]);
-        assert!(manifest.changes);
-        assert_eq!(manifest.typed(), "python3 scatter.py");
-        let labels: Vec<&str> = manifest.params.iter().map(Param::label).collect();
-        assert_eq!(labels, ["Stars", "color", "Outline", "Style"]);
-        assert_eq!(
-            manifest.params[0].kind,
-            Kind::Number {
-                default: 12.0,
-                min: Some(1.0),
-                max: Some(200.0)
-            }
-        );
-        // The least there is to say: a name, and what to run. It reads
-        // the design alone, unless it says it changes it.
-        let least = Manifest::read(r#"{"name": "Count", "run": ["./count.sh"]}"#).unwrap();
-        assert!(!least.changes && least.params.is_empty() && least.description.is_empty());
-    }
-
-    #[test]
-    fn a_file_that_cant_be_gone_by_is_said_why() {
-        for (text, why) in [
-            ("{", "EOF"),
-            (r#"{"run": ["x"]}"#, "name"),
-            (r#"{"name": " ", "run": ["x"]}"#, "\"name\" is empty"),
-            (r#"{"name": "A", "run": []}"#, "names no program"),
-            (
-                r#"{"name": "A", "run": ["x"], "params": [{"id": "Count", "kind": "number"}]}"#,
-                "the id \"Count\"",
-            ),
-            (
-                r#"{"name": "A", "run": ["x"], "params": [{"id": "a", "kind": "text"}, {"id": "a", "kind": "toggle"}]}"#,
-                "two of the \"params\"",
-            ),
-            (
-                r#"{"name": "A", "run": ["x"], "params": [{"id": "a", "kind": "slider"}]}"#,
-                "slider",
-            ),
-            (
-                r#"{"name": "A", "run": ["x"], "params": [{"id": "a", "kind": "number", "min": 3, "max": 2}]}"#,
-                "over its \"max\"",
-            ),
-            (
-                r#"{"name": "A", "run": ["x"], "params": [{"id": "a", "kind": "choice", "options": []}]}"#,
-                "from 1 to 64",
-            ),
-            (
-                r#"{"name": "A", "run": ["x"], "params": [{"id": "a", "kind": "choice", "options": ["b"], "default": "c"}]}"#,
-                "no option \"c\"",
-            ),
-        ] {
-            let said = Manifest::read(text).unwrap_err();
-            assert!(said.contains(why), "{text}: {said}");
+    fn an_extension_that_came_as_its_files_is_put_among_the_others() {
+        fn gone(folder: &Path) -> Result<(), String> {
+            std::fs::remove_dir_all(folder).map_err(|why| why.to_string())
         }
+        fn kept(_: &Path) -> Result<(), String> {
+            Err("the Trash is full".to_string())
+        }
+        let into = std::env::temp_dir().join(format!("broidy-extension-files-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&into);
+        let file = |name: &str, text: &str| (name.to_string(), text.as_bytes().to_vec());
+        let says = |version: &str| format!(r#"{{"name": "Count", "version": "{version}", "run": ["./lib/run.sh"]}}"#);
+        let first = vec![
+            file(MANIFEST, &says("1.0")),
+            file("lib/run.sh", "#!/bin/sh\necho 3\n"),
+            file("notes.txt", "kept with it"),
+        ];
+        add_files("count", &first, &into, gone).unwrap();
+        let listed = listed_in(&into);
+        assert_eq!(listed.len(), 1);
+        assert_eq!((listed[0].id.as_str(), listed[0].version()), ("count", Some("1.0")));
+        assert_eq!(
+            std::fs::read_to_string(into.join("count/notes.txt")).unwrap(),
+            "kept with it"
+        );
+        // (A file that begins as a script does is one that can be run.)
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            let mode = |file: &str| std::fs::metadata(into.join(file)).unwrap().permissions().mode() & 0o111;
+            assert_eq!((mode("count/lib/run.sh"), mode("count/notes.txt")), (0o111, 0));
+        }
+
+        // Another by that name takes its place, whole: what the first
+        // had and this hasn't is gone with it.
+        let second = vec![file(MANIFEST, &says("1.1")), file("lib/run.sh", "echo 4")];
+        add_files("count", &second, &into, gone).unwrap();
+        assert_eq!(listed_in(&into)[0].version(), Some("1.1"));
+        assert!(!into.join("count/notes.txt").exists());
+
+        // What can't be gone by, what would land outside its folder,
+        // and what can't take the place of the one there: nothing's
+        // changed, and nothing's left behind.
+        let torn = vec![file(MANIFEST, "{"), file("lib/run.sh", "echo 5")];
+        assert!(matches!(
+            add_files("count", &torn, &into, gone),
+            Err(NotAdded::Unreadable(_))
+        ));
+        for name in [
+            "../out.sh",
+            "/out.sh",
+            "lib/../../out.sh",
+            "lib//run.sh",
+            ".hidden",
+            "lib\\run.sh",
+            "c:run.sh",
+        ] {
+            let astray = vec![file(MANIFEST, &says("2.0")), file(name, "echo out")];
+            assert!(
+                matches!(add_files("count", &astray, &into, gone), Err(NotAdded::Failed(_))),
+                "{name}"
+            );
+        }
+        for id in ["../count", "a/b", ".count", ""] {
+            assert!(
+                matches!(add_files(id, &second, &into, gone), Err(NotAdded::Failed(_))),
+                "{id}"
+            );
+        }
+        let third = vec![file(MANIFEST, &says("3.0"))];
+        assert_eq!(
+            add_files("count", &third, &into, kept),
+            Err(NotAdded::Failed("the Trash is full".into()))
+        );
+        assert_eq!(listed_in(&into)[0].version(), Some("1.1"));
+        assert_eq!(
+            std::fs::read_to_string(into.join("count/lib/run.sh")).unwrap(),
+            "echo 4"
+        );
+        let there: Vec<_> = std::fs::read_dir(&into)
+            .unwrap()
+            .flatten()
+            .map(|entry| entry.file_name())
+            .collect();
+        assert_eq!(there, ["count"]);
+        assert!(!into.parent().unwrap().join("out.sh").exists());
+        std::fs::remove_dir_all(into).unwrap();
     }
 
     #[test]

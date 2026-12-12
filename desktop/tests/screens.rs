@@ -17374,7 +17374,9 @@ fn the_example_extension_scatters_its_stars_clear_of_whats_there() {
 
     std::thread::sleep(std::time::Duration::from_millis(1100));
     extension_chosen(&mut harness, "Scatter Stars…");
-    harness.get_by_label("Scatters stars over the hoop, each clear of the others and of what's sewn already.");
+    harness.get_by_label(
+        "Scatters stars over the hoop, each clear of the others and of what's sewn already. Needs Python 3.",
+    );
     harness.get_by_label("python3 scatter.py");
     keep(&mut harness, "extension-example");
     run_button(&harness).click();
@@ -17584,4 +17586,362 @@ fn extensions_are_added_listed_run_and_removed_in_their_window() {
     *CHOSEN.lock().unwrap() = None;
     extension_chosen(&mut harness, "Add Extension…");
     assert!(!app(&mut harness).extensions.is_managing() && app(&mut harness).notice().is_none());
+}
+
+#[cfg(unix)]
+#[test]
+fn extensions_are_downloaded_and_brought_up_to_date_from_their_catalog() {
+    use broidy_desktop::extension_catalog::Source;
+    use broidy_engine::extensions::{Catalog, CatalogExtension, Manifest, VERSION};
+    use std::os::unix::fs::PermissionsExt as _;
+    use std::sync::Mutex;
+    static GONE: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
+    /// (What stands for the Trash: never that of whoever runs the tests.)
+    fn gone(folder: &Path) -> Result<(), String> {
+        GONE.lock().unwrap().push(folder.to_path_buf());
+        std::fs::remove_dir_all(folder).map_err(|why| why.to_string())
+    }
+    // One is there already, in an earlier version than the catalog's.
+    let old = r#"{"name": "Dots", "description": "Old dots.", "version": "1.0", "author": "Ana",
+        "run": ["./run.sh"], "changes": true}"#;
+    let (mut harness, folder) = extended("extension-catalog", &[("dots", old, "circle 0 > /dev/null\n")]);
+    let kept = folder.join("extensions");
+    let catalog = folder.join("catalog");
+    {
+        let app = app(&mut harness);
+        app.discards = gone;
+        app.extensions_source = Source::Folder(catalog.clone());
+    }
+    let put = |file: &str, text: &str| {
+        let file = catalog.join(file);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(file, text).unwrap();
+    };
+    // (The button of that name in a line with something said.)
+    let beside = |harness: &Harness<'_, App>, button: &str, said: &str| -> egui::Rect {
+        let row = harness.get_by_label(said).rect();
+        (harness.query_all_by_label(button))
+            .map(|node| node.rect())
+            .filter(|rect| rect.left() > row.right() - 1.0)
+            .min_by(|one, other| {
+                let far = |rect: &egui::Rect| (rect.center().y - row.center().y).abs();
+                far(one).total_cmp(&far(other))
+            })
+            .unwrap_or_else(|| panic!("{button} beside {said}"))
+    };
+    let click = |harness: &mut Harness<'_, App>, at: egui::Rect| {
+        harness.hover_at(at.center());
+        harness.run_steps(2);
+        harness.drag_at(at.center());
+        harness.run_steps(2);
+        harness.drop_at(at.center());
+        harness.run_steps(4);
+    };
+    let said = |harness: &Harness<'_, App>, what: &str| harness.query_all_by_label(what).count();
+
+    // With the catalog out of reach, that's said in the list's place,
+    // with a way to ask again.
+    extension_chosen(&mut harness, "Get Extensions…");
+    harness.run_steps(4);
+    assert!(app(&mut harness).extensions.is_managing());
+    harness.get_by_label("Couldn't load the extensions");
+    harness.get_by_label("Check the connection and try again.");
+    keep(&mut harness, "extensions-catalog-out-of-reach");
+
+    // The catalog: Dots in a later version, one that reads the design,
+    // and one whose index names a file that isn't there.
+    let dots = r#"{"name": "Dots", "description": "New dots.", "version": "1.1", "author": "Ana",
+        "run": ["./run.sh"], "changes": true}"#;
+    let counted = r#"{"name": "Counted", "description": "Says how many objects there are.", "version": "2.0",
+        "author": "Bia", "run": ["./lib/run.sh"]}"#;
+    let broken = r#"{"name": "Broken", "description": "Half of it is missing.", "version": "0.1",
+        "author": "Caio", "run": ["sh", "missing.sh"]}"#;
+    put("dots/extension.json", dots);
+    put("dots/run.sh", "#!/bin/sh\necho 'New dots'\n");
+    put("counted/extension.json", counted);
+    put("counted/lib/run.sh", "#!/bin/sh\necho 'Counted'\n");
+    put("broken/extension.json", broken);
+    let listed = |id: &str, says: &str, files: &[&str]| {
+        let files = files.iter().map(|file| (*file).to_string()).collect();
+        CatalogExtension::of(id, &Manifest::read(says).unwrap(), files)
+    };
+    let index = Catalog {
+        version: VERSION,
+        extensions: vec![
+            listed("broken", broken, &["extension.json", "missing.sh"]),
+            listed("counted", counted, &["extension.json", "lib/run.sh"]),
+            listed("dots", dots, &["extension.json", "run.sh"]),
+        ],
+    };
+    put("index.json", &index.to_json());
+    let at = harness.get_by_label("Try again").rect();
+    click(&mut harness, at);
+    for what in [
+        "Counted",
+        "2.0",
+        "Says how many objects there are.",
+        "Reads the design · by Bia",
+        "New dots.",
+        "1.1",
+        "Changes the design · by Ana",
+    ] {
+        harness.get_by_label(what);
+    }
+    // What's not there is to download; what's there in another version,
+    // to bring up to date.
+    assert_eq!((said(&harness, "Download"), said(&harness, "Update")), (2, 1));
+    keep(&mut harness, "extensions-catalog");
+
+    // Downloaded, it's a folder among the others, its program one that
+    // can be run; it's said to be installed, and is in the menu.
+    let at = beside(&harness, "Download", "Counted");
+    click(&mut harness, at);
+    let program = kept.join("counted/lib/run.sh");
+    assert_eq!(
+        std::fs::read_to_string(&program).unwrap(),
+        "#!/bin/sh\necho 'Counted'\n"
+    );
+    assert_eq!(std::fs::metadata(&program).unwrap().permissions().mode() & 0o111, 0o111);
+    assert_eq!(
+        std::fs::read_to_string(kept.join("counted/extension.json")).unwrap(),
+        counted
+    );
+    // (The list's own name, and the row's word.)
+    assert_eq!((said(&harness, "Download"), said(&harness, "Installed")), (1, 2));
+    let names: Vec<String> = (app(&mut harness).extensions_listed().into_iter())
+        .map(|(_, name, _)| name)
+        .collect();
+    assert_eq!(names, ["Counted", "Dots"]);
+    assert!(GONE.lock().unwrap().is_empty());
+
+    // Brought up to date, the one that was there goes to the Trash and
+    // the catalog's is in its place.
+    let at = beside(&harness, "Update", "New dots.");
+    click(&mut harness, at);
+    assert_eq!(*GONE.lock().unwrap(), [kept.join("dots")]);
+    assert_eq!(std::fs::read_to_string(kept.join("dots/extension.json")).unwrap(), dots);
+    assert_eq!(
+        std::fs::read_to_string(kept.join("dots/run.sh")).unwrap(),
+        "#!/bin/sh\necho 'New dots'\n"
+    );
+    assert_eq!((said(&harness, "Update"), said(&harness, "Installed")), (0, 3));
+
+    // One that doesn't come whole isn't put there: it says so, and can
+    // be asked for again.
+    let at = beside(&harness, "Download", "Broken");
+    click(&mut harness, at);
+    harness.get_by_label("Couldn't download");
+    assert!(!kept.join("broken").exists() && app(&mut harness).notice().is_none());
+    keep(&mut harness, "extensions-catalog-couldnt");
+    put("broken/missing.sh", "echo found\n");
+    let at = beside(&harness, "Try again", "Broken");
+    click(&mut harness, at);
+    assert!(kept.join("broken/missing.sh").is_file());
+    assert!(harness.query_by_label("Couldn't download").is_none());
+    assert_eq!((said(&harness, "Download"), said(&harness, "Installed")), (0, 4));
+
+    // The other list has them all, as any that are there; and one
+    // downloaded is run as any is: asked about, the first time.
+    let lists: Vec<egui::Rect> = harness
+        .query_all_by_label("Installed")
+        .map(|node| node.rect())
+        .collect();
+    let list = lists
+        .into_iter()
+        .min_by(|one, other| one.top().total_cmp(&other.top()))
+        .unwrap();
+    click(&mut harness, list);
+    for what in ["Broken", "Counted", "Dots", "1.1", "New dots."] {
+        harness.get_by_label(what);
+    }
+    for name in ["Broken", "Counted", "Dots"] {
+        beside(&harness, "Run", name);
+    }
+    keep(&mut harness, "extensions-catalog-installed");
+    let at = beside(&harness, "Run", "Counted");
+    click(&mut harness, at);
+    assert!(!app(&mut harness).extensions.is_managing() && app(&mut harness).extensions.is_asking());
+    harness.get_by_label("It reads this design and can't change it.");
+    run_button(&harness).click();
+    harness.run_steps(2);
+    until(&mut harness, "its end", |harness| !app(harness).extensions.is_running());
+    let (title, lines) = app(&mut harness).notice().expect("what it printed");
+    assert_eq!((title, lines), ("Counted", &["Counted".to_string()][..]));
+    harness.key_press(egui::Key::Enter);
+    harness.run_steps(3);
+
+    // Manage Extensions shows the window at the ones there are; Get
+    // Extensions, at the ones to download, asked for anew.
+    extension_chosen(&mut harness, "Manage Extensions…");
+    harness.run_steps(3);
+    beside(&harness, "Run", "Broken");
+    assert_eq!(said(&harness, "Download"), 0);
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(3);
+    assert!(!app(&mut harness).extensions.is_managing());
+    put(
+        "index.json",
+        &Catalog {
+            version: VERSION,
+            extensions: Vec::new(),
+        }
+        .to_json(),
+    );
+    extension_chosen(&mut harness, "Get Extensions…");
+    harness.run_steps(4);
+    harness.get_by_label("No extensions to download yet");
+    keep(&mut harness, "extensions-catalog-none");
+}
+
+#[cfg(unix)]
+#[test]
+fn extensions_have_buttons_in_the_bar_and_among_the_tools() {
+    let star = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black"
+        stroke-width="2" stroke-linejoin="round"><path d="M12 3 L14.6 9.2 L21 9.8 L16.2 14 L17.6 20.5 L12 17.2 L6.4 20.5 L7.8 14 L3 9.8 L9.4 9.2 Z"/></svg>"#;
+    let barred = r#"{"name": "Bar Circle", "description": "Adds a circle.", "run": ["./run.sh"], "changes": true,
+        "button": {"place": "bar", "icon": "star.svg"}}"#;
+    let tooled = r#"{"name": "Tool Circle", "run": ["./run.sh"], "changes": true, "button": {"place": "tools"}}"#;
+    let plain = r#"{"name": "Menu Circle", "run": ["./run.sh"], "changes": true}"#;
+    let later = r#"{"name": "Panel Circle", "run": ["./run.sh"], "button": {"place": "panel"}}"#;
+    let (mut harness, folder) = extended(
+        "extension-buttons",
+        &[
+            ("barred", barred, "circle 0 > /dev/null\n"),
+            ("tooled", tooled, "circle 1 > /dev/null\n"),
+            ("plain", plain, "circle 2 > /dev/null\n"),
+            ("later", later, "true\n"),
+        ],
+    );
+    let kept = folder.join("extensions");
+    std::fs::write(kept.join("barred/star.svg"), star).unwrap();
+    app(&mut harness).extensions.relist();
+    harness.run_steps(3);
+
+    // One that asks for it is in the bar, after the player's, past a
+    // line: by its name, under its picture. One that asks for it is
+    // among the tools, under the thread. One that asks for neither, or
+    // for somewhere this version doesn't know of, is in the menu alone.
+    let bar = harness.get_by_label("Bar Circle").rect();
+    let player = harness.get_by_label("Player").rect();
+    let export = harness.get_by_label("Export").rect();
+    assert!(
+        bar.left() > player.right() + 8.0 && bar.left() < player.right() + 20.0,
+        "{bar:?} {player:?}"
+    );
+    assert_eq!((bar.top(), bar.height()), (export.top(), export.height()));
+    let tool = harness.get_by_label("Tool Circle").rect();
+    let thread = harness.get_by_label("Thread color").rect();
+    assert_eq!((tool.left(), tool.size()), (thread.left(), thread.size()));
+    assert!(
+        tool.top() > thread.bottom() + 8.0 && tool.top() < thread.bottom() + 20.0,
+        "{tool:?} {thread:?}"
+    );
+    assert!(harness.query_by_label("Menu Circle").is_none() && harness.query_by_label("Panel Circle").is_none());
+    keep(&mut harness, "extension-buttons");
+
+    // Pressed, it runs as it does from the menu: asked about, the first
+    // time; and what it did is one change.
+    harness.get_by_label("Bar Circle").click();
+    harness.run_steps(3);
+    assert!(app(&mut harness).extensions.is_asking());
+    harness.get_by_label(EXTENSION_TRUST);
+    // (Neither is pressed while that's asked.)
+    run_button(&harness).click();
+    harness.run_steps(2);
+    until(&mut harness, "its end", |harness| !app(harness).extensions.is_running());
+    assert_eq!(objects(&mut harness).len(), 1);
+    harness.get_by_label("Tool Circle").click();
+    harness.run_steps(3);
+    assert!(app(&mut harness).extensions.is_asking());
+    run_button(&harness).click();
+    harness.run_steps(2);
+    until(&mut harness, "its end", |harness| !app(harness).extensions.is_running());
+    assert_eq!(objects(&mut harness).len(), 2);
+    // Let run once, it runs at a press.
+    harness.get_by_label("Bar Circle").click();
+    harness.run_steps(2);
+    until(&mut harness, "its end", |harness| !app(harness).extensions.is_running());
+    assert_eq!(objects(&mut harness).len(), 3);
+    let ctx = harness.ctx.clone();
+    app(&mut harness).run(Command::Undo, &ctx);
+    harness.run_steps(2);
+    assert_eq!(objects(&mut harness).len(), 2);
+
+    // With the tools in two columns, theirs are two to a row.
+    std::fs::create_dir_all(kept.join("second")).unwrap();
+    std::fs::write(
+        kept.join("second/extension.json"),
+        r#"{"name": "Another Tool", "run": ["true"], "button": {"place": "tools", "icon": "none.svg"}}"#,
+    )
+    .unwrap();
+    app(&mut harness).extensions.relist();
+    harness.run_steps(3);
+    // (A picture that isn't there: it's drawn with every extension's.)
+    let (one, other) = (
+        harness.get_by_label("Another Tool").rect(),
+        harness.get_by_label("Tool Circle").rect(),
+    );
+    assert!(other.top() > one.bottom() && other.left() == one.left());
+    harness.get_by_label("Show the tools in two columns").click();
+    harness.run_steps(3);
+    let (one, other) = (
+        harness.get_by_label("Another Tool").rect(),
+        harness.get_by_label("Tool Circle").rect(),
+    );
+    assert!(other.top() == one.top() && other.left() > one.right());
+    keep(&mut harness, "extension-buttons-two-columns");
+
+    // More than there's room for: those there's room for are there,
+    // clear of what's at the bar's right end and of what's at the
+    // tools' foot; the rest are in the menu, as all are.
+    for place in 0..30 {
+        let id = format!("many-{place:02}");
+        std::fs::create_dir_all(kept.join(&id)).unwrap();
+        let where_ = if place % 2 == 0 { "bar" } else { "tools" };
+        let says = format!(
+            r#"{{"name": "Extension Number {place:02} With A Long Name", "run": ["true"], "button": {{"place": "{where_}"}}}}"#
+        );
+        std::fs::write(kept.join(&id).join("extension.json"), says).unwrap();
+    }
+    app(&mut harness).extensions.relist();
+    harness.run_steps(3);
+    let shown = |harness: &Harness<'_, App>, parity: usize| -> Vec<egui::Rect> {
+        (0..30)
+            .filter(|place| place % 2 == parity)
+            .filter_map(|place| {
+                let name = format!("Extension Number {place:02} With A Long Name");
+                harness.query_by_label(&name).map(|node| node.rect())
+            })
+            .collect()
+    };
+    let (in_bar, in_tools) = (shown(&harness, 0), shown(&harness, 1));
+    assert!(!in_bar.is_empty() && in_bar.len() < 15, "{}", in_bar.len());
+    assert!(!in_tools.is_empty() && in_tools.len() < 15, "{}", in_tools.len());
+    let clean = harness.get_by_label("Clean view").rect();
+    assert!(
+        in_bar
+            .iter()
+            .all(|button| button.right() < clean.left() - 4.0 && button.width() <= 100.0)
+    );
+    // (The plug, and over it the Agent panel's button, as tall.)
+    let plug = (harness
+        .query_all_by_label_contains("MCP Server")
+        .map(|node| node.rect()))
+    .find(|rect| rect.left() < 80.0)
+    .expect("the plug");
+    assert!(
+        in_tools
+            .iter()
+            .all(|button| button.bottom() < plug.top() - plug.height())
+    );
+    keep(&mut harness, "extension-buttons-many");
+    assert_eq!(app(&mut harness).extensions_listed().len(), 35);
+
+    // And they wait on a design that isn't being worked on: with a
+    // window up over it.
+    let ctx = harness.ctx.clone();
+    app(&mut harness).run(Command::ManageExtensions, &ctx);
+    harness.run_steps(3);
+    assert!(app(&mut harness).extensions.is_managing());
+    assert!(!app(&mut harness).runs_extensions(&ctx));
 }
