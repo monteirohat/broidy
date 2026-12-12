@@ -3355,7 +3355,7 @@ Not there yet, and set out part by part after this:
   too (`Cargo.toml`'s, for the whole workspace): one number for them all.
   The foot says it in its right corner.
 - A release is a release of the repository on GitHub tagged `v` and its
-  version: `v0.1.1`. Pushing that tag has the Release workflow
+  version: `v0.2.0`. Pushing that tag has the Release workflow
   (`.github/workflows/release.yml`) build the app on the three systems
   and put a file for each on the release, which it makes as a draft, to
   be read over and published by hand:
@@ -3364,8 +3364,12 @@ Not there yet, and set out part by part after this:
     (`desktop/macos/Broidy.icns`, made from the icon by
     `desktop/macos/icon.swift`) and what the system is told of it
     (`desktop/macos/Bundle.plist`: its name, `app.broidy.desktop`,
-    macOS 11 at least). It's signed by no one, so the Mac asks before it
-    opens it the first time.
+    macOS 11 at least). It's signed with a Developer ID certificate and
+    checked by Apple (notarized), so that a Mac opens it without asking,
+    where the repository's secrets hold the certificate and what Apple
+    is asked with (the workflow's first lines name them); without them
+    it's signed by no one, and the Mac asks before it opens it the first
+    time.
   - `Broidy-<version>-windows-x64.zip`: **Broidy.exe**, which needs
     nothing installed beside it.
   - `broidy-<version>-linux-x86_64.tar.gz`: `broidy`, its icon, its

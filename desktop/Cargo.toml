@@ -12,8 +12,10 @@ publish.workspace = true
 name = "broidy_desktop"
 path = "src/lib.rs"
 
+# The program is called as the app is: the Mac names an app that's run as
+# it's built, with no bundle round it, by its file.
 [[bin]]
-name = "broidy"
+name = "Broidy"
 path = "src/main.rs"
 
 [dependencies]

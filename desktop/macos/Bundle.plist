@@ -7,7 +7,7 @@
 	<key>CFBundleDisplayName</key>
 	<string>Broidy</string>
 	<key>CFBundleExecutable</key>
-	<string>broidy</string>
+	<string>Broidy</string>
 	<key>CFBundleIdentifier</key>
 	<string>app.broidy.desktop</string>
 	<key>CFBundleIconFile</key>

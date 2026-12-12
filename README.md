@@ -22,13 +22,13 @@ page, for the three systems:
 | Windows (64-bit) | `Broidy-…-windows-x64.zip` | Unzip it and open **Broidy.exe**. |
 | Linux (x86-64) | `broidy-…-linux-x86_64.tar.gz` | Unpack it and run `./broidy`; its `README.txt` says how to have it among your applications. |
 
-Broidy isn't signed with a paid developer certificate, so the first time
-you open it the system asks whether you're sure:
+The first time you open it, the system may ask whether you're sure:
 
-- **Mac:** open it once, then go to **System Settings › Privacy &
-  Security**, where it says Broidy was blocked, and choose **Open Anyway**.
-- **Windows:** in the blue window, choose **More info**, then **Run
-  anyway**.
+- **Windows** (the app isn't signed there): in the blue window, choose
+  **More info**, then **Run anyway**.
+- **Mac**, for a version that wasn't signed and checked by Apple: open it
+  once, then go to **System Settings › Privacy & Security**, where it says
+  Broidy was blocked, and choose **Open Anyway**.
 
 Or build it yourself: see [Building and testing](#building-and-testing).
 
@@ -152,7 +152,7 @@ Everything is in millimetres, from the middle of the hoop.
 | Folder | What's in it |
 |---|---|
 | `engine/` | The engine: the `broidy-engine` crate. |
-| `desktop/` | Broidy for Mac, Windows and Linux: the `broidy` app. It runs the MCP server itself, for an agent on the same computer, or an extension, to draw in the designs that are open. How it looks and behaves is set down in [docs/ui-direction.md](docs/ui-direction.md). |
+| `desktop/` | Broidy for Mac, Windows and Linux: the app. It runs the MCP server itself, for an agent on the same computer, or an extension, to draw in the designs that are open. How it looks and behaves is set down in [docs/ui-direction.md](docs/ui-direction.md). |
 | `mcp/` | `broidy-mcp`, an [MCP](https://modelcontextprotocol.io) server over the engine, for an agent to draw designs with: see [mcp/README.md](mcp/README.md). |
 | `extensions/` | The catalog of extensions to download, in the desktop app's **Get Extensions**: programs of one's own, run from its Extensions menu on the design that's showing. See [extensions/README.md](extensions/README.md); [docs/writing-an-extension.md](docs/writing-an-extension.md) says how to write one. |
 | `shapes/` | The catalog of shapes the apps download from: see [shapes/README.md](shapes/README.md). |
@@ -178,7 +178,7 @@ On Linux the build needs a few of the system's packages:
 the file people download, on the system it's run on. The
 [Release workflow](.github/workflows/release.yml) does that on the three
 systems when a version's tag is pushed, and its first lines say how a
-version is released.
+version is released, and what it needs to sign the Mac's app.
 
 The pictures on this page and in the guides are taken from the app itself,
 by a test: `cargo test -p broidy-desktop --test screens

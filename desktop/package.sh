@@ -13,7 +13,21 @@
 #
 # On a Mac, what was built for each kind of Mac is put together where both
 # are there (--target aarch64-apple-darwin --target x86_64-apple-darwin);
-# otherwise the app is for the Mac it was built on. The Release workflow
+# otherwise the app is for the Mac it was built on.
+#
+# The Mac's app is signed by no one unless it's said who signs it, and
+# then it's sent to Apple to be checked (notarized) where it's said how:
+#
+#   BROIDY_SIGN_IDENTITY    the certificate, as the keychain names it:
+#                           "Developer ID Application: A Name (TEAM123456)"
+#   and one of
+#   BROIDY_NOTARY_PROFILE   credentials kept with `xcrun notarytool store-credentials`
+#   BROIDY_NOTARY_KEY       an App Store Connect API key's file (.p8), with
+#                           BROIDY_NOTARY_KEY_ID and BROIDY_NOTARY_ISSUER
+#   BROIDY_NOTARY_APPLE_ID  an Apple account, with BROIDY_NOTARY_TEAM and
+#                           BROIDY_NOTARY_PASSWORD (an app-specific password)
+#
+# Signed and checked, a Mac opens it without asking. The Release workflow
 # runs this on the three systems.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -38,30 +52,67 @@ licenses() {
 case "$(uname -s)" in
 Darwin)
     app="$out/Broidy.app"
+    zip="$out/Broidy-$version-macos.zip"
     mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
     built=()
     for target in aarch64-apple-darwin x86_64-apple-darwin; do
-        if [ -f "target/$target/release/broidy" ]; then
-            built+=("target/$target/release/broidy")
+        if [ -f "target/$target/release/Broidy" ]; then
+            built+=("target/$target/release/Broidy")
         fi
     done
     if [ ${#built[@]} -eq 0 ]; then
-        built=(target/release/broidy)
+        built=(target/release/Broidy)
     fi
-    lipo -create "${built[@]}" -output "$app/Contents/MacOS/broidy"
+    lipo -create "${built[@]}" -output "$app/Contents/MacOS/Broidy"
     cp desktop/macos/Broidy.icns "$app/Contents/Resources/Broidy.icns"
     cp desktop/macos/Bundle.plist "$app/Contents/Info.plist"
     plutil -replace CFBundleShortVersionString -string "$version" "$app/Contents/Info.plist"
     plutil -replace CFBundleVersion -string "$version" "$app/Contents/Info.plist"
     licenses "$app/Contents/Resources/licenses"
-    # Signed by no one: the Mac asks before it opens it the first time.
-    codesign --force --sign - "$app"
-    ditto -c -k --keepParent "$app" "$out/Broidy-$version-macos.zip"
+
+    identity="${BROIDY_SIGN_IDENTITY:-}"
+    if [ -z "$identity" ]; then
+        # Signed by no one: the Mac asks before it opens it the first time.
+        codesign --force --sign - "$app"
+        echo "Signed by no one."
+    else
+        # As Apple asks of what it checks: the hardened runtime, and the
+        # time it was signed.
+        codesign --force --options runtime --timestamp --sign "$identity" "$app"
+        echo "Signed by $identity."
+    fi
+    codesign --verify --strict "$app"
+    ditto -c -k --keepParent "$app" "$zip"
+
+    how=()
+    if [ -n "${BROIDY_NOTARY_PROFILE:-}" ]; then
+        how=(--keychain-profile "$BROIDY_NOTARY_PROFILE")
+    elif [ -n "${BROIDY_NOTARY_KEY:-}" ]; then
+        how=(--key "$BROIDY_NOTARY_KEY" --key-id "$BROIDY_NOTARY_KEY_ID" --issuer "$BROIDY_NOTARY_ISSUER")
+    elif [ -n "${BROIDY_NOTARY_APPLE_ID:-}" ]; then
+        how=(--apple-id "$BROIDY_NOTARY_APPLE_ID" --team-id "$BROIDY_NOTARY_TEAM" --password "$BROIDY_NOTARY_PASSWORD")
+    fi
+    if [ ${#how[@]} -gt 0 ]; then
+        if [ -z "$identity" ]; then
+            echo "Apple checks only what's signed: say who signs it, in BROIDY_SIGN_IDENTITY." >&2
+            exit 1
+        fi
+        # Apple checks it, and what it says is fastened to the app, for a
+        # Mac that isn't connected to read; then the file is made again.
+        xcrun notarytool submit "$zip" "${how[@]}" --wait
+        xcrun stapler staple "$app"
+        rm "$zip"
+        ditto -c -k --keepParent "$app" "$zip"
+        echo "Checked by Apple."
+    else
+        echo "Not sent to Apple to be checked."
+    fi
     ;;
 Linux)
     name="broidy-$version-linux-$(uname -m)"
     mkdir -p "$out/$name"
-    cp target/release/broidy desktop/linux/broidy.desktop "$out/$name/"
+    cp target/release/Broidy "$out/$name/broidy"
+    cp desktop/linux/broidy.desktop "$out/$name/"
     cp desktop/linux/README.txt "$out/$name/README.txt"
     cp desktop/assets/icon.png "$out/$name/broidy.png"
     licenses "$out/$name/licenses"
@@ -70,7 +121,7 @@ Linux)
 MINGW* | MSYS* | CYGWIN*)
     name="Broidy-$version-windows-x64"
     mkdir -p "$out/$name"
-    cp target/release/broidy.exe "$out/$name/Broidy.exe"
+    cp target/release/Broidy.exe "$out/$name/Broidy.exe"
     licenses "$out/$name/licenses"
     (cd "$out" && 7z a -tzip "$name.zip" "$name" > /dev/null)
     ;;

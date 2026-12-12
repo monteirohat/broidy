@@ -12,7 +12,26 @@
 # not before.
 #
 # Run by hand (Actions › Release › Run workflow) it only builds: the three
-# files are kept with the run for a week, to try before releasing.
+# files are kept with the run for a week, to try before releasing. Run
+# again for a tag that has its release already, it puts the files there
+# anew.
+#
+# The Mac's app is signed, and checked by Apple (notarized), so that a Mac
+# opens it without asking, where the repository has these secrets
+# (Settings › Secrets and variables › Actions); without them it's signed by
+# no one, and the Mac asks the first time:
+#
+#   MACOS_CERTIFICATE           a Developer ID Application certificate with
+#                               its key, exported as .p12, in base64
+#   MACOS_CERTIFICATE_PASSWORD  the password the .p12 was exported with
+#   and, for Apple to check it, either an App Store Connect API key:
+#   APPLE_API_KEY               the key's file (.p8), as it is
+#   APPLE_API_KEY_ID            its Key ID
+#   APPLE_API_ISSUER_ID         its Issuer ID
+#   or an Apple account:
+#   APPLE_ID                    the account's email
+#   APPLE_TEAM_ID               the developer team's ten characters
+#   APPLE_APP_PASSWORD          an app-specific password of the account
 name: Release
 
 on:
@@ -89,9 +108,55 @@ jobs:
             export RUSTFLAGS="-C target-feature=+crt-static"
           fi
           cargo build --release -p broidy-desktop ${{ matrix.build }}
+      # Mac: the certificate into a keychain made for this run, and the
+      # key Apple is asked with into a file, where the secrets are there.
+      - name: Who signs it
+        if: runner.os == 'macOS'
+        env:
+          MACOS_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
+          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+        run: |
+          if [ -z "$MACOS_CERTIFICATE" ]; then
+            echo "::notice::No certificate among the repository's secrets: the Mac's app is signed by no one."
+            exit 0
+          fi
+          keychain="$RUNNER_TEMP/signing.keychain-db"
+          password=$(openssl rand -hex 24)
+          echo "$MACOS_CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/certificate.p12"
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          security import "$RUNNER_TEMP/certificate.p12" -P "$MACOS_CERTIFICATE_PASSWORD" \
+            -f pkcs12 -k "$keychain" -T /usr/bin/codesign
+          rm "$RUNNER_TEMP/certificate.p12"
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain" > /dev/null
+          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
+          identity=$(security find-identity -v -p codesigning "$keychain" \
+            | grep -o '"Developer ID Application[^"]*"' | head -1 | tr -d '"')
+          if [ -z "$identity" ]; then
+            echo "::error::MACOS_CERTIFICATE holds no Developer ID Application certificate with its key."
+            exit 1
+          fi
+          echo "BROIDY_SIGN_IDENTITY=$identity" >> "$GITHUB_ENV"
+          if [ -n "$APPLE_API_KEY" ]; then
+            printf '%s\n' "$APPLE_API_KEY" > "$RUNNER_TEMP/notary.p8"
+            echo "BROIDY_NOTARY_KEY=$RUNNER_TEMP/notary.p8" >> "$GITHUB_ENV"
+          fi
       - name: Package
         shell: bash
+        env:
+          BROIDY_NOTARY_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          BROIDY_NOTARY_ISSUER: ${{ secrets.APPLE_API_ISSUER_ID }}
+          BROIDY_NOTARY_APPLE_ID: ${{ secrets.APPLE_ID }}
+          BROIDY_NOTARY_TEAM: ${{ secrets.APPLE_TEAM_ID }}
+          BROIDY_NOTARY_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
         run: bash desktop/package.sh "${{ steps.version.outputs.version }}"
+      - name: The keychain put away
+        if: always() && runner.os == 'macOS'
+        run: |
+          rm -f "$RUNNER_TEMP/notary.p8"
+          security delete-keychain "$RUNNER_TEMP/signing.keychain-db" 2> /dev/null || true
       - uses: actions/upload-artifact@v7
         with:
           name: broidy-${{ matrix.name }}
