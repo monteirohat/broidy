@@ -1,0 +1,13 @@
+{
+  "name": "Scatter Stars",
+  "description": "Scatters stars over the hoop, each clear of the others and of what's sewn already.",
+  "run": ["python3", "scatter.py"],
+  "changes": true,
+  "params": [
+    {"id": "count", "label": "Stars", "kind": "number", "default": 12, "min": 1, "max": 60},
+    {"id": "size", "label": "Size (mm)", "kind": "number", "default": 8, "min": 3, "max": 40},
+    {"id": "thread", "label": "Thread color", "kind": "text", "default": "#D4A017"},
+    {"id": "stitch", "label": "Sewn as", "kind": "choice", "options": ["Fill", "Outline"], "default": "Fill"},
+    {"id": "same", "label": "The same every time", "kind": "toggle", "default": false}
+  ]
+}

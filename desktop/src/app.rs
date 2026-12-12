@@ -8,6 +8,7 @@ use crate::clipboard::Clipboard;
 use crate::designs::{self, GetDesigns};
 use crate::document::{self, DESIGN_EXTENSION, Document};
 use crate::export;
+use crate::extensions::{self, Extensions, How, Managed, NotAdded};
 use crate::fabric::Fabrics;
 use crate::gallery::{Gallery, Outcome};
 use crate::gantt::Gantt;
@@ -120,6 +121,16 @@ pub enum Command {
     ContactSupport,
     /// Shows the Settings window: what's set once for this computer.
     Settings,
+    /// Runs an extension, by its folder's name, on the design that's
+    /// showing: what it asks is asked first.
+    Extension(String),
+    /// Shows the folder the extensions are kept in.
+    ExtensionsFolder,
+    /// Asks for an extension where it is on the computer (its zip
+    /// archive, or the `extension.json` in its folder), and adds it.
+    AddExtension,
+    /// Shows the window that lists the extensions there are.
+    ManageExtensions,
 }
 
 const NEW: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::N);
@@ -495,6 +506,12 @@ pub struct App {
     /// Where Paste takes a drawing copied in another program from: the
     /// system's clipboard.
     pub clipboard: Clipboard,
+    /// The extensions: those there are, and the one that's running;
+    /// and what shows their folder, in the system's file manager.
+    pub extensions: Extensions,
+    pub reveals: fn(&Path) -> Result<(), String>,
+    /// What asks for an extension to add: the system's own dialog.
+    pub adds_extension: fn() -> Option<PathBuf>,
     /// The window of the designs there are to download, while it's
     /// open; and where their catalog is read from.
     get_designs: Option<GetDesigns>,
@@ -586,6 +603,9 @@ impl App {
             shape_gallery: None,
             shape_source: Source::default(),
             clipboard: Clipboard::default(),
+            extensions: Extensions::default(),
+            reveals: extensions::reveal,
+            adds_extension: extensions::asked_for,
             get_designs: None,
             designs_source: designs::Source::default(),
             menu_bar,
@@ -1452,6 +1472,9 @@ impl App {
             }
             Command::Export => {}
             // (Of the design that's showing: not from the gallery.)
+            // (Not under an extension that's running: what it does is
+            // one change, once it's done.)
+            Command::Undo | Command::Redo if self.extensions.is_running() => {}
             Command::Undo if self.at_work() => {
                 let tab = &mut self.tabs[self.current];
                 tab.canvas.undo(&mut tab.document);
@@ -1524,6 +1547,225 @@ impl App {
             Command::Settings => self.show_settings(Section::default()),
             Command::WhatsNew => (self.help).whats_new(ctx, self.notes_source.clone(), update::VERSION),
             Command::ContactSupport => self.help.contact(),
+            // (On the design that's showing, with nothing else asked.)
+            Command::Extension(id) if self.runs_extensions(ctx) => {
+                if let Some(start) = self.extensions.choose(&id, &self.settings) {
+                    self.start_extension(&start, ctx);
+                }
+            }
+            Command::Extension(_) => {}
+            Command::ExtensionsFolder => self.reveal_extension(None),
+            // (Not under a window that's up over the rest.)
+            Command::AddExtension | Command::ManageExtensions
+                if ctx.memory(|memory| memory.top_modal_layer().is_some()) => {}
+            Command::AddExtension => self.add_extension(),
+            Command::ManageExtensions => self.extensions.manage(),
+        }
+    }
+
+    /// Shows an extension's folder, or (None) the folder they're all
+    /// kept in, in the system's file manager; or says why it couldn't.
+    fn reveal_extension(&mut self, id: Option<&str>) {
+        let Some(mut folder) = extensions::folder(&self.settings) else {
+            return;
+        };
+        if let Some(id) = id {
+            folder.push(id);
+        }
+        if let Err(why) = (self.reveals)(&folder) {
+            let said = &words().extensions;
+            self.notice = Some(Notice {
+                title: said.open_folder.to_string(),
+                lines: vec![said.no_folder.replace("{why}", &why)],
+            });
+        }
+    }
+
+    /// Asks for an extension where it is on the computer, and adds it
+    /// to those there are: it's copied to the folder they're kept in
+    /// (one there by its name goes to the Trash first, and so is
+    /// replaced), and the window that lists them is shown, with it in
+    /// it. Where it couldn't be added, why is said.
+    fn add_extension(&mut self) {
+        let Some(into) = extensions::folder(&self.settings) else {
+            return;
+        };
+        let Some(from) = (self.adds_extension)() else {
+            return;
+        };
+        match extensions::add(&from, &into, self.discards) {
+            Ok(_) => self.extensions.manage(),
+            Err(why) => {
+                let said = &words().extensions;
+                let why = match why {
+                    NotAdded::NoManifest => said.no_manifest.to_string(),
+                    NotAdded::Several => said.several.to_string(),
+                    NotAdded::TooBig => said.too_big.to_string(),
+                    NotAdded::NotZip => said.not_zip.to_string(),
+                    NotAdded::Unreadable(why) => said.bad_manifest.replace("{why}", &why),
+                    NotAdded::Failed(why) => why,
+                };
+                self.notice = Some(Notice {
+                    title: said.not_added.to_string(),
+                    lines: vec![why],
+                });
+            }
+        }
+    }
+
+    /// Does what the window that lists the extensions asks.
+    fn manage_extensions(&mut self, asked: Vec<Managed>, ctx: &egui::Context) {
+        for asked in asked {
+            match asked {
+                Managed::Add => self.add_extension(),
+                Managed::Reveal(id) => self.reveal_extension(id.as_deref()),
+                // (The window is put away for what the extension asks.)
+                Managed::Run(id) if self.at_work() => {
+                    self.extensions.put_away();
+                    if let Some(start) = self.extensions.choose(&id, &self.settings) {
+                        self.start_extension(&start, ctx);
+                    }
+                }
+                Managed::Run(_) => {}
+                // Into the Trash, its folder and all: and it's no
+                // longer one that was let run.
+                Managed::Remove(id) => {
+                    let Some(folder) = extensions::folder(&self.settings) else {
+                        continue;
+                    };
+                    match (self.discards)(&folder.join(&id)) {
+                        Ok(()) => {
+                            self.settings.distrusts(&id);
+                            self.extensions.relist();
+                        }
+                        Err(why) => {
+                            self.notice = Some(Notice {
+                                title: words().extensions.not_removed.to_string(),
+                                lines: vec![why],
+                            });
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// Whether an extension can be run now: on the design that's
+    /// showing, with nothing else asked and none running.
+    pub fn runs_extensions(&self, ctx: &egui::Context) -> bool {
+        self.edits(ctx) && !self.extensions.is_running()
+    }
+
+    /// The extensions there are, for a menu: what each goes by, what
+    /// it's called, and whether it can be gone by (one whose file
+    /// couldn't be read is said to be so, and can't be run).
+    pub fn extensions_listed(&mut self) -> Vec<(String, String, bool)> {
+        let said = &words().extensions;
+        (self.extensions.list(&self.settings).iter())
+            .map(|extension| match &extension.manifest {
+                // (With three dots where it asks something first.)
+                Ok(manifest) if manifest.params.is_empty() => (extension.id.clone(), manifest.name.clone(), true),
+                Ok(manifest) => (extension.id.clone(), format!("{}…", manifest.name), true),
+                Err(_) => (
+                    extension.id.clone(),
+                    said.cant_be_read.replace("{name}", &extension.id),
+                    false,
+                ),
+            })
+            .collect()
+    }
+
+    /// Starts an extension on the design that's showing: it's let in
+    /// to the server, to that design alone, and its program started;
+    /// from here until it ends, what's changed of the design is one
+    /// change. Where it couldn't be started, that's said.
+    fn start_extension(&mut self, start: &extensions::Start, ctx: &egui::Context) {
+        let said = &words().extensions;
+        let name = &start.manifest.name;
+        let tab = &self.tabs[self.current];
+        let with = |address: String| extensions::With {
+            address,
+            design: tab.goes_by(),
+            design_name: tab.document.title(),
+            file: tab.document.file.clone(),
+            tab: tab.id,
+        };
+        let started = (self.agents)
+            .admit(&tab.goes_by(), name, start.manifest.changes, &mut self.settings)
+            .map_err(|why| said.no_server.replace("{why}", &why))
+            .and_then(|address| self.extensions.start(start, with(address), ctx));
+        match started {
+            Ok(()) if start.manifest.changes => {
+                let together = self.tabs[self.current].document.begin_together();
+                self.extensions.began(together);
+            }
+            Ok(()) => {}
+            Err(why) => {
+                self.agents.dismiss();
+                self.notice = Some(Notice {
+                    title: said.couldnt_start.replace("{name}", name),
+                    lines: vec![why],
+                });
+            }
+        }
+    }
+
+    /// What's asked before an extension is run, while it is; and the
+    /// one that's running, while one is: said to be, with Cancel
+    /// (where the window is `drawn`), and seen to once it's over. It's
+    /// let out of the server; what it changed of the design is one
+    /// change where it ended well, and nothing where it didn't or was
+    /// stopped; and what it printed is said, or why it didn't finish.
+    fn tend_extensions(&mut self, ctx: &egui::Context, drawn: bool) {
+        // (The window that lists them, while it's up and nothing's
+        // being said over it.)
+        if drawn && self.notice.is_none() {
+            let asked = (self.extensions).show_window(ctx, &self.settings, self.at_work());
+            self.manage_extensions(asked, ctx);
+        }
+        if drawn && let Some(start) = self.extensions.ask(ctx, &mut self.settings) {
+            // (Whatever else came up while it was asked: not under that.)
+            if self.at_work() {
+                self.start_extension(&start, ctx);
+            }
+        }
+        let mut ended = self.extensions.poll(ctx);
+        if ended.is_none() && drawn && self.notice.is_none() {
+            ended = self.extensions.show_running(ctx);
+        }
+        let Some(ended) = ended else {
+            return;
+        };
+        self.agents.dismiss();
+        let said = &words().extensions;
+        let kept = matches!(ended.how, How::Done(_));
+        if let Some(together) = ended.together
+            && let Some(tab) = self.tabs.iter_mut().find(|tab| tab.id == ended.tab)
+        {
+            tab.document.end_together(together, kept);
+        }
+        // (What it was last seen doing on the cloth isn't being done.)
+        self.agent_work = None;
+        match ended.how {
+            How::Done(printed) if !printed.is_empty() => {
+                self.notice = Some(Notice {
+                    title: ended.name,
+                    lines: printed,
+                });
+            }
+            How::Failed(mut why) => {
+                if why.is_empty() {
+                    why.push(said.failed_silent.to_string());
+                }
+                if ended.changes {
+                    why.push(said.as_it_was.to_string());
+                }
+                self.notice = Some(Notice {
+                    title: said.failed.replace("{name}", &ended.name),
+                    lines: why,
+                });
+            }
+            How::Done(_) | How::Stopped => {}
         }
     }
 
@@ -1740,6 +1982,7 @@ impl App {
         self.updates.show(&ctx);
         self.agents.show(&ctx, &mut self.settings);
         self.tell(&ctx);
+        self.tend_extensions(&ctx, true);
         self.await_files(&ctx);
         self.ask(&ctx);
         self.ask_color(&ctx);
@@ -2271,6 +2514,64 @@ impl App {
                             if widgets::menu_row(ui, panel.title(), None, Some(shown)).clicked() {
                                 commands.push(Command::Panel(panel));
                             }
+                        }
+                    });
+                    // The extensions there are, each to run on the
+                    // design that's showing, waiting where none is
+                    // (and one whose file couldn't be read, always:
+                    // why is said to hover for); and, under a line,
+                    // the folder they're kept in.
+                    ui.menu_button(words().extensions.menu, |ui| {
+                        let said = &words().extensions;
+                        ui.set_width(230.0);
+                        ui.spacing_mut().item_spacing.y = 0.0;
+                        let can = self.runs_extensions(ui.ctx());
+                        let kept = extensions::folder(&self.settings).is_some();
+                        let listed = self.extensions.list(&self.settings);
+                        if listed.is_empty() {
+                            ui.add_enabled_ui(false, |ui| widgets::menu_row(ui, said.none, None, None));
+                        }
+                        for extension in listed {
+                            match &extension.manifest {
+                                Ok(manifest) => {
+                                    let row = ui.add_enabled_ui(can, |ui| {
+                                        let named = match manifest.params.is_empty() {
+                                            true => manifest.name.clone(),
+                                            false => format!("{}…", manifest.name),
+                                        };
+                                        widgets::menu_row(ui, &named, None, None)
+                                    });
+                                    let row = match manifest.description.trim() {
+                                        "" => row.inner,
+                                        about => row.inner.on_hover_text(about),
+                                    };
+                                    if row.clicked() {
+                                        commands.push(Command::Extension(extension.id.clone()));
+                                    }
+                                }
+                                Err(why) => {
+                                    let named = said.cant_be_read.replace("{name}", &extension.id);
+                                    ui.add_enabled_ui(false, |ui| widgets::menu_row(ui, &named, None, None))
+                                        .inner
+                                        .on_disabled_hover_text(why);
+                                }
+                            }
+                        }
+                        ui.add_space(3.0);
+                        ui.separator();
+                        ui.add_space(3.0);
+                        // One added from where it is on the computer;
+                        // the window that lists them; and their folder.
+                        let row = ui.add_enabled_ui(kept, |ui| widgets::menu_row(ui, said.add, None, None));
+                        if row.inner.clicked() {
+                            commands.push(Command::AddExtension);
+                        }
+                        if widgets::menu_row(ui, said.manage, None, None).clicked() {
+                            commands.push(Command::ManageExtensions);
+                        }
+                        let row = ui.add_enabled_ui(kept, |ui| widgets::menu_row(ui, said.open_folder, None, None));
+                        if row.inner.clicked() {
+                            commands.push(Command::ExtensionsFolder);
                         }
                     });
                     // What the window itself does: fill the screen,
@@ -3284,8 +3585,9 @@ fn sentence(of: &str) -> String {
 impl eframe::App for App {
     /// (Run before each drawing, and with nothing drawn while the
     /// window is hidden or covered: an agent is answered then too.)
-    fn logic(&mut self, _ctx: &egui::Context, _frame: &mut eframe::Frame) {
+    fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.answer_agents();
+        self.tend_extensions(ctx, false);
     }
 
     fn ui(&mut self, ui: &mut Ui, frame: &mut eframe::Frame) {

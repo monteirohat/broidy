@@ -764,6 +764,7 @@ pub(super) const WORDS: Words = Words {
     not_a_color_table: "Het is geen kleurentabel die Broidy kan lezen: een GIMP-palet (.gpl), waarin Inkscape en GIMP hun kleuren bewaren.",
     color_table_empty: "De kleurentabel bevat geen kleuren.",
     assistant: ASSISTANT,
+    extensions: crate::extension_words::DUTCH,
     settings: SETTINGS,
     mcp_server: "MCP-server",
     mcp_stopped: "Gestopt",

@@ -151,7 +151,7 @@ fn asked(mut command: Command, limit: Duration) -> Option<(bool, String)> {
 /// The folders a terminal looks for programs in: the app's own are
 /// fewer where it's started from the desktop, and the agents are
 /// installed where a terminal finds them.
-fn terminals_path() -> Option<OsString> {
+pub(crate) fn terminals_path() -> Option<OsString> {
     if cfg!(windows) {
         return None;
     }
@@ -213,7 +213,7 @@ fn find() -> Found {
 
 /// A command for one of the agents' programs, which finds what it
 /// needs where a terminal would, and opens no window of its own.
-fn command(program: &Path, path: Option<&OsString>) -> Command {
+pub(crate) fn command(program: &Path, path: Option<&OsString>) -> Command {
     let mut command = Command::new(program);
     if let Some(path) = path {
         command.env("PATH", path);
@@ -255,7 +255,7 @@ fn read_lines(stream: impl Read + Send + 'static, to: Sender<Out>, aside: bool, 
 }
 
 /// Stops a program, and whatever it started.
-fn stop(child: &mut Child) {
+pub(crate) fn stop(child: &mut Child) {
     // (One that's ended has no number of its own any more.)
     if let Ok(Some(_)) = child.try_wait() {
         return;
@@ -375,7 +375,7 @@ impl Drop for Installing {
 
 /// A line as it's read, without what a terminal is told beside it
 /// (colors, the cursor's place), nor the arrows and dots it begins with.
-fn plain(line: &str) -> String {
+pub(crate) fn plain(line: &str) -> String {
     let mut plain = String::new();
     let mut letters = line.chars().peekable();
     while let Some(letter) = letters.next() {

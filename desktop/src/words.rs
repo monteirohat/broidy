@@ -881,6 +881,8 @@ pub struct Words {
     pub color_table_empty: &'static str,
     /// The Agent panel, and all it says.
     pub assistant: crate::assistant_words::AssistantWords,
+    /// What's said of extensions: their menu, and a run of one.
+    pub extensions: crate::extension_words::ExtensionWords,
     /// The Settings window's.
     pub settings: crate::settings_words::SettingsWords,
     /// The server an agent draws through, its button and its window.
@@ -1658,6 +1660,7 @@ const ENGLISH: Words = Words {
     not_a_color_table: "It isn't a color table Broidy reads: a GIMP palette (.gpl), as Inkscape and GIMP keep their colors in.",
     color_table_empty: "The color table has no colors in it.",
     assistant: crate::assistant_words::ENGLISH,
+    extensions: crate::extension_words::ENGLISH,
     settings: crate::settings_words::ENGLISH,
     mcp_server: "MCP Server",
     mcp_stopped: "Stopped",
@@ -2429,6 +2432,7 @@ const PORTUGUESE: Words = Words {
     not_a_color_table: "Não é uma tabela de cores que o Broidy lê: uma paleta do GIMP (.gpl), como as que o Inkscape e o GIMP usam.",
     color_table_empty: "A tabela de cores não tem nenhuma cor.",
     assistant: crate::assistant_words::PORTUGUESE,
+    extensions: crate::extension_words::PORTUGUESE,
     settings: crate::settings_words::PORTUGUESE,
     mcp_server: "Servidor MCP",
     mcp_stopped: "Parado",

@@ -236,6 +236,13 @@ impl Kind {
     }
 }
 
+/// Where a design was when a stretch of changes to be made one began
+/// (see [`Document::begin_together`]).
+pub struct Together {
+    mark: usize,
+    before: Design,
+}
+
 /// A file read as a design, with what's to be said of the reading.
 pub fn read(file: &Path) -> Result<(Design, Kind, Vec<String>), Refusal> {
     read_as(file, std::fs::read(file))
@@ -381,6 +388,44 @@ impl Document {
                 None
             }
         }
+    }
+
+    /// From here on, until [`Document::end_together`], the changes made
+    /// to the design are to be one: what a program working on it does
+    /// in many steps. What's given is handed back to end it.
+    pub fn begin_together(&mut self) -> Together {
+        self.settle();
+        Together {
+            mark: self.history.mark(),
+            before: self.design.clone(),
+        }
+    }
+
+    /// Ends what [`Document::begin_together`] began. Kept, the changes
+    /// made since are one change, to go back over as one; not kept,
+    /// the design is as it was then, with nothing to go back over.
+    /// Whether the design is any different from what it was then.
+    pub fn end_together(&mut self, together: Together, keep: bool) -> bool {
+        self.settle();
+        let Together { mark, before } = together;
+        if self.design == before {
+            self.history.forget_since(mark);
+            return false;
+        }
+        if keep {
+            if !self.history.join_since(mark, before.clone()) {
+                // (Gone back over on the way: still one, from here.)
+                self.history.record(before);
+            }
+            return true;
+        }
+        self.history.forget_since(mark);
+        let view = self.design.view;
+        self.design = before;
+        self.design.view = view;
+        self.changes += 1;
+        self.replan();
+        false
     }
 
     /// Tries a change out, to be seen before it's kept: made over and

@@ -39,6 +39,15 @@ pub struct SystemMenu {
     gantt: CheckMenuItem,
     /// The panels in the View menu, each with a check while it's shown.
     panels: Vec<(Panel, CheckMenuItem)>,
+    /// The Extensions menu: the extensions it lists now (what each goes
+    /// by, what it's called, whether it can be gone by), the item of
+    /// each, and the one that shows their folder.
+    extensions: Submenu,
+    extended: Vec<(String, String, bool)>,
+    extension_items: Vec<MenuItem>,
+    extensions_add: MenuItem,
+    extensions_manage: MenuItem,
+    extensions_folder: MenuItem,
     chosen: Receiver<String>,
 }
 
@@ -165,7 +174,13 @@ impl SystemMenu {
             ],
         )
         .ok()?;
-        let menu = Menu::with_items(&[&own, &file, &edit, &view, &window, &help]).ok()?;
+        // The extensions there are, listed as they're found; and, under
+        // a line, the folder they're kept in.
+        let extensions = Submenu::new(said.extensions.menu, true);
+        let extensions_add = item("extensions-add", said.extensions.add, None);
+        let extensions_manage = item("extensions-manage", said.extensions.manage, None);
+        let extensions_folder = item("extensions-folder", said.extensions.open_folder, None);
+        let menu = Menu::with_items(&[&own, &file, &edit, &view, &extensions, &window, &help]).ok()?;
         menu.init_for_nsapp();
         #[cfg(target_os = "macos")]
         help.set_as_help_menu_for_nsapp();
@@ -194,10 +209,58 @@ impl SystemMenu {
             density,
             gantt,
             panels,
+            extensions,
+            extended: Vec::new(),
+            extension_items: Vec::new(),
+            extensions_add,
+            extensions_manage,
+            extensions_folder,
             chosen,
         };
         menu.list(&[]);
+        menu.list_extensions(&[]);
         Some(menu)
+    }
+
+    /// Has the Extensions menu list these.
+    fn list_extensions(&mut self, listed: &[(String, String, bool)]) {
+        while self.extensions.remove_at(0).is_some() {}
+        self.extension_items.clear();
+        for (i, (_, name, _)) in listed.iter().enumerate() {
+            let item = MenuItem::with_id(format!("extension-{i}"), name, false, None);
+            let _ = self.extensions.append(&item);
+            self.extension_items.push(item);
+        }
+        if listed.is_empty() {
+            let _ = self
+                .extensions
+                .append(&MenuItem::new(words().extensions.none, false, None));
+        }
+        let _ = self.extensions.append(&PredefinedMenuItem::separator());
+        let _ = self.extensions.append(&self.extensions_add);
+        let _ = self.extensions.append(&self.extensions_manage);
+        let _ = self.extensions.append(&self.extensions_folder);
+        self.extended = listed.to_vec();
+    }
+
+    /// Has the Extensions menu list these extensions (what each goes
+    /// by, what it's called, and whether it can be gone by), each to be
+    /// chosen while one `can` be run; and offer their folder where
+    /// there's one to keep them in.
+    pub fn extends(&mut self, listed: &[(String, String, bool)], can: bool, kept: bool) {
+        if self.extended != listed {
+            self.list_extensions(listed);
+        }
+        for (item, (_, _, sound)) in self.extension_items.iter().zip(listed) {
+            if item.is_enabled() != (can && *sound) {
+                item.set_enabled(can && *sound);
+            }
+        }
+        for item in [&self.extensions_add, &self.extensions_folder] {
+            if item.is_enabled() != kept {
+                item.set_enabled(kept);
+            }
+        }
     }
 
     /// Has Open Recent list these files.
@@ -253,6 +316,12 @@ impl SystemMenu {
                 "check-for-updates" => Some(Command::CheckForUpdates),
                 "whats-new" => Some(Command::WhatsNew),
                 "contact-support" => Some(Command::ContactSupport),
+                "extensions-folder" => Some(Command::ExtensionsFolder),
+                "extensions-add" => Some(Command::AddExtension),
+                "extensions-manage" => Some(Command::ManageExtensions),
+                extension if extension.starts_with("extension-") => (extension.strip_prefix("extension-"))
+                    .and_then(|i| self.extended.get(i.parse::<usize>().ok()?))
+                    .map(|(id, _, _)| Command::Extension(id.clone())),
                 panel if panel.starts_with("panel-") => (self.panels.iter())
                     .find(|(_, shown)| shown.id().0 == panel)
                     .map(|(panel, _)| Command::Panel(*panel)),

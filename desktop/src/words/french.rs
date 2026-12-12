@@ -794,6 +794,7 @@ pub(super) const WORDS: Words = Words {
     not_a_color_table: "Ce n'est pas une table de couleurs que Broidy sait lire\u{a0}: une palette GIMP (.gpl), le format dans lequel Inkscape et GIMP conservent leurs couleurs.",
     color_table_empty: "La table de couleurs ne contient aucune couleur.",
     assistant: ASSISTANT,
+    extensions: crate::extension_words::FRENCH,
     settings: SETTINGS,
     mcp_server: "Serveur MCP",
     mcp_stopped: "Arrêté",

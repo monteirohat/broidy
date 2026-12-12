@@ -58,6 +58,7 @@ Everything is in millimetres, from the middle of the hoop.
 | `engine/` | The engine: the `broidy-engine` crate. |
 | `desktop/` | Broidy for Mac, Windows and Linux: the `broidy` app, in its first version. It opens designs and machine files, shows them on the cloth, browses folders of them as pictures, and saves a design as an SVG. It can run the MCP server itself, for an agent on the same computer to draw in the designs that are open. It speaks nine languages: German, English, Spanish, French, Italian, Dutch, Polish, Brazilian Portuguese and Turkish. How it looks is set down in [docs/ui-direction.md](docs/ui-direction.md). |
 | `mcp/` | `broidy-mcp`, an [MCP](https://modelcontextprotocol.io) server over the engine, for an agent to draw designs with: see [mcp/README.md](mcp/README.md). |
+| `extensions/` | An example of an extension for the desktop app: a program of one's own, run from its Extensions menu on the design that's showing. [docs/extensions.md](docs/extensions.md) says how to write one. |
 | `shapes/` | The catalog of shapes the apps download from: see [shapes/README.md](shapes/README.md). |
 | `designs/` | The catalog of designs to download, in the desktop app's **Get designs**: see [designs/README.md](designs/README.md). |
 | `fonts/` | The lettering fonts, and their licenses. |

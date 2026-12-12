@@ -12,6 +12,9 @@ pub struct History {
     ahead: Vec<Design>,
     /// How many changes are remembered: 0, as many as are made.
     most: usize,
+    /// How many of the oldest have been let go, to remember no more
+    /// than that.
+    let_go: usize,
 }
 
 impl History {
@@ -31,7 +34,36 @@ impl History {
         if self.most > 0 && self.past.len() > self.most {
             let over = self.past.len() - self.most;
             self.past.drain(..over);
+            self.let_go += over;
         }
+        self.ahead.clear();
+    }
+
+    /// Where the changes have got to: to be given back to
+    /// [`History::join_since`] or [`History::forget_since`], for the
+    /// changes made from here on.
+    pub fn mark(&self) -> usize {
+        self.let_go + self.past.len()
+    }
+
+    /// Makes one change of all those recorded since a mark, however
+    /// many: going back over it gives `before`, the design as it was
+    /// at the mark. False, with nothing done, where none was recorded
+    /// since (or they've been gone back over).
+    pub fn join_since(&mut self, mark: usize, before: Design) -> bool {
+        let from = mark.saturating_sub(self.let_go);
+        if self.past.len() <= from {
+            return false;
+        }
+        self.past.truncate(from);
+        self.record(before);
+        true
+    }
+
+    /// Lets go of the changes recorded since a mark, as if they hadn't
+    /// been made: for whoever puts the design back as it was then.
+    pub fn forget_since(&mut self, mark: usize) {
+        self.past.truncate(mark.saturating_sub(self.let_go));
         self.ahead.clear();
     }
 
@@ -105,6 +137,50 @@ mod tests {
         assert!(!history.redo(&mut design));
         history.undo(&mut design);
         assert_eq!(design.name, "a");
+    }
+
+    #[test]
+    fn the_changes_since_a_mark_are_made_one_or_let_go() {
+        let mut history = History::new(0);
+        let mut design = named("a");
+        rename(&mut history, &mut design, "b");
+        // Three changes, one from then on: gone back over together.
+        let (mark, before) = (history.mark(), design.clone());
+        for name in ["c", "d", "e"] {
+            rename(&mut history, &mut design, name);
+        }
+        assert!(history.join_since(mark, before));
+        assert!(history.undo(&mut design));
+        assert_eq!(design.name, "b");
+        assert!(history.redo(&mut design));
+        assert_eq!(design.name, "e");
+        assert!(history.undo(&mut design) && history.undo(&mut design));
+        assert_eq!(design.name, "a");
+        // With none since the mark, there's nothing to make one of.
+        let mark = history.mark();
+        assert!(!history.join_since(mark, design.clone()) && !history.can_undo());
+        // Let go, they're as if they hadn't been made.
+        rename(&mut history, &mut design, "b");
+        let (mark, before) = (history.mark(), design.clone());
+        rename(&mut history, &mut design, "c");
+        rename(&mut history, &mut design, "d");
+        history.forget_since(mark);
+        design = before;
+        assert!(!history.can_redo());
+        assert!(history.undo(&mut design) && !history.can_undo());
+        assert_eq!(design.name, "a");
+
+        // More of them than are remembered: still one, back to the mark.
+        let mut history = History::new(3);
+        let mut design = named("a");
+        rename(&mut history, &mut design, "b");
+        let (mark, before) = (history.mark(), design.clone());
+        for name in ["c", "d", "e", "f", "g"] {
+            rename(&mut history, &mut design, name);
+        }
+        assert!(history.join_since(mark, before));
+        assert!(history.undo(&mut design) && !history.can_undo());
+        assert_eq!(design.name, "b");
     }
 
     #[test]

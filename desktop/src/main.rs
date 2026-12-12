@@ -85,6 +85,12 @@ impl eframe::App for Window {
                 self.app.can_group(ui.ctx()),
                 self.app.can_ungroup(ui.ctx()),
             );
+            let extensions = self.app.extensions_listed();
+            menu.extends(
+                &extensions,
+                self.app.runs_extensions(ui.ctx()),
+                broidy_desktop::extensions::folder(&self.app.settings).is_some(),
+            );
         }
         // (As the app is shown wherever it is: it's told what draws the
         // window, to draw thread as yarn with it.)

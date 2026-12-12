@@ -137,6 +137,11 @@ pub struct Settings {
     pub assistant_models: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub assistant_efforts: BTreeMap<String, String>,
+    /// The extensions that were let run, each by its folder's name: what
+    /// its files came to then (see [`crate::extensions::Extension::print`]).
+    /// One that's another since is asked about again.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub extensions_trusted: BTreeMap<String, String>,
     /// Everything for AI agents is put away: the Agent panel, its
     /// button, and the MCP server with its own.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -444,6 +449,22 @@ impl Settings {
     pub fn assists_with(&mut self, agent: &str) {
         if self.assistant.as_deref() != Some(agent) {
             self.assistant = Some(agent.to_string());
+            self.save();
+        }
+    }
+
+    /// An extension is let run from now on, for as long as its files
+    /// come to this.
+    pub fn trusts(&mut self, extension: &str, print: &str) {
+        if self.extensions_trusted.get(extension).map(String::as_str) != Some(print) {
+            self.extensions_trusted.insert(extension.to_string(), print.to_string());
+            self.save();
+        }
+    }
+
+    /// An extension that's gone: it's asked about again, added again.
+    pub fn distrusts(&mut self, extension: &str) {
+        if self.extensions_trusted.remove(extension).is_some() {
             self.save();
         }
     }

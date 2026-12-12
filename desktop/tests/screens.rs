@@ -16806,3 +16806,782 @@ fn every_language_is_seen_on_the_screen() {
     }
     Language::English.speak();
 }
+
+/// What every stand-in extension begins with: a way to call one of the
+/// server's tools, at the address it was told.
+#[cfg(unix)]
+const EXTENSION_CALLS: &str = r##"#!/bin/sh
+call() {
+  curl -s -X POST -H 'Content-Type: application/json' \
+    -d "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"$1\",\"arguments\":$2}}" \
+    "$BROIDY_MCP_URL"
+}
+circle() {
+  call add_shape "{\"design\":\"$BROIDY_DESIGN\",\"shape\":{\"kind\":\"circle\",\"center\":[$1,0],\"radius\":5},\"stitch\":{\"kind\":\"fill\"},\"thread\":\"#1d4ed8\"}"
+}
+"##;
+
+/// The app in the work area, its menu in the window, with its settings
+/// kept in a folder of the test's own and these extensions beside them:
+/// each by its folder's name, with its `extension.json` and what its
+/// `run.sh` does. Gives the folder the settings are in.
+#[cfg(unix)]
+fn extended<'a>(name: &str, extensions: &[(&str, &str, &str)]) -> (Harness<'a, App>, PathBuf) {
+    use std::os::unix::fs::PermissionsExt as _;
+    let folder = programs(name);
+    for (id, manifest, script) in extensions {
+        let own = folder.join("extensions").join(id);
+        std::fs::create_dir_all(&own).unwrap();
+        std::fs::write(own.join("extension.json"), manifest).unwrap();
+        let program = own.join("run.sh");
+        std::fs::write(&program, format!("{EXTENSION_CALLS}{script}")).unwrap();
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let settings = Settings::kept_in(folder.join("settings.json"));
+    let mut harness = harness_remembering(egui::Theme::Light, MenuBar::InWindow, 0.25, settings);
+    harness.run_steps(3);
+    app(&mut harness).agents.listen_at(0);
+    // (Its programs where the tests' own are: no one's shell is asked.)
+    app(&mut harness).extensions.search_in(None);
+    (harness, folder)
+}
+
+/// Draws until something is so, for ten seconds at most.
+fn until(harness: &mut Harness<'_, App>, what: &str, mut so: impl FnMut(&mut Harness<'_, App>) -> bool) {
+    for _ in 0..500 {
+        harness.run_steps(1);
+        if so(harness) {
+            harness.run_steps(1);
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    panic!("waited too long for {what}");
+}
+
+/// Chooses something in the Extensions menu.
+fn extension_chosen(harness: &mut Harness<'_, App>, name: &str) {
+    harness.get_by_label("Extensions").click();
+    harness.run_steps(3);
+    in_menu(harness, name).click();
+    harness.run_steps(3);
+}
+
+/// Run, in what's asked before an extension is: not the tool so called.
+fn run_button<'a>(harness: &'a Harness<'_, App>) -> egui_kittest::Node<'a> {
+    let beside = harness.get_by_label("Cancel").rect();
+    (harness.query_all_by_label("Run"))
+        .find(|node| (node.rect().center().y - beside.center().y).abs() < 1.0 && node.rect().left() > beside.right())
+        .expect("Run, after Cancel")
+}
+
+const EXTENSION_TRUST: &str = "An extension is a program someone wrote. It runs on this computer and can do there whatever you can. Run it only if you trust where it came from.";
+
+#[test]
+fn the_extensions_menu_lists_the_extensions_there_are_and_shows_their_folder() {
+    use std::sync::Mutex;
+    static SHOWN: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
+    fn shown(folder: &Path) -> Result<(), String> {
+        SHOWN.lock().unwrap().push(folder.to_path_buf());
+        Ok(())
+    }
+    fn not_shown(_: &Path) -> Result<(), String> {
+        Err("no room".to_string())
+    }
+
+    // With the settings kept nowhere, there's nowhere to keep any.
+    let mut harness = harness(egui::Theme::Light, MenuBar::InWindow);
+    harness.run_steps(3);
+    harness.get_by_label("Extensions").click();
+    harness.run_steps(3);
+    assert!(!can(&harness, "No Extensions Yet") && !can(&harness, "Open Extensions Folder"));
+    keep(&mut harness, "extensions-none");
+    drop(harness);
+
+    // With none yet, the menu says so, and shows where they go.
+    let folder = programs("extensions-menu");
+    let settings = Settings::kept_in(folder.join("settings.json"));
+    let mut harness = harness_remembering(egui::Theme::Light, MenuBar::InWindow, 0.25, settings);
+    harness.run_steps(3);
+    app(&mut harness).reveals = shown;
+    app(&mut harness).extensions.search_in(None);
+    harness.get_by_label("Extensions").click();
+    harness.run_steps(3);
+    assert!(!can(&harness, "No Extensions Yet"));
+    in_menu(&harness, "Open Extensions Folder").click();
+    harness.run_steps(3);
+    assert_eq!(*SHOWN.lock().unwrap(), [folder.join("extensions")]);
+
+    // One put there is in the menu a moment later, by the name it
+    // gives itself, with three dots where it asks something first; one
+    // whose file can't be gone by is there by its folder's name, and
+    // can't be chosen.
+    for (id, manifest) in [
+        (
+            "b-stars",
+            r#"{"name": "Scatter Stars", "run": ["./run.sh"], "changes": true,
+            "params": [{"id": "count", "kind": "number", "default": 5}]}"#,
+        ),
+        (
+            "a-count",
+            r#"{"name": "Count Stitches", "description": "Says how many there are.", "run": ["./run.sh"]}"#,
+        ),
+        ("torn", r#"{"name": "Torn", "run": []}"#),
+    ] {
+        std::fs::create_dir_all(folder.join("extensions").join(id)).unwrap();
+        std::fs::write(folder.join("extensions").join(id).join("extension.json"), manifest).unwrap();
+    }
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+    harness.get_by_label("Extensions").click();
+    harness.run_steps(3);
+    assert!(harness.query_by_label("No Extensions Yet").is_none());
+    let rows: Vec<f32> = [
+        "Count Stitches",
+        "Scatter Stars…",
+        "torn (can't be read)",
+        "Open Extensions Folder",
+    ]
+    .map(|name| in_menu(&harness, name).rect().center().y)
+    .to_vec();
+    assert!(rows.is_sorted(), "{rows:?}");
+    assert!(can(&harness, "Count Stitches") && can(&harness, "Scatter Stars…"));
+    assert!(!can(&harness, "torn (can't be read)"));
+    keep(&mut harness, "extensions-menu");
+    assert_eq!(
+        app(&mut harness).extensions_listed(),
+        [
+            ("a-count".to_string(), "Count Stitches".to_string(), true),
+            ("b-stars".to_string(), "Scatter Stars…".to_string(), true),
+            ("torn".to_string(), "torn (can't be read)".to_string(), false),
+        ]
+    );
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(3);
+
+    // Where the folder couldn't be shown, that's said.
+    app(&mut harness).reveals = not_shown;
+    let ctx = harness.ctx.clone();
+    app(&mut harness).run(Command::ExtensionsFolder, &ctx);
+    let (title, lines) = app(&mut harness).notice().expect("it's said");
+    assert_eq!(title, "Open Extensions Folder");
+    assert_eq!(lines, ["The extensions folder couldn't be opened: no room"]);
+    harness.key_press(egui::Key::Enter);
+    harness.run_steps(3);
+
+    // On the start screen there's no design to run one on: they wait.
+    app(&mut harness).run(Command::Designs, &ctx);
+    harness.run_steps(3);
+    harness.get_by_label("Extensions").click();
+    harness.run_steps(3);
+    assert!(!can(&harness, "Count Stitches") && can(&harness, "Open Extensions Folder"));
+    app(&mut harness).run(Command::Extension("a-count".into()), &ctx);
+    harness.run_steps(3);
+    assert!(!app(&mut harness).extensions.is_asking() && !app(&mut harness).extensions.is_running());
+}
+
+#[cfg(unix)]
+#[test]
+fn an_extension_run_on_the_design_is_asked_what_it_asks_and_what_it_does_is_one_change() {
+    let manifest = r#"{
+        "name": "Circles",
+        "description": "Adds circles in a row.",
+        "run": ["./run.sh"],
+        "changes": true,
+        "params": [
+            {"id": "count", "label": "How many", "kind": "number", "default": 2, "min": 1, "max": 5},
+            {"id": "outline", "label": "Outlined", "kind": "toggle"},
+            {"id": "style", "label": "Style", "kind": "choice", "options": ["Plain", "Sparkle"]}
+        ]
+    }"#;
+    let script = r#"
+echo "$BROIDY_MCP_URL" > url
+echo "$BROIDY_DESIGN_NAME|$BROIDY_PARAMS|$BROIDY_PARAM_COUNT|$BROIDY_PARAM_OUTLINE|$BROIDY_PARAM_STYLE|$BROIDY_LANGUAGE" > told
+echo "Adding the first" >&2
+circle 0 > /dev/null
+while [ ! -e go ]; do sleep 0.02; done
+i=1
+while [ $i -lt "$BROIDY_PARAM_COUNT" ]; do circle $((i * 12)) > /dev/null; i=$((i + 1)); done
+echo "Added $BROIDY_PARAM_COUNT circles"
+"#;
+    let (mut harness, folder) = extended("extension-runs", &[("circles", manifest, script)]);
+    let own = folder.join("extensions/circles");
+    let ctx = harness.ctx.clone();
+    app(&mut harness).tools.take(Tool::Line);
+    harness.run_steps(1);
+    stroke(&mut harness, &[(-30.0, -20.0), (30.0, -20.0)]);
+    assert_eq!(objects(&mut harness).len(), 1);
+
+    // Chosen, it's asked what it asks before anything is run; and,
+    // this first time, what an extension is, what this one may do to
+    // the design, and the program it runs.
+    extension_chosen(&mut harness, "Circles…");
+    assert!(app(&mut harness).extensions.is_asking() && !own.join("told").exists());
+    harness.get_by_label("Adds circles in a row.");
+    harness.get_by_label(EXTENSION_TRUST);
+    harness.get_by_label("It can change this design. Everything it does is one change, which Undo takes back.");
+    harness.get_by_label("./run.sh");
+    assert!(!run_button(&harness).accesskit_node().is_disabled());
+    keep(&mut harness, "extension-asked");
+
+    // A number outside what it may be is said, and it isn't run.
+    let click = |harness: &mut Harness<'_, App>, at: egui::Pos2| {
+        harness.hover_at(at);
+        harness.run_steps(2);
+        harness.drag_at(at);
+        harness.run_steps(2);
+        harness.drop_at(at);
+        harness.run_steps(3);
+    };
+    let at = typed_in(&harness, "2").rect().center();
+    click(&mut harness, at);
+    typed_in(&harness, "2").type_text("9");
+    harness.run_steps(3);
+    harness.get_by_label("“How many” takes a number from 1 to 5.");
+    assert!(run_button(&harness).accesskit_node().is_disabled());
+    keep(&mut harness, "extension-asked-wrong");
+    harness.key_press(egui::Key::Backspace);
+    harness.run_steps(2);
+    typed_in(&harness, "").type_text("3");
+    harness.run_steps(3);
+    assert!(
+        harness
+            .query_by_label("“How many” takes a number from 1 to 5.")
+            .is_none()
+    );
+    harness.get_by_label("Outlined").click();
+    harness.run_steps(3);
+    harness.get_by_label("Style: Plain").click();
+    harness.run_steps(3);
+    harness.get_by_label("Sparkle").click();
+    harness.run_steps(3);
+    harness.get_by_label("Style: Sparkle");
+
+    // Run, it's started: told where the server is, which design, and
+    // what it was asked; and it's said to be running, with the last
+    // line it printed.
+    run_button(&harness).click();
+    harness.run_steps(2);
+    assert!(app(&mut harness).extensions.is_running() && !app(&mut harness).extensions.is_asking());
+    until(&mut harness, "its first circle", |harness| objects(harness).len() == 2);
+    assert_eq!(
+        std::fs::read_to_string(own.join("told")).unwrap().trim(),
+        r#"Untitled|{"count":3,"outline":true,"style":"Sparkle"}|3|true|Sparkle|en"#
+    );
+    until(&mut harness, "what it printed", |harness| {
+        harness.query_by_label("Adding the first").is_some()
+    });
+    harness.get_by_label("Running “Circles”…");
+    keep(&mut harness, "extension-running");
+    // (Nothing's gone back over under it.)
+    app(&mut harness).run(Command::Undo, &ctx);
+    harness.run_steps(2);
+    assert_eq!(objects(&mut harness).len(), 2);
+    // An agent at the server's own address reads the design meanwhile,
+    // and is told to try again in a moment when it would change it.
+    let address = app(&mut harness).agents.address().expect("the server runs for it");
+    let design = called(&mut harness, &address, "list_designs", serde_json::json!({}))["designs"][0]["design"].clone();
+    called(
+        &mut harness,
+        &address,
+        "get_design",
+        serde_json::json!({"design": design}),
+    );
+    let message = serde_json::json!({
+        "jsonrpc": "2.0", "id": 7, "method": "tools/call",
+        "params": {"name": "add_shape", "arguments": {
+            "design": design,
+            "shape": {"kind": "circle", "center": [0, 20], "radius": 4},
+            "stitch": {"kind": "fill"},
+            "thread": "#1d4ed8",
+        }},
+    });
+    let (_, body) = posted(&mut harness, &address, "", &message.to_string());
+    let said: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(said["result"]["isError"], true, "{said}");
+    assert!(body.contains("busy just now"), "{body}");
+    assert_eq!(objects(&mut harness).len(), 2);
+
+    // Over, what it printed is said; and all it did is one change.
+    std::fs::write(own.join("go"), "").unwrap();
+    until(&mut harness, "its end", |harness| !app(harness).extensions.is_running());
+    assert_eq!(objects(&mut harness).len(), 4);
+    let (title, lines) = app(&mut harness).notice().expect("what it printed");
+    assert_eq!((title, lines), ("Circles", &["Added 3 circles".to_string()][..]));
+    keep(&mut harness, "extension-done");
+    harness.key_press(egui::Key::Enter);
+    harness.run_steps(3);
+    for (command, left) in [
+        (Command::Undo, 1),
+        (Command::Redo, 4),
+        (Command::Undo, 1),
+        (Command::Undo, 0),
+    ] {
+        app(&mut harness).run(command, &ctx);
+        harness.run_steps(2);
+        assert_eq!(objects(&mut harness).len(), left);
+    }
+    assert!(!app(&mut harness).document().can_undo());
+
+    // The server, which was off, is off again.
+    assert_eq!(app(&mut harness).agents.state(), broidy_desktop::agents::State::Off);
+
+    // It's let run from then on: asked what it asks alone, as it was
+    // last set.
+    assert!(app(&mut harness).settings.extensions_trusted.contains_key("circles"));
+    extension_chosen(&mut harness, "Circles…");
+    assert!(harness.query_by_label(EXTENSION_TRUST).is_none());
+    typed_in(&harness, "3");
+    harness.get_by_label("Style: Sparkle");
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(3);
+    assert!(!app(&mut harness).extensions.is_asking() && !app(&mut harness).extensions.is_running());
+
+    // Until its program is another: then it's asked about again.
+    std::fs::write(own.join("run.sh"), format!("{EXTENSION_CALLS}echo another\n")).unwrap();
+    extension_chosen(&mut harness, "Circles…");
+    harness.get_by_label(EXTENSION_TRUST);
+    harness.get_by_label("Cancel").click();
+    harness.run_steps(3);
+    assert!(!app(&mut harness).extensions.is_asking());
+    assert_eq!(objects(&mut harness).len(), 0);
+}
+
+#[cfg(unix)]
+#[test]
+fn an_extension_that_ends_badly_or_is_stopped_leaves_the_design_as_it_was() {
+    let breaks = r#"{"name": "Breaks", "run": ["./run.sh"], "changes": true}"#;
+    let breaking = r#"
+circle 0 > /dev/null
+circle 12 > /dev/null
+echo "There's no thread like that" >&2
+exit 3
+"#;
+    let hangs = r#"{"name": "Hangs", "run": ["sh", "run.sh"], "changes": true}"#;
+    let hanging = r#"
+echo "$BROIDY_MCP_URL" > url
+echo $$ > pid
+circle 0 > /dev/null
+echo "Working on it"
+while :; do sleep 0.05; done
+"#;
+    let silent = r#"{"name": "Silent", "run": ["./run.sh"]}"#;
+    let extensions = [
+        ("breaks", breaks, breaking),
+        ("hangs", hangs, hanging),
+        ("silent", silent, "exit 1\n"),
+        (
+            "nowhere",
+            r#"{"name": "Nowhere", "run": ["no-such-program-of-broidys"]}"#,
+            "",
+        ),
+    ];
+    let (mut harness, folder) = extended("extension-fails", &extensions);
+    let ctx = harness.ctx.clone();
+    app(&mut harness).tools.take(Tool::Line);
+    harness.run_steps(1);
+    stroke(&mut harness, &[(-30.0, -20.0), (30.0, -20.0)]);
+    let drawn = objects(&mut harness);
+
+    // One that ends badly: what it did is gone, with nothing of it to
+    // go back over, and why is said as it said it.
+    extension_chosen(&mut harness, "Breaks");
+    harness.get_by_label(EXTENSION_TRUST);
+    run_button(&harness).click();
+    harness.run_steps(2);
+    until(&mut harness, "its end", |harness| !app(harness).extensions.is_running());
+    assert_eq!(objects(&mut harness), drawn);
+    let (title, lines) = app(&mut harness).notice().expect("why it didn't finish");
+    assert_eq!(title, "“Breaks” didn't finish");
+    assert_eq!(lines, ["There's no thread like that", "The design is as it was."]);
+    keep(&mut harness, "extension-failed");
+    harness.key_press(egui::Key::Enter);
+    harness.run_steps(3);
+    assert!(!app(&mut harness).document().can_redo());
+    app(&mut harness).run(Command::Undo, &ctx);
+    harness.run_steps(2);
+    assert!(objects(&mut harness).is_empty() && !app(&mut harness).document().can_undo());
+    app(&mut harness).run(Command::Redo, &ctx);
+    harness.run_steps(2);
+    assert_eq!(objects(&mut harness), drawn);
+
+    // One that's stopped: its program is, what it did is gone, and
+    // nothing's said. Its address is none any more, at a server that
+    // runs on: one the person turned on.
+    {
+        let app = app(&mut harness);
+        app.agents.turn(true, &mut app.settings);
+    }
+    extension_chosen(&mut harness, "Hangs");
+    harness.get_by_label("sh run.sh");
+    run_button(&harness).click();
+    harness.run_steps(2);
+    until(&mut harness, "its circle", |harness| objects(harness).len() == 2);
+    until(&mut harness, "what it printed", |harness| {
+        harness.query_by_label("Working on it").is_some()
+    });
+    harness.get_by_label("Cancel").click();
+    harness.run_steps(3);
+    assert!(!app(&mut harness).extensions.is_running() && app(&mut harness).notice().is_none());
+    assert_eq!(objects(&mut harness), drawn);
+    let own = folder.join("extensions/hangs");
+    let pid = std::fs::read_to_string(own.join("pid")).unwrap();
+    let alive = || {
+        (std::process::Command::new("kill").args(["-0", pid.trim()]))
+            .stderr(std::process::Stdio::null())
+            .status()
+            .unwrap()
+            .success()
+    };
+    for _ in 0..100 {
+        if !alive() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    assert!(!alive());
+    let url = std::fs::read_to_string(own.join("url")).unwrap();
+    let (status, _) = posted(
+        &mut harness,
+        url.trim(),
+        "",
+        r#"{"jsonrpc":"2.0","id":1,"method":"ping"}"#,
+    );
+    assert_eq!(status, "HTTP/1.1 404 Not Found");
+    assert_eq!(app(&mut harness).agents.state(), broidy_desktop::agents::State::Running);
+
+    // One that says nothing of why; and one whose program isn't there.
+    extension_chosen(&mut harness, "Silent");
+    run_button(&harness).click();
+    harness.run_steps(2);
+    until(&mut harness, "its end", |harness| !app(harness).extensions.is_running());
+    let (title, lines) = app(&mut harness).notice().expect("that it didn't finish");
+    assert_eq!(
+        (title, lines),
+        (
+            "“Silent” didn't finish",
+            &["It stopped without saying why.".to_string()][..]
+        )
+    );
+    harness.key_press(egui::Key::Enter);
+    harness.run_steps(3);
+    extension_chosen(&mut harness, "Nowhere");
+    run_button(&harness).click();
+    harness.run_steps(3);
+    assert!(!app(&mut harness).extensions.is_running());
+    let (title, lines) = app(&mut harness).notice().expect("that it couldn't be started");
+    assert_eq!(title, "“Nowhere” couldn't be started");
+    assert_eq!(
+        lines,
+        ["The program “no-such-program-of-broidys” wasn't found on this computer."]
+    );
+    assert_eq!(objects(&mut harness), drawn);
+}
+
+#[cfg(unix)]
+#[test]
+fn an_extension_that_reads_the_design_cant_change_it_nor_reach_another() {
+    let manifest = r#"{"name": "Count", "description": "Says how much there is.", "run": ["./run.sh"]}"#;
+    let script = r#"
+call list_designs '{}' > designs
+call get_design "{\"design\":\"$BROIDY_DESIGN\"}" > read
+circle 0 > refused
+call new_design '{"name":"Another"}' > started
+call undo "{\"design\":\"$BROIDY_DESIGN\"}" > undone
+call save_design "{\"design\":\"$BROIDY_DESIGN\",\"path\":\"$PWD/saved.svg\"}" > saved
+echo "One object"
+echo "and a hoop"
+"#;
+    let (mut harness, folder) = extended("extension-reads", &[("count", manifest, script)]);
+    let own = folder.join("extensions/count");
+    let ctx = harness.ctx.clone();
+    // Two designs open, each with a line; it's run on the second.
+    app(&mut harness).tools.take(Tool::Line);
+    harness.run_steps(1);
+    stroke(&mut harness, &[(-30.0, -20.0), (30.0, -20.0)]);
+    app(&mut harness).run(Command::New, &ctx);
+    harness.run_steps(3);
+    stroke(&mut harness, &[(-30.0, 20.0), (30.0, 20.0)]);
+    assert_eq!(app(&mut harness).tab_names().len(), 2);
+    let drawn = objects(&mut harness);
+
+    // The first time, it's said that it reads the design alone.
+    extension_chosen(&mut harness, "Count");
+    harness.get_by_label("It reads this design and can't change it.");
+    keep(&mut harness, "extension-asked-reads");
+    run_button(&harness).click();
+    harness.run_steps(2);
+    until(&mut harness, "its end", |harness| !app(harness).extensions.is_running());
+
+    // What it printed is said, a line each.
+    let (title, lines) = app(&mut harness).notice().expect("what it printed");
+    assert_eq!(title, "Count");
+    assert_eq!(lines, ["One object", "and a hoop"]);
+    harness.key_press(egui::Key::Enter);
+    harness.run_steps(3);
+
+    // It was shown the one design, and read it; all else was refused.
+    let said = |file: &str| -> serde_json::Value {
+        let text = std::fs::read_to_string(own.join(file)).unwrap();
+        let said: serde_json::Value = serde_json::from_str(&text).unwrap_or_else(|_| panic!("{file}: {text}"));
+        said["result"].clone()
+    };
+    let text = |said: &serde_json::Value| said["content"][0]["text"].as_str().unwrap_or_default().to_string();
+    let designs: serde_json::Value = serde_json::from_str(&text(&said("designs"))).unwrap();
+    assert_eq!(designs["designs"].as_array().map(Vec::len), Some(1), "{designs}");
+    assert_ne!(said("read")["isError"], true);
+    for (file, why) in [
+        ("refused", "reads the design alone"),
+        ("started", "it starts no other"),
+        ("undone", "takes nothing back"),
+        ("saved", "doesn't save the design"),
+    ] {
+        let said = said(file);
+        assert_eq!(said["isError"], true, "{file}: {said}");
+        assert!(text(&said).contains(why), "{file}: {said}");
+    }
+    assert!(!own.join("saved.svg").exists());
+    // Nothing of either design is another, nor is there more to go
+    // back over.
+    assert_eq!(objects(&mut harness), drawn);
+    assert_eq!(app(&mut harness).tab_names().len(), 2);
+    app(&mut harness).run(Command::Undo, &ctx);
+    harness.run_steps(2);
+    assert!(objects(&mut harness).is_empty() && !app(&mut harness).document().can_undo());
+}
+
+/// (Where there's a Python to run it with: it's the example a person
+/// who writes extensions starts from.)
+#[cfg(unix)]
+#[test]
+fn the_example_extension_scatters_its_stars_clear_of_whats_there() {
+    let found = std::env::var_os("PATH")
+        .is_some_and(|path| std::env::split_paths(&path).any(|folder| folder.join("python3").is_file()));
+    if !found {
+        return;
+    }
+    let (mut harness, folder) = extended("extension-example", &[]);
+    let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("../extensions/scatter-stars");
+    let own = folder.join("extensions/scatter-stars");
+    std::fs::create_dir_all(&own).unwrap();
+    for file in ["extension.json", "scatter.py"] {
+        std::fs::copy(example.join(file), own.join(file)).unwrap();
+    }
+    let ctx = harness.ctx.clone();
+    app(&mut harness).tools.take(Tool::Line);
+    harness.run_steps(1);
+    stroke(&mut harness, &[(-30.0, 0.0), (30.0, 0.0)]);
+    let line = objects(&mut harness)[0].bounds();
+
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+    extension_chosen(&mut harness, "Scatter Stars…");
+    harness.get_by_label("Scatters stars over the hoop, each clear of the others and of what's sewn already.");
+    harness.get_by_label("python3 scatter.py");
+    keep(&mut harness, "extension-example");
+    run_button(&harness).click();
+    harness.run_steps(2);
+    until(&mut harness, "its end", |harness| !app(harness).extensions.is_running());
+    let (title, lines) = app(&mut harness).notice().expect("what it printed");
+    assert_eq!((title, lines), ("Scatter Stars", &["12 stars added.".to_string()][..]));
+    harness.key_press(egui::Key::Enter);
+    harness.run_steps(3);
+    keep(&mut harness, "extension-example-done");
+
+    // Twelve stars, each in the hoop, 8 mm across, clear of the line
+    // and of one another; and one change to go back over.
+    let stars = objects(&mut harness)[1..].to_vec();
+    assert_eq!(stars.len(), 12);
+    for (place, star) in stars.iter().enumerate() {
+        let bounds = star.bounds();
+        assert_eq!(star.name, format!("Star {}", place + 1));
+        assert!(bounds.width() < 8.01 && bounds.height() < 8.01, "{bounds:?}");
+        assert!(bounds.min.x > -50.0 && bounds.max.x < 50.0 && bounds.min.y > -50.0 && bounds.max.y < 50.0);
+        assert!(!bounds.intersects(&line), "{bounds:?}");
+        for other in &stars[..place] {
+            assert!(!bounds.intersects(&other.bounds()), "{bounds:?} {:?}", other.bounds());
+        }
+    }
+    app(&mut harness).run(Command::Undo, &ctx);
+    harness.run_steps(2);
+    assert_eq!(objects(&mut harness).len(), 1);
+}
+
+#[cfg(unix)]
+#[test]
+fn extensions_are_added_listed_run_and_removed_in_their_window() {
+    use broidy_engine::io::zip;
+    use std::sync::Mutex;
+    static CHOSEN: Mutex<Option<PathBuf>> = Mutex::new(None);
+    fn chosen() -> Option<PathBuf> {
+        CHOSEN.lock().unwrap().clone()
+    }
+    static SHOWN: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
+    fn shown(folder: &Path) -> Result<(), String> {
+        SHOWN.lock().unwrap().push(folder.to_path_buf());
+        Ok(())
+    }
+    /// (What stands for the Trash: never that of whoever runs the tests.)
+    fn gone(folder: &Path) -> Result<(), String> {
+        std::fs::remove_dir_all(folder).map_err(|why| why.to_string())
+    }
+    let circles = r#"{
+        "name": "Circles",
+        "description": "Adds circles in a row.",
+        "version": "1.2",
+        "author": "Ana",
+        "run": ["./run.sh"],
+        "changes": true
+    }"#;
+    let (mut harness, folder) = extended(
+        "extension-managed",
+        &[
+            ("circles", circles, "circle 0 > /dev/null\n"),
+            ("torn", r#"{"name": "Torn"}"#, ""),
+        ],
+    );
+    {
+        let app = app(&mut harness);
+        (app.adds_extension, app.reveals, app.discards) = (chosen, shown, gone);
+    }
+    let kept = folder.join("extensions");
+    let filed = |name: &str, bytes: &str| zip::Filed {
+        name: name.to_string(),
+        bytes: bytes.as_bytes().to_vec(),
+    };
+    // (The button of that name in a line with something said.)
+    let beside = |harness: &Harness<'_, App>, button: &str, said: &str| -> egui::Rect {
+        let row = harness.get_by_label(said).rect();
+        (harness.query_all_by_label(button))
+            .map(|node| node.rect())
+            .filter(|rect| rect.left() > row.right() - 1.0)
+            .min_by(|one, other| {
+                let far = |rect: &egui::Rect| (rect.center().y - row.center().y).abs();
+                far(one).total_cmp(&far(other))
+            })
+            .unwrap_or_else(|| panic!("{button} beside {said}"))
+    };
+    let click = |harness: &mut Harness<'_, App>, at: egui::Rect| {
+        harness.hover_at(at.center());
+        harness.run_steps(2);
+        harness.drag_at(at.center());
+        harness.run_steps(2);
+        harness.drop_at(at.center());
+        harness.run_steps(3);
+    };
+    // (Pressed where it is once the window has come to rest.)
+    let press = |harness: &mut Harness<'_, App>, button: &str| {
+        harness.run_steps(4);
+        let at = harness.get_by_label(button).rect();
+        click(harness, at);
+    };
+
+    // The window lists those there are: each by its name, with its
+    // version, what it does, and what it may do to the design and
+    // whose it is; one that can't be gone by says why.
+    extension_chosen(&mut harness, "Manage Extensions…");
+    assert!(app(&mut harness).extensions.is_managing());
+    for said in [
+        "Circles",
+        "1.2",
+        "Adds circles in a row.",
+        "Changes the design · by Ana",
+        "torn",
+    ] {
+        harness.get_by_label(said);
+    }
+    harness.get_by_label("Can't be read: missing field `run` at line 1 column 16");
+    keep(&mut harness, "extensions-window");
+
+    // One added from the archive it came as is there with the rest,
+    // its program one that can be run.
+    let archive = folder.join("stars.zip");
+    let packed = zip::zip(&[
+        filed(
+            "stars/extension.json",
+            r#"{"name": "Stars", "description": "Reads them.", "run": ["./run.sh"]}"#,
+        ),
+        filed("stars/run.sh", "#!/bin/sh\necho 'No stars'\n"),
+    ]);
+    std::fs::write(&archive, packed).unwrap();
+    *CHOSEN.lock().unwrap() = Some(archive.clone());
+    press(&mut harness, "Add Extension…");
+    assert!(kept.join("stars/run.sh").is_file() && app(&mut harness).extensions.is_managing());
+    harness.get_by_label("Stars");
+    harness.get_by_label("Reads the design");
+    keep(&mut harness, "extensions-window-added");
+
+    // What isn't one isn't added: why is said.
+    std::fs::write(&archive, zip::zip(&[filed("stars/run.sh", "echo")])).unwrap();
+    press(&mut harness, "Add Extension…");
+    let (title, lines) = app(&mut harness).notice().expect("why it wasn't added");
+    assert_eq!(title, "The extension couldn't be added");
+    assert_eq!(
+        lines,
+        ["There's no extension.json in it: the file that makes a folder an extension."]
+    );
+    harness.key_press(egui::Key::Enter);
+    harness.run_steps(3);
+    assert!(app(&mut harness).extensions.is_managing());
+
+    // Its folder is shown; and so is the folder they're all kept in.
+    let at = beside(&harness, "Show in Folder", "Stars");
+    click(&mut harness, at);
+    press(&mut harness, "Open Extensions Folder");
+    assert_eq!(*SHOWN.lock().unwrap(), [kept.join("stars"), kept.clone()]);
+
+    // Run from its row, the window is put away, and it runs as it does
+    // from the menu: asked about, the first time.
+    let at = beside(&harness, "Run", "Stars");
+    click(&mut harness, at);
+    assert!(!app(&mut harness).extensions.is_managing() && app(&mut harness).extensions.is_asking());
+    harness.get_by_label("It reads this design and can't change it.");
+    run_button(&harness).click();
+    harness.run_steps(2);
+    until(&mut harness, "its end", |harness| !app(harness).extensions.is_running());
+    let (title, lines) = app(&mut harness).notice().expect("what it printed");
+    assert_eq!((title, lines), ("Stars", &["No stars".to_string()][..]));
+    harness.key_press(egui::Key::Enter);
+    harness.run_steps(3);
+    assert!(app(&mut harness).settings.extensions_trusted.contains_key("stars"));
+
+    // Removed, it's asked first, under its row; then its folder is
+    // gone, it's out of the list, and it's no longer one let run.
+    extension_chosen(&mut harness, "Manage Extensions…");
+    let at = beside(&harness, "Remove", "Stars");
+    click(&mut harness, at);
+    let ask = "Remove “Stars”? Its folder goes to the Trash.";
+    harness.get_by_label(ask);
+    keep(&mut harness, "extensions-window-removing");
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(3);
+    assert!(harness.query_by_label(ask).is_none() && app(&mut harness).extensions.is_managing());
+    let at = beside(&harness, "Remove", "Stars");
+    click(&mut harness, at);
+    let at = beside(&harness, "Remove", ask);
+    click(&mut harness, at);
+    assert!(!kept.join("stars").exists() && kept.join("circles").exists());
+    assert!(harness.query_by_label("Stars").is_none());
+    assert!(!app(&mut harness).settings.extensions_trusted.contains_key("stars"));
+
+    // Done puts it away. Add Extension in the menu takes the file in
+    // an extension's folder too, and shows the window with it there.
+    press(&mut harness, "Done");
+    assert!(!app(&mut harness).extensions.is_managing());
+    let moons = folder.join("downloads/moons");
+    std::fs::create_dir_all(&moons).unwrap();
+    std::fs::write(
+        moons.join("extension.json"),
+        r#"{"name": "Moons", "run": ["sh", "run.sh"]}"#,
+    )
+    .unwrap();
+    std::fs::write(moons.join("run.sh"), "echo moons").unwrap();
+    *CHOSEN.lock().unwrap() = Some(moons.join("extension.json"));
+    extension_chosen(&mut harness, "Add Extension…");
+    assert!(app(&mut harness).extensions.is_managing() && kept.join("moons/run.sh").is_file());
+    harness.get_by_label("Moons");
+    // With none chosen in the dialog, nothing's done.
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(3);
+    *CHOSEN.lock().unwrap() = None;
+    extension_chosen(&mut harness, "Add Extension…");
+    assert!(!app(&mut harness).extensions.is_managing() && app(&mut harness).notice().is_none());
+}

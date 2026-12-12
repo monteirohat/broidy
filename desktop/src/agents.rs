@@ -280,10 +280,22 @@ pub const HOLDS: Holds = Holds {
     picks: true,
 };
 
+impl What {
+    /// Whether it would make the design that goes by `id` another.
+    fn changes(&self, id: &str) -> bool {
+        match self {
+            What::Write(design, ..) | What::Undo(design, _) | What::Redo(design, _) => design == id,
+            _ => false,
+        }
+    }
+}
+
 /// Something asked of the app, and when.
 pub struct Ask {
     at: Instant,
     pub what: What,
+    /// The run of an extension it's asked in, where it's one that asks.
+    run: Option<u64>,
 }
 
 /// The app's designs, as the server has them: asked for, and waited for.
@@ -292,6 +304,8 @@ struct Shelf {
     /// What each design is called, by what it goes by: as last listed.
     names: Arc<Mutex<HashMap<String, String>>>,
     ctx: egui::Context,
+    /// The run of an extension that asks through it, where one does.
+    run: Option<u64>,
 }
 
 impl Shelf {
@@ -301,6 +315,7 @@ impl Shelf {
         let ask = Ask {
             at: Instant::now(),
             what: what(answer),
+            run: self.run,
         };
         self.asking.send(ask).map_err(|_| busy())?;
         self.ctx.request_repaint();
@@ -384,6 +399,109 @@ impl Host for Shelf {
     }
 }
 
+// --- an extension's part of them ---------------------------------------------------
+
+/// The app's designs, as an extension that's running has them: the one
+/// design it was run on, and no other; to change, where it asked to,
+/// and to read alone where it didn't. It opens, starts and saves none,
+/// and takes nothing back: what it does is one change, the person's to
+/// take back.
+struct Visitor {
+    shelf: Shelf,
+    /// The design it was run on, by what it goes by.
+    design: String,
+    writes: bool,
+}
+
+impl Visitor {
+    fn own(&self, id: &str) -> Result<(), String> {
+        if id == self.design {
+            return Ok(());
+        }
+        Err(format!(
+            "An extension works on the design it was run on alone: {}.",
+            self.design
+        ))
+    }
+
+    fn changing(&self, id: &str) -> Result<(), String> {
+        self.own(id)?;
+        if self.writes {
+            return Ok(());
+        }
+        Err(
+            "This extension reads the design alone: to change it, its extension.json has to say \"changes\": true."
+                .to_string(),
+        )
+    }
+}
+
+impl Host for Visitor {
+    fn designs(&self) -> Vec<Listed> {
+        let mut designs = self.shelf.designs();
+        designs.retain(|design| design.id == self.design);
+        designs
+    }
+
+    fn revision(&self, id: &str) -> Option<u64> {
+        self.own(id).ok().and_then(|()| self.shelf.revision(id))
+    }
+
+    fn read(&self, id: &str) -> Result<(Design, u64), String> {
+        self.own(id)?;
+        self.shelf.read(id)
+    }
+
+    fn write(&self, id: &str, design: &Design) -> Result<(), String> {
+        self.changing(id)?;
+        self.shelf.write(id, design)
+    }
+
+    fn create(&self, _design: &Design) -> Result<String, String> {
+        Err("An extension works on the design it was run on: it starts no other.".to_string())
+    }
+
+    fn undo(&self, _id: &str) -> Result<(), String> {
+        Err("An extension takes nothing back: all it does is one change, which the person takes back.".to_string())
+    }
+
+    fn holds(&self) -> Holds {
+        HOLDS
+    }
+
+    fn redo(&self, id: &str) -> Result<(), String> {
+        self.undo(id)
+    }
+
+    fn picked(&self, id: &str) -> Result<Vec<ObjectId>, String> {
+        self.own(id)?;
+        self.shelf.picked(id)
+    }
+
+    fn pick(&self, id: &str, ids: &[ObjectId]) -> Result<(), String> {
+        self.changing(id)?;
+        self.shelf.pick(id, ids)
+    }
+
+    fn open(&self, _file: &Path) -> Result<(String, Vec<String>), String> {
+        Err("An extension works on the design it was run on: it opens no other.".to_string())
+    }
+
+    fn save(&self, _id: &str, _to: Option<&Path>) -> Result<PathBuf, String> {
+        Err("An extension doesn't save the design: the person does.".to_string())
+    }
+}
+
+/// An extension while it runs, as the listener has it.
+struct Guest {
+    /// The end of the address it alone is told, for as long as it runs.
+    path: String,
+    /// What it's called, to say who called.
+    name: String,
+    /// A server of its own, over its part of the designs.
+    session: Arc<Mutex<Session>>,
+}
+
 // --- what's kept to show ----------------------------------------------------------
 
 /// A tool an agent called.
@@ -414,6 +532,8 @@ struct Shared {
     path: Mutex<String>,
     /// The server, once a message has come for it.
     session: Mutex<Option<Session>>,
+    /// The extension that's running, while one is.
+    guest: Mutex<Option<Guest>>,
     asking: Sender<Ask>,
     names: Arc<Mutex<HashMap<String, String>>>,
     told: Mutex<Told>,
@@ -430,18 +550,21 @@ fn client(message: &Value) -> Option<String> {
 }
 
 impl Shared {
-    /// Answers a message (or several at once, in a list): what's said
-    /// back, who the agent says it is, and the tools it called.
-    fn reply(&self, message: &str) -> (Option<String>, Option<String>, Vec<Call>) {
-        let mut session = held(&self.session);
-        let session = session.get_or_insert_with(|| {
-            let shelf = Shelf {
-                asking: self.asking.clone(),
-                names: self.names.clone(),
-                ctx: self.ctx.clone(),
-            };
-            Session::hosted(Box::new(shelf), document::fonts().clone(), document::line_fonts())
-        });
+    /// The app's designs, for a server to work on: an extension's run
+    /// says which it is.
+    fn shelf(&self, run: Option<u64>) -> Shelf {
+        Shelf {
+            asking: self.asking.clone(),
+            names: self.names.clone(),
+            ctx: self.ctx.clone(),
+            run,
+        }
+    }
+
+    /// Answers a message (or several at once, in a list) with a server:
+    /// what's said back, who the agent says it is, and the tools it
+    /// called.
+    fn reply(&self, message: &str, session: &mut Session) -> (Option<String>, Option<String>, Vec<Call>) {
         // (Whatever goes wrong in there, the app goes on.)
         let answered = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| protocol::reply(message, session)));
         let answer = answered.unwrap_or_else(|_| {
@@ -488,9 +611,13 @@ impl Shared {
     /// What's said back to a request.
     fn answer(&self, request: &Request) -> Vec<u8> {
         let closing = request.closes;
-        // Only at its address, which is what only its own agent is told.
-        let path = held(&self.path).clone();
-        if request.path != path && request.path != format!("{path}/") {
+        // Only at its address, which is what only its own agent is told;
+        // or at the one an extension that's running was told.
+        let at = |path: &str| request.path == path || request.path == format!("{path}/");
+        let guest = (held(&self.guest).as_ref())
+            .filter(|guest| at(&guest.path))
+            .map(|guest| (guest.name.clone(), guest.session.clone()));
+        if guest.is_none() && !at(&held(&self.path)) {
             return answer(404, &[], b"", closing);
         }
         // A page in a browser says where it's from: it isn't an agent.
@@ -500,19 +627,35 @@ impl Shared {
         if request.method != "POST" {
             return answer(405, &[("Allow", "POST")], b"", closing);
         }
-        let (body, said, calls) = self.reply(&String::from_utf8_lossy(&request.body));
+        let message = String::from_utf8_lossy(&request.body);
+        let (body, said, calls, extension) = match guest {
+            Some((name, session)) => {
+                let (body, _, calls) = self.reply(&message, &mut held(&session));
+                (body, None, calls, Some(name))
+            }
+            None => {
+                let mut session = held(&self.session);
+                let session = session.get_or_insert_with(|| {
+                    Session::hosted(
+                        Box::new(self.shelf(None)),
+                        document::fonts().clone(),
+                        document::line_fonts(),
+                    )
+                });
+                let (body, said, calls) = self.reply(&message, session);
+                (body, said, calls, None)
+            }
+        };
         {
-            // Who it is: as it said when it began, or as its requests say.
+            // Who it is: an extension by its name; an agent as it said
+            // when it began, or as its requests say.
             let mut told = held(&self.told);
             let sender = request.headers.get("user-agent").cloned().unwrap_or_default();
             if let Some(said) = said {
                 told.named.insert(sender.clone(), said);
             }
-            let client = told
-                .named
-                .get(&sender)
-                .cloned()
-                .or((!sender.is_empty()).then_some(sender));
+            let client =
+                extension.or_else(|| (told.named.get(&sender).cloned()).or((!sender.is_empty()).then_some(sender)));
             told.request_count += 1;
             if let Some(client) = client {
                 told.clients.retain(|known| *known != client);
@@ -712,6 +855,11 @@ pub struct Agents {
     /// Each design as an agent last had it, by its tab, and the number
     /// it went by then: another once the design is different.
     known: HashMap<u64, (Design, u64)>,
+    /// The extension that's running, while one is: its run, and the
+    /// design it works on, by what it goes by.
+    guest: Option<(u64, String)>,
+    /// The server was started for that extension, and is to stop with it.
+    for_guest: bool,
     window: Option<Window>,
 }
 
@@ -729,6 +877,7 @@ impl Agents {
         let shared = Arc::new(Shared {
             path: Mutex::new(format!("/mcp/{code}")),
             session: Mutex::new(None),
+            guest: Mutex::new(None),
             asking,
             names: Arc::default(),
             told: Mutex::default(),
@@ -741,6 +890,8 @@ impl Agents {
             failed: None,
             port: PORT,
             known: HashMap::new(),
+            guest: None,
+            for_guest: false,
             window: None,
         };
         if settings.mcp_server {
@@ -772,6 +923,8 @@ impl Agents {
     pub fn turn(&mut self, on: bool, settings: &mut Settings) {
         settings.runs_mcp(on);
         if on {
+            // (Whatever it was started for, it's the person's now.)
+            self.for_guest = false;
             self.start(settings);
         } else {
             self.listening = None;
@@ -783,7 +936,51 @@ impl Agents {
     /// the Agent panel to work through: whether it runs when the app
     /// is opened stays as it was set.
     pub fn lend(&mut self, settings: &mut Settings) {
+        self.for_guest = false;
         self.start(settings);
+    }
+
+    /// Lets an extension in for as long as it runs: to one design (by
+    /// what it goes by) and no other, to change it or, without
+    /// `writes`, to read it alone. Gives the address it's reached at,
+    /// which is told to it alone and is no address once it's
+    /// [dismissed](Agents::dismiss); or why the server isn't running.
+    /// (Where the server was off, it runs for as long as the extension
+    /// does, and is off again after.)
+    pub fn admit(&mut self, design: &str, name: &str, writes: bool, settings: &mut Settings) -> Result<String, String> {
+        let was_off = self.listening.is_none();
+        self.start(settings);
+        let Some(at) = self.listening.as_ref().map(|listening| listening.at) else {
+            // (Why it isn't is the extension's to be told, not the
+            // server's to show from now on.)
+            return Err(self.failed.take().unwrap_or_default());
+        };
+        self.for_guest = was_off;
+        let run = next_revision();
+        let visitor = Visitor {
+            shelf: self.shared.shelf(Some(run)),
+            design: design.to_string(),
+            writes,
+        };
+        let session = Session::hosted(Box::new(visitor), document::fonts().clone(), document::line_fonts());
+        let path = format!("/mcp/{}", new_code());
+        *held(&self.shared.guest) = Some(Guest {
+            path: path.clone(),
+            name: name.to_string(),
+            session: Arc::new(Mutex::new(session)),
+        });
+        self.guest = Some((run, design.to_string()));
+        Ok(format!("http://{at}{path}"))
+    }
+
+    /// The extension that was let in has run: its address is none, and
+    /// what it asked and wasn't answered yet isn't.
+    pub fn dismiss(&mut self) {
+        *held(&self.shared.guest) = None;
+        self.guest = None;
+        if std::mem::take(&mut self.for_guest) {
+            self.listening = None;
+        }
     }
 
     fn start(&mut self, settings: &mut Settings) {
@@ -831,11 +1028,23 @@ impl Agents {
     }
 
     /// What's next asked of the app, if anything is. (What was asked
-    /// too long ago for its answer to be waited for still is let go.)
+    /// too long ago for its answer to be waited for still is let go;
+    /// and so is what an extension asked whose run is over, and what
+    /// anyone else would change of the design an extension is at work
+    /// on: whoever asked is told to try again in a moment.)
     pub fn asked(&mut self) -> Option<What> {
         loop {
             let ask = self.asks.try_recv().ok()?;
-            if ask.at.elapsed() < PATIENCE {
+            if ask.at.elapsed() >= PATIENCE {
+                continue;
+            }
+            let let_go = match (ask.run, &self.guest) {
+                (Some(run), Some((running, _))) => run != *running,
+                (Some(_), None) => true,
+                (None, Some((_, design))) => ask.what.changes(design),
+                (None, None) => false,
+            };
+            if !let_go {
                 return Some(ask.what);
             }
         }

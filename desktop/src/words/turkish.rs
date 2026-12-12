@@ -755,6 +755,7 @@ pub(super) const WORDS: Words = Words {
     not_a_color_table: "Broidy’nin okuduğu bir renk tablosu değil: Inkscape ve GIMP’in renklerini sakladığı türden bir GIMP paleti (.gpl) olmalı.",
     color_table_empty: "Renk tablosunda hiç renk yok.",
     assistant: ASSISTANT,
+    extensions: crate::extension_words::TURKISH,
     settings: SETTINGS,
     mcp_server: "MCP Sunucusu",
     mcp_stopped: "Durdu",

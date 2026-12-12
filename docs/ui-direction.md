@@ -2840,6 +2840,141 @@ on and off (§7), in its order and named as it names them, in a menu's
 capitals: either turns one on and the other shows it on. What the eye
 has under them, the cloth's color and its weave, are the eye's alone.
 
+The Extensions menu, after it:
+
+| Item | Shortcut | What it does |
+|---|---|---|
+| *(each extension there is)* | | Runs it on the design that's showing ("Extensions", below). By the name it gives itself, in the order of their names, with three dots after one that asks something first. It waits (35%) on the start screen and in the gallery, and while a window is up over the work area. One whose `extension.json` can't be gone by is there by its folder's name, "(can't be read)" after it, always waiting; why is what it says when hovered (in the window's menu) |
+| No Extensions Yet | | In place of them where there are none: it only says so, waiting |
+| *(a line)* | | |
+| Add Extension… | | The system's dialog, to choose an extension where it is on the computer: the `.zip` it came as, or the `extension.json` in its folder. It's added to those there are ("Adding and removing extensions", below). It waits where the settings are kept nowhere |
+| Manage Extensions… | | The Extensions window: those there are, each to run, to show in its folder and to remove ("The Extensions window", below) |
+| Open Extensions Folder | | Shows the folder they're kept in, in the system's file manager, made first where it isn't there. It waits where the settings are kept nowhere |
+
+**Extensions.** An extension is a program of the person's own, or one
+they were given, that works on the design that's showing: a folder in
+the `extensions` folder beside the app's settings, with an
+`extension.json` that says what it's called, what it runs, whether it
+changes the design, and what it's to be asked first
+([docs/extensions.md](extensions.md) is the guide to writing one). The
+folder is looked in again each time the menu is asked for (a second
+apart at most): one put there is in the menu without the app started
+again.
+
+- **Before it runs**, a window over the work area (420 wide, the
+  notice's frame): the extension's name (14 pt semibold), what it says
+  it does (13 pt, quiet), then a row for each thing it asks, its name at
+  the left and at the right what it's set by: a switch, a field for a
+  number (110 wide) or for words (220), a box of choices (220). What was
+  set is kept for its next run, until the app is closed. A number that
+  isn't one, or is outside what the extension takes, is said under the
+  rows in the warning color ("“How many” takes a number from 1 to 5."),
+  and Run waits meanwhile. At the right of the foot, Cancel and Run (the
+  accent); Enter runs, Escape cancels.
+- **The first time** an extension is run, and again whenever its
+  `extension.json` or the program in its folder is another, the window
+  has a box on the field's ground under the rows (12 pt, quiet): what an
+  extension is and that it's to be run only if it's trusted; what this
+  one may do to the design ("It can change this design. Everything it
+  does is one change, which Undo takes back." or "It reads this design
+  and can't change it."); and "It runs:" with the program as it would be
+  typed, in the code font. Run there is the person's word for it: it's
+  remembered in the settings, and the next time the window has no box.
+  An extension that asks nothing and was let run runs as it's chosen,
+  with no window.
+- **While it runs**, a window (380 wide): "Running “Name”…" (14 pt
+  semibold), under it a spinner and the last line the program printed
+  ("Starting…" until it prints one), on one line, cut short where it's
+  long; and Cancel, which stops the program and whatever it started.
+  Escape does the same. What it's doing shows on the cloth behind, as an
+  agent's work does (§7, the Agent panel). Undo and Redo do nothing
+  meanwhile.
+- **Once it's over**: ended well, all it changed of the design is one
+  change, to go back over with one Undo; and what it printed on its
+  standard output is said in a notice under its name, a line each (the
+  last twelve), with OK. Nothing printed, nothing said. Ended badly (a
+  status other than 0), or cancelled, the design is as it was before it
+  ran, with nothing of the run to go back over; ended badly, a notice
+  says "“Name” didn't finish", then what it printed on its standard
+  error (or, with nothing there, on its output; or "It stopped without
+  saying why."), and "The design is as it was." where it could have
+  changed it. Cancelled, nothing's said. One whose program isn't on the
+  computer: "“Name” couldn't be started", and that the program wasn't
+  found.
+- **What it can reach.** It works through the app's MCP server (§7, the
+  server's window), which runs for as long as the extension does where
+  it's off, and is off again after. It's told an address of its own, which is one
+  only while it runs, and where the design it was run on is the only one
+  there is: it can't list, read or change another, start or open one,
+  save, nor take anything back. One that didn't say it changes the
+  design is refused every change. While it runs, nobody else changes
+  that design through the server: an agent that tries is told to try
+  again in a moment. Its calls are in the server's window with the
+  agents', under the extension's name.
+
+**The Extensions window.** Extensions › Manage Extensions… shows it
+over everything else (560 wide, the notice's frame, 20 of room all
+round): where the extensions there are are seen, as in a code editor's
+list of them.
+
+- **Its head**: "Extensions" (16 pt semibold) at the left; at the
+  right a capsule, Add Extension…, which is the menu's.
+- **The list**, between two lines, 360 tall whatever it holds (less in
+  a window too short for it), scrolling when they don't all fit: so the
+  window stays where it is as extensions are added and removed. A row
+  each, a line between rows, in the menu's order:
+  - at the left, the extension's name (13.5 pt semibold) with its
+    version after it, quiet (12 pt), where it says one; under it what
+    it says it does (12.5 pt, quiet, on as many lines as it takes);
+    under that, smaller (11.5 pt, quiet), "Changes the design" or
+    "Reads the design", and "· by" whoever it says made it;
+  - at the right, on the name's line: Run, a capsule (it waits where no
+    design is showing: pressed, the window is put away and the
+    extension runs as it does from the menu, asked about the first
+    time); a folder (28 × 28, "Show in Folder": the extension's own
+    folder, in the system's file manager); and a bin (28 × 28,
+    "Remove").
+  - One whose `extension.json` can't be gone by is there by its
+    folder's name, with "Can't be read:" and why under it in the
+    warning color, and no Run.
+- **Remove asks first**, in a line under the row: "Remove “Name”? Its
+  folder goes to the Trash." at the left, Cancel and Remove (the
+  accent) at the right. Removed, its folder is in the system's Trash
+  (the Recycle Bin, on Windows), it's out of the list and the menu,
+  and it's no longer one that was let run. Escape, or the bin again,
+  puts the question away.
+- With none: "No extensions here yet. Add Extension takes the .zip one
+  came as, or the extension.json in its folder." (13 pt, quiet).
+- **Its foot**: Open Extensions Folder, a capsule, at the left; Done
+  (the accent) at the right. Escape, or a press outside it, puts it
+  away too.
+
+**Adding and removing extensions.** Add Extension… (in the menu, and
+in the window's head) asks for one file with the system's dialog: the
+`.zip` an extension came as, or the `extension.json` in its folder.
+
+- From an `extension.json`, the folder it's in is copied whole, but
+  for what only points somewhere else and a `.git` folder. From a
+  `.zip`, the one extension in it is unpacked: at the archive's top,
+  or in a folder of it however deep (as a repository downloaded from a
+  code host has it); only the folder the `extension.json` is in comes,
+  and a file that begins as a script does (`#!`) is made one that can
+  be run.
+- It goes by its folder's name (the archive's, where it was at its
+  top), made a name a folder may have anywhere. One that's there by
+  that name is replaced, the one that was there put in the Trash
+  first: adding a newer version is how one is updated. (Its files
+  being other than they were, it's asked about again the next time
+  it's run.)
+- Added, the Extensions window is shown, with it in its list: nothing
+  else says so. It's in the menu too.
+- What couldn't be added is said in a notice, "The extension couldn't
+  be added", with why: there's no `extension.json` in it; an archive
+  holds more than one extension; it's too big (64 MB, or 2,000 files);
+  it's neither an `extension.json` nor a `.zip` that can be read; or
+  its `extension.json` can't be read, and what's wrong with it. Nothing
+  is changed then.
+
 The Window menu, after it:
 
 | Item | Shortcut | What it does |

@@ -1,0 +1,256 @@
+# Extensions for Broidy
+
+An extension is a program of your own that Broidy's desktop app runs on the
+design in front of you. It appears in the **Extensions** menu; chosen there,
+it can read the design and change it: add shapes and lettering, restyle
+what's there, check it, export it. Anything one of Broidy's
+[MCP tools](../mcp/README.md#tools) does, an extension can do.
+
+It can be written in any language that can make an HTTP request: Python, a
+shell script, JavaScript, Rust. Broidy starts it, tells it where to reach
+the design, and waits for it to finish.
+
+This page is for whoever writes one. If you were given an extension and only
+want to use it, read the first two sections.
+
+## Installing one
+
+1. In Broidy, choose **Extensions › Add Extension…**
+2. Choose the extension: the `.zip` file you downloaded, as it is, or, if
+   you have it as a folder, the `extension.json` file inside that folder.
+3. The **Extensions** window opens with it in the list, and it's in the
+   **Extensions** menu. Broidy doesn't have to be restarted.
+
+Adding an extension you already have replaces it: that's how you update one.
+The one that was there goes to the Trash.
+
+## Seeing the ones you have
+
+**Extensions › Manage Extensions…** lists every extension that's installed:
+its name and version, what it does, whether it changes the design or only
+reads it, and who made it. From each row you can:
+
+- **Run** it on the design that's open;
+- open **its folder** (the folder button);
+- **remove** it (the bin): Broidy asks first, and its folder goes to the
+  Trash, so it can be got back.
+
+An extension whose `extension.json` has something wrong with it is listed
+too, with what's wrong.
+
+Extensions are kept in a folder beside Broidy's settings, which
+**Open Extensions Folder** shows. Putting an extension's folder there by
+hand works just as well as Add Extension:
+
+| System | Where |
+|---|---|
+| macOS | `~/Library/Application Support/Broidy/extensions` |
+| Windows | `%APPDATA%\Broidy\extensions` |
+| Linux | `~/.config/broidy/extensions` |
+
+(The menu item is the sure way to it: it opens the folder wherever it is.)
+The menu notices a folder put there within a second: no restart.
+
+## Running one, and what to know before you do
+
+Open a design, then choose the extension in the **Extensions** menu. If it
+asks for anything (how many, what size, which color), a window asks you
+first. Press **Run**.
+
+**An extension is a program.** It runs on your computer and can do there
+whatever you can: read your files, use the network. Broidy can't look inside
+it. The first time you run one, and again whenever its files have changed,
+Broidy says so and shows the command it's about to run. Run only extensions
+from people you trust, as you would any other program.
+
+What Broidy does guarantee is about the design:
+
+- An extension reaches only the design you ran it on, never another that's
+  open.
+- One that says it only reads the design can't change it.
+- Everything it changes is **one change**: a single **Undo** takes all of
+  it back.
+- If it fails, or you press **Cancel** while it runs, the design is exactly
+  as it was.
+
+## Writing one
+
+Start from the example in this repository,
+[`extensions/scatter-stars`](../extensions/scatter-stars): add it with
+**Add Extension…** (choose its `extension.json`) and it's in the menu. It's about a hundred lines
+of Python with nothing to install.
+
+### The folder
+
+```
+scatter-stars/
+  extension.json    what it is
+  scatter.py        the program
+```
+
+The folder's name is what Broidy knows the extension by. Folders whose names
+begin with `.` or `_` are skipped.
+
+### extension.json
+
+```json
+{
+  "name": "Scatter Stars",
+  "description": "Scatters stars over the hoop, each clear of the others.",
+  "run": ["python3", "scatter.py"],
+  "changes": true,
+  "params": [
+    {"id": "count", "label": "Stars", "kind": "number", "default": 12, "min": 1, "max": 60},
+    {"id": "thread", "label": "Thread color", "kind": "text", "default": "#D4A017"},
+    {"id": "stitch", "label": "Sewn as", "kind": "choice", "options": ["Fill", "Outline"]},
+    {"id": "same", "label": "The same every time", "kind": "toggle"}
+  ]
+}
+```
+
+| Key | | What it is |
+|---|---|---|
+| `name` | needed | What it's called in the menu. Up to 80 characters. |
+| `run` | needed | The program to run and its arguments, as a list. The first is looked for in the extension's own folder, then where a terminal would find it. |
+| `description` | | A sentence or two on what it does, shown before it runs and in the Extensions window. |
+| `version` | | Which version this is, as you write it: `"1.2"`. Shown after the name in the Extensions window. |
+| `author` | | Who made it. Shown in the Extensions window. |
+| `changes` | | `true` if it changes the design. Left out, it can only read: every tool that would change the design is refused. |
+| `params` | | What to ask the person before it runs: up to 24, each as below. |
+
+Each of the `params` has an `id` (a small letter, then small letters, digits
+and `_`; it's how your program gets the value), a `label` (what the person
+reads; the `id`, if you leave it out) and a `kind`:
+
+| `kind` | Asked with | Other keys | Your program gets |
+|---|---|---|---|
+| `number` | a field | `default` (0), `min`, `max` | a number |
+| `text` | a field | `default` | a string |
+| `toggle` | a switch | `default` (`false`) | `true` or `false` |
+| `choice` | a list | `options` (needed), `default` (the first) | the option chosen, a string |
+
+A number outside `min` and `max` isn't accepted: your program never sees one.
+Keys Broidy doesn't know are ignored. If the file can't be read, the
+extension is in the menu greyed out, by its folder's name; hover over it (on
+Windows and Linux) to see what's wrong.
+
+An extension with a name ending in three dots in the menu asks something
+first; one without runs straight away once it has been allowed.
+
+### What your program is told
+
+Broidy starts the program in the extension's own folder, with these in its
+environment:
+
+| Variable | What it holds |
+|---|---|
+| `BROIDY_MCP_URL` | Where Broidy's MCP server answers, for this run alone. |
+| `BROIDY_DESIGN` | What the design goes by there: pass it as `design` to every tool. |
+| `BROIDY_DESIGN_NAME` | The design's name, as its tab has it. |
+| `BROIDY_DESIGN_FILE` | The design's file, if it has been saved. Not set otherwise. |
+| `BROIDY_PARAMS` | What the person set, as a JSON object by `id`: `{"count": 12, "thread": "#D4A017", "stitch": "Fill", "same": false}`. |
+| `BROIDY_PARAM_<ID>` | Each of those on its own, for a shell script: `BROIDY_PARAM_COUNT=12`. |
+| `BROIDY_LANGUAGE` | The language Broidy is speaking: `de`, `en`, `es`, `fr`, `it`, `nl`, `pl`, `pt` or `tr`. |
+| `BROIDY_VERSION` | Broidy's version. |
+
+It's given nothing on its standard input.
+
+### Working on the design
+
+Send each tool call to `BROIDY_MCP_URL` as an HTTP `POST` with a JSON body,
+as [MCP](https://modelcontextprotocol.io) has it:
+
+```json
+{"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+ "params": {"name": "add_shape", "arguments": {
+   "design": "design-3",
+   "shape": {"kind": "circle", "center": [0, 0], "radius": 10},
+   "stitch": {"kind": "fill"},
+   "thread": "#1d4ed8"}}}
+```
+
+The answer's `result.content[0].text` is what the tool says, usually JSON
+itself; `result.isError` is `true` where it refused, and the text says why.
+`{"jsonrpc": "2.0", "id": 1, "method": "tools/list"}` lists every tool with
+its arguments, and [the server's page](../mcp/README.md#tools) describes
+them. Lengths are millimetres, from the middle of the hoop, x to the right
+and y down.
+
+From a shell, with `curl`:
+
+```sh
+#!/bin/sh
+curl -s -X POST -H 'Content-Type: application/json' "$BROIDY_MCP_URL" -d "{
+  \"jsonrpc\": \"2.0\", \"id\": 1, \"method\": \"tools/call\",
+  \"params\": {\"name\": \"add_shape\", \"arguments\": {
+    \"design\": \"$BROIDY_DESIGN\",
+    \"shape\": {\"kind\": \"circle\", \"center\": [0, 0], \"radius\": $BROIDY_PARAM_RADIUS},
+    \"stitch\": {\"kind\": \"fill\"}, \"thread\": \"#1d4ed8\"}}}" > /dev/null
+echo "A circle added."
+```
+
+A few things are different from what an agent connected to the same server
+gets:
+
+- **One design.** `list_designs` lists the one you were run on, and every
+  tool refuses any other. `new_design`, `open_design` and `save_design` are
+  refused: an extension doesn't open or save, the person does. (`export`
+  works: writing a machine file somewhere isn't saving the design.)
+- **No undo.** `undo` and `redo` are refused. If something goes wrong, exit
+  with a status other than 0: Broidy puts the design back as it was.
+- **Read only, unless you said otherwise.** Without `"changes": true`, every
+  tool that would change the design is refused.
+- **The address is yours alone, and only for the run.** Once your program
+  has ended, nothing answers there.
+
+### Talking to the person
+
+| Your program | Broidy |
+|---|---|
+| prints a line on standard error | shows it under "Running…" while it runs (the last line) |
+| prints on standard output, then exits with 0 | says it in a notice once it's done, a line each (the last twelve) |
+| prints nothing on standard output, exits with 0 | says nothing: the change on the cloth speaks for itself |
+| exits with another status | puts the design back as it was, and says what was printed on standard error as the reason |
+
+So: progress goes to standard error, the result to standard output, and a
+failure is a message on standard error and a status other than 0. In Python,
+`sys.exit("There's no room left in the hoop.")` does both.
+
+Print progress as you go (in Python, `print(..., file=sys.stderr,
+flush=True)`): each tool call that changes the design also shows on the cloth
+as it's made.
+
+### Giving it to someone
+
+Zip the extension's folder and send the `.zip`: whoever gets it adds it with
+**Extensions › Add Extension…**, without unzipping. A `.zip` holds one
+extension, at its top or inside a folder (so the archive a code host makes
+of a repository works, if the repository is one extension). A script that
+begins with `#!` is made runnable when it's unpacked, whatever the archive
+says.
+
+### Things to keep in mind
+
+- **Make it executable**, if `run` names a script directly
+  (`"run": ["./stars.sh"]`): `chmod +x stars.sh`. Naming the interpreter
+  (`"run": ["python3", "stars.py"]`) needs no such thing, and is what works
+  on Windows too (where Python is often `python` or `py`).
+- **Don't go through a proxy.** The server is on the same computer. Some
+  HTTP libraries send every request through the system's proxy unless told
+  not to; the example shows how to tell Python's.
+- **One at a time.** Broidy runs one extension at a time, and the person
+  waits for it, with Cancel in front of them. Cancel stops your program and
+  everything it started.
+- **The person's language.** `BROIDY_LANGUAGE` is there for what you print.
+  The names in `extension.json` are in one language.
+- **When your files change, Broidy asks again.** Whoever runs the extension
+  is shown the command once more the next time: that's meant.
+
+## What isn't there yet
+
+- No extensions on the iPad: there, apps can't run other programs.
+- No catalog to download extensions from, as there is for shapes and
+  designs. They're shared as folders.
+- An extension is an item in the Extensions menu, and a row in the
+  Extensions window. It can't add a button to a bar, a panel or a tool of its
+  own to the window: it's asked a few things, runs, and is done.

@@ -195,7 +195,7 @@ fn rule(ui: &mut Ui) {
 
 /// A row with a setting's name at its left: gives somewhere to put
 /// what it's set by, from the row's right.
-fn row(ui: &mut Ui, title: &str) -> Ui {
+pub(crate) fn row(ui: &mut Ui, title: &str) -> Ui {
     let colors = theme::palette(ui.ctx());
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), ROW), Sense::hover());
     if ui.is_rect_visible(rect) {
@@ -238,7 +238,7 @@ fn choice_row(ui: &mut Ui, title: &str, choices: &[&str], chosen: usize) -> Opti
 /// it next: on the field's ground, with the accent round it while it
 /// has the keys, all of it picked as they're given. `name` is what
 /// it's told by; `hint` is what it says while it's empty.
-fn field(ui: &mut Ui, wide: f32, name: &str, id: egui::Id, text: &mut String, hint: &str) -> Response {
+pub(crate) fn field(ui: &mut Ui, wide: f32, name: &str, id: egui::Id, text: &mut String, hint: &str) -> Response {
     let colors = theme::palette(ui.ctx());
     let (rect, _) = ui.allocate_exact_size(vec2(wide, FIELD), Sense::hover());
     let keyed = ui.memory(|memory| memory.has_focus(id));
