@@ -2,7 +2,9 @@
 # Puts the app, as it was built for release, into the file people
 # download, on the system it's run on:
 #
-#   Mac      target/package/Broidy-<version>-macos.zip           Broidy.app, for both kinds of Mac
+#   Mac      target/package/Broidy-<version>-macos.dmg           Broidy.app, for both kinds of Mac, in a
+#                                                                disk image, to drag to Applications
+#            target/package/Broidy-<version>-macos.zip           the same app, zipped
 #   Windows  target/package/Broidy-<version>-windows-x64.zip     Broidy.exe
 #   Linux    target/package/broidy-<version>-linux-<arch>.tar.gz broidy, its icon and its desktop entry
 #
@@ -27,8 +29,9 @@
 #   BROIDY_NOTARY_APPLE_ID  an Apple account, with BROIDY_NOTARY_TEAM and
 #                           BROIDY_NOTARY_PASSWORD (an app-specific password)
 #
-# Signed and checked, a Mac opens it without asking. The Release workflow
-# runs this on the three systems.
+# Signed and checked, a Mac opens it without asking; the disk image is
+# signed and checked as the app is. The Release workflow runs this on the
+# three systems.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -53,6 +56,7 @@ case "$(uname -s)" in
 Darwin)
     app="$out/Broidy.app"
     zip="$out/Broidy-$version-macos.zip"
+    dmg="$out/Broidy-$version-macos.dmg"
     mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
     built=()
     for target in aarch64-apple-darwin x86_64-apple-darwin; do
@@ -106,6 +110,35 @@ Darwin)
         echo "Checked by Apple."
     else
         echo "Not sent to Apple to be checked."
+    fi
+
+    # The disk image: the app, as it is by now, beside a way to
+    # Applications, to drag it there.
+    room="$out/image"
+    mkdir -p "$room"
+    ditto "$app" "$room/Broidy.app"
+    ln -s /Applications "$room/Applications"
+    # The system says now and then that the disk is busy, where something
+    # else of its own is looking at it: again, then.
+    tries=0
+    until hdiutil create -quiet -volname Broidy -srcfolder "$room" -fs HFS+ -format UDZO -ov "$dmg"; do
+        tries=$((tries + 1))
+        if [ "$tries" -ge 5 ]; then
+            echo "The disk image couldn't be made." >&2
+            exit 1
+        fi
+        sleep 5
+    done
+    rm -rf "$room"
+    if [ -n "$identity" ]; then
+        codesign --force --timestamp --sign "$identity" "$dmg"
+    fi
+    if [ ${#how[@]} -gt 0 ]; then
+        # The image is checked as the app was, and holds what Apple says
+        # of it too.
+        xcrun notarytool submit "$dmg" "${how[@]}" --wait
+        xcrun stapler staple "$dmg"
+        echo "The disk image checked by Apple."
     fi
     ;;
 Linux)

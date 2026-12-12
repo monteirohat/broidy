@@ -3357,15 +3357,19 @@ Not there yet, and set out part by part after this:
 - A release is a release of the repository on GitHub tagged `v` and its
   version: `v0.2.0`. Pushing that tag has the Release workflow
   (`.github/workflows/release.yml`) build the app on the three systems
-  and put a file for each on the release, which it makes as a draft, to
+  and put its files on the release, which it makes as a draft, to
   be read over and published by hand:
-  - `Broidy-<version>-macos.zip`: **Broidy.app**, one program for both
+  - `Broidy-<version>-macos.dmg`: a disk image named Broidy with
+    **Broidy.app** beside a way to Applications, to drag it there; and
+    `Broidy-<version>-macos.zip`, the same app zipped. The app is one
+    program for both
     kinds of Mac, with the app's icon in the Mac's shape
     (`desktop/macos/Broidy.icns`, made from the icon by
     `desktop/macos/icon.swift`) and what the system is told of it
     (`desktop/macos/Bundle.plist`: its name, `app.broidy.desktop`,
     macOS 11 at least). It's signed with a Developer ID certificate and
-    checked by Apple (notarized), so that a Mac opens it without asking,
+    checked by Apple (notarized), and the disk image as the app is, so
+    that a Mac opens it without asking,
     where the repository's secrets hold the certificate and what Apple
     is asked with (the workflow's first lines name them); without them
     it's signed by no one, and the Mac asks before it opens it the first

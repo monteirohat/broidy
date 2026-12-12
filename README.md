@@ -18,7 +18,7 @@ page, for the three systems:
 
 | System | File | To start it |
 |---|---|---|
-| Mac (Apple silicon and Intel, macOS 11 or later) | `Broidy-…-macos.zip` | Unzip it and move **Broidy** to Applications. |
+| Mac (Apple silicon and Intel, macOS 11 or later) | `Broidy-…-macos.dmg` | Open it and drag **Broidy** to Applications. (`Broidy-…-macos.zip` is the same app, zipped.) |
 | Windows (64-bit) | `Broidy-…-windows-x64.zip` | Unzip it and open **Broidy.exe**. |
 | Linux (x86-64) | `broidy-…-linux-x86_64.tar.gz` | Unpack it and run `./broidy`; its `README.txt` says how to have it among your applications. |
 

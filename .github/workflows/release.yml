@@ -1,5 +1,6 @@
-# Builds Broidy for Mac, Windows and Linux, and puts the three files on a
-# release.
+# Builds Broidy for Mac, Windows and Linux, and puts the files on a
+# release: for the Mac a disk image (.dmg) and the app zipped, for Windows
+# and for Linux a file each.
 #
 # To release a version: set it in Cargo.toml ([workspace.package] version),
 # commit, and push a tag of the same number with a v before it:
@@ -11,15 +12,16 @@
 # Publish. The app tells people there's a new version once it's published,
 # not before.
 #
-# Run by hand (Actions › Release › Run workflow) it only builds: the three
+# Run by hand (Actions › Release › Run workflow) it only builds: the
 # files are kept with the run for a week, to try before releasing. Run
 # again for a tag that has its release already, it puts the files there
 # anew.
 #
-# The Mac's app is signed, and checked by Apple (notarized), so that a Mac
-# opens it without asking, where the repository has these secrets
-# (Settings › Secrets and variables › Actions); without them it's signed by
-# no one, and the Mac asks the first time:
+# The Mac's app and its disk image are signed, and checked by Apple
+# (notarized), so that a Mac opens them without asking, where the
+# repository has these secrets (Settings › Secrets and variables ›
+# Actions); without them the app is signed by no one, and the Mac asks the
+# first time:
 #
 #   MACOS_CERTIFICATE           a Developer ID Application certificate with
 #                               its key, exported as .p12, in base64
@@ -161,6 +163,7 @@ jobs:
         with:
           name: broidy-${{ matrix.name }}
           path: |
+            target/package/*.dmg
             target/package/*.zip
             target/package/*.tar.gz
           if-no-files-found: error
