@@ -54,6 +54,11 @@ clipboard-rs = { version = "0.3", default-features = false, features = ["wayland
 # The Mac's own menu bar.
 [target.'cfg(target_os = "macos")'.dependencies]
 muda = { version = "0.21", default-features = false }
+# The files the Finder asks the app to open (desktop/src/opened.rs): the
+# versions the window's own library already brings.
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSAppleEventDescriptor", "NSAppleEventManager", "NSNotification", "NSString", "NSURL"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication"] }
 
 [dev-dependencies]
 # The app's screens as pictures, with no window.

@@ -1450,10 +1450,7 @@ impl App {
                 let machine = io::machine_file_extensions();
                 // (All it opens first, a picture among them: that one
                 // is set to be sewn as a photo or made shapes.)
-                let every: Vec<&str> = (machine.iter().copied())
-                    .chain([DESIGN_EXTENSION])
-                    .chain(raster::FILE_EXTENSIONS)
-                    .collect();
+                let every = crate::opened::kinds();
                 let mut dialog = rfd::FileDialog::new()
                     .add_filter(said.embroidery_files, &every)
                     .add_filter(said.designs, &[DESIGN_EXTENSION])

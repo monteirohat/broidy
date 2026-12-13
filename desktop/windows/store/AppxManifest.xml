@@ -51,6 +51,34 @@
           Square44x44Logo="Assets\Square44x44Logo.png">
         <uap:DefaultTile Wide310x150Logo="Assets\Wide310x150Logo.png" />
       </uap:VisualElements>
+      <!-- Broidy among the programs offered for each kind of file it
+           opens (Open with), one more: what a kind opens with stays as it
+           was. The kinds are those desktop/src/opened.rs lists; a file
+           opened so is named to Broidy on its command line. -->
+      <Extensions>
+        <uap:Extension Category="windows.fileTypeAssociation">
+          <uap:FileTypeAssociation Name="broidy">
+            <uap:DisplayName>Broidy</uap:DisplayName>
+            <uap:Logo>Assets\Square44x44Logo.png</uap:Logo>
+            <uap:SupportedFileTypes>
+              <uap:FileType>.dst</uap:FileType>
+              <uap:FileType>.exp</uap:FileType>
+              <uap:FileType>.pes</uap:FileType>
+              <uap:FileType>.pec</uap:FileType>
+              <uap:FileType>.jef</uap:FileType>
+              <uap:FileType>.vp3</uap:FileType>
+              <uap:FileType>.pen</uap:FileType>
+              <uap:FileType>.cse</uap:FileType>
+              <uap:FileType>.svg</uap:FileType>
+              <uap:FileType>.png</uap:FileType>
+              <uap:FileType>.jpg</uap:FileType>
+              <uap:FileType>.jpeg</uap:FileType>
+              <uap:FileType>.bmp</uap:FileType>
+              <uap:FileType>.gif</uap:FileType>
+            </uap:SupportedFileTypes>
+          </uap:FileTypeAssociation>
+        </uap:Extension>
+      </Extensions>
     </Application>
   </Applications>
   <Capabilities>

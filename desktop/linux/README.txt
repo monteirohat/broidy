@@ -11,6 +11,14 @@ and tell the desktop about it:
     install -Dm644 broidy.png ~/.local/share/icons/hicolor/256x256/apps/broidy.png
     install -Dm644 broidy.desktop ~/.local/share/applications/broidy.desktop
 
+and, for it to be offered among the programs a design, a machine's file
+(PES, DST, JEF…) or a picture is opened with, tell the desktop of the
+machines' kinds of file:
+
+    install -Dm644 broidy-mime.xml ~/.local/share/mime/packages/broidy.xml
+    update-mime-database ~/.local/share/mime
+    update-desktop-database ~/.local/share/applications
+
 (~/.local/bin has to be in your PATH, as it is on most systems.)
 
 It needs what a desktop has already: X11 or Wayland, fontconfig, and a

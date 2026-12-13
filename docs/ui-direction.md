@@ -291,9 +291,15 @@ it has and what each part is called; the desktop's follows.
 It opens on the start screen, the designs there are (see "Start screen
 (desktop)" below); started with a file (one double-clicked, where the
 system opens its kind with Broidy, or named on the command line), it opens
-that file straight in the work area. Designs are also found through the
-File menu (Open, Open Recent, Gallery: see §12). Each design that's open
-has a tab. Top to bottom:
+that file straight in the work area. Each kind of file it opens (a design,
+an SVG; a machine's file, PES, DST, JEF and the others; a picture) has
+Broidy among the programs offered for it (Open With in the Finder, Open
+with in Windows' Explorer, the file manager's on Linux), as one more: what
+a kind opens with by itself stays as it was. A file opened so while the app
+is already open opens there, in a tab of its own, as one from Open… does
+(the system says it to the app, on a Mac; on Windows and Linux it's a new
+window). Designs are also found through the File menu (Open, Open Recent,
+Gallery: see §12). Each design that's open has a tab. Top to bottom:
 
 - **The menu bar**, in the window on Windows and Linux; the Mac's is the
   system's.

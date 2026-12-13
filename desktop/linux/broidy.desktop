@@ -2,9 +2,10 @@
 Type=Application
 Name=Broidy
 Comment=Draw embroidery designs and save the files machines sew
-Exec=broidy %f
+Exec=broidy %F
 Icon=broidy
 Terminal=false
 Categories=Graphics;VectorGraphics;
 Keywords=embroidery;stitch;sewing;
 StartupWMClass=broidy
+MimeType=image/svg+xml;application/x-embroidery-dst;application/x-embroidery-exp;application/x-embroidery-pes;application/x-embroidery-pec;application/x-embroidery-jef;application/x-embroidery-vp3;application/x-embroidery-pen;application/x-embroidery-cse;image/png;image/jpeg;image/bmp;image/gif;

@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- The kinds of a machine's file Broidy opens, by what their names end
+     in, for the desktop to know them and offer Broidy for them (its entry,
+     broidy.desktop, says it opens these and the pictures the desktop knows
+     already). Installed as README.txt says. -->
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/x-embroidery-dst">
+    <comment>Tajima embroidery design</comment>
+    <glob pattern="*.dst"/>
+  </mime-type>
+  <mime-type type="application/x-embroidery-exp">
+    <comment>Melco or Bernina embroidery design</comment>
+    <glob pattern="*.exp"/>
+  </mime-type>
+  <mime-type type="application/x-embroidery-pes">
+    <comment>Brother embroidery design</comment>
+    <glob pattern="*.pes"/>
+  </mime-type>
+  <mime-type type="application/x-embroidery-pec">
+    <comment>Brother embroidery design (PEC)</comment>
+    <glob pattern="*.pec"/>
+  </mime-type>
+  <mime-type type="application/x-embroidery-jef">
+    <comment>Janome, Elna or Kenmore embroidery design</comment>
+    <glob pattern="*.jef"/>
+  </mime-type>
+  <mime-type type="application/x-embroidery-vp3">
+    <comment>Husqvarna Viking or Pfaff embroidery design</comment>
+    <glob pattern="*.vp3"/>
+  </mime-type>
+  <mime-type type="application/x-embroidery-pen">
+    <comment>Brother Skitch embroidery design</comment>
+    <glob pattern="*.pen"/>
+  </mime-type>
+  <mime-type type="application/x-embroidery-cse">
+    <comment>Coloreel embroidery design</comment>
+    <glob pattern="*.cse"/>
+  </mime-type>
+</mime-info>

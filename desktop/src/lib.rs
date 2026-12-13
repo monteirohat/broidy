@@ -74,6 +74,7 @@ pub mod layers;
 pub mod lettering;
 mod look;
 pub mod machines;
+pub mod opened;
 pub mod panels;
 pub mod path;
 pub mod photo;

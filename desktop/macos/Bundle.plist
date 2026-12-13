@@ -30,5 +30,60 @@
 	<string>Broidy looks for embroidery machines on your network, to send designs to them.</string>
 	<key>NSHumanReadableCopyright</key>
 	<string>The Broidy authors. MIT License.</string>
+	<!-- The kinds of file Broidy opens, for it to be among the apps
+	     offered for one in the Finder's Open With: by their endings,
+	     whichever app's types the Mac knows them by; an alternate, so
+	     the app a kind opens with stays as it was. (desktop/src/opened.rs
+	     lists the same, and hears the files the Finder opens.) -->
+	<key>CFBundleDocumentTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeName</key>
+			<string>Embroidery design</string>
+			<key>CFBundleTypeRole</key>
+			<string>Editor</string>
+			<key>LSHandlerRank</key>
+			<string>Alternate</string>
+			<key>CFBundleTypeExtensions</key>
+			<array>
+				<string>svg</string>
+			</array>
+		</dict>
+		<dict>
+			<key>CFBundleTypeName</key>
+			<string>Embroidery machine file</string>
+			<key>CFBundleTypeRole</key>
+			<string>Editor</string>
+			<key>LSHandlerRank</key>
+			<string>Alternate</string>
+			<key>CFBundleTypeExtensions</key>
+			<array>
+				<string>dst</string>
+				<string>exp</string>
+				<string>pes</string>
+				<string>pec</string>
+				<string>jef</string>
+				<string>vp3</string>
+				<string>pen</string>
+				<string>cse</string>
+			</array>
+		</dict>
+		<dict>
+			<key>CFBundleTypeName</key>
+			<string>Picture</string>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>LSHandlerRank</key>
+			<string>Alternate</string>
+			<key>CFBundleTypeExtensions</key>
+			<array>
+				<string>png</string>
+				<string>jpg</string>
+				<string>jpeg</string>
+				<string>bmp</string>
+				<string>gif</string>
+			</array>
+		</dict>
+	</array>
 </dict>
 </plist>

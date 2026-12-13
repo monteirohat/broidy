@@ -91,6 +91,14 @@ impl eframe::App for Window {
         }
         #[cfg(not(target_os = "macos"))]
         self.app.speaks_anew();
+        // Files the system asked to have opened (a Mac's, from the
+        // Finder, as the app starts or while it runs): each in the work
+        // area, as one named on the command line is.
+        for file in broidy_desktop::opened::take() {
+            if file.is_file() {
+                self.app.open(&file);
+            }
+        }
         #[cfg(target_os = "macos")]
         if let Some(menu) = &mut self.menu {
             for command in menu.commands(self.app.settings.recent_listed()) {
@@ -166,11 +174,15 @@ fn main() -> eframe::Result {
         viewport: viewport().with_icon(icon()),
         ..Default::default()
     };
+    // (Before it's started, as a Mac says then which files it's started
+    // to open.)
+    broidy_desktop::opened::listen();
     eframe::run_native(
         "Broidy",
         options,
         Box::new(move |created| {
             let ctx = &created.egui_ctx;
+            broidy_desktop::opened::wakes(ctx);
             #[cfg(target_os = "macos")]
             let window = {
                 let menu = broidy_desktop::system_menu::SystemMenu::new(ctx);

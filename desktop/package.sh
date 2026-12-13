@@ -13,7 +13,8 @@
 #                                                                to the store, which signs it
 #                                                                (desktop/windows/store, packed by the
 #                                                                Windows SDK's makeappx, which has to be there)
-#   Linux    target/package/broidy-<version>-linux-<arch>.tar.gz broidy, its icon and its desktop entry
+#   Linux    target/package/broidy-<version>-linux-<arch>.tar.gz broidy, its icon, its desktop entry and
+#                                                                the kinds of file it opens
 #
 # each with the licenses of what the app includes. Build first:
 #
@@ -152,7 +153,7 @@ Linux)
     name="broidy-$version-linux-$(uname -m)"
     mkdir -p "$out/$name"
     cp target/release/Broidy "$out/$name/broidy"
-    cp desktop/linux/broidy.desktop "$out/$name/"
+    cp desktop/linux/broidy.desktop desktop/linux/broidy-mime.xml "$out/$name/"
     cp desktop/linux/README.txt "$out/$name/README.txt"
     cp desktop/assets/icon.png "$out/$name/broidy.png"
     licenses "$out/$name/licenses"
