@@ -593,7 +593,7 @@ fn a_file_the_app_is_started_with_opens_straight_in_the_work_area() {
     let folder = folder("started");
     let mut harness = harness_at_home(egui::Theme::Light, MenuBar::Systems, Settings::default());
     // (As the app does with each file it's started with, before it's shown.)
-    app(&mut harness).open(&folder.join("Rose.pes"));
+    open_now(&mut harness, &folder.join("Rose.pes"));
     harness.run_steps(3);
     assert!(!app(&mut harness).at_home());
     assert_eq!(app(&mut harness).tab_names(), ["Rose"]);
@@ -603,7 +603,7 @@ fn a_file_the_app_is_started_with_opens_straight_in_the_work_area() {
     );
     // One that can't be read is said, on the start screen.
     let mut harness = harness_at_home(egui::Theme::Light, MenuBar::Systems, Settings::default());
-    app(&mut harness).open(&folder.join("Torn.pes"));
+    open_now(&mut harness, &folder.join("Torn.pes"));
     harness.run_steps(3);
     assert!(app(&mut harness).at_home());
     assert!(app(&mut harness).notice().is_some());
@@ -702,7 +702,7 @@ fn a_design_opened_is_shown_on_the_cloth() {
     for (theme, name) in [(egui::Theme::Light, "work-area"), (egui::Theme::Dark, "work-area-dark")] {
         let mut harness = harness(theme, MenuBar::Systems);
         harness.run_steps(2);
-        app(&mut harness).open(&folder.join("Rose.pes"));
+        open_now(&mut harness, &folder.join("Rose.pes"));
         harness.run_steps(3);
         let app = app(&mut harness);
         assert_eq!(app.document().title(), "Rose");
@@ -720,7 +720,7 @@ fn the_foot_has_the_zoom_on_the_left_and_the_design_in_the_middle() {
     let folder = folder("foot");
     let mut harness = harness(egui::Theme::Light, MenuBar::Systems);
     harness.run_steps(2);
-    app(&mut harness).open(&folder.join("Rose.pes"));
+    open_now(&mut harness, &folder.join("Rose.pes"));
     harness.run_steps(4);
     // (The foot runs to the window's right edge, under the panels.)
     let across = 1180.0;
@@ -909,7 +909,7 @@ fn the_unit_sizes_are_shown_in_is_chosen_by_the_size() {
     let folder = folder("unit");
     let mut harness = harness(egui::Theme::Dark, MenuBar::Systems);
     harness.run_steps(2);
-    app(&mut harness).open(&folder.join("Rose.pes"));
+    open_now(&mut harness, &folder.join("Rose.pes"));
     harness.run_steps(4);
     assert_eq!(app(&mut harness).settings.unit, Unit::Millimeters);
 
@@ -975,7 +975,7 @@ fn the_tools_are_in_a_bar_down_the_left_one_of_them_in_hand() {
     for (theme, name) in [(egui::Theme::Light, "tools"), (egui::Theme::Dark, "tools-dark")] {
         let mut harness = harness(theme, MenuBar::Systems);
         harness.run_steps(2);
-        app(&mut harness).open(&folder.join("Rose.pes"));
+        open_now(&mut harness, &folder.join("Rose.pes"));
         harness.run_steps(3);
         // One under another, from under the bar, with the thread after them.
         let shown = [
@@ -1017,7 +1017,7 @@ fn the_arrows_over_the_tools_show_them_all_in_two_columns_and_back() {
     let folder = folder("columns");
     let mut harness = harness(egui::Theme::Light, MenuBar::Systems);
     harness.run_steps(2);
-    app(&mut harness).open(&folder.join("Rose.pes"));
+    open_now(&mut harness, &folder.join("Rose.pes"));
     harness.run_steps(3);
     // The arrows are over Select, in the middle of the bar.
     let arrows = harness.get_by_label("Show the tools in two columns").rect();
@@ -1217,8 +1217,8 @@ fn new_opens_a_tab_and_so_does_each_file_opened() {
     assert_eq!(app(&mut harness).tab_names(), ["Untitled", "Untitled 2"]);
     assert_eq!(app(&mut harness).current_tab(), 1);
 
-    app(&mut harness).open(&folder.join("Rose.pes"));
-    app(&mut harness).open(&folder.join("Violet.jef"));
+    open_now(&mut harness, &folder.join("Rose.pes"));
+    open_now(&mut harness, &folder.join("Violet.jef"));
     harness.run_steps(3);
     assert_eq!(
         app(&mut harness).tab_names(),
@@ -1226,7 +1226,7 @@ fn new_opens_a_tab_and_so_does_each_file_opened() {
     );
     assert_eq!(app(&mut harness).document().title(), "Violet");
     // A file that's open already is shown, not opened a second time.
-    app(&mut harness).open(&folder.join("Rose.pes"));
+    open_now(&mut harness, &folder.join("Rose.pes"));
     harness.run_steps(3);
     assert_eq!(app(&mut harness).tab_names().len(), 4);
     assert_eq!(app(&mut harness).document().title(), "Rose");
@@ -1261,8 +1261,8 @@ fn a_tab_is_closed_by_its_cross_and_the_last_leaves_a_new_design() {
     let folder = folder("closed");
     let mut harness = harness(egui::Theme::Dark, MenuBar::Systems);
     harness.run_steps(2);
-    app(&mut harness).open(&folder.join("Rose.pes"));
-    app(&mut harness).open(&folder.join("Violet.jef"));
+    open_now(&mut harness, &folder.join("Rose.pes"));
+    open_now(&mut harness, &folder.join("Violet.jef"));
     app(&mut harness).show_tab(1);
     harness.run_steps(3);
     keep(&mut harness, "tabs-dark");
@@ -1300,7 +1300,7 @@ fn a_new_design_takes_its_files_name_when_its_saved() {
     assert_eq!(app(&mut harness).tab_names(), ["Untitled", "Daisy"]);
     // And it's that file's tab from then on.
     app(&mut harness).show_tab(0);
-    app(&mut harness).open(&folder.join("Daisy.svg"));
+    open_now(&mut harness, &folder.join("Daisy.svg"));
     assert_eq!(app(&mut harness).tab_names().len(), 2);
     assert_eq!(app(&mut harness).current_tab(), 1);
     std::fs::remove_dir_all(folder).unwrap();
@@ -1385,7 +1385,7 @@ fn export_writes_the_worksheet_as_a_page_and_a_pdf_and_everything_as_one_archive
     std::fs::create_dir_all(&into).unwrap();
     let mut harness = harness(egui::Theme::Light, MenuBar::Systems);
     harness.run_steps(2);
-    app(&mut harness).open(&folder.join("Rose.pes"));
+    open_now(&mut harness, &folder.join("Rose.pes"));
     harness.run_steps(2);
     app(&mut harness).export_folder = |_| Some(exported_all());
     harness.get_by_label("Export").click();
@@ -1528,7 +1528,7 @@ fn export_is_in_the_file_menu_and_in_the_bar_and_shows_the_kinds_of_file() {
     for (theme, name) in [(egui::Theme::Light, "export"), (egui::Theme::Dark, "export-dark")] {
         let mut harness = harness(theme, MenuBar::InWindow);
         harness.run_steps(2);
-        app(&mut harness).open(&folder.join("Rose.pes"));
+        open_now(&mut harness, &folder.join("Rose.pes"));
         harness.run_steps(2);
         assert_eq!(app(&mut harness).exporting(), None);
         // From the File menu, after Save as…
@@ -1643,7 +1643,7 @@ fn export_is_in_the_file_menu_and_in_the_bar_and_shows_the_kinds_of_file() {
         let mut woven = flower("Woven", Color::rgb(0xC8, 0x10, 0x2E));
         woven.view.weave = Some(Weave::Jersey);
         std::fs::write(folder.join("Woven.svg"), io::design_to_svg(&woven)).unwrap();
-        app(&mut harness).open(&folder.join("Woven.svg"));
+        open_now(&mut harness, &folder.join("Woven.svg"));
         harness.run_steps(2);
         harness.get_by_label("Export").click();
         harness.run_steps(4);
@@ -1660,7 +1660,7 @@ fn export_writes_the_kinds_chosen_into_the_folder_asked_for() {
     std::fs::create_dir_all(&into).unwrap();
     let mut harness = harness(egui::Theme::Light, MenuBar::Systems);
     harness.run_steps(2);
-    app(&mut harness).open(&folder.join("Rose.pes"));
+    open_now(&mut harness, &folder.join("Rose.pes"));
     harness.run_steps(2);
     for kind in ["exp+inf", "png", "svg"] {
         app(&mut harness).settings.exports(kind, true);
@@ -1769,7 +1769,7 @@ fn export_leaves_out_a_machines_file_that_cant_hold_the_design_and_says_why() {
     std::fs::write(folder.join("Many.svg"), io::design_to_svg(&many)).unwrap();
     let mut harness = harness(egui::Theme::Light, MenuBar::Systems);
     harness.run_steps(2);
-    app(&mut harness).open(&folder.join("Many.svg"));
+    open_now(&mut harness, &folder.join("Many.svg"));
     harness.run_steps(2);
     assert_eq!(app(&mut harness).document().plan.blocks.len(), 260);
     for kind in ["pes", "vp3"] {
@@ -1911,7 +1911,7 @@ fn the_file_menu_lists_its_commands_and_the_files_opened_lately() {
     let folder = folder("menu");
     let mut harness = harness(egui::Theme::Light, MenuBar::InWindow);
     harness.run_steps(2);
-    app(&mut harness).open(&folder.join("Violet.jef"));
+    open_now(&mut harness, &folder.join("Violet.jef"));
     harness.run_steps(2);
     harness.get_by_label("File").click();
     harness.run_steps(4);
@@ -2010,8 +2010,8 @@ fn a_file_that_cant_be_read_is_said_and_the_design_is_left() {
     let folder = folder("torn");
     let mut harness = harness(egui::Theme::Light, MenuBar::Systems);
     harness.run_steps(2);
-    app(&mut harness).open(&folder.join("Rose.pes"));
-    app(&mut harness).open(&folder.join("Torn.pes"));
+    open_now(&mut harness, &folder.join("Rose.pes"));
+    open_now(&mut harness, &folder.join("Torn.pes"));
     harness.run_steps(3);
     let (title, _) = app(&mut harness).notice().expect("it's said");
     assert_eq!(title, "Couldn't open “Torn.pes”");
@@ -2216,7 +2216,7 @@ fn a_design_is_saved_to_its_file_and_listed_as_opened_lately() {
     let folder = folder("saved");
     let mut harness = harness(egui::Theme::Light, MenuBar::Systems);
     harness.run_steps(2);
-    app(&mut harness).open(&folder.join("Marigold.dst"));
+    open_now(&mut harness, &folder.join("Marigold.dst"));
     // A machine file has no file to save to until it's saved as a design.
     assert_eq!(app(&mut harness).document().file, None);
     let file = folder.join("Marigold.svg");
@@ -4566,8 +4566,8 @@ fn update_fetches_the_newer_version_puts_it_in_this_ones_place_and_starts_it() {
 fn a_tab_clicked_with_the_middle_button_is_closed_and_asks_first_with_changes_unsaved() {
     let folder = folder("middle");
     let mut harness = at_work(Tool::Run);
-    app(&mut harness).open(&folder.join("Rose.pes"));
-    app(&mut harness).open(&folder.join("Violet.jef"));
+    open_now(&mut harness, &folder.join("Rose.pes"));
+    open_now(&mut harness, &folder.join("Violet.jef"));
     harness.run_steps(3);
     assert_eq!(app(&mut harness).tab_names(), ["Untitled", "Rose", "Violet"]);
     // One that isn't showing: it's closed, and the one showing stays.
@@ -4583,7 +4583,7 @@ fn a_tab_clicked_with_the_middle_button_is_closed_and_asks_first_with_changes_un
 
     // One with changes that aren't saved is shown, and asks first.
     stroke(&mut harness, &wave(-20.0));
-    app(&mut harness).open(&folder.join("Peony.vp3"));
+    open_now(&mut harness, &folder.join("Peony.vp3"));
     harness.run_steps(3);
     assert_eq!(app(&mut harness).current_tab(), 1);
     let untitled = tab(&harness, "Untitled").center();
@@ -4658,7 +4658,7 @@ fn a_tab_with_changes_that_arent_saved_asks_before_its_closed() {
     assert_eq!(saved.objects.len(), 2);
 
     // Saved, and not changed since, it closes without a word.
-    app(&mut harness).open(&file);
+    open_now(&mut harness, &file);
     harness.run_steps(3);
     harness.get_by_label("Close Mine").click();
     harness.run_steps(3);
@@ -11564,8 +11564,8 @@ fn a_tab_dragged_along_is_put_among_the_rest_where_its_dragged_to() {
     let folder = folder("tabs-dragged");
     let mut harness = harness(egui::Theme::Light, MenuBar::Systems);
     harness.run_steps(2);
-    app(&mut harness).open(&folder.join("Rose.pes"));
-    app(&mut harness).open(&folder.join("Violet.jef"));
+    open_now(&mut harness, &folder.join("Rose.pes"));
+    open_now(&mut harness, &folder.join("Violet.jef"));
     harness.run_steps(3);
     assert_eq!(app(&mut harness).tab_names(), ["Untitled", "Rose", "Violet"]);
     assert_eq!(app(&mut harness).current_tab(), 2);
@@ -12530,7 +12530,7 @@ fn a_design_with_lettering_in_a_font_the_computer_hasnt_says_so_when_its_opened(
     std::fs::write(&file, io::design_to_svg(&design)).unwrap();
 
     let mut harness = at_lettering();
-    app(&mut harness).open(&file);
+    open_now(&mut harness, &file);
     harness.run_steps(3);
     // It's opened, sewn as it was kept, and what's missing is said.
     assert_eq!(app(&mut harness).tab_names(), ["Untitled", "Badge"]);
@@ -12603,7 +12603,7 @@ fn a_design_with_lettering_in_a_font_the_computer_hasnt_says_so_when_its_opened(
     );
     let file = folder.join("Plain.svg");
     std::fs::write(&file, io::design_to_svg(&design)).unwrap();
-    app(&mut harness).open(&file);
+    open_now(&mut harness, &file);
     harness.run_steps(3);
     assert_eq!(app(&mut harness).tab_names(), ["Untitled", "Badge", "Plain"]);
     assert_eq!(app(&mut harness).notice(), None);
@@ -15127,7 +15127,7 @@ fn a_picture_is_made_shapes_in_the_window_and_placed_as_shapes_in_a_design_of_it
     std::fs::write(&badge, badge_bmp()).unwrap();
     let mut harness = harness(egui::Theme::Light, MenuBar::InWindow);
     harness.run_steps(2);
-    app(&mut harness).open(&badge);
+    open_now(&mut harness, &badge);
     let as_photo = photo_sewn(&mut harness);
     harness.get_by_label_contains("stitches · 80 × 53.3 mm");
 
@@ -15253,7 +15253,7 @@ fn a_photo_is_set_as_reef_in_the_window_and_back_to_flash_in_the_stitch_panel() 
     std::fs::write(&portrait, disc_bmp(120, 160)).unwrap();
     let mut harness = harness(egui::Theme::Dark, MenuBar::Systems);
     harness.run_steps(2);
-    app(&mut harness).open(&portrait);
+    open_now(&mut harness, &portrait);
     let rows = photo_sewn(&mut harness);
 
     // Reef is the other way a photo is sewn: one wandering line, with
@@ -15347,7 +15347,7 @@ fn a_file_thats_no_picture_is_said_to_be_none_and_the_window_cancelled_leaves_th
 
     // The app started with a picture's file sets it over the start
     // screen; one that's called a picture and isn't is said not to be.
-    app(&mut harness).open(&torn);
+    open_now(&mut harness, &torn);
     for _ in 0..200 {
         harness.run_steps(1);
         if !app(&mut harness).setting_photo() {
@@ -15364,7 +15364,7 @@ fn a_file_thats_no_picture_is_said_to_be_none_and_the_window_cancelled_leaves_th
     harness.run_steps(2);
 
     // Escape puts the window away, and nothing was made of the picture.
-    app(&mut harness).open(&portrait);
+    open_now(&mut harness, &portrait);
     photo_sewn(&mut harness);
     keep(&mut harness, "photo-window-home");
     harness.key_press(egui::Key::Escape);
@@ -19809,14 +19809,14 @@ fn the_pictures_the_readme_shows() {
     // piece of it picked; and the player, part of the way through
     // another.
     let design = |name: &str| home.join("designs").join(format!("{name}.svg"));
-    app(&mut harness).open(&design("Heart Patch"));
+    open_now(&mut harness, &design("Heart Patch"));
     harness.run_steps(6);
     app(&mut harness).tools.take(Tool::Select);
     harness.run_steps(1);
     click_at(&mut harness, -20.0, -12.0);
     harness.run_steps(4);
     shown(&mut harness, "work-area");
-    app(&mut harness).open(&design("Star Badge"));
+    open_now(&mut harness, &design("Star Badge"));
     harness.run_steps(6);
     view_button(&harness, "Player").click();
     harness.run_steps(2);
@@ -19835,7 +19835,7 @@ fn the_pictures_the_readme_shows() {
 
     // The extensions to download, the one there is downloaded; it asking
     // what it asks, its button in the bar behind it; and what it did.
-    app(&mut harness).open(&design("Butterfly"));
+    open_now(&mut harness, &design("Butterfly"));
     harness.run_steps(6);
     extension_chosen(&mut harness, "Get Extensions…");
     until(&mut harness, "the catalog", |harness| {
@@ -19922,7 +19922,7 @@ fn send_is_after_export_and_sends_the_design_thats_open_to_the_machine_on_the_ne
     let machine = broidy_desktop::wifi::Pretend::new("192.168.0.23", "NV880E");
     let drives = broidy_desktop::drives::Folders::default();
     sends_with(&mut harness, &machine, &drives, |_| Vec::new());
-    app(&mut harness).open(&folder.join("Rose.pes"));
+    open_now(&mut harness, &folder.join("Rose.pes"));
     harness.run_steps(2);
 
     // In the bar, just after Export; and in the File menu, under it.
@@ -20187,7 +20187,7 @@ fn a_machine_that_isnt_found_is_asked_at_its_address_and_the_kind_of_file_is_cho
     machine.turn(false);
     let drives = broidy_desktop::drives::Folders::default();
     sends_with(&mut harness, &machine, &drives, |_| Vec::new());
-    app(&mut harness).open(&folder.join("Marigold.dst"));
+    open_now(&mut harness, &folder.join("Marigold.dst"));
     harness.run_steps(2);
     harness.get_by_label("Send to Machine").click();
     harness.run_steps(3);
