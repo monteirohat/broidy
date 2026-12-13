@@ -26,6 +26,8 @@
 	<string>public.app-category.graphics-design</string>
 	<key>NSHighResolutionCapable</key>
 	<true/>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Broidy looks for embroidery machines on your network, to send designs to them.</string>
 	<key>NSHumanReadableCopyright</key>
 	<string>The Broidy authors. MIT License.</string>
 </dict>

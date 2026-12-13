@@ -24,6 +24,7 @@ use crate::photo;
 use crate::player::{self, Player, Shows};
 use crate::references;
 use crate::selection_bar::{self, SelectionBar};
+use crate::send;
 use crate::settings::{Appearance, Dock, Settings};
 use crate::settings_window::{self, Section, SettingsWindow};
 use crate::shape_picker::{self, ShapeGallery};
@@ -66,6 +67,9 @@ pub enum Command {
     /// Shows Export's window: the design that's showing written out
     /// as files for a machine, a picture or the drawing.
     Export,
+    /// Shows the Send to Machine window, with the design that's
+    /// showing in its list: sent over the network or onto a USB drive.
+    Send,
     /// Goes back over the last change to the design that's showing.
     Undo,
     /// Makes the change last gone back over again.
@@ -501,6 +505,10 @@ pub struct App {
     /// the folder given and offering the name given: the system's own
     /// dialog.
     pub export_archive: fn(Option<&Path>, &str) -> Option<PathBuf>,
+    /// The Send to Machine window, while it's open; and what designs
+    /// are sent with: the computer's network and drives.
+    send: Option<send::Window>,
+    pub send_means: send::Means,
     notice: Option<Notice>,
     /// The files asked for that are still being read, to open.
     opening: Vec<Opening>,
@@ -611,6 +619,8 @@ impl App {
             export: None,
             export_folder: folder_asked,
             export_archive: archive_asked,
+            send: None,
+            send_means: send::Means::default(),
             notice: None,
             opening: Vec::new(),
             agent_work: None,
@@ -1494,6 +1504,15 @@ impl App {
                 }
             }
             Command::Export => {}
+            // (The same of Send: the design in the work area, or the
+            // one picked on the start screen, is the first in its list.)
+            Command::Send if self.at_work() => self.send_design(ctx, Which::Tab(self.current)),
+            Command::Send if self.at_home => {
+                if let Some(picked) = self.home.picked().cloned() {
+                    self.send_design(ctx, picked);
+                }
+            }
+            Command::Send => {}
             // (Of the design that's showing: not from the gallery.)
             // (Not under an extension that's running: what it does is
             // one change, once it's done.)
@@ -2078,6 +2097,7 @@ impl App {
         self.ask_fabric_color(&ctx);
         self.ask_photo(&ctx);
         self.ask_export(&ctx);
+        self.ask_send(&ctx);
 
         if let Some(gallery) = &mut self.gallery {
             gallery.shows_in(self.settings.unit);
@@ -2105,6 +2125,7 @@ impl App {
                 home::Outcome::Stay => {}
                 home::Outcome::Delete(which) => self.delete_design(which),
                 home::Outcome::Export(which) => self.export_design(which),
+                home::Outcome::Send(which) => self.send_design(&ctx, which),
                 home::Outcome::New => commands.push(Command::New),
                 home::Outcome::Settings => commands.push(Command::Settings),
                 home::Outcome::GetDesigns => self.show_designs(&ctx),
@@ -2498,6 +2519,9 @@ impl App {
                         if item(ui, &format!("{}…", words().export), Some(&EXPORT)) {
                             commands.push(Command::Export);
                         }
+                        if item(ui, &format!("{}…", words().send.title), None) {
+                            commands.push(Command::Send);
+                        }
                     });
                     // A drawing copied in another program pasted
                     // into the design; and, under a line, what's done
@@ -2774,6 +2798,11 @@ impl App {
                     }
                     if widgets::bar_button(ui, Icon::Export, said.export, &hints[5], false).clicked() {
                         commands.push(Command::Export);
+                    }
+                    // (Told by its name in full: the Agent panel has a
+                    // Send of its own.)
+                    if widgets::bar_button_called(ui, Icon::Send, said.send.send, said.send.title).clicked() {
+                        commands.push(Command::Send);
                     }
                     // A line, then back and forth over the changes.
                     ui.add_space(4.0);
@@ -3427,6 +3456,47 @@ impl App {
             of,
             left_out: Vec::new(),
         });
+    }
+
+    /// The Send to Machine window, while it's open: put away by its
+    /// close button, Escape or a click outside it.
+    fn ask_send(&mut self, ctx: &egui::Context) {
+        let covered = self.notice.is_some();
+        if let Some(window) = &mut self.send
+            && window.show(ctx, &mut self.settings, covered)
+        {
+            self.send = None;
+        }
+    }
+
+    /// Shows the Send to Machine window with a design first in its
+    /// list: one in a tab as it is there, saved or not; and one that's
+    /// a file, as it's open in a tab, or else read from the file (which
+    /// the window does, and says where it can't be).
+    fn send_design(&mut self, ctx: &egui::Context, which: Which) {
+        let open = |file: &Path| (self.tabs.iter()).find(|tab| tab.document.source.as_deref() == Some(file));
+        let (first, folder) = match &which {
+            Which::Tab(tab) => match self.tabs.get(*tab) {
+                Some(tab) => (send::Design::of(&tab.document), tab.document.folder.clone()),
+                None => return,
+            },
+            Which::File(file) => match open(file) {
+                Some(tab) => (send::Design::of(&tab.document), tab.document.folder.clone()),
+                None => (send::Design::File(file.clone()), file.parent().map(Path::to_path_buf)),
+            },
+        };
+        self.send = Some(send::Window::new(
+            ctx,
+            self.send_means.clone(),
+            &self.settings,
+            Some(first),
+            folder,
+        ));
+    }
+
+    /// The Send to Machine window, while it's open.
+    pub fn sending(&self) -> Option<&send::Window> {
+        self.send.as_ref()
     }
 
     /// Whether Export's window is open; and whether it's asking to

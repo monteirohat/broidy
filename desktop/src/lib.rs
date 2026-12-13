@@ -35,6 +35,10 @@
 //! | [`path`]        | the Path panel: objects made from the ones picked         |
 //! | [`player`]      | the design sewn a stitch at a time, and the bar it's in   |
 //! | [`update`]      | whether there's a newer version, and a version's notes    |
+//! | [`wifi`]        | a design sent to a machine over the network               |
+//! | [`drives`]      | the USB drives plugged in, and a design put on one        |
+//! | [`send`]        | the Send to Machine window: where to, and which designs   |
+//! | `send_words`    | what that window says                                     |
 //! | [`help`]        | the Help menu's windows: about, what's new, support       |
 //! | [`agents`]      | the MCP server inside the app, its plug and its window    |
 //! | [`assistant`]   | the Agent panel: an AI agent asked from inside the app   |
@@ -51,6 +55,7 @@ pub mod clipboard;
 pub mod designs;
 pub mod document;
 pub mod document_panel;
+pub mod drives;
 pub mod export;
 pub mod extension_catalog;
 mod extension_words;
@@ -78,6 +83,8 @@ mod references;
 mod rows;
 mod sashiko;
 mod selection_bar;
+pub mod send;
+mod send_words;
 mod sequence;
 pub mod settings;
 mod settings_bar;
@@ -96,6 +103,7 @@ pub mod transform;
 pub mod unit;
 pub mod update;
 pub mod widgets;
+pub mod wifi;
 pub mod words;
 mod work;
 mod yarn;

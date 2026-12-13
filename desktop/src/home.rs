@@ -59,6 +59,9 @@ pub enum Outcome {
     Delete(Which),
     /// This design written out as files: Export's window, for it.
     Export(Which),
+    /// This design sent to a machine: the Send to Machine window, with
+    /// it first in its list.
+    Send(Which),
     /// The Settings window.
     Settings,
     /// The designs there are to download: their window.
@@ -582,6 +585,11 @@ fn bar(
                     && let Some(picked) = picked
                 {
                     outcome = Outcome::Export(picked.clone());
+                }
+                if widgets::capsule(ui, said.send.send, false, picked.is_some()).clicked()
+                    && let Some(picked) = picked
+                {
+                    outcome = Outcome::Send(picked.clone());
                 }
                 if widgets::capsule(ui, said.delete, false, picked.is_some()).clicked()
                     && let Some(picked) = picked

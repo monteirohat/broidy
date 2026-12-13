@@ -173,6 +173,10 @@ pub struct Settings {
     /// The machines the person made, in the order they were.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub own_machines: Vec<OwnMachine>,
+    /// The address of the machine designs were last sent to over the
+    /// network: asked first, the next time there's something to send.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sent_to: Option<String>,
     /// The file these are kept in. None: they're kept nowhere.
     #[serde(skip)]
     kept_in: Option<PathBuf>,
@@ -574,6 +578,15 @@ impl Settings {
         if self.machine.as_deref() != machine {
             self.machine = machine.map(str::to_string);
             self.hoop = None;
+            self.save();
+        }
+    }
+
+    /// Designs were sent to the machine at this address: it's the one
+    /// asked first from now on.
+    pub fn sends_to(&mut self, address: &str) {
+        if self.sent_to.as_deref() != Some(address) {
+            self.sent_to = Some(address.to_string());
             self.save();
         }
     }

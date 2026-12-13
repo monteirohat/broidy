@@ -51,7 +51,7 @@ of the ones below.
 | `plan`    | `plan(&Design) -> StitchPlan`: resolves settings against the cloth, removes fill under fill, orders and joins pieces, hides travel under an object's own stitches, cuts where it can't (or, where the design asks, sews over a fill that's there), splits into threads and stops. `plan::order` is the order a design is sewn in (`sewing`: as listed, its threads grouped, or as a cap is), and betters the order its objects are listed in |
 | `formats` | `Stream` (stitch, jump, trim, color change, end, in 0.1 mm), and DST, EXP, PES, PEC, JEF, VP3 and PEN written from it and read back to it; `inf`, the thread list that goes beside an EXP; `mend`, a machine file's faults found and put right; a plan kept whole as a file (`write_plan`) |
 | `threads` | Makers' thread charts, twenty-four of them (`Chart`: Brother's and Janome's from the machine formats; Isacord Polyester, Sulky Rayon, Robison-Anton Rayon and Madeira Polyneon; and eighteen lines read from the tables in `threads/library/`, a thread a line): the nearest thread to a color, by how different the eye finds them (CIEDE2000). Madeira's has the numbers its card shows in a color another number has too, each a step off the other; its threads' names, and Isacord's, are the library's. `read_palette` reads a color table of someone's own from a GIMP palette (`.gpl`): its name, and each color with what it's called and, where the file says, its number |
-| `machines` | The machines a design can be made for (`Machine`: maker, name, its hoops' sewing fields, the file it reads, its shortest stitch): `all`, `find`, `brands`, and `Design::set_machine` |
+| `machines` | The machines a design can be made for (`Machine`: maker, name, its hoops' sewing fields, the file it reads, its shortest stitch, how a file reaches it): `all`, `find`, `brands`, and `Design::set_machine` |
 | `checks`  | `check(&Design, &StitchPlan) -> Vec<Issue>`: what's wrong with a design or may sew badly (see "What's checked"), and `density_map`, the thread on each square millimetre |
 | `io`      | A machine file opened as a design of manual stitches (Coloreel's CSE too); an SVG drawing brought in as objects (`svg`); SVG pictures of a design and of a plan; the printable `worksheet` and `proof`; everything at once as a `bundle`, and `zip` |
 | `shapes`  | The ready shapes (`ready`, 119 of them in 11 groups), each and each group named in the nine languages the apps speak (English and Portuguese with the shapes, the rest in `said`; `title_in` gives a name in a language, in English where it has none), the shapes found in a drawing or a picture (`in_drawing`, `in_picture`), and the catalog of them all to download (`catalog`), where a shape may be an `Emblem`: a line sewn as a line with circles and words on arcs within it (its `Part`s), as a round badge is, which `Emblem::objects` makes the objects of, the words set as the app says and centred over the top of their circle or round its bottom |
@@ -722,8 +722,12 @@ and from one object to the next nothing changes.
 `machines` is the machines a design can be made for. A `Machine` is who
 makes it, the name it's sold under, its hoops' sewing fields (the usual
 one first), the machine file it reads (None, where the engine doesn't
-write what it reads) and, where it asks for one, the shortest stitch it
-sews. `all()` is every machine, a maker's together; `brands()` the
+write what it reads), where it asks for one, the shortest stitch it
+sews, and, where it's known, how a file reaches it from a computer
+beyond a stick carried to it (`Link`: over Brother's Wireless LAN, or
+on its USB cable, where it shows as a drive). The engine only says
+which; the sending is the app's. `all()` is every machine, a maker's
+together; `brands()` the
 makers; `find(id)` one by what it goes by. The list is
 `src/machines/profiles.json`, kept whole and as it came, under the
 Apache License beside it; the engine reads those facts from it and

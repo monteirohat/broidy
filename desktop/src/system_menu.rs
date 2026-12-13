@@ -99,6 +99,7 @@ impl SystemMenu {
                 ),
                 &line(),
                 &item("export", &format!("{}…", said.export), key(CMD_OR_CTRL, Code::KeyE)),
+                &item("send", &format!("{}…", said.send.title), None),
             ],
         )
         .ok()?;
@@ -299,6 +300,7 @@ impl SystemMenu {
                 "save" => Some(Command::Save),
                 "save-as" => Some(Command::SaveAs),
                 "export" => Some(Command::Export),
+                "send" => Some(Command::Send),
                 "paste" => Some(Command::Paste),
                 "group" => Some(Command::Group),
                 "ungroup" => Some(Command::Ungroup),

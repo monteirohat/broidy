@@ -437,9 +437,10 @@ fn delete_asks_before_a_design_is_deleted_from_the_start_screen() {
     assert!(files[1].is_file());
     harness.get_by_label("Your designs, 5 designs · last edited now");
 
-    // The bar's Delete, after Export, asks the same of the one picked.
+    // The bar's Delete, after Export and Send, asks the same of the one
+    // picked.
     let (export, delete) = (
-        harness.get_by_label("Export").rect(),
+        harness.get_by_label("Send").rect(),
         harness.get_by_label("Delete").rect(),
     );
     assert!(
@@ -18806,4 +18807,358 @@ fn the_pictures_the_readme_shows() {
     shown(&mut harness, "extension-ran");
     drop(harness);
     std::fs::remove_dir_all(room).unwrap();
+}
+
+/// A machine made up at an address and folders that stand for drives:
+/// what the app sends with in these tests, never the computer's own
+/// network or drives. `files`: what Add Files… is answered with.
+fn sends_with(
+    harness: &mut Harness<'_, App>,
+    machine: &broidy_desktop::wifi::Pretend,
+    drives: &broidy_desktop::drives::Folders,
+    files: fn(Option<&Path>) -> Vec<PathBuf>,
+) {
+    app(harness).send_means = broidy_desktop::send::Means {
+        network: std::sync::Arc::new(machine.clone()),
+        drives: std::sync::Arc::new(drives.clone()),
+        files,
+    };
+}
+
+/// Draws until the Send to Machine window has looked, read and sent
+/// all it was about to.
+fn sent(harness: &mut Harness<'_, App>) {
+    for _ in 0..200 {
+        harness.run_steps(2);
+        if app(harness).sending().is_none_or(|window| !window.is_busy()) {
+            harness.run_steps(2);
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    panic!("the Send to Machine window is still busy");
+}
+
+/// What the Send to Machine window says of a design in its list.
+fn said_of(harness: &Harness<'_, App>, name: &str) -> String {
+    (harness.query_all_by_role(egui::accesskit::Role::Label))
+        .filter_map(|node| node.accesskit_node().value().or(node.accesskit_node().label()))
+        .find(|said| said.starts_with(&format!("{name}, ")))
+        .unwrap_or_else(|| panic!("{name} is in the list"))
+}
+
+/// The designs in the Send to Machine window, and what came of each.
+fn sent_designs(harness: &mut Harness<'_, App>) -> Vec<(String, broidy_desktop::send::State)> {
+    app(harness).sending().expect("the window is open").designs()
+}
+
+#[test]
+fn send_is_after_export_and_sends_the_design_thats_open_to_the_machine_on_the_network() {
+    use broidy_desktop::send::{Place, State};
+    let folder = folder("send-wifi");
+    let mut settings = Settings::default();
+    settings.makes_for(Some("brother-nv880e"));
+    let mut harness = harness_remembering(egui::Theme::Light, MenuBar::InWindow, 0.25, settings);
+    harness.run_steps(2);
+    let machine = broidy_desktop::wifi::Pretend::new("192.168.0.23", "NV880E");
+    sends_with(&mut harness, &machine, &Default::default(), |_| Vec::new());
+    app(&mut harness).open(&folder.join("Rose.pes"));
+    harness.run_steps(2);
+
+    // In the bar, just after Export; and in the File menu, under it.
+    let (export, send) = (
+        harness.get_by_label("Export").rect(),
+        harness.get_by_label("Send to Machine").rect(),
+    );
+    assert!((send.left() - export.right() - 4.0).abs() < 0.5, "{export:?} {send:?}");
+    assert!((send.center().y - export.center().y).abs() < 0.5);
+    harness.get_by_label("File").click();
+    harness.run_steps(4);
+    let (export, send) = (
+        harness.get_by_label_contains("Export…").rect(),
+        harness.get_by_label_contains("Send to Machine…").rect(),
+    );
+    assert!(send.top() >= export.bottom() - 0.5 && send.top() < export.bottom() + 8.0);
+    harness.get_by_label_contains("Send to Machine…").click();
+    harness.run_steps(4);
+
+    // The window: for the machine new designs are made for, as the
+    // file it reads; the design that's open in its list; and the
+    // machine found on the network, the one place there is, chosen.
+    sent(&mut harness);
+    let window = app(&mut harness).sending().expect("the window is open");
+    let (is_for, kind) = window.is_for();
+    assert_eq!(
+        is_for.map(|machine| machine.name.as_str()),
+        Some("Brother Innov-is NV880E")
+    );
+    assert_eq!(kind, Format::Pes);
+    assert_eq!(window.sends_to(), Some(&Place::Machine("192.168.0.23".into())));
+    assert_eq!(sent_designs(&mut harness), [("Rose".to_string(), State::Waiting)]);
+    harness.get_by_label("Machine: Brother Innov-is NV880E");
+    harness.get_by_label("File: .pes");
+    let place = harness.get_by_label("NV880E, Wi-Fi · 192.168.0.23 · 160 × 260 mm · 4.2 MB free");
+    assert_eq!(place.accesskit_node().toggled(), Some(egui::accesskit::Toggled::True));
+    let said = said_of(&harness, "Rose");
+    assert!(said.contains(" mm · ") && said.ends_with(" stitches"), "{said}");
+    keep(&mut harness, "send");
+
+    // Sent: the machine has the design's file, under the name it gave
+    // it, and its address is remembered.
+    harness.get_by_label("Send 1 design").click();
+    sent(&mut harness);
+    assert_eq!(
+        sent_designs(&mut harness),
+        [("Rose".to_string(), State::Sent("32769.PES".into()))]
+    );
+    // (It's open in a tab: what's sent is the design as it is there,
+    // written as the machine's file.)
+    let lock = app(&mut harness).document().design.settings.lock;
+    let written = formats::write(&app(&mut harness).document().plan, Format::Pes, lock).unwrap();
+    assert!(machine.sent() == [written], "the machine has the design as a .pes");
+    harness.get_by_label("Rose, Sent as 32769.PES");
+    harness.get_by_label("On the machine, they're with the patterns received over the wireless network.");
+    assert_eq!(app(&mut harness).settings.sent_to.as_deref(), Some("192.168.0.23"));
+    // (Nothing more to send: the button waits.)
+    assert!(harness.query_by_label("Send 1 design").is_none());
+    keep(&mut harness, "send-sent");
+
+    // Escape puts it away; from the bar it's there again, and the
+    // machine sent to last is asked first.
+    key(&mut harness, egui::Key::Escape);
+    assert!(app(&mut harness).sending().is_none());
+    harness.get_by_label("Send to Machine").click();
+    harness.run_steps(2);
+    sent(&mut harness);
+    let window = app(&mut harness).sending().expect("the window is open");
+    assert_eq!(window.sends_to(), Some(&Place::Machine("192.168.0.23".into())));
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
+fn added_files() -> Vec<PathBuf> {
+    let folder = std::env::temp_dir().join(format!("broidy-screens-send-many-{}", std::process::id()));
+    vec![folder.join("Torn.pes"), folder.join("Marigold.dst")]
+}
+
+#[test]
+fn several_designs_are_sent_at_once_to_a_usb_drive_or_to_the_machine() {
+    use broidy_desktop::send::{Place, State, Why};
+    use broidy_desktop::wifi::NotSent;
+    let folder = folder("send-many");
+    let stick = folder.join("stick");
+    std::fs::create_dir_all(&stick).unwrap();
+    let (mut harness, files) = at_home_with_five(&folder, egui::Theme::Light);
+    let machine = broidy_desktop::wifi::Pretend::new("192.168.0.23", "NV880E");
+    let drives = broidy_desktop::drives::Folders::default();
+    drives.plug("STICK", "Generic Flash Disk", &stick, Some(7_200_000_000));
+    sends_with(&mut harness, &machine, &drives, |at| {
+        assert!(at.is_some_and(|at| at.ends_with(format!("broidy-screens-send-many-{}", std::process::id()))));
+        added_files()
+    });
+
+    // On the start screen, Send is after Export, and is of the design
+    // that's picked: read from its file, with no tab made of it.
+    let (export, send) = (
+        harness.get_by_label("Export").rect(),
+        harness.get_by_label("Send").rect(),
+    );
+    assert!((send.left() - export.right() - 8.0).abs() < 0.5, "{export:?} {send:?}");
+    key(&mut harness, egui::Key::ArrowRight);
+    assert_eq!(picked_file(&mut harness), Some(files[1].clone()));
+    harness.get_by_label("Send").click();
+    harness.run_steps(3);
+    sent(&mut harness);
+    assert_eq!(sent_designs(&mut harness), [("Bluebell".to_string(), State::Waiting)]);
+    assert_eq!(app(&mut harness).tab_names(), ["Untitled"]);
+    // For any machine, a .pes; and with two places to send to, none is
+    // chosen yet, which is said.
+    harness.get_by_label("Machine: Any machine");
+    harness.get_by_label("File: .pes");
+    harness.get_by_label_contains("NV880E, Wi-Fi");
+    harness.get_by_label("STICK, USB drive · 7.2 GB free");
+    assert_eq!(app(&mut harness).sending().unwrap().sends_to(), None);
+    harness.get_by_label("Choose where to send.");
+
+    // More designs: from the files opened lately that aren't in the
+    // list, and from anywhere.
+    harness.get_by_label("Add").click();
+    harness.run_steps(4);
+    assert!(harness.query_by_label("Bluebell.svg").is_none());
+    harness.get_by_label("Peony.vp3");
+    harness.get_by_label("Rose.pes").click();
+    harness.run_steps(3);
+    harness.get_by_label("Add").click();
+    harness.run_steps(4);
+    assert!(harness.query_by_label("Rose.pes").is_none());
+    harness.get_by_label("Add Files…").click();
+    harness.run_steps(3);
+    sent(&mut harness);
+    let names: Vec<String> = (sent_designs(&mut harness).into_iter()).map(|(name, _)| name).collect();
+    assert_eq!(names, ["Bluebell", "Rose", "Torn", "Marigold"]);
+    // One that can't be read says why, and isn't among those to send.
+    assert!(!said_of(&harness, "Torn").contains("stitches"));
+
+    // To the drive: each as a .pes under its own name, the machine's
+    // file that's one already as it was read.
+    harness.get_by_label_contains("STICK, USB drive").click();
+    harness.run_steps(3);
+    assert_eq!(
+        app(&mut harness).sending().unwrap().sends_to(),
+        Some(&Place::Drive(stick.clone()))
+    );
+    keep(&mut harness, "send-many");
+    harness.get_by_label("Send 3 designs").click();
+    sent(&mut harness);
+    let states = sent_designs(&mut harness);
+    assert_eq!(states[0].1, State::Sent("Bluebell.pes".into()));
+    assert_eq!(states[1].1, State::Sent("Rose.pes".into()));
+    assert_eq!(states[2].1, State::Waiting);
+    assert_eq!(states[3].1, State::Sent("Marigold.pes".into()));
+    assert!(
+        std::fs::read(stick.join("Rose.pes")).unwrap() == std::fs::read(&files[0]).unwrap(),
+        "the .pes is on the drive as it was read"
+    );
+    for written in ["Bluebell.pes", "Marigold.pes"] {
+        assert!(
+            std::fs::read(stick.join(written)).unwrap().starts_with(b"#PES"),
+            "{written}"
+        );
+    }
+    harness.get_by_label("Eject the drive before unplugging it.");
+    keep(&mut harness, "send-many-sent");
+
+    // Eject lets the drive go, and says it can be unplugged.
+    harness.get_by_label("Eject STICK").click();
+    harness.run_steps(3);
+    sent(&mut harness);
+    assert!(harness.query_by_label_contains("STICK, USB drive").is_none());
+    harness.get_by_label("STICK can be unplugged now.");
+    assert_eq!(app(&mut harness).sending().unwrap().sends_to(), None);
+
+    // One is taken off the list by its cross.
+    harness.get_by_label("Remove Torn").click();
+    harness.run_steps(3);
+    assert_eq!(sent_designs(&mut harness).len(), 3);
+
+    // To the machine, they're all to be sent again. One larger than it
+    // takes says so, and the rest are tried.
+    machine.set(|info, _| info.most = Some(10));
+    harness.get_by_label_contains("NV880E, Wi-Fi").click();
+    harness.run_steps(3);
+    harness.get_by_label("Send 3 designs").click();
+    sent(&mut harness);
+    for (name, state) in sent_designs(&mut harness) {
+        let State::NotSent(Why::Machine(NotSent::TooLarge { most: 10, .. })) = state else {
+            panic!("{name}: {state:?}");
+        };
+    }
+    assert!(machine.sent().is_empty());
+    let said = said_of(&harness, "Rose");
+    assert!(said.ends_with("the machine takes 1 KB at most."), "{said}");
+    // A machine that doesn't answer isn't asked for each of the rest.
+    machine.set(|info, _| info.most = Some(3_000_000));
+    machine.turn(false);
+    harness.get_by_label("Send 3 designs").click();
+    sent(&mut harness);
+    let states = sent_designs(&mut harness);
+    assert!(
+        matches!(&states[0].1, State::NotSent(Why::Machine(NotSent::Unreached(_)))),
+        "{states:?}"
+    );
+    assert_eq!((&states[1].1, &states[2].1), (&State::Waiting, &State::Waiting));
+    // Back on, they go, each under the name the machine gives it.
+    machine.turn(true);
+    harness.get_by_label("Send 3 designs").click();
+    sent(&mut harness);
+    let states: Vec<State> = (sent_designs(&mut harness).into_iter())
+        .map(|(_, state)| state)
+        .collect();
+    assert_eq!(
+        states,
+        ["32769.PES", "32770.PES", "32771.PES"].map(|named| State::Sent(named.into()))
+    );
+    assert_eq!(machine.sent().len(), 3);
+    assert!(
+        machine.sent()[1] == std::fs::read(&files[0]).unwrap(),
+        "the .pes as it was read"
+    );
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
+#[test]
+fn a_machine_that_isnt_found_is_asked_at_its_address_and_the_kind_of_file_is_chosen() {
+    use broidy_desktop::send::{Place, State, Why};
+    use broidy_desktop::wifi::NotSent;
+    let folder = folder("send-address");
+    let mut harness = harness(egui::Theme::Dark, MenuBar::InWindow);
+    harness.run_steps(2);
+    let machine = broidy_desktop::wifi::Pretend::new("10.0.0.7", "Sewing room");
+    machine.turn(false);
+    sends_with(&mut harness, &machine, &Default::default(), |_| Vec::new());
+    app(&mut harness).open(&folder.join("Marigold.dst"));
+    harness.run_steps(2);
+    harness.get_by_label("Send to Machine").click();
+    harness.run_steps(3);
+    sent(&mut harness);
+
+    // Nowhere to send: that's said, with what to do, and the button
+    // waits.
+    harness.get_by_label_contains("No machine or USB drive found.");
+    harness.get_by_label("Choose where to send.");
+    keep(&mut harness, "send-nowhere");
+    // An address typed where no machine answers.
+    let address = (harness.query_all_by_role(egui::accesskit::Role::TextInput))
+        .find(|node| node.accesskit_node().label().as_deref() == Some("Machine's address"))
+        .expect("the address' field");
+    address.focus();
+    address.type_text("10.0.0.7");
+    harness.run_steps(3);
+    harness.get_by_label("Connect").click();
+    harness.run_steps(3);
+    sent(&mut harness);
+    harness.get_by_label("No machine answered at 10.0.0.7. (Couldn't connect to the machine.)");
+    // The machine on: it's found there, and it's where they're sent.
+    machine.turn(true);
+    harness.get_by_label("Connect").click();
+    harness.run_steps(3);
+    sent(&mut harness);
+    harness.get_by_label_contains("Sewing room, Wi-Fi");
+    assert!(harness.query_by_label_contains("No machine answered").is_none());
+    assert_eq!(
+        app(&mut harness).sending().unwrap().sends_to(),
+        Some(&Place::Machine("10.0.0.7".into()))
+    );
+    // Looked for again, it's asked at its address as before.
+    harness.get_by_label("Refresh").click();
+    harness.run_steps(3);
+    sent(&mut harness);
+    harness.get_by_label_contains("Sewing room, Wi-Fi");
+
+    // The kind of file is chosen from its box: one these machines
+    // don't read over the network isn't sent, and says so.
+    let choose = |harness: &mut Harness<'_, App>, now: &str, kind: &str| {
+        harness.get_by_label(&format!("File: {now}")).click();
+        harness.run_steps(4);
+        harness.get_by_label(kind).click();
+        harness.run_steps(4);
+    };
+    choose(&mut harness, ".pes", ".jef");
+    assert_eq!(app(&mut harness).sending().unwrap().is_for().1, Format::Jef);
+    harness.get_by_label("Send 1 design").click();
+    sent(&mut harness);
+    assert_eq!(
+        sent_designs(&mut harness)[0].1,
+        State::NotSent(Why::Machine(NotSent::NotRead("jef".into())))
+    );
+    harness.get_by_label("Marigold, The machine doesn't read .jef files over the network.");
+    keep(&mut harness, "send-not-read");
+    // As a .dst, it goes: the design as it is in its tab, written so.
+    choose(&mut harness, ".jef", ".dst");
+    harness.get_by_label("Send 1 design").click();
+    sent(&mut harness);
+    assert_eq!(sent_designs(&mut harness)[0].1, State::Sent("32769.PES".into()));
+    let lock = app(&mut harness).document().design.settings.lock;
+    let written = formats::write(&app(&mut harness).document().plan, Format::Dst, lock).unwrap();
+    assert!(machine.sent() == [written], "the machine has the design as a .dst");
+    std::fs::remove_dir_all(folder).unwrap();
 }

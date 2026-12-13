@@ -7,7 +7,8 @@
       "hoops": ["160x260", "150x150", "100x100"],
       "default_hoop": "160x260",
       "format": "pes",
-      "source": "Brother New Zealand's Innov-is NV880E summary sheet: embroidery area 160 × 260 mm; frames included 160 × 260, 150 × 150 and 100 × 100 mm; one USB port for a flash drive, and Wireless LAN with Design Database Transfer. It reads PES, as Brother's home machines do. Untested from Broidy."
+      "link": "brother-wlan",
+      "source": "Brother New Zealand's Innov-is NV880E summary sheet: embroidery area 160 × 260 mm; frames included 160 × 260, 150 × 150 and 100 × 100 mm; one USB port for a flash drive, and Wireless LAN with Design Database Transfer. It reads PES, as Brother's home machines do. Sending over its Wireless LAN was tried from Broidy, on this machine, 2026-12-13."
     }
   ]
 }

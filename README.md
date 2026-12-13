@@ -86,6 +86,13 @@ PEN, for the machines of the makers it knows, each with its hoops; a
 production worksheet to print; and its own file, which is an SVG any
 drawing program opens.
 
+**It sends them to the machine.** **Send** takes the design that's open,
+or several at once, to a machine on your network (Brother's and Baby
+Lock's with Wireless LAN, as their Design Database Transfer does) or
+onto a USB drive, written as the file that machine reads. Sending over
+the network was tried on a Brother Innov-is NV880E; the other machines
+with Wireless LAN speak the same way, and haven't been tried one by one.
+
 **An AI assistant can draw in it.** In the **Agent** panel you say what you
 want, and an assistant you have (Codex, Claude Code or Antigravity) works
 on the design in front of you through Broidy's

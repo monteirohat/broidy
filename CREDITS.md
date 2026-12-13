@@ -209,6 +209,16 @@ are in the [README](README.md#thanks) and in the app's About window.
 - **CIEDE2000** (G. Sharma, W. Wu, E. Dalal, 2005): how different two
   colors look, and the test data it's checked against
   (`engine/src/threads.rs`).
+- **How Brother's Design Database Transfer speaks to a machine** over its
+  Wireless LAN, as two people wrote it up from what the program sends:
+  evozago's `brother-embroidery-connect`
+  (<https://github.com/evozago/brother-embroidery-connect>, its
+  `PROTOCOL.md`, MIT License) and tminichetti's `brother-wifi-transfer`
+  (<https://github.com/tminichetti/brother-wifi-transfer>, its
+  `PROTOCOL.md`). What a machine is asked and how it answers is from
+  those two pages; the code that asks is Broidy's own
+  (`desktop/src/wifi.rs`). Brother and Baby Lock are their owners'
+  trademarks; Broidy isn't made or endorsed by them.
 
 ## Libraries
 

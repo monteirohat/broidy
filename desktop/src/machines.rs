@@ -131,6 +131,9 @@ impl OwnMachine {
             hoops,
             format: self.format(),
             min_stitch: (self.min_stitch).filter(|least| least.is_finite() && *least > 0.0),
+            // (How a file reaches one of the person's own isn't said:
+            // it's sent wherever it's found.)
+            link: None,
         })
     }
 }

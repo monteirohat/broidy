@@ -53,6 +53,14 @@ pub fn bar_button_when(ui: &mut Ui, icon: Icon, name: &str, hint: &str, chosen: 
     response.on_hover_text(hint)
 }
 
+/// A bar's button with a short name under its icon, called `called`
+/// in full: what it's told by, and what it says when it's hovered.
+pub fn bar_button_called(ui: &mut Ui, icon: Icon, name: &str, called: &str) -> Response {
+    let response = bar_button_drawn(ui, icon.into(), name, false, true, f32::INFINITY);
+    named(&response, true, called);
+    response.on_hover_text(called)
+}
+
 /// The most room the name under a bar's button has, where the button
 /// isn't one of the app's own: a longer one is cut short.
 const LONGEST_NAME: f32 = 86.0;

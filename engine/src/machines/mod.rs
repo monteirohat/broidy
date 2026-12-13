@@ -5,8 +5,9 @@
 //! came, under the Apache License beside it (`LICENSE-APACHE.txt`). Of
 //! each entry the engine reads what the machine is and no more: what it
 //! goes by, its maker, its name, its hoops' sewing fields (the usual
-//! one first), the file it reads and, where it asks for one, its
-//! shortest stitch. What else the file says of a machine isn't read.
+//! one first), the file it reads, where it asks for one its shortest
+//! stitch, and how a file reaches it beyond a USB stick (`link`). What
+//! else the file says of a machine isn't read.
 //!
 //! The machines that list hasn't are in `machines/more.json`, Broidy's
 //! own, written the same way: each comes after the last of its maker's
@@ -18,8 +19,10 @@
 //! (lowercase letters, digits and dashes, no two alike), `brand`,
 //! `name`, `hoops` (each `"130x180"`: across and down, mm),
 //! `default_hoop` (one of them), `format` (a file extension the engine
-//! writes, or none) and optionally `min_stitch_mm`; and `source`, where
-//! what's said of it is from.
+//! writes, or none) and optionally `min_stitch_mm` and `link`
+//! (`"brother-wlan"`: Brother's Wireless LAN, which the desktop app
+//! sends over; `"brother-usb"`: its USB cable, on which it's a drive);
+//! and `source`, where what's said of it is from.
 
 use crate::formats::Format;
 use crate::model::{Design, Hoop};
@@ -41,6 +44,31 @@ pub struct Machine {
     /// The shortest stitch it sews, mm, where it asks for one of its
     /// own.
     pub min_stitch: Option<f64>,
+    /// How a file reaches it, beyond a USB stick carried to it, where
+    /// that's known.
+    pub link: Option<Link>,
+}
+
+/// How a file reaches a machine from the computer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Link {
+    /// Over the network: Brother's Wireless LAN (Baby Lock's too), as
+    /// Brother's own Design Database Transfer sends.
+    Wireless,
+    /// On its USB cable, where it shows as a drive.
+    Cable,
+}
+
+impl Link {
+    /// As the list writes it. What it writes otherwise (a link the
+    /// engine knows nothing of) is none.
+    fn read(written: &str) -> Option<Link> {
+        match written {
+            "brother-wlan" => Some(Link::Wireless),
+            "brother-usb" => Some(Link::Cable),
+            _ => None,
+        }
+    }
 }
 
 /// The list of machines, as it's kept.
@@ -65,6 +93,8 @@ struct Entry {
     format: Option<String>,
     #[serde(default)]
     min_stitch_mm: Option<f64>,
+    #[serde(default)]
+    link: Option<String>,
 }
 
 /// A hoop written `"130x180"`: across and down, mm.
@@ -90,6 +120,7 @@ fn read(list: &str) -> Result<Vec<Machine>, serde_json::Error> {
                 format: (entry.format.as_deref())
                     .and_then(|read| Format::ALL.into_iter().find(|format| format.extension() == read)),
                 min_stitch: entry.min_stitch_mm.filter(|least| least.is_finite() && *least > 0.0),
+                link: entry.link.as_deref().and_then(Link::read),
                 id: entry.id,
                 brand: entry.brand,
                 name: entry.name,
@@ -310,6 +341,7 @@ mod tests {
             hoops: vec![Hoop::new(100.0, 100.0)],
             format: None,
             min_stitch: None,
+            link: None,
         };
         let list = vec![one("a-1", "A"), one("b-1", "B")];
         let joined = with(list, vec![one("a-2", "A"), one("c-1", "C"), one("b-1", "X")]);
@@ -334,6 +366,16 @@ mod tests {
         assert_eq!(any.hoops.len(), 4);
         assert_eq!((any.format, any.min_stitch), (Some(Format::Dst), Some(0.4)));
         assert_eq!(find("brother-skitch").unwrap().format, Some(Format::Pen));
+        // How a file reaches it, where the list says: over Brother's
+        // Wireless LAN, or on its USB cable; a link the engine knows
+        // nothing of (the Skitch's own) and one not said are none.
+        assert_eq!(janome.link, None);
+        assert_eq!(find("brother-skitch").unwrap().link, None);
+        assert_eq!(find("brother-innov-is-f580").unwrap().link, Some(Link::Wireless));
+        assert_eq!(find("brother-pe800").unwrap().link, Some(Link::Cable));
+        assert_eq!(find("brother-nv880e").unwrap().link, Some(Link::Wireless));
+        let by = |link: Link| all().iter().filter(|machine| machine.link == Some(link)).count();
+        assert_eq!((by(Link::Wireless), by(Link::Cable)), (22, 17));
         // The usual hoop first here too, where the list has the larger
         // one before it.
         let f580 = find("brother-innov-is-f580").unwrap();

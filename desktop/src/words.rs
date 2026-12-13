@@ -903,6 +903,8 @@ pub struct Words {
     pub assistant: crate::assistant_words::AssistantWords,
     /// What's said of extensions: their menu, and a run of one.
     pub extensions: crate::extension_words::ExtensionWords,
+    /// What's said of sending designs to a machine.
+    pub send: crate::send_words::SendWords,
     /// The Settings window's.
     pub settings: crate::settings_words::SettingsWords,
     /// The server an agent draws through, its button and its window.
@@ -1695,6 +1697,7 @@ const ENGLISH: Words = Words {
     color_table_empty: "The color table has no colors in it.",
     assistant: crate::assistant_words::ENGLISH,
     extensions: crate::extension_words::ENGLISH,
+    send: crate::send_words::ENGLISH,
     settings: crate::settings_words::ENGLISH,
     mcp_server: "MCP Server",
     mcp_stopped: "Stopped",
@@ -2481,6 +2484,7 @@ const PORTUGUESE: Words = Words {
     color_table_empty: "A tabela de cores não tem nenhuma cor.",
     assistant: crate::assistant_words::PORTUGUESE,
     extensions: crate::extension_words::PORTUGUESE,
+    send: crate::send_words::PORTUGUESE,
     settings: crate::settings_words::PORTUGUESE,
     mcp_server: "Servidor MCP",
     mcp_stopped: "Parado",

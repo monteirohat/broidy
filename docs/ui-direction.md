@@ -301,14 +301,18 @@ has a tab. Top to bottom:
   what it has is for the design that's showing, so the start screen and the
   gallery don't have it, but each a bar of its own in its place (below).
   First, buttons with their names under them (52 × 44, icon 18, name in 10
-  medium): Designs, Gallery, Save, Export. Designs is an arrow to the left
+  medium): Designs, Gallery, Save, Export, Send. Designs is an arrow to the left
   (`chevron-left`), the way back to the start screen, as on the iPad; the
   design left stays open in its tab. Export (`share`) shows the Export
-  window (§12, Files). The mark isn't in it, nor are New and
+  window (§12, Files). Send (`send`, the paper plane), just after it,
+  shows the Send to Machine window (§12, Sending to a machine) with the
+  design that's showing in its list; it's told as "Send to Machine" to a
+  pointer over it and to a screen reader, the Agent panel having a Send
+  of its own. The mark isn't in it, nor are New and
   Open: a new design is asked for on the start screen, by the plus after
   the tabs and in the File menu, and files are opened from the start
   screen, the gallery and the File menu.
-  - After Export, an upright line 28 tall, then Undo and Redo, each with
+  - After Send, an upright line 28 tall, then Undo and Redo, each with
     its keys to hover for. They go back over the last change to the
     design that's showing and make it again, as the keys do (while
     points are placed, Undo takes the last of them back). One with
@@ -2422,7 +2426,11 @@ foot, under the menu. The window's title is "Broidy" alone while it shows.
   read from its file for it, with no tab made of it, and one that can't
   be read is said to be so, as when it's opened; one that's open is
   written as it is in its tab. The capsule waits (35%) while there's no
-  design. And 8 after it **Delete**, a quiet capsule that waits as
+  design. And 8 after it **Send**, a quiet capsule that waits as Export
+  does: the Send to Machine window (§12, Sending to a machine) with the
+  design that's picked in its list, as it is in its tab where it's open,
+  and else read from its file with no tab made of it.
+  And 8 after it **Delete**, a quiet capsule that waits as
   Export does: what the Delete key does to the design that's picked
   (below), asking first. At the right end, 16 in, the mark (30) and "Broidy" (16
   bold), and before them, once there's a newer version, Update. Before
@@ -2794,6 +2802,7 @@ and Linux. The File menu (⌘ in place of Ctrl on the Mac):
 | Save as | Ctrl+Shift+S | Saves it to a new file |
 | *(a line)* | | |
 | Export | Ctrl+E | The Export window (see Files): for the design in the work area, and on the start screen for the one that's picked there. It does nothing in the gallery |
+| Send to Machine… | | The Send to Machine window (see Sending to a machine), with the same design in its list: the one in the work area, or the one picked on the start screen |
 
 The Edit menu, after it:
 
@@ -3637,6 +3646,106 @@ Not there yet, and set out part by part after this:
   files and Pictures each alone.
 - The iPad app keeps its designs in its own library as JSON, saved by itself;
   the desktop doesn't follow that.
+
+### Sending to a machine
+
+- **Send to Machine** sends designs to an embroidery machine from the
+  app: over the network, to a machine with Brother's Wireless LAN (Baby
+  Lock's too), as Brother's Design Database Transfer does; or onto a USB
+  drive, a stick to carry to the machine or a machine that shows as a
+  drive on its cable. It's a window over the app (560 wide, corners 14,
+  20 round its contents), opened by **Send** in the work area's bar and
+  on the start screen, and by File › Send to Machine…; its close
+  button, Escape or a click outside it puts it away.
+- **Machine** and **File**, side by side under their headings: the
+  machine the designs are for, in a box that opens the list of machines
+  (as the Document panel's does), and the kind of file they're sent as,
+  in a box that opens the kinds the app writes. The machine is the one
+  new designs are made for in Settings › Machines, and the file the one
+  it reads (`.pes` for any machine); another machine chosen brings its
+  own file, and the file can be chosen apart from it.
+- **Send to**: the places there are, each a row 44 tall with how
+  designs get there as a picture (`wifi`, `usb`), its name in 13
+  semibold and under it, in secondary, what's known of it: "Wi-Fi ·
+  192.168.0.23 · 160 × 260 mm · 4.2 MB free" (the address, what the
+  machine says it sews and what's free of its memory), "USB drive ·
+  7.2 GB free", or "Machine on its USB cable" (a drive whose device
+  says it's Brother's or Baby Lock's). The one chosen is on the
+  accent's wash with the accent round it. One place alone is chosen by
+  itself; so is the machine sent to last, whose address is remembered
+  and asked first. A drive has **Eject** at its right: the system lets
+  go of it, and "NAME can be unplugged now." is said, or why it
+  couldn't be.
+  - The window looks as it opens, and again by **Refresh** (`refresh-cw`,
+    at the heading's right, a spinner before it while it looks): the
+    drives plugged in; and the machines, which don't announce
+    themselves, by asking each address of the computer's own network
+    (its first three numbers, 1 to 254) what it is. "Looking for
+    machines on the network…" is said meanwhile, and where nothing's
+    found, what to do: turn on the machine's wireless LAN on the same
+    network, or plug in a drive, and press Refresh.
+  - Under the places, a field for a **machine's address**, with
+    **Connect**: for a machine on another network, or one the looking
+    missed. One that answers there is listed and chosen, and asked
+    there again each time it's looked; none, and "No machine answered
+    at 10.0.0.7." is said, with what the network said of it in
+    brackets where it said anything.
+  - On a Mac the system asks once whether Broidy may find devices on
+    the local network (`NSLocalNetworkUsageDescription`): without it no
+    machine is found, and the drives still are.
+- **Designs**: the list of what's sent, several at once. It starts with
+  the design Send was pressed for; **Add** opens a menu of the files
+  opened lately that aren't in it, and **Add Files…**, the system's
+  dialog for designs and machines' files, as many as are picked. A row
+  (44 tall, a line under it) has the design's name, under it its size
+  and stitches ("48 × 70.1 mm · 1,128 stitches"), at its right what
+  came of it, and a cross that takes it off the list. In red under its
+  name instead: why a file couldn't be read; "Nothing drawn yet"; that
+  it's larger than the machine sews, with that size (by what the
+  machine on the network says, or else by the hoops of the machine
+  chosen: it's still sent, the machine having the last word); or why
+  it wasn't sent. The list shows four and scrolls for more.
+- The button, as wide as the window, solid accent: **Send 3 designs**,
+  those read and not yet sent; it waits (35%) while there's none, no
+  place is chosen, or they're being sent. Enter presses it. They go one
+  after another, apart from the window: each is written as the kind of
+  file chosen, named after the design in plain letters (a machine's
+  file that's that kind already goes as it was read), and its row says
+  "Sending…", then in green "Sent as 32769.PES" (the name the machine
+  gave it) or "Sent as Rose.pes" (its name on the drive, never over a
+  file that's there: `Rose-2.pes`). While they go the button is
+  **Cancel**, which stops after the one on its way. Under the button, a
+  line says what's missing ("Choose where to send."), or what's next
+  once they're sent: on the machine they're with the patterns received
+  over the wireless network; a drive is to be ejected before it's
+  unplugged. Another place chosen, and they're all to be sent again,
+  there.
+- What stops a design going to a machine is said under its name: the
+  machine isn't taking designs over the network (to be turned on in its
+  wireless LAN settings); the file is larger than it takes, or than
+  what's free of its memory, with both sizes; it doesn't read that kind
+  of file over the network (it reads PES, PHC, PHX, DST and PEN); it
+  didn't answer, with what the network said; it refused the file, with
+  the number it answered. A machine that isn't there, or isn't taking
+  designs, isn't asked for each of the rest. Nothing is ever deleted
+  from a machine or a drive.
+- How a machine is spoken to is in `desktop/src/wifi.rs`, from the
+  public write-ups of Design Database Transfer's protocol named in
+  CREDITS.md: HTTPS on port 443 with the machine's own certificate,
+  through the system's `curl`; `GET /info` (its name, field and largest
+  file), and `POST /sewing/sewing.cgi` (its memory, then the design),
+  written in the two ways the write-ups record, the newer first. The
+  drives are in `desktop/src/drives.rs`: `diskutil` on a Mac,
+  PowerShell on Windows, `/proc/mounts` and `udisksctl` on Linux.
+- What's been tried: sending over the network, on a real machine, a
+  Brother Innov-is NV880E (firmware 1.73, from a Mac, 2026-12-13): it
+  was found on the network, said what it is (a field of 160 × 260 mm,
+  files of 3 MB at most, 4 MB of memory), took a design and named it
+  `32769.PES`, asked the newer of the two ways, over TLS 1.2. The other
+  machines with Wireless LAN speak the same way and weren't tried one
+  by one. And all of it against a machine made up in the tests, which
+  answers as the write-ups say, and drives that are folders. Not yet: a
+  real drive on any system, and anything of it on Windows and Linux.
 
 ## 13. Open decisions
 

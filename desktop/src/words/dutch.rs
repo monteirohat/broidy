@@ -779,6 +779,7 @@ pub(super) const WORDS: Words = Words {
     color_table_empty: "De kleurentabel bevat geen kleuren.",
     assistant: ASSISTANT,
     extensions: crate::extension_words::DUTCH,
+    send: crate::send_words::DUTCH,
     settings: SETTINGS,
     mcp_server: "MCP-server",
     mcp_stopped: "Gestopt",

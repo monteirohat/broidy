@@ -784,6 +784,7 @@ pub(super) const WORDS: Words = Words {
     color_table_empty: "Tabela kolorów nie zawiera żadnych kolorów.",
     assistant: ASSISTANT,
     extensions: crate::extension_words::POLISH,
+    send: crate::send_words::POLISH,
     settings: SETTINGS,
     mcp_server: "Serwer MCP",
     mcp_stopped: "Zatrzymany",

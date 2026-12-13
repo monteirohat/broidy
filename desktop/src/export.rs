@@ -228,7 +228,7 @@ pub fn sews(document: &Document) -> bool {
 
 /// Why a design isn't written as a machine's file, said of the file by
 /// its name.
-fn why_not(file: &str, why: WriteError) -> String {
+pub(crate) fn why_not(file: &str, why: WriteError) -> String {
     match why {
         WriteError::Threads { has, most } => words().too_many_threads(file, has, most),
         WriteError::Parts { has, most } => words().too_many_parts(file, has, most),
@@ -675,7 +675,7 @@ fn tile(ui: &mut Ui, kind: Kind, caption: &str, chosen: bool, wide: f32) -> Resp
 }
 
 /// The button that goes ahead, as wide as the window: solid accent.
-fn go(ui: &mut Ui, word: &str, enabled: bool, wide: f32) -> Response {
+pub(crate) fn go(ui: &mut Ui, word: &str, enabled: bool, wide: f32) -> Response {
     let colors = theme::palette(ui.ctx());
     let sense = if enabled { Sense::click() } else { Sense::hover() };
     let (rect, response) = ui.allocate_exact_size(vec2(wide, 36.0), sense);

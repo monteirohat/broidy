@@ -89,6 +89,13 @@ pub enum Icon {
     /// it's the gallery's.)
     List,
     Export,
+    /// A design sent to a machine: the paper plane; and the two ways
+    /// it goes, over the network and onto a USB drive; and looking
+    /// again for where it can go.
+    Send,
+    Wifi,
+    Usb,
+    Refresh,
     /// What's done to what's picked, in the bar under the cloth: its
     /// outline's points shown, and one of them made a corner; another
     /// of it made; into the middle of the hoop; turned over, left to
@@ -276,6 +283,10 @@ impl Icon {
             Icon::Measure => include_str!("../assets/icons/tool-measure.svg"),
             Icon::List => include_str!("../assets/icons/list.svg"),
             Icon::Export => include_str!("../assets/icons/share.svg"),
+            Icon::Send => include_str!("../assets/icons/send.svg"),
+            Icon::Wifi => include_str!("../assets/icons/wifi.svg"),
+            Icon::Usb => include_str!("../assets/icons/usb.svg"),
+            Icon::Refresh => include_str!("../assets/icons/refresh-cw.svg"),
             Icon::Nodes => include_str!("../assets/icons/waypoints.svg"),
             Icon::Split => include_str!("../assets/icons/split.svg"),
             Icon::RoundCorners => include_str!("../assets/icons/square-round-corner.svg"),
@@ -614,6 +625,10 @@ mod tests {
             Icon::Measure,
             Icon::List,
             Icon::Export,
+            Icon::Send,
+            Icon::Wifi,
+            Icon::Usb,
+            Icon::Refresh,
             Icon::Nodes,
             Icon::Split,
             Icon::RoundCorners,

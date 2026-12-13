@@ -1,0 +1,587 @@
+//! What the app says of sending designs to a machine, in each of its
+//! languages.
+
+/// The words of the Send to Machine window, of its button and of its
+/// place in the File menu.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SendWords {
+    /// The window's name; with its dots, what the File menu says.
+    pub title: &'static str,
+    /// The button's name, in the bars.
+    pub send: &'static str,
+    /// The kind of file the designs are sent as.
+    pub file_kind: &'static str,
+    /// Over the places there are to send to.
+    pub send_to: &'static str,
+    pub refresh: &'static str,
+    /// While the network is asked for machines.
+    pub looking: &'static str,
+    /// Where there's nowhere to send to.
+    pub none_found: &'static str,
+    /// A machine's address on the network, typed.
+    pub address: &'static str,
+    pub connect: &'static str,
+    /// `{}`: the address typed, where no machine answered.
+    pub none_at: &'static str,
+    /// The ways a design goes: over the network, onto a drive, and to
+    /// a machine that shows as a drive on its cable.
+    pub wireless: &'static str,
+    pub usb_drive: &'static str,
+    pub on_cable: &'static str,
+    /// `{}`: how much of a memory or a drive is free, with its unit.
+    pub free: &'static str,
+    pub eject: &'static str,
+    /// `{}`: the drive's name.
+    pub ejected: &'static str,
+    pub not_ejected: &'static str,
+    /// Over the designs to send; and more of them.
+    pub designs: &'static str,
+    pub add: &'static str,
+    pub add_files: &'static str,
+    pub remove: &'static str,
+    /// `{}`: how many designs, counted: "3 designs".
+    pub send_count: &'static str,
+    /// What a design in the list is doing, or what came of it.
+    pub reading: &'static str,
+    pub sending: &'static str,
+    /// `{}`: the file's name where it went.
+    pub sent_as: &'static str,
+    pub sent: &'static str,
+    /// Under the button: what's missing, and what to do once they're sent.
+    pub choose_where: &'static str,
+    pub no_designs: &'static str,
+    pub on_machine: &'static str,
+    pub on_drive: &'static str,
+    /// `{}`: the size the machine sews.
+    pub larger_than_field: &'static str,
+    /// Why a design wasn't sent.
+    pub off: &'static str,
+    /// `{size}`: the file's; `{most}`: the largest the machine takes.
+    pub too_large: &'static str,
+    /// `{size}`: the file's; `{free}`: what's free of the machine's memory.
+    pub no_room: &'static str,
+    /// `{}`: the file's ending.
+    pub not_read: &'static str,
+    pub unreached: &'static str,
+    /// `{}`: the number the machine answered.
+    pub refused: &'static str,
+    /// `{}`: why.
+    pub not_written: &'static str,
+    pub unplugged: &'static str,
+    /// A thousand bytes, a million, and a thousand million.
+    pub units: [&'static str; 3],
+}
+
+pub const ENGLISH: SendWords = SendWords {
+    title: "Send to Machine",
+    send: "Send",
+    file_kind: "File",
+    send_to: "Send to",
+    refresh: "Refresh",
+    looking: "Looking for machines on the network…",
+    none_found: "No machine or USB drive found. Turn on the machine's wireless LAN, on the same network as this computer, or plug in a USB drive, and press Refresh.",
+    address: "Machine's address",
+    connect: "Connect",
+    none_at: "No machine answered at {}.",
+    wireless: "Wi-Fi",
+    usb_drive: "USB drive",
+    on_cable: "Machine on its USB cable",
+    free: "{} free",
+    eject: "Eject",
+    ejected: "{} can be unplugged now.",
+    not_ejected: "Couldn't eject {}",
+    designs: "Designs",
+    add: "Add",
+    add_files: "Add Files…",
+    remove: "Remove",
+    send_count: "Send {}",
+    reading: "Reading…",
+    sending: "Sending…",
+    sent_as: "Sent as {}",
+    sent: "Sent",
+    choose_where: "Choose where to send.",
+    no_designs: "Add the designs to send.",
+    on_machine: "On the machine, they're with the patterns received over the wireless network.",
+    on_drive: "Eject the drive before unplugging it.",
+    larger_than_field: "Larger than the machine sews: {}",
+    off: "The machine isn't taking designs over the network: turn that on in its wireless LAN settings.",
+    too_large: "The file is {size}; the machine takes {most} at most.",
+    no_room: "The file is {size}; the machine's memory has {free} free. Delete designs on the machine.",
+    not_read: "The machine doesn't read .{} files over the network.",
+    unreached: "The machine didn't answer.",
+    refused: "The machine refused the file ({}).",
+    not_written: "Couldn't write to the drive: {}",
+    unplugged: "The drive isn't plugged in any more.",
+    units: ["KB", "MB", "GB"],
+};
+
+pub const PORTUGUESE: SendWords = SendWords {
+    title: "Enviar para a máquina",
+    send: "Enviar",
+    file_kind: "Arquivo",
+    send_to: "Enviar para",
+    refresh: "Atualizar",
+    looking: "Procurando máquinas na rede…",
+    none_found: "Nenhuma máquina ou unidade USB encontrada. Ligue a rede sem fio da máquina, na mesma rede deste computador, ou conecte um pendrive, e clique em Atualizar.",
+    address: "Endereço da máquina",
+    connect: "Conectar",
+    none_at: "Nenhuma máquina respondeu em {}.",
+    wireless: "Wi-Fi",
+    usb_drive: "Unidade USB",
+    on_cable: "Máquina no cabo USB",
+    free: "{} livres",
+    eject: "Ejetar",
+    ejected: "{} já pode ser desconectado.",
+    not_ejected: "Não foi possível ejetar {}",
+    designs: "Bordados",
+    add: "Adicionar",
+    add_files: "Adicionar arquivos…",
+    remove: "Remover",
+    send_count: "Enviar {}",
+    reading: "Lendo…",
+    sending: "Enviando…",
+    sent_as: "Enviado como {}",
+    sent: "Enviado",
+    choose_where: "Escolha para onde enviar.",
+    no_designs: "Adicione os bordados a enviar.",
+    on_machine: "Na máquina, eles estão com os bordados recebidos pela rede sem fio.",
+    on_drive: "Ejete a unidade antes de desconectá-la.",
+    larger_than_field: "Maior do que a máquina borda: {}",
+    off: "A máquina não está aceitando bordados pela rede: ative isso nas configurações de rede sem fio dela.",
+    too_large: "O arquivo tem {size}; a máquina aceita no máximo {most}.",
+    no_room: "O arquivo tem {size}; a memória da máquina tem {free} livres. Apague bordados na máquina.",
+    not_read: "A máquina não lê arquivos .{} pela rede.",
+    unreached: "A máquina não respondeu.",
+    refused: "A máquina recusou o arquivo ({}).",
+    not_written: "Não foi possível gravar na unidade: {}",
+    unplugged: "A unidade não está mais conectada.",
+    units: ["KB", "MB", "GB"],
+};
+
+pub const GERMAN: SendWords = SendWords {
+    title: "An Maschine senden",
+    send: "Senden",
+    file_kind: "Datei",
+    send_to: "Senden an",
+    refresh: "Aktualisieren",
+    looking: "Maschinen im Netzwerk werden gesucht…",
+    none_found: "Keine Maschine und kein USB-Laufwerk gefunden. Das WLAN der Maschine einschalten, im selben Netzwerk wie dieser Computer, oder ein USB-Laufwerk anschließen, dann „Aktualisieren“ drücken.",
+    address: "Adresse der Maschine",
+    connect: "Verbinden",
+    none_at: "Unter {} hat keine Maschine geantwortet.",
+    wireless: "WLAN",
+    usb_drive: "USB-Laufwerk",
+    on_cable: "Maschine am USB-Kabel",
+    free: "{} frei",
+    eject: "Auswerfen",
+    ejected: "{} kann jetzt abgezogen werden.",
+    not_ejected: "{} konnte nicht ausgeworfen werden",
+    designs: "Stickmuster",
+    add: "Hinzufügen",
+    add_files: "Dateien hinzufügen…",
+    remove: "Entfernen",
+    send_count: "{} senden",
+    reading: "Wird gelesen…",
+    sending: "Wird gesendet…",
+    sent_as: "Gesendet als {}",
+    sent: "Gesendet",
+    choose_where: "Wählen, wohin gesendet wird.",
+    no_designs: "Stickmuster zum Senden hinzufügen.",
+    on_machine: "An der Maschine liegen sie bei den über das WLAN empfangenen Mustern.",
+    on_drive: "Das Laufwerk vor dem Abziehen auswerfen.",
+    larger_than_field: "Größer, als die Maschine stickt: {}",
+    off: "Die Maschine nimmt keine Stickmuster über das Netzwerk an: in ihren WLAN-Einstellungen einschalten.",
+    too_large: "Die Datei hat {size}; die Maschine nimmt höchstens {most}.",
+    no_room: "Die Datei hat {size}; im Speicher der Maschine sind {free} frei. Stickmuster an der Maschine löschen.",
+    not_read: "Die Maschine liest über das Netzwerk keine .{}-Dateien.",
+    unreached: "Die Maschine hat nicht geantwortet.",
+    refused: "Die Maschine hat die Datei abgelehnt ({}).",
+    not_written: "Auf das Laufwerk konnte nicht geschrieben werden: {}",
+    unplugged: "Das Laufwerk ist nicht mehr angeschlossen.",
+    units: ["KB", "MB", "GB"],
+};
+
+pub const SPANISH: SendWords = SendWords {
+    title: "Enviar a la máquina",
+    send: "Enviar",
+    file_kind: "Archivo",
+    send_to: "Enviar a",
+    refresh: "Actualizar",
+    looking: "Buscando máquinas en la red…",
+    none_found: "No se encontró ninguna máquina ni unidad USB. Activa la red inalámbrica de la máquina, en la misma red que este ordenador, o conecta una unidad USB, y pulsa Actualizar.",
+    address: "Dirección de la máquina",
+    connect: "Conectar",
+    none_at: "Ninguna máquina respondió en {}.",
+    wireless: "Wi-Fi",
+    usb_drive: "Unidad USB",
+    on_cable: "Máquina con su cable USB",
+    free: "{} libres",
+    eject: "Expulsar",
+    ejected: "{} ya se puede desconectar.",
+    not_ejected: "No se pudo expulsar {}",
+    designs: "Diseños",
+    add: "Añadir",
+    add_files: "Añadir archivos…",
+    remove: "Quitar",
+    send_count: "Enviar {}",
+    reading: "Leyendo…",
+    sending: "Enviando…",
+    sent_as: "Enviado como {}",
+    sent: "Enviado",
+    choose_where: "Elige adónde enviar.",
+    no_designs: "Añade los diseños que quieres enviar.",
+    on_machine: "En la máquina, están con los diseños recibidos por la red inalámbrica.",
+    on_drive: "Expulsa la unidad antes de desconectarla.",
+    larger_than_field: "Más grande de lo que borda la máquina: {}",
+    off: "La máquina no acepta diseños por la red: actívalo en sus ajustes de red inalámbrica.",
+    too_large: "El archivo ocupa {size}; la máquina acepta {most} como máximo.",
+    no_room: "El archivo ocupa {size}; la memoria de la máquina tiene {free} libres. Borra diseños en la máquina.",
+    not_read: "La máquina no lee archivos .{} por la red.",
+    unreached: "La máquina no respondió.",
+    refused: "La máquina rechazó el archivo ({}).",
+    not_written: "No se pudo escribir en la unidad: {}",
+    unplugged: "La unidad ya no está conectada.",
+    units: ["KB", "MB", "GB"],
+};
+
+pub const FRENCH: SendWords = SendWords {
+    title: "Envoyer à la machine",
+    send: "Envoyer",
+    file_kind: "Fichier",
+    send_to: "Envoyer vers",
+    refresh: "Actualiser",
+    looking: "Recherche de machines sur le réseau…",
+    none_found: "Aucune machine ni lecteur USB trouvé. Activez le réseau sans fil de la machine, sur le même réseau que cet ordinateur, ou branchez un lecteur USB, puis cliquez sur Actualiser.",
+    address: "Adresse de la machine",
+    connect: "Connecter",
+    none_at: "Aucune machine n'a répondu à l'adresse {}.",
+    wireless: "Wi-Fi",
+    usb_drive: "Lecteur USB",
+    on_cable: "Machine sur son câble USB",
+    free: "{} libres",
+    eject: "Éjecter",
+    ejected: "{} peut maintenant être débranché.",
+    not_ejected: "Impossible d'éjecter {}",
+    designs: "Dessins",
+    add: "Ajouter",
+    add_files: "Ajouter des fichiers…",
+    remove: "Retirer",
+    send_count: "Envoyer {}",
+    reading: "Lecture…",
+    sending: "Envoi…",
+    sent_as: "Envoyé sous le nom {}",
+    sent: "Envoyé",
+    choose_where: "Choisissez où envoyer.",
+    no_designs: "Ajoutez les dessins à envoyer.",
+    on_machine: "Sur la machine, ils sont avec les motifs reçus par le réseau sans fil.",
+    on_drive: "Éjectez le lecteur avant de le débrancher.",
+    larger_than_field: "Plus grand que ce que la machine brode : {}",
+    off: "La machine n'accepte pas les dessins par le réseau : activez-le dans ses réglages de réseau sans fil.",
+    too_large: "Le fichier fait {size} ; la machine accepte {most} au plus.",
+    no_room: "Le fichier fait {size} ; la mémoire de la machine a {free} libres. Supprimez des dessins sur la machine.",
+    not_read: "La machine ne lit pas les fichiers .{} par le réseau.",
+    unreached: "La machine n'a pas répondu.",
+    refused: "La machine a refusé le fichier ({}).",
+    not_written: "Impossible d'écrire sur le lecteur : {}",
+    unplugged: "Le lecteur n'est plus branché.",
+    units: ["Ko", "Mo", "Go"],
+};
+
+pub const ITALIAN: SendWords = SendWords {
+    title: "Invia alla macchina",
+    send: "Invia",
+    file_kind: "File",
+    send_to: "Invia a",
+    refresh: "Aggiorna",
+    looking: "Ricerca di macchine sulla rete…",
+    none_found: "Nessuna macchina o unità USB trovata. Attiva la rete wireless della macchina, sulla stessa rete di questo computer, oppure collega un'unità USB, e premi Aggiorna.",
+    address: "Indirizzo della macchina",
+    connect: "Connetti",
+    none_at: "Nessuna macchina ha risposto a {}.",
+    wireless: "Wi-Fi",
+    usb_drive: "Unità USB",
+    on_cable: "Macchina sul suo cavo USB",
+    free: "{} liberi",
+    eject: "Espelli",
+    ejected: "{} ora si può scollegare.",
+    not_ejected: "Impossibile espellere {}",
+    designs: "Disegni",
+    add: "Aggiungi",
+    add_files: "Aggiungi file…",
+    remove: "Rimuovi",
+    send_count: "Invia {}",
+    reading: "Lettura…",
+    sending: "Invio…",
+    sent_as: "Inviato come {}",
+    sent: "Inviato",
+    choose_where: "Scegli dove inviare.",
+    no_designs: "Aggiungi i disegni da inviare.",
+    on_machine: "Sulla macchina, sono con i ricami ricevuti dalla rete wireless.",
+    on_drive: "Espelli l'unità prima di scollegarla.",
+    larger_than_field: "Più grande di quanto la macchina ricama: {}",
+    off: "La macchina non accetta disegni dalla rete: attivalo nelle sue impostazioni della rete wireless.",
+    too_large: "Il file è di {size}; la macchina accetta al massimo {most}.",
+    no_room: "Il file è di {size}; la memoria della macchina ha {free} liberi. Elimina dei disegni sulla macchina.",
+    not_read: "La macchina non legge i file .{} dalla rete.",
+    unreached: "La macchina non ha risposto.",
+    refused: "La macchina ha rifiutato il file ({}).",
+    not_written: "Impossibile scrivere sull'unità: {}",
+    unplugged: "L'unità non è più collegata.",
+    units: ["KB", "MB", "GB"],
+};
+
+pub const DUTCH: SendWords = SendWords {
+    title: "Naar machine sturen",
+    send: "Sturen",
+    file_kind: "Bestand",
+    send_to: "Sturen naar",
+    refresh: "Vernieuwen",
+    looking: "Machines op het netwerk zoeken…",
+    none_found: "Geen machine of USB-schijf gevonden. Zet het draadloze netwerk van de machine aan, op hetzelfde netwerk als deze computer, of sluit een USB-schijf aan, en klik op Vernieuwen.",
+    address: "Adres van de machine",
+    connect: "Verbinden",
+    none_at: "Geen machine antwoordde op {}.",
+    wireless: "Wifi",
+    usb_drive: "USB-schijf",
+    on_cable: "Machine aan de USB-kabel",
+    free: "{} vrij",
+    eject: "Uitwerpen",
+    ejected: "{} kan nu worden losgekoppeld.",
+    not_ejected: "{} kon niet worden uitgeworpen",
+    designs: "Ontwerpen",
+    add: "Toevoegen",
+    add_files: "Bestanden toevoegen…",
+    remove: "Verwijderen",
+    send_count: "{} sturen",
+    reading: "Lezen…",
+    sending: "Sturen…",
+    sent_as: "Gestuurd als {}",
+    sent: "Gestuurd",
+    choose_where: "Kies waarheen je wilt sturen.",
+    no_designs: "Voeg de ontwerpen toe die je wilt sturen.",
+    on_machine: "Op de machine staan ze bij de patronen die via het draadloze netwerk zijn ontvangen.",
+    on_drive: "Werp de schijf uit voordat je hem loskoppelt.",
+    larger_than_field: "Groter dan de machine borduurt: {}",
+    off: "De machine neemt geen ontwerpen aan via het netwerk: zet dat aan in de instellingen voor het draadloze netwerk.",
+    too_large: "Het bestand is {size}; de machine neemt hoogstens {most} aan.",
+    no_room: "Het bestand is {size}; het geheugen van de machine heeft {free} vrij. Verwijder ontwerpen op de machine.",
+    not_read: "De machine leest geen .{}-bestanden via het netwerk.",
+    unreached: "De machine antwoordde niet.",
+    refused: "De machine weigerde het bestand ({}).",
+    not_written: "Kon niet naar de schijf schrijven: {}",
+    unplugged: "De schijf is niet meer aangesloten.",
+    units: ["KB", "MB", "GB"],
+};
+
+pub const POLISH: SendWords = SendWords {
+    title: "Wyślij do maszyny",
+    send: "Wyślij",
+    file_kind: "Plik",
+    send_to: "Wyślij do",
+    refresh: "Odśwież",
+    looking: "Szukanie maszyn w sieci…",
+    none_found: "Nie znaleziono maszyny ani dysku USB. Włącz sieć bezprzewodową maszyny, w tej samej sieci co ten komputer, albo podłącz dysk USB i kliknij Odśwież.",
+    address: "Adres maszyny",
+    connect: "Połącz",
+    none_at: "Żadna maszyna nie odpowiedziała pod adresem {}.",
+    wireless: "Wi-Fi",
+    usb_drive: "Dysk USB",
+    on_cable: "Maszyna na kablu USB",
+    free: "{} wolne",
+    eject: "Wysuń",
+    ejected: "{} można już odłączyć.",
+    not_ejected: "Nie udało się wysunąć {}",
+    designs: "Projekty",
+    add: "Dodaj",
+    add_files: "Dodaj pliki…",
+    remove: "Usuń",
+    send_count: "Wyślij {}",
+    reading: "Odczytywanie…",
+    sending: "Wysyłanie…",
+    sent_as: "Wysłano jako {}",
+    sent: "Wysłano",
+    choose_where: "Wybierz, dokąd wysłać.",
+    no_designs: "Dodaj projekty do wysłania.",
+    on_machine: "Na maszynie są wśród wzorów odebranych przez sieć bezprzewodową.",
+    on_drive: "Wysuń dysk przed odłączeniem.",
+    larger_than_field: "Większy, niż haftuje maszyna: {}",
+    off: "Maszyna nie przyjmuje projektów przez sieć: włącz to w jej ustawieniach sieci bezprzewodowej.",
+    too_large: "Plik ma {size}; maszyna przyjmuje najwyżej {most}.",
+    no_room: "Plik ma {size}; w pamięci maszyny jest {free} wolnego miejsca. Usuń projekty na maszynie.",
+    not_read: "Maszyna nie odczytuje plików .{} przez sieć.",
+    unreached: "Maszyna nie odpowiedziała.",
+    refused: "Maszyna odrzuciła plik ({}).",
+    not_written: "Nie udało się zapisać na dysku: {}",
+    unplugged: "Dysk nie jest już podłączony.",
+    units: ["KB", "MB", "GB"],
+};
+
+pub const TURKISH: SendWords = SendWords {
+    title: "Makineye Gönder",
+    send: "Gönder",
+    file_kind: "Dosya",
+    send_to: "Gönderilecek yer",
+    refresh: "Yenile",
+    looking: "Ağdaki makineler aranıyor…",
+    none_found: "Makine veya USB sürücü bulunamadı. Makinenin kablosuz ağını bu bilgisayarla aynı ağda açın veya bir USB sürücü takın, sonra Yenile düğmesine basın.",
+    address: "Makinenin adresi",
+    connect: "Bağlan",
+    none_at: "{} adresinde yanıt veren makine yok.",
+    wireless: "Wi-Fi",
+    usb_drive: "USB sürücü",
+    on_cable: "USB kablosuyla bağlı makine",
+    free: "{} boş",
+    eject: "Çıkar",
+    ejected: "{} artık çıkarılabilir.",
+    not_ejected: "{} çıkarılamadı",
+    designs: "Tasarımlar",
+    add: "Ekle",
+    add_files: "Dosya Ekle…",
+    remove: "Kaldır",
+    send_count: "{} gönder",
+    reading: "Okunuyor…",
+    sending: "Gönderiliyor…",
+    sent_as: "{} adıyla gönderildi",
+    sent: "Gönderildi",
+    choose_where: "Nereye gönderileceğini seçin.",
+    no_designs: "Gönderilecek tasarımları ekleyin.",
+    on_machine: "Makinede, kablosuz ağ üzerinden alınan desenlerin arasındalar.",
+    on_drive: "Sürücüyü çıkarmadan önce Çıkar düğmesine basın.",
+    larger_than_field: "Makinenin işlediğinden büyük: {}",
+    off: "Makine ağ üzerinden tasarım almıyor: bunu makinenin kablosuz ağ ayarlarından açın.",
+    too_large: "Dosya {size}; makine en fazla {most} alıyor.",
+    no_room: "Dosya {size}; makinenin belleğinde {free} boş yer var. Makinedeki tasarımları silin.",
+    not_read: "Makine ağ üzerinden .{} dosyalarını okumuyor.",
+    unreached: "Makine yanıt vermedi.",
+    refused: "Makine dosyayı reddetti ({}).",
+    not_written: "Sürücüye yazılamadı: {}",
+    unplugged: "Sürücü artık takılı değil.",
+    units: ["KB", "MB", "GB"],
+};
+
+impl SendWords {
+    /// "No machine answered at 192.168.0.23."
+    pub fn none_at(&self, address: &str) -> String {
+        self.none_at.replace("{}", address)
+    }
+
+    /// "3.2 MB free", of an amount already said with its unit.
+    pub fn free(&self, amount: &str) -> String {
+        self.free.replace("{}", amount)
+    }
+
+    /// "STICK can be unplugged now."
+    pub fn ejected(&self, drive: &str) -> String {
+        self.ejected.replace("{}", drive)
+    }
+
+    /// "Couldn't eject STICK".
+    pub fn not_ejected(&self, drive: &str) -> String {
+        self.not_ejected.replace("{}", drive)
+    }
+
+    /// "Send 3 designs", of the designs already counted.
+    pub fn send_count(&self, designs: &str) -> String {
+        self.send_count.replace("{}", designs)
+    }
+
+    /// "Sent as 32769.PES".
+    pub fn sent_as(&self, name: &str) -> String {
+        self.sent_as.replace("{}", name)
+    }
+
+    /// "Larger than the machine sews: 160 × 260 mm".
+    pub fn larger_than_field(&self, field: &str) -> String {
+        self.larger_than_field.replace("{}", field)
+    }
+
+    /// "The file is 3.4 MB; the machine takes 3 MB at most."
+    pub fn too_large(&self, size: &str, most: &str) -> String {
+        self.too_large.replace("{size}", size).replace("{most}", most)
+    }
+
+    /// "The file is 3.4 MB; the machine's memory has 1.2 MB free. …"
+    pub fn no_room(&self, size: &str, free: &str) -> String {
+        self.no_room.replace("{size}", size).replace("{free}", free)
+    }
+
+    /// "The machine doesn't read .jef files over the network."
+    pub fn not_read(&self, ending: &str) -> String {
+        self.not_read.replace("{}", ending)
+    }
+
+    /// "The machine refused the file (500)."
+    pub fn refused(&self, number: u16) -> String {
+        self.refused.replace("{}", &number.to_string())
+    }
+
+    /// "Couldn't write to the drive: …"
+    pub fn not_written(&self, why: &str) -> String {
+        self.not_written.replace("{}", why)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::words::Language;
+
+    #[test]
+    fn every_language_fills_in_what_its_words_of_sending_leave_room_for() {
+        for language in Language::ALL {
+            let said = &language.words().send;
+            let has = |text: String, parts: &[&str]| {
+                assert!(!text.contains(['{', '}']), "{language:?}: {text}");
+                for part in parts {
+                    assert!(text.contains(part), "{language:?}: {part} isn't in {text}");
+                }
+            };
+            has(said.none_at("192.168.0.23"), &["192.168.0.23"]);
+            has(said.free("3.2 MB"), &["3.2 MB"]);
+            has(said.ejected("STICK"), &["STICK"]);
+            has(said.not_ejected("STICK"), &["STICK"]);
+            has(said.send_count("3 designs"), &["3 designs"]);
+            has(said.sent_as("32769.PES"), &["32769.PES"]);
+            has(said.larger_than_field("160 × 260 mm"), &["160 × 260 mm"]);
+            has(said.too_large("3.4 MB", "3 MB"), &["3.4 MB", "3 MB"]);
+            has(said.no_room("3.4 MB", "1.2 MB"), &["3.4 MB", "1.2 MB"]);
+            has(said.not_read("jef"), &[".jef"]);
+            has(said.refused(500), &["500"]);
+            has(said.not_written("no room"), &["no room"]);
+            // And what has nothing to fill in says something, with no
+            // room left in it.
+            for plain in [
+                said.title,
+                said.send,
+                said.file_kind,
+                said.send_to,
+                said.refresh,
+                said.looking,
+                said.none_found,
+                said.address,
+                said.connect,
+                said.wireless,
+                said.usb_drive,
+                said.on_cable,
+                said.eject,
+                said.designs,
+                said.add,
+                said.add_files,
+                said.remove,
+                said.reading,
+                said.sending,
+                said.sent,
+                said.choose_where,
+                said.no_designs,
+                said.on_machine,
+                said.on_drive,
+                said.off,
+                said.unreached,
+                said.unplugged,
+            ] {
+                assert!(!plain.trim().is_empty(), "{language:?}: nothing said");
+                assert!(!plain.contains(['{', '}']), "{language:?}: {plain}");
+            }
+            assert!(said.units.iter().all(|unit| unit.len() == 2), "{language:?}");
+        }
+    }
+}

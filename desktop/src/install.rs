@@ -307,14 +307,14 @@ pub fn restart(how: &Restart) -> Result<(), String> {
 
 /// Has a program run on Windows with no console window of its own.
 #[cfg(target_os = "windows")]
-fn unseen(asked: &mut Command) {
+pub fn unseen(asked: &mut Command) {
     use std::os::windows::process::CommandExt as _;
     // CREATE_NO_WINDOW.
     asked.creation_flags(0x0800_0000);
 }
 
 #[cfg(not(target_os = "windows"))]
-fn unseen(_: &mut Command) {}
+pub fn unseen(_: &mut Command) {}
 
 /// A program run to its end: whether it went well, and what it said
 /// (both of its outputs).
