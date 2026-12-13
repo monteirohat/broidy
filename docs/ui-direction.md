@@ -2063,11 +2063,12 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
       of a line and three of a shape.
     - **Delete** (or Backspace) takes away the node picked, as it's
       taken away clicked twice, down to as few; the object stays,
-      picked, its nodes showing, with none of them picked. While the
-      nodes show the key is theirs: with none picked, or with no fewer
-      to go down to, nothing is taken away, the object neither. (Nodes
-      off, it takes away what's picked, as ever; so does the
-      selection's Delete, in its bar.) One change.
+      picked, its nodes showing, with none of them picked. With no
+      fewer to go down to, nothing is taken away, the object neither.
+      With none of its nodes picked, it takes away the object, as it
+      does with Nodes off and as the selection's Delete, in its bar,
+      does; but just after a node went, the key pressed again or held
+      takes nothing more, till the pointer's pressed. One change.
     - **Split** makes the node picked a corner, its handles where they
       are: there to press while the outline goes smoothly through that
       node, at 35% otherwise. (It's said of the node while the object

@@ -634,6 +634,9 @@ pub(crate) struct Work {
     nodes: bool,
     /// The nodes that show.
     shown: Option<Shown>,
+    /// Delete took a node away, and the pointer hasn't been pressed
+    /// since: pressed again, or held, it takes nothing more.
+    unnoded: bool,
     /// The nodes as they were when what's held of them was pressed: what
     /// it's dragged from, so nothing drifts.
     held: Option<Nodes>,
@@ -1198,6 +1201,9 @@ impl Canvas {
             document.settle();
             self.work.nudged = None;
         }
+        if pressing {
+            self.work.unnoded = false;
+        }
         // (A field that's being typed in has the keys, and so do the
         // words typed onto the cloth: Escape is theirs to be given up by.)
         if self.work.typing.is_some() || ui.ctx().memory(|memory| memory.focused().is_some()) {
@@ -1230,15 +1236,20 @@ impl Canvas {
         if tool == Tool::Select {
             self.nudge(ui, document);
         }
-        // While the nodes of what's picked show, the key is theirs: the
-        // node picked is taken away, while that leaves a line (or, of a
-        // shape, a shape), as it is clicked twice; and with none picked,
-        // nothing is. The object stays, whatever's left of it.
+        // While the nodes of what's picked show, the node picked is
+        // taken away, while that leaves a line (or, of a shape, a shape),
+        // as it is clicked twice, and the object stays, whatever's left
+        // of it; with none picked, the object is, as the selection's
+        // Delete takes it. (Just after a node went, the key pressed again
+        // or held takes nothing more, till the pointer's pressed.)
         if away {
             match self.work.shown.as_ref().map(|shown| shown.picked) {
-                Some(Some(node)) => self.renode(Hold::Node(node), document),
-                Some(None) => {}
-                None => {
+                Some(Some(node)) => {
+                    self.renode(Hold::Node(node), document);
+                    self.work.unnoded = true;
+                }
+                Some(None) if self.work.unnoded => {}
+                _ => {
                     document.delete_selection();
                 }
             }

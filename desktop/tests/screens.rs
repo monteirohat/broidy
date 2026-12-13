@@ -2508,6 +2508,72 @@ fn the_border_tool_sews_round_what_its_clicked_on() {
 }
 
 #[test]
+fn a_border_picked_is_taken_away_by_delete_as_by_the_bars_button() {
+    let mut harness = at_work(Tool::Select);
+    let id = shape(&mut harness, "circle");
+    app(&mut harness).tools.take(Tool::Border);
+    click_at(&mut harness, 0.0, 0.0);
+    let border = objects(&mut harness)[1].id;
+    assert_eq!(picked(&mut harness), [border]);
+
+    // Just sewn, with the Border tool still in hand: Delete takes it away,
+    // and what it went round stays.
+    harness.key_press(egui::Key::Delete);
+    harness.run_steps(2);
+    let left: Vec<ObjectId> = objects(&mut harness).iter().map(|object| object.id).collect();
+    assert_eq!(left, [id]);
+
+    // Picked again with the arrow, Backspace (a Mac's delete) does it too.
+    click_at(&mut harness, 0.0, 0.0);
+    let border = objects(&mut harness)[1].id;
+    app(&mut harness).tools.take(Tool::Select);
+    harness.run_steps(2);
+    let edge = objects(&mut harness)[1].path.tight_bounds();
+    click_at(&mut harness, edge.max.x, edge.center().y);
+    assert_eq!(picked(&mut harness), [border]);
+    harness.key_press(egui::Key::Backspace);
+    harness.run_steps(2);
+    let left: Vec<ObjectId> = objects(&mut harness).iter().map(|object| object.id).collect();
+    assert_eq!(left, [id]);
+
+    // Picked by its row in the Layers panel (a border's line is thin to
+    // click on the cloth), Delete takes it away as well.
+    app(&mut harness).tools.take(Tool::Border);
+    harness.run_steps(1);
+    click_at(&mut harness, 0.0, 0.0);
+    app(&mut harness).tools.take(Tool::Select);
+    harness.run_steps(2);
+    let border = objects(&mut harness)[1].clone();
+    click_at(&mut harness, 45.0, 45.0);
+    assert!(picked(&mut harness).is_empty());
+    // (Its row is the one over the circle's.)
+    let under = under_head(&harness, "Layers", "Fill 1").rect();
+    let row = under.center() - egui::vec2(0.0, under.height());
+    click_with(&mut harness, row, egui::Modifiers::NONE);
+    assert_eq!(picked(&mut harness), [border.id]);
+    harness.key_press(egui::Key::Delete);
+    harness.run_steps(2);
+    let left: Vec<ObjectId> = objects(&mut harness).iter().map(|object| object.id).collect();
+    assert_eq!(left, [id]);
+
+    // With Nodes on, its nodes show as it's picked; with none of them
+    // picked, Delete takes the whole of it away, as the bar's button does.
+    app(&mut harness).tools.take(Tool::Border);
+    harness.run_steps(1);
+    click_at(&mut harness, 0.0, 0.0);
+    app(&mut harness).tools.take(Tool::Select);
+    harness.run_steps(2);
+    let border = objects(&mut harness)[1].id;
+    assert_eq!(picked(&mut harness), [border]);
+    harness.get_by_label("Nodes").click();
+    harness.run_steps(2);
+    harness.key_press(egui::Key::Delete);
+    harness.run_steps(2);
+    let left: Vec<ObjectId> = objects(&mut harness).iter().map(|object| object.id).collect();
+    assert_eq!(left, [id]);
+}
+
+#[test]
 fn a_border_keeps_the_corners_of_what_it_goes_round() {
     let mut harness = at_work(Tool::Select);
     shape(&mut harness, "star");
