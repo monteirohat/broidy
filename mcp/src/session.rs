@@ -1652,6 +1652,24 @@ impl Session {
                 }
                 object.path = path;
             }
+            // Where sewing starts and ends: at the place on the outline
+            // nearest what's asked; or, null, where the plan sees fit.
+            for key in ["start", "end"] {
+                if !args.contains_key(key) {
+                    continue;
+                }
+                let on = match args::point(args, key)? {
+                    Some(asked) => Some(
+                        (object.on_outline(asked))
+                            .ok_or_else(|| format!("It has no outline to put its `{key}` on."))?,
+                    ),
+                    None => None,
+                };
+                match key {
+                    "start" => object.start = on,
+                    _ => object.end = on,
+                }
+            }
             for (key, set) in [
                 ("hidden", &mut object.hidden),
                 ("locked", &mut object.locked),

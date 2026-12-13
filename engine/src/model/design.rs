@@ -227,6 +227,16 @@ impl Object {
         self.carry_after = None;
     }
 
+    /// The place on its outline nearest `p`: where a point that says
+    /// where its sewing starts or ends is put (see [`Object::start`]).
+    /// None, of an outline with nothing to it.
+    pub fn on_outline(&self, p: crate::geom::Point) -> Option<crate::geom::Point> {
+        (self.path.subpaths.iter())
+            .filter_map(|subpath| subpath.nearest(p))
+            .min_by(|a, b| a.2.total_cmp(&b.2))
+            .map(|(_, at, _)| at)
+    }
+
     /// An object not yet in a design: [`Design::add`] gives it its id.
     pub fn new(path: Path, stitch: Stitch, thread: Color) -> Object {
         Object {

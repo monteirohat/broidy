@@ -261,15 +261,6 @@ fn mark(painter: &egui::Painter, marker: Marker, at: Pos2, held: bool, faint: bo
     sign(painter, marker, at, half / 7.0, Color32::WHITE.gamma_multiply(share));
 }
 
-/// The place on an object's outline nearest `p`: where sewing is to
-/// start or end, for a point put there.
-pub(crate) fn on_outline(object: &Object, p: Point) -> Option<Point> {
-    (object.path.subpaths.iter())
-        .filter_map(|subpath| subpath.nearest(p))
-        .min_by(|a, b| a.2.total_cmp(&b.2))
-        .map(|(_, at, _)| at)
-}
-
 impl Canvas {
     /// Has a press on the cloth put a point of the one object picked,
     /// or not; the Stitch panel says which.
@@ -288,7 +279,7 @@ impl Canvas {
         let object = document.lone_picked()?;
         [(Marker::Start, object.start), (Marker::End, object.end)]
             .into_iter()
-            .filter_map(|(marker, place)| Some((marker, (self.spot(on_outline(object, place?)?) - at).length())))
+            .filter_map(|(marker, place)| Some((marker, (self.spot(object.on_outline(place?)?) - at).length())))
             .filter(|(_, far)| *far <= GRAB)
             .min_by(|a, b| a.1.total_cmp(&b.1))
             .map(|(marker, _)| marker)
@@ -297,7 +288,7 @@ impl Canvas {
     /// Puts a point of the one object picked at the place on its
     /// outline nearest `p`, to try out until it's settled.
     pub(crate) fn put_point(&mut self, marker: Marker, p: Point, document: &mut Document) {
-        let Some(on) = document.lone_picked().and_then(|object| on_outline(object, p)) else {
+        let Some(on) = document.lone_picked().and_then(|object| object.on_outline(p)) else {
             return;
         };
         document.adjust_picked(move |object| match marker {
@@ -321,12 +312,12 @@ impl Canvas {
             return;
         };
         for (marker, place) in [(Marker::Start, object.start), (Marker::End, object.end)] {
-            if let Some(on) = place.and_then(|p| on_outline(object, p)) {
+            if let Some(on) = place.and_then(|p| object.on_outline(p)) {
                 mark(painter, marker, self.spot(by.apply(on)), held == Some(marker), false);
             }
         }
         if let (Some(marker), None, Some(at)) = (self.ends.putting, held, hover)
-            && let Some(on) = on_outline(object, self.place(at))
+            && let Some(on) = object.on_outline(self.place(at))
         {
             mark(painter, marker, self.spot(on), false, true);
         }

@@ -242,10 +242,10 @@ pub(super) fn tools(fabric: &Value, replace: &Value) -> Vec<Tool> {
         Tool {
             name: "set_after",
             title: "Say what the thread does after an object",
-            description: "Says what the thread does once an object is sewn, on its way to the next: trim (it's cut), jump (it isn't cut: the needle is carried there without sewing, a loose thread to snip by hand), run (it's sewn on to the next object in running stitches) or stop (the machine stops there, though the next object is in the same thread). With run, `along` is a way of one's own to the next, where it can be hidden under what's sewn later.".into(),
+            description: "Says what the thread does once an object is sewn, on its way to the next: trim (it's cut, however near the next is), jump (it isn't cut: the needle is carried there without sewing, a loose thread to snip by hand), run (it's sewn on to the next object in running stitches), stop (the machine stops there, though the next object is in the same thread) or planned (nothing said, as an object first is: the plan sews straight on to a next object a hop away, or where the thread blends into what's there, and cuts elsewhere). With run, `along` is a way of one's own to the next, where it can be hidden under what's sewn later. Where sewing starts and ends on the object is update_object's `start` and `end`.".into(),
             arguments: json!({
                 "id": {"type": "integer", "description": "The object."},
-                "after": {"type": "string", "enum": ["trim", "jump", "run", "stop"]},
+                "after": {"type": "string", "enum": ["trim", "jump", "run", "stop", "planned"]},
                 "along": line("With run: the places the thread is sewn through on its way, in order, [[x, y], …] in mm."),
             }),
             needed: &["id", "after"],

@@ -513,22 +513,27 @@ impl Session {
 
     pub fn set_after(&mut self, args: &Args) -> Said {
         let id = args::id(args, "id")?;
+        // (None: nothing said of it, left to the plan.)
         let afters = [
-            ("trim", After::Trim),
-            ("jump", After::Jump),
-            ("run", After::Run),
-            ("stop", After::Stop),
+            ("trim", Some(After::Trim)),
+            ("jump", Some(After::Jump)),
+            ("run", Some(After::Run)),
+            ("stop", Some(After::Stop)),
+            ("planned", None),
         ];
         let after = one_of(args::need_string(args, "after")?, "after", &afters)?;
         let along = places(args, "along")?;
-        if along.is_some() && after != After::Run {
+        if along.is_some() && after != Some(After::Run) {
             return Err("`along` is the way the thread is sewn to the next object: only with `after: \"run\"`.".into());
         }
         self.change(args, |design| {
             let object = design
                 .object_mut(id)
                 .ok_or_else(|| format!("There's no object {}.", id.0))?;
-            object.set_after(after);
+            match after {
+                Some(after) => object.set_after(after),
+                None => object.plan_after(),
+            }
             if let Some(along) = along {
                 object.carry_after = Some(Carry::Along(along));
             }
@@ -537,7 +542,7 @@ impl Session {
         let name = afters
             .iter()
             .find(|(_, is)| *is == after)
-            .map_or("trim", |(name, _)| *name);
+            .map_or("planned", |(name, _)| *name);
         let mut rows = self.rows(args, &[id])?;
         rows["after"] = json!(name);
         Ok(said(rows))

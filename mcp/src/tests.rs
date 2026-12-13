@@ -2122,6 +2122,36 @@ fn a_fills_rows_are_aimed_and_lines_are_rubbed_out_cut_and_measured() {
     );
     agent.said("set_after", json!({"id": line, "after": "stop"}));
     assert_eq!(agent.said("get_object", json!({"id": line}))["stop_after"], true);
+    // Or left to the plan again, with nothing said of it.
+    let planned = agent.said("set_after", json!({"id": line, "after": "planned"}));
+    assert_eq!(planned["after"], "planned");
+    let left = agent.said("get_object", json!({"id": line}));
+    assert!(
+        ["trim_after", "stop_after", "carry_after"]
+            .iter()
+            .all(|said| left.get(said).is_none()),
+        "{left}"
+    );
+
+    // Where sewing starts and ends: each taken to the nearest place on
+    // the outline; null leaves it to the plan again.
+    let near = |said: &Value, x: f64, y: f64| {
+        let at = |k: usize| said[k].as_f64().unwrap_or(f64::NAN);
+        (at(0) - x).abs() < 1e-6 && (at(1) - y).abs() < 1e-6
+    };
+    agent.said(
+        "update_object",
+        json!({"id": square, "start": [20, 3], "end": [-4, -18]}),
+    );
+    let ends = agent.said("get_object", json!({"id": square}));
+    assert!(
+        near(&ends["start"], 15.0, 3.0) && near(&ends["end"], -4.0, -15.0),
+        "{ends}"
+    );
+    agent.said("update_object", json!({"id": square, "start": null}));
+    let ends = agent.said("get_object", json!({"id": square}));
+    assert!(ends.get("start").is_none() && near(&ends["end"], -4.0, -15.0), "{ends}");
+    agent.refused("update_object", json!({"id": square, "end": [1]}), "a pair of numbers");
     agent.refused(
         "set_after",
         json!({"id": line, "after": "tie"}),

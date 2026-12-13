@@ -58,7 +58,7 @@ Anywhere a server is set up as a command (Claude Desktop, and others):
 | `add_text` | lettering: level, round an arc or along a line |
 | `add_photo` | a picture (PNG, JPEG, BMP, GIF) sewn from its light and dark, in rows or in one wandering line |
 | `get_object` | everything about one object |
-| `update_object` | its stitch, thread, outline, words, and what the thread does round it |
+| `update_object` | its stitch, thread, outline, words, where its sewing starts and ends (`start`, `end`: taken to the nearest place on its outline, or null for the plan's), and what the thread does round it |
 | `transform_objects` | moves, turns, resizes |
 | `remove_objects`, `duplicate_objects`, `reorder_objects`, `arrange_objects` | what they say |
 | `add_layer`, `update_layer`, `remove_layer`, `move_to_layer` | layers: what's sewn before what, hidden or locked together |
@@ -75,7 +75,7 @@ Anywhere a server is set up as a command (Claude Desktop, and others):
 | `simplify_design`, `fit_in_hoop`, `repeat_objects` | the whole design in fewer threads, without what's too small, its lines joined and shapes united; fitted to its hoop; objects repeated in a row, a ring or a spiral |
 | `aim_fill`, `use_as_motif` | which way a fill's rows run: an angle, an arc, a peak, a wave, along its shape or a line of one's own; a drawing made the motif of a shape |
 | `erase`, `snip` | what an eraser goes over rubbed out; an outline cut at a place, as scissors do |
-| `set_after` | what the thread does after an object: cut, carried, sewn on to the next (by a way of one's own), or the machine stopped |
+| `set_after` | what the thread does after an object: cut, carried, sewn on to the next (by a way of one's own), the machine stopped, or left to the plan again (`planned`) |
 | `measure` | from one place to another: how far, the angle, across and down, its ends taken to the design's points where asked |
 | `check_design` | stitches, size, threads, time, and what's likely to sew badly |
 | `preview` | a picture of the stitches: the whole hoop, or a part seen closer; with `references`, over the pictures laid on the design to draw over |
