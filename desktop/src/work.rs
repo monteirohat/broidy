@@ -1753,16 +1753,7 @@ impl Canvas {
                 let under = document.object_at(p, self.pick_reach());
                 match (tool, under) {
                     (Tool::Border, Some(id)) => {
-                        // A border it has already is picked, not sewn again.
-                        let mut border = None;
-                        document.change(|design| {
-                            let had = design.objects.len();
-                            border = design.add_border(id);
-                            (design.objects.len() > had).then_some(())
-                        });
-                        if let Some(border) = border {
-                            document.select(&[border]);
-                        }
+                        document.add_border(id);
                     }
                     (Tool::Type | Tool::TypeOnPath, under) if self.work.lettering.picking_path => {
                         // The lettering in hand waited for its path: what's

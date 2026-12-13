@@ -2485,6 +2485,11 @@ fn the_border_tool_sews_round_what_its_clicked_on() {
     assert_eq!(there[1].thread, there[0].thread.dark_tone());
     assert_eq!(picked(&mut harness), [there[1].id]);
     assert!(there[1].id != id);
+    // It's named as a new object of its stitch is, and its row in the
+    // Layers panel says so.
+    assert_eq!(there[1].name, "Border 1");
+    harness.run_steps(1);
+    under_head(&harness, "Layers", "Border 1");
     // It goes round the outside of the fill's stitches: as far past its
     // outline as its rows are carried (0.2 mm, on the cloth a design
     // starts on), all round.

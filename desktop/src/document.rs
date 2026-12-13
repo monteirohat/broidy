@@ -1584,6 +1584,26 @@ impl Document {
         made.is_some()
     }
 
+    /// Sews a border round object `id` ([`Design::add_border`]): one
+    /// change, the border named as a new object of its stitch is
+    /// ("Border 2"), and picked. A border it has already is picked, not
+    /// sewn again, and nothing changes. Its id; None, of an object
+    /// there's no border to sew round.
+    pub fn add_border(&mut self, id: ObjectId) -> Option<ObjectId> {
+        let mut border = None;
+        self.change(|design| {
+            let had = design.objects.len();
+            border = design.add_border(id);
+            let sewn = border.filter(|_| design.objects.len() > had)?;
+            rename(design, &[sewn]);
+            Some(())
+        });
+        if let Some(border) = border {
+            self.select(&[border]);
+        }
+        border
+    }
+
     /// Makes others of the objects picked, as `remake` does of them:
     /// one change, and what it gives is what's picked. Whatever of it
     /// is a new object, or is sewn another way than it was, is named
