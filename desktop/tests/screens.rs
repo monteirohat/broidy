@@ -2147,8 +2147,7 @@ fn a_file_thats_slow_to_come_is_opened_without_holding_the_window_up() {
 /// shows its files once they're told apart.
 #[cfg(unix)]
 #[test]
-fn a_folder_with_a_file_thats_slow_to_come_is_listed_without_holding_the_window_up() {
-    use std::io::Write as _;
+fn a_folder_with_a_file_thats_slow_to_come_is_listed_without_waiting_for_it() {
     use std::time::{Duration, Instant};
     let folder = std::env::temp_dir().join(format!("broidy-slow-folder-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&folder);
@@ -2160,7 +2159,9 @@ fn a_folder_with_a_file_thats_slow_to_come_is_listed_without_holding_the_window_
     shape(&mut harness, "rectangle");
     let design = io::design_to_svg(&app(&mut harness).document().design);
     // A design that's there, and beside it a file that gives nothing
-    // until it's written to: as one that's being fetched.
+    // until it's written to: as one that's being fetched. A folder is
+    // listed by its files' names, not by what's in them, so the list
+    // doesn't wait for it.
     std::fs::write(folder.join("Here.svg"), &design).unwrap();
     let slow = folder.join("Slow.svg");
     assert!(
@@ -2170,8 +2171,8 @@ fn a_folder_with_a_file_thats_slow_to_come_is_listed_without_holding_the_window_
             .unwrap()
             .success()
     );
-    // (Were it read on the window's thread, it would never come: it's
-    // let through after a while, to be seen to have held the window up.)
+    // (Were it read, it would never come: it's let through after a
+    // while, to be seen to have held the list up.)
     let (asked, waited) = std::sync::mpsc::channel::<()>();
     let stuck = slow.clone();
     std::thread::spawn(move || {
@@ -2183,18 +2184,6 @@ fn a_folder_with_a_file_thats_slow_to_come_is_listed_without_holding_the_window_
     let began = Instant::now();
     app(&mut harness).settings.gallery_folder = Some(folder.clone());
     app(&mut harness).run(Command::Gallery, &ctx);
-    harness.run_steps(2);
-    let took = began.elapsed();
-    let _ = asked.send(());
-    assert!(took < Duration::from_secs(5), "the window was held up for {took:?}");
-    assert!(app(&mut harness).gallery_mut().unwrap().is_listing());
-    // (It says it's reading the folder, in the picture kept of it.)
-    assert!(harness.query_by_label("Here.svg").is_none());
-    keep(&mut harness, "gallery-reading");
-    // It's come: the folder's designs are there.
-    let mut to = std::fs::OpenOptions::new().write(true).open(&slow).unwrap();
-    to.write_all(design.as_bytes()).unwrap();
-    drop(to);
     for _ in 0..300 {
         harness.run_steps(1);
         if !app(&mut harness).gallery_mut().unwrap().is_listing() {
@@ -2203,8 +2192,13 @@ fn a_folder_with_a_file_thats_slow_to_come_is_listed_without_holding_the_window_
         std::thread::sleep(Duration::from_millis(10));
     }
     harness.run_steps(2);
+    let took = began.elapsed();
+    let _ = asked.send(());
+    assert!(took < Duration::from_secs(5), "the list was held up for {took:?}");
+    // The folder's designs are there, and the slow file still hasn't come.
     assert!(!app(&mut harness).gallery_mut().unwrap().is_listing());
     assert!(harness.query_by_label("Here.svg").is_some());
+    keep(&mut harness, "gallery-listed");
     std::fs::remove_dir_all(folder).unwrap();
 }
 

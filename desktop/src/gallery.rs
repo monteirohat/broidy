@@ -280,17 +280,6 @@ fn by_name(a: &str, b: &str) -> std::cmp::Ordering {
     a.to_lowercase().cmp(&b.to_lowercase()).then_with(|| a.cmp(b))
 }
 
-/// Whether an SVG is a design of Broidy's, by how it starts.
-fn is_design(file: &Path) -> bool {
-    use std::io::Read as _;
-    let mut start = vec![0; 4096];
-    let Ok(mut opened) = std::fs::File::open(file) else {
-        return false;
-    };
-    let read = opened.read(&mut start).unwrap_or(0);
-    io::is_design_svg(&start[..read])
-}
-
 /// The kinds of file the gallery shows, as their names end: a design's,
 /// the machines', and the pictures'. (A JPEG's once, though it ends
 /// either way.)
@@ -306,7 +295,8 @@ pub fn kinds() -> (Vec<String>, Vec<String>) {
 }
 
 /// The files of a folder that the app opens, by name: machine files,
-/// the designs Broidy saved, and pictures, which are sewn as a photo
+/// SVGs (the designs Broidy saved, and drawings from other programs,
+/// which open as new designs), and pictures, which are sewn as a photo
 /// or made shapes.
 /// None, for a folder that can't be read.
 fn embroidery_in(folder: &Path) -> Option<Vec<Found>> {
@@ -314,12 +304,7 @@ fn embroidery_in(folder: &Path) -> Option<Vec<Found>> {
     for entry in std::fs::read_dir(folder).ok()?.flatten() {
         let file = entry.path();
         let name = file_name(&file);
-        let is_ours = match Kind::by_name(&file) {
-            _ if name.starts_with('.') => false,
-            Some(Kind::MachineFile) => true,
-            Some(_) => is_design(&file),
-            None => photo::is_picture(&file),
-        };
+        let is_ours = !name.starts_with('.') && (Kind::by_name(&file).is_some() || photo::is_picture(&file));
         if is_ours && file.is_file() {
             let kind = file
                 .extension()
@@ -1142,8 +1127,23 @@ mod tests {
         folder
     }
 
+    /// A drawing as another program saves it (Illustrator's way: its
+    /// XML line, its own comment, a DOCTYPE, sizes in px): a pink
+    /// square and a line round it.
+    const DRAWING: &str = r##"<?xml version="1.0" encoding="utf-8"?>
+<!-- Generator: Adobe Illustrator 16.0.0, SVG Export Plug-In . SVG Version: 6.00 Build 0)  -->
+<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">
+<svg version="1.1" id="art" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" x="0px" y="0px"
+	 width="120px" height="120px" viewBox="0 0 120 120" enable-background="new 0 0 120 120" xml:space="preserve">
+<g>
+	<rect x="20" y="20" fill="#FA8AAF" width="80" height="80"/>
+	<path fill="none" stroke="#C94671" stroke-width="2" d="M10,10h100v100H10z"/>
+</g>
+</svg>
+"##;
+
     #[test]
-    fn only_embroidery_is_found_in_a_folder_and_by_name() {
+    fn the_files_the_app_opens_are_found_in_a_folder_and_by_name() {
         let folder = folder("found");
         let sewn = plan::plan(&design());
         std::fs::write(
@@ -1159,16 +1159,19 @@ mod tests {
         std::fs::write(folder.join("c.svg"), io::design_to_svg(&design())).unwrap();
         // A picture, to be sewn as a photo or as shapes.
         std::fs::write(folder.join("Cat.JPG"), "").unwrap();
-        // A drawing that isn't a design, a note, a hidden file, a folder.
-        std::fs::write(folder.join("logo.svg"), r#"<svg xmlns="http://www.w3.org/2000/svg"/>"#).unwrap();
+        // A drawing from another program, which opens as a new design.
+        std::fs::write(folder.join("logo.svg"), DRAWING).unwrap();
+        // A note, a hidden file, a folder.
         std::fs::write(folder.join("notes.txt"), "hello").unwrap();
         std::fs::write(folder.join(".hidden.pes"), "").unwrap();
         std::fs::create_dir(folder.join("more.pes")).unwrap();
 
         let found = embroidery_in(&folder).unwrap();
         let names: Vec<&str> = found.iter().map(|f| f.name.as_str()).collect();
-        assert_eq!(names, ["A.DST", "b.pes", "c.svg", "Cat.JPG"]);
+        assert_eq!(names, ["A.DST", "b.pes", "c.svg", "Cat.JPG", "logo.svg"]);
         assert_eq!((found[0].kind.as_str(), found[3].kind.as_str()), ("DST", "JPG"));
+        // The drawing is shown with the embroidery, as the designs are.
+        assert_eq!((found[4].kind.as_str(), found[4].is_picture), ("SVG", false));
         assert_eq!(folders_in(&folder), [folder.join("more.pes")]);
         assert!(embroidery_in(&folder.join("missing")).is_none());
         std::fs::remove_dir_all(folder).unwrap();
@@ -1289,6 +1292,30 @@ mod tests {
             words().gallery_opens(&[], &pictures),
             "Pictures, as a photo or shapes: PNG, JPG, BMP, GIF"
         );
+    }
+
+    #[test]
+    fn a_drawing_from_another_program_shows_the_stitches_it_opens_with() {
+        let folder = folder("drawing");
+        let file = folder.join("art.svg");
+        std::fs::write(&file, DRAWING).unwrap();
+        let (image, details) = picture(&file).unwrap();
+        // What it's sewn as, opened: the square and the line round it,
+        // 100 px across, which is 26.5 mm.
+        let (design, _, _) = document::read(&file).unwrap();
+        assert_eq!(details.stitches, plan::plan(&design).stitch_count());
+        assert!(details.stitches > 100, "{details:?}");
+        assert!((details.width - 26.5).abs() < 1.0, "{details:?}");
+        let pink = image
+            .pixels
+            .iter()
+            .filter(|p| p.a() > 200 && p.r() > 200 && p.g() > 100)
+            .count();
+        assert!(pink > 1000, "{pink}");
+        // Shown in a folder's embroidery, where it opens from.
+        let gallery = Gallery::new(&egui::Context::default(), Some(&folder));
+        assert_eq!((gallery.filter(), gallery.count()), (Filter::Embroidery, 1));
+        std::fs::remove_dir_all(folder).unwrap();
     }
 
     #[test]

@@ -2407,8 +2407,10 @@ place while it's open:
   (corner 14), the kind of file in a small badge in code type, and under it
   the name, the size and the stitch count. The one chosen has a 2-wide
   accent ring and its name in the accent. A file that can't be read says so
-  on its tile. What's shown is what the app opens: machine files, designs
-  Broidy saved (not any other SVG), and pictures (PNG, JPEG, BMP, GIF). A
+  on its tile. What's shown is what the app opens: machine files, SVGs
+  (the designs Broidy saved, and drawings from other programs, Illustrator's
+  or Inkscape's, shown with the embroidery and drawn as the stitches they
+  open with, as a new design), and pictures (PNG, JPEG, BMP, GIF). A
   picture's tile is the picture itself, all of it, a little in from the
   tile's edge; under its name, its pixels ("1200 × 800 px") and "Opens as
   photo or shapes".
