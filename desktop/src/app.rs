@@ -1282,6 +1282,10 @@ impl App {
                     let document = found(&self.tabs, &id).map(|place| &self.tabs[place].document);
                     let _ = answer.send(document.map(|document| document.selection().to_vec()));
                 }
+                What::Shapes(answer) => {
+                    let downloaded = &self.settings.downloaded_shapes;
+                    let _ = answer.send(downloaded.iter().map(shapes::DownloadedShape::catalog).collect());
+                }
                 What::Pick(id, ids, answer) => {
                     let document = found(&self.tabs, &id).map(|place| &mut self.tabs[place].document);
                     let _ = answer.send(document.map(|document| document.select(&ids)).is_some());

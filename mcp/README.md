@@ -54,7 +54,7 @@ Anywhere a server is set up as a command (Claude Desktop, and others):
 | `get_design` | the design in brief: hoop, cloth, threads, each object with its bounds and stitches, the pictures laid to draw over |
 | `set_design` | its name, hoop, cloth, machine and settings |
 | `list_machines` | the machines a design can be made for, by maker: each one's hoops, file and shortest stitch |
-| `add_shape` | a rectangle, ellipse, circle, polygon, star, line, SVG path or ready shape, and how it's sewn |
+| `add_shape` | a rectangle, ellipse, circle, polygon, star, line, SVG path or ready shape, and how it's sewn; in the app, a shape downloaded there too, added as its gallery adds it (a drawing of lines sewn where it's drawn, an emblem with its words) |
 | `add_text` | lettering: level, round an arc or along a line |
 | `add_photo` | a picture (PNG, JPEG, BMP, GIF) sewn from its light and dark, in rows or in one wandering line |
 | `get_object` | everything about one object |
@@ -82,7 +82,7 @@ Anywhere a server is set up as a command (Claude Desktop, and others):
 | `density_map` | where the thread is heavy: a picture of the cloth in a color by how much thread there is round each place, a ring round the heaviest, and in words where that is, how much, whose object, and how much of what's sewn is how heavy |
 | `export` | a file of the design, by its path's ending: a machine's (dst, exp, pes, pec, jef, vp3, pen), the production worksheet (html, pdf), a picture (png), the drawing (svg), or all of them as one archive (zip). A machine's file that can't hold the design (more threads than it lists: 256 for pes and pec, 255 for vp3, a stop counting as one more) isn't written, and it's said why; the archive leaves it out, and its note says so |
 | `find_thread` | the nearest spool to a color in each maker's chart |
-| `list_fonts`, `list_shapes` | the fonts and ready shapes there are |
+| `list_fonts`, `list_shapes` | the fonts and ready shapes there are, and, in the app, the shapes downloaded there |
 | `undo`, `redo` | takes back the last change made here, and makes it again |
 
 The kinds of stitch: run, satin, blanket, border and manual along an

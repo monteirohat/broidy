@@ -20,6 +20,7 @@ use crate::theme::{self, SEMIBOLD};
 use crate::widgets;
 use crate::words::words;
 use broidy_engine::model::{Design, ObjectId};
+use broidy_engine::shapes::catalog::CatalogShape;
 use broidy_mcp::connect::{self, Agent, Reached, Step};
 use broidy_mcp::{Holds, Host, Listed, Session, protocol};
 use eframe::egui::{self, Align, Color32, Key, Layout, Modifiers, Rect, Sense, Ui, WidgetInfo, vec2};
@@ -267,6 +268,8 @@ pub enum What {
     /// on: where it was saved, or why it couldn't be. None: there's no
     /// such design.
     Save(String, Option<PathBuf>, Sender<Option<Result<PathBuf, String>>>),
+    /// The shapes downloaded from the catalog, as the catalog has them.
+    Shapes(Sender<Vec<CatalogShape>>),
 }
 
 /// What the app's designs hold, for the server to offer its tools by:
@@ -397,6 +400,10 @@ impl Host for Shelf {
         self.asked(|answer| What::Save(id.to_string(), to.map(Path::to_path_buf), answer))?
             .ok_or_else(|| gone(id))?
     }
+
+    fn shapes(&self) -> Vec<CatalogShape> {
+        self.asked(What::Shapes).unwrap_or_default()
+    }
 }
 
 // --- an extension's part of them ---------------------------------------------------
@@ -489,6 +496,10 @@ impl Host for Visitor {
 
     fn save(&self, _id: &str, _to: Option<&Path>) -> Result<PathBuf, String> {
         Err("An extension doesn't save the design: the person does.".to_string())
+    }
+
+    fn shapes(&self) -> Vec<CatalogShape> {
+        self.shelf.shapes()
     }
 }
 

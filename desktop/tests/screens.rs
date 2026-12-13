@@ -15200,6 +15200,57 @@ fn server_switch<'a>(harness: &'a Harness<'_, App>) -> egui_kittest::Node<'a> {
 }
 
 #[test]
+fn an_agent_has_the_shapes_downloaded_here_and_adds_them_as_the_gallery_does() {
+    use serde_json::json;
+    let mut harness = at_work(Tool::Select);
+    let catalog = Source::Handed(catalog()).load().unwrap();
+    for id in ["fish", "pine-sprig"] {
+        let shape = shapes::DownloadedShape::of(catalog.shape(id).unwrap());
+        app(&mut harness).settings.downloaded_shapes.push(shape);
+    }
+    harness.get_by_label("MCP Server: Stopped").click();
+    harness.run_steps(3);
+    app(&mut harness).agents.listen_at(0);
+    server_switch(&harness).click();
+    harness.run_steps(3);
+    let address = app(&mut harness).agents.address().expect("its address");
+
+    // Listed with the ready ones, each with what it is.
+    let listed = called(&mut harness, &address, "list_shapes", json!({"group": "downloaded"}));
+    assert_eq!(
+        listed["downloaded"],
+        json!([
+            {"id": "fish", "name": "Fish", "group": "animals", "kind": "outline"},
+            {"id": "pine-sprig", "name": "Pine sprig", "group": "christmas", "kind": "lines", "drawn_size": 113.6},
+        ])
+    );
+
+    // The sprig is its lines, sewn where they're drawn, nine tenths of
+    // the hoop across (it was drawn wider): one change of the design's.
+    let design = app(&mut harness).document().title();
+    called(
+        &mut harness,
+        &address,
+        "add_shape",
+        json!({"design": design, "shape": {"kind": "ready", "id": "pine-sprig"}, "thread": "#3c6b72"}),
+    );
+    harness.run_steps(3);
+    let drawn = objects(&mut harness);
+    assert_eq!(drawn.len(), 1);
+    assert_eq!(drawn[0].stitch, Stitch::Manual);
+    let sprig = drawn[0].path.tight_bounds();
+    assert!(
+        (sprig.width() - 90.0).abs() < 0.1 && sprig.center().length() < 0.1,
+        "{sprig:?}"
+    );
+    called(&mut harness, &address, "undo", json!({"design": design}));
+    harness.run_steps(3);
+    assert!(objects(&mut harness).is_empty());
+    server_switch(&harness).click();
+    harness.run_steps(3);
+}
+
+#[test]
 fn an_agent_has_the_whole_of_a_design_its_files_and_whats_picked_through_the_app() {
     use serde_json::json;
     let folder = std::env::temp_dir().join(format!("broidy-screens-agent-files-{}", std::process::id()));

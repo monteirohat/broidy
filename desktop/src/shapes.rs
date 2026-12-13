@@ -179,6 +179,20 @@ impl DownloadedShape {
         }
     }
 
+    /// It as the catalog has it (without its drawing, which isn't
+    /// kept): for an agent to add it.
+    pub fn catalog(&self) -> CatalogShape {
+        CatalogShape {
+            id: self.id.clone(),
+            file: String::new(),
+            group: self.group.clone(),
+            title: self.titles.clone(),
+            outline: self.outline.clone(),
+            emblem: self.emblem.clone(),
+            lines: self.lines.clone(),
+        }
+    }
+
     pub fn item(&self) -> ShapeItem {
         ShapeItem {
             id: self.id.clone(),

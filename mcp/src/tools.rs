@@ -238,13 +238,19 @@ fn first() -> Vec<Tool> {
 {\"kind\": \"line\", \"from\": [x, y], \"to\": [x, y]}; \
 {\"kind\": \"path\", \"d\": SVG path data, in mm}; \
 {\"kind\": \"ready\", \"id\": one of list_shapes, \"center\", \"size\": its longer side}. \
-`center` is [0, 0] where it isn't said.",
+`center` is [0, 0] where it isn't said. \
+Of the shapes downloaded in the app (list_shapes, `downloaded`): an outline is as a ready one; \
+a drawing of lines (`lines`) is its lines, sewn where they're drawn (manual, unless `stitch` says), \
+at the size it was drawn or nine tenths of the hoop where that's too big, unless `size` says; \
+an emblem (`emblem`) is its circles and ring in satin and its words on their arcs, \
+`text` (\"YOUR TEXT\" where it isn't said) in `font` (bold), seven tenths of the hoop across unless `size` says, \
+grouped: `stitch` is passed over.",
                 },
-                "stitch": stitch(STITCH),
+                "stitch": stitch(&format!("{STITCH} Needed, but for a drawing of lines or an emblem downloaded in the app.")),
                 "thread": thread,
                 "name": {"type": "string", "description": "What to call it."},
             }),
-            needed: &["shape", "stitch", "thread"],
+            needed: &["shape", "thread"],
             design: true,
             looks: false,
             removes: false,
@@ -641,9 +647,9 @@ fn first() -> Vec<Tool> {
         Tool {
             name: "list_shapes",
             title: "List ready shapes",
-            description: "The ready shapes add_shape can draw ({\"kind\": \"ready\", \"id\": …}), by group.".into(),
+            description: "The ready shapes add_shape can draw ({\"kind\": \"ready\", \"id\": …}), by group; and, in the app, the ones downloaded there from the catalog (`downloaded`), each with its name, its group in the catalog and its kind: `outline`, `emblem`, or `lines` (with `drawn_size`, mm).".into(),
             arguments: json!({
-                "group": {"type": "string", "enum": ["basic", "symbols", "nature", "animals", "objects", "stars", "flowers", "badges", "labels", "blobs", "abstract"]},
+                "group": {"type": "string", "enum": ["basic", "symbols", "nature", "animals", "objects", "stars", "flowers", "badges", "labels", "blobs", "abstract", "downloaded"]},
             }),
             needed: &[],
             design: false,
@@ -799,8 +805,9 @@ fn tools(host: Option<Holds>) -> Vec<Tool> {
             }
             _ => {}
         }
-        // (Where a host's designs have no layers or groups to name.)
-        if !holds.arranged {
+        // (Where a host's designs have no layers or groups to name. The
+        // shapes' groups are another thing.)
+        if !holds.arranged && tool.name != "list_shapes" {
             arguments.retain(|key, _| !matches!(key.as_str(), "group" | "layer"));
             for said in arguments
                 .values_mut()

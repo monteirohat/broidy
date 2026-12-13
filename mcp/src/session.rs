@@ -13,7 +13,7 @@ use broidy_engine::model::{
 };
 use broidy_engine::plan::{self, StitchPlan};
 use broidy_engine::raster::Raster;
-use broidy_engine::shapes;
+use broidy_engine::shapes::{self, catalog::CatalogShape};
 use broidy_engine::text::{self, Fonts};
 use broidy_engine::threads::Chart;
 use serde_json::{Map, Value, json};
@@ -373,6 +373,12 @@ pub trait Host: Send {
     /// file from then on: where it was saved.
     fn save(&self, _id: &str, _to: Option<&FilePath>) -> Result<PathBuf, String> {
         Err("No files are saved here.".into())
+    }
+    /// The shapes downloaded in it from the catalog (see
+    /// [`shapes::catalog`]), to add as the ready ones are: none, unless
+    /// it says.
+    fn shapes(&self) -> Vec<CatalogShape> {
+        Vec::new()
     }
 }
 
@@ -857,8 +863,9 @@ fn stitch(now: Option<&Stitch>, asked: &Value) -> Result<Stitch, String> {
     serde_json::from_value(Value::Object(whole)).map_err(|e| format!("`stitch`: {e}"))
 }
 
-/// The outline a shape is asked for as.
-fn outline(shape: &Value) -> Result<Path, String> {
+/// The outline a shape is asked for as: one of the `downloaded` ones
+/// too, by its id, where it's an outline.
+fn outline(shape: &Value, downloaded: &[CatalogShape]) -> Result<Path, String> {
     let wrong =
         "`shape` is a kind and its measures: {\"kind\": \"rect\", \"center\": [0, 0], \"width\": 40, \"height\": 20}";
     let shape = shape.as_object().ok_or(wrong)?;
@@ -903,9 +910,15 @@ fn outline(shape: &Value) -> Result<Path, String> {
         }
         "ready" => {
             let id = args::need_string(shape, "id")?;
-            let ready = shapes::find(id)
+            let outline = (shapes::find(id).map(|ready| ready.outline))
+                .or_else(|| {
+                    (downloaded.iter())
+                        .find(|downloaded| downloaded.id == id)
+                        .map(CatalogShape::outline)
+                })
+                .filter(|outline| !outline.is_empty())
                 .ok_or_else(|| format!("There's no ready shape called `{id}`. list_shapes says which there are."))?;
-            ready.path(positive(shape, "size")?, center)
+            shapes::path(&outline, positive(shape, "size")?, center)
         }
         other => {
             return Err(format!(
@@ -1383,8 +1396,26 @@ impl Session {
         Ok(said(self.design(args)?))
     }
 
+    /// The shapes downloaded in the host, where there's one.
+    fn downloaded(&self) -> Vec<CatalogShape> {
+        self.host.as_deref().map(Host::shapes).unwrap_or_default()
+    }
+
     pub fn add_shape(&mut self, args: &Args) -> Said {
-        let path = outline(args.get("shape").ok_or("`shape` is needed: what to draw")?)?;
+        let asked = args.get("shape").ok_or("`shape` is needed: what to draw")?;
+        let downloaded = self.downloaded();
+        // One downloaded that isn't an outline: an emblem, or a drawing
+        // of lines.
+        let whole = (asked.get("kind").and_then(Value::as_str) == Some("ready"))
+            .then(|| asked.get("id").and_then(Value::as_str))
+            .flatten()
+            .filter(|id| shapes::find(id).is_none())
+            .and_then(|id| downloaded.iter().find(|shape| shape.id == id))
+            .filter(|shape| shape.emblem.is_some() || shape.drawn_lines().is_some());
+        if let Some(shape) = whole {
+            return self.add_downloaded(args, asked, shape);
+        }
+        let path = outline(asked, &downloaded)?;
         let stitch = stitch(None, args.get("stitch").ok_or("`stitch` is needed: how it's sewn")?)?;
         let (color, spool) = thread(args.get("thread").ok_or("`thread` is needed: its color")?)?;
         let mut object = Object::new(path, stitch, color);
@@ -1394,6 +1425,69 @@ impl Session {
         }
         let id = self.change(args, |design| Ok(design.add(object)))?;
         Ok(said(self.rows(args, &[id])?))
+    }
+
+    /// Adds a shape downloaded in the host that's more than an outline,
+    /// as the app adds it: a drawing of lines as its lines, sewn where
+    /// they're drawn (unless `stitch` says another way), at the size
+    /// drawn or as much of the hoop as has room for it; an emblem as
+    /// its circles and its ring in satin, and its words on their arcs
+    /// (`text`, or YOUR TEXT, in `font` or the usual one, bold), seven
+    /// tenths of the hoop across, a group by its name.
+    fn add_downloaded(&mut self, args: &Args, asked: &Value, shape: &CatalogShape) -> Said {
+        let measures = asked.as_object().ok_or("`shape` is a kind and its measures")?;
+        let center = args::point(measures, "center")?.unwrap_or(Point::ZERO);
+        let size = match measures.get("size") {
+            None | Some(Value::Null) => None,
+            Some(_) => Some(positive(measures, "size")?),
+        };
+        let (color, spool) = thread(args.get("thread").ok_or("`thread` is needed: its color")?)?;
+        let name = args::string(args, "name")?.map(str::to_string);
+        if let Some(lines) = shape.drawn_lines().cloned() {
+            let stitch = match args.get("stitch") {
+                Some(asked) => stitch(None, asked)?,
+                None => Stitch::Manual,
+            };
+            let id = self.change(args, |design| {
+                let size = size.unwrap_or_else(|| lines.size_within(design.hoop.width, design.hoop.height));
+                let mut object = lines.object(size, center, color);
+                object.stitch = stitch;
+                object.spool = spool;
+                if let Some(name) = name {
+                    object.name = name;
+                }
+                Ok(design.add(object))
+            })?;
+            return Ok(said(self.rows(args, &[id])?));
+        }
+        let emblem = shape.emblem.clone().ok_or("That shape has nothing in it.")?;
+        let words = args::string(measures, "text")?.unwrap_or("YOUR TEXT").to_string();
+        let library = self.library();
+        let family = match args::string(measures, "font")? {
+            Some(font) => library.family(font)?,
+            // (With no fonts at all, the emblem is without its words.)
+            None => (library.family(USUAL_FONT).ok())
+                .or_else(|| library.fonts.families().into_iter().next())
+                .unwrap_or_default(),
+        };
+        let fonts = library.fonts.clone();
+        let mut set = Lettering::new("", family, 10.0);
+        set.bold = true;
+        let title = name.unwrap_or_else(|| shape.title_in(shapes::catalog::FIRST_LANGUAGE).to_string());
+        let ids = self.change(args, |design| {
+            let size = size.unwrap_or_else(|| (0.7 * design.hoop.width.min(design.hoop.height)).round());
+            let ids: Vec<ObjectId> = (emblem.objects(size, center, color, &words, &set, &fonts).into_iter())
+                .map(|mut object| {
+                    object.spool = spool.clone();
+                    design.add(object)
+                })
+                .collect();
+            if ids.len() > 1 {
+                design.group(&ids, title);
+            }
+            Ok(ids)
+        })?;
+        Ok(said(self.rows(args, &ids)?))
     }
 
     pub fn add_text(&mut self, args: &Args) -> Said {
@@ -2046,6 +2140,33 @@ impl Session {
                 .map(|shape| shape.id)
                 .collect();
             groups.insert(group.title().to_ascii_lowercase(), json!(ids));
+        }
+        // The ones downloaded in the app: what each is called, its group
+        // in the catalog, and what it is.
+        let downloaded: Vec<Value> = (self.downloaded().iter())
+            .filter_map(|shape| {
+                let mut said = json!({
+                    "id": shape.id,
+                    "name": shape.title_in(shapes::catalog::FIRST_LANGUAGE),
+                    "group": shape.group,
+                });
+                if let Some(lines) = shape.drawn_lines() {
+                    said["kind"] = json!("lines");
+                    said["drawn_size"] = json!(lines.size);
+                } else if shape.emblem.is_some() && !shape.line().is_empty() {
+                    said["kind"] = json!("emblem");
+                } else if !shape.outline().is_empty() {
+                    said["kind"] = json!("outline");
+                } else {
+                    return None;
+                }
+                Some(said)
+            })
+            .collect();
+        if asked.is_none_or(|asked| asked.eq_ignore_ascii_case("downloaded"))
+            && (!downloaded.is_empty() || asked.is_some())
+        {
+            groups.insert("downloaded".into(), json!(downloaded));
         }
         if groups.is_empty() {
             let titles: Vec<String> = shapes::Group::ALL

@@ -2160,6 +2160,8 @@ struct Shelf {
     picked: Vec<(String, Vec<ObjectId>)>,
     /// Each design's file, once it has one.
     files: Vec<(String, PathBuf)>,
+    /// The shapes downloaded in it from the catalog.
+    shapes: Vec<broidy_engine::shapes::catalog::CatalogShape>,
 }
 
 #[derive(Clone, Default)]
@@ -2225,6 +2227,10 @@ impl crate::Host for App {
         self.0.lock().expect("the shelf").holds
     }
 
+    fn shapes(&self) -> Vec<broidy_engine::shapes::catalog::CatalogShape> {
+        self.0.lock().expect("the shelf").shapes.clone()
+    }
+
     fn redo(&self, id: &str) -> Result<(), String> {
         let mut shelf = self.0.lock().expect("the shelf");
         let last = (shelf.again.iter())
@@ -2280,6 +2286,120 @@ impl crate::Host for App {
         shelf.files.push((id.to_string(), file.clone()));
         Ok(file)
     }
+}
+
+#[test]
+fn the_shapes_downloaded_in_an_app_are_listed_and_added_as_the_app_adds_them() {
+    use broidy_engine::model::{SatinColumn, Stitch};
+    use broidy_engine::shapes::catalog::Catalog;
+    let here = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let catalog =
+        Catalog::read(&std::fs::read(here.join("../shapes/index.json")).expect("the catalog")).expect("a catalog");
+    let app = App::default();
+    app.0.lock().expect("the shelf").shapes = (["fish", "round-badge-2", "christmas-tree-1"].iter())
+        .map(|id| catalog.shape(id).expect("in the catalog").clone())
+        .collect();
+    let mut fonts = broidy_engine::text::Fonts::new();
+    fonts.add(std::fs::read(here.join("../fonts/oswald.ttf")).expect("a font"));
+    let mut agent = Agent::new("downloaded");
+    agent.session = Session::hosted(Box::new(app.clone()), fonts, &[]);
+    agent.said(
+        "new_design",
+        json!({"name": "Shapes", "hoop": {"width": 100, "height": 100}}),
+    );
+    agent.design = Some("d1".into());
+
+    // Listed with the ready ones: what each is called, its group in
+    // the catalog, and what it is: an outline, an emblem, or a drawing
+    // of lines, with the size it was drawn at.
+    let listed = agent.said("list_shapes", json!({}));
+    assert!(
+        listed["basic"]
+            .as_array()
+            .is_some_and(|ids| ids.iter().any(|id| id == "circle"))
+    );
+    let downloaded = listed["downloaded"].as_array().expect("the ones downloaded").clone();
+    assert_eq!(downloaded.len(), 3, "{listed}");
+    assert_eq!(
+        downloaded[0],
+        json!({"id": "fish", "name": "Fish", "group": "animals", "kind": "outline"})
+    );
+    assert_eq!(downloaded[1]["kind"], "emblem");
+    assert_eq!(
+        downloaded[2],
+        json!({"id": "christmas-tree-1", "name": "Christmas tree 1", "group": "christmas", "kind": "lines", "drawn_size": 187.8})
+    );
+    let alone = agent.said("list_shapes", json!({"group": "downloaded"}));
+    assert_eq!(
+        (
+            alone.as_object().map(|groups| groups.len()),
+            alone["downloaded"].as_array().map(Vec::len)
+        ),
+        (Some(1), Some(3))
+    );
+
+    // An outline is added as a ready one is: the size and stitch said.
+    let fish = agent.said(
+        "add_shape",
+        json!({"shape": {"kind": "ready", "id": "fish", "size": 30}, "stitch": {"kind": "fill"}, "thread": "#204080"}),
+    );
+    assert_eq!(fish["objects"].as_array().map(Vec::len), Some(1));
+    assert_eq!(fish["objects"][0]["kind"], "fill");
+
+    // A drawing of lines is its lines, sewn where they're drawn: at the
+    // size drawn, or nine tenths of the hoop where it hasn't room for
+    // that (as here), or the size said.
+    let tree = agent.said(
+        "add_shape",
+        json!({"shape": {"kind": "ready", "id": "christmas-tree-1"}, "thread": "#004d32"}),
+    );
+    let design = || app.0.lock().expect("the shelf").designs[0].1.clone();
+    let id = |said: &Value, at: usize| ObjectId(said["objects"][at]["id"].as_u64().expect("its id"));
+    let added = design().object(id(&tree, 0)).expect("the tree").clone();
+    assert_eq!(added.stitch, Stitch::Manual);
+    let bounds = added.path.tight_bounds();
+    assert!(
+        (bounds.height() - 90.0).abs() < 0.1 && bounds.center().length() < 0.1,
+        "{bounds:?}"
+    );
+    let smaller = agent.said(
+        "add_shape",
+        json!({"shape": {"kind": "ready", "id": "christmas-tree-1", "size": 40, "center": [10, 0]}, "stitch": {"kind": "run"}, "thread": "#004d32"}),
+    );
+    let added = design().object(id(&smaller, 0)).expect("the tree").clone();
+    assert!(matches!(added.stitch, Stitch::Run(_)));
+    let bounds = added.path.tight_bounds();
+    assert!(
+        (bounds.height() - 40.0).abs() < 0.1 && (bounds.center().x - 10.0).abs() < 0.1,
+        "{bounds:?}"
+    );
+
+    // An emblem is its circle, its words on their arcs (what's said, or
+    // YOUR TEXT) and its ring: seven tenths of the hoop across where no
+    // size is said, a group by its name.
+    let badge = agent.said(
+        "add_shape",
+        json!({"shape": {"kind": "ready", "id": "round-badge-2", "text": "BROIDY"}, "thread": "#c8102e"}),
+    );
+    let ids: Vec<ObjectId> = (0..4).map(|at| id(&badge, at)).collect();
+    assert_eq!(badge["objects"].as_array().map(Vec::len), Some(4), "{badge}");
+    let design = design();
+    let parts: Vec<&broidy_engine::model::Object> = ids.iter().map(|id| design.object(*id).expect("a part")).collect();
+    assert!(matches!(&parts[0].stitch, Stitch::Satin(satin) if satin.column == SatinColumn::Centerline));
+    for words in &parts[1..3] {
+        assert_eq!(words.lettering.as_ref().map(|set| set.text.as_str()), Some("BROIDY"));
+    }
+    assert!((parts[3].path.tight_bounds().width() - 70.0).abs() < 0.1);
+    assert_eq!(design.groups.len(), 1);
+    assert_eq!(design.groups[0].name, "Round badge 2");
+    assert!(parts.iter().all(|part| part.group == Some(design.groups[0].id)));
+
+    // One the app hasn't is none.
+    let missing = agent.call(
+        "add_shape",
+        json!({"shape": {"kind": "ready", "id": "rocket", "size": 20}, "stitch": {"kind": "fill"}, "thread": "#000000"}),
+    );
+    assert!(missing.unwrap_err().contains("list_shapes"));
 }
 
 #[test]
@@ -2466,7 +2586,12 @@ fn a_host_that_holds_more_is_offered_more() {
             !text.contains("path of its SVG") && !text.contains("`group` or `layer`"),
             "{text}"
         );
-        assert!(!has.contains_key("layer") && !has.contains_key("group"), "{text}");
+        // (The shapes' groups are another thing, there to list them by.)
+        let shapes = tool["name"] == "list_shapes";
+        assert!(
+            !has.contains_key("layer") && has.contains_key("group") == shapes,
+            "{text}"
+        );
     }
     assert_eq!(crate::offered_with(Some(holds)).len(), tools.len());
     assert!(tools.len() > crate::offered(true).len());
