@@ -9,15 +9,18 @@
 //!
 //! One in the catalog may be more than that: an [`Emblem`], a line sewn
 //! as a line with circles and words on arcs within it, as a round badge
-//! is.
+//! is; or other than that: [`Lines`], a drawing of lines sewn where
+//! they're drawn, as a tree drawn branch by branch is.
 
 mod art;
 pub mod catalog;
 mod emblem;
+mod lines;
 mod said;
 mod trace;
 
 pub use emblem::{Emblem, Part};
+pub use lines::{Lines, lines_of_drawing};
 pub use trace::{MOST, in_drawing, in_file, in_picture};
 
 use crate::geom::{Path, Point, Transform, pt};

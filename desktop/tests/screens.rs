@@ -3192,6 +3192,88 @@ fn shapes_for_patches_are_downloaded_shields_to_fill_and_round_badges_with_their
 }
 
 #[test]
+fn christmas_shapes_are_drawings_of_lines_added_at_the_size_drawn_and_sewn_where_drawn() {
+    let mut harness = shape_gallery(egui::Theme::Light);
+    app(&mut harness).shape_source = Source::Handed(catalog());
+    harness.get_by_label("Get shapes").click();
+    harness.run_steps(3);
+    let seek = |harness: &mut Harness<'_, App>, word: &str| {
+        field(harness).click();
+        harness.run_steps(2);
+        field(harness).type_text(word);
+        harness.run_steps(3);
+    };
+
+    // Three Christmas trees, a pine sprig and a Christmas star: each a
+    // drawing of lines, pictured by its lines.
+    seek(&mut harness, "christmas");
+    for name in [
+        "Christmas tree 1",
+        "Christmas tree 2",
+        "Christmas tree 3",
+        "Christmas star",
+    ] {
+        assert!(can(&harness, &format!("{name}, Download")), "{name}");
+    }
+    keep(&mut harness, "shape-catalog-christmas");
+    harness.get_by_label("Christmas tree 1, Download").click();
+    harness.run_steps(3);
+    harness.get_by_label("Christmas star, Download").click();
+    harness.run_steps(3);
+    harness.get_by_label("Clear").click();
+    harness.run_steps(3);
+    seek(&mut harness, "sprig");
+    harness.get_by_label("Pine sprig, Download").click();
+    harness.run_steps(3);
+    // (Kept from one day to the next with its lines and the size they
+    // were drawn at.)
+    let downloaded = app(&mut harness).settings.downloaded_shapes.clone();
+    let kept = serde_json::to_string(&downloaded).unwrap();
+    assert!(kept.contains(r#""lines":{"size":187.8,"paths":[""#), "{}", &kept[..300]);
+    harness.get_by_label("Done").click();
+    harness.run_steps(3);
+    keep(&mut harness, "shape-gallery-christmas");
+
+    // A tree is its lines, one object, the needle going down at every
+    // point of them as they were drawn: at the size it was drawn (187.8
+    // mm tall), or, where the hoop hasn't room for that, as large as
+    // nine tenths of it: 90 mm, in the middle of the hoop, picked.
+    harness.get_by_label("Christmas tree 1").click();
+    harness.run_steps(3);
+    let drawn = objects(&mut harness);
+    assert_eq!(drawn.len(), 1);
+    assert_eq!(drawn[0].stitch, Stitch::Manual);
+    assert_eq!(picked(&mut harness), vec![drawn[0].id]);
+    let tree = drawn[0].path.tight_bounds();
+    assert!(
+        (tree.height() - 90.0).abs() < 0.1 && (tree.width() - 66.8).abs() < 0.2 && tree.center().length() < 0.1,
+        "{tree:?}"
+    );
+    let points: usize = (drawn[0].path.subpaths.iter())
+        .map(|line| line.segments.len() + 1)
+        .sum();
+    assert!(points > 5300, "{points}");
+    harness.run_steps(6);
+    keep(&mut harness, "christmas-tree-on-the-cloth");
+
+    // The star, drawn 7 mm tall, is added 7 mm tall.
+    harness.get_by_label("Shapes").click();
+    harness.run_steps(3);
+    harness.get_by_label("More shapes…").click();
+    harness.run_steps(3);
+    harness.get_by_label("Christmas star").click();
+    harness.run_steps(3);
+    let drawn = objects(&mut harness);
+    assert_eq!(drawn.len(), 2);
+    let star = drawn[1].path.tight_bounds();
+    assert!(
+        (star.height() - 7.0).abs() < 0.05 && star.center().length() < 0.1,
+        "{star:?}"
+    );
+    assert_eq!(drawn[1].stitch, Stitch::Manual);
+}
+
+#[test]
 fn a_catalog_that_cant_be_read_is_said_so_and_asked_for_again() {
     let mut harness = shape_gallery(egui::Theme::Light);
     app(&mut harness).shape_source = Source::Handed(b"<html>not the catalog</html>".to_vec());

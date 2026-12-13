@@ -1,5 +1,6 @@
 //! Keeps Broidy's catalog of shapes, the `shapes` folder: works out each
-//! shape's outline from its drawing, writes it into the index, and says
+//! shape's outline from its drawing (or its lines, of a drawing of
+//! lines), writes it into the index, and says
 //! what's wrong with the catalog, if anything is. The shapes the engine
 //! has ready (see `broidy_engine::shapes::ready`) keep the engine's
 //! titles and groups there.
@@ -13,8 +14,8 @@
 //! beside it; the second only says whether it is (and fails if not), as
 //! the tests do.
 
-use broidy_engine::shapes::Group;
 use broidy_engine::shapes::catalog::{Catalog, outline_of_drawing};
+use broidy_engine::shapes::{Group, lines_of_drawing};
 use std::path::Path;
 use std::process::ExitCode;
 
@@ -38,7 +39,8 @@ fn main() -> ExitCode {
 }
 
 /// The catalog in `folder` with each shape's outline worked out from its
-/// drawing, and what's wrong with it, each in a line.
+/// drawing (or, of a drawing of lines, its lines and the size they're
+/// drawn at), and what's wrong with it, each in a line.
 fn updated(folder: &Path) -> Result<(Catalog, Vec<String>), String> {
     let index = folder.join("index.json");
     let json = std::fs::read(&index).map_err(|e| format!("{}: {e}", index.display()))?;
@@ -60,6 +62,15 @@ fn updated(folder: &Path) -> Result<(Catalog, Vec<String>), String> {
         }
         let drawing = folder.join(&shape.file);
         match std::fs::read(&drawing) {
+            // (A drawing of lines is said to be one by `lines` there, if
+            // only `{}`: it has no outline.)
+            Ok(svg) if shape.lines.is_some() => match lines_of_drawing(&svg) {
+                Ok(lines) => {
+                    shape.lines = Some(lines);
+                    shape.outline.clear();
+                }
+                Err(why) => problems.push(format!("shape {:?}: {}: {why}", shape.id, shape.file)),
+            },
             Ok(svg) => match outline_of_drawing(&svg) {
                 // (An emblem's drawing is of its line: it has no outline.)
                 Ok(outline) => match &mut shape.emblem {

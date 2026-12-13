@@ -2400,16 +2400,15 @@ impl App {
                     update::show_page(&folder.to_string_lossy());
                 }
             }
-            // A shape in the middle of the hoop, two fifths of it across,
-            // filled and picked, with Select in hand to move it. An
-            // emblem is seven tenths of it across, for its words to be
-            // of a size to sew, and all it's made of is a group.
-            // (And the latest of the ones added lately.)
+            // A shape in the middle of the hoop, as large as suits it
+            // (see shapes::side), picked, with Select in hand to move
+            // it: filled; an emblem all it's made of, a group; a drawing
+            // of lines its lines, sewn where they're drawn. (And the
+            // latest of the ones added lately.)
             Asked::Shape(shape) => {
                 self.settings.used_shape(&shape.id);
                 let hoop = document.design.hoop;
-                let share = if shape.emblem.is_some() { 0.7 } else { 0.4 };
-                let side = (share * hoop.width.min(hoop.height)).round();
+                let side = shapes::side(&shape, hoop.width, hoop.height);
                 let objects = shapes::objects(&shape, side, self.tools.thread());
                 let ids = document.add_together(objects, shape.title());
                 document.select(&ids);

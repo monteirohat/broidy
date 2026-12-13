@@ -10,7 +10,7 @@ use crate::words::{self, Language};
 use broidy_engine::geom::{Path, Point, pt};
 use broidy_engine::model::{Color, FillStitch, Lettering, Object, Stitch};
 use broidy_engine::shapes::catalog::{self, Catalog, CatalogShape, Names};
-use broidy_engine::shapes::{self as engine, Emblem, Group};
+use broidy_engine::shapes::{self as engine, Emblem, Group, Lines};
 use eframe::egui::{self, Color32, ColorImage, Id, Painter, Rect, TextureHandle, TextureOptions};
 use resvg::tiny_skia;
 use serde::{Deserialize, Serialize};
@@ -29,7 +29,7 @@ pub fn language() -> &'static str {
 /// A shape there is to add to a design: a ready one, one the person
 /// added, or one downloaded. The same outline is what's shown to choose
 /// it by and what's sewn; an emblem has more than its outline to show
-/// and to sew.
+/// and to sew, and a drawing of lines has its lines in place of one.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ShapeItem {
     /// "heart", "label-3", or "own-" and something of its own.
@@ -47,6 +47,10 @@ pub struct ShapeItem {
     /// outline here) sewn as a line, with circles and words on arcs
     /// within it.
     pub emblem: Option<Emblem>,
+    /// What it is where it's a drawing of lines, sewn where they're
+    /// drawn: they, and the size they were drawn at. (Its outline is
+    /// empty.)
+    pub lines: Option<Lines>,
 }
 
 impl ShapeItem {
@@ -72,6 +76,7 @@ fn built() -> &'static Ready {
                 names: shape.titles,
                 outline: shape.outline,
                 emblem: None,
+                lines: None,
                 id: shape.id,
             })
             .collect(),
@@ -119,6 +124,7 @@ impl OwnShape {
             group: None,
             outline: engine::outline_from(&self.outline),
             emblem: None,
+            lines: None,
         }
     }
 
@@ -152,11 +158,13 @@ pub struct DownloadedShape {
     pub group: String,
     /// What it's called in each language (`en`, `pt-BR`).
     pub titles: Names,
-    /// Empty, of an emblem.
+    /// Empty, of an emblem or a drawing of lines.
     #[serde(default)]
     outline: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     emblem: Option<Emblem>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    lines: Option<Lines>,
 }
 
 impl DownloadedShape {
@@ -167,6 +175,7 @@ impl DownloadedShape {
             titles: shape.title.clone(),
             outline: shape.outline.clone(),
             emblem: shape.emblem.clone(),
+            lines: shape.lines.clone(),
         }
     }
 
@@ -175,12 +184,14 @@ impl DownloadedShape {
             id: self.id.clone(),
             names: self.titles.clone(),
             group: Some(self.group.clone()),
-            // (An emblem's line is the way round it.)
+            // (An emblem's line is the way round it; a drawing of lines
+            // has none.)
             outline: match &self.emblem {
                 Some(emblem) => emblem.line(),
                 None => engine::outline_from(&self.outline),
             },
             emblem: self.emblem.clone(),
+            lines: self.lines.clone(),
         }
     }
 }
@@ -214,12 +225,29 @@ fn emblem_objects(emblem: &Emblem, size: f64, middle: Point, thread: Color) -> V
     objects
 }
 
+/// How long a shape's longer side is put on the cloth, in a hoop
+/// `width` by `height` mm: two fifths of the hoop across its narrower
+/// side; an emblem seven tenths, for its words to be of a size to sew;
+/// and a drawing of lines the size it was drawn, its stitches as they
+/// were, or nine tenths of the hoop where it hasn't room for that.
+pub fn side(shape: &ShapeItem, width: f64, height: f64) -> f64 {
+    if let Some(lines) = &shape.lines {
+        return lines.size_within(width, height);
+    }
+    let share = if shape.emblem.is_some() { 0.7 } else { 0.4 };
+    (share * width.min(height)).round()
+}
+
 /// A shape as it's put on the cloth, `side` mm its longer side, its
 /// middle at the hoop's, in `thread`: its outline filled; or, of an
 /// emblem, its line and circles in satin and its words on their arcs
 /// (saying "YOUR TEXT" until they're changed), in the order they're
-/// sewn.
+/// sewn; or, of a drawing of lines, its lines, the needle going down at
+/// every point of them.
 pub fn objects(shape: &ShapeItem, side: f64, thread: Color) -> Vec<Object> {
+    if let Some(lines) = &shape.lines {
+        return vec![lines.object(side, Point::ZERO, thread)];
+    }
     match &shape.emblem {
         Some(emblem) => emblem_objects(emblem, side, Point::ZERO, thread),
         None => {
@@ -386,12 +414,55 @@ fn within(emblem: &Emblem, across: f32, room: f32, pen: f32, pixmap: &mut tiny_s
     }
 }
 
+/// A drawing of lines in a picture `across` pixels a side with `room`
+/// round it: its lines, white, thinner than an outline's.
+fn drawn_lines(lines: &Lines, across: f32, room: f32, pen: f32, pixmap: &mut tiny_skia::Pixmap) -> Option<()> {
+    let mut drawn = tiny_skia::PathBuilder::new();
+    for line in lines.lines() {
+        let points = (line.iter()).map(|point| {
+            (
+                room + (0.5 + point.x as f32) * across,
+                room + (0.5 + point.y as f32) * across,
+            )
+        });
+        way(points, false, &mut drawn);
+    }
+    let drawn = drawn.finish()?;
+    let mut paint = tiny_skia::Paint {
+        anti_alias: true,
+        ..Default::default()
+    };
+    paint.set_color_rgba8(255, 255, 255, 255);
+    let line = tiny_skia::Stroke {
+        width: pen * 0.3,
+        line_cap: tiny_skia::LineCap::Round,
+        line_join: tiny_skia::LineJoin::Round,
+        ..Default::default()
+    };
+    pixmap.stroke_path(&drawn, &paint, &line, tiny_skia::Transform::identity(), None);
+    Some(())
+}
+
 /// A shape's picture as pixels: its outline in white, faintly filled, to
-/// tint, and what's within it, of an emblem; `across` pixels a side and
-/// `room` more round it, the line `pen` wide.
-fn pixels(outline: &[Point], emblem: Option<&Emblem>, across: f32, room: f32, pen: f32) -> Option<ColorImage> {
+/// tint, and what's within it, of an emblem; or the lines of a drawing
+/// of lines; `across` pixels a side and `room` more round it, the line
+/// `pen` wide.
+fn pixels(
+    outline: &[Point],
+    emblem: Option<&Emblem>,
+    lines: Option<&Lines>,
+    across: f32,
+    room: f32,
+    pen: f32,
+) -> Option<ColorImage> {
     let side = (across + 2.0 * room).ceil().max(1.0) as u32;
     let mut pixmap = tiny_skia::Pixmap::new(side, side)?;
+    let image =
+        |pixmap: tiny_skia::Pixmap| ColorImage::from_rgba_premultiplied([side as usize, side as usize], pixmap.data());
+    if let Some(lines) = lines {
+        drawn_lines(lines, across, room, pen, &mut pixmap)?;
+        return Some(image(pixmap));
+    }
     let mut round = tiny_skia::PathBuilder::new();
     let points = (outline.iter()).map(|point| {
         (
@@ -419,15 +490,12 @@ fn pixels(outline: &[Point], emblem: Option<&Emblem>, across: f32, room: f32, pe
     if let Some(emblem) = emblem {
         within(emblem, across, room, pen, &mut pixmap);
     }
-    Some(ColorImage::from_rgba_premultiplied(
-        [side as usize, side as usize],
-        pixmap.data(),
-    ))
+    Some(image(pixmap))
 }
 
 /// Paints a picture of a shape in `rect` (a square): its outline in
 /// `tint`, faintly filled, with what's within it, of an emblem (its
-/// words as the app says them).
+/// words as the app says them); or its lines, of a drawing of lines.
 pub fn paint(painter: &Painter, shape: &ShapeItem, rect: Rect, tint: Color32) {
     let ctx = painter.ctx();
     let sharp = ctx.pixels_per_point();
@@ -438,6 +506,9 @@ pub fn paint(painter: &Painter, shape: &ShapeItem, rect: Rect, tint: Color32) {
     }
     if let Some(emblem) = &shape.emblem {
         (serde_json::to_string(&emblem.parts).unwrap_or_default(), emblem_words()).hash(&mut hasher);
+    }
+    if let Some(lines) = &shape.lines {
+        lines.paths.hash(&mut hasher);
     }
     let key = (hasher.finish(), across as u32);
     let drawn = ctx.data_mut(|data| {
@@ -451,7 +522,14 @@ pub fn paint(painter: &Painter, shape: &ShapeItem, rect: Rect, tint: Color32) {
         .or_insert_with(|| {
             // (A larger picture has a heavier line.)
             let pen = if rect.width() > 48.0 { 2.2 } else { 1.8 };
-            let image = pixels(&shape.outline, shape.emblem.as_ref(), across, ROOM * sharp, pen * sharp)?;
+            let image = pixels(
+                &shape.outline,
+                shape.emblem.as_ref(),
+                shape.lines.as_ref(),
+                across,
+                ROOM * sharp,
+                pen * sharp,
+            )?;
             Some(ctx.load_texture(format!("shape-{}", shape.id), image, TextureOptions::LINEAR))
         })
         .clone();
@@ -550,8 +628,8 @@ mod tests {
 
         // Its picture has, within its line, its circle (0.3 of 120
         // pixels from the middle) and its words.
-        let plain = pixels(&badge.outline, None, 120.0, 4.0, 2.0).unwrap();
-        let whole = pixels(&badge.outline, badge.emblem.as_ref(), 120.0, 4.0, 2.0).unwrap();
+        let plain = pixels(&badge.outline, None, None, 120.0, 4.0, 2.0).unwrap();
+        let whole = pixels(&badge.outline, badge.emblem.as_ref(), None, 120.0, 4.0, 2.0).unwrap();
         assert_eq!(plain[(100, 64)].a(), 36);
         // (A thin line, between two pixels there: each has its share.)
         assert!(whole[(100, 64)].a() > 80, "{:?}", whole[(100, 64)]);
@@ -578,9 +656,51 @@ mod tests {
     }
 
     #[test]
+    fn a_drawing_of_lines_is_kept_pictured_by_its_lines_and_added_as_it_was_drawn() {
+        let index = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../shapes/index.json");
+        let catalog = Source::Handed(std::fs::read(index).unwrap()).load().unwrap();
+        let downloaded = DownloadedShape::of(catalog.shape("pine-sprig").expect("no pine sprig"));
+        let sprig = downloaded.item();
+        assert_eq!(sprig.title(), "Pine sprig");
+        assert_eq!(sprig.group.as_deref(), Some("christmas"));
+        // It has its lines and the size they were drawn at, and no
+        // outline; kept from one day to the next with them.
+        assert!(sprig.outline.is_empty());
+        assert_eq!(sprig.lines.as_ref().map(|lines| lines.size), Some(113.6));
+        let kept = serde_json::to_string(&downloaded).unwrap();
+        assert_eq!(serde_json::from_str::<DownloadedShape>(&kept).unwrap(), downloaded);
+
+        // Its picture is its lines, thin, with nothing filled.
+        let image = pixels(&sprig.outline, None, sprig.lines.as_ref(), 120.0, 4.0, 2.0).unwrap();
+        let inked = image.pixels.iter().filter(|pixel| pixel.a() > 100).count();
+        let touched = image.pixels.iter().filter(|pixel| pixel.a() > 0).count();
+        assert!((800..6000).contains(&inked), "{inked}");
+        assert!(touched < image.pixels.len() / 3, "{touched} of {}", image.pixels.len());
+
+        // Added, it's one object, sewn where it's drawn: at the size it
+        // was drawn, where the hoop has room, or nine tenths of the hoop.
+        assert_eq!(side(&sprig, 160.0, 260.0), 113.6);
+        assert!((side(&sprig, 100.0, 100.0) - 90.0).abs() < 1e-9);
+        let thread = Color::rgb(60, 107, 114);
+        let added = objects(&sprig, 113.6, thread);
+        assert_eq!(added.len(), 1);
+        assert_eq!((added[0].stitch.clone(), added[0].thread), (Stitch::Manual, thread));
+        let bounds = added[0].path.tight_bounds();
+        assert!(
+            (bounds.width() - 113.6).abs() < 0.01 && bounds.center().length() < 0.01,
+            "{bounds:?}"
+        );
+        // The rest are as large as they were: two fifths of the hoop
+        // across its narrower side, and an emblem seven tenths.
+        let shield = DownloadedShape::of(catalog.shape("shield-1").unwrap()).item();
+        let badge = DownloadedShape::of(catalog.shape("round-badge-2").unwrap()).item();
+        assert_eq!((side(&shield, 160.0, 260.0), side(&badge, 100.0, 100.0)), (64.0, 70.0));
+    }
+
+    #[test]
     fn a_shapes_picture_has_its_outline_and_a_faint_fill() {
         let square = vec![pt(-0.5, -0.5), pt(0.5, -0.5), pt(0.5, 0.5), pt(-0.5, 0.5)];
-        let image = pixels(&square, None, 40.0, 4.0, 2.0).unwrap();
+        let image = pixels(&square, None, None, 40.0, 4.0, 2.0).unwrap();
         assert_eq!(image.size, [48, 48]);
         // Nothing in the room round it, its line at the edge, faint inside.
         assert_eq!(image[(0, 0)].a(), 0);

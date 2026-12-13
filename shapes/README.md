@@ -91,3 +91,42 @@ In `index.json` it has `emblem` in place of an outline:
     words over the top and round the bottom of the same band stand on
     its inner edge and on its outer edge: 0.35 and -0.44 for capitals
     0.09 tall.
+
+## A drawing of lines
+
+A shape that isn't the way round something but lines drawn: a tree
+drawn branch by branch, a sprig, a star of rays. The lines are sewn
+where they're drawn, the needle going down at every point of them and
+nowhere else (the Manual stitch), so the drawing is of the stitches
+themselves; and it's added to a design at the size it was drawn, its
+stitches as they were made, or smaller where the hoop hasn't room for
+that (nine tenths of the hoop at most, across or down). Its picture in
+the gallery is its lines.
+
+In `index.json` it has `lines` in place of an outline. Put `{}` there to
+begin with:
+
+```json
+{
+  "id": "pine-sprig",
+  "file": "christmas/pine-sprig.svg",
+  "group": "christmas",
+  "title": { "en": "Pine sprig", "pt-BR": "Ramo de pinheiro" },
+  "outline": "",
+  "lines": {}
+}
+```
+
+- Its drawing is of its lines, each a path, drawn at the size it's to
+  be sewn, in millimetres (`width="113.6mm"`, and a `viewBox` in the
+  same units). Each point of a path is where the needle goes down, so
+  they're as far apart as stitches are (2 to 4 mm), and no curves.
+- `cargo run -p shapes -- shapes` writes into `lines` every line of the
+  drawing (`paths`, all of them together in the box, as an outline is
+  kept) and the size they were drawn at, their longer side in
+  millimetres (`size`). `outline` stays empty: an app from before there
+  were drawings of lines passes this one over.
+
+The group `christmas` has the drawings of lines there are: three
+Christmas trees (`christmas-tree-1` to `christmas-tree-3`), a pine sprig
+(`pine-sprig`) and a Christmas star (`christmas-star`).
