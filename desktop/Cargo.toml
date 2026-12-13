@@ -43,6 +43,9 @@ serde_json = "1"
 sys-locale = "0.3"
 # The catalog of shapes to download, read from the repository.
 ureq = "3"
+# The check sum a release gives of each of its files (SHA-256), reckoned
+# of a newer version as it's downloaded.
+sha2 = "0.10"
 trash = "5"
 # What's on the clipboard that isn't text: a drawing copied in another
 # program.

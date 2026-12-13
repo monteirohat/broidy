@@ -221,8 +221,9 @@ VectorCraft's tracer is built with), `resvg` (in `mcp` and `desktop`),
 (the window and everything drawn in it), `rfd`, `muda`, `sys-locale`,
 `trash` (which moves a deleted design's file to the system's Trash),
 `clipboard-rs` (which reads a drawing copied in another program off the
-clipboard), `ureq` (which reads the catalog of shapes) and, for its tests,
-`egui_kittest`; and what they in turn depend on, among them `tiny-skia`
+clipboard), `ureq` (which reads the catalog of shapes and downloads a
+newer version of the app), `sha2` (which checks what was downloaded
+against the release) and, for its tests, `egui_kittest`; and what they in turn depend on, among them `tiny-skia`
 (BSD 3-Clause License), which `resvg` draws with, and, under `ureq`,
 `rustls` with `aws-lc-rs` (ISC and Apache 2.0 Licenses, with parts under
 the MIT and BSD 3-Clause Licenses), `rustls-webpki` and `untrusted` (ISC

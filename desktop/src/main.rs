@@ -170,8 +170,12 @@ fn main() -> eframe::Result {
             // each opens straight in the work area, not the start screen.
             let mut window = window;
             // Whether there's a newer version is looked for once, as the
-            // app starts, unless the settings say not to.
-            if !window.app.settings.updates_unasked {
+            // app starts, unless the settings say not to; not by a copy
+            // the Microsoft Store put there, which the store updates.
+            // (And what an update left beside this copy is taken away.)
+            broidy_desktop::install::tidy();
+            let stores = window.app.updates.means.copy == broidy_desktop::install::Copy::Store;
+            if !window.app.settings.updates_unasked && !stores {
                 (window.app.updates).look(ctx, broidy_desktop::update::Source::Repository);
             }
             for file in std::env::args_os().skip(1).map(std::path::PathBuf::from) {

@@ -1,9 +1,13 @@
-//! The app's version, and whether there's a newer one to get.
+//! The app's version, whether there's a newer one, and the newer one
+//! put in this one's place.
 
+use crate::install::{self, Asset, Copy, Failure, Fetch, Progress, Restart, Restarts};
 use crate::theme::{self, SEMIBOLD};
 use crate::widgets;
 use crate::words::words;
 use eframe::egui::{self, Align, Key, Layout, Modifiers};
+use std::sync::Arc;
+use std::sync::atomic::Ordering;
 use std::sync::mpsc::{Receiver, channel};
 use std::time::Duration;
 
@@ -22,6 +26,10 @@ const PAGE: &str = "https://github.com/monteirohat/broidy/releases/tag/";
 /// Where every release is read about.
 pub const ALL_RELEASES: &str = "https://github.com/monteirohat/broidy/releases";
 
+/// Where the Microsoft Store shows what it has to update: the way to
+/// a newer version for a copy the store put there.
+pub const STORE_UPDATES: &str = "ms-windows-store://downloadsandupdates";
+
 /// A version of the app newer than this one.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Release {
@@ -29,6 +37,27 @@ pub struct Release {
     pub version: String,
     /// Its page, to read about it and download it from.
     pub page: String,
+    /// Its files, one of which takes this copy's place.
+    pub files: Vec<Asset>,
+}
+
+/// A release's files, as GitHub lists them with it: those that say
+/// their name, where they're downloaded from and how large they are.
+fn files(release: &serde_json::Value) -> Vec<Asset> {
+    let listed = release["assets"].as_array().map(Vec::as_slice).unwrap_or_default();
+    (listed.iter())
+        .filter_map(|file| {
+            Some(Asset {
+                name: file["name"].as_str()?.to_string(),
+                url: file["browser_download_url"].as_str()?.to_string(),
+                size: file["size"].as_u64()?,
+                // ("sha256:" and the sum, where it gives one.)
+                sha256: (file["digest"].as_str())
+                    .and_then(|digest| digest.strip_prefix("sha256:"))
+                    .map(str::to_string),
+            })
+        })
+        .collect()
 }
 
 /// A version's three numbers: "1.0.1" is 1, 0 and 1. None for anything
@@ -60,13 +89,14 @@ pub fn newest(json: &[u8], than: &str) -> Option<Release> {
         .filter(|release| !is_set(release, "draft") && !is_set(release, "prerelease"))
         .filter_map(|release| {
             let version = release["tag_name"].as_str()?.strip_prefix(TAG)?;
-            Some((numbers(version)?, version))
+            Some((numbers(version)?, version, release))
         })
-        .filter(|(numbers, _)| *numbers > this)
-        .max_by_key(|(numbers, _)| *numbers)
-        .map(|(_, version)| Release {
+        .filter(|(numbers, _, _)| *numbers > this)
+        .max_by_key(|(numbers, _, _)| *numbers)
+        .map(|(_, version, release)| Release {
             version: version.to_string(),
             page: format!("{PAGE}{TAG}{version}"),
+            files: files(release),
         })
 }
 
@@ -165,9 +195,15 @@ pub fn show_page(page: &str) {
     let _ = asked.arg(page).spawn();
 }
 
+/// Where a press of a bar's Update is kept until it's seen to.
+fn pressed_in_a_bar() -> egui::Id {
+    egui::Id::unique("update-pressed-in-a-bar")
+}
+
 /// The way to a newer version, in a bar: a capsule that says Update,
-/// with which version it is to hover for. Pressed, it asks for the
-/// version's page to be shown, where it's read about and downloaded.
+/// with which version it is to hover for. Pressed, the newer version
+/// is put in this one's place (see [`Updates::show`], which sees to
+/// the press).
 pub fn button(ui: &mut egui::Ui, release: &Release) {
     let said = crate::words::words();
     let hint = said.update_available(&release.version);
@@ -175,8 +211,47 @@ pub fn button(ui: &mut egui::Ui, release: &Release) {
         .on_hover_text(hint)
         .clicked()
     {
-        ui.ctx().open_url(egui::OpenUrl::new_tab(&release.page));
+        ui.ctx().data_mut(|kept| kept.insert_temp(pressed_in_a_bar(), true));
     }
+}
+
+/// What a newer version is put in this one's place with: the app's
+/// own, or the tests'.
+#[derive(Clone, Debug)]
+pub struct Means {
+    /// How this copy of the app is where it is.
+    pub copy: Copy,
+    /// What downloads a release's file.
+    pub fetch: Fetch,
+    /// What starts the newer version.
+    pub restart: Restarts,
+}
+
+impl Default for Means {
+    fn default() -> Means {
+        Means {
+            copy: Copy::of_this(),
+            fetch: install::fetch,
+            restart: install::restart,
+        }
+    }
+}
+
+/// A newer version on its way to this one's place.
+enum Installing {
+    /// Designs have changes that aren't saved: they're named, and
+    /// nothing's fetched.
+    Unsaved(Vec<String>),
+    /// Its file is being fetched, checked and put in place, off to
+    /// the side: how far it is, and what it comes to.
+    Fetching {
+        version: String,
+        size: u64,
+        progress: Arc<Progress>,
+        coming: Receiver<Result<Restart, Failure>>,
+    },
+    /// It couldn't be: why, with the page it can be got from by hand.
+    Failed { page: String, why: Failure },
 }
 
 /// Where the releases are read from.
@@ -237,6 +312,9 @@ pub struct Updates {
     /// be once it's known.
     asked: bool,
     answer: Option<Looked>,
+    /// What a newer version is put in this one's place with.
+    pub means: Means,
+    installing: Option<Installing>,
 }
 
 impl Updates {
@@ -311,16 +389,232 @@ impl Updates {
         self.found.as_ref()
     }
 
+    /// Whether a newer version is on its way to this one's place, or
+    /// something's being said of that.
+    pub fn installing(&self) -> bool {
+        self.installing.is_some()
+    }
+
+    /// Puts the newer version there is in this one's place, the way
+    /// this copy came to be where it is (see [`Copy`]): its file is
+    /// fetched from the release, checked and installed off to the side,
+    /// with how far it is shown, and the app is then started again as
+    /// the newer one ([`Updates::show`] says when). `unsaved`: the
+    /// designs with changes that aren't saved, which are named instead,
+    /// and nothing done, where there are any. A copy the Microsoft Store
+    /// put there is shown the store's updates; and one that nothing can
+    /// be put over, or a release without the file for it, the release's
+    /// page, to get it from by hand.
+    pub fn install(&mut self, ctx: &egui::Context, unsaved: &[String]) {
+        let Some(release) = self.found.clone() else {
+            return;
+        };
+        if self.means.copy == Copy::Store {
+            ctx.open_url(egui::OpenUrl::new_tab(STORE_UPDATES));
+            return;
+        }
+        let Some(file) = self.means.copy.file(&release.version, &release.files).cloned() else {
+            ctx.open_url(egui::OpenUrl::new_tab(&release.page));
+            return;
+        };
+        if !unsaved.is_empty() {
+            self.installing = Some(Installing::Unsaved(unsaved.to_vec()));
+            return;
+        }
+        let progress = Arc::new(Progress::default());
+        let (done, coming) = channel();
+        let (means, shared, ctx) = (self.means.clone(), progress.clone(), ctx.clone());
+        let size = file.size;
+        std::thread::spawn(move || {
+            let room = std::env::temp_dir().join("broidy-update");
+            let fetched = room.join(&file.name);
+            let placed = (std::fs::create_dir_all(&room))
+                .map_err(|why| Failure::NotPlaced(why.to_string()))
+                .and_then(|()| (means.fetch)(&file, &fetched, &shared))
+                .and_then(|sum| install::check(&file, &fetched, &sum))
+                .and_then(|()| match shared.stop.load(Ordering::Relaxed) {
+                    true => Err(Failure::Stopped),
+                    false => install::place(&means.copy, &fetched),
+                });
+            // (The installer is run from where it was fetched.)
+            if !matches!(placed, Ok(Restart::Setup(_))) {
+                let _ = std::fs::remove_file(&fetched);
+            }
+            if done.send(placed).is_ok() {
+                ctx.request_repaint();
+            }
+        });
+        self.installing = Some(Installing::Fetching {
+            version: release.version,
+            size,
+            progress,
+            coming,
+        });
+    }
+
+    /// Says that the newer version, in place, couldn't be started.
+    pub fn couldnt_restart(&mut self, why: String) {
+        let page = self.found.as_ref().map(|release| release.page.clone());
+        self.installing = Some(Installing::Failed {
+            page: page.unwrap_or_else(|| ALL_RELEASES.to_string()),
+            why: Failure::NotPlaced(why),
+        });
+    }
+
+    /// Shows how far the newer version is on its way, in the panel
+    /// things are told in: its file's megabytes as they come, with a
+    /// bar and Cancel, then "Installing…"; the designs to save first;
+    /// or why it couldn't be done, with the way to the release's page.
+    /// What it answers with, once the newer version is in place, is how
+    /// it's to be started: for the app to do, and close.
+    fn show_installing(&mut self, ctx: &egui::Context, unsaved: &[String]) -> Option<Restart> {
+        let said = words();
+        if let Some(Installing::Fetching { coming, .. }) = &self.installing {
+            match coming.try_recv() {
+                // (In place: started, unless something changed meanwhile.)
+                Ok(Ok(restart)) if unsaved.is_empty() => {
+                    self.installing = None;
+                    return Some(restart);
+                }
+                Ok(Ok(_)) => self.installing = Some(Installing::Unsaved(unsaved.to_vec())),
+                Ok(Err(Failure::Stopped)) => self.installing = None,
+                Ok(Err(why)) => self.couldnt(why),
+                Err(std::sync::mpsc::TryRecvError::Empty) => {}
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => self.couldnt(Failure::Unreached),
+            }
+        }
+        let colors = theme::palette(ctx);
+        // What it says, how far along it is (a bar), the button in the
+        // accent and the one beside it.
+        let (title, under, share, goes, leaves) = match self.installing.as_ref()? {
+            Installing::Unsaved(names) => (
+                said.save_before_update.to_string(),
+                said.unsaved_before_update(&names.join(", ")),
+                None,
+                said.ok,
+                "",
+            ),
+            Installing::Fetching {
+                version,
+                size,
+                progress,
+                ..
+            } => {
+                let come = progress.come.load(Ordering::Relaxed);
+                let under = match come < *size {
+                    true => said.downloading(come, *size),
+                    false => said.update_installing.to_string(),
+                };
+                let share = come.min(*size) as f32 / (*size).max(1) as f32;
+                (said.updating_to(version), under, Some(share), "", said.cancel)
+            }
+            Installing::Failed { why, .. } => {
+                let under = match why {
+                    Failure::Unreached | Failure::Stopped => said.update_unreached.to_string(),
+                    Failure::Damaged => said.update_damaged.to_string(),
+                    Failure::NotSigned => said.update_not_signed.to_string(),
+                    Failure::NotPlaced(why) => said.update_not_placed(why),
+                };
+                (said.couldnt_update.to_string(), under, None, said.ok, said.release_page)
+            }
+        };
+        let (mut went, mut left) = (false, false);
+        let shown = egui::Modal::new(egui::Id::unique("installing-an-update"))
+            .frame(
+                egui::Frame::popup(&ctx.global_style())
+                    .inner_margin(egui::Margin::same(20))
+                    .corner_radius(theme::TILE),
+            )
+            .show(ctx, |ui| {
+                ui.set_width(380.0);
+                ui.label(
+                    egui::RichText::new(&title)
+                        .font(theme::font(14.0, SEMIBOLD))
+                        .color(colors.text),
+                );
+                ui.add_space(4.0);
+                ui.label(
+                    egui::RichText::new(&under)
+                        .font(theme::regular(13.0))
+                        .color(colors.text_secondary),
+                );
+                if let Some(share) = share {
+                    // How far along: a track, filled in the accent.
+                    ui.add_space(10.0);
+                    let (track, _) =
+                        ui.allocate_exact_size(egui::vec2(ui.available_width(), 6.0), egui::Sense::hover());
+                    ui.painter().rect_filled(track, 3.0, colors.divider);
+                    let mut filled = track;
+                    filled.set_width(track.width() * share);
+                    ui.painter().rect_filled(filled, 3.0, colors.accent);
+                }
+                ui.add_space(14.0);
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if !goes.is_empty() {
+                        went = widgets::capsule(ui, goes, true, true).clicked();
+                    }
+                    if !leaves.is_empty() {
+                        left = widgets::capsule(ui, leaves, false, true).clicked();
+                    }
+                });
+            });
+        let pressed = |key: Key| ctx.input_mut(|input| input.consume_key(Modifiers::NONE, key));
+        went |= !goes.is_empty() && pressed(Key::Enter);
+        let away = pressed(Key::Escape) || shown.should_close();
+        match self.installing.as_ref()? {
+            // (Given up: what's fetching stops at its next piece.)
+            Installing::Fetching { progress, .. } => {
+                if left || away {
+                    progress.stop.store(true, Ordering::Relaxed);
+                    self.installing = None;
+                } else {
+                    ctx.request_repaint_after(Duration::from_millis(100));
+                }
+            }
+            Installing::Failed { page, .. } => {
+                if left {
+                    ctx.open_url(egui::OpenUrl::new_tab(page));
+                }
+                if went || left || away {
+                    self.installing = None;
+                }
+            }
+            Installing::Unsaved(_) => {
+                if went || away {
+                    self.installing = None;
+                }
+            }
+        }
+        None
+    }
+
+    fn couldnt(&mut self, why: Failure) {
+        let page = self.found.as_ref().map(|release| release.page.clone());
+        self.installing = Some(Installing::Failed {
+            page: page.unwrap_or_else(|| ALL_RELEASES.to_string()),
+            why,
+        });
+    }
+
     /// Says what a look that was asked for is at, until it's answered:
     /// that it's looking (Cancel gives it up); that this is the newest
-    /// version; that there's a newer one, with Update, which shows its
-    /// page, and Not now; or that the releases couldn't be read. Enter
-    /// is the button in the accent; Escape, or a press outside, puts it
-    /// away.
-    pub fn show(&mut self, ctx: &egui::Context) {
+    /// version; that there's a newer one, with Update, which puts it in
+    /// this one's place ([`Updates::install`]), and Not now; or that the
+    /// releases couldn't be read. Enter is the button in the accent;
+    /// Escape, or a press outside, puts it away. It sees to a press of
+    /// a bar's Update too, and shows how far a newer version is on its
+    /// way. `unsaved`: the designs with changes that aren't saved. What
+    /// it answers with, once the newer version is in place, is how it's
+    /// to be started: for the app to do, and then close.
+    pub fn show(&mut self, ctx: &egui::Context, unsaved: &[String]) -> Option<Restart> {
         self.take_in();
+        let pressed = ctx.data_mut(|kept| kept.remove_temp::<bool>(pressed_in_a_bar()));
+        if pressed == Some(true) && self.installing.is_none() {
+            self.install(ctx, unsaved);
+        }
+        let restart = self.show_installing(ctx, unsaved);
         if !self.asked {
-            return;
+            return restart;
         }
         let colors = theme::palette(ctx);
         let said = words();
@@ -381,12 +675,14 @@ impl Updates {
         let pressed = |key: Key| ctx.input_mut(|input| input.consume_key(Modifiers::NONE, key));
         went |= goes.is_some() && pressed(Key::Enter);
         left |= pressed(Key::Escape) || shown.should_close();
-        if went && let Some(Looked::Newer(release)) = &self.answer {
-            ctx.open_url(egui::OpenUrl::new_tab(&release.page));
-        }
+        let update = went && matches!(self.answer, Some(Looked::Newer(_)));
         if went || left {
             (self.asked, self.answer) = (false, None);
         }
+        if update {
+            self.install(ctx, unsaved);
+        }
+        restart
     }
 }
 
@@ -434,6 +730,34 @@ mod tests {
         assert_eq!(newest(b"[]", "1.0.0"), None);
         assert_eq!(newest(b"{\"message\": \"Not Found\"}", "1.0.0"), None);
         assert_eq!(newest(b"not a list", "1.0.0"), None);
+        // (Those releases list no files.)
+        assert!(found.files.is_empty());
+    }
+
+    #[test]
+    fn a_release_comes_with_its_files_and_what_each_is_checked_against() {
+        let listed = br#"[{"tag_name": "v1.0.1", "assets": [
+            {"name": "Broidy-1.0.1-macos.zip", "size": 29339397,
+             "digest": "sha256:b2880534875e1dff418606eadbc4689b2f1bb0813563fbc572c0ba8a822ebc31",
+             "browser_download_url": "https://github.com/monteirohat/broidy/releases/download/v1.0.1/Broidy-1.0.1-macos.zip"},
+            {"name": "Broidy-1.0.1-windows-x64.zip", "size": 14767770, "digest": null,
+             "browser_download_url": "https://github.com/monteirohat/broidy/releases/download/v1.0.1/Broidy-1.0.1-windows-x64.zip"},
+            {"name": "one that doesn't say where it is", "size": 12},
+            {"size": 12, "browser_download_url": "https://example.com/one-with-no-name"}
+        ]}]"#;
+        let files = newest(listed, "1.0.0").unwrap().files;
+        assert_eq!(files.len(), 2);
+        assert_eq!(
+            (files[0].name.as_str(), files[0].size),
+            ("Broidy-1.0.1-macos.zip", 29_339_397)
+        );
+        assert!(files[0].url.starts_with(install::DOWNLOADS));
+        assert_eq!(
+            files[0].sha256.as_deref(),
+            Some("b2880534875e1dff418606eadbc4689b2f1bb0813563fbc572c0ba8a822ebc31")
+        );
+        // One the list gives no check sum of.
+        assert_eq!((files[1].size, files[1].sha256.as_deref()), (14_767_770, None));
     }
 
     #[test]

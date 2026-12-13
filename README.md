@@ -37,6 +37,11 @@ page, for the three systems:
 | Windows (64-bit) | `Broidy-…-windows-x64-setup.exe` | Open it: it installs Broidy and puts it in the Start menu. (`Broidy-…-windows-x64.zip` is the app with nothing to install: unzip it and open **Broidy.exe**.) |
 | Linux (x86-64) | `broidy-…-linux-x86_64.tar.gz` | Unpack it and run `./broidy`; its `README.txt` says how to have it among your applications. |
 
+From then on Broidy updates itself: once there's a newer version,
+**Update** shows in its bar; press it, and Broidy downloads it, puts it
+in its own place and opens again. (Versions up to 0.2.2 show the
+release's page instead: get the newer file there, once.)
+
 The first time you open it, the system may ask whether you're sure:
 
 - **Windows** (the app isn't signed there): in the blue window, choose

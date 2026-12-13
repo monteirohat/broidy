@@ -4102,6 +4102,206 @@ fn a_newer_version_puts_update_in_the_bar_before_the_clean_view() {
     }
 }
 
+/// Where the test of the app updating itself keeps a copy of the app
+/// to update, and the release it's updated from: a folder of this
+/// run's own.
+fn updating_in() -> PathBuf {
+    std::env::temp_dir().join(format!("broidy-screens-updating-{}", std::process::id()))
+}
+
+/// A release's file as the tests fetch it: from the folder, a piece at
+/// a time.
+fn fetched_from_the_folder(
+    file: &broidy_desktop::install::Asset,
+    into: &Path,
+    progress: &broidy_desktop::install::Progress,
+) -> Result<String, broidy_desktop::install::Failure> {
+    let mut from = std::fs::File::open(updating_in().join("release").join(&file.name))
+        .map_err(|_| broidy_desktop::install::Failure::Unreached)?;
+    broidy_desktop::install::pour(&mut from, into, progress)
+}
+
+/// Half of a release's file come, and no more of it until it's given up.
+fn fetched_by_half_and_held(
+    file: &broidy_desktop::install::Asset,
+    _: &Path,
+    progress: &broidy_desktop::install::Progress,
+) -> Result<String, broidy_desktop::install::Failure> {
+    use std::sync::atomic::Ordering;
+    progress.come.store(file.size / 2, Ordering::Relaxed);
+    while !progress.stop.load(Ordering::Relaxed) {
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    Err(broidy_desktop::install::Failure::Stopped)
+}
+
+/// The newer version as the tests start it: written down, not run.
+fn started_on_paper(how: &broidy_desktop::install::Restart) -> Result<(), String> {
+    std::fs::write(updating_in().join("started"), format!("{how:?}")).map_err(|why| why.to_string())
+}
+
+#[test]
+fn update_fetches_the_newer_version_puts_it_in_this_ones_place_and_starts_it() {
+    use broidy_desktop::install::{Copy, Progress, Restart};
+    use broidy_engine::io::zip::Filed;
+    let folder = updating_in();
+    let _ = std::fs::remove_dir_all(&folder);
+    std::fs::create_dir_all(folder.join("release")).unwrap();
+    std::fs::create_dir_all(folder.join("Broidy")).unwrap();
+    // A copy of the app as the Windows zip leaves it, and a release
+    // with a newer one: 3 MB of it, to see it come.
+    let program = folder.join("Broidy").join("Broidy.exe");
+    std::fs::write(&program, "the one before").unwrap();
+    let newer = Filed {
+        name: "Broidy-9.9.9-windows-x64/Broidy.exe".to_string(),
+        bytes: b"the newer one ".repeat(3_000_000 / 14),
+    };
+    let zipped = folder.join("release").join("Broidy-9.9.9-windows-x64.zip");
+    std::fs::write(&zipped, io::zip::zip(std::slice::from_ref(&newer))).unwrap();
+    let size = std::fs::metadata(&zipped).unwrap().len();
+    let sum = {
+        let mut read = std::fs::File::open(&zipped).unwrap();
+        broidy_desktop::install::pour(&mut read, &folder.join("summed"), &Progress::default()).unwrap()
+    };
+    let listing = |sum: &str| {
+        let listed = format!(
+            r#"[{{"tag_name": "v9.9.9", "assets": [{{"name": "Broidy-9.9.9-windows-x64.zip", "size": {size},
+            "digest": "sha256:{sum}",
+            "browser_download_url": "https://github.com/monteirohat/broidy/releases/download/v9.9.9/Broidy-9.9.9-windows-x64.zip"}}]}}]"#
+        );
+        update::Source::Handed(listed.into_bytes())
+    };
+    let found = |harness: &mut Harness<'_, App>, listed: update::Source| {
+        let ctx = harness.ctx.clone();
+        (app(harness).updates).look_past(&ctx, listed, "1.0.0");
+        for _ in 0..10 {
+            harness.run_steps(2);
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+    };
+    // Until what's fetching has said what it came to.
+    let settled = |harness: &mut Harness<'_, App>| {
+        for _ in 0..200 {
+            harness.run_steps(2);
+            let fetching = harness.query_by_label("Updating to Broidy 9.9.9").is_some();
+            if !fetching {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        panic!("it never came");
+    };
+    let before = |program: &Path| std::fs::read_to_string(program).is_ok_and(|holds| holds == "the one before");
+    let page = "https://github.com/monteirohat/broidy/releases/tag/v9.9.9";
+
+    let mut harness = at_work(Tool::Run);
+    app(&mut harness).updates.means = update::Means {
+        copy: Copy::WindowsFile(program.clone()),
+        fetch: fetched_by_half_and_held,
+        restart: started_on_paper,
+    };
+    found(&mut harness, listing(&sum));
+
+    // With a design that isn't saved, it's named, and nothing's fetched:
+    // closing the app would lose it.
+    stroke(&mut harness, &wave(-20.0));
+    harness.get_by_label("Update").click();
+    harness.run_steps(3);
+    harness.get_by_label("Save your designs first");
+    harness.get_by_label("Not saved yet: Untitled. Save or close them, then press Update again.");
+    keep(&mut harness, "update-unsaved");
+    key(&mut harness, egui::Key::Enter);
+    assert!(!app(&mut harness).updates.installing() && before(&program));
+    assert!(app(&mut harness).save(&folder.join("Mine.svg")));
+    harness.run_steps(2);
+
+    // Saved, Update fetches the release's file for this copy, showing
+    // how much has come; Cancel gives it up, with nothing changed.
+    harness.get_by_label("Update").click();
+    harness.run_steps(3);
+    harness.get_by_label("Updating to Broidy 9.9.9");
+    for _ in 0..200 {
+        if harness.query_by_label("Downloading: 1.5 of 3 MB").is_some() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        harness.run_steps(2);
+    }
+    harness.get_by_label("Downloading: 1.5 of 3 MB");
+    keep(&mut harness, "update-downloading");
+    harness.get_by_label("Cancel").click();
+    harness.run_steps(3);
+    assert!(!app(&mut harness).updates.installing() && before(&program));
+    assert!(pages_asked(&harness).is_empty());
+    assert_eq!(app(&mut harness).restarting(), None);
+
+    // What isn't the file the release says it has is put nowhere; nor
+    // is anything where it can't be fetched, and the release's page is
+    // there to get it from by hand.
+    app(&mut harness).updates.means.fetch = fetched_from_the_folder;
+    found(&mut harness, listing(&"00".repeat(32)));
+    harness.get_by_label("Update").click();
+    settled(&mut harness);
+    harness.get_by_label("Couldn't update Broidy");
+    harness.get_by_label("What was downloaded isn't the file the release has. Nothing was changed.");
+    keep(&mut harness, "update-failed");
+    harness.get_by_label("OK").click();
+    harness.run_steps(3);
+    assert!(!app(&mut harness).updates.installing() && before(&program));
+    found(&mut harness, listing(&sum));
+    std::fs::rename(&zipped, folder.join("release").join("away")).unwrap();
+    harness.get_by_label("Update").click();
+    settled(&mut harness);
+    harness.get_by_label("The new version couldn't be downloaded. Check the connection and try again.");
+    harness.get_by_label("Release Page").click();
+    harness.run_steps(1);
+    assert_eq!(pages_asked(&harness), [page]);
+    harness.run_steps(2);
+    assert!(!app(&mut harness).updates.installing() && before(&program));
+    std::fs::rename(folder.join("release").join("away"), &zipped).unwrap();
+
+    // A copy the Microsoft Store put there is shown the store's own
+    // updates, by Update and by Check for Updates… alike.
+    let ctx = harness.ctx.clone();
+    app(&mut harness).updates.means.copy = Copy::Store;
+    harness.get_by_label("Update").click();
+    let mut asked = Vec::new();
+    for _ in 0..3 {
+        harness.step();
+        asked.extend(pages_asked(&harness));
+    }
+    app(&mut harness).run(Command::CheckForUpdates, &ctx);
+    harness.step();
+    asked.extend(pages_asked(&harness));
+    assert_eq!(asked, ["ms-windows-store://downloadsandupdates"; 2]);
+    assert!(!app(&mut harness).updates.installing() && app(&mut harness).updates.asked().is_none());
+    harness.run_steps(2);
+
+    // Fetched whole and checked, the newer program is where this one
+    // was, the newer version is started, and the app closes: from the
+    // panel Check for Updates… shows, as from the bar.
+    app(&mut harness).updates.means.copy = Copy::WindowsFile(program.clone());
+    app(&mut harness).notes_source = listing(&sum);
+    app(&mut harness).run(Command::CheckForUpdates, &ctx);
+    for _ in 0..10 {
+        harness.run_steps(2);
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    harness.get_by_label("Broidy 9.9.9 is available");
+    key(&mut harness, egui::Key::Enter);
+    settled(&mut harness);
+    assert!(pages_asked(&harness).is_empty());
+    assert_eq!(app(&mut harness).restarting(), Some(&Restart::Run(program.clone())));
+    assert_eq!(std::fs::read(&program).unwrap(), newer.bytes);
+    assert!(before(&folder.join("Broidy").join("Broidy.exe.old")));
+    assert_eq!(
+        std::fs::read_to_string(folder.join("started")).unwrap(),
+        format!("{:?}", Restart::Run(program))
+    );
+    assert!(!app(&mut harness).updates.installing());
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
 #[test]
 fn a_tab_clicked_with_the_middle_button_is_closed_and_asks_first_with_changes_unsaved() {
     let folder = folder("middle");

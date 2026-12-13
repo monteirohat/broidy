@@ -356,9 +356,9 @@ has a tab. Top to bottom:
     each time the app is opened.
   - Beside that, to its left and 8 from it, once there's a version of the
     app newer than this one: **Update**, a solid accent capsule, with
-    "Broidy 1.0.1 is available" to hover for. Pressed, it shows the new
-    version's page in the system's browser, where it's read about and
-    downloaded. The start screen's bar and the gallery's have it as
+    "Broidy 1.0.1 is available" to hover for. Pressed, the app downloads
+    the new version, puts it in its own place and starts it. The start
+    screen's bar and the gallery's have it as
     well, each at its right end; with no newer version there's no button,
     nor anything said (see "Versions and updates", §12).
 - **The tabs**, 30 tall, solid, with a line under them: one for each design
@@ -3387,8 +3387,11 @@ Not there yet, and set out part by part after this:
     ticked, on the desktop, with the app's icon
     (`desktop/windows/Broidy.ico`, made from the icon by
     `desktop/windows/icon.swift`); and it's taken out again from
-    Windows' list of installed apps. The workflow installs it and takes
-    it out again, without its windows, before it keeps it. And
+    Windows' list of installed apps. Run with `/RELAUNCH=1` it starts
+    Broidy once it's done, which is how the app runs it to update
+    itself. The workflow installs it, runs it again over that as the
+    app does, and takes it out again, without its windows, before it
+    keeps it. And
     `Broidy-<version>-windows-x64.zip`: **Broidy.exe**, which needs
     nothing installed beside it. Neither is signed.
 
@@ -3416,9 +3419,55 @@ Not there yet, and set out part by part after this:
   Where that's newer than the version it is, **Update** is in the bar
   (§7). Where there's none, or the list can't be reached or read, nothing
   is said.
-- Update shows the release's page in the browser; the app doesn't
-  download or install the new version itself: whoever has it gets the
-  file for their system there.
+- **Update installs the new version itself** (`desktop/src/install.rs`):
+  it downloads the release's file for the copy of the app it is, checks
+  it, puts it where this copy is, starts the new version and closes.
+  How, by where the program is:
+  - a Mac's **Broidy.app**, in a folder that can be written in
+    (Applications, for one who administers the Mac): the release's
+    `-macos.zip` is unpacked beside it; the app in it has to be signed
+    with nothing changed since, and by the team that signed this one
+    where a team did; it takes this one's place, and it's opened once
+    this one has closed;
+  - Windows, put there by the installer (its `unins000.exe` is beside
+    the program): the release's `-setup.exe` is run with `/SILENT
+    /SUPPRESSMSGBOXES /NORESTART /RELAUNCH=1`: its progress alone shows,
+    nothing's asked, and it starts Broidy once it's done. (Installed
+    for everyone, Windows asks for an administrator, as it did.)
+  - Windows, **Broidy.exe** from the zip: the one in the release's
+    `-windows-x64.zip` takes its place; the one before stays beside it
+    as `Broidy.exe.old` while it's still running, and is taken away as
+    the new one starts;
+  - Linux, `broidy` from the `.tar.gz`: the one in the release's file
+    takes its place;
+  - the Microsoft Store's copy (under `WindowsApps`): the store updates
+    it. It doesn't look for releases as it starts, has no Update in its
+    bars, and its Check for Updates… shows the store's own Downloads
+    and updates;
+  - anywhere else (run as it's built, opened straight from the disk
+    image or from where it was downloaded, in a folder that can't be
+    written in, or a release without the file): Update shows the
+    release's page in the browser, to get the file there.
+
+  The file is downloaded only from the repository's releases, into the
+  system's temporary folder, and has to be the size, and have the check
+  sum (SHA-256), GitHub's list says; anything else is put nowhere. Where
+  any of it fails this copy is as it was.
+
+  What it shows, in the panel things are told in (380 wide):
+  - a design with changes not saved: "Save your designs first", "Not
+    saved yet: Rose, Untitled. Save or close them, then press Update
+    again.", OK; nothing's downloaded, as the app closes at the end;
+  - while it downloads: "Updating to Broidy 0.2.0", "Downloading: 12.4
+    of 31 MB" over a bar that fills in the accent, with Cancel, which
+    gives it up with nothing changed; then "Installing…";
+  - where it couldn't: "Couldn't update Broidy" with why ("The new
+    version couldn't be downloaded. Check the connection and try
+    again.", "What was downloaded isn't the file the release has.
+    Nothing was changed.", "The new version isn't signed as this one
+    is. Nothing was changed.", or "The new version couldn't be put in
+    this one's place: " and what the system said), OK and **Release
+    Page**, which shows the release's page.
 - **Check for Updates…** (the Broidy menu on the Mac, under About; the
   Help menu on Windows and Linux) looks again, now, and says what it
   finds whatever it is, in the panel things are told in (380 wide):
@@ -3426,8 +3475,8 @@ Not there yet, and set out part by part after this:
   - none newer: "Broidy is up to date", "Version 0.1.0 is the newest
     there is.", OK;
   - a newer one: "Broidy 0.2.0 is available", "You have version
-    0.1.0.", with Not now and, in the accent, Update, which shows the
-    release's page; the bars have Update from then on too;
+    0.1.0.", with Not now and, in the accent, Update, which installs
+    it as the bars' Update does; the bars have Update from then on too;
   - the list not reached, or not GitHub's list: "Couldn't check for
     updates", "The releases couldn't be reached. Check the connection
     and try again.", OK. A newer version found before stays offered.

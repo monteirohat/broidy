@@ -68,3 +68,12 @@ Name: "{autodesktop}\Broidy"; Filename: "{app}\Broidy.exe"; IconFilename: "{app}
 
 [Run]
 Filename: "{app}\Broidy.exe"; Description: "{cm:LaunchProgram,Broidy}"; Flags: nowait postinstall skipifsilent
+; Run by the app to update itself (with /RELAUNCH=1, and none of its
+; questions asked), it starts the app again once the newer one is there.
+Filename: "{app}\Broidy.exe"; Flags: nowait; Check: Relaunch
+
+[Code]
+function Relaunch: Boolean;
+begin
+  Result := ExpandConstant('{param:RELAUNCH|0}') = '1';
+end;

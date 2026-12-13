@@ -474,6 +474,9 @@ pub struct App {
     last_shown: Option<Which>,
     /// Whether there's a newer version of the app to get.
     pub updates: Updates,
+    /// How the newer version was started, once this one was asked to
+    /// close for it.
+    restarting: Option<crate::install::Restart>,
     /// The Settings window, while it's open; and whether the language
     /// was set in it since that was last asked (see
     /// [`App::speaks_anew`]).
@@ -597,6 +600,7 @@ impl App {
             spare: true,
             last_shown: settings.recent.first().cloned().map(Which::File),
             updates: Updates::default(),
+            restarting: None,
             settings_window: None,
             spoke_anew: false,
             help: Help::default(),
@@ -1559,6 +1563,11 @@ impl App {
                 let full = ctx.input(|input| input.viewport().fullscreen.unwrap_or(false));
                 ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(!full));
             }
+            // (A copy the Microsoft Store put there is the store's to
+            // update: its own list of updates is shown.)
+            Command::CheckForUpdates if self.updates.means.copy == crate::install::Copy::Store => {
+                ctx.open_url(egui::OpenUrl::new_tab(update::STORE_UPDATES));
+            }
             Command::CheckForUpdates => self.updates.ask(ctx, self.notes_source.clone()),
             Command::About => self.help.about(),
             Command::Settings => self.show_settings(Section::default()),
@@ -1949,6 +1958,37 @@ impl App {
         }
     }
 
+    /// Shows what's said of a newer version (what a look for one came
+    /// to, how far it is on its way to this one's place); and once
+    /// it's in place, starts it and closes this one. The designs with
+    /// changes that aren't saved are named instead, before anything is
+    /// fetched: closing would lose them.
+    fn tend_updates(&mut self, ctx: &egui::Context) {
+        let unsaved: Vec<String> = (self.tabs.iter())
+            .filter(|tab| tab.document.unsaved())
+            .map(|tab| tab.document.title())
+            .collect();
+        let Some(restart) = self.updates.show(ctx, &unsaved) else {
+            return;
+        };
+        // (What's kept between runs is written before the newer one
+        // reads it.)
+        self.settings.keep();
+        match (self.updates.means.restart)(&restart) {
+            Ok(()) => {
+                self.restarting = Some(restart);
+                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            }
+            Err(why) => self.updates.couldnt_restart(why),
+        }
+    }
+
+    /// How the newer version was started, once this one has been asked
+    /// to close for it.
+    pub fn restarting(&self) -> Option<&crate::install::Restart> {
+        self.restarting.as_ref()
+    }
+
     /// Ends what's being made in a tab's work area with the tool in
     /// hand, as taking another tool does: points being placed for a
     /// line, a curve or a column, and words being typed, are in the
@@ -2026,7 +2066,7 @@ impl App {
         self.tend_settings(&ctx);
         self.tend_designs(&ctx);
         self.help.show(&ctx);
-        self.updates.show(&ctx);
+        self.tend_updates(&ctx);
         self.agents.show(&ctx, &mut self.settings);
         self.tell(&ctx);
         self.tend_extensions(&ctx, true);

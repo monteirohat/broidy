@@ -160,6 +160,9 @@ jobs:
       # Windows: the installer is run as someone would, without its
       # windows: Broidy has to be among this one's programs after it, with
       # its way in the Start menu, and gone after it's taken out again.
+      # Between the two it's run over what's there as the app runs it to
+      # update itself (desktop/src/install.rs): nothing asked, and Broidy
+      # started once it's done.
       - name: The installer tried
         if: runner.os == 'Windows'
         shell: pwsh
@@ -173,6 +176,21 @@ jobs:
           foreach ($file in "$there\Broidy.exe", "$there\Broidy.ico", "$there\licenses\LICENSE", $way) {
             if (-not (Test-Path $file)) { throw "The installer didn't put $file there." }
           }
+          Register-CimIndicationEvent -SourceIdentifier started `
+            -Query "SELECT * FROM Win32_ProcessStartTrace WHERE ProcessName = 'Broidy.exe'"
+          $again = Start-Process -PassThru -FilePath $setup.FullName `
+            -ArgumentList '/SILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/RELAUNCH=1'
+          $null = $again.Handle
+          $again.WaitForExit()
+          if ($again.ExitCode -ne 0) { throw "The installer, run to update, ended with $($again.ExitCode)." }
+          if (-not (Wait-Event -SourceIdentifier started -Timeout 60)) {
+            throw "The installer, run to update, didn't start Broidy again."
+          }
+          Unregister-Event -SourceIdentifier started
+          Get-Process -Name Broidy -ErrorAction SilentlyContinue | Stop-Process -Force
+          Start-Sleep -Seconds 2
+          if (-not (Test-Path "$there\Broidy.exe")) { throw "Broidy isn't there after the installer was run to update." }
+          Write-Host "Run again to update, and Broidy started."
           $out = Start-Process -Wait -PassThru -FilePath "$there\unins000.exe" `
             -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART'
           if ($out.ExitCode -ne 0) { throw "Taking it out ended with $($out.ExitCode)." }

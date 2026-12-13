@@ -63,6 +63,7 @@ pub mod heat;
 pub mod help;
 pub mod home;
 pub mod icons;
+pub mod install;
 pub mod issues;
 pub mod layers;
 pub mod lettering;

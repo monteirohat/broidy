@@ -188,6 +188,21 @@ pub struct Words {
     pub not_now: &'static str,
     pub couldnt_check: &'static str,
     pub releases_unreached: &'static str,
+    /// Over what's said while a newer version is fetched: "{}" is it.
+    updating_to: &'static str,
+    /// How much of it has come: "{done}" of "{all}", megabytes.
+    downloading: &'static str,
+    pub update_installing: &'static str,
+    pub couldnt_update: &'static str,
+    pub update_unreached: &'static str,
+    pub update_damaged: &'static str,
+    pub update_not_signed: &'static str,
+    /// "{}" is why, as the system says it.
+    update_not_placed: &'static str,
+    pub save_before_update: &'static str,
+    /// "{names}" are the designs, "{update}" the button's name.
+    unsaved_before_update: &'static str,
+    pub release_page: &'static str,
     pub to_designs: &'static str,
     pub last_opened: &'static str,
     pub not_saved_yet: &'static str,
@@ -959,6 +974,17 @@ const ENGLISH: Words = Words {
     not_now: "Not now",
     couldnt_check: "Couldn't check for updates",
     releases_unreached: "The releases couldn't be reached. Check the connection and try again.",
+    updating_to: "Updating to Broidy {}",
+    downloading: "Downloading: {done} of {all} MB",
+    update_installing: "Installing…",
+    couldnt_update: "Couldn't update Broidy",
+    update_unreached: "The new version couldn't be downloaded. Check the connection and try again.",
+    update_damaged: "What was downloaded isn't the file the release has. Nothing was changed.",
+    update_not_signed: "The new version isn't signed as this one is. Nothing was changed.",
+    update_not_placed: "The new version couldn't be put in this one's place: {}",
+    save_before_update: "Save your designs first",
+    unsaved_before_update: "Not saved yet: {names}. Save or close them, then press {update} again.",
+    release_page: "Release Page",
     to_designs: "Designs",
     last_opened: "Last opened",
     not_saved_yet: "Not saved yet",
@@ -1722,6 +1748,17 @@ const PORTUGUESE: Words = Words {
     not_now: "Agora não",
     couldnt_check: "Não foi possível buscar atualizações",
     releases_unreached: "Não foi possível acessar as versões. Verifique a conexão e tente de novo.",
+    updating_to: "Atualizando para o Broidy {}",
+    downloading: "Baixando: {done} de {all} MB",
+    update_installing: "Instalando…",
+    couldnt_update: "Não foi possível atualizar o Broidy",
+    update_unreached: "Não foi possível baixar a nova versão. Verifique a conexão e tente de novo.",
+    update_damaged: "O que foi baixado não é o arquivo que a versão tem. Nada foi alterado.",
+    update_not_signed: "A nova versão não está assinada como esta. Nada foi alterado.",
+    update_not_placed: "Não foi possível colocar a nova versão no lugar desta: {}",
+    save_before_update: "Salve seus bordados primeiro",
+    unsaved_before_update: "Ainda não salvos: {names}. Salve ou feche, e clique em {update} de novo.",
+    release_page: "Página da versão",
     to_designs: "Bordados",
     last_opened: "Último aberto",
     not_saved_yet: "Ainda não salvo",
@@ -2706,6 +2743,28 @@ impl Words {
         self.replace_files.replace("{}", &self.counted(n, self.file_found))
     }
 
+    /// "Updating to Broidy 1.0.1".
+    pub fn updating_to(&self, version: &str) -> String {
+        self.updating_to.replace("{}", version)
+    }
+
+    /// "Downloading: 12.4 of 29.3 MB", of so many bytes.
+    pub fn downloading(&self, come: u64, all: u64) -> String {
+        let megabytes = |bytes: u64| self.figure(bytes as f64 / 1_000_000.0, 1);
+        (self.downloading.replace("{done}", &megabytes(come.min(all)))).replace("{all}", &megabytes(all))
+    }
+
+    /// "The new version couldn't be put in this one's place: …".
+    pub fn update_not_placed(&self, why: &str) -> String {
+        self.update_not_placed.replace("{}", why)
+    }
+
+    /// "Not saved yet: Rose, Untitled. Save or close them, then press
+    /// Update again."
+    pub fn unsaved_before_update(&self, names: &str) -> String {
+        (self.unsaved_before_update.replace("{names}", names)).replace("{update}", self.update)
+    }
+
     /// "Rose.pes: the design has 300 threads…": why a design with more
     /// threads than a machine's file lists isn't written as it.
     pub fn too_many_threads(&self, file: &str, has: usize, most: usize) -> String {
@@ -3031,6 +3090,23 @@ mod tests {
             has(said.last_edited("xyz"), "xyz");
             has(said.already_has("Sewing", "Rose.dst"), "Sewing");
             has(said.already_has("Sewing", "Rose.dst"), "Rose.dst");
+            has(said.updating_to("1.2.3"), "1.2.3");
+            has(said.downloading(12_400_000, 29_300_000), &said.figure(12.4, 1));
+            has(said.downloading(12_400_000, 29_300_000), &said.figure(29.3, 1));
+            has(said.update_not_placed("the why"), "the why");
+            has(said.unsaved_before_update("Rose, Violet"), "Rose, Violet");
+            has(said.unsaved_before_update("Rose, Violet"), said.update);
+            for told in [
+                said.update_installing,
+                said.couldnt_update,
+                said.update_unreached,
+                said.update_damaged,
+                said.update_not_signed,
+                said.save_before_update,
+                said.release_page,
+            ] {
+                whole(told.to_string());
+            }
             whole(said.not_all_exported.to_string());
             for why in [
                 said.too_many_threads("Rose.pes", 300, 256),
