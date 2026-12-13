@@ -2202,9 +2202,10 @@ impl App {
             let document = &mut self.tabs[self.current].document;
             (self.panels).floating(ui, document, &mut self.settings, self.clean);
             // The Stitch panel's own: the sashiko's chooser, while it's
-            // open; and the fill angle tool, which is the arrow's (it's
-            // taken in hand as the tool is turned on, and another tool
-            // taken turns it off).
+            // open; and the fill angle tool, and a point to put where
+            // sewing starts or ends, which are the arrow's (it's taken in
+            // hand as either is turned on, and another tool taken turns
+            // it off).
             (self.panels.stitch).ask(&ctx, document, self.settings.unit);
             // (What the layers' Add was asked for is done once the
             // window is drawn.)
@@ -2214,6 +2215,7 @@ impl App {
             }
             if self.tools.in_hand() != Tool::Select || self.clean || !self.panel_shown(Panel::Stitch) {
                 self.panels.stitch.aiming = false;
+                self.panels.stitch.marking = None;
             }
             // The Lettering panel's own: the thread chosen there is the
             // app's to sew with, as one chosen in the tools' bar is; and
@@ -2270,6 +2272,20 @@ impl App {
             }
             *aiming &= tab.player.is_none();
             tab.canvas.set_aiming(*aiming);
+            // So does it give up a point waiting for its press, which is
+            // for the one object picked.
+            let marking = &mut self.panels.stitch.marking;
+            if marking.is_some()
+                && !typing
+                && !elsewhere
+                && ctx.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Escape))
+            {
+                *marking = None;
+            }
+            if tab.player.is_some() || tab.document.lone_picked().is_none() {
+                *marking = None;
+            }
+            tab.canvas.set_putting(*marking);
             // (And Escape gives up the wait for a path, the same way.)
             let lettering = &mut self.panels.lettering;
             if lettering.picking_path()
@@ -2285,6 +2301,9 @@ impl App {
                 .show(ui, |ui| tab.canvas.show(ui, &mut tab.document, tools, unit, seen));
             if tab.canvas.path_clicked() {
                 lettering.path_picked();
+            }
+            if tab.canvas.point_put() {
+                self.panels.stitch.marking = None;
             }
             // The thread the eyedropper took (Alt held with a brush):
             // what's drawn from now on is sewn in it, and it's the
@@ -2321,6 +2340,12 @@ impl App {
                 self.selection_bar.shut(&mut tab.document);
                 if crate::rows::bar(&ctx, view, &tab.document) {
                     self.panels.stitch.aiming = false;
+                }
+            } else if let Some(marker) = self.panels.stitch.marking {
+                // (And a point, while it waits for its press.)
+                self.selection_bar.shut(&mut tab.document);
+                if crate::ends::bar(&ctx, view, marker) {
+                    self.panels.stitch.marking = None;
                 }
             } else if self.clean {
                 self.selection_bar.shut(&mut tab.document);

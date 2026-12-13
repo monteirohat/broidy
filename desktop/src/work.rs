@@ -3,6 +3,7 @@
 
 use crate::canvas::Canvas;
 use crate::document::{self, Document, Flat, Thread};
+use crate::ends::Marker;
 use crate::icons::{self, Icon};
 use crate::lettering::{self, Next, OnCloth, Room};
 use crate::theme::{self, MEDIUM, Palette, faded};
@@ -222,6 +223,16 @@ enum Gesture {
         flip: bool,
         /// How far along the line, as the words read, it was pressed.
         from: f64,
+        dragged: bool,
+    },
+    /// Holding the mark of where the one object picked starts or ends
+    /// sewing (just put, where it was put by the press): it goes along
+    /// the outline.
+    Marking {
+        marker: Marker,
+        /// Where it was pressed, on the screen, and where the pointer is.
+        pressed: Pos2,
+        to: Point,
         dragged: bool,
     },
     /// Aiming the scissors.
@@ -954,6 +965,7 @@ impl Canvas {
                     | Gesture::Shaping { .. }
                     | Gesture::Reshaping { .. }
                     | Gesture::Bracketing { .. }
+                    | Gesture::Marking { .. }
             )
         {
             // The design was changed under what the arrow holds of it
@@ -1057,6 +1069,16 @@ impl Canvas {
             // The lettering as it is with the bracket where the pointer is.
             self.bracket_to(bracket, room, flip, from, document);
         }
+        if let Gesture::Marking {
+            marker,
+            to,
+            dragged: true,
+            ..
+        } = self.work.gesture
+        {
+            // The point where the pointer is, on the outline.
+            self.put_point(marker, to, document);
+        }
         // (What was done may have left another outline to show them of.)
         self.take_nodes(tool, document);
         if twice && self.work.placing.is_some() && self.work.gesture == Gesture::None {
@@ -1099,6 +1121,9 @@ impl Canvas {
             return CursorIcon::None;
         }
         match tool {
+            Tool::Select if matches!(self.work.gesture, Gesture::Marking { .. }) => CursorIcon::Grabbing,
+            Tool::Select if self.ends.putting.is_some() && document.lone_picked().is_some() => CursorIcon::Crosshair,
+            Tool::Select if self.marker_at(at, document).is_some() => CursorIcon::Grab,
             Tool::Select if matches!(self.work.gesture, Gesture::Reshaping { .. }) => CursorIcon::Grabbing,
             Tool::Select if matches!(self.work.gesture, Gesture::Bracketing { .. }) => CursorIcon::Grabbing,
             Tool::Select if self.hold_at(at).is_some() => CursorIcon::PointingHand,
@@ -1370,6 +1395,28 @@ impl Canvas {
     /// where it was picked (and then nothing's moved); and on nothing,
     /// the band begun picks what it reaches besides.
     fn press_select(&mut self, p: Point, at: Pos2, document: &mut Document) -> Gesture {
+        // A point of the one object picked that waits for its press is
+        // put there, and held on from; or a mark of one is held.
+        if let Some(marker) = self.ends.putting
+            && document.lone_picked().is_some()
+        {
+            self.put_point(marker, p, document);
+            self.ends.put = true;
+            return Gesture::Marking {
+                marker,
+                pressed: at,
+                to: p,
+                dragged: true,
+            };
+        }
+        if let Some(marker) = self.marker_at(at, document) {
+            return Gesture::Marking {
+                marker,
+                pressed: at,
+                to: p,
+                dragged: false,
+            };
+        }
         // With the nodes of what's picked showing: one of them, a handle
         // of the one picked, or a stretch between two is what's held.
         if let Some(hold) = self.hold_at(at) {
@@ -1555,6 +1602,12 @@ impl Canvas {
                 *to = p;
             }
             Gesture::Bracketing { pressed, dragged, .. } => *dragged |= (at - *pressed).length() >= DRAGGED,
+            Gesture::Marking {
+                pressed, to, dragged, ..
+            } => {
+                *dragged |= (at - *pressed).length() >= DRAGGED;
+                *to = p;
+            }
             Gesture::Placed {
                 index,
                 pressed,
@@ -1738,6 +1791,15 @@ impl Canvas {
                 if dragged {
                     // However far it was dragged, it's one change.
                     self.bracket_to(bracket, room, flip, from, document);
+                    document.settle();
+                }
+            }
+            Gesture::Marking {
+                marker, to, dragged, ..
+            } => {
+                if dragged {
+                    // However far it was dragged, it's one change.
+                    self.put_point(marker, to, document);
                     document.settle();
                 }
             }
@@ -2568,6 +2630,17 @@ impl Canvas {
                 let points: Vec<Pos2> = flat.points.iter().map(|p| self.spot(*p)).collect();
                 stretches(painter, &points, flat.closed, line);
             }
+        }
+
+        // Where the one object picked starts and ends sewing, with the
+        // arrow in hand: moved as it is, and the mark held larger.
+        if tool == Tool::Select {
+            let by = self.work.gesture.moving().unwrap_or(Transform::IDENTITY);
+            let held = match self.work.gesture {
+                Gesture::Marking { marker, .. } => Some(marker),
+                _ => None,
+            };
+            self.ends_overlay(painter, document, by, held, hover);
         }
 
         if tool == Tool::Measure {

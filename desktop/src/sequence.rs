@@ -8,8 +8,8 @@
 //! Layers panel, and shows that it's picked as that does; its eye takes
 //! it off the cloth. Every object but the last has a button that says
 //! what the thread does once it's sewn, before the next, and offers the
-//! others: cut; carried over to the next, as a jump; sewn along to it;
-//! or the machine stopped. An object's row dragged, anywhere on it or
+//! others: left to the plan; cut; carried over to the next, as a jump;
+//! sewn along to it; or the machine stopped. An object's row dragged, anywhere on it or
 //! by the handle at its end, has it sewn elsewhere in the order; a
 //! block's bar dragged has all that's under it sewn elsewhere, together.
 //!
@@ -50,11 +50,12 @@ const AFTER: f32 = 28.0;
 const GRIP: f32 = 22.0;
 const EYE: f32 = 28.0;
 
-/// What the thread can do after an object, in the order it's offered.
-const WAYS: [After; 4] = [After::Trim, After::Jump, After::Run, After::Stop];
+/// What the thread can do after an object, in the order it's offered
+/// (after As Planned, which leaves it to the plan).
+pub(crate) const WAYS: [After; 4] = [After::Trim, After::Jump, After::Run, After::Stop];
 
 /// What one of those is called.
-fn called(after: After) -> &'static str {
+pub(crate) fn called(after: After) -> &'static str {
     let said = words();
     match after {
         After::Trim => said.trim_after,
@@ -66,7 +67,8 @@ fn called(after: After) -> &'static str {
 
 /// What was asked for in the panel.
 enum Ask {
-    After(ObjectId, After),
+    /// What the thread does after an object; none, left to the plan.
+    After(ObjectId, Option<After>),
     /// An object, sewn just before another in the order; or, before
     /// none, last.
     Move(ObjectId, Option<ObjectId>),
@@ -459,22 +461,27 @@ fn row(ui: &mut Ui, pictures: &Pictures, object: &Object, place: Place) -> Row {
     let mut taken = by_hand && grip.drag_started();
 
     // Before it, what the thread does once this is sewn: said of
-    // every object but the last.
+    // every object but the last (or left to the plan).
     let button = Rect::from_center_size(pos2(handle.left() - 2.0 - AFTER / 2.0, middle), Vec2::splat(AFTER));
-    let after = object.after();
+    let after = object.said_after();
     let pressed = (!last).then(|| {
         let pressed = ui.interact(button, within.with("after"), Sense::click());
         pressed.widget_info(|| WidgetInfo::labeled(Role::Button, true, said.after_object(name)));
-        let pressed = pressed.on_hover_text(format!("{}: {}", said.after_this_object, called(after)));
+        let now = after.map_or(said.as_planned, called);
+        let pressed = pressed.on_hover_text(format!("{}: {now}", said.after_this_object));
         egui::Popup::menu(&pressed)
             .align(egui::RectAlign::BOTTOM_END)
             .gap(4.0)
             .show(|ui| {
                 ui.spacing_mut().item_spacing = vec2(0.0, 2.0);
+                if choice(ui, said.as_planned, after.is_none(), planned).clicked() {
+                    ask = Some(Ask::After(id, None));
+                    ui.close();
+                }
                 for way in WAYS {
                     let drawn = |ui: &Ui, middle, ink| picture(ui, way, middle, ink);
-                    if choice(ui, called(way), way == after, drawn).clicked() {
-                        ask = Some(Ask::After(id, way));
+                    if choice(ui, called(way), Some(way) == after, drawn).clicked() {
+                        ask = Some(Ask::After(id, Some(way)));
                         ui.close();
                     }
                 }
@@ -560,13 +567,11 @@ fn row(ui: &mut Ui, pictures: &Pictures, object: &Object, place: Place) -> Row {
             colors.quiet_fill()
         };
         painter.rect_filled(button, CornerRadius::same(7), ground);
-        // (In the accent, once it's something else than a cut.)
-        let ink = if after == After::Trim {
-            colors.icon()
-        } else {
-            colors.accent
-        };
-        picture(ui, after, button.center(), ink);
+        // (In the accent, once something's said of it.)
+        match after {
+            Some(after) => picture(ui, after, button.center(), colors.accent),
+            None => planned(ui, button.center(), colors.icon()),
+        }
     }
     let ink = if !by_hand {
         faded(colors.text_secondary, 0.35)
@@ -591,7 +596,8 @@ fn row(ui: &mut Ui, pictures: &Pictures, object: &Object, place: Place) -> Row {
 pub(crate) fn choice(ui: &mut Ui, name: &str, chosen: bool, drawn: impl FnOnce(&Ui, egui::Pos2, Color32)) -> Response {
     let colors = theme::palette(ui.ctx());
     let (rect, response) = ui.allocate_exact_size(vec2(230.0, 30.0), Sense::click());
-    response.widget_info(|| WidgetInfo::selected(Role::Button, true, chosen, name));
+    let enabled = response.enabled();
+    response.widget_info(|| WidgetInfo::selected(Role::Button, enabled, chosen, name));
     if ui.is_rect_visible(rect) {
         let painter = ui.painter();
         if response.is_pointer_button_down_on() {
@@ -615,6 +621,13 @@ pub(crate) fn choice(ui: &mut Ui, name: &str, chosen: bool, drawn: impl FnOnce(&
         }
     }
     response
+}
+
+/// A picture of what the thread does after an object where it's left to
+/// the plan, about `middle`: a ring of dashes.
+fn planned(ui: &Ui, middle: egui::Pos2, ink: Color32) {
+    let sign = Rect::from_center_size(middle, Vec2::splat(15.0));
+    icons::paint(ui.painter(), Icon::Automatic, sign, ink);
 }
 
 /// A picture of what the thread does after an object, about `middle`:

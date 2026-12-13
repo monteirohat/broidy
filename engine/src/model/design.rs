@@ -209,6 +209,24 @@ impl Object {
         };
     }
 
+    /// What's said of the thread once this object is sewn (see
+    /// [`Object::after`]): None, where nothing is, and it's the plan's
+    /// to choose. A cut said is said, though it's what the plan does
+    /// where the next object is far.
+    pub fn said_after(&self) -> Option<After> {
+        (self.stop_after || self.trim_after || self.carry_after.is_some()).then(|| self.after())
+    }
+
+    /// Leaves what the thread does once this object is sewn to the plan
+    /// again, with nothing said of it: sewn straight on to a next
+    /// object a hop away, or where the thread blends into what's there,
+    /// and cut elsewhere.
+    pub fn plan_after(&mut self) {
+        self.stop_after = false;
+        self.trim_after = false;
+        self.carry_after = None;
+    }
+
     /// An object not yet in a design: [`Design::add`] gives it its id.
     pub fn new(path: Path, stitch: Stitch, thread: Color) -> Object {
         Object {

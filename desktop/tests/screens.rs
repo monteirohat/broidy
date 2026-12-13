@@ -8008,7 +8008,7 @@ fn the_sequence_lists_the_sewing_a_color_block_at_a_time_and_whats_done_after_ea
     keep(&mut harness, "sequence");
 
     // Every object but the last has the button of what the thread
-    // does after it, before the handle: a cut, until it's told
+    // does after it, before the handle: as planned, until it's told
     // otherwise.
     let after = format!("After {}", names[0]);
     assert!(harness.query_by_label(&format!("After {}", names[2])).is_none());
@@ -8020,12 +8020,25 @@ fn the_sequence_lists_the_sewing_a_color_block_at_a_time_and_whats_done_after_ea
     );
     harness.get_by_label(&after).click();
     harness.run_steps(3);
-    let ways = ["Trim After", "Jump to Next", "Run to Next", "Stop"];
+    let ways = ["As Planned", "Trim After", "Jump to Next", "Run to Next", "Stop"];
     let offered = ways.map(|way| harness.get_by_label(way).rect());
     assert!(offered.windows(2).all(|pair| pair[0].bottom() <= pair[1].top()));
     let chosen = |harness: &Harness<'_, App>| ways.map(|way| ringed(&harness.get_by_label(way)));
-    assert_eq!(chosen(&harness), [true, false, false, false]);
+    assert_eq!(chosen(&harness), [true, false, false, false, false]);
     keep(&mut harness, "sequence-after");
+    // A cut said is said, though the plan cuts there anyway: a line
+    // far from the next. As Planned leaves it to the plan again.
+    harness.get_by_label("Trim After").click();
+    harness.run_steps(3);
+    assert!(objects(&mut harness)[0].trim_after);
+    harness.get_by_label(&after).click();
+    harness.run_steps(3);
+    assert_eq!(chosen(&harness), [false, true, false, false, false]);
+    harness.get_by_label("As Planned").click();
+    harness.run_steps(3);
+    assert_eq!(objects(&mut harness)[0].said_after(), None);
+    harness.get_by_label(&after).click();
+    harness.run_steps(3);
     // One chosen is what the thread does from then on, and the others
     // are put away.
     harness.get_by_label("Jump to Next").click();
@@ -8034,7 +8047,7 @@ fn the_sequence_lists_the_sewing_a_color_block_at_a_time_and_whats_done_after_ea
     assert!(harness.query_by_label("Jump to Next").is_none());
     harness.get_by_label(&after).click();
     harness.run_steps(3);
-    assert_eq!(chosen(&harness), [false, true, false, false]);
+    assert_eq!(chosen(&harness), [false, false, true, false, false]);
     // A stop: the machine stops there, and what's sewn after is a
     // block of its own, though the thread is the same.
     harness.get_by_label("Stop").click();
@@ -8668,6 +8681,226 @@ fn the_fill_angle_tool_sets_a_fills_rows_on_the_cloth() {
     app(&mut harness).tools.take(Tool::Line);
     harness.run_steps(3);
     assert!(!app(&mut harness).panels.stitch.aiming);
+}
+
+/// Opens the Stitch panel's Start or End menu from its box, scrolled
+/// to: gives what the box says it's set to, after its name.
+fn sewing(harness: &mut Harness<'_, App>, which: &str) -> String {
+    let head = format!("{which}: ");
+    let label = (harness.get_by_label_contains(&head).accesskit_node().label())
+        .map(|label| label.to_string())
+        .unwrap_or_default();
+    tap(harness, &label);
+    label[head.len()..].to_string()
+}
+
+#[test]
+fn the_start_and_end_menus_say_what_the_thread_does_either_side_of_whats_picked() {
+    let (mut harness, id) = at_stitches("circle");
+    let object = |harness: &mut Harness<'_, App>| app(harness).document().design.object(id).unwrap().clone();
+    let chosen = |harness: &Harness<'_, App>, ways: &[&str]| -> Vec<bool> {
+        ways.iter().map(|way| ringed(&harness.get_by_label(way))).collect()
+    };
+    let ctx = harness.ctx.clone();
+
+    // At the foot of the panel, under Reset to Defaults: Start, then
+    // End, each as planned until it's told otherwise.
+    let reset = harness.get_by_label("Reset to Defaults").rect();
+    let (start, end) = (
+        harness.get_by_label("Start: As Planned").rect(),
+        harness.get_by_label("End: As Planned").rect(),
+    );
+    assert!(
+        reset.bottom() <= start.top() && start.bottom() <= end.top(),
+        "{reset:?} {start:?} {end:?}"
+    );
+    // Start offers its point, a cut before it, and the plan's way.
+    assert_eq!(sewing(&mut harness, "Start"), "As Planned");
+    let firsts = ["Set Start Point", "Trim Before", "As Planned"];
+    let offered = firsts.map(|way| harness.get_by_label(way).rect());
+    assert!(offered.windows(2).all(|pair| pair[0].bottom() <= pair[1].top()));
+    assert_eq!(chosen(&harness, &firsts), [false, false, true]);
+    keep(&mut harness, "stitch-start");
+    // A cut before it: one change, and the box says so.
+    harness.get_by_label("Trim Before").click();
+    harness.run_steps(3);
+    assert!(object(&mut harness).trim_before);
+    assert_eq!(sewing(&mut harness, "Start"), "Trim Before");
+    assert_eq!(chosen(&harness, &firsts), [false, true, false]);
+    // Pressed again, it's taken back.
+    harness.get_by_label("Trim Before").click();
+    harness.run_steps(3);
+    assert!(!object(&mut harness).trim_before);
+    app(&mut harness).run(Command::Undo, &ctx);
+    harness.run_steps(3);
+    assert!(object(&mut harness).trim_before);
+
+    // End offers its point, and what the thread does once it's sewn.
+    assert_eq!(sewing(&mut harness, "End"), "As Planned");
+    let lasts = [
+        "Set End Point",
+        "Trim After",
+        "Jump to Next",
+        "Run to Next",
+        "Stop",
+        "As Planned",
+    ];
+    let offered = lasts.map(|way| harness.get_by_label(way).rect());
+    assert!(offered.windows(2).all(|pair| pair[0].bottom() <= pair[1].top()));
+    assert_eq!(chosen(&harness, &lasts), [false, false, false, false, false, true]);
+    keep(&mut harness, "stitch-end");
+    harness.get_by_label("Jump to Next").click();
+    harness.run_steps(3);
+    assert_eq!(object(&mut harness).carry_after, Some(Carry::Jump));
+    assert_eq!(sewing(&mut harness, "End"), "Jump to Next");
+    assert_eq!(chosen(&harness, &lasts), [false, false, true, false, false, false]);
+    // Another in its place; a cut said is said, though it's what the
+    // plan does where the next object is far.
+    harness.get_by_label("Trim After").click();
+    harness.run_steps(3);
+    let first = object(&mut harness);
+    assert!(first.trim_after && first.carry_after.is_none());
+    assert_eq!(sewing(&mut harness, "End"), "Trim After");
+    // Pressed again, it's left to the plan.
+    harness.get_by_label("Trim After").click();
+    harness.run_steps(3);
+    assert_eq!(object(&mut harness).said_after(), None);
+    harness.get_by_label("End: As Planned");
+    // As Planned takes back all that's said, of the start or the end.
+    sewing(&mut harness, "End");
+    harness.get_by_label("Stop").click();
+    harness.run_steps(3);
+    assert!(object(&mut harness).stop_after);
+    assert_eq!(sewing(&mut harness, "End"), "Stop");
+    harness.get_by_label("As Planned").click();
+    harness.run_steps(3);
+    assert_eq!(object(&mut harness).said_after(), None);
+    assert_eq!(sewing(&mut harness, "Start"), "Trim Before");
+    harness.get_by_label("As Planned").click();
+    harness.run_steps(3);
+    assert!(!object(&mut harness).trim_before);
+    harness.get_by_label("Start: As Planned");
+
+    // With two picked, what's said is said of both; but a point is
+    // put for one at a time.
+    let other = shape(&mut harness, "square");
+    let all = (objects(&mut harness).iter()).fold(Rect::EMPTY, |all, object| all.union(object.bounds()));
+    let (corner, across) = (
+        app(&mut harness).on_screen(pt(all.min.x - 4.0, all.min.y - 4.0)),
+        app(&mut harness).on_screen(pt(all.max.x + 4.0, all.max.y + 4.0)),
+    );
+    pull(&mut harness, corner, across);
+    let mut both = picked(&mut harness);
+    both.sort();
+    assert_eq!(both, [id, other]);
+    sewing(&mut harness, "End");
+    assert!(harness.get_by_label("Set End Point").accesskit_node().is_disabled());
+    harness.get_by_label("Run to Next").click();
+    harness.run_steps(3);
+    let said: Vec<Option<Carry>> = objects(&mut harness).iter().map(|o| o.carry_after.clone()).collect();
+    assert_eq!(said, [Some(Carry::Run), Some(Carry::Run)]);
+}
+
+#[test]
+fn a_start_or_end_point_is_put_on_the_outline_with_a_click_and_dragged_along_it() {
+    let (mut harness, id) = at_stitches("circle");
+    let object = |harness: &mut Harness<'_, App>| app(harness).document().design.object(id).unwrap().clone();
+    let ctx = harness.ctx.clone();
+    let bounds = object(&mut harness).bounds();
+    let (middle, round) = (bounds.center(), bounds.width() / 2.0);
+    let (right, top, bottom) = (
+        pt(middle.x + round, middle.y),
+        pt(middle.x, middle.y - round),
+        pt(middle.x, middle.y + round),
+    );
+    let marking = |harness: &mut Harness<'_, App>| app(harness).panels.stitch.marking.is_some();
+    app(&mut harness).tools.take(Tool::Line);
+    harness.run_steps(2);
+
+    // Set Start Point takes the arrow in hand: a bar under the cloth
+    // says what to do, in place of the arrow's own.
+    sewing(&mut harness, "Start");
+    harness.get_by_label("Set Start Point").click();
+    harness.run_steps(3);
+    assert!(marking(&mut harness));
+    assert_eq!(app(&mut harness).tools.in_hand(), Tool::Select);
+    harness.get_by_label("Click on the outline where sewing starts");
+    assert!(harness.query_by_label("Flip horizontal").is_none());
+    keep(&mut harness, "stitch-set-start");
+    // A click beside the outline: sewing starts at the nearest place on
+    // it, one change; it's done, and the object stays picked where it
+    // was.
+    click_at(&mut harness, right.x + 3.0, right.y);
+    let start = object(&mut harness).start.expect("a start point");
+    assert!(start.distance(right) < 0.3, "{start:?} {right:?}");
+    assert!(!marking(&mut harness));
+    assert_eq!(picked(&mut harness), [id]);
+    assert_eq!(object(&mut harness).bounds(), bounds);
+    harness.get_by_label("Start: Start Point");
+    harness.get_by_label("Flip horizontal");
+    // The needle goes in there.
+    let first = app(&mut harness).document().plan.blocks[0].runs[0].points[0];
+    assert!(first.distance(right) < round / 2.0, "{first:?} {right:?}");
+    keep(&mut harness, "stitch-start-point");
+    app(&mut harness).run(Command::Undo, &ctx);
+    harness.run_steps(3);
+    assert_eq!(object(&mut harness).start, None);
+    app(&mut harness).run(Command::Redo, &ctx);
+    harness.run_steps(3);
+
+    // Its mark dragged goes along the outline, one change; and nothing
+    // else is moved.
+    let (from, to) = (
+        app(&mut harness).on_screen(right),
+        app(&mut harness).on_screen(pt(top.x + 0.5, top.y - 2.0)),
+    );
+    pull(&mut harness, from, to);
+    let start = object(&mut harness).start.expect("a start point");
+    assert!(start.distance(top) < 0.6, "{start:?} {top:?}");
+    assert_eq!(object(&mut harness).bounds(), bounds);
+    assert_eq!(picked(&mut harness), [id]);
+    keep(&mut harness, "stitch-start-dragged");
+    app(&mut harness).run(Command::Undo, &ctx);
+    harness.run_steps(3);
+    let start = object(&mut harness).start.expect("a start point");
+    assert!(start.distance(right) < 0.3, "{start:?}");
+
+    // The end likewise, from End's menu. Escape gives up a point not
+    // put yet, and leaves the object picked; so does Cancel.
+    sewing(&mut harness, "End");
+    harness.get_by_label("Set End Point").click();
+    harness.run_steps(3);
+    harness.get_by_label("Click on the outline where sewing ends");
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(3);
+    assert!(!marking(&mut harness));
+    assert_eq!(object(&mut harness).end, None);
+    assert_eq!(picked(&mut harness), [id]);
+    sewing(&mut harness, "End");
+    harness.get_by_label("Set End Point").click();
+    harness.run_steps(3);
+    harness.get_by_label("Cancel").click();
+    harness.run_steps(3);
+    assert!(!marking(&mut harness));
+    sewing(&mut harness, "End");
+    harness.get_by_label("Set End Point").click();
+    harness.run_steps(3);
+    click_at(&mut harness, bottom.x, bottom.y + 2.0);
+    let end = object(&mut harness).end.expect("an end point");
+    assert!(end.distance(bottom) < 0.3, "{end:?} {bottom:?}");
+    harness.get_by_label("End: End Point");
+    // The needle comes out there.
+    let plan = app(&mut harness).document().plan.clone();
+    let last = *plan.blocks[0].runs.last().unwrap().points.last().unwrap();
+    assert!(last.distance(bottom) < round / 2.0, "{last:?} {bottom:?}");
+    keep(&mut harness, "stitch-end-point");
+
+    // As Planned takes a point away.
+    sewing(&mut harness, "Start");
+    harness.get_by_label("As Planned").click();
+    harness.run_steps(3);
+    assert_eq!(object(&mut harness).start, None);
+    assert!(object(&mut harness).end.is_some());
 }
 
 #[test]

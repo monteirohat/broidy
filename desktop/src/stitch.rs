@@ -9,10 +9,14 @@
 //! that kind, down to Reset to Defaults. A slider dragged is one
 //! change to go back over, however far it's dragged.
 //!
+//! Under them, Start and End: where what's picked starts and ends,
+//! and what the thread does either side of it (see [`crate::ends`]).
+//!
 //! The panel's foot says what's picked in a line: its kind, and how
 //! many layers.
 
 use crate::document::Document;
+use crate::ends::{self, Marker};
 use crate::panels;
 use crate::sashiko::{self, Chooser, Chosen};
 use crate::theme::{self, MEDIUM, SEMIBOLD, faded};
@@ -61,7 +65,11 @@ pub struct StitchPanel {
     /// The fill angle tool is on: which way the rows of the fill picked
     /// run is set on the cloth.
     pub aiming: bool,
-    /// It was turned on just now: the arrow is to be taken in hand.
+    /// A point of the one object picked waits to be put on the cloth:
+    /// where its sewing starts, or ends.
+    pub marking: Option<Marker>,
+    /// One of them was turned on just now: the arrow is to be taken in
+    /// hand.
     arrow_asked: bool,
     /// A setting is being tried out with a slider: not yet a change to
     /// go back over.
@@ -72,7 +80,8 @@ pub struct StitchPanel {
 
 impl StitchPanel {
     /// Whether the fill angle tool was turned on since this was last
-    /// asked: it's the arrow that sets a fill's rows on the cloth.
+    /// asked, or a point is to be put: it's the arrow that does both on
+    /// the cloth.
     pub fn takes_arrow(&mut self) -> bool {
         std::mem::take(&mut self.arrow_asked)
     }
@@ -143,7 +152,7 @@ impl StitchPanel {
         let Some(sewn) = document.selection_sewn() else {
             return;
         };
-        let (stitch, laid) = (sewn.stitch.clone(), sewn.rows_laid());
+        let (stitch, laid, ending) = (sewn.stitch.clone(), sewn.rows_laid(), ends::Said::of(sewn));
         if stitch == Stitch::Manual {
             return;
         }
@@ -165,6 +174,7 @@ impl StitchPanel {
                 if rows_of(ui, &mut form, fill, laid, self.aiming) {
                     self.aiming = !self.aiming;
                     self.arrow_asked = self.aiming;
+                    self.marking = None;
                 }
                 fill_rows(ui, &mut form, fill, &cloth);
             }
@@ -183,6 +193,42 @@ impl StitchPanel {
             form.document.reset_stitch();
         }
         self.trying |= form.tried;
+
+        // Where it starts and ends, under a line.
+        ui.add_space(12.0);
+        rule(ui);
+        ui.add_space(4.0);
+        let document = form.document;
+        let one = document.lone_picked().is_some();
+        match ends::rows(ui, ending, one, self.marking) {
+            Some(ends::Chosen::Put(marker)) => {
+                self.marking = Some(marker);
+                self.arrow_asked = true;
+                self.aiming = false;
+            }
+            Some(ends::Chosen::TrimBefore(on)) => {
+                document.change_picked(|object| object.trim_before = on);
+            }
+            Some(ends::Chosen::After(Some(after))) => {
+                document.change_picked(|object| object.set_after(after));
+            }
+            Some(ends::Chosen::After(None)) => {
+                document.change_picked(Object::plan_after);
+            }
+            Some(ends::Chosen::Planned(Marker::Start)) => {
+                document.change_picked(|object| {
+                    object.start = None;
+                    object.trim_before = false;
+                });
+            }
+            Some(ends::Chosen::Planned(Marker::End)) => {
+                document.change_picked(|object| {
+                    object.end = None;
+                    object.plan_after();
+                });
+            }
+            None => {}
+        }
     }
 }
 

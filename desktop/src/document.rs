@@ -660,12 +660,16 @@ impl Document {
         .is_some()
     }
 
-    /// What the thread does once an object is sewn, before the next:
-    /// one change.
-    pub fn set_after(&mut self, id: ObjectId, after: After) -> bool {
+    /// What the thread does once an object is sewn, before the next;
+    /// or, none, nothing said of it, and it's the plan's to choose: one
+    /// change. (A cut said is a change from nothing said.)
+    pub fn set_after(&mut self, id: ObjectId, after: Option<After>) -> bool {
         self.change(|design| {
-            let object = design.object_mut(id).filter(|object| object.after() != after)?;
-            object.set_after(after);
+            let object = design.object_mut(id).filter(|object| object.said_after() != after)?;
+            match after {
+                Some(after) => object.set_after(after),
+                None => object.plan_after(),
+            }
             Some(())
         })
         .is_some()
@@ -1096,6 +1100,16 @@ impl Document {
     pub fn selection_sewn(&self) -> Option<&Object> {
         self.selection_kind()?;
         self.free().next()
+    }
+
+    /// The one object picked, where it's picked alone, isn't locked and
+    /// is on the cloth: the one a point where its sewing starts or ends
+    /// is put for.
+    pub fn lone_picked(&self) -> Option<&Object> {
+        let [id] = self.selection[..] else {
+            return None;
+        };
+        self.free().find(|object| object.id == id && !object.hidden)
     }
 
     /// Something picked is a photo: it isn't sewn as another kind.

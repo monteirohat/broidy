@@ -231,7 +231,7 @@ never used for the interface).
   | Path (the desktop's alone) | The panel: Lucide `vector-square` · Union, Difference, Intersection and Exclusion: `squares-unite`, `squares-subtract`, `squares-intersect`, `squares-exclude`, as Transform has them · Division `slice` · Cut Path `scissors-line-dashed` · Combine `combine` · Break Apart `component` · Split Path `square-split-horizontal` · Fracture and Flatten: Broidy's own Divide and Trim, as Transform has them |
   | Agent (the desktop's alone) | Agent `sparkles` (in the tools' bar, and where the chat is empty) · Chat History: Lucide `history` · New Chat `plus` · Send `arrow-up` · Stop `square` · Attach a Picture `plus` · What You Can Ask For `square-slash` · the model and effort's arrow `chevron-down` · the guide `book-open` |
   | Settings (the desktop's alone) | Settings, on the start screen: Lucide `settings` · in the window's list of parts: General `sliders-horizontal` · Appearance `palette` · Agent `sparkles` · Machines `spool` · on a machine's line: Duplicate `copy` · Delete `trash-2`, in the error color · on a hoop's line: Move Up `arrow-up` · Remove Hoop `x` |
-  | Panels (the desktop's alone) | Hide / show the panels down the side: Lucide `panel-right-close` / `panel-right-open`, or `panel-left-close` / `panel-left-open` where they're docked at the left · Clean view `scan` · Pin `pin` while the panel floats, and while it's docked Broidy's own filled pin, made from it (the same drawing, its body filled) · Layers `layers` and Sequence `list-ordered` (each in its panel's head, and in the bar of icons) · List in Sewing Order `arrow-down-0-1` · Gantt Chart `chart-gantt` (in the Sequence panel's head, and in the chart's own) · Add `plus` · how strongly a reference picture shows `blend` · Panel options `menu` · the handle a row of the sequence is dragged by `grip-vertical` · after an object: a cut `scissors`, and drawn in lines of 1.7: an arc with a dot at each end (carried over), three dashes (sewn along), a square of 10 with corners of 2 (a stop) · after a letter of a text, in the Layers panel: the same cut, arc and dashes, and `circle-dashed` where it's left to Broidy · Fold / open a panel, the arrow in its head: Lucide `chevron-down` while it's open, `chevron-right` while it's folded |
+  | Panels (the desktop's alone) | Hide / show the panels down the side: Lucide `panel-right-close` / `panel-right-open`, or `panel-left-close` / `panel-left-open` where they're docked at the left · Clean view `scan` · Pin `pin` while the panel floats, and while it's docked Broidy's own filled pin, made from it (the same drawing, its body filled) · Layers `layers` and Sequence `list-ordered` (each in its panel's head, and in the bar of icons) · List in Sewing Order `arrow-down-0-1` · Gantt Chart `chart-gantt` (in the Sequence panel's head, and in the chart's own) · Add `plus` · how strongly a reference picture shows `blend` · Panel options `menu` · the handle a row of the sequence is dragged by `grip-vertical` · after an object: left to the plan `circle-dashed`, a cut `scissors`, and drawn in lines of 1.7: an arc with a dot at each end (carried over), three dashes (sewn along), a square of 10 with corners of 2 (a stop) · in the Stitch panel's Start and End, the same, and a ring of 6.5 (in lines of 1.5) with a triangle in it, where sewing starts, or a square, where it ends · after a letter of a text, in the Layers panel: the same cut, arc and dashes, and `circle-dashed` where it's left to Broidy · Fold / open a panel, the arrow in its head: Lucide `chevron-down` while it's open, `chevron-right` while it's folded |
   | Player | Previous/next color `backward.end.fill` / `forward.end.fill` (Lucide `skip-back` / `skip-forward`) · Previous/next stitch `minus` / `plus` (Lucide the same) · Play `play.fill` / `pause.fill` (Lucide `play` / `pause`) · Speed `tortoise.fill` / `hare.fill` (Lucide `turtle` / `rabbit`) · Jump stitches as in Look · Trims `scissors` (Lucide `scissors`) · Stops `pause.circle` (Lucide `circle-pause`) · Color changes `paintpalette` (Lucide `palette`) · Close `xmark` (Lucide `x`) · on the desktop alone, Back to start (Lucide `rotate-ccw`) and Hide panels (the clean view's `scan`) · over the timeline: a cut `scissors`, a stop `pause.fill` (Lucide `pause`), another thread `drop.fill` (Lucide `droplet`) |
   | Other | Get shapes `arrow.down.circle` (Lucide `circle-arrow-down`; in the catalog, `check` for a shape the app has and `circle-check` for one downloaded) · Search `magnifyingglass` · Note `info.circle.fill` · Pressure `pencil.tip` · Fill direction `angle` |
 
@@ -1323,14 +1323,18 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
     it. Where the objects either side of it are sewn as one block, it's
     in that block. A bar counts the stitches of what's sewn.
   - **After an object** (28 × 28, on the quiet fill with corners of 7,
-    its picture in the text's color for a cut and in the accent for
-    anything else; "After this object" and which it is to hover for):
-    pressed, a menu under it with the four there are, each its picture
-    and its name, the one chosen in the accent with a check: **Trim
-    After**, the thread cut (as it is until told otherwise); **Jump to
-    Next**, carried over to the next object; **Run to Next**, sewn
-    along to it; **Stop**, the machine stopped, which makes what's sewn
-    after a block of its own. One chosen is a change to go back over.
+    its picture in the icons' color while it's left to the plan and in
+    the accent once something's said of it; "After this object" and
+    which it is to hover for): pressed, a menu under it with the five
+    there are, each its picture and its name, the one chosen in the
+    accent with a check: **As Planned** (`circle-dashed`), left to the
+    plan, as it is until told otherwise: sewn straight on to a next
+    object a hop away, or where the thread blends into what's there,
+    and cut elsewhere; **Trim After**, the thread cut, however near the
+    next is; **Jump to Next**, carried over to the next object; **Run to
+    Next**, sewn along to it; **Stop**, the machine stopped, which makes
+    what's sewn after a block of its own. One chosen is a change to go
+    back over. The Stitch panel's End says the same of what's picked.
   - **Dragged by its handle** (the hand open over it, closed while it's
     dragged), or pressed anywhere else on it but its button and pulled
     further than 6, as a layer's row is, a row is on the soft accent wash and a line in the accent
@@ -1509,6 +1513,43 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
       picked is sewn as its kind usually is again (a satin keeps its
       column, a motif fill its motif, a sashiko its pattern, a tartan
       its stripes, a photo its picture). One change.
+    - **Start** and **End**, under a line across the panel after it:
+      where what's picked starts and ends sewing, and what the thread
+      does either side of it. Each is a row with its name and a box (as
+      Underlay's) that says what's set, "As Planned" where nothing is,
+      or what is, with a "·" between ("Start Point · Trim Before",
+      "End Point · Jump to Next"). Pressed, a menu under it, as the
+      Sequence panel's after an object is: each its picture and its
+      name, the ones chosen in the accent with a check, and what each
+      does to hover for. **Start:** Set Start Point (a ring with a
+      triangle in it), Trim Before (the cut's `scissors`: cut before
+      it, however near the one before ends) and As Planned
+      (`circle-dashed`). **End:** Set End Point (a ring with a square in
+      it), then Trim After, Jump to Next, Run to Next and Stop, one of
+      them at a time as in the Sequence panel, and As Planned. One that's
+      chosen, chosen again, is taken back; As Planned takes back all
+      that's said of the start, or of the end, point and all. What's
+      chosen is set of each object picked, one change; a point is put
+      for one object at a time, and Set Start Point and Set End Point
+      can't be pressed with more than one picked.
+    - **Set Start Point** (or End) takes the arrow in hand. In place of
+      the selection's bar, a bar under the cloth says "Click on the
+      outline where sewing starts" (or ends), with **Cancel** at its
+      right; a faint mark follows the pointer along the outline. The
+      next press on the cloth puts the point at the place on the
+      object's outline nearest it, and it can be dragged on from there
+      before it's let go: one change, and the bar goes. Cancel, Escape
+      (which leaves the object picked), another tool taken, the player,
+      or anything but the one object picked gives it up.
+    - **The points on the cloth**, with the arrow in hand and one object
+      picked: a round of 7 (9 while it's held), green (`#34C759`) with a
+      white triangle where sewing starts, red (`#FF3B30`) with a white
+      square where it ends, each with a dark edge over any thread, at
+      the place on the outline nearest the point. Dragged (the hand
+      open over it, closed while it's held), a mark goes along the
+      outline, before the frame's handles and the nodes: however far,
+      one change. The needle goes in at the start, and comes out at the
+      end, at the nearest place the stitch can.
   - **Sashiko** (a button as wide as the panel's room, 32 tall, with
     the hemp leaf's star), for fills and sashiko picked: a sheet over
     the window, 540 wide, to choose one for them. Its ten patterns, a

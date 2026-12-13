@@ -171,6 +171,9 @@ pub struct Canvas {
     /// The fill angle tool: which way the rows of the fill picked run,
     /// set on the cloth.
     pub(crate) rows: crate::rows::Rows,
+    /// The point of the one object picked that a press on the cloth is
+    /// to put, where sewing starts or ends.
+    pub(crate) ends: crate::ends::Ends,
     /// The design's stitches as yarn, as they were last drawn.
     spun: Option<Spun>,
     /// The density heatmap of the design, as it was last drawn.
@@ -186,6 +189,7 @@ impl Default for Canvas {
             view: Rect::NOTHING,
             work: Work::default(),
             rows: crate::rows::Rows::default(),
+            ends: crate::ends::Ends::default(),
             spun: None,
             heat: crate::heat::Heat::default(),
         }

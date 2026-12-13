@@ -1817,6 +1817,33 @@ mod tests {
     }
 
     #[test]
+    fn what_the_thread_does_after_an_object_can_be_left_to_the_plan_again() {
+        let mut d = Design::new("t");
+        let a = d.add(Object::new(Path::line(pt(0.0, 0.0), pt(10.0, 0.0)), run(), RED));
+        d.add(Object::new(Path::line(pt(10.0, 0.5), pt(10.0, 10.0)), run(), RED));
+        // Nothing said, it's the plan's: the next a hop away is sewn
+        // straight on to.
+        assert_eq!(d.objects[0].said_after(), None);
+        assert_eq!(plan(&d).blocks[0].runs.len(), 1);
+        // A cut said is said, though it's what the plan does elsewhere.
+        d.object_mut(a).unwrap().set_after(After::Trim);
+        assert_eq!(d.objects[0].said_after(), Some(After::Trim));
+        assert_eq!(plan(&d).blocks[0].runs.len(), 2);
+        for after in [After::Jump, After::Run, After::Stop] {
+            d.object_mut(a).unwrap().set_after(after);
+            assert_eq!(d.objects[0].said_after(), Some(after));
+        }
+        // Left to the plan again: nothing's said, and it's sewn on.
+        d.object_mut(a).unwrap().carry_after = Some(Carry::Along(vec![pt(12.0, 3.0)]));
+        d.object_mut(a).unwrap().plan_after();
+        let left = &d.objects[0];
+        assert_eq!(left.said_after(), None);
+        assert!(!left.trim_after && !left.stop_after && left.carry_after.is_none());
+        let p = plan(&d);
+        assert_eq!((p.blocks.len(), p.blocks[0].runs.len()), (1, 1));
+    }
+
+    #[test]
     fn trims_stops_and_hidden_objects() {
         let mut d = Design::new("t");
         let a = d.add(Object::new(Path::line(pt(0.0, 0.0), pt(10.0, 0.0)), run(), RED));

@@ -56,6 +56,7 @@ pub mod designs;
 pub mod document;
 pub mod document_panel;
 pub mod drives;
+pub mod ends;
 pub mod export;
 pub mod extension_catalog;
 mod extension_words;
