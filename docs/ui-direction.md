@@ -1895,7 +1895,8 @@ has a tab. Top to bottom:
     Delete, or Ctrl+Z, takes the last point back.
   - Ctrl+Z undoes and Ctrl+Shift+Z redoes (⌘ on the Mac), a whole stroke,
     move or cut at a time, fifty back. Delete or Backspace removes what's
-    picked (what's locked stays); Escape lets go of it.
+    picked (what's locked stays), or, while its nodes show, the node
+    picked (§ the selection's bar, Nodes); Escape lets go of it.
   - What's being drawn, moved or typed is shown sewn as it will be.
 - **The tool's bar**, floating over the foot of the work area, in the
   middle, 16 from its edge: how the tool in hand is set. Solid, with a line
@@ -2042,6 +2043,13 @@ has a tab. Top to bottom:
     - A place on the outline clicked twice gets a node, picked, the
       outline as it was; a node clicked twice is taken away, down to two
       of a line and three of a shape.
+    - **Delete** (or Backspace) takes away the node picked, as it's
+      taken away clicked twice, down to as few; the object stays,
+      picked, its nodes showing, with none of them picked. While the
+      nodes show the key is theirs: with none picked, or with no fewer
+      to go down to, nothing is taken away, the object neither. (Nodes
+      off, it takes away what's picked, as ever; so does the
+      selection's Delete, in its bar.) One change.
     - **Split** makes the node picked a corner, its handles where they
       are: there to press while the outline goes smoothly through that
       node, at 35% otherwise. (It's said of the node while the object
@@ -2696,8 +2704,10 @@ above it.
   - A picked point is a little larger.
   - The point placed last is solid accent.
   - On the desktop, an object's nodes are on its outline drawn in the
-    accent at 1.5: a corner a square 8 (10 picked), a smooth node a ball 9
-    across (11 picked), with an edge of 1.5 (2 picked); the picked node's
+    accent at 1.5: a corner a square 8, a smooth node a ball 9 across,
+    white with an edge of 1.5 in the accent; the node picked larger (10,
+    11) and apart from the rest, solid orange (#F28C28, light and dark)
+    with an edge of 1.5 in white; the picked node's
     handles a line of 1 with a ball 7 across at its end. A press within 8
     of a node takes it, within 9 of a handle's ball that, and within 7 of
     the outline the stretch there.

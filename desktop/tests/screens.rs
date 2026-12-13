@@ -5878,6 +5878,68 @@ fn nodes_reshape_whats_picked_by_the_points_of_its_outline() {
 }
 
 #[test]
+fn delete_with_a_node_picked_takes_that_node_away_and_not_the_object() {
+    let mut harness = harness_stepping(egui::Theme::Light, MenuBar::Systems, 1.0 / 30.0);
+    harness.run_steps(3);
+    app(&mut harness).tools.take(Tool::Select);
+    harness.run_steps(1);
+    let id = shape(&mut harness, "rectangle");
+    let nodes = |harness: &mut Harness<'_, App>| objects(harness)[0].nodes().unwrap();
+    let corners = nodes(&mut harness);
+    assert_eq!(corners.points.len(), 4);
+    harness.get_by_label("Nodes").click();
+    harness.run_steps(2);
+    let ctx = harness.ctx.clone();
+
+    // A corner clicked is picked; Delete takes it away, and the object
+    // stays, picked, its nodes showing: one change.
+    let corner = corners.points[1].at;
+    click_at(&mut harness, corner.x, corner.y);
+    harness.key_press(egui::Key::Delete);
+    harness.run_steps(2);
+    assert_eq!(objects(&mut harness).len(), 1);
+    let fewer = nodes(&mut harness);
+    assert_eq!(fewer.points.len(), 3);
+    assert!(fewer.points.iter().all(|node| node.at != corner));
+    assert_eq!(picked(&mut harness), [id]);
+    app(&mut harness).run(Command::Undo, &ctx);
+    harness.run_steps(2);
+    assert_eq!(nodes(&mut harness), corners);
+
+    // Backspace (a Mac's delete) does it as well.
+    let corner = corners.points[2].at;
+    click_at(&mut harness, corner.x, corner.y);
+    harness.key_press(egui::Key::Backspace);
+    harness.run_steps(2);
+    assert_eq!(objects(&mut harness).len(), 1);
+    assert_eq!(nodes(&mut harness).points.len(), 3);
+
+    // With none picked (the one taken away was), pressed again, it
+    // takes nothing away: neither a node nor the object.
+    let left = nodes(&mut harness);
+    harness.key_press(egui::Key::Delete);
+    harness.run_steps(2);
+    assert_eq!(objects(&mut harness).len(), 1);
+    assert_eq!(nodes(&mut harness), left);
+
+    // Down to three of a shape, a node picked isn't taken away, and
+    // nor is the object.
+    click_at(&mut harness, left.points[0].at.x, left.points[0].at.y);
+    harness.key_press(egui::Key::Delete);
+    harness.run_steps(2);
+    assert_eq!(objects(&mut harness).len(), 1);
+    assert_eq!(nodes(&mut harness), left);
+
+    // Nodes off, Delete takes the object away, as ever.
+    harness.get_by_label("Nodes").click();
+    harness.run_steps(2);
+    assert_eq!(picked(&mut harness), [id]);
+    harness.key_press(egui::Key::Delete);
+    harness.run_steps(2);
+    assert!(objects(&mut harness).is_empty());
+}
+
+#[test]
 fn the_layers_are_in_a_panel_down_the_right_that_the_bar_puts_away() {
     let mut harness = at_work(Tool::Line);
     // Nothing in the design yet: the panel says so, under its title.

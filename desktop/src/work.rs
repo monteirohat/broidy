@@ -70,6 +70,9 @@ const MEASURE_SAID: f32 = 8.0;
 const PAINT_STEP: f32 = 0.75;
 /// What the eraser leaves of a line is at least this long.
 const LEAST_LEFT: f32 = 2.0;
+/// The node picked, among the others in the accent: an orange, solid,
+/// the same in light and dark.
+const NODE_PICKED: Color32 = Color32::from_rgb(0xF2, 0x8C, 0x28);
 
 // On the cloth, in millimetres.
 /// A click picks thread at least this near, however far the zoom is out.
@@ -1154,7 +1157,8 @@ impl Canvas {
     }
 
     /// The keys: going back over a change and making it again, taking
-    /// away what's picked, and ending what's being placed.
+    /// away what's picked (or, while its nodes show, the node picked),
+    /// and ending what's being placed.
     fn keys(&mut self, ui: &Ui, document: &mut Document, thread: Color) {
         // (A field that's being typed in has the keys, and so do the
         // words typed onto the cloth: Escape is theirs to be given up by.)
@@ -1185,8 +1189,18 @@ impl Canvas {
         } else if undo {
             self.undo(document);
         }
+        // While the nodes of what's picked show, the key is theirs: the
+        // node picked is taken away, while that leaves a line (or, of a
+        // shape, a shape), as it is clicked twice; and with none picked,
+        // nothing is. The object stays, whatever's left of it.
         if away {
-            document.delete_selection();
+            match self.work.shown.as_ref().map(|shown| shown.picked) {
+                Some(Some(node)) => self.renode(Hold::Node(node), document),
+                Some(None) => {}
+                None => {
+                    document.delete_selection();
+                }
+            }
         }
         // What's picked made one group, or let out of its groups. (The
         // one with Shift first, as above.)
@@ -2219,12 +2233,18 @@ impl Canvas {
             }
             for (index, node) in nodes.points.iter().enumerate() {
                 let (at, picked) = (spot(node.at), shown.picked == Some(index));
-                let edge = Stroke::new(if picked { 2.0 } else { 1.5 }, accent);
+                // (The one picked solid in a color of its own, edged in
+                // white, apart from the rest in the accent.)
+                let (fill, edge) = if picked {
+                    (NODE_PICKED, Stroke::new(1.5, paper))
+                } else {
+                    (paper, Stroke::new(1.5, accent))
+                };
                 if node.is_smooth() {
-                    painter.circle(at, if picked { 5.5 } else { 4.5 }, paper, edge);
+                    painter.circle(at, if picked { 5.5 } else { 4.5 }, fill, edge);
                 } else {
                     let square = egui::Rect::from_center_size(at, Vec2::splat(if picked { 10.0 } else { 8.0 }));
-                    painter.rect(square, 0.0, paper, edge, StrokeKind::Middle);
+                    painter.rect(square, 0.0, fill, edge, StrokeKind::Middle);
                 }
             }
         } else if let Some(frame) = document.extent() {
