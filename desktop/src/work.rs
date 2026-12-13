@@ -1100,6 +1100,15 @@ impl Canvas {
         }
     }
 
+    /// Ends what's being placed or typed, as another tool taken does:
+    /// it's in the design. Nothing else of the tool in hand is put by
+    /// where there's neither.
+    pub fn finish(&mut self, document: &mut Document, thread: Color) {
+        if self.work.placing.is_some() || self.work.typing.is_some() {
+            self.put_down(document, thread);
+        }
+    }
+
     /// Finishes what the tool was in the middle of.
     fn put_down(&mut self, document: &mut Document, thread: Color) {
         self.finish_placing(document, thread);

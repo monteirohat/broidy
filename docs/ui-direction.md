@@ -1843,6 +1843,11 @@ has a tab. Top to bottom:
     **Finish** capsule, solid accent, sits at the top middle of the work
     area. Enter, Escape, a double click, or taking another tool finish too.
     A closed line with room inside is sewn as a fill, an open one as a run.
+    Saving the design (Save, Save as) and closing its tab finish too, and
+    end words being typed as Enter does: what was being placed or typed
+    is in the design before it's saved, so it's in the file; and a tab
+    closed with it asks whether to save, as for any other change, where
+    it would have been closed with it gone.
     Delete, or Ctrl+Z, takes the last point back.
   - Ctrl+Z undoes and Ctrl+Shift+Z redoes (⌘ on the Mac), a whole stroke,
     move or cut at a time, fifty back. Delete or Backspace removes what's
@@ -3439,7 +3444,8 @@ Not there yet, and set out part by part after this:
   beside where it goes, and moved over what was there once it's all on
   the disk, so what was saved before is there until the new one is.
   The settings and the Agent panel's conversations are kept the same
-  way.
+  way, and so is every file Export writes, the archive of all formats
+  too: a file handed to a machine is never one left cut short.
 - A file that's slow to come (one kept somewhere else, as on a cloud
   drive, and fetched when it's read) doesn't hold the window up: it's
   read apart from the window. One that's on the computer opens as it's
@@ -3508,6 +3514,18 @@ Not there yet, and set out part by part after this:
   cancels, back to the window). Written, the window is put away. With no
   folder chosen it stays. Where a file couldn't be written, "The design
   couldn't be exported" says why.
+- A machine's file that can't hold the design isn't written, where it
+  would be written wrong: one with more threads than the file lists, a
+  stop counting as one more (256 for a PES or a PEC, 255 for a VP3; the
+  engine's `Format::most_threads`), or, for a PES, in more stretches of
+  stitches and moves between them than it lists (65,535; a PEC holds
+  it). The other files chosen are written, and "Some files weren't
+  exported" says each one left out, with why: "Rose.pes: the design has
+  260 threads (a stop counts as one more), and this kind of file holds
+  256 at most.", OK. With none written, the same lines are under "The
+  design couldn't be exported". (A stretch of more than 65,535 stitches
+  with no move in it is written whole in a PES, over as many of its
+  sections as it takes.)
 - The **production worksheet** is the engine's (`io::worksheet`,
   `io::worksheet_pdf`): the design's name, its size, hoop, stitches,
   threads, cuts, thread length and time, a picture of the stitches, and
@@ -3527,7 +3545,10 @@ Not there yet, and set out part by part after this:
   named for the design in plain letters: PES, DST, EXP with its INF, JEF,
   VP3 and PEC; the worksheet as a page and as a PDF; a picture of the
   stitches (SVG); and `README.txt`, which says whose machines read which
-  file and lists the threads in order. Kept, the window is put away;
+  file and lists the threads in order. A format that can't hold the
+  design (above) is left out of the archive, the others are there, and
+  `README.txt` says which and why, under "Left out, as the design
+  doesn't fit them". Kept, the window is put away;
   with nowhere chosen it stays; where it couldn't be written, "The
   design couldn't be exported" says why. The capsule waits (35%) while
   nothing is sewn, and says what it makes to a pointer over it.

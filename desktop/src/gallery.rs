@@ -1148,12 +1148,12 @@ mod tests {
         let sewn = plan::plan(&design());
         std::fs::write(
             folder.join("b.pes"),
-            formats::write(&sewn, Format::Pes, design().settings.lock),
+            formats::write(&sewn, Format::Pes, design().settings.lock).unwrap(),
         )
         .unwrap();
         std::fs::write(
             folder.join("A.DST"),
-            formats::write(&sewn, Format::Dst, design().settings.lock),
+            formats::write(&sewn, Format::Dst, design().settings.lock).unwrap(),
         )
         .unwrap();
         std::fs::write(folder.join("c.svg"), io::design_to_svg(&design())).unwrap();
@@ -1180,7 +1180,7 @@ mod tests {
         let file = folder.join("line.pes");
         let sewn = plan::plan(&design());
         // (Written without ties, which would be read back as stitches.)
-        std::fs::write(&file, formats::write(&sewn, Format::Pes, Lock::NONE)).unwrap();
+        std::fs::write(&file, formats::write(&sewn, Format::Pes, Lock::NONE).unwrap()).unwrap();
 
         let (image, details) = picture(&file).unwrap();
         assert_eq!(image.size, [DRAWN as usize; 2]);
@@ -1209,7 +1209,7 @@ mod tests {
         let sewn = plan::plan(&design());
         for name in ["b.pes", "D.dst"] {
             let format = Format::from_extension(name.rsplit('.').next().unwrap()).unwrap();
-            std::fs::write(folder.join(name), formats::write(&sewn, format, Lock::NONE)).unwrap();
+            std::fs::write(folder.join(name), formats::write(&sewn, format, Lock::NONE).unwrap()).unwrap();
         }
         for name in ["a.png", "c.JPG", "e.gif"] {
             std::fs::write(folder.join(name), "").unwrap();

@@ -91,4 +91,36 @@ mod tests {
         assert_eq!(crate::settings::Settings::kept_in(kept).recent_listed().len(), 2);
         std::fs::remove_dir_all(folder).unwrap();
     }
+
+    /// And so is each file a design is exported as: one a machine is
+    /// handed isn't left cut short.
+    #[cfg(unix)]
+    #[test]
+    fn an_exported_file_is_moved_into_place_over_the_one_there_was() {
+        use crate::export::{self, Kind};
+        use broidy_engine::geom::{Path as Outline, pt};
+        use broidy_engine::model::{Color, Design, Object, RunStitch, Stitch};
+        use std::os::unix::fs::MetadataExt as _;
+        let folder = folder("exported");
+        let mut design = Design::new("Line");
+        design.add(Object::new(
+            Outline::line(pt(-20.0, 0.0), pt(20.0, 0.0)),
+            Stitch::Run(RunStitch::default()),
+            Color::rgb(200, 16, 46),
+        ));
+        let document = Document::of(design);
+        let (files, _) = export::files(&document, &[Kind::Dst, Kind::Pes], &Default::default());
+        assert_eq!(files.len(), 2);
+        let which = |name: &str| std::fs::metadata(folder.join(name)).unwrap().ino();
+        export::write(&folder, &files).unwrap();
+        let first = (which("Line.dst"), which("Line.pes"));
+        export::write(&folder, &files).unwrap();
+        assert!(which("Line.dst") != first.0 && which("Line.pes") != first.1);
+        assert_eq!(std::fs::read(folder.join("Line.pes")).unwrap(), files[1].1);
+        // Nothing's left beside them.
+        assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 2);
+        // Into a folder there isn't, it's said, as before.
+        assert!(export::write(&folder.join("none-such"), &files).is_err());
+        std::fs::remove_dir_all(folder).unwrap();
+    }
 }

@@ -341,6 +341,9 @@ const UNSAVED_DOT: f32 = 8.0;
 struct Exporting {
     window: export::Window,
     of: Exported,
+    /// Of each file the design can't be written as, why: said once
+    /// the others are written.
+    left_out: Vec<String>,
 }
 
 /// The design Export writes out: the one in a tab; or one read from
@@ -1094,6 +1097,9 @@ impl App {
         if tab >= self.tabs.len() {
             return;
         }
+        // (What's being placed or typed there is a change too: asked
+        // about, not closed away.)
+        self.finish_work(tab);
         if self.tabs[tab].document.unsaved() {
             self.show_tab(tab);
             self.leaving = Some(tab);
@@ -1943,9 +1949,22 @@ impl App {
         }
     }
 
+    /// Ends what's being made in a tab's work area with the tool in
+    /// hand, as taking another tool does: points being placed for a
+    /// line, a curve or a column, and words being typed, are in the
+    /// design. So that they're saved with it, and asked about with it.
+    fn finish_work(&mut self, tab: usize) {
+        let thread = self.tools.thread();
+        if let Some(Tab { document, canvas, .. }) = self.tabs.get_mut(tab) {
+            canvas.finish(document, thread);
+        }
+    }
+
     /// Saves the design that's showing to a file, and says so if it
-    /// couldn't. False if it wasn't saved.
+    /// couldn't. False if it wasn't saved. What's being placed or typed
+    /// in it is ended first, and saved with it.
     pub fn save(&mut self, file: &Path) -> bool {
+        self.finish_work(self.current);
         match self.tabs[self.current].document.save(file) {
             Ok(()) => {
                 self.settings.opened(file);
@@ -3251,7 +3270,7 @@ impl App {
     /// window is put away; where they couldn't be, it's said why.
     fn ask_export(&mut self, ctx: &egui::Context) {
         let covered = self.notice.is_some();
-        let Some(Exporting { window, of }) = &mut self.export else {
+        let Some(Exporting { window, of, left_out }) = &mut self.export else {
             return;
         };
         let document = match of {
@@ -3276,7 +3295,8 @@ impl App {
                     return;
                 };
                 let sheet = export::sheet(&self.settings);
-                let files = export::files(document, &export::chosen(&self.settings), &sheet);
+                let (files, cant) = export::files(document, &export::chosen(&self.settings), &sheet);
+                *left_out = cant;
                 let there = export::there(&folder, &files);
                 if !there.is_empty() {
                     window.wait(folder, files, there);
@@ -3299,7 +3319,8 @@ impl App {
                     None => file.with_extension("zip"),
                 };
                 self.export = None;
-                if let Err(why) = std::fs::write(&file, archive) {
+                // (Whole or not at all, as a design is saved.)
+                if let Err(why) = crate::files::write_whole(&file, &archive) {
                     self.notice = Some(Notice {
                         title: words().couldnt_export.to_string(),
                         lines: vec![why.to_string()],
@@ -3309,17 +3330,26 @@ impl App {
             }
             export::Outcome::Write(folder, files) => (folder, files),
         };
+        let left_out = std::mem::take(left_out);
         self.export = None;
         let written = match files.is_empty() {
-            true => Err(words().nothing_drawn.to_string()),
+            true if left_out.is_empty() => Err(words().nothing_drawn.to_string()),
+            // (Nothing but files the design doesn't fit.)
+            true => Ok(()),
             false => export::write(&folder, &files),
         };
-        if let Err(why) = written {
-            self.notice = Some(Notice {
-                title: words().couldnt_export.to_string(),
-                lines: vec![why],
-            });
-        }
+        // The files a machine's format can't hold the design in are
+        // left out and said, each with why; the others are written.
+        let (title, lines) = match written {
+            Err(why) => (words().couldnt_export, [vec![why], left_out].concat()),
+            Ok(()) if left_out.is_empty() => return,
+            Ok(()) if files.is_empty() => (words().couldnt_export, left_out),
+            Ok(()) => (words().not_all_exported, left_out),
+        };
+        self.notice = Some(Notice {
+            title: title.to_string(),
+            lines,
+        });
     }
 
     /// Shows Export's window for a design: one in a tab as it is
@@ -3353,6 +3383,7 @@ impl App {
         self.export = Some(Exporting {
             window: export::Window::default(),
             of,
+            left_out: Vec::new(),
         });
     }
 

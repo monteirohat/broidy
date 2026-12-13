@@ -227,6 +227,11 @@ pub struct Words {
     pub all_formats_about: &'static str,
     pub zip_archives: &'static str,
     pub couldnt_export: &'static str,
+    /// Over the files a design couldn't be written as, where others were.
+    pub not_all_exported: &'static str,
+    /// Why a design isn't written as a file: "{file}", "{has}", "{most}".
+    too_many_threads: &'static str,
+    too_many_parts: &'static str,
     /// When the latest of the designs was changed: "last edited 8 minutes ago".
     last_edited: &'static str,
     /// What it says while there's no design yet.
@@ -987,6 +992,9 @@ const ENGLISH: Words = Words {
     zip_archives: "Zip archives",
     already_has: "“{folder}” already has {files}.",
     couldnt_export: "The design couldn't be exported",
+    not_all_exported: "Some files weren't exported",
+    too_many_threads: "{file}: the design has {has} threads (a stop counts as one more), and this kind of file holds {most} at most.",
+    too_many_parts: "{file}: the design is in {has} parts, and a PES file lists {most} at most. A PEC file holds it.",
     last_edited: "last edited {}",
     first_embroidery: "Draw your first embroidery",
     first_embroidery_hint: "Start a new design and draw it with the tools, or open an embroidery file from the Gallery.",
@@ -1747,6 +1755,9 @@ const PORTUGUESE: Words = Words {
     zip_archives: "Arquivos zip",
     already_has: "“{folder}” já tem {files}.",
     couldnt_export: "Não foi possível exportar o design",
+    not_all_exported: "Alguns arquivos não foram exportados",
+    too_many_threads: "{file}: o design tem {has} linhas (uma parada conta como mais uma), e este tipo de arquivo comporta no máximo {most}.",
+    too_many_parts: "{file}: o design tem {has} trechos, e um arquivo PES lista no máximo {most}. Um arquivo PEC o comporta.",
     last_edited: "editado {}",
     first_embroidery: "Desenhe seu primeiro bordado",
     first_embroidery_hint: "Comece um bordado novo e desenhe com as ferramentas, ou abra um arquivo de bordado pela Galeria.",
@@ -2695,6 +2706,22 @@ impl Words {
         self.replace_files.replace("{}", &self.counted(n, self.file_found))
     }
 
+    /// "Rose.pes: the design has 300 threads…": why a design with more
+    /// threads than a machine's file lists isn't written as it.
+    pub fn too_many_threads(&self, file: &str, has: usize, most: usize) -> String {
+        (self.too_many_threads.replace("{file}", file))
+            .replace("{has}", &has.to_string())
+            .replace("{most}", &most.to_string())
+    }
+
+    /// "Rose.pes: the design is in 80000 parts…": why a design in more
+    /// parts than a PES lists isn't written as one.
+    pub fn too_many_parts(&self, file: &str, has: usize, most: usize) -> String {
+        (self.too_many_parts.replace("{file}", file))
+            .replace("{has}", &has.to_string())
+            .replace("{most}", &most.to_string())
+    }
+
     /// "“Sewing” already has Rose.dst, Rose.pes."
     pub fn already_has(&self, folder: &str, files: &str) -> String {
         self.already_has.replace("{folder}", folder).replace("{files}", files)
@@ -3004,6 +3031,19 @@ mod tests {
             has(said.last_edited("xyz"), "xyz");
             has(said.already_has("Sewing", "Rose.dst"), "Sewing");
             has(said.already_has("Sewing", "Rose.dst"), "Rose.dst");
+            whole(said.not_all_exported.to_string());
+            for why in [
+                said.too_many_threads("Rose.pes", 300, 256),
+                said.too_many_parts("Rose.pes", 80_000, 65_535),
+            ] {
+                has(why.clone(), "Rose.pes");
+                assert!(why.ends_with('.'), "{language:?}: {why}");
+            }
+            has(said.too_many_threads("Rose.pes", 300, 256), "300");
+            has(said.too_many_threads("Rose.pes", 300, 256), "256");
+            has(said.too_many_parts("Rose.pes", 80_000, 65_535), "80000");
+            has(said.too_many_parts("Rose.pes", 80_000, 65_535), "65535");
+            has(said.too_many_parts("Rose.pes", 80_000, 65_535), "PEC");
             has(said.stitches_a_second(40.0), "40");
             has(said.sewn_at(600.0), "600");
             has(said.satin_named(2.0, Unit::Millimeters), "2 mm");

@@ -81,6 +81,7 @@ pub fn write(stream: &Stream) -> Vec<u8> {
         &mut out,
         stream.commands.iter().filter(|c| c.op != Op::End).count() as i32,
     );
+    // (No more than 255 threads are given it: see [`super::write_stream`].)
     out.extend([0x00, threads.len().min(255) as u8, 0x0C, 0x00, 0x01]);
     out.extend([0x00, 0x03, 0x00]);
     let design = open(&mut out);

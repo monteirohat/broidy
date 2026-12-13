@@ -18,7 +18,7 @@
 //! ));
 //! let stitches = plan::plan(&design);
 //! assert!(checks::check(&design, &stitches).is_empty());
-//! let file = formats::write(&stitches, Format::Pes, design.settings.lock);
+//! let file = formats::write(&stitches, Format::Pes, design.settings.lock).expect("a PES holds it");
 //! assert!(file.starts_with(b"#PES0001"));
 //! ```
 //!

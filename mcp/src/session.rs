@@ -1954,7 +1954,11 @@ impl Session {
         let mut held = Vec::new();
         match (format, ending.as_str()) {
             (Some(format), _) => {
-                write_whole(&file, &formats::write(&plan, format, lock))?;
+                // (A format that can't hold the design is written as
+                // nothing, and it's said why.)
+                let bytes = formats::write(&plan, format, lock)
+                    .map_err(|why| format!("A .{ending} file can't hold this design: {why}."))?;
+                write_whole(&file, &bytes)?;
                 // An EXP names no threads: they go in the .inf beside it.
                 if format == Format::Exp {
                     let beside = file.with_extension("inf");

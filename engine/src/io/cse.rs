@@ -393,7 +393,7 @@ mod tests {
             commands,
             colors: Vec::new(),
         };
-        write_stream(&stream, Format::Dst)
+        write_stream(&stream, Format::Dst).unwrap()
     }
 
     fn cse(first: &str, second: &str) -> Vec<u8> {

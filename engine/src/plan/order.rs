@@ -985,7 +985,11 @@ mod tests {
             assert_eq!(blocks.iter().map(|b| b.2).sum::<usize>(), 4);
             // A machine file sews the same threads in the same order,
             // each begun where the plan begins it.
-            let read = formats::read(&formats::write(&plan, Format::Pes, d.settings.lock), Format::Pes).unwrap();
+            let read = formats::read(
+                &formats::write(&plan, Format::Pes, d.settings.lock).unwrap(),
+                Format::Pes,
+            )
+            .unwrap();
             // (In the nearest of the threads such a file names.)
             let named: Vec<Color> = read.blocks.iter().map(|b| b.color).collect();
             assert_eq!(named.len(), threads.len());
@@ -993,7 +997,11 @@ mod tests {
                 let same = |all: &[Color], one: Color| all.iter().map(|&c| c == one).collect::<Vec<_>>();
                 assert_eq!(same(&named, named[k]), same(&threads, *thread), "{group} {cap}");
             }
-            let read = formats::read(&formats::write(&plan, Format::Dst, d.settings.lock), Format::Dst).unwrap();
+            let read = formats::read(
+                &formats::write(&plan, Format::Dst, d.settings.lock).unwrap(),
+                Format::Dst,
+            )
+            .unwrap();
             assert_eq!(read.blocks.len(), plan.blocks.len());
             for (file, planned) in read.blocks.iter().zip(&plan.blocks) {
                 let (at, begun) = (file.runs[0].points[0], planned.runs[0].points[0]);

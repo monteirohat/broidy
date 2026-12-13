@@ -2736,7 +2736,7 @@ mod tests {
         let file = folder.join("Leaf.PES");
         let sewn = plan::plan(&sample());
         // (Written without ties, which would be read back as stitches.)
-        std::fs::write(&file, formats::write(&sewn, Format::Pes, Lock::NONE)).unwrap();
+        std::fs::write(&file, formats::write(&sewn, Format::Pes, Lock::NONE).unwrap()).unwrap();
 
         let (document, _) = Document::open(&file).unwrap();
         assert_eq!(document.title(), "Leaf");

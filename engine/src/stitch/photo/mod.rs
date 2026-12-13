@@ -643,7 +643,7 @@ mod tests {
         d.add_photo("halves", halves(), 60.0).unwrap();
         let sewn = plan(&d);
         for format in Format::ALL {
-            let back = read(&write(&sewn, format, crate::model::Lock::NONE), format).unwrap();
+            let back = read(&write(&sewn, format, crate::model::Lock::NONE).unwrap(), format).unwrap();
             assert_eq!(back.runs().count(), 1, "{format:?}");
             // (A stitch shorter than a machine's step isn't one.)
             let lost = sewn.stitch_count() - back.stitch_count();

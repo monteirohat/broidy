@@ -388,7 +388,7 @@ mod tests {
     fn a_machine_file_opens_as_a_design_that_sews_the_same() {
         let first = plan(&sample());
         for format in Format::ALL {
-            let bytes = formats::write(&first, format, Lock::NONE);
+            let bytes = formats::write(&first, format, Lock::NONE).unwrap();
             let design = open_machine_file(&bytes, format.extension()).unwrap();
             assert!(design.objects.iter().all(|o| o.stitch == Stitch::Manual));
             let again = plan(&design);
@@ -422,7 +422,7 @@ mod tests {
                 assert_eq!(extension, "cse");
                 continue;
             };
-            let bytes = formats::write(&first, format, Lock::NONE);
+            let bytes = formats::write(&first, format, Lock::NONE).unwrap();
             assert!(open_machine_file(&bytes, extension).is_ok(), "{extension}");
         }
     }

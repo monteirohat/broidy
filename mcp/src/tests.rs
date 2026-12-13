@@ -624,6 +624,51 @@ fn what_goes_with_a_machines_file_is_written_by_its_ending() {
 }
 
 #[test]
+fn a_machines_file_the_design_doesnt_fit_isnt_written_and_its_said_why() {
+    use broidy_engine::geom::{Path, pt};
+    use broidy_engine::model::{Color, Object, RunStitch, Stitch};
+    // 260 threads, one after another: more than a Brother file or a
+    // VP3 lists.
+    let mut agent = Agent::new("many");
+    let mut design = Design::new("Many");
+    for k in 0..260 {
+        let (x, y) = ((k % 20) as f64 * 3.0 - 30.0, (k / 20) as f64 * 6.0 - 40.0);
+        design.add(Object::new(
+            Path::line(pt(x, y), pt(x, y + 4.0)),
+            Stitch::Run(RunStitch::default()),
+            Color::rgb((k % 256) as u8, (k / 256) as u8 * 200, 60),
+        ));
+    }
+    std::fs::write(agent.path("many.svg"), broidy_engine::io::design_to_svg(&design)).expect("the design");
+    agent.design = Some(agent.path("many.svg"));
+    for (file, most) in [("many.pes", 256), ("many.pec", 256), ("many.vp3", 255)] {
+        let why = agent
+            .call("export", json!({"path": agent.path(file)}))
+            .expect_err("more threads than it lists");
+        assert!(
+            why.contains("can't hold this design")
+                && why.contains("260 threads")
+                && why.contains(&format!("{most} at most")),
+            "{why}"
+        );
+        assert!(!std::path::Path::new(&agent.path(file)).exists(), "{file}");
+    }
+    // A file that holds them all is written; and the archive has it,
+    // and none of the three.
+    agent.said("export", json!({"path": agent.path("many.dst")}));
+    let written = agent.said("export", json!({"path": agent.path("many.zip")}));
+    let holds: Vec<&str> = (written["holds"].as_array().expect("what's in it").iter())
+        .filter_map(|name| name.as_str())
+        .collect();
+    let ends = |ending: &str| holds.iter().any(|name| name.ends_with(ending));
+    assert!(
+        ends(".dst") && ends(".jef") && ends(".exp") && ends(".pdf"),
+        "{written}"
+    );
+    assert!(!ends(".pes") && !ends(".pec") && !ends(".vp3"), "{written}");
+}
+
+#[test]
 fn each_call_says_its_design_and_the_file_is_what_counts() {
     let mut agent = Agent::new("files");
     let (one, other) = (agent.path("one.svg"), agent.path("other.svg"));

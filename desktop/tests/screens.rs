@@ -67,7 +67,10 @@ fn folder(name: &str) -> PathBuf {
         let design = flower(name, thread);
         let file = folder.join(format!("{name}.{extension}"));
         match Format::from_extension(extension) {
-            Some(format) => std::fs::write(file, formats::write(&plan::plan(&design), format, design.settings.lock)),
+            Some(format) => std::fs::write(
+                file,
+                formats::write(&plan::plan(&design), format, design.settings.lock).unwrap(),
+            ),
             None => std::fs::write(file, io::design_to_svg(&design)),
         }
         .unwrap();
@@ -1432,6 +1435,22 @@ fn export_writes_the_worksheet_as_a_page_and_a_pdf_and_everything_as_one_archive
     assert!(archive.iter().all(|file| !file.bytes.is_empty()));
     assert!(formats::read(&archive[1].bytes, Format::Pes).is_ok());
     assert_eq!(archive[9].bytes, pdf);
+    // Kept again where it is, it's a whole new file moved over the one
+    // there was: not that one emptied and written onto, to be left cut
+    // short if the app is stopped just then.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt as _;
+        let which = || std::fs::metadata(exported_all().join("All of Rose.zip")).unwrap().ino();
+        let first = which();
+        harness.get_by_label("Export").click();
+        harness.run_steps(4);
+        harness.get_by_label("Export All Formats…").click();
+        harness.run_steps(3);
+        assert!(app(&mut harness).notice().is_none());
+        assert_ne!(which(), first);
+        assert!(io::zip::unzip(&std::fs::read(into.join("All of Rose.zip")).unwrap()).is_ok());
+    }
 
     // Where it can't be kept, it's said why.
     app(&mut harness).export_archive = |_, _| Some(exported_all().join("none-such").join("Rose.zip"));
@@ -1696,6 +1715,117 @@ fn export_writes_the_kinds_chosen_into_the_folder_asked_for() {
     let (title, lines) = app(&mut harness).notice().expect("it's said");
     assert_eq!(title, "The design couldn't be exported");
     assert_eq!(lines.len(), 1);
+    std::fs::remove_dir_all(into).unwrap();
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
+/// Where the test of a design too many-threaded for some files has
+/// Export write: a folder of this run's own.
+fn exported_many() -> PathBuf {
+    std::env::temp_dir().join(format!("broidy-screens-exported-many-{}", std::process::id()))
+}
+
+#[test]
+fn export_leaves_out_a_machines_file_that_cant_hold_the_design_and_says_why() {
+    let folder = folder("export-many");
+    let into = exported_many();
+    let _ = std::fs::remove_dir_all(&into);
+    std::fs::create_dir_all(&into).unwrap();
+    // 260 threads, one after another: more than a Brother file (256)
+    // or a VP3 (255) lists.
+    let mut many = Design::new("Many");
+    for k in 0..260 {
+        let (x, y) = (f64::from(k % 20) * 3.0 - 30.0, f64::from(k / 20) * 6.0 - 40.0);
+        many.add(Object::new(
+            Outline::line(pt(x, y), pt(x, y + 4.0)),
+            Stitch::Run(RunStitch::default()),
+            Color::rgb((k % 256) as u8, (k / 256) as u8 * 200, 60),
+        ));
+    }
+    std::fs::write(folder.join("Many.svg"), io::design_to_svg(&many)).unwrap();
+    let mut harness = harness(egui::Theme::Light, MenuBar::Systems);
+    harness.run_steps(2);
+    app(&mut harness).open(&folder.join("Many.svg"));
+    harness.run_steps(2);
+    assert_eq!(app(&mut harness).document().plan.blocks.len(), 260);
+    for kind in ["pes", "vp3"] {
+        app(&mut harness).settings.exports(kind, true);
+    }
+    app(&mut harness).export_folder = |_| Some(exported_many());
+    harness.get_by_label("Export").click();
+    harness.run_steps(4);
+    harness.get_by_label("Export 3 files").click();
+    harness.run_steps(3);
+    // The one that holds it is written, whole; the two that can't
+    // aren't, and it's said of each, with why.
+    assert_eq!(app(&mut harness).exporting(), None);
+    let written: Vec<String> = (std::fs::read_dir(&into).unwrap())
+        .map(|file| file.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(written, ["Many.dst"]);
+    let read = formats::read(&std::fs::read(into.join("Many.dst")).unwrap(), Format::Dst).unwrap();
+    assert_eq!(read.blocks.len(), 260);
+    let (title, lines) = app(&mut harness).notice().expect("it's said");
+    assert_eq!(title, "Some files weren't exported");
+    let why = "the design has 260 threads (a stop counts as one more), and this kind of file holds";
+    assert_eq!(
+        lines,
+        [
+            format!("Many.pes: {why} 256 at most."),
+            format!("Many.vp3: {why} 255 at most."),
+        ]
+    );
+    keep(&mut harness, "export-left-out");
+    key(&mut harness, egui::Key::Enter);
+    assert!(app(&mut harness).notice().is_none());
+
+    // Nothing chosen but what can't hold it: nothing's written, and
+    // the design is said not to have been exported.
+    std::fs::remove_file(into.join("Many.dst")).unwrap();
+    app(&mut harness).settings.exports("dst", false);
+    harness.get_by_label("Export").click();
+    harness.run_steps(4);
+    harness.get_by_label("Export 2 files").click();
+    harness.run_steps(3);
+    assert_eq!(std::fs::read_dir(&into).unwrap().count(), 0);
+    let (title, lines) = app(&mut harness).notice().expect("it's said");
+    assert_eq!((title, lines.len()), ("The design couldn't be exported", 2));
+    key(&mut harness, egui::Key::Enter);
+
+    // Everything at once has the files that hold it, and its note
+    // says which were left out.
+    app(&mut harness).export_archive = |_, _| Some(exported_many().join("Many.zip"));
+    harness.get_by_label("Export").click();
+    harness.run_steps(4);
+    harness.get_by_label("Export All Formats…").click();
+    harness.run_steps(3);
+    assert!(app(&mut harness).notice().is_none());
+    let archive = io::zip::unzip(&std::fs::read(into.join("Many.zip")).unwrap()).unwrap();
+    let names: Vec<&str> = archive.iter().map(|file| file.name.as_str()).collect();
+    assert_eq!(
+        names,
+        [
+            "README.txt",
+            "Many.dst",
+            "Many.exp",
+            "Many.inf",
+            "Many.jef",
+            "Many-worksheet.html",
+            "Many-worksheet.pdf",
+            "Many.svg",
+        ]
+    );
+    let note = String::from_utf8(archive[0].bytes.clone()).unwrap();
+    assert!(note.contains("Left out, as the design doesn't fit them"), "{note}");
+    assert!(note.contains("Many.pes  The design has 260 threads"), "{note}");
+
+    // In another language, it's said in it.
+    let portuguese = broidy_desktop::words::Language::Portuguese.words();
+    let said = portuguese.too_many_threads("Many.pes", 260, 256);
+    assert_eq!(
+        said,
+        "Many.pes: o design tem 260 linhas (uma parada conta como mais uma), e este tipo de arquivo comporta no máximo 256."
+    );
     std::fs::remove_dir_all(into).unwrap();
     std::fs::remove_dir_all(folder).unwrap();
 }
@@ -2456,6 +2586,85 @@ fn the_pen_places_points_for_a_line_or_a_shape() {
     click_at(&mut harness, 40.0, -35.0);
     click_at(&mut harness, 40.0, -35.0);
     assert_eq!(objects(&mut harness).len(), 3);
+}
+
+#[test]
+fn whats_being_placed_or_typed_is_finished_before_its_design_is_saved_or_its_tab_closed() {
+    let folder = folder("placing-saved");
+    let read = |file: &std::path::Path| {
+        let (saved, _) = broidy_desktop::document::Document::open(file).expect("the design");
+        saved.design.objects
+    };
+    // A line being placed with the Pen, not ended yet: Save ends it,
+    // and it's in the file.
+    let mut harness = at_work(Tool::Pen);
+    for (x, y) in [(-25.0, -20.0), (0.0, -30.0), (25.0, -20.0)] {
+        click_at(&mut harness, x, y);
+    }
+    assert!(objects(&mut harness).is_empty());
+    let file = folder.join("Line.svg");
+    assert!(app(&mut harness).save(&file));
+    harness.run_steps(2);
+    assert_eq!(objects(&mut harness).len(), 1);
+    assert_eq!(read(&file).len(), 1);
+    assert!(!app(&mut harness).document().unsaved());
+    // (And it's no longer being placed: Enter adds no other.)
+    key(&mut harness, egui::Key::Enter);
+    assert_eq!(objects(&mut harness).len(), 1);
+
+    // Another begun on the design as it's saved: its tab isn't closed
+    // with the line gone, but asks, and Save keeps it.
+    for (x, y) in [(-25.0, 20.0), (25.0, 20.0)] {
+        click_at(&mut harness, x, y);
+    }
+    assert!(!app(&mut harness).document().unsaved());
+    let showing = app(&mut harness).current_tab();
+    app(&mut harness).close_tab(showing);
+    harness.run_steps(2);
+    assert_eq!(app(&mut harness).asking_to_save().as_deref(), Some("Line"));
+    assert_eq!(objects(&mut harness).len(), 2);
+    harness.get_by_label("Save the changes to “Line”?");
+    // (Save, with Enter.)
+    key(&mut harness, egui::Key::Enter);
+    harness.run_steps(2);
+    assert_eq!(app(&mut harness).asking_to_save(), None);
+    assert_eq!(app(&mut harness).tab_names(), ["Untitled"]);
+    assert_eq!(read(&file).len(), 2);
+
+    // A curve through points, a column between two sides and words
+    // being typed are each ended the same.
+    let made = |tool: Tool, begin: &dyn Fn(&mut Harness<'_, App>)| {
+        let mut harness = at_work(tool);
+        begin(&mut harness);
+        assert!(objects(&mut harness).is_empty(), "{tool:?}");
+        let file = folder.join(format!("{tool:?}.svg"));
+        assert!(app(&mut harness).save(&file));
+        assert_eq!(read(&file).len(), 1, "{tool:?}");
+        assert!(!app(&mut harness).document().unsaved(), "{tool:?}");
+    };
+    made(Tool::Curvature, &|harness| {
+        for (x, y) in [(-20.0, -10.0), (0.0, -30.0), (20.0, -10.0)] {
+            click_at(harness, x, y);
+        }
+    });
+    made(Tool::SatinColumn, &|harness| {
+        for (x, y) in [(-25.0, 20.0), (-25.0, 26.0), (0.0, 20.0), (0.0, 26.0)] {
+            click_at(harness, x, y);
+        }
+    });
+    made(Tool::Type, &|harness| {
+        click_at(harness, 5.0, -10.0);
+        harness.run_steps(2);
+        harness.event(egui::Event::Text("Oi".into()));
+        harness.run_steps(2);
+    });
+
+    // Nothing being placed, nothing's changed by Save: a design saved
+    // again is as it was, with nothing to take back.
+    let mut harness = at_work(Tool::Pen);
+    assert!(app(&mut harness).save(&folder.join("Empty.svg")));
+    assert!(objects(&mut harness).is_empty());
+    std::fs::remove_dir_all(folder).unwrap();
 }
 
 #[test]
@@ -8619,13 +8828,13 @@ fn a_reference_image_is_added_from_the_layers_and_lies_under_whats_sewn() {
     assert_eq!(opened.reference_name(opened.design.references[0].id), "sketch");
     // No machine file has it: what's written for a machine is what's
     // sewn, the same with it as without.
-    let with = formats::write(&plan::plan(&opened.design), Format::Dst, opened.design.settings.lock);
+    let with = formats::write(&plan::plan(&opened.design), Format::Dst, opened.design.settings.lock).unwrap();
     let mut without = opened.design.clone();
     without.references.clear();
     without.drop_unused_images();
     assert_eq!(
         with,
-        formats::write(&plan::plan(&without), Format::Dst, without.settings.lock)
+        formats::write(&plan::plan(&without), Format::Dst, without.settings.lock).unwrap()
     );
 
     // Its menu deletes it: one change, and it's back gone back over.

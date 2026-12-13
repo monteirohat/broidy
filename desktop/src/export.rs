@@ -13,7 +13,7 @@ use crate::threads;
 use crate::unit::Unit;
 use crate::widgets;
 use crate::words::words;
-use broidy_engine::formats::{self, Format};
+use broidy_engine::formats::{self, Format, WriteError};
 use broidy_engine::io::{self, Bundle, Paper, Worksheet};
 use broidy_engine::weave;
 use eframe::egui::{
@@ -226,13 +226,25 @@ pub fn sews(document: &Document) -> bool {
     document.threads.iter().any(|thread| thread.points.len() >= 2)
 }
 
+/// Why a design isn't written as a machine's file, said of the file by
+/// its name.
+fn why_not(file: &str, why: WriteError) -> String {
+    match why {
+        WriteError::Threads { has, most } => words().too_many_threads(file, has, most),
+        WriteError::Parts { has, most } => words().too_many_parts(file, has, most),
+    }
+}
+
 /// A design written out as each of `kinds`: one file of a name, whatever
 /// kinds have it. None, where there's nothing sewn. `sheet`: what its
-/// worksheet is to say (see [`sheet`]).
-pub fn files(document: &Document, kinds: &[Kind], sheet: &Worksheet) -> Vec<File> {
+/// worksheet is to say (see [`sheet`]). With them, of each machine's
+/// file that can't hold the design (more threads than it lists), why:
+/// it's left out, where it would be written wrong.
+pub fn files(document: &Document, kinds: &[Kind], sheet: &Worksheet) -> (Vec<File>, Vec<String>) {
     let mut files: Vec<File> = Vec::new();
+    let mut left_out: Vec<String> = Vec::new();
     if !sews(document) {
-        return files;
+        return (files, left_out);
     }
     let name = name_of(document);
     // (The worksheet is headed by the name the files have.)
@@ -254,15 +266,23 @@ pub fn files(document: &Document, kinds: &[Kind], sheet: &Worksheet) -> Vec<File
             ".inf" => formats::inf::write(&formats::inf::threads(&document.plan, None)),
             "-worksheet.html" => io::worksheet(&named(), hoop, sheet).into_bytes(),
             "-worksheet.pdf" => io::worksheet_pdf(&named(), hoop, sheet),
-            machine => Format::from_extension(machine)
-                .map(|format| formats::write(&document.plan, format, document.design.settings.lock))
-                .unwrap_or_default(),
+            machine => {
+                let lock = document.design.settings.lock;
+                match Format::from_extension(machine).map(|format| formats::write(&document.plan, format, lock)) {
+                    Some(Ok(written)) => written,
+                    Some(Err(why)) => {
+                        left_out.push(why_not(&file, why));
+                        continue;
+                    }
+                    None => Vec::new(),
+                }
+            }
         };
         if !written.is_empty() {
             files.push((file, written));
         }
     }
-    files
+    (files, left_out)
 }
 
 /// Everything a design is handed over as, in one zip archive: its
@@ -293,10 +313,12 @@ pub fn there(folder: &Path, files: &[File]) -> Vec<String> {
         .collect()
 }
 
-/// Writes the files into a folder, over any of their names.
+/// Writes the files into a folder, over any of their names: each whole
+/// or not at all (see [`crate::files::write_whole`]), so that one of a
+/// name there was is never left cut short, to be handed to a machine.
 pub fn write(folder: &Path, files: &[File]) -> Result<(), String> {
     for (name, written) in files {
-        std::fs::write(folder.join(name), written).map_err(|why| why.to_string())?;
+        crate::files::write_whole(&folder.join(name), written).map_err(|why| why.to_string())?;
     }
     Ok(())
 }
@@ -703,17 +725,19 @@ mod tests {
         let document = line("Leaf: a/b");
         assert_eq!(name_of(&document), "Leaf  a b");
         // A BERNINA's two files, and the EXP they share once.
-        let files = files(&document, &[Kind::Exp, Kind::ExpInf, Kind::Svg], &Worksheet::default());
+        let (files, left_out) = files(&document, &[Kind::Exp, Kind::ExpInf, Kind::Svg], &Worksheet::default());
+        assert!(left_out.is_empty());
         let names: Vec<&str> = files.iter().map(|(name, _)| name.as_str()).collect();
         assert_eq!(names, ["Leaf  a b.exp", "Leaf  a b.inf", "Leaf  a b.svg"]);
         assert!(files.iter().all(|(_, written)| !written.is_empty()));
         // The machine's file is the plan as the engine writes it, and
         // the drawing is the design as Save keeps it.
         let lock = document.design.settings.lock;
-        assert_eq!(files[0].1, formats::write(&document.plan, Format::Exp, lock));
+        assert_eq!(files[0].1, formats::write(&document.plan, Format::Exp, lock).unwrap());
         assert_eq!(files[2].1, io::design_to_svg(&document.design).into_bytes());
         // Nothing drawn, nothing written.
-        assert!(super::files(&Document::new("Empty"), &Kind::ALL, &Worksheet::default()).is_empty());
+        let (none, left_out) = super::files(&Document::new("Empty"), &Kind::ALL, &Worksheet::default());
+        assert!(none.is_empty() && left_out.is_empty());
         assert_eq!(name_of(&Document::new("")), "Untitled");
     }
 

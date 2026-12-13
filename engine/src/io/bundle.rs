@@ -82,12 +82,18 @@ pub fn bundle(plan: &StitchPlan, hoop: Hoop, lock: Lock, what: &Bundle) -> Vec<F
         files.push(Filed { name, bytes });
     };
     let chart = what.pages.as_ref().and_then(|pages| pages.chart);
+    // The formats that can't hold the design: left out, with why in the
+    // note, and the others written all the same.
+    let mut left_out: Vec<(String, formats::WriteError)> = Vec::new();
     for &format in &what.formats {
-        file(
-            format!("{stem}.{}", format.extension()),
-            formats::write(plan, format, lock),
-            read_by(format),
-        );
+        let name = format!("{stem}.{}", format.extension());
+        match formats::write(plan, format, lock) {
+            Ok(bytes) => file(name, bytes, read_by(format)),
+            Err(why) => {
+                left_out.push((name, why));
+                continue;
+            }
+        }
         if format == Format::Exp {
             file(
                 format!("{stem}.inf"),
@@ -154,6 +160,18 @@ pub fn bundle(plan: &StitchPlan, hoop: Hoop, lock: Lock, what: &Bundle) -> Vec<F
     for (name, about) in &listed {
         let _ = writeln!(note, "  {name:wide$}  {about}");
     }
+    if !left_out.is_empty() {
+        note.push_str("\nLeft out, as the design doesn't fit them\n");
+        let wide = left_out.iter().map(|(name, _)| name.chars().count()).max().unwrap_or(0);
+        for (name, why) in &left_out {
+            // (Why, as a sentence.)
+            let why = why.to_string();
+            let mut letters = why.chars();
+            let first = letters.next().map(|letter| letter.to_ascii_uppercase());
+            let why: String = first.into_iter().chain(letters).collect();
+            let _ = writeln!(note, "  {name:wide$}  {why}.");
+        }
+    }
     let threads = inf::threads(plan, chart);
     if !threads.is_empty() {
         note.push_str("\nThreads, in the order they go on\n");
@@ -189,8 +207,46 @@ pub fn bundle(plan: &StitchPlan, hoop: Hoop, lock: Lock, what: &Bundle) -> Vec<F
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::formats::testing::sample;
+    use crate::formats::testing::{of_threads, sample};
     use crate::io::zip::{unzip, zip};
+
+    #[test]
+    fn a_format_the_design_doesnt_fit_is_left_out_and_the_note_says_why() {
+        // 300 threads: more than a Brother file or a VP3 lists.
+        let mut plan = of_threads(300).to_plan();
+        plan.name = "Many".into();
+        let files = bundle(&plan, Hoop::default(), Lock::default(), &Bundle::default());
+        let names: Vec<&str> = files.iter().map(|f| f.name.as_str()).collect();
+        assert_eq!(
+            names,
+            vec![
+                "README.txt",
+                "Many.dst",
+                "Many.exp",
+                "Many.inf",
+                "Many.jef",
+                "Many-worksheet.html",
+                "Many-worksheet.pdf",
+                "Many.svg",
+            ]
+        );
+        // The ones written are whole.
+        assert!(files.iter().all(|f| !f.bytes.is_empty()));
+        let read = formats::read(&files[1].bytes, Format::Dst).unwrap();
+        assert_eq!(read.blocks.len(), 300);
+        let note = String::from_utf8(files[0].bytes.clone()).unwrap();
+        let why = "The design has 300 threads (a stop counts as one more), and a file of this format holds";
+        assert!(note.contains("\nLeft out, as the design doesn't fit them\n"), "{note}");
+        assert!(note.contains(&format!("  Many.pes  {why} 256 at most.\n")), "{note}");
+        assert!(note.contains(&format!("  Many.vp3  {why} 255 at most.\n")), "{note}");
+        assert!(note.contains(&format!("  Many.pec  {why} 256 at most.\n")), "{note}");
+        // The files it lists are the ones it has.
+        let listed = note.split("\nLeft out").next().unwrap();
+        assert!(listed.contains("Many.dst") && !listed.contains("Many.pes"), "{note}");
+        // A design that fits them all has no such part.
+        let files = bundle(&sample(), Hoop::default(), Lock::default(), &Bundle::default());
+        assert!(!String::from_utf8(files[0].bytes.clone()).unwrap().contains("Left out"));
+    }
 
     #[test]
     fn a_bundle_is_every_makers_file_the_pages_and_a_note() {
@@ -215,7 +271,10 @@ mod tests {
             ]
         );
         // Each machine file is the one that format's writer makes.
-        assert_eq!(files[1].bytes, formats::write(&plan, Format::Pes, Lock::default()));
+        assert_eq!(
+            files[1].bytes,
+            formats::write(&plan, Format::Pes, Lock::default()).unwrap()
+        );
         assert!(formats::read(&files[5].bytes, Format::Jef).is_ok());
         // The note says what each file is and the threads in order.
         let note = String::from_utf8(files[0].bytes.clone()).unwrap();

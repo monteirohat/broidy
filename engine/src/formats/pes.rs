@@ -11,12 +11,18 @@
 use super::palettes::{PEC_THREADS, places};
 use super::pec;
 use super::stream::{Op, Stream};
-use super::{Bytes, ReadError};
+use super::{Bytes, ReadError, WriteError};
 use crate::model::Color;
 
 const MAGIC: &[u8; 8] = b"#PES0001";
+/// The most a count in the first part says: of the points in a section,
+/// and of the sections.
+const MOST: usize = u16::MAX as usize;
 
-pub fn write(stream: &Stream) -> Vec<u8> {
+/// Refused, where the design is in more parts than the first part
+/// lists. (No more threads than a PEC block lists are given it: see
+/// [`super::write_stream`].)
+pub fn write(stream: &Stream) -> Result<Vec<u8>, WriteError> {
     let mut out = MAGIC.to_vec();
     // Where the PEC block starts: filled in once it's known.
     out.extend([0u8; 4]);
@@ -34,16 +40,21 @@ pub fn write(stream: &Stream) -> Vec<u8> {
     } else {
         u16le(&mut out, 0xFFFF);
         u16le(&mut out, 0);
-        design(&mut out, stream, &u16le, &i16le);
+        design(&mut out, stream, &u16le, &i16le)?;
     }
     let pec_at = out.len() as u32;
     out[8..12].copy_from_slice(&pec_at.to_le_bytes());
     out.extend(pec::write_block(stream));
-    out
+    Ok(out)
 }
 
 /// The design as Brother's software keeps it.
-fn design(out: &mut Vec<u8>, stream: &Stream, u16le: &dyn Fn(&mut Vec<u8>, u16), i16le: &dyn Fn(&mut Vec<u8>, i32)) {
+fn design(
+    out: &mut Vec<u8>,
+    stream: &Stream,
+    u16le: &dyn Fn(&mut Vec<u8>, u16),
+    i16le: &dyn Fn(&mut Vec<u8>, i32),
+) -> Result<(), WriteError> {
     let (x0, y0, x1, y1) = stream.stitch_bounds();
     let (w, h) = (x1 - x0, y1 - y0);
     let name = |out: &mut Vec<u8>, text: &str| {
@@ -105,6 +116,26 @@ fn design(out: &mut Vec<u8>, stream: &Stream, u16le: &dyn Fn(&mut Vec<u8>, u16),
             Op::Trim | Op::End => {}
         }
     }
+    // A stretch of more stitches than a section says it has goes on in
+    // the next, from the point the one before ended at.
+    if sections.iter().any(|(_, _, points)| points.len() > MOST) {
+        let mut cut: Vec<Section> = Vec::new();
+        for (is_move, block, points) in sections {
+            let mut from = 0;
+            while points.len() - from > MOST {
+                cut.push((is_move, block, points[from..from + MOST].to_vec()));
+                from += MOST - 1;
+            }
+            cut.push((is_move, block, points[from..].to_vec()));
+        }
+        sections = cut;
+    }
+    if sections.len() > MOST {
+        return Err(WriteError::Parts {
+            has: sections.len(),
+            most: MOST,
+        });
+    }
     let mut changes: Vec<(u16, u16)> = Vec::new();
     for (i, (is_move, block, points)) in sections.iter().enumerate() {
         if i > 0 {
@@ -115,8 +146,8 @@ fn design(out: &mut Vec<u8>, stream: &Stream, u16le: &dyn Fn(&mut Vec<u8>, u16),
         }
         u16le(out, if *is_move { 1 } else { 0 });
         u16le(out, thread(*block));
-        u16le(out, points.len().min(u16::MAX as usize) as u16);
-        for &(x, y) in points.iter().take(u16::MAX as usize) {
+        u16le(out, points.len() as u16);
+        for &(x, y) in points {
             // From the design's bottom left corner.
             i16le(out, x - x0);
             i16le(out, y - y1);
@@ -131,6 +162,7 @@ fn design(out: &mut Vec<u8>, stream: &Stream, u16le: &dyn Fn(&mut Vec<u8>, u16),
     u16le(out, 0);
     let count = (sections.len() as u16).to_le_bytes();
     out[sections_at..sections_at + 2].copy_from_slice(&count);
+    Ok(())
 }
 
 pub fn read(bytes: &[u8]) -> Result<Stream, ReadError> {
@@ -219,7 +251,7 @@ mod tests {
     #[test]
     fn the_file_points_at_its_pec_block() {
         let (written, read) = round_trip(Format::Pes);
-        let bytes = write(&written);
+        let bytes = write(&written).unwrap();
         assert_eq!(&bytes[..8], b"#PES0001");
         let at = u32::from_le_bytes(bytes[8..12].try_into().unwrap()) as usize;
         assert_eq!(&bytes[at..at + 3], b"LA:");
@@ -231,7 +263,7 @@ mod tests {
     #[test]
     fn the_design_part_lists_every_stitch_once() {
         let (written, _) = round_trip(Format::Pes);
-        let bytes = write(&written);
+        let bytes = write(&written).unwrap();
         let find = |needle: &[u8]| bytes.windows(needle.len()).position(|w| w == needle).unwrap();
         let mut at = find(b"CSewSeg") + 7;
         let sections = u16::from_le_bytes([bytes[at - 15], bytes[at - 14]]) as usize;
@@ -256,6 +288,114 @@ mod tests {
         assert_eq!(moves, written.to_plan().runs().count());
         // Then which section each thread starts at: four of them.
         assert_eq!(u16at(at), 4);
+    }
+
+    /// A section of a file's first part: whether it's a move, and its
+    /// points.
+    type Listed = (bool, Vec<(i16, i16)>);
+
+    /// The sections of a file's first part; with how many the part says
+    /// it has.
+    fn sections_of(bytes: &[u8]) -> (Vec<Listed>, usize) {
+        let find = |needle: &[u8]| bytes.windows(needle.len()).position(|w| w == needle).unwrap();
+        let mut at = find(b"CSewSeg") + 7;
+        let said = u16::from_le_bytes([bytes[at - 15], bytes[at - 14]]) as usize;
+        let u16at = |i: usize| u16::from_le_bytes([bytes[i], bytes[i + 1]]);
+        let mut sections = Vec::new();
+        loop {
+            let (kind, points) = (u16at(at), u16at(at + 4) as usize);
+            at += 6;
+            let points = (0..points).map(|k| (u16at(at + k * 4) as i16, u16at(at + k * 4 + 2) as i16));
+            sections.push((kind == 1, points.collect::<Vec<_>>()));
+            at += sections.last().unwrap().1.len() * 4;
+            // Another section, or else the list of where each thread starts.
+            if u16at(at) != 0x8003 {
+                return (sections, said);
+            }
+            at += 2;
+        }
+    }
+
+    #[test]
+    fn a_stretch_of_more_stitches_than_a_section_says_goes_on_in_the_next() {
+        // 70,000 stitches with no move among them, back and forth: a
+        // section says how many points it has in two bytes.
+        let mut long = Stream {
+            name: "Long".to_string(),
+            colors: vec![Color::BLACK],
+            ..Stream::default()
+        };
+        for i in 0..70_000 {
+            long.commands.push(Command {
+                op: Op::Stitch,
+                x: (i % 2) * 20,
+                y: (i / 2) % 100,
+            });
+        }
+        long.commands.push(Command {
+            op: Op::End,
+            x: 20,
+            y: 99,
+        });
+        let bytes = write(&long).unwrap();
+        let (sections, said) = sections_of(&bytes);
+        assert_eq!((sections.len(), said), (2, 2));
+        assert!(sections.iter().all(|(is_move, _)| !is_move));
+        assert_eq!(sections[0].1.len(), 65_535);
+        // The second starts at the point the first ended at, so that the
+        // line is whole; and every stitch is there, in its order.
+        assert_eq!(sections[1].1[0], *sections[0].1.last().unwrap());
+        let listed: Vec<(i16, i16)> = (sections[0].1.iter()).chain(&sections[1].1[1..]).copied().collect();
+        // (From the design's bottom left corner: 99 down from the start.)
+        let sewn = long.commands.iter().filter(|c| c.op == Op::Stitch);
+        let sewn: Vec<(i16, i16)> = sewn.map(|c| (c.x as i16, (c.y - 99) as i16)).collect();
+        assert_eq!(listed.len(), 70_000);
+        assert!(listed == sewn);
+        // The part a machine sews from has them all too.
+        assert_eq!(read(&bytes).unwrap().count(Op::Stitch), 70_000);
+        // A stretch of just as many as a section says is one section.
+        long.commands.drain(65_535..70_000);
+        assert_eq!(sections_of(&write(&long).unwrap()).0.len(), 1);
+    }
+
+    #[test]
+    fn a_design_in_more_parts_than_a_pes_lists_is_refused_and_a_pec_holds_it() {
+        // 40,000 stitches, a move before each: twice as many sections,
+        // where a PES says how many it has in two bytes.
+        let mut dots = Stream {
+            name: "Dots".to_string(),
+            colors: vec![Color::BLACK],
+            ..Stream::default()
+        };
+        let mut at = (0, 0);
+        for i in 0..40_000 {
+            at = ((i % 200) * 10, (i / 200) * 10);
+            dots.commands.push(Command {
+                op: Op::Jump,
+                x: at.0,
+                y: at.1,
+            });
+            dots.commands.push(Command {
+                op: Op::Stitch,
+                x: at.0,
+                y: at.1,
+            });
+        }
+        dots.commands.push(Command {
+            op: Op::End,
+            x: at.0,
+            y: at.1,
+        });
+        let refused = WriteError::Parts {
+            has: 80_000,
+            most: 65_535,
+        };
+        assert_eq!(write(&dots), Err(refused));
+        assert_eq!(crate::formats::write_stream(&dots, Format::Pes), Err(refused));
+        assert!(refused.to_string().contains("a PEC file holds it"));
+        let pec = crate::formats::write_stream(&dots, Format::Pec).unwrap();
+        let read = crate::formats::read_stream(&pec, Format::Pec).unwrap();
+        assert_eq!(read.count(Op::Stitch), 40_000);
     }
 
     /// A version 6 file of `stream`, its first part listing `threads`.
@@ -326,7 +466,7 @@ mod tests {
         let bytes = version_6(&sewn_in(&[blue, navy]), &[blue, navy]);
         assert_eq!(read(&bytes).unwrap().colors, [blue, navy]);
         // Without the list, the nearest in Brother's chart.
-        let plain = read(&write(&sewn_in(&[blue, navy]))).unwrap();
+        let plain = read(&write(&sewn_in(&[blue, navy])).unwrap()).unwrap();
         assert_ne!(plain.colors, [blue, navy]);
     }
 
@@ -340,7 +480,7 @@ mod tests {
     #[test]
     fn a_list_cut_short_is_no_list() {
         let (blue, navy) = (Color::rgb(0x9a, 0xb8, 0xd8), Color::rgb(0x00, 0x51, 0xb3));
-        let plain = read(&write(&sewn_in(&[blue, navy]))).unwrap();
+        let plain = read(&write(&sewn_in(&[blue, navy])).unwrap()).unwrap();
         let mut bytes = version_6(&sewn_in(&[blue, navy]), &[blue, navy]);
         // Says it lists three threads, and lists two.
         let count = bytes.windows(4).position(|w| w == [0, 0, 2, 0]).unwrap() + 2;

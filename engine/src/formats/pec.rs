@@ -125,7 +125,8 @@ pub fn write_block(stream: &Stream) -> Vec<u8> {
     out.extend([0x20; 12]);
     out.extend([0xFF, 0x00, (ICON_W / 8) as u8, ICON_H as u8]);
     out.extend([0x20; 12]);
-    // The count of threads less one, then each thread's place.
+    // The count of threads less one, then each thread's place. (No more
+    // than 256 are given it: see [`super::write_stream`].)
     out.push(threads.len().saturating_sub(1).min(255) as u8);
     out.extend(threads.iter().take(256).map(|&p| p as u8 + 1));
     if threads.is_empty() {

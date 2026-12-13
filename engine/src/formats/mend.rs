@@ -298,7 +298,7 @@ mod tests {
     #[test]
     fn a_file_as_the_engine_writes_it_has_nothing_to_mend() {
         for format in [Format::Pes, Format::Dst, Format::Jef] {
-            let file = write(&sample(), format, Lock::default());
+            let file = write(&sample(), format, Lock::default()).unwrap();
             let read = read_stream(&file, format).unwrap();
             // (But for its pause in the one thread, which is meant.)
             let pause = Faults {

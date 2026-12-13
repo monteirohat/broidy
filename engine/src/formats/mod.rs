@@ -94,7 +94,50 @@ impl Format {
     pub fn keeps_colors(self) -> bool {
         !matches!(self, Format::Dst | Format::Exp | Format::Pen)
     }
+
+    /// How many threads a file lists at most, a stop counting as one
+    /// more (a machine is stopped by being told to change thread): a
+    /// Brother file counts them less one in a byte, a VP3 in a byte.
+    /// None, where a file holds as many as a design has.
+    pub fn most_threads(self) -> Option<usize> {
+        match self {
+            Format::Pes | Format::Pec => Some(256),
+            Format::Vp3 => Some(255),
+            Format::Dst | Format::Exp | Format::Jef | Format::Pen => None,
+        }
+    }
 }
+
+/// A design a format's file can't hold: it's written in none, where it
+/// would be written wrong.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WriteError {
+    /// It has more threads, each stop counting as one more, than the
+    /// format lists (see [`Format::most_threads`]).
+    Threads { has: usize, most: usize },
+    /// It's in more parts (a stretch of stitches, or a move between
+    /// two) than the first half of a PES lists. A PEC holds it: the
+    /// half a machine sews from, which has no such list.
+    Parts { has: usize, most: usize },
+}
+
+impl std::fmt::Display for WriteError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            WriteError::Threads { has, most } => write!(
+                f,
+                "the design has {has} threads (a stop counts as one more), and a file of this format holds {most} at most"
+            ),
+            WriteError::Parts { has, most } => write!(
+                f,
+                "the design is in {has} parts (stretches of stitches and the moves between them), and a PES file \
+                 lists {most} at most: a PEC file holds it"
+            ),
+        }
+    }
+}
+
+impl std::error::Error for WriteError {}
 
 /// A machine file that couldn't be read.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -121,22 +164,30 @@ impl std::error::Error for ReadError {}
 
 /// A plan as the bytes of a machine file. `lock`: the ties sewn where
 /// the thread starts and before it's cut (see [`Stream::from_plan`]).
-pub fn write(plan: &StitchPlan, format: Format, lock: Lock) -> Vec<u8> {
+/// Refused, where the format can't hold the design.
+pub fn write(plan: &StitchPlan, format: Format, lock: Lock) -> Result<Vec<u8>, WriteError> {
     write_stream(&Stream::from_plan(plan, lock, format.max_step()), format)
 }
 
 /// A stream of commands as the bytes of a machine file. No move in it
-/// may be longer than the format's [`Format::max_step`].
-pub fn write_stream(stream: &Stream, format: Format) -> Vec<u8> {
-    match format {
+/// may be longer than the format's [`Format::max_step`]. Refused, where
+/// the format can't hold it: nothing's written that says less than the
+/// design has.
+pub fn write_stream(stream: &Stream, format: Format) -> Result<Vec<u8>, WriteError> {
+    // (As many threads as it's told to change to, or as it names.)
+    let has = (stream.count(Op::ColorChange) + 1).max(stream.colors.len());
+    if let Some(most) = format.most_threads().filter(|&most| has > most) {
+        return Err(WriteError::Threads { has, most });
+    }
+    Ok(match format {
         Format::Dst => dst::write(stream),
         Format::Exp => exp::write(stream),
-        Format::Pes => pes::write(stream),
+        Format::Pes => pes::write(stream)?,
         Format::Pec => pec::write_file(stream),
         Format::Jef => jef::write(stream),
         Format::Vp3 => vp3::write(stream),
         Format::Pen => pen::write(stream),
-    }
+    })
 }
 
 /// A machine file's commands.
@@ -291,7 +342,7 @@ pub(crate) mod testing {
     pub fn round_trip(format: Format) -> (Stream, Stream) {
         let plan = sample();
         let written = Stream::from_plan(&plan, Lock::default(), format.max_step());
-        let bytes = write_stream(&written, format);
+        let bytes = write_stream(&written, format).expect("the sample fits every format");
         let read = read_stream(&bytes, format).expect("what was written reads back");
         let (a, b) = (written.to_plan(), read.to_plan());
         assert_eq!(a.blocks.len(), b.blocks.len(), "blocks");
@@ -327,10 +378,82 @@ pub(crate) mod testing {
         assert!(stats.stitches > 500);
     }
 
+    /// A design of so many threads, three stitches to each.
+    pub fn of_threads(threads: usize) -> Stream {
+        let mut stream = Stream {
+            name: "Many".to_string(),
+            ..Stream::default()
+        };
+        let mut at = (0, 0);
+        for k in 0..threads {
+            if k > 0 {
+                stream.commands.push(Command {
+                    op: Op::ColorChange,
+                    x: at.0,
+                    y: at.1,
+                });
+            }
+            let row = (k / 40) as i32 * 20;
+            for i in 0..3 {
+                at = ((k % 40) as i32 * 20 + i * 10, row);
+                stream.commands.push(Command {
+                    op: Op::Stitch,
+                    x: at.0,
+                    y: at.1,
+                });
+            }
+            stream.colors.push(Color::rgb((k % 256) as u8, (k / 256) as u8, 90));
+        }
+        stream.commands.push(Command {
+            op: Op::End,
+            x: at.0,
+            y: at.1,
+        });
+        stream
+    }
+
+    #[test]
+    fn a_design_of_more_threads_than_a_file_lists_is_refused() {
+        for (format, most) in [(Format::Pes, 256), (Format::Pec, 256), (Format::Vp3, 255)] {
+            assert_eq!(format.most_threads(), Some(most));
+            // As many as it lists are written, and read back.
+            let bytes = write_stream(&of_threads(most), format).unwrap();
+            let read = read_stream(&bytes, format).unwrap();
+            assert_eq!(
+                (read.colors.len(), read.count(Op::ColorChange)),
+                (most, most - 1),
+                "{format:?}"
+            );
+            // One more, and it's written as none: not with a thread left
+            // off its list.
+            let refused = Err(WriteError::Threads { has: most + 1, most });
+            assert_eq!(write_stream(&of_threads(most + 1), format), refused, "{format:?}");
+            // A stop is a change to the thread there was.
+            let mut stops = of_threads(most + 1);
+            stops.colors = vec![Color::BLACK; most + 1];
+            assert_eq!(write_stream(&stops, format), refused, "{format:?}");
+        }
+        // A VP3 counts its threads in a byte up top.
+        assert_eq!(write_stream(&of_threads(255), Format::Vp3).unwrap()[94], 255);
+        // The others hold as many as a design has.
+        for format in [Format::Dst, Format::Exp, Format::Jef, Format::Pen] {
+            assert_eq!(format.most_threads(), None);
+            let bytes = write_stream(&of_threads(300), format).unwrap();
+            assert_eq!(
+                read_stream(&bytes, format).unwrap().count(Op::ColorChange),
+                299,
+                "{format:?}"
+            );
+        }
+        // And it's said why, with the numbers.
+        let why = WriteError::Threads { has: 300, most: 256 }.to_string();
+        assert!(why.contains("300 threads") && why.contains("256 at most"), "{why}");
+    }
+
     #[test]
     fn an_empty_design_writes_and_reads_in_every_format() {
         for format in Format::ALL {
-            let bytes = write(&StitchPlan::default(), format, Lock::default());
+            let bytes = write(&StitchPlan::default(), format, Lock::default()).unwrap();
             let back = read(&bytes, format).unwrap_or_else(|e| panic!("{format:?}: {e}"));
             assert!(back.is_empty(), "{format:?}");
         }
@@ -350,7 +473,7 @@ pub(crate) mod testing {
         // Brother: 2047 at most, in two bytes, with a byte of nothing up
         // or down; the stitches start 532 bytes into the block, after the
         // file's 8.
-        let mut pec = write(&sample(), Format::Pec, Lock::default());
+        let mut pec = write(&sample(), Format::Pec, Lock::default()).unwrap();
         pec.splice(540..540, [0x87, 0xFF, 0x00].repeat(6));
         assert_eq!(read_stream(&pec, Format::Pec).err(), far);
     }
@@ -363,7 +486,7 @@ pub(crate) mod testing {
                 let _ = read(&junk[..len], format);
             }
             // A real file cut short anywhere.
-            let bytes = write(&sample(), format, Lock::default());
+            let bytes = write(&sample(), format, Lock::default()).unwrap();
             for cut in (0..bytes.len()).step_by(37) {
                 let _ = read(&bytes[..cut], format);
             }

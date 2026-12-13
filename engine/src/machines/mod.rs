@@ -215,11 +215,11 @@ mod tests {
         let machines = all();
         // None is left out: the list's in the order it has them, and
         // Broidy's own among them.
-        assert_eq!((kept.machines.len(), more.machines.len(), machines.len()), (90, 1, 91));
+        assert_eq!((kept.machines.len(), more.machines.len(), machines.len()), (91, 1, 92));
         let listed: Vec<&Machine> = (machines.iter())
             .filter(|machine| kept.machines.iter().any(|entry| entry.id == machine.id))
             .collect();
-        assert_eq!(listed.len(), 90);
+        assert_eq!(listed.len(), 91);
         for (entry, machine) in kept.machines.iter().zip(&listed) {
             assert_eq!(entry.id, machine.id);
         }
@@ -334,6 +334,15 @@ mod tests {
         assert_eq!(any.hoops.len(), 4);
         assert_eq!((any.format, any.min_stitch), (Some(Format::Dst), Some(0.4)));
         assert_eq!(find("brother-skitch").unwrap().format, Some(Format::Pen));
+        // The usual hoop first here too, where the list has the larger
+        // one before it.
+        let f580 = find("brother-innov-is-f580").unwrap();
+        assert_eq!(
+            (f580.brand.as_str(), f580.name.as_str()),
+            ("Brother", "Brother Innov-is F580")
+        );
+        assert_eq!(f580.hoops, [Hoop::new(130.0, 180.0), Hoop::new(130.0, 300.0)]);
+        assert_eq!(f580.format, Some(Format::Pes));
         // One whose file the engine doesn't write.
         assert_eq!(find("viking-jade-35").unwrap().format, None);
         // The makers, as they first come.

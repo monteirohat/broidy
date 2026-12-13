@@ -116,6 +116,16 @@ Design ──plan::plan──▶ StitchPlan ──Stream::from_plan──▶ Str
    rounded toward each other, ends at the nearest whole place that
    leaves it long enough (`in_units`). So rounding puts no stitch in a
    file shorter than the shortest the plan was made with.
+   `formats::write` and `write_stream` refuse a design a format's file
+   can't hold (`WriteError`), where the file would say less than the
+   design has: more threads than it lists, a stop counting as one more
+   (`Format::most_threads`: 256 for PES and PEC, which count them less
+   one in a byte, 255 for VP3; the others hold as many as there are),
+   or, for a PES, more sections (a stretch of stitches, or a move
+   between two) than its first part counts in two bytes, which a PEC
+   holds. A stretch of more stitches than a PES section counts
+   (65,535) goes on in the next section, from the point the one before
+   ended at.
 
 ## Kinds of stitch
 
@@ -802,7 +812,8 @@ its machine file in each maker's format (the thread list beside the
 EXP), the pages (the worksheet as a PDF too), a picture, optionally
 the plan, and a `README.txt`
 that says whose machines read which and lists the threads in the order
-they go on. Files are named for the design in plain letters, digits and
+they go on. A format that can't hold the design is left out, the others
+written all the same, and the note says which and why. Files are named for the design in plain letters, digits and
 hyphens. `io::zip::zip` makes them one archive (stored as they are, and
 the same bytes every time: no file says when it was made), and `unzip`
 reads an archive back, deflated files too.
