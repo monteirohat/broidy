@@ -8499,6 +8499,41 @@ fn the_stitch_panel_sews_whats_picked_as_the_kind_pressed() {
 }
 
 #[test]
+fn a_run_is_sewn_once_twice_or_three_times_over_as_a_border_is() {
+    let (mut harness, id) = at_stitches("circle");
+    tap(&mut harness, "Run");
+    let passes = |harness: &mut Harness<'_, App>| match sewn(harness, id) {
+        Stitch::Run(run) => run.passes,
+        other => panic!("{other:?}"),
+    };
+    let stitches = |harness: &mut Harness<'_, App>| app(harness).document().stats.stitches;
+    let lit = |harness: &Harness<'_, App>| -> Vec<bool> {
+        (["Single", "Double", "Triple"].iter())
+            .map(|name| ringed(&harness.get_by_label(name)))
+            .collect()
+    };
+    // Once round, to begin with.
+    assert_eq!((passes(&mut harness), lit(&harness)), (1, vec![true, false, false]));
+    let once = stitches(&mut harness);
+    // Double: round and back again, where it began.
+    tap(&mut harness, "Double");
+    assert_eq!((passes(&mut harness), lit(&harness)), (2, vec![false, true, false]));
+    let twice = stitches(&mut harness);
+    assert!(twice > once * 3 / 2, "{once} {twice}");
+    keep(&mut harness, "stitch-run-double");
+    // Triple: once more.
+    tap(&mut harness, "Triple");
+    assert_eq!((passes(&mut harness), lit(&harness)), (3, vec![false, false, true]));
+    assert!(stitches(&mut harness) > twice);
+    // Each is a change to go back over.
+    harness.key_press_modifiers(UNDO, egui::Key::Z);
+    harness.run_steps(3);
+    assert_eq!(passes(&mut harness), 2);
+    tap(&mut harness, "Single");
+    assert_eq!((passes(&mut harness), stitches(&mut harness)), (1, once));
+}
+
+#[test]
 fn a_setting_of_the_stitch_panel_dragged_is_one_change_and_reset_puts_them_back() {
     let (mut harness, id) = at_stitches("circle");
     let fill = |harness: &mut Harness<'_, App>| match sewn(harness, id) {

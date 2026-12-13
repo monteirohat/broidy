@@ -1481,7 +1481,8 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
       and its Inset, Curves: Short stitches, Stitches: Even, Lean (−60°
       to 60°), Auto split and, while it's on, Split over (3 to 12 mm).
     - **Ripple** comes with its lines 2.5 mm apart.
-    - **Run:** Length (1 to 5 mm) and Passes (Single, Triple).
+    - **Run:** Length (1 to 5 mm) and Passes (Single, Double, Triple), as
+      a border's: Double is there and back, ending where it began.
       **Border:** Length and Passes (Single, Double, Triple).
       **Contour** and **Ripple:** Style (Rings, Spiral), Spacing and
       Length. **Blanket:** Spacing and Prong. **Appliqué:** Cover,

@@ -1223,9 +1223,11 @@ fn plain_rows(ui: &mut Ui, form: &mut Form<'_>, stitch: &Stitch, cloth: &FabricP
             if let Some(length) = form.length(ui, said.length, length, 1.0..=5.0, 0.1) {
                 adjust!(form, Run, |run| run.length = Some(length));
             }
-            let passes = [said.single, said.triple];
-            if let Some(triple) = pick_row(ui, said.passes, &passes, usize::from(run.passes >= 3)) {
-                change!(form, Run, |run| run.passes = if triple == 1 { 3 } else { 1 });
+            // (As a border's: once along, there and back, or three times.)
+            let passes = [said.single, said.double, said.triple];
+            let now = (run.passes.clamp(1, 3) - 1) as usize;
+            if let Some(passes) = pick_row(ui, said.passes, &passes, now) {
+                change!(form, Run, |run| run.passes = passes as u32 + 1);
             }
         }
         Stitch::Border(border) => {
