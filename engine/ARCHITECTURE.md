@@ -105,7 +105,8 @@ Design ──plan::plan──▶ StitchPlan ──Stream::from_plan──▶ Str
    tagged with which object and layer its stitches came from. It answers
    `stats()`, `steps()` (for a simulator), `object_stitches()` and
    `sequence()` (the objects in the order they're sewn, a color block
-   at a time).
+   at a time; a hidden object with the objects of its thread, where it
+   would be sewn, or in a block of its own that isn't sewn).
 5. **`formats::Stream`** is the machine's view: absolute positions in
    0.1 mm with jumps, trims, color changes and ties, long moves split to
    what each format can carry. Each format module is a writer and a

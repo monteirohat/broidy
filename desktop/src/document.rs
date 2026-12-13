@@ -696,27 +696,36 @@ impl Document {
     /// Sews an object at another place in the order, counted from
     /// none: one change, where that's another order than there was.
     pub fn resequence(&mut self, id: ObjectId, to: usize) -> bool {
+        self.change(|design| resequenced(design, id, to)).is_some()
+    }
+
+    /// Sews objects one after another, in the order they're named, just
+    /// before another, or (before none) last: one change, where that's
+    /// another order than there was. As [`Document::resequence_before`]
+    /// does with one; refused where the one they'd go before is one of
+    /// them.
+    pub fn resequence_all_before(&mut self, ids: &[ObjectId], before: Option<ObjectId>) -> bool {
+        if ids.is_empty() || before.is_some_and(|before| ids.contains(&before)) {
+            return false;
+        }
         self.change(|design| {
-            let order = |design: &Design| design.objects.iter().map(|object| object.id).collect::<Vec<_>>();
-            let before = order(design);
-            // Put among a folder's objects, it's that folder's from
-            // then on; among those in none, in none. (Between two
-            // folders, it stays in its own where that's one of them.)
-            let was = design.object(id)?.layer;
-            let others: Vec<Option<LayerId>> = (design.objects.iter())
-                .filter(|object| object.id != id)
-                .map(|object| object.layer)
-                .collect();
-            let (earlier, later) = (to.checked_sub(1).and_then(|at| others.get(at)), others.get(to));
-            let folder = match (earlier, later) {
-                (Some(earlier), Some(later)) if earlier == later => *earlier,
-                (earlier, later) if earlier == Some(&was) || later == Some(&was) => was,
-                (_, Some(later)) => *later,
-                (Some(earlier), None) => *earlier,
-                (None, None) => was,
+            let order = |design: &Design| {
+                (design.objects.iter())
+                    .map(|object| (object.id, object.layer))
+                    .collect::<Vec<_>>()
             };
-            design.object_mut(id)?.layer = folder;
-            (design.reorder(id, to) && (order(design) != before || folder != was)).then_some(())
+            let was = order(design);
+            for &id in ids {
+                let others = || design.objects.iter().filter(|object| object.id != id);
+                let to = match before {
+                    Some(before) => others().position(|object| object.id == before)?,
+                    None => others().count(),
+                };
+                // (Where one of them is where it'd go already, the next
+                // still goes after it.)
+                resequenced(design, id, to);
+            }
+            (order(design) != was).then_some(())
         })
         .is_some()
     }
@@ -2059,6 +2068,32 @@ impl Document {
         };
         self.resequence(id, to)
     }
+}
+
+/// Sews an object at another place in the order, counted from none:
+/// something, where that's another order than there was, or another
+/// folder it's in.
+fn resequenced(design: &mut Design, id: ObjectId, to: usize) -> Option<()> {
+    let order = |design: &Design| design.objects.iter().map(|object| object.id).collect::<Vec<_>>();
+    let before = order(design);
+    // Put among a folder's objects, it's that folder's from then on;
+    // among those in none, in none. (Between two folders, it stays in
+    // its own where that's one of them.)
+    let was = design.object(id)?.layer;
+    let others: Vec<Option<LayerId>> = (design.objects.iter())
+        .filter(|object| object.id != id)
+        .map(|object| object.layer)
+        .collect();
+    let (earlier, later) = (to.checked_sub(1).and_then(|at| others.get(at)), others.get(to));
+    let folder = match (earlier, later) {
+        (Some(earlier), Some(later)) if earlier == later => *earlier,
+        (earlier, later) if earlier == Some(&was) || later == Some(&was) => was,
+        (_, Some(later)) => *later,
+        (Some(earlier), None) => *earlier,
+        (None, None) => was,
+    };
+    design.object_mut(id)?.layer = folder;
+    (design.reorder(id, to) && (order(design) != before || folder != was)).then_some(())
 }
 
 /// How short and how long a hoop's side can be, mm.

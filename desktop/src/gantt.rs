@@ -22,6 +22,8 @@
 
 use crate::document::{Document, SPEED};
 use crate::icons::{self, Icon};
+use crate::pictures;
+use crate::sequence;
 use crate::settings::Settings;
 use crate::theme::{self, BOLD, MEDIUM, SEMIBOLD, faded};
 use crate::threads::Thread;
@@ -100,8 +102,9 @@ fn paint(color: Color) -> Color32 {
 
 /// A row of the chart.
 enum Line<'a> {
-    /// A color block: when its first object is begun and its last done.
-    Block(&'a SequenceBlock, Option<(f64, f64)>),
+    /// A color block: when its first object is begun and its last
+    /// done; and the object it's over.
+    Block(&'a SequenceBlock, Option<(f64, f64)>, ObjectId),
     /// An object, where it comes in the sewing.
     Object(&'a SequenceStep),
 }
@@ -302,7 +305,7 @@ impl Gantt {
                         during = Some((from.min(stretch.from), to.max(stretch.to)));
                     }
                 }
-                lines.push(Line::Block(block, during));
+                lines.push(Line::Block(block, during, step.object));
             }
             lines.push(Line::Object(step));
         }
@@ -317,7 +320,7 @@ impl Gantt {
         egui::ScrollArea::vertical().auto_shrink(false).show(&mut list, |ui| {
             for line in &lines {
                 match line {
-                    Line::Block(block, during) => block_row(ui, block, *during, chart, &x),
+                    Line::Block(block, during, first) => block_row(ui, block, *first, *during, chart, &x),
                     Line::Object(step) => {
                         let Some(object) = document.design.object(step.object) else {
                             continue;
@@ -356,16 +359,21 @@ impl Gantt {
 /// A color block's row: at the left its number at the machine, white
 /// on the accent, a dot of its thread and what that's called; in the
 /// chart, a line in its thread over all its objects, and after it how
-/// long the block takes.
-fn block_row(ui: &mut Ui, block: &SequenceBlock, during: Option<(f64, f64)>, chart: Rect, x: &dyn Fn(f64) -> f32) {
+/// long the block takes. A block that isn't sewn, its objects all
+/// hidden, has no number, the rest at 40%, and nothing in the chart.
+/// (`first`: the object it's over.)
+fn block_row(
+    ui: &mut Ui,
+    block: &SequenceBlock,
+    first: ObjectId,
+    during: Option<(f64, f64)>,
+    chart: Rect,
+    x: &dyn Fn(f64) -> f32,
+) {
     let colors = theme::palette(ui.ctx());
     let said = words();
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), BLOCK), Sense::hover());
-    let number = if block.first == block.last {
-        block.first.to_string()
-    } else {
-        format!("{}–{}", block.first, block.last)
-    };
+    let number = sequence::number(block);
     let thread = match &block.spool {
         Some(spool) => Thread {
             chart: spool.chart.clone(),
@@ -376,11 +384,11 @@ fn block_row(ui: &mut Ui, block: &SequenceBlock, during: Option<(f64, f64)>, cha
         None => Thread::of(block.color),
     };
     let title = thread.title();
-    let told = ui.interact(rect, ui.scope_id().with(("block", block.first)), Sense::hover());
+    let told = ui.interact(rect, ui.scope_id().with(("block", first.0)), Sense::hover());
     told.widget_info(|| {
         let taken = during.map(|(from, to)| lasting(to - from)).unwrap_or_default();
         let stop = if block.stop { said.stop } else { "" };
-        let parts = [number.as_str(), title.as_str(), stop, taken.as_str()];
+        let parts = [number.as_deref().unwrap_or(""), title.as_str(), stop, taken.as_str()];
         let all: Vec<&str> = parts.into_iter().filter(|part| !part.is_empty()).collect();
         WidgetInfo::labeled(Role::Label, true, all.join(" · "))
     });
@@ -389,18 +397,26 @@ fn block_row(ui: &mut Ui, block: &SequenceBlock, during: Option<(f64, f64)>, cha
     }
     let painter = ui.painter();
     let middle = rect.center().y + 2.0;
-    let figures = painter.layout_no_wrap(number, theme::font(11.0, BOLD), colors.on_accent);
-    let wide = (figures.size().x + 12.0).max(20.0);
-    let capsule = Rect::from_min_size(pos2(rect.left() + 10.0, middle - 9.0), vec2(wide, 18.0));
-    painter.rect_filled(capsule, CornerRadius::same(9), colors.accent);
-    painter.galley(capsule.center() - figures.size() / 2.0, figures, colors.on_accent);
-    let dot = pos2(capsule.right() + 7.0 + 6.0, middle);
-    painter.circle_filled(dot, 6.0, paint(block.color));
-    painter.circle_stroke(dot, 5.5, Stroke::new(1.0, Color32::from_black_alpha(46)));
+    let share = if block.sewn { 1.0 } else { pictures::OFF };
+    let lead = match number {
+        Some(number) => {
+            let figures = painter.layout_no_wrap(number, theme::font(11.0, BOLD), colors.on_accent);
+            let wide = (figures.size().x + 12.0).max(20.0);
+            let capsule = Rect::from_min_size(pos2(rect.left() + 10.0, middle - 9.0), vec2(wide, 18.0));
+            painter.rect_filled(capsule, CornerRadius::same(9), colors.accent);
+            painter.galley(capsule.center() - figures.size() / 2.0, figures, colors.on_accent);
+            capsule.right() + 7.0
+        }
+        None => rect.left() + 10.0,
+    };
+    let dot = pos2(lead + 6.0, middle);
+    painter.circle_filled(dot, 6.0, faded(paint(block.color), share));
+    painter.circle_stroke(dot, 5.5, Stroke::new(1.0, faded(Color32::from_black_alpha(46), share)));
     let from = dot.x + 6.0 + 7.0;
     let room = (chart.left() - 8.0 - from).max(0.0);
-    let name = widgets::fitted(ui, &title, theme::font(12.5, SEMIBOLD), colors.text, room);
-    painter.galley(pos2(from, middle - name.size().y / 2.0), name, colors.text);
+    let ink = faded(colors.text, share);
+    let name = widgets::fitted(ui, &title, theme::font(12.5, SEMIBOLD), ink, room);
+    painter.galley(pos2(from, middle - name.size().y / 2.0), name, ink);
 
     // In the chart: a line over all the block sews, an end turned down
     // at each side, and how long it takes after it.

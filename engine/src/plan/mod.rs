@@ -26,7 +26,7 @@ pub use travel::{Ground, MAX_TRAVEL, TRAVEL_LENGTH};
 
 use crate::geom::{Area, Point, Rect, polyline};
 use crate::model::{
-    Carry, Color, Design, Link, NoStitchEdit, Object, ObjectId, Settings, Spool, Stitch, StitchRun, Stitches,
+    After, Carry, Color, Design, Link, NoStitchEdit, Object, ObjectId, Settings, Spool, Stitch, StitchRun, Stitches,
 };
 use crate::stitch::{Ends, Layer, Piece, running};
 use std::collections::HashMap;
@@ -834,6 +834,12 @@ pub struct SequenceBlock {
     /// How many needle points it is, and how many objects.
     pub stitches: usize,
     pub objects: usize,
+    /// Whether the machine sews it. A block that isn't sewn is of
+    /// objects that would be a block of their own, were they sewn, but
+    /// are all hidden (or have nothing to sew): it has no number at the
+    /// machine (`first` and `last` are 0), no stop and no stitches, and
+    /// its objects are counted.
+    pub sewn: bool,
 }
 
 /// An object in the order it's sewn, and the color block it begins, if
@@ -1038,7 +1044,11 @@ impl StitchPlan {
     /// in the same block are listed under it; an object that sews
     /// several threads is a block to itself, numbered for all of them.
     /// What isn't sewn (hidden, or with nothing to sew) is listed where
-    /// it falls, in no block.
+    /// it falls, with the objects of its thread about it, as it would be
+    /// were it sewn: in the block before it, where that's in its thread
+    /// and the machine doesn't stop between; or else in the block after
+    /// it, which begins with it then; or else in a block of its own that
+    /// isn't sewn. It isn't counted in a block that's sewn.
     pub fn sequence(&self, design: &Design) -> Vec<SequenceStep> {
         // The blocks each object is sewn in, the first and the last.
         let mut blocks: HashMap<ObjectId, (usize, usize)> = HashMap::new();
@@ -1080,6 +1090,7 @@ impl StitchPlan {
                             stop: begun.stop_before,
                             stitches: sewn,
                             objects: 1,
+                            sewn: true,
                         });
                         open = (first == last).then_some((steps.len(), first));
                     }
@@ -1087,7 +1098,101 @@ impl StitchPlan {
             }
             steps.push(step);
         }
+        self.place_unsewn(design, &mut steps, &blocks);
         steps
+    }
+
+    /// Puts what isn't sewn among the steps with the objects of its
+    /// thread about it (see [`StitchPlan::sequence`]): each run of steps
+    /// that aren't sewn, between the sewn object before it (if any) and
+    /// the one after. `blocks`: the blocks each sewn object is in, the
+    /// first and the last.
+    fn place_unsewn(&self, design: &Design, steps: &mut [SequenceStep], blocks: &HashMap<ObjectId, (usize, usize)>) {
+        let object = |step: &SequenceStep| design.object(step.object);
+        // The thread of a sewn object's block, where it's sewn in one.
+        let thread = |id: ObjectId| {
+            (blocks.get(&id))
+                .filter(|(first, last)| first == last)
+                .map(|(first, _)| self.blocks[*first].color)
+        };
+        let stops = |step: &SequenceStep| object(step).is_some_and(|object| object.after() == After::Stop);
+        let mut at = 0;
+        while at < steps.len() {
+            if blocks.contains_key(&steps[at].object) {
+                at += 1;
+                continue;
+            }
+            let start = at;
+            while at < steps.len() && !blocks.contains_key(&steps[at].object) {
+                at += 1;
+            }
+            let end = at;
+            // In the block before, from the first: while each is in its
+            // thread, with no stop before it.
+            let mut before = start.checked_sub(1);
+            let open = before.and_then(|at| thread(steps[at].object));
+            let mut from = start;
+            while from < end {
+                let theirs = object(&steps[from]).map(|object| object.thread);
+                let stopped = before.is_some_and(|at| stops(&steps[at]));
+                if theirs.is_none() || theirs != open || stopped {
+                    break;
+                }
+                (before, from) = (Some(from), from + 1);
+            }
+            // In the block after, from the last back: while each is in
+            // its thread and doesn't stop after; its bar is over the
+            // first of them then.
+            let next = (steps.get(end))
+                .filter(|step| step.block.is_some())
+                .and_then(|step| thread(step.object));
+            let mut to = end;
+            while to > from {
+                let it = &steps[to - 1];
+                if next.is_none() || object(it).map(|object| object.thread) != next || stops(it) {
+                    break;
+                }
+                to -= 1;
+            }
+            if to < end {
+                steps[to].block = steps[end].block.take();
+            }
+            // Between, those of a thread one after another, with no stop
+            // between them, are a block that isn't sewn: unless the
+            // object after them is sewn on in the block before them,
+            // which they're in then, as the machine sews it.
+            let within = steps.get(end).is_some_and(|step| step.block.is_none());
+            let mut last: Option<usize> = None;
+            for k in (from..to).filter(|_| !within) {
+                let Some(it) = object(&steps[k]) else {
+                    continue;
+                };
+                let joined = last.filter(|&last| {
+                    let same = (steps[last].block.as_ref()).is_some_and(|block| block.color == it.thread);
+                    same && !stops(&steps[k - 1])
+                });
+                match joined {
+                    Some(last) => {
+                        if let Some(block) = &mut steps[last].block {
+                            block.objects += 1;
+                        }
+                    }
+                    None => {
+                        steps[k].block = Some(SequenceBlock {
+                            first: 0,
+                            last: 0,
+                            color: it.thread,
+                            spool: it.spool.clone(),
+                            stop: false,
+                            stitches: 0,
+                            objects: 1,
+                            sewn: false,
+                        });
+                        last = Some(k);
+                    }
+                }
+            }
+        }
     }
 
     /// When each object is sewn, at `stitches_per_minute`: its
@@ -1551,6 +1656,140 @@ mod tests {
         assert_eq!(all, p.stitch_count());
         // Nothing drawn: nothing listed.
         assert!(plan(&Design::new("t")).sequence(&Design::new("t")).is_empty());
+    }
+
+    #[test]
+    fn what_is_hidden_stays_in_the_block_of_its_thread() {
+        const GREEN: Color = Color::rgb(30, 160, 60);
+        let mut d = Design::new("t");
+        let mut line = |y: f64, color: Color| d.add(Object::new(Path::line(pt(0.0, y), pt(10.0, y)), run(), color));
+        let ids = [
+            line(0.0, RED),
+            line(5.0, RED),
+            line(10.0, BLUE),
+            line(15.0, BLUE),
+            line(20.0, GREEN),
+        ];
+        // Where the bars are: over which objects, of what thread, sewn
+        // or not, and how many objects each counts.
+        let bars = |d: &Design| -> Vec<(ObjectId, Color, bool, usize)> {
+            (plan(d).sequence(d).iter())
+                .filter_map(|step| {
+                    (step.block.as_ref()).map(|block| (step.object, block.color, block.sewn, block.objects))
+                })
+                .collect()
+        };
+        let hide = |d: &mut Design, at: &[usize]| {
+            for (k, id) in ids.iter().enumerate() {
+                d.object_mut(*id).unwrap().hidden = at.contains(&k);
+            }
+        };
+        let shown = [
+            (ids[0], RED, true, 2),
+            (ids[2], BLUE, true, 2),
+            (ids[4], GREEN, true, 1),
+        ];
+        assert_eq!(bars(&d), shown);
+        // The first blue hidden, the blue's bar is over it still: it's
+        // where it was, in its thread, and not counted.
+        hide(&mut d, &[2]);
+        let steps = plan(&d).sequence(&d);
+        assert_eq!(steps.iter().map(|step| step.object).collect::<Vec<_>>(), ids);
+        assert_eq!(
+            bars(&d),
+            [
+                (ids[0], RED, true, 2),
+                (ids[2], BLUE, true, 1),
+                (ids[4], GREEN, true, 1)
+            ]
+        );
+        let blue = steps[2].block.clone().unwrap();
+        assert_eq!((blue.first, blue.last), (2, 2));
+        // The first of all hidden, the same.
+        hide(&mut d, &[0]);
+        assert_eq!(
+            bars(&d),
+            [
+                (ids[0], RED, true, 1),
+                (ids[2], BLUE, true, 2),
+                (ids[4], GREEN, true, 1)
+            ]
+        );
+        // The last of a block hidden, it's under its bar as it was.
+        hide(&mut d, &[1]);
+        assert_eq!(
+            bars(&d),
+            [
+                (ids[0], RED, true, 1),
+                (ids[2], BLUE, true, 2),
+                (ids[4], GREEN, true, 1)
+            ]
+        );
+        // A whole block hidden, its bar is there, not sewn: no number at
+        // the machine, no stitches; the blocks after it are numbered as
+        // the machine sews them.
+        hide(&mut d, &[2, 3]);
+        assert_eq!(
+            bars(&d),
+            [
+                (ids[0], RED, true, 2),
+                (ids[2], BLUE, false, 2),
+                (ids[4], GREEN, true, 1)
+            ]
+        );
+        let steps = plan(&d).sequence(&d);
+        let unsewn = steps[2].block.clone().unwrap();
+        assert_eq!(
+            (unsewn.first, unsewn.last, unsewn.stitches, unsewn.stop),
+            (0, 0, 0, false)
+        );
+        assert_eq!(steps[4].block.as_ref().map(|block| block.first), Some(2));
+        hide(&mut d, &[4]);
+        assert_eq!(
+            bars(&d),
+            [
+                (ids[0], RED, true, 2),
+                (ids[2], BLUE, true, 2),
+                (ids[4], GREEN, false, 1)
+            ]
+        );
+        // All of it hidden: a bar for each thread, none sewn.
+        hide(&mut d, &[0, 1, 2, 3, 4]);
+        assert_eq!(
+            bars(&d),
+            [
+                (ids[0], RED, false, 2),
+                (ids[2], BLUE, false, 2),
+                (ids[4], GREEN, false, 1)
+            ]
+        );
+        // Between two of a thread that are one block, as the machine
+        // sews them with nothing between, one of another thread hidden
+        // is in that block.
+        let mut between = Design::new("t");
+        let mut line =
+            |y: f64, color: Color| between.add(Object::new(Path::line(pt(0.0, y), pt(10.0, y)), run(), color));
+        let (first, blue, second) = (line(0.0, RED), line(5.0, BLUE), line(10.0, RED));
+        between.object_mut(blue).unwrap().hidden = true;
+        let steps = plan(&between).sequence(&between);
+        assert_eq!(
+            steps.iter().map(|step| step.object).collect::<Vec<_>>(),
+            [first, blue, second]
+        );
+        assert_eq!(bars(&between), [(first, RED, true, 2)]);
+        // A stop after the first red: the second, hidden, would be a
+        // block after it, of its own.
+        hide(&mut d, &[1]);
+        d.object_mut(ids[0]).unwrap().set_after(After::Stop);
+        assert_eq!(
+            bars(&d),
+            [
+                (ids[0], RED, true, 1),
+                (ids[1], RED, false, 1),
+                (ids[2], BLUE, true, 2),
+                (ids[4], GREEN, true, 1)
+            ]
+        );
     }
 
     #[test]

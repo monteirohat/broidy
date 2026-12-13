@@ -1171,6 +1171,20 @@ fn in_head<'a>(harness: &'a Harness<'_, App>, panel: &str, button: &'a str) -> e
         .unwrap_or_else(|| panic!("{button} in the head of {panel}"))
 }
 
+/// What's so called in a panel: of those there are, the first under
+/// the panel's title (another panel has one so called too, further
+/// down: the Sequence has an eye for each object, as the Layers has).
+fn under_head<'a>(harness: &'a Harness<'_, App>, panel: &str, label: &'a str) -> egui_kittest::Node<'a> {
+    let title = (harness.query_all_by_label(panel))
+        .find(|node| node.accesskit_node().role() == egui::accesskit::Role::Label)
+        .unwrap_or_else(|| panic!("the head of {panel}"))
+        .rect();
+    (harness.query_all_by_label(label))
+        .filter(|node| node.rect().top() > title.bottom())
+        .min_by(|a, b| a.rect().top().total_cmp(&b.rect().top()))
+        .unwrap_or_else(|| panic!("{label} in {panel}"))
+}
+
 /// The tab with this name on it.
 fn tab(harness: &Harness<'_, App>, name: &str) -> egui::Rect {
     (harness.query_all_by_label(name).map(|said| said.rect()))
@@ -5920,14 +5934,14 @@ fn the_layers_are_in_a_panel_down_the_right_that_the_bar_puts_away() {
     // Its eye takes it off the cloth: it's in the design still, and its
     // row says how many stitches it would be; nothing of it is sewn.
     let both = app(&mut harness).document().stats.stitches;
-    harness.get_by_label(&format!("Hide {first}")).click();
+    under_head(&harness, "Layers", &format!("Hide {first}")).click();
     harness.run_steps(2);
     assert!(objects(&mut harness)[0].hidden);
     let one = app(&mut harness).document().stats.stitches;
     assert!(one > 0 && one < both, "{one} of {both}");
     harness.get_by_label(&first);
     keep(&mut harness, "layers-hidden");
-    harness.get_by_label(&format!("Show {first}")).click();
+    under_head(&harness, "Layers", &format!("Show {first}")).click();
     harness.run_steps(2);
     assert!(!objects(&mut harness)[0].hidden);
     assert_eq!(app(&mut harness).document().stats.stitches, both);
@@ -8669,14 +8683,14 @@ fn an_objects_row_dragged_in_the_sequence_is_sewn_elsewhere_as_by_its_handle() {
     };
     let on_name = |grip: egui::Rect| egui::pos2(grip.left() - 150.0, grip.center().y);
 
-    // Pressed on its name and let go there, nothing happens: a row of
-    // the sequence isn't picked from.
+    // Pressed on its name and let go there, it's picked, as a layer's
+    // row is, and stays where it's sewn.
     let rows = grips(&harness);
     press(&mut harness, on_name(rows[0]));
     harness.drop_at(on_name(rows[0]));
     harness.run_steps(2);
     assert_eq!(order(&mut harness), ids);
-    assert!(picked(&mut harness).is_empty());
+    assert_eq!(picked(&mut harness), [ids[0]]);
 
     // Pulled down past the last, it's held, with the line where it
     // would go; let go, it's sewn last.
@@ -8737,6 +8751,173 @@ fn an_objects_row_dragged_in_the_sequence_is_sewn_elsewhere_as_by_its_handle() {
     harness.get_by_label("Run to Next").click();
     harness.run_steps(3);
     assert_eq!(objects(&mut harness)[0].carry_after, Some(Carry::Run));
+}
+
+/// Clicks at a point of the screen with these keys held.
+fn click_with(harness: &mut Harness<'_, App>, at: egui::Pos2, held: egui::Modifiers) {
+    harness.hover_at(at);
+    harness.run_steps(1);
+    harness.event(egui::Event::ModifiersChanged(held));
+    for pressed in [true, false] {
+        harness.event(egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: held,
+        });
+    }
+    harness.event(egui::Event::ModifiersChanged(egui::Modifiers::NONE));
+    harness.run_steps(2);
+}
+
+/// The color on the screen at a point of it.
+fn pixel(harness: &mut Harness<'_, App>, at: egui::Pos2) -> [u8; 4] {
+    let picture = harness.render().expect("the screen is drawn");
+    picture.get_pixel((at.x * 2.0) as u32, (at.y * 2.0) as u32).0
+}
+
+#[test]
+fn a_row_of_the_sequence_is_picked_and_hidden_and_a_blocks_bar_dragged_moves_all_under_it() {
+    let mut harness = at_work(Tool::Line);
+    // (The panels over and under the sequence folded, for it to have
+    // the room, and for the eyes to be its own.)
+    for other in [Panel::Layers, Panel::Stitch] {
+        app(&mut harness).settings.collapses(other.name(), true);
+    }
+    // Two lines in one thread, then one in another: two blocks.
+    stroke(&mut harness, &[(-30.0, -10.0), (30.0, -10.0)]);
+    stroke(&mut harness, &[(-30.0, 0.0), (30.0, 0.0)]);
+    let red = (broidy_desktop::threads::basic().iter())
+        .find(|thread| thread.name == "Red")
+        .expect("a red among the app's own")
+        .clone();
+    app(&mut harness).tools.set_thread(red);
+    stroke(&mut harness, &[(-30.0, 10.0), (30.0, 10.0)]);
+    click_at(&mut harness, 0.0, 60.0);
+    harness.run_steps(2);
+    let drawn = objects(&mut harness);
+    let ids: Vec<ObjectId> = drawn.iter().map(|object| object.id).collect();
+    assert!(picked(&mut harness).is_empty());
+    let ctx = harness.ctx.clone();
+    let grips = |harness: &Harness<'_, App>| -> Vec<egui::Rect> {
+        (drawn.iter())
+            .map(|object| harness.get_by_label(&format!("Move {}", object.name)).rect())
+            .collect()
+    };
+    let on_name = |grip: egui::Rect| egui::pos2(grip.left() - 150.0, grip.center().y);
+
+    // Each row has its eye, before what the thread does after it (the
+    // last, which has none, has it where the others have theirs).
+    let eyes: Vec<egui::Rect> = (drawn.iter())
+        .map(|object| harness.get_by_label(&format!("Hide {}", object.name)).rect())
+        .collect();
+    let rows = grips(&harness);
+    let after = harness.get_by_label(&format!("After {}", drawn[0].name)).rect();
+    assert!(
+        eyes[0].right() <= after.left() && after.right() <= rows[0].left(),
+        "{eyes:?} {after:?}"
+    );
+    assert!(
+        eyes.iter().all(|eye| (eye.left() - eyes[0].left()).abs() < 0.5),
+        "{eyes:?}"
+    );
+
+    // Clicked, a row picks its object, as a layer's row does, and shows
+    // it on the accent's soft wash, until it's let go.
+    let spot = egui::pos2(eyes[1].left() - 8.0, rows[1].top() + 5.0);
+    let plain = pixel(&mut harness, spot);
+    click_with(&mut harness, on_name(rows[1]), egui::Modifiers::NONE);
+    assert_eq!(picked(&mut harness), [ids[1]]);
+    assert_eq!(order(&mut harness), ids);
+    let washed = pixel(&mut harness, spot);
+    assert!(washed != plain, "{washed:?} {plain:?}");
+    keep(&mut harness, "sequence-picked");
+    // With Ctrl held, one more; with Shift, all from the one last
+    // clicked through to it.
+    click_with(&mut harness, on_name(rows[2]), egui::Modifiers::COMMAND);
+    assert_eq!(picked(&mut harness), [ids[1], ids[2]]);
+    click_with(&mut harness, on_name(rows[2]), egui::Modifiers::NONE);
+    click_with(&mut harness, on_name(rows[0]), egui::Modifiers::SHIFT);
+    assert_eq!(picked(&mut harness), ids);
+    assert!(pixel(&mut harness, spot) == washed);
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(2);
+    assert!(picked(&mut harness).is_empty());
+    assert!(pixel(&mut harness, spot) == plain);
+
+    // Its eye takes it off the cloth: its row stays where it was, under
+    // its block's bar, faded, with the eye that puts it back, in the
+    // accent; one change.
+    let both = app(&mut harness).document().stats.stitches;
+    harness.get_by_label(&format!("Hide {}", drawn[0].name)).click();
+    harness.run_steps(3);
+    assert!(objects(&mut harness)[0].hidden);
+    assert!(app(&mut harness).document().stats.stitches < both);
+    let rows = grips(&harness);
+    let navy = harness.get_by_label("1 · Navy · 26 stitches").rect();
+    assert!(navy.bottom() <= rows[0].top() + 0.5, "{navy:?} {rows:?}");
+    keep(&mut harness, "sequence-hidden");
+    // The only one of its block hidden, the block's bar stays over it,
+    // with no number, as it isn't sewn.
+    harness.get_by_label(&format!("Hide {}", drawn[2].name)).click();
+    harness.run_steps(3);
+    let rows = grips(&harness);
+    let red = harness.get_by_label("Red · 0 stitches").rect();
+    assert!(
+        rows[1].bottom() <= red.top() + 0.5 && red.bottom() <= rows[2].top() + 0.5,
+        "{red:?} {rows:?}"
+    );
+    keep(&mut harness, "sequence-block-hidden");
+    harness.get_by_label(&format!("Show {}", drawn[2].name)).click();
+    harness.run_steps(3);
+    harness.get_by_label("2 · Red · 26 stitches");
+    harness.get_by_label(&format!("Show {}", drawn[0].name)).click();
+    harness.run_steps(3);
+    assert!(!objects(&mut harness)[0].hidden);
+    assert_eq!(app(&mut harness).document().stats.stitches, both);
+    for _ in 0..2 {
+        app(&mut harness).run(Command::Undo, &ctx);
+        harness.run_steps(3);
+    }
+    assert!(objects(&mut harness)[0].hidden && objects(&mut harness)[2].hidden);
+    for _ in 0..2 {
+        app(&mut harness).run(Command::Undo, &ctx);
+        harness.run_steps(3);
+    }
+    assert!(!objects(&mut harness)[0].hidden && !objects(&mut harness)[2].hidden);
+
+    // A block's bar pressed and let go where it was: nothing moves.
+    let bar = |harness: &Harness<'_, App>, said: &str| harness.get_by_label(said).rect();
+    let red_bar = bar(&harness, "2 · Red · 26 stitches");
+    press(&mut harness, red_bar.center());
+    harness.drop_at(red_bar.center());
+    harness.run_steps(2);
+    assert_eq!(order(&mut harness), ids);
+    // Pulled up over the first block's bar, it's held with all that's
+    // under it, the line where it would go; let go, the block is sewn
+    // first, all of it, in one change.
+    let navy_bar = bar(&harness, "1 · Navy · 52 stitches");
+    let to = egui::pos2(red_bar.center().x, navy_bar.top() + 2.0);
+    drag_to(&mut harness, red_bar.center(), to);
+    assert_eq!(order(&mut harness), ids);
+    keep(&mut harness, "sequence-block-dragging");
+    harness.drop_at(to);
+    harness.run_steps(3);
+    assert_eq!(order(&mut harness), [ids[2], ids[0], ids[1]]);
+    harness.get_by_label("1 · Red · 26 stitches");
+    harness.get_by_label("2 · Navy · 52 stitches");
+    app(&mut harness).run(Command::Undo, &ctx);
+    harness.run_steps(3);
+    assert_eq!(order(&mut harness), ids);
+    // The block of two, pulled down past the last row: both are sewn
+    // last, in the order they were.
+    let navy_bar = bar(&harness, "1 · Navy · 52 stitches");
+    let rows = grips(&harness);
+    let to = egui::pos2(navy_bar.center().x, rows[2].bottom() + 6.0);
+    drag_to(&mut harness, navy_bar.center(), to);
+    harness.drop_at(to);
+    harness.run_steps(3);
+    assert_eq!(order(&mut harness), [ids[2], ids[0], ids[1]]);
 }
 
 /// A picture as a BMP file's bytes: so many pixels across and down,
@@ -12809,12 +12990,21 @@ fn how_the_whole_design_is_sewn_is_switched_in_the_document_panel_and_the_sequen
     keep(&mut harness, "sequence-cap-order-not-dragged");
     harness.drop_at(to);
     harness.run_steps(3);
-    assert_eq!((order(&mut harness), rows(&harness)), (ids.clone(), sewn));
+    assert_eq!((order(&mut harness), rows(&harness)), (ids.clone(), sewn.clone()));
     let on_name = egui::pos2(from.x - 150.0, from.y);
     drag_to(&mut harness, on_name, on_name + egui::vec2(0.0, 120.0));
     harness.drop_at(on_name + egui::vec2(0.0, 120.0));
     harness.run_steps(3);
     assert_eq!(order(&mut harness), ids);
+    // Nor is a block's bar.
+    let bar = (harness.query_all_by_label_contains("1 · "))
+        .find(|node| node.accesskit_node().role() == egui::accesskit::Role::Label)
+        .expect("the first block's bar")
+        .rect();
+    drag_to(&mut harness, bar.center(), bar.center() + egui::vec2(0.0, 160.0));
+    harness.drop_at(bar.center() + egui::vec2(0.0, 160.0));
+    harness.run_steps(3);
+    assert_eq!((order(&mut harness), rows(&harness)), (ids.clone(), sewn));
     folds(&mut harness, false);
     // Turned off, the order is the person's again, with its threads
     // grouped still.

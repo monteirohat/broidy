@@ -966,7 +966,9 @@ mod tests {
             );
             // Its sequence lists every object in it, counted from 1, a
             // block under the first object of each, the blocks in the
-            // order the machine sews them.
+            // order the machine sews them; and the hidden one with the
+            // objects of its thread, or (where none is about it) in a
+            // block of its own that isn't sewn.
             let steps = plan.sequence(&d);
             assert_eq!(steps.iter().map(|s| s.object).collect::<Vec<_>>(), order);
             assert_eq!(
@@ -974,9 +976,16 @@ mod tests {
                 (1..=5).collect::<Vec<_>>()
             );
             let blocks: Vec<(usize, Color, usize)> = (steps.iter())
-                .filter_map(|s| s.block.as_ref())
+                .filter_map(|s| s.block.as_ref().filter(|b| b.sewn))
                 .map(|b| (b.first, b.color, b.objects))
                 .collect();
+            let unsewn: Vec<(ObjectId, Color)> = (steps.iter())
+                .filter_map(|s| s.block.as_ref().filter(|b| !b.sewn).map(|b| (s.object, b.color)))
+                .collect();
+            assert!(
+                unsewn.is_empty() || unsewn == [(ids[3], BLUE)],
+                "{group} {cap} {unsewn:?}"
+            );
             assert_eq!(
                 blocks.iter().map(|b| (b.0, b.1)).collect::<Vec<_>>(),
                 threads.iter().enumerate().map(|(k, &c)| (k + 1, c)).collect::<Vec<_>>(),

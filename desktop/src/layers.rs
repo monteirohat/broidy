@@ -1561,9 +1561,10 @@ fn opacity_slider(button: &Response, percent: f64) -> (Option<f64>, bool) {
     (set, !open || away)
 }
 
-/// One of a row's buttons: its icon alone, with what it does to hover for.
+/// One of a row's buttons: its icon alone, with what it does to hover
+/// for. (The Sequence panel's eye is one too.)
 #[allow(clippy::too_many_arguments)]
-fn switch(
+pub(crate) fn switch(
     ui: &mut Ui,
     rect: Rect,
     id: egui::Id,

@@ -1286,10 +1286,30 @@ has a tab. Top to bottom:
     the block is (11, secondary).
   - A row for each object under its block's bar, 48 tall, as a layer's
     is: its thread, where it comes in the sewing, its picture, its name
-    over its stitches, at 40% while it's off the cloth. It isn't picked
-    from here. At its right end, a handle (`grip-vertical`, 16, in a
-    room 22 wide) and, before it, for every object but the last, the
-    button of what the thread does once the object is sewn.
+    over its stitches, at 40% while it's off the cloth. At its right
+    end, a handle (`grip-vertical`, 16, in a room 22 wide); before it,
+    for every object but the last, the button of what the thread does
+    once the object is sewn; and before that, for every object, its
+    eye, in a room 28 wide, in a line down the rows.
+  - **Clicked**, a row picks its object on the cloth, as a layer's row
+    does: alone; with Ctrl (or ⌘) held, with the others picked, or lets
+    it go; with Shift held, all from the one last clicked through to
+    it, down the rows as they're sewn. A row whose object is picked, by
+    it or anywhere else, is on the accent's soft wash, as in the Layers
+    panel; pointed at, on the quiet fill.
+  - **Its eye** (`eye`, 15, in the secondary text's color; `eye-off` in
+    the accent while the object is off the cloth), as a layer's: "Hide"
+    and its name to hover for, or "Show". Pressed, the object is taken
+    off the cloth, or put back, one change to go back over; its row
+    stays where it was, faded, under the bar of its block. An object
+    that isn't sewn (hidden, or with nothing to sew) is listed with the
+    objects of its thread about it, as it would be sewn: in the block
+    before it, where that's its thread with no stop between; or else in
+    the one after it, whose bar is over it then; or else (its block all
+    hidden) under a bar of its own, which stays where the block's was:
+    with no number, at 40%, and "0 stitches", as the machine doesn't sew
+    it. Where the objects either side of it are sewn as one block, it's
+    in that block. A bar counts the stitches of what's sewn.
   - **After an object** (28 × 28, on the quiet fill with corners of 7,
     its picture in the text's color for a cut and in the accent for
     anything else; "After this object" and which it is to hover for):
@@ -1306,12 +1326,20 @@ has a tab. Top to bottom:
     would be sewn; near the list's top or bottom, the list scrolls. Let
     go, it's sewn there, and the blocks are what that order makes them:
     one change to go back over. Let go where it was, nothing changes.
+  - **A block's bar dragged** (the hand open over it, pressed anywhere
+    on it and pulled further than 6) takes all that's under it, to its
+    next bar: the bar and its rows on the soft accent wash, and the
+    same line in the accent shows before which block they'd be sewn.
+    Let go, they're sewn there, one after another in the order they
+    were, before the first object of that block (or last, past the
+    last): one change to go back over. Let go where it was, nothing
+    changes.
   - The rows are in the order the design is really sewn in, which the
     Document panel's Group threads and Cap order make other than the
     order the layers are listed in. A row let go is sewn before the
     object it was let go over, whichever layer that is. With **Cap
     order** on, the order isn't set by hand: the handles are at 35%,
-    no row is dragged, and over the list a note says so (11.5, secondary:
+    no row nor bar is dragged, and over the list a note says so (11.5, secondary:
     "Cap order is on: the order is set for you. Turn it off in the
     Document panel to order by hand."). What the thread does after an
     object is chosen as ever.
@@ -1341,7 +1369,9 @@ has a tab. Top to bottom:
     tall; a dot of its thread, 12 across; what the thread's called,
     12.5 semibold), and under it a row for each of its objects, 24
     (where it comes in the sewing, 11, secondary; its name, 12.5). An
-    object that's hidden or sews nothing is at 45%. The rows scroll,
+    object that's hidden or sews nothing is at 45%, under the block's
+    row the Sequence has it under; a block that isn't sewn has no
+    number, the rest at 40%, and nothing in the chart. The rows scroll,
     names and chart as one, once they don't fit.
   - **Beside them, the chart**, under a line of time 22 tall that
     stays while the rows scroll. Time starts at the first stitch, 10
