@@ -1,4 +1,19 @@
-# Broidy
+<p align="center">
+  <img src="docs/images/icon.png" alt="Broidy's icon: a capybara sewn in tan thread on navy" width="128">
+</p>
+
+<h1 align="center">Broidy</h1>
+
+<p align="center">
+  Draw machine embroidery on a Mac, on Windows or on Linux.<br>
+  See it as the thread it will be sewn in, and save the file your machine reads.
+</p>
+
+<p align="center">
+  <a href="https://github.com/monteirohat/broidy/releases/latest">Download the latest version</a> ·
+  nine languages · free, no account ·
+  <a href="LICENSE">MIT License</a>
+</p>
 
 Broidy is an open source embroidery editor. You draw a design, see it as
 the thread it will be sewn in, watch it sew a stitch at a time, and save
