@@ -9211,6 +9211,78 @@ fn a_layers_row_dragged_up_or_down_the_list_has_it_sewn_earlier_or_later() {
 }
 
 #[test]
+fn the_layers_picked_are_dragged_up_or_down_the_list_together() {
+    let mut harness = at_work(Tool::Line);
+    for under in [Panel::Sequence, Panel::Stitch] {
+        app(&mut harness).settings.collapses(under.name(), true);
+    }
+    for down in [-20.0, -10.0, 0.0, 10.0, 20.0] {
+        stroke(&mut harness, &[(-30.0, down), (30.0, down)]);
+    }
+    harness.run_steps(2);
+    let drawn = objects(&mut harness);
+    let ids: Vec<ObjectId> = drawn.iter().map(|object| object.id).collect();
+    let rows = |harness: &Harness<'_, App>| -> Vec<egui::Rect> {
+        (drawn.iter())
+            .map(|object| harness.get_by_label(&object.name).rect())
+            .collect()
+    };
+    let ctx = harness.ctx.clone();
+    // The second and the fourth sewn picked, with Ctrl (or ⌘) held.
+    harness.get_by_label(&drawn[1].name).click();
+    harness.run_steps(2);
+    (harness.get_by_label(&drawn[3].name)).click_modifiers(egui::Modifiers::COMMAND);
+    harness.run_steps(2);
+    assert_eq!(picked(&mut harness), [ids[1], ids[3]]);
+
+    // One of them pulled to the top of the list (the last sewn first):
+    // both are sewn last, one after the other as they were, and stay
+    // picked. One change, to go back over.
+    let at = rows(&harness);
+    let above = egui::pos2(at[1].center().x, at[4].top() + 4.0);
+    drag_to(&mut harness, at[1].center(), above);
+    keep(&mut harness, "layers-dragging-picked");
+    harness.drop_at(above);
+    harness.run_steps(3);
+    assert_eq!(order(&mut harness), [ids[0], ids[2], ids[4], ids[1], ids[3]]);
+    assert_eq!(picked(&mut harness), [ids[1], ids[3]]);
+    keep(&mut harness, "layers-moved-picked");
+    app(&mut harness).run(Command::Undo, &ctx);
+    harness.run_steps(3);
+    assert_eq!(order(&mut harness), ids);
+
+    // The other pulled to the bottom: both are sewn first.
+    let at = rows(&harness);
+    let under = egui::pos2(at[3].center().x, at[0].center().y + 10.0);
+    drag_to(&mut harness, at[3].center(), under);
+    harness.drop_at(under);
+    harness.run_steps(3);
+    assert_eq!(order(&mut harness), [ids[1], ids[3], ids[0], ids[2], ids[4]]);
+    app(&mut harness).run(Command::Undo, &ctx);
+    harness.run_steps(3);
+
+    // Let go between the two of them, over the one sewn between: they
+    // come together there, the one between sewn before them.
+    let at = rows(&harness);
+    let between = egui::pos2(at[1].center().x, at[2].top() + 4.0);
+    drag_to(&mut harness, at[1].center(), between);
+    harness.drop_at(between);
+    harness.run_steps(3);
+    assert_eq!(order(&mut harness), [ids[0], ids[2], ids[1], ids[3], ids[4]]);
+    app(&mut harness).run(Command::Undo, &ctx);
+    harness.run_steps(3);
+
+    // A row that isn't picked goes alone, as ever: those picked stay.
+    let at = rows(&harness);
+    let above = egui::pos2(at[2].center().x, at[4].top() + 4.0);
+    drag_to(&mut harness, at[2].center(), above);
+    harness.drop_at(above);
+    harness.run_steps(3);
+    assert_eq!(order(&mut harness), [ids[0], ids[1], ids[3], ids[4], ids[2]]);
+    assert_eq!(picked(&mut harness), [ids[1], ids[3]]);
+}
+
+#[test]
 fn an_objects_row_dragged_in_the_sequence_is_sewn_elsewhere_as_by_its_handle() {
     let mut harness = at_work(Tool::Line);
     // (The panels over and under the sequence folded, for it to have

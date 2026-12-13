@@ -1163,9 +1163,12 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
     end) shows between which rows it would go; near the list's top or
     bottom, the list scrolls. Let go, the layer is sewn there: as far
     down the order as it's down the list where they're listed as
-    they're sewn, as far up it where the last sewn is listed first. One
-    change to go back over. Let go where it was, nothing changes;
-    pressed and let go within the 6, it's a click, and picks.
+    they're sewn, as far up it where the last sewn is listed first.
+    Where the row is one of two or more picked, they all go with it, one
+    after another in the order they were sewn, and stay picked; let go
+    over one of them, they go before the first sewn after it that isn't
+    picked. One change to go back over. Let go where it was, nothing
+    changes; pressed and let go within the 6, it's a click, and picks.
   - **A group** is objects picked and moved as one; it says nothing of
     when they're sewn. Made with Group (the selection's bar, §8, the
     Edit menu, Ctrl+G, or a layer's menu) of what's picked, two objects

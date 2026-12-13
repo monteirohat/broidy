@@ -7,7 +7,8 @@
 //! its lock keeps the arrow from moving it. Clicked twice, or with F2,
 //! or from its menu, it's given another name; its menu copies it too,
 //! or deletes it unless it's locked. Its row dragged up or down the
-//! list has it sewn earlier or later.
+//! list has it sewn earlier or later, and with it the others picked,
+//! where it's one of them.
 //!
 //! Layers that are a group, picked and moved as one, have a row over
 //! them, and so have those kept in a folder, which is a stretch of the
@@ -221,7 +222,8 @@ enum Ask {
     Name(Layer, String),
     Copy(Layer),
     Delete(Layer),
-    /// Sewn just before another, or (before none) last.
+    /// Sewn just before another, or (before none) last: with the others
+    /// picked, where it's one of them.
     Before(ObjectId, Option<ObjectId>),
     /// Of a folder's or a group's row: all that's in it picked, alone;
     /// or with what's picked, or let go where it all was.
@@ -656,7 +658,26 @@ impl Layers {
                 document.remove_reference(id);
             }
             Some(Ask::Before(id, before)) => {
-                document.resequence_before(id, before);
+                let picked = document.selection();
+                if picked.len() > 1 && picked.contains(&id) {
+                    // Held among others picked, they all go, one after
+                    // another as they're sewn; let go over one of them,
+                    // before the first sewn after it that isn't.
+                    let objects = &document.design.objects;
+                    let going: Vec<ObjectId> = (objects.iter())
+                        .map(|object| object.id)
+                        .filter(|object| picked.contains(object))
+                        .collect();
+                    let before = before.and_then(|before| {
+                        let at = objects.iter().position(|object| object.id == before)?;
+                        (objects[at..].iter())
+                            .map(|object| object.id)
+                            .find(|object| !going.contains(object))
+                    });
+                    document.resequence_all_before(&going, before);
+                } else {
+                    document.resequence_before(id, before);
+                }
             }
             Some(Ask::PickAll(head)) => {
                 let all = held_by(&document.design, head);
