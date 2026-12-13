@@ -817,13 +817,22 @@ fn the_foot_has_the_zoom_on_the_left_and_the_design_in_the_middle() {
     std::fs::remove_dir_all(folder).unwrap();
 }
 
+/// Opens a file as the app does, and waits till it's open: one that's
+/// slow to read (as on a busy machine) opens some frames later, and
+/// what's done to the window before then is done to the tab before it.
+fn open_now(harness: &mut Harness<'_, App>, file: &Path) {
+    app(harness).open(file);
+    until(harness, "the file to open", |harness| app(harness).opening().is_empty());
+    harness.run_steps(2);
+}
+
 #[test]
 fn the_zoom_is_typed_in_its_field_or_chosen_from_its_sizes() {
     let folder = folder("zoom");
     let mut harness = harness(egui::Theme::Light, MenuBar::Systems);
     harness.run_steps(2);
-    app(&mut harness).open(&folder.join("Rose.pes"));
-    harness.run_steps(4);
+    open_now(&mut harness, &folder.join("Rose.pes"));
+    assert_eq!(app(&mut harness).document().title(), "Rose");
     let fitted = app(&mut harness).zoom_percent();
     let field = |harness: &mut Harness<'_, App>| {
         let percent = format!("{}%", app(harness).zoom_percent());
