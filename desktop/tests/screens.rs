@@ -2669,6 +2669,95 @@ fn the_pen_places_points_for_a_line_or_a_shape() {
 }
 
 #[test]
+fn the_pen_goes_on_with_the_line_picked_from_either_of_its_ends() {
+    let mut harness = at_work(Tool::Pen);
+    let ends = |harness: &mut Harness<'_, App>| {
+        let made = objects(harness);
+        assert_eq!(made.len(), 1);
+        let line = &made[0].path.subpaths[0];
+        let last = line.segments.last().expect("a segment").end();
+        (
+            made[0].id,
+            line.segments.len(),
+            (line.start.x, line.start.y),
+            (last.x, last.y),
+        )
+    };
+    let near = |(x, y): (f64, f64), (to_x, to_y): (f64, f64)| (x - to_x).hypot(y - to_y) < 0.5;
+    click_at(&mut harness, -30.0, 0.0);
+    click_at(&mut harness, -10.0, -10.0);
+    harness.key_press(egui::Key::Enter);
+    harness.run_steps(2);
+    let (id, segments, ..) = ends(&mut harness);
+    assert_eq!((segments, picked(&mut harness)), (1, vec![id]));
+    let name = objects(&mut harness)[0].name.clone();
+    keep(&mut harness, "pen-line-picked");
+
+    // Pressed on its last point, the line picked is taken up again: the
+    // points placed next go on from there, and finished, it's the same
+    // line, longer, still picked. One change.
+    click_at(&mut harness, -10.0, -10.0);
+    harness.get_by_label("Finish");
+    click_at(&mut harness, 10.0, 0.0);
+    keep(&mut harness, "pen-going-on");
+    assert_eq!(ends(&mut harness).1, 1);
+    harness.key_press(egui::Key::Enter);
+    harness.run_steps(2);
+    let (again, segments, start, end) = ends(&mut harness);
+    assert_eq!((again, segments), (id, 2));
+    assert!(near(start, (-30.0, 0.0)) && near(end, (10.0, 0.0)), "{start:?} {end:?}");
+    assert_eq!(objects(&mut harness)[0].name, name);
+    assert!(matches!(objects(&mut harness)[0].stitch, Stitch::Run(_)));
+    assert_eq!(picked(&mut harness), [id]);
+
+    // Pressed on its first, it goes on from there, the line turned
+    // round: what was its start is its end.
+    click_at(&mut harness, -30.0, 0.0);
+    click_at(&mut harness, -30.0, 20.0);
+    harness.key_press(egui::Key::Enter);
+    harness.run_steps(2);
+    let (_, segments, start, end) = ends(&mut harness);
+    assert_eq!(segments, 3);
+    assert!(
+        near(start, (10.0, 0.0)) && near(end, (-30.0, 20.0)),
+        "{start:?} {end:?}"
+    );
+
+    // Gone on with and closed on its first point, it's a shape, filled,
+    // as a line placed and closed is, and named for it.
+    click_at(&mut harness, -30.0, 20.0);
+    click_at(&mut harness, 10.0, 20.0);
+    click_at(&mut harness, 10.0, 0.0);
+    let shape = &objects(&mut harness)[0];
+    assert_eq!(shape.id, id);
+    assert!(shape.path.subpaths[0].closed && matches!(shape.stitch, Stitch::Fill(_)));
+    assert!((shape.area().area() - 1000.0).abs() < 10.0, "{}", shape.area().area());
+    assert_ne!(shape.name, name);
+    keep(&mut harness, "pen-closed-going-on");
+    // Each going on was one change.
+    harness.key_press_modifiers(UNDO, egui::Key::Z);
+    harness.run_steps(2);
+    assert_eq!(ends(&mut harness).1, 3);
+    assert_eq!(objects(&mut harness)[0].name, name);
+
+    // Taken up and its point taken back at once, nothing's gone on with:
+    // the line is as it was.
+    let before = objects(&mut harness);
+    assert_eq!(picked(&mut harness), [id]);
+    click_at(&mut harness, -30.0, 20.0);
+    harness.key_press_modifiers(UNDO, egui::Key::Z);
+    harness.run_steps(2);
+    assert!(harness.query_by_label("Finish").is_none());
+    assert_eq!(objects(&mut harness), before);
+    // And a press away from its ends begins a line of its own, as ever.
+    click_at(&mut harness, 30.0, 30.0);
+    click_at(&mut harness, 40.0, 30.0);
+    harness.key_press(egui::Key::Enter);
+    harness.run_steps(2);
+    assert_eq!(objects(&mut harness).len(), 2);
+}
+
+#[test]
 fn whats_being_placed_or_typed_is_finished_before_its_design_is_saved_or_its_tab_closed() {
     let folder = folder("placing-saved");
     let read = |file: &std::path::Path| {

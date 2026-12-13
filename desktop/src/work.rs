@@ -268,6 +268,81 @@ struct Knot {
     leaves: Option<Point>,
 }
 
+/// A line the pen has taken up again, to go on with: the object it
+/// is, and how many points it had, fewer than which it's let go of.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Going {
+    id: ObjectId,
+    from: usize,
+}
+
+/// The pen's points of the line picked alone, to go on with: an open
+/// line, one alone, not locked and not lettering. Its straight
+/// stretches have corners at their ends; its curves, their handles.
+fn going_on_with(document: &Document) -> Option<(ObjectId, Vec<Knot>)> {
+    let object = document.lone_picked()?;
+    if document.design.is_locked(object) || object.lettering.is_some() {
+        return None;
+    }
+    let [line] = &object.path.subpaths[..] else {
+        return None;
+    };
+    if line.closed || line.segments.is_empty() {
+        return None;
+    }
+    let mut knots = vec![Knot {
+        at: line.start,
+        reaches: None,
+        leaves: None,
+    }];
+    for segment in &line.segments {
+        let from = knots[knots.len() - 1].at;
+        let (leaves, reaches, at) = match *segment {
+            Segment::Line(to) => (None, None, to),
+            // (A quadratic curve, as the cubic it is.)
+            Segment::Quad(c, to) => (
+                Some(from + (c - from) * (2.0 / 3.0)),
+                Some(to + (c - to) * (2.0 / 3.0)),
+                to,
+            ),
+            Segment::Cubic(a, b, to) => (Some(a), Some(b), to),
+        };
+        if let Some(last) = knots.last_mut() {
+            last.leaves = leaves;
+        }
+        knots.push(Knot {
+            at,
+            reaches,
+            leaves: None,
+        });
+    }
+    Some((object.id, knots))
+}
+
+/// The same points the other way round: the last of them first.
+fn turned_round(knots: Vec<Knot>) -> Vec<Knot> {
+    (knots.into_iter().rev())
+        .map(|knot| Knot {
+            at: knot.at,
+            reaches: knot.leaves,
+            leaves: knot.reaches,
+        })
+        .collect()
+}
+
+/// A line gone on with: the object it was, along what's placed now. A
+/// running stitch closed round room of its own is a shape, filled, as a
+/// line placed and closed is, and named for it.
+fn gone_on(was: &Object, made: &Object, design: &Design) -> Object {
+    let mut object = was.clone();
+    object.path = made.path.clone();
+    if matches!(was.stitch, Stitch::Run(_)) && matches!(made.stitch, Stitch::Fill(_)) {
+        object.stitch = made.stitch.clone();
+        object.name = document::name_among(design, &object.stitch, Some(was.id));
+    }
+    object
+}
+
 /// Points being placed one by one, from one press to the next.
 #[derive(Clone, Debug, PartialEq)]
 enum Placing {
@@ -593,6 +668,8 @@ const ARROWS: [(Key, f64, f64); 4] = [
 pub(crate) struct Work {
     gesture: Gesture,
     placing: Option<Placing>,
+    /// The line picked that what's being placed goes on with.
+    continuing: Option<Going>,
     typing: Option<Typing>,
     /// The thread of what's being made, to show before it's made.
     preview: Vec<Thread>,
@@ -1201,8 +1278,13 @@ impl Canvas {
             document.undo();
             return;
         };
-        if !placing.take_back() {
+        let left = placing.take_back();
+        // (Taken back past where a line taken up again ended, it's let
+        // go of: it's as it was.)
+        let short = (self.work.continuing).is_some_and(|going| placing.places().len() < going.from);
+        if !left || short {
             self.work.placing = None;
+            self.work.continuing = None;
         }
         self.work.stale = true;
     }
@@ -1378,7 +1460,7 @@ impl Canvas {
                 self.work.measured = Some(Measure::new(from, from));
                 Gesture::Measuring
             }
-            Tool::Pen | Tool::Curvature | Tool::SatinColumn => self.press_point(tool, p, at),
+            Tool::Pen | Tool::Curvature | Tool::SatinColumn => self.press_point(tool, p, at, document),
             Tool::Shapes | Tool::Hand => Gesture::None,
         };
         self.work.stale = true;
@@ -1497,8 +1579,36 @@ impl Canvas {
 
     /// The pen, the curvature tool or the satin column, pressed: on a
     /// point placed already, or to place another.
-    fn press_point(&mut self, tool: Tool, p: Point, at: Pos2) -> Gesture {
+    fn press_point(&mut self, tool: Tool, p: Point, at: Pos2, document: &Document) -> Gesture {
         let reach = self.mm(NEAR_POINT);
+        // With nothing being placed, a press on either end of the line
+        // picked takes it up again: its points are placed again, that
+        // end the last of them, for those placed next to go on from.
+        if tool == Tool::Pen
+            && self.work.placing.is_none()
+            && let Some((id, knots)) = going_on_with(document)
+        {
+            let (first, last) = (knots[0].at, knots[knots.len() - 1].at);
+            let knots = if last.distance(p) <= reach {
+                Some(knots)
+            } else if first.distance(p) <= reach {
+                Some(turned_round(knots))
+            } else {
+                None
+            };
+            if let Some(knots) = knots {
+                let index = knots.len() - 1;
+                self.work.continuing = Some(Going { id, from: knots.len() });
+                self.work.placing = Some(Placing::Pen { knots, closed: false });
+                return Gesture::Placed {
+                    index,
+                    pressed: at,
+                    dragged: false,
+                    made: false,
+                    ends: false,
+                };
+            }
+        }
         let straight = self.work.straight;
         let placing = self.work.placing.get_or_insert_with(|| Placing::with(tool));
         let near = placing.near(p, reach);
@@ -2263,7 +2373,14 @@ impl Canvas {
         let next = (self.work.typing.as_ref()).and_then(|_| self.next());
         let object = match (&self.work.gesture, &self.work.placing, &self.work.typing) {
             (Gesture::Drawing { pen }, _, _) => drawn(tool, pen, thread, &self.work.set),
-            (_, Some(placing), _) => placing.object(thread, &self.work.set),
+            (_, Some(placing), _) => {
+                let made = placing.object(thread, &self.work.set);
+                let was = (self.work.continuing).and_then(|going| document.design.object(going.id));
+                match (made, was) {
+                    (Some(made), Some(was)) => Some(gone_on(was, &made, &document.design)),
+                    (made, _) => made,
+                }
+            }
             (_, _, Some(typing)) => (next.as_ref()).and_then(|next| typing.object(document, thread, next)),
             _ => None,
         };
@@ -2287,16 +2404,31 @@ impl Canvas {
     }
 
     /// Ends the placing of points: what they make is in the design,
-    /// picked. Too few of them make nothing.
+    /// picked; or, gone on with, the line taken up again is longer, one
+    /// change. Too few of them make nothing.
     fn finish_placing(&mut self, document: &mut Document, thread: Color) {
+        let going = self.work.continuing.take();
         let Some(placing) = self.work.placing.take() else {
             return;
         };
         self.work.gesture = Gesture::None;
         self.work.forget_preview();
-        if let Some(object) = placing.object(thread, &self.work.set) {
-            let id = document.add(object);
-            document.select(&[id]);
+        let Some(made) = placing.object(thread, &self.work.set) else {
+            return;
+        };
+        match going.filter(|going| document.design.object(going.id).is_some()) {
+            Some(Going { id, .. }) => {
+                document.change(|design| {
+                    let now = gone_on(design.object(id)?, &made, design);
+                    let object = design.object_mut(id)?;
+                    (*object != now).then(|| *object = now)
+                });
+                document.select(&[id]);
+            }
+            None => {
+                let id = document.add(made);
+                document.select(&[id]);
+            }
         }
     }
 
@@ -2498,6 +2630,23 @@ impl Canvas {
                 Stroke::new(1.0, accent),
                 StrokeKind::Middle,
             );
+        }
+
+        // With the pen in hand and nothing being placed, the points of
+        // the line picked that it can go on with, from either end.
+        if tool == Tool::Pen
+            && self.work.placing.is_none()
+            && let Some((_, knots)) = going_on_with(document)
+        {
+            for knot in &knots {
+                let at = self.spot(knot.at);
+                if knot.leaves.is_none() && knot.reaches.is_none() {
+                    let square = egui::Rect::from_center_size(at, Vec2::splat(7.0));
+                    painter.rect(square, 0.0, paper, line, StrokeKind::Middle);
+                } else {
+                    painter.circle(at, 4.0, paper, line);
+                }
+            }
         }
 
         if let Some(placing) = &self.work.placing {
