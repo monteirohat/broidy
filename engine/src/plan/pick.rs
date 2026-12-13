@@ -1,7 +1,7 @@
 //! Finding what's on the cloth by its thread: the object under a place,
 //! the objects in a box, and the box round what some of them sew.
 
-use super::StitchPlan;
+use super::{ColorBlock, Run, StitchPlan};
 use crate::geom::{Point, Rect, distance_to_segment, pt, segment_intersection};
 use crate::model::{Baseline, Design, ObjectId, Stitch};
 use crate::stitch::Layer;
@@ -11,17 +11,7 @@ impl StitchPlan {
     /// it is: not the thread carried out of sight from one place to the
     /// next, nor what joins one object to another.
     fn own_stitches(&self) -> impl Iterator<Item = (ObjectId, Point, Point)> + '_ {
-        self.runs().flat_map(|run| {
-            run.spans.iter().enumerate().flat_map(move |(k, span)| {
-                let end = (run.spans.get(k + 1)).map_or(run.points.len(), |next| next.start);
-                let points = if span.layer == Layer::Travel || span.start >= end {
-                    &run.points[..0]
-                } else {
-                    &run.points[span.start..end.min(run.points.len())]
-                };
-                points.windows(2).map(move |w| (span.object, w[0], w[1]))
-            })
-        })
+        self.runs().flat_map(own_stitches)
     }
 
     /// The objects with thread no further than `reach` from `at`, each
@@ -29,16 +19,23 @@ impl StitchPlan {
     pub fn objects_near(&self, at: Point, reach: f64) -> Vec<ObjectId> {
         let mut near = Vec::new();
         for (object, a, b) in self.own_stitches() {
-            let apart = (a.x.min(b.x) - at.x).max(at.x - a.x.max(b.x));
-            let below = (a.y.min(b.y) - at.y).max(at.y - a.y.max(b.y));
-            if apart > reach || below > reach || near.contains(&object) {
-                continue;
-            }
-            if distance_to_segment(at, a, b).0 <= reach {
+            if !near.contains(&object) && within(at, reach, a, b) {
                 near.push(object);
             }
         }
         near
+    }
+
+    /// The block whose thread is in front at `at`: the last sewn of
+    /// those with a stitch of their own no further than `reach` from
+    /// there, whatever object it's of (a locked one too). None, where
+    /// there's only cloth.
+    pub fn block_at(&self, at: Point, reach: f64) -> Option<&ColorBlock> {
+        (self.blocks.iter().rev()).find(|block| {
+            (block.runs.iter())
+                .flat_map(own_stitches)
+                .any(|(_, a, b)| within(at, reach, a, b))
+        })
     }
 
     /// The objects with thread in a box, or across it, each once, in
@@ -71,6 +68,28 @@ impl StitchPlan {
             .filter(|(object, _, _)| ids.contains(object))
             .fold(Rect::EMPTY, |round, (_, a, b)| round.union(Rect::of(&[a, b])))
     }
+}
+
+/// A run's stitches that are an object's own (see
+/// [`StitchPlan::own_stitches`]).
+fn own_stitches(run: &Run) -> impl Iterator<Item = (ObjectId, Point, Point)> + '_ {
+    run.spans.iter().enumerate().flat_map(move |(k, span)| {
+        let end = (run.spans.get(k + 1)).map_or(run.points.len(), |next| next.start);
+        let points = if span.layer == Layer::Travel || span.start >= end {
+            &run.points[..0]
+        } else {
+            &run.points[span.start..end.min(run.points.len())]
+        };
+        points.windows(2).map(move |w| (span.object, w[0], w[1]))
+    })
+}
+
+/// The stitch from `a` to `b` is no further than `reach` from `at`.
+fn within(at: Point, reach: f64, a: Point, b: Point) -> bool {
+    // (Its box first: most stitches are nowhere near.)
+    let apart = (a.x.min(b.x) - at.x).max(at.x - a.x.max(b.x));
+    let below = (a.y.min(b.y) - at.y).max(at.y - a.y.max(b.y));
+    apart <= reach && below <= reach && distance_to_segment(at, a, b).0 <= reach
 }
 
 impl Design {
@@ -167,6 +186,24 @@ mod tests {
         design.object_mut(line).unwrap().locked = true;
         assert_eq!(design.object_at(&sewn, pt(0.0, 0.2), 0.5), Some(square));
         assert_eq!(design.object_at(&sewn, pt(30.0, 0.3), 0.5), None);
+    }
+
+    #[test]
+    fn the_thread_in_front_at_a_place_is_the_one_taken_there_locked_or_not() {
+        let (mut design, _, line) = design();
+        design.object_mut(line).unwrap().locked = true;
+        let sewn = plan(&design);
+        let taken = |at, reach| sewn.block_at(at, reach).map(|block| block.color);
+        // The line over the square, locked as it is; the square alone;
+        // the line alone; nothing.
+        assert_eq!(taken(pt(0.0, 0.2), 0.5), Some(Color::BLACK));
+        assert_eq!(taken(pt(0.0, 6.0), 0.5), Some(Color::rgb(200, 16, 46)));
+        assert_eq!(taken(pt(30.0, 0.3), 0.5), Some(Color::BLACK));
+        assert_eq!(taken(pt(30.0, 6.0), 0.5), None);
+        // What isn't sewn isn't there to take.
+        design.object_mut(line).unwrap().hidden = true;
+        let sewn = plan(&design);
+        assert_eq!(sewn.block_at(pt(30.0, 0.3), 0.5).map(|block| block.color), None);
     }
 
     #[test]

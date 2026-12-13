@@ -8832,6 +8832,64 @@ fn click_with(harness: &mut Harness<'_, App>, at: egui::Pos2, held: egui::Modifi
     harness.run_steps(2);
 }
 
+#[test]
+fn alt_held_with_a_brush_is_an_eyedropper_that_takes_the_thread_under_it() {
+    let red = Color::rgb(0xC8, 0x10, 0x2E);
+    for tool in [Tool::Brush, Tool::BlobBrush] {
+        // A line in red, under the pointer later; navy in hand.
+        let mut harness = at_work(Tool::Line);
+        app(&mut harness).tools.set_thread(Thread::of(red));
+        stroke(&mut harness, &[(-30.0, -10.0), (30.0, -10.0)]);
+        app(&mut harness).tools.set_thread(Thread::first());
+        app(&mut harness).tools.take(tool);
+        harness.run_steps(2);
+        let on_line = app(&mut harness).on_screen(pt(0.0, -10.0));
+        let bare = app(&mut harness).on_screen(pt(0.0, 30.0));
+        let cursor = |harness: &Harness<'_, App>| harness.output().platform_output.cursor_icon;
+
+        // Without Alt, it's the brush: the cross. Alt held, the pointer
+        // is an eyedropper the app draws, with its tip where it is.
+        harness.hover_at(on_line);
+        harness.run_steps(2);
+        assert_eq!(cursor(&harness), egui::CursorIcon::Crosshair, "{tool:?}");
+        harness.event(egui::Event::ModifiersChanged(egui::Modifiers::ALT));
+        harness.run_steps(2);
+        assert_eq!(cursor(&harness), egui::CursorIcon::None, "{tool:?}");
+        if tool == Tool::Brush {
+            keep(&mut harness, "eyedropper");
+        }
+        harness.event(egui::Event::ModifiersChanged(egui::Modifiers::NONE));
+        harness.run_steps(2);
+        assert_eq!(cursor(&harness), egui::CursorIcon::Crosshair, "{tool:?}");
+
+        // A click with it on the line takes the line's thread for what's
+        // drawn from now on, among the threads used lately, and draws
+        // nothing; on the cloth alone it takes nothing.
+        click_with(&mut harness, bare, egui::Modifiers::ALT);
+        assert_eq!(app(&mut harness).tools.thread(), tools::FIRST_THREAD, "{tool:?}");
+        click_with(&mut harness, on_line, egui::Modifiers::ALT);
+        assert_eq!(app(&mut harness).tools.thread(), red, "{tool:?}");
+        assert_eq!(app(&mut harness).settings.recent_threads[0].color, red);
+        assert_eq!(objects(&mut harness).len(), 1, "{tool:?}");
+        // What's drawn after, without Alt, is in it.
+        stroke(&mut harness, &[(-30.0, 20.0), (0.0, 25.0), (30.0, 20.0)]);
+        let drawn = objects(&mut harness);
+        assert_eq!(drawn.len(), 2, "{tool:?}");
+        assert_eq!(drawn[1].thread, red, "{tool:?}");
+    }
+
+    // Another tool, Alt held, is as it was.
+    let mut harness = at_work(Tool::Line);
+    let at = app(&mut harness).on_screen(pt(0.0, 0.0));
+    harness.hover_at(at);
+    harness.event(egui::Event::ModifiersChanged(egui::Modifiers::ALT));
+    harness.run_steps(2);
+    assert_eq!(
+        harness.output().platform_output.cursor_icon,
+        egui::CursorIcon::Crosshair
+    );
+}
+
 /// The color on the screen at a point of it.
 fn pixel(harness: &mut Harness<'_, App>, at: egui::Pos2) -> [u8; 4] {
     let picture = harness.render().expect("the screen is drawn");

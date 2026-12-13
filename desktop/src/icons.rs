@@ -70,6 +70,9 @@ pub enum Icon {
     Hand,
     BlobBrush,
     Brush,
+    /// What the pointer is with a brush in hand while Alt is held, to
+    /// take a thread from the cloth with.
+    Eyedropper,
     Eraser,
     Scissors,
     Shapes,
@@ -267,6 +270,7 @@ impl Icon {
             Icon::Hand => include_str!("../assets/icons/hand.svg"),
             Icon::BlobBrush => include_str!("../assets/icons/paintbrush.svg"),
             Icon::Brush => include_str!("../assets/icons/brush.svg"),
+            Icon::Eyedropper => include_str!("../assets/icons/pipette.svg"),
             Icon::Eraser => include_str!("../assets/icons/eraser.svg"),
             Icon::Scissors => include_str!("../assets/icons/scissors.svg"),
             Icon::Shapes => include_str!("../assets/icons/shapes.svg"),
@@ -609,6 +613,7 @@ mod tests {
             Icon::Hand,
             Icon::BlobBrush,
             Icon::Brush,
+            Icon::Eyedropper,
             Icon::Eraser,
             Icon::Scissors,
             Icon::Shapes,

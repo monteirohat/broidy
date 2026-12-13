@@ -2282,6 +2282,22 @@ impl App {
             if tab.canvas.path_clicked() {
                 lettering.path_picked();
             }
+            // The thread the eyedropper took (Alt held with a brush):
+            // what's drawn from now on is sewn in it, and it's the
+            // latest of those used lately. What's picked stays as it is.
+            if let Some((color, spool)) = tab.canvas.thread_taken() {
+                let thread = match spool {
+                    Some(spool) => threads::Thread {
+                        chart: spool.chart,
+                        code: spool.number,
+                        name: spool.name,
+                        color,
+                    },
+                    None => self.tools.in_use(color, &self.settings),
+                };
+                self.settings.used(&thread);
+                self.tools.set_thread(thread);
+            }
             // Under the cloth, in the middle: the player's bar while
             // it's open, whatever the tool; or how the tool in hand is
             // set; or, with the arrow, what's done to what it has picked.

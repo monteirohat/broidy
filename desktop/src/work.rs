@@ -3,6 +3,7 @@
 
 use crate::canvas::Canvas;
 use crate::document::{self, Document, Flat, Thread};
+use crate::icons::{self, Icon};
 use crate::lettering::{self, Next, OnCloth, Room};
 use crate::theme::{self, MEDIUM, Palette, faded};
 use crate::tools::{Tool, ToolSettings, Tools};
@@ -594,6 +595,13 @@ pub(crate) struct Work {
     /// Command (Ctrl) is held: the middle bracket of lettering along a
     /// line only slides it, and doesn't take it across the line.
     only_slides: bool,
+    /// Alt (Option) is held with a brush in hand, and nothing's being
+    /// drawn: the pointer is an eyedropper, and a press takes the
+    /// thread it's on in place of drawing.
+    dropper: bool,
+    /// The thread the eyedropper took, its color and the spool the
+    /// design says it is, until the app takes it.
+    taken: Option<(Color, Option<model::Spool>)>,
     /// How the tools are set, as of when the tool in hand was last shown.
     set: ToolSettings,
     /// Where the words being typed stand.
@@ -947,6 +955,8 @@ impl Canvas {
         self.take_nodes(tool, document);
 
         self.work.only_slides = ui.input(|input| input.modifiers.command);
+        let alt = ui.input(|input| input.modifiers.alt);
+        self.work.dropper = alt && matches!(tool, Tool::Brush | Tool::BlobBrush) && self.work.gesture == Gesture::None;
         let shift = ui.input(|input| input.modifiers.shift);
         if shift != self.work.straight {
             self.work.straight = shift;
@@ -1065,6 +1075,10 @@ impl Canvas {
 
     /// What the pointer looks like over a point of the cloth.
     fn cursor(&self, tool: Tool, at: Pos2, document: &Document) -> CursorIcon {
+        if self.work.dropper {
+            // (The eyedropper is drawn over the cloth in its place.)
+            return CursorIcon::None;
+        }
         match tool {
             Tool::Select if matches!(self.work.gesture, Gesture::Reshaping { .. }) => CursorIcon::Grabbing,
             Tool::Select if matches!(self.work.gesture, Gesture::Bracketing { .. }) => CursorIcon::Grabbing,
@@ -1240,6 +1254,14 @@ impl Canvas {
             return;
         }
         let p = self.place(at);
+        if self.work.dropper {
+            // The eyedropper takes the thread in front where it's
+            // pressed, and nothing's drawn; on the cloth alone, nothing.
+            if let Some(block) = document.plan.block_at(p, self.pick_reach()) {
+                self.work.taken = Some((block.color, block.spool.clone()));
+            }
+            return;
+        }
         self.work.gesture = match tool {
             Tool::Select => self.press_select(p, at, document),
             Tool::Run | Tool::Line | Tool::Satin | Tool::Fill | Tool::Brush => Gesture::Drawing {
@@ -1913,6 +1935,12 @@ impl Canvas {
         }
     }
 
+    /// The thread the eyedropper took since this was last asked: its
+    /// color, and the spool the design says it is.
+    pub(crate) fn thread_taken(&mut self) -> Option<(Color, Option<model::Spool>)> {
+        self.work.taken.take()
+    }
+
     /// Whether something was clicked for the lettering that waited for
     /// a path, since this was last asked.
     pub(crate) fn path_clicked(&mut self) -> bool {
@@ -2443,8 +2471,9 @@ impl Canvas {
                     }
                 }
             }
-            // How much it covers, round the pointer.
-            if let Some(at) = hover {
+            // How much it covers, round the pointer. (Not while it's an
+            // eyedropper.)
+            if let Some(at) = hover.filter(|_| !self.work.dropper) {
                 let edge = Stroke::new(1.0, colors.text_secondary);
                 if square {
                     painter.rect_stroke(upright(at), 0.0, edge, StrokeKind::Middle);
@@ -2452,6 +2481,10 @@ impl Canvas {
                     painter.circle_stroke(at, wide / 2.0, edge);
                 }
             }
+        }
+
+        if let Some(at) = hover.filter(|_| self.work.dropper) {
+            eyedropper(painter, at);
         }
 
         if let Some(aim) = &self.work.aim {
@@ -2637,6 +2670,27 @@ impl Canvas {
     }
 }
 
+/// The eyedropper the pointer is, with a brush in hand while Alt is
+/// held: its tip where the pointer is, dark with a light edge round it,
+/// to be seen on any thread.
+fn eyedropper(painter: &Painter, at: Pos2) {
+    const SIDE: f32 = 22.0;
+    // (Its tip is at the bottom left of its drawing, 2 and 22 of 24.)
+    let room = egui::Rect::from_min_size(at - vec2(2.0, 22.0) * (SIDE / 24.0), Vec2::splat(SIDE));
+    for (x, y) in [
+        (-1.0, 0.0),
+        (1.0, 0.0),
+        (0.0, -1.0),
+        (0.0, 1.0),
+        (-0.7, -0.7),
+        (0.7, 0.7),
+        (-0.7, 0.7),
+        (0.7, -0.7),
+    ] {
+        icons::paint(painter, Icon::Eyedropper, room.translate(vec2(x, y)), Color32::WHITE);
+    }
+    icons::paint(painter, Icon::Eyedropper, room, Color32::from_gray(24));
+}
 #[cfg(test)]
 mod tests {
     use super::*;

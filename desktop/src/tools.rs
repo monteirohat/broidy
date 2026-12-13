@@ -444,7 +444,7 @@ impl Tools {
     /// The thread of a color `picked`, as far as it's known which it
     /// is: the one a new stroke is sewn in, or one chosen lately, of
     /// that color; else the app's own of that color, or the color alone.
-    fn in_use(&self, picked: Color, settings: &Settings) -> Thread {
+    pub(crate) fn in_use(&self, picked: Color, settings: &Settings) -> Thread {
         if self.thread.color == picked {
             return self.thread.clone();
         }
