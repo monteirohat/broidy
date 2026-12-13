@@ -42,6 +42,8 @@ const ROWS: f32 = 4.0;
 /// The room the kind of file has beside the machine; and Eject, beside
 /// a drive.
 const KIND: f32 = 110.0;
+/// How often it's seen whether a drive was plugged in or pulled out.
+const WATCH: std::time::Duration = std::time::Duration::from_secs(1);
 
 /// What designs are sent with: the computer's network, its drives and
 /// the system's own dialog for files; or the tests'.
@@ -357,6 +359,7 @@ impl Window {
             window.add(first);
         }
         window.look();
+        window.watch();
         window
     }
 
@@ -445,6 +448,34 @@ impl Window {
         });
     }
 
+    /// Keeps watch on the drives while the window is up, off to the
+    /// side: one plugged in or pulled out is seen within a second, and
+    /// the drives are listed again, with no need of Refresh. (And once
+    /// more a moment after: a drive just plugged in isn't always ready
+    /// to say what it is.)
+    fn watch(&self) {
+        self.aside(|means, tell, stop| {
+            let mut last = means.drives.mounted();
+            let mut again = 0;
+            loop {
+                for _ in 0..4 {
+                    if stop.load(Ordering::Relaxed) {
+                        return;
+                    }
+                    std::thread::sleep(WATCH / 4);
+                }
+                let now = means.drives.mounted();
+                if now != last {
+                    (last, again) = (now, 2);
+                }
+                if again > 0 {
+                    again -= 1;
+                    tell(News::Drives(means.drives.plugged()));
+                }
+            }
+        });
+    }
+
     /// Asks the machine at the address typed, and sends there if one
     /// answers.
     fn connect(&mut self) {
@@ -507,7 +538,15 @@ impl Window {
                         *known = Some(memory);
                     }
                 }
-                News::Drives(drives) => self.drives = drives,
+                // (Seen by the watch, with nothing being looked for:
+                // one that's gone isn't the place chosen, and one alone
+                // is.)
+                News::Drives(drives) => {
+                    self.drives = drives;
+                    if self.looking == 0 {
+                        self.settle();
+                    }
+                }
                 News::Looked => {
                     self.looking = self.looking.saturating_sub(1);
                     if self.looking == 0 {
@@ -815,6 +854,15 @@ impl Window {
                     }
                     ui.add_space(4.0);
                 }
+                if self.looking > 0 || self.found.is_empty() {
+                    let machines = match self.looking {
+                        0 => said.send.none_found,
+                        _ => said.send.looking,
+                    };
+                    ui.add_space(2.0);
+                    note(ui, machines, colors.text_secondary);
+                    ui.add_space(6.0);
+                }
                 for drive in &self.drives {
                     let place = Place::Drive(drive.at.clone());
                     let kind = match drive.is_machine() {
@@ -839,19 +887,13 @@ impl Window {
                     });
                     ui.add_space(4.0);
                 }
+                // (With none plugged in, the way is still there to see.)
+                if self.drives.is_empty() {
+                    no_drive(ui, WIDE);
+                    ui.add_space(4.0);
+                }
                 if chosen.is_some() && chosen != self.to && !self.sending {
                     self.goes_to(chosen);
-                }
-                if self.found.is_empty() && self.drives.is_empty() {
-                    let nothing = match self.looking {
-                        0 => said.send.none_found,
-                        _ => said.send.looking,
-                    };
-                    note(ui, nothing, colors.text_secondary);
-                    ui.add_space(4.0);
-                } else if self.looking > 0 {
-                    note(ui, said.send.looking, colors.text_secondary);
-                    ui.add_space(4.0);
                 }
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 8.0;
@@ -1063,6 +1105,31 @@ fn place_row(ui: &mut Ui, icon: Icon, name: &str, about: &str, chosen: bool, wid
         );
     }
     response
+}
+
+/// Where a drive would be, with none plugged in: the way as a picture,
+/// what it is, and what to do, all quiet. It isn't to be pressed.
+fn no_drive(ui: &mut Ui, wide: f32) {
+    let colors = theme::palette(ui.ctx());
+    let said = &words().send;
+    let (rect, response) = ui.allocate_exact_size(vec2(wide, PLACE), Sense::hover());
+    let told = format!("{}, {}", said.usb_drive, said.no_drive);
+    response.widget_info(|| WidgetInfo::labeled(Role::Label, true, &told));
+    if ui.is_rect_visible(rect) {
+        let corners = CornerRadius::same(TILE as u8);
+        ui.painter()
+            .rect_stroke(rect, corners, Stroke::new(1.0, colors.divider), StrokeKind::Inside);
+        let picture = Rect::from_center_size(pos2(rect.left() + 22.0, rect.center().y), Vec2::splat(18.0));
+        icons::paint(ui.painter(), Icon::Usb, picture, colors.text_secondary);
+        let room = wide - 44.0 - 12.0;
+        let ink = colors.text_secondary;
+        let title = widgets::fitted(ui, said.usb_drive, theme::font(13.0, SEMIBOLD), ink, room);
+        ui.painter()
+            .galley(pos2(rect.left() + 44.0, rect.center().y - 17.0), title, ink);
+        let under = widgets::fitted(ui, said.no_drive, theme::regular(11.5), ink, room);
+        ui.painter()
+            .galley(pos2(rect.left() + 44.0, rect.center().y + 1.0), under, ink);
+    }
 }
 
 /// A design in the list: its name; under it how large it is and how

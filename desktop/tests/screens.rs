@@ -18839,6 +18839,10 @@ fn sent(harness: &mut Harness<'_, App>) {
     panic!("the Send to Machine window is still busy");
 }
 
+/// What the Send to Machine window says where a drive would be, with
+/// none plugged in.
+const NO_DRIVE: &str = "USB drive, None plugged in: plug one in to send to it.";
+
 /// What the Send to Machine window says of a design in its list.
 fn said_of(harness: &Harness<'_, App>, name: &str) -> String {
     (harness.query_all_by_role(egui::accesskit::Role::Label))
@@ -18861,7 +18865,8 @@ fn send_is_after_export_and_sends_the_design_thats_open_to_the_machine_on_the_ne
     let mut harness = harness_remembering(egui::Theme::Light, MenuBar::InWindow, 0.25, settings);
     harness.run_steps(2);
     let machine = broidy_desktop::wifi::Pretend::new("192.168.0.23", "NV880E");
-    sends_with(&mut harness, &machine, &Default::default(), |_| Vec::new());
+    let drives = broidy_desktop::drives::Folders::default();
+    sends_with(&mut harness, &machine, &drives, |_| Vec::new());
     app(&mut harness).open(&folder.join("Rose.pes"));
     harness.run_steps(2);
 
@@ -18901,6 +18906,13 @@ fn send_is_after_export_and_sends_the_design_thats_open_to_the_machine_on_the_ne
     assert_eq!(place.accesskit_node().toggled(), Some(egui::accesskit::Toggled::True));
     let said = said_of(&harness, "Rose");
     assert!(said.contains(" mm · ") && said.ends_with(" stitches"), "{said}");
+    // With no drive plugged in, the way onto one is still there to see,
+    // under the machine.
+    let (machine_row, no_drive) = (
+        harness.get_by_label_contains("NV880E, Wi-Fi").rect(),
+        harness.get_by_label(NO_DRIVE).rect(),
+    );
+    assert!(no_drive.top() > machine_row.bottom() && no_drive.width() == machine_row.width());
     keep(&mut harness, "send");
 
     // Sent: the machine has the design's file, under the name it gave
@@ -18922,6 +18934,26 @@ fn send_is_after_export_and_sends_the_design_thats_open_to_the_machine_on_the_ne
     // (Nothing more to send: the button waits.)
     assert!(harness.query_by_label("Send 1 design").is_none());
     keep(&mut harness, "send-sent");
+
+    // A drive plugged in is seen by itself, with no Refresh: it's
+    // listed where it was said there's none, and the machine is still
+    // where they're sent. Pulled out, it's gone as it came.
+    let stick = folder.join("stick");
+    std::fs::create_dir_all(&stick).unwrap();
+    drives.plug("STICK", "Generic Flash Disk", &stick, Some(7_200_000_000));
+    until(&mut harness, "the drive plugged in is listed", |harness| {
+        harness.query_by_label("STICK, USB drive · 7.2 GB free").is_some()
+    });
+    assert!(harness.query_by_label(NO_DRIVE).is_none());
+    assert_eq!(
+        app(&mut harness).sending().unwrap().sends_to(),
+        Some(&Place::Machine("192.168.0.23".into()))
+    );
+    drives.pull(&stick);
+    until(&mut harness, "the drive pulled out is gone", |harness| {
+        harness.query_by_label(NO_DRIVE).is_some()
+    });
+    assert!(harness.query_by_label_contains("STICK, USB drive").is_none());
 
     // Escape puts it away; from the bar it's there again, and the
     // machine sent to last is asked first.
@@ -19094,7 +19126,8 @@ fn a_machine_that_isnt_found_is_asked_at_its_address_and_the_kind_of_file_is_cho
     harness.run_steps(2);
     let machine = broidy_desktop::wifi::Pretend::new("10.0.0.7", "Sewing room");
     machine.turn(false);
-    sends_with(&mut harness, &machine, &Default::default(), |_| Vec::new());
+    let drives = broidy_desktop::drives::Folders::default();
+    sends_with(&mut harness, &machine, &drives, |_| Vec::new());
     app(&mut harness).open(&folder.join("Marigold.dst"));
     harness.run_steps(2);
     harness.get_by_label("Send to Machine").click();
@@ -19103,9 +19136,28 @@ fn a_machine_that_isnt_found_is_asked_at_its_address_and_the_kind_of_file_is_cho
 
     // Nowhere to send: that's said, with what to do, and the button
     // waits.
-    harness.get_by_label_contains("No machine or USB drive found.");
+    harness.get_by_label_contains("No machine found on the network.");
+    harness.get_by_label(NO_DRIVE);
     harness.get_by_label("Choose where to send.");
     keep(&mut harness, "send-nowhere");
+    // A drive plugged in then, the one place there is, is where they're
+    // sent, by itself; pulled out, there's nowhere again.
+    let stick = folder.join("stick");
+    std::fs::create_dir_all(&stick).unwrap();
+    drives.plug("STICK", "Generic Flash Disk", &stick, None);
+    until(&mut harness, "the drive plugged in is chosen", |harness| {
+        (harness.query_by_label("STICK, USB drive"))
+            .is_some_and(|drive| drive.accesskit_node().toggled() == Some(egui::accesskit::Toggled::True))
+    });
+    assert_eq!(
+        app(&mut harness).sending().unwrap().sends_to(),
+        Some(&Place::Drive(stick.clone()))
+    );
+    drives.pull(&stick);
+    until(&mut harness, "the drive pulled out is gone", |harness| {
+        harness.query_by_label(NO_DRIVE).is_some()
+    });
+    assert_eq!(app(&mut harness).sending().unwrap().sends_to(), None);
     // An address typed where no machine answers.
     let address = (harness.query_all_by_role(egui::accesskit::Role::TextInput))
         .find(|node| node.accesskit_node().label().as_deref() == Some("Machine's address"))

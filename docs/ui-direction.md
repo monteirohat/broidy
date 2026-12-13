@@ -3675,15 +3675,28 @@ Not there yet, and set out part by part after this:
   itself; so is the machine sent to last, whose address is remembered
   and asked first. A drive has **Eject** at its right: the system lets
   go of it, and "NAME can be unplugged now." is said, or why it
-  couldn't be.
+  couldn't be. With no drive plugged in, a row says so where one would
+  be, so that the way onto a drive is always there to see: the same
+  shape with a line round it and nothing behind, `usb`, "USB drive" and
+  under it "None plugged in: plug one in to send to it.", all in
+  secondary; it isn't to be pressed.
+  - A drive plugged in or pulled out while the window is up is seen by
+    itself, within a second, with no Refresh: the window keeps watch on
+    what the system has mounted (the names under `/Volumes`, the
+    letters there's a drive at, `/proc/mounts`), and lists the drives
+    again when that changes, and once more a second later, a drive just
+    plugged in not always being ready to say what it is. One plugged in
+    with nowhere else to send is chosen by itself; one pulled out isn't
+    the place chosen any more.
   - The window looks as it opens, and again by **Refresh** (`refresh-cw`,
     at the heading's right, a spinner before it while it looks): the
     drives plugged in; and the machines, which don't announce
     themselves, by asking each address of the computer's own network
     (its first three numbers, 1 to 254) what it is. "Looking for
-    machines on the network…" is said meanwhile, and where nothing's
-    found, what to do: turn on the machine's wireless LAN on the same
-    network, or plug in a drive, and press Refresh.
+    machines on the network…" is said meanwhile, where the machines
+    are listed, and with none found, what to do: "No machine found on
+    the network. Turn on the machine's wireless LAN, on the same network
+    as this computer, and press Refresh, or type its address."
   - Under the places, a field for a **machine's address**, with
     **Connect**: for a machine on another network, or one the looking
     missed. One that answers there is listed and chosen, and asked

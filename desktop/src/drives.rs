@@ -52,6 +52,10 @@ impl Drive {
 pub trait Drives: Send + Sync {
     /// The drives plugged in now, by name.
     fn plugged(&self) -> Vec<Drive>;
+    /// What the system has mounted, as words that are others once a
+    /// drive is plugged in or pulled out: quick to ask, to tell when
+    /// the drives are to be listed again.
+    fn mounted(&self) -> String;
     /// Has the system let go of a drive, for it to be pulled out.
     fn eject(&self, drive: &Drive) -> Result<(), String>;
 }
@@ -230,6 +234,26 @@ fn linux_drives() -> Vec<Drive> {
 }
 
 impl Drives for Plugged {
+    fn mounted(&self) -> String {
+        if cfg!(target_os = "macos") {
+            let mut names: Vec<String> = (std::fs::read_dir("/Volumes").into_iter().flatten().flatten())
+                .map(|volume| volume.file_name().to_string_lossy().into_owned())
+                .collect();
+            names.sort();
+            names.join("\n")
+        } else if cfg!(target_os = "windows") {
+            // (The letters there's a drive at, after the first disk's.)
+            ('D'..='Z')
+                .filter(|letter| Path::new(&format!("{letter}:\\")).exists())
+                .collect()
+        } else {
+            let mounts = std::fs::read_to_string("/proc/mounts").unwrap_or_default();
+            (linux_mounts(&mounts).into_iter())
+                .map(|(device, at)| format!("{device} {}\n", at.display()))
+                .collect()
+        }
+    }
+
     fn plugged(&self) -> Vec<Drive> {
         let mut drives = if cfg!(target_os = "macos") {
             mac_drives()
@@ -324,7 +348,20 @@ impl Folders {
     }
 }
 
+impl Folders {
+    /// Pulls a drive out, as it is without Eject first.
+    pub fn pull(&self, folder: &Path) {
+        let mut drives = self.0.lock().unwrap_or_else(|held| held.into_inner());
+        drives.retain(|drive| drive.at != folder);
+    }
+}
+
 impl Drives for Folders {
+    fn mounted(&self) -> String {
+        let drives = self.0.lock().unwrap_or_else(|held| held.into_inner());
+        drives.iter().map(|drive| format!("{}\n", drive.at.display())).collect()
+    }
+
     fn plugged(&self) -> Vec<Drive> {
         self.0.lock().unwrap_or_else(|held| held.into_inner()).clone()
     }
