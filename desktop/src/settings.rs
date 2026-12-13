@@ -5,11 +5,13 @@
 //! the person's own and the ones downloaded; and the designs downloaded.
 
 use crate::designs::DownloadedDesign;
+use crate::document::HOOP_SIDES;
 use crate::machines::{self, OwnMachine};
 use crate::shapes::{DownloadedShape, OwnShape};
 use crate::threads::{self, NoTable, OwnChart, Thread};
 use crate::unit::Unit;
-use broidy_engine::machines::Machine;
+use broidy_engine::machines::{Machine, same_hoop};
+use broidy_engine::model::Hoop;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -164,6 +166,10 @@ pub struct Settings {
     /// None: any machine.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub machine: Option<String>,
+    /// The hoop a new design is in. None: that machine's usual one, or
+    /// of any machine the one a design has until it's given another.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hoop: Option<Hoop>,
     /// The machines the person made, in the order they were.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub own_machines: Vec<OwnMachine>,
@@ -178,7 +184,9 @@ pub struct Settings {
 
 /// The panels that are closed until they're asked for, in the View
 /// menu or by what they're for being taken up (the Type tool shows the
-/// lettering): by name. The others are shown from the first.
+/// lettering): by name. The others are shown from the first; and so
+/// is the Document panel the first time the app is opened
+/// ([`Settings::at_first`]).
 pub const CLOSED_AT_FIRST: [&str; 5] = ["lettering", "transform", "path", "document", "assistant"];
 /// The panels that float until they're docked: the others are docked
 /// at the right until they're put elsewhere.
@@ -309,12 +317,27 @@ impl Settings {
         }
     }
 
-    /// The settings kept in a file, to be saved back to it.
+    /// The settings the first time the app is opened, with nothing
+    /// kept yet: the Document panel is shown, though it's one of those
+    /// closed until they're asked for, so that the machine and the hoop
+    /// are there to see. Closed since, or anything else set, that's
+    /// what's kept and read the next time: this is never put over it.
+    pub fn at_first() -> Settings {
+        Settings {
+            opened: BTreeSet::from(["document".to_string()]),
+            ..Settings::default()
+        }
+    }
+
+    /// The settings kept in a file, to be saved back to it. Where
+    /// there's no file yet, the app is opened for the first time, and
+    /// they're as it is then ([`Settings::at_first`]).
     pub fn kept_in(file: PathBuf) -> Settings {
-        let mut settings: Settings = std::fs::read_to_string(&file)
-            .ok()
-            .and_then(|text| serde_json::from_str(&text).ok())
-            .unwrap_or_default();
+        let mut settings: Settings = match std::fs::read_to_string(&file) {
+            Ok(text) => serde_json::from_str(&text).unwrap_or_default(),
+            Err(why) if why.kind() == std::io::ErrorKind::NotFound => Settings::at_first(),
+            Err(_) => Settings::default(),
+        };
         settings.kept_in = Some(file);
         settings.read_charts();
         settings
@@ -545,12 +568,32 @@ impl Settings {
     }
 
     /// A new design is made for this machine from now on, by what it
-    /// goes by; or (none) for any.
+    /// goes by; or (none) for any. In its usual hoop, until another is
+    /// chosen: the hoop chosen for the machine before isn't this one's.
     pub fn makes_for(&mut self, machine: Option<&str>) {
         if self.machine.as_deref() != machine {
             self.machine = machine.map(str::to_string);
+            self.hoop = None;
             self.save();
         }
+    }
+
+    /// A new design is in a hoop of this size from now on.
+    pub fn makes_in(&mut self, hoop: Hoop) {
+        if !self.hoop.is_some_and(|now| same_hoop(now, hoop)) {
+            self.hoop = Some(hoop);
+            self.save();
+        }
+    }
+
+    /// The hoop a new design is in: the one chosen (where it's a size a
+    /// hoop can be), or the usual one of the machine new designs are
+    /// made for, or of any machine the one a design has at first.
+    pub fn new_designs_hoop(&self) -> Hoop {
+        let can_be = |hoop: &Hoop| [hoop.width, hoop.height].iter().all(|side| HOOP_SIDES.contains(side));
+        (self.hoop.filter(can_be))
+            .or_else(|| self.new_designs_machine()?.hoops.first().copied())
+            .unwrap_or_default()
     }
 
     /// The machine a new design is made for, where it's one there is.
@@ -567,7 +610,7 @@ impl Settings {
         }
         self.own_machines = own;
         if self.machine.is_some() && self.new_designs_machine().is_none() {
-            self.machine = None;
+            (self.machine, self.hoop) = (None, None);
         }
         self.save();
     }

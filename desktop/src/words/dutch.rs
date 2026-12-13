@@ -1013,7 +1013,7 @@ const SETTINGS: SettingsWords = SettingsWords {
     server_at_start: "Starten wanneer Broidy opent",
     connect_an_agent: "Agent verbinden…",
     new_designs_for: "Nieuwe ontwerpen zijn voor",
-    new_designs_about: "Een nieuw ontwerp begint in het borduurraam van deze machine, met de kortste steek ervan.",
+    new_designs_about: "Een nieuw ontwerp begint voor deze machine, in dit borduurraam, met de kortste steek van de machine.",
     my_machines: "Mijn machines",
     no_machines: "Nog geen. Maak er een, of kopieer er een uit de lijst om die aan te passen.",
     new_machine: "Nieuwe machine",

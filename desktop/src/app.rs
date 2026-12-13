@@ -1077,6 +1077,13 @@ impl App {
         Panel::ALL.map(|panel| self.panel_shown(panel))
     }
 
+    /// A new design as the settings have new designs: made for the
+    /// machine they're made for, if one is, in the hoop they're in.
+    fn new_document(&self, name: &str) -> Document {
+        let machine = self.settings.new_designs_machine();
+        Document::new_for(name, machine.as_ref(), self.settings.new_designs_hoop())
+    }
+
     /// A new design in a tab of its own: "Untitled", and from the second
     /// on "Untitled 2", "Untitled 3".
     fn new_design(&mut self) {
@@ -1085,11 +1092,7 @@ impl App {
             1 => words().untitled.to_string(),
             n => format!("{} {n}", words().untitled),
         };
-        // (Made for the machine new designs are made for, if one is.)
-        let document = match self.settings.new_designs_machine() {
-            Some(machine) => Document::new_for(&name, &machine),
-            None => Document::new(&name),
-        };
+        let document = self.new_document(&name);
         self.tabs.push(Tab::of(document));
         self.show_tab(self.tabs.len() - 1);
         self.spare = false;
@@ -1416,16 +1419,15 @@ impl App {
             // new one asked for.)
             Command::New => {
                 if std::mem::take(&mut self.spare) {
-                    // (For the machine new designs are made for now,
-                    // which may not be the one it was made for.)
-                    let machine = self.settings.new_designs_machine();
+                    // (For the machine new designs are made for now, in
+                    // the hoop they're in now, which may not be what it
+                    // was made with.)
+                    let new = self.new_document(&self.tabs[0].document.design.name);
                     let spare = &mut self.tabs[0].document;
-                    if spare.design.machine != machine.as_ref().map(|machine| machine.id.clone()) {
-                        let name = spare.design.name.clone();
-                        *spare = match &machine {
-                            Some(machine) => Document::new_for(&name, machine),
-                            None => Document::new(&name),
-                        };
+                    let as_new = spare.design.machine == new.design.machine
+                        && broidy_engine::machines::same_hoop(spare.design.hoop, new.design.hoop);
+                    if !as_new {
+                        *spare = new;
                     }
                     self.show_tab(0);
                 } else {

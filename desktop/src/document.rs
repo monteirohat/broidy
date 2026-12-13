@@ -285,11 +285,16 @@ impl Document {
         document
     }
 
-    /// A new design made for a machine: in its usual hoop, with its
-    /// shortest stitch. Nothing of it is a change yet.
-    pub fn new_for(name: &str, machine: &broidy_engine::machines::Machine) -> Document {
+    /// A new design made for a machine, with its shortest stitch (or
+    /// for any machine), in a hoop. Nothing of it is a change yet.
+    pub fn new_for(
+        name: &str,
+        machine: Option<&broidy_engine::machines::Machine>,
+        hoop: broidy_engine::model::Hoop,
+    ) -> Document {
         let mut design = Design::new(name);
-        design.set_machine(Some(machine));
+        design.set_machine(machine);
+        design.hoop = hoop;
         let mut document = Document::of(design);
         document.unnamed = true;
         document

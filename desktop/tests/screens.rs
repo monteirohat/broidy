@@ -13085,8 +13085,10 @@ fn a_docked_panels_head_dragged_down_the_side_puts_it_over_or_under_the_others()
     assert_eq!(down(&harness), ["Sequence", "Layers", "Stitch"]);
     assert_eq!(docked(&mut harness), [Dock::Right; 3]);
     assert_eq!(head(&harness, "Sequence").left(), side);
+    // (Kept with those that aren't shown: the document's, which comes
+    // first of all until it's put elsewhere, then these.)
     let kept = app(&mut harness).settings.panel_order.clone();
-    assert_eq!(kept[..3], ["sequence", "layers", "stitch"]);
+    assert_eq!(kept[..4], ["document", "sequence", "layers", "stitch"]);
     keep(&mut harness, "panels-moved");
 
     // The layers' head, pulled down under the stitch panel's middle, is
@@ -13198,8 +13200,8 @@ fn a_panels_icon_held_and_dragged_along_the_bar_of_icons_puts_it_among_the_other
     assert_eq!(down(&harness), ["Stitch", "Layers", "Sequence"]);
     assert_eq!(app(&mut harness).panels.out, None);
     assert_eq!(
-        app(&mut harness).settings.panel_order[..3],
-        ["stitch", "layers", "sequence"]
+        app(&mut harness).settings.panel_order[..4],
+        ["document", "stitch", "layers", "sequence"]
     );
     keep(&mut harness, "panel-icons-moved");
 
@@ -16840,6 +16842,201 @@ fn the_machines_settings_say_what_new_designs_are_for_and_keep_machines_of_ones_
     harness.key_press(egui::Key::Escape);
     harness.run_steps(3);
     assert_eq!(app(&mut harness).settings_shown(), None);
+}
+
+#[test]
+fn the_machines_settings_choose_the_hoop_new_designs_are_in() {
+    // (Settings kept in a file from before, to be read again.)
+    let file = folder("the-hoop-of-new-designs").join("settings.json");
+    std::fs::write(&file, "{}").unwrap();
+    let mut settings = Settings::kept_in(file.clone());
+    let mut mine = broidy_desktop::machines::OwnMachine::new("Garage Pfaff", Hoop::new(130.0, 180.0), &[]);
+    mine.hoops.push([260.0, 160.0]);
+    mine.min_stitch = Some(0.5);
+    settings.keeps_machines(vec![mine]);
+    let mut harness = harness_remembering(egui::Theme::Light, MenuBar::InWindow, 0.25, settings);
+    harness.run_steps(3);
+    app(&mut harness).show_settings(Section::Machines);
+    harness.run_steps(3);
+    // What the list hung from the hoop's box offers, by its size.
+    let offered = |harness: &Harness<'_, App>, size: &str| {
+        let boxed = (harness.query_all_by_role(egui::accesskit::Role::Button))
+            .find(|node| (node.accesskit_node().label()).is_some_and(|label| label.starts_with("Hoop: ")))
+            .expect("the box of the hoop new designs are in")
+            .rect();
+        (harness.query_all_by_label(size))
+            .filter(|node| node.accesskit_node().role() == egui::accesskit::Role::Button)
+            .find(|node| node.rect().top() > boxed.bottom() - 2.0)
+            .map(|node| node.rect())
+    };
+    let choose = |harness: &mut Harness<'_, App>, size: &str| {
+        let at = offered(harness, size)
+            .unwrap_or_else(|| panic!("{size} offered"))
+            .center();
+        harness.hover_at(at);
+        harness.run_steps(1);
+        harness.drag_at(at);
+        harness.run_steps(1);
+        harness.drop_at(at);
+        harness.run_steps(3);
+    };
+    let new_design = |harness: &mut Harness<'_, App>| {
+        let ctx = harness.ctx.clone();
+        app(harness).run(Command::New, &ctx);
+        harness.run_steps(3);
+        let design = &app(harness).document().design;
+        (design.machine.clone(), design.hoop, design.settings.min_stitch)
+    };
+
+    // For any machine, new designs are in the hoop a design has at
+    // first, and none was chosen; the box is under the machine's.
+    assert_eq!(app(&mut harness).settings.hoop, None);
+    let machine = in_settings(&harness, "New designs are for: Any machine")[0].rect();
+    let hoop = in_settings(&harness, "Hoop: 100 × 100 mm")[0].rect();
+    assert!(hoop.top() > machine.bottom() && (hoop.right() - machine.right()).abs() < 0.5);
+    assert_eq!(hoop.size(), machine.size());
+    // It opens the sizes hoops usually come in, the one new designs are
+    // in checked; none of a size of its own (a machine of one's own has
+    // those).
+    tap_settings(&mut harness, "Hoop: 100 × 100 mm");
+    let down: Vec<f32> = (Hoop::SIZES.iter())
+        .map(|size| format!("{} × {} mm", size.width, size.height))
+        .map(|size| offered(&harness, &size).unwrap_or_else(|| panic!("{size}")).top())
+        .collect();
+    assert!(down.windows(2).all(|two| two[0] < two[1]), "{down:?}");
+    assert!(harness.query_by_label("Custom").is_none());
+    keep(&mut harness, "settings-hoops");
+    choose(&mut harness, "130 × 180 mm");
+    assert_eq!(app(&mut harness).settings.hoop, Some(Hoop::new(130.0, 180.0)));
+    assert_eq!(in_settings(&harness, "Hoop: 130 × 180 mm").len(), 1);
+    assert!(offered(&harness, "100 × 100 mm").is_none(), "the sizes have gone");
+    // A new design is in it, for any machine.
+    assert_eq!(
+        new_design(&mut harness),
+        (None, Hoop::new(130.0, 180.0), Design::new("").settings.min_stitch)
+    );
+
+    // New designs made for a machine: in its usual hoop, the one chosen
+    // for any machine put by.
+    let ctx = harness.ctx.clone();
+    app(&mut harness).settings.makes_in(Hoop::new(200.0, 300.0));
+    app(&mut harness).settings.makes_for(Some("own-garage-pfaff"));
+    harness.run_steps(3);
+    assert_eq!(app(&mut harness).settings.hoop, None);
+    assert_eq!(in_settings(&harness, "New designs are for: Garage Pfaff").len(), 1);
+    assert_eq!(in_settings(&harness, "Hoop: 130 × 180 mm").len(), 1);
+    assert_eq!(
+        new_design(&mut harness),
+        (Some("own-garage-pfaff".to_string()), Hoop::new(130.0, 180.0), 0.5)
+    );
+    // Its own hoops are offered first, then the usual ones but for
+    // those it has; another of its own chosen is the one new designs
+    // are in, for that machine still, with its shortest stitch.
+    tap_settings(&mut harness, "Hoop: 130 × 180 mm");
+    let theirs = ["130 × 180 mm", "260 × 160 mm", "100 × 100 mm"].map(|size| offered(&harness, size).unwrap().top());
+    assert!(theirs.windows(2).all(|two| two[0] < two[1]), "{theirs:?}");
+    keep(&mut harness, "settings-hoops-of-a-machine");
+    choose(&mut harness, "260 × 160 mm");
+    assert_eq!(in_settings(&harness, "Hoop: 260 × 160 mm").len(), 1);
+    assert_eq!(
+        new_design(&mut harness),
+        (Some("own-garage-pfaff".to_string()), Hoop::new(260.0, 160.0), 0.5)
+    );
+    // (A design that's open keeps the hoop it has.)
+    app(&mut harness).settings.makes_in(Hoop::new(100.0, 100.0));
+    harness.run_steps(2);
+    assert_eq!(app(&mut harness).document().design.hoop, Hoop::new(260.0, 160.0));
+    app(&mut harness).settings.makes_in(Hoop::new(260.0, 160.0));
+
+    // The app remembers both; and the machine gone, new designs are for
+    // any machine, in the hoop a design has at first.
+    let again = Settings::kept_in(file.clone());
+    assert_eq!(again.machine.as_deref(), Some("own-garage-pfaff"));
+    assert_eq!(again.new_designs_hoop(), Hoop::new(260.0, 160.0));
+    app(&mut harness).settings.keeps_machines(Vec::new());
+    app(&mut harness).run(Command::New, &ctx);
+    harness.run_steps(3);
+    assert_eq!(app(&mut harness).settings.hoop, None);
+    assert_eq!(in_settings(&harness, "Hoop: 100 × 100 mm").len(), 1);
+    assert_eq!(app(&mut harness).document().design.hoop, Hoop::default());
+    let again = Settings::kept_in(file);
+    assert_eq!(
+        (again.machine.clone(), again.new_designs_hoop()),
+        (None, Hoop::default())
+    );
+}
+
+#[test]
+fn the_first_time_the_app_is_opened_the_document_panel_is_shown_first_down_the_side() {
+    // The panels' heads down the side, from the top.
+    let down = |harness: &Harness<'_, App>| -> Vec<&'static str> {
+        let mut heads: Vec<(f32, &str)> = (["Document", "Layers", "Sequence", "Stitch"].into_iter())
+            .filter_map(|panel| {
+                let head = (harness.query_all_by_label(panel))
+                    .find(|node| node.accesskit_node().role() == egui::accesskit::Role::Label)?;
+                Some((head.rect().top(), panel))
+            })
+            .collect();
+        heads.sort_by(|one, other| one.0.total_cmp(&other.0));
+        heads.into_iter().map(|(_, panel)| panel).collect()
+    };
+    let opened_with = |settings: Settings| {
+        let mut harness = harness_remembering(egui::Theme::Light, MenuBar::InWindow, 0.25, settings);
+        harness.run_steps(3);
+        harness
+    };
+    let folder = folder("the-first-time");
+    let file = folder.join("settings.json");
+    let _ = std::fs::remove_file(&file);
+
+    // With nothing kept yet, the Document panel is shown, the first
+    // down the side, over the layers: the machine and the hoop are
+    // there to see.
+    let mut harness = opened_with(Settings::kept_in(file.clone()));
+    assert!(app(&mut harness).panel_shown(Panel::Document));
+    assert_eq!(down(&harness), ["Document", "Layers", "Sequence", "Stitch"]);
+    harness.get_by_label("Machine: Any machine");
+    harness.get_by_label("Hoop: 100 × 100 mm");
+    keep(&mut harness, "first-time");
+    // Something else set, it's shown the next time as well.
+    app(&mut harness).settings.shows_rulers(false);
+    let mut harness = opened_with(Settings::kept_in(file.clone()));
+    assert_eq!(down(&harness), ["Document", "Layers", "Sequence", "Stitch"]);
+    // Closed, it stays closed: the first time is over.
+    let ctx = harness.ctx.clone();
+    app(&mut harness).run(Command::Panel(Panel::Document), &ctx);
+    harness.run_steps(3);
+    assert_eq!(down(&harness), ["Layers", "Sequence", "Stitch"]);
+    let mut harness = opened_with(Settings::kept_in(file.clone()));
+    assert!(!app(&mut harness).panel_shown(Panel::Document));
+    assert_eq!(down(&harness), ["Layers", "Sequence", "Stitch"]);
+
+    // What was kept before this is as it was: the panel closed until
+    // it's asked for; asked for, it's the first, where the panels were
+    // never put in an order of one's own.
+    std::fs::write(&file, r#"{"rulers_hidden": true}"#).unwrap();
+    let mut harness = opened_with(Settings::kept_in(file.clone()));
+    assert_eq!(down(&harness), ["Layers", "Sequence", "Stitch"]);
+    app(&mut harness).run(Command::Panel(Panel::Document), &ctx);
+    harness.run_steps(3);
+    assert_eq!(down(&harness), ["Document", "Layers", "Sequence", "Stitch"]);
+    // And where they were, it's where it was put: here the last.
+    std::fs::write(
+        &file,
+        r#"{"opened": ["document"], "panel_order": ["layers", "sequence", "stitch", "document"]}"#,
+    )
+    .unwrap();
+    let harness = opened_with(Settings::kept_in(file.clone()));
+    assert_eq!(down(&harness), ["Layers", "Sequence", "Stitch", "Document"]);
+    // (In an order that hasn't it, kept before there was one for it to
+    // be first in: after those that are there.)
+    std::fs::write(
+        &file,
+        r#"{"opened": ["document"], "panel_order": ["stitch", "layers", "sequence"]}"#,
+    )
+    .unwrap();
+    let harness = opened_with(Settings::kept_in(file));
+    assert_eq!(down(&harness), ["Stitch", "Layers", "Sequence", "Document"]);
 }
 
 #[test]

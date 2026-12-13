@@ -1018,7 +1018,7 @@ const SETTINGS: SettingsWords = SettingsWords {
     server_at_start: "Uruchamiaj przy otwieraniu Broidy",
     connect_an_agent: "Połącz agenta…",
     new_designs_for: "Nowe projekty dla maszyny",
-    new_designs_about: "Nowy projekt zaczyna się w tamborku tej maszyny, z jej najkrótszym ściegiem.",
+    new_designs_about: "Nowy projekt zaczyna się dla tej maszyny, w tym tamborku, z jej najkrótszym ściegiem.",
     my_machines: "Moje maszyny",
     no_machines: "Jeszcze żadnej. Utwórz nową albo skopiuj maszynę z listy, aby ją zmienić.",
     new_machine: "Nowa maszyna",

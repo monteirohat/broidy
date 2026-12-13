@@ -22,7 +22,7 @@ use crate::agents;
 use crate::app::Command;
 use crate::assistant::OFFERED;
 use crate::document::HOOP_SIDES;
-use crate::document_panel::MachinePicker;
+use crate::document_panel::{MachinePicker, hoop_sizes, hoops_offered};
 use crate::icons::{self, Icon};
 use crate::machines::{HOOPS_MOST, LEAST_STITCH, NAME_LONG, OwnMachine};
 use crate::settings::{Appearance, INTERFACE_SIZES, Settings};
@@ -491,6 +491,16 @@ impl SettingsWindow {
         let button = widgets::choice_box(&mut inside, said.settings.new_designs_for, now, CHOICE + 40.0);
         if let Some(picked) = self.for_new.show(&button, chosen.as_ref(), &own, true) {
             settings.makes_for(picked.as_ref().map(|machine| machine.id.as_str()));
+        }
+        // And the hoop they're in: one of that machine's, its usual one
+        // until another is chosen, or one of the sizes hoops come in.
+        let hoop = settings.new_designs_hoop();
+        let mut inside = row(ui, said.hoop);
+        let size = said.size(hoop.width, hoop.height, unit);
+        let button = widgets::choice_box(&mut inside, said.hoop, &size, CHOICE + 40.0);
+        let (theirs, usual) = hoops_offered(settings.new_designs_machine().as_ref());
+        if let Some(Some(picked)) = hoop_sizes(&button, (&theirs, &usual), hoop, None, unit) {
+            settings.makes_in(picked);
         }
         note(ui, said.settings.new_designs_about);
         rule(ui);

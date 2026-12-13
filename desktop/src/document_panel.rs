@@ -99,12 +99,62 @@ fn listed<'a>(search: &str, own: &'a [Machine], any: bool) -> Vec<Line<'a>> {
 /// The hoops there are to choose from, for a design made for a machine
 /// or for any: the machine's own, the usual one first; and the sizes
 /// hoops usually come in, but for those the machine has already.
-fn hoops_offered(machine: Option<&Machine>) -> (Vec<Hoop>, Vec<Hoop>) {
+pub fn hoops_offered(machine: Option<&Machine>) -> (Vec<Hoop>, Vec<Hoop>) {
     let own: Vec<Hoop> = machine.map(|machine| machine.hoops.clone()).unwrap_or_default();
     let usual = (Hoop::SIZES.into_iter())
         .filter(|size| !own.iter().any(|has| machines::same_hoop(*has, *size)))
         .collect();
     (own, usual)
+}
+
+/// The sizes of hoop there are to choose from, hung from the box that
+/// says the one chosen: the machine's own, then the usual ones, the one
+/// chosen (`now`) marked; and last, where one of a size of its own can
+/// be asked for (`custom`: whether that's what's chosen), that. What
+/// was asked for: one of the sizes listed, or (none) a size of its own.
+pub fn hoop_sizes(
+    chosen: &egui::Response,
+    (own, usual): (&[Hoop], &[Hoop]),
+    now: Hoop,
+    custom: Option<bool>,
+    unit: Unit,
+) -> Option<Option<Hoop>> {
+    let said = words();
+    let is_custom = custom == Some(true);
+    let mut asked = None;
+    egui::Popup::menu(chosen)
+        .align(egui::RectAlign::BOTTOM_END)
+        .gap(4.0)
+        .show(|ui| {
+            // (A machine with many hoops, in a window that's short:
+            // scrolled, where they don't all fit.)
+            let tall = (ui.ctx().content_rect().height() - 160.0).max(120.0);
+            let scrolled = egui::ScrollArea::vertical().max_height(tall).min_scrolled_height(tall);
+            scrolled.show(ui, |ui| {
+                for (group, sizes) in [own, usual].into_iter().enumerate() {
+                    if group == 1 && !own.is_empty() {
+                        ui.separator();
+                    }
+                    for each in sizes {
+                        let named = egui::Button::new(said.size(each.width, each.height, unit))
+                            .selected(!is_custom && machines::same_hoop(*each, now));
+                        if ui.add(named).clicked() {
+                            asked = Some(Some(*each));
+                        }
+                    }
+                }
+                if custom.is_some() {
+                    ui.separator();
+                    if ui
+                        .add(egui::Button::new(said.custom_hoop).selected(is_custom))
+                        .clicked()
+                    {
+                        asked = Some(None);
+                    }
+                }
+            });
+        });
+    asked
 }
 
 /// A row with a setting's name at its left: gives the room beside the
@@ -530,33 +580,7 @@ impl DocumentPanel {
         let mut inside = beside(ui, said.hoop, room, true);
         let chosen = widgets::choice_box(&mut inside, said.hoop, &shown, room.width());
         // (Some: one of the sizes listed; none: one of a size of its own.)
-        let mut asked = None;
-        egui::Popup::menu(&chosen)
-            .align(egui::RectAlign::BOTTOM_END)
-            .gap(4.0)
-            .show(|ui| {
-                // (A machine with many hoops, in a window that's short:
-                // scrolled, where they don't all fit.)
-                let tall = (ui.ctx().content_rect().height() - 160.0).max(120.0);
-                let scrolled = egui::ScrollArea::vertical().max_height(tall).min_scrolled_height(tall);
-                scrolled.show(ui, |ui| {
-                    for (group, sizes) in [&own, &usual].into_iter().enumerate() {
-                        if group == 1 && !own.is_empty() {
-                            ui.separator();
-                        }
-                        for each in sizes {
-                            let named = egui::Button::new(size(each)).selected(!custom && same(each));
-                            if ui.add(named).clicked() {
-                                asked = Some(Some(*each));
-                            }
-                        }
-                    }
-                    ui.separator();
-                    if ui.add(egui::Button::new(said.custom_hoop).selected(custom)).clicked() {
-                        asked = Some(None);
-                    }
-                });
-            });
+        let asked = hoop_sizes(&chosen, (&own, &usual), hoop, Some(custom), unit);
         match asked {
             Some(Some(hoop)) => {
                 document.set_hoop(hoop);

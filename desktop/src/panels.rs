@@ -1092,11 +1092,17 @@ fn between(ui: &Ui, room: Rect, placed: &[Rect], before: usize) {
 
 /// The panels in the order they come in down a side: the order they
 /// were put in ([`Settings::panel_order`]), and after those any it
-/// doesn't have, in their own.
+/// doesn't have, in their own: the Document panel first, what the
+/// design is made for coming before what's in it, then the others as
+/// [`Panel::ALL`] has them.
 pub fn ordered(settings: &Settings) -> [Panel; Panel::ALL.len()] {
+    let own = |panel: Panel| match panel {
+        Panel::Document => 0,
+        other => other as usize + 1,
+    };
     let place = |panel: &Panel| {
         let put = settings.panel_order.iter().position(|name| name == panel.name());
-        (put.is_none(), put, *panel as usize)
+        (put.is_none(), put, own(*panel))
     };
     let mut all = Panel::ALL;
     all.sort_by_key(place);

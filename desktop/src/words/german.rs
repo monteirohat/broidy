@@ -1022,7 +1022,7 @@ const SETTINGS: SettingsWords = SettingsWords {
     server_at_start: "Beim Öffnen von Broidy starten",
     connect_an_agent: "Agent verbinden…",
     new_designs_for: "Neue Stickmuster sind für",
-    new_designs_about: "Ein neues Stickmuster beginnt im Stickrahmen dieser Maschine, mit ihrem kürzesten Stich.",
+    new_designs_about: "Ein neues Stickmuster beginnt für diese Maschine, in diesem Stickrahmen, mit dem kürzesten Stich der Maschine.",
     my_machines: "Meine Maschinen",
     no_machines: "Noch keine. Eine neue anlegen oder eine aus der Liste kopieren und anpassen.",
     new_machine: "Neue Maschine",

@@ -1020,7 +1020,7 @@ const SETTINGS: SettingsWords = SettingsWords {
     server_at_start: "Avvia all'apertura di Broidy",
     connect_an_agent: "Collega un agente…",
     new_designs_for: "I nuovi disegni sono per",
-    new_designs_about: "Un nuovo disegno parte nel telaio di questa macchina, con il suo punto più corto.",
+    new_designs_about: "Un nuovo disegno parte per questa macchina, in questo telaio, con il punto più corto della macchina.",
     my_machines: "Le mie macchine",
     no_machines: "Ancora nessuna. Creane una, oppure copiane una dell'elenco per modificarla.",
     new_machine: "Nuova macchina",

@@ -1004,7 +1004,7 @@ const SETTINGS: SettingsWords = SettingsWords {
     server_at_start: "Broidy açılırken çalıştır",
     connect_an_agent: "Ajan Bağla…",
     new_designs_for: "Yeni tasarımların makinesi",
-    new_designs_about: "Yeni bir tasarım bu makinenin kasnağında, onun en kısa dikişiyle başlar.",
+    new_designs_about: "Yeni bir tasarım bu makine için, bu kasnakta, makinenin en kısa dikişiyle başlar.",
     my_machines: "Makinelerim",
     no_machines: "Henüz yok. Yeni bir makine oluşturun ya da listeden birini kopyalayıp değiştirin.",
     new_machine: "Yeni Makine",

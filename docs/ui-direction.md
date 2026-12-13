@@ -898,13 +898,23 @@ has a tab. Top to bottom:
   the agent it talks to where the others have their icon and name. What's said here of a panel
   is so of them all, and of each there'll be: it's what a panel does. Each
   is where it was put, on its own: at the right when the app first
-  opens, the layers over the sequence and that over the stitch panel;
+  opens, the layers over the sequence and that over the stitch panel,
+  and over them all, that first time alone, the Document panel, shown
+  though it's one of the five, so that the machine and the hoop a
+  design is made for are there to see. (The first time is when nothing
+  is kept yet of the app's settings. Closed since, it stays closed;
+  and settings kept by a version before this are as they were, the
+  panel closed until it's asked for: this is never put over what
+  someone set.) Or it's
   docked at the left, where it
   stands beside the tools; or let float (below). The button at the
   bar's right end puts those that are docked away. The app remembers
   where each is, and whether they're put away.
-  - **Those at a side** stand one over the other, in the order Layers,
-    Sequence, Stitch, Lettering, Transform, Path, Document, Agent, with a line between: they share the side's height
+  - **Those at a side** stand one over the other, in the order Document,
+    Layers, Sequence, Stitch, Lettering, Transform, Path, Agent (what
+    the design is made for before what's in it) until they're put in
+    another (below: an order someone made is kept, and a panel it
+    hasn't comes after those it has), with a line between: they share the side's height
     alike, and one that's folded takes its head's alone and leaves the
     rest to the others. A side with none docked at it has no column, and the
     cloth has its room.
@@ -2853,7 +2863,7 @@ The View menu, after that:
 | *(a line)* | | |
 | Gantt Chart | | With a check while the Gantt chart is shown under the cloth: chosen, it's shown; chosen again, it's closed (§7). The app remembers. The Sequence panel's head has the same |
 | *(a line)* | | |
-| Layers, Sequence, Stitch… | | Every panel there is (Layers, Sequence, Stitch, Lettering, Transform, Path, Document, Agent), in the order they stand in, with a check before those that are shown: chosen, one that's shown is closed, and one that's closed is shown (§7). Agent, the last, chosen while the AI features are off, turns them on again |
+| Layers, Sequence, Stitch… | | Every panel there is (Layers, Sequence, Stitch, Lettering, Transform, Path, Document, Agent), in that order, with a check before those that are shown: chosen, one that's shown is closed, and one that's closed is shown (§7). Agent, the last, chosen while the AI features are off, turns them on again |
 
 Those eight between the lines are all that the eye in the foot turns
 on and off (§7), in its order and named as it names them, in a menu's
@@ -3238,8 +3248,20 @@ needs saying is said under its row (12, secondary).
 - **Machines.**
   - **New designs are for:** a box (270 wide) with the machine's name,
     "Any machine" to begin with; pressed, the machines as the Document
-    panel lists them (§7), the person's own first. "A new design
-    starts in this machine's hoop, with its shortest stitch."
+    panel lists them (§7), the person's own first.
+  - **Hoop:** under it, a box as wide with the size of the hoop new
+    designs are in ("100 × 100 mm"): the machine's usual one, its
+    first, until another is chosen, and for any machine the one a
+    design has at first. Pressed, the sizes as the Document panel lists
+    them (§7): that machine's own first, then, under a line, the sizes
+    hoops usually come in but for those it has, the one chosen marked.
+    There's none of a size of its own here: a machine of one's own,
+    below, has the hoops one types. Another machine chosen, the hoop is
+    that machine's usual one again; the machine deleted, new designs
+    are for any machine in the hoop a design has at first. The app
+    remembers the hoop with the machine, and a design that's open keeps
+    the hoop it has. "A new design starts for this machine, in this
+    hoop, with the machine's shortest stitch."
   - **My machines:** the person's own, a line each (34 tall): its name
     (13 medium) and after it, quietly, its first hoop and the file it
     reads ("130 × 180 mm · JEF"); at its right Duplicate (`copy`) and
