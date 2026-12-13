@@ -20105,9 +20105,13 @@ fn several_designs_are_sent_at_once_to_a_usb_drive_or_to_the_machine() {
     harness.get_by_label("Eject the drive before unplugging it.");
     keep(&mut harness, "send-many-sent");
 
-    // Eject lets the drive go, and says it can be unplugged.
+    // Eject lets the drive go, and says it can be unplugged. Till the
+    // system answers, the window is busy with it.
+    let slow = drives.hold();
     harness.get_by_label("Eject STICK").click();
     harness.run_steps(3);
+    assert!(app(&mut harness).sending().unwrap().is_busy());
+    drop(slow);
     sent(&mut harness);
     assert!(harness.query_by_label_contains("STICK, USB drive").is_none());
     harness.get_by_label("STICK can be unplugged now.");

@@ -284,6 +284,9 @@ pub struct Window {
     /// drive let go.
     told: Option<String>,
     sending: bool,
+    /// A drive being ejected, till the system says it's let go of or
+    /// why not.
+    ejecting: bool,
     /// Where the designs last sent went, to say what's next.
     sent_to: Option<Place>,
     /// A machine designs were just sent to, still to be remembered.
@@ -346,6 +349,7 @@ impl Window {
             address: String::new(),
             told: None,
             sending: false,
+            ejecting: false,
             sent_to: None,
             remember: None,
             stop: Arc::new(AtomicBool::new(false)),
@@ -573,6 +577,7 @@ impl Window {
                     }
                 }
                 News::Ejected(drive, Ok(())) => {
+                    self.ejecting = false;
                     self.told = Some(words().send.ejected(&drive.name));
                     self.drives.retain(|other| other.at != drive.at);
                     if self.to == Some(Place::Drive(drive.at)) {
@@ -580,6 +585,7 @@ impl Window {
                     }
                 }
                 News::Ejected(drive, Err(why)) => {
+                    self.ejecting = false;
                     let couldnt = words().send.not_ejected(&drive.name);
                     self.told = Some(match why.trim() {
                         "" => couldnt,
@@ -727,10 +733,13 @@ impl Window {
             .collect()
     }
 
-    /// Whether it's still looking for where to send, reading a design
-    /// or sending.
+    /// Whether it's still looking for where to send, reading a design,
+    /// sending, or ejecting a drive.
     pub fn is_busy(&self) -> bool {
-        self.looking > 0 || self.sending || self.rows.iter().any(|row| matches!(row.what, What::Reading))
+        self.looking > 0
+            || self.sending
+            || self.ejecting
+            || self.rows.iter().any(|row| matches!(row.what, What::Reading))
     }
 
     /// Where the designs are sent, as chosen.
@@ -1005,7 +1014,7 @@ impl Window {
             self.rows.retain(|row| row.id != id);
         }
         if let Some(drive) = eject {
-            self.told = None;
+            (self.told, self.ejecting) = (None, true);
             self.aside(move |means, tell, _| {
                 let let_go = means.drives.eject(&drive);
                 tell(News::Ejected(drive, let_go));

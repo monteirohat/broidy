@@ -349,6 +349,12 @@ impl Folders {
 }
 
 impl Folders {
+    /// Holds the drives as a system slow to answer does: till what's
+    /// given back is let go of, nothing of them is told or done.
+    pub fn hold(&self) -> std::sync::MutexGuard<'_, Vec<Drive>> {
+        self.0.lock().unwrap_or_else(|held| held.into_inner())
+    }
+
     /// Pulls a drive out, as it is without Eject first.
     pub fn pull(&self, folder: &Path) {
         let mut drives = self.0.lock().unwrap_or_else(|held| held.into_inner());
