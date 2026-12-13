@@ -3,6 +3,9 @@
 // the sizes Windows asks for (16, 24, 32, 48, 64 and 256); and the
 // pictures the Microsoft Store's package shows (store/: the icon at 44,
 // 50 and 150, and at 150 in the middle of a wide one of its own blue).
+// The icon is the whole of its square with the corners rounded off,
+// 0.225 of its side, as the app's window has it there (`on_windows` in
+// ../src/main.rs); in the wide one it's square, on its own blue.
 // Run on a Mac, from this folder, with the icon as a square picture:
 //
 //     swift icon.swift ../assets/icon.png
@@ -17,14 +20,19 @@ guard arguments.count == 2, let icon = NSImage(contentsOfFile: arguments[1]) els
     exit(1)
 }
 
-func drawn(_ side: Int) -> NSBitmapImageRep {
+func drawn(_ side: Int, rounded: Bool = true) -> NSBitmapImageRep {
     let picture = NSBitmapImageRep(
         bitmapDataPlanes: nil, pixelsWide: side, pixelsHigh: side, bitsPerSample: 8, samplesPerPixel: 4,
         hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
     NSGraphicsContext.saveGraphicsState()
     NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: picture)
     NSGraphicsContext.current?.imageInterpolation = .high
-    icon.draw(in: NSRect(x: 0, y: 0, width: side, height: side), from: .zero, operation: .copy, fraction: 1)
+    let whole = NSRect(x: 0, y: 0, width: side, height: side)
+    if rounded {
+        let corner = CGFloat(side) * 0.225
+        NSBezierPath(roundedRect: whole, xRadius: corner, yRadius: corner).addClip()
+    }
+    icon.draw(in: whole, from: .zero, operation: .copy, fraction: 1)
     NSGraphicsContext.restoreGraphicsState()
     return picture
 }
@@ -119,7 +127,7 @@ let wide = NSBitmapImageRep(
 NSGraphicsContext.saveGraphicsState()
 NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: wide)
 NSGraphicsContext.current?.imageInterpolation = .high
-(drawn(16).colorAt(x: 1, y: 1) ?? .black).setFill()
+(drawn(16, rounded: false).colorAt(x: 1, y: 1) ?? .black).setFill()
 NSRect(x: 0, y: 0, width: 310, height: 150).fill()
 icon.draw(in: NSRect(x: 80, y: 0, width: 150, height: 150), from: .zero, operation: .sourceOver, fraction: 1)
 NSGraphicsContext.restoreGraphicsState()

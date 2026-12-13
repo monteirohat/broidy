@@ -9,23 +9,46 @@ use broidy_desktop::words::Language;
 use broidy_engine::raster::Raster;
 use eframe::egui;
 
-/// The app's icon: the capybara sewn on its cloth.
+/// The app's icon: the capybara sewn on its cloth, in the shape the
+/// system shows its apps' in.
 fn icon() -> egui::IconData {
     let drawn = Raster::decode(include_bytes!("../assets/icon.png")).expect("the icon is a picture");
     let (width, height) = (drawn.width(), drawn.height());
-    let mut rgba = drawn.rgba().to_vec();
-    if cfg!(target_os = "macos") {
-        rgba = on_a_mac(&drawn);
-    }
+    let rgba = if cfg!(target_os = "macos") {
+        on_a_mac(&drawn)
+    } else if cfg!(target_os = "windows") {
+        on_windows(&drawn)
+    } else {
+        drawn.rgba().to_vec()
+    };
     egui::IconData { rgba, width, height }
 }
 
 /// The icon as the Mac shows its apps': a little smaller than its
 /// square, with the corners rounded off.
 fn on_a_mac(drawn: &Raster) -> Vec<u8> {
-    let side = drawn.width() as f32;
     // Apple's grid: the body is 824 of 1024, its corners 185.4.
-    let (body, corner) = (side * 824.0 / 1024.0, side * 185.4 / 1024.0);
+    rounded(drawn, 824.0 / 1024.0, 185.4 / 1024.0)
+}
+
+/// The icon as Windows shows it in the taskbar, on the window and
+/// among the windows to go to: the whole of its square, with the
+/// corners rounded off as the Mac's are for its size (`desktop/windows/
+/// icon.swift` makes Broidy.ico the same).
+fn on_windows(drawn: &Raster) -> Vec<u8> {
+    rounded(drawn, 1.0, WINDOWS_CORNER)
+}
+
+/// How round the corners of the icon are on Windows, of its side: as
+/// the Mac's are of its body (185.4 of 824).
+const WINDOWS_CORNER: f32 = 0.225;
+
+/// The icon in a square with its corners rounded off, in the middle
+/// of the picture: the square's side and its corners' radius, each as
+/// a share of the picture's side. Clear outside it.
+fn rounded(drawn: &Raster, body: f32, corner: f32) -> Vec<u8> {
+    let side = drawn.width() as f32;
+    let (body, corner) = (side * body, side * corner);
     let edge = (side - body) / 2.0;
     let mut rgba = vec![0; drawn.rgba().len()];
     for y in 0..drawn.height() {
@@ -203,5 +226,77 @@ mod tests {
         // it's put back to one.
         assert_eq!(window.inner_size, Some(egui::vec2(1280.0, 820.0)));
         assert_eq!(window.min_inner_size, Some(egui::vec2(800.0, 560.0)));
+    }
+
+    /// How much of a picture's pixel shows, across and down.
+    fn shows(rgba: &[u8], side: u32, x: u32, y: u32) -> u8 {
+        rgba[((y * side + x) * 4 + 3) as usize]
+    }
+
+    #[test]
+    fn the_icon_has_its_corners_rounded_off_on_windows_as_on_a_mac() {
+        let drawn = Raster::decode(include_bytes!("../assets/icon.png")).unwrap();
+        let side = drawn.width();
+        let (last, middle) = (side - 1, side / 2);
+        // The picture itself is a whole square, its corners its own blue.
+        assert_eq!(shows(drawn.rgba(), side, 0, 0), 255);
+        // On Windows it's the whole of its square but for the corners,
+        // which are clear, round from 0.225 of its side in.
+        let windows = on_windows(&drawn);
+        for (x, y) in [(0, 0), (last, 0), (0, last), (last, last)] {
+            assert_eq!(shows(&windows, side, x, y), 0, "the corner at {x}, {y}");
+        }
+        for (x, y) in [
+            (middle, 0),
+            (middle, last),
+            (0, middle),
+            (last, middle),
+            (middle, middle),
+        ] {
+            assert_eq!(shows(&windows, side, x, y), 255, "the side at {x}, {y}");
+        }
+        let round = (side as f32 * WINDOWS_CORNER) as u32;
+        assert_eq!(
+            shows(&windows, side, round + 2, 0),
+            255,
+            "past the corner, the edge is whole"
+        );
+        assert_eq!(
+            shows(&windows, side, round / 4, round / 4),
+            0,
+            "the corner is cut round"
+        );
+        assert_eq!(shows(&windows, side, round / 2, round / 2), 255);
+        // What shows of it is the picture's own, not made smaller.
+        let at = ((middle * side + middle) * 4) as usize;
+        assert_eq!(windows[at..at + 3], drawn.rgba()[at..at + 3]);
+        // The Mac's is smaller than its square, clear all round it.
+        let mac = on_a_mac(&drawn);
+        assert_eq!(shows(&mac, side, middle, 0), 0);
+        assert_eq!(shows(&mac, side, middle, middle), 255);
+
+        // Broidy.ico, which Windows shows for the app among the programs
+        // and on the desktop, is cut the same: its largest picture, a PNG.
+        let ico = include_bytes!("../windows/Broidy.ico");
+        let pictures = u16::from_le_bytes([ico[4], ico[5]]) as usize;
+        let four = |at: usize| u32::from_le_bytes([ico[at], ico[at + 1], ico[at + 2], ico[at + 3]]) as usize;
+        let entry = 6 + 16 * (pictures - 1);
+        let (long, from) = (four(entry + 8), four(entry + 12));
+        let largest = Raster::decode(&ico[from..from + long]).expect("the largest is a PNG");
+        let side = largest.width();
+        assert_eq!(side, 256);
+        let (last, middle) = (side - 1, side / 2);
+        for (x, y) in [(0, 0), (last, 0), (0, last), (last, last)] {
+            assert_eq!(shows(largest.rgba(), side, x, y), 0, "the file's corner at {x}, {y}");
+        }
+        for (x, y) in [
+            (middle, 0),
+            (middle, last),
+            (0, middle),
+            (last, middle),
+            (middle, middle),
+        ] {
+            assert_eq!(shows(largest.rgba(), side, x, y), 255, "the file's side at {x}, {y}");
+        }
     }
 }

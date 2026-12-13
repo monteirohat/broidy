@@ -3408,7 +3408,10 @@ Not there yet, and set out part by part after this:
     where that's chosen; a way to it in the Start menu and, where it's
     ticked, on the desktop, with the app's icon
     (`desktop/windows/Broidy.ico`, made from the icon by
-    `desktop/windows/icon.swift`); and it's taken out again from
+    `desktop/windows/icon.swift`: the whole of its square with the
+    corners rounded off, 0.225 of its side, which is how the app's
+    window has it on Windows too, in the taskbar, on its title bar and
+    among the windows to go to); and it's taken out again from
     Windows' list of installed apps. Run with `/RELAUNCH=1` it starts
     Broidy once it's done, which is how the app runs it to update
     itself. The workflow installs it, runs it again over that as the
@@ -3422,7 +3425,8 @@ Not there yet, and set out part by part after this:
     is `desktop/windows/store/AppxManifest.xml`, with the pictures
     beside it; the Windows SDK's makeappx packs it): **Broidy.exe** as a
     program of the desktop's own (full trust), its licenses, the icon
-    for the Start menu and the store, and the nine languages. It isn't
+    for the Start menu, the taskbar and the store (its corners rounded
+    off as the installed app's are), and the nine languages. It isn't
     put on the release: it's kept with the run (the artifact
     `store-Windows`) to be handed to the store in Partner Center, which
     signs it. The store takes no version that starts with 0, so the
