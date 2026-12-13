@@ -1453,6 +1453,13 @@ impl Document {
         }
     }
 
+    /// Moves what's picked `by` from where it was before the first of
+    /// these, tried out: called again as the arrow keys go on moving
+    /// it, it's one change once it's settled ([`Document::settle`]).
+    pub fn try_move_selection(&mut self, by: Point) {
+        self.try_transform_selection(Transform::translate(by));
+    }
+
     /// Moves what's picked until a point of the box round it
     /// ([`Document::extent`]) is at `to`: its `held` one, of the nine
     /// there are. One change. False, where it's there already, or

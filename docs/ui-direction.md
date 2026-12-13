@@ -1909,6 +1909,12 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
     move or cut at a time, fifty back. Delete or Backspace removes what's
     picked (what's locked stays), or, while its nodes show, the node
     picked (§ the selection's bar, Nodes); Escape lets go of it.
+  - With the arrow in hand, the arrow keys move what's picked (objects,
+    or pictures to draw over), as in a drawing program: a tenth of a
+    millimetre at a press, a millimetre with Shift, and on while the key
+    is held. A press, or a key held, is one change to go back over; what's
+    locked stays. With nothing picked, another tool in hand, or a field
+    typed in, they do nothing here.
   - What's being drawn, moved or typed is shown sewn as it will be.
 - **The tool's bar**, floating over the foot of the work area, in the
   middle, 16 from its edge: how the tool in hand is set. Solid, with a line

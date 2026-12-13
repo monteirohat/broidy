@@ -565,6 +565,19 @@ impl Written {
 }
 
 /// What the tool in hand is in the middle of, on one design's cloth.
+/// How far a press of an arrow key moves what's picked, with the arrow
+/// in hand, mm; and with Shift. (At the cloth's usual size, about a
+/// point of the screen, and ten.)
+pub const NUDGE: (f64, f64) = (0.1, 1.0);
+
+/// The arrow keys, and which way each moves what's picked.
+const ARROWS: [(Key, f64, f64); 4] = [
+    (Key::ArrowLeft, -1.0, 0.0),
+    (Key::ArrowRight, 1.0, 0.0),
+    (Key::ArrowUp, 0.0, -1.0),
+    (Key::ArrowDown, 0.0, 1.0),
+];
+
 #[derive(Default)]
 pub(crate) struct Work {
     gesture: Gesture,
@@ -602,6 +615,9 @@ pub(crate) struct Work {
     /// The thread the eyedropper took, its color and the spool the
     /// design says it is, until the app takes it.
     taken: Option<(Color, Option<model::Spool>)>,
+    /// How far the arrow keys have moved what's picked since they were
+    /// pressed, tried out until they're let go (see [`NUDGE`]).
+    nudged: Option<Point>,
     /// How the tools are set, as of when the tool in hand was last shown.
     set: ToolSettings,
     /// Where the words being typed stand.
@@ -927,7 +943,7 @@ impl Canvas {
             self.put_down(document, thread);
             self.work.tool = Some(tool);
         }
-        self.keys(ui, document, thread);
+        self.keys(ui, document, thread, tool);
         if std::mem::replace(&mut self.work.changes, document.changes()) != document.changes()
             && matches!(
                 self.work.gesture,
@@ -1172,8 +1188,16 @@ impl Canvas {
 
     /// The keys: going back over a change and making it again, taking
     /// away what's picked (or, while its nodes show, the node picked),
-    /// and ending what's being placed.
-    fn keys(&mut self, ui: &Ui, document: &mut Document, thread: Color) {
+    /// moving it with the arrow keys, and ending what's being placed.
+    fn keys(&mut self, ui: &Ui, document: &mut Document, thread: Color, tool: Tool) {
+        // Where the arrow keys moved what's picked, it's kept as they're
+        // let go of (or as the pointer's pressed): one change.
+        let arrows_down = ui.input(|input| ARROWS.iter().any(|(key, ..)| input.key_down(*key)));
+        let pressing = ui.input(|input| input.pointer.any_pressed());
+        if self.work.nudged.is_some() && (!arrows_down || pressing) {
+            document.settle();
+            self.work.nudged = None;
+        }
         // (A field that's being typed in has the keys, and so do the
         // words typed onto the cloth: Escape is theirs to be given up by.)
         if self.work.typing.is_some() || ui.ctx().memory(|memory| memory.focused().is_some()) {
@@ -1202,6 +1226,9 @@ impl Canvas {
             self.redo(document);
         } else if undo {
             self.undo(document);
+        }
+        if tool == Tool::Select {
+            self.nudge(ui, document);
         }
         // While the nodes of what's picked show, the key is theirs: the
         // node picked is taken away, while that leaves a line (or, of a
@@ -1233,6 +1260,41 @@ impl Canvas {
         if document.has_picked() && pressed(Modifiers::NONE, Key::Escape) {
             document.select(&[]);
         }
+    }
+
+    /// The arrow keys, with the arrow in hand: what's picked moves a
+    /// tenth of a millimetre at a press, or a millimetre with Shift
+    /// (see [`NUDGE`]), and on while the key's held, as it repeats; all
+    /// it moves until the keys are let go is tried out, one change.
+    /// With nothing picked, or while something's dragged, they're left
+    /// alone.
+    fn nudge(&mut self, ui: &Ui, document: &mut Document) {
+        // (What was tried out was kept another way: a change of the
+        // design's, gone back over. The arrows start from here.)
+        if !document.trying() {
+            self.work.nudged = None;
+        }
+        if self.work.gesture != Gesture::None || !document.has_picked() {
+            return;
+        }
+        let (near, far) = NUDGE;
+        let mut by = Point::ZERO;
+        for (key, x, y) in ARROWS {
+            // (The one with Shift first: without it, it's the other's too.)
+            let (long, short) = ui.input_mut(|input| {
+                (
+                    input.count_and_consume_key(Modifiers::SHIFT, key),
+                    input.count_and_consume_key(Modifiers::NONE, key),
+                )
+            });
+            by += pt(x, y) * (far * long as f64 + near * short as f64);
+        }
+        if by == Point::ZERO {
+            return;
+        }
+        let total = self.work.nudged.unwrap_or(Point::ZERO) + by;
+        document.try_move_selection(total);
+        self.work.nudged = Some(total);
     }
 
     fn press(&mut self, at: Pos2, tool: Tool, thread: Color, document: &mut Document) {

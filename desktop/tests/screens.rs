@@ -5960,6 +5960,80 @@ fn nodes_reshape_whats_picked_by_the_points_of_its_outline() {
 }
 
 #[test]
+fn the_arrow_keys_move_whats_picked_with_select_in_hand_a_tenth_of_a_millimetre_or_one_with_shift() {
+    let mut harness = harness_stepping(egui::Theme::Light, MenuBar::Systems, 1.0 / 30.0);
+    harness.run_steps(3);
+    app(&mut harness).tools.take(Tool::Select);
+    harness.run_steps(1);
+    let id = shape(&mut harness, "rectangle");
+    let ctx = harness.ctx.clone();
+    let middle = |harness: &mut Harness<'_, App>| objects(harness)[0].path.tight_bounds().center();
+    let was = middle(&mut harness);
+    let moved = |harness: &mut Harness<'_, App>, x: f64, y: f64| {
+        let now = middle(harness);
+        assert!((now - was - pt(x, y)).length() < 1e-6, "{:?}", now - was);
+    };
+
+    // Each press a tenth of a millimetre, that way; with Shift, a
+    // millimetre. What's picked stays picked.
+    for key in [egui::Key::ArrowRight, egui::Key::ArrowRight, egui::Key::ArrowUp] {
+        harness.key_press(key);
+        harness.run_steps(2);
+    }
+    moved(&mut harness, 0.2, -0.1);
+    harness.key_press_modifiers(egui::Modifiers::SHIFT, egui::Key::ArrowLeft);
+    harness.run_steps(2);
+    harness.key_press_modifiers(egui::Modifiers::SHIFT, egui::Key::ArrowDown);
+    harness.run_steps(2);
+    moved(&mut harness, -0.8, 0.9);
+    assert_eq!(picked(&mut harness), [id]);
+
+    // Each press is one change: going back over the last takes back
+    // that press alone.
+    app(&mut harness).run(Command::Undo, &ctx);
+    harness.run_steps(2);
+    moved(&mut harness, -0.8, -0.1);
+
+    // Held, it goes on, a step each time the key repeats; and all it
+    // went while it was held is one change, kept as it's let go.
+    harness.key_down(egui::Key::ArrowRight);
+    harness.run_steps(1);
+    for _ in 0..4 {
+        harness.event(egui::Event::Key {
+            key: egui::Key::ArrowRight,
+            physical_key: None,
+            pressed: true,
+            repeat: true,
+            modifiers: egui::Modifiers::NONE,
+        });
+        harness.run_steps(1);
+    }
+    moved(&mut harness, -0.3, -0.1);
+    harness.key_up(egui::Key::ArrowRight);
+    harness.run_steps(2);
+    moved(&mut harness, -0.3, -0.1);
+    app(&mut harness).run(Command::Undo, &ctx);
+    harness.run_steps(2);
+    moved(&mut harness, -0.8, -0.1);
+
+    // With another tool in hand, or nothing picked, the keys move
+    // nothing.
+    app(&mut harness).tools.take(Tool::Run);
+    harness.run_steps(2);
+    harness.key_press(egui::Key::ArrowLeft);
+    harness.run_steps(2);
+    moved(&mut harness, -0.8, -0.1);
+    app(&mut harness).tools.take(Tool::Select);
+    harness.run_steps(2);
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(2);
+    assert!(picked(&mut harness).is_empty());
+    harness.key_press(egui::Key::ArrowLeft);
+    harness.run_steps(2);
+    moved(&mut harness, -0.8, -0.1);
+}
+
+#[test]
 fn delete_with_a_node_picked_takes_that_node_away_and_not_the_object() {
     let mut harness = harness_stepping(egui::Theme::Light, MenuBar::Systems, 1.0 / 30.0);
     harness.run_steps(3);
