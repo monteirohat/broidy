@@ -2765,7 +2765,7 @@ above it.
 | Double-tap a layer to rename | Double-click, or F2 |
 | Share sheet after Export | A save dialog: choose the folder |
 | Files app and Photos to add | Open dialog, and dropping files on the window |
-| Whole screen, no status bar | A window, 1280 × 820 to start with and never under 800 × 560 (a small laptop at 125% is about 1090 × 610); full screen where the system offers it |
+| Whole screen, no status bar | A window, 1280 × 820 to start with and never under 800 × 560 (a small laptop at 125% is about 1090 × 610); it opens maximized on every system, as a program is expected to (its title bar and the system's own bars showing: the taskbar, the Mac's menu bar and Dock), and is 1280 × 820 once it's put back to a window; full screen where the system offers it |
 | No menus | A menu bar: the system's on the Mac, in the window on Windows and Linux |
 | Tooltips only on hold | Tooltips on hover, with the keyboard shortcut |
 

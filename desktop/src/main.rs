@@ -121,19 +121,26 @@ impl eframe::App for Window {
     }
 }
 
+/// The window the app opens in: maximized, filling the screen with
+/// its title bar and the system's own bars left showing, as a program
+/// is expected to open and isn't to be made so by hand each time. Put
+/// back to a window it's 1280 × 820, and never under 800 × 560.
+fn viewport() -> egui::ViewportBuilder {
+    egui::ViewportBuilder::default()
+        .with_title("Broidy")
+        .with_app_id("broidy")
+        .with_inner_size([1280.0, 820.0])
+        .with_min_inner_size([800.0, 560.0])
+        .with_maximized(true)
+}
+
 fn main() -> eframe::Result {
     // (The language the settings say, or the computer's: before
     // anything is said.)
     let settings = Settings::load();
     Language::chosen(settings.language.as_deref()).speak();
-    let viewport = egui::ViewportBuilder::default()
-        .with_title("Broidy")
-        .with_app_id("broidy")
-        .with_inner_size([1280.0, 820.0])
-        .with_min_inner_size([800.0, 560.0])
-        .with_icon(icon());
     let options = eframe::NativeOptions {
-        viewport,
+        viewport: viewport().with_icon(icon()),
         ..Default::default()
     };
     eframe::run_native(
@@ -175,4 +182,22 @@ fn main() -> eframe::Result {
             Ok(Box::new(window))
         }),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_window_opens_maximized_on_every_system() {
+        let window = viewport();
+        assert_eq!(window.maximized, Some(true));
+        // Not the whole screen with nothing of the system showing:
+        // that's Enter Full Screen's.
+        assert_eq!(window.fullscreen, None);
+        // And it's still told the size it has as a window, for when
+        // it's put back to one.
+        assert_eq!(window.inner_size, Some(egui::vec2(1280.0, 820.0)));
+        assert_eq!(window.min_inner_size, Some(egui::vec2(800.0, 560.0)));
+    }
 }
