@@ -15396,6 +15396,41 @@ fn an_agent_has_the_shapes_downloaded_here_and_adds_them_as_the_gallery_does() {
 }
 
 #[test]
+fn a_border_or_an_outline_an_agent_sews_is_named_as_the_apps_own_are() {
+    use serde_json::json;
+    let mut harness = at_work(Tool::Select);
+    let id = shape(&mut harness, "circle");
+    harness.get_by_label("MCP Server: Stopped").click();
+    harness.run_steps(3);
+    app(&mut harness).agents.listen_at(0);
+    server_switch(&harness).click();
+    harness.run_steps(3);
+    let address = app(&mut harness).agents.address().expect("its address");
+    let design = app(&mut harness).document().title();
+
+    // Named as one the Border tool sews is, and as a new line of the
+    // stitch it's sewn in is: in the app's words.
+    called(
+        &mut harness,
+        &address,
+        "add_border",
+        json!({"design": design, "ids": [id.0]}),
+    );
+    harness.run_steps(3);
+    called(
+        &mut harness,
+        &address,
+        "add_outline",
+        json!({"design": design, "ids": [id.0]}),
+    );
+    harness.run_steps(3);
+    let names: Vec<String> = objects(&mut harness).iter().map(|object| object.name.clone()).collect();
+    assert_eq!(names, ["Fill 1", "Border 1", "Run 1"]);
+    server_switch(&harness).click();
+    harness.run_steps(3);
+}
+
+#[test]
 fn an_agent_has_the_whole_of_a_design_its_files_and_whats_picked_through_the_app() {
     use serde_json::json;
     let folder = std::env::temp_dir().join(format!("broidy-screens-agent-files-{}", std::process::id()));

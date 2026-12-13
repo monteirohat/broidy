@@ -2163,7 +2163,7 @@ fn rename(design: &mut Design, sewn: &[ObjectId]) {
 /// numbered among its own kind, past any number still in use. `but` is
 /// the object itself, where it's in the design already (a copy, still
 /// called what it's a copy of).
-fn name_among(design: &Design, stitch: &Stitch, but: Option<ObjectId>) -> String {
+pub(crate) fn name_among(design: &Design, stitch: &Stitch, but: Option<ObjectId>) -> String {
     let said = crate::words::words();
     let others = || design.objects.iter().filter(|object| Some(object.id) != but);
     let mut number = others().filter(|object| object.stitch.kind() == stitch.kind()).count() + 1;

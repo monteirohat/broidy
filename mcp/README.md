@@ -65,7 +65,7 @@ Anywhere a server is set up as a command (Claude Desktop, and others):
 | `group_objects`, `update_group`, `ungroup_objects` | groups: what's kept together |
 | `combine_shapes` | shapes made into others, as a pathfinder does: unite, minus front, minus back, intersect, exclude, divide, trim, merge, crop, outline; and, as the app's Path panel does, division (those behind cut in pieces by the one in front), cut path (outlines and lines cut by the front shape's outline), combine (all as one object drawn with the lines of them all) |
 | `cut_objects`, `build_shape` | a knife drawn across shapes and lines; the parts shapes' outlines cut the cloth into made one shape, or taken away |
-| `add_border`, `add_outline`, `offset_objects` | a border round an object's stitches, its own outline sewn as a line, a copy bigger or smaller all round |
+| `add_border`, `add_outline`, `offset_objects` | a border round an object's stitches, its own outline sewn as a line (each named as a new object of its stitch is, "Border 2"), a copy bigger or smaller all round |
 | `round_corners`, `smooth_objects`, `distort_objects`, `clean_up` | outlines put right: corners taken off, lines smoothed, pulled out of shape (free, pucker and bloat, roughen, tweak, twist, zigzag), and a design cleared of specks and points it doesn't need |
 | `join_objects`, `break_apart` | two lines joined by their nearest ends (or one closed); an object taken apart into its pieces, the lines it's drawn with, its satin columns, or an appliqué's steps |
 | `narrow_to_satin`, `outline_stroke` | a shape drawn in where it's too wide for satin; a line made the shape it covers |

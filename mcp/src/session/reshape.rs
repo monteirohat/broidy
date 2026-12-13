@@ -1,7 +1,8 @@
 //! Shapes made of shapes, outlines put right, and words made shapes:
 //! what an agent asks of the engine's own ways with them.
 
-use super::{Said, Session, positive, said, stitch};
+use super::{Said, Session, name_new, positive, said, stitch};
+use crate::Host;
 use crate::args::{self, Args, mm};
 use broidy_engine::geom::{Corner, Distort, Point, Rect};
 use broidy_engine::model::{Case, CleanUp, Design, ObjectId, Pathfinder, RunStitch, Stitch};
@@ -174,10 +175,22 @@ impl Session {
         why: &str,
         mut one: impl FnMut(&mut Design, ObjectId) -> Option<Vec<ObjectId>>,
     ) -> Said {
-        let (made, left) = self.change(args, |design| {
+        self.each_hosted(args, ids, why, |design, _, id| one(design, id))
+    }
+
+    /// As [`Session::each`], `one` given the host as well, where there's
+    /// one: to ask it what a new object is called.
+    fn each_hosted(
+        &mut self,
+        args: &Args,
+        ids: &[ObjectId],
+        why: &str,
+        mut one: impl FnMut(&mut Design, Option<&dyn Host>, ObjectId) -> Option<Vec<ObjectId>>,
+    ) -> Said {
+        let (made, left) = self.change_hosted(args, |design, host| {
             let (mut made, mut left) = (Vec::new(), Vec::new());
             for &id in ids {
-                match one(design, id) {
+                match one(design, host, id) {
                     Some(of) => made.extend(of),
                     None => left.push(id.0),
                 }
@@ -278,8 +291,15 @@ impl Session {
         let ids = self.named(args, "sew a border round")?;
         let why =
             "None of them has an outline to sew a border round: an object that's hidden, or that covers no cloth.";
-        self.each(args, &ids, why, |design, id| {
-            design.add_border(id).map(|border| vec![border])
+        // (A new one is named as a new object of its stitch is; one it
+        // had already keeps its name.)
+        self.each_hosted(args, &ids, why, |design, host, id| {
+            let had = design.objects.len();
+            let border = design.add_border(id)?;
+            if design.objects.len() > had {
+                name_new(host, design, border);
+            }
+            Some(vec![border])
         })
     }
 
@@ -297,8 +317,14 @@ impl Session {
             ));
         }
         let why = "None of them has an outline to sew round: an object that's hidden, or that covers no cloth.";
-        self.each(args, &ids, why, |design, id| {
-            design.add_outline(id, sewn.clone()).map(|outline| vec![outline])
+        // (Named as a border is.)
+        self.each_hosted(args, &ids, why, |design, host, id| {
+            let had = design.objects.len();
+            let outline = design.add_outline(id, sewn.clone())?;
+            if design.objects.len() > had {
+                name_new(host, design, outline);
+            }
+            Some(vec![outline])
         })
     }
 

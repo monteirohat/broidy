@@ -1474,18 +1474,23 @@ fn shapes_are_made_of_shapes() {
     assert_eq!(border["objects"].as_array().map(Vec::len), Some(1), "{border}");
     assert_eq!(border["objects"][0]["kind"], "border");
     assert_eq!(border["left_as_they_were"], json!([line.clone()]));
+    // Each is named as a new object of its stitch, with no app to say
+    // what it's called: its kind, numbered among those.
+    assert_eq!(border["objects"][0]["name"], "Border 1");
     let again = agent.said("add_border", json!({"ids": [back]}));
     assert_eq!(again["objects"][0]["id"], border["objects"][0]["id"]);
+    assert_eq!(again["objects"][0]["name"], "Border 1");
     let round = agent.said(
         "add_outline",
         json!({"ids": [front], "stitch": {"kind": "satin", "width": 2}}),
     );
     assert_eq!(round["objects"][0]["kind"], "satin");
     assert_eq!(round["objects"][0]["bounds"], json!([0.0, -10.0, 20.0, 10.0]));
-    assert_eq!(
-        agent.said("add_outline", json!({"ids": [front]}))["objects"][0]["kind"],
-        "run"
-    );
+    assert_eq!(round["objects"][0]["name"], "Satin 1");
+    let run = agent.said("add_outline", json!({"ids": [front]}));
+    assert_eq!(run["objects"][0]["kind"], "run");
+    // (The line's the first run.)
+    assert_eq!(run["objects"][0]["name"], "Run 2");
     agent.refused(
         "add_outline",
         json!({"ids": [front], "stitch": {"kind": "fill"}}),
@@ -2231,6 +2236,12 @@ impl crate::Host for App {
         self.0.lock().expect("the shelf").shapes.clone()
     }
 
+    fn name_for(&self, design: &Design, id: ObjectId) -> Option<String> {
+        // (In its own words: what it is, and how many objects there are.)
+        let object = design.object(id)?;
+        Some(format!("{} nº {}", object.stitch.kind(), design.objects.len()))
+    }
+
     fn redo(&self, id: &str) -> Result<(), String> {
         let mut shelf = self.0.lock().expect("the shelf");
         let last = (shelf.again.iter())
@@ -2503,6 +2514,15 @@ fn a_hosts_designs_are_worked_on_where_they_are() {
         json!({"design": "Rose", "ids": [id], "move": [5, 0]}),
     );
     assert_eq!(moved["objects"][0]["bounds"][0], -5.0);
+
+    // A border, or an outline, sewn round it is called what the app
+    // calls a new object of its stitch.
+    let border = agent.said("add_border", json!({"design": "d1", "ids": [id]}));
+    assert_eq!(border["objects"][0]["name"], "border nº 2");
+    let outline = agent.said("add_outline", json!({"design": "d1", "ids": [id]}));
+    assert_eq!(outline["objects"][0]["name"], "run nº 3");
+    agent.said("undo", json!({"design": "d1"}));
+    agent.said("undo", json!({"design": "d1"}));
 
     // The last change is taken back there, whoever made it.
     let back = agent.said("undo", json!({"design": "d1"}));

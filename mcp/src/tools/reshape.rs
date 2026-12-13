@@ -68,7 +68,7 @@ pub(super) fn tools() -> Vec<Tool> {
         Tool {
             name: "add_border",
             title: "Sew a border round objects",
-            description: format!("Sews a border round each object, round the outside of its stitches (as far past what it covers as its stitches are carried on the cloth): a new object, sewn after the rest, in a dark tone of the object's thread. One that has that border already isn't given another.{several}"),
+            description: format!("Sews a border round each object, round the outside of its stitches (as far past what it covers as its stitches are carried on the cloth): a new object, called as a new one of its stitch is (\"Border 2\"), sewn after the rest, in a dark tone of the object's thread. One that has that border already isn't given another.{several}"),
             arguments: json!({
                 "ids": ids(WHICH),
                 "group": group(),
@@ -84,7 +84,7 @@ pub(super) fn tools() -> Vec<Tool> {
         Tool {
             name: "add_outline",
             title: "Sew an outline round objects",
-            description: format!("Sews each object's own outline as an object of its own: round a fill and each hole in it, round a satin's column, round each letter of a text, round a photo's frame. A new object, sewn after the rest, in a dark tone of the object's thread.{several}"),
+            description: format!("Sews each object's own outline as an object of its own: round a fill and each hole in it, round a satin's column, round each letter of a text, round a photo's frame. A new object, called as a new one of its stitch is (\"Run 3\"), sewn after the rest, in a dark tone of the object's thread.{several}"),
             arguments: json!({
                 "ids": ids(WHICH),
                 "group": group(),

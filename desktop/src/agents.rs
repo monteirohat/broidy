@@ -404,6 +404,13 @@ impl Host for Shelf {
     fn shapes(&self) -> Vec<CatalogShape> {
         self.asked(What::Shapes).unwrap_or_default()
     }
+
+    /// As the app names a new object of its stitch: "Border 2", in the
+    /// language it speaks.
+    fn name_for(&self, design: &Design, id: ObjectId) -> Option<String> {
+        let object = design.object(id)?;
+        Some(document::name_among(design, &object.stitch, Some(id)))
+    }
 }
 
 // --- an extension's part of them ---------------------------------------------------
@@ -500,6 +507,10 @@ impl Host for Visitor {
 
     fn shapes(&self) -> Vec<CatalogShape> {
         self.shelf.shapes()
+    }
+
+    fn name_for(&self, design: &Design, id: ObjectId) -> Option<String> {
+        self.shelf.name_for(design, id)
     }
 }
 

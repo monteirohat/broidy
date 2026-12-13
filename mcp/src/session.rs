@@ -380,6 +380,12 @@ pub trait Host: Send {
     fn shapes(&self) -> Vec<CatalogShape> {
         Vec::new()
     }
+    /// What object `id`, new in the design, is called among the
+    /// others, as the host names a new object of its stitch, in its own
+    /// words ("Border 2"): none, unless it says.
+    fn name_for(&self, _design: &Design, _id: ObjectId) -> Option<String> {
+        None
+    }
 }
 
 /// What the server keeps between one call and the next. Nothing an
@@ -476,6 +482,36 @@ fn bounds(r: Rect) -> Value {
 
 /// An object in a line: enough to tell it from the others and to know
 /// where it is.
+/// Names object `id`, just added to `design`, as a new object of its
+/// stitch is called: as the host calls it ([`Host::name_for`]), or,
+/// with no host that says, by its kind and a number past any in use
+/// among that kind ("Border 2"). One with a name keeps it.
+fn name_new(host: Option<&dyn Host>, design: &mut Design, id: ObjectId) {
+    let Some(object) = design.object(id).filter(|object| object.name.is_empty()) else {
+        return;
+    };
+    let kind = object.stitch.kind();
+    let name = host.and_then(|host| host.name_for(design, id)).unwrap_or_else(|| {
+        let mut letters = kind.chars();
+        let called: String = (letters.next().into_iter())
+            .flat_map(char::to_uppercase)
+            .chain(letters)
+            .collect();
+        let others = || design.objects.iter().filter(|other| other.id != id);
+        let mut number = others().filter(|other| other.stitch.kind() == kind).count() + 1;
+        loop {
+            let name = format!("{called} {number}");
+            if !others().any(|other| other.name == name) {
+                return name;
+            }
+            number += 1;
+        }
+    });
+    if let Some(object) = design.object_mut(id) {
+        object.name = name;
+    }
+}
+
 fn row(object: &Object, stitches: Option<usize>) -> Value {
     let mut row = json!({
         "id": object.id.0,
@@ -1157,11 +1193,21 @@ impl Session {
     /// Changes a design, and writes it to its file. What can't be done,
     /// or can't be written, leaves it as it was.
     fn change<T>(&mut self, args: &Args, edit: impl FnOnce(&mut Design) -> Result<T, String>) -> Result<T, String> {
+        self.change_hosted(args, |design, _| edit(design))
+    }
+
+    /// As [`Session::change`], `edit` given the host as well, where
+    /// there's one: to ask it what a new object is called.
+    fn change_hosted<T>(
+        &mut self,
+        args: &Args,
+        edit: impl FnOnce(&mut Design, Option<&dyn Host>) -> Result<T, String>,
+    ) -> Result<T, String> {
         self.at(args)?;
         let host = self.host.as_deref();
         let open = self.open.last_mut().expect("just put there");
         let before = open.design.clone();
-        let done = edit(&mut open.design).and_then(|done| {
+        let done = edit(&mut open.design, host).and_then(|done| {
             // (A photo taken out, or sewn some other way: its picture goes.)
             open.design.drop_unused_images();
             if open.design != before {
