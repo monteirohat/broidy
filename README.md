@@ -99,6 +99,9 @@ on the design in front of you through Broidy's
 [MCP server](mcp/README.md), a step at a time, while you watch.
 [docs/ai-assistant.md](docs/ai-assistant.md) takes you from nothing
 installed to your first request.
+Ask it for art in a style ("a sitting cat in flat design", "a kawaii
+puppy") and it draws the whole piece for embroidery, by a guide to each of
+nine styles: [Art drawn by an AI assistant](docs/drawing-art.md).
 
 **Extensions add what it doesn't do.** An extension is a small program,
 yours or someone else's, that works on the design that's open: from the
@@ -117,6 +120,7 @@ Dutch, Polish, Brazilian Portuguese and Turkish), in light and in dark.
 | | |
 |---|---|
 | [An AI assistant in Broidy](docs/ai-assistant.md) | Setting up an assistant and asking it for a design. |
+| [Art drawn by an AI assistant](docs/drawing-art.md) | Asking for a piece of art in one of nine styles, what happens while it's drawn, and the guides themselves. |
 | [Extensions for Broidy](docs/extensions.md) | Installing, managing and running extensions, and everything one can say and is told. |
 | [Writing an extension for Broidy](docs/writing-an-extension.md) | A first extension, step by step. |
 | [The MCP server](mcp/README.md) | The tools an agent, or an extension, draws with. |

@@ -126,6 +126,12 @@ The bar under the field has three more things:
   has said so (Claude Code does). When it's nearly full, start a new chat
   with the **+** in the panel's head.
 
+**Art in a style.** Ask for a piece of art by its subject and a style
+("a sitting cat in flat design", "a kawaii puppy with a scarf") and the
+assistant draws it whole, by a guide to that style, and checks how it
+sews. [Art drawn by an AI assistant](drawing-art.md) lists the styles and
+says what to expect.
+
 **Fixing an issue.** When the sign in the window's foot says the design
 has issues, open the list: with an assistant set up, each issue has a
 small sparkles button at its right. Press it and the assistant is asked
