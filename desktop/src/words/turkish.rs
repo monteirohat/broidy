@@ -326,6 +326,7 @@ pub(super) const WORDS: Words = Words {
     type_tool: "Yazı",
     type_on_a_path: "Yol Üzerine Yazı",
     measure: "Ölçüm",
+    eyedropper: "Damlalık",
     distance: "Uzaklık",
     tools_in_two_columns: "Araçları iki sütunda göster",
     tools_in_one_column: "Araçları tek sütunda göster",

@@ -435,6 +435,7 @@ pub struct Words {
     /// another; and the first of what it says (the rest are the angle,
     /// the width and the height).
     pub measure: &'static str,
+    pub eyedropper: &'static str,
     pub distance: &'static str,
     /// What the arrows over the tools do.
     pub tools_in_two_columns: &'static str,
@@ -1301,6 +1302,7 @@ const ENGLISH: Words = Words {
     type_tool: "Type",
     type_on_a_path: "Type on a Path",
     measure: "Measure",
+    eyedropper: "Eyedropper",
     distance: "Distance",
     tools_in_two_columns: "Show the tools in two columns",
     tools_in_one_column: "Show the tools in one column",
@@ -2098,6 +2100,7 @@ const PORTUGUESE: Words = Words {
     type_tool: "Texto",
     type_on_a_path: "Texto no demarcador",
     measure: "Medir",
+    eyedropper: "Conta-gotas",
     distance: "Distância",
     tools_in_two_columns: "Mostrar as ferramentas em duas colunas",
     tools_in_one_column: "Mostrar as ferramentas em uma coluna",

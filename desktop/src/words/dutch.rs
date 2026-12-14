@@ -329,6 +329,7 @@ pub(super) const WORDS: Words = Words {
     type_tool: "Tekst",
     type_on_a_path: "Tekst op pad",
     measure: "Meten",
+    eyedropper: "Pipet",
     distance: "Afstand",
     tools_in_two_columns: "Gereedschappen in twee kolommen tonen",
     tools_in_one_column: "Gereedschappen in één kolom tonen",

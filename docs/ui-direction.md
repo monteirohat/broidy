@@ -221,7 +221,7 @@ never used for the interface).
   | Editor, left bar | Designs `chevron.left` · Undo `arrow.uturn.backward` (Lucide `undo-2`) · Redo `arrow.uturn.forward` (Lucide `redo-2`) · Clear design `circle.slash` |
   | Editor, right bar | Layers `square.3.layers.3d` · Sequence `list.number` · Stitches (own needle) · Design `gearshape` · Export `square.and.arrow.up` |
   | View bar | Shapes `seal.fill` (Lucide `badge`) · Thread `scribble.variable` (Lucide `line-squiggle`) · Stitch Lines `point.topleft.down.to.point.bottomright.curvepath` (Lucide `spline`) · Player `play.circle` (Lucide `circle-play`) |
-  | Tools | Select `cursorarrow` · Nodes `point.3.connected.trianglepath.dotted` (Lucide `waypoints`; a tool on the desktop, in the tools' bar) · Hand `hand.raised` (Lucide `hand`; the desktop's alone) · Blob Brush `paintbrush` · Brush (the desktop's alone, Lucide `brush`), and the brushes' eyedropper with Alt held (the desktop's alone, Lucide `pipette`) · Eraser `eraser` · Scissors `scissors` · Shapes `square.on.circle` · Type `textformat` · Measure (the desktop's alone, and Broidy's own, Lucide having no tape measure: drawn in its lines, a case with round corners and its hub, the tape out of its foot and the hook at the tape's end) · on the desktop, at the bar's end, Agent `sparkles` (Lucide `sparkles`) and under it MCP Server `powerplug` (Lucide `plug`) · in the threads' popover, Add color table `plus` (Lucide `plus`) |
+  | Tools | Select `cursorarrow` · Nodes `point.3.connected.trianglepath.dotted` (Lucide `waypoints`; a tool on the desktop, in the tools' bar) · Hand `hand.raised` (Lucide `hand`; the desktop's alone) · Blob Brush `paintbrush` · Brush (the desktop's alone, Lucide `brush`), and the Eyedropper, a tool of its own and the brushes' with Alt held (the desktop's alone, Lucide `pipette`) · Eraser `eraser` · Scissors `scissors` · Shapes `square.on.circle` · Type `textformat` · Measure (the desktop's alone, and Broidy's own, Lucide having no tape measure: drawn in its lines, a case with round corners and its hub, the tape out of its foot and the hook at the tape's end) · on the desktop, at the bar's end, Agent `sparkles` (Lucide `sparkles`) and under it MCP Server `powerplug` (Lucide `plug`) · in the threads' popover, Add color table `plus` (Lucide `plus`) |
   | Zoom | In `plus.magnifyingglass` · Out `minus.magnifyingglass` · Fit hoop `arrow.up.left.and.arrow.down.right` · Fit between panels `arrow.right.and.line.vertical.and.arrow.left` · Rulers `ruler` |
   | Look | Open `eye` (Lucide `eye`) · Grid `grid` (Lucide `grid-3x3`) · Rulers (the desktop's alone, Lucide `ruler`) · Needle points `circle.dotted` (Lucide `circle-dot-dashed`) · Jump stitches `point.topleft.down.to.point.bottomright.curvepath` (Lucide `spline`) · Realistic thread `wand.and.sparkles` (Lucide `wand-sparkles`) · Sewing order (the desktop's alone, Lucide `arrow-down-0-1`) · Embroidery area (the desktop's alone, Lucide `square-dashed`) · Density heatmap (the desktop's alone, Lucide `flame`) |
   | Selection | Split `arrow.triangle.branch` (Lucide `split`; on the desktop in the Nodes tool's bar) · Round Corners (the desktop's alone, Lucide `square-round-corner`) · Copy `doc.on.doc` (Lucide `copy`) · Center `scope` (Lucide `crosshair`) · Group / Ungroup (the desktop's alone, Lucide `group` / `ungroup`; a group's row in the layers has `group` too, and a folder's `folder`) · Flip ⟷ / ↕ (Lucide `flip-vertical-2` / `flip-horizontal-2`: Lucide names them by the line they mirror across, so the one with a shape either side of an upright line is the flip left to right) · Turn `rotate.left` / `rotate.right` (Lucide `rotate-ccw-square` / `rotate-cw-square`) · Delete `trash` (Lucide `trash-2`; red) |
@@ -409,7 +409,7 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
     another: Select and Nodes, Hand and Running stitch, Line and Border,
     Satin stitch and Satin Column, Fill stitch and Blob Brush, Brush and
     Pen, Curvature and Eraser, Scissors and Shapes, Type and Type on a
-    Path, and Measure by itself, under the first column. They then
+    Path, Measure and Eyedropper. They then
     point left
     (`chevrons-left`), and put the bar back to one column, each place
     showing the tool last taken of those that share it. The work area
@@ -778,10 +778,10 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
     | Satin stitch | S | | Type on a Path | Y |
     | Satin Column | C | | Measure | M |
     | Fill stitch | F | | Brush | D |
-    | Blob Brush | B | | | |
+    | Blob Brush | B | | Eyedropper | I |
 
     They're the ones drawing programs have for the tool where they have
-    one (V, N, H, P, B, E, T); else a letter of its name, the first that's
+    one (V, N, H, P, B, E, T, I); else a letter of its name, the first that's
     free (R, L, S, C, F, U, Y, M), or of what it does (X cuts, as ⌘X
     does; a border is an outline, O; A adds a shape; the Brush draws, D,
     every letter of its name being another tool's). The keys are the
@@ -790,6 +790,14 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
     while something waits for an answer; and with Ctrl, Alt or ⌘ held a
     letter is a command's. The shapes' key opens the shapes beside
     their button, as a press on it does, and pressed again shuts them.
+  - **Eyedropper** has the last place, under Measure's, a place of
+    its own: a click with it on thread takes that thread, for what's
+    picked and for what's drawn from then on (§ the tools on the cloth,
+    below). I takes it; its name to hover for says so:
+    "Eyedropper (I)". With it and Nodes there are thirteen places down
+    the bar, so in a window 760 tall there's room under the thread for
+    one button of an extension, the rest being in the Extensions menu
+    as all are.
   - **Measure** says how far it is from one place on the cloth to
     another, and changes nothing of the design: what's picked stays
     picked, and there's nothing to undo.
@@ -2002,6 +2010,7 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
   | Scissors | Pointed at a line, shows where they'd cut; a click cuts it in two there (a closed line is opened), the pieces picked. |
   | Type | A click starts words there, typed in place: a box that's nothing but its edge (1 px, accent, no fill; 6 px of room at the sides and 3 over and under; at least three times as wide as it's tall, growing with the words) with the caret blinking in it (1.5 px, accent, half a second on and half off, steady while typing), and the words shown sewn as they're typed, in the thread chosen, set as the Lettering panel has the next words (their font, bold and italic, the height of their capitals, their tracking and leading, their arc, and the stitch they're sewn in). The click is where their line is lined up: its middle while they're centred, as they are to begin with, its start or its end otherwise. New words begin as the ones typed for the next in the panel, where some were (the caret after them), and with nothing picked, so the panel has the next words in hand while they're typed. The arrows, Home, End, the selecting and the clipboard keys work as in any field; what's chosen is washed in the accent at 25%. A click in the box puts the caret there. Enter, or a click anywhere else, sews them; Escape gives them up. A click on lettering types its words again, in the same box, lying as the lettering lies. An open line that was drawn (not a closed shape, which is Type on a Path's), pointed at within a click's reach, lights up as Type on a Path lights it, and a click there starts the words along it as that tool does. |
   | Type on a Path | Over something that was drawn (not lettering, nor a photo; sewn, and not locked), within a click's reach of its line, the line lights up: its outline, 1.5 px in the accent. The line is the edge of a shape, not what's inside it; of something with several lines, the one nearest; of two things as near, the one in front. A click there starts words along it, typed in place as Type's are and set as the Lettering panel has the next words, but lined up at their start, which is where the line was clicked: on along an open line (straight on past its end), round a closed one from there, the letters outside it whichever way it was drawn. While they're typed what was drawn isn't shown sewn, only its line lit, and the box is round the words as they are. Enter, or a click anywhere else, sews them, and they're in the design in the place of what was drawn, which is the path they're on from then on (as Put on a Path leaves it, in the Lettering panel: On a path, with Straighten, Start, End and Flip): one change, the words picked. Escape, or no words typed, leaves what was drawn as it was. A click on lettering types its words again, as with Type, its line lit while they're typed if it's on one; a click on nothing does nothing. |
+  | Eyedropper | The pointer over the cloth is the eyedropper the brushes have with Alt held (Lucide `pipette`, 22 px, its tip where the pointer is). A click takes the thread in front there, of whatever object, locked too: what's picked is sewn in it (what's locked stays), as in a thread chosen from the threads, one change; and it's the thread of what's drawn from then on, the latest of the threads used lately. What's picked stays picked, the object clicked isn't picked, and the tool stays in hand, for another thread to be taken. With nothing picked it takes the thread for what's drawn, and nothing of the design is changed. On the cloth alone it takes nothing. It has no bar under the cloth. |
   | Measure | A drag draws a line from the press to the pointer and says how long it is beside it; the tool's bar reads its distance, angle, width and height. Its ends are taken to the points and lines near them; with Shift held it keeps to the angles, as a line does. Nothing is drawn, picked or changed (the tools' bar, above). |
 
   - While points are being placed (Satin Column, Pen, Curvature) a

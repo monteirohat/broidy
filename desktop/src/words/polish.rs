@@ -328,6 +328,7 @@ pub(super) const WORDS: Words = Words {
     type_tool: "Tekst",
     type_on_a_path: "Tekst na ścieżce",
     measure: "Miarka",
+    eyedropper: "Kroplomierz",
     distance: "Odległość",
     tools_in_two_columns: "Pokaż narzędzia w dwóch kolumnach",
     tools_in_one_column: "Pokaż narzędzia w jednej kolumnie",

@@ -2305,10 +2305,15 @@ impl App {
             if tab.canvas.point_put() {
                 self.panels.stitch.marking = None;
             }
-            // The thread the eyedropper took (Alt held with a brush):
-            // what's drawn from now on is sewn in it, and it's the
-            // latest of those used lately. What's picked stays as it is.
+            // The thread the eyedropper took: what's drawn from now on
+            // is sewn in it, and it's the latest of those used lately.
+            // Taken with the Eyedropper in hand, what's picked is sewn
+            // in it too, as in a thread chosen from the threads; with
+            // Alt held with a brush, what's picked stays as it is.
             if let Some((color, spool)) = tab.canvas.thread_taken() {
+                if self.tools.in_hand() == Tool::Eyedropper {
+                    tab.document.rethread(color);
+                }
                 let thread = match spool {
                     Some(spool) => threads::Thread {
                         chart: spool.chart,

@@ -1044,6 +1044,7 @@ fn the_arrows_over_the_tools_show_them_all_in_two_columns_and_back() {
         ["Curvature", "Eraser"],
         ["Scissors", "Shapes"],
         ["Type", "Type on a Path"],
+        ["Measure", "Eyedropper"],
     ];
     let rows: Vec<[egui::Rect; 2]> = (every.iter())
         .map(|row| row.map(|tool| harness.get_by_label(tool).rect()))
@@ -1061,12 +1062,10 @@ fn the_arrows_over_the_tools_show_them_all_in_two_columns_and_back() {
     assert!(tab(&harness, "Rose").left() >= tools::WIDE_IN_TWO);
     let wider = tools::WIDE_IN_TWO - tools::WIDE;
     assert_eq!(harness.get_by_label("Zoom out").rect().left(), beside + wider);
-    // (The last of them, the nineteenth, has a row to itself, under
-    // the first column.)
-    let measure = harness.get_by_label("Measure").rect();
-    assert_eq!(measure.left(), rows[8][0].left());
-    assert!(rows[8][0].bottom() <= measure.top() && measure.top() - rows[8][0].bottom() < 4.0);
-    assert!(harness.get_by_label("Thread color").rect().top() >= measure.bottom());
+    // (The last of them, the twentieth, ends the last row.)
+    let last = harness.get_by_label("Eyedropper").rect();
+    assert_eq!(last, rows[9][1]);
+    assert!(harness.get_by_label("Thread color").rect().top() >= last.bottom());
     keep(&mut harness, "tools-two-columns");
     // One clicked is in hand; with the other button, it has none to offer.
     harness.get_by_label("Border").click();
@@ -5601,6 +5600,7 @@ fn every_tool_is_taken_by_a_key_of_its_own() {
         (egui::Key::T, Tool::Type),
         (egui::Key::Y, Tool::TypeOnPath),
         (egui::Key::M, Tool::Measure),
+        (egui::Key::I, Tool::Eyedropper),
         (egui::Key::V, Tool::Select),
     ];
     for (key, tool) in keys {
@@ -10023,6 +10023,95 @@ fn alt_held_with_a_brush_is_an_eyedropper_that_takes_the_thread_under_it() {
     );
 }
 
+/// The Eyedropper is a tool of its own, the last in the tools' bar: a
+/// click with it on thread gives that thread to what's picked, and it's
+/// the thread of what's drawn from then on. What's picked stays picked,
+/// and the tool stays in hand.
+#[test]
+fn the_eyedropper_tool_gives_whats_picked_the_thread_thats_clicked() {
+    let red = Color::rgb(0xC8, 0x10, 0x2E);
+    // A line in red and a square in navy, with a border round it sewn
+    // in navy too: the border picked.
+    let mut harness = at_work(Tool::Line);
+    app(&mut harness).tools.set_thread(Thread::of(red));
+    stroke(&mut harness, &[(-30.0, -25.0), (30.0, -25.0)]);
+    app(&mut harness).tools.set_thread(Thread::first());
+    let square = shape(&mut harness, "rectangle");
+    app(&mut harness).tools.take(Tool::Border);
+    harness.run_steps(1);
+    click_at(&mut harness, 0.0, 0.0);
+    let border = picked(&mut harness)[0];
+    assert_ne!(border, square);
+    let thread = |harness: &mut Harness<'_, App>, id: ObjectId| {
+        (objects(harness).iter().find(|object| object.id == id)).unwrap().thread
+    };
+    // (A border is sewn in a darker shade of what it goes round.)
+    let was = thread(&mut harness, border);
+    assert_ne!(was, red);
+    let cursor = |harness: &Harness<'_, App>| harness.output().platform_output.cursor_icon;
+
+    // Its place is the last, under Measure's, and I is its key.
+    assert_eq!(tools::PLACES[tools::PLACES.len() - 1], [Tool::Eyedropper]);
+    assert_eq!(Tool::Eyedropper.hint(), "Eyedropper (I)");
+    let (measure, dropper) = (
+        harness.get_by_label("Measure").rect(),
+        harness.get_by_label("Eyedropper").rect(),
+    );
+    assert!(measure.left() == dropper.left() && measure.bottom() <= dropper.top());
+    harness.key_press(egui::Key::I);
+    harness.run_steps(2);
+    assert_eq!(app(&mut harness).tools.in_hand(), Tool::Eyedropper);
+    assert!(ringed(&harness.get_by_label("Eyedropper")));
+    assert_eq!(picked(&mut harness), [border]);
+    // Over the cloth, the pointer is the eyedropper the app draws.
+    let on_line = app(&mut harness).on_screen(pt(0.0, -25.0));
+    harness.hover_at(on_line);
+    harness.run_steps(2);
+    assert_eq!(cursor(&harness), egui::CursorIcon::None);
+    keep(&mut harness, "eyedropper-tool");
+
+    // A click on the cloth alone takes nothing.
+    let changes = app(&mut harness).document().changes();
+    click_at(&mut harness, 40.0, 40.0);
+    assert_eq!(app(&mut harness).document().changes(), changes);
+    assert_eq!(
+        (picked(&mut harness), app(&mut harness).tools.thread()),
+        (vec![border], tools::FIRST_THREAD)
+    );
+
+    // A click on the red line: the border is sewn in red, still picked,
+    // and red is the thread in hand, the latest of those used lately.
+    // The line isn't picked, and nothing else is changed.
+    click_at(&mut harness, 0.0, -25.0);
+    assert_eq!(thread(&mut harness, border), red);
+    assert_eq!(thread(&mut harness, square), tools::FIRST_THREAD);
+    assert_eq!(picked(&mut harness), [border]);
+    assert_eq!(app(&mut harness).tools.thread(), red);
+    assert_eq!(app(&mut harness).settings.recent_threads[0].color, red);
+    assert_eq!(app(&mut harness).tools.in_hand(), Tool::Eyedropper);
+    assert_eq!(objects(&mut harness).len(), 3);
+    // One change, to go back over.
+    let ctx = harness.ctx.clone();
+    app(&mut harness).run(Command::Undo, &ctx);
+    harness.run_steps(2);
+    assert_eq!(thread(&mut harness, border), was);
+
+    // With nothing picked, it takes the thread for what's drawn from
+    // then on, and nothing of the design is changed.
+    app(&mut harness).tools.take(Tool::Select);
+    harness.run_steps(1);
+    click_at(&mut harness, 40.0, 40.0);
+    assert!(picked(&mut harness).is_empty());
+    app(&mut harness).tools.set_thread(Thread::first());
+    app(&mut harness).tools.take(Tool::Eyedropper);
+    harness.run_steps(1);
+    let changes = app(&mut harness).document().changes();
+    click_at(&mut harness, 0.0, -25.0);
+    assert_eq!(app(&mut harness).tools.thread(), red);
+    assert_eq!(app(&mut harness).document().changes(), changes);
+    assert!(picked(&mut harness).is_empty());
+}
+
 /// The color on the screen at a point of it.
 fn pixel(harness: &mut Harness<'_, App>, at: egui::Pos2) -> [u8; 4] {
     let picture = harness.render().expect("the screen is drawn");
@@ -13395,8 +13484,8 @@ fn type_on_a_path_is_behind_type_and_shows_the_lettering_panel() {
         app(&mut harness).settings.closes_panel(other.name(), true);
     }
     harness.run_steps(2);
-    // It shares Type's place, the last but Measure's, and is behind it.
-    assert_eq!(tools::PLACES[tools::PLACES.len() - 2], [Tool::Type, Tool::TypeOnPath]);
+    // It shares Type's place, the one before Measure's, and is behind it.
+    assert_eq!(tools::PLACES[Tool::Measure.place() - 1], [Tool::Type, Tool::TypeOnPath]);
     assert!(harness.query_by_label("Type on a Path").is_none());
     let place = harness.get_by_label("Type").rect();
     harness.get_by_label("Type").click_secondary();
@@ -20141,6 +20230,9 @@ fn extensions_have_buttons_in_the_bar_and_among_the_tools() {
     );
     let kept = folder.join("extensions");
     std::fs::write(kept.join("barred/star.svg"), star).unwrap();
+    // (A window tall enough for two of them under the tools, in one
+    // column.)
+    harness.set_size(egui::vec2(1180.0, 860.0));
     app(&mut harness).extensions.relist();
     harness.run_steps(3);
 

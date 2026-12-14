@@ -696,9 +696,9 @@ pub(crate) struct Work {
     /// Command (Ctrl) is held: the middle bracket of lettering along a
     /// line only slides it, and doesn't take it across the line.
     only_slides: bool,
-    /// Alt (Option) is held with a brush in hand, and nothing's being
-    /// drawn: the pointer is an eyedropper, and a press takes the
-    /// thread it's on in place of drawing.
+    /// The Eyedropper is in hand, or Alt (Option) is held with a brush
+    /// in hand and nothing's being drawn: the pointer is an eyedropper,
+    /// and a press takes the thread it's on in place of drawing.
     dropper: bool,
     /// The thread the eyedropper took, its color and the spool the
     /// design says it is, until the app takes it.
@@ -1063,7 +1063,8 @@ impl Canvas {
 
         self.work.only_slides = ui.input(|input| input.modifiers.command);
         let alt = ui.input(|input| input.modifiers.alt);
-        self.work.dropper = alt && matches!(tool, Tool::Brush | Tool::BlobBrush) && self.work.gesture == Gesture::None;
+        let brush = matches!(tool, Tool::Brush | Tool::BlobBrush);
+        self.work.dropper = tool == Tool::Eyedropper || (alt && brush && self.work.gesture == Gesture::None);
         let shift = ui.input(|input| input.modifiers.shift);
         if shift != self.work.straight {
             self.work.straight = shift;
@@ -1464,7 +1465,8 @@ impl Canvas {
                 Gesture::Measuring
             }
             Tool::Pen | Tool::Curvature | Tool::SatinColumn => self.press_point(tool, p, at, document),
-            Tool::Shapes | Tool::Hand => Gesture::None,
+            // (The eyedropper's press is taken above: it never comes here.)
+            Tool::Shapes | Tool::Hand | Tool::Eyedropper => Gesture::None,
         };
         self.work.stale = true;
     }
@@ -2954,8 +2956,8 @@ impl Canvas {
     }
 }
 
-/// The eyedropper the pointer is, with a brush in hand while Alt is
-/// held: its tip where the pointer is, dark with a light edge round it,
+/// The eyedropper the pointer is, with the Eyedropper in hand, or a
+/// brush while Alt is held: its tip where the pointer is, dark with a light edge round it,
 /// to be seen on any thread.
 fn eyedropper(painter: &Painter, at: Pos2) {
     const SIDE: f32 = 22.0;

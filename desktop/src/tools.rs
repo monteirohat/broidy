@@ -47,11 +47,14 @@ pub enum Tool {
     /// Says how far it is from one place on the cloth to another, and
     /// which way: nothing of the design is changed with it.
     Measure,
+    /// Takes the thread that's clicked: what's picked is sewn in it,
+    /// and so is what's drawn from then on.
+    Eyedropper,
 }
 
 /// The places in the bar, top to bottom, each with the tools that share
 /// it: the first is the one it shows until another is taken.
-pub const PLACES: [&[Tool]; 12] = [
+pub const PLACES: [&[Tool]; 13] = [
     &[Tool::Select],
     &[Tool::Nodes],
     &[Tool::Hand],
@@ -64,6 +67,7 @@ pub const PLACES: [&[Tool]; 12] = [
     &[Tool::Shapes],
     &[Tool::Type, Tool::TypeOnPath],
     &[Tool::Measure],
+    &[Tool::Eyedropper],
 ];
 
 /// The thread a new stroke is sewn in until another is chosen: navy.
@@ -170,6 +174,7 @@ impl Tool {
             Tool::Type => Icon::Type,
             Tool::TypeOnPath => Icon::TypeOnPath,
             Tool::Measure => Icon::Measure,
+            Tool::Eyedropper => Icon::Eyedropper,
         }
     }
 
@@ -196,12 +201,13 @@ impl Tool {
             Tool::Type => said.type_tool,
             Tool::TypeOnPath => said.type_on_a_path,
             Tool::Measure => said.measure,
+            Tool::Eyedropper => said.eyedropper,
         }
     }
 
     /// The key that takes it in hand: a letter of its own, with nothing
     /// held. The ones drawing programs have for the tool, where they
-    /// have one (V, N, H, P, B, E, T); else a letter of its name (the
+    /// have one (V, N, H, P, B, E, T, I); else a letter of its name (the
     /// first that's free), or of what it does (X cuts; a border is an
     /// outline; A adds a shape; the brush draws, every letter of its
     /// own name being another's).
@@ -226,6 +232,7 @@ impl Tool {
             Tool::Type => Key::T,
             Tool::TypeOnPath => Key::Y,
             Tool::Measure => Key::M,
+            Tool::Eyedropper => Key::I,
         }
     }
 
@@ -888,16 +895,22 @@ mod tests {
     #[test]
     fn every_tool_has_one_place_in_the_bar() {
         let all: Vec<Tool> = PLACES.iter().flat_map(|tools| tools.iter().copied()).collect();
-        assert_eq!(all.len(), 19);
+        assert_eq!(all.len(), 20);
         // Select first, Nodes under it, and the hand under them; the Brush in a place of
         // its own after the Blob Brush's; Type on a Path behind Type;
-        // and Measure last, under them, in a place of its own.
+        // and Measure under them, in a place of its own, and the
+        // Eyedropper last, in its own.
         assert_eq!(all[..3], [Tool::Select, Tool::Nodes, Tool::Hand]);
         assert_eq!(PLACES[Tool::Nodes.place()], [Tool::Nodes]);
         assert!(Tool::Select.picks() && Tool::Nodes.picks() && !Tool::Hand.picks());
         assert_eq!(PLACES[Tool::Brush.place()], [Tool::Brush]);
         assert_eq!(Tool::Brush.place(), Tool::BlobBrush.place() + 1);
-        assert_eq!(all[16..], [Tool::Type, Tool::TypeOnPath, Tool::Measure]);
+        assert_eq!(
+            all[16..],
+            [Tool::Type, Tool::TypeOnPath, Tool::Measure, Tool::Eyedropper]
+        );
+        assert_eq!(PLACES[Tool::Eyedropper.place()], [Tool::Eyedropper]);
+        assert_eq!(Tool::Eyedropper.place(), Tool::Measure.place() + 1);
         assert_eq!(PLACES[Tool::Measure.place()], [Tool::Measure]);
         assert_eq!(Tool::Measure.place(), Tool::Type.place() + 1);
         assert_eq!(Tool::Type.place(), Tool::TypeOnPath.place());
@@ -940,6 +953,7 @@ mod tests {
             (Tool::BlobBrush, Key::B),
             (Tool::Eraser, Key::E),
             (Tool::Type, Key::T),
+            (Tool::Eyedropper, Key::I),
         ];
         for (tool, key) in usual {
             assert_eq!(tool.key(), key, "{tool:?}");
