@@ -92,6 +92,7 @@ pub(super) const WORDS: Words = Words {
     lettering_panel: "Napisy",
     font: "Czcionka",
     search_fonts: "Szukaj czcionek",
+    browse_fonts: "Przeglądaj czcionki",
     all_fonts: "Wszystkie",
     made_for_embroidery: "Stworzona do haftu",
     bold: "Pogrubienie",

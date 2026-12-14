@@ -1798,7 +1798,12 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
   - **The fonts** (a popover under the font's box, 272 wide): a search
     ("Search fonts"), a rail of **All**, **Run** and **Satin**, and
     under a line the fonts by name, whatever their letters' case, in a
-    list 300 tall that scrolls: the computer's and Broidy's own. Each
+    list 300 tall that scrolls: the computer's and Broidy's own. Not
+    the ones whose names begin with a dot (since 0.3.9): the system's
+    own, which it keeps out of sight (the Mac has the pieces of its
+    own font so, one of numbers alone, one for each other script) and
+    no program lists; lettering that's set in one already is still set
+    and sewn in it. Each
     row (28 tall) is the family's name; after it, for a font **made
     for embroidery** (drawn in single lines, to be sewn along: the six
     of Broidy's own that are), three short dashes in the accent, which
@@ -1807,6 +1812,81 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
     Run lists the fonts made for embroidery alone, Satin the others. A
     font pressed is the font, and the popover goes: one change. A
     press away from it, or the box again, puts it away.
+    - **Each name in its own font** (since 0.3.9): a row's name is set
+      in the font it names, as the engine sets words on the cloth, in
+      the color of the list's words: at the size that has its capitals
+      11.5 pt tall, as lettering is sized by its capitals (no smaller
+      than 13 pt nor larger than 24, whatever they are), standing 19 pt
+      down its row; a font made for embroidery has its lines drawn with
+      a pen 1.1 pt wide. A name wider than its room in the row is made
+      narrower, whole. A font that hasn't a letter of its own for each
+      of its name's (one of symbols, or of another script; and any the
+      engine sets in another font) is named in the app's own letters,
+      13 medium, as all were before. The names are set off to one side
+      from when the list first opens, the ones in sight first: a row
+      says its name in the app's letters for the instant its own takes.
+      Read aloud, and found, a row is the family's name either way.
+  - **Browse Fonts** (since 0.3.9): at the right of the font's row, 6
+    after its box (which is that much narrower), a small button (30
+    square, as Bold and Italic are; "Aa", 13 semibold; on the accent's
+    wash while its window is open; "Browse Fonts" to hover; the list
+    of fonts still hangs from the row's right, under it) opens the
+    fonts' window on the lettering in hand, the one picked or the next
+    words, as it's set: words tried out in the fonts there are, with
+    nothing set until it's told to.
+    - A window over the app's (the popup's frame, 20 inside, corners of
+      14), 828 wide inside: its title, "Browse Fonts" (16 bold); 14
+      under it, two columns 20 apart; 16 under them, at the right,
+      **Cancel** and **Apply** (capsules, 8 apart, Apply solid accent).
+    - Left, 248 wide: the fonts as the font's box lists them, the same
+      search, the same rail of All, Run and Satin, each row's name in
+      its own font, the one tried checked and in the middle as it
+      opens; the list 388 tall. A font pressed is the one tried, its
+      capitals as tall as they were. The Up and Down arrows go through
+      the list: each press tries the font over or under the one tried,
+      among the ones listed (searched, or of a kind: among those; from
+      the first of them, or with Up the last, where the one tried isn't
+      among them), no further than the first or the last, and on while
+      the key is held; the list is scrolled no more than has that row
+      in sight, and the picture follows. They're the list's wherever
+      the keys are in the window, the search too, but in the field of
+      words, where they go from line to line of them. (Under the font's
+      box, where a font pressed is the font chosen and the list goes,
+      the arrows aren't the list's.)
+      The row of the font tried is lit: on the accent's soft wash (the
+      accent at 14%, corners of 6), with its check, and the light goes
+      with the arrows as the check does. There's one light to see,
+      then: once an arrow has gone on, the row the pointer was left
+      over isn't darker for it until the pointer moves again, and the
+      row last pressed, which had the keys, gives them up. (Under the
+      font's box the font in use has its check alone, as before.)
+    - Right, 560 wide, **the picture** (256 tall, corners of 12, on the
+      table's color): the hoop, its middle in the picture's, its width
+      across the picture all but 16 either side, so what's taller of it
+      than the picture is out of sight; its cloth the design's, with a
+      line round it, squared every 10 mm (the lines through its middle
+      darker); and on it the words as they're set, in the thread
+      they're sewn in (what's picked's, or the thread in hand), level,
+      their middle in the hoop's, as large as they'd be: a height in
+      millimetres is seen against the hoop for what it is. Words that
+      wouldn't all show so are shown as much smaller as has them all in
+      the picture with 14 round them, the hoop with them. A font made
+      for embroidery is drawn in lines 0.4 mm wide. Under it (12.5,
+      secondary): the font, how tall its capitals are and how large the
+      words come to, "Sacramento · 21.5 mm · 82.7 × 34.3 mm".
+    - Under that, what's set here, as the panel's rows are (a name 92
+      wide, then what sets it): **Text**, a field three lines tall;
+      **Style**, Bold and Italic; **Height**, 3 to 40 mm by 0.5;
+      **Tracking**, −1 to 5 mm by 0.1; and, of more than one line,
+      **Leading**, 0.5 to 5 by 0.05. The picture follows each.
+    - **Apply** sets the lettering in hand so: its words, font, bold
+      and italic, height, tracking and leading, one change; where it
+      is, what it stands on, how it's stretched and lined up and the
+      room before single letters stay its own, and in a font of
+      another kind (of lines, of outlines) its stitch follows as the
+      font's box has it. It waits (35%) with nothing of the words to
+      sew. **Cancel**, Escape or a press outside the window leaves
+      everything as it was.
   - With the words of the lettering picked being typed in the panel, a
     click on the cloth is done typing them, as a click away from words
     typed on the cloth is: no other words are begun by it.

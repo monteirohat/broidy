@@ -96,6 +96,7 @@ pub(super) const WORDS: Words = Words {
     lettering_panel: "Lettrage",
     font: "Police",
     search_fonts: "Rechercher une police",
+    browse_fonts: "Parcourir les polices",
     all_fonts: "Toutes",
     made_for_embroidery: "Conçue pour la broderie",
     bold: "Gras",

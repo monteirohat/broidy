@@ -268,6 +268,9 @@ pub struct Words {
     pub font: &'static str,
     /// In the fonts to pick from: what its search says while it's empty.
     pub search_fonts: &'static str,
+    /// The button beside the font's box, and the window it opens:
+    /// words tried out in the fonts there are.
+    pub browse_fonts: &'static str,
     /// The fonts of every kind (the other two are named for the stitch they're made for).
     pub all_fonts: &'static str,
     /// What marks a font drawn in single lines, to be sewn along them.
@@ -1091,6 +1094,7 @@ const ENGLISH: Words = Words {
     lettering_panel: "Lettering",
     font: "Font",
     search_fonts: "Search fonts",
+    browse_fonts: "Browse Fonts",
     all_fonts: "All",
     made_for_embroidery: "Made for embroidery",
     bold: "Bold",
@@ -1903,6 +1907,7 @@ const PORTUGUESE: Words = Words {
     lettering_panel: "Letras",
     font: "Fonte",
     search_fonts: "Buscar fontes",
+    browse_fonts: "Explorar fontes",
     all_fonts: "Todas",
     made_for_embroidery: "Feita para bordado",
     bold: "Negrito",

@@ -96,6 +96,7 @@ pub(super) const WORDS: Words = Words {
     lettering_panel: "Belettering",
     font: "Lettertype",
     search_fonts: "Lettertypen zoeken",
+    browse_fonts: "Lettertypen bekijken",
     all_fonts: "Alle",
     made_for_embroidery: "Gemaakt voor borduren",
     bold: "Vet",

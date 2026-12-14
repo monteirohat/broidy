@@ -96,6 +96,7 @@ pub(super) const WORDS: Words = Words {
     lettering_panel: "Yazı",
     font: "Yazı tipi",
     search_fonts: "Yazı tipi ara",
+    browse_fonts: "Yazı tiplerine göz at",
     all_fonts: "Tümü",
     made_for_embroidery: "Nakışa özel",
     bold: "Kalın",

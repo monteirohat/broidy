@@ -13810,6 +13810,348 @@ fn the_fonts_are_picked_from_a_list_thats_searched_and_the_stitch_follows_the_fo
 }
 
 #[test]
+fn the_list_of_fonts_shows_each_fonts_name_in_the_font_itself() {
+    let mut harness = at_lettering();
+    let usual = lettering::usual_font().expect("a font");
+    // The names in their own fonts are set off to one side, the ones in
+    // sight first: waited for, they're what their rows show.
+    let own = |harness: &mut Harness<'_, App>, wanted: &[&str]| {
+        for _ in 0..400 {
+            harness.run_steps(1);
+            let own = app(harness).fonts_in_their_own();
+            if wanted.iter().all(|family| own.iter().any(|shown| shown == family)) {
+                return own;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        panic!("{wanted:?} in their own fonts: {:?}", app(harness).fonts_in_their_own());
+    };
+    // With the list shut, none is.
+    assert!(app(&mut harness).fonts_in_their_own().is_empty());
+    tap_lettering(&mut harness, &format!("Font: {usual}"));
+    // The font in use, in the middle of the list, among them; and still
+    // found by its name, checked.
+    own(&mut harness, &[usual]);
+    assert!(ringed(&in_lettering(&harness, usual)[0]));
+    keep(&mut harness, "lettering-fonts-in-their-own");
+    // Searched, the ones found the same: of Broidy's own, the ones
+    // drawn in single lines and the ones with outlines.
+    font_search(&harness).click();
+    harness.run_steps(2);
+    harness.event(egui::Event::Text("hershey".into()));
+    harness.run_steps(3);
+    let shown = own(&mut harness, &["Hershey Sans", "Hershey Script"]);
+    assert_eq!(shown, ["Hershey Sans", "Hershey Script"]);
+    assert_eq!(harness.query_all_by_label("Made for embroidery").count(), 2);
+    keep(&mut harness, "lettering-fonts-in-their-own-lines");
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+    harness.run_steps(1);
+    harness.event(egui::Event::Text("sacramento".into()));
+    harness.run_steps(3);
+    let shown = own(&mut harness, &["Sacramento"]);
+    assert_eq!(shown, ["Sacramento"]);
+    keep(&mut harness, "lettering-fonts-in-their-own-searched");
+    // One picked, the list has gone, and with it what it showed.
+    in_lettering(&harness, "Sacramento")[0].click();
+    harness.run_steps(3);
+    assert!(app(&mut harness).fonts_in_their_own().is_empty());
+    harness.get_by_label("Font: Sacramento");
+}
+
+#[test]
+fn the_fonts_window_tries_words_out_in_a_font_and_applies_what_was_set_when_its_told_to() {
+    let mut harness = at_lettering();
+    let usual = lettering::usual_font().expect("a font");
+    assert!(app(&mut harness).fonts_browsed().is_none());
+    // In the window, what's on top of what's behind it: the last of
+    // what's called so.
+    fn last<'a>(harness: &'a Harness<'_, App>, name: &'a str) -> egui_kittest::Node<'a> {
+        (harness.query_all_by_label(name).last()).unwrap_or_else(|| panic!("{name} in the fonts' window"))
+    }
+    let font = |harness: &mut Harness<'_, App>, family: &str| {
+        font_search(harness).click();
+        harness.run_steps(2);
+        harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+        harness.run_steps(1);
+        harness.event(egui::Event::Text(family.to_lowercase()));
+        harness.run_steps(3);
+        last(harness, family).click();
+        harness.run_steps(3);
+    };
+    let browsed = |harness: &mut Harness<'_, App>| app(harness).fonts_browsed().expect("the fonts' window");
+
+    // Beside the font's box, a button opens the fonts' window: on the
+    // lettering in hand, here the next words, as they're set.
+    tap_lettering(&mut harness, "Browse Fonts");
+    let set = browsed(&mut harness);
+    assert_eq!((set.text.as_str(), set.font.as_str()), ("Text", usual));
+    assert_eq!(lettering::height(&set), 8.0);
+    assert_eq!(
+        harness.query_all_by_label("Browse Fonts").count(),
+        2,
+        "the button and the window's title"
+    );
+    // Its picture has the words as large as they'd be on the cloth, the
+    // hoop's width (100 mm) across it all but a little room either
+    // side: capitals 8 mm tall are that many times as many points.
+    let (scale, round) = app(&mut harness).fonts_previewed().expect("the words pictured");
+    assert!((scale - 5.28).abs() < 0.01, "{scale}");
+    assert!((round.height() - 8.0).abs() < 0.6, "{round:?}");
+    keep(&mut harness, "fonts-window");
+    // A font pressed in its list is the one tried, its capitals as tall.
+    font(&mut harness, "Oswald");
+    let set = browsed(&mut harness);
+    assert_eq!((set.font.as_str(), lettering::height(&set)), ("Oswald", 8.0));
+    // Nothing is set until it's told to: the next words are as they were.
+    let next = |harness: &mut Harness<'_, App>| app(harness).panels.lettering.next().expect("the next words").clone();
+    assert_eq!(next(&mut harness).set.font, usual);
+    last(&harness, "Apply").click();
+    harness.run_steps(3);
+    assert!(app(&mut harness).fonts_browsed().is_none());
+    assert_eq!(next(&mut harness).set.font, "Oswald");
+    assert!(objects(&mut harness).is_empty());
+    harness.get_by_label("Font: Oswald");
+
+    // With lettering picked, it's that lettering's: words typed, a font
+    // chosen, slanted, its capitals made taller.
+    tap_lettering(&mut harness, "Add to Design");
+    let id = picked(&mut harness)[0];
+    let was = set_of(&mut harness, 0);
+    assert_eq!(was.font, "Oswald");
+    tap_lettering(&mut harness, "Browse Fonts");
+    font(&mut harness, "Sacramento");
+    let field = (harness.query_all_by_role(egui::accesskit::Role::TextInput))
+        .rfind(|node| node.accesskit_node().label().as_deref() == Some("Text"))
+        .expect("the window's field of words");
+    field.click();
+    harness.run_steps(2);
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+    harness.run_steps(1);
+    harness.event(egui::Event::Text("Broidy".into()));
+    harness.run_steps(2);
+    last(&harness, "Italic").click();
+    harness.run_steps(2);
+    let (_, before) = app(&mut harness).fonts_previewed().expect("the words pictured");
+    let rail = (harness.query_all_by_role(egui::accesskit::Role::Slider))
+        .rfind(|node| {
+            let label = node.accesskit_node().label();
+            label.is_some_and(|label| label.starts_with("Height"))
+        })
+        .expect("the window's slider of the capitals' height")
+        .rect();
+    let at = egui::pos2(rail.left() + rail.width() * 0.5, rail.center().y);
+    press(&mut harness, at);
+    harness.hover_at(at + egui::vec2(3.0, 0.0));
+    harness.run_steps(1);
+    harness.hover_at(at);
+    harness.run_steps(1);
+    harness.drop_at(at);
+    harness.run_steps(3);
+    let set = browsed(&mut harness);
+    assert_eq!(
+        (set.text.as_str(), set.font.as_str(), set.italic),
+        ("Broidy", "Sacramento", true)
+    );
+    let tall = lettering::height(&set);
+    assert!((tall - 21.5).abs() < 1.0, "{tall}");
+    // The picture follows: the words taller on it.
+    let (_, after) = app(&mut harness).fonts_previewed().expect("the words pictured");
+    assert!(after.height() > 2.0 * before.height(), "{before:?} {after:?}");
+    keep(&mut harness, "fonts-window-set");
+    // (The design behind it as it was.)
+    assert_eq!(set_of(&mut harness, 0), was);
+    last(&harness, "Apply").click();
+    harness.run_steps(3);
+    assert!(app(&mut harness).fonts_browsed().is_none());
+    let now = set_of(&mut harness, 0);
+    assert_eq!(
+        (now.text.as_str(), now.font.as_str(), now.italic),
+        ("Broidy", "Sacramento", true)
+    );
+    assert!((lettering::height(&now) - tall).abs() < 1e-6);
+    assert_eq!(picked(&mut harness), [id]);
+    harness.get_by_label("Font: Sacramento");
+    // All of it one change.
+    undo(&mut harness);
+    assert_eq!(set_of(&mut harness, 0), was);
+
+    // Cancel, or Escape, and nothing is set.
+    for leave in ["Cancel", "Escape"] {
+        tap_lettering(&mut harness, "Browse Fonts");
+        font(&mut harness, "Satisfy");
+        assert_eq!(browsed(&mut harness).font, "Satisfy");
+        match leave {
+            "Cancel" => last(&harness, "Cancel").click(),
+            _ => harness.key_press(egui::Key::Escape),
+        }
+        harness.run_steps(3);
+        assert!(app(&mut harness).fonts_browsed().is_none(), "{leave}");
+        assert_eq!(set_of(&mut harness, 0), was, "{leave}");
+    }
+}
+
+#[test]
+fn the_fonts_window_goes_through_its_list_with_the_up_and_down_arrows() {
+    let mut harness = at_lettering();
+    let usual = lettering::usual_font().expect("a font");
+    let fonts: Vec<&str> = lettering::fonts().iter().map(|font| font.family.as_str()).collect();
+    let place = fonts
+        .iter()
+        .position(|family| *family == usual)
+        .expect("the usual font listed");
+    let tried = |harness: &mut Harness<'_, App>| app(harness).fonts_browsed().expect("the fonts' window").font;
+    let key = |harness: &mut Harness<'_, App>, key: egui::Key| {
+        harness.key_press(key);
+        harness.run_steps(2);
+    };
+    // The one tried, in sight in the list and checked there.
+    let checked = |harness: &Harness<'_, App>, family: &str| {
+        let row = (harness.query_all_by_label(family).last()).unwrap_or_else(|| panic!("{family} in sight"));
+        ringed(&row)
+    };
+    tap_lettering(&mut harness, "Browse Fonts");
+    assert_eq!(tried(&mut harness), usual);
+
+    // Down is the font under the one tried, and Up the one over it: the
+    // picture and the check follow, and nothing's set by it.
+    let (under, over) = (fonts[(place + 1).min(fonts.len() - 1)], fonts[place.saturating_sub(1)]);
+    key(&mut harness, egui::Key::ArrowDown);
+    assert_eq!(tried(&mut harness), under);
+    assert!(checked(&harness, under));
+    key(&mut harness, egui::Key::ArrowUp);
+    assert_eq!(tried(&mut harness), usual);
+    key(&mut harness, egui::Key::ArrowUp);
+    assert_eq!(tried(&mut harness), over);
+    assert!(checked(&harness, over));
+    // Its capitals as tall, whatever the font.
+    let set = app(&mut harness).fonts_browsed().unwrap();
+    assert!((lettering::height(&set) - 8.0).abs() < 1e-6);
+    // Further than the list shows at once, it's scrolled for the one
+    // tried to stay in sight.
+    let far = (place + 30).min(fonts.len() - 1);
+    for _ in place.saturating_sub(1)..far {
+        key(&mut harness, egui::Key::ArrowDown);
+    }
+    assert_eq!(tried(&mut harness), fonts[far]);
+    assert!(checked(&harness, fonts[far]));
+    keep(&mut harness, "fonts-window-arrows");
+
+    // Searched, with the keys in the search: among what's found, from
+    // its first (the one tried isn't among them) to its last and no
+    // further, and back.
+    font_search(&harness).click();
+    harness.run_steps(2);
+    harness.event(egui::Event::Text("hershey".into()));
+    harness.run_steps(3);
+    key(&mut harness, egui::Key::ArrowDown);
+    assert_eq!(tried(&mut harness), "Hershey Sans");
+    key(&mut harness, egui::Key::ArrowDown);
+    assert_eq!(tried(&mut harness), "Hershey Script");
+    key(&mut harness, egui::Key::ArrowDown);
+    assert_eq!(tried(&mut harness), "Hershey Script");
+    key(&mut harness, egui::Key::ArrowUp);
+    assert_eq!(tried(&mut harness), "Hershey Sans");
+    key(&mut harness, egui::Key::ArrowUp);
+    assert_eq!(tried(&mut harness), "Hershey Sans");
+    // (The search still has what was typed.)
+    let searched = (harness.query_all_by_role(egui::accesskit::Role::TextInput))
+        .any(|field| field.accesskit_node().value().as_deref() == Some("hershey"));
+    assert!(searched);
+
+    // With the keys in the field of words, the arrows are the words':
+    // from line to line of them, and the font stays.
+    let field = (harness.query_all_by_role(egui::accesskit::Role::TextInput))
+        .rfind(|node| node.accesskit_node().label().as_deref() == Some("Text"))
+        .expect("the window's field of words");
+    field.click();
+    harness.run_steps(2);
+    key(&mut harness, egui::Key::ArrowDown);
+    key(&mut harness, egui::Key::ArrowUp);
+    key(&mut harness, egui::Key::ArrowUp);
+    assert_eq!(tried(&mut harness), "Hershey Sans");
+
+    // Nothing of it was set: cancelled, the next words are in the font
+    // they were.
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(3);
+    assert!(app(&mut harness).fonts_browsed().is_none());
+    assert_eq!(app(&mut harness).panels.lettering.next().unwrap().set.font, usual);
+}
+
+#[test]
+fn the_font_tried_in_the_fonts_window_is_lit_and_the_light_follows_the_arrows() {
+    let mut harness = at_lettering();
+    let usual = lettering::usual_font().expect("a font");
+    let fonts: Vec<&str> = lettering::fonts().iter().map(|font| font.family.as_str()).collect();
+    let place = fonts
+        .iter()
+        .position(|family| *family == usual)
+        .expect("the usual font listed");
+    assert!(place + 3 < fonts.len());
+    let key = |harness: &mut Harness<'_, App>, key: egui::Key| {
+        harness.key_press(key);
+        harness.run_steps(2);
+    };
+    // A font's row in the window's list, and the color of a place in it
+    // clear of its name and of its check.
+    let row = |harness: &Harness<'_, App>, family: &str| {
+        let row = (harness.query_all_by_label(family).last()).unwrap_or_else(|| panic!("{family} in sight"));
+        row.rect()
+    };
+    let ground = |harness: &mut Harness<'_, App>, family: &str| {
+        let row = row(harness, family);
+        pixel(harness, egui::pos2(row.right() - 60.0, row.center().y))
+    };
+    // (The accent's wash: bluer than the window's own ground, which is
+    // a gray.)
+    let lit = |color: [u8; 4]| i32::from(color[2]) > i32::from(color[0]) + 8;
+    tap_lettering(&mut harness, "Browse Fonts");
+    harness.run_steps(2);
+    let (first, second, third) = (fonts[place + 1], fonts[place + 2], fonts[place + 3]);
+
+    // The font tried has the wash behind its row, and no other has.
+    let plain = ground(&mut harness, second);
+    assert!(lit(ground(&mut harness, usual)), "{:?}", ground(&mut harness, usual));
+    assert!(!lit(plain), "{plain:?}");
+    // It goes with the arrows, as the check does.
+    key(&mut harness, egui::Key::ArrowDown);
+    assert!(lit(ground(&mut harness, first)));
+    assert_eq!(ground(&mut harness, usual), plain);
+    keep(&mut harness, "fonts-window-lit");
+
+    // The pointer over a row has it darker, as anything to press is:
+    // but once an arrow has gone on, no row is so for the pointer's
+    // sake until the pointer moves again, for one light to be seen and
+    // not two.
+    let over = row(&harness, third).center();
+    harness.hover_at(over);
+    harness.run_steps(2);
+    let hovered = ground(&mut harness, third);
+    assert!(hovered != plain && !lit(hovered), "{hovered:?} {plain:?}");
+    key(&mut harness, egui::Key::ArrowDown);
+    assert!(lit(ground(&mut harness, second)));
+    assert_eq!(ground(&mut harness, third), plain);
+    assert_eq!(ground(&mut harness, first), plain);
+    harness.hover_at(over + egui::vec2(3.0, 1.0));
+    harness.run_steps(2);
+    assert_eq!(ground(&mut harness, third), hovered);
+    // A row pressed is the one tried, and lit.
+    harness.get_by_label(third).click();
+    harness.run_steps(3);
+    assert_eq!(app(&mut harness).fonts_browsed().unwrap().font, third);
+    harness.hover_at(over + egui::vec2(300.0, -200.0));
+    harness.run_steps(2);
+    assert!(lit(ground(&mut harness, third)));
+    assert_eq!(ground(&mut harness, second), plain);
+    // And from there the arrows go on, the row that was pressed as
+    // plain as the rest once they've left it.
+    key(&mut harness, egui::Key::ArrowUp);
+    assert_eq!(app(&mut harness).fonts_browsed().unwrap().font, second);
+    assert!(lit(ground(&mut harness, second)));
+    assert_eq!(ground(&mut harness, third), plain);
+}
+
+#[test]
 fn a_design_with_lettering_in_a_font_the_computer_hasnt_says_so_when_its_opened() {
     // A design whose words were set where there was a font this
     // computer hasn't: it keeps their outline, and the font's name.

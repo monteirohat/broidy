@@ -849,6 +849,23 @@ impl App {
         (self.tabs[self.current].canvas).on_screen(vec2(at.x as f32, at.y as f32))
     }
 
+    /// The families the Lettering panel's list of fonts shows each in
+    /// the font itself, as it was last drawn: none, while it's shut.
+    pub fn fonts_in_their_own(&self) -> Vec<String> {
+        self.panels.lettering.fonts_in_their_own()
+    }
+
+    /// The lettering as the fonts' window has it set, while it's open.
+    pub fn fonts_browsed(&self) -> Option<broidy_engine::model::Lettering> {
+        self.panels.lettering.fonts_browsed().cloned()
+    }
+
+    /// The words the fonts' window pictures: how many points of the
+    /// screen to the millimetre, and the box round the words, mm.
+    pub fn fonts_previewed(&self) -> Option<(f64, broidy_engine::geom::Rect)> {
+        self.panels.lettering.fonts_previewed()
+    }
+
     /// The lines that say what's being moved on the cloth is in line
     /// with, in the tab that's showing: each from end to end, mm.
     pub fn lined_up(&self) -> Vec<(Point, Point)> {
@@ -2269,6 +2286,9 @@ impl App {
             // hand as either is turned on, and another tool taken turns
             // it off).
             (self.panels.stitch).ask(&ctx, document, self.settings.unit);
+            // The Lettering panel's own: the fonts' window, while it's
+            // open.
+            (self.panels.lettering).browse(&ctx, document, self.settings.unit);
             // (What the layers' Add was asked for is done once the
             // window is drawn.)
             adding = self.panels.layers.asked_to_add();

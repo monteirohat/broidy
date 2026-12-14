@@ -96,6 +96,7 @@ pub(super) const WORDS: Words = Words {
     lettering_panel: "Schrift",
     font: "Schriftart",
     search_fonts: "Schriftarten suchen",
+    browse_fonts: "Schriftarten durchsuchen",
     all_fonts: "Alle",
     made_for_embroidery: "Für Stickerei gemacht",
     bold: "Fett",

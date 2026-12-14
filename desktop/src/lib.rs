@@ -63,6 +63,8 @@ mod extension_words;
 pub mod extensions;
 pub mod fabric;
 pub mod files;
+mod font_browser;
+pub mod font_samples;
 pub mod gallery;
 pub mod gantt;
 pub mod heat;

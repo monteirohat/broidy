@@ -18,6 +18,8 @@
 //! are.
 
 use crate::document::{self, Document};
+use crate::font_browser::{Answer, FontBrowser};
+use crate::font_samples::{self, Known};
 use crate::icons::{self, Icon};
 use crate::panels;
 use crate::settings::Settings;
@@ -48,7 +50,7 @@ const SIDE: i8 = 14;
 const SMALL: f32 = 30.0;
 /// How wide the name of a setting is, where what it's set by is beside
 /// it (as the Stitch panel has it).
-const TITLE: f32 = 92.0;
+pub(crate) const TITLE: f32 = 92.0;
 /// The plain fonts liked for lettering, the best first.
 const LIKED: [&str; 7] = [
     "Poppins",
@@ -75,7 +77,7 @@ const LINE_SATIN: f64 = 1.0;
 const NAMED: usize = 24;
 /// The fonts to pick from: how wide their popover's contents are, how
 /// tall the list of them, and a row of it.
-const FONTS_WIDE: f32 = 248.0;
+pub(crate) const FONTS_WIDE: f32 = 248.0;
 const FONTS_TALL: f32 = 300.0;
 const FONT_ROW: f32 = 28.0;
 
@@ -92,18 +94,26 @@ pub struct Font {
 /// once: finding the computer's takes a moment.)
 pub fn fonts() -> &'static [Font] {
     static FONTS: OnceLock<Vec<Font>> = OnceLock::new();
-    FONTS.get_or_init(|| {
-        let lines = document::line_fonts();
-        let mut families = document::fonts().families();
-        families.sort_by_key(|family| family.to_lowercase());
-        families.dedup();
-        (families.into_iter())
-            .map(|family| Font {
-                lines: lines.contains(&family),
-                family,
-            })
-            .collect()
-    })
+    FONTS.get_or_init(|| listed(document::fonts().families(), document::line_fonts()))
+}
+
+/// The fonts to pick from, of the families there are, `lines` being
+/// the ones drawn in single lines: each once, in the order of their
+/// names whatever their letters' case. Not the ones whose names begin
+/// with a dot: the system's own, kept out of sight by it (the Mac has
+/// the pieces of its own font so: one of numbers alone, one for each
+/// other script), which no program lists. Lettering that's set in one
+/// is still set and sewn in it.
+fn listed(mut families: Vec<String>, lines: &[String]) -> Vec<Font> {
+    families.retain(|family| !family.starts_with('.'));
+    families.sort_by_key(|family| family.to_lowercase());
+    families.dedup();
+    (families.into_iter())
+        .map(|family| Font {
+            lines: lines.contains(&family),
+            family,
+        })
+        .collect()
 }
 
 /// A plain font for lettering, whatever fonts there are: the first
@@ -309,6 +319,40 @@ pub fn set_font_of(object: &mut Object, family: &str) -> bool {
         return false;
     }
     let lines = is_line_font(family);
+    match kind_after(was, was_lines, lines).or(was) {
+        Some(kind) if was_lines != lines => sew_anew(object, kind),
+        Some(kind) => sew_as(object, kind),
+        None => {}
+    }
+    true
+}
+
+/// Sets an object's lettering as another is set, in what the fonts'
+/// window sets: its words, its font, bold and slanted or not, its
+/// size and the room between its letters and between its lines. Where
+/// it is, what it stands on and the rest stay its own. In another font,
+/// its stitch follows as [`set_font_of`] has it. False, with the object
+/// as it was, where nothing of that is any different or there's nothing
+/// to sew of it so.
+pub fn set_as(object: &mut Object, set: &Lettering) -> bool {
+    let was = kind_of(object);
+    let font_was = object.lettering.as_ref().map(|lettering| lettering.font.clone());
+    let edit = |lettering: &mut Lettering| {
+        lettering.text = set.text.clone();
+        lettering.font = set.font.clone();
+        (lettering.bold, lettering.italic) = (set.bold, set.italic);
+        lettering.size = set.size;
+        lettering.letter_spacing = set.letter_spacing;
+        lettering.line_spacing = set.line_spacing;
+    };
+    if !set_again(object, &edit) {
+        return false;
+    }
+    if font_was.as_deref() == Some(set.font.as_str()) {
+        return true;
+    }
+    let was_lines = font_was.is_some_and(|font| is_line_font(&font));
+    let lines = is_line_font(&set.font);
     match kind_after(was, was_lines, lines).or(was) {
         Some(kind) if was_lines != lines => sew_anew(object, kind),
         Some(kind) => sew_as(object, kind),
@@ -533,6 +577,17 @@ impl Next {
         }
     }
 
+    /// The next words set as another lettering is, in what the fonts'
+    /// window sets (see [`set_as`]).
+    fn set_as(&mut self, set: &Lettering) {
+        self.set_font(&set.font);
+        self.set.text = set.text.clone();
+        (self.set.bold, self.set.italic) = (set.bold, set.italic);
+        self.set.size = set.size;
+        self.set.letter_spacing = set.letter_spacing;
+        self.set.line_spacing = set.line_spacing;
+    }
+
     /// The next words sewn in a kind: what would fill a single-line
     /// font's lines is a running stitch along them.
     fn sew_as(&mut self, kind: Kind) {
@@ -589,30 +644,51 @@ fn found<'a>(fonts: &'a [Font], kinds: FontKinds, search: &str) -> Vec<&'a Font>
 }
 
 /// The popover of fonts, under the font's button: found by typing some
-/// of a family's name, all of them or only those of a kind.
+/// of a family's name, all of them or only those of a kind. Each is
+/// named in the font itself, once its name is set in it (see
+/// [`font_samples`]): until then, and where the font hasn't the letters
+/// of its own name, in the app's letters.
 #[derive(Default)]
-struct FontPicker {
+pub(crate) struct FontPicker {
     open: bool,
     search: String,
     /// Stays as it was set from one opening to the next.
     kinds: FontKinds,
     /// The font in use is still to be brought in sight.
     settle: bool,
+    /// The names in their own fonts, as pictures to paint: of the fonts
+    /// that have been in sight since it opened, for a screen as sharp
+    /// as this.
+    names: HashMap<String, egui::TextureHandle>,
+    sharp: f32,
+    /// The families whose rows were last painted in their own font.
+    own: Vec<String>,
+    /// How far down the list was scrolled, as it was last drawn.
+    scrolled: f32,
+    /// An arrow has gone on through the list since the pointer last
+    /// moved: no row is lit for the pointer's being over it. And where
+    /// the pointer was, as the list was last drawn.
+    keyed: bool,
+    pointer: Option<egui::Pos2>,
+    /// The row the keys were in, as the list was last drawn.
+    focused: Option<egui::Id>,
 }
 
 impl FontPicker {
     /// The popover, while it's open: `button` opens and closes it.
     /// `chosen` is the family checked in it. Gives the family picked,
     /// when one is: it has closed by then.
-    fn show(&mut self, button: &Response, chosen: &str) -> Option<String> {
+    /// It hangs under the button as far as `right`, the right of the
+    /// row the button is in.
+    fn show(&mut self, button: &Response, chosen: &str, right: f32) -> Option<String> {
         if button.clicked() {
             self.open = !self.open;
             if self.open {
-                self.search.clear();
-                self.settle = true;
+                self.opened(&button.ctx);
             }
         }
         if !self.open {
+            self.shut();
             return None;
         }
         let ctx = button.ctx.clone();
@@ -621,23 +697,106 @@ impl FontPicker {
         let frame = egui::Frame::popup(&ctx.global_style())
             .inner_margin(egui::Margin::same(12))
             .corner_radius(theme::TILE);
-        let shown = egui::Popup::from_response(button)
+        let mut under = button.clone();
+        under.interact_rect.max.x = right;
+        let shown = egui::Popup::from_response(&under)
             .open_bool(&mut open)
             .close_behavior(egui::PopupCloseBehavior::IgnoreClicks)
             .align(egui::RectAlign::BOTTOM_END)
             .gap(4.0)
             .frame(frame)
-            .show(|ui| picked = self.contents(ui, chosen));
+            .show(|ui| picked = self.contents(ui, chosen, None, false));
         let away = shown.is_some_and(|shown| shown.response.clicked_elsewhere()) && !button.clicked();
         if !open || away || picked.is_some() {
             self.open = false;
+            self.shut();
         }
         picked
     }
 
-    fn contents(&mut self, ui: &mut Ui, chosen: &str) -> Option<String> {
+    /// Opened, here or in the fonts' window: nothing's searched for,
+    /// the font in use is to be brought in sight, and all the fonts'
+    /// names are set in their own fonts from now, the ones in sight
+    /// first.
+    pub(crate) fn opened(&mut self, ctx: &egui::Context) {
+        self.search.clear();
+        self.settle = true;
+        (self.keyed, self.focused) = (false, None);
+        let all = fonts().iter().map(|font| (font.family.as_str(), font.lines));
+        font_samples::ask(ctx, all, FONT_ROW);
+    }
+
+    /// Shut, it keeps none of the pictures it painted.
+    pub(crate) fn shut(&mut self) {
+        self.open = false;
+        self.names.clear();
+        self.own.clear();
+    }
+
+    /// The families whose rows are painted in their own font: none,
+    /// with the list shut.
+    fn in_their_own(&self) -> Vec<String> {
+        match self.open {
+            true => self.own.clone(),
+            false => Vec::new(),
+        }
+    }
+
+    /// A font's name in the font itself, to paint in its row: none
+    /// until it's set, or where the font has no letters for it.
+    fn name(&mut self, ctx: &egui::Context, font: &Font) -> Option<egui::TextureHandle> {
+        if let Some(name) = self.names.get(&font.family) {
+            return Some(name.clone());
+        }
+        let Known::Set(sample) = font_samples::known(ctx, &font.family, font.lines, FONT_ROW) else {
+            return None;
+        };
+        let name = ctx.load_texture(
+            format!("font {}", font.family),
+            font_samples::picture(&sample),
+            egui::TextureOptions::LINEAR,
+        );
+        self.names.insert(font.family.clone(), name.clone());
+        Some(name)
+    }
+
+    /// The search, the kinds and the list, `chosen` checked in it: gives
+    /// the family pressed. The list is as tall as there's room for
+    /// under the font's box, or `tall`, where it's given (the fonts'
+    /// window has it so). With `arrows`, the Up and Down keys are the
+    /// list's: each press gives the family over or under the one
+    /// chosen, among the ones listed (from the first of them, or the
+    /// last, where the one chosen isn't among them; no further than
+    /// either), and the list is scrolled as far as has it in sight. The
+    /// fonts' window has them so, where a press only tries a font out;
+    /// under the font's box, where a font given is the font chosen and
+    /// the list goes, they're not.
+    pub(crate) fn contents(&mut self, ui: &mut Ui, chosen: &str, tall: Option<f32>, arrows: bool) -> Option<String> {
         let colors = theme::palette(ui.ctx());
         let said = words();
+        // (Taken before the search has them: in a field of one line
+        // they'd only take its caret to an end of it.)
+        let stepped = match arrows {
+            true => ui.input_mut(|input| {
+                let pressed =
+                    |input: &mut egui::InputState, key| input.count_and_consume_key(egui::Modifiers::NONE, key);
+                pressed(input, egui::Key::ArrowDown) as isize - pressed(input, egui::Key::ArrowUp) as isize
+            }),
+            false => 0,
+        };
+        // One light in the list, where the arrows are: the row they've
+        // gone to. Not the one the pointer was left over, until it
+        // moves again; nor the one last pressed, which had the keys.
+        let pointer = ui.input(|input| input.pointer.latest_pos());
+        if std::mem::replace(&mut self.pointer, pointer) != pointer {
+            self.keyed = false;
+        }
+        if stepped != 0 {
+            self.keyed = true;
+            if let Some(row) = self.focused.take() {
+                ui.memory_mut(|memory| memory.surrender_focus(row));
+            }
+        }
         ui.set_width(FONTS_WIDE);
         ui.spacing_mut().item_spacing = vec2(0.0, 8.0);
         let (search, kinds) = (self.search.clone(), self.kinds);
@@ -661,13 +820,25 @@ impl FontPicker {
             .hline(line.x_range(), line.center().y, Stroke::new(1.0, colors.divider));
 
         let listed = found(fonts(), self.kinds, &self.search);
-        let tall = FONTS_TALL
-            .min(ui.ctx().content_rect().height() - 200.0)
-            .max(3.0 * FONT_ROW);
+        let tall = tall.unwrap_or_else(|| {
+            FONTS_TALL
+                .min(ui.ctx().content_rect().height() - 200.0)
+                .max(3.0 * FONT_ROW)
+        });
         let mut area = egui::ScrollArea::vertical()
             .id_salt("fonts")
             .max_height(tall)
             .auto_shrink([false, false]);
+        // The row the arrows went to, of the ones listed.
+        let row = (listed.iter()).position(|font| font.family.eq_ignore_ascii_case(chosen));
+        let went = (stepped != 0 && !listed.is_empty()).then(|| {
+            let last = listed.len() as isize - 1;
+            match row {
+                Some(row) => (row as isize + stepped).clamp(0, last) as usize,
+                None if stepped > 0 => 0,
+                None => last as usize,
+            }
+        });
         if self.settle {
             // The font in use, where it's among them, in the middle.
             let row = (listed.iter()).position(|font| font.family.eq_ignore_ascii_case(chosen));
@@ -676,29 +847,71 @@ impl FontPicker {
             self.settle = ui.is_sizing_pass();
         } else if from_top {
             area = area.vertical_scroll_offset(0.0);
+        } else if let Some(went) = went {
+            // Scrolled no more than has that row in sight.
+            let (top, foot) = (went as f32 * FONT_ROW, (went + 1) as f32 * FONT_ROW);
+            if top < self.scrolled {
+                area = area.vertical_scroll_offset(top);
+            } else if foot > self.scrolled + tall {
+                area = area.vertical_scroll_offset(foot - tall);
+            }
         }
-        let mut picked = None;
+        // (On a screen that's sharper or less sharp than the one they
+        // were painted for, the names are painted again.)
+        let sharp = ui.ctx().pixels_per_point();
+        if std::mem::replace(&mut self.sharp, sharp) != sharp {
+            self.names.clear();
+        }
+        self.own.clear();
+        self.focused = None;
+        let mut picked = (went.filter(|went| Some(*went) != row)).map(|went| listed[went].family.clone());
         ui.allocate_ui(vec2(FONTS_WIDE, tall), |ui| {
             ui.set_min_size(vec2(FONTS_WIDE, tall));
             ui.spacing_mut().item_spacing = Vec2::ZERO;
-            area.show_rows(ui, FONT_ROW, listed.len(), |ui, rows| {
+            let shown = area.show_rows(ui, FONT_ROW, listed.len(), |ui, rows| {
                 ui.set_width(FONTS_WIDE);
-                for font in &listed[rows] {
+                // (The ones in sight are asked for from the last up,
+                // for the first of them to be the next set.)
+                let mut names: Vec<_> = (listed[rows.clone()].iter().rev())
+                    .map(|font| self.name(ui.ctx(), font))
+                    .collect();
+                names.reverse();
+                for (font, name) in listed[rows].iter().zip(names) {
                     let on = font.family.eq_ignore_ascii_case(chosen);
-                    if font_row(ui, font, on).clicked() {
+                    if name.is_some() {
+                        self.own.push(font.family.clone());
+                    }
+                    let row = font_row(ui, font, on, name.as_ref(), arrows && on, !self.keyed);
+                    if row.has_focus() {
+                        self.focused = Some(row.id);
+                    }
+                    if row.clicked() {
                         picked = Some(font.family.clone());
                     }
                 }
             });
+            self.scrolled = shown.state.clamped_offset().y;
         });
         picked
     }
 }
 
-/// A font, to pick: its family; after it, a line of stitches where it's
-/// one made for embroidery; and at the row's right, a check where it's
-/// the one in use.
-fn font_row(ui: &mut Ui, font: &Font, chosen: bool) -> Response {
+/// A font, to pick: its family, in the font itself where `own` has it
+/// so (a picture of its name as tall as the row, painted in the color
+/// of the words; made narrower, whole, where it's wider than its room);
+/// after it, a line of stitches where it's one made for embroidery; and
+/// at the row's right, a check where it's the one in use. `lit`, it's
+/// on the accent's wash: the one tried in the fonts' window, where the
+/// arrows go from row to row. Not `pointed`, the pointer over it
+/// doesn't darken it.
+fn font_row(
+    ui: &mut Ui,
+    font: &Font,
+    chosen: bool,
+    own: Option<&egui::TextureHandle>,
+    lit: bool,
+    pointed: bool,
+) -> Response {
     let colors = theme::palette(ui.ctx());
     let said = words();
     let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), FONT_ROW), Sense::click());
@@ -708,17 +921,38 @@ fn font_row(ui: &mut Ui, font: &Font, chosen: bool) -> Response {
         return response;
     }
     let corners = CornerRadius::same(6);
+    if lit {
+        ui.painter().rect_filled(rect, corners, colors.accent_wash_soft());
+    }
     if response.is_pointer_button_down_on() {
         ui.painter().rect_filled(rect, corners, colors.pressed_fill());
-    } else if response.hovered() || response.has_focus() {
+    } else if (response.hovered() && pointed) || response.has_focus() {
         ui.painter().rect_filled(rect, corners, colors.quiet_fill());
     }
     let weight = if chosen { SEMIBOLD } else { MEDIUM };
     let room = rect.width() - 8.0 - if font.lines { 30.0 } else { 0.0 } - if chosen { 24.0 } else { 0.0 };
-    let name = widgets::fitted(ui, &font.family, theme::font(13.0, weight), colors.text, room - 8.0);
-    let at = pos2(rect.left() + 8.0, rect.center().y - name.size().y / 2.0);
-    let after = at.x + name.size().x;
-    ui.painter().galley(at, name, colors.text);
+    let after = if let Some(own) = own {
+        let sharp = ui.ctx().pixels_per_point();
+        let whole = own.size_vec2() / sharp;
+        let fits = ((room - 8.0) / whole.x).min(1.0);
+        // (On the screen's own points, for its letters to be sharp.)
+        let on_points = |v: f32| (v * sharp).round() / sharp;
+        let edge = font_samples::ROOM as f32 / sharp * fits;
+        let at = pos2(
+            on_points(rect.left() + 8.0 - edge),
+            on_points(rect.center().y - whole.y * fits / 2.0),
+        );
+        let name = Rect::from_min_size(at, whole * fits);
+        let all = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
+        ui.painter().image(own.id(), name, all, colors.text);
+        name.right() - edge
+    } else {
+        let name = widgets::fitted(ui, &font.family, theme::font(13.0, weight), colors.text, room - 8.0);
+        let at = pos2(rect.left() + 8.0, rect.center().y - name.size().y / 2.0);
+        let after = at.x + name.size().x;
+        ui.painter().galley(at, name, colors.text);
+        after
+    };
     if font.lines {
         // A line of stitches: each a dash, with a gap before the next.
         let mark = Rect::from_min_size(pos2(after + 8.0, rect.center().y - 6.0), vec2(20.0, 12.0));
@@ -878,6 +1112,8 @@ pub struct LetteringPanel {
     /// character.
     pair: usize,
     fonts: FontPicker,
+    /// The fonts' window, while it's open.
+    browser: Option<FontBrowser>,
     threads: ThreadPicker,
     /// The thread new words are sewn in, as the app last said.
     thread: Color,
@@ -907,6 +1143,7 @@ impl Default for LetteringPanel {
             field_tall: 0.0,
             pair: 1,
             fonts: FontPicker::default(),
+            browser: None,
             threads: ThreadPicker::default(),
             thread: FIRST_THREAD,
             tool: None,
@@ -1052,6 +1289,59 @@ impl LetteringPanel {
     /// since this was last asked: it's the Type tool that clicks it.
     pub fn takes_type(&mut self) -> bool {
         std::mem::take(&mut self.type_asked)
+    }
+
+    /// The families the list of fonts shows in the font itself, as it
+    /// was last drawn: none, while it's shut.
+    pub fn fonts_in_their_own(&self) -> Vec<String> {
+        self.fonts.in_their_own()
+    }
+
+    /// The lettering as the fonts' window has it set, while it's open.
+    pub fn fonts_browsed(&self) -> Option<&Lettering> {
+        self.browser.as_ref().map(FontBrowser::set)
+    }
+
+    /// The words the fonts' window pictures, as it last did: how many
+    /// points of the screen there are to the millimetre in its picture,
+    /// and the box round the words, mm. None, with the window shut or
+    /// nothing of the words to show.
+    pub fn fonts_previewed(&self) -> Option<(f64, broidy_engine::geom::Rect)> {
+        self.browser.as_ref().and_then(FontBrowser::pictured)
+    }
+
+    /// The fonts' window, until it's answered: applied, the lettering
+    /// in hand is set as it was set there, one change; cancelled, it's
+    /// as it was.
+    pub fn browse(&mut self, ctx: &egui::Context, document: &mut Document, unit: Unit) {
+        let Some(browser) = &mut self.browser else {
+            return;
+        };
+        let thread = document.thread_picked().unwrap_or(self.thread);
+        let hoop = (document.design.hoop.width, document.design.hoop.height);
+        let answer = browser.show(ctx, hoop, document.design.view.cloth, thread, unit);
+        let Some(answer) = answer else {
+            return;
+        };
+        self.browser = None;
+        let (Answer::Apply(set), Some(next)) = (answer, self.next.as_mut()) else {
+            return;
+        };
+        match document.lettering_picked().map(|object| object.id) {
+            Some(id) => {
+                document.settle();
+                document.change_picked(|object| {
+                    set_as(object, &set);
+                });
+                if let Some(object) = document.design.object(id) {
+                    next.follow(object);
+                    if let Some(kind) = kind_of(object) {
+                        next.kind = kind;
+                    }
+                }
+            }
+            None => next.set_as(&set),
+        }
     }
 
     /// The panel under its head, in the room it's given: the lettering
@@ -1262,12 +1552,28 @@ impl LetteringPanel {
         }
     }
 
-    /// The font: its family, in a box that opens the fonts there are.
+    /// The font: its family, in a box that opens the fonts there are;
+    /// and at the row's right, a button that opens the fonts' window on
+    /// the lettering in hand.
     fn font_row(&mut self, ui: &mut Ui, hand: &mut Hand<'_>, shown: &Lettering) {
         let said = words();
         let room = titled(ui, said.font);
         let mut inside = beside(ui, said.font, room, true);
-        let wide = room.width();
+        let browse = mark(
+            &mut inside,
+            said.browse_fonts,
+            self.browser.is_some(),
+            |painter, rect, ink| {
+                let letters = theme::font(13.0, SEMIBOLD);
+                painter.text(rect.center(), Align2::CENTER_CENTER, "Aa", letters, ink);
+            },
+        );
+        if browse.on_hover_text(said.browse_fonts).clicked() {
+            self.fonts.shut();
+            self.browser = Some(FontBrowser::new(shown, ui.ctx()));
+        }
+        inside.add_space(6.0);
+        let wide = room.width() - SMALL - 6.0;
         let button = widgets::choice_box(&mut inside, said.font, &shown.font, wide);
         // (Lettering opened without its font: said here, where words
         // typed and sizes set change nothing until it has another.)
@@ -1281,7 +1587,7 @@ impl LetteringPanel {
             );
             ui.add_space(4.0);
         }
-        let Some(family) = self.fonts.show(&button, &shown.font) else {
+        let Some(family) = self.fonts.show(&button, &shown.font, room.right()) else {
             return;
         };
         if hand.picked.is_some() {
@@ -1624,7 +1930,7 @@ fn letter_shown(letter: char) -> String {
 }
 
 /// A number to so many places, all of them, as the language writes it.
-fn fixed(number: f64, places: usize) -> String {
+pub(crate) fn fixed(number: f64, places: usize) -> String {
     let text = format!("{number:.places$}");
     // (Whichever mark the language sets before a number's parts.)
     if words().figure(0.5, 1).contains(',') {
@@ -1636,7 +1942,7 @@ fn fixed(number: f64, places: usize) -> String {
 
 /// A button that's on or off, with a small picture of what it turns:
 /// on the accent's wash, its picture in the accent, while it's on.
-fn mark(ui: &mut Ui, name: &str, on: bool, picture: impl FnOnce(&Painter, Rect, Color32)) -> Response {
+pub(crate) fn mark(ui: &mut Ui, name: &str, on: bool, picture: impl FnOnce(&Painter, Rect, Color32)) -> Response {
     let colors = theme::palette(ui.ctx());
     let (rect, response) = ui.allocate_exact_size(Vec2::splat(SMALL), Sense::click());
     let said = name.to_string();
@@ -1665,6 +1971,24 @@ fn mark(ui: &mut Ui, name: &str, on: bool, picture: impl FnOnce(&Painter, Rect, 
 mod tests {
     use super::*;
     use broidy_engine::geom::pt;
+
+    #[test]
+    fn the_systems_own_fonts_whose_names_begin_with_a_dot_arent_listed() {
+        // (The Mac keeps the pieces of its own font so: one of numbers
+        // alone, one for each other script. No other program lists them.)
+        let families = [
+            "Bebas Neue",
+            ".SF Arabic",
+            "arial",
+            ".Keyboard",
+            "Zapfino",
+            "Bebas Neue",
+        ];
+        let listed = listed(families.map(String::from).to_vec(), &["Zapfino".to_string()]);
+        let named: Vec<(&str, bool)> = listed.iter().map(|font| (font.family.as_str(), font.lines)).collect();
+        assert_eq!(named, [("arial", false), ("Bebas Neue", false), ("Zapfino", true)]);
+        assert!(fonts().iter().all(|font| !font.family.starts_with('.')));
+    }
 
     const NAVY: Color = Color::rgb(0x1D, 0x2F, 0x5F);
 
