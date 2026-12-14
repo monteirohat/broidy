@@ -8820,14 +8820,36 @@ fn the_satin_tools_bar_picks_the_figure_a_satin_is_drawn_with() {
     harness.run_steps(3);
     assert!(app(&mut harness).tools.set.satin_flip);
     assert!(ringed(&harness.get_by_label("Flip")));
+    // How long each of its repeats is and how far in it's drawn: as
+    // suits a satin as wide as it's set (4 mm) till they're set, in a
+    // row of their own over its width and spacing.
+    assert_eq!(
+        (set_to(&harness, "Size"), set_to(&harness, "Margin")),
+        ("6.4 mm".to_string(), "0.8 mm".to_string())
+    );
+    assert!(slider(&harness, "Size").rect().bottom() < slider(&harness, "Width").rect().top());
     keep(&mut harness, "settings-satin-leaves");
+    slide(&mut harness, "Size", 0.5);
+    slide(&mut harness, "Margin", 0.5);
+    let set = app(&mut harness).tools.set;
+    let (size, margin) = (set.satin_pattern_length, set.satin_pattern_margin);
+    assert!(size.is_some_and(|size| (15.0..25.0).contains(&size)), "{size:?}");
+    assert!(margin.is_some_and(|margin| (1.2..2.1).contains(&margin)), "{margin:?}");
     // A satin drawn now has it.
     stroke(&mut harness, &[(-30.0, -20.0), (0.0, -20.0), (30.0, -20.0)]);
     let drawn = objects(&mut harness);
     let Stitch::Satin(satin) = &drawn[0].stitch else {
         panic!("a satin");
     };
-    assert_eq!((satin.pattern, satin.pattern_flip), (Some(SatinPattern::Leaves), true));
+    assert_eq!(
+        (
+            satin.pattern,
+            satin.pattern_flip,
+            satin.pattern_length,
+            satin.pattern_margin
+        ),
+        (Some(SatinPattern::Leaves), true, size, margin)
+    );
     // An open zigzag has none: nor is it asked for.
     harness.get_by_label("Open Zigzag").click();
     harness.run_steps(3);
@@ -8841,10 +8863,19 @@ fn the_satin_tools_bar_picks_the_figure_a_satin_is_drawn_with() {
         (zigzag.style, zigzag.pattern, zigzag.pattern_flip),
         (SatinStyle::Zigzag, None, false)
     );
+    assert_eq!((zigzag.pattern_length, zigzag.pattern_margin), (None, None));
     // Back to a satin, the figure's there again.
     harness.get_by_label("Satin 3 mm").click();
     harness.run_steps(3);
     harness.get_by_label("Pattern: Leaves");
+    // Another figure picked is as long as suits it, again; drawn as far in.
+    harness.get_by_label("Pattern: Leaves").click();
+    harness.run_steps(3);
+    harness.get_by_label("Diamonds").click();
+    harness.run_steps(3);
+    assert_eq!(set_to(&harness, "Size"), "3 mm");
+    let set = app(&mut harness).tools.set;
+    assert_eq!((set.satin_pattern_length, set.satin_pattern_margin), (None, margin));
 }
 
 #[test]

@@ -6,7 +6,9 @@ use crate::unit::Unit;
 use crate::widgets;
 use crate::words::words;
 use broidy_engine::geom::Point;
-use broidy_engine::model::{BrushStyle, Measure, Paintbrush, PenPoint, SatinColumn, SatinPattern, SatinStyle, Stitch};
+use broidy_engine::model::{
+    BrushStyle, Measure, Paintbrush, PenPoint, SatinColumn, SatinPattern, SatinStyle, Stitch, defaults,
+};
 use eframe::egui::{
     self, Align2, Color32, CornerRadius, Margin, Rect, Response, Role, Sense, Shape, Stroke, StrokeKind, Ui, Vec2,
     WidgetInfo, pos2, vec2,
@@ -22,8 +24,10 @@ const BETWEEN: f32 = 20.0;
 const VALUE_WIDE: f32 = 62.0;
 /// A button for one of the eraser's shapes, across.
 const SHAPE_BUTTON: f32 = 28.0;
-/// The box a satin's figure is picked in, across.
+/// The box a satin's figure is picked in, across; and the sliders of how
+/// long each of its repeats is and how far in it's drawn.
 const FIGURE_WIDE: f32 = 112.0;
+const FIGURE_SLIDER: f32 = 110.0;
 /// A button for one of the paintbrush's styles, and the room its
 /// picture has in it.
 const STYLE_BUTTON: Vec2 = vec2(40.0, 28.0);
@@ -79,6 +83,7 @@ pub(crate) fn show(
         return;
     }
     let colors = theme::palette(ctx);
+    let mut rows = Rows::last(ctx);
     egui::Area::new(egui::Id::unique("tool-settings"))
         .order(egui::Order::Middle)
         .pivot(Align2::CENTER_BOTTOM)
@@ -88,23 +93,71 @@ pub(crate) fn show(
             frame(colors).show(ui, |ui| {
                 ui.spacing_mut().item_spacing = vec2(0.0, 4.0);
                 match tool {
-                    Tool::Satin => presets(ui, set, unit),
-                    Tool::Brush => styles(ui, set),
+                    Tool::Satin => presets(ui, &mut rows, set, unit),
+                    Tool::Brush => styles(ui, &mut rows, set),
                     _ => {}
                 }
-                let row = ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = BETWEEN;
-                    match measured {
-                        Some(measure) => readings(ui, &measure, unit),
-                        None => settings(ui, tool, set, unit),
-                    }
+                // (A zigzag's holes are where they are: it has no figure.)
+                if tool == Tool::Satin && set.satin_style == SatinStyle::Satin {
+                    rows.row(ui, "figure", BETWEEN, |ui| figure(ui, set, unit));
+                }
+                rows.row(ui, "settings", BETWEEN, |ui| match measured {
+                    Some(measure) => readings(ui, &measure, unit),
+                    None => settings(ui, tool, set, unit),
                 });
-                // (How wide the settings came out, for what's over
-                // them to be set in the middle next time.)
-                let wide = row.response.rect.width();
-                ui.data_mut(|data| data.insert_temp(egui::Id::unique("tool-settings-wide"), wide));
             });
         });
+    rows.keep(ctx);
+}
+
+/// The rows of the bar, each in the middle of the widest: as far in as
+/// half of what that one came out wider than it did, the last time
+/// they were shown.
+struct Rows {
+    last: Vec<(&'static str, f32)>,
+    widest: f32,
+    now: Vec<(&'static str, f32)>,
+}
+
+impl Rows {
+    fn id() -> egui::Id {
+        egui::Id::unique("tool-settings-rows")
+    }
+
+    /// How wide the rows came out the last time.
+    fn last(ctx: &egui::Context) -> Rows {
+        let last: Vec<(&'static str, f32)> = ctx.data(|data| data.get_temp(Self::id())).unwrap_or_default();
+        let widest = last.iter().map(|(_, wide)| *wide).fold(0.0, f32::max);
+        Rows {
+            last,
+            widest,
+            now: Vec::new(),
+        }
+    }
+
+    /// A row named `name`, `apart` between what's in it.
+    fn row(&mut self, ui: &mut Ui, name: &'static str, apart: f32, row: impl FnOnce(&mut Ui)) {
+        let was = (self.last.iter())
+            .find(|(named, _)| *named == name)
+            .map_or(self.widest, |(_, wide)| *wide);
+        let shown = ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = apart;
+            ui.add_space(((self.widest - was) / 2.0).max(0.0));
+            let from = ui.cursor().left();
+            row(ui);
+            ui.min_rect().right() - from
+        });
+        self.now.push((name, shown.inner));
+    }
+
+    /// Kept for next time: once more straight away, where a row came out
+    /// another width, for all to be in the middle again.
+    fn keep(self, ctx: &egui::Context) {
+        if self.now != self.last {
+            ctx.request_repaint();
+        }
+        ctx.data_mut(|data| data.insert_temp(Self::id(), self.now));
+    }
 }
 
 /// What there is to set of a tool, side by side.
@@ -129,11 +182,6 @@ fn settings(ui: &mut Ui, tool: Tool, set: &mut ToolSettings, unit: Unit) {
             measure(ui, said.width, &mut set.satin_width, 1.0..=8.0, 0.5, &shown, 150.0);
             let shown = length(set.satin_spacing, 2);
             measure(ui, said.spacing, &mut set.satin_spacing, 0.3..=1.0, 0.05, &shown, 150.0);
-            // (A zigzag's holes are where they are.)
-            if set.satin_style == SatinStyle::Satin {
-                widgets::rule(ui, 22.0);
-                figure(ui, set);
-            }
         }
         Tool::Fill => {
             // Which way its rows run, and how far apart they are.
@@ -199,9 +247,12 @@ fn settings(ui: &mut Ui, tool: Tool, set: &mut ToolSettings, unit: Unit) {
 }
 
 /// A satin's figure, drawn by its needle holes: picked in a box that
-/// opens on those there are, over the bar; and with one, Flip, lit while
-/// it's turned to point back along the column.
-fn figure(ui: &mut Ui, set: &mut ToolSettings) {
+/// opens on those there are, over the bar; and with one, how long each
+/// of its repeats is along the column and how far in from the sides
+/// it's drawn (as suits the satin till they're set), and Flip, lit while
+/// it's turned to point back along the column. A figure picked is as
+/// long as suits it, again.
+fn figure(ui: &mut Ui, set: &mut ToolSettings, unit: Unit) {
     let said = words();
     let colors = theme::palette(ui.ctx());
     ui.horizontal(|ui| {
@@ -223,15 +274,35 @@ fn figure(ui: &mut Ui, set: &mut ToolSettings) {
             .show(|ui| {
                 for each in std::iter::once(None).chain(SatinPattern::ALL.map(Some)) {
                     let named = egui::Button::new(said.satin_figure(each)).selected(each == set.satin_pattern);
-                    if ui.add(named).clicked() {
+                    if ui.add(named).clicked() && each != set.satin_pattern {
                         set.satin_pattern = each;
+                        set.satin_pattern_length = None;
                     }
                 }
             });
-        if set.satin_pattern.is_some() && chip(ui, said.flip, set.satin_flip).clicked() {
-            set.satin_flip = !set.satin_flip;
-        }
     });
+    if set.satin_pattern.is_none() {
+        return;
+    }
+    let satin = set.satin();
+    let mut size = satin.figure_length(set.satin_width);
+    let was = size;
+    let shown = said.setting(size, 1, unit);
+    measure(ui, said.size, &mut size, 1.0..=40.0, 0.1, &shown, FIGURE_SLIDER);
+    if size != was {
+        set.satin_pattern_length = Some(size);
+    }
+    let mut margin = satin.figure_margin();
+    let was = margin;
+    let shown = said.setting(margin, 2, unit);
+    let range = defaults::PATTERN_MARGIN_LEAST..=defaults::PATTERN_MARGIN_MOST;
+    measure(ui, said.margin, &mut margin, range, 0.05, &shown, FIGURE_SLIDER);
+    if margin != was {
+        set.satin_pattern_margin = Some(margin);
+    }
+    if chip(ui, said.flip, set.satin_flip).clicked() {
+        set.satin_flip = !set.satin_flip;
+    }
 }
 
 /// What a measure reads, side by side: how far, which way (degrees
@@ -273,10 +344,10 @@ fn reading(ui: &mut Ui, name: &str, shown: &str, wide: f32) {
 
 /// The satins ready to pick, over what there is to set of one: in the
 /// middle of the bar.
-fn presets(ui: &mut Ui, set: &mut ToolSettings, unit: Unit) {
+fn presets(ui: &mut Ui, rows: &mut Rows, set: &mut ToolSettings, unit: Unit) {
     let said = words();
     let picked = set.satin_preset();
-    over(ui, "tool-presets-wide", 8.0, |ui| {
+    rows.row(ui, "presets", 8.0, |ui| {
         for (i, preset) in SATINS.iter().enumerate() {
             let name = match preset.style {
                 broidy_engine::model::SatinStyle::Zigzag => said.open_zigzag.to_string(),
@@ -287,37 +358,20 @@ fn presets(ui: &mut Ui, set: &mut ToolSettings, unit: Unit) {
             }
         }
     });
+    ui.add_space(2.0);
 }
 
 /// The paintbrush's styles, over how wide it is: a button each, with a
 /// picture of a stroke in it.
-fn styles(ui: &mut Ui, set: &mut ToolSettings) {
+fn styles(ui: &mut Ui, rows: &mut Rows, set: &mut ToolSettings) {
     let said = words();
-    over(ui, "tool-styles-wide", STYLES_APART, |ui| {
+    rows.row(ui, "styles", STYLES_APART, |ui| {
         for style in BrushStyle::ALL {
             if style_button(ui, style, said.brush_style(style), set.paint_style == style).clicked() {
                 set.paint_style = style;
             }
         }
     });
-}
-
-/// A row of things ready to pick over what there is to set, in the
-/// middle of the bar: `apart` between them, and how wide it came out
-/// kept by `kept` to set it in the middle next time.
-fn over(ui: &mut Ui, kept: &'static str, apart: f32, row: impl FnOnce(&mut Ui)) {
-    let below: f32 = ui
-        .data(|data| data.get_temp(egui::Id::unique("tool-settings-wide")))
-        .unwrap_or(0.0);
-    let last: f32 = ui.data(|data| data.get_temp(egui::Id::unique(kept))).unwrap_or(0.0);
-    let shown = ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = apart;
-        ui.add_space(((below - last) / 2.0).max(0.0));
-        let from = ui.cursor().left();
-        row(ui);
-        ui.min_rect().right() - from
-    });
-    ui.data_mut(|data| data.insert_temp(egui::Id::unique(kept), shown.inner));
     ui.add_space(2.0);
 }
 

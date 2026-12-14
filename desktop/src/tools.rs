@@ -285,9 +285,13 @@ pub struct ToolSettings {
     /// What a satin's stitches look like: one ready to pick sets it.
     pub satin_style: SatinStyle,
     /// The figure a satin's needle holes draw (a satin's alone, not a
-    /// zigzag's), and whether it's turned to point back along it.
+    /// zigzag's), and whether it's turned to point back along it; how
+    /// long each of its repeats is and how far in from the sides it's
+    /// drawn, mm, none till they're set: as suits the satin.
     pub satin_pattern: Option<SatinPattern>,
     pub satin_flip: bool,
+    pub satin_pattern_length: Option<f64>,
+    pub satin_pattern_margin: Option<f64>,
     /// Which way a fill's rows run, degrees the way a clock's hands go
     /// from level, and how far apart they are.
     pub fill_angle: f64,
@@ -314,6 +318,8 @@ impl Default for ToolSettings {
             satin_style: SatinStyle::Satin,
             satin_pattern: None,
             satin_flip: false,
+            satin_pattern_length: None,
+            satin_pattern_margin: None,
             fill_angle: 0.0,
             fill_spacing: 0.25,
             eraser_size: 3.0,
@@ -343,6 +349,8 @@ impl ToolSettings {
             style: self.satin_style,
             pattern,
             pattern_flip: pattern.is_some() && self.satin_flip,
+            pattern_length: pattern.and(self.satin_pattern_length),
+            pattern_margin: pattern.and(self.satin_pattern_margin),
             ..SatinStitch::of_width(self.satin_width)
         }
     }
