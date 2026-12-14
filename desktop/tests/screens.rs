@@ -13560,6 +13560,76 @@ fn undo(harness: &mut Harness<'_, App>) {
 }
 
 #[test]
+fn an_arcs_radius_goes_on_until_the_words_are_as_good_as_straight_again() {
+    let mut harness = at_lettering();
+    word(&mut harness, &["Bordado feito"]);
+    leave_words(&mut harness);
+    tap_lettering(&mut harness, "Add to Design");
+    let level = objects(&mut harness)[0].path.tight_bounds();
+    assert!(level.width() > 30.0, "{level:?}");
+    let radius = |harness: &mut Harness<'_, App>| match set_of(harness, 0).baseline {
+        Baseline::Arc { radius } => radius,
+        _ => 0.0,
+    };
+    let key = |harness: &mut Harness<'_, App>, key: egui::Key| {
+        harness.key_press(key);
+        harness.run_steps(3);
+    };
+
+    // Over an arc, 20 mm round; at the rail's far end it's 5 m round,
+    // and the words as good as on a straight line: no taller than they
+    // were by a thread's width.
+    for (way, sign) in [("Arc Over", 1.0), ("Arc Under", -1.0)] {
+        tap_lettering(&mut harness, way);
+        slide(&mut harness, "Radius", 0.0);
+        assert_eq!(radius(&mut harness), sign * 8.0, "{way}");
+        let bent = objects(&mut harness)[0].path.tight_bounds();
+        assert!(bent.height() > level.height() + 5.0, "{way}: {bent:?}");
+        slide(&mut harness, "Radius", 1.0);
+        assert_eq!(radius(&mut harness), sign * 5000.0, "{way}");
+        assert_eq!(set_to(&harness, "Radius"), "5000 mm");
+        let straight = objects(&mut harness)[0].path.tight_bounds();
+        assert!(
+            (straight.height() - level.height()).abs() < 0.4 && (straight.width() - level.width()).abs() < 0.4,
+            "{way}: {straight:?} against {level:?}"
+        );
+    }
+    keep(&mut harness, "lettering-arc-straight");
+
+    // Along the rail the curve grows gentler evenly: each stretch of it
+    // as many times the radius. Halfway, 200 mm; a quarter, 40.
+    tap_lettering(&mut harness, "Arc Over");
+    slide(&mut harness, "Radius", 0.5);
+    let half = radius(&mut harness);
+    assert!((180.0..=220.0).contains(&half), "{half}");
+    slide(&mut harness, "Radius", 0.25);
+    let quarter = radius(&mut harness);
+    assert!((36.0..=44.0).contains(&quarter), "{quarter}");
+
+    // With the keys on it, the arrows go a step at a time: half a mm
+    // under 100, 5 from there to a metre, 50 beyond; and no further
+    // than the ends.
+    slide(&mut harness, "Radius", 0.0);
+    slider(&harness, "Radius").focus();
+    harness.run_steps(2);
+    key(&mut harness, egui::Key::ArrowLeft);
+    assert_eq!(radius(&mut harness), 8.0);
+    key(&mut harness, egui::Key::ArrowRight);
+    assert_eq!(radius(&mut harness), 8.5);
+    key(&mut harness, egui::Key::ArrowRight);
+    assert_eq!(radius(&mut harness), 9.0);
+    key(&mut harness, egui::Key::ArrowLeft);
+    assert_eq!(radius(&mut harness), 8.5);
+    slide(&mut harness, "Radius", 1.0);
+    slider(&harness, "Radius").focus();
+    harness.run_steps(2);
+    key(&mut harness, egui::Key::ArrowRight);
+    assert_eq!(radius(&mut harness), 5000.0);
+    key(&mut harness, egui::Key::ArrowLeft);
+    assert_eq!(radius(&mut harness), 4950.0);
+}
+
+#[test]
 fn the_type_tool_shows_the_lettering_panel_which_sets_the_next_words() {
     // Closed until it's asked for; the Type tool taken in hand shows
     // it, beside whatever else is shown.
@@ -13645,7 +13715,7 @@ fn the_type_tool_shows_the_lettering_panel_which_sets_the_next_words() {
     let tall = lettering::height(&set);
     assert!((10.0..=14.0).contains(&tall) && (tall * 2.0).fract() == 0.0, "{tall}");
     assert!((1.5..=2.5).contains(&set.letter_spacing), "{}", set.letter_spacing);
-    assert!(matches!(set.baseline, Baseline::Arc { radius } if (40.0..=48.0).contains(&radius)));
+    assert!(matches!(set.baseline, Baseline::Arc { radius } if (180.0..=220.0).contains(&radius)));
     let apart = lettering::leading(&set);
     assert!((2.5..=3.0).contains(&apart), "{apart}");
     assert!(matches!(added[0].stitch, Stitch::Fill(_)));
@@ -13740,10 +13810,10 @@ fn the_lettering_panel_sets_the_lettering_picked() {
     tap_lettering(&mut harness, "Arc Over");
     assert_eq!(set_of(&mut harness, 0).baseline, Baseline::Arc { radius: 20.0 });
     slide(&mut harness, "Radius", 1.0);
-    assert_eq!(set_of(&mut harness, 0).baseline, Baseline::Arc { radius: 80.0 });
+    assert_eq!(set_of(&mut harness, 0).baseline, Baseline::Arc { radius: 5000.0 });
     tap_lettering(&mut harness, "Arc Under");
-    assert_eq!(set_of(&mut harness, 0).baseline, Baseline::Arc { radius: -80.0 });
-    assert_eq!(set_to(&harness, "Radius"), "80 mm");
+    assert_eq!(set_of(&mut harness, 0).baseline, Baseline::Arc { radius: -5000.0 });
+    assert_eq!(set_to(&harness, "Radius"), "5000 mm");
     keep(&mut harness, "lettering-arc");
     tap_lettering(&mut harness, "Straight");
     assert_eq!(set_of(&mut harness, 0).baseline, Baseline::Level);

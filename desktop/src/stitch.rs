@@ -467,6 +467,37 @@ pub(crate) fn slider_row(
     step: f64,
     shown: &str,
 ) -> Option<f64> {
+    slider_head(ui, title, shown);
+    let range = range.start().min(value)..=range.end().max(value);
+    let mut now = value;
+    let wide = ui.available_width();
+    let slider = widgets::slider(ui, title, &mut now, range, step, wide, shown);
+    ui.add_space(6.0);
+    // (To what a step can say, and no further.)
+    let now = (now * 1e4).round() / 1e4;
+    (slider.changed() && now != value).then_some(now)
+}
+
+/// A setting that's a number, as [`slider_row`] has it, on a rail that
+/// isn't read evenly from one end to the other: by `scale`.
+pub(crate) fn slider_row_by(
+    ui: &mut Ui,
+    title: &str,
+    value: f64,
+    scale: &widgets::Scale<'_>,
+    shown: &str,
+) -> Option<f64> {
+    slider_head(ui, title, shown);
+    let mut now = value;
+    let wide = ui.available_width();
+    let slider = widgets::slider_by(ui, title, &mut now, scale, wide, shown);
+    ui.add_space(6.0);
+    let now = (now * 1e4).round() / 1e4;
+    (slider.changed() && now != value).then_some(now)
+}
+
+/// A slider's row's first line: the setting's name, with what it's at.
+fn slider_head(ui: &mut Ui, title: &str, shown: &str) {
     let colors = theme::palette(ui.ctx());
     let (line, _) = ui.allocate_exact_size(vec2(ui.available_width(), 18.0), Sense::hover());
     if ui.is_rect_visible(line) {
@@ -489,14 +520,6 @@ pub(crate) fn slider_row(
             colors.text,
         );
     }
-    let range = range.start().min(value)..=range.end().max(value);
-    let mut now = value;
-    let wide = ui.available_width();
-    let slider = widgets::slider(ui, title, &mut now, range, step, wide, shown);
-    ui.add_space(6.0);
-    // (To what a step can say, and no further.)
-    let now = (now * 1e4).round() / 1e4;
-    (slider.changed() && now != value).then_some(now)
 }
 
 /// A row with a setting's name at its left: gives the room beside the

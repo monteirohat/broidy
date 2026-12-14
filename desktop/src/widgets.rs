@@ -326,11 +326,32 @@ pub fn slider(
     wide: f32,
     shown: &str,
 ) -> Response {
+    let (low, high) = (*range.start(), *range.end());
+    let stepped = |to: f64| (((to - low) / step).round() * step + low).clamp(low, high);
+    let scale = Scale {
+        share: &|value| if high > low { (value - low) / (high - low) } else { 0.0 },
+        value: &|share| stepped(low + (high - low) * share),
+        stepped: &|value, steps| stepped(value + steps * step),
+    };
+    slider_by(ui, name, value, &scale, wide, shown)
+}
+
+/// How a slider's rail is read, where it isn't evenly from one end to
+/// the other: how far along it a value is, from 0 to 1; the value that
+/// far along, to the nearest it can be set to; and a value so many
+/// steps on (back, with fewer than none), no further than the ends.
+pub struct Scale<'a> {
+    pub share: &'a dyn Fn(f64) -> f64,
+    pub value: &'a dyn Fn(f64) -> f64,
+    pub stepped: &'a dyn Fn(f64, f64) -> f64,
+}
+
+/// A slider whose rail is read by `scale`: as [`slider`] is, which is
+/// one read evenly.
+pub fn slider_by(ui: &mut Ui, name: &str, value: &mut f64, scale: &Scale<'_>, wide: f32, shown: &str) -> Response {
     const KNOB: f32 = 8.0;
     let colors = theme::palette(ui.ctx());
     let (rect, mut response) = ui.allocate_exact_size(vec2(wide, 22.0), Sense::click_and_drag());
-    let (low, high) = (*range.start(), *range.end());
-    let stepped = |to: f64| (((to - low) / step).round() * step + low).clamp(low, high);
     // (The knob's middle stops its own half short of each end.)
     let rail = rect.shrink2(vec2(KNOB, 0.0));
     let before = *value;
@@ -338,7 +359,7 @@ pub fn slider(
         && let Some(at) = response.interact_pointer_pos()
     {
         let share = ((at.x - rail.left()) / rail.width()).clamp(0.0, 1.0);
-        *value = stepped(low + (high - low) * f64::from(share));
+        *value = (scale.value)(f64::from(share));
     }
     if response.has_focus() {
         // The arrows are the slider's while the keys are on it: they
@@ -358,7 +379,7 @@ pub fn slider(
         let steps =
             pressed(Key::ArrowRight) + pressed(Key::ArrowUp) - pressed(Key::ArrowLeft) - pressed(Key::ArrowDown);
         if steps != 0.0 {
-            *value = stepped(*value + steps * step);
+            *value = (scale.stepped)(*value, steps);
         }
     }
     if *value != before {
@@ -367,11 +388,7 @@ pub fn slider(
     let (said, set_to) = (format!("{name}: {shown}"), *value);
     response.widget_info(move || WidgetInfo::slider(true, set_to, &said));
     if ui.is_rect_visible(rect) {
-        let share = if high > low {
-            ((*value - low) / (high - low)).clamp(0.0, 1.0) as f32
-        } else {
-            0.0
-        };
+        let share = (scale.share)(*value).clamp(0.0, 1.0) as f32;
         let knob = pos2(rail.left() + rail.width() * share, rect.center().y);
         let line = |from: f32, to: f32| Rect::from_min_max(pos2(from, knob.y - 2.0), pos2(to, knob.y + 2.0));
         let painter = ui.painter();

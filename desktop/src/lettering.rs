@@ -23,7 +23,7 @@ use crate::font_samples::{self, Known};
 use crate::icons::{self, Icon};
 use crate::panels;
 use crate::settings::Settings;
-use crate::stitch::{beside, note, percent, rule, slider_row, titled, toggle_row};
+use crate::stitch::{beside, note, percent, rule, slider_row, slider_row_by, titled, toggle_row};
 use crate::theme::{self, BOLD, MEDIUM, SEMIBOLD};
 use crate::thread_picker::{Chosen, ThreadPicker};
 use crate::threads::Thread;
@@ -70,6 +70,56 @@ const TRACKING: f64 = 0.4;
 const LEADING: f64 = 1.5;
 /// The radius an arc is given when words are first set round one, mm.
 const ARC: f64 = 20.0;
+/// How small and how large the circle that words stand round can be
+/// set, mm: from as tight as letters go round, to 5 m, where the words
+/// a hoop takes are as good as on a straight line again.
+const RADII: (f64, f64) = (8.0, 5000.0);
+
+/// The step a radius is set by, at that radius: half a mm under 100,
+/// 5 from there to a metre, 50 beyond.
+fn radius_step(mm: f64) -> f64 {
+    if mm < 100.0 {
+        0.5
+    } else if mm < 1000.0 {
+        5.0
+    } else {
+        50.0
+    }
+}
+
+/// How far along its rail a radius is, from 0 to 1. The rail isn't read
+/// evenly: each stretch of it is as many times the radius, so the curve
+/// grows gentler by as much all the way along, and the tight arcs
+/// aren't crowded into its first few points by the wide ones.
+fn radius_share(mm: f64) -> f64 {
+    (mm.max(1e-6) / RADII.0).ln() / (RADII.1 / RADII.0).ln()
+}
+
+/// The radius that far along the rail, to the nearest it's set by.
+fn radius_at(share: f64) -> f64 {
+    let mm = RADII.0 * (RADII.1 / RADII.0).powf(share);
+    let step = radius_step(mm);
+    ((mm / step).round() * step).clamp(RADII.0, RADII.1)
+}
+
+/// The radius so many steps on from `mm` (back, with fewer than none):
+/// to the next it's set by each time, whatever it was, and no further
+/// than the rail's ends (or than where it is, if that's past them).
+fn radius_stepped(mm: f64, steps: f64) -> f64 {
+    let (low, high) = (RADII.0.min(mm), RADII.1.max(mm));
+    let mut to = mm;
+    for _ in 0..steps.abs().round() as usize {
+        to = if steps > 0.0 {
+            let step = radius_step(to);
+            ((to / step + 1e-9).floor() + 1.0) * step
+        } else {
+            // (Down from where the step changes, it's the smaller one.)
+            let step = radius_step(to - 1e-9);
+            ((to / step - 1e-9).ceil() - 1.0) * step
+        };
+    }
+    to.clamp(low, high)
+}
 /// How wide the satin along a single-line font's lines is, mm: as thin
 /// as a satin is sewn.
 const LINE_SATIN: f64 = 1.0;
@@ -1212,6 +1262,19 @@ impl Hand<'_> {
         let shown = words().setting(mm, places, self.unit);
         slider_row(ui, title, mm, range, step, &shown)
     }
+
+    /// The radius of the circle the words stand round, to set: on a
+    /// rail that goes on to where they're as good as straight again
+    /// ([`RADII`]).
+    fn radius(&mut self, ui: &mut Ui, title: &str, mm: f64) -> Option<f64> {
+        let shown = words().setting(mm, 1, self.unit);
+        let scale = widgets::Scale {
+            share: &radius_share,
+            value: &radius_at,
+            stepped: &radius_stepped,
+        };
+        slider_row_by(ui, title, mm, &scale, &shown)
+    }
 }
 
 impl LetteringPanel {
@@ -1821,7 +1884,7 @@ impl LetteringPanel {
             hand.change(|lettering| lettering.baseline = baseline.clone());
         }
         if radius != 0.0
-            && let Some(round) = hand.length(ui, said.arc_radius, radius.abs(), 8.0..=80.0, 0.5)
+            && let Some(round) = hand.radius(ui, said.arc_radius, radius.abs())
         {
             let radius = radius.signum() * round;
             hand.adjust(|lettering| lettering.baseline = Baseline::Arc { radius });
@@ -1971,6 +2034,55 @@ pub(crate) fn mark(ui: &mut Ui, name: &str, on: bool, picture: impl FnOnce(&Pain
 mod tests {
     use super::*;
     use broidy_engine::geom::pt;
+
+    #[test]
+    fn an_arcs_radius_is_read_along_its_rail_by_how_many_times_and_stepped_by_tidy_figures() {
+        // From end to end, and each quarter of the rail five times the
+        // radius of the one before.
+        assert_eq!((radius_at(0.0), radius_at(1.0)), (8.0, 5000.0));
+        assert_eq!(
+            (radius_at(0.25), radius_at(0.5), radius_at(0.75)),
+            (40.0, 200.0, 1000.0)
+        );
+        for mm in [8.0, 20.0, 80.0, 455.0, 5000.0] {
+            assert_eq!(radius_at(radius_share(mm)), mm, "{mm}");
+        }
+        assert!(radius_share(8.0).abs() < 1e-12 && (radius_share(5000.0) - 1.0).abs() < 1e-12);
+        // Whatever the rail says is a figure it's set by.
+        for along in 0..=260 {
+            let mm = radius_at(f64::from(along) / 260.0);
+            let step = radius_step(mm);
+            assert!(((mm / step).round() * step - mm).abs() < 1e-9, "{mm}");
+        }
+
+        // A step is half a mm under 100, 5 to a metre, 50 beyond: up
+        // and down across where it changes, and from a figure that
+        // isn't one of them to the next that is.
+        assert_eq!((radius_stepped(20.0, 1.0), radius_stepped(20.0, -1.0)), (20.5, 19.5));
+        assert_eq!((radius_stepped(99.5, 1.0), radius_stepped(100.0, 1.0)), (100.0, 105.0));
+        assert_eq!(
+            (radius_stepped(100.0, -1.0), radius_stepped(105.0, -1.0)),
+            (99.5, 100.0)
+        );
+        assert_eq!(
+            (radius_stepped(995.0, 1.0), radius_stepped(1000.0, 1.0)),
+            (1000.0, 1050.0)
+        );
+        assert_eq!(
+            (radius_stepped(1000.0, -1.0), radius_stepped(1050.0, -1.0)),
+            (995.0, 1000.0)
+        );
+        assert_eq!((radius_stepped(45.3, 1.0), radius_stepped(45.3, -1.0)), (45.5, 45.0));
+        assert_eq!(radius_stepped(20.0, 3.0), 21.5);
+        // No further than the ends; nor back to them at a step from one
+        // that's past them (words made larger with their arc).
+        assert_eq!((radius_stepped(8.0, -1.0), radius_stepped(5000.0, 1.0)), (8.0, 5000.0));
+        assert_eq!(
+            (radius_stepped(6020.0, 1.0), radius_stepped(6020.0, -1.0)),
+            (6020.0, 6000.0)
+        );
+        assert_eq!((radius_stepped(5.2, -1.0), radius_stepped(5.2, 1.0)), (5.2, 5.5));
+    }
 
     #[test]
     fn the_systems_own_fonts_whose_names_begin_with_a_dot_arent_listed() {

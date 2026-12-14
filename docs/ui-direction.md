@@ -1743,9 +1743,25 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
       on it.
     - **Baseline:** a rail of **Straight**, **Arc Over** and **Arc
       Under** (under its name, where the three are too long to stand
-      beside it), and for an arc its **Radius**, 8 to 80 mm by halves
-      (20 when it's first an arc; an arc turned the other way keeps
-      its radius).
+      beside it), and for an arc its **Radius** (20 mm when it's first
+      an arc; an arc turned the other way keeps its radius).
+      - The radius goes from 8 mm to 5 m (since 0.3.10; it stopped at
+        80 mm before, which left no way to a gentle curve): at the far
+        end the words a hoop takes are as good as on a straight line
+        again (100 mm of them rise a quarter of a mm in the middle).
+      - Its rail isn't read evenly: each stretch of it is as many
+        times the radius (a quarter of the way along is 40 mm, half
+        200 mm, three quarters 1 m), so the curve grows gentler by as
+        much all the way along, and the tight arcs aren't crowded
+        into the rail's first few points by the wide ones.
+      - It's set by half a mm under 100 mm, by 5 from there to a
+        metre and by 50 beyond: where the pointer puts it, and a step
+        at a time by the arrows with the keys on it, up or down
+        across where the step changes. A radius past the ends (words
+        made larger with their arc) stays as it is until it's set.
+      - (`widgets::slider_by` with a `Scale`, which any slider read
+        otherwise than evenly can use; `RADII` in the Lettering
+        panel.)
     - **Put on a Path** (a quiet capsule under the rail, for lettering
       that's picked): pressed, it's in the accent, "Click the path it
       should follow" is under it, and the Type tool is in hand; the
