@@ -14028,7 +14028,15 @@ fn the_fonts_window_goes_through_its_list_with_the_up_and_down_arrows() {
     assert!((lettering::height(&set) - 8.0).abs() < 1e-6);
     // Further than the list shows at once, it's scrolled for the one
     // tried to stay in sight.
+    // (Not to one the search below finds: which font is 30 down depends on
+    // the fonts the system has, and from one that's found the arrows go
+    // on from it, not from the first.)
+    let found = |family: &str| family.to_lowercase().contains("hershey");
     let far = (place + 30).min(fonts.len() - 1);
+    let far = (far..fonts.len())
+        .chain((place + 1..far).rev())
+        .find(|at| !found(fonts[*at]))
+        .expect("a font further down that the search doesn't find");
     for _ in place.saturating_sub(1)..far {
         key(&mut harness, egui::Key::ArrowDown);
     }
