@@ -1372,11 +1372,25 @@ fn a_satins_figure_is_asked_for_by_name() {
     );
     let back = agent.said("get_stitches", json!({"id": hearts}));
     assert_ne!(ahead, back);
+    // Stars, and two waves side by side: more holes than one wave has.
+    for figure in ["stars", "double_wave", "wave"] {
+        agent.said("update_object", json!({"id": hearts, "stitch": {"pattern": figure}}));
+        assert_eq!(
+            agent.said("get_object", json!({"id": hearts}))["stitch"]["pattern"],
+            figure
+        );
+    }
+    let one = stitches(&mut agent, hearts);
+    agent.said(
+        "update_object",
+        json!({"id": hearts, "stitch": {"pattern": "double_wave"}}),
+    );
+    assert!(stitches(&mut agent, hearts) > one + 50);
     agent.said("update_object", json!({"id": hearts, "stitch": {"pattern": null}}));
     assert_eq!(stitches(&mut agent, hearts), sewn);
     agent.refused(
         "update_object",
-        json!({"id": hearts, "stitch": {"pattern": "stars"}}),
+        json!({"id": hearts, "stitch": {"pattern": "zebras"}}),
         "`stitch`",
     );
 }

@@ -1478,25 +1478,34 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
       Rows each on or off) and its Inset (0 to 3 mm). A fill that fades
       has no underlay to set.
     - **Satin:** Stitch (Satin, S-stitch, Zig-zag); with Satin, Pattern,
-      a box that opens a list (None, Wave, Chevron, Hearts, Leaves,
-      Diamonds): a figure drawn by where the needle goes down across the
-      column, each stitch sewn in parts where the figure's lines cross
-      it, so the holes show as grooves in its shine. Hearts, chevrons
-      and leaves follow each other along the column, their points on
-      along it; a leaf is its outline, widest before its middle, with a
-      vein from its stalk most of the way to its tip; diamonds go point
-      to point down the column's middle; the wave goes from side to
-      side. The figure bends and widens with the column and is a whole
-      number of repeats along it. With one, Size (1 to 40 mm: one repeat
-      along the column; as suits the column's width until it's set: a
-      wave two and a half times as long as the column is wide, a leaf
-      1.6 times, a chevron, a heart and a diamond as long), Margin (0.3
-      to 3 mm, 0.8 until it's set: how far in from the sides the figure
-      is drawn, and the shortest part it leaves of a stitch; where two
-      of its lines come nearer each other than that, stitches take turns
-      sewing one and the other, and a point where they meet is sewn) and
-      Flip (on: the figure turned to point back along the column). A
-      figure picked is as long as suits it again.
+      a box that opens a list (None, Wave, Double Wave, Chevron, Hearts,
+      Leaves, Diamonds, Stars): a figure drawn by where the needle goes
+      down across the column, each stitch sewn in parts where the
+      figure's lines cross it, so the holes show as grooves in its
+      shine. Hearts, chevrons and leaves follow each other along the
+      column, their points on along it; a leaf is its outline, widest
+      before its middle, with a vein from its stalk most of the way to
+      its tip; diamonds go point to point down the column's middle; the
+      wave goes from side to side, and a double wave is two of them side
+      by side, one in each half of the column, going together. Stars
+      are five-pointed, one after another, each with a point to the
+      column's left as it was drawn (so upright along a column drawn
+      left to right) and two to its right; the lines of a star that run
+      nearly the way the stitches do have few holes, and its corners
+      are sewn to keep its shape. The figure bends and widens with the
+      column and is a whole number of repeats along it. With one, Size
+      (1 to 40 mm: one repeat along the column; as suits the column's
+      width until it's set: a wave two and a half times as long as the
+      column is wide, a double wave one and a quarter, a leaf 1.6 times,
+      a chevron, a heart and a diamond as long, a star nine tenths),
+      Margin (0.3 to 3 mm, 0.8 until it's set: how far in from the sides
+      the figure is drawn, and the shortest part it leaves of a stitch;
+      where two of its lines come nearer each other than that, stitches
+      take turns sewing one and the other, and a point where they meet
+      is sewn, by the stitch that passes nearest it) and Flip (on: the
+      figure turned to point back along the column; stars, the same
+      either way along it, to the column's other side). A figure picked
+      is as long as suits it again.
       The figure is kept while the stitch is an S-stitch or a zig-zag,
       which have none, and comes back with Satin. Width
       (1 to 10 mm,

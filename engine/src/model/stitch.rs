@@ -227,27 +227,39 @@ pub enum SatinPattern {
     Leaves,
     /// Diamonds point to point along the column, as wide as it is.
     Diamonds,
+    /// Five-pointed stars one after another along the column, each
+    /// pointing to its first side (on its left, as it's drawn: upright
+    /// along a column drawn left to right).
+    Stars,
+    /// Two lines waving side by side, one in each half of the column.
+    DoubleWave,
 }
 
 impl SatinPattern {
-    pub const ALL: [SatinPattern; 5] = [
+    pub const ALL: [SatinPattern; 7] = [
         SatinPattern::Wave,
+        SatinPattern::DoubleWave,
         SatinPattern::Chevron,
         SatinPattern::Hearts,
         SatinPattern::Leaves,
         SatinPattern::Diamonds,
+        SatinPattern::Stars,
     ];
 
     /// How long one of the figure's repeats is along the column, as a
     /// share of the column's width, where it isn't said: a wave's line
     /// and a chevron's never lie nearer to across the column than to
-    /// along it, a heart and a diamond are about as long as they're
-    /// wide, and a leaf half as long again.
+    /// along it (each of a double wave's half as far across, over half
+    /// as long), a heart and a diamond are about as long as they're
+    /// wide, a leaf half as long again, and a star a little shorter: as
+    /// long as it's wide inside the margins of a column some 6 mm wide.
     pub fn usual_length(self) -> f64 {
         match self {
             SatinPattern::Wave => 2.5,
             SatinPattern::Chevron | SatinPattern::Hearts | SatinPattern::Diamonds => 1.0,
             SatinPattern::Leaves => 1.6,
+            SatinPattern::DoubleWave => 1.25,
+            SatinPattern::Stars => 0.9,
         }
     }
 }
@@ -1277,6 +1289,8 @@ mod tests {
         assert_eq!(figured(SatinPattern::Hearts, Some(7.5)).figure_length(4.0), 7.5);
         assert_eq!(figured(SatinPattern::Leaves, None).figure_length(5.0), 8.0);
         assert_eq!(figured(SatinPattern::Diamonds, None).figure_length(5.0), 5.0);
+        assert_eq!(figured(SatinPattern::Stars, None).figure_length(5.0), 4.5);
+        assert_eq!(figured(SatinPattern::DoubleWave, None).figure_length(4.0), 5.0);
         assert_eq!(
             figured(SatinPattern::Hearts, Some(0.1)).figure_length(4.0),
             defaults::PATTERN_SHORTEST
@@ -1447,7 +1461,12 @@ mod tests {
         let said = r#"{"kind":"satin","column":"centerline","width":4.0,"style":"satin","pattern":"hearts","pattern_length":5.0,"pattern_margin":0.6}"#;
         assert_eq!(serde_json::to_string(&hearts).unwrap(), said);
         assert_eq!(serde_json::from_str::<Stitch>(said).unwrap(), hearts);
-        for (pattern, named) in [(SatinPattern::Leaves, "leaves"), (SatinPattern::Diamonds, "diamonds")] {
+        for (pattern, named) in [
+            (SatinPattern::Leaves, "leaves"),
+            (SatinPattern::Diamonds, "diamonds"),
+            (SatinPattern::Stars, "stars"),
+            (SatinPattern::DoubleWave, "double_wave"),
+        ] {
             let flipped = Stitch::Satin(SatinStitch {
                 pattern: Some(pattern),
                 pattern_flip: true,

@@ -8747,8 +8747,20 @@ fn a_satins_figure_is_picked_in_the_stitch_panel() {
     assert!(harness.query_by_label("Flip").is_none());
     let plain = points(&mut harness);
     tap(&mut harness, "Pattern: None");
-    for figure in ["Wave", "Chevron", "Hearts", "Leaves", "Diamonds"] {
-        harness.get_by_label(figure);
+    let listed = [
+        "Wave",
+        "Double Wave",
+        "Chevron",
+        "Hearts",
+        "Leaves",
+        "Diamonds",
+        "Stars",
+    ];
+    let mut down = f32::NEG_INFINITY;
+    for figure in listed {
+        let at = harness.get_by_label(figure).rect().center().y;
+        assert!(at > down, "{figure}");
+        down = at;
     }
     keep(&mut harness, "stitch-satin-patterns");
     tap(&mut harness, "Hearts");
@@ -8787,8 +8799,12 @@ fn a_satins_figure_is_picked_in_the_stitch_panel() {
     keep(&mut harness, "stitch-satin-leaves");
     pick(&mut harness, "Leaves", "Diamonds");
     assert_eq!(satin(&mut harness).pattern, Some(SatinPattern::Diamonds));
+    pick(&mut harness, "Diamonds", "Stars");
+    assert_eq!(satin(&mut harness).pattern, Some(SatinPattern::Stars));
+    pick(&mut harness, "Stars", "Double Wave");
+    assert_eq!(satin(&mut harness).pattern, Some(SatinPattern::DoubleWave));
     // None: plain again, as it was.
-    pick(&mut harness, "Diamonds", "None");
+    pick(&mut harness, "Double Wave", "None");
     assert_eq!(satin(&mut harness).pattern, None);
     assert_eq!(points(&mut harness), plain);
     assert_eq!(sliders(&harness, "Margin"), 0);
@@ -8876,6 +8892,24 @@ fn the_satin_tools_bar_picks_the_figure_a_satin_is_drawn_with() {
     assert_eq!(set_to(&harness, "Size"), "3 mm");
     let set = app(&mut harness).tools.set;
     assert_eq!((set.satin_pattern_length, set.satin_pattern_margin), (None, margin));
+    // Stars, and two waves side by side, among them: the list fits over
+    // the bar.
+    harness.get_by_label("Pattern: Diamonds").click();
+    harness.run_steps(3);
+    assert!(harness.get_by_label("Wave").rect().top() > 0.0);
+    keep(&mut harness, "settings-satin-figures");
+    harness.get_by_label("Stars").click();
+    harness.run_steps(3);
+    assert_eq!(set_to(&harness, "Size"), "2.7 mm");
+    harness.get_by_label("Pattern: Stars").click();
+    harness.run_steps(3);
+    harness.get_by_label("Double Wave").click();
+    harness.run_steps(3);
+    assert_eq!(set_to(&harness, "Size"), "3.8 mm");
+    assert_eq!(
+        app(&mut harness).tools.set.satin_pattern,
+        Some(SatinPattern::DoubleWave)
+    );
 }
 
 #[test]

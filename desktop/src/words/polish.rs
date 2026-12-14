@@ -582,6 +582,8 @@ pub(super) const WORDS: Words = Words {
     hearts: "Serca",
     leaves: "Liście",
     diamonds: "Romby",
+    stars: "Gwiazdki",
+    double_wave: "Podwójna fala",
     margin: "Margines",
     density: "Gęstość",
     center: "Środkowy",

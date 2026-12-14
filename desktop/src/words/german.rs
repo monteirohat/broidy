@@ -598,6 +598,8 @@ pub(super) const WORDS: Words = Words {
     hearts: "Herzen",
     leaves: "Blätter",
     diamonds: "Rauten",
+    stars: "Sterne",
+    double_wave: "Doppelwelle",
     margin: "Rand",
     density: "Dichte",
     center: "Mittellauf",

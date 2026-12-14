@@ -980,10 +980,10 @@ fn top(col: &Column, closed: bool, p: &SatinParams, backward: bool) -> Vec<Point
             let repeats = (col.length / p.pattern_length).round().max(1.0);
             let within = (!closed).then_some(repeats as usize);
             let repeat = col.length / repeats;
-            // (Half the way from one stitch to the next, along.)
-            let reach = col.length / n as f64 / 2.0 / repeat;
+            // (From one stitch to the next, along.)
+            let step = col.length / n as f64 / repeat;
             let drawn = Figure::of(figure, p.pattern_flip);
-            figured(&out, &drawn, repeat, within, reach, p.pattern_margin)
+            figured(&out, &drawn, repeat, within, step, p.pattern_margin)
         }
         _ => out.iter().map(|x| x.at).collect(),
     };
@@ -1012,41 +1012,47 @@ struct Needle {
 
 /// Each stitch across sewn in parts where it crosses a figure repeated
 /// along the column every `repeat` (`within` times, on an open one),
-/// and through the figure's tips that are within `reach` repeats of it,
-/// none shorter than `margin`.
+/// and through the figure's tips it passes nearest (within `step`
+/// repeats, from one stitch to the next), none shorter than `margin`.
 fn figured(
     needles: &[Needle],
     figure: &Figure,
     repeat: f64,
     within: Option<usize>,
-    reach: f64,
+    step: f64,
     margin: f64,
 ) -> Vec<Point> {
+    // Each stitch across, from the first rail over to the second (the
+    // figure is laid that way), and where along the column it is at
+    // either end of the figure's tile, inside the margins, in repeats:
+    // none where it doesn't go across or has no room for the figure.
+    let across: Vec<Option<(Needle, Needle, f64, f64)>> = (needles.windows(2))
+        .map(|w| {
+            let (from, to) = (w[0], w[1]);
+            if from.on_a == to.on_a {
+                return None;
+            }
+            let (a, b) = if from.on_a { (from, to) } else { (to, from) };
+            let inside = satin_pattern::inside(a.at.distance(b.at), margin)?;
+            let first = a.along + (b.along - a.along) * inside;
+            let second = b.along - (b.along - a.along) * inside;
+            Some((a, b, first / repeat, second / repeat))
+        })
+        .collect();
+    let passing: Vec<Option<(f64, f64)>> = (across.iter())
+        .map(|stitch| stitch.map(|(_, _, first, second)| (first, second)))
+        .collect();
+    let tips = figure.tips_sewn(&passing, within, step);
     let mut out = Vec::with_capacity(needles.len() * 3);
-    for w in needles.windows(2) {
-        let (from, to) = (w[0], w[1]);
-        out.push(from.at);
-        if from.on_a == to.on_a {
-            continue;
-        }
-        // The figure is laid from the first rail over to the second;
-        // a stitch coming back has its holes the other way round.
-        let (a, b) = if from.on_a { (from, to) } else { (to, from) };
-        let span = a.at.distance(b.at);
-        let Some(inside) = satin_pattern::inside(span, margin) else {
+    for ((w, stitch), tips) in needles.windows(2).zip(&across).zip(tips) {
+        out.push(w[0].at);
+        let Some((a, b, first, second)) = *stitch else {
             continue;
         };
-        // Where along the column it is at either end of the figure's
-        // tile, inside the margins.
-        let (first, second) = (
-            a.along + (b.along - a.along) * inside,
-            b.along - (b.along - a.along) * inside,
-        );
-        let (first, second) = (first / repeat, second / repeat);
         let found = figure.crossings(first, second, within);
-        let tips = figure.tips_on(first, second, within, reach);
-        let holes = satin_pattern::holes(found, tips, span, margin, from.on_a);
-        if from.on_a {
+        let holes = satin_pattern::holes(found, tips, a.at.distance(b.at), margin, w[0].on_a);
+        // (A stitch coming back has its holes the other way round.)
+        if w[0].on_a {
             out.extend(holes.iter().map(|&t| a.at.lerp(b.at, t)));
         } else {
             out.extend(holes.iter().rev().map(|&t| a.at.lerp(b.at, t)));
@@ -1710,6 +1716,57 @@ mod tests {
     }
 
     #[test]
+    fn a_double_waves_holes_lie_on_two_lines_waving_side_by_side() {
+        let stitches = holes_of(&sewn_with(SatinPattern::DoubleWave, false));
+        assert!(stitches.iter().all(|s| s.len() <= 2));
+        let holes: Vec<(f64, f64)> = stitches.iter().flatten().copied().collect();
+        assert!(holes.len() > 320, "{}", holes.len());
+        // Each on one of two waves, one in each half of the column
+        // inside the margins (0.8 mm), going together.
+        for &(across, along) in &holes {
+            let wave = 1.1 * (std::f64::consts::TAU * along / 6.0).sin();
+            let off = (across - (1.9 + wave)).abs().min((across - (4.1 + wave)).abs());
+            assert!(off < 0.02, "{across} {along}: {off}");
+        }
+        // Most stitches have a hole on each.
+        let pairs = stitches.iter().filter(|s| s.len() == 2).count();
+        assert!(pairs > 160, "{pairs}");
+    }
+
+    #[test]
+    fn stars_point_to_the_first_side_one_after_another() {
+        let holes = all_holes(&sewn_with(SatinPattern::Stars, false));
+        assert!(holes.len() > 200, "{}", holes.len());
+        // Inside the margins (0.8 mm), with a gap between one star and
+        // the next.
+        for &(across, along) in &holes {
+            let v = (along / 6.0).rem_euclid(1.0);
+            assert!((0.79..=5.21).contains(&across), "{across}");
+            assert!((0.04..=0.96).contains(&v), "{along}");
+        }
+        for k in 0..6 {
+            let middle = 6.0 * k as f64 + 3.0;
+            // Each the same either side of its middle along (as near as
+            // stitches a little aslant make it).
+            for h in holes.iter().filter(|h| (h.1 - middle).abs() < 3.0) {
+                assert!(has_near(&holes, (h.0, 2.0 * middle - h.1), 0.7), "{h:?}");
+            }
+            // Its point at the first side, half way along: across from
+            // it on the second side, a notch between two points, with
+            // nothing nearer that side.
+            assert!(has_near(&holes, (0.8, middle), 0.3), "{k}");
+            let notch = (holes.iter())
+                .filter(|h| (h.1 - middle).abs() < 0.2)
+                .map(|h| h.0)
+                .fold(f64::NEG_INFINITY, f64::max);
+            assert!((3.8..4.4).contains(&notch), "{k}: {notch}");
+            for point in [middle - 1.5, middle + 1.5] {
+                assert!(has_near(&holes, (5.2, point), 0.45), "{k} {point}");
+            }
+        }
+    }
+
+    #[test]
     fn a_flipped_figure_points_back_along_the_column() {
         let r = Rails::from_centerline(&[pt(0.0, 0.0), pt(36.0, 0.0)], false, 6.0).unwrap();
         for figure in SatinPattern::ALL {
@@ -1726,18 +1783,18 @@ mod tests {
             assert_ne!(forward, back, "{figure:?}");
             // Each the other turned end to end (as near as stitches can
             // make it that take turns where lines come together: which
-            // has which may go the other way, as far as the margin).
-            for &(across, along) in &back {
-                assert!(
-                    has_near(&forward, (across, 36.0 - along), 0.9),
-                    "{figure:?} {across} {along}"
-                );
+            // has which may go the other way, as far as the margin): a
+            // star, the same either way along, turned to point to the
+            // other side.
+            let turned = |(across, along): (f64, f64)| match figure {
+                SatinPattern::Stars => (6.0 - across, along),
+                _ => (across, 36.0 - along),
+            };
+            for &hole in &back {
+                assert!(has_near(&forward, turned(hole), 0.9), "{figure:?} {hole:?}");
             }
-            for &(across, along) in &forward {
-                assert!(
-                    has_near(&back, (across, 36.0 - along), 0.9),
-                    "{figure:?} {across} {along}"
-                );
+            for &hole in &forward {
+                assert!(has_near(&back, turned(hole), 0.9), "{figure:?} {hole:?}");
             }
         }
         // A chevron's arrowheads point back to the start: the column

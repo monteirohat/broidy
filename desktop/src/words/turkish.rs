@@ -580,6 +580,8 @@ pub(super) const WORDS: Words = Words {
     hearts: "Kalpler",
     leaves: "Yapraklar",
     diamonds: "Baklavalar",
+    stars: "Yıldızlar",
+    double_wave: "Çift dalga",
     margin: "Kenar payı",
     density: "Yoğunluk",
     center: "Orta",

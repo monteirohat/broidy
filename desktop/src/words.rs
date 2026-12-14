@@ -724,6 +724,8 @@ pub struct Words {
     pub hearts: &'static str,
     pub leaves: &'static str,
     pub diamonds: &'static str,
+    pub stars: &'static str,
+    pub double_wave: &'static str,
     /// How far in from a satin's sides its figure is drawn.
     pub margin: &'static str,
     pub density: &'static str,
@@ -1541,6 +1543,8 @@ const ENGLISH: Words = Words {
     hearts: "Hearts",
     leaves: "Leaves",
     diamonds: "Diamonds",
+    stars: "Stars",
+    double_wave: "Double Wave",
     margin: "Margin",
     density: "Density",
     center: "Center",
@@ -2348,6 +2352,8 @@ const PORTUGUESE: Words = Words {
     hearts: "Corações",
     leaves: "Folhas",
     diamonds: "Losangos",
+    stars: "Estrelas",
+    double_wave: "Onda dupla",
     margin: "Margem",
     density: "Densidade",
     center: "Central",
@@ -2948,6 +2954,8 @@ impl Words {
             Some(SatinPattern::Hearts) => self.hearts,
             Some(SatinPattern::Leaves) => self.leaves,
             Some(SatinPattern::Diamonds) => self.diamonds,
+            Some(SatinPattern::Stars) => self.stars,
+            Some(SatinPattern::DoubleWave) => self.double_wave,
         }
     }
 
