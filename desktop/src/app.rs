@@ -849,6 +849,12 @@ impl App {
         (self.tabs[self.current].canvas).on_screen(vec2(at.x as f32, at.y as f32))
     }
 
+    /// The lines that say what's being moved on the cloth is in line
+    /// with, in the tab that's showing: each from end to end, mm.
+    pub fn lined_up(&self) -> Vec<(Point, Point)> {
+        self.tabs[self.current].canvas.lined_up()
+    }
+
     /// The zoom of the tab that's showing, as a percentage of the real size.
     pub fn zoom_percent(&self) -> u32 {
         self.tabs[self.current].canvas.percent()

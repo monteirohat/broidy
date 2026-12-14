@@ -2015,7 +2015,7 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
 
   | Tool | On the cloth |
   |---|---|
-  | Select | A click picks the object whose thread is under it (the one on top), or, with no thread there, the reference picture under it (the one over the others; not one that's locked or hidden); a drag on one moves what's picked; a press on nothing lets go, and dragged from there bands the objects it reaches (objects alone: no picture is picked by a band). With Shift held, what's picked stays picked: a click on an object, or on a picture, picks it along with the rest (an object with all it's grouped with), or, where it was picked, lets it go, and then nothing is moved; a press on nothing lets nothing go, and the band from there picks what it reaches besides. The frame's handles resize, stretch and turn (§8). What's picked has a bar of its own under the cloth (the selection's bar, below). |
+  | Select | A click picks the object whose thread is under it (the one on top), or, with no thread there, the reference picture under it (the one over the others; not one that's locked or hidden); a drag on one moves what's picked, into line with the other objects it comes near (*Lined up while it's moved or resized*, below); a press on nothing lets go, and dragged from there bands the objects it reaches (objects alone: no picture is picked by a band). With Shift held, what's picked stays picked: a click on an object, or on a picture, picks it along with the rest (an object with all it's grouped with), or, where it was picked, lets it go, and then nothing is moved; a press on nothing lets nothing go, and the band from there picks what it reaches besides. The frame's handles resize, stretch and turn (§8). What's picked has a bar of its own under the cloth (the selection's bar, below). |
   | Nodes | The arrow, with the points of the outline of the one object picked showing in place of the frame, to reshape it by: a node, a handle or a stretch between two is dragged, a place on the outline clicked twice gets a node and a node clicked twice is taken away (§ Nodes, below). Away from the outline it picks, moves, lets go and bands as Select does; what has no nodes to show keeps the frame. Its bar under the cloth has Split. |
   | Running stitch, Satin stitch, Fill stitch | Drawn by hand with the button down, sewn as it's drawn. Satin is 4 mm wide; Fill closes what was drawn. |
   | Line | A straight line from the press to the release. With Shift held it keeps to the nearest of the angles an eighth of a turn apart: level, upright, or half way between. Shift pressed or let go while it's drawn turns it there and back. |
@@ -2052,6 +2052,39 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
     is held. A press, or a key held, is one change to go back over; what's
     locked stays. With nothing picked, another tool in hand, or a field
     typed in, they do nothing here.
+  - **Lined up while it's moved or resized** (since 0.3.9). What's picked, dragged
+    with the arrow or Nodes, is taken into line with the other objects
+    it comes near, as in a drawing program: where its left, its middle or
+    its right comes within 6 px on the screen of the left, the middle or
+    the right of another object, it's moved that little more or less for
+    the two to be in line, and the same down, by its top, its middle and
+    its bottom; the nearest, each way, and both ways at once. What's
+    measured is the box round the thread, as the frame is: of what's
+    picked as one, and of each other object that shows (a locked one
+    too; not a hidden one, nor a picture to draw over). While they're in
+    line, a line says so: 1 px, red (#FF3B30, light and dark, apart from
+    the accent of the frame it runs along), along the place they share,
+    from the far side of the one to the far side of the other, or of all
+    of those in line there; one for each place in line, so two objects
+    the same height, level, have one along their tops, one through their
+    middles and one along their bottoms. It goes with the pointer let
+    go, or out of reach. With Command held (Ctrl) nothing is lined up:
+    what's moved goes where it's carried.
+    Resized by a handle of the frame (§8), the same of the side the
+    handle takes with it: the middle of a side, that side, taken to the
+    left, middle or right (or top, middle or bottom) of another object
+    within the same 6 px, the side across staying; a corner, which
+    resizes whole, whichever of its two sides is nearer one, the other
+    following at its proportions, and the corner across staying. The
+    line is along that side (and along the corner's other side, where
+    that's in line too); what's picked has no line through its own
+    middle then. Not where it's as small or as large as it gets; and the
+    knob that turns lines nothing up. The line is where the frame is
+    while it's held; what's sewn is worked out again at the new size
+    once it's let go, and may end a little off it (a fill's rows go as
+    far past its outline at any size: at twice the size, 0.1 to 0.2 mm).
+    The arrow keys and the numbers typed in the selection's bar line
+    nothing up.
   - What's being drawn, moved or typed is shown sewn as it will be.
 - **The tool's bar**, floating over the foot of the work area, in the
   middle, 16 from its edge: how the tool in hand is set. Solid, with a line

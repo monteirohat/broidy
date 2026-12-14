@@ -61,6 +61,21 @@ impl StitchPlan {
         found
     }
 
+    /// The box round the thread of each object that sews anything, in
+    /// the order they're first sewn.
+    pub fn extents(&self) -> Vec<(ObjectId, Rect)> {
+        let mut round: Vec<(ObjectId, Rect)> = Vec::new();
+        let mut place: std::collections::HashMap<ObjectId, usize> = std::collections::HashMap::new();
+        for (object, a, b) in self.own_stitches() {
+            let at = *place.entry(object).or_insert_with(|| {
+                round.push((object, Rect::EMPTY));
+                round.len() - 1
+            });
+            round[at].1 = round[at].1.union(Rect::of(&[a, b]));
+        }
+        round
+    }
+
     /// The box round the thread of the objects in `ids`: empty, where
     /// none of them sews anything.
     pub fn extent_of(&self, ids: &[ObjectId]) -> Rect {
@@ -295,5 +310,18 @@ mod tests {
         assert!(both.min.x < -9.0 && both.max.x > 39.9);
         assert!(sewn.extent_of(&[]).is_empty());
         assert!(sewn.extent_of(&[ObjectId(999)]).is_empty());
+    }
+
+    #[test]
+    fn the_boxes_round_each_objects_thread_are_those_found_one_at_a_time() {
+        let (design, square, line) = design();
+        let sewn = plan(&design);
+        let each = sewn.extents();
+        // Each object once, in the order they're sewn.
+        assert_eq!(each.iter().map(|(id, _)| *id).collect::<Vec<_>>(), [square, line]);
+        for (id, round) in each {
+            assert_eq!(round, sewn.extent_of(&[id]), "{id:?}");
+        }
+        assert!(plan(&Design::new("")).extents().is_empty());
     }
 }

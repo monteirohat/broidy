@@ -12795,6 +12795,291 @@ fn paste_adds_a_drawing_copied_in_another_program_to_the_design() {
     assert!(said(&mut harness).is_none());
 }
 
+/// A design of two boxes of fill opened from a file of its own, with
+/// the arrow in hand: one up on the left, 20 by 20; one down on the
+/// right, 24 by 16. With them, the two and the folder the file's in.
+fn two_boxes<'a>(tag: &str) -> (Harness<'a, App>, Vec<ObjectId>, std::path::PathBuf) {
+    let folder = std::env::temp_dir().join(format!("broidy-screens-{tag}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&folder);
+    std::fs::create_dir_all(&folder).unwrap();
+    let mut design = Design::new("Boxes");
+    for (box_, thread) in [
+        (
+            Rect::new(pt(-40.0, -30.0), pt(-20.0, -10.0)),
+            Color::rgb(0x2B, 0x6C, 0xC4),
+        ),
+        (Rect::new(pt(10.0, 6.0), pt(34.0, 22.0)), Color::rgb(0xC8, 0x10, 0x2E)),
+    ] {
+        design.add(Object::new(
+            Outline::rect(box_),
+            Stitch::Fill(FillStitch::default()),
+            thread,
+        ));
+    }
+    let file = folder.join("Boxes.svg");
+    std::fs::write(&file, io::design_to_svg(&design)).unwrap();
+    let mut harness = at_work(Tool::Select);
+    open_now(&mut harness, &file);
+    app(&mut harness).tools.take(Tool::Select);
+    harness.run_steps(2);
+    let ids: Vec<ObjectId> = objects(&mut harness).iter().map(|object| object.id).collect();
+    (harness, ids, folder)
+}
+
+#[test]
+fn whats_dragged_is_lined_up_with_the_other_objects_and_a_line_shows_where() {
+    let (mut harness, ids, folder) = two_boxes("lined-up");
+    let extent = |harness: &mut Harness<'_, App>, id: ObjectId| app(harness).document().plan.extent_of(&[id]);
+    let (still, moved) = (extent(&mut harness, ids[0]), extent(&mut harness, ids[1]));
+    // Holds the second box by its middle and carries it so far, mm,
+    // from where it is.
+    let carry = |harness: &mut Harness<'_, App>, by: (f64, f64)| {
+        let at = extent(harness, ids[1]).center();
+        let taken = app(harness).on_screen(at);
+        press(harness, taken);
+        for share in [0.5, 1.0] {
+            let to = app(harness).on_screen(pt(at.x + by.0 * share, at.y + by.1 * share));
+            harness.hover_at(to);
+            harness.run_steps(1);
+        }
+        to_drop(harness, pt(at.x + by.0, at.y + by.1))
+    };
+    fn to_drop(harness: &mut Harness<'_, App>, at: Point) -> egui::Pos2 {
+        app(harness).on_screen(at)
+    }
+    let near = |a: f64, b: f64| (a - b).abs() < 0.02;
+
+    // Carried to where its top is all but level with the other's (a
+    // third of a mm off), it's level with it: and while it's held, a
+    // line along those tops says so, from the one box's far side to
+    // the other's.
+    let up = still.min.y - moved.min.y + 0.3;
+    let held = carry(&mut harness, (3.0, up));
+    assert_eq!(picked(&mut harness), [ids[1]]);
+    let lines = app(&mut harness).lined_up();
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    let (from, to) = lines[0];
+    assert!(near(from.y, still.min.y) && near(to.y, still.min.y), "{lines:?}");
+    assert!(near(from.x, still.min.x) && near(to.x, moved.max.x + 3.0), "{lines:?}");
+    keep(&mut harness, "dragging-lined-up");
+    harness.drop_at(held);
+    harness.run_steps(2);
+    let now = extent(&mut harness, ids[1]);
+    assert!(near(now.min.y, still.min.y), "{now:?} {still:?}");
+    // (Across, where nothing was near, it went as far as it was
+    // carried.)
+    assert!((now.min.x - moved.min.x - 3.0).abs() < 0.2, "{now:?}");
+    // Let go, the line's gone; and it was one change.
+    assert!(app(&mut harness).lined_up().is_empty());
+    harness.get_by_label("Undo").click();
+    harness.run_steps(2);
+    assert!(near(extent(&mut harness, ids[1]).min.y, moved.min.y));
+
+    // Bottom to bottom, and its left to the other's right at once: a
+    // line each way.
+    let by = (still.max.x - moved.min.x - 0.3, still.max.y - moved.max.y - 0.3);
+    let held = carry(&mut harness, by);
+    let lines = app(&mut harness).lined_up();
+    assert_eq!(lines.len(), 2, "{lines:?}");
+    harness.drop_at(held);
+    harness.run_steps(2);
+    let now = extent(&mut harness, ids[1]);
+    assert!(
+        near(now.max.y, still.max.y) && near(now.min.x, still.max.x),
+        "{now:?} {still:?}"
+    );
+    harness.get_by_label("Undo").click();
+    harness.run_steps(2);
+
+    // Middle to middle, down the cloth.
+    let by = (still.center().x - moved.center().x + 0.3, 0.0);
+    let held = carry(&mut harness, by);
+    let lines = app(&mut harness).lined_up();
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert!(near(lines[0].0.x, still.center().x) && near(lines[0].1.x, still.center().x));
+    harness.drop_at(held);
+    harness.run_steps(2);
+    assert!(near(extent(&mut harness, ids[1]).center().x, still.center().x));
+    harness.get_by_label("Undo").click();
+    harness.run_steps(2);
+
+    // Carried to nowhere near a side or a middle of the other, it's
+    // where it was let go, and no line shows.
+    let held = carry(&mut harness, (-4.0, -9.0));
+    assert!(app(&mut harness).lined_up().is_empty());
+    harness.drop_at(held);
+    harness.run_steps(2);
+    let now = extent(&mut harness, ids[1]);
+    assert!((now.min.y - moved.min.y + 9.0).abs() < 0.2 && (now.min.x - moved.min.x + 4.0).abs() < 0.2);
+    harness.get_by_label("Undo").click();
+    harness.run_steps(2);
+
+    // With Command held it goes where it's carried, lined up or not.
+    harness.event(egui::Event::ModifiersChanged(egui::Modifiers::COMMAND));
+    let held = carry(&mut harness, (3.0, up));
+    assert!(app(&mut harness).lined_up().is_empty());
+    harness.drop_at(held);
+    harness.run_steps(2);
+    let now = extent(&mut harness, ids[1]);
+    assert!((now.min.y - still.min.y - 0.3).abs() < 0.1, "{now:?}");
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
+#[test]
+fn whats_resized_by_the_frame_is_lined_up_with_the_other_objects_and_a_line_shows_where() {
+    let (mut harness, ids, folder) = two_boxes("lined-up-resized");
+    let extent = |harness: &mut Harness<'_, App>, id: ObjectId| app(harness).document().plan.extent_of(&[id]);
+    let (still, resized) = (extent(&mut harness, ids[0]), extent(&mut harness, ids[1]));
+    // The second box picked, as a click on it picks it.
+    let middle = app(&mut harness).on_screen(resized.center());
+    press(&mut harness, middle);
+    harness.drop_at(middle);
+    harness.run_steps(2);
+    assert_eq!(picked(&mut harness), [ids[1]]);
+    // Holds a handle of the frame (so far out of the box round the
+    // thread, on the screen) and takes it so far, mm.
+    let take = |harness: &mut Harness<'_, App>, of: Point, out: egui::Vec2, by: (f64, f64)| {
+        let from = app(harness).on_screen(of) + out;
+        let to = app(harness).on_screen(pt(of.x + by.0, of.y + by.1)) + out;
+        press(harness, from);
+        for share in [0.5, 1.0] {
+            harness.hover_at(from + (to - from) * share);
+            harness.run_steps(1);
+        }
+        to
+    };
+    let near = |a: f64, b: f64| (a - b).abs() < 0.02;
+    // (What's sewn of a box resized is worked out again, and isn't to
+    // the hundredth what the frame was let go at: its rows go as far
+    // past its outline at any size, and the frame was that much larger
+    // with the rest.)
+    let about = |a: f64, b: f64| (a - b).abs() < 0.3;
+
+    // The middle of its top taken up to all but the foot of the other
+    // box (a third of a mm short): its top is level with that foot, and
+    // while it's held a line along there says so, from the one box's
+    // far side to the other's.
+    let top = pt(resized.center().x, resized.min.y);
+    let held = take(
+        &mut harness,
+        top,
+        egui::vec2(0.0, -8.0),
+        (0.0, still.max.y - resized.min.y + 0.3),
+    );
+    let lines = app(&mut harness).lined_up();
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    let (from, to) = lines[0];
+    assert!(near(from.y, still.max.y) && near(to.y, still.max.y), "{lines:?}");
+    assert!(near(from.x, still.min.x) && near(to.x, resized.max.x), "{lines:?}");
+    keep(&mut harness, "resizing-lined-up");
+    harness.drop_at(held);
+    harness.run_steps(2);
+    let now = extent(&mut harness, ids[1]);
+    assert!(about(now.min.y, still.max.y), "{now:?} {still:?}");
+    // (Its foot stayed, and it's no wider.)
+    assert!(
+        about(now.max.y, resized.max.y) && about(now.width(), resized.width()),
+        "{now:?}"
+    );
+    // Let go, the line's gone; and it was one change.
+    assert!(app(&mut harness).lined_up().is_empty());
+    harness.get_by_label("Undo").click();
+    harness.run_steps(2);
+    assert!(near(extent(&mut harness, ids[1]).min.y, resized.min.y));
+
+    // The middle of its left side taken to all but the other's right.
+    let left = pt(resized.min.x, resized.center().y);
+    let held = take(
+        &mut harness,
+        left,
+        egui::vec2(-8.0, 0.0),
+        (still.max.x - resized.min.x + 0.3, 0.0),
+    );
+    let lines = app(&mut harness).lined_up();
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert!(
+        near(lines[0].0.x, still.max.x) && near(lines[0].1.x, still.max.x),
+        "{lines:?}"
+    );
+    harness.drop_at(held);
+    harness.run_steps(2);
+    let now = extent(&mut harness, ids[1]);
+    assert!(
+        about(now.min.x, still.max.x) && about(now.max.x, resized.max.x),
+        "{now:?}"
+    );
+    harness.get_by_label("Undo").click();
+    harness.run_steps(2);
+
+    // Its top left corner taken up and out, whole, until its top is all
+    // but level with the other's foot: level with it, its foot and its
+    // right side where they were, and as wide as that makes it.
+    let taller = resized.max.y - still.max.y - 0.3;
+    let times = taller / resized.height();
+    let corner = resized.min;
+    let held = take(
+        &mut harness,
+        corner,
+        egui::vec2(-8.0, -8.0),
+        (-(times - 1.0) * resized.width(), -(times - 1.0) * resized.height()),
+    );
+    let lines = app(&mut harness).lined_up();
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert!(
+        near(lines[0].0.y, still.max.y) && near(lines[0].1.y, still.max.y),
+        "{lines:?}"
+    );
+    harness.drop_at(held);
+    harness.run_steps(2);
+    let now = extent(&mut harness, ids[1]);
+    assert!(about(now.min.y, still.max.y), "{now:?} {still:?}");
+    assert!(
+        about(now.max.y, resized.max.y) && about(now.max.x, resized.max.x),
+        "{now:?}"
+    );
+    let whole = (resized.max.y - still.max.y) / resized.height();
+    // (Its two sides each that little off.)
+    assert!((now.width() - resized.width() * whole).abs() < 0.5, "{now:?}");
+    harness.get_by_label("Undo").click();
+    harness.run_steps(2);
+
+    // Taken to nowhere near a side or a middle of the other, it's as
+    // large as it was let go, and no line shows.
+    let held = take(&mut harness, top, egui::vec2(0.0, -8.0), (0.0, -4.0));
+    assert!(app(&mut harness).lined_up().is_empty());
+    harness.drop_at(held);
+    harness.run_steps(2);
+    assert!(about(extent(&mut harness, ids[1]).min.y, resized.min.y - 4.0));
+    harness.get_by_label("Undo").click();
+    harness.run_steps(2);
+
+    // With Command held it's as large as it's made, lined up or not.
+    harness.event(egui::Event::ModifiersChanged(egui::Modifiers::COMMAND));
+    let held = take(
+        &mut harness,
+        top,
+        egui::vec2(0.0, -8.0),
+        (0.0, still.max.y - resized.min.y + 0.3),
+    );
+    assert!(app(&mut harness).lined_up().is_empty());
+    harness.drop_at(held);
+    harness.run_steps(2);
+    harness.event(egui::Event::ModifiersChanged(egui::Modifiers::NONE));
+    harness.run_steps(1);
+
+    // The knob that turns it lines nothing up.
+    harness.get_by_label("Undo").click();
+    harness.run_steps(2);
+    let knob = app(&mut harness).on_screen(top) + egui::vec2(0.0, -32.0);
+    press(&mut harness, knob);
+    harness.hover_at(knob + egui::vec2(40.0, 10.0));
+    harness.run_steps(1);
+    assert!(app(&mut harness).lined_up().is_empty());
+    harness.drop_at(knob + egui::vec2(40.0, 10.0));
+    harness.run_steps(2);
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
 #[test]
 fn whats_picked_is_copied_cut_and_pasted_within_the_app() {
     let (mut harness, drawn) = three_lines();

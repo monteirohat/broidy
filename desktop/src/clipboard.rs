@@ -180,7 +180,10 @@ mod tests {
             (kind.contains("plain-text") || kind.contains("string")) && !kind.contains("rtf")
         };
         if !kinds.iter().all(plain) {
-            println!("left alone: the clipboard has more than text on it ({} kinds)", kinds.len());
+            println!(
+                "left alone: the clipboard has more than text on it ({} kinds)",
+                kinds.len()
+            );
             return;
         }
         let was = systems.get_text().ok();
@@ -199,7 +202,10 @@ mod tests {
         assert!(copied);
         assert_eq!(read.as_deref(), Some(drawing.as_bytes()));
         assert_eq!(text.as_deref(), Some(drawing));
-        assert!(COPIED_AS.iter().all(|kind| now.iter().any(|has| has == kind)), "{now:?}");
+        assert!(
+            COPIED_AS.iter().all(|kind| now.iter().any(|has| has == kind)),
+            "{now:?}"
+        );
         println!("copied and read back; what was there is back");
     }
 

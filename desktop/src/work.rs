@@ -75,6 +75,13 @@ const LEAST_LEFT: f32 = 2.0;
 /// The node picked, among the others in the accent: an orange, solid,
 /// the same in light and dark.
 const NODE_PICKED: Color32 = Color32::from_rgb(0xF2, 0x8C, 0x28);
+/// The line that says what's being moved, or resized, is lined up with
+/// another object: a red, the same in light and dark, apart from the accent of
+/// the frame it runs along.
+const LINED_UP: Color32 = Color32::from_rgb(0xFF, 0x3B, 0x30);
+/// How near a side or the middle of another object what's being moved
+/// is taken to it, on the screen.
+const LINED_REACH: f32 = 6.0;
 
 // On the cloth, in millimetres.
 /// A click picks thread at least this near, however far the zoom is out.
@@ -241,6 +248,151 @@ enum Gesture {
     Measuring,
     /// Pressed, with nothing to do until it's let go.
     Pressing,
+}
+
+/// What a move, or a resizing by the frame, is lined up with: the box
+/// round what's picked, where it was when it was taken, and the box
+/// round each of the other objects that show.
+#[derive(Clone, Debug, PartialEq)]
+struct LiningUp {
+    frame: Rect,
+    others: Vec<Rect>,
+}
+
+/// A box's three places across (its left, its middle, its right) or
+/// down (its top, its middle, its bottom).
+fn places(of: Rect, down: bool) -> [f64; 3] {
+    match down {
+        false => [of.min.x, of.center().x, of.max.x],
+        true => [of.min.y, of.center().y, of.max.y],
+    }
+}
+
+impl LiningUp {
+    /// What's lined up with, for a move of what's picked in a design:
+    /// none, with nothing of it to see.
+    fn of(document: &Document) -> Option<LiningUp> {
+        let frame = document.extent()?;
+        let (picked, design) = (document.selection(), &document.design);
+        let shows = |id: &ObjectId| design.object(*id).is_some_and(|object| design.is_sewn(object));
+        let others = (document.plan.extents().into_iter())
+            .filter(|(id, round)| !picked.contains(id) && shows(id) && !round.is_empty())
+            .map(|(_, round)| round)
+            .collect();
+        Some(LiningUp { frame, others })
+    }
+
+    /// A move by `by`, lined up: where a side or the middle of what's
+    /// moved comes within `reach` of a side or the middle of another
+    /// object, across or down, the move is that much more or less, so
+    /// that they're in line (the nearest, each way). With it, a line
+    /// for each such place: along it, from the far side of the one box
+    /// to the far side of the other.
+    fn lined_up(&self, by: Point, reach: f64) -> (Point, Vec<(Point, Point)>) {
+        let mut by = by;
+        let mut lines = Vec::new();
+        for down in [false, true] {
+            let carried = |by: Point| Rect::new(self.frame.min + by, self.frame.max + by);
+            let moved = places(carried(by), down);
+            let nearest = (self.others.iter())
+                .flat_map(|other| places(*other, down))
+                .flat_map(|there| moved.map(|here| there - here))
+                .filter(|off| off.abs() <= reach)
+                .min_by(|a, b| a.abs().total_cmp(&b.abs()));
+            let Some(off) = nearest else {
+                continue;
+            };
+            match down {
+                false => by.x += off,
+                true => by.y += off,
+            }
+            let now = carried(by);
+            for here in places(now, down) {
+                // (One line where two of its places are the same: a
+                // line straight across has no height.)
+                let line = self.line(now, here, down).filter(|line| !lines.contains(line));
+                lines.extend(line);
+            }
+        }
+        (by, lines)
+    }
+
+    /// The line that says a place across (or `down`) of the box round
+    /// what's picked, as it is now, is one of another object's: along
+    /// it, from the far side of the one box to the far side of the
+    /// other, or of all the others in line there. None, where it's no
+    /// other's place.
+    fn line(&self, now: Rect, here: f64, down: bool) -> Option<(Point, Point)> {
+        let there = |other: &&Rect| places(**other, down).iter().any(|place| (place - here).abs() < 1e-6);
+        let with = self.others.iter().filter(there).copied();
+        let along = with.reduce(|all, other| all.union(other))?.union(now);
+        Some(match down {
+            false => (pt(here, along.min.y), pt(here, along.max.y)),
+            true => (pt(along.min.x, here), pt(along.max.x, here)),
+        })
+    }
+
+    /// A handle of the frame taken from one place to another, lined up:
+    /// where a side it takes with it comes within `reach` of a side or
+    /// the middle of another object, the pointer is taken to be where
+    /// that side is in line with it (the nearest; by a corner, which
+    /// resizes whole, of the two sides it takes). With where that is, a
+    /// line for each of those sides that's in line then. The knob that
+    /// turns lines nothing up.
+    fn shaped(&self, handle: Handle, from: Point, to: Point, reach: f64) -> (Point, Vec<(Point, Point)>) {
+        // The sides the handle takes with it: each down or across, and
+        // the far one (right, bottom) or the near.
+        let sides: Vec<(bool, bool)> = match handle {
+            Handle::Turn => return (to, Vec::new()),
+            Handle::Side(i) => vec![[(true, false), (false, true), (true, true), (false, false)][i % 4]],
+            Handle::Corner(i) => vec![(false, matches!(i % 4, 1 | 2)), (true, matches!(i % 4, 2 | 3))],
+        };
+        let side = |of: Rect, (down, far): (bool, bool)| places(of, down)[if far { 2 } else { 0 }];
+        // The frame, with the handle taken to a place.
+        let shaped = |to: Point| {
+            let by = shaping(handle, self.frame, from, to);
+            Rect::of(&corners(self.frame).map(|corner| by.apply(corner)))
+        };
+        let now = shaped(to);
+        let nearest = (sides.iter())
+            .flat_map(|held| {
+                let here = side(now, *held);
+                let others = self.others.iter().flat_map(|other| places(*other, held.0));
+                others.map(move |there| (*held, there, there - here))
+            })
+            .filter(|(_, _, off)| off.abs() <= reach)
+            .min_by(|a, b| a.2.abs().total_cmp(&b.2.abs()));
+        let Some((held, there, off)) = nearest else {
+            return (to, Vec::new());
+        };
+        let taken = match handle {
+            // (Whole: as much larger along its diagonal as has that
+            // side there.)
+            Handle::Corner(i) => {
+                let (corner, across) = (corners(self.frame)[i % 4], corners(self.frame)[(i + 2) % 4]);
+                let diagonal = corner - across;
+                let (long, stays) = match held.0 {
+                    false => (diagonal.x, across.x),
+                    true => (diagonal.y, across.y),
+                };
+                if long.abs() < 1e-9 {
+                    return (to, Vec::new());
+                }
+                from + diagonal * ((there - stays) / long - 1.0)
+            }
+            _ if held.0 => pt(to.x, to.y + off),
+            _ => pt(to.x + off, to.y),
+        };
+        // (Not where it's as small, or as large, as it gets.)
+        let now = shaped(taken);
+        if (side(now, held) - there).abs() > 1e-6 {
+            return (to, Vec::new());
+        }
+        let lines = (sides.iter())
+            .filter_map(|held| self.line(now, side(now, *held), held.0))
+            .collect();
+        (taken, lines)
+    }
 }
 
 impl Gesture {
@@ -694,8 +846,14 @@ pub(crate) struct Work {
     /// with what's picked already.
     straight: bool,
     /// Command (Ctrl) is held: the middle bracket of lettering along a
-    /// line only slides it, and doesn't take it across the line.
+    /// line only slides it, and doesn't take it across the line; and
+    /// what's moved or resized goes where it's taken, lined up with
+    /// nothing.
     only_slides: bool,
+    /// What the move being made is lined up with, and the lines that
+    /// say what it's in line with now.
+    lining: Option<LiningUp>,
+    lined: Vec<(Point, Point)>,
     /// The Eyedropper is in hand, or Alt (Option) is held with a brush
     /// in hand and nothing's being drawn: the pointer is an eyedropper,
     /// and a press takes the thread it's on in place of drawing.
@@ -1446,8 +1604,17 @@ impl Canvas {
             }
             return;
         }
+        self.work.lined.clear();
         self.work.gesture = match tool {
-            Tool::Select | Tool::Nodes => self.press_select(p, at, document),
+            Tool::Select | Tool::Nodes => {
+                let gesture = self.press_select(p, at, document);
+                // (Of what's picked by the press itself.)
+                self.work.lining = match gesture {
+                    Gesture::Moving { .. } | Gesture::Shaping { .. } => LiningUp::of(document),
+                    _ => None,
+                };
+                gesture
+            }
             Tool::Run | Tool::Line | Tool::Satin | Tool::Fill | Tool::Brush => Gesture::Drawing {
                 pen: vec![PenPoint::new(p, 1.0)],
             },
@@ -1686,7 +1853,19 @@ impl Canvas {
         let p = self.place(at);
         let apart = self.mm(PAINT_STEP);
         let straight = self.work.straight;
+        let reach = self.mm(LINED_REACH);
         match &mut self.work.gesture {
+            // What's moved is taken into line with the other objects
+            // it comes near, unless Command is held.
+            Gesture::Moving { from, to } => {
+                *to = p;
+                self.work.lined.clear();
+                if let Some(lining) = self.work.lining.as_ref().filter(|_| !self.work.only_slides) {
+                    let (by, lines) = lining.lined_up(p - *from, reach);
+                    *to = *from + by;
+                    self.work.lined = lines;
+                }
+            }
             Gesture::Drawing { pen } => {
                 if tool == Tool::Line {
                     // From where it was pressed, straight to where it is:
@@ -1709,7 +1888,17 @@ impl Canvas {
                     line.push(p);
                 }
             }
-            Gesture::Moving { to, .. } | Gesture::Banding { to, .. } | Gesture::Shaping { to, .. } => *to = p,
+            // What's resized by a handle of the frame, the same.
+            Gesture::Shaping { handle, from, to, .. } => {
+                *to = p;
+                self.work.lined.clear();
+                if let Some(lining) = self.work.lining.as_ref().filter(|_| !self.work.only_slides) {
+                    let (taken, lines) = lining.shaped(*handle, *from, p, reach);
+                    *to = taken;
+                    self.work.lined = lines;
+                }
+            }
+            Gesture::Banding { to, .. } => *to = p,
             Gesture::Reshaping {
                 pressed, to, dragged, ..
             } => {
@@ -2213,6 +2402,15 @@ impl Canvas {
         self.rows.on && tool == Tool::Select
     }
 
+    /// The lines that say what's being moved, or resized, is in line
+    /// with, while it's held: each from one end to the other, mm.
+    pub(crate) fn lined_up(&self) -> Vec<(Point, Point)> {
+        match self.work.gesture {
+            Gesture::Moving { .. } | Gesture::Shaping { .. } => self.work.lined.clone(),
+            _ => Vec::new(),
+        }
+    }
+
     /// Whether nodes show: Nodes is in hand, and the one object picked
     /// has the points of its outline to reshape it by.
     pub(crate) fn shows_nodes(&self) -> bool {
@@ -2618,6 +2816,12 @@ impl Canvas {
                     Stroke::new(1.5, accent),
                 );
             }
+        }
+
+        // What's being moved, or resized, is in line with another
+        // object: a line along where they are.
+        for (from, to) in self.lined_up() {
+            painter.line_segment([self.spot(from), self.spot(to)], Stroke::new(1.0, LINED_UP));
         }
 
         if let Gesture::Banding { from, to, .. } = &self.work.gesture {
