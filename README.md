@@ -68,6 +68,13 @@ thread, from the charts of the makers. A photo can be sewn from its light
 and dark; a picture can be laid under the design to draw over, or traced
 into shapes.
 
+The list of fonts says each font's name in the font itself, and **Browse
+Fonts** tries your words out in one, at their true size against the hoop,
+before you use it. What you move or resize is taken into line with the
+other objects, with a line showing where their sides or middles meet. Cut,
+Copy and Paste work on what's picked, within a design and from one to
+another, and Paste takes a drawing copied in another program too.
+
 **You see what will be sewn.** The cloth shows the design as shapes, as
 thread (plainly, or as yarn with its plies) or as stitch lines with every
 needle point. The **Sequence** panel is the order it's sewn in, color by
@@ -84,7 +91,9 @@ slow as you like, with the jumps, trims, stops and color changes marked.
 **It opens and writes machines' files.** DST, EXP, PES, PEC, JEF, VP3 and
 PEN, for the machines of the makers it knows, each with its hoops; a
 production worksheet to print; and its own file, which is an SVG any
-drawing program opens.
+drawing program opens. **Export Sizes** hands a design over in several
+sizes at once: for each hoop you choose, the design as large as goes in
+it, its stitches worked out again for that size, all in one zip.
 
 **It sends them to the machine.** **Send** takes the design that's open,
 or several at once, to a machine on your network (Brother's and Baby
