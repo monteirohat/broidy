@@ -81,6 +81,8 @@ Anywhere a server is set up as a command (Claude Desktop, and others):
 | `preview` | a picture of the stitches: the whole hoop, or a part seen closer; with `references`, over the pictures laid on the design to draw over |
 | `density_map` | where the thread is heavy: a picture of the cloth in a color by how much thread there is round each place, a ring round the heaviest, and in words where that is, how much, whose object, and how much of what's sewn is how heavy |
 | `export` | a file of the design, by its path's ending: a machine's (dst, exp, pes, pec, jef, vp3, pen), the production worksheet (html, pdf), a picture (png), the drawing (svg), or all of them as one archive (zip). A machine's file that can't hold the design (more threads than it lists: 256 for pes and pec, 255 for vp3, a stop counting as one more) isn't written, and it's said why; the archive leaves it out, and its note says so |
+| `list_art_styles`, `get_art_style` | the styles of art there are guides to drawing in for embroidery (flat design, monoline, silhouette, minimalist, cute cartoon, kawaii, geometric, paper cut, vintage botanical), and a style's guide: how a drawing is made that sews cleanly, then what makes the style |
+| `add_drawing` | a whole drawing put in the design in one step, written as an SVG in millimetres: every shape an object sewn as it's drawn and as its `id` says, its middle at the hoop's or where it's asked for, one group by its name; one undo takes it back |
 | `find_thread` | the nearest spool to a color in each maker's chart |
 | `list_fonts`, `list_shapes` | the fonts and ready shapes there are, and, in the app, the shapes downloaded there |
 | `undo`, `redo` | takes back the last change made here, and makes it again |

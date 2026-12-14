@@ -5,6 +5,7 @@ use crate::args::Args;
 use crate::session::{Holds, Said, Session, chart_keys};
 use serde_json::{Value, json};
 
+mod art;
 mod more;
 mod reshape;
 
@@ -119,6 +120,7 @@ fn every() -> Vec<Tool> {
     };
     let (fabric, replace) = (of("new_design", "fabric"), of("new_design", "replace"));
     every.extend(more::tools(&fabric, &replace));
+    every.extend(art::tools());
     every
 }
 

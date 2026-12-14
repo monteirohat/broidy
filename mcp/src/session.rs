@@ -19,6 +19,7 @@ use broidy_engine::threads::Chart;
 use serde_json::{Map, Value, json};
 use std::path::{Path as FilePath, PathBuf};
 
+mod art;
 mod more;
 mod reshape;
 

@@ -13,6 +13,7 @@
 //! [`connect`].
 
 mod args;
+mod art;
 pub mod ask;
 pub mod connect;
 mod picture;

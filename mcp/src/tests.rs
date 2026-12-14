@@ -17,7 +17,7 @@ struct Agent {
 }
 
 /// The tools that aren't about a design.
-const APART: [&str; 7] = [
+const APART: [&str; 9] = [
     "new_design",
     "import_design",
     "list_fonts",
@@ -25,6 +25,8 @@ const APART: [&str; 7] = [
     "list_shapes",
     "list_machines",
     "new_swatch",
+    "list_art_styles",
+    "get_art_style",
 ];
 
 impl Agent {
@@ -2547,7 +2549,7 @@ fn a_hosts_designs_are_worked_on_where_they_are() {
     // objects, their outlines, stitches and threads. Shapes made of
     // shapes are among it; what needs its cloth, its pictures, a
     // machine, a file or needle points kept as they were set isn't.
-    assert_eq!(tools.len(), 46);
+    assert_eq!(tools.len(), 49);
     for there in ["combine_shapes", "cut_objects", "get_stitches", "erase", "measure"] {
         assert!(names.contains(&there), "{there} isn't offered");
     }
@@ -2735,7 +2737,7 @@ fn a_host_that_holds_more_is_offered_more() {
     ] {
         assert!(names.contains(&there), "{there} isn't offered");
     }
-    assert_eq!((tools.len(), crate::offered(false).len()), (59, 62));
+    assert_eq!((tools.len(), crate::offered(false).len()), (62, 65));
     // One that shows layers and groups too has their tools besides, and
     // `group` and `layer` wherever objects are named.
     let arranged = crate::Holds {
@@ -2743,7 +2745,7 @@ fn a_host_that_holds_more_is_offered_more() {
         ..holds
     };
     let with = crate::offered_with(Some(arranged));
-    assert_eq!(with.len(), 66);
+    assert_eq!(with.len(), 69);
     for there in [
         "add_layer",
         "update_layer",
@@ -2871,4 +2873,228 @@ fn a_host_that_holds_more_is_offered_more() {
     fails(&mut agent, "open_design", json!({"path": txt}), "isn't a design");
     let lily = agent.path("lily.svg");
     fails(&mut agent, "open_design", json!({"path": lily}), "There's no file");
+}
+
+/// A dog's face as an agent draws it: a head, an ear drawn once and
+/// used twice (the second mirrored), a nose, a brow in satin and a
+/// smile in running stitch, on a page of 80 mm.
+const FACE: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="80mm" height="80mm" viewBox="0 0 80 80">
+  <defs>
+    <ellipse id="ear" cx="22" cy="24" rx="7" ry="11" fill="#8a5a3c"/>
+  </defs>
+  <use id="left-ear fill a=45" href="#ear"/>
+  <use id="right-ear fill a=135" href="#ear" transform="translate(80 0) scale(-1 1)"/>
+  <circle id="head fill a=0" cx="40" cy="40" r="20" fill="#d9a066"/>
+  <ellipse id="nose" cx="40" cy="44" rx="3" ry="2.2" fill="#3a2a20"/>
+  <path id="brow satin" d="M30 32 Q34 29 38 32" fill="none" stroke="#3a2a20" stroke-width="1.4"/>
+  <path id="smile run r=2 l=1.3" d="M34 50 Q40 55 46 50" fill="none" stroke="#3a2a20" stroke-width="0.5"/>
+</svg>"##;
+
+#[test]
+fn the_art_styles_are_listed_and_each_has_its_guide() {
+    let mut agent = Agent::new("styles");
+    let listed = agent.said("list_art_styles", json!({}));
+    let styles = listed["styles"].as_array().expect("styles").clone();
+    let ids: Vec<&str> = styles.iter().filter_map(|style| style["id"].as_str()).collect();
+    assert_eq!(
+        ids,
+        [
+            "flat-design",
+            "monoline",
+            "silhouette",
+            "minimalist",
+            "cute-cartoon",
+            "kawaii",
+            "geometric",
+            "paper-cut",
+            "vintage-botanical",
+        ]
+    );
+    for style in &styles {
+        assert!(style["name"].as_str().is_some_and(|name| !name.is_empty()), "{style}");
+        assert!(style["look"].as_str().is_some_and(|look| look.len() > 40), "{style}");
+    }
+    assert!(listed["note"].as_str().expect("a note").contains("get_art_style"));
+
+    // A style's guide: how drawings are made for embroidery, whatever
+    // the style, and then the style's own, as written.
+    let mut guide = |agent: &mut Agent, style: &str| {
+        let blocks = agent.call("get_art_style", json!({"style": style})).expect("a guide");
+        assert_eq!(blocks.len(), 1);
+        blocks[0]["text"].as_str().expect("its words").to_string()
+    };
+    let kawaii = guide(&mut agent, "kawaii");
+    assert!(kawaii.starts_with("# Drawing art for embroidery"), "{kawaii}");
+    assert!(kawaii.contains("\n# Kawaii\n") && kawaii.contains("blush"), "{kawaii}");
+    assert!(!kawaii.contains("# Flat design"));
+    // Each has one, and each its own.
+    let mut guides: Vec<String> = ids.iter().map(|id| guide(&mut agent, id)).collect();
+    assert!(guides.iter().all(|guide| guide.len() > kawaii.len() / 4));
+    guides.sort();
+    guides.dedup();
+    assert_eq!(guides.len(), ids.len());
+    // Asked for as it's called, or loosely: the same guide.
+    for loosely in ["Kawaii", " KAWAII "] {
+        assert_eq!(guide(&mut agent, loosely), kawaii);
+    }
+    let flat = guide(&mut agent, "flat-design");
+    for loosely in ["Flat Design", "flat_design", "flat design", "flatdesign"] {
+        assert_eq!(guide(&mut agent, loosely), flat);
+    }
+    // One there isn't: said, with where they're listed.
+    let none = agent
+        .call("get_art_style", json!({"style": "cubist"}))
+        .expect_err("no such style");
+    assert!(none.contains("cubist") && none.contains("list_art_styles"), "{none}");
+
+    // The tools the guide tells an agent to use are tools there are,
+    // with designs kept as files and with an app's; and an agent is
+    // told of the guides when it connects, either way.
+    for hosted in [false, true] {
+        if hosted {
+            agent.session = Session::hosted(Box::new(App::default()), broidy_engine::text::Fonts::new(), &[]);
+        }
+        let hello = agent.ask("initialize", json!({"protocolVersion": LEGACY[0], "capabilities": {}}));
+        let told = hello["result"]["instructions"].as_str().expect("instructions");
+        assert!(told.contains("get_art_style") && told.contains("add_drawing"), "{told}");
+        let offered = crate::offered(hosted);
+        for tool in [
+            "add_drawing",
+            "check_design",
+            "preview",
+            "undo",
+            "update_object",
+            "find_thread",
+            "add_text",
+        ] {
+            assert!(kawaii.contains(&format!("`{tool}`")), "{tool} isn't told of");
+            assert!(offered.iter().any(|there| there.name == tool), "{tool} isn't offered");
+        }
+        for tool in ["list_art_styles", "get_art_style"] {
+            assert!(offered.iter().any(|there| there.name == tool), "{tool} isn't offered");
+        }
+    }
+}
+
+#[test]
+fn a_drawing_is_put_in_a_design_in_one_step() {
+    let mut agent = Agent::new("drawing");
+    let patch = agent.patch();
+
+    // Every shape an object, as the drawing says each is sewn, in its
+    // order, after what was there; and all of them one group by the
+    // drawing's name.
+    let added = agent.said("add_drawing", json!({"svg": FACE, "name": "Dog"}));
+    let objects = added["objects"].as_array().expect("objects").clone();
+    let of = |key: &str| -> Vec<Value> { objects.iter().map(|object| object[key].clone()).collect() };
+    assert_eq!(of("name"), ["left-ear", "right-ear", "head", "nose", "brow", "smile"]);
+    assert_eq!(of("kind"), ["fill", "fill", "fill", "fill", "satin", "run"]);
+    assert_eq!(objects[2]["thread"], "#d9a066");
+    assert!(added.get("left_out").is_none(), "{added}");
+    let group = objects[0]["group"].as_u64().expect("a group");
+    assert!(objects.iter().all(|object| object["group"] == json!(group)));
+    let design = agent.said("get_design", json!({}));
+    assert_eq!(design["objects"].as_array().map(Vec::len), Some(7));
+    assert_eq!(design["objects"][0]["id"], json!(patch));
+    assert_eq!(design["groups"][0]["name"], "Dog");
+    // A part drawn once and used twice is two objects, each sewn as
+    // its own use says: the mirrored one where the mirror puts it.
+    let ear = |agent: &mut Agent, at: usize| agent.said("get_object", json!({"id": objects[at]["id"]}));
+    let (left, right) = (ear(&mut agent, 0), ear(&mut agent, 1));
+    let angle = |ear: &Value| ear["stitch"]["angle"].as_f64().expect("an angle").round();
+    assert_eq!((angle(&left), angle(&right)), (45.0, 135.0));
+    assert_eq!(left["bounds"], json!([-25.0, -23.5, -11.0, -1.5]));
+    assert_eq!(right["bounds"], json!([11.0, -23.5, 25.0, -1.5]));
+    // The smile's stitches are as short as it asks.
+    let smile = agent.said("get_object", json!({"id": objects[5]["id"]}));
+    assert_eq!(
+        (smile["stitch"]["length"].clone(), smile["stitch"]["passes"].clone()),
+        (json!(1.3), json!(2))
+    );
+
+    // One step: taken back whole, what was there before staying.
+    let back = agent.said("undo", json!({}));
+    assert_eq!(back["objects"].as_array().map(Vec::len), Some(1));
+    assert_eq!(back["objects"][0]["id"], json!(patch));
+    assert!(back.get("groups").is_none(), "{back}");
+
+    // Its middle where it's asked for; and with no name, no group.
+    let placed = agent.said("add_drawing", json!({"svg": FACE, "center": [10, -5]}));
+    let placed = placed["objects"].as_array().expect("objects").clone();
+    assert_eq!(placed[0]["bounds"], json!([-15.0, -28.5, -1.0, -6.5]));
+    assert!(placed.iter().all(|object| object.get("group").is_none()));
+    agent.said("undo", json!({}));
+
+    // A drawing of one shape: an object by the drawing's name, where
+    // it has none of its own, and no group of one.
+    let dot = r##"<svg xmlns="http://www.w3.org/2000/svg" width="20mm" height="20mm" viewBox="0 0 20 20"><circle cx="10" cy="10" r="5" fill="#123456"/></svg>"##;
+    let one = agent.said("add_drawing", json!({"svg": dot, "name": "Dot"}));
+    assert_eq!(one["objects"].as_array().map(Vec::len), Some(1));
+    assert_eq!(one["objects"][0]["name"], "Dot");
+    assert!(one["objects"][0].get("group").is_none());
+    assert!(agent.said("get_design", json!({})).get("groups").is_none());
+    agent.said("undo", json!({}));
+
+    // What stitches have no word for is left out, and said.
+    let picture = FACE.replace("<defs>", r#"<image x="0" y="0" width="8" height="8" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="/><defs>"#);
+    let with = agent.said("add_drawing", json!({"svg": picture}));
+    assert_eq!(with["objects"].as_array().map(Vec::len), Some(6));
+    assert!(
+        with["left_out"][0]
+            .as_str()
+            .is_some_and(|note| note.contains("picture")),
+        "{with}"
+    );
+    agent.said("undo", json!({}));
+
+    // What isn't a drawing, or has nothing to sew, leaves the design as it was.
+    let fails = |agent: &mut Agent, svg: &str, why: &str| {
+        let said = agent.call("add_drawing", json!({"svg": svg})).expect_err("refused");
+        assert!(said.contains(why), "{said}");
+    };
+    fails(&mut agent, "a dog, flat design", "not an SVG drawing");
+    fails(
+        &mut agent,
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="20mm" height="20mm"/>"#,
+        "nothing in the drawing to sew",
+    );
+    assert!(
+        agent
+            .call("add_drawing", json!({}))
+            .expect_err("refused")
+            .contains("needs `svg`")
+    );
+    assert_eq!(
+        agent.said("get_design", json!({}))["objects"].as_array().map(Vec::len),
+        Some(1)
+    );
+    assert!(agent.call("undo", json!({})).is_ok());
+    assert_eq!(
+        agent.said("get_design", json!({}))["objects"].as_array().map(Vec::len),
+        Some(0)
+    );
+}
+
+#[test]
+fn a_drawing_is_put_in_an_apps_design_as_one_change_of_its_own() {
+    let app = App::default();
+    let mut agent = Agent::new("hosted-drawing");
+    agent.session = Session::hosted(Box::new(app.clone()), broidy_engine::text::Fonts::new(), &[]);
+    agent.said(
+        "new_design",
+        json!({"name": "Dog", "hoop": {"width": 100, "height": 100}}),
+    );
+    let before = app.0.lock().expect("the shelf").designs[0].2;
+    let added = agent.said("add_drawing", json!({"design": "Dog", "svg": FACE, "name": "Dog"}));
+    assert_eq!(added["objects"].as_array().map(Vec::len), Some(6));
+    {
+        let shelf = app.0.lock().expect("the shelf");
+        assert_eq!(shelf.designs[0].1.objects.len(), 6);
+        assert_eq!(shelf.designs[0].1.groups.len(), 1);
+        assert_eq!(shelf.designs[0].2, before + 1);
+    }
+    // And one of the app's own undos takes it back.
+    let back = agent.said("undo", json!({"design": "Dog"}));
+    assert_eq!(back["objects"], json!([]));
+    assert!(app.0.lock().expect("the shelf").designs[0].1.objects.is_empty());
 }

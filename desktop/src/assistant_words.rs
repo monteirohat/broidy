@@ -44,8 +44,10 @@ impl Doing {
     pub fn with(tool: &str) -> Doing {
         match tool {
             "list_designs" | "get_design" | "get_object" | "get_stitches" | "list_fonts" | "list_shapes"
-            | "list_machines" | "get_selection" => Doing::Reading,
-            "add_shape" | "new_swatch" | "add_photo" | "repeat_objects" | "use_as_motif" => Doing::Drawing,
+            | "list_machines" | "get_selection" | "list_art_styles" | "get_art_style" => Doing::Reading,
+            "add_shape" | "new_swatch" | "add_photo" | "repeat_objects" | "use_as_motif" | "add_drawing" => {
+                Doing::Drawing
+            }
             "add_text" | "adjust_text" | "text_to_shapes" => Doing::Lettering,
             "update_object" | "aim_fill" | "set_after" | "find_thread" => Doing::Restyling,
             "transform_objects" | "fit_in_hoop" => Doing::Placing,

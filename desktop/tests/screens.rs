@@ -16132,8 +16132,11 @@ fn an_agent_has_the_whole_of_a_design_its_files_and_whats_picked_through_the_app
     let said: serde_json::Value = serde_json::from_str(&said).unwrap();
     let tools = said["result"]["tools"].as_array().expect("the tools");
     let names: Vec<&str> = tools.iter().filter_map(|tool| tool["name"].as_str()).collect();
-    assert_eq!(names.len(), 66, "{names:?}");
+    assert_eq!(names.len(), 69, "{names:?}");
     for there in [
+        "list_art_styles",
+        "get_art_style",
+        "add_drawing",
         "export",
         "add_photo",
         "redo",
@@ -16155,7 +16158,7 @@ fn an_agent_has_the_whole_of_a_design_its_files_and_whats_picked_through_the_app
     }
     assert!(!names.contains(&"import_design"));
     // And the window says as many.
-    harness.get_by_label("Tools (66)");
+    harness.get_by_label("Tools (69)");
 
     // All that a design says is kept: its name, its notes, its machine.
     let designs = called(&mut harness, &address, "list_designs", json!({}));
@@ -16258,6 +16261,30 @@ fn an_agent_has_the_whole_of_a_design_its_files_and_whats_picked_through_the_app
     assert!(app(&mut harness).document().design.groups.is_empty());
     assert!(app(&mut harness).document().design.layers.is_empty());
     assert_eq!(objects(&mut harness).len(), 2);
+
+    // A whole drawing an agent puts in is the app's at once: its
+    // shapes on the cloth, a group by its name in the Layers panel,
+    // and one change of the design's, taken back whole.
+    let drawing = r##"<svg xmlns="http://www.w3.org/2000/svg" width="60mm" height="60mm" viewBox="0 0 60 60">
+        <circle id="head fill a=0" cx="30" cy="30" r="18" fill="#d9a066"/>
+        <ellipse id="nose" cx="30" cy="34" rx="3" ry="2.2" fill="#3a2a20"/>
+        <path id="smile run r=2 l=1.3" d="M25 40 Q30 44 35 40" fill="none" stroke="#3a2a20" stroke-width="0.5"/>
+    </svg>"##;
+    let drawn = called(
+        &mut harness,
+        &address,
+        "add_drawing",
+        json!({"design": design, "svg": drawing, "name": "Puppy"}),
+    );
+    assert_eq!(drawn["objects"].as_array().map(Vec::len), Some(3), "{drawn}");
+    harness.run_steps(2);
+    assert_eq!(objects(&mut harness).len(), 5);
+    assert_eq!(app(&mut harness).document().design.groups.len(), 1);
+    harness.get_by_label("Puppy");
+    called(&mut harness, &address, "undo", json!({"design": design}));
+    harness.run_steps(2);
+    assert_eq!(objects(&mut harness).len(), 2);
+    assert!(app(&mut harness).document().design.groups.is_empty());
 
     // Saved where it's said, its file from then on; and written for the machine.
     let file = folder.join("Badge.svg");

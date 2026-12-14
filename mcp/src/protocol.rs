@@ -37,6 +37,8 @@ Lengths are millimetres. Places are measured from the middle of the hoop: x to t
 Objects are sewn in the order they're listed, the last on top. \
 Shapes are made of shapes with combine_shapes, and their outlines put right with the tools after it; \
 a picture is sewn as a photo (add_photo) or laid on the page and made shapes (add_reference, trace_reference). \
+Art in a style (flat design, monoline, kawaii…) is drawn as one SVG and put in with add_drawing: \
+read the style's guide first (list_art_styles, get_art_style). \
 After drawing, check_design says what would sew badly, preview shows the stitches, \
 and export writes the file a machine reads.";
 
@@ -48,6 +50,8 @@ Every change shows in the app at once, as one change there (undo takes the last 
 The app keeps what it has a place for: each tool's answer says how the design is afterwards. \
 Lengths are millimetres. Places are measured from the middle of the hoop: x to the right, y down. \
 Objects are sewn in the order they're listed, the last on top. \
+Art in a style (flat design, monoline, kawaii…) is drawn as one SVG and put in with add_drawing: \
+read the style's guide first (list_art_styles, get_art_style). \
 After drawing, check_design says what would sew badly, and preview shows the stitches.";
 
 /// What a host on a computer, with its files, is told besides.
