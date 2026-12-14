@@ -3279,7 +3279,9 @@ by a press outside:
   from the repository's releases off to the side ("Reading the release
   notes…" meanwhile): its headings in semibold, its points each after a
   dot and set in as deep as they're nested, the rest as paragraphs, as
-  much as 320 tall and scrolling past that. Where there are none to
+  much as 320 tall and scrolling past that. Words longer than the panel
+  is wide go on to the next line, a point's under where its words begin
+  beside its dot: the panel stays 460 wide whatever the notes say. Where there are none to
   read (no such release, or the list can't be reached), "This version's
   changes are in its release notes." Under them, **All Release Notes**
   at the left, which shows the repository's releases in the browser,

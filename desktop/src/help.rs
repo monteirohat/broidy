@@ -390,7 +390,9 @@ impl Help {
 }
 
 /// A line of the notes: a heading, with room over it; a point of a
-/// list, after its dot and as far in as it is; or a paragraph.
+/// list, after its dot and as far in as it is, its words wrapped in the
+/// room left beside the dot, each line under the one before; or a
+/// paragraph.
 fn noted(ui: &mut Ui, line: &Noted) {
     let colors = theme::palette(ui.ctx());
     match line {
@@ -407,7 +409,10 @@ fn noted(ui: &mut Ui, line: &Noted) {
                 ui.spacing_mut().item_spacing.x = 6.0;
                 ui.add_space(4.0 + *depth as f32 * 16.0);
                 said(ui, "•", colors.text_secondary);
-                said(ui, text, colors.text);
+                // (Side by side, words go on as far as they're long
+                // unless they're told to wrap.)
+                let words = egui::RichText::new(text).font(theme::regular(13.0)).color(colors.text);
+                ui.add(egui::Label::new(words).wrap());
             });
         }
         Noted::Words(text) => said(ui, text, colors.text),

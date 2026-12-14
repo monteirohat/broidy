@@ -15603,6 +15603,56 @@ fn pages_asked(harness: &Harness<'_, App>) -> Vec<String> {
 }
 
 #[test]
+fn notes_longer_than_the_window_is_wide_are_wrapped_inside_it() {
+    let mut harness = harness(egui::Theme::Light, MenuBar::InWindow);
+    harness.run_steps(3);
+    let ctx = harness.ctx.clone();
+    // Notes as a release has them: a paragraph, and points with points
+    // under them, each longer than the window is wide.
+    let long = "A satin can carry a figure along it: Wave, Chevron, Hearts, Leaves or Diamonds. Where the figure's \
+        lines cross a stitch, the stitch is sewn in parts, so the needle holes draw the figure as grooves.";
+    let body = format!(
+        "{long}\n\n## New\n\n- **Patterned satins.** {long}\n  - **Size** is how long. {long}\n  - **Margin**: {long}\n- **Agents.** {long}\n\nEverything in [0.3.4](https://example.com) is in it too."
+    );
+    let listed = serde_json::json!([{"tag_name": format!("v{}", update::VERSION), "body": body}]).to_string();
+    app(&mut harness).notes_source = update::Source::Handed(listed.into_bytes());
+    app(&mut harness).run(Command::WhatsNew, &ctx);
+    for _ in 0..10 {
+        harness.run_steps(2);
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    keep(&mut harness, "whats-new-long");
+    // Every line of them is inside the window, between its heading's
+    // left and its OK's right, on lines of its own under one another.
+    let left = harness
+        .get_by_label(&format!("What's new in Broidy {}", update::VERSION))
+        .rect()
+        .left();
+    let right = harness.get_by_label("OK").rect().right();
+    assert!(right - left <= 461.0, "{left} {right}");
+    let mut lines = 0;
+    for node in harness.query_all_by_label_contains("A satin can carry") {
+        let said = node.accesskit_node().label().unwrap_or_default();
+        lines += 1;
+        let rect = node.rect();
+        assert!(
+            rect.left() >= left - 0.5 && rect.right() <= right + 0.5,
+            "{said}: {rect:?}"
+        );
+        // (Wrapped: over several lines.)
+        assert!(rect.height() > 40.0, "{said}: {rect:?}");
+    }
+    assert_eq!(lines, 5);
+    // A point's words begin after its dot, further in under another's.
+    let begins = |harness: &Harness<'_, App>, with: &str| harness.get_by_label_contains(with).rect().left();
+    let (point, under) = (
+        begins(&harness, "Patterned satins."),
+        begins(&harness, "Size is how long."),
+    );
+    assert!(point > left + 8.0 && under > point + 12.0, "{left} {point} {under}");
+}
+
+#[test]
 fn the_help_menu_says_what_the_app_is_whats_new_in_it_and_takes_a_message_to_support() {
     use broidy_desktop::help;
     let mut harness = harness(egui::Theme::Light, MenuBar::InWindow);
