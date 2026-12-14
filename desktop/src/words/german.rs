@@ -515,6 +515,8 @@ pub(super) const WORDS: Words = Words {
     corner_kinds: ["Rund", "Umgekehrt", "Fase"],
     copy: "Kopieren",
     center_in_hoop: "Im Stickrahmen zentrieren",
+    center_across_hoop: "Im Stickrahmen horizontal zentrieren",
+    center_down_hoop: "Im Stickrahmen vertikal zentrieren",
     flip_horizontal: "Horizontal spiegeln",
     flip_vertical: "Vertikal spiegeln",
     turn_left: "Nach links drehen",

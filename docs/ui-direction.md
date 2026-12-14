@@ -1944,8 +1944,9 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
       as it follows what's turned by its frame on the cloth. It's
       turned about its middle. One change.
     - **Flip:** Flip horizontal and Flip vertical.
-    - **Hoop:** Center in hoop and **Fit to hoop** (Lucide `expand`),
-      which makes what's picked, together as it is, the size that just
+    - **Hoop:** Center in hoop, Center horizontally in hoop, Center
+      vertically in hoop (the bar's three, the same way) and **Fit to
+      hoop** (Lucide `expand`), which makes what's picked, together as it is, the size that just
       goes in the hoop with 2 mm to spare at each side, and puts it in
       the hoop's middle: one change.
     - **Copy:** Copy (Lucide `copy`).
@@ -2217,7 +2218,8 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
   Select in hand and something picked: what's done to it. Icon-only
   buttons, 30, each with its name to hover for; 10 inside its ends, 4 from
   one to the next, and a rule 22 tall between its groups. From the left:
-  **Round Corners**; a rule; **Copy**, **Center in hoop**, **Group** and
+  **Round Corners**; a rule; **Copy**, **Center in hoop**, **Center
+  horizontally in hoop**, **Center vertically in hoop**, **Group** and
   **Ungroup**; a rule; **Flip
   horizontal** and **Flip vertical**; a rule; **Turn left**, **Turn
   right** and the angle; a rule; **Delete**, in red. With another tool in
@@ -2237,6 +2239,16 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
       from the same file and called the same.
     - **Center in hoop** puts what's picked, together as it is, in the
       middle of the hoop.
+    - **Center horizontally in hoop** and **Center vertically in hoop**
+      (since 0.3.10) put it in the hoop's middle one way alone: the
+      first moves it left or right until it's halfway along the hoop,
+      no further up or down than it was; the second moves it up or
+      down until it's halfway down the hoop, no further along. One
+      after the other does what Center in hoop does. Where it's there
+      already that way, nothing changes and there's nothing to go back
+      over. Their icons are Broidy's own (`center-across.svg`,
+      `center-down.svg`): a box halfway along a line that runs down,
+      and a box halfway down a line that runs across.
     - **Group** ("Group (Ctrl+G)" to hover for, ⌘G on the Mac) makes
       one group of what's picked, and **Ungroup** ("Ungroup
       (Ctrl+Shift+G)") lets what's picked out of its groups (§7, the

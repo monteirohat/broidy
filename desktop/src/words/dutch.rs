@@ -500,6 +500,8 @@ pub(super) const WORDS: Words = Words {
     corner_kinds: ["Rond", "Omgekeerd", "Schuin"],
     copy: "Kopiëren",
     center_in_hoop: "Centreren in borduurraam",
+    center_across_hoop: "Horizontaal centreren in borduurraam",
+    center_down_hoop: "Verticaal centreren in borduurraam",
     flip_horizontal: "Horizontaal spiegelen",
     flip_vertical: "Verticaal spiegelen",
     turn_left: "Linksom draaien",

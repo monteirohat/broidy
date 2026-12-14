@@ -108,6 +108,10 @@ pub enum Icon {
     RoundCorners,
     Copy,
     CenterInHoop,
+    /// Into the hoop's middle one way alone: left to right, and top to
+    /// bottom.
+    CenterAcrossHoop,
+    CenterDownHoop,
     /// What's picked made one group, and let out of its groups.
     Group,
     Ungroup,
@@ -296,6 +300,8 @@ impl Icon {
             Icon::RoundCorners => include_str!("../assets/icons/square-round-corner.svg"),
             Icon::Copy => include_str!("../assets/icons/copy.svg"),
             Icon::CenterInHoop => include_str!("../assets/icons/crosshair.svg"),
+            Icon::CenterAcrossHoop => include_str!("../assets/icons/center-across.svg"),
+            Icon::CenterDownHoop => include_str!("../assets/icons/center-down.svg"),
             Icon::Group => include_str!("../assets/icons/group.svg"),
             Icon::Ungroup => include_str!("../assets/icons/ungroup.svg"),
             Icon::Assistant => include_str!("../assets/icons/sparkles.svg"),
@@ -639,6 +645,8 @@ mod tests {
             Icon::RoundCorners,
             Icon::Copy,
             Icon::CenterInHoop,
+            Icon::CenterAcrossHoop,
+            Icon::CenterDownHoop,
             Icon::Group,
             Icon::Ungroup,
             Icon::Assistant,

@@ -496,6 +496,8 @@ pub(super) const WORDS: Words = Words {
     corner_kinds: ["Arrotondato", "Invertito", "Smusso"],
     copy: "Copia",
     center_in_hoop: "Centra nel telaio",
+    center_across_hoop: "Centra orizzontalmente nel telaio",
+    center_down_hoop: "Centra verticalmente nel telaio",
     flip_horizontal: "Rifletti in orizzontale",
     flip_vertical: "Rifletti in verticale",
     turn_left: "Ruota a sinistra",

@@ -300,10 +300,37 @@ impl Design {
     /// none said of either, nothing is: the whole design is
     /// [`Design::center_in_hoop`]'s to move).
     pub fn center_in_hoop_with(&mut self, ids: &[ObjectId], references: &[ReferenceId]) -> bool {
+        self.center_in_hoop_by(ids, references, |by| by)
+    }
+
+    /// Puts `ids` and the reference pictures `references`, together as
+    /// they are, in the hoop's middle one way alone: left to right
+    /// (`across`), as far up as they were, or top to bottom, as far
+    /// along. What's locked stays. False, where they were there already
+    /// or there's nothing to move, as [`Design::center_in_hoop_with`]
+    /// has it.
+    pub fn center_in_hoop_along(&mut self, ids: &[ObjectId], references: &[ReferenceId], across: bool) -> bool {
+        self.center_in_hoop_by(ids, references, |by| {
+            if across {
+                Point::new(by.x, 0.0)
+            } else {
+                Point::new(0.0, by.y)
+            }
+        })
+    }
+
+    /// Moves `ids` and `references` toward the hoop's middle by as much
+    /// of the way there as `way` keeps.
+    fn center_in_hoop_by(
+        &mut self,
+        ids: &[ObjectId],
+        references: &[ReferenceId],
+        way: impl Fn(Point) -> Point,
+    ) -> bool {
         let Some((members, pictures, round)) = self.moving_with(ids, references) else {
             return false;
         };
-        let by = self.hoop.rect().center() - round.center();
+        let by = way(self.hoop.rect().center() - round.center());
         if by.length() < 1e-9 {
             return false;
         }
@@ -529,6 +556,36 @@ mod tests {
         let lie: Vec<ReferenceId> = d.references.iter().map(|r| r.id).collect();
         assert_eq!(lie, [free, copies[0], held, copies[1]]);
         assert!(!d.reference(copies[1]).unwrap().locked);
+    }
+
+    #[test]
+    fn whats_picked_is_put_in_the_hoops_middle_one_way_alone() {
+        let mut d = Design::new("one way");
+        let a = d.add(boxed(20.0, 10.0, 10.0, 10.0));
+        let b = d.add(boxed(40.0, 30.0, 10.0, 20.0));
+        let c = d.add(boxed(-40.0, -40.0, 5.0, 5.0));
+        d.object_mut(c).unwrap().locked = true;
+        let held = at(&d, c);
+        let round = |d: &Design| at(d, a).union(at(d, b));
+        let (was, middle) = (round(&d), d.hoop.rect().center());
+
+        // Across: the two together, halfway along the hoop and as far
+        // down as they were; each where it was by the other.
+        let apart = at(&d, b).center() - at(&d, a).center();
+        assert!(d.center_in_hoop_along(&[a, b, c], &[], true));
+        assert!((round(&d).center().x - middle.x).abs() < 1e-9);
+        assert!((round(&d).center().y - was.center().y).abs() < 1e-9);
+        assert!((at(&d, b).center() - at(&d, a).center() - apart).length() < 1e-9);
+        // (There already, that way.)
+        assert!(!d.center_in_hoop_along(&[a, b], &[], true));
+        // Down: halfway down it too, and so in its middle, with nothing
+        // left for either to do, nor for the two at once.
+        assert!(d.center_in_hoop_along(&[a, b], &[], false));
+        assert!((round(&d).center() - middle).length() < 1e-9);
+        assert!(!d.center_in_hoop_along(&[a, b], &[], false) && !d.center_in_hoop_with(&[a, b], &[]));
+        // What's locked stayed, and by itself is nothing to move.
+        assert_eq!(at(&d, c), held);
+        assert!(!d.center_in_hoop_along(&[c], &[], true) && !d.center_in_hoop_along(&[], &[], false));
     }
 
     #[test]

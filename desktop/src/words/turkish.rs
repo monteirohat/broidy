@@ -497,6 +497,8 @@ pub(super) const WORDS: Words = Words {
     corner_kinds: ["Yuvarlak", "Ters", "Pah"],
     copy: "Kopyala",
     center_in_hoop: "Kasnakta ortala",
+    center_across_hoop: "Kasnakta yatay ortala",
+    center_down_hoop: "Kasnakta dikey ortala",
     flip_horizontal: "Yatay çevir",
     flip_vertical: "Dikey çevir",
     turn_left: "Sola döndür",

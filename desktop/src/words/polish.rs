@@ -499,6 +499,8 @@ pub(super) const WORDS: Words = Words {
     corner_kinds: ["Zaokrąglony", "Odwrócony", "Ścięty"],
     copy: "Kopiuj",
     center_in_hoop: "Wyśrodkuj w tamborku",
+    center_across_hoop: "Wyśrodkuj w poziomie w tamborku",
+    center_down_hoop: "Wyśrodkuj w pionie w tamborku",
     flip_horizontal: "Odbij w poziomie",
     flip_vertical: "Odbij w pionie",
     turn_left: "Obróć w lewo",

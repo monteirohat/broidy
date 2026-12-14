@@ -524,6 +524,8 @@ pub(super) const WORDS: Words = Words {
     corner_kinds: ["Arrondi", "Inversé", "Chanfrein"],
     copy: "Copier",
     center_in_hoop: "Centrer dans le cadre",
+    center_across_hoop: "Centrer horizontalement dans le cadre",
+    center_down_hoop: "Centrer verticalement dans le cadre",
     flip_horizontal: "Miroir horizontal",
     flip_vertical: "Miroir vertical",
     turn_left: "Pivoter à gauche",

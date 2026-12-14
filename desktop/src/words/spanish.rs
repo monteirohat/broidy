@@ -488,6 +488,8 @@ pub(super) const WORDS: Words = Words {
     corner_kinds: ["Redondeada", "Invertida", "Chaflán"],
     copy: "Copiar",
     center_in_hoop: "Centrar en el bastidor",
+    center_across_hoop: "Centrar horizontalmente en el bastidor",
+    center_down_hoop: "Centrar verticalmente en el bastidor",
     flip_horizontal: "Voltear horizontalmente",
     flip_vertical: "Voltear verticalmente",
     turn_left: "Girar a la izquierda",

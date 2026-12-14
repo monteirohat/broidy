@@ -11723,6 +11723,77 @@ fn under_cloth<'a>(harness: &'a Harness<'_, App>, name: &'a str) -> egui_kittest
 }
 
 #[test]
+fn whats_picked_is_put_in_the_hoops_middle_one_way_alone_across_it_or_down_it() {
+    let mut harness = at_transform(Tool::Line);
+    let undo = |harness: &mut Harness<'_, App>| {
+        harness.key_press_modifiers(UNDO, egui::Key::Z);
+        harness.run_steps(3);
+    };
+    stroke(&mut harness, &[(-10.0, -15.0), (20.0, 0.0)]);
+    app(&mut harness).tools.take(Tool::Select);
+    harness.run_steps(2);
+    click_at(&mut harness, 5.0, -7.5);
+    let line = picked(&mut harness)[0];
+    let ends = |harness: &mut Harness<'_, App>, id: ObjectId| {
+        let all = objects(harness);
+        let outline = &all.iter().find(|object| object.id == id).unwrap().path.subpaths[0];
+        (outline.start, outline.end())
+    };
+    let near =
+        |(start, end): (broidy_engine::geom::Point, broidy_engine::geom::Point), a: (f64, f64), b: (f64, f64)| {
+            start.distance(pt(a.0, a.1)) < 0.3 && end.distance(pt(b.0, b.1)) < 0.3
+        };
+    let drawn = ((-10.0, -15.0), (20.0, 0.0));
+    assert!(near(ends(&mut harness, line), drawn.0, drawn.1));
+
+    // In the bar under the cloth, right after Center in hoop, and in the
+    // panel's row of the hoop between it and Fit to hoop.
+    let (across, down) = ("Center horizontally in hoop", "Center vertically in hoop");
+    let row = |of: &dyn Fn(&str) -> egui::Rect| ["Center in hoop", across, down].map(of);
+    let bar = row(&|name| under_cloth(&harness, name).rect());
+    assert!(bar.windows(2).all(|two| two[0].right() <= two[1].left()), "{bar:?}");
+    assert!(bar[2].right() <= harness.get_by_label_contains("Group (").rect().left());
+    let panel = row(&|name| in_transform(&harness, name).rect());
+    assert!(panel.windows(2).all(|two| two[0].right() <= two[1].left()), "{panel:?}");
+    assert!(panel[2].right() <= in_transform(&harness, "Fit to hoop").rect().left());
+    assert!(in_transform(&harness, "Fit to hoop").rect().right() <= harness.ctx.content_rect().right());
+    keep(&mut harness, "center-one-way");
+
+    // Across: it's moved left or right alone, until its middle is the
+    // hoop's that way, and it's as far up as it was. Down: the other.
+    // The same from the bar and from the panel, one change each.
+    for (name, a, b) in [
+        (across, (-15.0, -15.0), (15.0, 0.0)),
+        (down, (-10.0, -7.5), (20.0, 7.5)),
+    ] {
+        under_cloth(&harness, name).click();
+        harness.run_steps(3);
+        let put = ends(&mut harness, line);
+        assert!(near(put, a, b), "{name}: {put:?}");
+        assert_eq!(picked(&mut harness), [line]);
+        // (There already, it's nothing to go back over.)
+        under_cloth(&harness, name).click();
+        harness.run_steps(3);
+        undo(&mut harness);
+        assert!(near(ends(&mut harness, line), drawn.0, drawn.1), "{name}");
+        in_transform(&harness, name).click();
+        harness.run_steps(3);
+        assert_eq!(ends(&mut harness, line), put, "{name}");
+        undo(&mut harness);
+    }
+    // One after the other, it's in the hoop's middle, as Center in hoop
+    // puts it.
+    under_cloth(&harness, across).click();
+    harness.run_steps(3);
+    under_cloth(&harness, down).click();
+    harness.run_steps(3);
+    assert!(near(ends(&mut harness, line), (-15.0, -7.5), (15.0, 7.5)));
+    undo(&mut harness);
+    undo(&mut harness);
+    assert!(near(ends(&mut harness, line), drawn.0, drawn.1));
+}
+
+#[test]
 fn the_transform_panels_buttons_flip_center_fit_and_copy_whats_picked_as_the_bar_does() {
     let mut harness = at_transform(Tool::Line);
     let said = broidy_desktop::words::words();
@@ -11848,6 +11919,8 @@ fn what_cant_be_changed_is_only_said_and_copied_by_the_transform_panel() {
         "Flip horizontal",
         "Flip vertical",
         "Center in hoop",
+        "Center horizontally in hoop",
+        "Center vertically in hoop",
         "Fit to hoop",
     ] {
         assert!(in_transform(&harness, name).accesskit_node().is_disabled(), "{name}");

@@ -690,6 +690,14 @@ impl TransformPanel {
         if action(&mut inside, Icon::CenterInHoop, said.center_in_hoop, "", can).clicked() {
             document.center_selection();
         }
+        for (icon, name, across) in [
+            (Icon::CenterAcrossHoop, said.center_across_hoop, true),
+            (Icon::CenterDownHoop, said.center_down_hoop, false),
+        ] {
+            if action(&mut inside, icon, name, "", can).clicked() {
+                document.center_selection_along(across);
+            }
+        }
         if action(&mut inside, Icon::FitInHoop, said.fit_to_hoop, "", can).clicked() {
             document.fit_selection();
         }

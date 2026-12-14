@@ -200,6 +200,15 @@ impl SelectionBar {
         if widgets::icon_button_when(ui, Icon::CenterInHoop, said.center_in_hoop, BUTTON, can).clicked() {
             document.center_selection();
         }
+        // One way alone: left to right, then top to bottom.
+        for (icon, name, across) in [
+            (Icon::CenterAcrossHoop, said.center_across_hoop, true),
+            (Icon::CenterDownHoop, said.center_down_hoop, false),
+        ] {
+            if widgets::icon_button_when(ui, icon, name, BUTTON, can).clicked() {
+                document.center_selection_along(across);
+            }
+        }
         divider(ui);
         // What's picked made one group, picked, moved and turned as one
         // from then on; and let out of the groups it's in.

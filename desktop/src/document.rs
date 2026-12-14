@@ -1485,6 +1485,16 @@ impl Document {
         (self.change_whats_picked(|design| design.center_in_hoop_with(&picked, &pictures).then_some(()))).is_some()
     }
 
+    /// Puts what's picked, together as it is, in the hoop's middle one
+    /// way alone: left to right (`across`), no further up or down than
+    /// it was, or top to bottom. One change. False, where it's there
+    /// already.
+    pub fn center_selection_along(&mut self, across: bool) -> bool {
+        let (picked, pictures) = (self.selection.clone(), self.picked_references.clone());
+        (self.change_whats_picked(|design| design.center_in_hoop_along(&picked, &pictures, across).then_some(())))
+            .is_some()
+    }
+
     /// Turns what's picked over, about the middle of the box round it
     /// all: left to right (`across`), or top to bottom. One change.
     pub fn flip_selection(&mut self, across: bool) -> bool {
