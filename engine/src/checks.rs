@@ -682,18 +682,27 @@ fn gaps(design: &Design, issues: &mut Vec<Issue>) {
             }
             let rings: Vec<Vec<Point>> = other.rings().map(|ring| polyline::closed(ring)).collect();
             // Along this one's outline: how far off the other's is,
-            // wherever that's near and this isn't over it.
+            // wherever that's near and this isn't over it, and the cloth
+            // between the two shows: a sliver that this fill reaches
+            // over itself (its edge just past the other's), or that
+            // another fill covers, before or after, isn't one.
             let (mut along, mut total, mut at) = (0.0, 0.0, None);
             for ring in area.rings() {
                 for p in polyline::resample(&polyline::closed(ring), GAP / 2.0) {
                     if !others.inflated(GAP).contains(p) || other.contains(p) {
                         continue;
                     }
-                    let off = (rings.iter())
+                    let Some(near) = (rings.iter())
                         .filter_map(|ring| polyline::nearest(ring, p))
-                        .map(|near| near.distance)
-                        .fold(f64::INFINITY, f64::min);
-                    if off > TOUCHING && off < GAP {
+                        .min_by(|a, b| a.distance.total_cmp(&b.distance))
+                    else {
+                        continue;
+                    };
+                    let off = near.distance;
+                    let between = p.midpoint(near.point);
+                    let covered =
+                        (fills.iter()).any(|(_, fill, bounds)| bounds.contains(between) && fill.contains(between));
+                    if off > TOUCHING && off < GAP && !covered {
                         along += GAP / 2.0;
                         total += off;
                         at.get_or_insert(p);
@@ -1110,6 +1119,31 @@ mod tests {
             (Some(second), Severity::Warning)
         );
         assert!(issues[0].at.is_some_and(|at| at.x.abs() < 1.0));
+
+        // No cloth between them, no sliver: a fill whose edge reaches
+        // just past the one under it (a nose past its snout), a layer
+        // on its own shadow set a little off, and two fills apart with
+        // a third over the space between, sewn before them or after.
+        let sewn = |paths: Vec<Path>| {
+            let mut d = Design::new("t");
+            for path in paths {
+                d.add(fill(path));
+            }
+            check(&d, &plan(&d))
+        };
+        let past = sewn(vec![rect(-20.0, -10.0, 20.0, 20.0), rect(-10.0, -5.0, 10.5, 10.0)]);
+        assert!(past.is_empty(), "{past:?}");
+        let shadowed = sewn(vec![rect(-10.0, -10.0, 20.0, 20.0), rect(-10.7, -10.7, 20.0, 20.0)]);
+        assert!(shadowed.is_empty(), "{shadowed:?}");
+        let (left, right, over) = (
+            rect(-20.0, -10.0, 20.0, 20.0),
+            rect(0.6, -10.0, 20.0, 20.0),
+            rect(-5.0, -15.0, 10.0, 30.0),
+        );
+        let after = sewn(vec![left.clone(), right.clone(), over.clone()]);
+        assert!(after.is_empty(), "{after:?}");
+        let before = sewn(vec![over, left, right]);
+        assert!(before.is_empty(), "{before:?}");
 
         let mut d = Design::new("t");
         d.add(Object::new(
