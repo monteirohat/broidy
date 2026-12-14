@@ -210,6 +210,18 @@ fn shelf() -> &'static (Fonts, Vec<String>) {
     })
 }
 
+/// Which group the objects whose rows were let go among the layers'
+/// are in from then on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Grouping {
+    /// The ones they were in.
+    Kept,
+    /// None.
+    Loose,
+    /// This one, and no group inside it.
+    In(GroupId),
+}
+
 /// What a file is, by its name and, for an SVG, by what's in it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
@@ -730,6 +742,75 @@ impl Document {
                 resequenced(design, id, to);
             }
             (order(design) != was).then_some(())
+        })
+        .is_some()
+    }
+
+    /// Whether objects let go among the layers' rows would be in
+    /// another group for it than they are.
+    pub fn would_regroup(&self, ids: &[ObjectId], grouping: Grouping) -> bool {
+        match grouping {
+            Grouping::Kept => false,
+            Grouping::Loose => self.design.would_regroup(ids, None),
+            Grouping::In(group) => self.design.would_regroup(ids, Some(group)),
+        }
+    }
+
+    /// Sews objects one after another just before another, or (before
+    /// none) last, as [`Document::resequence_all_before`] does, and has
+    /// them in the group they were let go in, or in none: the layers'
+    /// rows, dragged. A group that's wholly among them goes whole. In a
+    /// group, they're in the folder of the group's objects beside them.
+    /// One change, where the order or a group is another than it was.
+    pub fn resequence_all_grouped(&mut self, ids: &[ObjectId], before: Option<ObjectId>, grouping: Grouping) -> bool {
+        if ids.is_empty() || before.is_some_and(|before| ids.contains(&before)) {
+            return false;
+        }
+        self.change(|design| {
+            let state = |design: &Design| {
+                let objects: Vec<_> = (design.objects.iter())
+                    .map(|object| (object.id, object.layer, object.group))
+                    .collect();
+                (objects, design.groups.clone())
+            };
+            let was = state(design);
+            for &id in ids {
+                let others = || design.objects.iter().filter(|object| object.id != id);
+                let to = match before {
+                    Some(before) => others().position(|object| object.id == before)?,
+                    None => others().count(),
+                };
+                resequenced(design, id, to);
+            }
+            match grouping {
+                Grouping::Kept => {}
+                Grouping::Loose => {
+                    design.regroup(ids, None);
+                }
+                Grouping::In(group) => {
+                    design.regroup(ids, Some(group));
+                    // (Sewn right before them or right after.)
+                    let theirs = design.group_objects(group);
+                    let places = || (design.objects.iter()).filter(|object| ids.contains(&object.id));
+                    let at = |id: ObjectId| design.objects.iter().position(|object| object.id == id);
+                    let first = places().next().and_then(|object| at(object.id));
+                    let last = places().next_back().and_then(|object| at(object.id));
+                    let beside = [first.and_then(|first| first.checked_sub(1)), last.map(|last| last + 1)];
+                    let folder = (beside.into_iter().flatten())
+                        .filter_map(|at| design.objects.get(at))
+                        .find(|object| theirs.contains(&object.id))
+                        .map(|object| object.layer);
+                    if let Some(folder) = folder {
+                        for id in ids {
+                            if let Some(object) = design.object_mut(*id) {
+                                object.layer = folder;
+                            }
+                        }
+                        design.arrange();
+                    }
+                }
+            }
+            (state(design) != was).then_some(())
         })
         .is_some()
     }

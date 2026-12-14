@@ -47,6 +47,13 @@ pub struct ObjectGroup {
     pub parent: Option<GroupId>,
 }
 
+/// What a group holds directly: an object, or another group.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Member {
+    Object(ObjectId),
+    Group(GroupId),
+}
+
 impl Design {
     // ---- layers ----
 
@@ -266,6 +273,71 @@ impl Design {
         true
     }
 
+    /// The innermost group two objects are both in: none where either
+    /// is loose, or they've no group in common.
+    pub fn common_group(&self, a: ObjectId, b: ObjectId) -> Option<GroupId> {
+        let others = self.up_from(self.object(b)?.group);
+        (self.up_from(self.object(a)?.group).into_iter()).find(|group| others.contains(group))
+    }
+
+    /// What's to go where for these objects to be in a group (None: in
+    /// none): each object by itself, or, where a group is wholly among
+    /// them, that group whole (the largest such it's in). Only what
+    /// isn't there already.
+    fn regrouping(&self, ids: &[ObjectId], into: Option<GroupId>) -> Vec<Member> {
+        // (A group that holds the one they go into can't go into it.)
+        let around = self.up_from(into);
+        let mut going = Vec::new();
+        for &id in ids {
+            let Some(object) = self.object(id) else { continue };
+            let (mut what, mut of) = (Member::Object(id), object.group);
+            for group in self.up_from(object.group) {
+                let whole = self.group_objects(group).iter().all(|other| ids.contains(other));
+                if around.contains(&group) || !whole {
+                    break;
+                }
+                what = Member::Group(group);
+                of = self.group_info(group).and_then(|info| info.parent);
+            }
+            if of != into && !going.contains(&what) {
+                going.push(what);
+            }
+        }
+        going
+    }
+
+    /// Whether [`Design::regroup`] would change anything.
+    pub fn would_regroup(&self, ids: &[ObjectId], into: Option<GroupId>) -> bool {
+        into.is_none_or(|group| self.group_info(group).is_some()) && !self.regrouping(ids, into).is_empty()
+    }
+
+    /// Has these objects in a group from now on (None: in none, loose):
+    /// each leaves the group it was in, but a group that's wholly among
+    /// them goes whole, as one thing in the other (so no group is left
+    /// with nothing in it). False if there's no such group, or they
+    /// were there already.
+    pub fn regroup(&mut self, ids: &[ObjectId], into: Option<GroupId>) -> bool {
+        if into.is_some_and(|group| self.group_info(group).is_none()) {
+            return false;
+        }
+        let going = self.regrouping(ids, into);
+        for what in &going {
+            match what {
+                Member::Object(object) => {
+                    if let Some(object) = self.object_mut(*object) {
+                        object.group = into;
+                    }
+                }
+                Member::Group(group) => {
+                    if let Some(info) = self.group_info_mut(*group) {
+                        info.parent = into;
+                    }
+                }
+            }
+        }
+        !going.is_empty()
+    }
+
     /// The outermost group an object is in: what a click on it picks.
     pub fn outermost_group(&self, id: ObjectId) -> Option<GroupId> {
         self.up_from(self.object(id)?.group).last().copied()
@@ -422,5 +494,53 @@ mod tests {
         d.remove(ids[1]);
         assert!(d.groups.is_empty());
         assert!(d.group(&[ObjectId(999)], "none").is_none());
+    }
+
+    #[test]
+    fn objects_go_into_a_group_and_out_of_one_and_a_whole_group_goes_whole() {
+        let mut d = Design::default();
+        let ids: Vec<ObjectId> = (0..6).map(|i| d.add(dot(i as f64))).collect();
+        let pair = d.group(&ids[0..2], "pair").unwrap();
+        let of = |d: &Design, at: usize| d.object(ids[at]).unwrap().group;
+        // A loose one into it; and there already, nothing changes.
+        assert!(d.would_regroup(&[ids[2]], Some(pair)));
+        assert!(d.regroup(&[ids[2]], Some(pair)));
+        assert_eq!(d.group_objects(pair), &ids[0..3]);
+        assert!(!d.would_regroup(&[ids[2]], Some(pair)) && !d.regroup(&[ids[2]], Some(pair)));
+        // Out of it, loose: the group keeps the rest.
+        assert!(d.regroup(&[ids[2]], None));
+        assert_eq!((of(&d, 2), d.group_objects(pair)), (None, ids[0..2].to_vec()));
+        assert!(!d.regroup(&[ids[2]], None));
+        // One of another group's goes by itself, and leaves it; all of
+        // it goes whole, a group in the group.
+        let other = d.group(&ids[3..5], "other").unwrap();
+        assert!(d.regroup(&[ids[3]], Some(pair)));
+        assert_eq!((of(&d, 3), of(&d, 4)), (Some(pair), Some(other)));
+        assert!(d.regroup(&[ids[3]], Some(other)));
+        assert!(d.regroup(&[ids[3], ids[4], ids[5]], Some(pair)));
+        assert_eq!(d.group_info(other).unwrap().parent, Some(pair));
+        assert_eq!(
+            (of(&d, 3), of(&d, 4), of(&d, 5)),
+            (Some(other), Some(other), Some(pair))
+        );
+        assert_eq!(d.group_objects(pair), [ids[0], ids[1], ids[3], ids[4], ids[5]]);
+        // What two are both in, innermost; and none, of one that's loose.
+        assert_eq!(d.common_group(ids[3], ids[4]), Some(other));
+        assert_eq!(d.common_group(ids[3], ids[0]), Some(pair));
+        // The group whole, out again; and its objects into the one it's
+        // in stay its own (a group isn't put inside itself).
+        assert!(d.regroup(&[ids[3], ids[4]], None));
+        assert_eq!((d.group_info(other).unwrap().parent, of(&d, 3)), (None, Some(other)));
+        assert_eq!(d.common_group(ids[3], ids[0]), None);
+        assert!(!d.regroup(&[ids[3], ids[4]], Some(other)));
+        // One left alone in its group is that group, whole; and there's
+        // no going into a group there isn't.
+        assert!(d.regroup(&[ids[3]], None) && d.regroup(&[ids[4]], Some(pair)));
+        assert_eq!(
+            (of(&d, 4), d.group_info(other).unwrap().parent),
+            (Some(other), Some(pair))
+        );
+        let none = GroupId(999);
+        assert!(!d.regroup(&[ids[3]], Some(none)) && !d.would_regroup(&[ids[3]], Some(none)));
     }
 }

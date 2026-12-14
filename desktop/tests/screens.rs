@@ -9673,6 +9673,187 @@ fn the_layers_picked_are_dragged_up_or_down_the_list_together() {
     assert_eq!(picked(&mut harness), [ids[1], ids[3]]);
 }
 
+/// A row let go among a group's rows, or on the group's own row, is in
+/// that group from then on, and so are the others picked with it: the
+/// group isn't left in two runs with a row over each. Let go elsewhere,
+/// a row of the group has left it.
+#[test]
+fn a_layers_row_dragged_into_a_group_is_in_the_group() {
+    let mut harness = at_work(Tool::Line);
+    for under in [Panel::Sequence, Panel::Stitch] {
+        app(&mut harness).settings.collapses(under.name(), true);
+    }
+    for down in [-25.0, -15.0, -5.0, 5.0, 15.0, 25.0] {
+        stroke(&mut harness, &[(-30.0, down), (30.0, down)]);
+    }
+    app(&mut harness).tools.take(Tool::Select);
+    harness.run_steps(2);
+    let drawn = objects(&mut harness);
+    let ids: Vec<ObjectId> = drawn.iter().map(|object| object.id).collect();
+    let row = |harness: &Harness<'_, App>, at: usize| harness.get_by_label(&drawn[at].name).rect();
+    let ctx = harness.ctx.clone();
+    let undo = |harness: &mut Harness<'_, App>| {
+        app(harness).run(Command::Undo, &ctx);
+        harness.run_steps(3);
+    };
+    let drag = |harness: &mut Harness<'_, App>, at: usize, to: egui::Pos2| {
+        let from = row(harness, at).center();
+        drag_to(harness, from, to);
+        harness.drop_at(to);
+        harness.run_steps(3);
+    };
+    // Which group each is in, as they're sewn.
+    let groups = |harness: &mut Harness<'_, App>| -> Vec<Option<broidy_engine::model::GroupId>> {
+        let now = objects(harness);
+        (ids.iter())
+            .map(|id| now.iter().find(|object| object.id == *id).unwrap().group)
+            .collect()
+    };
+    let heads = |harness: &Harness<'_, App>, name: &str| harness.query_all_by_label(name).count();
+
+    // The second and third sewn are a group. Down the list: the sixth,
+    // fifth and fourth, the group's row, the third and second, the first.
+    harness.get_by_label(&drawn[1].name).click();
+    harness.run_steps(2);
+    (harness.get_by_label(&drawn[2].name)).click_modifiers(egui::Modifiers::COMMAND);
+    harness.run_steps(2);
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::G);
+    harness.run_steps(2);
+    let group = app(&mut harness).document().design.groups[0].id;
+    let grouped = [None, Some(group), Some(group), None, None, None];
+    assert_eq!(groups(&mut harness), grouped);
+    harness.get_by_label(&drawn[0].name).click();
+    harness.run_steps(2);
+
+    // The fifth let go between the two of the group: sewn between them,
+    // and the group's, under its one row.
+    let between = egui::pos2(row(&harness, 1).center().x, row(&harness, 1).top() + 4.0);
+    let from = row(&harness, 4).center();
+    drag_to(&mut harness, from, between);
+    keep(&mut harness, "layers-dragging-into-group");
+    harness.drop_at(between);
+    harness.run_steps(3);
+    assert_eq!(order(&mut harness), [ids[0], ids[1], ids[4], ids[2], ids[3], ids[5]]);
+    assert_eq!(groups(&mut harness)[4], Some(group));
+    assert_eq!(heads(&harness, "Group 1"), 1);
+    keep(&mut harness, "layers-into-group");
+    // One change.
+    undo(&mut harness);
+    assert_eq!(
+        (order(&mut harness), groups(&mut harness)),
+        (ids.clone(), grouped.to_vec())
+    );
+
+    // The fifth and sixth picked, and one of them let go there: both
+    // are the group's, and no other group is made.
+    harness.get_by_label(&drawn[4].name).click();
+    harness.run_steps(2);
+    (harness.get_by_label(&drawn[5].name)).click_modifiers(egui::Modifiers::COMMAND);
+    harness.run_steps(2);
+    let between = egui::pos2(row(&harness, 1).center().x, row(&harness, 1).top() + 4.0);
+    drag(&mut harness, 4, between);
+    assert_eq!(order(&mut harness), [ids[0], ids[1], ids[4], ids[5], ids[2], ids[3]]);
+    assert_eq!(groups(&mut harness)[4..], [Some(group), Some(group)]);
+    assert_eq!(app(&mut harness).document().design.groups.len(), 1);
+    assert_eq!(heads(&harness, "Group 1"), 1);
+    assert_eq!(picked(&mut harness), [ids[4], ids[5]]);
+    undo(&mut harness);
+    assert_eq!(
+        (order(&mut harness), groups(&mut harness)),
+        (ids.clone(), grouped.to_vec())
+    );
+    harness.get_by_label(&drawn[0].name).click();
+    harness.run_steps(2);
+
+    // The fourth, the one just over the group's row, let go on that
+    // row: it's the group's, the first under its row, sewn where it was.
+    let head = harness.get_by_label("Group 1").rect();
+    drag(&mut harness, 3, head.center());
+    assert_eq!(order(&mut harness), ids);
+    assert_eq!(groups(&mut harness)[3], Some(group));
+    let head = harness.get_by_label("Group 1").rect();
+    assert!(head.bottom() <= row(&harness, 3).top() + 1.0 && row(&harness, 3).bottom() <= row(&harness, 2).top() + 1.0);
+    assert_eq!(heads(&harness, "Group 1"), 1);
+    undo(&mut harness);
+    // From further up, let go on the group's row: the same, sewn after
+    // the group's last.
+    let head = harness.get_by_label("Group 1").rect();
+    drag(&mut harness, 5, head.center());
+    assert_eq!(order(&mut harness), [ids[0], ids[1], ids[2], ids[5], ids[3], ids[4]]);
+    assert_eq!(groups(&mut harness)[5], Some(group));
+    undo(&mut harness);
+    // Let go just over the group's row, it's sewn there and in no group.
+    let over = egui::pos2(head.center().x, head.top() - 4.0);
+    let from = row(&harness, 5).center();
+    drag_to(&mut harness, from, over);
+    keep(&mut harness, "layers-dragging-over-group");
+    harness.drop_at(over);
+    harness.run_steps(3);
+    assert_eq!(order(&mut harness), [ids[0], ids[1], ids[2], ids[5], ids[3], ids[4]]);
+    assert_eq!(groups(&mut harness), grouped);
+    undo(&mut harness);
+
+    // One of the group's taken elsewhere among them stays the group's:
+    // the second over the third, and the third under the second.
+    let over = egui::pos2(row(&harness, 2).center().x, row(&harness, 2).top() + 4.0);
+    drag(&mut harness, 1, over);
+    assert_eq!(order(&mut harness)[..3], [ids[0], ids[2], ids[1]]);
+    assert_eq!(groups(&mut harness), grouped);
+    undo(&mut harness);
+    let under = egui::pos2(row(&harness, 1).center().x, row(&harness, 1).bottom() - 4.0);
+    drag(&mut harness, 2, under);
+    assert_eq!(order(&mut harness)[..3], [ids[0], ids[2], ids[1]]);
+    assert_eq!(groups(&mut harness), grouped);
+    undo(&mut harness);
+    // Taken out from among them, it has left the group, which keeps
+    // the other; and one that's no part of the group, let go just under
+    // its last row, isn't in it.
+    let out = egui::pos2(row(&harness, 4).center().x, row(&harness, 4).top() + 4.0);
+    drag(&mut harness, 1, out);
+    assert_eq!(order(&mut harness), [ids[0], ids[2], ids[3], ids[4], ids[1], ids[5]]);
+    assert_eq!(groups(&mut harness), [None, None, Some(group), None, None, None]);
+    undo(&mut harness);
+    let under = egui::pos2(row(&harness, 1).center().x, row(&harness, 1).bottom() - 4.0);
+    drag(&mut harness, 3, under);
+    assert_eq!(order(&mut harness), [ids[0], ids[3], ids[1], ids[2], ids[4], ids[5]]);
+    assert_eq!(groups(&mut harness), grouped);
+    undo(&mut harness);
+
+    // With the group's rows folded away, a row let go on the group's
+    // is the group's: sewn after its last.
+    harness.get_by_label("Fold Group 1").click();
+    harness.run_steps(2);
+    let head = harness.get_by_label("Group 1").rect();
+    let from = row(&harness, 5).center();
+    drag_to(&mut harness, from, head.center());
+    keep(&mut harness, "layers-dragging-onto-folded-group");
+    harness.drop_at(head.center());
+    harness.run_steps(3);
+    assert_eq!(order(&mut harness), [ids[0], ids[1], ids[2], ids[5], ids[3], ids[4]]);
+    assert_eq!(groups(&mut harness)[5], Some(group));
+    assert!(harness.query_by_label(&drawn[5].name).is_none());
+    undo(&mut harness);
+    harness.get_by_label("Unfold Group 1").click();
+    harness.run_steps(2);
+
+    // A whole group let go among another's rows goes into it whole: a
+    // group in the group.
+    harness.get_by_label(&drawn[4].name).click();
+    harness.run_steps(2);
+    (harness.get_by_label(&drawn[5].name)).click_modifiers(egui::Modifiers::COMMAND);
+    harness.run_steps(2);
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::G);
+    harness.run_steps(2);
+    let between = egui::pos2(row(&harness, 1).center().x, row(&harness, 1).top() + 4.0);
+    drag(&mut harness, 4, between);
+    assert_eq!(order(&mut harness), [ids[0], ids[1], ids[4], ids[5], ids[2], ids[3]]);
+    let design = app(&mut harness).document().design.clone();
+    let other = design.groups.iter().find(|other| other.id != group).unwrap();
+    assert_eq!(other.parent, Some(group));
+    assert_eq!(groups(&mut harness)[4..], [Some(other.id), Some(other.id)]);
+    assert_eq!(design.group_objects(group), [ids[1], ids[4], ids[5], ids[2]]);
+}
+
 #[test]
 fn an_objects_row_dragged_in_the_sequence_is_sewn_elsewhere_as_by_its_handle() {
     let mut harness = at_work(Tool::Line);

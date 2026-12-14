@@ -1227,6 +1227,31 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
     layer is one of those picked, they all go. A row dragged and let
     go among a folder's rows is in that folder from then on, and one
     let go among rows in none is in none.
+  - **A row dragged into a group** is the group's from then on, and so
+    are the others picked with it, sewn where they were let go; one
+    change. Where it's let go says which group:
+    - On the group's own row, or between that row and the first under
+      it: that group, the first under its row. It may be sewn where it
+      was (the one just over the group's row, let go on that row): it's
+      in the group all the same.
+    - Between two rows of one group: that group (the innermost group
+      the two are both in), so the group stays one run under its one
+      row.
+    - On the row of a group whose rows are folded away: that group,
+      sewn after its last. Held there, the group's row is ringed in the
+      accent (2, corners of 6).
+    - Just over a group's row, or just under its last row: in none; but
+      one of the group's own, let go under its last row, stays the
+      group's. One of a group's let go anywhere else has left it, and
+      the group keeps the rest.
+    - A group that's wholly among the rows that go goes whole: into
+      another group, it's a group in that group; among rows in none, it
+      stays the group it was.
+    The line that shows where a held row would go is over a group's
+    row while the pointer hasn't reached that row (let go there, in no
+    group), and under it once it has. In a group, the row is in the
+    folder of the group's objects beside it. The Sequence panel's rows,
+    dragged, change the order alone, and no group.
   - **Reference Image…**, in Add: the system's dialog asks for a
     picture (PNG, JPEG, BMP or GIF), and it's laid on the cloth to draw
     over: in the middle of the hoop, as large as goes in it with 5 mm

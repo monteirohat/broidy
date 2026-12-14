@@ -16,7 +16,10 @@
 //! what it is and how many it holds, folds them away, and picks, hides
 //! and locks them all. A folder is made from Add, with what's picked
 //! in it; a layer goes into one from its menu, or dragged among its
-//! rows. A group's menu lets its objects go; a folder's moves it up or
+//! rows. A layer dragged among a group's rows, or onto the group's own
+//! row, is the group's from then on, with the others picked; dragged
+//! out from among them, it has left it. A group's menu lets its objects
+//! go; a folder's moves it up or
 //! down the list, takes it away leaving what's in it, or deletes it
 //! and all it holds.
 //!
@@ -47,7 +50,7 @@
 //! last sewn is first, as they lie on the cloth). Its foot says how
 //! many layers there are.
 
-use crate::document::Document;
+use crate::document::{Document, Grouping};
 use crate::icons::{self, Icon};
 use crate::issues::{self, Issue};
 use crate::panels::{self, Placed};
@@ -179,6 +182,91 @@ fn entries(design: &Design, listed: &[usize], ordered: bool, folded: &[Head]) ->
     rows.into_iter().map(|(_, entry)| entry).collect()
 }
 
+/// A folder's or a group's row, as it's drawn: where, and how many of
+/// the layers' rows are over it.
+struct HeadRow {
+    head: Head,
+    rect: Rect,
+    over: usize,
+}
+
+/// Where a layer's row that's held would be let go, among the groups:
+/// which group it would be in, and, where that's by a group's own row
+/// with its rows folded away, that group, to be sewn after its last.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Landing {
+    grouping: Grouping,
+    folded: Option<(GroupId, Rect)>,
+}
+
+/// Where the rows `going` would be let go with the pointer where it is.
+/// On a group's own row, or between that row and the first under it,
+/// they're that group's. Between two rows of one group, they're in the
+/// innermost group the two are both in. Just under a group's last row,
+/// or just over its own row, they're in none: but there under its last,
+/// what's the group's already stays so.
+fn landing(
+    design: &Design,
+    placed: &[Placed],
+    heads: &[HeadRow],
+    going: &[ObjectId],
+    folded: &[Head],
+    pointer: egui::Pos2,
+) -> Landing {
+    // The rows that stay, over where it is and under.
+    let stay = || (placed.iter().enumerate()).filter(|(_, placed)| !going.contains(&placed.id));
+    let above = stay().rfind(|(_, placed)| placed.row.center().y < pointer.y);
+    let below = stay().find(|(_, placed)| placed.row.center().y >= pointer.y);
+    // The folders' and groups' rows between those two, and the one the
+    // pointer is on or has just passed.
+    let rows = above.map_or(0, |(at, _)| at + 1)..=below.map_or(placed.len(), |(at, _)| at);
+    let between = || heads.iter().filter(|head| rows.contains(&head.over));
+    let on = between().rfind(|head| head.rect.top() <= pointer.y);
+    let loose = Landing {
+        grouping: Grouping::Loose,
+        folded: None,
+    };
+    match on {
+        Some(HeadRow {
+            head: Head::Group(group),
+            rect,
+            ..
+        }) => Landing {
+            grouping: Grouping::In(*group),
+            folded: folded.contains(&Head::Group(*group)).then_some((*group, *rect)),
+        },
+        // (Under a folder's row: the first of the folder, in no group.)
+        Some(_) => loose,
+        None => {
+            let outermost = |id: ObjectId| design.outermost_group(id);
+            let over = above.and_then(|(_, placed)| outermost(placed.id));
+            let under = below.and_then(|(_, placed)| outermost(placed.id));
+            let grouping = match (above, below, over) {
+                (Some((_, above)), Some((_, below)), Some(group)) if under == over && between().next().is_none() => {
+                    Grouping::In(design.common_group(above.id, below.id).unwrap_or(group))
+                }
+                (_, _, Some(group)) if going.iter().all(|id| outermost(*id) == Some(group)) => Grouping::Kept,
+                _ => Grouping::Loose,
+            };
+            Landing { grouping, folded: None }
+        }
+    }
+}
+
+/// The layers that go where one whose row is held is let go: the others
+/// picked with it, where it's one of them, as they're sewn; or it alone.
+fn going_with(document: &Document, id: ObjectId) -> Vec<ObjectId> {
+    let picked = document.selection();
+    if picked.len() > 1 && picked.contains(&id) {
+        (document.design.objects.iter())
+            .map(|object| object.id)
+            .filter(|object| picked.contains(object))
+            .collect()
+    } else {
+        vec![id]
+    }
+}
+
 /// A layer being given another name.
 struct Renaming {
     id: Named,
@@ -223,8 +311,9 @@ enum Ask {
     Copy(Layer),
     Delete(Layer),
     /// Sewn just before another, or (before none) last: with the others
-    /// picked, where it's one of them.
-    Before(ObjectId, Option<ObjectId>),
+    /// picked, where it's one of them. And in the group its row was let
+    /// go in.
+    Before(ObjectId, Option<ObjectId>, Landing),
     /// Of a folder's or a group's row: all that's in it picked, alone;
     /// or with what's picked, or let go where it all was.
     PickAll(Head),
@@ -468,13 +557,33 @@ impl Layers {
             // has a row over each run of them: its name is typed in the
             // first.)
             let mut headed: Vec<Head> = Vec::new();
+            // (Where each folder's and group's row is, for a row that's
+            // held to be let go on it; and the tops of the groups' rows
+            // since the last layer's.)
+            let held_at = ui
+                .input(|input| input.pointer.latest_pos())
+                .filter(|_| dragging.is_some());
+            let mut heads: Vec<HeadRow> = Vec::new();
+            let mut since: Vec<f32> = Vec::new();
             for (row, entry) in entries.into_iter().enumerate() {
                 let (index, level) = match entry {
                     Entry::Head(head, level) => {
                         let run = headed.iter().filter(|other| **other == head).count();
                         headed.push(head);
+                        let top = ui.cursor().top();
                         let asked = self.head_row(ui, document, head, (level, run), ordered, &mut renaming);
                         ask = asked.or(ask.take());
+                        let rect = Rect::from_x_y_ranges(ui.max_rect().x_range(), top..=ui.cursor().top());
+                        if rect.is_positive() {
+                            heads.push(HeadRow {
+                                head,
+                                rect,
+                                over: placed.len(),
+                            });
+                            if matches!(head, Head::Group(_)) {
+                                since.push(top);
+                            }
+                        }
                         continue;
                     }
                     Entry::Object(index, level) => (index, level),
@@ -498,9 +607,17 @@ impl Layers {
                     dragging = Some(object.id);
                 }
                 ask = row.ask.or(ask.take());
+                // (The line that shows where a held row would go is
+                // over the row it would go before: and over the groups'
+                // rows above that one which the pointer hasn't reached,
+                // let go before which it's in none of them.)
+                let top = held_at
+                    .and_then(|pointer| (since.iter().copied().chain([row.rect.top()])).find(|top| *top > pointer.y))
+                    .unwrap_or(row.rect.top());
+                since.clear();
                 placed.push(Placed {
                     id: object.id,
-                    top: row.rect.top(),
+                    top,
                     row: row.rect,
                 });
                 for (at, letter) in letters.iter().enumerate() {
@@ -513,13 +630,28 @@ impl Layers {
             // they're sewn, before the object whose row it's let go
             // over; or (the last listed first) before the one whose row
             // is over where it's let go, and last where none is. (Among
-            // a folder's rows, it's that folder's from then on.)
-            if let Some((id, to)) = panels::held_row(ui, &mut dragging, &placed) {
+            // a folder's rows, it's that folder's from then on.) And
+            // it's in the group it's let go in, which it may be without
+            // being sewn anywhere else: the one over a group's row,
+            // let go on that row.
+            let going = dragging.map_or(Vec::new(), |id| going_with(document, id));
+            let lands = |pointer: egui::Pos2| landing(&document.design, &placed, &heads, &going, &self.folded, pointer);
+            let regroups = |pointer: egui::Pos2| document.would_regroup(&going, lands(pointer).grouping);
+            if let Some((id, to)) = panels::held_row_where(ui, &mut dragging, &placed, regroups) {
                 let others: Vec<ObjectId> = (placed.iter().map(|placed| placed.id))
                     .filter(|other| *other != id)
                     .collect();
                 let before = if ordered { Some(to) } else { to.checked_sub(1) };
-                ask = Some(Ask::Before(id, before.and_then(|at| others.get(at).copied())));
+                if let Some(pointer) = held_at {
+                    let before = before.and_then(|at| others.get(at).copied());
+                    ask = Some(Ask::Before(id, before, lands(pointer)));
+                }
+            } else if let Some((_, row)) = (held_at.filter(|_| dragging.is_some())).and_then(|at| lands(at).folded) {
+                // (Held over the row of a group whose rows are folded
+                // away: the row is ringed, for there to go into.)
+                let ring = Stroke::new(2.0, theme::palette(ui.ctx()).accent);
+                let room = row.shrink2(vec2(4.0, 2.0));
+                (ui.painter()).rect_stroke(room, CornerRadius::same(6), ring, StrokeKind::Inside);
             }
             // Under them, whichever way they're listed, what lies under
             // them all: the pictures to draw over, the one over the
@@ -657,27 +789,31 @@ impl Layers {
                 self.shut_opacity(document);
                 document.remove_reference(id);
             }
-            Some(Ask::Before(id, before)) => {
-                let picked = document.selection();
-                if picked.len() > 1 && picked.contains(&id) {
-                    // Held among others picked, they all go, one after
-                    // another as they're sewn; let go over one of them,
-                    // before the first sewn after it that isn't.
-                    let objects = &document.design.objects;
-                    let going: Vec<ObjectId> = (objects.iter())
+            Some(Ask::Before(id, before, landing)) => {
+                // Held among others picked, they all go, one after
+                // another as they're sewn; let go over one of them,
+                // before the first sewn after it that isn't.
+                let going = going_with(document, id);
+                let objects = &document.design.objects;
+                let first_after = |at: usize| {
+                    (objects[at..].iter())
                         .map(|object| object.id)
-                        .filter(|object| picked.contains(object))
-                        .collect();
-                    let before = before.and_then(|before| {
+                        .find(|object| !going.contains(object))
+                };
+                let before = match landing.folded {
+                    // (On the row of a group whose rows are folded
+                    // away: after the last of the group's.)
+                    Some((group, _)) => (document.design.group_objects(group).iter())
+                        .filter(|member| !going.contains(member))
+                        .filter_map(|member| objects.iter().position(|object| object.id == *member))
+                        .max()
+                        .and_then(|last| first_after(last + 1)),
+                    None => before.and_then(|before| {
                         let at = objects.iter().position(|object| object.id == before)?;
-                        (objects[at..].iter())
-                            .map(|object| object.id)
-                            .find(|object| !going.contains(object))
-                    });
-                    document.resequence_all_before(&going, before);
-                } else {
-                    document.resequence_before(id, before);
-                }
+                        first_after(at)
+                    }),
+                };
+                document.resequence_all_grouped(&going, before, landing.grouping);
             }
             Some(Ask::PickAll(head)) => {
                 let all = held_by(&document.design, head);

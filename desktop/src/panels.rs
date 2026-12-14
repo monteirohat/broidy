@@ -1162,6 +1162,19 @@ pub fn pulled(ui: &Ui, row: &Response) -> bool {
 /// hand. Let go at another place than its own, gives the row and that
 /// place, counted from none down the list.
 pub fn held_row<T: Copy + PartialEq>(ui: &mut Ui, held: &mut Option<T>, placed: &[Placed<T>]) -> Option<(T, usize)> {
+    held_row_where(ui, held, placed, |_| false)
+}
+
+/// As [`held_row`], for a list where a row let go at its own place may
+/// still be somewhere else for it (a layer's, among a group's rows):
+/// `also` says whether it is, of where the pointer is, and then the
+/// line shows there too, and the row and its place are given.
+pub fn held_row_where<T: Copy + PartialEq>(
+    ui: &mut Ui,
+    held: &mut Option<T>,
+    placed: &[Placed<T>],
+    also: impl FnOnce(Pos2) -> bool,
+) -> Option<(T, usize)> {
     let id = (*held)?;
     let colors = theme::palette(ui.ctx());
     let (pointer, down) = ui.input(|input| (input.pointer.latest_pos(), input.pointer.primary_down()));
@@ -1176,12 +1189,13 @@ pub fn held_row<T: Copy + PartialEq>(ui: &mut Ui, held: &mut Option<T>, placed: 
         .filter(|placed| placed.row.center().y < pointer.y)
         .count();
     let to = if before > from { before - 1 } else { before };
+    let elsewhere = to != from || also(pointer);
     if !down {
         *held = None;
-        return (to != from).then_some((id, to));
+        return elsewhere.then_some((id, to));
     }
     ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
-    if to != from {
+    if elsewhere {
         let y = placed
             .get(before)
             .map_or(placed[placed.len() - 1].row.bottom(), |next| next.top);
