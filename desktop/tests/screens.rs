@@ -6085,6 +6085,143 @@ fn click_twice_at(harness: &mut Harness<'_, App>, x: f64, y: f64) {
     harness.run_steps(2);
 }
 
+/// Clicks twice on the cloth as a hand does, each press and each
+/// letting go in a frame of its own, at a place in mm from the hoop's
+/// middle. (For a harness whose steps are short, as above.)
+fn click_twice_by_hand_at(harness: &mut Harness<'_, App>, x: f64, y: f64) {
+    let at = app(harness).on_screen(pt(x, y));
+    harness.hover_at(at);
+    harness.run_steps(1);
+    for _ in 0..2 {
+        harness.drag_at(at);
+        harness.run_steps(1);
+        harness.drop_at(at);
+        harness.run_steps(1);
+    }
+    harness.run_steps(2);
+}
+
+#[test]
+fn lettering_clicked_twice_with_the_arrow_has_its_words_typed_again_and_clicked_twice_more_theyre_all_chosen() {
+    let mut harness = harness_stepping(egui::Theme::Light, MenuBar::Systems, 1.0 / 30.0);
+    harness.run_steps(3);
+    // (Long enough for the next click not to be one with the last.)
+    let wait = |harness: &mut Harness<'_, App>| harness.run_steps(20);
+    let text = |harness: &mut Harness<'_, App>| objects(harness)[0].lettering.as_ref().unwrap().text.clone();
+    // Words, and a box beside them; the arrow in hand.
+    app(&mut harness).tools.take(Tool::Type);
+    harness.run_steps(2);
+    click_at(&mut harness, 0.0, -10.0);
+    harness.run_steps(2);
+    harness.event(egui::Event::Text("Bom dia".into()));
+    harness.run_steps(2);
+    harness.key_press(egui::Key::Enter);
+    harness.run_steps(3);
+    let words = objects(&mut harness)[0].id;
+    // (A point of their thread some way along them: in a letter past
+    // the first.)
+    let on = {
+        let round = objects(&mut harness)[0].path.tight_bounds();
+        let along = f64::from(round.min.x as f32) + 0.7 * round.width();
+        let threads = &app(&mut harness).document().threads;
+        let on = (threads.iter().flat_map(|thread| thread.points.iter()))
+            .min_by(|a, b| {
+                (f64::from(a[0]) - along)
+                    .abs()
+                    .total_cmp(&(f64::from(b[0]) - along).abs())
+            })
+            .unwrap();
+        (f64::from(on[0]), f64::from(on[1]))
+    };
+    app(&mut harness).tools.take(Tool::Select);
+    harness.run_steps(2);
+    wait(&mut harness);
+
+    // Clicked once, they're picked, as anything is: nothing's typed.
+    click_at(&mut harness, 30.0, 30.0);
+    wait(&mut harness);
+    click_at(&mut harness, on.0, on.1);
+    assert_eq!(picked(&mut harness), [words]);
+    assert!(app(&mut harness).typing().is_none());
+    wait(&mut harness);
+
+    // Clicked twice, their words are typed again, the caret among them
+    // where they were clicked and none of them chosen; the arrow's
+    // still in hand.
+    click_twice_by_hand_at(&mut harness, on.0, on.1);
+    let (typed, caret, from) = app(&mut harness).typing().expect("the words typed again");
+    assert_eq!(typed, "Bom dia");
+    assert!(caret == from && (1..=6).contains(&caret), "{caret} {from}");
+    assert_eq!(app(&mut harness).tools.in_hand(), Tool::Select);
+    assert_eq!(picked(&mut harness), [words]);
+    // (Meanwhile the arrow's bar is away: its Delete isn't the words'.)
+    assert!(harness.query_by_label("Delete").is_none());
+    keep(&mut harness, "select-types-again");
+    // What's typed goes in where the caret is, with the rest.
+    harness.event(egui::Event::Text("!".into()));
+    harness.run_steps(2);
+    let (typed, ..) = app(&mut harness).typing().unwrap();
+    assert!(typed.len() == 8 && typed.replace('!', "") == "Bom dia", "{typed}");
+    wait(&mut harness);
+
+    // Clicked twice among them, they're all chosen: what's typed next
+    // is in their place.
+    click_twice_by_hand_at(&mut harness, on.0, on.1);
+    let (typed, caret, from) = app(&mut harness).typing().expect("still typed");
+    assert_eq!((caret.min(from), caret.max(from)), (0, typed.chars().count()));
+    keep(&mut harness, "select-types-all-chosen");
+    harness.event(egui::Event::Text("Oi".into()));
+    harness.run_steps(2);
+    assert_eq!(app(&mut harness).typing().map(|typing| typing.0).as_deref(), Some("Oi"));
+    // Enter keeps them: the lettering's, picked, one change.
+    harness.key_press(egui::Key::Enter);
+    harness.run_steps(3);
+    assert!(app(&mut harness).typing().is_none());
+    assert_eq!(
+        (text(&mut harness), picked(&mut harness)),
+        ("Oi".to_string(), vec![words])
+    );
+    assert_eq!(app(&mut harness).tools.in_hand(), Tool::Select);
+    harness.get_by_label("Delete");
+    harness.key_press_modifiers(UNDO, egui::Key::Z);
+    harness.run_steps(3);
+    assert_eq!(text(&mut harness), "Bom dia");
+    wait(&mut harness);
+
+    // All at once, as clicks that come together do.
+    click_twice_at(&mut harness, on.0, on.1);
+    assert_eq!(
+        app(&mut harness).typing().map(|typing| typing.0).as_deref(),
+        Some("Bom dia")
+    );
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(3);
+    assert!(app(&mut harness).typing().is_none());
+    wait(&mut harness);
+
+    // What isn't lettering is clicked twice to no end.
+    let side = shape(&mut harness, "rectangle");
+    harness.run_steps(2);
+    wait(&mut harness);
+    let at = objects(&mut harness)[1].path.tight_bounds().center();
+    click_twice_by_hand_at(&mut harness, at.x, at.y);
+    assert!(app(&mut harness).typing().is_none());
+    assert_eq!(picked(&mut harness), [side]);
+    harness.get_by_label("Delete").click();
+    harness.run_steps(3);
+    assert_eq!(objects(&mut harness).len(), 1);
+    wait(&mut harness);
+
+    // With the Type tool one click is enough to type them again, as it
+    // was, and the click after it only puts the caret: it takes two
+    // among the words, once they're typed, to choose them all.
+    app(&mut harness).tools.take(Tool::Type);
+    harness.run_steps(2);
+    click_twice_by_hand_at(&mut harness, on.0, on.1);
+    let (typed, caret, from) = app(&mut harness).typing().expect("typed again");
+    assert_eq!((typed.as_str(), caret == from), ("Bom dia", true));
+}
+
 /// A change made to the design while a node of it is held ends the
 /// drag: going back over the last change takes back how far the node
 /// had gone, and what an agent makes of the design meanwhile stays as

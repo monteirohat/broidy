@@ -790,6 +790,14 @@ impl App {
         &self.tabs[self.current].document
     }
 
+    /// The words being typed onto the cloth of the tab that's showing,
+    /// while some are: what they are so far, where the caret stands
+    /// among them and where what's chosen of them was begun (how many
+    /// characters come before each: the same, with none chosen).
+    pub fn typing(&self) -> Option<(String, usize, usize)> {
+        self.tabs[self.current].canvas.work.typed()
+    }
+
     /// What's measured on the cloth of the tab that's showing, with the
     /// measure tool: none, until something is.
     pub fn measured(&self) -> Option<broidy_engine::model::Measure> {
@@ -2440,7 +2448,13 @@ impl App {
                 let tool = self.tools.in_hand();
                 let measured = tab.canvas.work.measured();
                 crate::settings_bar::show(&ctx, view, tool, &mut self.tools.set, unit, measured);
-                (self.selection_bar).show(&ctx, view, tool, &mut tab.canvas, &mut tab.document, unit);
+                if tab.canvas.work.is_typing() {
+                    // (While its words are typed, lettering isn't
+                    // turned, copied or taken away by the arrow's bar.)
+                    self.selection_bar.shut(&mut tab.document);
+                } else {
+                    (self.selection_bar).show(&ctx, view, tool, &mut tab.canvas, &mut tab.document, unit);
+                }
             }
             self.list_issues(&ctx);
         }

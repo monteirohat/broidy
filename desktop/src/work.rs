@@ -672,9 +672,14 @@ struct Typing {
     /// them was begun: how many characters come before each. The same,
     /// with nothing chosen.
     caret: (usize, usize),
-    /// Where the caret is to be put: a press among the words asked for
-    /// it there.
-    aim: Option<usize>,
+    /// Where the caret is to be put, and where what's chosen is to
+    /// begin from (the same, for none chosen): a press among the words
+    /// asked for the caret there, or two for them all.
+    aim: Option<(usize, usize)>,
+    /// How many times they've been pressed among since they were begun:
+    /// clicked twice among them, they're all chosen, and the click that
+    /// began them isn't one of the two.
+    presses: u8,
     /// A press among the words is down, or just let go: the keys stay
     /// with them, though a click anywhere takes the keys away.
     held: bool,
@@ -931,6 +936,12 @@ impl Work {
     /// Whether words are being typed.
     pub(crate) fn is_typing(&self) -> bool {
         self.typing.is_some()
+    }
+
+    /// The words being typed, where the caret stands among them and
+    /// where what's chosen of them was begun.
+    pub(crate) fn typed(&self) -> Option<(String, usize, usize)> {
+        (self.typing.as_ref()).map(|typing| (typing.text.clone(), typing.caret.0, typing.caret.1))
     }
 
     /// What's measured, with the measure tool: as far as it's got,
@@ -1318,6 +1329,8 @@ impl Canvas {
         self.take_nodes(tool, document);
         if twice && self.work.placing.is_some() && self.work.gesture == Gesture::None {
             self.finish_placing(document, thread);
+        } else if twice && ours && !space {
+            self.clicked_twice(tool, document);
         }
 
         let hover = response.hover_pos().filter(|at| self.view.contains(*at));
@@ -1349,11 +1362,45 @@ impl Canvas {
         self.work.changes = document.changes();
     }
 
+    /// A place on the cloth clicked twice. Lettering, with the arrow in
+    /// hand: its words are typed again there, as the Type tool types
+    /// them at one click, the caret among them where they were clicked;
+    /// the arrow stays in hand. Among words being typed, both clicks:
+    /// they're all chosen, and what's typed next is in their place.
+    fn clicked_twice(&mut self, tool: Tool, document: &mut Document) {
+        let p = self.place(self.work.last);
+        let room = self.typing_room();
+        if let Some(typing) = &mut self.work.typing {
+            let among = (self.work.written.as_ref()).is_some_and(|written| written.holds(p, room));
+            if among && typing.presses >= 2 {
+                typing.aim = Some((typing.text.chars().count(), 0));
+                typing.held = true;
+            }
+            return;
+        }
+        if tool != Tool::Select || self.work.gesture != Gesture::None || self.work.shown.is_some() {
+            return;
+        }
+        let words = document.object_at(p, self.pick_reach()).filter(|id| {
+            (document.design.object(*id)).is_some_and(|object| object.lettering.is_some() && !object.locked)
+        });
+        if let Some(id) = words {
+            self.begin_typing(p, Some(id), None, document);
+        }
+    }
+
     /// What the pointer looks like over a point of the cloth.
     fn cursor(&self, tool: Tool, at: Pos2, document: &Document) -> CursorIcon {
         if self.work.dropper {
             // (The eyedropper is drawn over the cloth in its place.)
             return CursorIcon::None;
+        }
+        // (Among words being typed it's the one that types, whatever
+        // tool began them.)
+        if self.work.typing.is_some()
+            && (self.work.written.as_ref()).is_some_and(|written| written.holds(self.place(at), self.typing_room()))
+        {
+            return CursorIcon::Text;
         }
         match tool {
             Tool::Select | Tool::Nodes if matches!(self.work.gesture, Gesture::Marking { .. }) => CursorIcon::Grabbing,
@@ -1588,8 +1635,9 @@ impl Canvas {
                 .and_then(|written| text::caret_near(&written.carets, p));
             match (among, &mut self.work.typing) {
                 (Some(caret), Some(typing)) => {
-                    typing.aim = Some(caret);
+                    typing.aim = Some((caret, caret));
                     typing.held = true;
+                    typing.presses = typing.presses.saturating_add(1);
                 }
                 _ => self.commit_typing(document, thread),
             }
@@ -2340,7 +2388,7 @@ impl Canvas {
         };
         let end = text.chars().count();
         // (After the last of the ones they begin as.)
-        let aim = aim.or((end > 0).then_some(end));
+        let aim = aim.or((end > 0).then_some(end)).map(|at| (at, at));
         self.work.stale = true;
         self.work.typing = Some(Typing {
             at: p,
@@ -2350,6 +2398,7 @@ impl Canvas {
             fresh: true,
             caret: (end, end),
             aim,
+            presses: 0,
             held: false,
             stirred: self.work.now,
         });
@@ -2730,7 +2779,12 @@ impl Canvas {
                     painter.rect(square, 0.0, fill, edge, StrokeKind::Middle);
                 }
             }
-        } else if let Some(frame) = document.extent() {
+        } else if let Some(frame) = document.extent()
+            // (Words being typed are in their own box, below: the frame
+            // round what's picked, and its handles, wait until they're
+            // done.)
+            && self.work.typing.is_none()
+        {
             let by = self.work.gesture.moving().unwrap_or(Transform::IDENTITY);
             let grown = frame.inflated(self.mm(FRAME_ROOM));
             let mut round: Vec<Pos2> = corners(grown).iter().map(|c| self.spot(by.apply(*c))).collect();
@@ -2804,10 +2858,18 @@ impl Canvas {
             let ends = (written.caret(caret.min(from)), written.caret(caret.max(from)));
             if let (Some(a), Some(b)) = ends
                 && caret != from
-                && a.line == b.line
             {
-                let chosen = [a.foot, b.foot, b.head, a.head].map(|p| self.spot(p)).to_vec();
-                painter.add(Shape::convex_polygon(chosen, faded(accent, 0.25), Stroke::NONE));
+                // (Line by line: of the lines between its ends, all.)
+                for line in a.line..=b.line {
+                    let on = |caret: &&Caret| caret.line == line && (a.at..=b.at).contains(&caret.at);
+                    let ends = (written.carets.iter().find(on), written.carets.iter().rfind(on));
+                    if let (Some(a), Some(b)) = ends
+                        && a.at != b.at
+                    {
+                        let chosen = [a.foot, b.foot, b.head, a.head].map(|p| self.spot(p)).to_vec();
+                        painter.add(Shape::convex_polygon(chosen, faded(accent, 0.25), Stroke::NONE));
+                    }
+                }
             }
             let shown = (self.work.now - typing.stirred).rem_euclid(2.0 * BLINK) < BLINK;
             if let Some(stands) = written.caret(caret).filter(|_| shown) {
@@ -3095,12 +3157,20 @@ impl Canvas {
         let Some(typing) = &mut self.work.typing else {
             return;
         };
-        if let Some(aim) = typing.aim.take() {
-            // The caret, put where it was pressed for among the words.
+        if let Some((caret, from)) = typing.aim.take() {
+            // The caret, put where it was pressed for among the words;
+            // and what's chosen of them, from where it's to begin.
             let mut state = egui::text_edit::TextEditState::load(ui.ctx(), id).unwrap_or_default();
-            let there = egui::text::CCursorRange::one(egui::text::CCursor::new(aim));
+            let there = egui::text::CCursorRange {
+                primary: egui::text::CCursor::new(caret),
+                secondary: egui::text::CCursor::new(from),
+                h_pos: None,
+            };
             state.cursor.set_char_range(Some(there));
             state.store(ui.ctx(), id);
+            // (So it is, whether or not the field has the keys to say so.)
+            typing.caret = (caret, from);
+            typing.stirred = now;
         }
         let output = egui::TextEdit::singleline(&mut typing.text)
             .id(id)
@@ -3145,7 +3215,7 @@ impl Canvas {
                 self.work.typing = None;
                 self.work.forget_preview();
             } else if std::mem::take(&mut typing.held) {
-                typing.aim = Some(typing.caret.0);
+                typing.aim = Some(typing.caret);
                 response.request_focus();
             } else {
                 self.commit_typing(document, thread);
@@ -3155,7 +3225,7 @@ impl Canvas {
         }
         let pressed = on_field.map(|at| self.place(at));
         if let (Some(at), Some(written), Some(typing)) = (pressed, &self.work.written, &mut self.work.typing) {
-            typing.aim = text::caret_near(&written.carets, at);
+            typing.aim = text::caret_near(&written.carets, at).map(|at| (at, at));
         }
     }
 }
