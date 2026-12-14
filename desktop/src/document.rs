@@ -1832,7 +1832,53 @@ impl Document {
         .unwrap_or_default()
     }
 
-    /// Pastes a drawing copied in another program, an SVG: its shapes
+    /// What's picked, as a drawing to put on the clipboard: a design of
+    /// those objects alone, as the design's own file is written, so
+    /// that pasted here they're all they were, and pasted in another
+    /// program they're their shapes. None, with no object picked.
+    pub fn copied(&self) -> Option<String> {
+        if self.selection.is_empty() {
+            return None;
+        }
+        Some(io::design_to_svg(&self.design.copied(&self.selection)))
+    }
+
+    /// Cuts what's picked: gives it as [`Document::copied`] does, and
+    /// takes it out of the design, one change. What's locked is copied
+    /// and stays. None, with no object picked.
+    pub fn cut(&mut self) -> Option<String> {
+        let copied = self.copied()?;
+        let picked = self.selection.clone();
+        self.delete(&picked);
+        Some(copied)
+    }
+
+    /// Pastes what was copied of a design (see [`Document::copied`]),
+    /// as the engine's [`Design::paste`] does: copies sewn last, where
+    /// they were, or beside what they'd lie exactly over; all of them
+    /// picked. One change. False, of a design with nothing in it.
+    pub fn paste_copied(&mut self, copied: &Design) -> bool {
+        // (A copy is sewn in the spool what it's a copy of is, not in
+        // the one in hand.)
+        let in_hand = self.in_hand.take();
+        let pasted = self.change(|design| {
+            let ids = design.paste(copied);
+            (!ids.is_empty()).then_some(ids)
+        });
+        self.in_hand = in_hand;
+        match pasted {
+            Some(ids) => {
+                self.select(&ids);
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Pastes what's on the clipboard, an SVG. What was copied of a
+    /// design here (see [`Document::copied`]) is pasted as it was
+    /// ([`Document::paste_copied`]), with nothing left out to say. A
+    /// drawing copied in another program has its shapes
     /// added as the engine brings a drawing in ([`io::add_svg`]), sewn
     /// last, the middle of what's drawn at the middle of the hoop and at
     /// the size it was drawn, each called what the drawing calls it or
@@ -1844,6 +1890,14 @@ impl Document {
             fonts: fonts().clone(),
             ..SvgOptions::default()
         };
+        // What was copied of a design here is a design of its own: its
+        // objects are pasted as they are.
+        if io::is_design_svg(drawing)
+            && let Ok((copied, _)) = io::design_from_svg(drawing, "", &options)
+            && self.paste_copied(&copied)
+        {
+            return Ok(Vec::new());
+        }
         let mut refused = Refusal::new();
         let pasted = self.change(|design| match io::add_svg(design, drawing, &options) {
             Ok((ids, notes)) => {

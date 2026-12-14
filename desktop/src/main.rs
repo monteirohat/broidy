@@ -112,6 +112,7 @@ impl eframe::App for Window {
                 self.app.settings.gantt,
             );
             menu.offers(
+                self.app.can_copy(ui.ctx()),
                 self.app.can_paste(ui.ctx()),
                 self.app.can_group(ui.ctx()),
                 self.app.can_ungroup(ui.ctx()),

@@ -12670,7 +12670,7 @@ fn paste_adds_a_drawing_copied_in_another_program_to_the_design() {
     assert_eq!(
         lines,
         [
-            "There's no drawing on the clipboard. Copy shapes in a drawing program, such as Inkscape, and paste them here."
+            "There's nothing to paste on the clipboard. Copy what's picked in a design, or shapes in a drawing program such as Inkscape, and paste here."
         ]
     );
     key(&mut harness, egui::Key::Enter);
@@ -12793,6 +12793,208 @@ fn paste_adds_a_drawing_copied_in_another_program_to_the_design() {
     app(&mut harness).run(Command::Paste, &ctx);
     harness.run_steps(2);
     assert!(said(&mut harness).is_none());
+}
+
+#[test]
+fn whats_picked_is_copied_cut_and_pasted_within_the_app() {
+    let (mut harness, drawn) = three_lines();
+    let ids: Vec<ObjectId> = drawn.iter().map(|object| object.id).collect();
+    let ctx = harness.ctx.clone();
+    let bounds = |object: &Object| object.path.tight_bounds();
+    let said = |harness: &mut Harness<'_, App>| app(harness).notice().map(|(title, _)| title.to_string());
+    let copied = |harness: &mut Harness<'_, App>| match &app(harness).clipboard {
+        Clipboard::Handed(copied) => copied.clone(),
+        _ => panic!("the tests' own clipboard"),
+    };
+
+    // With nothing picked there's nothing to copy or to cut, and the
+    // commands do nothing; with nothing copied, Paste says so.
+    assert!(!app(&mut harness).can_copy(&ctx));
+    app(&mut harness).run(Command::Copy, &ctx);
+    app(&mut harness).run(Command::Cut, &ctx);
+    harness.run_steps(2);
+    assert_eq!(copied(&mut harness), None);
+    assert_eq!(objects(&mut harness), drawn);
+
+    // What's picked is copied: the design is as it was, and what's on
+    // the clipboard is a drawing, the design's own, that any program
+    // that draws can take.
+    click_at(&mut harness, 0.0, -20.0);
+    assert_eq!(picked(&mut harness), [ids[0]]);
+    assert!(app(&mut harness).can_copy(&ctx));
+    app(&mut harness).run(Command::Copy, &ctx);
+    harness.run_steps(2);
+    assert_eq!(objects(&mut harness), drawn);
+    let drawing = copied(&mut harness).expect("a drawing on the clipboard");
+    assert!(io::is_svg(&drawing) && io::is_design_svg(&drawing));
+
+    // Pasted, it's a copy of what was copied: the same line sewn the
+    // same way in the same thread under the same name, 5 mm right and
+    // down of it so that both show, sewn last, and picked with the
+    // arrow in hand. Nothing's said.
+    app(&mut harness).run(Command::Paste, &ctx);
+    harness.run_steps(2);
+    assert_eq!(said(&mut harness), None);
+    let now = objects(&mut harness);
+    assert_eq!(now.len(), 4);
+    assert_eq!(now[..3], drawn[..]);
+    let copy = now[3].clone();
+    assert!(!ids.contains(&copy.id));
+    assert_eq!(
+        (&copy.stitch, copy.thread, &copy.name),
+        (&drawn[0].stitch, drawn[0].thread, &drawn[0].name)
+    );
+    let (was, is) = (bounds(&drawn[0]), bounds(&copy));
+    // (To a thousandth of a mm: a drawing's numbers are written so.)
+    assert!(
+        (is.min.x - was.min.x - 5.0).abs() < 2e-3 && (is.min.y - was.min.y - 5.0).abs() < 2e-3,
+        "{was:?} {is:?}"
+    );
+    assert!((is.width() - was.width()).abs() < 2e-3);
+    assert_eq!(picked(&mut harness), [copy.id]);
+    assert_eq!(app(&mut harness).tools.in_hand(), Tool::Select);
+    // Again, another: 5 mm further, so that it isn't over the last.
+    app(&mut harness).run(Command::Paste, &ctx);
+    harness.run_steps(2);
+    let now = objects(&mut harness);
+    assert_eq!(now.len(), 5);
+    assert!((bounds(&now[4]).min.x - was.min.x - 10.0).abs() < 2e-3);
+    assert_eq!(picked(&mut harness), [now[4].id]);
+    // Each paste is one change to go back over.
+    harness.get_by_label("Undo").click();
+    harness.run_steps(2);
+    harness.get_by_label("Undo").click();
+    harness.run_steps(2);
+    assert_eq!(objects(&mut harness), drawn);
+
+    // Cut takes what's picked out of the design, one change, and has
+    // it on the clipboard; pasted, it's back where it was.
+    click_at(&mut harness, 0.0, 20.0);
+    assert_eq!(picked(&mut harness), [ids[2]]);
+    app(&mut harness).run(Command::Cut, &ctx);
+    harness.run_steps(2);
+    assert_eq!(objects(&mut harness), drawn[..2]);
+    assert!(picked(&mut harness).is_empty());
+    app(&mut harness).run(Command::Paste, &ctx);
+    harness.run_steps(2);
+    let now = objects(&mut harness);
+    assert_eq!(now.len(), 3);
+    let (back, cut) = (bounds(&now[2]), bounds(&drawn[2]));
+    assert!((back.min - cut.min).length() < 2e-3 && (back.max - cut.max).length() < 2e-3);
+    assert_eq!(picked(&mut harness), [now[2].id]);
+    // And once more it's a copy, 5 mm from that.
+    app(&mut harness).run(Command::Paste, &ctx);
+    harness.run_steps(2);
+    let now = objects(&mut harness);
+    assert!((bounds(&now[3]).min.x - bounds(&drawn[2]).min.x - 5.0).abs() < 2e-3);
+
+    // A group copied is pasted as a group of its own: the copies are
+    // together, and not in the group they were copied from.
+    click_at(&mut harness, 0.0, -20.0);
+    harness
+        .get_by_label(&drawn[1].name)
+        .click_modifiers(egui::Modifiers::COMMAND);
+    harness.run_steps(2);
+    assert_eq!(picked(&mut harness), [ids[0], ids[1]]);
+    app(&mut harness).run(Command::Group, &ctx);
+    harness.run_steps(2);
+    let group = objects(&mut harness)[0].group.expect("a group");
+    app(&mut harness).run(Command::Copy, &ctx);
+    app(&mut harness).run(Command::Paste, &ctx);
+    harness.run_steps(2);
+    let now = objects(&mut harness);
+    assert_eq!(now.len(), 6);
+    let pasted = [&now[4], &now[5]];
+    let other = pasted[0].group.expect("a group of the copies' own");
+    assert!(other != group && pasted[1].group == Some(other));
+    assert_eq!(app(&mut harness).document().design.groups.len(), 2);
+    assert_eq!(picked(&mut harness), [now[4].id, now[5].id]);
+
+    // Into another design: copied in one, pasted in a new one, it's
+    // there where it was in the first.
+    app(&mut harness).run(Command::New, &ctx);
+    harness.run_steps(3);
+    assert!(objects(&mut harness).is_empty());
+    app(&mut harness).run(Command::Paste, &ctx);
+    harness.run_steps(2);
+    let there = objects(&mut harness);
+    assert_eq!(there.len(), 2);
+    assert!((bounds(&there[0]).min - bounds(&now[0]).min).length() < 2e-3);
+    assert!(there[0].group.is_some() && there[0].group == there[1].group);
+}
+
+#[test]
+fn the_keys_that_copy_cut_and_paste_are_the_designs_and_the_edit_menu_has_them() {
+    let mut harness = harness(egui::Theme::Light, MenuBar::InWindow);
+    harness.run_steps(3);
+    for under in [Panel::Sequence, Panel::Stitch] {
+        app(&mut harness).settings.collapses(under.name(), true);
+    }
+    app(&mut harness).tools.take(Tool::Line);
+    harness.run_steps(1);
+    stroke(&mut harness, &[(-30.0, -30.0), (30.0, -30.0)]);
+    app(&mut harness).tools.take(Tool::Select);
+    harness.run_steps(2);
+    let line = objects(&mut harness)[0].clone();
+    let copied = |harness: &mut Harness<'_, App>| match &app(harness).clipboard {
+        Clipboard::Handed(copied) => copied.clone(),
+        _ => panic!("the tests' own clipboard"),
+    };
+    let open = |harness: &mut Harness<'_, App>| {
+        harness.get_by_label("Edit").click();
+        harness.run_steps(2);
+    };
+    let waits = |harness: &Harness<'_, App>, name: &str| in_menu(harness, name).accesskit_node().is_disabled();
+
+    // Cut, Copy and Paste head the Edit menu, in that order, each with
+    // its keys: the first two wait while nothing's picked.
+    click_at(&mut harness, 0.0, 30.0);
+    assert!(picked(&mut harness).is_empty());
+    open(&mut harness);
+    let rows: Vec<egui::Rect> = (["Cut", "Copy", "Paste", "Group"].iter())
+        .map(|name| in_menu(&harness, name).rect())
+        .collect();
+    assert!(
+        rows.windows(2).all(|pair| pair[0].bottom() <= pair[1].top()),
+        "{rows:?}"
+    );
+    assert!(waits(&harness, "Cut") && waits(&harness, "Copy") && !waits(&harness, "Paste"));
+    key(&mut harness, egui::Key::Escape);
+    // (And their keys do nothing then.)
+    harness.event(egui::Event::Copy);
+    harness.event(egui::Event::Cut);
+    harness.run_steps(2);
+    assert_eq!((copied(&mut harness), objects(&mut harness).len()), (None, 1));
+
+    // With the line picked, the key that copies has it on the
+    // clipboard, and the key that pastes adds a copy beside it.
+    click_at(&mut harness, 0.0, -30.0);
+    assert_eq!(picked(&mut harness), [line.id]);
+    harness.event(egui::Event::Copy);
+    harness.run_steps(2);
+    let drawing = copied(&mut harness).expect("the line, as a drawing");
+    assert!(io::is_design_svg(&drawing));
+    harness.event(egui::Event::Paste(String::from_utf8(drawing).unwrap()));
+    harness.run_steps(2);
+    let now = objects(&mut harness);
+    assert_eq!(now.len(), 2);
+    assert!((now[1].path.tight_bounds().min.y - line.path.tight_bounds().min.y - 5.0).abs() < 2e-3);
+    assert_eq!(picked(&mut harness), [now[1].id]);
+    // The key that cuts takes what's picked out; the menu's Paste puts
+    // it back.
+    harness.event(egui::Event::Cut);
+    harness.run_steps(2);
+    assert_eq!(objects(&mut harness), std::slice::from_ref(&line));
+    open(&mut harness);
+    in_menu(&harness, "Paste").click();
+    harness.run_steps(3);
+    assert_eq!(objects(&mut harness).len(), 2);
+    // And the menu's own Copy and Cut do as the keys do.
+    open(&mut harness);
+    assert!(!waits(&harness, "Cut") && !waits(&harness, "Copy"));
+    in_menu(&harness, "Cut").click();
+    harness.run_steps(3);
+    assert_eq!(objects(&mut harness), [line]);
 }
 
 #[test]

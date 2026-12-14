@@ -3010,18 +3010,57 @@ The Edit menu, after it:
 
 | Item | Shortcut | What it does |
 |---|---|---|
-| Paste | Ctrl+V | Adds the drawing on the clipboard, copied in another program, to the design that's showing ("Pasting a drawing", below) |
+| Cut | Ctrl+X | Takes what's picked out of the design that's showing and has it on the clipboard ("Copying and pasting", below). It waits (35%) with no object picked |
+| Copy | Ctrl+C | Has what's picked on the clipboard, the design as it was. It waits with no object picked |
+| Paste | Ctrl+V | Adds what's on the clipboard to the design that's showing: what was cut or copied here ("Copying and pasting"), or a drawing copied in another program ("Pasting a drawing") |
 | *(a line)* | | |
 | Group | Ctrl+G | Makes one group of what's picked in the design that's showing (§7, the layers). It waits (35%) with fewer than two things picked |
 | Ungroup | Ctrl+Shift+G | Lets what's picked out of its groups. It waits while nothing picked is in a group |
 | *(a line)* | | |
 | Settings… | Ctrl+, | The Settings window ("Settings", below). Windows and Linux: on the Mac it's in the Broidy menu, ⌘, |
 
-Paste, Group and Ungroup wait on the start screen and in the gallery, where no design is
+Cut, Copy, Paste, Group and Ungroup wait on the start screen and in the gallery, where no design is
 showing, and while a window is up over the work area. On the Mac the
 system puts its own items under them, after a line, as it does in any
 app's Edit menu (Writing Tools, AutoFill, Start Dictation…, Emoji &
 Symbols).
+
+**Copying and pasting.** What's picked in a design is copied with
+Edit › Copy or Ctrl+C (⌘C on a Mac), and pasted with Edit › Paste or
+Ctrl+V into the same design, into another that's open in a tab, or
+into another window of the app (since 0.3.9: until then there was
+Paste alone, for a drawing from another program, and the keys that
+copy did nothing).
+
+- A copy is the object it's of, with all it's sewn by: its outline,
+  its stitch and that stitch's settings, its thread and the spool of a
+  maker's chart that is, its name, the photo it's sewn from. It's a
+  new object, sewn last, and isn't locked, whatever it's a copy of
+  was.
+- It's put where what was copied is, unless it would lie exactly over
+  an object that's there, as a copy does over what it's of: then it's
+  5 mm right and down of that, and as much again until it's clear. So
+  a copy pasted into the design it was copied from shows beside the
+  first, the next one beside that; pasted into another design, or
+  after Cut, it's where it was.
+- Objects that were in a group together are in a group of their own,
+  named as theirs was (a group in a group too); one copied alone out
+  of its group is in none. Each is in the layer it was in, where the
+  design it's pasted into has that layer.
+- What's pasted is all picked, with the arrow in hand; one paste is
+  one change to go back over.
+- **Cut** (Ctrl+X) copies, then takes what's picked out of the design,
+  one change. What's locked is copied and stays.
+- What's on the clipboard is a drawing, an SVG: the design's own file
+  of those objects alone (the engine's `Design::copied`, and
+  `Design::paste` takes it back). So a program that draws takes it as
+  shapes, and a text editor as the drawing's code. It's there as
+  `image/svg+xml` (on a Mac as `public.svg-image` too) and as text.
+  Where the clipboard won't take it: "Couldn't copy to the clipboard",
+  and nothing is cut.
+- The pictures a design is drawn over aren't copied this way.
+- The keys are a field's while one is being typed in, as Paste's is
+  (below), and on the Mac the menu's Cut and Copy wait meanwhile.
 
 **Pasting a drawing.** Shapes copied in a drawing program (Inkscape,
 or any other that puts what it copies on the clipboard as SVG) are
@@ -3041,10 +3080,11 @@ copied from anywhere, is pasted the same way.
 - What a drawing has that isn't sewn (a picture, text in a font that
   isn't there) is left out, and a note says so: "Pasted, with something
   left out", over what was.
-- With no drawing on the clipboard: "Nothing to paste", over "There's
-  no drawing on the clipboard. Copy shapes in a drawing program, such
-  as Inkscape, and paste them here." With one that has nothing in it to
-  sew: "Couldn't paste", over why.
+- With nothing on the clipboard that's a drawing: "Nothing to paste",
+  over "There's nothing to paste on the clipboard. Copy what's picked
+  in a design, or shapes in a drawing program such as Inkscape, and
+  paste here." With one that has nothing in it to sew: "Couldn't
+  paste", over why.
 - Only the kinds of clipboard data that may be a drawing are asked
   for (`image/svg+xml`, the Mac's `public.svg-image`, Inkscape's own,
   any other that says SVG, then plain text), so a program that offers

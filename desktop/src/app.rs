@@ -74,8 +74,14 @@ pub enum Command {
     Undo,
     /// Makes the change last gone back over again.
     Redo,
-    /// Adds the drawing on the clipboard, copied in another program,
-    /// to the design that's showing.
+    /// Takes what's picked out of the design that's showing, and has
+    /// it on the clipboard to paste.
+    Cut,
+    /// Has what's picked there on the clipboard to paste, as a drawing.
+    Copy,
+    /// Adds what's on the clipboard to the design that's showing: what
+    /// was copied or cut of a design here, or a drawing copied in
+    /// another program.
     Paste,
     /// Makes one group of what's picked in the design that's showing.
     Group,
@@ -153,6 +159,9 @@ const REDO: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND.plus(Mod
 /// Paste, as the menu says it. (The key itself comes as what was
 /// pasted, not as a key: see [`App::show`].)
 const PASTE: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::V);
+/// And Cut and Copy, which come the same way.
+const CUT: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::X);
+const COPY: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::C);
 
 /// The zoom while it's being typed.
 #[derive(Default)]
@@ -994,10 +1003,38 @@ impl App {
         self.edits(ctx) && ctx.memory(|memory| memory.focused().is_none())
     }
 
-    /// Pastes the drawing on the clipboard into the design that's
-    /// showing, with the arrow in hand for what came, all of it picked;
-    /// and says what was left out of it, or that there was none to
-    /// paste, or why it couldn't be.
+    /// Whether the keys that copy and cut are the design's: there's one
+    /// to change with an object picked in it, and no field is being
+    /// typed in, whose keys they are then.
+    pub fn can_copy(&self, ctx: &egui::Context) -> bool {
+        self.can_paste(ctx) && !self.tabs[self.current].document.selection().is_empty()
+    }
+
+    /// Has what's picked in the design that's showing on the clipboard,
+    /// as a drawing; `cut`: and takes it out of the design. Where the
+    /// clipboard won't take it, that's said, and nothing's taken out.
+    fn copy(&mut self, cut: bool) {
+        let document = &mut self.tabs[self.current].document;
+        let Some(copied) = document.copied() else {
+            return;
+        };
+        if !self.clipboard.copy(&copied) {
+            self.notice = Some(Notice {
+                title: words().couldnt_copy.to_string(),
+                lines: Vec::new(),
+            });
+            return;
+        }
+        if cut {
+            document.cut();
+        }
+    }
+
+    /// Pastes what's on the clipboard into the design that's showing,
+    /// with the arrow in hand for what came, all of it picked: what was
+    /// copied or cut of a design here, as it was; or a drawing copied
+    /// in another program, of which it says what was left out. Or says
+    /// that there was nothing to paste, or why it couldn't be.
     fn paste(&mut self) {
         let said = words();
         let Some(drawing) = self.clipboard.drawing() else {
@@ -1530,6 +1567,10 @@ impl App {
             // (Into the design that's showing.)
             Command::Paste if self.edits(ctx) => self.paste(),
             Command::Paste => {}
+            // (Of what's picked there.)
+            Command::Copy if self.edits(ctx) => self.copy(false),
+            Command::Cut if self.edits(ctx) => self.copy(true),
+            Command::Copy | Command::Cut => {}
             // (Of what's picked in the design that's showing, while
             // there's a group to make of it, or one to let go.)
             Command::Group if self.can_group(ctx) => {
@@ -2075,6 +2116,15 @@ impl App {
             if pasted && self.can_paste(&ctx) {
                 commands.push(Command::Paste);
             }
+            // (And so do the keys that copy and cut.)
+            let (copied, cut) = ctx.input(|input| {
+                let asked = |what: &egui::Event| input.events.contains(what);
+                (asked(&egui::Event::Copy), asked(&egui::Event::Cut))
+            });
+            if self.can_copy(&ctx) {
+                commands.extend(copied.then_some(Command::Copy));
+                commands.extend(cut.then_some(Command::Cut));
+            }
             self.menu(ui, &mut commands);
         }
         // The bar is the work area's: the start screen and the gallery
@@ -2586,11 +2636,18 @@ impl App {
                         let said = words();
                         ui.set_width(230.0);
                         ui.spacing_mut().item_spacing.y = 0.0;
-                        let keys = ui.ctx().format_shortcut(&PASTE);
                         let can = self.edits(ui.ctx());
-                        let row = ui.add_enabled_ui(can, |ui| widgets::menu_row(ui, said.paste, Some(&keys), None));
-                        if row.inner.clicked() {
-                            commands.push(Command::Paste);
+                        let picked = can && !self.tabs[self.current].document.selection().is_empty();
+                        for (name, keys, can, command) in [
+                            (said.cut, &CUT, picked, Command::Cut),
+                            (said.copy, &COPY, picked, Command::Copy),
+                            (said.paste, &PASTE, can, Command::Paste),
+                        ] {
+                            let keys = ui.ctx().format_shortcut(keys);
+                            let row = ui.add_enabled_ui(can, |ui| widgets::menu_row(ui, name, Some(&keys), None));
+                            if row.inner.clicked() {
+                                commands.push(command);
+                            }
                         }
                         ui.add_space(3.0);
                         ui.separator();

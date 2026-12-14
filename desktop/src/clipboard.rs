@@ -1,5 +1,6 @@
 //! What's on the system's clipboard for Paste to take: a drawing
-//! copied in another program.
+//! copied in another program, or what was copied of a design here,
+//! which is put there as a drawing too.
 //!
 //! A drawing program puts what's copied there in several kinds at once,
 //! for whatever is pasted into to take the one it knows. The one taken
@@ -8,7 +9,7 @@
 //! is an SVG, which is how a drawing's code is copied.
 
 use broidy_engine::io;
-use clipboard_rs::{Clipboard as _, ClipboardContext};
+use clipboard_rs::{Clipboard as _, ClipboardContent, ClipboardContext};
 
 /// The kinds a drawing is on the clipboard as, the likeliest to be read
 /// whole first: the standard one, the Mac's name for it, and Inkscape's
@@ -20,7 +21,15 @@ const DRAWINGS: [&str; 4] = [
     "org.inkscape.svg",
 ];
 
-/// Where Paste takes what it pastes from.
+/// The kinds a drawing copied here is put on the clipboard as, beside
+/// its text: the standard one, and on a Mac its name there too.
+#[cfg(target_os = "macos")]
+const COPIED_AS: [&str; 2] = ["image/svg+xml", "public.svg-image"];
+#[cfg(not(target_os = "macos"))]
+const COPIED_AS: [&str; 1] = ["image/svg+xml"];
+
+/// Where Paste takes what it pastes from, and Copy puts what it
+/// copies.
 #[derive(Default)]
 pub enum Clipboard {
     /// The system's clipboard, reached the first time it's asked.
@@ -34,6 +43,32 @@ pub enum Clipboard {
 }
 
 impl Clipboard {
+    /// Puts a drawing on the clipboard, an SVG: as the drawing it is,
+    /// for whatever draws to take, and as text, its code (which is
+    /// also what has the key that pastes reach the window: it comes as
+    /// what the clipboard has, a text or a picture). False, where the
+    /// clipboard couldn't be reached or wouldn't take it.
+    pub fn copy(&mut self, drawing: &str) -> bool {
+        if let Clipboard::Handed(held) = self {
+            *held = Some(drawing.as_bytes().to_vec());
+            return true;
+        }
+        if let Clipboard::Systems = self {
+            let Ok(reached) = ClipboardContext::new() else {
+                return false;
+            };
+            *self = Clipboard::Reached(reached);
+        }
+        let Clipboard::Reached(clipboard) = self else {
+            return false;
+        };
+        let mut kinds = vec![ClipboardContent::Text(drawing.to_string())];
+        for kind in COPIED_AS {
+            kinds.push(ClipboardContent::Other(kind.to_string(), drawing.as_bytes().to_vec()));
+        }
+        clipboard.set(kinds).is_ok()
+    }
+
     /// The drawing on the clipboard, if there's one: an SVG's bytes.
     /// Only the kinds that may be a drawing are asked for, so nothing
     /// else that was copied (a picture, files) is made ready for it.
@@ -120,6 +155,52 @@ mod tests {
         assert_eq!(Clipboard::Handed(Some(b"a note".to_vec())).drawing(), None);
         assert_eq!(Clipboard::Handed(None).drawing(), None);
         assert_eq!(whole(b"<svg/>\0\0".to_vec()), b"<svg/>");
+    }
+
+    #[test]
+    fn whats_copied_is_whats_there_to_paste() {
+        let mut clipboard = Clipboard::Handed(None);
+        assert!(clipboard.copy("<svg xmlns='http://www.w3.org/2000/svg'/>"));
+        assert_eq!(
+            clipboard.drawing(),
+            Some(b"<svg xmlns='http://www.w3.org/2000/svg'/>".to_vec())
+        );
+    }
+
+    /// (It writes the clipboard of whoever runs it, so it's asked for by
+    /// name, not run with the rest; and only where what's there is text
+    /// and no more, which it keeps and puts back.)
+    #[test]
+    #[ignore = "writes the system's clipboard"]
+    fn whats_copied_here_is_read_back_off_the_systems_clipboard() {
+        let systems = ClipboardContext::new().expect("the clipboard");
+        let kinds = systems.available_formats().unwrap_or_default();
+        let plain = |kind: &String| {
+            let kind = kind.to_lowercase();
+            (kind.contains("plain-text") || kind.contains("string")) && !kind.contains("rtf")
+        };
+        if !kinds.iter().all(plain) {
+            println!("left alone: the clipboard has more than text on it ({} kinds)", kinds.len());
+            return;
+        }
+        let was = systems.get_text().ok();
+        let drawing = "<svg xmlns='http://www.w3.org/2000/svg'><path d='M0 0 L10 0'/></svg>";
+        let mut clipboard = Clipboard::default();
+        let copied = clipboard.copy(drawing);
+        let read = clipboard.drawing();
+        // (As text too: that's what has the key that pastes reach the
+        // window.)
+        let text = systems.get_text().ok();
+        let now = systems.available_formats().unwrap_or_default();
+        let _ = match was {
+            Some(was) => systems.set_text(was),
+            None => systems.clear(),
+        };
+        assert!(copied);
+        assert_eq!(read.as_deref(), Some(drawing.as_bytes()));
+        assert_eq!(text.as_deref(), Some(drawing));
+        assert!(COPIED_AS.iter().all(|kind| now.iter().any(|has| has == kind)), "{now:?}");
+        println!("copied and read back; what was there is back");
     }
 
     /// (It reads the clipboard of whoever runs it: asked for by name,

@@ -9,6 +9,7 @@
 //! turned as one. It says nothing about when they're sewn.
 
 use super::design::{Design, Object, ObjectId};
+use super::stitch::Stitch;
 use crate::geom::Transform;
 use serde::{Deserialize, Serialize};
 
@@ -362,6 +363,106 @@ impl Design {
         }
     }
 
+    /// What's copied of a design, as a design of its own: these
+    /// objects, in the order they're sewn, with the groups they're in,
+    /// the pictures their photos are sewn from, and the design's own
+    /// hoop and settings; and none of the pictures it's drawn over.
+    pub fn copied(&self, ids: &[ObjectId]) -> Design {
+        let mut copy = self.clone();
+        copy.objects.retain(|object| ids.contains(&object.id));
+        copy.references.clear();
+        copy.drop_unused_images();
+        copy.prune_groups();
+        copy
+    }
+
+    /// How far right and down what's pasted is put from an object it
+    /// would lie exactly over, mm: a copy shows beside what it's of.
+    pub const PASTE_STEP: f64 = 5.0;
+
+    /// Adds another design's objects to this one, as what's pasted is:
+    /// each a new object, sewn last in the order they were, unlocked,
+    /// with all it's sewn by. They're where they were, unless one of
+    /// them would lie exactly over an object that's here (a copy over
+    /// what it's a copy of): then all of them are [`Design::PASTE_STEP`]
+    /// right and down of that, and as much again until they're clear.
+    /// Those that were in a group together are in a group of their own
+    /// here, named as it was; and each is in the layer it was in, where
+    /// this design has that layer. Gives the new objects' ids.
+    pub fn paste(&mut self, from: &Design) -> Vec<ObjectId> {
+        // (To a hundredth of a mm: what was copied comes back as its
+        // drawing has it written, a hair from where it was.)
+        let same = |a: f64, b: f64| (a - b).abs() < 0.01;
+        let over = |by: f64| {
+            from.objects.iter().any(|pasted| {
+                let at = pasted.bounds();
+                self.objects.iter().any(|here| {
+                    let here = here.bounds();
+                    same(here.min.x, at.min.x + by)
+                        && same(here.min.y, at.min.y + by)
+                        && same(here.max.x, at.max.x + by)
+                        && same(here.max.y, at.max.y + by)
+                })
+            })
+        };
+        let mut steps = 0;
+        while steps < 200 && over(f64::from(steps) * Design::PASTE_STEP) {
+            steps += 1;
+        }
+        let by = f64::from(steps) * Design::PASTE_STEP;
+        let moved = Transform::translate(crate::geom::pt(by, by));
+        // The groups that hold two or more of what's pasted, each with
+        // the one made for it here: one of a group pasted alone is in
+        // none, and a group left holding nothing but one group inside
+        // it isn't made (that one is).
+        let holds = |group: GroupId| from.group_objects(group).len();
+        let only_wraps = |group: GroupId| {
+            (from.groups.iter()).any(|inner| {
+                inner.id != group && from.up_from(inner.parent).contains(&group) && holds(inner.id) == holds(group)
+            })
+        };
+        let together: Vec<(GroupId, GroupId)> = (from.groups.iter())
+            .filter(|group| holds(group.id) >= 2 && !only_wraps(group.id))
+            .map(|group| group.id)
+            .collect::<Vec<_>>()
+            .into_iter()
+            .map(|was| (was, GroupId(self.fresh_id())))
+            .collect();
+        let here = |at: Option<GroupId>| {
+            (from.up_from(at).into_iter())
+                .find_map(|up| together.iter().find(|(was, _)| *was == up).map(|(_, now)| *now))
+        };
+        for (was, now) in &together {
+            let Some(info) = from.group_info(*was) else {
+                continue;
+            };
+            self.groups.push(ObjectGroup {
+                id: *now,
+                name: info.name.clone(),
+                parent: here(info.parent),
+            });
+        }
+        let mut ids = Vec::new();
+        for object in &from.objects {
+            let mut object = object.clone();
+            object.transform(moved);
+            object.locked = false;
+            object.group = here(object.group);
+            let layer = |layer: &LayerId| {
+                (self.layer(*layer).zip(from.layer(*layer))).is_some_and(|(here, there)| here.name == there.name)
+            };
+            object.layer = object.layer.filter(layer);
+            // (A photo's picture comes with it.)
+            if let Stitch::Photo(photo) = &mut object.stitch
+                && let Some(picture) = from.image(photo.image)
+            {
+                photo.image = self.keep_image(picture.clone());
+            }
+            ids.push(self.add(object));
+        }
+        ids
+    }
+
     /// Forgets groups that hold nothing any more, and groups named by
     /// objects that don't exist.
     pub fn prune_groups(&mut self) {
@@ -494,6 +595,67 @@ mod tests {
         d.remove(ids[1]);
         assert!(d.groups.is_empty());
         assert!(d.group(&[ObjectId(999)], "none").is_none());
+    }
+
+    #[test]
+    fn whats_copied_is_pasted_beside_itself_or_where_it_was_in_groups_of_its_own() {
+        let mut d = Design::default();
+        let ids: Vec<ObjectId> = (0..4).map(|i| d.add(dot(i as f64))).collect();
+        let pair = d.group(&ids[0..2], "pair").unwrap();
+        let trio = d.group(&ids[0..3], "trio").unwrap();
+        let at = |d: &Design, id: ObjectId| d.object(id).unwrap().bounds().min;
+        // What's copied is those objects alone, with the groups they're
+        // in.
+        let copied = d.copied(&[ids[1], ids[0], ids[3]]);
+        let kept: Vec<ObjectId> = copied.objects.iter().map(|object| object.id).collect();
+        assert_eq!(kept, [ids[0], ids[1], ids[3]]);
+        assert_eq!(copied.groups.len(), 2);
+        // Pasted where it was copied, it's beside what it's a copy of,
+        // 5 mm right and down; the two that were in a group together
+        // are in one of their own, named as it was, and the group they
+        // alone were left of isn't made again.
+        let was = d.clone();
+        let pasted = d.paste(&copied);
+        assert_eq!(pasted.len(), 3);
+        assert_eq!(d.objects.len(), 7);
+        assert!(pasted.iter().all(|id| !ids.contains(id)));
+        for (copy, of) in pasted.iter().zip(&kept) {
+            let (copy, of) = (at(&d, *copy), at(&d, *of));
+            assert!((copy.x - of.x - 5.0).abs() < 1e-9 && (copy.y - of.y - 5.0).abs() < 1e-9);
+        }
+        let group = d.object(pasted[0]).unwrap().group.expect("a group");
+        assert!(group != pair && group != trio);
+        assert_eq!(d.object(pasted[1]).unwrap().group, Some(group));
+        assert_eq!(d.object(pasted[2]).unwrap().group, None);
+        let made = d.group_info(group).unwrap();
+        assert_eq!((made.name.as_str(), made.parent), ("pair", None));
+        assert_eq!(d.groups.len(), 3);
+        // (All of a group in a group brings both.)
+        let mut whole = Design::default();
+        let all = whole.paste(&d.copied(&ids[0..3]));
+        let inner = whole.object(all[0]).unwrap().group.unwrap();
+        let outer = whole.object(all[2]).unwrap().group.unwrap();
+        assert_eq!(whole.group_info(inner).unwrap().parent, Some(outer));
+        assert_eq!(whole.groups.len(), 2);
+        // What was there is as it was.
+        assert_eq!(d.objects[..4], was.objects[..]);
+        // Again, 5 mm further: clear of the first copies.
+        let again = d.paste(&copied);
+        assert!((at(&d, again[0]).x - at(&d, ids[0]).x - 10.0).abs() < 1e-9);
+        // Into a design with nothing there, it's where it was; and what
+        // was locked isn't.
+        let mut locked = copied.clone();
+        locked.objects[0].locked = true;
+        let mut other = Design::default();
+        let there = other.paste(&locked);
+        assert_eq!(at(&other, there[0]), at(&d, ids[0]));
+        assert!(!other.object(there[0]).unwrap().locked);
+        assert_eq!(other.groups.len(), 1);
+        // One of a group copied alone is in no group.
+        let alone = d.copied(&[ids[1]]);
+        let mut other = Design::default();
+        let there = other.paste(&alone);
+        assert!(other.object(there[0]).unwrap().group.is_none() && other.groups.is_empty());
     }
 
     #[test]
