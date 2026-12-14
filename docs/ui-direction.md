@@ -3584,6 +3584,9 @@ Not there yet, and set out part by part after this:
   cloth before it's let go (moved or resized, they do);
 - of the stitch panel: Pressure sets width, a satin's, which waits for
   the pen's pressure;
+- of Export Sizes: what's a shop's own, a listing's photo on white, the
+  terms a design is sold under as a file in the archive, and a site's
+  own file of the design's details;
 - the other menus (Edit among them: undo and redo are keys and the
   bar's buttons), dropping a file on the window, the app's own icon on
   the Windows program's file, and file types of its own.
@@ -3784,8 +3787,10 @@ Not there yet, and set out part by part after this:
   the choice is remembered (`export_formats` in the settings, by the
   iPad's keys).
 - Under the tiles: a folder on an accent dot, "Destination" with "Choose
-  the folder when exporting" under it, and at that row's right end a
-  quiet capsule, **Export All Formats…** (below); a solid accent button as wide as
+  the folder when exporting" under it; 10 under that row, at the
+  window's right, two quiet capsules 8 apart, **Export Sizes…** and
+  **Export All Formats…** (both below; a row of their own since 0.3.9,
+  as the two don't fit after the words in every language); a solid accent button as wide as
   the window, "Export 3 files" (a BERNINA's pair counts two); and under
   it, in Small, "Your selection is remembered.", or "Nothing drawn yet."
   where the design sews nothing. The button waits (35%) while no kind is
@@ -3839,6 +3844,60 @@ Not there yet, and set out part by part after this:
   with nowhere chosen it stays; where it couldn't be written, "The
   design couldn't be exported" says why. The capsule waits (35%) while
   nothing is sewn, and says what it makes to a pointer over it.
+- **Export Sizes…** hands the design over in several sizes at once, to
+  give or to sell: for each hoop chosen, the design as large as goes in
+  it, its stitches worked out again for that size (the engine's
+  `io::sizes`): none is another stretched, so a line's stitches stay as
+  long as they were set and a fill as close, and there are more of them
+  the larger it is. The design that's open isn't changed.
+  - Its panel opens over Export's window, as wide and made the same way:
+    "Export Sizes", the design's name, the round grey close; HOOP over
+    the sizes hoops come in (`Hoop::SIZES`, ten), tiles four to a row
+    like the kinds of file, each its size in the unit sizes are shown in
+    (13 semibold) over what it's sold as in the other measure
+    ("100 × 100 mm" over "4 × 4 in"; "5.51 × 7.87 in" where it isn't
+    sold by its inches; in inches, the other way round). A press chooses
+    one, another leaves it. 100 × 100, 130 × 180 and 160 × 260 mm (the
+    4x4, 5x7 and 6x10 most designs are sold in) are chosen until another
+    choice is made, and the choice is remembered (`export_sizes` in the
+    settings).
+  - Under the tiles, a row for each hoop chosen, smallest first (scrolled
+    past 230): its size in semibold over, in secondary, what the design
+    comes to in it: "120.6 × 176 mm · 251% · 6,431 stitches" (how large
+    the stitches are, how many times what was drawn, how many stitches),
+    and "Across the hoop" after them where it lies across. At the row's
+    end, "No issues", or "3 issues" in the color of the worst; and under
+    the row the first three, each what it is and the layer it's about, in
+    its color, with "+ 2" for the rest. They're that size's alone: what's
+    too narrow at 4x4 may be fine at 6x10. "Working out…" stands for a
+    size that isn't worked out yet (each is, one at a time, off to one
+    side, so the window isn't held up).
+  - The design is made to fit by its stitches, with 2 mm between them
+    and the hoop's edge at each side, upright in the hoop or across it,
+    whichever way it's larger (a wide design in a 130 × 180 hoop lies
+    across, and whoever sews it turns the design or the hoop a quarter).
+  - A solid accent button as wide as the panel, "Export 3 sizes", which
+    waits (35%) until every size chosen is worked out, and while none is
+    chosen or nothing is sewn; under it, in Small, "One .zip, with a
+    folder for each size." (or "Nothing drawn yet."). Enter presses it;
+    Escape, the close or a press outside puts the panel away, back to
+    Export's window.
+  - The button asks where to keep the archive with the system's dialog,
+    as Export All Formats does, offering `Name-sizes.zip`. In it:
+    `README.txt`, which lists the sizes (each folder, how large, for
+    which hoop, whether across it, its stitches, threads and cuts); and a
+    folder for each size, `4x4_100x100mm`, `5x7_130x180mm`, or by its mm
+    alone where it isn't sold by its inches (`70x70mm`), holding what
+    Export All Formats writes of that size, named for the design and the
+    size (`Rose-4x4.pes`), and its picture as a PNG (as the .png tile
+    writes it). Kept, the panel and Export's window are put away; with
+    nowhere chosen they stay.
+  - An agent has the same over the MCP server: `export` to a `.zip` with
+    `hoops` ([[100, 100], [130, 180]]), which answers with each size's
+    measures and issues.
+  - What's a shop's own isn't there (a listing's photo, the terms a
+    design is sold under, a site's own file of details): see "Not there
+    yet".
 - The picture is 20 pixels a mm, 4096 a side at the most, with 2 mm round
   the stitches and nothing behind them; a design previewed on a fabric
   has that fabric behind its picture, in the cloth's color and at its true

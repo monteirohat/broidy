@@ -7,6 +7,7 @@ mod bundle;
 mod cse;
 mod names;
 mod pdf;
+pub mod sizes;
 pub mod svg;
 pub mod worksheet;
 pub mod zip;

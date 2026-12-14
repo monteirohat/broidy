@@ -3409,7 +3409,8 @@ impl App {
                 }
             },
         };
-        let (folder, files) = match window.show(ctx, document, &mut self.settings, covered) {
+        let asked = window.show(ctx, document, &mut self.settings, covered);
+        let (folder, files) = match asked {
             export::Outcome::Stay => return,
             export::Outcome::Close => {
                 self.export = None;
@@ -3431,8 +3432,14 @@ impl App {
             }
             // Everything at once: one archive, kept where it's asked.
             // (The system's dialog asks before it's written over one.)
-            export::Outcome::Everything => {
-                let Some((name, archive)) = export::everything(document, &export::sheet(&self.settings)) else {
+            export::Outcome::Everything | export::Outcome::Sizes(_) => {
+                let sheet = export::sheet(&self.settings);
+                // (The design in several sizes is kept the same way.)
+                let made = match &asked {
+                    export::Outcome::Sizes(worked) => Some(export::sizes(document, worked, &sheet)),
+                    _ => export::everything(document, &sheet),
+                };
+                let Some((name, archive)) = made else {
                     return;
                 };
                 let Some(file) = (self.export_archive)(document.folder.as_deref(), &name) else {

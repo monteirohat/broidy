@@ -240,6 +240,12 @@ pub struct Words {
     pub pdf_document: &'static str,
     pub export_all_formats: &'static str,
     pub all_formats_about: &'static str,
+    /// Export's other capsule, what it makes, and its panel's words.
+    pub export_sizes: &'static str,
+    pub sizes_about: &'static str,
+    pub working_out: &'static str,
+    pub across_hoop: &'static str,
+    pub sizes_under: &'static str,
     pub zip_archives: &'static str,
     pub couldnt_export: &'static str,
     /// Over the files a design couldn't be written as, where others were.
@@ -886,6 +892,7 @@ pub struct Words {
     stitch: Counted,
     thread: Counted,
     file_found: Counted,
+    size_found: Counted,
     design_found: Counted,
     layer: Counted,
     object_found: Counted,
@@ -1054,6 +1061,11 @@ const ENGLISH: Words = Words {
     pdf_document: "PDF document",
     export_all_formats: "Export All Formats…",
     all_formats_about: "Every machine format, the worksheet and a picture, in one .zip",
+    export_sizes: "Export Sizes…",
+    sizes_about: "The design as large as each hoop takes, its stitches worked out again for each size, in one .zip",
+    working_out: "Working out…",
+    across_hoop: "Across the hoop",
+    sizes_under: "One .zip, with a folder for each size.",
     zip_archives: "Zip archives",
     already_has: "“{folder}” already has {files}.",
     couldnt_export: "The design couldn't be exported",
@@ -1725,6 +1737,7 @@ const ENGLISH: Words = Words {
     stitch: ["stitch", "stitches", "stitches"],
     thread: ["thread", "threads", "threads"],
     file_found: ["file", "files", "files"],
+    size_found: ["size", "sizes", "sizes"],
     design_found: ["design", "designs", "designs"],
     layer: ["layer", "layers", "layers"],
     object_found: ["object", "objects", "objects"],
@@ -1858,6 +1871,11 @@ const PORTUGUESE: Words = Words {
     pdf_document: "Documento PDF",
     export_all_formats: "Exportar todos os formatos…",
     all_formats_about: "Todos os formatos de máquina, a ficha e uma imagem, em um .zip",
+    export_sizes: "Exportar tamanhos…",
+    sizes_about: "O design no maior tamanho que cabe em cada bastidor, com os pontos refeitos para cada tamanho, em um .zip",
+    working_out: "Calculando…",
+    across_hoop: "Atravessado no bastidor",
+    sizes_under: "Um .zip, com uma pasta para cada tamanho.",
     zip_archives: "Arquivos zip",
     already_has: "“{folder}” já tem {files}.",
     couldnt_export: "Não foi possível exportar o design",
@@ -2541,6 +2559,7 @@ const PORTUGUESE: Words = Words {
     stitch: ["ponto", "pontos", "pontos"],
     thread: ["linha", "linhas", "linhas"],
     file_found: ["arquivo", "arquivos", "arquivos"],
+    size_found: ["tamanho", "tamanhos", "tamanhos"],
     design_found: ["bordado", "bordados", "bordados"],
     layer: ["camada", "camadas", "camadas"],
     object_found: ["objeto", "objetos", "objetos"],
@@ -2835,6 +2854,17 @@ impl Words {
     /// "Export 3 files", on Export's button.
     pub fn export_files(&self, n: usize) -> String {
         self.export_files.replace("{}", &self.counted(n, self.file_found))
+    }
+
+    /// What Export Sizes' button says: "Export 3 sizes".
+    pub fn export_sizes_of(&self, n: usize) -> String {
+        self.export_files.replace("{}", &self.counted(n, self.size_found))
+    }
+
+    /// What its panel is headed: the capsule's words, without the dots
+    /// that say there's more to ask.
+    pub fn export_sizes_title(&self) -> &'static str {
+        self.export_sizes.trim_end_matches('…')
     }
 
     /// "Replace 2 files?", of the files a folder has already.

@@ -129,6 +129,11 @@ pub struct Settings {
     /// last chosen. None: never chosen, and a DST is.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     export_formats: Option<Vec<String>>,
+    /// The hoops Export Sizes makes a design for, each its width and
+    /// height in mm, as they were last chosen. None: never chosen, and
+    /// the three most sold are.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    export_sizes: Option<Vec<[f64; 2]>>,
     /// The agent the Agent panel talks to, by its key. None: none was
     /// ever chosen, and the panel shows how to set one up.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -659,6 +664,35 @@ impl Settings {
         }
         if self.export_formats.as_ref() != Some(&kinds) {
             self.export_formats = Some(kinds);
+            self.save();
+        }
+    }
+
+    /// The hoops Export Sizes makes a design for, smallest first.
+    pub fn sizes_exported(&self) -> Vec<Hoop> {
+        let chosen = match &self.export_sizes {
+            Some(sizes) => sizes.clone(),
+            None => vec![[100.0, 100.0], [130.0, 180.0], [160.0, 260.0]],
+        };
+        let is = |hoop: &Hoop| {
+            chosen
+                .iter()
+                .any(|[wide, tall]| *wide == hoop.width && *tall == hoop.height)
+        };
+        Hoop::SIZES.into_iter().filter(is).collect()
+    }
+
+    /// Export Sizes makes a design for a hoop, or doesn't, from now on.
+    pub fn exports_size(&mut self, hoop: Hoop, on: bool) {
+        let mut sizes: Vec<[f64; 2]> = (self.sizes_exported().iter())
+            .filter(|other| **other != hoop)
+            .map(|other| [other.width, other.height])
+            .collect();
+        if on {
+            sizes.push([hoop.width, hoop.height]);
+        }
+        if self.export_sizes.as_ref() != Some(&sizes) {
+            self.export_sizes = Some(sizes);
             self.save();
         }
     }

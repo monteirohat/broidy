@@ -1511,6 +1511,179 @@ fn exported_all() -> PathBuf {
     std::env::temp_dir().join(format!("broidy-screens-exported-all-{}", std::process::id()))
 }
 
+/// Where the tests have Export Sizes keep its archive: a folder of this
+/// run's own.
+fn exported_sizes() -> PathBuf {
+    std::env::temp_dir().join(format!("broidy-screens-exported-sizes-{}", std::process::id()))
+}
+
+#[test]
+fn export_sizes_keeps_the_design_as_large_as_each_hoop_takes_in_one_archive() {
+    let folder = folder("export-sizes");
+    let into = exported_sizes();
+    let _ = std::fs::remove_dir_all(&into);
+    std::fs::create_dir_all(&into).unwrap();
+    let mut harness = harness(egui::Theme::Light, MenuBar::Systems);
+    harness.run_steps(2);
+    open_now(&mut harness, &folder.join("Bluebell.svg"));
+    harness.run_steps(2);
+    let drawn = app(&mut harness).document().design.clone();
+    app(&mut harness).export_archive = |_, _| panic!("no archive's asked for yet");
+    harness.get_by_label("Export").click();
+    harness.run_steps(4);
+
+    // Before Export All Formats, in a row of the two under where the
+    // files go, at the window's right.
+    let (sizes, all, before, tile) = (
+        harness.get_by_label("Export Sizes…").rect(),
+        harness.get_by_label("Export All Formats…").rect(),
+        harness.get_by_label("Choose the folder when exporting").rect(),
+        harness.get_by_label(".pdf, PDF document").rect(),
+    );
+    assert!((sizes.center().y - all.center().y).abs() < 0.5, "{sizes:?} {all:?}");
+    assert!(
+        sizes.top() > before.bottom() && sizes.right() < all.left(),
+        "{before:?} {sizes:?} {all:?}"
+    );
+    assert!((all.right() - tile.right()).abs() < 0.5, "{all:?} {tile:?}");
+    harness.get_by_label("Export Sizes…").click();
+    harness.run_steps(3);
+
+    // Its panel, over Export's window: the sizes hoops come in, four to
+    // a row, the three most sold chosen until another choice is made.
+    harness.get_by_label("Export Sizes");
+    harness.get_by_label("HOOP");
+    let tiles = [
+        "20 × 60 mm, 0.79 × 2.36 in",
+        "70 × 70 mm, 2.76 × 2.76 in",
+        "100 × 100 mm, 4 × 4 in",
+        "110 × 110 mm, 4.33 × 4.33 in",
+        "130 × 180 mm, 5 × 7 in",
+        "140 × 200 mm, 5.51 × 7.87 in",
+        "160 × 260 mm, 6 × 10 in",
+        "200 × 200 mm, 8 × 8 in",
+        "200 × 300 mm, 8 × 12 in",
+        "240 × 360 mm, 9.45 × 14.17 in",
+    ];
+    let places: Vec<egui::Rect> = tiles.iter().map(|tile| harness.get_by_label(tile).rect()).collect();
+    assert!((places[0].top() - places[3].top()).abs() < 0.5 && places[4].top() > places[3].bottom());
+    assert!((places[1].left() - places[0].right() - 10.0).abs() < 0.5, "{places:?}");
+    assert!((places[8].left() - places[0].left()).abs() < 0.5, "{places:?}");
+    let chosen: Vec<bool> = tiles.iter().map(|tile| exports(&harness, tile)).collect();
+    assert_eq!(
+        chosen,
+        [false, false, true, false, true, false, true, false, false, false]
+    );
+    let hoops = |harness: &mut Harness<'_, App>| -> Vec<(f64, f64)> {
+        let sizes = app(harness).settings.sizes_exported();
+        sizes.iter().map(|hoop| (hoop.width, hoop.height)).collect()
+    };
+    assert_eq!(hoops(&mut harness), [(100.0, 100.0), (130.0, 180.0), (160.0, 260.0)]);
+
+    // Each size chosen is worked out, off to one side: until they all
+    // are, the button waits. Then each has a row saying how large the
+    // design is in it, how many times what was drawn, and its stitches.
+    harness.get_by_label("One .zip, with a folder for each size.");
+    until(&mut harness, "the sizes to be worked out", |harness| {
+        can(harness, "Export 3 sizes")
+    });
+    assert_eq!(harness.query_all_by_label_contains("% · ").count(), 3);
+    assert_eq!(harness.query_all_by_label("Working out…").count(), 0);
+    keep(&mut harness, "export-sizes");
+
+    // A press chooses a hoop, another leaves it: remembered.
+    for tile in [tiles[6], tiles[1]] {
+        harness.get_by_label(tile).click();
+        harness.run_steps(2);
+    }
+    assert_eq!(hoops(&mut harness), [(70.0, 70.0), (100.0, 100.0), (130.0, 180.0)]);
+    assert!(exports(&harness, tiles[1]) && !exports(&harness, tiles[6]));
+    until(&mut harness, "the size added to be worked out", |harness| {
+        can(harness, "Export 3 sizes")
+    });
+    assert_eq!(harness.query_all_by_label_contains("% · ").count(), 3);
+
+    // With nowhere chosen to keep the archive, the panel stays; kept,
+    // where it's asked (the dialog starts in the design's folder and
+    // offers the design's name with "sizes"), it's put away with
+    // Export's window.
+    app(&mut harness).export_archive = |_, _| None;
+    harness.get_by_label("Export 3 sizes").click();
+    harness.run_steps(3);
+    assert_eq!(app(&mut harness).exporting(), Some(false));
+    harness.get_by_label("Export 3 sizes");
+    app(&mut harness).export_archive = |at, name| {
+        assert!(at.is_some_and(|at| at.ends_with(format!("broidy-screens-export-sizes-{}", std::process::id()))));
+        assert_eq!(name, "Bluebell-sizes.zip");
+        Some(exported_sizes().join("Bluebell-sizes.zip"))
+    };
+    harness.get_by_label("Export 3 sizes").click();
+    harness.run_steps(3);
+    assert_eq!(app(&mut harness).exporting(), None);
+    assert!(app(&mut harness).notice().is_none());
+
+    // In the archive: a note, and a folder for each size with every
+    // maker's file, the worksheet both ways, a picture of the stitches
+    // and the preview.
+    let archive = io::zip::unzip(&std::fs::read(into.join("Bluebell-sizes.zip")).unwrap()).unwrap();
+    let names: Vec<&str> = archive.iter().map(|file| file.name.as_str()).collect();
+    let mut expected = vec!["README.txt".to_string()];
+    let folders = [
+        ("70x70mm", "Bluebell-70x70mm", 70.0, 70.0),
+        ("4x4_100x100mm", "Bluebell-4x4", 100.0, 100.0),
+        ("5x7_130x180mm", "Bluebell-5x7", 130.0, 180.0),
+    ];
+    for (folder, stem, ..) in folders {
+        expected.push(format!("{folder}/README.txt"));
+        for ending in [
+            ".pes",
+            ".dst",
+            ".exp",
+            ".inf",
+            ".jef",
+            ".vp3",
+            ".pec",
+            "-worksheet.html",
+            "-worksheet.pdf",
+            ".svg",
+            ".png",
+        ] {
+            expected.push(format!("{folder}/{stem}{ending}"));
+        }
+    }
+    assert_eq!(names, expected);
+    assert!(archive.iter().all(|file| !file.bytes.is_empty()));
+    // Each machine's file is the design as large as its hoop takes,
+    // with 2 mm to the hoop's edge (the flower is taller than wide:
+    // upright in them all), and more stitches the larger it is.
+    let mut stitches = Vec::new();
+    for (folder, stem, wide, tall) in folders {
+        let file = (archive.iter())
+            .find(|file| file.name == format!("{folder}/{stem}.pes"))
+            .unwrap();
+        let sewn = formats::read(&file.bytes, Format::Pes).unwrap().stats();
+        let (across, down) = (sewn.bounds.width(), sewn.bounds.height());
+        assert!(across <= wide - 3.8 && down <= tall - 3.8, "{folder}: {across} {down}");
+        assert!(across > wide - 5.0 || down > tall - 5.0, "{folder}: {across} {down}");
+        stitches.push(sewn.stitches);
+        let picture = (archive.iter())
+            .find(|file| file.name == format!("{folder}/{stem}.png"))
+            .unwrap();
+        assert!(picture.bytes.starts_with(b"\x89PNG"));
+    }
+    assert!(stitches[0] < stitches[1] && stitches[1] < stitches[2], "{stitches:?}");
+    let note = String::from_utf8(archive[0].bytes.clone()).unwrap();
+    assert!(
+        note.starts_with("Bluebell\n\nIn 3 sizes, each in a folder of its own."),
+        "{note}"
+    );
+    // The design that's open is as it was.
+    assert!(app(&mut harness).document().design == drawn);
+    assert!(!app(&mut harness).document().unsaved());
+    std::fs::remove_dir_all(into).unwrap();
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
 /// Where the tests have Export write from the start screen: a folder
 /// of this run's own.
 fn exported_from_home() -> PathBuf {
@@ -1568,6 +1741,7 @@ fn export_is_in_the_file_menu_and_in_the_bar_and_shows_the_kinds_of_file() {
             "PRODUCTION WORKSHEET",
             "Destination",
             "Your selection is remembered.",
+            "Export Sizes…",
             "Export All Formats…",
         ] {
             harness.get_by_label(said);

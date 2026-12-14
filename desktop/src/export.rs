@@ -1,12 +1,14 @@
 //! Export: a design written out as files of the kinds chosen, into a
 //! folder: for a machine to sew from, as a picture to look at, as the
 //! drawing itself, to go on with, or as the worksheet to print and keep
-//! by the machine. And all of it at once, as one zip archive.
+//! by the machine. And all of it at once, as one zip archive; or in
+//! several sizes at once, each as large as a hoop takes.
 
 use crate::canvas::NATURAL_CLOTH;
-use crate::document::{self, Document};
+use crate::document::{self, Document, Thread};
 use crate::gallery;
 use crate::icons::{self, Icon};
+use crate::issues::{self, Issue};
 use crate::settings::Settings;
 use crate::theme::{self, SEMIBOLD, TILE, faded};
 use crate::threads;
@@ -14,7 +16,9 @@ use crate::unit::Unit;
 use crate::widgets;
 use crate::words::words;
 use broidy_engine::formats::{self, Format, WriteError};
+use broidy_engine::io::sizes::Sized;
 use broidy_engine::io::{self, Bundle, Paper, Worksheet};
+use broidy_engine::model::{Design, Hoop};
 use broidy_engine::weave;
 use eframe::egui::{
     self, Align, Align2, CornerRadius, Key, Layout, Modifiers, Rect, Response, Role, Sense, Stroke, StrokeKind, Ui,
@@ -22,6 +26,8 @@ use eframe::egui::{
 };
 use resvg::tiny_skia;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::mpsc::{self, Receiver, TryRecvError};
 
 /// How wide the window's contents are; how many kinds there are to a
 /// row, how far apart, and how tall each is.
@@ -305,6 +311,54 @@ pub fn everything(document: &Document, sheet: &Worksheet) -> Option<File> {
     Some((format!("{name}.zip"), io::zip::zip(&files)))
 }
 
+/// A design as one hoop's size of it: the design made as large as the
+/// hoop takes, its stitches worked out for that size, and what's likely
+/// to go wrong when that's sewn.
+pub struct Worked {
+    pub sized: Sized,
+    pub issues: Vec<Issue>,
+}
+
+impl Worked {
+    /// A design made for a hoop (the engine's [`io::sizes::sized`]),
+    /// and checked. None, of one that sews nothing.
+    pub fn of(design: &Design, hoop: Hoop) -> Option<Worked> {
+        let sized = io::sizes::sized(design, hoop)?;
+        let issues = issues::found(&sized.design, &sized.plan);
+        Some(Worked { sized, issues })
+    }
+}
+
+/// A design in several sizes, as one zip archive (the engine's
+/// [`io::sizes::sizes`]): a folder for each, with everything
+/// [`everything`] hands over of that size, and its picture as Export
+/// writes one (a PNG, on the design's fabric where it's previewed on
+/// one). With the name the archive is offered under.
+pub fn sizes(document: &Document, worked: &[Arc<Worked>], sheet: &Worksheet) -> File {
+    let name = name_of(document);
+    let what = Bundle {
+        pages: Some(sheet.clone()),
+        ..Bundle::default()
+    };
+    let each: Vec<&Sized> = worked.iter().map(|worked| &worked.sized).collect();
+    let mut files = io::sizes::sizes(&name, &each, &what);
+    for sized in each {
+        // (After that size's picture of the stitches, and named as it
+        // is.)
+        let folder = format!("{}/", io::sizes::folder(sized.hoop));
+        let drawing = |file: &io::zip::Filed| file.name.starts_with(&folder) && file.name.ends_with(".svg");
+        let Some(after) = files.iter().position(drawing) else {
+            continue;
+        };
+        let Some(bytes) = picture(&document::threads(&sized.plan), &sized.design) else {
+            continue;
+        };
+        let name = format!("{}.png", files[after].name.trim_end_matches(".svg"));
+        files.insert(after + 1, io::zip::Filed { name, bytes });
+    }
+    (format!("{name}-sizes.zip"), io::zip::zip(&files))
+}
+
 /// Those of the files that a folder has already, by name.
 pub fn there(folder: &Path, files: &[File]) -> Vec<String> {
     (files.iter())
@@ -328,7 +382,13 @@ pub fn write(folder: &Path, files: &[File]) -> Result<(), String> {
 /// in the cloth's color, at its true size and with more of it round
 /// them. None, where nothing's sewn.
 pub fn png(document: &Document) -> Option<Vec<u8>> {
-    let sewn = (document.threads.iter()).filter(|thread| thread.points.len() >= 2);
+    picture(&document.threads, &document.design)
+}
+
+/// The picture of a design's threads as they lie on the cloth (see
+/// [`png`]).
+fn picture(threads: &[Thread], design: &Design) -> Option<Vec<u8>> {
+    let sewn = (threads.iter()).filter(|thread| thread.points.len() >= 2);
     let (mut least, mut most) = ([f32::INFINITY; 2], [f32::NEG_INFINITY; 2]);
     for point in sewn.flat_map(|thread| thread.points.iter()) {
         for axis in 0..2 {
@@ -339,7 +399,7 @@ pub fn png(document: &Document) -> Option<Vec<u8>> {
     if least[0] > most[0] {
         return None;
     }
-    let view = &document.design.view;
+    let view = &design.view;
     let round = if view.weave.is_some() { ROUND.1 } else { ROUND.0 };
     let (least, most) = (least.map(|at| at - round), most.map(|at| at + round));
     let (across, down) = (most[0] - least[0], most[1] - least[1]);
@@ -351,7 +411,7 @@ pub fn png(document: &Document) -> Option<Vec<u8>> {
         // hoop's corner, as it is on the cloth.
         let side = ((weave::REPEAT as f32 * scale).round() as usize).max(1);
         let tile = weave.tile(side).colored(view.cloth.unwrap_or(NATURAL_CLOTH));
-        let hoop = document.design.hoop.rect();
+        let hoop = design.hoop.rect();
         let from = |least: f32, corner: f64| ((least - corner as f32) * scale).round() as i64;
         let (left, top) = (from(least[0], hoop.min.x), from(least[1], hoop.min.y));
         let wide = picture.width() as usize;
@@ -366,7 +426,7 @@ pub fn png(document: &Document) -> Option<Vec<u8>> {
     let middle = ((least[0] + most[0]) / 2.0, (least[1] + most[1]) / 2.0);
     // (The picture is a whole number of pixels, a little more than the
     // stitches and what's round them: they're in its middle.)
-    gallery::draw(&mut picture, &document.threads, middle, scale);
+    gallery::draw(&mut picture, threads, middle, scale);
     picture.encode_png().ok()
 }
 
@@ -377,6 +437,8 @@ pub struct Window {
     /// The files to write over ones of their names the folder chosen
     /// has already, while it's asked whether to.
     waiting: Option<Waiting>,
+    /// Export Sizes' panel, while it's open over the window.
+    sizes: Option<Sizes>,
 }
 
 struct Waiting {
@@ -397,6 +459,9 @@ pub enum Outcome {
     /// These files are to be written into this folder, over the ones
     /// it has.
     Write(PathBuf, Vec<File>),
+    /// Where to keep a zip archive of the design in these sizes is to
+    /// be asked for, and the archive written there.
+    Sizes(Vec<Arc<Worked>>),
 }
 
 impl Window {
@@ -428,6 +493,7 @@ impl Window {
         let sews = sews(document);
         let on_fabric = document.design.view.weave.is_some();
         let (mut close, mut export, mut everything, mut turned) = (false, false, false, None);
+        let mut in_sizes = false;
         let shown = egui::Modal::new(egui::Id::unique("export"))
             .frame(
                 egui::Frame::popup(&ctx.global_style())
@@ -493,12 +559,20 @@ impl Window {
                         );
                         widgets::quiet(ui, said.choose_folder_next, 12.0);
                     });
-                    // At the row's end: everything at once, whatever's
-                    // chosen, as one archive.
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        let all = widgets::capsule(ui, said.export_all_formats, false, sews);
-                        everything = all.on_hover_text(said.all_formats_about).clicked();
-                    });
+                });
+                // Under it, at the window's right: the design in
+                // several sizes, and everything at once, whatever's
+                // chosen, each as one archive. (A row of their own:
+                // there's no room for both after the words in every
+                // language.)
+                ui.add_space(10.0);
+                let row = vec2(WIDE, 28.0);
+                ui.allocate_ui_with_layout(row, Layout::right_to_left(Align::Center), |ui| {
+                    ui.spacing_mut().item_spacing.x = 8.0;
+                    let all = widgets::capsule(ui, said.export_all_formats, false, sews);
+                    everything = all.on_hover_text(said.all_formats_about).clicked();
+                    let sizes = widgets::capsule(ui, said.export_sizes, false, sews);
+                    in_sizes = sizes.on_hover_text(said.sizes_about).clicked();
                 });
                 ui.add_space(12.0);
                 export = go(ui, &said.export_files(count), count > 0 && sews, WIDE).clicked();
@@ -515,6 +589,20 @@ impl Window {
         }
         if covered {
             return Outcome::Stay;
+        }
+        if in_sizes && self.sizes.is_none() {
+            self.sizes = Some(Sizes::default());
+            return Outcome::Stay;
+        }
+        if let Some(sizes) = &mut self.sizes {
+            return match sizes.show(ctx, document, settings) {
+                InSizes::Stay => Outcome::Stay,
+                InSizes::Close => {
+                    self.sizes = None;
+                    Outcome::Stay
+                }
+                InSizes::Export(worked) => Outcome::Sizes(worked),
+            };
         }
         if self.waiting.is_some() {
             return match self.ask(ctx) {
@@ -592,6 +680,279 @@ impl Window {
     }
 }
 
+/// Export Sizes' panel: the hoops there are to make the design for,
+/// each a tile that's chosen or not; what the design comes to in each
+/// one chosen, as far as that's worked out; and the button that keeps
+/// them all as one archive.
+#[derive(Default)]
+struct Sizes {
+    /// Which working out of the design's stitches the sizes are of.
+    planned: u64,
+    /// The sizes worked out so far.
+    worked: Vec<Arc<Worked>>,
+    /// The one being worked out, off to one side, where it doesn't
+    /// hold the window up.
+    working: Option<(Hoop, Receiver<Option<Worked>>)>,
+    /// The hoops the design couldn't be made for.
+    none: Vec<Hoop>,
+}
+
+/// What was asked in Export Sizes' panel.
+enum InSizes {
+    Stay,
+    Close,
+    Export(Vec<Arc<Worked>>),
+}
+
+/// How a hoop is said on its tile: its size in the unit sizes are
+/// shown in, and under it the size it's sold by in the other measure
+/// ("100 × 100 mm" over "4 × 4 in", and the other way round in inches).
+fn hoop_said(hoop: Hoop, unit: Unit) -> (String, String) {
+    let said = words();
+    let inches = match io::sizes::inches(hoop) {
+        Some(sold) => format!("{} {}", sold.replace('x', " × "), said.unit_symbol(Unit::Inches)),
+        None => said.size(hoop.width, hoop.height, Unit::Inches),
+    };
+    match unit {
+        Unit::Inches => (inches, said.size(hoop.width, hoop.height, Unit::Millimeters)),
+        _ => (said.size(hoop.width, hoop.height, unit), inches),
+    }
+}
+
+impl Sizes {
+    /// The size worked out for a hoop, once it is.
+    fn of(&self, hoop: Hoop) -> Option<&Arc<Worked>> {
+        self.worked.iter().find(|worked| worked.sized.hoop == hoop)
+    }
+
+    /// Has the sizes chosen worked out, one at a time: again from the
+    /// first, where the design has changed since.
+    fn work(&mut self, ctx: &egui::Context, document: &Document, hoops: &[Hoop]) {
+        if self.planned != document.planned() {
+            *self = Sizes {
+                planned: document.planned(),
+                ..Sizes::default()
+            };
+        }
+        if let Some((hoop, found)) = &self.working {
+            match found.try_recv() {
+                Ok(Some(worked)) => {
+                    self.worked.push(Arc::new(worked));
+                    self.working = None;
+                }
+                Ok(None) | Err(TryRecvError::Disconnected) => {
+                    self.none.push(*hoop);
+                    self.working = None;
+                }
+                Err(TryRecvError::Empty) => {}
+            }
+        }
+        if self.working.is_some() || !sews(document) {
+            return;
+        }
+        let waits = |hoop: &&Hoop| self.of(**hoop).is_none() && !self.none.contains(hoop);
+        let Some(&hoop) = hoops.iter().find(waits) else {
+            return;
+        };
+        let design = document.design.clone();
+        let (sent, found) = mpsc::channel();
+        let ctx = ctx.clone();
+        std::thread::spawn(move || {
+            let _ = sent.send(Worked::of(&design, hoop));
+            ctx.request_repaint();
+        });
+        self.working = Some((hoop, found));
+    }
+
+    /// Shows the panel, until it's put away: by its close button,
+    /// Escape or a click outside it. Enter exports.
+    fn show(&mut self, ctx: &egui::Context, document: &Document, settings: &mut Settings) -> InSizes {
+        let colors = theme::palette(ctx);
+        let said = words();
+        let unit = settings.unit;
+        let hoops = settings.sizes_exported();
+        self.work(ctx, document, &hoops);
+        let sews = sews(document);
+        let ready: Vec<Arc<Worked>> = hoops.iter().filter_map(|hoop| self.of(*hoop).cloned()).collect();
+        let all = sews && !hoops.is_empty() && ready.len() == hoops.len();
+        let (mut close, mut export, mut turned) = (false, false, None);
+        let shown = egui::Modal::new(egui::Id::unique("export-sizes"))
+            .frame(
+                egui::Frame::popup(&ctx.global_style())
+                    .inner_margin(egui::Margin::same(20))
+                    .corner_radius(TILE),
+            )
+            .show(ctx, |ui| {
+                ui.set_width(WIDE);
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 8.0;
+                    ui.label(
+                        egui::RichText::new(said.export_sizes_title())
+                            .font(theme::font(14.0, SEMIBOLD))
+                            .color(colors.text),
+                    );
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        close = widgets::close_button(ui, said.close).clicked();
+                        ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                            ui.add(
+                                egui::Label::new(
+                                    egui::RichText::new(name_of(document))
+                                        .font(theme::regular(14.0))
+                                        .color(colors.text_secondary),
+                                )
+                                .truncate(),
+                            );
+                        });
+                    });
+                });
+                ui.add_space(14.0);
+                ui.label(
+                    egui::RichText::new(crate::words::capitals(said.hoop))
+                        .font(theme::font(11.0, SEMIBOLD))
+                        .color(colors.text_secondary),
+                );
+                ui.add_space(4.0);
+                let wide = (WIDE - (ACROSS - 1) as f32 * BETWEEN) / ACROSS as f32;
+                for (row, sizes) in Hoop::SIZES.chunks(ACROSS).enumerate() {
+                    if row > 0 {
+                        ui.add_space(BETWEEN);
+                    }
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = BETWEEN;
+                        for hoop in sizes {
+                            let on = hoops.contains(hoop);
+                            let (title, caption) = hoop_said(*hoop, unit);
+                            let font = theme::font(13.0, SEMIBOLD);
+                            if tile(ui, &title, font, &caption, on, wide).clicked() {
+                                turned = Some((*hoop, !on));
+                            }
+                        }
+                    });
+                }
+
+                // What the design comes to in each hoop chosen.
+                if sews && !hoops.is_empty() {
+                    ui.add_space(14.0);
+                    egui::ScrollArea::vertical().max_height(SIZES_TALL).show(ui, |ui| {
+                        ui.set_width(WIDE);
+                        for (row, hoop) in hoops.iter().enumerate() {
+                            if row > 0 {
+                                ui.add_space(8.0);
+                            }
+                            self.row(ui, *hoop, unit);
+                        }
+                    });
+                }
+
+                ui.add_space(18.0);
+                export = go(ui, &said.export_sizes_of(hoops.len()), all, WIDE).clicked();
+                ui.add_space(8.0);
+                let under = if sews { said.sizes_under } else { said.nothing_drawn };
+                ui.vertical_centered(|ui| widgets::quiet(ui, under, 11.0));
+            });
+        if let Some((hoop, on)) = turned {
+            settings.exports_size(hoop, on);
+        }
+        let pressed = |key: Key| ctx.input_mut(|input| input.consume_key(Modifiers::NONE, key));
+        if (export || pressed(Key::Enter)) && all {
+            InSizes::Export(ready)
+        } else if close || pressed(Key::Escape) || shown.should_close() {
+            InSizes::Close
+        } else {
+            InSizes::Stay
+        }
+    }
+
+    /// A hoop's row: its size, and what the design comes to in it (how
+    /// large, how many times what was drawn, its stitches, and whether
+    /// it lies across the hoop), with what's likely to go wrong at that
+    /// size at the row's end and under it; or that it's being worked
+    /// out.
+    fn row(&self, ui: &mut Ui, hoop: Hoop, unit: Unit) {
+        let colors = theme::palette(ui.ctx());
+        let said = words();
+        let worked = self.of(hoop);
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 10.0;
+            ui.vertical(|ui| {
+                ui.spacing_mut().item_spacing.y = 1.0;
+                ui.label(
+                    egui::RichText::new(hoop_said(hoop, unit).0)
+                        .font(theme::font(13.0, SEMIBOLD))
+                        .color(colors.text),
+                );
+                match worked {
+                    Some(worked) => {
+                        let stats = worked.sized.plan.stats();
+                        let mut about = vec![
+                            said.size(stats.bounds.width(), stats.bounds.height(), unit),
+                            format!("{:.0}%", worked.sized.scale * 100.0),
+                            said.stitches(stats.stitches),
+                        ];
+                        if worked.sized.turned {
+                            about.push(said.across_hoop.to_string());
+                        }
+                        widgets::quiet(ui, about.join(" · "), 12.0);
+                    }
+                    None if self.none.contains(&hoop) => {
+                        widgets::quiet(ui, said.nothing_drawn, 12.0);
+                    }
+                    None => {
+                        widgets::quiet(ui, said.working_out, 12.0);
+                    }
+                }
+            });
+            let Some(worked) = worked else {
+                return;
+            };
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                let (words, ink) = match issues::worst(&worked.issues) {
+                    Some(worst) => (said.issues_found(worked.issues.len()), issues::ink(worst, colors)),
+                    None => (said.no_issues.to_string(), colors.text_secondary),
+                };
+                ui.label(egui::RichText::new(words).font(theme::font(12.0, SEMIBOLD)).color(ink));
+            });
+        });
+        // What they are, the most serious first: each with the layer
+        // it's about.
+        let Some(worked) = worked else {
+            return;
+        };
+        let objects = &worked.sized.design.objects;
+        for issue in worked.issues.iter().take(ISSUES_SAID) {
+            let layer = (issue.object)
+                .and_then(|id| objects.iter().find(|object| object.id == id))
+                .map(|object| object.name.as_str())
+                .filter(|name| !name.is_empty());
+            let line = match layer {
+                Some(layer) => format!("{} · {layer}", issue.title()),
+                None => issue.title().to_string(),
+            };
+            ui.add(
+                egui::Label::new(
+                    egui::RichText::new(line)
+                        .font(theme::regular(11.0))
+                        .color(issues::ink(issue.severity, colors)),
+                )
+                .truncate(),
+            );
+        }
+        if worked.issues.len() > ISSUES_SAID {
+            widgets::quiet(
+                ui,
+                format!("+ {}", said.number(worked.issues.len() - ISSUES_SAID)),
+                11.0,
+            );
+        }
+    }
+}
+
+/// How tall the rows of the sizes chosen are at the most, before
+/// they're scrolled; and how many of a size's issues are said under
+/// its row.
+const SIZES_TALL: f32 = 230.0;
+const ISSUES_SAID: usize = 3;
+
 /// The kinds of file there are for one thing, under its name: as wide
 /// as its tiles in a row, four at the most. Gives the kind whose tile
 /// was pressed, and whether that chooses it.
@@ -620,7 +981,7 @@ fn section(ui: &mut Ui, group: For, name: &str, picked: &[Kind], on_fabric: bool
                 ui.spacing_mut().item_spacing.x = BETWEEN;
                 for kind in kinds {
                     let on = picked.contains(kind);
-                    if tile(ui, *kind, kind.caption(on_fabric), on, wide).clicked() {
+                    if tile(ui, kind.title(), theme::code(14.0), kind.caption(on_fabric), on, wide).clicked() {
                         pressed = Some((*kind, !on));
                     }
                 }
@@ -631,12 +992,13 @@ fn section(ui: &mut Ui, group: For, name: &str, picked: &[Kind], on_fabric: bool
 }
 
 /// A kind of file to choose: its files' endings, and whose it is under
-/// them. Chosen, it's on the accent's wash with the accent round it and
-/// a check in its corner.
-fn tile(ui: &mut Ui, kind: Kind, caption: &str, chosen: bool, wide: f32) -> Response {
+/// them; or a hoop: its size, and what it's sold as. Chosen, it's on
+/// the accent's wash with the accent round it and a check in its
+/// corner.
+fn tile(ui: &mut Ui, title: &str, font: egui::FontId, caption: &str, chosen: bool, wide: f32) -> Response {
     let colors = theme::palette(ui.ctx());
     let (rect, response) = ui.allocate_exact_size(vec2(wide, TILE_TALL), Sense::click());
-    let name = format!("{}, {caption}", kind.title());
+    let name = format!("{title}, {caption}");
     response.widget_info(|| WidgetInfo::selected(Role::Button, true, chosen, &name));
     if ui.is_rect_visible(rect) {
         let corners = CornerRadius::same(TILE as u8);
@@ -659,14 +1021,9 @@ fn tile(ui: &mut Ui, kind: Kind, caption: &str, chosen: bool, wide: f32) -> Resp
                 .rect_stroke(rect, corners, Stroke::new(2.0, colors.accent), StrokeKind::Outside);
         }
         let middle = rect.center();
-        widgets::words_at(
-            ui,
-            middle + vec2(0.0, 3.0),
-            Align2::CENTER_BOTTOM,
-            kind.title(),
-            theme::code(14.0),
-            colors.text,
-        );
+        let over = widgets::fitted(ui, title, font, colors.text, wide - 12.0);
+        let at = egui::pos2(middle.x - over.size().x / 2.0, middle.y + 3.0 - over.size().y);
+        ui.painter().galley(at, over, colors.text);
         let under = widgets::fitted(ui, caption, theme::regular(11.0), colors.text_secondary, wide - 12.0);
         let at = egui::pos2(middle.x - under.size().x / 2.0, middle.y + 7.0);
         ui.painter().galley(at, under, colors.text_secondary);

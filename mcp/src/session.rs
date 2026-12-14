@@ -2098,6 +2098,26 @@ impl Session {
                 .ok_or("`pixels` is the picture's longer side: a whole number from 256 to 4096")?
                 as u32,
         };
+        // The hoops to make it for, where it's written in several sizes.
+        let hoops: Vec<Hoop> = match args.get("hoops") {
+            None | Some(Value::Null) => Vec::new(),
+            Some(asked) => {
+                let wrong = "`hoops` is the hoops to make the design for, each [width, height] in mm, from 10 to 1000: [[100, 100], [130, 180]]";
+                let side = |side: &Value| side.as_f64().filter(|mm| (10.0..=1000.0).contains(mm));
+                let hoop = |hoop: &Value| match hoop.as_array().map(Vec::as_slice) {
+                    Some([wide, tall]) => Some(Hoop::new(side(wide)?, side(tall)?)),
+                    _ => None,
+                };
+                let hoops: Option<Vec<Hoop>> = asked.as_array().and_then(|hoops| hoops.iter().map(hoop).collect());
+                match hoops {
+                    Some(hoops) if !hoops.is_empty() && hoops.len() <= 12 => hoops,
+                    _ => return Err(wrong.into()),
+                }
+            }
+        };
+        if !hoops.is_empty() && ending != "zip" {
+            return Err("`hoops` goes with a zip: the design in several sizes is written as one archive.".into());
+        }
         free(&file, args::flag(args, "replace")?)?;
         let open = self.at(args)?;
         let mut plan = open.plan().clone();
@@ -2109,6 +2129,51 @@ impl Session {
         }
         if plan.is_empty() {
             return Err("There's nothing in the design to sew.".into());
+        }
+        // In several sizes: each as large as its hoop takes, worked out
+        // again, with its picture, and what's wrong at that size.
+        if !hoops.is_empty() {
+            let sized: Vec<io::sizes::Sized> = (hoops.iter())
+                .filter_map(|hoop| io::sizes::sized(design, *hoop))
+                .collect();
+            let what = Bundle {
+                pages: Some(sheet),
+                ..Bundle::default()
+            };
+            let mut files = io::sizes::sizes(&stem(&file), &sized.iter().collect::<Vec<_>>(), &what);
+            let cloth = design.view.cloth.unwrap_or(picture::CLOTH);
+            let mut sizes = Vec::new();
+            for size in &sized {
+                let folder = io::sizes::folder(size.hoop);
+                let stats = size.plan.stats();
+                let within = format!("{folder}/");
+                let drawing = |file: &io::zip::Filed| file.name.starts_with(&within) && file.name.ends_with(".svg");
+                if let Some(after) = files.iter().position(drawing) {
+                    let name = format!("{}.png", files[after].name.trim_end_matches(".svg"));
+                    let bytes = picture::png(&size.plan, size.design.hoop, stats.bounds.inflated(2.0), pixels, cloth)?;
+                    files.insert(after + 1, io::zip::Filed { name, bytes });
+                }
+                let issues: Vec<Value> = (checks::check(&size.design, &size.plan).iter())
+                    .filter(|issue| issue.severity != Severity::Note)
+                    .map(issue)
+                    .collect();
+                sizes.push(json!({
+                    "hoop": [mm(size.hoop.width), mm(size.hoop.height)],
+                    "folder": folder,
+                    "size": [mm(stats.bounds.width()), mm(stats.bounds.height())],
+                    "times": (size.scale * 1000.0).round() / 1000.0,
+                    "across": size.turned,
+                    "stitches": stats.stitches,
+                    "issues": issues,
+                }));
+            }
+            write_whole(&file, &io::zip::zip(&files))?;
+            return Ok(said(json!({
+                "written": [file.display().to_string()],
+                "sizes": sizes,
+                "holds": files.iter().map(|file| file.name.clone()).collect::<Vec<_>>(),
+                "note": "Each size's stitches were worked out for it. `across`: the design lies across that hoop, which is turned a quarter for it. `issues` are of that size alone: mend them in the design, and write the sizes again.",
+            })));
         }
         // (What's headed by the design's name is headed by the file's.)
         plan.name = stem(&file);

@@ -671,6 +671,58 @@ fn a_machines_file_the_design_doesnt_fit_isnt_written_and_its_said_why() {
 }
 
 #[test]
+fn a_design_is_written_in_several_sizes_as_one_archive() {
+    let mut agent = Agent::new("sizes");
+    agent.patch();
+    let drawn = agent.said("get_design", json!({}));
+    let asked = json!({"path": agent.path("patch-sizes.zip"), "hoops": [[100, 100], [130, 180]]});
+    let written = agent.said("export", asked);
+    // What each size came to: as large as its hoop takes, the patch
+    // (wider than tall) across the taller one, with what's wrong at
+    // that size.
+    let sizes = written["sizes"].as_array().expect("the sizes");
+    assert_eq!(sizes.len(), 2, "{written}");
+    assert_eq!(sizes[0]["hoop"], json!([100.0, 100.0]));
+    assert_eq!(sizes[0]["folder"], "4x4_100x100mm");
+    assert_eq!(
+        (&sizes[0]["across"], &sizes[1]["across"]),
+        (&json!(false), &json!(true))
+    );
+    let wide = |size: &Value| size["size"][0].as_f64().unwrap();
+    assert!(wide(&sizes[0]) > 95.0 && wide(&sizes[0]) <= 96.01, "{written}");
+    assert!(wide(&sizes[1]) > 175.0 && wide(&sizes[1]) <= 176.01, "{written}");
+    assert!(sizes[1]["stitches"].as_u64() > sizes[0]["stitches"].as_u64());
+    assert!(sizes.iter().all(|size| size["issues"].is_array()));
+    // The archive: a note, and each size's files in its folder.
+    let archive = std::fs::read(agent.path("patch-sizes.zip")).expect("the archive");
+    let files = broidy_engine::io::zip::unzip(&archive).expect("a zip");
+    let names: Vec<&str> = files.iter().map(|file| file.name.as_str()).collect();
+    assert_eq!(names[0], "README.txt");
+    for name in [
+        "4x4_100x100mm/patch-sizes-4x4.pes",
+        "4x4_100x100mm/patch-sizes-4x4.png",
+        "5x7_130x180mm/patch-sizes-5x7.dst",
+        "5x7_130x180mm/patch-sizes-5x7-worksheet.pdf",
+    ] {
+        assert!(names.contains(&name), "{names:?}");
+    }
+    assert_eq!(written["holds"].as_array().map(Vec::len), Some(names.len()));
+    // The design itself is as it was.
+    assert_eq!(agent.said("get_design", json!({})), drawn);
+    // Hoops go with an archive, and are sizes a design can be sewn in.
+    agent.refused(
+        "export",
+        json!({"path": agent.path("patch.pes"), "hoops": [[100, 100]], "replace": true}),
+        "`hoops` goes with a zip",
+    );
+    agent.refused(
+        "export",
+        json!({"path": agent.path("small.zip"), "hoops": [[100, 3]]}),
+        "`hoops`",
+    );
+}
+
+#[test]
 fn each_call_says_its_design_and_the_file_is_what_counts() {
     let mut agent = Agent::new("files");
     let (one, other) = (agent.path("one.svg"), agent.path("other.svg"));
