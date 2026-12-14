@@ -748,6 +748,22 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
     the accent and only once all six digits are there. Enter adds, Escape
     and a press outside cancel. A color added is kept with the app's own,
     named by its code ("#C81E3A"), and is the thread chosen.
+  - **A thread of a maker's chart is that spool in the design**: its
+    chart, its number there and its name are kept with what's sewn in
+    it, in the design's file too, and it's by them that the thread is
+    known wherever the design says its threads (the sequence's blocks,
+    the chart of the sewing, the worksheet, an agent's list of the
+    objects), not by its color's code.
+    - Chosen with something picked, what's picked is that spool; and
+      so is what's made from then on while it's the thread in hand: a
+      stroke drawn, a shape added, words typed.
+    - The Eyedropper hands the spool on with the color, to what's
+      picked and to the thread in hand.
+    - A color of the app's own, or of the person's, chosen for what's
+      picked takes the spool away: it's known by that color.
+    - What was sewn in a chart's color before 0.3.8 has the color alone
+      (its code is what's said): the thread chosen for it again from
+      the chart names it.
   - The threads chosen lately, the person's own colors and the chart last
     browsed are remembered from one run to the next.
   - **Nodes** has the place under Select's, a place of its own: the
@@ -1335,7 +1351,10 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
     (12 bold, white on an accent capsule 20 tall and at least 24 wide;
     "3–4" for an object that sews several threads, which is a block to
     itself); its thread, a dot 14 across with a faint line round it,
-    and what it's called (13 semibold, cut short with an ellipsis);
+    and what it's called (13 semibold, cut short with an ellipsis): a
+    thread of a maker's chart by its chart and its number there
+    ("Madeira Polyneon 1557"), one of the app's own by its name
+    ("Navy"), any other by its color's code ("#C70156");
     "Stop" (11, secondary, after `pause` at 12) where the machine stops
     for it with the thread it has; and at the right, how many stitches
     the block is (11, secondary).
@@ -3553,9 +3572,7 @@ Not there yet, and set out part by part after this:
 
 - of the tools: a pen's pressure (and the button that has it set a satin's
   width), their settings remembered between runs, going on with a pen
-  line that's already drawn, the spool a
-  thread of a maker's chart is (kept with what's sewn in it, for the
-  worksheet), and the keys that take a tool (but for the
+  line that's already drawn, and the keys that take a tool (but for the
   Hand's, H);
 - asking before the app is quit with designs that aren't saved: it's
   asked for a tab that's closed (§7), not yet for the window;

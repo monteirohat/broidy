@@ -10112,6 +10112,79 @@ fn the_eyedropper_tool_gives_whats_picked_the_thread_thats_clicked() {
     assert!(picked(&mut harness).is_empty());
 }
 
+/// A thread chosen from a maker's chart is that spool in the design:
+/// what's picked, and what's drawn with it from then on, is known by
+/// its chart and number where the design's threads are said (the
+/// sequence's blocks), not by its color's code. The eyedropper hands it
+/// on with the color; a color of the app's own takes it away.
+#[test]
+fn a_thread_chosen_from_a_chart_is_known_by_its_chart_and_number() {
+    let madeira = broidy_desktop::threads::threads_of("Madeira Polyneon")[40].clone();
+    assert!(madeira.chart == "Madeira Polyneon" && !madeira.code.is_empty());
+    let spool = |harness: &mut Harness<'_, App>, at: usize| objects(harness)[at].spool.clone();
+    // What a block of the sequence says of its thread, by its number.
+    let block = |harness: &Harness<'_, App>, number: &str| -> String {
+        let begins = format!("{number} · ");
+        (harness.query_all_by_role(egui::accesskit::Role::Label))
+            .filter_map(|node| node.accesskit_node().value().or(node.accesskit_node().label()))
+            .find(|label| label.starts_with(&begins) && label.ends_with("stitches"))
+            .unwrap_or_else(|| panic!("the block {number}"))
+    };
+
+    // A line in navy, picked, and the thread chosen for it from the chart.
+    let mut harness = at_work(Tool::Line);
+    stroke(&mut harness, &[(-30.0, -10.0), (30.0, -10.0)]);
+    app(&mut harness).tools.take(Tool::Select);
+    harness.run_steps(1);
+    click_at(&mut harness, 0.0, -10.0);
+    assert_eq!(picked(&mut harness).len(), 1);
+    assert!(block(&harness, "1").contains("Navy"));
+    app(&mut harness).give(Asked::Thread(madeira.clone()));
+    harness.run_steps(2);
+    let said = spool(&mut harness, 0).expect("its spool");
+    assert_eq!(
+        (said.chart.as_str(), said.number.as_str(), said.name.as_str()),
+        (madeira.chart.as_str(), madeira.code.as_str(), madeira.name.as_str())
+    );
+    assert_eq!(objects(&mut harness)[0].thread, madeira.color);
+    assert!(
+        block(&harness, "1").contains(&madeira.title()),
+        "{}",
+        block(&harness, "1")
+    );
+    assert!(madeira.title().starts_with("Madeira Polyneon "));
+    keep(&mut harness, "sequence-chart-thread");
+
+    // What's drawn with it in hand is that spool too: one block of two.
+    app(&mut harness).tools.take(Tool::Line);
+    harness.run_steps(1);
+    stroke(&mut harness, &[(-30.0, 10.0), (30.0, 10.0)]);
+    assert_eq!(spool(&mut harness, 1), Some(said.clone()));
+    assert!(block(&harness, "1").contains(&madeira.title()));
+
+    // A color of the app's own chosen for the first: it's known by that
+    // color's name, and no spool. One change, to go back over.
+    app(&mut harness).tools.take(Tool::Select);
+    harness.run_steps(1);
+    click_at(&mut harness, 0.0, -10.0);
+    app(&mut harness).give(Asked::Thread(Thread::of(Color::rgb(0xC8, 0x10, 0x2E))));
+    harness.run_steps(2);
+    assert_eq!(spool(&mut harness, 0), None);
+    assert!(block(&harness, "1").contains("Red"));
+    assert!(block(&harness, "2").contains(&madeira.title()));
+    // The eyedropper, on the other line, hands its spool back with its
+    // color.
+    app(&mut harness).tools.take(Tool::Eyedropper);
+    harness.run_steps(1);
+    click_at(&mut harness, 0.0, 10.0);
+    assert_eq!(spool(&mut harness, 0), Some(said.clone()));
+    assert_eq!(objects(&mut harness)[0].thread, madeira.color);
+    let ctx = harness.ctx.clone();
+    app(&mut harness).run(Command::Undo, &ctx);
+    harness.run_steps(2);
+    assert_eq!(spool(&mut harness, 0), None);
+}
+
 /// The color on the screen at a point of it.
 fn pixel(harness: &mut Harness<'_, App>, at: egui::Pos2) -> [u8; 4] {
     let picture = harness.render().expect("the screen is drawn");

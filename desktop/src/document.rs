@@ -7,7 +7,7 @@ use broidy_engine::geom::{Corner, Point, Rect, Transform, pt};
 use broidy_engine::io::{self, SvgOptions};
 use broidy_engine::model::{
     After, AsDrawn, Baseline, Color, Design, GroupId, History, LayerId, Link, Object, ObjectId, Pathfinder, Reference,
-    ReferenceId, SashikoStitch, Stitch,
+    ReferenceId, SashikoStitch, Spool, Stitch,
 };
 use broidy_engine::plan::{self, Event, Stats, StitchPlan};
 use broidy_engine::text::Fonts;
@@ -98,6 +98,10 @@ pub struct Document {
     /// that's said in the Lettering panel or by its brackets on the
     /// cloth: the design keeps only where that leaves the lettering.
     pub lettering_room: Option<crate::lettering::Room>,
+    /// The thread in hand, where it's a maker's: its color, and which
+    /// spool of the maker's chart it is. What's made in that color is
+    /// that spool, in the design (see [`Document::change`]).
+    in_hand: Option<(Color, Spool)>,
     /// The objects that are picked, in the order they're sewn.
     selection: Vec<ObjectId>,
     /// The pictures laid on the cloth to draw over that are picked
@@ -353,6 +357,7 @@ impl Document {
             source: None,
             unnamed: false,
             lettering_room: None,
+            in_hand: None,
             selection: Vec::new(),
             picked_references: Vec::new(),
             history: History::new(REMEMBERED),
@@ -395,6 +400,7 @@ impl Document {
         let before = self.design.clone();
         match change(&mut self.design) {
             Some(done) => {
+                self.spool_new(&before);
                 self.history.record(before);
                 self.changes += 1;
                 self.replan();
@@ -1139,9 +1145,36 @@ impl Document {
             .map(|object| object.thread)
     }
 
-    /// Sews what's picked in another thread: one change. False, with
-    /// nothing picked that isn't in it already.
-    pub fn rethread(&mut self, thread: Color) -> bool {
+    /// The thread in hand is this color, and this spool of a maker's
+    /// chart, where it's one: what's made in that color from now on is
+    /// known in the design as that spool.
+    pub fn set_thread_in_hand(&mut self, color: Color, spool: Option<Spool>) {
+        self.in_hand = spool.map(|spool| (color, spool));
+    }
+
+    /// What a change made that wasn't there `before`, in the color of
+    /// the thread in hand and not said to be any spool, is the spool in
+    /// hand: a stroke drawn, a shape added, words typed.
+    fn spool_new(&mut self, before: &Design) {
+        let Some((color, spool)) = &self.in_hand else {
+            return;
+        };
+        let new = |object: &Object| object.thread == *color && object.spool.is_none();
+        if !self.design.objects.iter().any(new) {
+            return;
+        }
+        let were: std::collections::HashSet<ObjectId> = before.objects.iter().map(|object| object.id).collect();
+        for object in (self.design.objects.iter_mut()).filter(|object| !were.contains(&object.id)) {
+            if new(object) {
+                object.spool = Some(spool.clone());
+            }
+        }
+    }
+
+    /// Sews what's picked in another thread, which is a spool of a
+    /// maker's chart where it's said to be one: one change. False, with
+    /// nothing picked that isn't that already.
+    pub fn rethread(&mut self, thread: Color, spool: Option<Spool>) -> bool {
         let picked = self.selection.clone();
         self.change(|design| {
             let mut changed = false;
@@ -1149,10 +1182,10 @@ impl Document {
                 let locked = design.object(*id).is_none_or(|object| design.is_locked(object));
                 if let Some(object) = design
                     .object_mut(*id)
-                    .filter(|object| !locked && object.thread != thread)
+                    .filter(|object| !locked && (object.thread != thread || object.spool != spool))
                 {
                     object.thread = thread;
-                    object.spool = None;
+                    object.spool = spool.clone();
                     changed = true;
                 }
             }
@@ -2970,9 +3003,26 @@ mod tests {
         assert!(document.transform_selection(Transform::translate(pt(5.0, 0.0))));
         assert!((document.extent().unwrap().min.x + 15.0).abs() < 0.01);
         assert_eq!(document.thread_picked(), Some(Color::rgb(46, 139, 87)));
-        assert!(document.rethread(Color::BLACK));
+        assert!(document.rethread(Color::BLACK, None));
         assert_eq!(document.colors(), [Color::BLACK]);
-        assert!(!document.rethread(Color::BLACK));
+        assert!(!document.rethread(Color::BLACK, None));
+        // The same color as a spool of a maker's chart: it's that spool
+        // from then on, and one change more.
+        let spool = Spool {
+            chart: "Madeira Polyneon".into(),
+            number: "1800".into(),
+            name: "Black".into(),
+        };
+        assert!(document.rethread(Color::BLACK, Some(spool.clone())));
+        assert!(
+            document
+                .design
+                .objects
+                .iter()
+                .all(|object| object.spool == Some(spool.clone()))
+        );
+        assert!(!document.rethread(Color::BLACK, Some(spool)));
+        assert!(document.undo());
         assert!(document.undo() && document.undo());
         assert_eq!(document.design, sample());
     }

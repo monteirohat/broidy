@@ -469,6 +469,11 @@ impl Tools {
         self.thread.color
     }
 
+    /// Which spool of a maker's chart that thread is, where it's one.
+    pub fn spool(&self) -> Option<broidy_engine::model::Spool> {
+        self.thread.spool()
+    }
+
     /// Sews what's drawn from now on in another thread.
     pub fn set_thread(&mut self, thread: Thread) {
         self.thread = thread;

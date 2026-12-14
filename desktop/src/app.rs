@@ -2151,6 +2151,12 @@ impl App {
             // in; and what was typed in its field is one change, before
             // a press elsewhere does anything.
             let (tool, thread) = (self.tools.in_hand(), self.tools.thread());
+            // (And every design is told it: what's made in a thread of
+            // a maker's chart is known in the design as that spool.)
+            let spool = self.tools.spool();
+            for tab in &mut self.tabs {
+                tab.document.set_thread_in_hand(thread, spool.clone());
+            }
             (self.panels.lettering).attend(tool, thread, &mut self.settings);
             (self.panels.lettering).settle_words(&ctx, &mut self.tabs[self.current].document);
             // The Transform panel is told how what's picked is being
@@ -2312,7 +2318,7 @@ impl App {
             // Alt held with a brush, what's picked stays as it is.
             if let Some((color, spool)) = tab.canvas.thread_taken() {
                 if self.tools.in_hand() == Tool::Eyedropper {
-                    tab.document.rethread(color);
+                    tab.document.rethread(color, spool.clone());
                 }
                 let thread = match spool {
                     Some(spool) => threads::Thread {
@@ -2405,9 +2411,11 @@ impl App {
         match asked {
             // The thread of what's drawn from now on, and of what's picked.
             // (And the latest of the ones chosen lately.)
+            // (A thread of a maker's chart is that spool in the design.)
             Asked::Thread(thread) => {
                 self.settings.used(&thread);
-                document.rethread(thread.color);
+                document.rethread(thread.color, thread.spool());
+                document.set_thread_in_hand(thread.color, thread.spool());
                 self.tools.set_thread(thread);
             }
             Asked::NewColor => self.new_color = Some(NewColor::default()),

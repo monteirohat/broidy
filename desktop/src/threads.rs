@@ -4,7 +4,7 @@
 //! own, read from a folder the app keeps beside its settings.
 
 use crate::words::words;
-use broidy_engine::model::Color;
+use broidy_engine::model::{Color, Spool};
 use broidy_engine::threads::Chart;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -100,6 +100,18 @@ impl Thread {
     /// The thread a new stroke is sewn in until another is chosen: navy.
     pub fn first() -> Thread {
         basic()[9].clone()
+    }
+
+    /// The spool it is, as a design says which its threads are: a
+    /// chart's, by its chart, its number there and its name. None, for
+    /// one of the app's own or of the person's, which a design knows
+    /// by its color alone.
+    pub fn spool(&self) -> Option<Spool> {
+        (!self.chart.is_empty()).then(|| Spool {
+            chart: self.chart.clone(),
+            number: self.code.clone(),
+            name: self.name.clone(),
+        })
     }
 
     /// It's one the person added, not one of the app's or of a chart.
