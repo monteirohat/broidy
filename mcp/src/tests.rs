@@ -2918,7 +2918,7 @@ fn the_art_styles_are_listed_and_each_has_its_guide() {
 
     // A style's guide: how drawings are made for embroidery, whatever
     // the style, and then the style's own, as written.
-    let mut guide = |agent: &mut Agent, style: &str| {
+    let guide = |agent: &mut Agent, style: &str| {
         let blocks = agent.call("get_art_style", json!({"style": style})).expect("a guide");
         assert_eq!(blocks.len(), 1);
         blocks[0]["text"].as_str().expect("its words").to_string()

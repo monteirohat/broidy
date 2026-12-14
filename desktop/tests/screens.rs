@@ -215,8 +215,7 @@ fn it_opens_on_the_designs_there_are_and_one_clicked_is_in_the_work_area() {
         }
 
         // One clicked opens in the work area: the only tab there is.
-        card(&harness, "Bluebell").click();
-        harness.run_steps(3);
+        open_by_card(&mut harness, "Bluebell");
         assert!(!app(&mut harness).at_home());
         assert_eq!(app(&mut harness).tab_names(), ["Bluebell"]);
         assert!(app(&mut harness).document().stats.stitches > 500);
@@ -230,8 +229,7 @@ fn it_opens_on_the_designs_there_are_and_one_clicked_is_in_the_work_area() {
             .map(|name| card(&harness, name).rect())
             .collect();
         assert!(cards.windows(2).all(|two| two[0].right() < two[1].left()), "{cards:?}");
-        card(&harness, "Rose").click();
-        harness.run_steps(3);
+        open_by_card(&mut harness, "Rose");
         assert_eq!(app(&mut harness).tab_names(), ["Bluebell", "Rose"]);
         assert_eq!(app(&mut harness).current_tab(), 1);
         // One that's open already is shown, not opened again.
@@ -320,8 +318,7 @@ fn the_designs_are_shown_as_cards_or_as_a_list_from_the_bar() {
         keep(&mut harness, name);
         // A row clicked opens in the work area; and it's a list still
         // when the designs are shown again.
-        card(&harness, "Bluebell").click();
-        harness.run_steps(3);
+        open_by_card(&mut harness, "Bluebell");
         assert!(!app(&mut harness).at_home());
         assert_eq!(app(&mut harness).tab_names(), ["Bluebell"]);
         harness.get_by_label("Designs").click();
@@ -495,8 +492,7 @@ fn delete_asks_before_a_design_is_deleted_from_the_start_screen() {
     app(&mut harness).discards = |file| std::fs::remove_file(file).map_err(|why| why.to_string());
 
     // One that's open goes with its tab.
-    card(&harness, "Violet").click();
-    harness.run_steps(3);
+    open_by_card(&mut harness, "Violet");
     assert_eq!(app(&mut harness).tab_names(), ["Violet"]);
     harness.get_by_label("Designs").click();
     settle(&mut harness);
@@ -822,6 +818,15 @@ fn the_foot_has_the_zoom_on_the_left_and_the_design_in_the_middle() {
 /// what's done to the window before then is done to the tab before it.
 fn open_now(harness: &mut Harness<'_, App>, file: &Path) {
     app(harness).open(file);
+    until(harness, "the file to open", |harness| app(harness).opening().is_empty());
+    harness.run_steps(2);
+}
+
+/// Opens a design by a click on its card among the designs, and waits
+/// till it's open, as `open_now` does.
+fn open_by_card(harness: &mut Harness<'_, App>, name: &str) {
+    card(harness, name).click();
+    harness.run_steps(3);
     until(harness, "the file to open", |harness| app(harness).opening().is_empty());
     harness.run_steps(2);
 }
@@ -1352,8 +1357,7 @@ fn export_on_the_start_screen_writes_the_design_thats_picked_there() {
     assert!(into.join("Marigold.dst").is_file());
 
     // One that's open in a tab is written as it is there.
-    card(&harness, "Violet").click();
-    harness.run_steps(3);
+    open_by_card(&mut harness, "Violet");
     harness.get_by_label("Designs").click();
     settle(&mut harness);
     assert_eq!(picked_file(&mut harness), Some(files[3].clone()));
