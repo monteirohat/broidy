@@ -578,6 +578,8 @@ pub(super) const WORDS: Words = Words {
     no_pattern: "Yok",
     chevron: "Şevron",
     hearts: "Kalpler",
+    leaves: "Yapraklar",
+    diamonds: "Baklavalar",
     margin: "Kenar payı",
     density: "Yoğunluk",
     center: "Orta",

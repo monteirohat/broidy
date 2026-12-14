@@ -741,6 +741,8 @@ pub struct SatinParams {
     pub pattern_length: f64,
     /// The shortest part the figure leaves of a stitch.
     pub pattern_margin: f64,
+    /// The figure turned to point back along the column.
+    pub pattern_flip: bool,
 }
 
 impl Default for SatinParams {
@@ -761,6 +763,7 @@ impl Default for SatinParams {
             pattern: None,
             pattern_length: 0.0,
             pattern_margin: PATTERN_MARGIN,
+            pattern_flip: false,
         }
     }
 }
@@ -979,7 +982,8 @@ fn top(col: &Column, closed: bool, p: &SatinParams, backward: bool) -> Vec<Point
             let repeat = col.length / repeats;
             // (Half the way from one stitch to the next, along.)
             let reach = col.length / n as f64 / 2.0 / repeat;
-            figured(&out, &Figure::of(figure), repeat, within, reach, p.pattern_margin)
+            let drawn = Figure::of(figure, p.pattern_flip);
+            figured(&out, &drawn, repeat, within, reach, p.pattern_margin)
         }
         _ => out.iter().map(|x| x.at).collect(),
     };
@@ -1640,6 +1644,114 @@ mod tests {
         assert!(end.iter().all(|s| s.iter().all(|h| (h.0 - 3.0).abs() < 0.5)), "{end:?}");
     }
 
+    /// That column's holes, as `holes_of` has them, all together.
+    fn all_holes(points: &[Point]) -> Vec<(f64, f64)> {
+        holes_of(points).into_iter().flatten().collect()
+    }
+
+    /// Whether there's a hole among `holes` within `near` mm of `hole`.
+    fn has_near(holes: &[(f64, f64)], hole: (f64, f64), near: f64) -> bool {
+        holes.iter().any(|h| (h.0 - hole.0).hypot(h.1 - hole.1) < near)
+    }
+
+    #[test]
+    fn leaves_have_a_vein_and_are_widest_before_their_middle() {
+        let stitches = holes_of(&sewn_with(SatinPattern::Leaves, false));
+        let holes: Vec<(f64, f64)> = stitches.iter().flatten().copied().collect();
+        assert!(holes.len() > 200, "{}", holes.len());
+        // Inside the margins, and the same either side of the middle.
+        for &h in &holes {
+            assert!((0.79..=5.21).contains(&h.0), "{h:?}");
+            assert!(has_near(&holes, (6.0 - h.0, h.1), 0.7), "{h:?}");
+        }
+        // A vein down the middle, from a stalk before the leaf to most of
+        // the way along it.
+        let middle = |from: f64, to: f64| {
+            (stitches.iter().filter(|s| !s.is_empty()))
+                .filter(|s| (from..to).contains(&(s[0].1 / 6.0).rem_euclid(1.0)))
+                .all(|s| s.iter().any(|h| (h.0 - 3.0).abs() < 0.1))
+        };
+        assert!(middle(0.0, 0.03) && middle(0.25, 0.7));
+        // Widest nearer its stalk than its tip: holes further out a
+        // third of the way along than two thirds.
+        let widest = |from: f64, to: f64| {
+            (holes
+                .iter()
+                .filter(|h| (from..to).contains(&(h.1 / 6.0).rem_euclid(1.0))))
+            .map(|h| (h.0 - 3.0).abs())
+            .fold(0.0, f64::max)
+        };
+        assert!(
+            widest(0.3, 0.45) > widest(0.65, 0.8) + 0.3,
+            "{} {}",
+            widest(0.3, 0.45),
+            widest(0.65, 0.8)
+        );
+        assert!(widest(0.3, 0.45) > 2.0);
+    }
+
+    #[test]
+    fn diamonds_are_two_zigzags_crossing_point_to_point() {
+        let holes = all_holes(&sewn_with(SatinPattern::Diamonds, false));
+        assert!(holes.len() > 200, "{}", holes.len());
+        // Each on one of two zigzags from the middle out to the margins
+        // (0.8 mm in) and back, over a repeat: or, where they meet in
+        // the middle, a point between them.
+        for &(across, along) in &holes {
+            let v = (along / 6.0).rem_euclid(1.0);
+            let out = 2.2 * (1.0 - (2.0 * v - 1.0).abs());
+            let off = (across - (3.0 + out)).abs().min((across - (3.0 - out)).abs());
+            assert!(off < 0.45, "{across} {along}: {off}");
+        }
+        // Points in the middle where one diamond meets the next.
+        for k in 1..6 {
+            assert!(has_near(&holes, (3.0, 6.0 * k as f64), 0.25), "{k}");
+        }
+    }
+
+    #[test]
+    fn a_flipped_figure_points_back_along_the_column() {
+        let r = Rails::from_centerline(&[pt(0.0, 0.0), pt(36.0, 0.0)], false, 6.0).unwrap();
+        for figure in SatinPattern::ALL {
+            let sewn = |flip: bool| {
+                let p = SatinParams {
+                    pattern: Some(figure),
+                    pattern_length: 6.0,
+                    pattern_flip: flip,
+                    ..SatinParams::default()
+                };
+                all_holes(&satin(&r, &p, false).points)
+            };
+            let (forward, back) = (sewn(false), sewn(true));
+            assert_ne!(forward, back, "{figure:?}");
+            // Each the other turned end to end (as near as stitches can
+            // make it that take turns where lines come together: which
+            // has which may go the other way, as far as the margin).
+            for &(across, along) in &back {
+                assert!(
+                    has_near(&forward, (across, 36.0 - along), 0.9),
+                    "{figure:?} {across} {along}"
+                );
+            }
+            for &(across, along) in &forward {
+                assert!(
+                    has_near(&back, (across, 36.0 - along), 0.9),
+                    "{figure:?} {across} {along}"
+                );
+            }
+        }
+        // A chevron's arrowheads point back to the start: the column
+        // starts with a point in its middle.
+        let p = SatinParams {
+            pattern: Some(SatinPattern::Chevron),
+            pattern_length: 6.0,
+            pattern_flip: true,
+            ..SatinParams::default()
+        };
+        let back = all_holes(&satin(&r, &p, false).points);
+        assert!(has_near(&back, (3.0, 0.0), 0.1));
+    }
+
     #[test]
     fn a_figure_leaves_no_part_shorter_than_its_margin() {
         for figure in SatinPattern::ALL {
@@ -1666,7 +1778,10 @@ mod tests {
             };
             let (forward, backward) = (there(false), there(true));
             assert!(!forward.is_empty());
-            let near = |h: &(f64, f64), among: &[(f64, f64)]| among.iter().any(|o| (o.0 - h.0).hypot(o.1 - h.1) < 0.45);
+            // (Where lines come together, stitches one way and the other
+            // take turns: which has which may go the other way, as far
+            // as the margin.)
+            let near = |h: &(f64, f64), among: &[(f64, f64)]| has_near(among, *h, 0.9);
             assert!(forward.iter().all(|h| near(h, &backward)), "{figure:?}");
             assert!(backward.iter().all(|h| near(h, &forward)), "{figure:?}");
         }

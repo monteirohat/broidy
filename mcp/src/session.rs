@@ -65,6 +65,7 @@ const SETTINGS: [(&str, &[&str]); 15] = [
             "pattern",
             "pattern_length",
             "pattern_margin",
+            "pattern_flip",
         ],
     ),
     (

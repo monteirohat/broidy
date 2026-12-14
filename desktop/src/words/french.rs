@@ -605,6 +605,8 @@ pub(super) const WORDS: Words = Words {
     no_pattern: "Aucun",
     chevron: "Chevron",
     hearts: "Cœurs",
+    leaves: "Feuilles",
+    diamonds: "Losanges",
     margin: "Marge",
     density: "Densité",
     center: "Centre",

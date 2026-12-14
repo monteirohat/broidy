@@ -222,20 +222,32 @@ pub enum SatinPattern {
     /// Hearts one after another along the column, each pointing on
     /// along it.
     Hearts,
+    /// Leaves one after another along the column, each with a vein down
+    /// its middle from a stalk, and pointing on along it.
+    Leaves,
+    /// Diamonds point to point along the column, as wide as it is.
+    Diamonds,
 }
 
 impl SatinPattern {
-    pub const ALL: [SatinPattern; 3] = [SatinPattern::Wave, SatinPattern::Chevron, SatinPattern::Hearts];
+    pub const ALL: [SatinPattern; 5] = [
+        SatinPattern::Wave,
+        SatinPattern::Chevron,
+        SatinPattern::Hearts,
+        SatinPattern::Leaves,
+        SatinPattern::Diamonds,
+    ];
 
     /// How long one of the figure's repeats is along the column, as a
     /// share of the column's width, where it isn't said: a wave's line
     /// and a chevron's never lie nearer to across the column than to
-    /// along it, and a heart is about as long as it's wide.
+    /// along it, a heart and a diamond are about as long as they're
+    /// wide, and a leaf half as long again.
     pub fn usual_length(self) -> f64 {
         match self {
             SatinPattern::Wave => 2.5,
-            SatinPattern::Chevron => 1.0,
-            SatinPattern::Hearts => 1.0,
+            SatinPattern::Chevron | SatinPattern::Hearts | SatinPattern::Diamonds => 1.0,
+            SatinPattern::Leaves => 1.6,
         }
     }
 }
@@ -330,6 +342,11 @@ pub struct SatinStitch {
     /// None: [`defaults::PATTERN_MARGIN`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pattern_margin: Option<f64>,
+    /// The figure turned to point back along the column: a chevron's
+    /// arrowheads and a heart's point and a leaf's toward where it
+    /// starts, a wave going to the other side first.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub pattern_flip: bool,
 }
 
 impl SatinStitch {
@@ -353,6 +370,7 @@ impl SatinStitch {
             pattern: None,
             pattern_length: None,
             pattern_margin: None,
+            pattern_flip: false,
         }
     }
 
@@ -1257,6 +1275,8 @@ mod tests {
         assert_eq!(figured(SatinPattern::Wave, None).figure_length(4.0), 10.0);
         assert_eq!(figured(SatinPattern::Chevron, None).figure_length(6.0), 6.0);
         assert_eq!(figured(SatinPattern::Hearts, Some(7.5)).figure_length(4.0), 7.5);
+        assert_eq!(figured(SatinPattern::Leaves, None).figure_length(5.0), 8.0);
+        assert_eq!(figured(SatinPattern::Diamonds, None).figure_length(5.0), 5.0);
         assert_eq!(
             figured(SatinPattern::Hearts, Some(0.1)).figure_length(4.0),
             defaults::PATTERN_SHORTEST
@@ -1427,6 +1447,18 @@ mod tests {
         let said = r#"{"kind":"satin","column":"centerline","width":4.0,"style":"satin","pattern":"hearts","pattern_length":5.0,"pattern_margin":0.6}"#;
         assert_eq!(serde_json::to_string(&hearts).unwrap(), said);
         assert_eq!(serde_json::from_str::<Stitch>(said).unwrap(), hearts);
+        for (pattern, named) in [(SatinPattern::Leaves, "leaves"), (SatinPattern::Diamonds, "diamonds")] {
+            let flipped = Stitch::Satin(SatinStitch {
+                pattern: Some(pattern),
+                pattern_flip: true,
+                ..SatinStitch::of_width(4.0)
+            });
+            let said = format!(
+                r#"{{"kind":"satin","column":"centerline","width":4.0,"style":"satin","pattern":"{named}","pattern_flip":true}}"#
+            );
+            assert_eq!(serde_json::to_string(&flipped).unwrap(), said);
+            assert_eq!(serde_json::from_str::<Stitch>(&said).unwrap(), flipped);
+        }
         let border = Stitch::Border(BorderStitch::default());
         assert_eq!(serde_json::to_string(&border).unwrap(), r#"{"kind":"border"}"#);
         assert_eq!(serde_json::from_str::<Stitch>(r#"{"kind":"border"}"#).unwrap(), border);

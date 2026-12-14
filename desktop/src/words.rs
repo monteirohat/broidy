@@ -722,6 +722,8 @@ pub struct Words {
     pub no_pattern: &'static str,
     pub chevron: &'static str,
     pub hearts: &'static str,
+    pub leaves: &'static str,
+    pub diamonds: &'static str,
     /// How far in from a satin's sides its figure is drawn.
     pub margin: &'static str,
     pub density: &'static str,
@@ -1537,6 +1539,8 @@ const ENGLISH: Words = Words {
     no_pattern: "None",
     chevron: "Chevron",
     hearts: "Hearts",
+    leaves: "Leaves",
+    diamonds: "Diamonds",
     margin: "Margin",
     density: "Density",
     center: "Center",
@@ -2342,6 +2346,8 @@ const PORTUGUESE: Words = Words {
     no_pattern: "Nenhum",
     chevron: "Chevron",
     hearts: "Corações",
+    leaves: "Folhas",
+    diamonds: "Losangos",
     margin: "Margem",
     density: "Densidade",
     center: "Central",
@@ -2930,6 +2936,19 @@ impl Words {
     pub fn motif_layout(&self, layout: broidy_engine::model::MotifLayout) -> &'static str {
         let at = (broidy_engine::model::MotifLayout::ALL.iter()).position(|other| *other == layout);
         self.motif_layouts[at.unwrap_or(0)]
+    }
+
+    /// What a satin's figure is called, or its having none.
+    pub fn satin_figure(&self, figure: Option<broidy_engine::model::SatinPattern>) -> &'static str {
+        use broidy_engine::model::SatinPattern;
+        match figure {
+            None => self.no_pattern,
+            Some(SatinPattern::Wave) => self.wave,
+            Some(SatinPattern::Chevron) => self.chevron,
+            Some(SatinPattern::Hearts) => self.hearts,
+            Some(SatinPattern::Leaves) => self.leaves,
+            Some(SatinPattern::Diamonds) => self.diamonds,
+        }
     }
 
     /// What a kind of running stitch a sashiko is sewn in is called.

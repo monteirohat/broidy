@@ -1030,22 +1030,30 @@ fn satin_rows(ui: &mut Ui, form: &mut Form<'_>, satin: &SatinStitch, column: f64
     }
 }
 
-/// A satin's figure, drawn by its needle holes: none, a wave, chevrons
-/// or hearts; and with one, how long each of its repeats is along the
-/// column and how far in from the sides it's drawn. A figure picked is
-/// as long as suits it, again.
+/// A satin's figure, drawn by its needle holes: none, or one of those
+/// there are, in a box that opens on them; and with one, how long each
+/// of its repeats is along the column, how far in from the sides it's
+/// drawn, and whether it's turned to point back along the column. A
+/// figure picked is as long as suits it, again.
 fn figure_rows(ui: &mut Ui, form: &mut Form<'_>, satin: &SatinStitch, column: f64) {
     let said = words();
-    let figures = [
-        None,
-        Some(SatinPattern::Wave),
-        Some(SatinPattern::Chevron),
-        Some(SatinPattern::Hearts),
-    ];
-    let names = [said.no_pattern, said.wave, said.chevron, said.hearts];
-    let now = figures.iter().position(|figure| *figure == satin.pattern).unwrap_or(0);
-    if let Some(asked) = pick_row(ui, said.satin_pattern, &names, now) {
-        let figure = figures[asked];
+    let room = titled(ui, said.satin_pattern);
+    let mut inside = beside(ui, said.satin_pattern, room, true);
+    let wide = inside.available_width();
+    let chosen = widgets::choice_box(&mut inside, said.satin_pattern, said.satin_figure(satin.pattern), wide);
+    let mut asked = None;
+    egui::Popup::menu(&chosen)
+        .align(egui::RectAlign::BOTTOM_END)
+        .gap(4.0)
+        .show(|ui| {
+            for each in std::iter::once(None).chain(SatinPattern::ALL.map(Some)) {
+                let named = egui::Button::new(said.satin_figure(each)).selected(each == satin.pattern);
+                if ui.add(named).clicked() {
+                    asked = Some(each);
+                }
+            }
+        });
+    if let Some(figure) = asked.filter(|figure| *figure != satin.pattern) {
         change!(form, Satin, |satin| {
             satin.pattern = figure;
             satin.pattern_length = None;
@@ -1062,6 +1070,9 @@ fn figure_rows(ui: &mut Ui, form: &mut Form<'_>, satin: &SatinStitch, column: f6
     let range = defaults::PATTERN_MARGIN_LEAST..=defaults::PATTERN_MARGIN_MOST;
     if let Some(margin) = form.length(ui, said.margin, margin, range, 0.05) {
         adjust!(form, Satin, |satin| satin.pattern_margin = Some(margin));
+    }
+    if let Some(flip) = toggle_row(ui, said.flip, "", satin.pattern_flip) {
+        change!(form, Satin, |satin| satin.pattern_flip = flip);
     }
 }
 

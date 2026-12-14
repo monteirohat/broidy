@@ -1477,23 +1477,28 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
       Pull comp. (0 to 0.6 mm), Underlay (Automatic, or Edge walk and
       Rows each on or off) and its Inset (0 to 3 mm). A fill that fades
       has no underlay to set.
-    - **Satin:** Stitch (Satin, S-stitch, Zig-zag); with Satin, Pattern
-      (None, Wave, Chevron, Hearts): a figure drawn by where the needle
-      goes down across the column, each stitch sewn in parts where the
-      figure's lines cross it, so the holes show as grooves in its
-      shine. Hearts and chevrons follow each other along the column,
-      their points on along it; the wave goes from side to side. The
-      figure bends and widens with the column and is a whole number of
-      repeats along it. With one, Size (1 to 40 mm: one repeat along the
-      column; as suits the column's width until it's set: a wave two and
-      a half times as long as the column is wide, a chevron and a heart
-      as long) and Margin (0.3 to 3 mm, 0.8 until it's set: how far in
-      from the sides the figure is drawn, and the shortest part it
-      leaves of a stitch; where two of its lines come nearer each other
-      than that, stitches take turns sewing one and the other, and a
-      point where they meet is sewn). A figure picked is as long as
-      suits it again. The figure is kept while the stitch is an S-stitch
-      or a zig-zag, which have none, and comes back with Satin. Width
+    - **Satin:** Stitch (Satin, S-stitch, Zig-zag); with Satin, Pattern,
+      a box that opens a list (None, Wave, Chevron, Hearts, Leaves,
+      Diamonds): a figure drawn by where the needle goes down across the
+      column, each stitch sewn in parts where the figure's lines cross
+      it, so the holes show as grooves in its shine. Hearts, chevrons
+      and leaves follow each other along the column, their points on
+      along it; a leaf is its outline, widest before its middle, with a
+      vein from its stalk most of the way to its tip; diamonds go point
+      to point down the column's middle; the wave goes from side to
+      side. The figure bends and widens with the column and is a whole
+      number of repeats along it. With one, Size (1 to 40 mm: one repeat
+      along the column; as suits the column's width until it's set: a
+      wave two and a half times as long as the column is wide, a leaf
+      1.6 times, a chevron, a heart and a diamond as long), Margin (0.3
+      to 3 mm, 0.8 until it's set: how far in from the sides the figure
+      is drawn, and the shortest part it leaves of a stitch; where two
+      of its lines come nearer each other than that, stitches take turns
+      sewing one and the other, and a point where they meet is sewn) and
+      Flip (on: the figure turned to point back along the column). A
+      figure picked is as long as suits it again.
+      The figure is kept while the stitch is an S-stitch or a zig-zag,
+      which have none, and comes back with Satin. Width
       (1 to 10 mm,
       of a satin along a line: one drawn as its two sides, or found in
       a shape, is as wide as that makes it), Density (0.2 to 1 mm),
@@ -1988,7 +1993,7 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
     | Tool | What's set |
     |---|---|
     | Running stitch, Line | Stitch length, 1 to 5 mm by 0.5 (2.5 to start with) |
-    | Satin stitch | Width, 1 to 8 mm by 0.5 (4); Spacing, 0.3 to 1 mm by 0.05 (0.4). Over them, satins ready to pick as capsules: Satin 2 mm, Satin 3 mm, Satin 5 mm, Open Zigzag; the one it's set as is solid accent |
+    | Satin stitch | Width, 1 to 8 mm by 0.5 (4); Spacing, 0.3 to 1 mm by 0.05 (0.4); after a rule, Pattern: a box (112 wide) that opens the Stitch panel's list of figures over the bar (None to begin with), and with a figure, a Flip chip, lit while it's on. A satin drawn has the figure and its Flip, at the Size and Margin that suit it; Open Zigzag has no Pattern, and the figure comes back with a satin. Over them, satins ready to pick as capsules: Satin 2 mm, Satin 3 mm, Satin 5 mm, Open Zigzag; the one it's set as is solid accent |
     | Fill stitch | Angle of its rows, −90° to 90° by 5 (0°); Spacing, 0.2 to 0.8 mm by 0.05 (0.25) |
     | Blob Brush | Size, 1 to 40 mm by 0.5 (4); Smoothness, 0 to 100% by 5 (40%): how much of the hand's tremor is taken out |
     | Brush | Size, 1 to 12 mm by 0.5 (4), its slider as long as the row over it. Over it, its styles: ten buttons (40 × 28, corners of 8, 4 apart), each a picture of the stroke the engine itself makes in that style of one wave of the pen, its name to hover for; the one it's set to is in the accent on the accent's wash with a line round it (1.5). In order: Round (to begin with), Tapered, Calligraphy, Feathered, Bristles, Scribble, Grass, Stars, Hearts, Leaves (what each sews, below) |

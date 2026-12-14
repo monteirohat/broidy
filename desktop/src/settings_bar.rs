@@ -6,7 +6,7 @@ use crate::unit::Unit;
 use crate::widgets;
 use crate::words::words;
 use broidy_engine::geom::Point;
-use broidy_engine::model::{BrushStyle, Measure, Paintbrush, PenPoint, SatinColumn, Stitch};
+use broidy_engine::model::{BrushStyle, Measure, Paintbrush, PenPoint, SatinColumn, SatinPattern, SatinStyle, Stitch};
 use eframe::egui::{
     self, Align2, Color32, CornerRadius, Margin, Rect, Response, Role, Sense, Shape, Stroke, StrokeKind, Ui, Vec2,
     WidgetInfo, pos2, vec2,
@@ -22,6 +22,8 @@ const BETWEEN: f32 = 20.0;
 const VALUE_WIDE: f32 = 62.0;
 /// A button for one of the eraser's shapes, across.
 const SHAPE_BUTTON: f32 = 28.0;
+/// The box a satin's figure is picked in, across.
+const FIGURE_WIDE: f32 = 112.0;
 /// A button for one of the paintbrush's styles, and the room its
 /// picture has in it.
 const STYLE_BUTTON: Vec2 = vec2(40.0, 28.0);
@@ -127,6 +129,11 @@ fn settings(ui: &mut Ui, tool: Tool, set: &mut ToolSettings, unit: Unit) {
             measure(ui, said.width, &mut set.satin_width, 1.0..=8.0, 0.5, &shown, 150.0);
             let shown = length(set.satin_spacing, 2);
             measure(ui, said.spacing, &mut set.satin_spacing, 0.3..=1.0, 0.05, &shown, 150.0);
+            // (A zigzag's holes are where they are.)
+            if set.satin_style == SatinStyle::Satin {
+                widgets::rule(ui, 22.0);
+                figure(ui, set);
+            }
         }
         Tool::Fill => {
             // Which way its rows run, and how far apart they are.
@@ -189,6 +196,42 @@ fn settings(ui: &mut Ui, tool: Tool, set: &mut ToolSettings, unit: Unit) {
         }
         _ => {}
     }
+}
+
+/// A satin's figure, drawn by its needle holes: picked in a box that
+/// opens on those there are, over the bar; and with one, Flip, lit while
+/// it's turned to point back along the column.
+fn figure(ui: &mut Ui, set: &mut ToolSettings) {
+    let said = words();
+    let colors = theme::palette(ui.ctx());
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 10.0;
+        ui.label(
+            egui::RichText::new(said.satin_pattern)
+                .font(theme::regular(13.0))
+                .color(colors.text_secondary),
+        );
+        let chosen = widgets::choice_box(
+            ui,
+            said.satin_pattern,
+            said.satin_figure(set.satin_pattern),
+            FIGURE_WIDE,
+        );
+        egui::Popup::menu(&chosen)
+            .align(egui::RectAlign::TOP_START)
+            .gap(4.0)
+            .show(|ui| {
+                for each in std::iter::once(None).chain(SatinPattern::ALL.map(Some)) {
+                    let named = egui::Button::new(said.satin_figure(each)).selected(each == set.satin_pattern);
+                    if ui.add(named).clicked() {
+                        set.satin_pattern = each;
+                    }
+                }
+            });
+        if set.satin_pattern.is_some() && chip(ui, said.flip, set.satin_flip).clicked() {
+            set.satin_flip = !set.satin_flip;
+        }
+    });
 }
 
 /// What a measure reads, side by side: how far, which way (degrees

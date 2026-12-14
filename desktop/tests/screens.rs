@@ -14,7 +14,7 @@ use broidy_desktop::tools::{self, Asked, Tool, ToolSettings};
 use broidy_desktop::unit::Unit;
 use broidy_desktop::update;
 use broidy_engine::formats::{self, Format};
-use broidy_engine::geom::{Path as Outline, Rect, Segment, pt};
+use broidy_engine::geom::{Path as Outline, Point, Rect, Segment, pt};
 use broidy_engine::model::{
     Carry, Color, Design, FillStitch, Object, ObjectId, Reference, ReferenceId, RunStitch, SatinColumn, SatinPattern,
     SatinStitch, SatinStyle, Stitch,
@@ -8722,60 +8722,129 @@ fn a_satins_figure_is_picked_in_the_stitch_panel() {
         Stitch::Satin(satin) => satin,
         other => panic!("{other:?}"),
     };
-    let points = |harness: &mut Harness<'_, App>| -> usize {
+    let points = |harness: &mut Harness<'_, App>| -> Vec<Point> {
         let plan = &app(harness).document().plan;
         (plan.blocks.iter().flat_map(|block| &block.runs))
-            .map(|run| run.points.len())
-            .sum()
+            .flat_map(|run| run.points.iter().copied())
+            .collect()
     };
-    // A satin's holes draw no figure at first: nor is there a size or
-    // a margin for one.
+    // Picked in a box that opens on the figures there are.
+    let pick = |harness: &mut Harness<'_, App>, now: &str, figure: &str| {
+        tap(harness, &format!("Pattern: {now}"));
+        tap(harness, figure);
+        harness.get_by_label(&format!("Pattern: {figure}"));
+    };
+    // A satin's holes draw no figure at first: nor is there a size, a
+    // margin or a flip for one.
     assert_eq!(satin(&mut harness).pattern, None);
-    assert!(ringed(&kind_tile(&harness, "None")));
+    harness.get_by_label("Pattern: None");
     let sliders = |harness: &Harness<'_, App>, name: &str| {
         (harness.query_all_by_role(egui::accesskit::Role::Slider))
             .filter(|node| (node.accesskit_node().label()).is_some_and(|label| label.starts_with(name)))
             .count()
     };
     assert_eq!(sliders(&harness, "Margin"), 0);
+    assert!(harness.query_by_label("Flip").is_none());
     let plain = points(&mut harness);
+    tap(&mut harness, "Pattern: None");
+    for figure in ["Wave", "Chevron", "Hearts", "Leaves", "Diamonds"] {
+        harness.get_by_label(figure);
+    }
+    keep(&mut harness, "stitch-satin-patterns");
+    tap(&mut harness, "Hearts");
 
     // Hearts: each stitch is sewn in parts where it crosses them, and
     // how long each is along the column and how far in from the sides
     // can be set.
-    tap(&mut harness, "Hearts");
     assert_eq!(satin(&mut harness).pattern, Some(SatinPattern::Hearts));
-    assert!(ringed(&kind_tile(&harness, "Hearts")));
-    assert!(points(&mut harness) > plain + 50, "{plain} {}", points(&mut harness));
+    let hearts = points(&mut harness);
+    assert!(hearts.len() > plain.len() + 50, "{} {}", plain.len(), hearts.len());
     slide(&mut harness, "Size", 0.25);
     let long = satin(&mut harness).pattern_length.expect("a length asked");
     assert!(long > 6.0 && long < 15.0, "{long}");
+    // Flip: turned to point back along the column, and back again.
+    let before = points(&mut harness);
+    tap(&mut harness, "Flip");
+    assert!(satin(&mut harness).pattern_flip);
+    assert_ne!(points(&mut harness), before);
+    keep(&mut harness, "stitch-satin-hearts");
+    tap(&mut harness, "Flip");
+    assert!(!satin(&mut harness).pattern_flip);
+    assert_eq!(points(&mut harness), before);
     slide(&mut harness, "Margin", 0.5);
     let margin = satin(&mut harness).pattern_margin.expect("a margin asked");
     assert!(margin > 1.2 && margin < 2.1, "{margin}");
-    keep(&mut harness, "stitch-satin-hearts");
 
     // Another figure: as long as suits it again.
-    tap(&mut harness, "Chevron");
+    pick(&mut harness, "Hearts", "Chevron");
     let chevron = satin(&mut harness);
     assert_eq!(
         (chevron.pattern, chevron.pattern_length),
         (Some(SatinPattern::Chevron), None)
     );
-    keep(&mut harness, "stitch-satin-chevron");
-    tap(&mut harness, "Wave");
-    keep(&mut harness, "stitch-satin-wave");
-    // None: plain again, as many points as before.
-    tap(&mut harness, "None");
+    pick(&mut harness, "Chevron", "Leaves");
+    assert_eq!(satin(&mut harness).pattern, Some(SatinPattern::Leaves));
+    keep(&mut harness, "stitch-satin-leaves");
+    pick(&mut harness, "Leaves", "Diamonds");
+    assert_eq!(satin(&mut harness).pattern, Some(SatinPattern::Diamonds));
+    // None: plain again, as it was.
+    pick(&mut harness, "Diamonds", "None");
     assert_eq!(satin(&mut harness).pattern, None);
     assert_eq!(points(&mut harness), plain);
     assert_eq!(sliders(&harness, "Margin"), 0);
 
     // An S-stitch's holes are where they are: it has no figure.
-    tap(&mut harness, "Wave");
+    pick(&mut harness, "None", "Wave");
     tap(&mut harness, "S-stitch");
-    assert!(harness.query_by_label("Wave").is_none() && harness.query_by_label("Hearts").is_none());
+    assert!(harness.query_by_label("Pattern: Wave").is_none() && harness.query_by_label("Flip").is_none());
     assert_eq!(sliders(&harness, "Margin"), 0);
+}
+
+#[test]
+fn the_satin_tools_bar_picks_the_figure_a_satin_is_drawn_with() {
+    let mut harness = at_work(Tool::Select);
+    app(&mut harness).tools.take(Tool::Satin);
+    harness.run_steps(3);
+    // None at first, nor Flip; picked in a box that opens over the bar.
+    harness.get_by_label("Pattern: None");
+    assert!(harness.query_by_label("Flip").is_none());
+    harness.get_by_label("Pattern: None").click();
+    harness.run_steps(3);
+    keep(&mut harness, "settings-satin-patterns");
+    harness.get_by_label("Leaves").click();
+    harness.run_steps(3);
+    harness.get_by_label("Pattern: Leaves");
+    assert_eq!(app(&mut harness).tools.set.satin_pattern, Some(SatinPattern::Leaves));
+    // Flip, lit while it's on.
+    harness.get_by_label("Flip").click();
+    harness.run_steps(3);
+    assert!(app(&mut harness).tools.set.satin_flip);
+    assert!(ringed(&harness.get_by_label("Flip")));
+    keep(&mut harness, "settings-satin-leaves");
+    // A satin drawn now has it.
+    stroke(&mut harness, &[(-30.0, -20.0), (0.0, -20.0), (30.0, -20.0)]);
+    let drawn = objects(&mut harness);
+    let Stitch::Satin(satin) = &drawn[0].stitch else {
+        panic!("a satin");
+    };
+    assert_eq!((satin.pattern, satin.pattern_flip), (Some(SatinPattern::Leaves), true));
+    // An open zigzag has none: nor is it asked for.
+    harness.get_by_label("Open Zigzag").click();
+    harness.run_steps(3);
+    assert!(harness.query_by_label("Pattern: Leaves").is_none() && harness.query_by_label("Flip").is_none());
+    stroke(&mut harness, &[(-30.0, 0.0), (0.0, 0.0), (30.0, 0.0)]);
+    let drawn = objects(&mut harness);
+    let Stitch::Satin(zigzag) = &drawn[1].stitch else {
+        panic!("a satin");
+    };
+    assert_eq!(
+        (zigzag.style, zigzag.pattern, zigzag.pattern_flip),
+        (SatinStyle::Zigzag, None, false)
+    );
+    // Back to a satin, the figure's there again.
+    harness.get_by_label("Satin 3 mm").click();
+    harness.run_steps(3);
+    harness.get_by_label("Pattern: Leaves");
 }
 
 #[test]

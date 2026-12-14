@@ -1361,6 +1361,17 @@ fn a_satins_figure_is_asked_for_by_name() {
         ),
         (&json!("chevron"), &json!(6.0), &json!(1.0))
     );
+    // Leaves, turned to point back along the column.
+    agent.said("update_object", json!({"id": hearts, "stitch": {"pattern": "leaves"}}));
+    let ahead = agent.said("get_stitches", json!({"id": hearts}));
+    agent.said("update_object", json!({"id": hearts, "stitch": {"pattern_flip": true}}));
+    let object = agent.said("get_object", json!({"id": hearts}));
+    assert_eq!(
+        (&object["stitch"]["pattern"], &object["stitch"]["pattern_flip"]),
+        (&json!("leaves"), &json!(true))
+    );
+    let back = agent.said("get_stitches", json!({"id": hearts}));
+    assert_ne!(ahead, back);
     agent.said("update_object", json!({"id": hearts, "stitch": {"pattern": null}}));
     assert_eq!(stitches(&mut agent, hearts), sewn);
     agent.refused(

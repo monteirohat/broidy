@@ -7,7 +7,7 @@
 //! margin; along it, over one repeat (0 to 1). So it bends with the
 //! column and widens and narrows with it.
 
-use std::f64::consts::TAU;
+use std::f64::consts::{PI, TAU};
 
 use crate::geom::{Point, pt, segment_intersection};
 use crate::model::SatinPattern;
@@ -19,6 +19,12 @@ const HEART_PIECES: usize = 96;
 /// How much of a repeat a heart leaves before it and after it: the gap
 /// between one heart and the next is twice this.
 const HEART_GAP: f64 = 0.05;
+/// How many straight pieces each side of a leaf is drawn in, how much
+/// of a repeat it leaves before it and after it, and how far along it
+/// its vein reaches.
+const LEAF_PIECES: usize = 48;
+const LEAF_GAP: f64 = 0.04;
+const VEIN: f64 = 0.8;
 
 /// A figure on its tile: its lines, and its tips, where lines meet at
 /// an angle (a stitch through one is sewn to it).
@@ -29,7 +35,23 @@ pub struct Figure {
 }
 
 impl Figure {
-    pub fn of(figure: SatinPattern) -> Figure {
+    /// A figure, or with `flip`, the same turned to point back along the
+    /// column.
+    pub fn of(figure: SatinPattern, flip: bool) -> Figure {
+        let drawn = Figure::drawn(figure);
+        if !flip {
+            return drawn;
+        }
+        let turned = |p: &Point| pt(p.x, 1.0 - p.y);
+        Figure {
+            lines: (drawn.lines.iter())
+                .map(|line| line.iter().map(turned).collect())
+                .collect(),
+            tips: drawn.tips.iter().map(turned).collect(),
+        }
+    }
+
+    fn drawn(figure: SatinPattern) -> Figure {
         match figure {
             SatinPattern::Wave => Figure {
                 lines: vec![
@@ -57,6 +79,25 @@ impl Figure {
                     tips,
                 }
             }
+            // (Its tip: where its sides meet; its stalk, where they meet
+            // its vein.)
+            SatinPattern::Leaves => {
+                let leaf = leaf();
+                let tip = leaf[0][LEAF_PIECES];
+                Figure {
+                    lines: leaf,
+                    tips: vec![tip],
+                }
+            }
+            // (Two zigzags from the middle out to the sides and back,
+            // crossing where one diamond meets the next.)
+            SatinPattern::Diamonds => Figure {
+                lines: vec![
+                    vec![pt(0.5, 0.0), pt(1.0, 0.5), pt(0.5, 1.0)],
+                    vec![pt(0.5, 0.0), pt(0.0, 0.5), pt(0.5, 1.0)],
+                ],
+                tips: vec![pt(0.5, 0.0), pt(0.5, 1.0)],
+            },
         }
     }
 
@@ -110,6 +151,25 @@ fn repeats(first: f64, second: f64, within: Option<usize>) -> std::ops::RangeInc
         Some(within) => low.max(0)..=high.min(within as i64 - 1),
         None => low..=high,
     }
+}
+
+/// A leaf filling the tile across, from its stalk to its tip, with a gap
+/// before and after it: its outline, round from the stalk by one side to
+/// the tip and back by the other (widest two fifths of the way along,
+/// rounder at the stalk and pointed at the tip), and a line down its
+/// middle, from just before it, as its stalk, to most of the way along
+/// it, as its vein.
+fn leaf() -> Vec<Vec<Point>> {
+    let along = |t: f64| LEAF_GAP + (1.0 - 2.0 * LEAF_GAP) * t;
+    let half = |t: f64| 0.5 * (PI * t.powf(0.75)).sin();
+    let side = |sign: f64| {
+        (0..=LEAF_PIECES).map(move |i| {
+            let t = i as f64 / LEAF_PIECES as f64;
+            pt(0.5 + sign * half(t), along(t))
+        })
+    };
+    let outline: Vec<Point> = side(1.0).chain(side(-1.0).rev().skip(1)).collect();
+    vec![outline, vec![pt(0.5, 0.0), pt(0.5, along(VEIN))]]
 }
 
 /// A heart filling the tile across, its lobes first and its point
@@ -184,7 +244,7 @@ mod tests {
     #[test]
     fn each_figure_lies_on_its_tile() {
         for figure in SatinPattern::ALL {
-            let drawn = Figure::of(figure);
+            let drawn = Figure::of(figure, false);
             for line in drawn.lines {
                 assert!(line.len() >= 2);
                 for p in line.into_iter().chain(drawn.tips.iter().copied()) {
@@ -200,7 +260,7 @@ mod tests {
         let heart = heart();
         assert!(heart[0].distance(*heart.last().unwrap()) < 1e-9);
         // Its tips in its middle: where its lobes meet, and its point.
-        let tips = Figure::of(SatinPattern::Hearts).tips;
+        let tips = Figure::of(SatinPattern::Hearts, false).tips;
         assert_eq!(tips.len(), 2);
         assert!(tips.iter().all(|tip| (tip.x - 0.5).abs() < 1e-9));
         assert!(tips[0].y < 0.5 && (tips[1].y - (1.0 - HEART_GAP)).abs() < 1e-9);
@@ -245,7 +305,7 @@ mod tests {
         // Stitches across the middle of a chevron's tile at a twentieth
         // of a repeat apart, aslant: one has the tip at the end of the
         // first repeat.
-        let chevron = Figure::of(SatinPattern::Chevron);
+        let chevron = Figure::of(SatinPattern::Chevron, false);
         let mut sewn = 0;
         for k in 0..40 {
             let along = 0.5 + k as f64 * 0.05;

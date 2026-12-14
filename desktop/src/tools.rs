@@ -13,7 +13,7 @@ use crate::threads::Thread;
 use crate::widgets;
 use crate::words::words;
 use broidy_engine::model::{
-    Brush, BrushStyle, Color, Eraser, FillStitch, Paintbrush, RunStitch, SatinStitch, SatinStyle,
+    Brush, BrushStyle, Color, Eraser, FillStitch, Paintbrush, RunStitch, SatinPattern, SatinStitch, SatinStyle,
 };
 use eframe::egui::{self, Color32, CornerRadius, Key, Modifiers, Pos2, Rect, Sense, Stroke, Ui, Vec2, pos2, vec2};
 
@@ -284,6 +284,10 @@ pub struct ToolSettings {
     pub satin_spacing: f64,
     /// What a satin's stitches look like: one ready to pick sets it.
     pub satin_style: SatinStyle,
+    /// The figure a satin's needle holes draw (a satin's alone, not a
+    /// zigzag's), and whether it's turned to point back along it.
+    pub satin_pattern: Option<SatinPattern>,
+    pub satin_flip: bool,
     /// Which way a fill's rows run, degrees the way a clock's hands go
     /// from level, and how far apart they are.
     pub fill_angle: f64,
@@ -308,6 +312,8 @@ impl Default for ToolSettings {
             satin_width: 4.0,
             satin_spacing: 0.4,
             satin_style: SatinStyle::Satin,
+            satin_pattern: None,
+            satin_flip: false,
             fill_angle: 0.0,
             fill_spacing: 0.25,
             eraser_size: 3.0,
@@ -331,9 +337,12 @@ impl ToolSettings {
 
     /// How a satin drawn next is sewn.
     pub fn satin(&self) -> SatinStitch {
+        let pattern = self.satin_pattern.filter(|_| self.satin_style == SatinStyle::Satin);
         SatinStitch {
             spacing: Some(self.satin_spacing),
             style: self.satin_style,
+            pattern,
+            pattern_flip: pattern.is_some() && self.satin_flip,
             ..SatinStitch::of_width(self.satin_width)
         }
     }
