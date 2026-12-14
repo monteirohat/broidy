@@ -24,7 +24,7 @@ pub const STYLES: [Style; 9] = [
     Style {
         id: "flat-design",
         name: "Flat Design",
-        look: "Solid shapes of flat color with no outlines: a character with a big head and a sweet face on a light mask, three tones a subject.",
+        look: "Solid shapes of flat color with no outline and no shading: simple rounded forms, about three tones a subject, the detail in the silhouette, a patch of another tone or a few plain lines.",
         guide: include_str!("../art/styles/flat-design.md"),
     },
     Style {
@@ -48,13 +48,13 @@ pub const STYLES: [Style; 9] = [
     Style {
         id: "cute-cartoon",
         name: "Cute Cartoon",
-        look: "A soft, friendly character of a few flat shapes with no outline: a wide head, a light face mask, small dot eyes set wide apart, a tiny smile, a chunky body.",
+        look: "A soft, friendly character of a few flat shapes with no outline: chunky rounded forms, small dot eyes, a tiny smile, a few muted, warm colors.",
         guide: include_str!("../art/styles/cute-cartoon.md"),
     },
     Style {
         id: "kawaii",
         name: "Kawaii",
-        look: "The Japanese cute: a small character with a huge head and a pose, a soft dark-brown outline, big eyes with a highlight, pink blush and one accessory. Even a flower has a face.",
+        look: "The Japanese cute: a small character with a huge head and a pose, a soft dark-brown outline, big eyes with a highlight, pink blush and often an accessory. Even a flower has a face.",
         guide: include_str!("../art/styles/kawaii.md"),
     },
     Style {

@@ -44,16 +44,45 @@ saying when you care about it:
 
 No style in mind? Ask "which art styles are there?" and it lists them.
 
+## From a picture
+
+Attach a picture with the **+** under the field and say what you want of
+it: "make these four animals from the picture, in flat design". The
+picture is laid on your design as a reference image, and the assistant
+draws *that picture*, made to sew:
+
+- the same subjects, as many, each in its own pose and proportions;
+- the parts the picture has (the line of a leg, whiskers) and none it
+  doesn't have;
+- the same colors, as threads.
+
+It measures the picture, draws over it, and compares its stitches with
+the picture before it's done. What it changes, it changes so that the
+piece sews (a part too small made bigger, two near-alike colors made one
+thread), and it tells you what and why at the end. The style you name
+changes only what the picture doesn't already have of it: an outline
+taken off, shading made flat.
+
+In our trial, a picture of four flat animals came back as the same four,
+in place, in 32,000 stitches, nine threads and 26 cuts, with nothing for
+the check to find, in nine minutes.
+
+For the picture *exactly* as it is (a logo), there's `/trace` instead:
+Broidy makes the shapes from the picture's own dots. The outlines are
+less clean than drawn ones, and worth a look close up.
+
+Hide or remove the reference image when you're done; it's never sewn.
+
 ## The styles
 
 | Style | What it looks like | How it sews |
 |---|---|---|
-| **Flat Design** | Solid shapes of flat color with no outlines: a character with a big head and a sweet face on a light mask, three tones a subject. | Mostly fills. Around 9,000 stitches and 20 cuts at 80 mm. |
+| **Flat Design** | Solid shapes of flat color with no outline and no shading: simple rounded forms, about three tones a subject. Asked for in words alone, a character with a big head and a sweet face on a light mask. | Mostly fills. Around 9,000 stitches and 20 cuts at 80 mm. |
 | **Monoline** | The whole drawing in one line weight, as if done with one pen. No fills. | The lightest and quickest: one or two threads, a couple of thousand stitches. |
 | **Silhouette** | The subject as one solid shape in one color, known by its outline; detail is cut out of it and shows the cloth. | One thread and one or two cuts: the easiest to sew. |
 | **Minimalist** | The fewest elements that still say the subject, with a lot of cloth showing. | Small and quick: few stitches, few cuts. |
-| **Cute Cartoon** | A soft, friendly character of a few flat shapes with no outline: a wide head, small dot eyes set wide apart, a tiny smile, a chunky body. | Fills in a few threads; ten cuts or fewer. |
-| **Kawaii** | The Japanese cute: a huge head and a pose, a soft dark-brown outline, big eyes with a highlight, pink blush and one accessory. Even a flower has a face. | The heaviest of the characters: around 13,000 stitches at 80 mm, in five or so threads. |
+| **Cute Cartoon** | A soft, friendly character of a few flat shapes with no outline: chunky rounded forms, small dot eyes, a tiny smile, muted warm colors. | Fills in a few threads; ten cuts or fewer. |
+| **Kawaii** | The Japanese cute: a huge head and a pose, a soft dark-brown outline, big eyes with a highlight, pink blush and often an accessory. Even a flower has a face. | The heaviest of the characters: around 13,000 stitches at 80 mm, in five or so threads. |
 | **Geometric** | The subject built from triangles, circles, arcs and straight edges, faceted in two or three tones. | Many small fills at different angles, which catch the light apart; more cuts. |
 | **Paper Cut** | Layers of cut paper stacked on each other, each with a slight shadow under its edge. | The most thread of all: each layer has its shadow in a darker thread under it. Up to 14,000 stitches and nine thread changes. |
 | **Vintage Botanical** | Plants only. A spray of wild flowers as hand embroidery drew them: the flowers outlined, long leaves half in slanting satin, all growing from one point. | Satin and running stitch, no fills: three threads and a few cuts. |
@@ -64,8 +93,9 @@ end.
 
 ## What happens while it works
 
-1. It reads the guide to the style and plans the drawing: the parts, back
-   to front, their sizes and their threads.
+1. It reads the guide to the style (and looks at your picture, if you
+   gave one) and plans the drawing: the parts, back to front, their sizes
+   and their threads.
 2. The drawing appears on the cloth all at once, as one group named after
    the subject in the **Layers** panel.
 3. It runs Broidy's check, and looks at the stitches, whole and close up

@@ -1,12 +1,25 @@
 # Cute cartoon
 
-A soft, friendly character made of a few flat shapes with **no outline**: a big wide head, a light face mask, two small dot eyes set wide apart, a small nose and a tiny smile, on a chunky pear-shaped body. Parts are told apart by color alone.
+A soft, friendly character made of a few flat shapes with **no outline**: chunky rounded forms, small dot eyes, a small nose and a tiny smile, in a few muted, warm colors. Parts are told apart by color alone.
 
-Sizes below are for a design about 80 mm tall. For another size, scale the proportions and keep the smallest sizes.
+## What makes it cute cartoon
 
-## Look
+These hold for every drawing in the style, whatever it shows and whatever it's drawn from:
 
 - **No outline anywhere.** No dark line round the character, round a part or between two parts. Two parts of the same color (head and body) simply merge; give them different fill angles so the light tells them apart.
+- **Soft, chunky forms**: everything rounded, nothing thin or spiky; limbs short and fat.
+- **A small, plain face**: eyes as solid dark dots with nothing in them, a small nose, a tiny smile.
+- **Flat, muted, warm colors**, four or five; a light tone against the base for what's lighter (a muzzle, a belly), and a warm near-black for the face.
+- **Little detail**: one kind of mark at most; a few plain lines only where the subject is drawn with them (the line of a leg, whiskers), in a darker tone of the shape they lie on.
+
+## With a picture to go by
+
+The picture decides what's drawn: see "When a picture is given" above. From this guide take "What makes it cute cartoon", the palette's rule and the stitches that apply to the parts the picture has. The character below is not added to it: a subject the picture draws without a face mask, a belly patch or a tail tip gets none, and keeps its own proportions and pose.
+
+## A character from words alone
+
+Asked for a subject in words and nothing else ("a fox"), draw this character. Its sizes are for a design about 80 mm tall; for another size, scale the proportions and keep the smallest sizes. Where the words say otherwise (a pose, a part, a color), the words decide.
+
 - **Head**: 55 to 60 % of the height, wider than tall (about 50 × 42 mm), a rounded box with soft corners. It overlaps the body by 6 to 8 mm: no neck.
 - **Body**: a pear, narrow under the head (30 mm) and wide at the base (42 to 45 mm), 35 to 40 mm tall. Sitting or standing, facing front.
 - **Face mask**: a light shape over the lower half of the head. One of:
@@ -35,6 +48,8 @@ The cream and the base must differ clearly in lightness: the mask is what carrie
 
 ## Stitches
 
+For any drawing in the style; the sizes named for a mask, a blaze or a tuft are the character's.
+
 - Every part a fill, **each patch of one color one path**: head with its pointed ears, mask with its blaze and cheek bumps, stem with its leaves, all the petals of a flower.
 - Order by thread so that `thread_changes` is the colors less one, back to front inside that: parts behind (tail, hanging ears), then body, head, the accent's marks, the cream patches, the pink, and the dark last.
 - A patch lying on another (mask on head, belly on body) is drawn whole on top of it. Where its edge follows the edge beneath (the mask along the chin, a tail's tip), draw both with the same curve.
@@ -48,12 +63,15 @@ The cream and the base must differ clearly in lightness: the mask is what carrie
 
 ## Avoid
 
-Any outline, satin borders, highlights in the eyes, big oval eyes, blush cheeks added "for cuteness", toes and claws, shading, gradients, more than one kind of mark, whiskers under 1 mm, many small separate pieces of one color (two rings on a tail cost more than one tip), a neck, a head narrower than the body.
+In any drawing: any outline, satin borders, highlights in the eyes, big oval eyes, blush cheeks added "for cuteness", shading, gradients, more than one kind of mark, whiskers under 1 mm wide (draw them as a running stitch, or leave them out), many small separate pieces of one color (two rings on a tail cost more than one tip).
+
+In the character from words alone, besides: toes and claws, a neck, a head narrower than the body.
 
 ## Checklist
 
-- No outline; the face reads from the mask alone at arm's length.
-- Head wider than tall and more than half the height; eyes small, low and wide apart.
+- No outline; the face reads at arm's length.
+- With a picture: each subject is the one in the picture, in its pose, with its parts and no others.
+- From words alone: the face reads from the mask; head wider than tall and more than half the height; eyes small, low and wide apart.
 - One path per patch of color; 4 to 5 colors (6 for a plant or thing).
 - `trims` at most 12; `thread_changes` the colors less one; no issue from `check_design`.
 - Preview on cloth of a middle grey (`#b8bec4`) with a view on the face: eyes round, smile a fine line, the mask's edge clean.

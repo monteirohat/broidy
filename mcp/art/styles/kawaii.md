@@ -1,10 +1,24 @@
 # Kawaii
 
-The Japanese cute: a small character with a huge head and a pose, a soft dark-brown outline round every part, big dark eyes with a highlight, pink blush, and one accessory of its own. Even a flower has a face and arms.
+The Japanese cute: a small character with a huge head and a pose, a soft dark-brown outline round every part, big dark eyes with a highlight, pink blush, and often an accessory of its own. Even a flower has a face and arms.
 
-Sizes are for a design about 80 mm on its longest side; scale them with the design.
+## What makes it kawaii
 
-## Look
+These hold for every drawing in the style, whatever it shows and whatever it's drawn from:
+
+- **A big head and a small body**, everything round: no long limbs, no sharp corners.
+- **A soft outline of one weight** round the figure and wherever one part lies over another, in dark brown, never black.
+- **A sweet face**: dark eyes with a highlight, set wide and low; a tiny nose and mouth; pink blush on the cheeks.
+- **Soft colors**: one body color, cream, pink, the outline's dark and white; five or six threads.
+- **Alive**: a pose, a tilt of the head.
+
+## With a picture to go by
+
+The picture decides what's drawn: see "When a picture is given" above. A picture that's kawaii already is drawn as it is: its pose, its face, its accessory or none. A picture in another manner (a photo of a pet, a plain drawing) keeps its subject, its pose, its markings and its colors, and is given what makes it kawaii: the proportions, the outline, the face. From this guide take "What makes it kawaii" and "Stitches"; the character's own measures below are for when the picture doesn't say.
+
+## A character from words alone
+
+Asked for a subject in words and nothing else ("a puppy"), draw this character. Its sizes are for a design about 80 mm on its longest side; scale them with the design. Where the words say otherwise (a pose, a part, a color), the words decide.
 
 - **A character with a pose, not a ball.** It lies, sits, waves, leans: a paw raised to the chin, a tail curled up, a leaf held out like an arm. Three-quarter or front view; the head tilted 5 to 8° to one side.
 - **Head half the figure.** The head about 50 mm wide and about half the height; the body small under or beside it (a body 30 to 40 mm), limbs short and round (paws ovals of about 15 × 10 mm, arms and tails sausages 8 to 10 mm thick).
@@ -52,13 +66,15 @@ What's left are the separate pieces of one thread: two blushes, two eyes, the mo
 
 ## Avoid
 
-A ball with a small face; a symmetric, stiff front view with no pose; black outlines; an outline of uneven weight; eyes under 5 mm or without a highlight; whiskers, fur, fingers; more than 6 threads; an accessory so small it's all outline (a bow under 15 mm); two lines running side by side less than 2.5 mm apart (move the part out past the edge, or well inside).
+In any drawing: black outlines; an outline of uneven weight; eyes under 5 mm or without a highlight; fur strokes and fingers; more than 6 threads; an accessory so small it's all outline (a bow under 15 mm); two lines running side by side less than 2.5 mm apart (move the part out past the edge, or well inside).
+
+In the character from words alone, besides: a ball with a small face; a symmetric, stiff front view with no pose; whiskers.
 
 ## Checklist
 
-- Head about half the height, tilted; a pose you can name.
-- Mask in two lobes; eyes 6.5 mm or more, wide and low, each with a highlight; blush under each eye; tiny nose and "w".
-- One accessory, 15 mm or more.
+- With a picture: the subject is the one in the picture, in its pose, with its markings and colors.
+- From words alone: head about half the height, tilted; a pose you can name; mask in two lobes; one accessory, 15 mm or more.
+- Eyes 6.5 mm or more, wide and low, each with a highlight; blush under each eye; tiny nose and "w".
 - The base one path; the outline that same path, sewn after the inner lines and their walks.
 - `trims` at most 12; `thread_changes` the colors less one; no warning in `check_design`.
 - In the preview, zoomed on the face: the mask's edge clean, the highlights whole, the mouth a soft "w" with no spike.

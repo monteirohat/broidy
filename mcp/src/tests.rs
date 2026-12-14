@@ -2941,6 +2941,39 @@ fn the_art_styles_are_listed_and_each_has_its_guide() {
     for loosely in ["Flat Design", "flat_design", "flat design", "flatdesign"] {
         assert_eq!(guide(&mut agent, loosely), flat);
     }
+    // A picture given to draw from is what's drawn: every guide says
+    // so before its style, with how the picture is looked at and how
+    // it's made shapes as it is. And a style that has a character of
+    // its own keeps it for when there are only words to go by.
+    assert!(crate::offered(false).iter().any(|tool| tool.name == "trace_reference"));
+    for guide in &guides {
+        let picture = guide
+            .find("\n## When a picture is given\n")
+            .expect("what a picture given is for");
+        assert!(picture < guide.find("\n---\n").expect("where the style's own begins"));
+        for told in ["`references: true`", "`trace_reference`", "isn't added"] {
+            assert!(guide.contains(told), "{told} isn't told of");
+        }
+    }
+    for own in ["flat-design", "cute-cartoon", "kawaii"] {
+        let guide = guide(&mut agent, own);
+        let at = |heading: &str| {
+            guide
+                .find(&format!("\n## {heading}\n"))
+                .unwrap_or_else(|| panic!("{own}: {heading}"))
+        };
+        assert!(
+            at("With a picture to go by") < at("A character from words alone"),
+            "{own}"
+        );
+        // (What the style's own character has isn't what every drawing in the style has.)
+        let avoid = &guide[at("Avoid")..];
+        assert!(
+            !avoid.contains("a face without its mask") && !avoid.contains("lines inside the shapes"),
+            "{own}"
+        );
+    }
+
     // One there isn't: said, with where they're listed.
     let none = agent
         .call("get_art_style", json!({"style": "cubist"}))
