@@ -208,6 +208,38 @@ pub enum SatinStyle {
     SStitch,
 }
 
+/// A figure the needle's holes draw over a satin: each stitch across is
+/// sewn in parts where the figure's lines cross it, and the holes there
+/// show as grooves in the column's shine.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SatinPattern {
+    /// A line waving from side to side along the column.
+    Wave,
+    /// Arrowheads one after another along the column: two lines from its
+    /// sides meeting in its middle, further along.
+    Chevron,
+    /// Hearts one after another along the column, each pointing on
+    /// along it.
+    Hearts,
+}
+
+impl SatinPattern {
+    pub const ALL: [SatinPattern; 3] = [SatinPattern::Wave, SatinPattern::Chevron, SatinPattern::Hearts];
+
+    /// How long one of the figure's repeats is along the column, as a
+    /// share of the column's width, where it isn't said: a wave's line
+    /// and a chevron's never lie nearer to across the column than to
+    /// along it, and a heart is about as long as it's wide.
+    pub fn usual_length(self) -> f64 {
+        match self {
+            SatinPattern::Wave => 2.5,
+            SatinPattern::Chevron => 1.0,
+            SatinPattern::Hearts => 1.0,
+        }
+    }
+}
+
 /// Which underlay goes under a satin.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SatinUnderlay {
@@ -285,6 +317,19 @@ pub struct SatinStitch {
     /// column's first side) and one in each of these.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub colors: Vec<Color>,
+    /// A figure the needle's holes draw over the column: a satin's, and
+    /// not an S-stitch's or a zigzag's. None: there's none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pattern: Option<SatinPattern>,
+    /// How long one of the figure's repeats is along the column, mm.
+    /// None: as long as suits the figure on a column as wide.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pattern_length: Option<f64>,
+    /// The shortest part the figure leaves of a stitch, mm: a hole that
+    /// would be nearer a side, or another hole, than this is left out.
+    /// None: [`defaults::PATTERN_MARGIN`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pattern_margin: Option<f64>,
 }
 
 impl SatinStitch {
@@ -305,7 +350,27 @@ impl SatinStitch {
             square: false,
             corners: SatinCorners::Auto,
             colors: Vec::new(),
+            pattern: None,
+            pattern_length: None,
+            pattern_margin: None,
         }
+    }
+
+    /// How long one of its figure's repeats is along a column `width`
+    /// mm wide, mm: as it's asked, or as suits the figure (0 with none).
+    pub fn figure_length(&self, width: f64) -> f64 {
+        let Some(figure) = self.pattern else {
+            return 0.0;
+        };
+        let usual = figure.usual_length() * width;
+        let asked = self.pattern_length.unwrap_or(usual);
+        asked.clamp(defaults::PATTERN_SHORTEST, defaults::PATTERN_LONGEST)
+    }
+
+    /// The shortest part its figure leaves of a stitch, mm.
+    pub fn figure_margin(&self) -> f64 {
+        let asked = self.pattern_margin.unwrap_or(defaults::PATTERN_MARGIN);
+        asked.clamp(defaults::PATTERN_MARGIN_LEAST, defaults::PATTERN_MARGIN_MOST)
     }
 
     /// The most threads a satin is sewn in.
@@ -1129,6 +1194,15 @@ impl Default for ReefLine {
 /// The settings that don't depend on the cloth, mm.
 pub mod defaults {
     pub const SATIN_SPLIT: f64 = 7.0;
+    /// The shortest and longest a satin's figure may be asked to be
+    /// along the column (one of its repeats).
+    pub const PATTERN_SHORTEST: f64 = 1.0;
+    pub const PATTERN_LONGEST: f64 = 100.0;
+    /// The shortest part a satin's figure leaves of a stitch, and the
+    /// least and most it may be asked to be.
+    pub const PATTERN_MARGIN: f64 = 0.8;
+    pub const PATTERN_MARGIN_LEAST: f64 = 0.3;
+    pub const PATTERN_MARGIN_MOST: f64 = 3.0;
     /// Lines whose ends come this near each other, mm, touch (for a
     /// running stitch that joins the lines it's given).
     pub const LINES_TOUCH: f64 = 0.25;
@@ -1170,6 +1244,30 @@ pub mod defaults {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_satins_figure_is_as_long_as_suits_its_width_unless_its_asked() {
+        let plain = SatinStitch::of_width(4.0);
+        assert_eq!(plain.figure_length(4.0), 0.0);
+        let figured = |pattern, length| SatinStitch {
+            pattern: Some(pattern),
+            pattern_length: length,
+            ..SatinStitch::of_width(4.0)
+        };
+        assert_eq!(figured(SatinPattern::Wave, None).figure_length(4.0), 10.0);
+        assert_eq!(figured(SatinPattern::Chevron, None).figure_length(6.0), 6.0);
+        assert_eq!(figured(SatinPattern::Hearts, Some(7.5)).figure_length(4.0), 7.5);
+        assert_eq!(
+            figured(SatinPattern::Hearts, Some(0.1)).figure_length(4.0),
+            defaults::PATTERN_SHORTEST
+        );
+        assert_eq!(plain.figure_margin(), defaults::PATTERN_MARGIN);
+        let tight = SatinStitch {
+            pattern_margin: Some(0.0),
+            ..plain
+        };
+        assert_eq!(tight.figure_margin(), defaults::PATTERN_MARGIN_LEAST);
+    }
 
     #[test]
     fn a_fills_rows_are_laid_turned_and_bent() {
@@ -1320,6 +1418,15 @@ mod tests {
             serde_json::to_string(&leaning).unwrap(),
             r#"{"kind":"satin","column":"centerline","width":3.0,"style":"s_stitch","lean":20.0,"even":true}"#
         );
+        let hearts = Stitch::Satin(SatinStitch {
+            pattern: Some(SatinPattern::Hearts),
+            pattern_length: Some(5.0),
+            pattern_margin: Some(0.6),
+            ..SatinStitch::of_width(4.0)
+        });
+        let said = r#"{"kind":"satin","column":"centerline","width":4.0,"style":"satin","pattern":"hearts","pattern_length":5.0,"pattern_margin":0.6}"#;
+        assert_eq!(serde_json::to_string(&hearts).unwrap(), said);
+        assert_eq!(serde_json::from_str::<Stitch>(said).unwrap(), hearts);
         let border = Stitch::Border(BorderStitch::default());
         assert_eq!(serde_json::to_string(&border).unwrap(), r#"{"kind":"border"}"#);
         assert_eq!(serde_json::from_str::<Stitch>(r#"{"kind":"border"}"#).unwrap(), border);

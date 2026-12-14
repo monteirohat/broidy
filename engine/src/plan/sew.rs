@@ -458,6 +458,9 @@ pub fn satin_params(s: &SatinStitch, width: f64, cloth: &FabricPreset) -> SatinP
         lean: s.lean,
         even: s.even,
         square: s.square,
+        pattern: s.pattern,
+        pattern_length: s.figure_length(width),
+        pattern_margin: s.figure_margin(),
     }
 }
 

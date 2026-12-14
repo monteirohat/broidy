@@ -62,6 +62,9 @@ const SETTINGS: [(&str, &[&str]); 15] = [
             "square",
             "corners",
             "colors",
+            "pattern",
+            "pattern_length",
+            "pattern_margin",
         ],
     ),
     (

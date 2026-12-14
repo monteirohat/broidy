@@ -18,6 +18,7 @@ pub mod photo;
 pub mod running;
 pub mod sashiko;
 pub mod satin;
+pub mod satin_pattern;
 pub mod strokes;
 pub mod tartan;
 

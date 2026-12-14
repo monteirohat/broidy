@@ -6,8 +6,9 @@
 
 use crate::geom::polyline::{self, Measured};
 use crate::geom::{Point, distance_to_segment, segment_intersection};
-use crate::model::defaults::{UNDERLAY_INSET, UNDERLAY_LENGTH};
-use crate::model::{SatinCorners, SatinStyle, SatinUnderlay};
+use crate::model::defaults::{PATTERN_MARGIN, UNDERLAY_INSET, UNDERLAY_LENGTH};
+use crate::model::{SatinCorners, SatinPattern, SatinStyle, SatinUnderlay};
+use crate::stitch::satin_pattern::{self, Figure};
 
 /// The two sides of a satin column, drawn in the same direction.
 #[derive(Clone, Debug, PartialEq)]
@@ -731,6 +732,15 @@ pub struct SatinParams {
     /// Every stitch over straight across, the one back taking the whole
     /// step; and not the two sharing it.
     pub square: bool,
+    /// A figure the needle's holes draw over the column (a satin's
+    /// alone).
+    pub pattern: Option<SatinPattern>,
+    /// How long one of the figure's repeats is along the column: made a
+    /// little longer or shorter, for the column to be a whole number of
+    /// them.
+    pub pattern_length: f64,
+    /// The shortest part the figure leaves of a stitch.
+    pub pattern_margin: f64,
 }
 
 impl Default for SatinParams {
@@ -748,6 +758,9 @@ impl Default for SatinParams {
             lean: 0.0,
             even: false,
             square: false,
+            pattern: None,
+            pattern_length: 0.0,
+            pattern_margin: PATTERN_MARGIN,
         }
     }
 }
@@ -901,10 +914,13 @@ fn top(col: &Column, closed: bool, p: &SatinParams, backward: bool) -> Vec<Point
     // (Square: the point on the second rail faces the one before it on
     // the first, and doesn't go half a step on.)
     let facing = |k: usize| if p.square { k - k % 2 } else { k };
-    let across = |k: usize| {
+    // How far along the column the k-th facing pair is: the same
+    // whichever end it's begun from.
+    let along = |k: usize| {
         let u = col.length * k as f64 / n as f64;
-        col.leaning(col.at(if backward { col.length - u } else { u }), p.lean, closed)
+        if backward { col.length - u } else { u }
     };
+    let lean = p.lean.clamp(-LEAN_MOST, LEAN_MOST).to_radians().tan();
     // The needle point on rail a (or b) of a facing pair. `nth`: how
     // many points that rail has had before this one.
     let needle = |x: &Across, on_a: bool, nth: usize| -> Point {
@@ -924,27 +940,49 @@ fn top(col: &Column, closed: bool, p: &SatinParams, backward: bool) -> Vec<Point
         // column's own width: a hairline stays a hairline.
         here + outward * p.pull.min(x.width() / 2.0)
     };
+    // The needle point of the k-th facing pair on rail a (or b), and how
+    // far along the column it is, its stitch leaning.
+    let place = |k: usize, on_a: bool, nth: usize| -> Needle {
+        let (here, square) = (along(k), col.at(along(k)));
+        let shift = square.width() / 2.0 * lean;
+        Needle {
+            at: needle(&col.leaning(square, p.lean, closed), on_a, nth),
+            along: if on_a { here - shift } else { here + shift },
+            on_a,
+        }
+    };
     let mut out = Vec::with_capacity(n + 3);
     if closed {
         for k in 0..n {
-            out.push(needle(&across(facing(k)), k % 2 == 0, k / 2));
+            out.push(place(facing(k), k % 2 == 0, k / 2));
         }
         out.push(out[0]);
     } else {
         // Square across at each end, so the column's ends are full.
-        let first = across(0);
-        out.push(needle(&first, true, 0));
-        out.push(needle(&first, false, 0));
+        out.push(place(0, true, 0));
+        out.push(place(0, false, 0));
         for k in 1..=n {
             // (Open, the first rail has the odd points: a point on the
             // second faces the one before it.)
             let at = if p.square { (k + k % 2).min(n) } else { k };
-            out.push(needle(&across(at), k % 2 == 1, k.div_ceil(2)));
+            out.push(place(at, k % 2 == 1, k.div_ceil(2)));
         }
-        let last = across(n);
-        out.push(needle(&last, n.is_multiple_of(2), 0));
+        out.push(place(n, n.is_multiple_of(2), 0));
     }
-    out.dedup_by(|b, a| a.distance(*b) < 1e-9);
+    out.dedup_by(|b, a| a.at.distance(b.at) < 1e-9);
+    let out: Vec<Point> = match p.pattern {
+        Some(figure) if p.style == SatinStyle::Satin && p.pattern_length > 0.0 => {
+            // A whole number of repeats: round a closed column the
+            // figure meets itself, and an open one ends with a whole one.
+            let repeats = (col.length / p.pattern_length).round().max(1.0);
+            let within = (!closed).then_some(repeats as usize);
+            let repeat = col.length / repeats;
+            // (Half the way from one stitch to the next, along.)
+            let reach = col.length / n as f64 / 2.0 / repeat;
+            figured(&out, &Figure::of(figure), repeat, within, reach, p.pattern_margin)
+        }
+        _ => out.iter().map(|x| x.at).collect(),
+    };
     match p.style {
         SatinStyle::Satin if p.split > 0.0 => {
             let from = if p.split_from > 0.0 {
@@ -957,6 +995,61 @@ fn top(col: &Column, closed: bool, p: &SatinParams, backward: bool) -> Vec<Point
         SatinStyle::SStitch => s_stitched(&out),
         _ => out,
     }
+}
+
+/// A needle point of a satin's top: where it is, how far along the
+/// column (where it's laid in a figure), and on which rail.
+#[derive(Clone, Copy, Debug)]
+struct Needle {
+    at: Point,
+    along: f64,
+    on_a: bool,
+}
+
+/// Each stitch across sewn in parts where it crosses a figure repeated
+/// along the column every `repeat` (`within` times, on an open one),
+/// and through the figure's tips that are within `reach` repeats of it,
+/// none shorter than `margin`.
+fn figured(
+    needles: &[Needle],
+    figure: &Figure,
+    repeat: f64,
+    within: Option<usize>,
+    reach: f64,
+    margin: f64,
+) -> Vec<Point> {
+    let mut out = Vec::with_capacity(needles.len() * 3);
+    for w in needles.windows(2) {
+        let (from, to) = (w[0], w[1]);
+        out.push(from.at);
+        if from.on_a == to.on_a {
+            continue;
+        }
+        // The figure is laid from the first rail over to the second;
+        // a stitch coming back has its holes the other way round.
+        let (a, b) = if from.on_a { (from, to) } else { (to, from) };
+        let span = a.at.distance(b.at);
+        let Some(inside) = satin_pattern::inside(span, margin) else {
+            continue;
+        };
+        // Where along the column it is at either end of the figure's
+        // tile, inside the margins.
+        let (first, second) = (
+            a.along + (b.along - a.along) * inside,
+            b.along - (b.along - a.along) * inside,
+        );
+        let (first, second) = (first / repeat, second / repeat);
+        let found = figure.crossings(first, second, within);
+        let tips = figure.tips_on(first, second, within, reach);
+        let holes = satin_pattern::holes(found, tips, span, margin, from.on_a);
+        if from.on_a {
+            out.extend(holes.iter().map(|&t| a.at.lerp(b.at, t)));
+        } else {
+            out.extend(holes.iter().rev().map(|&t| a.at.lerp(b.at, t)));
+        }
+    }
+    out.extend(needles.last().map(|x| x.at));
+    out
 }
 
 /// Each stitch across sewn in three, as a shallow S: a needle point a
@@ -1433,6 +1526,184 @@ mod tests {
         holes.sort();
         holes.dedup();
         assert_eq!(holes.len(), s.len());
+    }
+
+    /// A column 6 mm wide and 36 long sewn with a figure 6 mm long, and
+    /// nothing else: its points.
+    fn sewn_with(figure: SatinPattern, from_end: bool) -> Vec<Point> {
+        let r = Rails::from_centerline(&[pt(0.0, 0.0), pt(36.0, 0.0)], false, 6.0).unwrap();
+        let p = SatinParams {
+            pattern: Some(figure),
+            pattern_length: 6.0,
+            ..SatinParams::default()
+        };
+        satin(&r, &p, from_end).points
+    }
+
+    /// The holes of each stitch across that column (the needle points
+    /// between its sides), each as how far from its first side and how
+    /// far along it, mm, from the first side over.
+    fn holes_of(points: &[Point]) -> Vec<Vec<(f64, f64)>> {
+        let mut stitches = Vec::new();
+        let mut holes: Vec<(f64, f64)> = Vec::new();
+        for q in points {
+            if q.y.abs() > 3.0 - 1e-6 {
+                holes.sort_by(|a, b| a.0.total_cmp(&b.0));
+                stitches.push(std::mem::take(&mut holes));
+            } else {
+                holes.push((q.y + 3.0, q.x));
+            }
+        }
+        stitches
+    }
+
+    #[test]
+    fn a_chevrons_holes_lie_on_two_lines_meeting_in_the_middle() {
+        let stitches = holes_of(&sewn_with(SatinPattern::Chevron, false));
+        let holes: Vec<(f64, f64)> = stitches.iter().flatten().copied().collect();
+        assert!(holes.len() > 200, "{}", holes.len());
+        // Its lines go from each side, inside the margin (0.8 mm), at
+        // the start of each repeat, to the middle at its end; where
+        // they come within the margin of each other there's one hole,
+        // between them.
+        for &(across, along) in &holes {
+            let v = (along / 6.0).rem_euclid(1.0);
+            // (At the start of a repeat, the tip of the one before.)
+            let tip = if v < 0.01 { (across - 3.0).abs() } else { f64::INFINITY };
+            let off = (across - (0.8 + 2.2 * v)).abs().min((across - (5.2 - 2.2 * v)).abs());
+            assert!(off.min(tip) < 0.45, "{across} {along}: {off}");
+        }
+        // None before the first nor after the last: the column starts
+        // with the sides of one, and ends with the tip of one.
+        let (start, end) = (holes.iter().filter(|h| h.1 < 0.1), holes.iter().filter(|h| h.1 > 35.9));
+        assert!(start.clone().count() >= 2 && start.into_iter().all(|h| (h.0 - 3.0).abs() > 2.0));
+        assert!(end.clone().count() == 1 && end.into_iter().all(|h| (h.0 - 3.0).abs() < 0.1));
+        assert!(holes.iter().any(|h| h.0 < 1.5) && holes.iter().any(|h| h.0 > 4.5));
+        // Most stitches have two holes, as far either side of the middle.
+        let pairs: Vec<&Vec<(f64, f64)>> = stitches.iter().filter(|s| s.len() == 2).collect();
+        assert!(pairs.len() > 120, "{}", pairs.len());
+        for s in pairs {
+            assert!((s[0].0 + s[1].0 - 6.0).abs() < 0.1, "{s:?}");
+        }
+    }
+
+    #[test]
+    fn a_waves_holes_lie_on_a_line_waving_from_side_to_side() {
+        let stitches = holes_of(&sewn_with(SatinPattern::Wave, false));
+        assert!(stitches.iter().all(|s| s.len() <= 1));
+        let holes: Vec<(f64, f64)> = stitches.iter().flatten().copied().collect();
+        assert!(holes.len() > 160, "{}", holes.len());
+        // From the margin on one side to the margin on the other, and
+        // back, over each repeat.
+        for &(across, along) in &holes {
+            let line = 3.0 + 2.2 * (std::f64::consts::TAU * along / 6.0).sin();
+            assert!((across - line).abs() < 0.02, "{across} {along}: {line}");
+        }
+    }
+
+    #[test]
+    fn hearts_holes_are_hearts_one_after_another() {
+        let stitches = holes_of(&sewn_with(SatinPattern::Hearts, false));
+        let holes: Vec<(f64, f64)> = stitches.iter().flatten().copied().collect();
+        assert!(holes.len() > 200, "{}", holes.len());
+        // Inside the margins (along each stitch, a little aslant), and a
+        // gap between one heart and the next.
+        for &(across, along) in &holes {
+            let v = (along / 6.0).rem_euclid(1.0);
+            assert!((0.79..=5.21).contains(&across), "{across}");
+            assert!((0.04..=0.96).contains(&v), "{along}");
+        }
+        // Each the same either side of the middle (as near as stitches
+        // 0.4 mm apart, a little aslant, can make it): and through its
+        // two lobes, a stitch goes in and out of each.
+        for h in &holes {
+            let mirrored = holes.iter().any(|o| (6.0 - o.0 - h.0).hypot(o.1 - h.1) < 0.7);
+            assert!(mirrored, "{h:?}");
+        }
+        assert!(stitches.iter().any(|s| s.len() == 4));
+        // Wide first, its point further along: through the middle of a
+        // heart, holes far either side of the middle of the column, and
+        // through its end, holes near it.
+        let at = |from: f64, to: f64| {
+            (stitches.iter().filter(|s| !s.is_empty()))
+                .filter(|s| (from..to).contains(&(s[0].1 / 6.0).rem_euclid(1.0)))
+                .collect::<Vec<_>>()
+        };
+        let (middle, end) = (at(0.3, 0.6), at(0.88, 0.95));
+        assert!(!middle.is_empty() && !end.is_empty());
+        assert!(
+            middle
+                .iter()
+                .all(|s| s.len() == 2 && s.iter().all(|h| (h.0 - 3.0).abs() > 1.4)),
+            "{middle:?}"
+        );
+        assert!(end.iter().all(|s| s.iter().all(|h| (h.0 - 3.0).abs() < 0.5)), "{end:?}");
+    }
+
+    #[test]
+    fn a_figure_leaves_no_part_shorter_than_its_margin() {
+        for figure in SatinPattern::ALL {
+            for width in [6.0, 3.0, 1.5] {
+                let r = Rails::from_centerline(&[pt(0.0, 0.0), pt(30.0, 0.0)], false, width).unwrap();
+                let p = SatinParams {
+                    pattern: Some(figure),
+                    pattern_length: 5.0,
+                    pattern_margin: 0.7,
+                    ..SatinParams::default()
+                };
+                let s = satin(&r, &p, false).points;
+                let shortest = s.windows(2).map(|w| w[0].distance(w[1])).fold(f64::INFINITY, f64::min);
+                assert!(shortest >= 0.7 - 1e-9, "{figure:?} {width}: {shortest}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_figure_is_where_it_is_whichever_end_the_column_is_begun_from() {
+        for figure in SatinPattern::ALL {
+            let there = |from_end: bool| -> Vec<(f64, f64)> {
+                holes_of(&sewn_with(figure, from_end)).into_iter().flatten().collect()
+            };
+            let (forward, backward) = (there(false), there(true));
+            assert!(!forward.is_empty());
+            let near = |h: &(f64, f64), among: &[(f64, f64)]| among.iter().any(|o| (o.0 - h.0).hypot(o.1 - h.1) < 0.45);
+            assert!(forward.iter().all(|h| near(h, &backward)), "{figure:?}");
+            assert!(backward.iter().all(|h| near(h, &forward)), "{figure:?}");
+        }
+    }
+
+    #[test]
+    fn a_column_is_a_whole_number_of_a_figures_repeats() {
+        // 36 mm with a wave asked to be 7 long: five of 7.2 mm.
+        let r = Rails::from_centerline(&[pt(0.0, 0.0), pt(36.0, 0.0)], false, 6.0).unwrap();
+        let p = SatinParams {
+            pattern: Some(SatinPattern::Wave),
+            pattern_length: 7.0,
+            ..SatinParams::default()
+        };
+        let holes: Vec<(f64, f64)> = holes_of(&satin(&r, &p, false).points).into_iter().flatten().collect();
+        assert!(holes.len() > 160, "{}", holes.len());
+        for &(across, along) in &holes {
+            let line = 3.0 + 2.2 * (std::f64::consts::TAU * along / 7.2).sin();
+            assert!((across - line).abs() < 0.02, "{across} {along}: {line}");
+        }
+    }
+
+    #[test]
+    fn only_a_satin_has_a_figure() {
+        let r = straight(6.0);
+        for style in [SatinStyle::SStitch, SatinStyle::Zigzag] {
+            let plain = SatinParams {
+                style,
+                ..SatinParams::default()
+            };
+            let figured = SatinParams {
+                pattern: Some(SatinPattern::Hearts),
+                pattern_length: 6.0,
+                ..plain.clone()
+            };
+            assert_eq!(satin(&r, &plain, false), satin(&r, &figured, false));
+        }
     }
 
     #[test]

@@ -16,8 +16,8 @@ use broidy_desktop::update;
 use broidy_engine::formats::{self, Format};
 use broidy_engine::geom::{Path as Outline, Rect, Segment, pt};
 use broidy_engine::model::{
-    Carry, Color, Design, FillStitch, Object, ObjectId, Reference, ReferenceId, RunStitch, SatinColumn, SatinStitch,
-    SatinStyle, Stitch,
+    Carry, Color, Design, FillStitch, Object, ObjectId, Reference, ReferenceId, RunStitch, SatinColumn, SatinPattern,
+    SatinStitch, SatinStyle, Stitch,
 };
 use broidy_engine::weave::Weave;
 use broidy_engine::{io, plan};
@@ -8712,6 +8712,70 @@ fn a_setting_of_the_stitch_panel_dragged_is_one_change_and_reset_puts_them_back(
             .all(|node| !(node.accesskit_node().label()).is_some_and(|label| label.starts_with("Split over")))
     );
     keep(&mut harness, "stitch-satin");
+}
+
+#[test]
+fn a_satins_figure_is_picked_in_the_stitch_panel() {
+    let (mut harness, id) = at_stitches("circle");
+    tap(&mut harness, "Satin");
+    let satin = |harness: &mut Harness<'_, App>| match sewn(harness, id) {
+        Stitch::Satin(satin) => satin,
+        other => panic!("{other:?}"),
+    };
+    let points = |harness: &mut Harness<'_, App>| -> usize {
+        let plan = &app(harness).document().plan;
+        (plan.blocks.iter().flat_map(|block| &block.runs))
+            .map(|run| run.points.len())
+            .sum()
+    };
+    // A satin's holes draw no figure at first: nor is there a size or
+    // a margin for one.
+    assert_eq!(satin(&mut harness).pattern, None);
+    assert!(ringed(&kind_tile(&harness, "None")));
+    let sliders = |harness: &Harness<'_, App>, name: &str| {
+        (harness.query_all_by_role(egui::accesskit::Role::Slider))
+            .filter(|node| (node.accesskit_node().label()).is_some_and(|label| label.starts_with(name)))
+            .count()
+    };
+    assert_eq!(sliders(&harness, "Margin"), 0);
+    let plain = points(&mut harness);
+
+    // Hearts: each stitch is sewn in parts where it crosses them, and
+    // how long each is along the column and how far in from the sides
+    // can be set.
+    tap(&mut harness, "Hearts");
+    assert_eq!(satin(&mut harness).pattern, Some(SatinPattern::Hearts));
+    assert!(ringed(&kind_tile(&harness, "Hearts")));
+    assert!(points(&mut harness) > plain + 50, "{plain} {}", points(&mut harness));
+    slide(&mut harness, "Size", 0.25);
+    let long = satin(&mut harness).pattern_length.expect("a length asked");
+    assert!(long > 6.0 && long < 15.0, "{long}");
+    slide(&mut harness, "Margin", 0.5);
+    let margin = satin(&mut harness).pattern_margin.expect("a margin asked");
+    assert!(margin > 1.2 && margin < 2.1, "{margin}");
+    keep(&mut harness, "stitch-satin-hearts");
+
+    // Another figure: as long as suits it again.
+    tap(&mut harness, "Chevron");
+    let chevron = satin(&mut harness);
+    assert_eq!(
+        (chevron.pattern, chevron.pattern_length),
+        (Some(SatinPattern::Chevron), None)
+    );
+    keep(&mut harness, "stitch-satin-chevron");
+    tap(&mut harness, "Wave");
+    keep(&mut harness, "stitch-satin-wave");
+    // None: plain again, as many points as before.
+    tap(&mut harness, "None");
+    assert_eq!(satin(&mut harness).pattern, None);
+    assert_eq!(points(&mut harness), plain);
+    assert_eq!(sliders(&harness, "Margin"), 0);
+
+    // An S-stitch's holes are where they are: it has no figure.
+    tap(&mut harness, "Wave");
+    tap(&mut harness, "S-stitch");
+    assert!(harness.query_by_label("Wave").is_none() && harness.query_by_label("Hearts").is_none());
+    assert_eq!(sliders(&harness, "Margin"), 0);
 }
 
 #[test]

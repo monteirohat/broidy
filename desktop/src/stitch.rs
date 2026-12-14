@@ -25,10 +25,11 @@ use crate::widgets;
 use crate::words::words;
 use broidy_engine::model::{
     FabricPreset, FillStitch, FillUnderlay, MotifLayout, MotifStitch, Object, PhotoStitch, PhotoStyle, ReefLine,
-    RowShape, SatinColumn, SatinStitch, SatinStyle, SatinUnderlay, Stitch, defaults,
+    RowShape, SatinColumn, SatinPattern, SatinStitch, SatinStyle, SatinUnderlay, Stitch, defaults,
 };
+use broidy_engine::plan::satin_rails;
 use broidy_engine::stitch::photo::reef;
-use broidy_engine::stitch::satin::underlay_for_width;
+use broidy_engine::stitch::satin::{Rails, underlay_for_width};
 use eframe::egui::epaint::{CubicBezierShape, QuadraticBezierShape};
 use eframe::egui::{
     self, Align, Align2, Color32, CornerRadius, Layout, Margin, Painter, Pos2, Rect, Response, Role, Sense, Shape,
@@ -156,6 +157,13 @@ impl StitchPanel {
         if stitch == Stitch::Manual {
             return;
         }
+        // (What a satin's figure is as long as, where it isn't said.)
+        let column = match &stitch {
+            Stitch::Satin(satin) if satin.pattern.is_some() && satin.pattern_length.is_none() => {
+                column_width(sewn, satin)
+            }
+            _ => 0.0,
+        };
         ui.add_space(8.0);
         rule(ui);
         ui.add_space(8.0);
@@ -183,7 +191,7 @@ impl StitchPanel {
                     self.chooser = Chooser::of(form.document);
                 }
             }
-            Stitch::Satin(satin) => satin_rows(ui, &mut form, satin, &cloth),
+            Stitch::Satin(satin) => satin_rows(ui, &mut form, satin, column, &cloth),
             Stitch::Motif(motif) => motif_rows(ui, &mut form, motif, &cloth),
             Stitch::Photo(photo) => photo_rows(ui, &mut form, photo),
             other => plain_rows(ui, &mut form, other, &cloth),
@@ -938,10 +946,24 @@ fn fill_rows(ui: &mut Ui, form: &mut Form<'_>, fill: &FillStitch, cloth: &Fabric
     }
 }
 
-/// A satin: its stitch, how wide and how close, how far it's carried
-/// past its edges, what's sewn under it, and how its stitches lie and
-/// are split.
-fn satin_rows(ui: &mut Ui, form: &mut Form<'_>, satin: &SatinStitch, cloth: &FabricPreset) {
+/// How wide a satin's columns are, as a whole, mm: what its figure is
+/// as long as goes by, where it isn't said.
+fn column_width(object: &Object, satin: &SatinStitch) -> f64 {
+    let widths: Vec<f64> = (satin_rails(object, satin).unwrap_or_default().iter())
+        .map(Rails::mean_width)
+        .collect();
+    if widths.is_empty() {
+        satin.width
+    } else {
+        widths.iter().sum::<f64>() / widths.len() as f64
+    }
+}
+
+/// A satin: its stitch and the figure its holes draw, how wide and how
+/// close, how far it's carried past its edges, what's sewn under it,
+/// and how its stitches lie and are split. `column`: how wide its
+/// columns are, where its figure's length goes by that.
+fn satin_rows(ui: &mut Ui, form: &mut Form<'_>, satin: &SatinStitch, column: f64, cloth: &FabricPreset) {
     let said = words();
     let styles = [SatinStyle::Satin, SatinStyle::SStitch, SatinStyle::Zigzag];
     let style = styles.iter().position(|style| *style == satin.style).unwrap_or(0);
@@ -949,6 +971,10 @@ fn satin_rows(ui: &mut Ui, form: &mut Form<'_>, satin: &SatinStitch, cloth: &Fab
     if let Some(style) = pick_row(ui, said.satin_style, &names, style) {
         let style = styles[style];
         change!(form, Satin, |satin| satin.style = style);
+    }
+    // (An S-stitch's holes and a zigzag's are where they are.)
+    if satin.style == SatinStyle::Satin {
+        figure_rows(ui, form, satin, column);
     }
     // (A column drawn as its sides, or found in a shape, is as wide as
     // that makes it.)
@@ -1001,6 +1027,41 @@ fn satin_rows(ui: &mut Ui, form: &mut Form<'_>, satin: &SatinStitch, cloth: &Fab
         if let Some(over) = form.length(ui, said.split_over, over, 3.0..=12.0, 0.1) {
             adjust!(form, Satin, |satin| satin.split = Some(over));
         }
+    }
+}
+
+/// A satin's figure, drawn by its needle holes: none, a wave, chevrons
+/// or hearts; and with one, how long each of its repeats is along the
+/// column and how far in from the sides it's drawn. A figure picked is
+/// as long as suits it, again.
+fn figure_rows(ui: &mut Ui, form: &mut Form<'_>, satin: &SatinStitch, column: f64) {
+    let said = words();
+    let figures = [
+        None,
+        Some(SatinPattern::Wave),
+        Some(SatinPattern::Chevron),
+        Some(SatinPattern::Hearts),
+    ];
+    let names = [said.no_pattern, said.wave, said.chevron, said.hearts];
+    let now = figures.iter().position(|figure| *figure == satin.pattern).unwrap_or(0);
+    if let Some(asked) = pick_row(ui, said.satin_pattern, &names, now) {
+        let figure = figures[asked];
+        change!(form, Satin, |satin| {
+            satin.pattern = figure;
+            satin.pattern_length = None;
+        });
+    }
+    if satin.pattern.is_none() {
+        return;
+    }
+    let length = satin.figure_length(column);
+    if let Some(length) = form.length(ui, said.size, length, 1.0..=40.0, 0.1) {
+        adjust!(form, Satin, |satin| satin.pattern_length = Some(length));
+    }
+    let margin = satin.figure_margin();
+    let range = defaults::PATTERN_MARGIN_LEAST..=defaults::PATTERN_MARGIN_MOST;
+    if let Some(margin) = form.length(ui, said.margin, margin, range, 0.05) {
+        adjust!(form, Satin, |satin| satin.pattern_margin = Some(margin));
     }
 }
 

@@ -1324,6 +1324,53 @@ impl Agent {
 }
 
 #[test]
+fn a_satins_figure_is_asked_for_by_name() {
+    let mut agent = Agent::new("figures");
+    agent.start("figures.svg", json!({}));
+    let plain = agent.add(
+        json!({"kind": "line", "from": [0, 0], "to": [30, 0]}),
+        json!({"kind": "satin", "width": 6}),
+    );
+    let hearts = agent.add(
+        json!({"kind": "line", "from": [0, 10], "to": [30, 10]}),
+        json!({"kind": "satin", "width": 6, "pattern": "hearts", "pattern_length": 6}),
+    );
+    let object = agent.said("get_object", json!({"id": hearts}));
+    assert_eq!(
+        (&object["stitch"]["pattern"], &object["stitch"]["pattern_length"]),
+        (&json!("hearts"), &json!(6.0))
+    );
+    let stitches = |agent: &mut Agent, id: u64| {
+        agent.said("get_stitches", json!({"id": id}))["stitches"]
+            .as_u64()
+            .expect("how many")
+    };
+    let (sewn, figured) = (stitches(&mut agent, plain), stitches(&mut agent, hearts));
+    assert!(figured > sewn + 50, "{sewn} {figured}");
+    // Another figure, the rest as it was; and none.
+    agent.said(
+        "update_object",
+        json!({"id": hearts, "stitch": {"pattern": "chevron", "pattern_margin": 1}}),
+    );
+    let object = agent.said("get_object", json!({"id": hearts}));
+    assert_eq!(
+        (
+            &object["stitch"]["pattern"],
+            &object["stitch"]["pattern_length"],
+            &object["stitch"]["pattern_margin"]
+        ),
+        (&json!("chevron"), &json!(6.0), &json!(1.0))
+    );
+    agent.said("update_object", json!({"id": hearts, "stitch": {"pattern": null}}));
+    assert_eq!(stitches(&mut agent, hearts), sewn);
+    agent.refused(
+        "update_object",
+        json!({"id": hearts, "stitch": {"pattern": "stars"}}),
+        "`stitch`",
+    );
+}
+
+#[test]
 fn shapes_are_made_of_shapes() {
     let mut agent = Agent::new("combined");
     agent.start("shapes.svg", json!({}));

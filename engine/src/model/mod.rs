@@ -53,7 +53,7 @@ pub use simplify::{Simplified, Simplify, Unite};
 pub use stitch::{
     AppliqueStitch, BlanketStitch, BorderStitch, ContourStitch, CrossStitch, FillPattern, FillStitch, FillUnderlay,
     FlashRows, MeanderStitch, Motif, MotifLayout, MotifStitch, PhotoStitch, PhotoStyle, ReefLine, RippleStitch,
-    RowShape, RunStitch, SashikoPattern, SashikoStitch, SatinColumn, SatinCorners, SatinStitch, SatinStyle,
-    SatinUnderlay, Stitch, Stripe, TartanStitch, defaults,
+    RowShape, RunStitch, SashikoPattern, SashikoStitch, SatinColumn, SatinCorners, SatinPattern, SatinStitch,
+    SatinStyle, SatinUnderlay, Stitch, Stripe, TartanStitch, defaults,
 };
 pub use trace::{Trace, trace};
