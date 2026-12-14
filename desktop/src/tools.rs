@@ -21,6 +21,9 @@ use eframe::egui::{self, Color32, CornerRadius, Key, Modifiers, Pos2, Rect, Sens
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Tool {
     Select,
+    /// The arrow with the points of the one object picked showing, to
+    /// reshape it by, in place of the frame that resizes it.
+    Nodes,
     /// Drags the cloth about, and does nothing to the design.
     Hand,
     Run,
@@ -48,8 +51,9 @@ pub enum Tool {
 
 /// The places in the bar, top to bottom, each with the tools that share
 /// it: the first is the one it shows until another is taken.
-pub const PLACES: [&[Tool]; 11] = [
+pub const PLACES: [&[Tool]; 12] = [
     &[Tool::Select],
+    &[Tool::Nodes],
     &[Tool::Hand],
     &[Tool::Run, Tool::Line, Tool::Border],
     &[Tool::Satin, Tool::SatinColumn],
@@ -148,6 +152,7 @@ impl Tool {
     pub fn icon(self) -> Icon {
         match self {
             Tool::Select => Icon::Select,
+            Tool::Nodes => Icon::Nodes,
             Tool::Hand => Icon::Hand,
             Tool::Run => Icon::Run,
             Tool::Line => Icon::Line,
@@ -173,6 +178,7 @@ impl Tool {
         let said = words();
         match self {
             Tool::Select => said.select,
+            Tool::Nodes => said.nodes,
             Tool::Hand => said.hand,
             Tool::Run => said.run,
             Tool::Line => said.line,
@@ -195,13 +201,14 @@ impl Tool {
 
     /// The key that takes it in hand: a letter of its own, with nothing
     /// held. The ones drawing programs have for the tool, where they
-    /// have one (V, H, P, B, E, T); else a letter of its name (the
+    /// have one (V, N, H, P, B, E, T); else a letter of its name (the
     /// first that's free), or of what it does (X cuts; a border is an
     /// outline; A adds a shape; the brush draws, every letter of its
     /// own name being another's).
     pub fn key(self) -> Key {
         match self {
             Tool::Select => Key::V,
+            Tool::Nodes => Key::N,
             Tool::Hand => Key::H,
             Tool::Run => Key::R,
             Tool::Line => Key::L,
@@ -225,6 +232,13 @@ impl Tool {
     /// Its name to hover for, with its key.
     pub fn hint(self) -> String {
         format!("{} ({})", self.name(), self.key().name())
+    }
+
+    /// Whether it picks what's on the cloth and moves it: the arrow,
+    /// and Nodes, which is the arrow with the points of what's picked
+    /// showing.
+    pub fn picks(self) -> bool {
+        matches!(self, Tool::Select | Tool::Nodes)
     }
 
     /// Whether words are typed onto the cloth with it: where they're
@@ -874,14 +888,16 @@ mod tests {
     #[test]
     fn every_tool_has_one_place_in_the_bar() {
         let all: Vec<Tool> = PLACES.iter().flat_map(|tools| tools.iter().copied()).collect();
-        assert_eq!(all.len(), 18);
-        // Select first, and the hand under it; the Brush in a place of
+        assert_eq!(all.len(), 19);
+        // Select first, Nodes under it, and the hand under them; the Brush in a place of
         // its own after the Blob Brush's; Type on a Path behind Type;
         // and Measure last, under them, in a place of its own.
-        assert_eq!(all[..2], [Tool::Select, Tool::Hand]);
+        assert_eq!(all[..3], [Tool::Select, Tool::Nodes, Tool::Hand]);
+        assert_eq!(PLACES[Tool::Nodes.place()], [Tool::Nodes]);
+        assert!(Tool::Select.picks() && Tool::Nodes.picks() && !Tool::Hand.picks());
         assert_eq!(PLACES[Tool::Brush.place()], [Tool::Brush]);
         assert_eq!(Tool::Brush.place(), Tool::BlobBrush.place() + 1);
-        assert_eq!(all[15..], [Tool::Type, Tool::TypeOnPath, Tool::Measure]);
+        assert_eq!(all[16..], [Tool::Type, Tool::TypeOnPath, Tool::Measure]);
         assert_eq!(PLACES[Tool::Measure.place()], [Tool::Measure]);
         assert_eq!(Tool::Measure.place(), Tool::Type.place() + 1);
         assert_eq!(Tool::Type.place(), Tool::TypeOnPath.place());
@@ -896,12 +912,13 @@ mod tests {
     fn a_place_shows_the_tool_taken_last_of_those_that_share_it() {
         let mut tools = Tools::default();
         assert_eq!(tools.in_hand(), Tool::Select);
-        assert_eq!(tools.shown()[2], Tool::Run);
+        let place = Tool::Run.place();
+        assert_eq!(tools.shown()[place], Tool::Run);
         tools.take(Tool::Border);
-        assert_eq!((tools.in_hand(), tools.shown()[2]), (Tool::Border, Tool::Border));
+        assert_eq!((tools.in_hand(), tools.shown()[place]), (Tool::Border, Tool::Border));
         // Another place's tool in hand, and the border is still what its place shows.
         tools.take(Tool::Pen);
-        assert_eq!((tools.in_hand(), tools.shown()[2]), (Tool::Pen, Tool::Border));
+        assert_eq!((tools.in_hand(), tools.shown()[place]), (Tool::Pen, Tool::Border));
     }
 
     #[test]
@@ -917,6 +934,7 @@ mod tests {
         // The ones drawing programs have.
         let usual = [
             (Tool::Select, Key::V),
+            (Tool::Nodes, Key::N),
             (Tool::Hand, Key::H),
             (Tool::Pen, Key::P),
             (Tool::BlobBrush, Key::B),

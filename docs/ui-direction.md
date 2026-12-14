@@ -221,10 +221,10 @@ never used for the interface).
   | Editor, left bar | Designs `chevron.left` · Undo `arrow.uturn.backward` (Lucide `undo-2`) · Redo `arrow.uturn.forward` (Lucide `redo-2`) · Clear design `circle.slash` |
   | Editor, right bar | Layers `square.3.layers.3d` · Sequence `list.number` · Stitches (own needle) · Design `gearshape` · Export `square.and.arrow.up` |
   | View bar | Shapes `seal.fill` (Lucide `badge`) · Thread `scribble.variable` (Lucide `line-squiggle`) · Stitch Lines `point.topleft.down.to.point.bottomright.curvepath` (Lucide `spline`) · Player `play.circle` (Lucide `circle-play`) |
-  | Tools | Select `cursorarrow` · Hand `hand.raised` (Lucide `hand`; the desktop's alone) · Blob Brush `paintbrush` · Brush (the desktop's alone, Lucide `brush`), and the brushes' eyedropper with Alt held (the desktop's alone, Lucide `pipette`) · Eraser `eraser` · Scissors `scissors` · Shapes `square.on.circle` · Type `textformat` · Measure (the desktop's alone, and Broidy's own, Lucide having no tape measure: drawn in its lines, a case with round corners and its hub, the tape out of its foot and the hook at the tape's end) · on the desktop, at the bar's end, Agent `sparkles` (Lucide `sparkles`) and under it MCP Server `powerplug` (Lucide `plug`) · in the threads' popover, Add color table `plus` (Lucide `plus`) |
+  | Tools | Select `cursorarrow` · Nodes `point.3.connected.trianglepath.dotted` (Lucide `waypoints`; a tool on the desktop, in the tools' bar) · Hand `hand.raised` (Lucide `hand`; the desktop's alone) · Blob Brush `paintbrush` · Brush (the desktop's alone, Lucide `brush`), and the brushes' eyedropper with Alt held (the desktop's alone, Lucide `pipette`) · Eraser `eraser` · Scissors `scissors` · Shapes `square.on.circle` · Type `textformat` · Measure (the desktop's alone, and Broidy's own, Lucide having no tape measure: drawn in its lines, a case with round corners and its hub, the tape out of its foot and the hook at the tape's end) · on the desktop, at the bar's end, Agent `sparkles` (Lucide `sparkles`) and under it MCP Server `powerplug` (Lucide `plug`) · in the threads' popover, Add color table `plus` (Lucide `plus`) |
   | Zoom | In `plus.magnifyingglass` · Out `minus.magnifyingglass` · Fit hoop `arrow.up.left.and.arrow.down.right` · Fit between panels `arrow.right.and.line.vertical.and.arrow.left` · Rulers `ruler` |
   | Look | Open `eye` (Lucide `eye`) · Grid `grid` (Lucide `grid-3x3`) · Rulers (the desktop's alone, Lucide `ruler`) · Needle points `circle.dotted` (Lucide `circle-dot-dashed`) · Jump stitches `point.topleft.down.to.point.bottomright.curvepath` (Lucide `spline`) · Realistic thread `wand.and.sparkles` (Lucide `wand-sparkles`) · Sewing order (the desktop's alone, Lucide `arrow-down-0-1`) · Embroidery area (the desktop's alone, Lucide `square-dashed`) · Density heatmap (the desktop's alone, Lucide `flame`) |
-  | Selection | Nodes `point.3.connected.trianglepath.dotted` (Lucide `waypoints`) · Split `arrow.triangle.branch` (Lucide `split`) · Round Corners (the desktop's alone, Lucide `square-round-corner`) · Copy `doc.on.doc` (Lucide `copy`) · Center `scope` (Lucide `crosshair`) · Group / Ungroup (the desktop's alone, Lucide `group` / `ungroup`; a group's row in the layers has `group` too, and a folder's `folder`) · Flip ⟷ / ↕ (Lucide `flip-vertical-2` / `flip-horizontal-2`: Lucide names them by the line they mirror across, so the one with a shape either side of an upright line is the flip left to right) · Turn `rotate.left` / `rotate.right` (Lucide `rotate-ccw-square` / `rotate-cw-square`) · Delete `trash` (Lucide `trash-2`; red) |
+  | Selection | Split `arrow.triangle.branch` (Lucide `split`; on the desktop in the Nodes tool's bar) · Round Corners (the desktop's alone, Lucide `square-round-corner`) · Copy `doc.on.doc` (Lucide `copy`) · Center `scope` (Lucide `crosshair`) · Group / Ungroup (the desktop's alone, Lucide `group` / `ungroup`; a group's row in the layers has `group` too, and a folder's `folder`) · Flip ⟷ / ↕ (Lucide `flip-vertical-2` / `flip-horizontal-2`: Lucide names them by the line they mirror across, so the one with a shape either side of an upright line is the flip left to right) · Turn `rotate.left` / `rotate.right` (Lucide `rotate-ccw-square` / `rotate-cw-square`) · Delete `trash` (Lucide `trash-2`; red) |
   | Layers | Issues `exclamationmark.triangle.fill` (Lucide `triangle-alert`; in the list, a note is `info.circle.fill`, Lucide `info`) · Hide `eye` / `eye.slash` (Lucide `eye` / `eye-off`) · Lock `lock.fill` / `lock.open` (Lucide `lock` / `lock-open`) · Check `checkmark.circle.fill` / `circle` (Lucide `circle-check` / `circle`) · Close `xmark` |
   | Lettering | Align Left / Center / Right `text.alignleft` / `text.aligncenter` / `text.alignright` (Lucide `text-align-start` / `text-align-center` / `text-align-end`) · Previous / next pair `chevron.left` / `chevron.right` (Lucide the same) · the font's box `chevron.up.chevron.down` (on the desktop, Lucide `chevron-down`) · the font in use `checkmark` (Lucide `check`) |
   | Transform (the desktop's alone) | Keep proportions: Lucide `link-2`, and `unlink-2` while it's off · Fit to hoop `expand` · Unite `squares-unite` · Minus Front `squares-subtract` · Intersect `squares-intersect` · Exclude `squares-exclude` · Merge `merge` · Crop `crop` · Minus Back: `squares-subtract` turned half round, made from it · Broidy's own, drawn in the same lines as two squares with round corners, one over the other: Divide (both whole), Trim (the one in front whole, and what's left of the other a little apart from it), Outline (both in dashes) · Flip, Center, Turn and Copy as in Selection |
@@ -406,10 +406,10 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
     tall with corners of 5) and a line under them. Pointing right, they
     widen the bar to two columns (78 wide, the buttons 2 apart) with
     every tool in it, two to a row in the order below, none behind
-    another: Select and Hand, Running stitch and Line, Border and Satin
-    stitch, Satin Column and Fill stitch, Blob Brush and Brush, Pen and
-    Curvature, Eraser and Scissors, Shapes and Type, Type on a Path and
-    Measure. They then
+    another: Select and Nodes, Hand and Running stitch, Line and Border,
+    Satin stitch and Satin Column, Fill stitch and Blob Brush, Brush and
+    Pen, Curvature and Eraser, Scissors and Shapes, Type and Type on a
+    Path, and Measure by itself, under the first column. They then
     point left
     (`chevrons-left`), and put the bar back to one column, each place
     showing the tool last taken of those that share it. The work area
@@ -750,6 +750,12 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
     named by its code ("#C81E3A"), and is the thread chosen.
   - The threads chosen lately, the person's own colors and the chart last
     browsed are remembered from one run to the next.
+  - **Nodes** has the place under Select's, a place of its own: the
+    arrow with the points of the one object picked showing, to reshape
+    it by (§ Nodes, below). It was a button of the selection's bar
+    until 0.3.7, on while it was lit: it's a tool now, in hand until
+    another is taken. N takes it; its name to hover for says so:
+    "Nodes (N)".
   - **Hand** drags the cloth about, as Space held does with any tool:
     the pointer is an open hand over the cloth, and a closed one while
     it's dragged. Nothing of the design is picked, moved or drawn with
@@ -764,17 +770,18 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
     | Tool | Key | | Tool | Key |
     |---|---|---|---|---|
     | Select | V | | Pen | P |
-    | Hand | H | | Curvature | U |
-    | Running stitch | R | | Eraser | E |
-    | Line | L | | Scissors | X |
-    | Border | O | | Shapes | A |
-    | Satin stitch | S | | Type | T |
-    | Satin Column | C | | Type on a Path | Y |
-    | Fill stitch | F | | Measure | M |
-    | Blob Brush | B | | Brush | D |
+    | Nodes | N | | Curvature | U |
+    | Hand | H | | Eraser | E |
+    | Running stitch | R | | Scissors | X |
+    | Line | L | | Shapes | A |
+    | Border | O | | Type | T |
+    | Satin stitch | S | | Type on a Path | Y |
+    | Satin Column | C | | Measure | M |
+    | Fill stitch | F | | Brush | D |
+    | Blob Brush | B | | | |
 
     They're the ones drawing programs have for the tool where they have
-    one (V, H, P, B, E, T); else a letter of its name, the first that's
+    one (V, N, H, P, B, E, T); else a letter of its name, the first that's
     free (R, L, S, C, F, U, Y, M), or of what it does (X cuts, as ⌘X
     does; a border is an outline, O; A adds a shape; the Brush draws, D,
     every letter of its name being another tool's). The keys are the
@@ -1956,7 +1963,8 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
 
   | Tool | On the cloth |
   |---|---|
-  | Select | A click picks the object whose thread is under it (the one on top), or, with no thread there, the reference picture under it (the one over the others; not one that's locked or hidden); a drag on one moves what's picked; a press on nothing lets go, and dragged from there bands the objects it reaches (objects alone: no picture is picked by a band). With Shift held, what's picked stays picked: a click on an object, or on a picture, picks it along with the rest (an object with all it's grouped with), or, where it was picked, lets it go, and then nothing is moved; a press on nothing lets nothing go, and the band from there picks what it reaches besides. The frame's handles resize, stretch and turn (§8). What's picked has a bar of its own under the cloth (the selection's bar, below), and with Nodes on in it the points of its outline in place of the frame. |
+  | Select | A click picks the object whose thread is under it (the one on top), or, with no thread there, the reference picture under it (the one over the others; not one that's locked or hidden); a drag on one moves what's picked; a press on nothing lets go, and dragged from there bands the objects it reaches (objects alone: no picture is picked by a band). With Shift held, what's picked stays picked: a click on an object, or on a picture, picks it along with the rest (an object with all it's grouped with), or, where it was picked, lets it go, and then nothing is moved; a press on nothing lets nothing go, and the band from there picks what it reaches besides. The frame's handles resize, stretch and turn (§8). What's picked has a bar of its own under the cloth (the selection's bar, below). |
+  | Nodes | The arrow, with the points of the outline of the one object picked showing in place of the frame, to reshape it by: a node, a handle or a stretch between two is dragged, a place on the outline clicked twice gets a node and a node clicked twice is taken away (§ Nodes, below). Away from the outline it picks, moves, lets go and bands as Select does; what has no nodes to show keeps the frame. Its bar under the cloth has Split. |
   | Running stitch, Satin stitch, Fill stitch | Drawn by hand with the button down, sewn as it's drawn. Satin is 4 mm wide; Fill closes what was drawn. |
   | Line | A straight line from the press to the release. With Shift held it keeps to the nearest of the angles an eighth of a turn apart: level, upright, or half way between. Shift pressed or let go while it's drawn turns it there and back. |
   | Border | A click on an object sews a border round it, and picks the border, named as a new object of its stitch is ("Border 1", "Border 2"). It goes round the outside of the object's stitches: as far past its outline as a fill's rows or a satin's stitches are carried for the pull on the design's cloth (0.2 mm round a fill on woven cloth), its corners as sharp as the outline's. |
@@ -1984,8 +1992,8 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
   - Ctrl+Z undoes and Ctrl+Shift+Z redoes (⌘ on the Mac), a whole stroke,
     move or cut at a time, fifty back. Delete or Backspace removes what's
     picked (what's locked stays), or, while its nodes show, the node
-    picked (§ the selection's bar, Nodes); Escape lets go of it.
-  - With the arrow in hand, the arrow keys move what's picked (objects,
+    picked (§ Nodes); Escape lets go of it.
+  - With the arrow in hand, or Nodes, the arrow keys move what's picked (objects,
     or pictures to draw over), as in a drawing program: a tenth of a
     millimetre at a press, a millimetre with Shift, and on while the key
     is held. A press, or a key held, is one change to go back over; what's
@@ -2043,8 +2051,7 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
   Select in hand and something picked: what's done to it. Icon-only
   buttons, 30, each with its name to hover for; 10 inside its ends, 4 from
   one to the next, and a rule 22 tall between its groups. From the left:
-  **Nodes** (on the accent's wash while it's on) and, while it is,
-  **Split**; **Round Corners**; a rule; **Copy**, **Center in hoop**, **Group** and
+  **Round Corners**; a rule; **Copy**, **Center in hoop**, **Group** and
   **Ungroup**; a rule; **Flip
   horizontal** and **Flip vertical**; a rule; **Turn left**, **Turn
   right** and the angle; a rule; **Delete**, in red. With another tool in
@@ -2053,8 +2060,8 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
   - What's picked may be a reference picture (§7's layers, §8), by
     itself or with objects: the bar does to it what it does to an
     object, and to them all together as one thing. A picture has no
-    outline to reshape: with one picked, Nodes is at 35% and does
-    nothing, and there's no Split.
+    outline to reshape: with one picked, the Nodes tool shows no nodes,
+    and has no bar.
   - Each is one change to go back over:
     - **Copy** makes another of each object picked, sewn right after the
       one it's of, 5 mm down and to the right, and the copies are what's
@@ -2118,52 +2125,55 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
       there's none. Opened again, it starts from 0, the way last
       chosen: the corners already off are part of the outline now.
   - What's locked stays as it is: with nothing picked but what's locked,
-    everything but Nodes and Copy is at 35%.
-  - **Nodes** shows the points the outline of the one object picked goes
-    through, in place of the frame (§8), to reshape it by. It stays on,
-    in that tab, until it's turned off.
-    - A node dragged goes where it's taken, its handles with it. The node
-      pressed is the one picked: it shows its two handles, a line either
-      side of it with a ball at its end.
-    - A handle dragged turns the outline through its node. Where the
-      outline goes smoothly through the node (a ball), the other handle
-      turns with it, as long as it was; at a corner (a square) each goes
-      its own way. A side with no handle shows one to take hold of, a
-      third of the way to the next node (no nearer than 3 mm, no further
-      than 15). A handle let go of within 0.3 mm of its node is gone:
-      straight in, that side.
-    - A stretch between two nodes dragged bends, a straight one into a
-      curve, its ends where they were.
-    - A place on the outline clicked twice gets a node, picked, the
-      outline as it was; a node clicked twice is taken away, down to two
-      of a line and three of a shape.
-    - **Delete** (or Backspace) takes away the node picked, as it's
-      taken away clicked twice, down to as few; the object stays,
-      picked, its nodes showing, with none of them picked. With no
-      fewer to go down to, nothing is taken away, the object neither.
-      With none of its nodes picked, it takes away the object, as it
-      does with Nodes off and as the selection's Delete, in its bar,
-      does; but just after a node went, the key pressed again or held
-      takes nothing more, till the pointer's pressed. One change.
-    - **Split** makes the node picked a corner, its handles where they
-      are: there to press while the outline goes smoothly through that
-      node, at 35% otherwise. (It's said of the node while the object
-      stays picked; what's kept of it is where its handles are taken.)
-    - A press on the object's thread away from its outline moves it as
-      ever, and on nothing lets go of it.
-    - A line drawn by hand shows as few nodes as go through it, without
-      the hand's tremor, and is that line once one of them is moved.
-    - Lettering, a photo, a satin column sewn between two sides, what's
-      locked or hidden, and more than one object picked have no nodes to
-      show: they keep the frame.
-    - However far a node, a handle or a stretch is dragged, it's one
-      change to go back over.
-    - A change made to the design while the arrow holds something of it
-      (Undo or Redo, or an agent at work on the design) ends the drag
-      there: a node, a handle, a stretch, a bracket of lettering on its
-      line, the frame's handles, and what's being moved. Undo takes
-      back how far the node had gone; what an agent made stays as the
-      agent made it. It's pressed again to be dragged on.
+    everything but Copy is at 35%.
+- **Nodes**, the tool under Select in the tools' bar (N), shows the
+  points the outline of the one object picked goes through, in place of
+  the frame (§8), to reshape it by, for as long as it's in hand. While
+  they show, the bar under the cloth is the tool's own, in the
+  selection's bar's place and its look: **Split**, alone. With nothing
+  picked, or what's picked having no nodes to show, there's no bar.
+  - A node dragged goes where it's taken, its handles with it. The node
+    pressed is the one picked: it shows its two handles, a line either
+    side of it with a ball at its end.
+  - A handle dragged turns the outline through its node. Where the
+    outline goes smoothly through the node (a ball), the other handle
+    turns with it, as long as it was; at a corner (a square) each goes
+    its own way. A side with no handle shows one to take hold of, a
+    third of the way to the next node (no nearer than 3 mm, no further
+    than 15). A handle let go of within 0.3 mm of its node is gone:
+    straight in, that side.
+  - A stretch between two nodes dragged bends, a straight one into a
+    curve, its ends where they were.
+  - A place on the outline clicked twice gets a node, picked, the
+    outline as it was; a node clicked twice is taken away, down to two
+    of a line and three of a shape.
+  - **Delete** (or Backspace) takes away the node picked, as it's
+    taken away clicked twice, down to as few; the object stays,
+    picked, its nodes showing, with none of them picked. With no
+    fewer to go down to, nothing is taken away, the object neither.
+    With none of its nodes picked, it takes away the object, as it
+    does with the arrow in hand and as the selection's Delete, in
+    its bar, does; but just after a node went, the key pressed again or held
+    takes nothing more, till the pointer's pressed. One change.
+  - **Split** makes the node picked a corner, its handles where they
+    are: there to press while the outline goes smoothly through that
+    node, at 35% otherwise. (It's said of the node while the object
+    stays picked; what's kept of it is where its handles are taken.)
+  - A press on the object's thread away from its outline moves it as
+    ever, and on nothing lets go of it.
+  - A line drawn by hand shows as few nodes as go through it, without
+    the hand's tremor, and is that line once one of them is moved.
+  - Lettering, a photo, a satin column sewn between two sides, what's
+    locked or hidden, and more than one object picked have no nodes to
+    show: they keep the frame.
+  - However far a node, a handle or a stretch is dragged, it's one
+    change to go back over.
+  - A change made to the design while the arrow holds something of it
+    (Undo or Redo, or an agent at work on the design) ends the drag
+    there: a node, a handle, a stretch, a bracket of lettering on its
+    line, the frame's handles, and what's being moved. Undo takes
+    back how far the node had gone; what an agent made stays as the
+    agent made it. It's pressed again to be dragged on.
 - **The player's bar**, in the tool's bar's place and its look while the
   player is open on the design, whatever the tool: right across the work
   area, 16 from its sides as from its foot, so the timeline is as long as
@@ -2706,7 +2716,9 @@ The cloth fills the window. Over it:
   - Zoom: in, the percentage, out, fit the hoop, fit between the panels,
     rulers.
 - **Bottom middle:** a bar for what's in hand:
-  - the selection's actions (Nodes, Copy, Center, Flip, Turn, angle, Delete);
+  - the selection's actions (Copy, Center, Flip, Turn, angle, Delete; on
+    the iPad Nodes too, which on the desktop is a tool with a bar of
+    its own, Split);
   - or the tool's settings (stitch length, satin presets, fill angle and
     spacing, eraser size and shape);
   - or the Pen's Finish;
@@ -3463,7 +3475,8 @@ design.
 
 The tools draw, pick and change the design on the cloth as §7 says, each
 set in its bar under the cloth; what Select has picked is copied, centred,
-turned over, turned and deleted from its own, and reshaped by its nodes.
+turned over, turned and deleted from its own, and reshaped by its nodes
+with the Nodes tool.
 The layers are in their panel down the side (§7): picked, checked,
 hidden, locked, named, copied and deleted there, dragged to be sewn
 earlier or later, listed the last sewn

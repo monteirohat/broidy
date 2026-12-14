@@ -717,10 +717,9 @@ pub(crate) struct Work {
     /// Something was clicked for the lettering that waited for a path:
     /// it waits no more.
     path_clicked: bool,
-    /// Nodes are on: the one object picked shows the points of its
-    /// outline, to reshape it by, in place of the frame that resizes it.
-    nodes: bool,
-    /// The nodes that show.
+    /// The nodes that show: with Nodes in hand, the points of the
+    /// outline of the one object picked, to reshape it by, in place of
+    /// the frame that resizes it.
     shown: Option<Shown>,
     /// Delete took a node away, and the pointer hasn't been pressed
     /// since: pressed again, or held, it takes nothing more.
@@ -1198,14 +1197,18 @@ impl Canvas {
             return CursorIcon::None;
         }
         match tool {
-            Tool::Select if matches!(self.work.gesture, Gesture::Marking { .. }) => CursorIcon::Grabbing,
+            Tool::Select | Tool::Nodes if matches!(self.work.gesture, Gesture::Marking { .. }) => CursorIcon::Grabbing,
             Tool::Select if self.ends.putting.is_some() && document.lone_picked().is_some() => CursorIcon::Crosshair,
-            Tool::Select if self.marker_at(at, document).is_some() => CursorIcon::Grab,
-            Tool::Select if matches!(self.work.gesture, Gesture::Reshaping { .. }) => CursorIcon::Grabbing,
-            Tool::Select if matches!(self.work.gesture, Gesture::Bracketing { .. }) => CursorIcon::Grabbing,
-            Tool::Select if self.hold_at(at).is_some() => CursorIcon::PointingHand,
-            Tool::Select if self.bracket_at(at, document).is_some() => CursorIcon::Grab,
-            Tool::Select => {
+            Tool::Select | Tool::Nodes if self.marker_at(at, document).is_some() => CursorIcon::Grab,
+            Tool::Select | Tool::Nodes if matches!(self.work.gesture, Gesture::Reshaping { .. }) => {
+                CursorIcon::Grabbing
+            }
+            Tool::Select | Tool::Nodes if matches!(self.work.gesture, Gesture::Bracketing { .. }) => {
+                CursorIcon::Grabbing
+            }
+            Tool::Select | Tool::Nodes if self.hold_at(at).is_some() => CursorIcon::PointingHand,
+            Tool::Select | Tool::Nodes if self.bracket_at(at, document).is_some() => CursorIcon::Grab,
+            Tool::Select | Tool::Nodes => {
                 // (The frame's handles aren't there while nodes show.)
                 let handle = (document.extent())
                     .filter(|_| self.work.shown.is_none())
@@ -1340,7 +1343,7 @@ impl Canvas {
         } else if undo {
             self.undo(document);
         }
-        if tool == Tool::Select {
+        if tool.picks() {
             self.nudge(ui, document);
         }
         // While the nodes of what's picked show, the node picked is
@@ -1443,7 +1446,7 @@ impl Canvas {
             return;
         }
         self.work.gesture = match tool {
-            Tool::Select => self.press_select(p, at, document),
+            Tool::Select | Tool::Nodes => self.press_select(p, at, document),
             Tool::Run | Tool::Line | Tool::Satin | Tool::Fill | Tool::Brush => Gesture::Drawing {
                 pen: vec![PenPoint::new(p, 1.0)],
             },
@@ -1963,10 +1966,11 @@ impl Canvas {
     }
 
     /// The brackets of the lettering picked, where it's along a line
-    /// and they show: with Select in hand, it the one thing picked, in
-    /// sight and not locked, and no nodes showing in their place.
+    /// and they show: with Select in hand (or Nodes, of which lettering
+    /// has none), it the one thing picked, in sight and not locked, and
+    /// no nodes showing in their place.
     fn brackets(&self, document: &Document) -> Option<Brackets> {
-        if self.work.tool != Some(Tool::Select) || self.work.shown.is_some() || self.work.typing.is_some() {
+        if !self.work.tool.is_some_and(Tool::picks) || self.work.shown.is_some() || self.work.typing.is_some() {
             return None;
         }
         let object = (document.lettering_picked())
@@ -2207,15 +2211,10 @@ impl Canvas {
         self.rows.on && tool == Tool::Select
     }
 
-    /// Whether nodes are on: the one object picked shows the points of
-    /// its outline, to reshape it by.
-    pub(crate) fn nodes(&self) -> bool {
-        self.work.nodes
-    }
-
-    /// Turns nodes on or off.
-    pub(crate) fn set_nodes(&mut self, on: bool) {
-        self.work.nodes = on;
+    /// Whether nodes show: Nodes is in hand, and the one object picked
+    /// has the points of its outline to reshape it by.
+    pub(crate) fn shows_nodes(&self) -> bool {
+        self.work.shown.is_some()
     }
 
     /// The node picked is one the outline goes smoothly through: there's
@@ -2239,17 +2238,15 @@ impl Canvas {
         }
     }
 
-    /// Takes the nodes that are to show: with nodes on and the arrow in
-    /// hand, those of the one object picked, where it has a line of
+    /// Takes the nodes that are to show: with Nodes in hand, those of
+    /// the one object picked, where it has a line of
     /// points to move and is neither locked nor hidden. They're the ones
     /// there were while its outline is as it was. (A picture to draw
     /// over has no outline: with one picked, there are none.)
     fn take_nodes(&mut self, tool: Tool, document: &Document) {
         let design = &document.design;
         let of = match document.selection() {
-            [only] if self.work.nodes && tool == Tool::Select && document.picked_references().is_empty() => {
-                design.object(*only)
-            }
+            [only] if tool == Tool::Nodes && document.picked_references().is_empty() => design.object(*only),
             _ => None,
         };
         let outline = of
@@ -2540,7 +2537,7 @@ impl Canvas {
             painter.add(Shape::convex_polygon(round.clone(), faded(accent, 0.06), Stroke::NONE));
             round.push(round[0]);
             painter.extend(Shape::dashed_line(&round, line, 6.0, 4.0));
-            if tool == Tool::Select && self.work.gesture == Gesture::None {
+            if tool.picks() && self.work.gesture == Gesture::None {
                 for (handle, at) in self.handles(frame, !document.keeps_proportions()) {
                     match handle {
                         Handle::Turn => {
@@ -2782,8 +2779,9 @@ impl Canvas {
         }
 
         // Where the one object picked starts and ends sewing, with the
-        // arrow in hand: moved as it is, and the mark held larger.
-        if tool == Tool::Select {
+        // arrow in hand (or Nodes): moved as it is, and the mark held
+        // larger.
+        if tool.picks() {
             let by = self.work.gesture.moving().unwrap_or(Transform::IDENTITY);
             let held = match self.work.gesture {
                 Gesture::Marking { marker, .. } => Some(marker),

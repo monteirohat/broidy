@@ -1035,15 +1035,15 @@ fn the_arrows_over_the_tools_show_them_all_in_two_columns_and_back() {
     assert!(app(&mut harness).tools.in_two_columns());
     // Every tool is in the bar, two to a row, none behind another.
     let every = [
-        ["Select", "Hand"],
-        ["Running stitch", "Line"],
-        ["Border", "Satin stitch"],
-        ["Satin Column", "Fill stitch"],
-        ["Blob Brush", "Brush"],
-        ["Pen", "Curvature"],
-        ["Eraser", "Scissors"],
-        ["Shapes", "Type"],
-        ["Type on a Path", "Measure"],
+        ["Select", "Nodes"],
+        ["Hand", "Running stitch"],
+        ["Line", "Border"],
+        ["Satin stitch", "Satin Column"],
+        ["Fill stitch", "Blob Brush"],
+        ["Brush", "Pen"],
+        ["Curvature", "Eraser"],
+        ["Scissors", "Shapes"],
+        ["Type", "Type on a Path"],
     ];
     let rows: Vec<[egui::Rect; 2]> = (every.iter())
         .map(|row| row.map(|tool| harness.get_by_label(tool).rect()))
@@ -1061,9 +1061,11 @@ fn the_arrows_over_the_tools_show_them_all_in_two_columns_and_back() {
     assert!(tab(&harness, "Rose").left() >= tools::WIDE_IN_TWO);
     let wider = tools::WIDE_IN_TWO - tools::WIDE;
     assert_eq!(harness.get_by_label("Zoom out").rect().left(), beside + wider);
-    // (The last of them, the eighteenth, ends the last row.)
+    // (The last of them, the nineteenth, has a row to itself, under
+    // the first column.)
     let measure = harness.get_by_label("Measure").rect();
-    assert_eq!(measure, rows[8][1]);
+    assert_eq!(measure.left(), rows[8][0].left());
+    assert!(rows[8][0].bottom() <= measure.top() && measure.top() - rows[8][0].bottom() < 4.0);
     assert!(harness.get_by_label("Thread color").rect().top() >= measure.bottom());
     keep(&mut harness, "tools-two-columns");
     // One clicked is in hand; with the other button, it has none to offer.
@@ -1120,7 +1122,7 @@ fn a_tool_with_others_behind_it_offers_them_to_take_its_place() {
     harness.get_by_label("Border").click();
     harness.run_steps(4);
     assert_eq!(app(&mut harness).tools.in_hand(), Tool::Border);
-    assert_eq!(app(&mut harness).tools.shown()[2], Tool::Border);
+    assert_eq!(app(&mut harness).tools.shown()[Tool::Run.place()], Tool::Border);
     assert_eq!(harness.get_by_label("Border").rect(), place);
     assert_eq!(harness.query_all_by_label("Line").count(), 0);
     assert_eq!(harness.query_all_by_label("Running stitch").count(), 0);
@@ -2568,8 +2570,9 @@ fn a_border_picked_is_taken_away_by_delete_as_by_the_bars_button() {
     let left: Vec<ObjectId> = objects(&mut harness).iter().map(|object| object.id).collect();
     assert_eq!(left, [id]);
 
-    // With Nodes on, its nodes show as it's picked; with none of them
-    // picked, Delete takes the whole of it away, as the bar's button does.
+    // With Nodes in hand, its nodes show as it's picked; with none of
+    // them picked, Delete takes the whole of it away, as the bar's
+    // button does with the arrow.
     app(&mut harness).tools.take(Tool::Border);
     harness.run_steps(1);
     click_at(&mut harness, 0.0, 0.0);
@@ -5499,7 +5502,7 @@ fn the_brush_draws_a_stroke_in_the_style_set_in_the_bar_under_the_cloth() {
     // It has a place of its own in the bar, after the fills', and its
     // bar has a button for each style, Round set to begin with, over
     // how wide it is.
-    assert_eq!(tools::PLACES[5], [Tool::Brush]);
+    assert_eq!(tools::PLACES[6], [Tool::Brush]);
     assert!(ringed(&harness.get_by_label("Brush")));
     let names = [
         "Round",
@@ -5581,6 +5584,7 @@ fn the_brush_draws_a_stroke_in_the_style_set_in_the_bar_under_the_cloth() {
 fn every_tool_is_taken_by_a_key_of_its_own() {
     let mut harness = at_work(Tool::Select);
     let keys = [
+        (egui::Key::N, Tool::Nodes),
         (egui::Key::H, Tool::Hand),
         (egui::Key::R, Tool::Run),
         (egui::Key::L, Tool::Line),
@@ -5662,9 +5666,9 @@ fn every_tool_is_taken_by_a_key_of_its_own() {
 fn the_hand_drags_the_cloth_about_as_space_held_does() {
     let mut harness = at_work(Tool::Select);
     let circle = shape(&mut harness, "circle");
-    // Under Select in the bar, with its key to hover for.
+    // Under Select and Nodes in the bar, with its key to hover for.
     let (select, hand) = (
-        harness.get_by_label("Select").rect(),
+        harness.get_by_label("Nodes").rect(),
         harness.get_by_label("Hand").rect(),
     );
     assert_eq!(hand.left(), select.left());
@@ -5767,7 +5771,7 @@ fn the_arrow_has_a_bar_under_the_cloth_for_whats_picked() {
         };
     // Under the cloth, in the middle: what's done to it, side by side.
     let names = [
-        "Nodes",
+        "Round Corners",
         "Copy",
         "Center in hoop",
         "Flip horizontal",
@@ -5781,7 +5785,9 @@ fn the_arrow_has_a_bar_under_the_cloth_for_whats_picked() {
     let foot = app(&mut harness).on_screen(pt(0.0, 0.0));
     assert!(places[0].left() < foot.x && foot.x < places[7].right());
     angle_field(&harness, "0°");
-    // (Split is there with nodes on only.)
+    // (Nodes isn't among them: it's a tool, in the tools' bar, and
+    // Split is in that tool's bar.)
+    assert!(harness.get_by_label("Nodes").rect().right() < places[0].left());
     assert!(harness.query_by_label("Split").is_none());
     keep(&mut harness, "selection-bar");
 
@@ -5993,6 +5999,91 @@ fn a_change_made_to_the_design_under_a_drag_ends_the_drag() {
     assert_eq!(nodes(&mut harness), moved);
 }
 
+/// Nodes is a tool of its own, in the tools' bar under the arrow, and not
+/// a button of the arrow's bar: in hand, the one object picked shows the
+/// points of its outline, and the bar under the cloth is its own, with
+/// Split; with the arrow in hand again, the frame is back.
+#[test]
+fn nodes_is_a_tool_of_its_own_in_the_tools_bar() {
+    let mut harness = harness_stepping(egui::Theme::Light, MenuBar::Systems, 1.0 / 30.0);
+    harness.run_steps(3);
+    app(&mut harness).tools.take(Tool::Select);
+    harness.run_steps(1);
+    let id = shape(&mut harness, "rectangle");
+    let nodes = |harness: &mut Harness<'_, App>| objects(harness)[0].nodes().unwrap();
+    let corners = nodes(&mut harness);
+    let lit = |harness: &Harness<'_, App>, name: &str| ringed(&harness.get_by_label(name));
+
+    // Its place is right under the arrow's, and N is its key.
+    assert_eq!(tools::PLACES[Tool::Select.place() + 1], [Tool::Nodes]);
+    assert_eq!(Tool::Nodes.hint(), "Nodes (N)");
+    let place = |harness: &Harness<'_, App>, name: &str| harness.get_by_label(name).rect();
+    let (arrow, tool, hand) = (
+        place(&harness, "Select"),
+        place(&harness, "Nodes"),
+        place(&harness, "Hand"),
+    );
+    assert!(arrow.left() == tool.left() && arrow.bottom() <= tool.top() && tool.bottom() <= hand.top());
+    assert!(lit(&harness, "Select") && !lit(&harness, "Nodes"));
+    // The arrow's bar hasn't it any more (there's the one Nodes, in the
+    // tools' bar: two would not be found by the name), nor Split.
+    let copy = place(&harness, "Copy");
+    assert!(tool.right() < copy.left(), "{tool:?} {copy:?}");
+    assert!(harness.query_by_label("Split").is_none());
+
+    // Taken by its key: what's picked stays picked, and the bar under
+    // the cloth is the tool's own, Split waiting for a node to split.
+    harness.key_press(egui::Key::N);
+    harness.run_steps(2);
+    assert_eq!(app(&mut harness).tools.in_hand(), Tool::Nodes);
+    assert!(lit(&harness, "Nodes") && !lit(&harness, "Select"));
+    assert_eq!(picked(&mut harness), [id]);
+    assert!(!can(&harness, "Split"));
+    for name in ["Copy", "Round Corners", "Turn left", "Delete"] {
+        assert!(harness.query_by_label(name).is_none(), "{name}");
+    }
+    keep(&mut harness, "nodes-tool");
+
+    // A corner dragged goes where it's taken, and the rest stay.
+    let corner = corners.points[0].at;
+    let away = pt(corner.x - 6.0, corner.y - 4.0);
+    let drag = |harness: &mut Harness<'_, App>| {
+        stroke(
+            harness,
+            &[(corner.x, corner.y), (corner.x - 3.0, corner.y - 2.0), (away.x, away.y)],
+        );
+    };
+    drag(&mut harness);
+    let moved = nodes(&mut harness);
+    assert!(moved.points[0].at.distance(away) < 0.3, "{:?}", moved.points[0].at);
+    assert!((1..4).all(|i| moved.points[i] == corners.points[i]));
+    harness.key_press_modifiers(UNDO, egui::Key::Z);
+    harness.run_steps(2);
+    assert_eq!(nodes(&mut harness), corners);
+
+    // On nothing, it lets go of what's picked, and there's no bar; on
+    // an object, it picks it, as the arrow does, and its nodes show.
+    click_at(&mut harness, 0.0, corners.points[0].at.y - 12.0);
+    assert!(picked(&mut harness).is_empty());
+    assert!(harness.query_by_label("Split").is_none());
+    let side = corners.points[0].at.lerp(corners.points[1].at, 0.5);
+    click_at(&mut harness, side.x, side.y);
+    assert_eq!(picked(&mut harness), [id]);
+    assert!(!can(&harness, "Split"));
+    assert_eq!(nodes(&mut harness), corners);
+
+    // With the arrow in hand again, the bar is the arrow's and the
+    // frame is back: taken by the same corner, the whole of it goes.
+    harness.key_press(egui::Key::V);
+    harness.run_steps(2);
+    assert_eq!(app(&mut harness).tools.in_hand(), Tool::Select);
+    assert!(harness.query_by_label("Split").is_none());
+    harness.get_by_label("Copy");
+    drag(&mut harness);
+    let whole = nodes(&mut harness);
+    assert!((1..4).any(|i| whole.points[i] != corners.points[i]), "{whole:?}");
+}
+
 #[test]
 fn nodes_reshape_whats_picked_by_the_points_of_its_outline() {
     let mut harness = harness_stepping(egui::Theme::Light, MenuBar::Systems, 1.0 / 30.0);
@@ -6006,7 +6097,7 @@ fn nodes_reshape_whats_picked_by_the_points_of_its_outline() {
     assert!(corners.closed && corners.points.iter().all(|node| !node.is_smooth()));
     let round = objects(&mut harness)[0].path.tight_bounds();
 
-    // Nodes on: Split is there, with no node picked to split yet.
+    // Nodes in hand: Split is there, with no node picked to split yet.
     harness.get_by_label("Nodes").click();
     harness.run_steps(2);
     assert!(!can(&harness, "Split"));
@@ -6107,8 +6198,8 @@ fn nodes_reshape_whats_picked_by_the_points_of_its_outline() {
     assert!((now - was).distance(pt(10.0, 0.0)) < 0.3, "{was:?} {now:?}");
     assert_eq!(picked(&mut harness), [id]);
 
-    // Nodes off: the frame's back, and its handles resize.
-    harness.get_by_label("Nodes").click();
+    // The arrow in hand again: the frame's back, and its handles resize.
+    harness.get_by_label("Select").click();
     harness.run_steps(2);
     assert!(harness.query_by_label("Split").is_none());
     let extent = app(&mut harness).document().extent().unwrap();
@@ -6253,8 +6344,8 @@ fn delete_with_a_node_picked_takes_that_node_away_and_not_the_object() {
     assert_eq!(objects(&mut harness).len(), 1);
     assert_eq!(nodes(&mut harness), left);
 
-    // Nodes off, Delete takes the object away, as ever.
-    harness.get_by_label("Nodes").click();
+    // With the arrow in hand, Delete takes the object away, as ever.
+    harness.get_by_label("Select").click();
     harness.run_steps(2);
     assert_eq!(picked(&mut harness), [id]);
     harness.key_press(egui::Key::Delete);
@@ -7135,7 +7226,7 @@ fn the_clean_view_has_none_of_the_tools_bars_under_the_cloth_either() {
     let mut harness = at_work(Tool::Select);
     let leaf = shape(&mut harness, "circle");
     harness.run_steps(2);
-    for name in ["Nodes", "Copy", "Delete"] {
+    for name in ["Round Corners", "Copy", "Delete"] {
         harness.get_by_label(name);
     }
     // The clean view hasn't it, though the leaf is picked still.
@@ -7143,7 +7234,7 @@ fn the_clean_view_has_none_of_the_tools_bars_under_the_cloth_either() {
     harness.run_steps(3);
     assert!(app(&mut harness).clean);
     assert_eq!(picked(&mut harness), [leaf]);
-    for name in ["Nodes", "Copy", "Delete", "Turn left"] {
+    for name in ["Round Corners", "Copy", "Delete", "Turn left"] {
         assert!(harness.query_by_label(name).is_none(), "{name}");
     }
     keep(&mut harness, "clean-view-picked");
@@ -7166,7 +7257,7 @@ fn the_clean_view_has_none_of_the_tools_bars_under_the_cloth_either() {
     app(&mut harness).tools.take(Tool::Select);
     harness.run_steps(3);
     assert_eq!(picked(&mut harness), [leaf]);
-    for name in ["Nodes", "Copy", "Delete"] {
+    for name in ["Round Corners", "Copy", "Delete"] {
         harness.get_by_label(name);
     }
 }
@@ -10733,7 +10824,6 @@ fn a_reference_image_is_picked_on_the_cloth_and_the_arrows_bar_works_on_it() {
     ] {
         assert!(can(&harness, does), "{does}");
     }
-    assert!(!can(&harness, "Nodes"));
     assert!(harness.query_by_label("Split").is_none());
     angle_field(&harness, "0°");
     // (And the Stitch panel has nothing to set for it.)
@@ -10867,7 +10957,6 @@ fn a_reference_image_is_picked_on_the_cloth_and_the_arrows_bar_works_on_it() {
         (picked(&mut harness), pictures_picked(&mut harness)),
         (vec![circle], vec![id])
     );
-    assert!(!can(&harness, "Nodes"));
     harness.get_by_label("Turn right").click();
     harness.run_steps(2);
     assert_eq!(
@@ -18432,15 +18521,15 @@ fn round_corners_in_the_arrows_bar_takes_the_corners_off_whats_picked() {
     assert_eq!(curves(&was), 0);
     let changes = |harness: &mut Harness<'_, App>| app(harness).document().can_undo();
 
-    // In the bar under the cloth, after Nodes and before Copy: plain,
+    // In the bar under the cloth, the first, before Copy: plain,
     // until it's pressed.
-    let (nodes, round, copy) = (
-        harness.get_by_label("Nodes").rect(),
+    let (round, copy, delete) = (
         harness.get_by_label("Round Corners").rect(),
         harness.get_by_label("Copy").rect(),
+        harness.get_by_label("Delete").rect(),
     );
     assert!(
-        nodes.right() <= round.left() && round.right() <= copy.left(),
+        round.right() <= copy.left() && copy.right() <= delete.left(),
         "{round:?}"
     );
     assert_eq!(sliders(&harness), 0);

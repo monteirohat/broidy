@@ -1,5 +1,6 @@
 //! The bar under the cloth while the arrow has something picked: what
-//! can be done to it.
+//! can be done to it. And, with Nodes in hand, what's done to the node
+//! picked of the outline whose nodes show.
 
 use crate::canvas::Canvas;
 use crate::document::Document;
@@ -55,14 +56,29 @@ pub(crate) struct SelectionBar {
 const CORNERS: [Corner; 3] = [Corner::Round, Corner::Inverted, Corner::Chamfer];
 
 /// Whether there's a bar to show: the arrow in hand, with something
-/// picked, an object or a picture laid on the cloth to draw over.
-pub(crate) fn has(tool: Tool, document: &Document) -> bool {
-    tool == Tool::Select && document.has_picked()
+/// picked, an object or a picture laid on the cloth to draw over; or
+/// Nodes in hand, with the nodes of what's picked showing.
+pub(crate) fn has(tool: Tool, canvas: &Canvas, document: &Document) -> bool {
+    match tool {
+        Tool::Select => document.has_picked(),
+        Tool::Nodes => canvas.shows_nodes(),
+        _ => false,
+    }
 }
 
 /// How far something is turned, in whole degrees, as it's shown.
 fn degrees(angle: f64) -> String {
     format!("{}°", angle.round() as i64)
+}
+
+/// The Nodes tool's bar. Split: a point the outline goes smoothly
+/// through (a ball), made a corner (a square), its handles each their
+/// own way; it waits while no such node is picked.
+fn nodes_buttons(ui: &mut Ui, canvas: &mut Canvas) {
+    let can = canvas.can_split_node();
+    if widgets::icon_button_when(ui, Icon::Split, words().split, BUTTON, can).clicked() {
+        canvas.split_node();
+    }
 }
 
 impl SelectionBar {
@@ -77,9 +93,13 @@ impl SelectionBar {
         document: &mut Document,
         unit: Unit,
     ) {
-        if !has(tool, document) || !view.is_positive() {
+        if !has(tool, canvas, document) || !view.is_positive() {
             self.shut(document);
             return;
+        }
+        if tool == Tool::Nodes {
+            // (What was open of the arrow's bar isn't any more.)
+            self.shut(document);
         }
         let colors = theme::palette(ctx);
         let frame = settings_bar::frame(colors).inner_margin(Margin::symmetric(10, 6));
@@ -92,7 +112,11 @@ impl SelectionBar {
                 frame.show(ui, |ui| {
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = 4.0;
-                        self.buttons(ui, canvas, document, unit);
+                        if tool == Tool::Nodes {
+                            nodes_buttons(ui, canvas);
+                        } else {
+                            self.buttons(ui, document, unit);
+                        }
                     });
                 });
             });
@@ -133,7 +157,7 @@ impl SelectionBar {
         self.rounding_of.clear();
     }
 
-    fn buttons(&mut self, ui: &mut Ui, canvas: &mut Canvas, document: &mut Document, unit: Unit) {
+    fn buttons(&mut self, ui: &mut Ui, document: &mut Document, unit: Unit) {
         let colors = theme::palette(ui.ctx());
         let said = words();
         let divider = |ui: &mut Ui| {
@@ -141,22 +165,6 @@ impl SelectionBar {
             widgets::rule(ui, 22.0);
             ui.add_space(2.0);
         };
-        // The points of what's picked, to reshape it by, in place of the
-        // frame that resizes it. (A picture to draw over has no outline
-        // to reshape: with one picked, there are none to show.)
-        let outlined = document.picked_references().is_empty();
-        let nodes = canvas.nodes() && outlined;
-        if widgets::icon_button_chosen_when(ui, Icon::Nodes, said.nodes, BUTTON, nodes, outlined).clicked() {
-            canvas.set_nodes(!nodes);
-        }
-        if nodes {
-            // A point the outline goes smoothly through (a ball), made a
-            // corner (a square): its handles each their own way.
-            let can = canvas.can_split_node();
-            if widgets::icon_button_when(ui, Icon::Split, said.split, BUTTON, can).clicked() {
-                canvas.split_node();
-            }
-        }
         // The corners of what's picked, taken off: it waits where
         // nothing picked has one (a circle, lettering, what's locked).
         let cornered = document.corner_reach(Corner::Round).is_some();
