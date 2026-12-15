@@ -11,6 +11,7 @@
 
 <p align="center">
   <a href="https://github.com/monteirohat/broidy/releases/latest">Download the latest version</a> ·
+  <a href="https://apps.microsoft.com/detail/9njgvbpmpq6j">Microsoft Store</a> ·
   nine languages · free, no account ·
   <a href="LICENSE">MIT License</a>
 </p>
@@ -28,7 +29,11 @@ too.
 
 ## Get it
 
-Each version is on the [Releases](https://github.com/monteirohat/broidy/releases)
+On Windows, get it from the [Microsoft Store](https://apps.microsoft.com/detail/9njgvbpmpq6j):
+it installs from there without Windows asking whether you're sure, and
+the store keeps it up to date.
+
+Each version is also on the [Releases](https://github.com/monteirohat/broidy/releases)
 page, for the three systems:
 
 | System | File | To start it |
@@ -44,7 +49,8 @@ release's page instead: get the newer file there, once.)
 
 The first time you open it, the system may ask whether you're sure:
 
-- **Windows** (the app isn't signed there): in the blue window, choose
+- **Windows**, for the files above (they aren't signed; the store's
+  copy is): in the blue window, choose
   **More info**, then **Run anyway**.
 - **Mac**, for a version that wasn't signed and checked by Apple: open it
   once, then go to **System Settings › Privacy & Security**, where it says
