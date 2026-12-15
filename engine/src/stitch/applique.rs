@@ -48,6 +48,7 @@ pub fn applique(area: &Area, p: &AppliqueParams) -> Vec<Group> {
                     points: sewn.points,
                     underlay: sewn.underlay,
                     ends: Ends::Fixed,
+                    column: None,
                 }
             })
             .filter(|piece| piece.points.len() >= 3)

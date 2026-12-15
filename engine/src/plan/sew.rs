@@ -18,7 +18,9 @@ use crate::stitch::fill::{FillParams, fill};
 use crate::stitch::motif::{MotifParams, motif};
 use crate::stitch::photo::{self, PhotoError};
 use crate::stitch::sashiko::{self, SashikoParams};
-use crate::stitch::satin::{Rails, SPLIT_OVER, SatinParams, satin, spacing_for_width, underlay_for_width};
+use crate::stitch::satin::{
+    Rails, SPLIT_OVER, SatinParams, enters_anywhere, satin, spacing_for_width, underlay_for_width,
+};
 use crate::stitch::tartan::{TartanParams, tartan};
 use crate::stitch::{Ends, Group, Piece, blanket, columns, contour, cross, meander, running, strokes};
 
@@ -524,6 +526,7 @@ fn satin_pieces(rails: &[Rails], s: &SatinStitch, cloth: &FabricPreset) -> Vec<P
                 points: forward.points,
                 underlay: forward.underlay,
                 ends,
+                column: enters_anywhere(r, &params).then(|| Box::new((r.clone(), params))),
             }
         })
         .collect()
@@ -579,9 +582,14 @@ fn satin_groups(rails: &[Rails], s: &SatinStitch, own: Color, cloth: &FabricPres
             let strips: Vec<Rails> = (rails.iter())
                 .filter_map(|r| r.strip(k as f64 * share, (k + 1) as f64 * share))
                 .collect();
+            // (Side by side, each strip is sewn from end to end.)
+            let mut pieces = satin_pieces(&strips, s, cloth);
+            for piece in &mut pieces {
+                piece.column = None;
+            }
             Group {
                 thread: (k > 0).then_some(thread),
-                ..Group::of(satin_pieces(&strips, s, cloth))
+                ..Group::of(pieces)
             }
         })
         .collect()
@@ -759,7 +767,12 @@ fn sew_turning(area: &Area, f: &FillStitch, cloth: &FabricPreset) -> Option<Sewn
             } else {
                 Ends::Flipped(sewn(r, true).0)
             };
-            Piece { points, underlay, ends }
+            Piece {
+                points,
+                underlay,
+                ends,
+                column: None,
+            }
         })
         .collect();
     Some(Sewn {

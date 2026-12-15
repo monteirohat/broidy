@@ -60,6 +60,10 @@ pub struct Piece {
     /// piece that is nothing else).
     pub underlay: usize,
     pub ends: Ends,
+    /// The satin column it is, and how it's sewn, where it can be sewn
+    /// in stretches as well, entered at one place along it and left at
+    /// another (see [`satin::satin_between`]).
+    pub column: Option<Box<(satin::Rails, satin::SatinParams)>>,
 }
 
 impl Piece {
@@ -68,6 +72,7 @@ impl Piece {
             points,
             underlay: 0,
             ends,
+            column: None,
         }
     }
 
@@ -76,6 +81,7 @@ impl Piece {
             underlay: points.len(),
             points,
             ends,
+            column: None,
         }
     }
 

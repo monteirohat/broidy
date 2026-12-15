@@ -97,7 +97,9 @@ click them in the order they're sewn, so you choose which lies on top,
 and **Split into Columns** makes each of them an object of its own, to
 cut the thread after and sew as you would by hand, piece by piece. Thread
 carried from one part of a satin to the next is hidden under a part still
-to be sewn, or cut: none lies over what's sewn already.
+to be sewn, or cut: none lies over what's sewn already. A bar the stem
+meets in its middle is sewn in two halves from there, as by hand, so a
+letter like an I is one length of thread with no cut.
 What you move or resize is taken into line with the
 other objects, with a line showing where their sides or middles meet. Cut,
 Copy and Paste work on what's picked, within a design and from one to

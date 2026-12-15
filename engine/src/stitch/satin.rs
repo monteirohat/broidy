@@ -8,6 +8,7 @@ use crate::geom::polyline::{self, Measured};
 use crate::geom::{Point, distance_to_segment, segment_intersection};
 use crate::model::defaults::{PATTERN_MARGIN, UNDERLAY_INSET, UNDERLAY_LENGTH};
 use crate::model::{SatinCorners, SatinPattern, SatinStyle, SatinUnderlay};
+use crate::stitch::Layer;
 use crate::stitch::satin_pattern::{self, Figure};
 
 /// The two sides of a satin column, drawn in the same direction.
@@ -189,6 +190,60 @@ impl Rails {
             closed: self.closed,
             sync,
         })
+    }
+
+    /// How long the column is as its stitches are counted along it:
+    /// along the longer of its sides, bend by bend.
+    pub fn span(&self) -> f64 {
+        Column::new(self).length
+    }
+
+    /// The stretch of an open column from `from` to `to` along it (see
+    /// [`Rails::span`]). None, of a loop or of no length.
+    pub fn stretch(&self, from: f64, to: f64) -> Option<Rails> {
+        let column = Column::new(self);
+        let (from, to) = (from.clamp(0.0, column.length), to.clamp(0.0, column.length));
+        if self.closed || to - from < 1e-6 {
+            return None;
+        }
+        let steps = ((to - from) / CENTERLINE_STEP).ceil().max(1.0) as usize;
+        let (mut a, mut b) = (Vec::with_capacity(steps + 1), Vec::with_capacity(steps + 1));
+        for k in 0..=steps {
+            let across = column.at(from + (to - from) * k as f64 / steps as f64);
+            a.push(across.a);
+            b.push(across.b);
+        }
+        let (ma, mb) = (Measured::new(&a), Measured::new(&b));
+        let sync = (1..a.len() - 1).map(|i| (ma.along(i), mb.along(i))).collect();
+        Some(Rails {
+            a,
+            b,
+            closed: false,
+            sync,
+        })
+    }
+
+    /// Where along the column (see [`Rails::span`]) a place is nearest,
+    /// and how far off the column it is: nothing, between its sides.
+    pub fn along(&self, p: Point) -> (f64, f64) {
+        let column = Column::new(self);
+        let middle: Vec<Point> = column
+            .pairs(CENTERLINE_STEP, false)
+            .iter()
+            .map(Across::middle)
+            .collect();
+        let Some(near) = polyline::nearest(&middle, p) else {
+            return (0.0, f64::INFINITY);
+        };
+        let step = column.length / (middle.len() - 1).max(1) as f64;
+        let (from, to) = (middle[near.segment], middle[(near.segment + 1).min(middle.len() - 1)]);
+        let share = if from.distance(to) < 1e-9 {
+            0.0
+        } else {
+            from.distance(near.point) / from.distance(to)
+        };
+        let at = ((near.segment as f64 + share) * step).clamp(0.0, column.length);
+        (at, (near.distance - column.at(at).width() / 2.0).max(0.0))
     }
 
     /// The column as so many, one for each stretch between its sharp
@@ -999,6 +1054,96 @@ fn top(col: &Column, closed: bool, p: &SatinParams, backward: bool) -> Vec<Point
         SatinStyle::SStitch => s_stitched(&out),
         _ => out,
     }
+}
+
+/// Whether a column can be sewn in stretches, entered at one place
+/// along it and left at another (see [`satin_between`]): an open one in
+/// plain satin, its stitches straight across. (A figure wouldn't meet
+/// itself where two stretches do, nor would stitches that lean.)
+pub fn enters_anywhere(rails: &Rails, p: &SatinParams) -> bool {
+    !rails.closed && p.style == SatinStyle::Satin && p.pattern.is_none() && p.lean.abs() < 1e-9
+}
+
+/// Sews an open column in stretches, so that the needle comes into it
+/// at `enter` and leaves it at `leave` (how far along it: see
+/// [`Rails::span`]), as a column is sewn by hand where another meets it
+/// part way along: the stretch from where it's entered out to the end
+/// on that side and back, the thread then carried under what isn't
+/// sewn yet to where it's to be left, the stretch from there out to the
+/// other end and back, and last what's between the two. Each stretch
+/// has the column's underlay, and where that wouldn't bring the needle
+/// back to where the stretch began, a line down its middle takes it out
+/// first. Nothing is carried over stitches sewn already. `toward`: the
+/// place the needle goes on to, for the last stitch to end on the side
+/// of the column nearer it. Each needle point with its layer.
+pub fn satin_between(
+    rails: &Rails,
+    p: &SatinParams,
+    enter: f64,
+    leave: f64,
+    toward: Option<Point>,
+) -> Vec<(Point, Layer)> {
+    let length = rails.span();
+    let (enter, leave) = (enter.clamp(0.0, length), leave.clamp(0.0, length));
+    // A walk down the middle is underlay where the column has one
+    // there, and carried thread where it hasn't.
+    let walked = if p.underlay.center {
+        Layer::Underlay
+    } else {
+        Layer::Travel
+    };
+    // Whether a stretch's underlay and top, begun at one end, end there.
+    let comes_back = (usize::from(p.underlay.center) + usize::from(p.underlay.zigzag)) % 2 == 1;
+    let mut sewn: Vec<(Point, Layer)> = Vec::new();
+    let walk = |sewn: &mut Vec<(Point, Layer)>, stretch: &Rails, backward: bool| {
+        let pairs = Column::new(stretch).pairs(UNDERLAY_LENGTH, backward);
+        sewn.extend(pairs.iter().map(|across| (across.middle(), walked)));
+    };
+    // A stretch sewn from one of its ends back to that end: `far`,
+    // from its far end.
+    let out_and_back = |sewn: &mut Vec<(Point, Layer)>, from: f64, to: f64, far: bool| {
+        let Some(stretch) = rails.stretch(from, to) else { return };
+        if !comes_back {
+            walk(sewn, &stretch, far);
+        }
+        let made = satin(&stretch, p, far == comes_back);
+        sewn.extend((made.points.iter().enumerate()).map(|(i, point)| {
+            let layer = if i < made.underlay { Layer::Underlay } else { Layer::Top };
+            (*point, layer)
+        }));
+    };
+    if enter <= leave {
+        out_and_back(&mut sewn, 0.0, enter, true);
+        if let Some(between) = rails.stretch(enter, leave) {
+            walk(&mut sewn, &between, false);
+        }
+        out_and_back(&mut sewn, leave, length, false);
+        out_and_back(&mut sewn, enter, leave, true);
+    } else {
+        out_and_back(&mut sewn, enter, length, false);
+        if let Some(between) = rails.stretch(leave, enter) {
+            walk(&mut sewn, &between, true);
+        }
+        out_and_back(&mut sewn, 0.0, leave, true);
+        out_and_back(&mut sewn, leave, enter, false);
+    }
+    sewn.dedup_by(|b, a| a.0.distance(b.0) < 1e-9);
+    // One stitch more across, where that's the side to go on from.
+    if let Some(toward) = toward
+        && p.split <= 0.0
+        && let Some(&(last, Layer::Top)) = sewn.last()
+    {
+        let other = (sewn.iter().rev().skip(1).take(3))
+            .filter(|(_, layer)| *layer == Layer::Top)
+            .map(|(point, _)| *point)
+            .max_by(|a, b| a.distance(last).total_cmp(&b.distance(last)));
+        if let Some(other) = other
+            && toward.distance(other) + 0.3 < toward.distance(last)
+        {
+            sewn.push((other, Layer::Top));
+        }
+    }
+    sewn
 }
 
 /// A needle point of a satin's top: where it is, how far along the
@@ -2002,6 +2147,126 @@ mod tests {
             "{}",
             outer.mean_width()
         );
+    }
+
+    #[test]
+    fn a_column_entered_part_way_along_is_sewn_in_stretches_and_left_where_its_asked() {
+        // A column 20 long and 3 wide, along x.
+        let rails = straight(3.0);
+        assert!((rails.span() - 20.0).abs() < 1e-6);
+        // Where along it a place is, and how far off it.
+        let (at, off) = rails.along(pt(7.0, 1.0));
+        assert!((at - 7.0).abs() < 0.05 && off == 0.0, "{at} {off}");
+        let (at, off) = rails.along(pt(25.0, 4.5));
+        assert!((at - 20.0).abs() < 0.05 && off > 3.0, "{at} {off}");
+        // A stretch of it is that much of each side.
+        let stretch = rails.stretch(5.0, 12.0).unwrap();
+        assert!((stretch.span() - 7.0).abs() < 1e-6);
+        assert!(
+            stretch
+                .a
+                .iter()
+                .chain(&stretch.b)
+                .all(|p| p.x > 4.99 && p.x < 12.01 && (p.y.abs() - 1.5).abs() < 1e-6)
+        );
+        assert!(rails.stretch(5.0, 5.0).is_none());
+
+        let underlays = [
+            SatinUnderlay::NONE,
+            SatinUnderlay {
+                center: true,
+                ..SatinUnderlay::NONE
+            },
+            SatinUnderlay {
+                edge: true,
+                zigzag: true,
+                ..SatinUnderlay::NONE
+            },
+            SatinUnderlay {
+                center: true,
+                zigzag: true,
+                ..SatinUnderlay::NONE
+            },
+        ];
+        for underlay in underlays {
+            let p = SatinParams {
+                underlay,
+                ..SatinParams::default()
+            };
+            assert!(enters_anywhere(&rails, &p));
+            for (enter, leave) in [
+                (5.0, 12.0),
+                (12.0, 5.0),
+                (8.0, 8.0),
+                (0.0, 20.0),
+                (20.0, 0.0),
+                (0.0, 9.0),
+            ] {
+                let said = format!("{underlay:?} {enter} {leave}");
+                let sewn = satin_between(&rails, &p, enter, leave, None);
+                // It begins where it's entered and ends where it's left.
+                let (first, last) = (sewn[0].0, sewn[sewn.len() - 1].0);
+                assert!(
+                    (first.x - enter).abs() < 0.5 && (last.x - leave).abs() < 0.5,
+                    "{said}: {first:?} {last:?}"
+                );
+                assert_eq!(sewn[sewn.len() - 1].1, Layer::Top, "{said}");
+                // Its top covers the whole of it: a stitch across at
+                // every step along, from side to side.
+                let across: Vec<(Point, Point)> = (sewn.windows(2))
+                    .filter(|two| two[0].1 == Layer::Top && two[1].1 == Layer::Top)
+                    .map(|two| (two[0].0, two[1].0))
+                    .filter(|(a, b)| (a.y - b.y).abs() > 2.9)
+                    .collect();
+                for step in 0..=40 {
+                    let x = step as f64 * 0.5;
+                    let near = across.iter().any(|(a, b)| (a.midpoint(*b).x - x).abs() < 0.45);
+                    assert!(near, "{said}: nothing across at {x}");
+                }
+                // No stitch goes further than the next along the
+                // column but a walk down its middle, or along a side.
+                // And nothing but the top is sewn where the top is
+                // already: every other stitch is under top sewn later.
+                for (k, two) in sewn.windows(2).enumerate() {
+                    if two[0].1 == Layer::Top && two[1].1 == Layer::Top {
+                        assert!((two[0].0.x - two[1].0.x).abs() < 0.5, "{said}: {two:?}");
+                        continue;
+                    }
+                    let at = two[0].0.midpoint(two[1].0).x;
+                    let covered = |from: usize, to: usize| {
+                        (sewn[from..to].windows(2))
+                            .filter(|two| two[0].1 == Layer::Top && two[1].1 == Layer::Top)
+                            .any(|two| (two[0].0.midpoint(two[1].0).x - at).abs() < 0.3)
+                    };
+                    assert!(
+                        !covered(0, k + 1) || covered(k + 1, sewn.len()),
+                        "{said}: over the top at {at}"
+                    );
+                }
+            }
+        }
+        // The last stitch ends on the side the needle goes on from.
+        let p = SatinParams {
+            underlay: underlays[1],
+            ..SatinParams::default()
+        };
+        for side in [-4.0, 4.0] {
+            let sewn = satin_between(&rails, &p, 8.0, 8.0, Some(pt(8.0, side)));
+            let last = sewn[sewn.len() - 1].0;
+            assert!(last.y * side > 0.0 && (last.x - 8.0).abs() < 0.5, "{side}: {last:?}");
+        }
+        // Not a loop, nor a figure, nor stitches that lean.
+        let ring = Rails::from_centerline(&[pt(0.0, 0.0), pt(20.0, 0.0), pt(10.0, 15.0)], true, 3.0).unwrap();
+        assert!(!enters_anywhere(&ring, &p));
+        let leaning = SatinParams {
+            lean: 20.0,
+            ..p.clone()
+        };
+        let figured = SatinParams {
+            pattern: Some(SatinPattern::Wave),
+            ..p.clone()
+        };
+        assert!(!enters_anywhere(&rails, &leaning) && !enters_anywhere(&rails, &figured));
     }
 
     #[test]

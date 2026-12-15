@@ -1712,13 +1712,33 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
         equals. A column with a walk down its middle under it ends
         where it began, so the nearer end can leave the needle where
         the only way on is back over the column: it's then begun at
-        the far end, the thread carried there under it. An I with
-        two bars takes one cut (a bar ends at one of its tips, and
-        the way from there is over the bar), where it took none and
-        showed 21 mm of thread; a word may take fewer than before. An
-        order said by hand is kept: only the end each part is sewn
-        from, and the cuts, are the plan's. Fills, lines and what
-        isn't a satin are carried as they were.
+        the far end, the thread carried there under it.
+      - **A column another meets part way along is sewn in
+        stretches** (since 0.3.12), as it is by hand; the user asked
+        how the companies that embroider caps do it, and for this. A
+        bar ends at one of its tips, and the way from there to the
+        stem is over the bar; so where neither end of a column will
+        do without a cut, it's entered where the needle is and left
+        where the next part begins: the stretch from where it's
+        entered out to that end and back, the thread then carried
+        under what isn't sewn yet to where it's left, the stretch
+        from there out to the other end and back, and last what's
+        between the two. A bar the stem meets in its middle is two
+        halves, each from the middle out and back. Each stretch has
+        the column's own underlay; where that wouldn't bring the
+        needle back, a line down its middle takes it out first. The
+        last stitch ends on the side of the column the needle goes
+        on from. It's left where one of the three nearest parts that
+        begin on it does. Only an open column in plain satin with its
+        stitches straight across is sewn so: not a loop, a figure,
+        stitches that lean, nor a satin in several threads side by
+        side. An I, an L, a T and a B then take no cut at all, where
+        an I took one; an H takes two (it took four): each part is
+        still sewn whole, so of the four bars at the ends of its
+        stems two are dead ends. An order said by hand is kept: only
+        where each part is entered and left, and the cuts, are the
+        plan's. Fills, lines and what isn't a satin are carried as
+        they were.
       - (`crate::order` over the engine's `plan::planned`, which says
         each object's parts with the plan, and `Object::order`. An
         agent has both: `get_object`'s `parts` and `update_object`'s
