@@ -2,6 +2,19 @@
   "version": 1,
   "extensions": [
     {
+      "id": "embroidery-cost",
+      "name": "Embroidery Cost",
+      "description": "Works out what the design costs to sew in thread, from the price of a spool: the thread it takes, what every thousand stitches come to, and the total. Needs Python 3.",
+      "version": "1.0",
+      "author": "The Broidy authors",
+      "changes": false,
+      "files": [
+        "cost.py",
+        "cost.svg",
+        "extension.json"
+      ]
+    },
+    {
       "id": "scatter-stars",
       "name": "Scatter Stars",
       "description": "Scatters stars over the hoop, each clear of the others and of what's sewn already. Needs Python 3.",

@@ -75,7 +75,26 @@ pub struct Manifest {
     /// item in the menu does. (None: it's in the menu alone.)
     #[serde(default)]
     pub button: Option<Button>,
+    /// It keeps its window: run from there, by a button of its own
+    /// name, with what it prints shown in the window, under what it
+    /// asks, and run again from there as often as wanted. (None: what
+    /// it asks is put away as it's run, and what it prints is said
+    /// once it has ended.)
+    #[serde(default)]
+    pub window: Option<Window>,
 }
+
+/// The window an extension keeps while it's used.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct Window {
+    /// What the button that runs it is called there. (Empty: as any
+    /// extension's is, Run.)
+    #[serde(default)]
+    pub button: String,
+}
+
+/// How long the name of a kept window's button may be.
+const MOST_BUTTON: usize = 32;
 
 /// A button an extension has in the app's window.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
@@ -177,6 +196,14 @@ impl Manifest {
                 return Err(format!(
                     "the \"icon\" of its \"button\", \"{}\", isn't an SVG file in its folder, named in letters, digits, dashes, dots and underlines",
                     button.icon
+                ));
+            }
+        }
+        if let Some(window) = &mut manifest.window {
+            window.button = window.button.trim().to_string();
+            if window.button.chars().count() > MOST_BUTTON {
+                return Err(format!(
+                    "the \"button\" of its \"window\" is longer than {MOST_BUTTON} characters"
                 ));
             }
         }
@@ -484,6 +511,32 @@ mod tests {
             assert!(said.contains("isn't an SVG file in its folder"), "{icon}: {said}");
         }
         assert!(with(r#"{"icon": "count.svg"}"#).unwrap_err().contains("place"));
+    }
+
+    #[test]
+    fn an_extension_says_that_it_keeps_its_window_and_what_its_button_is_called() {
+        let with = |window: &str| {
+            Manifest::read(&format!(
+                r#"{{"name": "Cost", "run": ["./cost.sh"], "window": {window}}}"#
+            ))
+        };
+        assert_eq!(
+            with(r#"{"button": " Calculate "}"#).unwrap().window,
+            Some(Window {
+                button: "Calculate".into()
+            })
+        );
+        // With no word for its button; and one too long to be one.
+        assert_eq!(
+            with(r#"{"tall": 300}"#).unwrap().window,
+            Some(Window { button: String::new() })
+        );
+        let long = "Calculate ".repeat(5);
+        let said = with(&format!(r#"{{"button": "{long}"}}"#)).unwrap_err();
+        assert!(said.contains("longer than 32 characters"), "{said}");
+        // One that doesn't say keeps none.
+        let least = Manifest::read(r#"{"name": "Count", "run": ["./count.sh"]}"#).unwrap();
+        assert_eq!(least.window, None);
     }
 
     #[test]

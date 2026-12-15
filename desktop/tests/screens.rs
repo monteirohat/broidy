@@ -21109,6 +21109,40 @@ fn run_button<'a>(harness: &'a Harness<'_, App>) -> egui_kittest::Node<'a> {
         .expect("Run, after Cancel")
 }
 
+/// The line of the first time, at the foot of the window an extension
+/// asks in: the program it runs.
+const FIRST_TIME: &str = "It runs: ";
+
+/// The first time an extension is asked about, its window says the
+/// program it runs in a line at its foot, on the buttons' row and
+/// before them, and no more of it than that; pointed at, it says what
+/// an extension is and what this one may do to the design (`may`).
+fn first_time(harness: &mut Harness<'_, App>, may: &str) {
+    let line = harness.get_by_label_contains(FIRST_TIME).rect();
+    let buttons = (harness
+        .query_all_by_label("Cancel")
+        .chain(harness.query_all_by_label("Close")))
+    .filter(|node| node.accesskit_node().role() == egui::accesskit::Role::Button)
+    .map(|node| node.rect())
+    .max_by(|a, b| a.top().total_cmp(&b.top()))
+    .expect("Cancel, or Close");
+    assert!(
+        line.right() < buttons.left() && (line.center().y - buttons.center().y).abs() < 3.0,
+        "{line:?} before {buttons:?}"
+    );
+    assert!(harness.query_by_label(EXTENSION_TRUST).is_none() && harness.query_by_label(may).is_none());
+    harness.get_by_label_contains(FIRST_TIME).hover();
+    harness.run_steps(40);
+    harness.get_by_label(EXTENSION_TRUST);
+    harness.get_by_label(may);
+    harness.hover_at(egui::pos2(4.0, 4.0));
+    harness.run_steps(3);
+    assert!(harness.query_by_label(may).is_none());
+}
+
+const EXTENSION_READS: &str = "It reads this design and can't change it.";
+const EXTENSION_CHANGES: &str = "It can change this design. Everything it does is one change, which Undo takes back.";
+
 const EXTENSION_TRUST: &str = "An extension is a program someone wrote. It runs on this computer and can do there whatever you can. Run it only if you trust where it came from.";
 
 #[test]
@@ -21246,14 +21280,14 @@ echo "Added $BROIDY_PARAM_COUNT circles"
     assert_eq!(objects(&mut harness).len(), 1);
 
     // Chosen, it's asked what it asks before anything is run; and,
-    // this first time, what an extension is, what this one may do to
-    // the design, and the program it runs.
+    // this first time, the program it runs is said in a line at the
+    // window's foot, which says when it's pointed at what an extension
+    // is and what this one may do to the design.
     extension_chosen(&mut harness, "Circles…");
     assert!(app(&mut harness).extensions.is_asking() && !own.join("told").exists());
     harness.get_by_label("Adds circles in a row.");
-    harness.get_by_label(EXTENSION_TRUST);
-    harness.get_by_label("It can change this design. Everything it does is one change, which Undo takes back.");
-    harness.get_by_label("./run.sh");
+    harness.get_by_label("It runs: ./run.sh");
+    first_time(&mut harness, EXTENSION_CHANGES);
     assert!(!run_button(&harness).accesskit_node().is_disabled());
     keep(&mut harness, "extension-asked");
 
@@ -21363,7 +21397,7 @@ echo "Added $BROIDY_PARAM_COUNT circles"
     // last set.
     assert!(app(&mut harness).settings.extensions_trusted.contains_key("circles"));
     extension_chosen(&mut harness, "Circles…");
-    assert!(harness.query_by_label(EXTENSION_TRUST).is_none());
+    assert!(harness.query_by_label_contains(FIRST_TIME).is_none());
     typed_in(&harness, "3");
     harness.get_by_label("Style: Sparkle");
     harness.key_press(egui::Key::Escape);
@@ -21373,7 +21407,7 @@ echo "Added $BROIDY_PARAM_COUNT circles"
     // Until its program is another: then it's asked about again.
     std::fs::write(own.join("run.sh"), format!("{EXTENSION_CALLS}echo another\n")).unwrap();
     extension_chosen(&mut harness, "Circles…");
-    harness.get_by_label(EXTENSION_TRUST);
+    harness.get_by_label_contains(FIRST_TIME);
     harness.get_by_label("Cancel").click();
     harness.run_steps(3);
     assert!(!app(&mut harness).extensions.is_asking());
@@ -21419,7 +21453,7 @@ while :; do sleep 0.05; done
     // One that ends badly: what it did is gone, with nothing of it to
     // go back over, and why is said as it said it.
     extension_chosen(&mut harness, "Breaks");
-    harness.get_by_label(EXTENSION_TRUST);
+    harness.get_by_label_contains(FIRST_TIME);
     run_button(&harness).click();
     harness.run_steps(2);
     until(&mut harness, "its end", |harness| !app(harness).extensions.is_running());
@@ -21446,7 +21480,7 @@ while :; do sleep 0.05; done
         app.agents.turn(true, &mut app.settings);
     }
     extension_chosen(&mut harness, "Hangs");
-    harness.get_by_label("sh run.sh");
+    harness.get_by_label("It runs: sh run.sh");
     run_button(&harness).click();
     harness.run_steps(2);
     until(&mut harness, "its circle", |harness| objects(harness).len() == 2);
@@ -21540,7 +21574,7 @@ echo "and a hoop"
 
     // The first time, it's said that it reads the design alone.
     extension_chosen(&mut harness, "Count");
-    harness.get_by_label("It reads this design and can't change it.");
+    first_time(&mut harness, EXTENSION_READS);
     keep(&mut harness, "extension-asked-reads");
     run_button(&harness).click();
     harness.run_steps(2);
@@ -21611,7 +21645,7 @@ fn the_example_extension_scatters_its_stars_clear_of_whats_there() {
     harness.get_by_label(
         "Scatters stars over the hoop, each clear of the others and of what's sewn already. Needs Python 3.",
     );
-    harness.get_by_label("python3 scatter.py");
+    harness.get_by_label("It runs: python3 scatter.py");
     keep(&mut harness, "extension-example");
     run_button(&harness).click();
     harness.run_steps(2);
@@ -21683,7 +21717,7 @@ fn the_guides_extension_frames_whats_in_the_design() {
     extension_chosen(&mut harness, "Frame…");
     harness.get_by_label("Sews a frame round what's in the design.");
     harness.get_by_label("Clear of the design (mm)");
-    harness.get_by_label("python3 frame.py");
+    harness.get_by_label("It runs: python3 frame.py");
     run_button(&harness).click();
     harness.run_steps(2);
     until(&mut harness, "its end", |harness| !app(harness).extensions.is_running());
@@ -21737,6 +21771,538 @@ fn the_guides_extension_frames_whats_in_the_design() {
     app(&mut harness).run(Command::Undo, &ctx);
     harness.run_steps(2);
     assert_eq!(objects(&mut harness).len(), 1);
+}
+
+/// The button of an extension that keeps its window, by what it calls
+/// it: the one in a line with Close, after it.
+#[cfg(unix)]
+fn window_button<'a>(harness: &'a Harness<'_, App>, name: &'a str) -> egui_kittest::Node<'a> {
+    let beside = close_button(harness).rect();
+    (harness.query_all_by_label(name))
+        .find(|node| (node.rect().center().y - beside.center().y).abs() < 1.0 && node.rect().left() > beside.right())
+        .unwrap_or_else(|| panic!("{name}, after Close"))
+}
+
+/// Close, in the window an extension keeps: the lowest so called.
+#[cfg(unix)]
+fn close_button<'a>(harness: &'a Harness<'_, App>) -> egui_kittest::Node<'a> {
+    (harness.query_all_by_label("Close"))
+        .filter(|node| node.accesskit_node().role() == egui::accesskit::Role::Button)
+        .max_by(|a, b| a.rect().top().total_cmp(&b.rect().top()))
+        .expect("Close")
+}
+
+#[cfg(unix)]
+#[test]
+fn an_extension_that_keeps_its_window_says_what_it_found_in_it() {
+    let manifest = r#"{
+        "name": "Twice",
+        "description": "Doubles a number.",
+        "run": ["./run.sh"],
+        "window": {"button": "Calculate"},
+        "params": [{"id": "a", "label": "A number", "kind": "number", "default": 2, "min": 0, "max": 9}]
+    }"#;
+    let script = r#"
+if [ "$BROIDY_PARAM_A" = "9" ]; then echo "Nine is too many" >&2; exit 3; fi
+if [ "$BROIDY_PARAM_A" = "8" ]; then while [ ! -e go ]; do sleep 0.02; done; fi
+echo "$BROIDY_WINDOW" > told
+printf 'The number\t%s\tas it was typed\n' "$BROIDY_PARAM_A"
+echo "It was doubled"
+printf '=Twice that\t%s\n' "$((BROIDY_PARAM_A * 2))"
+"#;
+    // (And one that keeps none, told so: it's as it ever was.)
+    let plain = r#"{"name": "Plain", "run": ["./run.sh"]}"#;
+    let (mut harness, folder) = extended(
+        "extension-window",
+        &[
+            ("twice", manifest, script),
+            ("plain", plain, "echo \"[$BROIDY_WINDOW]\"\n"),
+        ],
+    );
+    let own = folder.join("extensions/twice");
+    let click = |harness: &mut Harness<'_, App>, at: egui::Pos2| {
+        harness.hover_at(at);
+        harness.run_steps(2);
+        harness.drag_at(at);
+        harness.run_steps(2);
+        harness.drop_at(at);
+        harness.run_steps(3);
+    };
+    let set = |harness: &mut Harness<'_, App>, was: &str, to: &str| {
+        let at = typed_in(harness, was).rect().center();
+        click(harness, at);
+        typed_in(harness, was).type_text(to);
+        harness.run_steps(3);
+        typed_in(harness, to);
+    };
+    let answer = |harness: &mut Harness<'_, App>| -> Option<(bool, bool, Vec<String>)> {
+        (app(harness).extensions.answer()).map(|(well, stale, lines)| (well, stale, lines.to_vec()))
+    };
+
+    // Its item in the menu has the three dots of one that shows a
+    // window; chosen, it's asked what it asks, with its own button in
+    // Run's place and Close in Cancel's, and nothing found yet.
+    extension_chosen(&mut harness, "Twice…");
+    assert!(app(&mut harness).extensions.is_asking());
+    harness.get_by_label_contains(FIRST_TIME);
+    assert!(harness.query_by_label("Cancel").is_none());
+    assert!(!window_button(&harness, "Calculate").accesskit_node().is_disabled());
+    assert_eq!(answer(&mut harness), None);
+    keep(&mut harness, "extension-window-asked");
+
+    // Its button runs it, and the window stays: what it printed is in
+    // it, under what it asks, a row for each line (what it is, how much,
+    // and a word on it), a line without those as it is, and the one it
+    // marks as what it all comes to. Nothing's said in a notice; and
+    // it's been let run, so what an extension is isn't said again.
+    window_button(&harness, "Calculate").click();
+    harness.run_steps(2);
+    until(&mut harness, "its end", |harness| !app(harness).extensions.is_running());
+    assert!(app(&mut harness).extensions.is_asking() && app(&mut harness).notice().is_none());
+    assert_eq!(std::fs::read_to_string(own.join("told")).unwrap().trim(), "1");
+    assert_eq!(
+        answer(&mut harness),
+        Some((
+            true,
+            false,
+            vec![
+                "The number\t2\tas it was typed".to_string(),
+                "It was doubled".to_string(),
+                "=Twice that\t4".to_string()
+            ]
+        ))
+    );
+    for said in ["The number", "as it was typed", "It was doubled", "Twice that", "4"] {
+        harness.get_by_label(said);
+    }
+    assert!(harness.query_by_label_contains(FIRST_TIME).is_none());
+    // (What it is at the left, how much at the right, in a line.)
+    let (what, much) = (
+        harness.get_by_label("Twice that").rect(),
+        harness.get_by_label("4").rect(),
+    );
+    assert!(much.left() > what.right() && (much.center().y - what.center().y).abs() < 6.0);
+    assert!(what.bottom() < close_button(&harness).rect().top());
+    keep(&mut harness, "extension-window-answered");
+
+    // Something of what it asks changed, what was found is of what was
+    // asked before, and is said to be; run again, it's of what's asked
+    // now.
+    set(&mut harness, "2", "3");
+    assert_eq!(answer(&mut harness).map(|found| found.1), Some(true));
+    keep(&mut harness, "extension-window-stale");
+    harness.key_press(egui::Key::Enter);
+    harness.run_steps(2);
+    until(&mut harness, "its end", |harness| !app(harness).extensions.is_running());
+    let found = answer(&mut harness).expect("what it found");
+    assert_eq!((found.0, found.1, found.2[2].as_str()), (true, false, "=Twice that\t6"));
+
+    // While it runs, that's said in the window, where its button waits;
+    // and Close stops it and puts the window away.
+    set(&mut harness, "3", "8");
+    let before = (close_button(&harness).rect(), harness.get_by_label("Twice that").rect());
+    window_button(&harness, "Calculate").click();
+    harness.run_steps(2);
+    assert!(app(&mut harness).extensions.is_running() && app(&mut harness).extensions.is_asking());
+    // (Not at once: one that's quick is over before anything in the
+    // window says it's at work, and nothing flickers.)
+    assert!(!window_button(&harness, "Calculate").accesskit_node().is_disabled());
+    assert!(harness.query_by_label("Starting…").is_none());
+    until(&mut harness, "its being said", |harness| {
+        harness.query_by_label("Starting…").is_some()
+    });
+    assert!(app(&mut harness).extensions.is_running());
+    assert!(window_button(&harness, "Calculate").accesskit_node().is_disabled());
+    assert!(harness.query_by_label("Running “Twice”…").is_none());
+    // (What was found before stays where it is until there's more, and
+    // that it's at work is said at the foot, before the buttons: the
+    // window is as tall as it was, neither smaller meanwhile nor
+    // larger again after.)
+    let close = close_button(&harness).rect();
+    assert_eq!((close, harness.get_by_label("Twice that").rect()), before);
+    let at_work = harness.get_by_label("Starting…").rect();
+    assert!(
+        at_work.right() < close.left() && (at_work.center().y - close.center().y).abs() < 3.0,
+        "{at_work:?} before {close:?}"
+    );
+    keep(&mut harness, "extension-window-running");
+    close_button(&harness).click();
+    harness.run_steps(3);
+    until(&mut harness, "its end", |harness| !app(harness).extensions.is_running());
+    assert!(!app(&mut harness).extensions.is_asking() && app(&mut harness).notice().is_none());
+
+    // Chosen again, it asks what it was last set to, with nothing found;
+    // and where it ends badly, why is said in the window too.
+    extension_chosen(&mut harness, "Twice…");
+    assert_eq!(answer(&mut harness), None);
+    set(&mut harness, "8", "9");
+    window_button(&harness, "Calculate").click();
+    harness.run_steps(2);
+    until(&mut harness, "its end", |harness| !app(harness).extensions.is_running());
+    assert!(app(&mut harness).extensions.is_asking() && app(&mut harness).notice().is_none());
+    assert_eq!(
+        answer(&mut harness),
+        Some((false, false, vec!["Nine is too many".to_string()]))
+    );
+    harness.get_by_label("Nine is too many");
+    keep(&mut harness, "extension-window-failed");
+    // (The window is no taller than what's in it, though it held more
+    // before: its buttons are right under why it failed.)
+    harness.run_steps(4);
+    let (why, close) = (
+        harness.get_by_label("Nine is too many").rect(),
+        close_button(&harness).rect(),
+    );
+    assert!(close.top() - why.bottom() < 40.0, "{why:?} over {close:?}");
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(3);
+    assert!(!app(&mut harness).extensions.is_asking());
+
+    // One that keeps no window is told of none, and says what it says in
+    // a notice, as ever.
+    extension_chosen(&mut harness, "Plain");
+    run_button(&harness).click();
+    harness.run_steps(2);
+    until(&mut harness, "its end", |harness| !app(harness).extensions.is_running());
+    let (title, lines) = app(&mut harness).notice().expect("what it printed");
+    assert_eq!((title, lines), ("Plain", &["[]".to_string()][..]));
+}
+
+/// A number as a language writes it: so many places after its point,
+/// and its thousands apart.
+#[cfg(unix)]
+fn number_written(value: f64, places: usize, apart: &str, point: &str) -> String {
+    let plain = format!("{value:.places$}");
+    let (whole, rest) = plain.split_once('.').unwrap_or((&plain, ""));
+    let mut written = String::new();
+    for (place, digit) in whole.chars().enumerate() {
+        if place > 0 && (whole.len() - place).is_multiple_of(3) {
+            written.push_str(apart);
+        }
+        written.push(digit);
+    }
+    match rest {
+        "" => written,
+        rest => format!("{written}{point}{rest}"),
+    }
+}
+
+/// How Embroidery Cost says what it says in each language Broidy
+/// speaks: its words for the thread, the stitches and what they come
+/// to; what's between a number's thousands and at its point; and an
+/// amount in the money that's the language's own where none is typed.
+#[cfg(unix)]
+const COST_SAID: [(&str, [&str; 3], &str, &str, &str); 9] = [
+    ("en", ["Thread", "Stitches", "Total"], ",", ".", "${}"),
+    ("pt", ["Linha", "Pontos", "Total"], ".", ",", "R$ {}"),
+    ("de", ["Garn", "Stiche", "Gesamt"], ".", ",", "{} €"),
+    ("es", ["Hilo", "Puntadas", "Total"], ".", ",", "{} €"),
+    ("fr", ["Fil", "Points", "Total"], " ", ",", "{} €"),
+    ("it", ["Filo", "Punti", "Totale"], ".", ",", "{} €"),
+    ("nl", ["Garen", "Steken", "Totaal"], ".", ",", "€ {}"),
+    ("pl", ["Nić", "Ściegi", "Razem"], " ", ",", "{} zł"),
+    ("tr", ["İplik", "Dikişler", "Toplam"], ".", ",", "₺{}"),
+];
+
+/// What Embroidery Cost finds, in a language, of so many stitches and
+/// so much thread, at a spool's price for the metres in it, as the rows
+/// of the window it keeps: the thread the design takes, with the price
+/// it's worked out at; its stitches, with what a thousand of them come
+/// to in thread (to the hundredth of a cent: none said where there are
+/// no stitches); and what the thread costs in all, to the cent.
+/// (`money` is an amount's pattern in a currency chosen, in place of
+/// the language's own.)
+#[cfg(unix)]
+fn cost_found(
+    code: &str,
+    money: Option<&str>,
+    (stitches, metres): (usize, f64),
+    (spool, in_spool): (f64, f64),
+) -> Vec<String> {
+    let (_, [thread, sewn, total], apart, point, own) = COST_SAID
+        .iter()
+        .find(|said| said.0 == code)
+        .expect("a language Broidy speaks");
+    let amount = |of: f64, places: usize| {
+        let written = number_written(of, places, apart, point);
+        money.unwrap_or(own).replace("{}", &written)
+    };
+    let whole = |n: f64| number_written(n, 0, apart, point);
+    let cost = metres * spool / in_spool;
+    let cents = (cost * 100.0 + 0.5).floor();
+    let length = number_written(metres, 2, apart, point);
+    vec![
+        format!("{thread}\t{length} m\t{} / {} m", amount(spool, 2), whole(in_spool)),
+        match stitches {
+            0 => format!("{sewn}\t0"),
+            _ => format!(
+                "{sewn}\t{}\t{} / {}",
+                whole(stitches as f64),
+                amount(cost * 1000.0 / stitches as f64, 4),
+                whole(1000.0)
+            ),
+        },
+        format!("={total}\t{}", amount(cents / 100.0, 2)),
+    ]
+}
+
+/// (Where there's a Python to run it with.) The catalog's Embroidery
+/// Cost is asked the price of thread alone, and works out what a design
+/// costs to sew from the thread it takes and how many stitches it has.
+/// It keeps its window: Calculate shows what it found there, as the
+/// language Broidy speaks writes numbers and money.
+#[cfg(unix)]
+#[test]
+fn the_cost_extension_says_what_the_embroidery_comes_to() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let found = std::env::var_os("PATH")
+        .is_some_and(|path| std::env::split_paths(&path).any(|folder| folder.join("python3").is_file()));
+    if !found {
+        return;
+    }
+    let (mut harness, folder) = extended("extension-cost", &[]);
+    let catalog = Path::new(env!("CARGO_MANIFEST_DIR")).join("../extensions/embroidery-cost");
+    let own = folder.join("extensions/embroidery-cost");
+    std::fs::create_dir_all(&own).unwrap();
+    for file in ["extension.json", "cost.py", "cost.svg"] {
+        std::fs::copy(catalog.join(file), own.join(file)).unwrap_or_else(|why| panic!("{file}: {why}"));
+    }
+    // (Broidy tells an extension the language it speaks, which is the
+    // whole program's: for each other one, the same program asking the
+    // same, told that language in Broidy's place. And one more as a
+    // Broidy that knows of no kept window has it: with none.)
+    let asked: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(catalog.join("extension.json")).unwrap()).unwrap();
+    assert_eq!(asked["window"]["button"], "Calculate");
+    let others = COST_SAID[1..].iter().map(|said| said.0).chain(["before"]);
+    for code in others {
+        let mut manifest = asked.clone();
+        manifest["name"] = format!("Cost in {code}").into();
+        manifest["run"] = serde_json::json!(["./run.sh"]);
+        manifest.as_object_mut().unwrap().remove("button");
+        let mut script = format!("#!/bin/sh\nBROIDY_LANGUAGE={code} exec python3 ../embroidery-cost/cost.py\n");
+        if code == "before" {
+            manifest.as_object_mut().unwrap().remove("window");
+            script = "#!/bin/sh\nexec python3 ../embroidery-cost/cost.py\n".to_string();
+        }
+        let told = folder.join("extensions").join(format!("cost-in-{code}"));
+        std::fs::create_dir_all(&told).unwrap();
+        std::fs::write(told.join("extension.json"), manifest.to_string()).unwrap();
+        let program = told.join("run.sh");
+        std::fs::write(&program, script).unwrap();
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let ctx = harness.ctx.clone();
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+    // Calculate, in the window that's up: what's found is shown there,
+    // with no notice, and is given as its lines.
+    let calculated = |harness: &mut Harness<'_, App>, picture: &str| -> Vec<String> {
+        window_button(harness, "Calculate").click();
+        harness.run_steps(2);
+        until(harness, "its end", |harness| !app(harness).extensions.is_running());
+        assert!(app(harness).extensions.is_asking() && app(harness).notice().is_none());
+        let (well, stale, lines) = app(harness).extensions.answer().expect("what it found");
+        assert!(well && !stale, "{lines:?}");
+        let lines = lines.to_vec();
+        harness.run_steps(2);
+        keep(harness, &format!("extension-cost-{picture}"));
+        lines
+    };
+    let closed = |harness: &mut Harness<'_, App>| {
+        close_button(harness).click();
+        harness.run_steps(3);
+        assert!(!app(harness).extensions.is_asking());
+    };
+
+    // It has its button in the bar, after Player, which asks what the
+    // menu's item asks.
+    harness.run_steps(3);
+    let button = harness.get_by_label("Embroidery Cost").rect();
+    let player = harness.get_by_label("Player").rect();
+    assert!(
+        button.left() > player.right() && (button.center().y - player.center().y).abs() < 12.0,
+        "{button:?} after {player:?}"
+    );
+    harness.get_by_label("Embroidery Cost").click();
+    harness.run_steps(3);
+    assert!(app(&mut harness).extensions.is_asking());
+    harness.get_by_label("Price of a spool of thread");
+    closed(&mut harness);
+
+    // It's asked the price of a spool and the metres in it, and the
+    // money; it only reads the design; and there's no Run nor Cancel in
+    // its window, but Calculate and Close.
+    extension_chosen(&mut harness, "Embroidery Cost…");
+    harness.get_by_label("It runs: python3 cost.py");
+    first_time(&mut harness, EXTENSION_READS);
+    harness.get_by_label("It runs: python3 cost.py").hover();
+    harness.run_steps(40);
+    keep(&mut harness, "extension-cost-first-time");
+    harness.hover_at(egui::pos2(4.0, 4.0));
+    harness.run_steps(3);
+    for (label, set) in [
+        ("Price of a spool of thread", "10"),
+        ("Metres of thread in a spool", "5000"),
+    ] {
+        harness.get_by_label(label);
+        typed_in(&harness, set);
+    }
+    // The money is one of a short list, the language's own until
+    // another is chosen.
+    harness.get_by_label("Currency: Automatic");
+    let listed: Vec<&str> = (asked["params"][2]["options"].as_array().unwrap().iter())
+        .map(|option| option.as_str().unwrap())
+        .collect();
+    assert_eq!(listed[0], "Automatic");
+    for money in ["Dollar ($)", "Euro (€)", "Real (R$)", "Pound (£)"] {
+        assert!(listed.contains(&money), "{listed:?}");
+    }
+    assert!(listed.len() <= 12, "{listed:?}");
+    // (What a thousand stitches come to is worked out, not asked.)
+    assert!(harness.query_by_label_contains("1,000 stitches").is_none());
+    assert!(harness.query_by_label("Cancel").is_none());
+    keep(&mut harness, "extension-cost-asked");
+
+    // With nothing sewn yet, nothing is what it comes to.
+    let nothing = calculated(&mut harness, "of-nothing");
+    assert_eq!(nothing, cost_found("en", None, (0, 0.0), (10.0, 5000.0)));
+    assert_eq!(
+        nothing,
+        ["Thread\t0.00 m\t$10.00 / 5,000 m", "Stitches\t0", "=Total\t$0.00"]
+    );
+    closed(&mut harness);
+
+    // Of a box filled: the thread the design takes, its stitches with
+    // what a thousand of them come to, and what the thread costs.
+    app(&mut harness).tools.take(Tool::Fill);
+    harness.run_steps(1);
+    stroke(
+        &mut harness,
+        &[
+            (-20.0, -15.0),
+            (20.0, -15.0),
+            (20.0, 15.0),
+            (-20.0, 15.0),
+            (-20.0, -15.0),
+        ],
+    );
+    let drawn = objects(&mut harness);
+    assert_eq!(drawn.len(), 1);
+    let stats = app(&mut harness).document().plan.stats();
+    // (The thread to the hundredth of a metre, as the server says it.)
+    let sewn = (stats.stitches, (stats.thread_length / 1000.0 * 100.0).round() / 100.0);
+    assert!(sewn.0 > 1000 && sewn.1 > 1.0, "{sewn:?}");
+    extension_chosen(&mut harness, "Embroidery Cost…");
+    let said = calculated(&mut harness, "found");
+    assert_eq!(said, cost_found("en", None, sewn, (10.0, 5000.0)));
+    assert!(
+        said[0].starts_with("Thread\t") && said[0].ends_with(" m\t$10.00 / 5,000 m"),
+        "{said:?}"
+    );
+    assert!(
+        said[1].starts_with("Stitches\t") && said[1].contains("\t$0.00") && said[1].ends_with(" / 1,000"),
+        "{said:?}"
+    );
+    assert!(said[2].starts_with("=Total\t$0.0"), "{said:?}");
+    // Each is a row of the window: what it is, how much, and under it
+    // what it was worked out at.
+    for said in ["Thread", "$10.00 / 5,000 m", "Stitches", "Total"] {
+        harness.get_by_label(said);
+    }
+
+    // At a spool's price and in money of one's own, there and then.
+    let click = |harness: &mut Harness<'_, App>, at: egui::Pos2| {
+        harness.hover_at(at);
+        harness.run_steps(2);
+        harness.drag_at(at);
+        harness.run_steps(2);
+        harness.drop_at(at);
+        harness.run_steps(3);
+    };
+    for (was, set) in [("10", "900"), ("5000", "100")] {
+        let at = typed_in(&harness, was).rect().center();
+        click(&mut harness, at);
+        typed_in(&harness, was).type_text(set);
+        harness.run_steps(3);
+        typed_in(&harness, set);
+    }
+    // The money's chosen from its list.
+    let chosen = |harness: &mut Harness<'_, App>, was: &str, money: &str| {
+        harness.get_by_label(&format!("Currency: {was}")).click();
+        harness.run_steps(3);
+        keep(harness, "extension-cost-currencies");
+        harness.get_by_label(money).click();
+        harness.run_steps(3);
+        harness.get_by_label(&format!("Currency: {money}"));
+    };
+    chosen(&mut harness, "Automatic", "Pound (£)");
+    let said = calculated(&mut harness, "found-as-set");
+    assert_eq!(said, cost_found("en", Some("£{}"), sewn, (900.0, 100.0)));
+    assert!(said[0].ends_with(" m\t£900.00 / 100 m"), "{said:?}");
+    // (9 a metre: the total is nine times the metres, and a thousand
+    // stitches come to their share of it.)
+    let cost = sewn.1 * 9.0;
+    assert_eq!(said[2], format!("=Total\t£{cost:.2}"));
+    assert!(
+        said[1].ends_with(&format!("\t£{:.4} / 1,000", cost * 1000.0 / sewn.0 as f64)),
+        "{said:?}"
+    );
+    // (One that's written in letters stands clear of the amount.)
+    chosen(&mut harness, "Pound (£)", "Franc (CHF)");
+    let said = calculated(&mut harness, "found-in-letters");
+    assert_eq!(said, cost_found("en", Some("CHF {}"), sewn, (900.0, 100.0)));
+    closed(&mut harness);
+
+    // In each other language Broidy speaks: its words, its numbers and
+    // its money.
+    for (code, ..) in &COST_SAID[1..] {
+        extension_chosen(&mut harness, &format!("Cost in {code}…"));
+        let said = calculated(&mut harness, &format!("found-in-{code}"));
+        assert_eq!(said, cost_found(code, None, sewn, (10.0, 5000.0)), "{code}");
+        if *code == "pt" {
+            assert!(
+                said[0].starts_with("Linha\t") && said[0].ends_with(" m\tR$ 10,00 / 5.000 m"),
+                "{said:?}"
+            );
+            assert!(
+                said[1].starts_with("Pontos\t") && said[1].contains("\tR$ 0,00") && said[1].ends_with(" / 1.000"),
+                "{said:?}"
+            );
+            assert!(said[2].starts_with("=Total\tR$ 0,0"), "{said:?}");
+        }
+        closed(&mut harness);
+    }
+
+    // In a Broidy from before extensions kept a window, it's run and
+    // says the same in a notice, a sentence each.
+    extension_chosen(&mut harness, "Cost in before…");
+    run_button(&harness).click();
+    harness.run_steps(2);
+    until(&mut harness, "its end", |harness| !app(harness).extensions.is_running());
+    let (title, lines) = app(&mut harness).notice().expect("what it printed");
+    assert_eq!(title, "Cost in before");
+    let rows = cost_found("en", None, sewn, (10.0, 5000.0));
+    let sentences: Vec<String> = (rows.iter())
+        .map(|row| {
+            let cells: Vec<&str> = row.trim_start_matches('=').split('\t').collect();
+            match cells[..] {
+                [what, much, note] => format!("{what}: {much} ({note})"),
+                [what, much] => format!("{what}: {much}"),
+                _ => panic!("{row}"),
+            }
+        })
+        .collect();
+    assert_eq!(lines, sentences);
+    assert!(lines[0].starts_with("Thread: ") && lines[0].ends_with(" m ($10.00 / 5,000 m)"));
+    harness.key_press(egui::Key::Enter);
+    harness.run_steps(3);
+
+    // Nothing of the design is another for it, and there's no change of
+    // its to go back over: one Undo takes the box away.
+    assert_eq!(objects(&mut harness), drawn);
+    app(&mut harness).run(Command::Undo, &ctx);
+    harness.run_steps(2);
+    assert!(objects(&mut harness).is_empty() && !app(&mut harness).document().can_undo());
 }
 
 #[cfg(unix)]
@@ -21867,7 +22433,7 @@ fn extensions_are_added_listed_run_and_removed_in_their_window() {
     let at = beside(&harness, "Run", "Stars");
     click(&mut harness, at);
     assert!(!app(&mut harness).extensions.is_managing() && app(&mut harness).extensions.is_asking());
-    harness.get_by_label("It reads this design and can't change it.");
+    first_time(&mut harness, EXTENSION_READS);
     run_button(&harness).click();
     harness.run_steps(2);
     until(&mut harness, "its end", |harness| !app(harness).extensions.is_running());
@@ -22093,7 +22659,7 @@ fn extensions_are_downloaded_and_brought_up_to_date_from_their_catalog() {
     let at = beside(&harness, "Run", "Counted");
     click(&mut harness, at);
     assert!(!app(&mut harness).extensions.is_managing() && app(&mut harness).extensions.is_asking());
-    harness.get_by_label("It reads this design and can't change it.");
+    first_time(&mut harness, EXTENSION_READS);
     run_button(&harness).click();
     harness.run_steps(2);
     until(&mut harness, "its end", |harness| !app(harness).extensions.is_running());
@@ -22179,7 +22745,7 @@ fn extensions_have_buttons_in_the_bar_and_among_the_tools() {
     harness.get_by_label("Bar Circle").click();
     harness.run_steps(3);
     assert!(app(&mut harness).extensions.is_asking());
-    harness.get_by_label(EXTENSION_TRUST);
+    harness.get_by_label_contains(FIRST_TIME);
     // (Neither is pressed while that's asked.)
     run_button(&harness).click();
     harness.run_steps(2);
@@ -22390,19 +22956,25 @@ fn the_pictures_the_readme_shows() {
     harness.get_by_label("Close player").click();
     harness.run_steps(3);
 
-    // The extensions to download, the one there is downloaded; it asking
-    // what it asks, its button in the bar behind it; and what it did.
+    // The extensions to download, one of them downloaded (Scatter Stars,
+    // the lower of the two); it asking what it asks, its button in the
+    // bar behind it; and what it did.
     open_now(&mut harness, &design("Butterfly"));
     harness.run_steps(6);
     extension_chosen(&mut harness, "Get Extensions…");
-    until(&mut harness, "the catalog", |harness| {
-        harness.query_by_label("Download").is_some()
-    });
-    let at = harness.get_by_label("Download").rect();
+    let downloads = |harness: &Harness<'_, App>| -> Vec<egui::Rect> {
+        let mut downloads: Vec<egui::Rect> = (harness.query_all_by_label("Download"))
+            .map(|node| node.rect())
+            .collect();
+        downloads.sort_by(|a, b| a.top().total_cmp(&b.top()));
+        downloads.dedup();
+        downloads
+    };
+    until(&mut harness, "the catalog", |harness| !downloads(harness).is_empty());
+    assert_eq!(downloads(&harness).len(), 2);
+    let at = downloads(&harness)[1];
     click(&mut harness, at);
-    until(&mut harness, "its files", |harness| {
-        harness.query_by_label("Download").is_none()
-    });
+    until(&mut harness, "its files", |harness| downloads(harness).len() == 1);
     shown(&mut harness, "extensions");
     harness.key_press(egui::Key::Escape);
     harness.run_steps(3);
@@ -22417,6 +22989,23 @@ fn the_pictures_the_readme_shows() {
     harness.key_press(egui::Key::Enter);
     harness.run_steps(4);
     shown(&mut harness, "extension-ran");
+
+    // The other one, downloaded too: it keeps its window, and what it
+    // found of the design is under what it asks.
+    extension_chosen(&mut harness, "Get Extensions…");
+    until(&mut harness, "the catalog", |harness| downloads(harness).len() == 1);
+    let at = downloads(&harness)[0];
+    click(&mut harness, at);
+    until(&mut harness, "its files", |harness| downloads(harness).is_empty());
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(3);
+    harness.get_by_label("Embroidery Cost").click();
+    harness.run_steps(4);
+    window_button(&harness, "Calculate").click();
+    harness.run_steps(2);
+    until(&mut harness, "its end", |harness| !app(harness).extensions.is_running());
+    assert!(matches!(app(&mut harness).extensions.answer(), Some((true, false, _))));
+    shown(&mut harness, "extension-window");
     drop(harness);
     std::fs::remove_dir_all(room).unwrap();
 }

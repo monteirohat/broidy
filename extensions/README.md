@@ -8,8 +8,16 @@ Extensions…**, without a new app.
 [docs/extensions.md](../docs/extensions.md) says what an extension is and
 everything one can say of itself, and
 [docs/writing-an-extension.md](../docs/writing-an-extension.md) builds a
-first one step by step. The one here now, `scatter-stars`, is a finished
-example: something to download, and to start from.
+first one step by step. There are two here now:
+
+- `scatter-stars` scatters stars over the hoop, clear of what's sewn
+  already. It changes the design, and is a finished example: something to
+  download, and to start from.
+- `embroidery-cost` works out what the design costs to sew in thread, from
+  the price of a spool: the thread it takes, what every thousand stitches
+  come to, and the total. It only reads the design, keeps its window, with
+  a Calculate button and the answer under what it asks, and says it in the
+  language Broidy is speaking.
 
 ## Adding an extension
 

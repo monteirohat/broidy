@@ -136,8 +136,10 @@ nine styles: [Art drawn by an AI assistant](docs/drawing-art.md).
 **Extensions add what it doesn't do.** An extension is a small program,
 yours or someone else's, that works on the design that's open: from the
 **Extensions** menu, or from a button of its own. **Get Extensions** lists
-the ones there are to download. Writing one takes a text editor and a
-quarter of an hour:
+the ones there are to download: one scatters stars over the hoop, another
+works out what a design costs to sew, from the price of thread and how
+many stitches it has. Writing one takes a text editor and a quarter of an
+hour:
 [Writing an extension for Broidy](docs/writing-an-extension.md).
 
 ![An extension that scatters stars, after it ran on a butterfly; its button is in the bar](docs/images/extension-ran.png)

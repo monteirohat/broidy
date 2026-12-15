@@ -1812,7 +1812,10 @@ impl App {
         (self.extensions.list(&self.settings).iter())
             .map(|extension| match &extension.manifest {
                 // (With three dots where it asks something first.)
-                Ok(manifest) if manifest.params.is_empty() => (extension.id.clone(), manifest.name.clone(), true),
+                // (And where it keeps a window, which it's run from.)
+                Ok(manifest) if manifest.params.is_empty() && manifest.window.is_none() => {
+                    (extension.id.clone(), manifest.name.clone(), true)
+                }
                 Ok(manifest) => (extension.id.clone(), format!("{}…", manifest.name), true),
                 Err(_) => (
                     extension.id.clone(),
@@ -1895,7 +1898,12 @@ impl App {
         }
         // (What it was last seen doing on the cloth isn't being done.)
         self.agent_work = None;
-        match ended.how {
+        // (Run from the window it keeps, that's where how it ended is
+        // shown.)
+        let Some(how) = self.extensions.answered(ended.how, ended.changes) else {
+            return;
+        };
+        match how {
             How::Done(printed) if !printed.is_empty() => {
                 self.notice = Some(Notice {
                     title: ended.name,

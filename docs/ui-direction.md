@@ -3304,13 +3304,19 @@ again.
   accent); Enter runs, Escape cancels.
 - **The first time** an extension is run, and again whenever its
   `extension.json` or the program in its folder is another, the window
-  has a box on the field's ground under the rows (12 pt, quiet): what an
-  extension is and that it's to be run only if it's trusted; what this
-  one may do to the design ("It can change this design. Everything it
-  does is one change, which Undo takes back." or "It reads this design
-  and can't change it."); and "It runs:" with the program as it would be
-  typed, in the code font. Run there is the person's word for it: it's
-  remembered in the settings, and the next time the window has no box.
+  has one quiet line at its foot, on the buttons' row and at its left:
+  a small "i" in a ring, then "It runs:" (11.5 pt) and the program as it
+  would be typed, in the code font (11 pt), cut short where it would
+  reach the buttons. Pointed at, it says the rest in a tip (320 wide,
+  12 pt, quiet): what an extension is and that it's to be run only if
+  it's trusted; what this one may do to the design ("It can change this
+  design. Everything it does is one change, which Undo takes back." or
+  "It reads this design and can't change it."); and "It runs:" with the
+  program whole. (It was a box under the rows with all of that in it,
+  which the user found ugly, as big as what's asked: the window is for
+  what's asked, and no taller for the line.) Run there is the person's
+  word for it: it's remembered in the settings, and the next time the
+  window has no line.
   An extension that asks nothing and was let run runs as it's chosen,
   with no window.
 - **While it runs**, a window (380 wide): "Running “Name”…" (14 pt
@@ -3332,6 +3338,46 @@ again.
   changed it. Cancelled, nothing's said. One whose program isn't on the
   computer: "“Name” couldn't be started", and that the program wasn't
   found.
+- **A window that's kept.** An extension that says so (the `window` of
+  its `extension.json`) isn't put away as it's run: it's used from the
+  window that asks what it asks, as a calculator is. It differs from
+  the above in this:
+  - At the foot, Close in Cancel's place and, in Run's, the
+    extension's own button by the name it gives it ("Calculate"; Run
+    where it gives none). Enter presses it; Escape, Close or a press
+    outside puts the window away. Its item in the menu has the three
+    dots whether it asks anything or not, and it's never run without
+    its window.
+  - **While it runs** there's no other window, and the window is as
+    tall as it was: what was found before stays in its card (the user
+    found it strange that the card went and came back, the window
+    smaller and larger again at each Calculate). Once it has lasted
+    0.4 s, and not before (one that's quick is over first, and nothing
+    flickers), a spinner (13) and the last line the program printed
+    ("Starting…" until it prints one; 12 pt, quiet, cut short where
+    it's long) are at the foot, on the buttons' row and at its left,
+    and the rows and the button wait; Close doesn't, and putting the
+    window away stops the program as Cancel does. What's set otherwise
+    in that first moment makes what's then found fainter, as being of
+    what was asked before.
+  - **Once it's over**, what it printed is shown under the rows, in a
+    card on the field's ground (corners of 8, 14 and 12 of room), and
+    not in a notice. A line of cells with a tab between them is a row:
+    what it is at the left (13 pt), how much at the right (13.5 pt
+    semibold) and, where there's a third, a word on it under the
+    first, smaller and quiet (11.5 pt). A line that begins with `=`
+    is what it all comes to: past a line across the card, its name 14
+    pt semibold and how much 18 pt semibold. A line with no tab is
+    said as it is, across the card. Ended badly, why (as the notice
+    would have it) is in the card in the error's color. Nothing
+    printed, no card.
+  - The window stays for the next run. Once something it asks is set
+    otherwise, what's in the card is of what was asked before, and is
+    fainter until it's run again. The line of the first time is gone
+    once it has been run. Chosen again later, it asks what it was last
+    set to, with no card.
+  - Its program is told so (`BROIDY_WINDOW=1`); one that changes the
+    design changes it by one change a run, as ever.
 - **What it can reach.** It works through the app's MCP server (§7, the
   server's window), which runs for as long as the extension does where
   it's off, and is off again after. It's told an address of its own, which is one
@@ -3458,6 +3504,38 @@ run, as any is.)
   that couldn't be put among the others (its `extension.json` can't be
   gone by, or the one there couldn't go to the Trash) is said in the
   notice "The extension couldn't be added".
+- **What's in it now**, two:
+  - **Scatter Stars**, which changes the design: stars over the hoop,
+    clear of one another and of what's sewn already; its button is in
+    the bar.
+  - **Embroidery Cost**, which reads it: what the design costs to sew
+    in thread. Its button is in the bar after Player, a price tag (its
+    own `cost.svg`) over its name. It keeps its window ("A window that's
+    kept", above), with Calculate for its button, and is asked three
+    things: "Price of a spool of thread" (10), "Metres of thread in a
+    spool" (5000) and "Currency", a list of ten: Automatic (the one
+    it's set to, the currency of the language Broidy speaks), Dollar
+    ($), Euro (€), Real (R$), Pound (£), Yen (¥), Franc (CHF), Rupee
+    (₹), Złoty (zł) and Lira (₺). What a thousand
+    stitches cost isn't asked: it's worked out. Calculate shows three
+    rows: "Thread", the metres the design takes ("5.70 m"), with the
+    price they're worked out at under it ("$10.00 / 5,000 m");
+    "Stitches", how many ("2,172"), with what a thousand of them come
+    to in thread under it, to the hundredth of a cent ("$0.0052 /
+    1,000"; none where there are no stitches); and, past the line,
+    "Total", what the thread costs, to the cent ("$0.01"). The
+    stitches and the thread are the design's own figures (the server's
+    `check_design`; the thread is the length sewn, as the worksheet has
+    it, without the bobbin's). The words, the numbers and the money are
+    those of the language Broidy speaks ("Linha", "5,70 m", "R$ 10,00 /
+    5.000 m"; a space between thousands in French and Polish; the
+    money after the amount in German, Spanish, French, Italian and
+    Polish), with the currency that's chosen in place of the language's
+    own ($, R$, €, zł, ₺) where one is, its sign being what the list
+    has between brackets; one written in letters stands clear of the
+    amount where the language writes them together ("CHF 51.30"). In a Broidy from before
+    extensions kept a window it's run with Run and says the same in a
+    notice, a sentence a row ("Thread: 5.70 m ($10.00 / 5,000 m)").
 
 **Adding and removing extensions.** Add Extension… (in the menu, and
 in the window's head) asks for one file with the system's dialog: the

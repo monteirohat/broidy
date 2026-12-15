@@ -449,6 +449,12 @@ and `frame/frame.svg`, as in step 7.
 
   ![What Scatter Stars did to a butterfly](images/extension-ran.png)
 
+- [`extensions/embroidery-cost`](../extensions/embroidery-cost), the
+  catalog's other one: it only reads the design (no `changes`), asks
+  `check_design` for its stitches and its thread, and keeps its window
+  (`window`), where **Calculate** shows what the design costs to sew in the
+  person's language, numbers and money, from `BROIDY_LANGUAGE`.
+
 - [Extensions for Broidy](extensions.md): everything `extension.json` can
   say, everything your program is told in its environment, and the things
   to keep in mind (running on Windows, proxies, languages).

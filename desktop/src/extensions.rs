@@ -54,6 +54,10 @@ const LOOKED_FOR: Duration = Duration::from_secs(1);
 const LAST_WORDS: Duration = Duration::from_millis(400);
 /// How wide what's asked before a run is, and what's shown during one.
 const WIDE: f32 = 420.0;
+/// How long an extension is at work for the window it keeps before the
+/// window says so: one that's quick is over first, and nothing in the
+/// window flickers.
+const SOON: Duration = Duration::from_millis(400);
 /// The most an extension that's added may be, in all and in files:
 /// more is a folder chosen by mistake.
 const MOST_ADDED: u64 = 64 * 1024 * 1024;
@@ -530,9 +534,160 @@ struct Asking {
     extension: Extension,
     manifest: Manifest,
     values: Vec<Typed>,
+    /// What it was set to as it was last run from the window it keeps.
+    ran: Vec<Typed>,
     /// It wasn't let run yet as it is: what its files come to, to
     /// remember once it is.
     first: Option<String>,
+    /// What it found the last time it was run from here, where it
+    /// keeps its window.
+    answer: Option<Answer>,
+}
+
+/// What an extension that keeps its window was last found to say.
+struct Answer {
+    /// It ended well: these are what it printed. (Otherwise, why it
+    /// didn't finish.)
+    well: bool,
+    lines: Vec<String>,
+    /// Something it asks was set otherwise since: it's of what was
+    /// asked before.
+    stale: bool,
+}
+
+/// A line an extension printed for the window it keeps: its cells as
+/// plain words with a tab between them still, and its mark still
+/// before them where it's the line that says what it all comes to.
+fn cells(line: &str) -> String {
+    let cells: Vec<String> = line.split('\t').map(assistant::plain).collect();
+    let said = cells.join("\t");
+    match line.starts_with('=') {
+        true => format!("={said}"),
+        false => said,
+    }
+}
+
+/// The line of the first time an extension is run as it is, at the foot
+/// of the window it asks in, before the buttons: the program it runs,
+/// as it would be typed, quiet and cut short where it's long, after a
+/// small mark. Pointed at, it says the rest: what an extension is and
+/// that it's to be run only if it's trusted, what this one may do to
+/// the design, and the program whole.
+fn first_time(ui: &mut egui::Ui, colors: &theme::Palette, manifest: &Manifest) {
+    let said = &words().extensions;
+    let quiet = colors.text_secondary;
+    let (mark, marked) = ui.allocate_exact_size(egui::Vec2::splat(13.0), Sense::hover());
+    if ui.is_rect_visible(mark) {
+        let painter = ui.painter();
+        painter.circle_stroke(mark.center(), 6.0, Stroke::new(1.0, quiet));
+        let dot = mark.center() - vec2(0.0, 3.0);
+        painter.circle_filled(dot, 0.9, quiet);
+        let stem = [mark.center() - vec2(0.0, 0.8), mark.center() + vec2(0.0, 3.2)];
+        painter.line_segment(stem, Stroke::new(1.3, quiet));
+    }
+    let typed = manifest.typed();
+    let mut line = egui::text::LayoutJob::default();
+    let plain = egui::TextFormat::simple(theme::regular(11.5), quiet);
+    line.append(&format!("{}: ", said.runs), 0.0, plain);
+    line.append(&typed, 0.0, egui::TextFormat::simple(theme::code(11.0), quiet));
+    let line = ui.add(egui::Label::new(line).truncate().selectable(false));
+    marked.union(line).on_hover_ui(|ui| {
+        ui.set_max_width(320.0);
+        let told = |ui: &mut egui::Ui, text: &str| {
+            let text = egui::RichText::new(text).font(theme::regular(12.0)).color(quiet);
+            ui.add(egui::Label::new(text).wrap().selectable(false));
+        };
+        told(ui, said.trust);
+        ui.add_space(6.0);
+        told(ui, if manifest.changes { said.changes } else { said.reads });
+        ui.add_space(6.0);
+        told(ui, &format!("{}:", said.runs));
+        let typed = egui::RichText::new(&typed).font(theme::code(11.5)).color(colors.text);
+        ui.add(egui::Label::new(typed).wrap().selectable(false));
+    });
+}
+
+/// That the extension is at work, in the window it keeps: a spinner
+/// and the last line it printed of itself, at the foot before the
+/// buttons, cut short where it's long.
+fn working(ui: &mut egui::Ui, colors: &theme::Palette, latest: &str) {
+    ui.add(egui::Spinner::new().size(13.0).color(colors.text_secondary));
+    let latest = match latest {
+        "" => words().extensions.starting,
+        latest => latest,
+    };
+    let latest = egui::RichText::new(latest)
+        .font(theme::regular(12.0))
+        .color(colors.text_secondary);
+    ui.add(egui::Label::new(latest).truncate().selectable(false));
+}
+
+/// What an extension found, in the window it keeps: a card with a row
+/// for each line it printed. A line of cells with tabs between them is
+/// what it is at the left, how much at the right, and a word on it
+/// under that, smaller; one that begins with `=` is what it all comes
+/// to, larger and past a line; any other is said as it is. Why it
+/// didn't finish is said in the error's color. Fainter, where it's of
+/// what was asked before.
+fn found(ui: &mut egui::Ui, colors: &theme::Palette, answer: &Answer) {
+    let words = |text: &str, size: f32, strong: bool, color: egui::Color32| {
+        let font = match strong {
+            true => theme::font(size, SEMIBOLD),
+            false => theme::regular(size),
+        };
+        egui::Label::new(egui::RichText::new(text).font(font).color(color))
+            .wrap()
+            .selectable(false)
+    };
+    egui::Frame::new()
+        .fill(colors.field)
+        .corner_radius(8)
+        .inner_margin(egui::Margin::symmetric(14, 12))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.spacing_mut().item_spacing.y = 0.0;
+            if answer.stale {
+                ui.set_opacity(0.45);
+            }
+            for (place, line) in answer.lines.iter().enumerate() {
+                if place > 0 {
+                    ui.add_space(9.0);
+                }
+                if !answer.well {
+                    ui.add(words(line, 13.0, false, colors.error));
+                    continue;
+                }
+                let (total, line) = match line.strip_prefix('=') {
+                    Some(rest) => (true, rest),
+                    None => (false, line.as_str()),
+                };
+                let mut cells = line.split('\t');
+                let what = cells.next().unwrap_or_default();
+                let Some(much) = cells.next() else {
+                    ui.add(words(line, 13.0, false, colors.text));
+                    continue;
+                };
+                if total && place > 0 {
+                    let (rule, _) = ui.allocate_exact_size(vec2(ui.available_width(), 1.0), Sense::hover());
+                    ui.painter().rect_filled(rule, 0.0, colors.divider);
+                    ui.add_space(9.0);
+                }
+                ui.horizontal(|ui| {
+                    match total {
+                        true => ui.add(words(what, 14.0, true, colors.text)),
+                        false => ui.add(words(what, 13.0, false, colors.text)),
+                    };
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| match total {
+                        true => ui.add(words(much, 18.0, true, colors.text)),
+                        false => ui.add(words(much, 13.5, true, colors.text)),
+                    });
+                });
+                if let Some(note) = cells.next().filter(|note| !note.is_empty()) {
+                    ui.add_space(1.0);
+                    ui.add(words(note, 11.5, false, colors.text_secondary));
+                }
+            }
+        });
 }
 
 impl Asking {
@@ -571,6 +726,8 @@ pub struct Start {
     pub manifest: Manifest,
     /// What each thing asked was set to, by its id, in their order.
     pub params: Vec<(String, Value)>,
+    /// It's run from the window it keeps, which shows what it prints.
+    pub windowed: bool,
 }
 
 /// What a run is told of where it runs.
@@ -615,6 +772,10 @@ fn read_lines(stream: impl Read + Send + 'static, to: Sender<Out>, aside: bool, 
 struct Running {
     name: String,
     changes: bool,
+    /// It was run from the window it keeps.
+    windowed: bool,
+    /// When it was started.
+    began: Instant,
     child: Child,
     out: Receiver<Out>,
     /// The last lines it printed: its work's, and its own beside it.
@@ -684,6 +845,9 @@ pub struct Extensions {
     looking: bool,
     /// The window that lists them, while it's up.
     managing: Option<Managing>,
+    /// The one that's running is to be stopped: the window it keeps,
+    /// which it was run from, was put away.
+    stopping: bool,
 }
 
 /// The window that lists the extensions there are, and the ones there
@@ -779,6 +943,7 @@ impl Default for Extensions {
             asking: None,
             running: None,
             values: HashMap::new(),
+            stopping: false,
             terminal: Terminal::Asked,
             looking: false,
             managing: None,
@@ -1065,14 +1230,18 @@ impl Extensions {
         let asking = Asking {
             extension,
             manifest,
+            ran: values.clone(),
             values,
             first,
+            answer: None,
         };
-        if asking.first.is_none() && asking.manifest.params.is_empty() {
+        // (One that keeps its window is run from it, whatever it asks.)
+        if asking.first.is_none() && asking.manifest.params.is_empty() && asking.manifest.window.is_none() {
             return Some(Start {
                 extension: asking.extension,
                 manifest: asking.manifest,
                 params: Vec::new(),
+                windowed: false,
             });
         }
         self.asking = Some(asking);
@@ -1081,22 +1250,40 @@ impl Extensions {
 
     /// What's asked before an extension is run, while it is: what it's
     /// called and does, each thing it asks, and, the first time it's
-    /// run as it is, what an extension is, what this one may do to the
-    /// design and the program it runs. Run, it's let run from then on,
+    /// run as it is, the program it runs, in a line at the foot beside
+    /// the buttons ([`first_time`]). Run, it's let run from then on,
     /// and is what's given to be started.
+    ///
+    /// One that keeps its window (its `window`) isn't put away as it's
+    /// run: its button, by the name it gives it, is in Run's place and
+    /// Close in Cancel's; while it runs that's said at the foot, before
+    /// the buttons, once it has lasted a moment ([`SOON`]); what it found is shown under what it asks once it
+    /// has ended ([`Extensions::answered`]), fainter once something it
+    /// asks is set otherwise, and stays there while it's run again, as
+    /// often as wanted, so the window is as tall all the while.
+    /// Put away while it runs, it's stopped.
     pub fn ask(&mut self, ctx: &egui::Context, settings: &mut Settings) -> Option<Start> {
         let asking = self.asking.as_mut()?;
+        let kept = asking.manifest.window.as_ref().map(|window| window.button.clone());
+        // (At work for this window; and, where that has lasted long
+        // enough to be said, the last line it printed.)
+        let began = (self.running.as_ref())
+            .filter(|_| kept.is_some())
+            .map(|running| (running.began.elapsed(), running.latest.clone()));
+        let busy = began.is_some();
+        let at_work = match began {
+            Some((lasted, latest)) if lasted >= SOON => Some(latest),
+            Some((lasted, _)) => {
+                ctx.request_repaint_after(SOON - lasted);
+                None
+            }
+            None => None,
+        };
         let colors = theme::palette(ctx);
         let said = words();
         let wrong = asking.wrong();
         let (mut run, mut cancel) = (false, false);
         let listed_before = egui::Popup::is_any_open(ctx);
-        let quiet = |ui: &mut egui::Ui, text: &str| {
-            let text = egui::RichText::new(text)
-                .font(theme::regular(12.0))
-                .color(colors.text_secondary);
-            ui.add(egui::Label::new(text).wrap().selectable(false));
-        };
         let shown = egui::Modal::new(egui::Id::unique("extension"))
             .frame(
                 egui::Frame::popup(&ctx.global_style())
@@ -1120,41 +1307,50 @@ impl Extensions {
                 if !asking.manifest.params.is_empty() {
                     ui.add_space(8.0);
                 }
-                for (param, value) in asking.manifest.params.iter().zip(&mut asking.values) {
-                    let name = param.label();
-                    let mut inside = row(ui, name);
-                    match (&param.kind, value) {
-                        (Kind::Toggle { .. }, Typed::On(on)) => {
-                            if widgets::switch(&mut inside, name, *on).clicked() {
-                                *on = !*on;
+                let before = asking.values.clone();
+                // (What it asks waits while it's at work on what was set.)
+                ui.add_enabled_ui(at_work.is_none(), |ui| {
+                    for (param, value) in asking.manifest.params.iter().zip(&mut asking.values) {
+                        let name = param.label();
+                        let mut inside = row(ui, name);
+                        match (&param.kind, value) {
+                            (Kind::Toggle { .. }, Typed::On(on)) => {
+                                if widgets::switch(&mut inside, name, *on).clicked() {
+                                    *on = !*on;
+                                }
                             }
-                        }
-                        (Kind::Number { .. }, Typed::Text(typed)) => {
-                            let id = egui::Id::unique(("extension-param", &param.id));
-                            field(&mut inside, 110.0, name, id, typed, "");
-                        }
-                        (Kind::Text { .. }, Typed::Text(typed)) => {
-                            let id = egui::Id::unique(("extension-param", &param.id));
-                            field(&mut inside, 220.0, name, id, typed, "");
-                        }
-                        (Kind::Choice { options, .. }, Typed::Chosen(chosen)) => {
-                            let now = options.get(*chosen).map_or("", String::as_str);
-                            let button = widgets::choice_box(&mut inside, name, now, 220.0);
-                            egui::Popup::menu(&button)
-                                .align(egui::RectAlign::BOTTOM_END)
-                                .gap(4.0)
-                                .show(|ui| {
-                                    ui.set_min_width(204.0);
-                                    for (at, option) in options.iter().enumerate() {
-                                        let named = egui::Button::new(option).selected(at == *chosen);
-                                        if ui.add(named).clicked() {
-                                            *chosen = at;
+                            (Kind::Number { .. }, Typed::Text(typed)) => {
+                                let id = egui::Id::unique(("extension-param", &param.id));
+                                field(&mut inside, 110.0, name, id, typed, "");
+                            }
+                            (Kind::Text { .. }, Typed::Text(typed)) => {
+                                let id = egui::Id::unique(("extension-param", &param.id));
+                                field(&mut inside, 220.0, name, id, typed, "");
+                            }
+                            (Kind::Choice { options, .. }, Typed::Chosen(chosen)) => {
+                                let now = options.get(*chosen).map_or("", String::as_str);
+                                let button = widgets::choice_box(&mut inside, name, now, 220.0);
+                                egui::Popup::menu(&button)
+                                    .align(egui::RectAlign::BOTTOM_END)
+                                    .gap(4.0)
+                                    .show(|ui| {
+                                        ui.set_min_width(204.0);
+                                        for (at, option) in options.iter().enumerate() {
+                                            let named = egui::Button::new(option).selected(at == *chosen);
+                                            if ui.add(named).clicked() {
+                                                *chosen = at;
+                                            }
                                         }
-                                    }
-                                });
+                                    });
+                            }
+                            _ => {}
                         }
-                        _ => {}
                     }
+                });
+                if asking.values != before
+                    && let Some(answer) = &mut asking.answer
+                {
+                    answer.stale = true;
                 }
                 if let Some(wrong) = &wrong {
                     ui.add_space(4.0);
@@ -1163,37 +1359,36 @@ impl Extensions {
                         .color(colors.warning);
                     ui.add(egui::Label::new(wrong).wrap().selectable(false));
                 }
-                if asking.first.is_some() {
+                // (What was found stays while it's at work again: the
+                // window isn't smaller meanwhile, to grow again after.)
+                if let Some(answer) = asking.answer.as_ref().filter(|answer| !answer.lines.is_empty()) {
                     ui.add_space(12.0);
-                    egui::Frame::new()
-                        .fill(colors.field)
-                        .corner_radius(8)
-                        .inner_margin(egui::Margin::same(10))
-                        .show(ui, |ui| {
-                            ui.set_width(ui.available_width());
-                            quiet(ui, said.extensions.trust);
-                            ui.add_space(6.0);
-                            let may = if asking.manifest.changes {
-                                said.extensions.changes
-                            } else {
-                                said.extensions.reads
-                            };
-                            quiet(ui, may);
-                            ui.add_space(6.0);
-                            quiet(ui, &format!("{}:", said.extensions.runs));
-                            let typed = egui::RichText::new(asking.manifest.typed())
-                                .font(theme::code(11.5))
-                                .color(colors.text);
-                            ui.add(egui::Label::new(typed).wrap().selectable(true));
-                        });
+                    found(ui, colors, answer);
                 }
                 ui.add_space(14.0);
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if widgets::capsule(ui, said.extensions.run, true, wrong.is_none()).clicked() {
+                let (go, away) = match kept.as_deref() {
+                    Some("") => (said.extensions.run, said.close),
+                    Some(button) => (button, said.close),
+                    None => (said.extensions.run, said.cancel),
+                };
+                // (As tall as its buttons: a window that held more before
+                // isn't kept that tall for them to sit in the middle of.)
+                let foot = vec2(ui.available_width(), 28.0);
+                ui.allocate_ui_with_layout(foot, Layout::right_to_left(Align::Center), |ui| {
+                    if widgets::capsule(ui, go, true, wrong.is_none() && at_work.is_none()).clicked() {
                         run = true;
                     }
-                    if widgets::capsule(ui, said.cancel, false, true).clicked() {
+                    if widgets::capsule(ui, away, false, true).clicked() {
                         cancel = true;
+                    }
+                    // (That it's at work, or the first time's line, has
+                    // what's left of the row, from its left.)
+                    if at_work.is_some() || asking.first.is_some() {
+                        ui.add_space(10.0);
+                        ui.with_layout(Layout::left_to_right(Align::Center), |ui| match &at_work {
+                            Some(latest) => working(ui, colors, latest),
+                            None => first_time(ui, colors, &asking.manifest),
+                        });
                     }
                 });
             });
@@ -1204,13 +1399,28 @@ impl Extensions {
         if cancel || ((escaped || shown.should_close()) && !listed_before) {
             self.remember();
             self.asking = None;
+            // (One at work for the window that's put away is stopped.)
+            self.stopping = busy;
             return None;
         }
-        if !(run || entered) {
+        if !(run || entered) || busy {
             return None;
         }
         let params = self.asking.as_ref()?.given()?;
         self.remember();
+        if kept.is_some() {
+            let asking = self.asking.as_mut()?;
+            asking.ran = asking.values.clone();
+            if let Some(print) = asking.first.take() {
+                settings.trusts(&asking.extension.id, &print);
+            }
+            return Some(Start {
+                extension: asking.extension.clone(),
+                manifest: asking.manifest.clone(),
+                params,
+                windowed: true,
+            });
+        }
         let asking = self.asking.take()?;
         if let Some(print) = &asking.first {
             settings.trusts(&asking.extension.id, print);
@@ -1219,7 +1429,53 @@ impl Extensions {
             extension: asking.extension,
             manifest: asking.manifest,
             params,
+            windowed: false,
         })
+    }
+
+    /// A run is over: where it was run from the window the extension
+    /// keeps, and that's up still, how it ended is the window's to show
+    /// (what it printed; or why it didn't finish, with that the design
+    /// is as it was where it changes it), and nothing's given back.
+    /// Otherwise it's given back, to be said.
+    pub fn answered(&mut self, how: How, changes: bool) -> Option<How> {
+        let kept = |asking: &&mut Asking| asking.manifest.window.is_some();
+        let Some(asking) = self.asking.as_mut().filter(kept) else {
+            return Some(how);
+        };
+        let said = &words().extensions;
+        match how {
+            How::Done(lines) => {
+                asking.answer = Some(Answer {
+                    well: true,
+                    lines,
+                    stale: asking.values != asking.ran,
+                });
+            }
+            How::Failed(mut why) => {
+                if why.is_empty() {
+                    why.push(said.failed_silent.to_string());
+                }
+                if changes {
+                    why.push(said.as_it_was.to_string());
+                }
+                asking.answer = Some(Answer {
+                    well: false,
+                    lines: why,
+                    stale: asking.values != asking.ran,
+                });
+            }
+            How::Stopped => {}
+        }
+        None
+    }
+
+    /// What the extension whose window is up was last found to say
+    /// there: whether it ended well, whether it's of what was asked
+    /// before, and its lines.
+    pub fn answer(&self) -> Option<(bool, bool, &[String])> {
+        let answer = self.asking.as_ref()?.answer.as_ref()?;
+        Some((answer.well, answer.stale, &answer.lines))
     }
 
     /// Keeps what the one being asked was set to, for its next run.
@@ -1251,6 +1507,8 @@ impl Extensions {
             .env("BROIDY_PARAMS", Value::Object(params).to_string())
             .env("BROIDY_LANGUAGE", Language::spoken().code())
             .env("BROIDY_VERSION", env!("CARGO_PKG_VERSION"))
+            // (Not what this app was itself told, were it run by another.)
+            .env_remove("BROIDY_WINDOW")
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
@@ -1258,6 +1516,9 @@ impl Extensions {
             Some(file) => command.env("BROIDY_DESIGN_FILE", file),
             None => command.env_remove("BROIDY_DESIGN_FILE"),
         };
+        if start.windowed {
+            command.env("BROIDY_WINDOW", "1");
+        }
         for (id, value) in &start.params {
             let plain = match value {
                 Value::String(text) => text.clone(),
@@ -1290,6 +1551,8 @@ impl Extensions {
         self.running = Some(Running {
             name: manifest.name.clone(),
             changes: manifest.changes,
+            windowed: start.windowed,
+            began: Instant::now(),
             child,
             out,
             printed: VecDeque::new(),
@@ -1326,18 +1589,25 @@ impl Extensions {
     /// Takes in what the one that's running has printed, and sees
     /// whether it has ended: it's given, once it has.
     pub fn poll(&mut self, ctx: &egui::Context) -> Option<Ended> {
+        if std::mem::take(&mut self.stopping) && self.running.is_some() {
+            return self.end(|_| How::Stopped);
+        }
         let running = self.running.as_mut()?;
         while let Ok(out) = running.out.try_recv() {
-            let (kept, line) = match out {
-                Out::Line(line) => (&mut running.printed, line),
-                Out::Aside(line) => (&mut running.asides, line),
+            let (kept, line, work) = match out {
+                Out::Line(line) => (&mut running.printed, line, true),
+                Out::Aside(line) => (&mut running.asides, line, false),
                 Out::Over => {
                     running.open = running.open.saturating_sub(1);
                     continue;
                 }
             };
-            let line = assistant::plain(&line);
-            if line.trim().is_empty() {
+            // (What's printed for a window that's kept has its cells.)
+            let line = match running.windowed && work {
+                true => cells(&line),
+                false => assistant::plain(&line),
+            };
+            if line.trim_matches(['=', '\t', ' ']).is_empty() {
                 continue;
             }
             running.latest.clone_from(&line);
@@ -1374,6 +1644,11 @@ impl Extensions {
     /// Says that one is running, while one is: its name, the last line
     /// it printed, and Cancel, which stops it: it's given, stopped.
     pub fn show_running(&mut self, ctx: &egui::Context) -> Option<Ended> {
+        // (One run from the window it keeps is said to be running there.)
+        let kept = |asking: &Asking| asking.manifest.window.is_some();
+        if self.asking.as_ref().is_some_and(kept) {
+            return None;
+        }
         let running = self.running.as_ref()?;
         let colors = theme::palette(ctx);
         let said = words();

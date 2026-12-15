@@ -81,8 +81,9 @@ first. Press **Run**.
 **An extension is a program.** It runs on your computer and can do there
 whatever you can: read your files, use the network. Broidy can't look inside
 it. The first time you run one, and again whenever its files have changed,
-Broidy says so and shows the command it's about to run. Run only extensions
-from people you trust, as you would any other program.
+its window shows the command it's about to run, in a line at its foot; point
+at the line and Broidy says the rest. Run only extensions from people you
+trust, as you would any other program.
 
 What Broidy does guarantee is about the design:
 
@@ -105,6 +106,12 @@ There's a finished example in this repository too,
 [`extensions/scatter-stars`](../extensions/scatter-stars): get it with
 **Extensions › Get Extensions…** and it's in the menu. It's about a hundred
 lines of Python with nothing to install.
+
+The catalog's other one,
+[`extensions/embroidery-cost`](../extensions/embroidery-cost), only reads the
+design, and keeps its window: asked the price of a spool of thread and the
+metres in one, **Calculate** shows what the design costs to sew in thread,
+in the language Broidy is speaking.
 
 ### The folder
 
@@ -146,6 +153,7 @@ begin with `.` or `_` are skipped.
 | `changes` | | `true` if it changes the design. Left out, it can only read: every tool that would change the design is refused. |
 | `params` | | What to ask the person before it runs: up to 24, each as below. |
 | `button` | | A button of its own in Broidy's window, besides the menu item: see [A button in the window](#a-button-in-the-window). |
+| `window` | | It keeps its window, and shows what it finds there: see [A window that stays](#a-window-that-stays). |
 
 Each of the `params` has an `id` (a small letter, then small letters, digits
 and `_`; it's how your program gets the value), a `label` (what the person
@@ -192,6 +200,39 @@ Windows and Linux) to see what's wrong.
 An extension with a name ending in three dots in the menu asks something
 first; one without runs straight away once it has been allowed.
 
+### A window that stays
+
+An extension that works something out, a price or a count, is better used
+as a calculator is: set what it asks, press its button, read the answer,
+change something, press again. Say so in `extension.json`:
+
+```json
+"window": {"button": "Calculate"}
+```
+
+Then the window that asks what it asks isn't put away when it's run. In
+place of **Run** it has a button by the name you give (32 characters at
+most; **Run**, if you give none), and **Close** in place of Cancel. What
+your program prints on standard output is shown in the window, under what
+it asks, and not in a notice; if it fails, why is shown there too.
+
+![An extension that keeps its window, with what it found under what it asks](images/extension-window.png)
+
+Each line printed is a row of the answer:
+
+| Your program prints | The window shows |
+|---|---|
+| `Thread<TAB>5.70 m` | a row: what it is at the left, how much at the right |
+| `Thread<TAB>5.70 m<TAB>$10.00 / 5,000 m` | the same, with the third under the first, smaller |
+| `=Total<TAB>$0.01` | what it all comes to: larger, past a line |
+| `Anything without a tab` | the line as it is |
+
+Your program is told with `BROIDY_WINDOW=1` that what it prints is shown
+this way. A Broidy from before 0.3.11 doesn't know `window`: it runs the
+extension with Run, says what's printed in a notice, and doesn't set
+`BROIDY_WINDOW`; print plain sentences there if you want it to read well
+in both.
+
 ### What your program is told
 
 Broidy starts the program in the extension's own folder, with these in its
@@ -207,6 +248,7 @@ environment:
 | `BROIDY_PARAM_<ID>` | Each of those on its own, for a shell script: `BROIDY_PARAM_COUNT=12`. |
 | `BROIDY_LANGUAGE` | The language Broidy is speaking: `de`, `en`, `es`, `fr`, `it`, `nl`, `pl`, `pt` or `tr`. |
 | `BROIDY_VERSION` | Broidy's version. |
+| `BROIDY_WINDOW` | `1` where what it prints is shown in the window it keeps ([A window that stays](#a-window-that-stays)). Not set otherwise. |
 
 It's given nothing on its standard input.
 
@@ -315,4 +357,5 @@ one of the catalog has to say of itself.
   language.
 - An extension is an item in the Extensions menu, a row in the Extensions
   window and, if it asks, a button in a bar. It can't add a panel or a tool
-  of its own to the window: it's asked a few things, runs, and is done.
+  of its own to the window: it's asked a few things and runs, once or, where
+  it keeps its window, as often as its button is pressed.
