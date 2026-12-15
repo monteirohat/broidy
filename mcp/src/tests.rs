@@ -1508,6 +1508,10 @@ fn a_satins_figure_is_asked_for_by_name() {
     };
     let (sewn, figured) = (stitches(&mut agent, plain), stitches(&mut agent, hearts));
     assert!(figured > sewn + 50, "{sewn} {figured}");
+    // What a satin does at a sharp corner is said the same way.
+    agent.said("update_object", json!({"id": plain, "stitch": {"corners": "mitred"}}));
+    let object = agent.said("get_object", json!({"id": plain}));
+    assert_eq!(object["stitch"]["corners"], json!("mitred"));
     // Another figure, the rest as it was; and none.
     agent.said(
         "update_object",

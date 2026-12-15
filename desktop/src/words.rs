@@ -757,6 +757,12 @@ pub struct Words {
     /// A satin's figure, drawn by its needle holes: its row, and its
     /// choices.
     pub satin_pattern: &'static str,
+    /// What a satin does at a sharp corner, and its ways: its stitches
+    /// turning round it, two columns meeting in a point, one square
+    /// against the other, and one over the other (as
+    /// `SatinCorners`'s are in order).
+    pub satin_corners: &'static str,
+    pub satin_corner_names: [&'static str; 4],
     pub no_pattern: &'static str,
     pub chevron: &'static str,
     pub hearts: &'static str,
@@ -1625,6 +1631,8 @@ const ENGLISH: Words = Words {
     s_stitch: "S-stitch",
     zig_zag: "Zig-zag",
     satin_pattern: "Pattern",
+    satin_corners: "Corners",
+    satin_corner_names: ["Round", "Pointed", "Square", "Overlap"],
     no_pattern: "None",
     chevron: "Chevron",
     hearts: "Hearts",
@@ -2479,6 +2487,8 @@ const PORTUGUESE: Words = Words {
     s_stitch: "Ponto S",
     zig_zag: "Zigue-zague",
     satin_pattern: "Padrão",
+    satin_corners: "Cantos",
+    satin_corner_names: ["Redondo", "Pontiagudo", "Quadrado", "Sobreposto"],
     no_pattern: "Nenhum",
     chevron: "Chevron",
     hearts: "Corações",

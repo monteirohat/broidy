@@ -1579,10 +1579,32 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
       which have none, and comes back with Satin. Width
       (1 to 10 mm,
       of a satin along a line: one drawn as its two sides, or found in
-      a shape, is as wide as that makes it), Density (0.2 to 1 mm),
+      a shape, is as wide as that makes it), **Corners** (since
+      0.3.13: what the satin does at a sharp corner; **Round**, its
+      stitches turning with the column, fanned round the corner, as
+      every satin was till then; **Pointed**, two columns that meet
+      along the corner's diagonal, their stitches square to each and
+      shorter and shorter into its point; **Square**, the first column
+      run square right out to the corner and the second begun against
+      its side; **Overlap**, both run square out to the corner, the
+      second over the first; four choices side by side, in a row of
+      their own under the name where the panel's too narrow for them
+      beside it), Density (0.2 to 1 mm),
       Pull comp., Underlay (Automatic, or Center, Contour and Zigzag)
       and its Inset, Curves: Short stitches, Stitches: Even, Lean (−60°
       to 60°), Auto split and, while it's on, Split over (3 to 12 mm).
+      A corner, to Corners, is where the column's line turns more
+      than 50° at a point; and, of a satin along a line, a bend that
+      turns as much within half the column's width of line, which the
+      column can't turn round: the notch of an outline, a border's
+      say, is drawn as a tiny curve of many points, none of them a
+      corner by itself, and it's the one corner it looks. A curve the
+      column can turn round stays round whatever Corners says. A
+      pointed corner so sharp that the two columns' outsides would
+      meet far off (a hairpin) comes to its point no further out than
+      a little over the column's width (1.12 times), both columns to
+      the same point. Round a loop with one corner the one column
+      starts and ends at it.
     - **Ripple** comes with its lines 2.5 mm apart.
     - **Run:** Length (1 to 5 mm) and Passes (Single, Double, Triple), as
       a border's: Double is there and back, ending where it began.

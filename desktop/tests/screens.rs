@@ -9720,6 +9720,68 @@ fn a_setting_of_the_stitch_panel_dragged_is_one_change_and_reset_puts_them_back(
     keep(&mut harness, "stitch-satin");
 }
 
+/// What a satin does at a sharp corner is picked in the Stitch panel:
+/// Corners, with Round (its stitches fan round it, as ever), Pointed
+/// (two columns that meet along the corner's diagonal, their stitches
+/// shorter and shorter into its point), Square and Overlap.
+#[test]
+fn a_satins_corners_are_picked_in_the_stitch_panel() {
+    use broidy_engine::model::SatinCorners;
+    let (mut harness, id) = at_stitches("star");
+    tap(&mut harness, "Satin");
+    let corners = |harness: &mut Harness<'_, App>| match sewn(harness, id) {
+        Stitch::Satin(satin) => satin.corners,
+        other => panic!("{other:?}"),
+    };
+    let points = |harness: &mut Harness<'_, App>| -> Vec<Point> {
+        let plan = &app(harness).document().plan;
+        (plan.blocks.iter().flat_map(|block| &block.runs))
+            .flat_map(|run| run.points.iter().copied())
+            .collect()
+    };
+    let reach = |harness: &mut Harness<'_, App>| {
+        let bounds = app(harness).document().plan.bounds();
+        bounds.width() + bounds.height()
+    };
+    // Round to begin with: the stitches turn with the column.
+    assert_eq!(corners(&mut harness), SatinCorners::Auto);
+    assert!(ringed(&harness.get_by_label("Round")));
+    let (round, round_reach) = (points(&mut harness), reach(&mut harness));
+    keep(&mut harness, "stitch-satin-corners-round");
+
+    // Pointed: each of the star's points is sewn out to a point, past
+    // where the round corner reached.
+    tap(&mut harness, "Pointed");
+    assert_eq!(corners(&mut harness), SatinCorners::Mitred);
+    assert!(ringed(&harness.get_by_label("Pointed")) && !ringed(&harness.get_by_label("Round")));
+    let pointed = points(&mut harness);
+    assert_ne!(pointed, round);
+    assert!(
+        reach(&mut harness) > round_reach + 1.0,
+        "{} {round_reach}",
+        reach(&mut harness)
+    );
+    assert!(app(&mut harness).document().plan.notes.is_empty());
+    keep(&mut harness, "stitch-satin-corners-pointed");
+
+    // Square, and Overlap: each its own way.
+    tap(&mut harness, "Square");
+    assert_eq!(corners(&mut harness), SatinCorners::Cut);
+    let square = points(&mut harness);
+    assert!(square != pointed && square != round);
+    tap(&mut harness, "Overlap");
+    assert_eq!(corners(&mut harness), SatinCorners::Overlap);
+    assert_ne!(points(&mut harness), square);
+    keep(&mut harness, "stitch-satin-corners-overlap");
+
+    // One change each: back over the last, and Round is as it was.
+    undo(&mut harness);
+    assert_eq!(corners(&mut harness), SatinCorners::Cut);
+    tap(&mut harness, "Round");
+    assert_eq!(corners(&mut harness), SatinCorners::Auto);
+    assert_eq!(points(&mut harness), round);
+}
+
 #[test]
 fn a_satins_figure_is_picked_in_the_stitch_panel() {
     let (mut harness, id) = at_stitches("circle");

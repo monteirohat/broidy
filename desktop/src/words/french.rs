@@ -640,6 +640,8 @@ pub(super) const WORDS: Words = Words {
     s_stitch: "Point en S",
     zig_zag: "Zigzag",
     satin_pattern: "Motif",
+    satin_corners: "Angles",
+    satin_corner_names: ["Arrondi", "Pointu", "Carré", "Superposé"],
     no_pattern: "Aucun",
     chevron: "Chevron",
     hearts: "Cœurs",

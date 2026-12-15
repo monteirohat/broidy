@@ -616,6 +616,8 @@ pub(super) const WORDS: Words = Words {
     s_stitch: "S-steek",
     zig_zag: "Zigzag",
     satin_pattern: "Patroon",
+    satin_corners: "Hoeken",
+    satin_corner_names: ["Rond", "Puntig", "Recht", "Overlappend"],
     no_pattern: "Geen",
     chevron: "Chevron",
     hearts: "Harten",

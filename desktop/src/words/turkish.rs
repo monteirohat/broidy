@@ -613,6 +613,8 @@ pub(super) const WORDS: Words = Words {
     s_stitch: "S dikişi",
     zig_zag: "Zikzak",
     satin_pattern: "Desen",
+    satin_corners: "Köşeler",
+    satin_corner_names: ["Yuvarlak", "Sivri", "Kare", "Üst üste"],
     no_pattern: "Yok",
     chevron: "Şevron",
     hearts: "Kalpler",

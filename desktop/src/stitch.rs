@@ -25,7 +25,7 @@ use crate::widgets;
 use crate::words::words;
 use broidy_engine::model::{
     FabricPreset, FillStitch, FillUnderlay, MotifLayout, MotifStitch, Object, PhotoStitch, PhotoStyle, ReefLine,
-    RowShape, SatinColumn, SatinPattern, SatinStitch, SatinStyle, SatinUnderlay, Stitch, defaults,
+    RowShape, SatinColumn, SatinCorners, SatinPattern, SatinStitch, SatinStyle, SatinUnderlay, Stitch, defaults,
 };
 use broidy_engine::plan::satin_rails;
 use broidy_engine::stitch::photo::reef;
@@ -1025,6 +1025,20 @@ fn satin_rows(ui: &mut Ui, form: &mut Form<'_>, satin: &SatinStitch, column: f64
     let along = satin.column == SatinColumn::Centerline;
     if along && let Some(width) = form.length(ui, said.width, satin.width, 1.0..=10.0, 0.1) {
         adjust!(form, Satin, |satin| satin.width = width);
+    }
+    // What it does at a sharp corner: its stitches turn round it, or
+    // it's two columns there, meeting in a point, one square against
+    // the other, or one over the other.
+    let ways = [
+        SatinCorners::Auto,
+        SatinCorners::Mitred,
+        SatinCorners::Cut,
+        SatinCorners::Overlap,
+    ];
+    let way = ways.iter().position(|way| *way == satin.corners).unwrap_or(0);
+    if let Some(way) = pick_row(ui, said.satin_corners, &said.satin_corner_names, way) {
+        let corners = ways[way];
+        change!(form, Satin, |satin| satin.corners = corners);
     }
     let spacing = satin.spacing.unwrap_or(cloth.satin_spacing);
     if let Some(spacing) = form.length(ui, said.density, spacing, 0.2..=1.0, 0.01) {
