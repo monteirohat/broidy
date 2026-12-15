@@ -131,12 +131,19 @@ enum Hold {
 #[derive(Clone, Debug, PartialEq)]
 struct Shown {
     object: ObjectId,
-    /// Its outline as it was when they were taken from it: once it's
+    /// Which of the lines the object is drawn with they're the nodes
+    /// of: its outline, or one side of a satin column between two.
+    line: usize,
+    /// That line as it was when they were taken from it: once it's
     /// another, they're taken again.
     outline: Subpath,
     nodes: Nodes,
     /// The one picked: its handles show.
     picked: Option<usize>,
+    /// The object's other lines that have nodes (a column's other
+    /// side): which, as it was, and its nodes. They show too, and one
+    /// pressed is the line that's reshaped from then on.
+    others: Vec<(usize, Subpath, Nodes)>,
 }
 
 /// One of the three marks on the line of the lettering picked that's
@@ -1489,7 +1496,9 @@ impl Canvas {
             Tool::Select | Tool::Nodes if matches!(self.work.gesture, Gesture::Bracketing { .. }) => {
                 CursorIcon::Grabbing
             }
-            Tool::Select | Tool::Nodes if self.hold_at(at).is_some() => CursorIcon::PointingHand,
+            Tool::Select | Tool::Nodes if self.hold_at(at).is_some() || self.other_line_at(at).is_some() => {
+                CursorIcon::PointingHand
+            }
             Tool::Select | Tool::Nodes if self.bracket_at(at, document).is_some() => CursorIcon::Grab,
             Tool::Select | Tool::Nodes => {
                 // (The frame's handles aren't there while nodes show.)
@@ -1820,6 +1829,8 @@ impl Canvas {
         }
         // With the nodes of what's picked showing: one of them, a handle
         // of the one picked, or a stretch between two is what's held.
+        // (Of a column between two sides, on the side that's pressed.)
+        self.take_line_at(at);
         if let Some(hold) = self.hold_at(at) {
             if let Some(shown) = &mut self.work.shown {
                 if let Hold::Node(index) = hold {
@@ -2651,34 +2662,98 @@ impl Canvas {
             [only] if tool == Tool::Nodes && document.picked_references().is_empty() => design.object(*only),
             _ => None,
         };
+        // (Of a column between two sides, the side they were of.)
         let outline = of
             .filter(|object| design.is_sewn(object) && !design.is_locked(object))
-            .and_then(|object| Some((object, object.path.subpaths.first()?)));
-        let Some((object, outline)) = outline else {
+            .and_then(|object| {
+                let was = (self.work.shown.as_ref()).filter(|shown| shown.object == object.id);
+                let line = was
+                    .map_or(0, |shown| shown.line)
+                    .min(object.node_lines().saturating_sub(1));
+                Some((object, line, object.path.subpaths.get(line)?))
+            });
+        let Some((object, line, outline)) = outline else {
             self.work.shown = None;
             return;
         };
-        if (self.work.shown.as_ref()).is_some_and(|shown| shown.object == object.id && shown.outline == *outline) {
+        let lines = object.node_lines();
+        let as_it_was = |shown: &Shown| {
+            shown.object == object.id
+                && shown.line == line
+                && shown.outline == *outline
+                && shown.others.len() + 1 == lines
+                && (shown.others.iter()).all(|(line, was, _)| object.path.subpaths.get(*line) == Some(was))
+        };
+        if self.work.shown.as_ref().is_some_and(as_it_was) {
             return;
         }
         let was = self.work.shown.take().filter(|was| was.object == object.id);
-        self.work.shown = object.nodes().map(|mut nodes| {
+        self.work.shown = object.nodes_of(line).map(|mut nodes| {
             // Another object's nodes, or more or fewer of them: none is
             // picked. As many, they're the ones there were, moved: the
             // one picked still is, and one that was split still is.
-            let same = was.filter(|was| was.nodes.points.len() == nodes.points.len());
+            let same = was.filter(|was| was.line == line && was.nodes.points.len() == nodes.points.len());
             if let Some(was) = &same {
                 for (node, before) in nodes.points.iter_mut().zip(&was.nodes.points) {
                     node.split = before.split;
                 }
             }
+            let others = (0..lines)
+                .filter(|other| *other != line)
+                .filter_map(|other| Some((other, object.path.subpaths.get(other)?.clone(), object.nodes_of(other)?)))
+                .collect();
             Shown {
                 object: object.id,
+                line,
                 outline: outline.clone(),
                 nodes,
                 picked: same.and_then(|was| was.picked),
+                others,
             }
         });
+    }
+
+    /// Which of the other lines whose nodes show (a column's other
+    /// side) a point of the screen is on: at one of its nodes, or on
+    /// the line between two. Its place among them.
+    fn other_line_at(&self, at: Pos2) -> Option<usize> {
+        let shown = self.work.shown.as_ref()?;
+        let far = |place: Point| (self.spot(place) - at).length();
+        (shown.others.iter().enumerate())
+            .filter_map(|(place, (_, _, nodes))| {
+                let node = (nodes.points.iter().map(|node| far(node.at)))
+                    .min_by(|a, b| a.total_cmp(b))
+                    .filter(|far| *far <= NEAR_POINT);
+                let stretch = || {
+                    let (_, _, away) = nodes.nearest(self.place(at))?;
+                    (away <= self.mm(GRAB)).then_some(NEAR_POINT + 1.0)
+                };
+                Some((place, node.or_else(stretch)?))
+            })
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .map(|(place, _)| place)
+    }
+
+    /// Where the pointer is pressed on another of the lines whose nodes
+    /// show, and on nothing of the one that's being reshaped, that
+    /// line is the one reshaped from then on: none of its nodes picked.
+    fn take_line_at(&mut self, at: Pos2) {
+        if self.hold_at(at).is_some() {
+            return;
+        }
+        let Some(place) = self.other_line_at(at) else {
+            return;
+        };
+        if let Some(shown) = &mut self.work.shown {
+            let (line, outline, nodes) = shown.others.remove(place);
+            let was = (
+                std::mem::replace(&mut shown.line, line),
+                std::mem::replace(&mut shown.outline, outline),
+                std::mem::replace(&mut shown.nodes, nodes),
+            );
+            shown.others.insert(place, was);
+            shown.picked = None;
+        }
     }
 
     /// The nodes that show are these, of the outline as it is now.
@@ -2686,7 +2761,7 @@ impl Canvas {
         let Some(shown) = &mut self.work.shown else {
             return;
         };
-        let outline = (document.design.object(shown.object)).and_then(|object| object.path.subpaths.first());
+        let outline = (document.design.object(shown.object)).and_then(|object| object.path.subpaths.get(shown.line));
         if let Some(outline) = outline {
             shown.outline = outline.clone();
             shown.nodes = nodes;
@@ -2737,10 +2812,10 @@ impl Canvas {
         let Some(nodes) = nodes else {
             return;
         };
-        let (id, picked) = (shown.object, shown.picked);
+        let (id, line, picked) = (shown.object, shown.line, shown.picked);
         document.try_out(|design| {
             if let Some(object) = design.object_mut(id) {
-                object.set_nodes(&nodes);
+                object.set_nodes_of(line, &nodes);
             }
         });
         self.keep_nodes(document, nodes, picked);
@@ -2761,8 +2836,8 @@ impl Canvas {
         let Some(nodes) = nodes else {
             return;
         };
-        let id = shown.object;
-        if (document.change(|design| design.object_mut(id)?.set_nodes(&nodes).then_some(()))).is_some() {
+        let (id, line) = (shown.object, shown.line);
+        if (document.change(|design| design.object_mut(id)?.set_nodes_of(line, &nodes).then_some(()))).is_some() {
             self.keep_nodes(document, nodes, picked);
         }
     }
@@ -2904,13 +2979,25 @@ impl Canvas {
             let by = self.work.gesture.moving().unwrap_or(Transform::IDENTITY);
             let spot = |p: Point| self.spot(by.apply(p));
             let nodes = &shown.nodes;
+            // (A column's other side under it: its line and its nodes,
+            // none of them picked.)
+            let lines = shown.others.iter().map(|(_, _, nodes)| nodes).chain([nodes]);
             for flat in (Path {
-                subpaths: vec![nodes.subpath()],
+                subpaths: lines.map(Nodes::subpath).collect(),
             })
             .flatten(FLATTEN_TOLERANCE)
             {
                 let points: Vec<Pos2> = flat.points.iter().map(|p| spot(*p)).collect();
                 stretches(painter, &points, flat.closed, line);
+            }
+            for node in shown.others.iter().flat_map(|(_, _, nodes)| &nodes.points) {
+                let edge = Stroke::new(1.5, accent);
+                if node.is_smooth() {
+                    painter.circle(spot(node.at), 4.5, paper, edge);
+                } else {
+                    let square = egui::Rect::from_center_size(spot(node.at), Vec2::splat(8.0));
+                    painter.rect(square, 0.0, paper, edge, StrokeKind::Middle);
+                }
             }
             if let Some(node) = shown.picked.and_then(|picked| nodes.points.get(picked)) {
                 let picked = shown.picked.unwrap_or_default();

@@ -95,7 +95,8 @@ its nodes as any other, and **Restore Lettering** makes a letter of one
 again. Where the parts of a letter in satin meet, **Set Order** lets you
 click them in the order they're sewn, so you choose which lies on top,
 and **Split into Columns** makes each of them an object of its own, to
-cut the thread after and sew as you would by hand, piece by piece. Thread
+cut the thread after and sew as you would by hand, piece by piece, and to
+reshape by the nodes of its two sides. Thread
 carried from one part of a satin to the next is hidden under a part still
 to be sewn, or cut: none lies over what's sewn already. A bar the stem
 meets in its middle is sewn in two halves from there, as by hand, so a

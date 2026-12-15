@@ -74,44 +74,75 @@ impl Object {
         self.lettering.is_none() && !matches!(self.stitch, Stitch::Photo(_))
     }
 
-    /// The points its outline goes through, to reshape it by (its first
-    /// line; a shape's holes stay as they are). A line drawn by hand is
-    /// as few points as go through it, without the hand's tremor: what a
-    /// pen would have placed it by. None for lettering, a photo's frame,
-    /// or a satin column sewn between two sides: those have no line of
-    /// points to move. (A shape sewn in satin, its columns found in it,
-    /// has its outline's as any shape has.)
-    pub fn nodes(&self) -> Option<Nodes> {
+    /// How many of the lines it's drawn with have points to reshape
+    /// them by: the outline of a shape or the line of a line (its
+    /// first; a shape's holes stay as they are), and both sides of a
+    /// satin column sewn between two (a rung across them has none).
+    /// None for lettering or a photo's frame: those have no line of
+    /// points to move.
+    pub fn node_lines(&self) -> usize {
         let columned = matches!(&self.stitch, Stitch::Satin(satin) if satin.column == SatinColumn::Rails);
-        if !self.redrawn() || columned {
+        match (self.redrawn(), columned) {
+            (false, _) => 0,
+            (true, true) => self.path.subpaths.len().min(2),
+            (true, false) => self.path.subpaths.len().min(1),
+        }
+    }
+
+    /// The points its outline goes through, to reshape it by (its first
+    /// line: see [`Object::nodes_of`]).
+    pub fn nodes(&self) -> Option<Nodes> {
+        self.nodes_of(0)
+    }
+
+    /// The points one of its lines goes through, to reshape it by
+    /// (`line`: which, of those [`Object::node_lines`] counts). A line
+    /// drawn by hand is as few points as go through it, without the
+    /// hand's tremor: what a pen would have placed it by. None, of a
+    /// line that has none to move.
+    pub fn nodes_of(&self, line: usize) -> Option<Nodes> {
+        if line >= self.node_lines() {
             return None;
         }
-        let first = self.path.subpaths.first()?;
+        let drawn_with = self.path.subpaths.get(line)?;
         // (A manual stitch's points are its needle points: each is kept.)
-        let drawn = first.segments.len() > BY_HAND
-            && first.segments.iter().all(|segment| matches!(segment, Segment::Line(_)))
+        let drawn = drawn_with.segments.len() > BY_HAND
+            && drawn_with
+                .segments
+                .iter()
+                .all(|segment| matches!(segment, Segment::Line(_)))
             && !matches!(self.stitch, Stitch::Manual);
         if !drawn {
-            return Nodes::of(first);
+            return Nodes::of(drawn_with);
         }
-        let mut points: Vec<Point> = std::iter::once(first.start)
-            .chain(first.segments.iter().map(Segment::end))
+        let mut points: Vec<Point> = std::iter::once(drawn_with.start)
+            .chain(drawn_with.segments.iter().map(Segment::end))
             .collect();
-        if first.closed && points.len() > 1 && points[0].distance(points[points.len() - 1]) < 1e-6 {
+        if drawn_with.closed && points.len() > 1 && points[0].distance(points[points.len() - 1]) < 1e-6 {
             points.pop();
         }
-        Nodes::of(&Fit::DRAWN.line(&points, first.closed)?)
+        Nodes::of(&Fit::DRAWN.line(&points, drawn_with.closed)?)
     }
 
     /// The outline reshaped to go through `nodes` (its first line, as
     /// [`Object::nodes`] gives it). False, where those are the nodes it
     /// goes through already, or there's no outline to reshape.
     pub fn set_nodes(&mut self, nodes: &Nodes) -> bool {
+        self.set_nodes_of(0, nodes)
+    }
+
+    /// One of its lines reshaped to go through `nodes` (as
+    /// [`Object::nodes_of`] gives them). False, where those are the
+    /// nodes it goes through already, or it has no such line to reshape.
+    pub fn set_nodes_of(&mut self, line: usize, nodes: &Nodes) -> bool {
+        if line >= self.node_lines() {
+            return false;
+        }
         let through = nodes.subpath();
-        match self.path.subpaths.first_mut() {
+        match self.path.subpaths.get_mut(line) {
             // (Whether a node's said to be a corner is nothing to the outline.)
-            Some(first) if Nodes::of(first).map(|there| there.subpath()).as_ref() != Some(&through) => {
-                *first = through;
+            Some(drawn_with) if Nodes::of(drawn_with).map(|there| there.subpath()).as_ref() != Some(&through) => {
+                *drawn_with = through;
                 true
             }
             _ => false,
@@ -377,12 +408,33 @@ mod tests {
         words.lettering = Some(Lettering::new("HI", "a font", 10.0));
         assert!(words.nodes().is_none());
         // A shape sewn in satin (a letter made a shape, say) has its
-        // outline's; a column between two sides has none.
+        // outline's, and no other line's: a hole stays as it is.
         let mut letter = square.clone();
         letter.stitch = Stitch::Satin(SatinStitch::auto());
         assert_eq!(letter.nodes().map(|nodes| nodes.points.len()), Some(4));
-        letter.stitch = Stitch::Satin(SatinStitch::between_rails());
-        assert!(letter.nodes().is_none());
+        assert_eq!((letter.node_lines(), words.node_lines()), (1, 0));
+        assert!(letter.nodes_of(1).is_none());
+        // A column between two sides has each side's, to reshape the
+        // one or the other by; a rung across them has none.
+        let side = |y: f64| Path::line(pt(0.0, y), pt(20.0, y)).subpaths;
+        let mut sides = side(0.0);
+        sides.extend(side(3.0));
+        sides.extend(Path::line(pt(10.0, -1.0), pt(10.0, 4.0)).subpaths);
+        let mut column = Object::new(
+            Path { subpaths: sides },
+            Stitch::Satin(SatinStitch::between_rails()),
+            NAVY,
+        );
+        assert_eq!(column.node_lines(), 2);
+        let (near, far) = (column.nodes_of(0).unwrap(), column.nodes_of(1).unwrap());
+        assert_eq!((near.points.len(), far.points.len()), (2, 2));
+        assert_eq!(column.nodes(), Some(near.clone()));
+        assert!(column.nodes_of(2).is_none());
+        assert!(!column.set_nodes_of(1, &far), "nothing's changed");
+        assert!(column.set_nodes_of(1, &far.moved(1, pt(20.0, 5.0))));
+        assert_eq!(column.nodes_of(0), Some(near));
+        assert!(column.bounds().max.distance(pt(20.0, 5.0)) < 1e-9);
+        assert!(!column.set_nodes_of(2, &far));
     }
 
     fn square(x: f64, side: f64) -> Path {

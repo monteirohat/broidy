@@ -9966,6 +9966,84 @@ fn the_fill_angle_tool_sets_a_fills_rows_on_the_cloth() {
     assert!(!app(&mut harness).panels.stitch.aiming);
 }
 
+/// A satin column between two sides (what Split into Columns makes of
+/// a letter's part) is reshaped by the nodes of both its sides: with
+/// Nodes in hand both show, and a node of either goes where it's taken.
+#[test]
+fn a_column_between_two_sides_is_reshaped_by_the_nodes_of_both() {
+    use broidy_engine::model::SatinStitch;
+    // A column 40 long and 12 wide, opened from a file of its own.
+    let folder = std::env::temp_dir().join(format!("broidy-screens-column-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&folder);
+    std::fs::create_dir_all(&folder).unwrap();
+    let mut sides = Outline::line(pt(-20.0, -6.0), pt(20.0, -6.0));
+    sides
+        .subpaths
+        .extend(Outline::line(pt(-20.0, 6.0), pt(20.0, 6.0)).subpaths);
+    let mut design = Design::new("Column");
+    design.add(Object::new(
+        sides,
+        Stitch::Satin(SatinStitch::between_rails()),
+        Color::rgb(0x2B, 0x6C, 0xC4),
+    ));
+    let file = folder.join("Column.svg");
+    std::fs::write(&file, io::design_to_svg(&design)).unwrap();
+    // (Its steps short, for two clicks to be one place clicked twice.)
+    let mut harness = harness_stepping(egui::Theme::Light, MenuBar::Systems, 1.0 / 30.0);
+    harness.run_steps(3);
+    open_now(&mut harness, &file);
+    app(&mut harness).tools.take(Tool::Nodes);
+    harness.run_steps(2);
+    let id = objects(&mut harness)[0].id;
+    let side = |harness: &mut Harness<'_, App>, which: usize| {
+        let object = app(harness).document().design.object(id).unwrap().clone();
+        let nodes = object.nodes_of(which).expect("a side's nodes");
+        nodes.points.iter().map(|node| node.at).collect::<Vec<Point>>()
+    };
+    assert_eq!(objects(&mut harness)[0].node_lines(), 2);
+
+    // Clicked, it's picked and its nodes show: the bar has Split to
+    // press once one is picked.
+    assert!(harness.query_by_label("Split").is_none());
+    click_at(&mut harness, 0.0, 0.0);
+    assert_eq!(picked(&mut harness), [id]);
+    harness.get_by_label("Split");
+    keep(&mut harness, "column-nodes");
+
+    // A node of the first side goes where it's dragged, and the second
+    // side stays; then one of the second, and the first stays. Each is
+    // one change.
+    let (first, second) = (side(&mut harness, 0), side(&mut harness, 1));
+    assert_eq!((first.len(), second.len()), (2, 2));
+    stroke(&mut harness, &[(20.0, -6.0), (21.0, -8.0), (22.0, -10.0)]);
+    let moved = side(&mut harness, 0);
+    assert!(moved[1].distance(pt(22.0, -10.0)) < 0.3, "{moved:?}");
+    assert!(moved[0].distance(first[0]) < 1e-6);
+    assert_eq!(side(&mut harness, 1), second);
+    stroke(&mut harness, &[(20.0, 6.0), (21.0, 8.0), (22.0, 10.0)]);
+    let other = side(&mut harness, 1);
+    assert!(other[1].distance(pt(22.0, 10.0)) < 0.3, "{other:?}");
+    assert!(other[0].distance(second[0]) < 1e-6);
+    assert_eq!(side(&mut harness, 0), moved);
+    assert_eq!(picked(&mut harness), [id]);
+    // The column is sewn between its sides as they are now: wider at
+    // that end.
+    let sewn = app(&mut harness).document().plan.bounds();
+    assert!(sewn.min.y < -9.0 && sewn.max.y > 9.0, "{sewn:?}");
+    keep(&mut harness, "column-nodes-moved");
+    // A place on the second side clicked twice gets a node (it runs
+    // from -20, 6 to 22, 10 now); and back.
+    click_twice_at(&mut harness, 1.0, 8.0);
+    harness.run_steps(3);
+    assert_eq!((side(&mut harness, 1).len(), side(&mut harness, 0).len()), (3, 2));
+    undo(&mut harness);
+    assert_eq!(side(&mut harness, 1), other);
+    undo(&mut harness);
+    assert_eq!(side(&mut harness, 1), second);
+    undo(&mut harness);
+    assert_eq!(side(&mut harness, 0), first);
+}
+
 /// Order, under Start and End in the Stitch panel, sets the order the
 /// parts of the one object picked are sewn in: Set Order shows each
 /// part's number on the cloth, and they're clicked in the order they're

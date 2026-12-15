@@ -2146,7 +2146,8 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
     in them and to lettering in satin, which is then no longer its
     words (Undo brings them back); of several picked, each that has
     more than one column is split and the rest are left as they
-    are. A column made so has no nodes to move.
+    are. A column made so is reshaped by the nodes of both its sides
+    (§ Nodes), since 0.3.12; until then it had none to move.
   - **Fracture**, **Flatten**: Fracture makes every part the shapes'
     outlines cut each other into a shape of its own, the topmost's
     that covers it; Flatten leaves each less what's hidden under the
@@ -2508,11 +2509,26 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
     the arrow's.
   - A line drawn by hand shows as few nodes as go through it, without
     the hand's tremor, and is that line once one of them is moved.
-  - Lettering, a photo, a satin column sewn between two sides, what's
-    locked or hidden, and more than one object picked have no nodes to
-    show: they keep the frame. (A shape sewn in satin, its columns
-    found in it, has its outline's, since 0.3.12: a letter made a
-    shape, say. Until then no satin but one along a line had.)
+  - **A satin column sewn between two sides** (what Split into Columns
+    makes of a letter's part) shows the nodes of both sides, since
+    0.3.12; until then it had none. One side is the one being
+    reshaped: its nodes are as any outline's, and the one picked has
+    its handles. The other side's show on its line as nodes none of
+    which is picked; pressed on (a node of it, or the line between
+    two), that side is the one reshaped from then on, and what was
+    pressed is held as it is of any outline: a node
+    dragged, a stretch bent, a place clicked twice given a node, a
+    node clicked twice taken away. Where both sides are under the
+    pointer, the one being reshaped has it. A rung drawn across the
+    two has no nodes. The column is sewn between its sides as they
+    are, so a side moved makes it wider or narrower there. (In the
+    engine, `Object::node_lines` says how many of an object's lines
+    have nodes, and `nodes_of` and `set_nodes_of` take which.)
+  - Lettering, a photo, what's locked or hidden, and more than one
+    object picked have no nodes to show: they keep the frame. (A
+    shape sewn in satin, its columns found in it, has its outline's,
+    since 0.3.12: a letter made a shape, say. Until then no satin but
+    one along a line had.)
   - However far a node, a handle or a stretch is dragged, it's one
     change to go back over.
   - A change made to the design while the arrow holds something of it

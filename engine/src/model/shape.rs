@@ -1899,6 +1899,9 @@ mod tests {
             assert!(column.covered().unwrap().contains(*part), "{k}");
             // One column: nothing more to break it into.
             assert_eq!(d.columns_in(column.id), 0);
+            // Reshaped by the nodes of both its sides.
+            assert_eq!(column.node_lines(), 2);
+            assert!((0..2).all(|side| column.nodes_of(side).is_some_and(|nodes| nodes.points.len() >= 2)));
         }
         // Sewn as it was, but each on its own: the thread cut between.
         let sewn = plan(&d);
