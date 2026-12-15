@@ -1756,8 +1756,12 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
       on it.
     - **Baseline:** a rail of **Straight**, **Arc Over** and **Arc
       Under** (under its name, where the three are too long to stand
-      beside it), and for an arc its **Radius** (20 mm when it's first
-      an arc; an arc turned the other way keeps its radius).
+      beside it), and for an arc its **Radius** (200 mm when it's first
+      an arc, the middle of its rail: a gentle curve, to be made
+      tighter from there. It was 20 mm, where the user found the
+      letters all run into one another, and had to drag the radius out
+      to 20 cm each time before setting it. An arc turned the other
+      way keeps its radius).
       - The radius goes from 8 mm to 5 m (since 0.3.10; it stopped at
         80 mm before, which left no way to a gentle curve): at the far
         end the words a hoop takes are as good as on a straight line

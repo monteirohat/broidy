@@ -14378,8 +14378,10 @@ fn the_type_tool_shows_the_lettering_panel_which_sets_the_next_words() {
     tap_lettering(&mut harness, "Align Right");
     slide(&mut harness, "Height", 0.25);
     slide(&mut harness, "Tracking", 0.5);
+    // (An arc begins gentle, at 200 mm, where its letters stand clear
+    // of one another, to be made tighter from there.)
     tap_lettering(&mut harness, "Arc Over");
-    assert_eq!(set_to(&harness, "Radius"), "20 mm");
+    assert_eq!(set_to(&harness, "Radius"), "200 mm");
     slide(&mut harness, "Radius", 0.5);
     tap_lettering(&mut harness, "Fill");
     word(&mut harness, &["Bom dia", "\n", "mundo"]);
@@ -14531,7 +14533,7 @@ fn the_lettering_panel_sets_the_lettering_picked() {
     // What its letters stand on: an arc over, with its radius, or
     // under; and a straight line again.
     tap_lettering(&mut harness, "Arc Over");
-    assert_eq!(set_of(&mut harness, 0).baseline, Baseline::Arc { radius: 20.0 });
+    assert_eq!(set_of(&mut harness, 0).baseline, Baseline::Arc { radius: 200.0 });
     slide(&mut harness, "Radius", 1.0);
     assert_eq!(set_of(&mut harness, 0).baseline, Baseline::Arc { radius: 5000.0 });
     tap_lettering(&mut harness, "Arc Under");

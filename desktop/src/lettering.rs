@@ -68,8 +68,12 @@ const WORDS: &str = "Text";
 const TALL: f64 = 8.0;
 const TRACKING: f64 = 0.4;
 const LEADING: f64 = 1.5;
-/// The radius an arc is given when words are first set round one, mm.
-const ARC: f64 = 20.0;
+/// The radius an arc is given when words are first set round one, mm:
+/// a gentle curve, in the middle of the radius's rail, where the
+/// letters of words of any usual size stand clear of one another, to
+/// be made tighter from there. (It was 20 mm, round which words of any
+/// length ran into one another.)
+const ARC: f64 = 200.0;
 /// How small and how large the circle that words stand round can be
 /// set, mm: from as tight as letters go round, to 5 m, where the words
 /// a hoop takes are as good as on a straight line again.
