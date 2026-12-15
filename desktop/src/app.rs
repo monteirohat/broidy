@@ -2356,6 +2356,7 @@ impl App {
             if self.tools.in_hand() != Tool::Select || self.clean || !self.panel_shown(Panel::Stitch) {
                 self.panels.stitch.aiming = false;
                 self.panels.stitch.marking = None;
+                self.panels.stitch.ordering = false;
             }
             // The Lettering panel's own: the thread chosen there is the
             // app's to sew with, as one chosen in the tools' bar is; and
@@ -2426,6 +2427,18 @@ impl App {
                 *marking = None;
             }
             tab.canvas.set_putting(*marking);
+            // And it gives up the parts' order being set, which is for
+            // the one object picked too: that's sewn as it was.
+            let ordering = &mut self.panels.stitch.ordering;
+            if *ordering
+                && !typing
+                && !elsewhere
+                && ctx.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Escape))
+            {
+                *ordering = false;
+            }
+            *ordering &= tab.player.is_none();
+            *ordering = tab.canvas.set_ordering(*ordering, &mut tab.document);
             // (And Escape gives up the wait for a path, the same way.)
             let lettering = &mut self.panels.lettering;
             if lettering.picking_path()
@@ -2491,6 +2504,20 @@ impl App {
                 self.selection_bar.shut(&mut tab.document);
                 if crate::ends::bar(&ctx, view, marker) {
                     self.panels.stitch.marking = None;
+                }
+            } else if self.panels.stitch.ordering {
+                // (And Set Order, while the parts are clicked.)
+                self.selection_bar.shut(&mut tab.document);
+                match crate::order::bar(&ctx, view) {
+                    Some(crate::order::Asked::Done) => {
+                        tab.canvas.keep_order(&mut tab.document);
+                        self.panels.stitch.ordering = false;
+                    }
+                    Some(crate::order::Asked::Cancel) => {
+                        tab.canvas.give_up_order(&mut tab.document);
+                        self.panels.stitch.ordering = false;
+                    }
+                    None => {}
                 }
             } else if self.clean {
                 self.selection_bar.shut(&mut tab.document);

@@ -217,6 +217,10 @@ pub(super) const WORDS: Words = Words {
             "Każda oddzielna część staje się osobnym obiektem i zachowuje swoje otwory.",
         ),
         (
+            "Podziel na kolumny",
+            "Każda kolumna satynowa znaleziona w kształcie lub literze staje się osobnym obiektem, w grupie: to części, które porządkuje „Ustaw kolejność”, każda z własnym cięciem, początkiem, końcem i nicią.",
+        ),
+        (
             "Rozbij",
             "Każda część, na jaką tną się nawzajem ich kontury, staje się osobnym kształtem.",
         ),
@@ -228,6 +232,7 @@ pub(super) const WORDS: Words = Words {
         "Zaznacz co najmniej dwa obiekty.",
         "Zaznacz obiekt narysowany więcej niż jedną linią.",
         "Zaznacz obiekt złożony z oddzielnych części.",
+        "Zaznacz ścieg satynowy, w którym jest więcej niż jedna kolumna: na przykład literę.",
     ],
     path_unchanged: "Bez zmian: nie było tu nic do zrobienia.",
     outlines_make: [
@@ -699,6 +704,12 @@ pub(super) const WORDS: Words = Words {
     end_planned_hint: "Broidy wybiera, gdzie kończy się haft, i przechodzi do następnego obiektu, gdy jest blisko, albo obcina nić.",
     click_where_sewing_starts: "Kliknij kontur w miejscu, gdzie zaczyna się haft",
     click_where_sewing_ends: "Kliknij kontur w miejscu, gdzie kończy się haft",
+    part_order: "Kolejność",
+    set_order: "Ustaw kolejność",
+    order_by_hand: "Ręcznie",
+    set_order_hint: "Klikaj części obiektu na tkaninie w kolejności, w jakiej mają być haftowane. Tam, gdzie dwie się stykają, haftowana później leży na wierzchu.",
+    order_planned_hint: "Broidy wybiera kolejność haftowania części obiektu.",
+    click_parts_in_order: "Klikaj części w kolejności haftowania: ostatnia leży na wierzchu",
     sashiko_about: "Wygląd japońskiego haftu ręcznego przygotowany dla maszyny: wzór jest haftowany wzdłuż swoich linii ściegiem prostym, jedną nicią wszędzie tam, gdzie jego linie się stykają.",
     sashiko_pattern: "Wzór sashiko",
     run_row: "Ścieg",

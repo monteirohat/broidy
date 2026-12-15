@@ -1916,6 +1916,40 @@ fn objects_are_taken_apart_and_lines_and_words_made_shapes() {
         "{columns}"
     );
 
+    // A letter in satin is its columns, each an object, in a group by
+    // what it says, in the order its parts were asked for; and a column
+    // has none to find in it.
+    let letter = agent.said(
+        "add_text",
+        json!({"text": "I", "size": 30, "font": "graduate", "at": [60, 60], "thread": "#111111", "stitch": {"kind": "satin", "column": "auto"}}),
+    );
+    let letter = letter["objects"][0]["id"].as_u64().expect("its id");
+    let parts = agent.said("get_object", json!({"id": letter}))["parts"].clone();
+    let parts = parts.as_array().expect("its parts").clone();
+    assert_eq!(parts.len(), 3, "{parts:?}");
+    let turned: Vec<Value> = parts.iter().rev().cloned().collect();
+    agent.said("update_object", json!({"id": letter, "order": turned}));
+    let columns = agent.said("break_apart", json!({"ids": [letter], "into": "columns"}));
+    let made = columns["objects"].as_array().expect("columns");
+    assert_eq!(made.len(), 3, "{columns}");
+    assert_eq!(made[0]["id"], json!(letter));
+    for (k, (column, part)) in made.iter().zip(&turned).enumerate() {
+        assert_eq!(column["kind"], "satin", "{column}");
+        assert_eq!(column["name"], json!(format!("I {}", k + 1)));
+        assert!(column.get("text").is_none(), "{column}");
+        let (bounds, at) = (&column["bounds"], part.as_array().expect("a place"));
+        let within = |low: usize, high: usize, of: usize| {
+            let at = at[of].as_f64().unwrap();
+            bounds[low].as_f64().unwrap() - 0.5 <= at && at <= bounds[high].as_f64().unwrap() + 0.5
+        };
+        assert!(within(0, 2, 0) && within(1, 3, 1), "{k}: {column} {part}");
+    }
+    agent.refused(
+        "break_apart",
+        json!({"ids": [letter], "into": "columns"}),
+        "one column already",
+    );
+
     // A line is made the shape it covers, as wide as it's said to be.
     let line = agent.add(
         json!({"kind": "line", "from": [-20, 70], "to": [20, 70]}),
@@ -2408,6 +2442,42 @@ fn a_fills_rows_are_aimed_and_lines_are_rubbed_out_cut_and_measured() {
     let ends = agent.said("get_object", json!({"id": square}));
     assert!(ends.get("start").is_none() && near(&ends["end"], -4.0, -15.0), "{ends}");
     agent.refused("update_object", json!({"id": square, "end": [1]}), "a pair of numbers");
+
+    // An object sewn in more than one part says where each is, in the
+    // order they're sewn, and is sewn in the order it's told.
+    let added = agent.said(
+        "add_shape",
+        json!({
+            "shape": {"kind": "path", "d": "M 40 0 L 60 0 M 40 10 L 60 10 M 40 20 L 60 20"},
+            "stitch": {"kind": "run"},
+            "thread": "#1D2F5F",
+        }),
+    );
+    let lines = added["objects"][0]["id"].clone();
+    assert!(lines.is_u64(), "{added}");
+    let rows = |agent: &mut Agent| -> Vec<f64> {
+        let object = agent.said("get_object", json!({"id": lines}));
+        let parts = object["parts"].as_array().cloned().unwrap_or_default();
+        parts.iter().map(|part| part[1].as_f64().unwrap_or(f64::NAN)).collect()
+    };
+    // (Left to the plan, they're sewn from where the needle is.)
+    let planned = rows(&mut agent);
+    assert_eq!(planned.len(), 3, "{planned:?}");
+    for order in [[20, 0, 10], [10, 20, 0], [0, 10, 20]] {
+        let places: Vec<Value> = order.iter().map(|y| json!([50, y])).collect();
+        agent.said("update_object", json!({"id": lines, "order": places}));
+        assert_eq!(rows(&mut agent), order.map(f64::from));
+    }
+    let kept = agent.said("get_object", json!({"id": lines}));
+    assert_eq!(kept["order"].as_array().map(Vec::len), Some(3), "{kept}");
+    agent.said("update_object", json!({"id": lines, "order": null}));
+    assert_eq!(rows(&mut agent), planned);
+    assert!(agent.said("get_object", json!({"id": lines})).get("order").is_none());
+    agent.refused(
+        "update_object",
+        json!({"id": lines, "order": [[1]]}),
+        "a list of places",
+    );
     agent.refused(
         "set_after",
         json!({"id": line, "after": "tie"}),

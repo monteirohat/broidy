@@ -64,6 +64,8 @@ pub enum Way {
     BreakApart,
     /// Each separate piece of an object, an object, its holes in it.
     SplitPath,
+    /// Each satin column found in a shape or a letter, an object.
+    SplitColumns,
     /// Every part the shapes' outlines cut each other into, a shape.
     Fracture,
     /// Each shape less what's hidden under the ones in front of it.
@@ -82,13 +84,14 @@ enum Needs {
     Objects,
     Lines,
     Pieces,
+    Columns,
     Lettering,
     Outlines,
 }
 
 impl Way {
     /// All of them, in the panel's order.
-    pub const ALL: [Way; 13] = [
+    pub const ALL: [Way; 14] = [
         Way::Union,
         Way::Difference,
         Way::Intersection,
@@ -98,6 +101,7 @@ impl Way {
         Way::Combine,
         Way::BreakApart,
         Way::SplitPath,
+        Way::SplitColumns,
         Way::Fracture,
         Way::Flatten,
         Way::CreateOutlines,
@@ -114,7 +118,7 @@ impl Way {
             Way::Division,
             Way::CutPath,
         ],
-        &[Way::Combine, Way::BreakApart, Way::SplitPath],
+        &[Way::Combine, Way::BreakApart, Way::SplitPath, Way::SplitColumns],
         &[Way::Fracture, Way::Flatten],
         &[Way::CreateOutlines, Way::RestoreLettering],
     ];
@@ -152,6 +156,7 @@ impl Way {
             Way::Combine => Icon::Combine,
             Way::BreakApart => Icon::BreakApart,
             Way::SplitPath => Icon::SplitPath,
+            Way::SplitColumns => Icon::SplitColumns,
             Way::Fracture => Icon::Divide,
             Way::Flatten => Icon::Trim,
             Way::CreateOutlines => Icon::CreateOutlines,
@@ -165,6 +170,7 @@ impl Way {
             Way::Combine => Needs::Objects,
             Way::BreakApart => Needs::Lines,
             Way::SplitPath => Needs::Pieces,
+            Way::SplitColumns => Needs::Columns,
             Way::CreateOutlines => Needs::Lettering,
             Way::RestoreLettering => Needs::Outlines,
             _ => Needs::Shapes,
@@ -194,6 +200,7 @@ impl Way {
             Way::Combine => document.unite_selection_lines(),
             Way::BreakApart => document.take_selection_apart(false),
             Way::SplitPath => document.take_selection_apart(true),
+            Way::SplitColumns => document.split_columns_picked(),
             Way::Fracture => document.combine_selection(Pathfinder::Divide),
             Way::Flatten => document.combine_selection(Pathfinder::Trim),
             Way::CreateOutlines => document.create_outlines_picked(),
@@ -215,6 +222,8 @@ struct Room {
     lines: bool,
     /// An object in separate pieces.
     pieces: bool,
+    /// A satin with more than one column found in it.
+    columns: bool,
     /// Lettering, to make outlines of.
     lettering: bool,
     /// A shape that was made of lettering, in a font there is.
@@ -230,6 +239,7 @@ impl Room {
             objects: design.combinable(picked).len() >= 2,
             lines: picked.iter().any(|id| design.comes_apart(*id, false) > 0),
             pieces: picked.iter().any(|id| design.comes_apart(*id, true) > 0),
+            columns: document.can_split_columns(),
             lettering: document.can_create_outlines(),
             outlines: document.can_restore_lettering(),
         }
@@ -242,6 +252,7 @@ impl Room {
             Needs::Objects => self.objects,
             Needs::Lines => self.lines,
             Needs::Pieces => self.pieces,
+            Needs::Columns => self.columns,
             Needs::Lettering => self.lettering,
             Needs::Outlines => self.outlines,
         }
@@ -375,7 +386,7 @@ fn row(ui: &mut Ui, way: Way, enabled: bool) -> Response {
 mod tests {
     use super::*;
     use broidy_engine::geom::{self, FillRule, Path, pt};
-    use broidy_engine::model::{Color, Design, FillStitch, Hoop, Object, RunStitch, Stitch};
+    use broidy_engine::model::{Color, Design, FillStitch, Hoop, Object, RunStitch, SatinColumn, SatinStitch, Stitch};
 
     fn boxed(x: f64, y: f64, side: f64) -> Object {
         let path = Path::rect(geom::Rect::new(pt(x, y), pt(x + side, y + side)));
@@ -456,6 +467,69 @@ mod tests {
             names[1..].iter().all(|name| !name.is_empty()) && names[1] != names[2],
             "{names:?}"
         );
+    }
+
+    #[test]
+    fn a_satin_with_columns_found_in_it_is_split_into_them_each_an_object() {
+        // An H drawn as a shape and sewn in satin: two stems and a bar.
+        let mut h = Path::new();
+        for (x, y) in [
+            (0.0, 0.0),
+            (4.0, 0.0),
+            (4.0, 13.0),
+            (16.0, 13.0),
+            (16.0, 0.0),
+            (20.0, 0.0),
+            (20.0, 30.0),
+            (16.0, 30.0),
+            (16.0, 17.0),
+            (4.0, 17.0),
+            (4.0, 30.0),
+            (0.0, 30.0),
+        ] {
+            if h.subpaths.is_empty() {
+                h.move_to(pt(x, y));
+            } else {
+                h.line_to(pt(x, y));
+            }
+        }
+        h.close();
+        let mut letter = Object::new(h, Stitch::Satin(SatinStitch::auto()), Color::BLACK);
+        letter.name = "H".into();
+        let (mut document, ids) = document(vec![letter, boxed(60.0, 60.0, 10.0), line(50.0)]);
+        let mut panel = PathPanel::default();
+        // Not a fill's nor a line's to do, nor with nothing picked.
+        assert!(!panel.can(&document, Way::SplitColumns));
+        document.select(&ids[1..]);
+        assert!(!panel.can(&document, Way::SplitColumns) && !Way::SplitColumns.make(&mut document));
+        assert!(!document.can_undo());
+        // The satin, with the fill: its columns are objects, the first
+        // of them the object there was, in a group by its name, each
+        // by its name and number, and they're what's picked with the
+        // fill left as it was.
+        document.select(&ids[..2]);
+        let parts = document.parts_of(ids[0]).len();
+        assert!(parts >= 3, "{parts}");
+        assert!(panel.can(&document, Way::SplitColumns) && Way::SplitColumns.make(&mut document));
+        let picked = document.selection().to_vec();
+        assert_eq!((picked.len(), picked[0], picked[parts]), (parts + 1, ids[0], ids[1]));
+        let group = document.design.object(ids[0]).unwrap().group.expect("a group");
+        assert_eq!(document.design.group_info(group).unwrap().name, "H");
+        for (k, id) in picked[..parts].iter().enumerate() {
+            let column = document.design.object(*id).unwrap();
+            assert!(matches!(&column.stitch, Stitch::Satin(satin) if satin.column == SatinColumn::Rails));
+            assert_eq!(
+                (column.group, column.name.clone()),
+                (Some(group), format!("H {}", k + 1))
+            );
+            // (One column has no parts to put in order.)
+            assert!(document.parts_of(*id).is_empty());
+        }
+        // Nothing left to split, and one change to take back.
+        assert!(!panel.can(&document, Way::SplitColumns));
+        document.undo();
+        assert_eq!(document.design.objects.len(), 3);
+        assert!(!document.can_undo());
     }
 
     #[test]

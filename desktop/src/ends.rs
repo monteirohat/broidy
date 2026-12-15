@@ -65,6 +65,8 @@ pub(crate) struct Said {
     end: bool,
     trim_before: bool,
     after: Option<After>,
+    /// The order its parts are sewn in is said.
+    order: bool,
 }
 
 impl Said {
@@ -74,6 +76,7 @@ impl Said {
             end: object.end.is_some(),
             trim_before: object.trim_before,
             after: object.said_after(),
+            order: !object.order.is_empty(),
         }
     }
 }
@@ -88,13 +91,30 @@ pub(crate) enum Chosen {
     After(Option<After>),
     /// All that's said of where they start, or end, taken back.
     Planned(Marker),
+    /// The order the one object's parts are sewn in, to be set on the
+    /// cloth.
+    Order,
+    /// The order of their parts left to the plan again.
+    OrderPlanned,
 }
 
 /// Start and End, a row each: its name, and a box that says what's set
 /// (as `said`) and opens a menu of what there is. `one`: a single object
 /// is picked, for a point to be put for it; `putting`, the point that's
 /// waiting for its press.
-pub(crate) fn rows(ui: &mut Ui, said: Said, one: bool, putting: Option<Marker>) -> Option<Chosen> {
+///
+/// Under them, Order: Set Order and As Planned. `parted`: the one object
+/// picked is sewn in more than one part, so there's an order to set;
+/// `ordering`: it's being set on the cloth. With neither parts nor an
+/// order said, the row waits.
+pub(crate) fn rows(
+    ui: &mut Ui,
+    said: Said,
+    one: bool,
+    putting: Option<Marker>,
+    parted: bool,
+    ordering: bool,
+) -> Option<Chosen> {
     let words = words();
     let mut chosen = None;
 
@@ -173,7 +193,36 @@ pub(crate) fn rows(ui: &mut Ui, said: Said, one: bool, putting: Option<Marker>) 
             chosen = Some(Chosen::Planned(Marker::End));
         }
     });
+
+    let set: &[&str] = if said.order { &[words.order_by_hand] } else { &[] };
+    ui.add_enabled_ui(parted || said.order, |ui| {
+        menu_row(ui, words.part_order, set, |ui| {
+            let lit = said.order || ordering;
+            if item(ui, parted, words.set_order, words.set_order_hint, lit, order_picture) {
+                chosen = Some(Chosen::Order);
+            }
+            let planned = !said.order && !ordering;
+            if item(
+                ui,
+                true,
+                words.as_planned,
+                words.order_planned_hint,
+                planned,
+                planned_picture,
+            ) {
+                chosen = Some(Chosen::OrderPlanned);
+            }
+        });
+    });
     chosen
+}
+
+/// Set Order's picture, about `middle`: a ring with a 1 in it, as a
+/// part's number is on the cloth.
+fn order_picture(ui: &Ui, middle: Pos2, ink: Color32) {
+    let painter = ui.painter();
+    painter.circle_stroke(middle, 6.5, Stroke::new(1.5, ink));
+    painter.text(middle, Align2::CENTER_CENTER, "1", theme::font(9.5, theme::BOLD), ink);
 }
 
 /// A row of Start or End: its name, and the box that says what's set

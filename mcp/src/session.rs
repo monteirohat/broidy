@@ -1609,6 +1609,12 @@ impl Session {
             .design
             .object(id)
             .ok_or_else(|| format!("There's no object {}.", id.0))?;
+        // Its parts, where it's sewn in more than one: a place on each,
+        // in the order they're sewn.
+        let parts: Vec<Value> = (plan::planned(&open.design).1.iter())
+            .filter(|part| part.object == id)
+            .map(|part| json!([args::mm(part.at.x), args::mm(part.at.y)]))
+            .collect();
         let mut kept = serde_json::to_value(object).map_err(|e| e.to_string())?;
         let length = kept["path"].as_str().map_or(0, str::len);
         if length > OUTLINE_SAID && !whole {
@@ -1627,6 +1633,9 @@ impl Session {
         kept["bounds"] = bounds(object.bounds());
         kept["closed"] = json!(object.path.is_closed());
         kept["stitch_count"] = json!(stitches);
+        if !parts.is_empty() {
+            kept["parts"] = json!(parts);
+        }
         Ok(said(kept))
     }
 
@@ -1679,6 +1688,18 @@ impl Session {
                     "start" => object.start = on,
                     _ => object.end = on,
                 }
+            }
+            // The order its parts are sewn in: each place names the part
+            // nearest it; or, null, as the plan sees fit.
+            if args.contains_key("order") {
+                let wrong = "`order` is a list of places, one on each part in the order they're sewn: [[x, y], [x, y]]";
+                object.order = match args.get("order") {
+                    None | Some(Value::Null) => Vec::new(),
+                    Some(Value::Array(places)) => (places.iter())
+                        .map(|place| args::point_of(place, "order").map_err(|_| wrong.to_string()))
+                        .collect::<Result<_, _>>()?,
+                    Some(_) => return Err(wrong.into()),
+                };
             }
             for (key, set) in [
                 ("hidden", &mut object.hidden),

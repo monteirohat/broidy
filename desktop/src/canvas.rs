@@ -171,6 +171,9 @@ pub struct Canvas {
     /// The fill angle tool: which way the rows of the fill picked run,
     /// set on the cloth.
     pub(crate) rows: crate::rows::Rows,
+    /// Set Order: the parts of the object picked, clicked in the order
+    /// they're to be sewn.
+    pub(crate) parts_order: crate::order::Ordering,
     /// The point of the one object picked that a press on the cloth is
     /// to put, where sewing starts or ends.
     pub(crate) ends: crate::ends::Ends,
@@ -189,6 +192,7 @@ impl Default for Canvas {
             view: Rect::NOTHING,
             work: Work::default(),
             rows: crate::rows::Rows::default(),
+            parts_order: crate::order::Ordering::default(),
             ends: crate::ends::Ends::default(),
             spun: None,
             heat: crate::heat::Heat::default(),

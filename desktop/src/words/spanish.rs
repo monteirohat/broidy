@@ -218,6 +218,10 @@ pub(super) const WORDS: Words = Words {
             "Cada trozo separado, un objeto propio, con sus huecos dentro.",
         ),
         (
+            "Dividir en columnas",
+            "Cada columna de satén encontrada en una forma o una letra, un objeto propio, en un grupo: son las partes que «Fijar orden» pone en orden, cada una con su corte, su inicio, su fin y su hilo.",
+        ),
+        (
             "Fracturar",
             "Cada parte en que sus contornos se cortan entre sí, una forma propia.",
         ),
@@ -232,6 +236,7 @@ pub(super) const WORDS: Words = Words {
         "Selecciona dos objetos o más.",
         "Selecciona un objeto dibujado con más de una línea.",
         "Selecciona un objeto en trozos separados.",
+        "Selecciona un satén con más de una columna: una letra, por ejemplo.",
     ],
     path_unchanged: "No cambió nada: no había nada que hacer de ese modo.",
     outlines_make: [
@@ -688,6 +693,12 @@ pub(super) const WORDS: Words = Words {
     end_planned_hint: "Broidy elige dónde termina la costura, y sigue al siguiente objeto si está cerca, o corta.",
     click_where_sewing_starts: "Haz clic en el contorno donde empieza la costura",
     click_where_sewing_ends: "Haz clic en el contorno donde termina la costura",
+    part_order: "Orden",
+    set_order: "Fijar orden",
+    order_by_hand: "A mano",
+    set_order_hint: "Haz clic en las partes del objeto, en la tela, en el orden en que se bordan. Donde dos se juntan, la que se borda después queda encima.",
+    order_planned_hint: "Broidy elige el orden en que se bordan las partes del objeto.",
+    click_parts_in_order: "Haz clic en las partes en el orden en que se bordan: la última queda encima",
     sashiko_about: "El aspecto del bordado japonés a mano, preparado para la máquina: el patrón se borda siguiendo sus líneas en puntada corrida, con un solo hilo allí donde sus líneas se encuentran.",
     sashiko_pattern: "Patrón de sashiko",
     run_row: "Corrido",

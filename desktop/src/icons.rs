@@ -190,6 +190,7 @@ pub enum Icon {
     Combine,
     BreakApart,
     SplitPath,
+    SplitColumns,
     /// Lettering made a shape like any other: a letter that's its
     /// outline. Broidy's own.
     CreateOutlines,
@@ -366,6 +367,7 @@ impl Icon {
             Icon::CreateOutlines => include_str!("../assets/icons/create-outlines.svg"),
             Icon::BreakApart => include_str!("../assets/icons/component.svg"),
             Icon::SplitPath => include_str!("../assets/icons/square-split-horizontal.svg"),
+            Icon::SplitColumns => include_str!("../assets/icons/split-columns.svg"),
             Icon::Automatic => include_str!("../assets/icons/circle-dashed.svg"),
             Icon::Settings => include_str!("../assets/icons/settings.svg"),
             Icon::General => include_str!("../assets/icons/sliders-horizontal.svg"),
@@ -707,6 +709,7 @@ mod tests {
             Icon::Combine,
             Icon::BreakApart,
             Icon::SplitPath,
+            Icon::SplitColumns,
             Icon::CreateOutlines,
             Icon::Automatic,
             Icon::Settings,

@@ -228,7 +228,7 @@ never used for the interface).
   | Layers | Issues `exclamationmark.triangle.fill` (Lucide `triangle-alert`; in the list, a note is `info.circle.fill`, Lucide `info`) · Hide `eye` / `eye.slash` (Lucide `eye` / `eye-off`) · Lock `lock.fill` / `lock.open` (Lucide `lock` / `lock-open`) · Check `checkmark.circle.fill` / `circle` (Lucide `circle-check` / `circle`) · Close `xmark` |
   | Lettering | Align Left / Center / Right `text.alignleft` / `text.aligncenter` / `text.alignright` (Lucide `text-align-start` / `text-align-center` / `text-align-end`) · Previous / next pair `chevron.left` / `chevron.right` (Lucide the same) · the font's box `chevron.up.chevron.down` (on the desktop, Lucide `chevron-down`) · the font in use `checkmark` (Lucide `check`) |
   | Transform (the desktop's alone) | Keep proportions: Lucide `link-2`, and `unlink-2` while it's off · Fit to hoop `expand` · Unite `squares-unite` · Minus Front `squares-subtract` · Intersect `squares-intersect` · Exclude `squares-exclude` · Merge `merge` · Crop `crop` · Minus Back: `squares-subtract` turned half round, made from it · Broidy's own, drawn in the same lines as two squares with round corners, one over the other: Divide (both whole), Trim (the one in front whole, and what's left of the other a little apart from it), Outline (both in dashes) · Flip, Center, Turn and Copy as in Selection |
-  | Path (the desktop's alone) | The panel: Lucide `vector-square` · Union, Difference, Intersection and Exclusion: `squares-unite`, `squares-subtract`, `squares-intersect`, `squares-exclude`, as Transform has them · Division `slice` · Cut Path `scissors-line-dashed` · Combine `combine` · Break Apart `component` · Split Path `square-split-horizontal` · Fracture and Flatten: Broidy's own Divide and Trim, as Transform has them · Create Outlines: Broidy's own, a letter that's its outline · Restore Lettering: the Type tool's `type` |
+  | Path (the desktop's alone) | The panel: Lucide `vector-square` · Union, Difference, Intersection and Exclusion: `squares-unite`, `squares-subtract`, `squares-intersect`, `squares-exclude`, as Transform has them · Division `slice` · Cut Path `scissors-line-dashed` · Combine `combine` · Break Apart `component` · Split Path `square-split-horizontal` · Split into Columns: Broidy's own, a letter's three columns, apart · Fracture and Flatten: Broidy's own Divide and Trim, as Transform has them · Create Outlines: Broidy's own, a letter that's its outline · Restore Lettering: the Type tool's `type` |
   | Agent (the desktop's alone) | Agent `sparkles` (in the tools' bar, and where the chat is empty) · Chat History: Lucide `history` · New Chat `plus` · Send `arrow-up` · Stop `square` · Attach a Picture `plus` · What You Can Ask For `square-slash` · the model and effort's arrow `chevron-down` · the guide `book-open` |
   | Settings (the desktop's alone) | Settings, on the start screen: Lucide `settings` · in the window's list of parts: General `sliders-horizontal` · Appearance `palette` · Agent `sparkles` · Machines `spool` · on a machine's line: Duplicate `copy` · Delete `trash-2`, in the error color · on a hoop's line: Move Up `arrow-up` · Remove Hoop `x` |
   | Panels (the desktop's alone) | Hide / show the panels down the side: Lucide `panel-right-close` / `panel-right-open`, or `panel-left-close` / `panel-left-open` where they're docked at the left · Clean view `scan` · Pin `pin` while the panel floats, and while it's docked Broidy's own filled pin, made from it (the same drawing, its body filled) · Layers `layers` and Sequence `list-ordered` (each in its panel's head, and in the bar of icons) · List in Sewing Order `arrow-down-0-1` · Gantt Chart `chart-gantt` (in the Sequence panel's head, and in the chart's own) · Add `plus` · how strongly a reference picture shows `blend` · Panel options `menu` · the handle a row of the sequence is dragged by `grip-vertical` · after an object: left to the plan `circle-dashed`, a cut `scissors`, and drawn in lines of 1.7: an arc with a dot at each end (carried over), three dashes (sewn along), a square of 10 with corners of 2 (a stop) · in the Stitch panel's Start and End, the same, and a ring of 6.5 (in lines of 1.5) with a triangle in it, where sewing starts, or a square, where it ends · after a letter of a text, in the Layers panel: the same cut, arc and dashes, and `circle-dashed` where it's left to Broidy · Fold / open a panel, the arrow in its head: Lucide `chevron-down` while it's open, `chevron-right` while it's folded |
@@ -1648,6 +1648,81 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
       outline, before the frame's handles and the nodes: however far,
       one change. The needle goes in at the start, and comes out at the
       end, at the nearest place the stitch can.
+    - **Order** (since 0.3.12), a third row under End, as Start and End
+      are: the order the parts of the one object picked are sewn in.
+      Asked by the user, who typed an I in satin and found its top bar
+      over the stem and its foot under it ("is it possible for me to
+      choose which part is behind or in front?"), and chose the
+      numbers over a Bring to Front and a Send to Back.
+      - **Parts.** An object sewn in more than one length of thread
+        that shows has parts: the columns of a satin found in a shape
+        (a letter in satin, whole lettering too), the lines of an
+        object of several, the sections a fill is sewn in. Where two
+        parts meet, the one sewn later lies over the other. Underlay
+        alone is no part.
+      - Its box says "As Planned", or "By Hand" once an order is said.
+        Its menu: **Set Order** (a ring with a 1 in it; in the accent
+        with a check while an order is said or being set) and **As
+        Planned** (`circle-dashed`), which leaves the parts to the plan
+        again, of each object picked, one change. Set Order is for
+        one object, and can't be pressed with more than one picked or
+        of an object sewn in one part; with neither parts nor an
+        order said, the whole row waits (35%).
+      - **Set Order** takes the arrow in hand. In place of the frame,
+        each part shows **its number in the sewing** as it's sewn now,
+        on its middle: a pill 20 tall, dark on white with a dark edge.
+        In place of the selection's bar, a bar under the cloth says
+        "Click the parts in the order they're sewn: the last is on
+        top", with **Cancel** and, at its right, **Done** (the accent).
+      - The parts are clicked in the order they're to be sewn. One
+        clicked is in the order: its number in the accent, white, with
+        a white edge. The parts clicked are sewn one after another as
+        they were clicked, whatever is sewn between them, and the rest
+        are left to the plan (so in a whole lettering only the letter
+        that's wrong need be clicked); the design is sewn anew at each
+        click, and the numbers say how it is now. A part clicked again
+        is the last of them from then on. A click on no part does
+        nothing; the hand points over a part.
+      - **Done** keeps it: one change, however many were clicked.
+        **Cancel**, Escape, another tool taken, the player, the clean
+        view, the Stitch panel closed or another object picked gives
+        it up: the object is sewn as it was. A change made to the
+        design meanwhile (Undo, an agent, a setting) ends it with
+        what's there left as it is.
+      - The order is kept with the object as a place on each part
+        named (`Object::order`), in the design's file too; it moves,
+        turns and resizes with the object, and its copies have it.
+        Each place names the part whose thread is nearest it, within
+        2 mm: where the object is reshaped (or lettering typed again)
+        so that a part is no longer there, its place names none, and
+        that's left to the plan. With an End Point said too, the part
+        sewn last is the one nearest it among those that may be last:
+        the last of the order, or one not in it.
+      - **Thread carried between a satin's parts** (since 0.3.12)
+        never lies in sight on a part that's sewn already. Asked by
+        the user, who had the I's parts in the order they wanted and
+        saw a line of thread sewn down its stem, from the top bar to
+        the bottom one. Thread is carried from one column to the next
+        without a cut only where a column still to be sewn will cover
+        it (no more than 1 mm of it may lie on one that's sewn);
+        otherwise it's cut. So that this takes few cuts, the plan
+        looks one step on: of the four parts nearest the needle, each
+        from either of its ends, it sews next the one that takes
+        fewest cuts to get to and to go on from, the nearest among
+        equals. A column with a walk down its middle under it ends
+        where it began, so the nearer end can leave the needle where
+        the only way on is back over the column: it's then begun at
+        the far end, the thread carried there under it. An I with
+        two bars takes one cut (a bar ends at one of its tips, and
+        the way from there is over the bar), where it took none and
+        showed 21 mm of thread; a word may take fewer than before. An
+        order said by hand is kept: only the end each part is sewn
+        from, and the cuts, are the plan's. Fills, lines and what
+        isn't a satin are carried as they were.
+      - (`crate::order` over the engine's `plan::planned`, which says
+        each object's parts with the plan, and `Object::order`. An
+        agent has both: `get_object`'s `parts` and `update_object`'s
+        `order`.)
   - **Sashiko** (a button as wide as the panel's room, 32 tall, with
     the hemp leaf's star), for fills and sashiko picked: a sheet over
     the window, 540 wide, to choose one for them. Its ten patterns, a
@@ -2027,13 +2102,31 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
     in the pieces between the crossings, lines of running stitch; a
     line it crosses is in pieces sewn as the line was; what it doesn't
     cross is as it was; and the one in front goes.
-  - **Combine**, **Break Apart**, **Split Path**: Combine makes the
+  - **Combine**, **Break Apart**, **Split Path**, **Split into
+    Columns**: Combine makes the
     objects picked one object drawn with the lines of them all, sewn
     as the one in front, nothing joined or cut (lines too: one object
     sewn along them all). Break Apart makes each line an object is
     drawn with an object of its own, so the line round a hole is a
     shape. Split Path makes each separate piece an object, its holes
-    still in it.
+    still in it. **Split into Columns** (since 0.3.12; asked by the
+    user, who had set the order of an I's parts and wanted each of
+    them a thing of its own, to cut the thread after: "when we make
+    satin by hand, we make it piece by piece") makes each satin
+    column found in what's picked an object: a satin between its two
+    sides, sewn as it was, in a group by the object's name, each by
+    that name and its number ("I 1", "I 2", "I 3"), the first of them
+    the object there was. They come in the order the object's parts
+    were asked for (Order, in the Stitch panel) where they were, and
+    as they were found otherwise. Each is then a layer like any
+    other: put in order among the layers, cut after, started and
+    ended where it's said, sewn in a thread of its own; between two
+    objects the thread is cut unless one begins where the other
+    ends. It's done to shapes sewn in satin whose columns are found
+    in them and to lettering in satin, which is then no longer its
+    words (Undo brings them back); of several picked, each that has
+    more than one column is split and the rest are left as they
+    are. A column made so has no nodes to move.
   - **Fracture**, **Flatten**: Fracture makes every part the shapes'
     outlines cut each other into a shape of its own, the topmost's
     that covers it; Flatten leaves each less what's hidden under the
@@ -2058,12 +2151,14 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
     Intersection, Exclusion, Division, Fracture, Flatten); what's to
     be cut and, in front of it, the shape to cut it with (Cut Path);
     two objects or more (Combine); an object drawn with more than one
-    line (Break Apart); an object in separate pieces (Split Path);
-    lettering (Create Outlines); a shape that was made of lettering, in
+    line (Break Apart); an object in separate pieces (Split Path); a
+    satin with more than one column to find in it (Split into
+    Columns); lettering (Create Outlines); a shape that was made of lettering, in
     a font the computer has (Restore Lettering).
   - Pressed, it's done to what's picked: one change, and what's made
     is what's picked, each new object, and each sewn another way than
-    it was, named as a new object of its stitch is. Where there's
+    it was, named as a new object of its stitch is (but a column,
+    which is named for what it was a column of). Where there's
     nothing for it to do (Intersection of shapes that don't overlap,
     Division by a shape that lies over none of the others), nothing
     is changed, and the foot says so for four seconds: "Nothing

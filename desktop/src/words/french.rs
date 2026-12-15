@@ -239,6 +239,10 @@ pub(super) const WORDS: Words = Words {
             "Chaque morceau séparé devient un objet à part entière, en gardant ses trous.",
         ),
         (
+            "Scinder en colonnes",
+            "Chaque colonne de satin trouvée dans une forme ou une lettre devient un objet à part entière, dans un groupe : ce sont les parties que « Définir l'ordre » met en ordre, chacune avec sa coupe, son début, sa fin et son fil.",
+        ),
+        (
             "Fracturer",
             "Chaque partie que leurs contours découpent en se croisant devient une forme à part entière.",
         ),
@@ -253,6 +257,7 @@ pub(super) const WORDS: Words = Words {
         "Sélectionnez au moins deux objets.",
         "Sélectionnez un objet tracé avec plusieurs lignes.",
         "Sélectionnez un objet en plusieurs morceaux.",
+        "Sélectionnez un satin où il y a plus d'une colonne : une lettre, par exemple.",
     ],
     path_unchanged: "Aucun changement\u{a0}: il n'y avait rien à faire de cette façon.",
     outlines_make: [
@@ -724,6 +729,12 @@ pub(super) const WORDS: Words = Words {
     end_planned_hint: "Broidy choisit où la broderie se termine, et continue vers l'objet suivant s'il est proche, ou coupe.",
     click_where_sewing_starts: "Cliquez sur le contour là où la broderie commence",
     click_where_sewing_ends: "Cliquez sur le contour là où la broderie se termine",
+    part_order: "Ordre",
+    set_order: "Définir l'ordre",
+    order_by_hand: "À la main",
+    set_order_hint: "Cliquez sur les parties de l'objet, sur le tissu, dans l'ordre où elles sont brodées. Là où deux se rejoignent, celle brodée en dernier est au-dessus.",
+    order_planned_hint: "Broidy choisit l'ordre dans lequel les parties de l'objet sont brodées.",
+    click_parts_in_order: "Cliquez sur les parties dans l'ordre où elles sont brodées\u{a0}: la dernière est au-dessus",
     sashiko_about: "L'aspect de la broderie japonaise à la main, adapté à la machine\u{a0}: le motif est brodé le long de ses lignes en point droit, d'un seul fil partout où ses lignes se rejoignent.",
     sashiko_pattern: "Motif sashiko",
     run_row: "Point droit",

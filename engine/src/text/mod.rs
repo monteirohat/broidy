@@ -1258,6 +1258,7 @@ pub fn letter_shapes(object: &Object, fonts: &Fonts) -> Result<Vec<Object>, Text
             copy_of: None,
             start: None,
             end: None,
+            order: Vec::new(),
             ..object.clone()
         };
         if !said.trim().is_empty() {

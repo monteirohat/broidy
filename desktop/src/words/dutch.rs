@@ -215,6 +215,10 @@ pub(super) const WORDS: Words = Words {
             "Elk los stuk wordt een eigen object, met zijn gaten er nog in.",
         ),
         (
+            "In kolommen splitsen",
+            "Elke satijnkolom die in een vorm of letter gevonden wordt, wordt een eigen object, in een groep: de delen die ‘Volgorde instellen’ op volgorde zet, elk met een eigen knip, begin, einde en garen.",
+        ),
+        (
             "Fractuur",
             "Elk deel waarin hun omtrekken elkaar snijden, wordt een eigen vorm.",
         ),
@@ -229,6 +233,7 @@ pub(super) const WORDS: Words = Words {
         "Selecteer twee of meer objecten.",
         "Selecteer een object dat met meer dan één lijn getekend is.",
         "Selecteer een object dat uit losse stukken bestaat.",
+        "Selecteer een satijnsteek met meer dan één kolom: een letter bijvoorbeeld.",
     ],
     path_unchanged: "Niets gewijzigd: op die manier viel er niets te maken.",
     outlines_make: [
@@ -700,6 +705,12 @@ pub(super) const WORDS: Words = Words {
     end_planned_hint: "Broidy kiest waar het borduren eindigt, en borduurt door naar het volgende object als het dichtbij is, of knipt af.",
     click_where_sewing_starts: "Klik op de omtrek waar het borduren begint",
     click_where_sewing_ends: "Klik op de omtrek waar het borduren eindigt",
+    part_order: "Volgorde",
+    set_order: "Volgorde instellen",
+    order_by_hand: "Met de hand",
+    set_order_hint: "Klik op de delen van het object, op de stof, in de volgorde waarin ze worden geborduurd. Waar twee elkaar raken, ligt het later geborduurde bovenop.",
+    order_planned_hint: "Broidy kiest in welke volgorde de delen van het object worden geborduurd.",
+    click_parts_in_order: "Klik op de delen in de volgorde waarin ze worden geborduurd: het laatste ligt bovenop",
     sashiko_about: "De uitstraling van Japans handborduurwerk, klaargemaakt voor de machine: het patroon wordt langs zijn lijnen geborduurd in stiksteek, in één draad overal waar de lijnen elkaar raken.",
     sashiko_pattern: "Sashiko-patroon",
     run_row: "Stiksteek",

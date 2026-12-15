@@ -214,6 +214,10 @@ pub(super) const WORDS: Words = Words {
             "Ogni pezzo separato diventa un oggetto a sé, con i suoi fori.",
         ),
         (
+            "Dividi in colonne",
+            "Ogni colonna di punto raso trovata in una forma o in una lettera diventa un oggetto a sé, in un gruppo: sono le parti che «Imposta ordine» mette in ordine, ognuna con il suo taglio, il suo inizio, la sua fine e il suo filo.",
+        ),
+        (
             "Frattura",
             "Ogni parte in cui i contorni si tagliano a vicenda diventa una forma a sé.",
         ),
@@ -225,6 +229,7 @@ pub(super) const WORDS: Words = Words {
         "Seleziona due o più oggetti.",
         "Seleziona un oggetto disegnato con più di una linea.",
         "Seleziona un oggetto in pezzi separati.",
+        "Seleziona un punto raso con più di una colonna: una lettera, per esempio.",
     ],
     path_unchanged: "Nessuna modifica: non c'era niente da fare in questo modo.",
     outlines_make: [
@@ -696,6 +701,12 @@ pub(super) const WORDS: Words = Words {
     end_planned_hint: "Broidy sceglie dove finisce il ricamo, e prosegue verso l'oggetto successivo se è vicino, oppure taglia.",
     click_where_sewing_starts: "Fai clic sul contorno dove inizia il ricamo",
     click_where_sewing_ends: "Fai clic sul contorno dove finisce il ricamo",
+    part_order: "Ordine",
+    set_order: "Imposta ordine",
+    order_by_hand: "A mano",
+    set_order_hint: "Fai clic sulle parti dell'oggetto, sul tessuto, nell'ordine in cui vengono ricamate. Dove due si incontrano, quella ricamata dopo sta sopra.",
+    order_planned_hint: "Broidy sceglie l'ordine in cui vengono ricamate le parti dell'oggetto.",
+    click_parts_in_order: "Fai clic sulle parti nell'ordine in cui vengono ricamate: l'ultima sta sopra",
     sashiko_about: "L'aspetto del ricamo a mano giapponese, preparato per la macchina: lo schema viene ricamato lungo le sue linee a punto filza, in un unico filo continuo ovunque le linee si incontrino.",
     sashiko_pattern: "Schema sashiko",
     run_row: "Filza",

@@ -67,6 +67,7 @@ impl Object {
             keep,
             start,
             end,
+            order,
             lettering,
             outlined,
             stitches,
@@ -84,6 +85,7 @@ impl Object {
             && *keep == other.keep
             && *start == other.start
             && *end == other.end
+            && *order == other.order
             && *lettering == other.lettering
             && *outlined == other.outlined
             && *stitches == other.stitches

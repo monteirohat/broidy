@@ -69,6 +69,9 @@ pub struct StitchPanel {
     /// A point of the one object picked waits to be put on the cloth:
     /// where its sewing starts, or ends.
     pub marking: Option<Marker>,
+    /// The order the parts of the one object picked are sewn in is
+    /// being set on the cloth (see [`crate::order`]).
+    pub ordering: bool,
     /// One of them was turned on just now: the arrow is to be taken in
     /// hand.
     arrow_asked: bool,
@@ -183,6 +186,7 @@ impl StitchPanel {
                     self.aiming = !self.aiming;
                     self.arrow_asked = self.aiming;
                     self.marking = None;
+                    self.ordering = false;
                 }
                 fill_rows(ui, &mut form, fill, &cloth);
             }
@@ -208,11 +212,25 @@ impl StitchPanel {
         ui.add_space(4.0);
         let document = form.document;
         let one = document.lone_picked().is_some();
-        match ends::rows(ui, ending, one, self.marking) {
+        let parts = document
+            .lone_picked()
+            .is_some_and(|object| document.parts_of(object.id).len() > 1);
+        match ends::rows(ui, ending, one, self.marking, parts, self.ordering) {
             Some(ends::Chosen::Put(marker)) => {
                 self.marking = Some(marker);
                 self.arrow_asked = true;
                 self.aiming = false;
+                self.ordering = false;
+            }
+            Some(ends::Chosen::Order) => {
+                self.ordering = true;
+                self.arrow_asked = true;
+                self.aiming = false;
+                self.marking = None;
+            }
+            Some(ends::Chosen::OrderPlanned) => {
+                self.ordering = false;
+                document.change_picked(|object| object.order.clear());
             }
             Some(ends::Chosen::TrimBefore(on)) => {
                 document.change_picked(|object| object.trim_before = on);

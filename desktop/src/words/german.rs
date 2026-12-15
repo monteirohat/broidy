@@ -230,6 +230,10 @@ pub(super) const WORDS: Words = Words {
             "Jedes einzelne Stück als eigenes Objekt, mitsamt seinen Löchern.",
         ),
         (
+            "In Säulen teilen",
+            "Jede Satinsäule, die in einer Form oder einem Buchstaben gefunden wird, wird ein eigenes Objekt, in einer Gruppe: die Teile, die „Reihenfolge festlegen“ ordnet, jeder mit eigenem Schnitt, Anfang, Ende und Garn.",
+        ),
+        (
             "Fragmentieren",
             "Jeder Teil, in den ihre Umrisse einander zerschneiden, als eigene Form.",
         ),
@@ -244,6 +248,7 @@ pub(super) const WORDS: Words = Words {
         "Zwei oder mehr Objekte auswählen.",
         "Ein Objekt auswählen, das mit mehr als einer Linie gezeichnet ist.",
         "Ein Objekt aus getrennten Stücken auswählen.",
+        "Einen Satinstich mit mehr als einer Säule auswählen: zum Beispiel einen Buchstaben.",
     ],
     path_unchanged: "Nichts geändert: Auf diese Weise gab es nichts zu tun.",
     outlines_make: [
@@ -715,6 +720,12 @@ pub(super) const WORDS: Words = Words {
     end_planned_hint: "Broidy wählt, wo das Sticken endet, und stickt zum nächsten Objekt weiter, wenn es nah ist, oder schneidet.",
     click_where_sewing_starts: "Auf die Kontur klicken, wo das Sticken beginnt",
     click_where_sewing_ends: "Auf die Kontur klicken, wo das Sticken endet",
+    part_order: "Reihenfolge",
+    set_order: "Reihenfolge festlegen",
+    order_by_hand: "Von Hand",
+    set_order_hint: "Die Teile des Objekts auf dem Stoff in der Reihenfolge anklicken, in der sie gestickt werden. Wo zwei sich treffen, liegt das später gestickte oben.",
+    order_planned_hint: "Broidy wählt, in welcher Reihenfolge die Teile des Objekts gestickt werden.",
+    click_parts_in_order: "Die Teile in der Reihenfolge anklicken, in der sie gestickt werden: das letzte liegt oben",
     sashiko_about: "Die Anmutung japanischer Handstickerei, für die Maschine angelegt: Das Muster wird entlang seiner Linien im Laufstich gestickt, in einem durchgehenden Faden, wo immer sich seine Linien treffen.",
     sashiko_pattern: "Sashiko-Muster",
     run_row: "Laufstich",

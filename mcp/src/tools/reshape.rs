@@ -189,7 +189,7 @@ pub(super) fn tools() -> Vec<Tool> {
         Tool {
             name: "break_apart",
             title: "Break objects apart",
-            description: format!("Takes objects apart, each part an object in the first's place. `into`: pieces (each separate piece of a shape, its holes still in it, and each line of an object sewn along lines: the app's Split Path); lines (each line an object is drawn with, so the line round a hole is a shape of its own: the app's Break Apart); columns (each stroke found in a shape becomes a satin column between its two sides, to reshape or turn on its own); steps (an appliqué's three: the placement line, the tack-down and the satin cover, the machine stopping as it did).{several}"),
+            description: format!("Takes objects apart, each part an object in the first's place. `into`: pieces (each separate piece of a shape, its holes still in it, and each line of an object sewn along lines: the app's Split Path); lines (each line an object is drawn with, so the line round a hole is a shape of its own: the app's Break Apart); columns (each stroke found in a shape, or in lettering, which is then no longer its words, becomes a satin column between its two sides, an object to put in order, cut after, start and end on its own: in a group by the object's name, in the order its `order` asked for, and a satin along its line or between its two sides is one already; the app's Split into Columns); steps (an appliqué's three: the placement line, the tack-down and the satin cover, the machine stopping as it did).{several}"),
             arguments: json!({
                 "ids": ids(WHICH),
                 "group": group(),

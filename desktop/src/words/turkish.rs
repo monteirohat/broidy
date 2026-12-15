@@ -212,6 +212,10 @@ pub(super) const WORDS: Words = Words {
         ),
         ("Yolu Böl", "Her ayrı parça, delikleriyle birlikte ayrı bir nesne olur."),
         (
+            "Sütunlara Böl",
+            "Bir şekilde veya harfte bulunan her saten sütunu, bir grup içinde ayrı bir nesne olur: bunlar “Sırayı Belirle”nin sıraya koyduğu parçalardır; her birinin kesimi, başlangıcı, bitişi ve ipliği kendine aittir.",
+        ),
+        (
             "Parçala",
             "Anahatlarının birbirini kestiği her parça ayrı bir şekil olur.",
         ),
@@ -226,6 +230,7 @@ pub(super) const WORDS: Words = Words {
         "İki veya daha fazla nesne seçin.",
         "Birden fazla çizgiyle çizilmiş bir nesne seçin.",
         "Ayrı parçalardan oluşan bir nesne seçin.",
+        "İçinde birden fazla sütun bulunan bir saten seçin: örneğin bir harf.",
     ],
     path_unchanged: "Hiçbir şey değişmedi: bu yolla yapılacak bir şey yoktu.",
     outlines_make: [
@@ -697,6 +702,12 @@ pub(super) const WORDS: Words = Words {
     end_planned_hint: "Dikişin nerede biteceğini Broidy seçer; sonraki nesne yakınsa ona devam eder, değilse keser.",
     click_where_sewing_starts: "Dikişin başladığı yerde dış çizgiye tıklayın",
     click_where_sewing_ends: "Dikişin bittiği yerde dış çizgiye tıklayın",
+    part_order: "Sıra",
+    set_order: "Sırayı Belirle",
+    order_by_hand: "Elle",
+    set_order_hint: "Nesnenin parçalarına kumaş üzerinde, işlenecekleri sırayla tıklayın. İkisinin buluştuğu yerde sonra işlenen üstte kalır.",
+    order_planned_hint: "Nesnenin parçalarının hangi sırayla işleneceğini Broidy seçer.",
+    click_parts_in_order: "Parçalara işlenecekleri sırayla tıklayın: sonuncusu üstte kalır",
     sashiko_about: "Japon el dikişinin görünümü, makineye göre düzenlenmiş hâliyle: desen, çizgileri boyunca düz dikişle, çizgilerinin buluştuğu her yerde tek iplikle işlenir.",
     sashiko_pattern: "Sashiko deseni",
     run_row: "Düz dikiş",

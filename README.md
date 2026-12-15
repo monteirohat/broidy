@@ -92,7 +92,13 @@ before you use it. A design keeps the shape of its lettering, so it opens
 and sews on a computer that hasn't the font; **Create Outlines** makes
 lettering its letters, each a shape of its own in a group, to reshape by
 its nodes as any other, and **Restore Lettering** makes a letter of one
-again. What you move or resize is taken into line with the
+again. Where the parts of a letter in satin meet, **Set Order** lets you
+click them in the order they're sewn, so you choose which lies on top,
+and **Split into Columns** makes each of them an object of its own, to
+cut the thread after and sew as you would by hand, piece by piece. Thread
+carried from one part of a satin to the next is hidden under a part still
+to be sewn, or cut: none lies over what's sewn already.
+What you move or resize is taken into line with the
 other objects, with a line showing where their sides or middles meet. Cut,
 Copy and Paste work on what's picked, within a design and from one to
 another, and Paste takes a drawing copied in another program too. Words

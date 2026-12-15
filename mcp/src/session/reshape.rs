@@ -452,7 +452,7 @@ impl Session {
                 self.each(args, &ids, why, |design, id| design.break_lines(id))
             }
             "columns" => {
-                let why = "None of them is a shape with strokes to find: a fill or a satin shape that's neither hidden nor locked.";
+                let why = "None of them has strokes to find: a fill, a satin shape or lettering, neither hidden nor locked (a satin along its line or between its two sides is one column already).";
                 self.each(args, &ids, why, |design, id| design.break_into_columns(id))
             }
             "steps" => {

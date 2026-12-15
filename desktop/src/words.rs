@@ -361,8 +361,8 @@ pub struct Words {
     /// objects, one drawn with several lines, one in several pieces);
     /// and what its foot says of a way that found nothing to do.
     pub path_panel: &'static str,
-    pub path_ways: [(&'static str, &'static str); 11],
-    pub path_needs: [&'static str; 5],
+    pub path_ways: [(&'static str, &'static str); 12],
+    pub path_needs: [&'static str; 6],
     pub path_unchanged: &'static str,
     /// The Path panel's last two rows, Create Outlines and Restore
     /// Lettering (named as the Edit menu's are): what each makes, and
@@ -868,6 +868,16 @@ pub struct Words {
     pub end_planned_hint: &'static str,
     pub click_where_sewing_starts: &'static str,
     pub click_where_sewing_ends: &'static str,
+    /// Order, under Start and End: the order the parts of the object
+    /// picked are sewn in. Its row, the one that sets it on the cloth,
+    /// what the box says once it's set, what each of its two does, and
+    /// what the bar under the cloth says while the parts are clicked.
+    pub part_order: &'static str,
+    pub set_order: &'static str,
+    pub order_by_hand: &'static str,
+    pub set_order_hint: &'static str,
+    pub order_planned_hint: &'static str,
+    pub click_parts_in_order: &'static str,
     pub sashiko_about: &'static str,
     pub sashiko_pattern: &'static str,
     pub run_row: &'static str,
@@ -1229,6 +1239,10 @@ const ENGLISH: Words = Words {
             "Each separate piece an object of its own, its holes still in it.",
         ),
         (
+            "Split into Columns",
+            "Each satin column found in a shape or a letter, an object of its own, in a group: the parts Set Order puts in order, each to be cut after, started, ended and threaded on its own.",
+        ),
+        (
             "Fracture",
             "Every part their outlines cut each other into, a shape of its own.",
         ),
@@ -1240,6 +1254,7 @@ const ENGLISH: Words = Words {
         "Select two objects or more.",
         "Select an object drawn with more than one line.",
         "Select an object in separate pieces.",
+        "Select a satin with more than one column to find in it: a letter, say.",
     ],
     path_unchanged: "Nothing changed: nothing to make that way.",
     outlines_make: [
@@ -1699,6 +1714,12 @@ const ENGLISH: Words = Words {
     end_planned_hint: "Broidy chooses where sewing ends, and sews on to the next object where it's close, or cuts.",
     click_where_sewing_starts: "Click on the outline where sewing starts",
     click_where_sewing_ends: "Click on the outline where sewing ends",
+    part_order: "Order",
+    set_order: "Set Order",
+    order_by_hand: "By Hand",
+    set_order_hint: "Click the object's parts on the cloth in the order they're sewn. Where two meet, the one sewn later is on top.",
+    order_planned_hint: "Broidy chooses the order the object's parts are sewn in.",
+    click_parts_in_order: "Click the parts in the order they're sewn: the last is on top",
     sashiko_about: "The look of Japanese hand-stitching, laid out for the machine: the pattern is sewn along its lines in a running stitch, in one thread wherever its lines meet.",
     sashiko_pattern: "Sashiko pattern",
     run_row: "Run",
@@ -2062,6 +2083,10 @@ const PORTUGUESE: Words = Words {
             "Dividir caminho",
             "Cada pedaço separado vira um objeto, com os furos que tem.",
         ),
+        (
+            "Separar em colunas",
+            "Cada coluna de cetim encontrada em uma forma ou letra vira um objeto, em um grupo: são as partes que Definir ordem põe em ordem, cada uma com o seu corte, o seu início, o seu fim e a sua linha.",
+        ),
         ("Fraturar", "Cada parte em que os contornos se cortam vira uma forma."),
         ("Achatar", "Cada uma perde o que fica escondido sob as da frente."),
     ],
@@ -2071,6 +2096,7 @@ const PORTUGUESE: Words = Words {
         "Selecione dois objetos ou mais.",
         "Selecione um objeto desenhado com mais de uma linha.",
         "Selecione um objeto em pedaços separados.",
+        "Selecione um cetim com mais de uma coluna: uma letra, por exemplo.",
     ],
     path_unchanged: "Nada mudou: não havia o que fazer assim.",
     outlines_make: [
@@ -2542,6 +2568,12 @@ const PORTUGUESE: Words = Words {
     end_planned_hint: "O Broidy escolhe onde a costura termina, e segue para o próximo objeto quando está perto, ou corta.",
     click_where_sewing_starts: "Clique no contorno onde a costura começa",
     click_where_sewing_ends: "Clique no contorno onde a costura termina",
+    part_order: "Ordem",
+    set_order: "Definir ordem",
+    order_by_hand: "À mão",
+    set_order_hint: "Clique nas partes do objeto, no tecido, na ordem em que são bordadas. Onde duas se encontram, a bordada depois fica por cima.",
+    order_planned_hint: "O Broidy escolhe a ordem em que as partes do objeto são bordadas.",
+    click_parts_in_order: "Clique nas partes na ordem em que são bordadas: a última fica por cima",
     sashiko_about: "O visual do bordado japonês feito à mão, preparado para a máquina: o padrão é bordado ao longo das suas linhas em ponto corrido, num fio só onde as linhas se encontram.",
     sashiko_pattern: "Padrão de sashiko",
     run_row: "Corrido",

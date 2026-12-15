@@ -9966,6 +9966,181 @@ fn the_fill_angle_tool_sets_a_fills_rows_on_the_cloth() {
     assert!(!app(&mut harness).panels.stitch.aiming);
 }
 
+/// Order, under Start and End in the Stitch panel, sets the order the
+/// parts of the one object picked are sewn in: Set Order shows each
+/// part's number on the cloth, and they're clicked in the order they're
+/// to be sewn, the last over the rest.
+#[test]
+fn set_order_puts_the_parts_of_whats_picked_in_the_order_theyre_clicked() {
+    // An object of three lines, one under another, opened from a file
+    // of its own: sewn top to bottom, as they're drawn.
+    let folder = std::env::temp_dir().join(format!("broidy-screens-order-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&folder);
+    std::fs::create_dir_all(&folder).unwrap();
+    let mut lines = Outline::line(pt(-10.0, -10.0), pt(10.0, -10.0));
+    for y in [0.0, 10.0] {
+        lines.subpaths.extend(Outline::line(pt(-10.0, y), pt(10.0, y)).subpaths);
+    }
+    let mut design = Design::new("Lines");
+    design.add(Object::new(
+        lines,
+        Stitch::Run(RunStitch::default()),
+        Color::rgb(0x2B, 0x6C, 0xC4),
+    ));
+    let file = folder.join("Lines.svg");
+    std::fs::write(&file, io::design_to_svg(&design)).unwrap();
+    let mut harness = at_work(Tool::Select);
+    for over in [Panel::Layers, Panel::Sequence] {
+        app(&mut harness).settings.collapses(over.name(), true);
+    }
+    open_now(&mut harness, &file);
+    app(&mut harness).tools.take(Tool::Select);
+    harness.run_steps(2);
+    let id = objects(&mut harness)[0].id;
+    let ctx = harness.ctx.clone();
+    let object = |harness: &mut Harness<'_, App>| app(harness).document().design.object(id).unwrap().clone();
+    // Where each part is, by its number: how far down the cloth.
+    let rows = |harness: &mut Harness<'_, App>| -> Vec<f64> {
+        let parts = app(harness).document().parts_of(id).to_vec();
+        parts.iter().map(|part| part.at.y).collect()
+    };
+    let ordering = |harness: &mut Harness<'_, App>| app(harness).panels.stitch.ordering;
+
+    // With nothing picked there's no Order; with the lines picked it's
+    // under End, as planned.
+    click_at(&mut harness, 0.0, -10.0);
+    assert_eq!(picked(&mut harness), [id]);
+    assert_eq!(rows(&mut harness), [-10.0, 0.0, 10.0]);
+    let (end, order) = (
+        harness.get_by_label("End: As Planned").rect(),
+        harness.get_by_label("Order: As Planned").rect(),
+    );
+    assert!(end.bottom() <= order.top() && (end.left() - order.left()).abs() < 0.5);
+    app(&mut harness).tools.take(Tool::Line);
+    harness.run_steps(2);
+
+    // It offers Set Order and the plan's way. Set Order takes the arrow
+    // in hand: a bar under the cloth says what to do, with Cancel and
+    // Done, in place of the arrow's own.
+    assert_eq!(sewing(&mut harness, "Order"), "As Planned");
+    let ways = ["Set Order", "As Planned"];
+    let offered = ways.map(|way| harness.get_by_label(way).rect());
+    assert!(offered[0].bottom() <= offered[1].top());
+    assert!(!ringed(&harness.get_by_label("Set Order")) && ringed(&harness.get_by_label("As Planned")));
+    keep(&mut harness, "stitch-order");
+    harness.get_by_label("Set Order").click();
+    harness.run_steps(3);
+    assert!(ordering(&mut harness));
+    assert_eq!(app(&mut harness).tools.in_hand(), Tool::Select);
+    harness.get_by_label("Click the parts in the order they're sewn: the last is on top");
+    let (cancel, done) = (
+        harness.get_by_label("Cancel").rect(),
+        harness.get_by_label("Done").rect(),
+    );
+    assert!(cancel.right() <= done.left());
+    assert!(harness.query_by_label("Flip horizontal").is_none());
+    keep(&mut harness, "stitch-set-order");
+
+    // The bottom line clicked, then the top: sewn in that order, as
+    // they're clicked, the middle one left to the plan; the object
+    // isn't moved, and stays picked.
+    let bounds = object(&mut harness).bounds();
+    click_at(&mut harness, 3.0, 10.0);
+    assert_eq!(object(&mut harness).order.len(), 1);
+    click_at(&mut harness, -4.0, -10.0);
+    let said = object(&mut harness).order;
+    assert_eq!(said.iter().map(|at| at.y).collect::<Vec<_>>(), [10.0, -10.0]);
+    let sewn = rows(&mut harness);
+    let place = |y: f64| sewn.iter().position(|row| *row == y).unwrap();
+    assert!(place(10.0) < place(-10.0), "{sewn:?}");
+    assert_eq!(
+        (object(&mut harness).bounds(), picked(&mut harness)),
+        (bounds, vec![id])
+    );
+    // The middle one after them, all three are said: bottom, top,
+    // middle. One clicked again is the last from then on.
+    click_at(&mut harness, 0.0, 0.0);
+    assert_eq!(rows(&mut harness), [10.0, -10.0, 0.0]);
+    click_at(&mut harness, 0.0, 10.0);
+    assert_eq!(rows(&mut harness), [-10.0, 0.0, 10.0]);
+    click_at(&mut harness, 0.0, -10.0);
+    assert_eq!(rows(&mut harness), [0.0, 10.0, -10.0]);
+    // A click on no part says nothing.
+    click_at(&mut harness, 0.0, 5.0);
+    assert_eq!(rows(&mut harness), [0.0, 10.0, -10.0]);
+    assert!(ordering(&mut harness));
+    keep(&mut harness, "stitch-order-clicked");
+
+    // Done keeps it: one change, however many were clicked, and the
+    // box says it's set by hand.
+    harness.get_by_label("Done").click();
+    harness.run_steps(3);
+    assert!(!ordering(&mut harness));
+    assert_eq!(rows(&mut harness), [0.0, 10.0, -10.0]);
+    harness.get_by_label("Order: By Hand");
+    harness.get_by_label("Flip horizontal");
+    app(&mut harness).run(Command::Undo, &ctx);
+    harness.run_steps(3);
+    assert!(object(&mut harness).order.is_empty());
+    assert_eq!(rows(&mut harness), [-10.0, 0.0, 10.0]);
+    app(&mut harness).run(Command::Redo, &ctx);
+    harness.run_steps(3);
+    assert_eq!(rows(&mut harness), [0.0, 10.0, -10.0]);
+
+    // Set again and given up, by Cancel and by Escape: it's sewn as it
+    // was, with nothing to go back over.
+    for way in ["Cancel", "Escape"] {
+        sewing(&mut harness, "Order");
+        assert!(ringed(&harness.get_by_label("Set Order")) && !ringed(&harness.get_by_label("As Planned")));
+        harness.get_by_label("Set Order").click();
+        harness.run_steps(3);
+        click_at(&mut harness, 0.0, 10.0);
+        click_at(&mut harness, 0.0, 0.0);
+        assert_eq!(rows(&mut harness), [-10.0, 10.0, 0.0]);
+        match way {
+            "Cancel" => harness.get_by_label("Cancel").click(),
+            _ => harness.key_press(egui::Key::Escape),
+        }
+        harness.run_steps(3);
+        assert!(!ordering(&mut harness), "{way}");
+        assert_eq!(rows(&mut harness), [0.0, 10.0, -10.0], "{way}");
+        assert_eq!(picked(&mut harness), [id]);
+    }
+    app(&mut harness).run(Command::Undo, &ctx);
+    harness.run_steps(3);
+    assert!(object(&mut harness).order.is_empty());
+    app(&mut harness).run(Command::Redo, &ctx);
+    harness.run_steps(3);
+
+    // Another tool taken gives it up too; and As Planned leaves the
+    // order to the plan again, one change.
+    sewing(&mut harness, "Order");
+    harness.get_by_label("Set Order").click();
+    harness.run_steps(3);
+    click_at(&mut harness, 0.0, 10.0);
+    app(&mut harness).tools.take(Tool::Line);
+    harness.run_steps(3);
+    assert!(!ordering(&mut harness));
+    assert_eq!(rows(&mut harness), [0.0, 10.0, -10.0]);
+    app(&mut harness).tools.take(Tool::Select);
+    harness.run_steps(3);
+    sewing(&mut harness, "Order");
+    harness.get_by_label("As Planned").click();
+    harness.run_steps(3);
+    assert!(object(&mut harness).order.is_empty());
+    assert_eq!(rows(&mut harness), [-10.0, 0.0, 10.0]);
+    harness.get_by_label("Order: As Planned");
+
+    // An object sewn in one piece has no parts to put in order: its
+    // Order waits.
+    let round = shape(&mut harness, "circle");
+    assert_eq!(picked(&mut harness), [round]);
+    assert!(app(&mut harness).document().parts_of(round).is_empty());
+    let order = harness.get_by_label("Order: As Planned");
+    assert!(order.accesskit_node().is_disabled());
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
 /// Opens the Stitch panel's Start or End menu from its box, scrolled
 /// to: gives what the box says it's set to, after its name.
 fn sewing(harness: &mut Harness<'_, App>, which: &str) -> String {
@@ -12827,6 +13002,74 @@ fn the_path_panel_makes_outlines_of_lettering_and_lettering_of_them_again() {
     assert_eq!(objects(&mut harness)[0].lettering.as_ref(), Some(&set));
 }
 
+/// Split into Columns, in the Path panel, makes an object of each satin
+/// column found in what's picked: lettering's, and a letter's that
+/// Create Outlines made a shape of.
+#[test]
+fn the_path_panel_splits_a_satin_into_its_columns() {
+    use broidy_engine::model::{SatinColumn, Stitch};
+    let mut harness = at_lettering();
+    tap_lettering(&mut harness, "Add to Design");
+    let words = objects(&mut harness)[0].clone();
+    assert!(matches!(&words.stitch, Stitch::Satin(satin) if satin.column == SatinColumn::Auto));
+    app(&mut harness).tools.take(Tool::Select);
+    app(&mut harness).settings.closes_panel(Panel::Lettering.name(), true);
+    app(&mut harness).settings.closes_panel(Panel::Path.name(), false);
+    harness.run_steps(3);
+    assert_eq!(picked(&mut harness), [words.id]);
+    let pressable = |harness: &Harness<'_, App>, name: &str| !in_path(harness, name).accesskit_node().is_disabled();
+    let press = |harness: &mut Harness<'_, App>, name: &str| {
+        in_path(harness, name).scroll_to_me();
+        harness.run_steps(3);
+        in_path(harness, name).click();
+        harness.run_steps(3);
+    };
+    let column = |object: &Object| matches!(&object.stitch, Stitch::Satin(satin) if satin.column == SatinColumn::Rails);
+
+    // The row says what it makes.
+    assert!(pressable(&harness, "Split into Columns"));
+    in_path(&harness, "Split into Columns").hover();
+    harness.run_steps(40);
+    harness.get_by_label(
+        "Each satin column found in a shape or a letter, an object of its own, in a group: the parts Set Order puts in order, each to be cut after, started, ended and threaded on its own.",
+    );
+    keep(&mut harness, "path-panel-columns");
+    let away = app(&mut harness).on_screen(pt(40.0, 40.0));
+    harness.hover_at(away);
+    harness.run_steps(3);
+
+    // Pressed, the lettering is its columns: each an object, a satin
+    // between its two sides, no longer words, all in one group and
+    // all picked. One change.
+    press(&mut harness, "Split into Columns");
+    let made = objects(&mut harness);
+    assert!(made.len() > 1 && made.iter().all(|object| column(object) && object.lettering.is_none()));
+    assert_eq!(made[0].id, words.id);
+    assert!(made[0].group.is_some() && made.iter().all(|object| object.group == made[0].group));
+    assert_eq!(picked(&mut harness).len(), made.len());
+    // A column has none to find in it: the row waits, and says for what.
+    assert!(!pressable(&harness, "Split into Columns"));
+    in_path(&harness, "Split into Columns").hover();
+    harness.run_steps(40);
+    harness.get_by_label("Select a satin with more than one column to find in it: a letter, say.");
+    harness.hover_at(away);
+    harness.run_steps(3);
+    undo(&mut harness);
+    assert_eq!(objects(&mut harness), std::slice::from_ref(&words));
+
+    // A letter made a shape is split as lettering is: all the letters
+    // picked, each that has more than one column is its columns.
+    press(&mut harness, "Create Outlines");
+    let letters = objects(&mut harness).len();
+    assert!(pressable(&harness, "Split into Columns"));
+    press(&mut harness, "Split into Columns");
+    let split = objects(&mut harness);
+    assert!(split.len() > letters && split.iter().any(column));
+    assert!(split.iter().all(|object| column(object) || object.lettering.is_none()));
+    undo(&mut harness);
+    assert_eq!(objects(&mut harness).len(), letters);
+}
+
 /// A row of the Path panel, by its name.
 fn in_path<'a>(harness: &'a Harness<'_, App>, name: &'a str) -> egui_kittest::Node<'a> {
     let left = harness.ctx.content_rect().right() - panels::WIDE;
@@ -12867,19 +13110,20 @@ fn the_path_panel_makes_objects_from_the_ones_picked() {
         "Combine",
         "Break Apart",
         "Split Path",
+        "Split into Columns",
         "Fracture",
         "Flatten",
         "Create Outlines",
         "Restore Lettering",
     ];
 
-    // With nothing picked, all thirteen are there, one under the other
+    // With nothing picked, all fourteen are there, one under the other
     // in four groups, and none can be pressed.
     let places: Vec<egui::Rect> = names.iter().map(|name| in_path(&harness, name).rect()).collect();
     assert!(places.windows(2).all(|two| two[0].bottom() <= two[1].top() + 0.5));
     let gaps: Vec<f32> = places.windows(2).map(|two| two[1].top() - two[0].bottom()).collect();
     let wide: Vec<usize> = (0..gaps.len()).filter(|&at| gaps[at] > 8.0).collect();
-    assert_eq!(wide, [5, 8, 10], "{gaps:?}");
+    assert_eq!(wide, [5, 9, 11], "{gaps:?}");
     assert!(names.iter().all(|name| !pressable(&harness, name)));
     // One says what it makes, and what it wants picked.
     in_path(&harness, "Union").hover();
@@ -12900,8 +13144,16 @@ fn the_path_panel_makes_objects_from_the_ones_picked() {
     both(&mut harness);
     assert_eq!(picked(&mut harness).len(), 2);
     for name in names {
-        // (Nor what's done to lettering: neither is words.)
-        let apart = ["Break Apart", "Split Path", "Create Outlines", "Restore Lettering"].contains(&name);
+        // (Nor what's done to lettering: neither is words. Nor has
+        // either a satin's columns.)
+        let apart = [
+            "Break Apart",
+            "Split Path",
+            "Split into Columns",
+            "Create Outlines",
+            "Restore Lettering",
+        ]
+        .contains(&name);
         assert_eq!(pressable(&harness, name), !apart, "{name}");
     }
     harness.get_by_label("2 layers");

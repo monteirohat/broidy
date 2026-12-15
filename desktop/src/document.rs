@@ -62,6 +62,9 @@ pub struct Flat {
 pub struct Document {
     pub design: Design,
     pub plan: StitchPlan,
+    /// The parts of each object sewn in more than one, as they're sewn
+    /// (see [`Document::parts_of`]).
+    parts: Vec<plan::Part>,
     pub stats: Stats,
     /// The plan's thread, to draw.
     pub threads: Vec<Thread>,
@@ -346,7 +349,7 @@ impl Document {
 
     /// A design, planned and ready to show.
     pub fn of(design: Design) -> Document {
-        let plan = plan::plan(&design);
+        let (plan, parts) = plan::planned(&design);
         let stats = plan.stats();
         let threads = threads(&plan);
         let jumps = jumps(&plan);
@@ -356,6 +359,7 @@ impl Document {
             unsaved: false,
             design,
             plan,
+            parts,
             stats,
             threads,
             flat: OnceCell::new(),
@@ -390,7 +394,7 @@ impl Document {
     /// Works the design's stitches out again, after it's changed. What
     /// was picked and is gone isn't picked any more.
     fn replan(&mut self) {
-        self.plan = plan::plan(&self.design);
+        (self.plan, self.parts) = plan::planned(&self.design);
         self.stats = self.plan.stats();
         self.threads = threads(&self.plan);
         self.flat = OnceCell::new();
@@ -1105,6 +1109,40 @@ impl Document {
         }
     }
 
+    /// Whether something picked is sewn in satin with more than one
+    /// column found in it: a letter, say, to split into them.
+    pub fn can_split_columns(&self) -> bool {
+        self.selection.iter().any(|id| splits(&self.design, *id))
+    }
+
+    /// Splits each satin picked into the columns found in it (see
+    /// [`Design::break_into_columns`]): each column an object, in a
+    /// group by the satin's name, in the order its parts were asked
+    /// for, to be put in order among the layers, cut after, started
+    /// and ended on its own. One change, and the columns are what's
+    /// picked, with what had none to split into. False, where nothing
+    /// picked has.
+    pub fn split_columns_picked(&mut self) -> bool {
+        let picked = self.selection.clone();
+        let made = self.change(|design| {
+            let mut now = Vec::with_capacity(picked.len());
+            let mut any = false;
+            for &id in &picked {
+                let columns = (splits(design, id).then(|| design.break_into_columns(id))).flatten();
+                any |= columns.is_some();
+                now.extend(columns.unwrap_or_else(|| vec![id]));
+            }
+            any.then_some(now)
+        });
+        match made {
+            Some(now) => {
+                self.select(&now);
+                true
+            }
+            None => false,
+        }
+    }
+
     /// Whether something picked is a shape that was made of lettering
     /// (a letter of it, or the whole of it), in a font there is here:
     /// one whose words can be set again.
@@ -1412,6 +1450,18 @@ impl Document {
     pub fn selection_sewn(&self) -> Option<&Object> {
         self.selection_kind()?;
         self.free().next()
+    }
+
+    /// The parts of an object that's sewn in more than one length of
+    /// thread (a letter in satin: its columns), in the order they're
+    /// sewn: what its order is set of ([`Object::order`]). None, of an
+    /// object sewn in one.
+    pub fn parts_of(&self, id: ObjectId) -> &[plan::Part] {
+        let Some(from) = self.parts.iter().position(|part| part.object == id) else {
+            return &[];
+        };
+        let own = self.parts[from..].iter().take_while(|part| part.object == id).count();
+        &self.parts[from..from + own]
     }
 
     /// The one object picked, where it's picked alone, isn't locked and
@@ -2529,6 +2579,11 @@ fn edit_each(design: &mut Design, picked: &[ObjectId], edit: &impl Fn(&mut Objec
         }
     }
     changed
+}
+
+/// Whether an object is a satin with more than one column found in it.
+fn splits(design: &Design, id: ObjectId) -> bool {
+    (design.object(id)).is_some_and(|object| matches!(object.stitch, Stitch::Satin(_))) && design.columns_in(id) > 1
 }
 
 /// Names each of `sewn` for the stitch it's sewn in now, as a new

@@ -247,6 +247,7 @@ impl Object {
             stitch: Stitch::Run(RunStitch::default()),
             start: None,
             end: None,
+            order: Vec::new(),
             ..self.clone()
         }
     }
@@ -859,6 +860,7 @@ impl Design {
                     path: Path { subpaths },
                     start: None,
                     end: None,
+                    order: Vec::new(),
                     ..object.clone()
                 };
                 (copy, false)
@@ -902,6 +904,7 @@ impl Design {
                     stitch,
                     start: None,
                     end: None,
+                    order: Vec::new(),
                     ..object.clone()
                 };
                 line.reshaped(&Area::stroke(&lines, width))
@@ -1071,16 +1074,42 @@ impl Design {
         true
     }
 
-    /// Breaks a shape into the satin columns it's sewn as: each stroke
-    /// found in it becomes an object, a satin between its two sides,
-    /// which can then be reshaped or turned on its own. None, of what
-    /// isn't a shape or has no strokes to find.
-    pub fn break_into_columns(&mut self, id: ObjectId) -> Option<Vec<ObjectId>> {
+    /// The strokes found in an object that can be broken into satin
+    /// columns, each one's two sides: a shape's, or lettering's, sewn
+    /// and not locked. None, of what's sewn along a line, of a photo,
+    /// and of a satin that's one column already (along its line, or
+    /// between its two sides).
+    fn strokes(&self, id: ObjectId) -> Option<(&Object, Vec<crate::stitch::satin::Rails>)> {
         let object = self.object(id)?;
         if !self.is_sewn(object) || self.is_locked(object) {
             return None;
         }
-        let found = columns(&object.shape()?);
+        match &object.stitch {
+            Stitch::Photo(_) => return None,
+            Stitch::Satin(satin) if satin.column != SatinColumn::Auto => return None,
+            _ => {}
+        }
+        let found = columns(&object.covered()?);
+        (!found.rails.is_empty()).then_some((object, found.rails))
+    }
+
+    /// How many satin columns an object would be broken into (see
+    /// [`Design::break_into_columns`]). None, of what has none to find.
+    pub fn columns_in(&self, id: ObjectId) -> usize {
+        self.strokes(id).map_or(0, |(_, rails)| rails.len())
+    }
+
+    /// Breaks a shape, or lettering, into the satin columns it's sewn
+    /// as: each stroke found in it becomes an object, a satin between
+    /// its two sides, to be put in order, cut after, started and ended
+    /// and sewn in a thread of its own. They're in a group by the
+    /// object's name, each by that name and its number, the first of
+    /// them the object there was, and in the order its parts were asked
+    /// for (see [`Object::order`]) where they were. Lettering is no
+    /// longer its words. None, of what has no strokes to find (see
+    /// [`Design::columns_in`]).
+    pub fn break_into_columns(&mut self, id: ObjectId) -> Option<Vec<ObjectId>> {
+        let (object, rails) = self.strokes(id)?;
         let stitch = match &object.stitch {
             Stitch::Satin(satin) => SatinStitch {
                 column: SatinColumn::Rails,
@@ -1088,7 +1117,7 @@ impl Design {
             },
             _ => SatinStitch::between_rails(),
         };
-        let pieces: Vec<Object> = (found.rails.iter())
+        let mut pieces: Vec<Object> = (rails.iter())
             .filter_map(|rails| {
                 let side = |points: &Vec<Point>| {
                     let points = if rails.closed {
@@ -1106,6 +1135,9 @@ impl Design {
                     stitch: Stitch::Satin(stitch.clone()),
                     start: None,
                     end: None,
+                    order: Vec::new(),
+                    lettering: None,
+                    outlined: None,
                     ..object.clone()
                 })
             })
@@ -1113,7 +1145,45 @@ impl Design {
         if pieces.is_empty() {
             return None;
         }
-        self.put(vec![(id, pieces)]).pop()
+        // Those the object's order names, in the order it names them,
+        // in the places they have among the rest.
+        let covers: Vec<Option<Area>> = pieces.iter().map(Object::covered).collect();
+        let far = |k: usize, at: Point| -> f64 {
+            let Some(area) = &covers[k] else { return f64::INFINITY };
+            if area.contains(at) {
+                return 0.0;
+            }
+            (area.rings())
+                .filter_map(|ring| polyline::nearest(&polyline::closed(ring), at))
+                .map(|near| near.distance)
+                .fold(f64::INFINITY, f64::min)
+        };
+        let mut named: Vec<Option<usize>> = vec![None; pieces.len()];
+        for (place, at) in object.order.iter().enumerate() {
+            let nearest = (0..pieces.len())
+                .filter(|k| named[*k].is_none())
+                .map(|k| (k, far(k, *at)))
+                .min_by(|a, b| a.1.total_cmp(&b.1));
+            if let Some((k, _)) = nearest.filter(|(_, far)| *far <= crate::plan::PART_REACH) {
+                named[k] = Some(place);
+            }
+        }
+        let places: Vec<usize> = (0..pieces.len()).filter(|k| named[*k].is_some()).collect();
+        let mut asked = places.clone();
+        asked.sort_by_key(|k| named[*k]);
+        let mut order: Vec<usize> = (0..pieces.len()).collect();
+        for (place, k) in places.into_iter().zip(asked) {
+            order[place] = k;
+        }
+        let mut taken: Vec<Option<Object>> = pieces.drain(..).map(Some).collect();
+        let mut pieces: Vec<Object> = order.into_iter().filter_map(|k| taken[k].take()).collect();
+        if pieces.len() > 1 && !object.name.is_empty() {
+            for (k, piece) in pieces.iter_mut().enumerate() {
+                piece.name = format!("{} {}", object.name, k + 1);
+            }
+        }
+        let ids = self.put_apart(id, pieces);
+        (!ids.is_empty()).then_some(ids)
     }
 
     /// Breaks an appliqué into its three steps, each an object that can
@@ -1140,6 +1210,7 @@ impl Design {
             stitch,
             start: None,
             end: None,
+            order: Vec::new(),
             ..object.clone()
         };
         let width = applique.width.unwrap_or(defaults::APPLIQUE_WIDTH).max(0.5);
@@ -1786,6 +1857,72 @@ mod tests {
         let after = sewn.stitch_count() as f64;
         assert!((after / before as f64 - 1.0).abs() < 0.15, "{before} then {after}");
         assert!(d.break_into_columns(ObjectId(99)).is_none());
+    }
+
+    #[test]
+    fn a_letter_in_satin_is_broken_into_its_columns_in_the_order_theyre_sewn() {
+        // A capital I with its two bars, typed and sewn in satin: three
+        // columns found in it.
+        let fonts = crate::text::testing::fonts();
+        let mut letter = crate::text::object(Lettering::new("I", "Graduate", 30.0), &fonts, NAVY).unwrap();
+        letter.stitch = Stitch::Satin(SatinStitch {
+            spacing: Some(0.5),
+            ..SatinStitch::auto()
+        });
+        let mut d = Design::new("t");
+        let id = d.add(letter);
+        assert_eq!(d.columns_in(id), 3);
+        // The order its parts were asked for in: the other way round.
+        let parts: Vec<Point> = crate::plan::planned(&d).1.iter().rev().map(|part| part.at).collect();
+        assert_eq!(parts.len(), 3);
+        d.object_mut(id).unwrap().order = parts.clone();
+        let before = plan(&d).stitch_count();
+
+        // Each column an object, the first of them the object there
+        // was, in a group by its name, in the order they were sewn.
+        let columns = d.break_into_columns(id).unwrap();
+        assert_eq!((columns.len(), columns[0]), (3, id));
+        let made: Vec<&Object> = columns.iter().map(|id| d.object(*id).unwrap()).collect();
+        let group = made[0].group.expect("a group");
+        assert_eq!(d.group_info(group).unwrap().name, "I");
+        for (k, (column, part)) in made.iter().zip(&parts).enumerate() {
+            assert!(
+                matches!(&column.stitch, Stitch::Satin(s) if s.column == SatinColumn::Rails && s.spacing == Some(0.5))
+            );
+            assert_eq!(column.path.subpaths.len(), 2);
+            // (No longer a letter: a column, with nothing asked of how it's sewn.)
+            assert!(column.lettering.is_none() && column.outlined.is_none() && column.order.is_empty());
+            assert_eq!(
+                (column.group, column.name.clone()),
+                (Some(group), format!("I {}", k + 1))
+            );
+            assert!(column.covered().unwrap().contains(*part), "{k}");
+            // One column: nothing more to break it into.
+            assert_eq!(d.columns_in(column.id), 0);
+        }
+        // Sewn as it was, but each on its own: the thread cut between.
+        let sewn = plan(&d);
+        assert!(sewn.notes.is_empty(), "{:?}", sewn.notes);
+        let after = sewn.stitch_count() as f64;
+        assert!((after / before as f64 - 1.0).abs() < 0.15, "{before} then {after}");
+        assert_eq!(sewn.blocks.iter().map(|block| block.runs.len()).sum::<usize>(), 3);
+
+        // Nothing to break into columns: what's hidden or locked, what
+        // isn't there, and a line.
+        let mut d = Design::new("t");
+        let mut hidden = crate::text::object(Lettering::new("I", "Graduate", 30.0), &fonts, NAVY).unwrap();
+        hidden.stitch = Stitch::Satin(SatinStitch::auto());
+        hidden.hidden = true;
+        let hidden = d.add(hidden);
+        let line = d.add(Object::new(
+            Path::line(pt(0.0, 0.0), pt(20.0, 0.0)),
+            Stitch::Run(RunStitch::default()),
+            NAVY,
+        ));
+        for id in [hidden, line, ObjectId(99)] {
+            assert_eq!(d.columns_in(id), 0);
+            assert!(d.break_into_columns(id).is_none());
+        }
     }
 
     #[test]

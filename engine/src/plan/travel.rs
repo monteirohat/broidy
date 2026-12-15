@@ -33,6 +33,8 @@ const MANY_RINGS: usize = 16;
 pub struct Ground {
     /// The object's cloth, and a little past its edge.
     area: Area,
+    /// The bounds of each separate part of it.
+    parts: Vec<crate::geom::Rect>,
     /// The edges of `area`, for testing a straight way against.
     walls: Vec<(Point, Point)>,
     /// The corners of the ways round, just inside each outline.
@@ -49,6 +51,7 @@ impl Ground {
             .flat_map(|r| (0..r.len()).map(move |i| (r[i], r[(i + 1) % r.len()])))
             .collect();
         let mut ground = Ground {
+            parts: reach.polygons.iter().map(|polygon| polygon.bounds()).collect(),
             area: reach,
             walls,
             nodes: Vec::new(),
@@ -138,6 +141,16 @@ impl Ground {
     pub fn route(&self, from: Point, to: Point) -> Option<Vec<Point>> {
         if from.distance(to) > MAX_TRAVEL {
             return None;
+        }
+        // No way from one separate part of the cloth to another, nor
+        // from or to a place that's on none: said before it's looked for.
+        let part = |p: Point| {
+            (self.area.polygons.iter().zip(&self.parts))
+                .position(|(polygon, bounds)| bounds.contains(p) && polygon.contains(p))
+        };
+        match (part(from), part(to)) {
+            (Some(a), Some(b)) if a == b => {}
+            _ => return None,
         }
         if self.clear(from, to) {
             return Some(inner(&running::run(&[from, to], TRAVEL_LENGTH)));

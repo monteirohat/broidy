@@ -160,6 +160,16 @@ pub struct Object {
     /// object can be ended, so what's sewn next is close by.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub end: Option<crate::geom::Point>,
+    /// The order its parts are sewn in, where that's said, of an
+    /// object sewn in more than one (the columns of a satin found in a
+    /// shape, a letter's say; see [`crate::plan::Part`]): each place
+    /// names the part whose thread is nearest it, and the parts named
+    /// are sewn one after another as they're named, a later one over an
+    /// earlier where they meet. Parts that aren't named are left to
+    /// the plan, among them; a place that's on no part any more names
+    /// none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub order: Vec<crate::geom::Point>,
     /// The words the outline was set from, when it's lettering.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lettering: Option<Lettering>,
@@ -267,6 +277,7 @@ impl Object {
             keep: false,
             start: None,
             end: None,
+            order: Vec::new(),
             lettering: None,
             outlined: None,
             stitches: None,
@@ -487,6 +498,9 @@ impl Object {
         }
         self.start = self.start.map(|p| t.apply(p));
         self.end = self.end.map(|p| t.apply(p));
+        for at in &mut self.order {
+            *at = t.apply(*at);
+        }
     }
 }
 

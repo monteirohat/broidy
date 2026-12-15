@@ -1241,6 +1241,14 @@ impl Canvas {
             self.work.changes = document.changes();
             return;
         }
+        // So with Set Order: it puts the parts of the object picked in
+        // order, and does nothing else.
+        if self.ordering() && tool == Tool::Select {
+            self.work.shown = None;
+            self.order_parts(ui, response, document);
+            self.work.changes = document.changes();
+            return;
+        }
         self.take_nodes(tool, document);
 
         self.work.only_slides = ui.input(|input| input.modifiers.command);
@@ -2583,6 +2591,13 @@ impl Canvas {
         }
     }
 
+    /// What the arrow was in the middle of is let go: something else
+    /// has the cloth.
+    pub(crate) fn let_go(&mut self) {
+        self.work.gesture = Gesture::None;
+        self.work.held = None;
+    }
+
     /// Whether the fill angle tool has the cloth: it's on, with the
     /// arrow in hand.
     fn aiming_rows(&self, tool: Tool) -> bool {
@@ -2870,6 +2885,11 @@ impl Canvas {
         if self.aiming_rows(tool) {
             // (The line across the fill, in place of the frame.)
             self.rows_overlay(painter, document);
+            return;
+        }
+        if self.ordering() && tool == Tool::Select {
+            // (Each part's number, in place of the frame.)
+            self.order_overlay(painter, document, colors.accent);
             return;
         }
         let accent = colors.accent;

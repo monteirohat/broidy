@@ -218,6 +218,9 @@ pub fn import_svg(data: &[u8], options: &SvgOptions) -> Result<Imported, SvgErro
             object.path = object.path.transformed(placed);
             object.start = object.start.map(|p| placed.apply(p));
             object.end = object.end.map(|p| placed.apply(p));
+            for at in &mut object.order {
+                *at = placed.apply(*at);
+            }
         }
     }
     Ok(Imported {
