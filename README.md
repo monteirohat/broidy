@@ -10,7 +10,8 @@
 </p>
 
 <p align="center">
-  <a href="https://apps.microsoft.com/detail/9njgvbpmpq6j"><img src="https://get.microsoft.com/images/en-us%20dark.svg" alt="Download from the Microsoft Store" width="200"></a>
+  <a href="https://apps.microsoft.com/detail/9njgvbpmpq6j"><img src="https://get.microsoft.com/images/en-us%20dark.svg" alt="Download from the Microsoft Store" height="54"></a>
+  <a href="https://apps.apple.com/app/broidy/id6844669060"><img src="https://toolbox.marketingtools.apple.com/api/badges/download-on-the-app-store/black/en-us?size=250x83" alt="Download on the App Store" height="54"></a>
 </p>
 
 <p align="center">
@@ -36,7 +37,11 @@ On Windows, get it from the Microsoft Store: it installs from there
 without Windows asking whether you're sure, and the store keeps it up
 to date.
 
-<a href="https://apps.microsoft.com/detail/9njgvbpmpq6j"><img src="https://get.microsoft.com/images/en-us%20dark.svg" alt="Download from the Microsoft Store" width="200"></a>
+<a href="https://apps.microsoft.com/detail/9njgvbpmpq6j"><img src="https://get.microsoft.com/images/en-us%20dark.svg" alt="Download from the Microsoft Store" height="54"></a>
+
+On an iPad, get Broidy for iPad from the App Store.
+
+<a href="https://apps.apple.com/app/broidy/id6844669060"><img src="https://toolbox.marketingtools.apple.com/api/badges/download-on-the-app-store/black/en-us?size=250x83" alt="Download on the App Store" height="54"></a>
 
 Each version is also on the [Releases](https://github.com/monteirohat/broidy/releases)
 page, for the three systems:
