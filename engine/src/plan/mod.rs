@@ -1767,6 +1767,61 @@ mod tests {
             .fold(0.0, f64::max)
     }
 
+    /// A figure in a narrow satin (a border made a satin 1.8 mm wide,
+    /// say) is drawn inside margins that suit its width, where its
+    /// margin isn't said: at the usual 0.8 mm there'd be no room for it
+    /// in a column under 2.4 mm, and nothing of it sewn.
+    #[test]
+    fn a_narrow_satins_figure_is_drawn_inside_margins_that_suit_its_width() {
+        use crate::model::SatinPattern;
+        let sewn = |width: f64, pattern: Option<SatinPattern>, margin: Option<f64>| {
+            let mut design = Design::new("t");
+            let satin = SatinStitch {
+                pattern,
+                pattern_margin: margin,
+                ..SatinStitch::of_width(width)
+            };
+            design.add(Object::new(
+                Path::line(pt(0.0, 0.0), pt(60.0, 0.0)),
+                Stitch::Satin(satin),
+                RED,
+            ));
+            plan(&design)
+        };
+        for figure in SatinPattern::ALL {
+            let (plain, figured) = (sewn(1.8, None, None), sewn(1.8, Some(figure), None));
+            assert!(
+                figured.stitch_count() > plain.stitch_count() + 40,
+                "{figure:?}: {} then {}",
+                plain.stitch_count(),
+                figured.stitch_count()
+            );
+            // No part of a stitch shorter than the least a margin may be.
+            let shortest = (figured.runs().flat_map(|r| r.points.windows(2)))
+                .map(|w| w[0].distance(w[1]))
+                .filter(|far| *far > 1e-9)
+                .fold(f64::INFINITY, f64::min);
+            assert!(
+                shortest >= crate::model::defaults::PATTERN_MARGIN_LEAST - 1e-6,
+                "{figure:?}: {shortest}"
+            );
+        }
+        // A margin that's said is the margin: too wide for the column,
+        // there's no figure in it.
+        let (plain, asked) = (sewn(1.8, None, None), sewn(1.8, Some(SatinPattern::Hearts), Some(0.8)));
+        assert_eq!(asked.stitch_count(), plain.stitch_count());
+        // And a column with room for the usual margin has it, as ever.
+        let (usual, said) = (
+            sewn(4.0, Some(SatinPattern::Hearts), None),
+            sewn(
+                4.0,
+                Some(SatinPattern::Hearts),
+                Some(crate::model::defaults::PATTERN_MARGIN),
+            ),
+        );
+        assert_eq!(usual.stitch_count(), said.stitch_count());
+    }
+
     #[test]
     fn what_objects_would_take_sewn_another_way_is_counted_each_alone() {
         use crate::model::SashikoStitch;

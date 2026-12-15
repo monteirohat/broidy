@@ -2696,6 +2696,54 @@ fn the_border_tool_sews_round_what_its_clicked_on() {
     assert_eq!(objects(&mut harness).len(), 2);
 }
 
+/// A border made a satin and narrowed takes a figure like any satin:
+/// its Pattern draws inside margins that suit a column that narrow,
+/// where at the usual margin there was no room and nothing was sewn of
+/// it. (As the user did it: Border, Satin, a width of some 2 mm, then
+/// Pattern.)
+#[test]
+fn a_border_made_a_narrow_satin_takes_a_figure() {
+    use broidy_engine::model::SatinPattern;
+    let (mut harness, _) = at_stitches("circle");
+    app(&mut harness).tools.take(Tool::Border);
+    click_at(&mut harness, 0.0, 0.0);
+    let border = picked(&mut harness)[0];
+    assert!(matches!(sewn(&mut harness, border), Stitch::Border(_)));
+    app(&mut harness).tools.take(Tool::Select);
+    harness.run_steps(2);
+    tap(&mut harness, "Satin");
+    let satin = |harness: &mut Harness<'_, App>| match sewn(harness, border) {
+        Stitch::Satin(satin) => satin,
+        other => panic!("{other:?}"),
+    };
+    // Narrowed: under the 2.4 mm a figure wants at the usual margin.
+    slide(&mut harness, "Width", 0.09);
+    let width = satin(&mut harness).width;
+    assert!((1.5..2.2).contains(&width), "{width}");
+    // (The circle's fill is as it was all along: what changes is the border's.)
+    let stitches = |harness: &mut Harness<'_, App>| app(harness).document().plan.stitch_count();
+    let plain = stitches(&mut harness);
+    tap(&mut harness, "Pattern: None");
+    tap(&mut harness, "Hearts");
+    let figured = satin(&mut harness);
+    assert_eq!(
+        (figured.pattern, figured.pattern_margin),
+        (Some(SatinPattern::Hearts), None)
+    );
+    // The figure's sewn: each stitch in parts where it crosses it.
+    let hearts = stitches(&mut harness);
+    assert!(hearts > plain + 100, "{plain} then {hearts}");
+    // Margin says the margin it has: less than the usual one.
+    let margin = figured.figure_margin(width);
+    assert!((0.3..0.7).contains(&margin), "{margin}");
+    let said = slider(&harness, "Margin")
+        .accesskit_node()
+        .numeric_value()
+        .expect("a margin");
+    assert!((said - margin).abs() < 0.01, "{said} {margin}");
+    keep(&mut harness, "border-satin-hearts");
+}
+
 #[test]
 fn a_border_picked_is_taken_away_by_delete_as_by_the_bars_button() {
     let mut harness = at_work(Tool::Select);

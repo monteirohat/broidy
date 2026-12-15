@@ -351,7 +351,9 @@ pub struct SatinStitch {
     pub pattern_length: Option<f64>,
     /// The shortest part the figure leaves of a stitch, mm: a hole that
     /// would be nearer a side, or another hole, than this is left out.
-    /// None: [`defaults::PATTERN_MARGIN`].
+    /// None: [`defaults::PATTERN_MARGIN`], or less where the column is
+    /// too narrow to have a figure inside that (see
+    /// [`SatinStitch::figure_margin`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pattern_margin: Option<f64>,
     /// The figure turned to point back along the column: a chevron's
@@ -397,9 +399,14 @@ impl SatinStitch {
         asked.clamp(defaults::PATTERN_SHORTEST, defaults::PATTERN_LONGEST)
     }
 
-    /// The shortest part its figure leaves of a stitch, mm.
-    pub fn figure_margin(&self) -> f64 {
-        let asked = self.pattern_margin.unwrap_or(defaults::PATTERN_MARGIN);
+    /// The shortest part its figure leaves of a stitch across a column
+    /// `width` mm wide, mm: as it's asked, or the usual one, less on a
+    /// column too narrow to have a figure inside that (a share of its
+    /// width then, [`defaults::PATTERN_MARGIN_SHARE`], so there's room
+    /// between the margins for the figure to be drawn in).
+    pub fn figure_margin(&self, width: f64) -> f64 {
+        let usual = defaults::PATTERN_MARGIN.min(width * defaults::PATTERN_MARGIN_SHARE);
+        let asked = self.pattern_margin.unwrap_or(usual);
         asked.clamp(defaults::PATTERN_MARGIN_LEAST, defaults::PATTERN_MARGIN_MOST)
     }
 
@@ -1233,6 +1240,11 @@ pub mod defaults {
     pub const PATTERN_MARGIN: f64 = 0.8;
     pub const PATTERN_MARGIN_LEAST: f64 = 0.3;
     pub const PATTERN_MARGIN_MOST: f64 = 3.0;
+    /// The most of a column's width the margin is where it isn't said:
+    /// a figure is drawn where a stitch is three margins long or more,
+    /// so on a column narrower than 2.7 mm the margin is less than the
+    /// usual one, and the figure has room.
+    pub const PATTERN_MARGIN_SHARE: f64 = 0.3;
     /// Lines whose ends come this near each other, mm, touch (for a
     /// running stitch that joins the lines it's given).
     pub const LINES_TOUCH: f64 = 0.25;
@@ -1295,12 +1307,23 @@ mod tests {
             figured(SatinPattern::Hearts, Some(0.1)).figure_length(4.0),
             defaults::PATTERN_SHORTEST
         );
-        assert_eq!(plain.figure_margin(), defaults::PATTERN_MARGIN);
+        assert_eq!(plain.figure_margin(4.0), defaults::PATTERN_MARGIN);
         let tight = SatinStitch {
             pattern_margin: Some(0.0),
+            ..plain.clone()
+        };
+        assert_eq!(tight.figure_margin(4.0), defaults::PATTERN_MARGIN_LEAST);
+        // Not said, it's less on a column too narrow for a figure inside
+        // the usual one: a share of its width, and never under the least.
+        assert_eq!(plain.figure_margin(2.7), defaults::PATTERN_MARGIN);
+        assert!((plain.figure_margin(1.8) - 0.54).abs() < 1e-9);
+        assert_eq!(plain.figure_margin(0.5), defaults::PATTERN_MARGIN_LEAST);
+        // Said, it's as it's said, however narrow the column.
+        let said = SatinStitch {
+            pattern_margin: Some(0.8),
             ..plain
         };
-        assert_eq!(tight.figure_margin(), defaults::PATTERN_MARGIN_LEAST);
+        assert_eq!(said.figure_margin(1.8), 0.8);
     }
 
     #[test]

@@ -1561,8 +1561,14 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
       width until it's set: a wave two and a half times as long as the
       column is wide, a double wave one and a quarter, a leaf 1.6 times,
       a chevron, a heart and a diamond as long, a star nine tenths),
-      Margin (0.3 to 3 mm, 0.8 until it's set: how far in from the sides
-      the figure is drawn, and the shortest part it leaves of a stitch;
+      Margin (0.3 to 3 mm: how far in from the sides the figure is
+      drawn, and the shortest part it leaves of a stitch; 0.8 until
+      it's set, and less on a column narrower than 2.7 mm, three
+      tenths of its width and no less than 0.3, since 0.3.13: a figure
+      is drawn where a stitch is three margins long or more, so at 0.8
+      a column under 2.4 mm, a border made a narrow satin, say, had no
+      figure at all, and nothing said why; set, it's as it's set,
+      and a column too narrow for it has no figure;
       where two of its lines come nearer each other than that, stitches
       take turns sewing one and the other, and a point where they meet
       is sewn, by the stitch that passes nearest it) and Flip (on: the

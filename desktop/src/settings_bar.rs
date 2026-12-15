@@ -428,7 +428,7 @@ fn figure(ui: &mut Ui, set: &mut ToolSettings, unit: Unit) {
     if size != was {
         set.satin_pattern_length = Some(size);
     }
-    let mut margin = satin.figure_margin();
+    let mut margin = satin.figure_margin(set.satin_width);
     let was = margin;
     let shown = said.setting(margin, 2, unit);
     let range = defaults::PATTERN_MARGIN_LEAST..=defaults::PATTERN_MARGIN_MOST;

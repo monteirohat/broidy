@@ -160,9 +160,12 @@ impl StitchPanel {
         if stitch == Stitch::Manual {
             return;
         }
-        // (What a satin's figure is as long as, where it isn't said.)
+        // (What a satin's figure is as long as, and how far in from the
+        // sides, where they aren't said.)
         let column = match &stitch {
-            Stitch::Satin(satin) if satin.pattern.is_some() && satin.pattern_length.is_none() => {
+            Stitch::Satin(satin)
+                if satin.pattern.is_some() && (satin.pattern_length.is_none() || satin.pattern_margin.is_none()) =>
+            {
                 column_width(sewn, satin)
             }
             _ => 0.0,
@@ -1107,7 +1110,7 @@ fn figure_rows(ui: &mut Ui, form: &mut Form<'_>, satin: &SatinStitch, column: f6
     if let Some(length) = form.length(ui, said.size, length, 1.0..=40.0, 0.1) {
         adjust!(form, Satin, |satin| satin.pattern_length = Some(length));
     }
-    let margin = satin.figure_margin();
+    let margin = satin.figure_margin(column);
     let range = defaults::PATTERN_MARGIN_LEAST..=defaults::PATTERN_MARGIN_MOST;
     if let Some(margin) = form.length(ui, said.margin, margin, range, 0.05) {
         adjust!(form, Satin, |satin| satin.pattern_margin = Some(margin));
