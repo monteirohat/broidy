@@ -75,7 +75,10 @@ Fonts** tries your words out in one, at their true size against the hoop,
 before you use it. What you move or resize is taken into line with the
 other objects, with a line showing where their sides or middles meet. Cut,
 Copy and Paste work on what's picked, within a design and from one to
-another, and Paste takes a drawing copied in another program too.
+another, and Paste takes a drawing copied in another program too. Words
+picked with the arrow are typed again where they lie at two clicks, an arc
+of them is as gentle as you set it, and what's picked is put in the hoop's
+middle both ways or one way alone.
 
 **You see what will be sewn.** The cloth shows the design as shapes, as
 thread (plainly, or as yarn with its plies) or as stitch lines with every
