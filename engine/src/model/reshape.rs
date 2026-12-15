@@ -79,9 +79,10 @@ impl Object {
     /// as few points as go through it, without the hand's tremor: what a
     /// pen would have placed it by. None for lettering, a photo's frame,
     /// or a satin column sewn between two sides: those have no line of
-    /// points to move.
+    /// points to move. (A shape sewn in satin, its columns found in it,
+    /// has its outline's as any shape has.)
     pub fn nodes(&self) -> Option<Nodes> {
-        let columned = matches!(&self.stitch, Stitch::Satin(satin) if satin.column != SatinColumn::Centerline);
+        let columned = matches!(&self.stitch, Stitch::Satin(satin) if satin.column == SatinColumn::Rails);
         if !self.redrawn() || columned {
             return None;
         }
@@ -333,7 +334,7 @@ impl Design {
 mod tests {
     use super::*;
     use crate::geom::{Segment, pt};
-    use crate::model::{Color, FillStitch, Lettering, RunStitch};
+    use crate::model::{Color, FillStitch, Lettering, RunStitch, SatinStitch};
 
     const NAVY: Color = Color::rgb(0x1d, 0x2f, 0x5f);
 
@@ -375,6 +376,13 @@ mod tests {
         let mut words = drawn.clone();
         words.lettering = Some(Lettering::new("HI", "a font", 10.0));
         assert!(words.nodes().is_none());
+        // A shape sewn in satin (a letter made a shape, say) has its
+        // outline's; a column between two sides has none.
+        let mut letter = square.clone();
+        letter.stitch = Stitch::Satin(SatinStitch::auto());
+        assert_eq!(letter.nodes().map(|nodes| nodes.points.len()), Some(4));
+        letter.stitch = Stitch::Satin(SatinStitch::between_rails());
+        assert!(letter.nodes().is_none());
     }
 
     fn square(x: f64, side: f64) -> Path {

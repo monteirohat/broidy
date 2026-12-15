@@ -190,6 +190,9 @@ pub enum Icon {
     Combine,
     BreakApart,
     SplitPath,
+    /// Lettering made a shape like any other: a letter that's its
+    /// outline. Broidy's own.
+    CreateOutlines,
     /// What the thread does after a letter, left to Broidy.
     Automatic,
     /// The Settings window, and those of its parts that have no
@@ -360,6 +363,7 @@ impl Icon {
             Icon::Division => include_str!("../assets/icons/slice.svg"),
             Icon::CutPath => include_str!("../assets/icons/scissors-line-dashed.svg"),
             Icon::Combine => include_str!("../assets/icons/combine.svg"),
+            Icon::CreateOutlines => include_str!("../assets/icons/create-outlines.svg"),
             Icon::BreakApart => include_str!("../assets/icons/component.svg"),
             Icon::SplitPath => include_str!("../assets/icons/square-split-horizontal.svg"),
             Icon::Automatic => include_str!("../assets/icons/circle-dashed.svg"),
@@ -703,6 +707,7 @@ mod tests {
             Icon::Combine,
             Icon::BreakApart,
             Icon::SplitPath,
+            Icon::CreateOutlines,
             Icon::Automatic,
             Icon::Settings,
             Icon::General,

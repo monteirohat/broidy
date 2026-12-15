@@ -502,14 +502,26 @@ impl Session {
 
     pub fn text_to_shapes(&mut self, args: &Args) -> Said {
         let ids = self.named(args, "make shapes of")?;
-        if !args::flag(args, "back")? {
+        let (back, letters) = (args::flag(args, "back")?, args::flag(args, "letters")?);
+        if back && letters {
+            return Err("`back` makes lettering again and `letters` takes it apart: it's one or the other".into());
+        }
+        if !back && !letters {
             let why = "None of them is lettering: there are no words to make shapes of.";
             return self.each(args, &ids, why, |design, id| {
                 design.object_mut(id)?.create_outlines().then(|| vec![id])
             });
         }
-        // Words again: set anew in the fonts there are.
         let fonts = self.library().fonts.clone();
+        if letters {
+            // A letter an object, told apart by the font: in the fonts
+            // there are.
+            let why = "None of them is lettering in a font there is here: there are no letters to tell apart.";
+            return self.each(args, &ids, why, |design, id| {
+                (text::letters_apart(design, id, &fonts).ok()).filter(|made| !made.is_empty())
+            });
+        }
+        // Words again: set anew in the fonts there are.
         let why = "None of them is lettering that was made shapes, in a font there is here: there are no words kept to set again.";
         self.each(args, &ids, why, |design, id| {
             let object = design.object_mut(id)?;

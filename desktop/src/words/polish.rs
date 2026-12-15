@@ -230,6 +230,14 @@ pub(super) const WORDS: Words = Words {
         "Zaznacz obiekt złożony z oddzielnych części.",
     ],
     path_unchanged: "Bez zmian: nie było tu nic do zrobienia.",
+    outlines_make: [
+        "Napis staje się swoimi literami, każda jest kształtem jak każdy inny, w grupie: można je zmieniać węzłami jak kształty i nie są już składane ze słów.",
+        "Kształt powstały z napisu znów jest napisem, złożonym na nowo ze swoich słów, tam gdzie teraz jest.",
+    ],
+    outlines_need: [
+        "Zaznacz napis.",
+        "Zaznacz kształt powstały z napisu, w czcionce, która jest na tym komputerze.",
+    ],
     // The Document panel.
     document_panel: "Dokument",
     machine: "Maszyna",
@@ -548,6 +556,8 @@ pub(super) const WORDS: Words = Words {
     couldnt_copy: "Nie udało się skopiować do schowka",
     pasted_with_notes: "Wklejono, z pominięciem niektórych elementów",
     ungroup: "Rozgrupuj",
+    create_outlines: "Zamień na krzywe",
+    restore_lettering: "Przywróć napis",
     a_group: "Grupa",
     new_folder: "Nowy folder",
     a_folder: "Folder",

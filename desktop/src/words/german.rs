@@ -246,6 +246,14 @@ pub(super) const WORDS: Words = Words {
         "Ein Objekt aus getrennten Stücken auswählen.",
     ],
     path_unchanged: "Nichts geändert: Auf diese Weise gab es nichts zu tun.",
+    outlines_make: [
+        "Der Text wird zu seinen Buchstaben, jeder eine Form wie jede andere, in einer Gruppe: Sie lassen sich wie Formen an ihren Knoten bearbeiten und werden nicht mehr aus den Wörtern gesetzt.",
+        "Eine aus Text entstandene Form wird wieder Text, neu aus ihren Wörtern gesetzt, dort, wo sie jetzt ist.",
+    ],
+    outlines_need: [
+        "Einen Text auswählen.",
+        "Eine Form auswählen, die aus Text entstanden ist, in einer Schrift, die dieser Computer hat.",
+    ],
     // The Document panel.
     document_panel: "Dokument",
     machine: "Maschine",
@@ -564,6 +572,8 @@ pub(super) const WORDS: Words = Words {
     couldnt_copy: "Kopieren in die Zwischenablage nicht möglich",
     pasted_with_notes: "Eingefügt, aber nicht alles übernommen",
     ungroup: "Gruppierung aufheben",
+    create_outlines: "In Pfade umwandeln",
+    restore_lettering: "Text wiederherstellen",
     a_group: "Gruppe",
     new_folder: "Neuer Ordner",
     a_folder: "Ordner",

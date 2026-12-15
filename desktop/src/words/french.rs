@@ -255,6 +255,14 @@ pub(super) const WORDS: Words = Words {
         "Sélectionnez un objet en plusieurs morceaux.",
     ],
     path_unchanged: "Aucun changement\u{a0}: il n'y avait rien à faire de cette façon.",
+    outlines_make: [
+        "Le texte devient ses lettres, chacune une forme comme une autre, dans un groupe\u{a0}: elles se modifient par leurs nœuds comme les formes et ne sont plus composées à partir des mots.",
+        "Une forme issue d'un texte redevient du texte, composé de nouveau à partir de ses mots, là où elle se trouve.",
+    ],
+    outlines_need: [
+        "Sélectionnez un texte.",
+        "Sélectionnez une forme issue d'un texte, dans une police présente sur cet ordinateur.",
+    ],
     // The Document panel.
     document_panel: "Document",
     machine: "Machine",
@@ -573,6 +581,8 @@ pub(super) const WORDS: Words = Words {
     couldnt_copy: "Impossible de copier dans le presse-papiers",
     pasted_with_notes: "Collé, avec des éléments laissés de côté",
     ungroup: "Dégrouper",
+    create_outlines: "Vectoriser",
+    restore_lettering: "Rétablir le texte",
     a_group: "Groupe",
     new_folder: "Nouveau dossier",
     a_folder: "Dossier",

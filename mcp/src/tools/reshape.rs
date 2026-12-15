@@ -257,12 +257,13 @@ pub(super) fn tools() -> Vec<Tool> {
         Tool {
             name: "text_to_shapes",
             title: "Make words shapes",
-            description: format!("Makes lettering a shape like any other: its outline is the object's own from then on, to reshape, cut and combine as shapes are, and no longer set from its words. It's sewn as it was. The words are kept: with `back`, a shape made of words is lettering again, set anew where it now is, and what was done to the shape since is gone.{several}"),
+            description: format!("Makes lettering a shape like any other: its outline is the object's own from then on, to reshape, cut and combine as shapes are, and no longer set from its words. It's sewn as it was. The words are kept: with `back`, a shape made of words is lettering again, set anew where it now is, and what was done to the shape since is gone. With `letters`, it's taken apart into its letters instead, as Create Outlines does in the app: a letter (with its hole, its dot, its accent) an object of its own named by what it says, all in a group by the words' name, the first of them the object there was; each keeps its own letter, and `back` makes lettering of that letter again.{several}"),
             arguments: json!({
                 "ids": ids(WHICH),
                 "group": group(),
                 "layer": layer(),
                 "back": {"type": "boolean", "description": "Make them lettering again."},
+                "letters": {"type": "boolean", "description": "A letter an object, in a group: not the one shape."},
             }),
             needed: &[],
             design: true,

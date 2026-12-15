@@ -1,16 +1,17 @@
 //! The Path panel: objects made from the ones picked, in a panel of
 //! the work area (see [`crate::panels`] for what a panel does).
 //!
-//! Down the panel, a row each with its picture and its name, in three
+//! Down the panel, a row each with its picture and its name, in four
 //! groups with a line between them, as a drawing program's Path menu
 //! has them: shapes made of shapes (Union, Difference, Intersection,
 //! Exclusion, Division, Cut Path); objects made one and taken apart
-//! (Combine, Break Apart, Split Path); and what overlaps made what
-//! doesn't (Fracture, Flatten). The shape in front is the one sewn
-//! last. A row pressed does it to what's picked, as one change to go
+//! (Combine, Break Apart, Split Path); what overlaps made what
+//! doesn't (Fracture, Flatten); and lettering made a shape, and
+//! lettering again (Create Outlines, Restore Lettering, which the Edit
+//! menu has too). The shape in front is the one sewn last. A row pressed does it to what's picked, as one change to go
 //! back over, and what's made is what's picked.
 //!
-//! All eleven are always there. One that can't be done with what's
+//! All thirteen are always there. One that can't be done with what's
 //! picked is faint, and says what it wants picked when the pointer
 //! rests on it, under what it makes. One that found nothing to do (two
 //! shapes that don't overlap have nothing in common) changes nothing,
@@ -67,6 +68,10 @@ pub enum Way {
     Fracture,
     /// Each shape less what's hidden under the ones in front of it.
     Flatten,
+    /// The lettering picked, shapes like any other.
+    CreateOutlines,
+    /// The shapes picked that were made of lettering, lettering again.
+    RestoreLettering,
 }
 
 /// What a way wants picked.
@@ -77,11 +82,13 @@ enum Needs {
     Objects,
     Lines,
     Pieces,
+    Lettering,
+    Outlines,
 }
 
 impl Way {
     /// All of them, in the panel's order.
-    pub const ALL: [Way; 11] = [
+    pub const ALL: [Way; 13] = [
         Way::Union,
         Way::Difference,
         Way::Intersection,
@@ -93,10 +100,12 @@ impl Way {
         Way::SplitPath,
         Way::Fracture,
         Way::Flatten,
+        Way::CreateOutlines,
+        Way::RestoreLettering,
     ];
 
     /// The groups they're in down the panel, a line between.
-    const GROUPS: [&'static [Way]; 3] = [
+    const GROUPS: [&'static [Way]; 4] = [
         &[
             Way::Union,
             Way::Difference,
@@ -107,6 +116,7 @@ impl Way {
         ],
         &[Way::Combine, Way::BreakApart, Way::SplitPath],
         &[Way::Fracture, Way::Flatten],
+        &[Way::CreateOutlines, Way::RestoreLettering],
     ];
 
     fn place(self) -> usize {
@@ -115,12 +125,20 @@ impl Way {
 
     /// What it's called.
     pub fn name(self) -> &'static str {
-        words().path_ways[self.place()].0
+        match self {
+            Way::CreateOutlines => words().create_outlines,
+            Way::RestoreLettering => words().restore_lettering,
+            _ => words().path_ways[self.place()].0,
+        }
     }
 
     /// What it makes, in a line.
     pub fn makes(self) -> &'static str {
-        words().path_ways[self.place()].1
+        match self {
+            Way::CreateOutlines => words().outlines_make[0],
+            Way::RestoreLettering => words().outlines_make[1],
+            _ => words().path_ways[self.place()].1,
+        }
     }
 
     pub fn icon(self) -> Icon {
@@ -136,6 +154,8 @@ impl Way {
             Way::SplitPath => Icon::SplitPath,
             Way::Fracture => Icon::Divide,
             Way::Flatten => Icon::Trim,
+            Way::CreateOutlines => Icon::CreateOutlines,
+            Way::RestoreLettering => Icon::Type,
         }
     }
 
@@ -145,13 +165,19 @@ impl Way {
             Way::Combine => Needs::Objects,
             Way::BreakApart => Needs::Lines,
             Way::SplitPath => Needs::Pieces,
+            Way::CreateOutlines => Needs::Lettering,
+            Way::RestoreLettering => Needs::Outlines,
             _ => Needs::Shapes,
         }
     }
 
     /// What it wants picked, said.
     fn wants(self) -> &'static str {
-        words().path_needs[self.needs() as usize]
+        match self.needs() {
+            Needs::Lettering => words().outlines_need[0],
+            Needs::Outlines => words().outlines_need[1],
+            needs => words().path_needs[needs as usize],
+        }
     }
 
     /// Does it to what's picked: one change, and what's made is what's
@@ -170,6 +196,8 @@ impl Way {
             Way::SplitPath => document.take_selection_apart(true),
             Way::Fracture => document.combine_selection(Pathfinder::Divide),
             Way::Flatten => document.combine_selection(Pathfinder::Trim),
+            Way::CreateOutlines => document.create_outlines_picked(),
+            Way::RestoreLettering => document.restore_lettering_picked(),
         }
     }
 }
@@ -187,6 +215,10 @@ struct Room {
     lines: bool,
     /// An object in separate pieces.
     pieces: bool,
+    /// Lettering, to make outlines of.
+    lettering: bool,
+    /// A shape that was made of lettering, in a font there is.
+    outlines: bool,
 }
 
 impl Room {
@@ -198,6 +230,8 @@ impl Room {
             objects: design.combinable(picked).len() >= 2,
             lines: picked.iter().any(|id| design.comes_apart(*id, false) > 0),
             pieces: picked.iter().any(|id| design.comes_apart(*id, true) > 0),
+            lettering: document.can_create_outlines(),
+            outlines: document.can_restore_lettering(),
         }
     }
 
@@ -208,6 +242,8 @@ impl Room {
             Needs::Objects => self.objects,
             Needs::Lines => self.lines,
             Needs::Pieces => self.pieces,
+            Needs::Lettering => self.lettering,
+            Needs::Outlines => self.outlines,
         }
     }
 }

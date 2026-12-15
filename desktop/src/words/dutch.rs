@@ -231,6 +231,14 @@ pub(super) const WORDS: Words = Words {
         "Selecteer een object dat uit losse stukken bestaat.",
     ],
     path_unchanged: "Niets gewijzigd: op die manier viel er niets te maken.",
+    outlines_make: [
+        "De tekst wordt zijn letters, elk een vorm als elke andere, in een groep: te bewerken met hun knooppunten zoals vormen, en niet meer gezet uit de woorden.",
+        "Een vorm die van tekst is gemaakt wordt weer tekst, opnieuw gezet uit zijn woorden, waar hij nu staat.",
+    ],
+    outlines_need: [
+        "Selecteer een tekst.",
+        "Selecteer een vorm die van tekst is gemaakt, in een lettertype dat op deze computer staat.",
+    ],
     // The Document panel.
     document_panel: "Document",
     machine: "Machine",
@@ -549,6 +557,8 @@ pub(super) const WORDS: Words = Words {
     couldnt_copy: "Kopiëren naar het klembord is mislukt",
     pasted_with_notes: "Geplakt, maar niet alles is overgenomen",
     ungroup: "Groep opheffen",
+    create_outlines: "Lettercontouren maken",
+    restore_lettering: "Tekst herstellen",
     a_group: "Groep",
     new_folder: "Nieuwe map",
     a_folder: "Map",

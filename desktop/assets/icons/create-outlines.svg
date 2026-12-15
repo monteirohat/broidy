@@ -1,0 +1,14 @@
+<!-- Broidy's own, drawn as Lucide's are: a letter that's its outline. -->
+<svg
+  xmlns="http://www.w3.org/2000/svg"
+  width="24"
+  height="24"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M4 4h16v5h-3V7.5h-3V17h1.5v3h-7v-3H10V7.5H7V9H4z" />
+</svg>

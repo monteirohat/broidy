@@ -1980,6 +1980,29 @@ fn objects_are_taken_apart_and_lines_and_words_made_shapes() {
     let again = agent.said("text_to_shapes", json!({"ids": [text], "back": true}));
     assert_eq!(again["objects"][0]["text"]["text"], "broidy");
     agent.refused("text_to_shapes", json!({"ids": [line], "back": true}), "no words kept");
+
+    // With `letters`, a letter an object, named by what it says, the
+    // first of them the object there was; and each is lettering again
+    // of its own letter.
+    let apart = agent.said("text_to_shapes", json!({"ids": [text], "letters": true}));
+    let made = apart["objects"].as_array().expect("the letters");
+    let names: Vec<&str> = made.iter().filter_map(|letter| letter["name"].as_str()).collect();
+    assert_eq!(names, ["b", "r", "o", "i", "d", "y"], "{apart}");
+    assert_eq!(made[0]["id"], json!(text));
+    assert!(made.iter().all(|letter| letter.get("text").is_none()));
+    let one = made[2]["id"].clone();
+    let again = agent.said("text_to_shapes", json!({"ids": [one], "back": true}));
+    assert_eq!(again["objects"][0]["text"]["text"], "o");
+    agent.refused(
+        "text_to_shapes",
+        json!({"ids": [line], "letters": true}),
+        "no letters to tell apart",
+    );
+    agent.refused(
+        "text_to_shapes",
+        json!({"ids": [line], "letters": true, "back": true}),
+        "one or the other",
+    );
 }
 
 /// A drawing in flat colors: a red disc and a blue square on white.

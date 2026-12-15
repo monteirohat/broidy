@@ -228,7 +228,7 @@ never used for the interface).
   | Layers | Issues `exclamationmark.triangle.fill` (Lucide `triangle-alert`; in the list, a note is `info.circle.fill`, Lucide `info`) · Hide `eye` / `eye.slash` (Lucide `eye` / `eye-off`) · Lock `lock.fill` / `lock.open` (Lucide `lock` / `lock-open`) · Check `checkmark.circle.fill` / `circle` (Lucide `circle-check` / `circle`) · Close `xmark` |
   | Lettering | Align Left / Center / Right `text.alignleft` / `text.aligncenter` / `text.alignright` (Lucide `text-align-start` / `text-align-center` / `text-align-end`) · Previous / next pair `chevron.left` / `chevron.right` (Lucide the same) · the font's box `chevron.up.chevron.down` (on the desktop, Lucide `chevron-down`) · the font in use `checkmark` (Lucide `check`) |
   | Transform (the desktop's alone) | Keep proportions: Lucide `link-2`, and `unlink-2` while it's off · Fit to hoop `expand` · Unite `squares-unite` · Minus Front `squares-subtract` · Intersect `squares-intersect` · Exclude `squares-exclude` · Merge `merge` · Crop `crop` · Minus Back: `squares-subtract` turned half round, made from it · Broidy's own, drawn in the same lines as two squares with round corners, one over the other: Divide (both whole), Trim (the one in front whole, and what's left of the other a little apart from it), Outline (both in dashes) · Flip, Center, Turn and Copy as in Selection |
-  | Path (the desktop's alone) | The panel: Lucide `vector-square` · Union, Difference, Intersection and Exclusion: `squares-unite`, `squares-subtract`, `squares-intersect`, `squares-exclude`, as Transform has them · Division `slice` · Cut Path `scissors-line-dashed` · Combine `combine` · Break Apart `component` · Split Path `square-split-horizontal` · Fracture and Flatten: Broidy's own Divide and Trim, as Transform has them |
+  | Path (the desktop's alone) | The panel: Lucide `vector-square` · Union, Difference, Intersection and Exclusion: `squares-unite`, `squares-subtract`, `squares-intersect`, `squares-exclude`, as Transform has them · Division `slice` · Cut Path `scissors-line-dashed` · Combine `combine` · Break Apart `component` · Split Path `square-split-horizontal` · Fracture and Flatten: Broidy's own Divide and Trim, as Transform has them · Create Outlines: Broidy's own, a letter that's its outline · Restore Lettering: the Type tool's `type` |
   | Agent (the desktop's alone) | Agent `sparkles` (in the tools' bar, and where the chat is empty) · Chat History: Lucide `history` · New Chat `plus` · Send `arrow-up` · Stop `square` · Attach a Picture `plus` · What You Can Ask For `square-slash` · the model and effort's arrow `chevron-down` · the guide `book-open` |
   | Settings (the desktop's alone) | Settings, on the start screen: Lucide `settings` · in the window's list of parts: General `sliders-horizontal` · Appearance `palette` · Agent `sparkles` · Machines `spool` · on a machine's line: Duplicate `copy` · Delete `trash-2`, in the error color · on a hoop's line: Move Up `arrow-up` · Remove Hoop `x` |
   | Panels (the desktop's alone) | Hide / show the panels down the side: Lucide `panel-right-close` / `panel-right-open`, or `panel-left-close` / `panel-left-open` where they're docked at the left · Clean view `scan` · Pin `pin` while the panel floats, and while it's docked Broidy's own filled pin, made from it (the same drawing, its body filled) · Layers `layers` and Sequence `list-ordered` (each in its panel's head, and in the bar of icons) · List in Sewing Order `arrow-down-0-1` · Gantt Chart `chart-gantt` (in the Sequence panel's head, and in the chart's own) · Add `plus` · how strongly a reference picture shows `blend` · Panel options `menu` · the handle a row of the sequence is dragged by `grip-vertical` · after an object: left to the plan `circle-dashed`, a cut `scissors`, and drawn in lines of 1.7: an arc with a dot at each end (carried over), three dashes (sewn along), a square of 10 with corners of 2 (a stop) · in the Stitch panel's Start and End, the same, and a ring of 6.5 (in lines of 1.5) with a triangle in it, where sewing starts, or a square, where it ends · after a letter of a text, in the Layers panel: the same cut, arc and dashes, and `circle-dashed` where it's left to Broidy · Fold / open a panel, the arrow in its head: Lucide `chevron-down` while it's open, `chevron-right` while it's folded |
@@ -2010,10 +2010,10 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
 
 - **Path.** In its panel (Lucide `vector-square`), the objects made
   from the ones picked: what a drawing program has in its Path menu,
-  by the names it has there. Eleven rows, always all there, 8 in from
-  the panel's sides and 8 under its head, scrolled where there's more
-  than fits; in three groups, a line between with 6 over it and under
-  it:
+  by the names it has there. Thirteen rows, always all there, 8 in
+  from the panel's sides and 8 under its head, scrolled where there's
+  more than fits; in four groups, a line between with 6 over it and
+  under it:
   - **Union**, **Difference**, **Intersection**, **Exclusion**,
     **Division**, **Cut Path**: shapes made of shapes. Union is all of
     them as one shape, sewn as the one in front; Difference, the one
@@ -2039,6 +2039,11 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
     that covers it; Flatten leaves each less what's hidden under the
     ones in front of it (the engine's Divide and Trim, which the
     Transform panel has too).
+  - **Create Outlines**, **Restore Lettering** (since 0.3.12): the
+    lettering picked made its letters, each a shape like any other,
+    and letters made so made lettering again: the Edit menu's two
+    ("Lettering made shapes", §12), here because this is where the
+    user looked for them, among what makes shapes of what's picked.
   - **A row** is 30 tall, the panel's width, with corners of 7: its
     icon, 17, 6 in from its left, and 10 after it its name (13). The
     quiet fill under the pointer, the pressed fill while it's pressed,
@@ -2053,7 +2058,9 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
     Intersection, Exclusion, Division, Fracture, Flatten); what's to
     be cut and, in front of it, the shape to cut it with (Cut Path);
     two objects or more (Combine); an object drawn with more than one
-    line (Break Apart); an object in separate pieces (Split Path).
+    line (Break Apart); an object in separate pieces (Split Path);
+    lettering (Create Outlines); a shape that was made of lettering, in
+    a font the computer has (Restore Lettering).
   - Pressed, it's done to what's picked: one change, and what's made
     is what's picked, each new object, and each sewn another way than
     it was, named as a new object of its stitch is. Where there's
@@ -2132,7 +2139,7 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
   | Tool | On the cloth |
   |---|---|
   | Select | A click picks the object whose thread is under it (the one on top), or, with no thread there, the reference picture under it (the one over the others; not one that's locked or hidden); a drag on one moves what's picked, into line with the other objects it comes near (*Lined up while it's moved or resized*, below); a press on nothing lets go, and dragged from there bands the objects it reaches (objects alone: no picture is picked by a band). With Shift held, what's picked stays picked: a click on an object, or on a picture, picks it along with the rest (an object with all it's grouped with), or, where it was picked, lets it go, and then nothing is moved; a press on nothing lets nothing go, and the band from there picks what it reaches besides. The frame's handles resize, stretch and turn (§8). What's picked has a bar of its own under the cloth (the selection's bar, below). **Lettering clicked twice** (since 0.3.10) has its words typed again where it is, as the Type tool types them at one click: the box that's nothing but its edge, the caret among the words where they were clicked, none of them chosen; Select stays in hand, and Enter or a click elsewhere leaves the lettering picked with its new words, one change, Escape as it was. Two clicks more in the box choose all the words. While they're typed the frame round what's picked, its handles and the selection's bar are away (Delete and the arrows are the words'), and the pointer among the words is the one that types. What's locked, and what isn't lettering, is clicked twice to no end. |
-  | Nodes | The arrow, with the points of the outline of the one object picked showing in place of the frame, to reshape it by: a node, a handle or a stretch between two is dragged, a place on the outline clicked twice gets a node and a node clicked twice is taken away (§ Nodes, below). Away from the outline it picks, moves, lets go and bands as Select does; what has no nodes to show keeps the frame. Its bar under the cloth has Split. |
+  | Nodes | The arrow, with the points of the outline of the one object picked showing in place of the frame, to reshape it by: a node, a handle or a stretch between two is dragged, a place on the outline clicked twice gets a node and a node clicked twice is taken away (§ Nodes, below). Away from the outline it picks, moves, lets go and bands as Select does, but for picking an object alone, out of its group; what has no nodes to show keeps the frame. Its bar under the cloth has Split. |
   | Running stitch, Satin stitch, Fill stitch | Drawn by hand with the button down, sewn as it's drawn. Satin is 4 mm wide; Fill closes what was drawn. |
   | Line | A straight line from the press to the release. With Shift held it keeps to the nearest of the angles an eighth of a turn apart: level, upright, or half way between. Shift pressed or let go while it's drawn turns it there and back. |
   | Border | A click on an object sews a border round it, and picks the border, named as a new object of its stitch is ("Border 1", "Border 2"). It goes round the outside of the object's stitches: as far past its outline as a fill's rows or a satin's stitches are carried for the pull on the design's cloth (0.2 mm round a fill on woven cloth), its corners as sharp as the outline's. |
@@ -2376,11 +2383,21 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
     stays picked; what's kept of it is where its handles are taken.)
   - A press on the object's thread away from its outline moves it as
     ever, and on nothing lets go of it.
+  - **One object, out of its group** (since 0.3.12). The nodes that
+    show are one object's, so with Nodes in hand an object pressed on
+    is picked alone, where the arrow picks it with all it's grouped
+    with: a letter of lettering made shapes, a part of any group. And
+    one of several picked (the whole group, picked with the arrow or
+    just made), clicked without being moved, is the one picked from
+    then on; dragged, they all move as ever. With Shift held it's as
+    the arrow's.
   - A line drawn by hand shows as few nodes as go through it, without
     the hand's tremor, and is that line once one of them is moved.
   - Lettering, a photo, a satin column sewn between two sides, what's
     locked or hidden, and more than one object picked have no nodes to
-    show: they keep the frame.
+    show: they keep the frame. (A shape sewn in satin, its columns
+    found in it, has its outline's, since 0.3.12: a letter made a
+    shape, say. Until then no satin but one along a line had.)
   - However far a node, a handle or a stretch is dragged, it's one
     change to go back over.
   - A change made to the design while the arrow holds something of it
@@ -3179,13 +3196,78 @@ The Edit menu, after it:
 | Group | Ctrl+G | Makes one group of what's picked in the design that's showing (§7, the layers). It waits (35%) with fewer than two things picked |
 | Ungroup | Ctrl+Shift+G | Lets what's picked out of its groups. It waits while nothing picked is in a group |
 | *(a line)* | | |
+| Create Outlines | Ctrl+Shift+O | Makes the lettering picked its letters, each a shape like any other, in a group ("Lettering made shapes", below). It waits while nothing picked is lettering |
+| Restore Lettering | | Makes lettering again of the shapes picked that were made of lettering, a letter of its own letter. It waits while nothing picked is such a shape, in a font the computer has |
+| *(a line)* | | |
 | Settings… | Ctrl+, | The Settings window ("Settings", below). Windows and Linux: on the Mac it's in the Broidy menu, ⌘, |
 
-Cut, Copy, Paste, Group and Ungroup wait on the start screen and in the gallery, where no design is
+Cut, Copy, Paste, Group, Ungroup, Create Outlines and Restore Lettering wait on the start screen and in the gallery, where no design is
 showing, and while a window is up over the work area. On the Mac the
 system puts its own items under them, after a line, as it does in any
 app's Edit menu (Writing Tools, AutoFill, Start Dictation…, Emoji &
 Symbols).
+
+**Lettering made shapes.** Edit › Create Outlines (Ctrl+Shift+O, ⇧⌘O on
+a Mac: the name and the keys drawing programs have for it), which is
+the Path panel's row of that name too, makes the
+lettering picked shapes like any other (since 0.3.12; asked by the
+user, who wanted a tool that turns a font into paths. Until then an
+agent alone could, by the server's `text_to_shapes`).
+
+- **A letter is an object.** The lettering is taken apart into its
+  letters, as drawing programs do it (the user, of the first way,
+  which left the words one object: "shouldn't it separate each letter
+  into an object? and with Nodes, shouldn't the nodes show for me to
+  move?"). A letter with its hole, its dot or its accent is one
+  object, and so are letters that run into each other. Each is as the
+  lettering was (its stitch, its thread) and is named by what it says
+  ("B", "é"); they're where the lettering was in the sewing order and
+  its layer, in the order they're read, in **a group by the words'
+  name**, the first of them the object there was. All of them are
+  picked. One change. (One letter alone stays the object it was, by
+  its name, in no group.)
+- Each letter's outline is its own from then on: reshaped by its nodes
+  (below), cut and joined as shapes are, and no longer set from the
+  words, so no font is needed for it on any computer. A letter's
+  largest outline is its first: the one the Nodes tool shows the
+  nodes of (a hole's and a dot's stay as they are, as any shape's
+  holes do: § Nodes).
+- **Nodes.** With the Nodes tool in hand a letter clicked is picked
+  alone, out of its group, and its nodes show (§ Nodes: "One object,
+  out of its group"). A shape sewn in satin whose columns are found in
+  it (how lettering is sewn in satin) has its nodes as any shape has:
+  until 0.3.12 it had none, which is why a letter in satin showed
+  none.
+- They aren't lettering any more: the Lettering panel has the next
+  words in hand with them picked, and they're typed in no longer. What
+  the thread was told to do between two letters (trim, jump, run) goes
+  with the lettering: between objects it's the planner's, or each
+  letter's own After in the Stitch panel.
+- **Restore Lettering**, under Create Outlines in the menu and in the
+  panel, makes lettering again of each letter picked: **of its own
+  letter**, set anew in the font where the letter now stands (on its
+  arc, turned as it was), and what was done to the shape since is
+  gone. One change. Each letter keeps its letter for that, in the
+  design's file too. It doesn't make the one lettering of the whole
+  words again: that's Undo's. It waits where the font the words were
+  set in isn't on the computer. (A letter whose shape alone isn't the
+  shape it had among its neighbours, in a script that joins them,
+  keeps no letter, and stays a shape.)
+- Lettering in a font the computer hasn't can't be told letter from
+  letter: Create Outlines makes it the one shape, its words kept whole
+  with it, and Restore Lettering, on a computer that has the font,
+  makes the whole lettering of it again. That's what the server's
+  `text_to_shapes` does too unless it's asked for `letters`.
+- Both work on all that's picked: of lettering and shapes picked
+  together, Create Outlines makes shapes of the lettering and leaves
+  the rest.
+- (A design never needed this to be opened elsewhere: it keeps its
+  lettering's outline, and sews without the font. See "A font that
+  isn't on the computer" in the Lettering panel.)
+- (`Document::create_outlines_picked` and `restore_lettering_picked`,
+  over the engine's `text::letters_apart`, which shares the object's
+  own outlines out among its letters' boxes, `Design::put_apart`,
+  `Object::create_outlines` and `text::restore`.)
 
 **Copying and pasting.** What's picked in a design is copied with
 Edit › Copy or Ctrl+C (⌘C on a Mac), and pasted with Edit › Paste or

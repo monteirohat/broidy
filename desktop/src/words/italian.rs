@@ -227,6 +227,14 @@ pub(super) const WORDS: Words = Words {
         "Seleziona un oggetto in pezzi separati.",
     ],
     path_unchanged: "Nessuna modifica: non c'era niente da fare in questo modo.",
+    outlines_make: [
+        "La scritta diventa le sue lettere, ciascuna una forma come le altre, in un gruppo: si modificano dai nodi come le forme e non sono più composte dalle parole.",
+        "Una forma ricavata da una scritta torna a essere una scritta, composta di nuovo dalle sue parole, dove si trova ora.",
+    ],
+    outlines_need: [
+        "Seleziona una scritta.",
+        "Seleziona una forma ricavata da una scritta, in un font presente su questo computer.",
+    ],
     // The Document panel.
     document_panel: "Documento",
     machine: "Macchina",
@@ -545,6 +553,8 @@ pub(super) const WORDS: Words = Words {
     couldnt_copy: "Impossibile copiare negli appunti",
     pasted_with_notes: "Incollato, con qualcosa tralasciato",
     ungroup: "Separa",
+    create_outlines: "Crea contorno",
+    restore_lettering: "Ripristina testo",
     a_group: "Gruppo",
     new_folder: "Nuova cartella",
     a_folder: "Cartella",

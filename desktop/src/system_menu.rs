@@ -27,6 +27,11 @@ pub struct SystemMenu {
     /// there's a group to make of what's picked, or one to let go.
     group: MenuItem,
     ungroup: MenuItem,
+    /// Create Outlines and Restore Lettering in the Edit menu, each to
+    /// be chosen while there's lettering picked to make shapes of, or a
+    /// shape picked that was made of lettering.
+    create_outlines: MenuItem,
+    restore_lettering: MenuItem,
     /// What the eye in the foot turns on and off, in the View menu:
     /// each with a check while it's shown. The grid is the design's
     /// own, and waits where none is showing.
@@ -114,7 +119,30 @@ impl SystemMenu {
         let paste = item("paste", said.paste, key(CMD_OR_CTRL, Code::KeyV));
         let group = item("group", said.group, key(CMD_OR_CTRL, Code::KeyG));
         let ungroup = item("ungroup", said.ungroup, key(CMD_OR_CTRL | Modifiers::SHIFT, Code::KeyG));
-        let edit = Submenu::with_items(said.edit, true, &[&cut, &copy, &paste, &line(), &group, &ungroup]).ok()?;
+        // And, under another, the lettering picked made shapes like
+        // any other, and shapes made so made lettering again.
+        let create_outlines = item(
+            "create-outlines",
+            said.create_outlines,
+            key(CMD_OR_CTRL | Modifiers::SHIFT, Code::KeyO),
+        );
+        let restore_lettering = item("restore-lettering", said.restore_lettering, None);
+        let edit = Submenu::with_items(
+            said.edit,
+            true,
+            &[
+                &cut,
+                &copy,
+                &paste,
+                &line(),
+                &group,
+                &ungroup,
+                &line(),
+                &create_outlines,
+                &restore_lettering,
+            ],
+        )
+        .ok()?;
         // What the cloth is seen at; between two lines, what the eye in
         // the foot turns on and off, in its order, each with a check
         // while it's shown; and the panels, each with a check while
@@ -209,6 +237,8 @@ impl SystemMenu {
             paste,
             group,
             ungroup,
+            create_outlines,
+            restore_lettering,
             grid,
             rulers,
             needle_points,
@@ -313,6 +343,8 @@ impl SystemMenu {
                 "paste" => Some(Command::Paste),
                 "group" => Some(Command::Group),
                 "ungroup" => Some(Command::Ungroup),
+                "create-outlines" => Some(Command::CreateOutlines),
+                "restore-lettering" => Some(Command::RestoreLettering),
                 "zoom-in" => Some(Command::ZoomIn),
                 "zoom-out" => Some(Command::ZoomOut),
                 "zoom-to-fit" => Some(Command::ZoomToFit),
@@ -355,15 +387,19 @@ impl SystemMenu {
     /// Has the Edit menu offer Cut and Copy while there's something
     /// picked to copy and their keys are the design's, and Paste while
     /// its key is (one that isn't offered leaves its key to the window,
-    /// for the field that's being typed in); and Group and Ungroup
-    /// while there's a group to make, or one to let go.
-    pub fn offers(&self, copy: bool, paste: bool, group: bool, ungroup: bool) {
+    /// for the field that's being typed in); Group and Ungroup while
+    /// there's a group to make, or one to let go; and Create Outlines
+    /// and Restore Lettering (`words`: the one, then the other) while
+    /// there's lettering picked, or a shape that was made of it.
+    pub fn offers(&self, copy: bool, paste: bool, group: bool, ungroup: bool, words: (bool, bool)) {
         for (item, can) in [
             (&self.cut, copy),
             (&self.copy, copy),
             (&self.paste, paste),
             (&self.group, group),
             (&self.ungroup, ungroup),
+            (&self.create_outlines, words.0),
+            (&self.restore_lettering, words.1),
         ] {
             if item.is_enabled() != can {
                 item.set_enabled(can);

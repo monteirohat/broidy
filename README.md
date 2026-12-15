@@ -88,7 +88,11 @@ into shapes.
 
 The list of fonts says each font's name in the font itself, and **Browse
 Fonts** tries your words out in one, at their true size against the hoop,
-before you use it. What you move or resize is taken into line with the
+before you use it. A design keeps the shape of its lettering, so it opens
+and sews on a computer that hasn't the font; **Create Outlines** makes
+lettering its letters, each a shape of its own in a group, to reshape by
+its nodes as any other, and **Restore Lettering** makes a letter of one
+again. What you move or resize is taken into line with the
 other objects, with a line showing where their sides or middles meet. Cut,
 Copy and Paste work on what's picked, within a design and from one to
 another, and Paste takes a drawing copied in another program too. Words

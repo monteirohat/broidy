@@ -234,6 +234,14 @@ pub(super) const WORDS: Words = Words {
         "Selecciona un objeto en trozos separados.",
     ],
     path_unchanged: "No cambió nada: no había nada que hacer de ese modo.",
+    outlines_make: [
+        "El texto pasa a ser sus letras, cada una una forma como cualquier otra, en un grupo: se modifican por sus nodos como las formas y ya no se componen a partir de las palabras.",
+        "Una forma hecha de texto vuelve a ser texto, compuesto de nuevo a partir de sus palabras, donde está ahora.",
+    ],
+    outlines_need: [
+        "Selecciona un texto.",
+        "Selecciona una forma hecha de texto, con una fuente que este ordenador tenga.",
+    ],
     // The Document panel.
     document_panel: "Documento",
     machine: "Máquina",
@@ -537,6 +545,8 @@ pub(super) const WORDS: Words = Words {
     couldnt_copy: "No se pudo copiar al portapapeles",
     pasted_with_notes: "Pegado, con algo omitido",
     ungroup: "Desagrupar",
+    create_outlines: "Crear contornos",
+    restore_lettering: "Restaurar texto",
     a_group: "Grupo",
     new_folder: "Nueva carpeta",
     a_folder: "Carpeta",

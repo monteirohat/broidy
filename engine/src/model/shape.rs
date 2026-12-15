@@ -389,6 +389,34 @@ impl Design {
         ids
     }
 
+    /// Puts in an object's place the objects it's been taken apart
+    /// into, each as it's given (a lettering's letters, each a shape of
+    /// its own): where it was in the sewing order and in its layer and,
+    /// of more than one, in a group of their own by its name, inside
+    /// the group it was in. The first is the object still (it keeps its
+    /// id). Their ids; none, with nothing changed, of no such object or
+    /// of nothing to put there.
+    pub fn put_apart(&mut self, id: ObjectId, pieces: Vec<Object>) -> Vec<ObjectId> {
+        let Some(name) = self.object(id).map(|object| object.name.clone()) else {
+            return Vec::new();
+        };
+        if pieces.is_empty() {
+            return Vec::new();
+        }
+        // (Each piece's words are its own here, not the whole's.)
+        let words: Vec<_> = pieces.iter().map(|piece| piece.outlined.clone()).collect();
+        let ids = self.put(vec![(id, pieces)]).pop().unwrap_or_default();
+        for (id, words) in ids.iter().zip(words) {
+            if let Some(piece) = self.object_mut(*id) {
+                piece.outlined = words;
+            }
+        }
+        if ids.len() > 1 {
+            self.group(&ids, name);
+        }
+        ids
+    }
+
     /// Puts a new object at `place` in the sewing order.
     fn put_in(&mut self, place: usize, mut object: Object) -> ObjectId {
         let id = ObjectId(self.fresh_id());

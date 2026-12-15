@@ -87,6 +87,11 @@ pub enum Command {
     Group,
     /// Lets what's picked there out of its groups.
     Ungroup,
+    /// Makes the lettering picked there shapes like any other.
+    CreateOutlines,
+    /// Makes lettering again of the shapes picked there that were made
+    /// of lettering.
+    RestoreLettering,
     /// The cloth of the design that's showing a stop nearer, or a stop
     /// further off.
     ZoomIn,
@@ -151,6 +156,8 @@ const NEW: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::N);
 pub const SETTINGS: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::Comma);
 const FULL_SCREEN: KeyboardShortcut = KeyboardShortcut::new(Modifiers::NONE, Key::F11);
 const OPEN: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::O);
+/// Create Outlines, as drawing programs have it.
+const CREATE_OUTLINES: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::O);
 const SAVE: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::S);
 const SAVE_AS: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::S);
 const EXPORT: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::E);
@@ -1040,6 +1047,18 @@ impl App {
         self.edits(ctx) && self.document().can_ungroup()
     }
 
+    /// Whether its Create Outlines has lettering picked to make shapes
+    /// of.
+    pub fn can_create_outlines(&self, ctx: &egui::Context) -> bool {
+        self.edits(ctx) && self.document().can_create_outlines()
+    }
+
+    /// Whether its Restore Lettering has a shape picked that was made
+    /// of lettering, in a font there is here.
+    pub fn can_restore_lettering(&self, ctx: &egui::Context) -> bool {
+        self.edits(ctx) && self.document().can_restore_lettering()
+    }
+
     /// Whether the key that pastes is the design's: there's one to
     /// change, and no field is being typed in, whose key it is then.
     pub fn can_paste(&self, ctx: &egui::Context) -> bool {
@@ -1623,6 +1642,15 @@ impl App {
                 self.tabs[self.current].document.ungroup_picked();
             }
             Command::Group | Command::Ungroup => {}
+            // (Of the lettering picked there; and of the shapes picked
+            // that were made of lettering.)
+            Command::CreateOutlines if self.can_create_outlines(ctx) => {
+                self.tabs[self.current].document.create_outlines_picked();
+            }
+            Command::RestoreLettering if self.can_restore_lettering(ctx) => {
+                self.tabs[self.current].document.restore_lettering_picked();
+            }
+            Command::CreateOutlines | Command::RestoreLettering => {}
             // (Of the cloth that's showing: the gallery has none.)
             Command::ZoomIn | Command::ZoomOut | Command::ZoomToFit | Command::ActualSize if self.at_work() => {
                 let canvas = &mut self.tabs[self.current].canvas;
@@ -2150,6 +2178,8 @@ impl App {
                 (&SAVE, Command::Save),
                 (&NEW, Command::New),
                 (&SETTINGS, Command::Settings),
+                // (The one with Shift first: without it, it's Open's too.)
+                (&CREATE_OUTLINES, Command::CreateOutlines),
                 (&OPEN, Command::Open),
                 (&EXPORT, Command::Export),
                 (&FULL_SCREEN, Command::FullScreen),
@@ -2755,6 +2785,33 @@ impl App {
                         ] {
                             let keys = ui.ctx().format_shortcut(keys);
                             let row = ui.add_enabled_ui(can, |ui| widgets::menu_row(ui, name, Some(&keys), None));
+                            if row.inner.clicked() {
+                                commands.push(command);
+                            }
+                        }
+                        // Under a line: the lettering picked made
+                        // shapes like any other, and shapes made so
+                        // made lettering again, each waiting while
+                        // there's none picked.
+                        ui.add_space(3.0);
+                        ui.separator();
+                        ui.add_space(3.0);
+                        for (name, keys, can, command) in [
+                            (
+                                said.create_outlines,
+                                Some(&CREATE_OUTLINES),
+                                self.can_create_outlines(ui.ctx()),
+                                Command::CreateOutlines,
+                            ),
+                            (
+                                said.restore_lettering,
+                                None,
+                                self.can_restore_lettering(ui.ctx()),
+                                Command::RestoreLettering,
+                            ),
+                        ] {
+                            let keys = keys.map(|keys| ui.ctx().format_shortcut(keys));
+                            let row = ui.add_enabled_ui(can, |ui| widgets::menu_row(ui, name, keys.as_deref(), None));
                             if row.inner.clicked() {
                                 commands.push(command);
                             }

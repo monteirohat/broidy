@@ -9,8 +9,8 @@
 pub mod names;
 
 use crate::geom::polyline::{self, Measured};
-use crate::geom::{Area, FillRule, Fit, Path, Point, Rect, Transform};
-use crate::model::{Align, Baseline, Color, FillStitch, Lettering, Object, RunStitch, Stitch};
+use crate::geom::{Area, FillRule, Fit, Path, Point, Rect, Subpath, Transform};
+use crate::model::{Align, Baseline, Color, Design, FillStitch, Lettering, Object, ObjectId, RunStitch, Stitch};
 use std::sync::Arc;
 use usvg::fontdb;
 use usvg::tiny_skia_path::PathSegment;
@@ -1210,6 +1210,127 @@ pub fn restore(object: &mut Object, fonts: &Fonts) -> Result<bool, TextError> {
     Ok(true)
 }
 
+/// A lettering's letters, each a shape of its own, in the order they're
+/// read: the object's own outlines shared out among them, a letter with
+/// its hole, its dot or its accent being one, and letters that run into
+/// each other too. Each is as the object is (its stitch, its thread)
+/// and named by what it says, its largest outline first; and each keeps
+/// its own letter as the words it was made of, so [`restore`] makes it
+/// lettering again of that letter, where it stands. None, of an object
+/// that isn't lettering.
+pub fn letter_shapes(object: &Object, fonts: &Fonts) -> Result<Vec<Object>, TextError> {
+    let Some(lettering) = &object.lettering else {
+        return Ok(Vec::new());
+    };
+    let (_, set) = set(lettering, fonts)?;
+    let boxes: Vec<LetterBox> = set.iter().map(|b| b.placed(lettering.placement)).collect();
+    // Whose each outline is: the letter whose box its middle is in (the
+    // nearest of them, where boxes lie over each other), or else the
+    // nearest there is.
+    let mut theirs: Vec<Vec<(f64, Subpath)>> = vec![Vec::new(); boxes.len()];
+    for outline in &object.path.subpaths {
+        let around = Rect::of(&outline.flatten(FINE));
+        let far = |k: &usize| boxes[*k].middle().distance(around.center());
+        let nearest = |among: Vec<usize>| among.into_iter().min_by(|a, b| far(a).total_cmp(&far(b)));
+        let within = (0..boxes.len()).filter(|k| boxes[*k].holds(around.center())).collect();
+        if let Some(k) = nearest(within).or_else(|| nearest((0..boxes.len()).collect())) {
+            theirs[k].push((
+                around.width() * around.height() + around.width() + around.height(),
+                outline.clone(),
+            ));
+        }
+    }
+    let mut letters: Vec<Object> = Vec::new();
+    for (k, mut outlines) in theirs.into_iter().enumerate() {
+        if outlines.is_empty() {
+            continue;
+        }
+        outlines.sort_by(|a, b| b.0.total_cmp(&a.0));
+        let said = set[k].said(&lettering.text);
+        let mut letter = Object {
+            path: Path {
+                subpaths: outlines.into_iter().map(|(_, outline)| outline).collect(),
+            },
+            lettering: None,
+            outlined: None,
+            // (What was the whole's alone isn't each letter's.)
+            stitches: None,
+            copy_of: None,
+            start: None,
+            end: None,
+            ..object.clone()
+        };
+        if !said.trim().is_empty() {
+            letter.name = said.trim().to_string();
+        }
+        letter.outlined = alone(&letter, lettering, &set[k], fonts);
+        letters.push(letter);
+    }
+    // One letter is all there was: the object, by its own name.
+    if let [only] = letters.as_mut_slice() {
+        only.name.clone_from(&object.name);
+    }
+    let last = letters.len().saturating_sub(1);
+    for (k, letter) in letters.iter_mut().enumerate() {
+        letter.trim_before &= k == 0;
+        if k < last {
+            letter.carry_after = None;
+        }
+    }
+    Ok(letters)
+}
+
+/// One letter of a lettering as words of its own: what it says, in the
+/// lettering's font and size, put where the letter stands (`stood` is
+/// its box before the lettering's placement). None, where that letter
+/// set alone isn't the shape it is among the others (a script whose
+/// letters take their shape from their neighbours).
+fn alone(letter: &Object, lettering: &Lettering, stood: &LetterBox, fonts: &Fonts) -> Option<Lettering> {
+    let mut words = Lettering {
+        text: stood.said(&lettering.text),
+        baseline: Baseline::Level,
+        kerning: Vec::new(),
+        links: Vec::new(),
+        placement: Transform::IDENTITY,
+        ..lettering.clone()
+    };
+    let (level, _) = set(&words, fonts).ok()?;
+    // Turned as the letter is on its line, then moved to where it is.
+    let along = stood.corners[1] - stood.corners[0];
+    let turn = Transform::rotate(along.y.atan2(along.x));
+    let unplaced = lettering.placement.inverse()?;
+    let (is, to_be) = (
+        level.transformed(turn).tight_bounds(),
+        letter.path.transformed(unplaced).tight_bounds(),
+    );
+    words.placement = turn
+        .then(Transform::translate(to_be.center() - is.center()))
+        .then(lettering.placement);
+    let mut again = letter.clone();
+    again.lettering = Some(words.clone());
+    reset(&mut again, fonts).ok()?;
+    let (a, b) = (again.path.tight_bounds(), letter.path.tight_bounds());
+    let near = 0.02 * lettering.placement.mean_scale().max(1.0) + 0.002 * lettering.size;
+    let same = again.path.subpaths.len() == letter.path.subpaths.len()
+        && again.stitch == letter.stitch
+        && a.min.distance(b.min) <= near
+        && a.max.distance(b.max) <= near;
+    same.then_some(words)
+}
+
+/// Takes lettering apart into its letters, each a shape like any other
+/// (see [`letter_shapes`]): they're where the lettering was in the
+/// sewing order and in its layer, in a group by its name, the first of
+/// them the object there was. Their ids; none, of what isn't lettering.
+/// In a font that isn't here it's left as it is, and that's said.
+pub fn letters_apart(design: &mut Design, id: ObjectId, fonts: &Fonts) -> Result<Vec<ObjectId>, TextError> {
+    let Some(object) = design.object(id) else {
+        return Ok(Vec::new());
+    };
+    let letters = letter_shapes(object, fonts)?;
+    Ok(design.put_apart(id, letters))
+}
+
 #[cfg(test)]
 pub(crate) mod testing {
     use super::Fonts;
@@ -1413,6 +1534,105 @@ mod tests {
         made.create_outlines();
         assert!(matches!(restore(made, &Fonts::new()), Err(TextError::NoFont(_))));
         assert!(made.outlined.is_some() && made.lettering.is_none());
+    }
+
+    #[test]
+    fn lettering_is_taken_apart_into_its_letters_each_a_shape() {
+        let fonts = testing::fonts();
+        let near = |a: Rect, b: Rect| a.min.distance(b.min) < 0.05 && a.max.distance(b.max) < 0.05;
+        for arc in [false, true] {
+            let mut words = set("HI YOU\nOK", 10.0);
+            if arc {
+                words.baseline = Baseline::Arc { radius: 30.0 };
+                words.placement = Transform::rotate(0.7).then(Transform::translate(pt(40.0, 25.0)));
+            }
+            let mut words = object(words, &fonts, Color::BLACK).unwrap();
+            words.trim_after = true;
+            let (whole, outlines) = (words.path.tight_bounds(), words.path.subpaths.len());
+            let mut d = crate::model::Design::new("t");
+            let id = d.add(words);
+
+            // A letter an object, in the order they're read, the first
+            // the object there was; all in a group by the words' name.
+            let ids = letters_apart(&mut d, id, &fonts).unwrap();
+            let made: Vec<&Object> = ids.iter().map(|id| d.object(*id).unwrap()).collect();
+            let names: Vec<&str> = made.iter().map(|letter| letter.name.as_str()).collect();
+            assert_eq!(names, ["H", "I", "Y", "O", "U", "O", "K"]);
+            assert_eq!((ids[0], d.objects.len()), (id, 7));
+            let group = made[0].group.expect("a group");
+            assert!(made.iter().all(|letter| letter.group == Some(group)));
+            assert_eq!(d.group_info(group).unwrap().name, "HI YOU");
+            // Shapes like any other, the same outlines between them
+            // where they were; the thread cut after the last, as it
+            // was after the words.
+            assert!(
+                made.iter()
+                    .all(|letter| letter.lettering.is_none() && letter.shape().is_some())
+            );
+            assert_eq!(
+                made.iter().map(|letter| letter.path.subpaths.len()).sum::<usize>(),
+                outlines
+            );
+            let all = made
+                .iter()
+                .fold(Rect::EMPTY, |all, letter| all.union(letter.path.tight_bounds()));
+            assert!(near(all, whole), "{all:?} {whole:?}");
+            let cut: Vec<bool> = made.iter().map(|letter| letter.trim_after).collect();
+            assert_eq!(cut, [false, false, false, false, false, false, true]);
+            // A ring and its hole are one letter's, the ring first: it's
+            // the line there are nodes of.
+            let ring = made[3];
+            assert_eq!(ring.path.subpaths.len(), 2);
+            let wide = |k: usize| Rect::of(&ring.path.subpaths[k].flatten(FINE)).width();
+            assert!(wide(0) > wide(1));
+            assert!(ring.nodes().is_some());
+            // Each keeps its own letter, and is lettering again of it,
+            // where it stands.
+            for id in &ids {
+                let letter = d.object_mut(*id).unwrap();
+                let (name, stood) = (letter.name.clone(), letter.path.tight_bounds());
+                assert_eq!(
+                    letter.outlined.as_ref().map(|kept| kept.text.as_str()),
+                    Some(name.as_str())
+                );
+                assert_eq!(restore(letter, &fonts), Ok(true));
+                assert!(
+                    letter
+                        .lettering
+                        .as_ref()
+                        .is_some_and(|l| l.text == name && l.links.is_empty())
+                );
+                assert!(near(letter.path.tight_bounds(), stood), "{name} {arc}");
+            }
+        }
+
+        // A letter and its dot are one object; one letter alone stays
+        // the object it was, in no group.
+        let mut d = crate::model::Design::new("t");
+        let dotted = d.add(object(set("ij", 10.0), &fonts, Color::BLACK).unwrap());
+        let one = d.add(object(set("K", 10.0), &fonts, Color::BLACK).unwrap());
+        assert_eq!(letters_apart(&mut d, dotted, &fonts).unwrap().len(), 2);
+        assert_eq!(letters_apart(&mut d, one, &fonts).unwrap(), [one]);
+        let alone = d.object(one).unwrap();
+        assert!(alone.lettering.is_none() && alone.group.is_none() && alone.name == "K");
+        // Made bolder and slanted (the font has neither face), they're
+        // its letters still.
+        let mut heavy = set("HI", 10.0);
+        (heavy.bold, heavy.italic) = (true, true);
+        let heavy = d.add(object(heavy, &fonts, Color::BLACK).unwrap());
+        let made = letters_apart(&mut d, heavy, &fonts).unwrap();
+        let names: Vec<&str> = made.iter().map(|id| d.object(*id).unwrap().name.as_str()).collect();
+        assert_eq!(names, ["H", "I"]);
+        // What isn't lettering has none, and lettering in a font that
+        // isn't here stays as it is.
+        assert_eq!(letters_apart(&mut d, one, &fonts), Ok(Vec::new()));
+        let away = d.add(object(set("NO", 10.0), &fonts, Color::BLACK).unwrap());
+        let was = d.clone();
+        assert!(matches!(
+            letters_apart(&mut d, away, &Fonts::new()),
+            Err(TextError::NoFont(_))
+        ));
+        assert_eq!(d, was);
     }
 
     #[test]

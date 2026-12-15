@@ -228,6 +228,14 @@ pub(super) const WORDS: Words = Words {
         "Ayrı parçalardan oluşan bir nesne seçin.",
     ],
     path_unchanged: "Hiçbir şey değişmedi: bu yolla yapılacak bir şey yoktu.",
+    outlines_make: [
+        "Yazı harflerine ayrılır; her biri bir grupta, diğerleri gibi bir şekildir: şekiller gibi düğümlerinden düzenlenir ve artık sözcüklerden dizilmez.",
+        "Yazıdan yapılmış bir şekil, şimdi bulunduğu yerde sözcüklerinden yeniden dizilerek tekrar yazı olur.",
+    ],
+    outlines_need: [
+        "Bir yazı seçin.",
+        "Bu bilgisayarda bulunan bir yazı tipiyle yazılmış, yazıdan yapılmış bir şekil seçin.",
+    ],
     // The Document panel.
     document_panel: "Belge",
     machine: "Makine",
@@ -546,6 +554,8 @@ pub(super) const WORDS: Words = Words {
     couldnt_copy: "Panoya kopyalanamadı",
     pasted_with_notes: "Yapıştırıldı, ancak bazı şeyler dışarıda kaldı",
     ungroup: "Grubu Çöz",
+    create_outlines: "Anahat Oluştur",
+    restore_lettering: "Yazıyı Geri Yükle",
     a_group: "Grup",
     new_folder: "Yeni Klasör",
     a_folder: "Klasör",

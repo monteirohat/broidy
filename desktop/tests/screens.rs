@@ -12751,6 +12751,82 @@ fn two_shapes_picked_are_made_into_others_from_the_transform_panel() {
     assert_eq!(picked(&mut harness).len(), 2);
 }
 
+/// The Path panel's last two rows are what's done to lettering: Create
+/// Outlines makes the lettering picked its letters, each a shape like
+/// any other, and Restore Lettering makes lettering of them again, as
+/// the Edit menu's two do.
+#[test]
+fn the_path_panel_makes_outlines_of_lettering_and_lettering_of_them_again() {
+    let mut harness = at_lettering();
+    tap_lettering(&mut harness, "Add to Design");
+    let words = objects(&mut harness)[0].clone();
+    let set = words.lettering.clone().expect("lettering");
+    // The Path panel alone down the side, the lettering still picked.
+    app(&mut harness).tools.take(Tool::Select);
+    app(&mut harness).settings.closes_panel(Panel::Lettering.name(), true);
+    app(&mut harness).settings.closes_panel(Panel::Path.name(), false);
+    harness.run_steps(3);
+    assert_eq!(picked(&mut harness), [words.id]);
+    let pressable = |harness: &Harness<'_, App>, name: &str| !in_path(harness, name).accesskit_node().is_disabled();
+    let press = |harness: &mut Harness<'_, App>, name: &str| {
+        in_path(harness, name).scroll_to_me();
+        harness.run_steps(3);
+        in_path(harness, name).click();
+        harness.run_steps(3);
+    };
+
+    // Of lettering there are outlines to make, and nothing to restore;
+    // the one that waits says what it wants picked.
+    assert!(pressable(&harness, "Create Outlines") && !pressable(&harness, "Restore Lettering"));
+    in_path(&harness, "Restore Lettering").scroll_to_me();
+    harness.run_steps(3);
+    in_path(&harness, "Restore Lettering").hover();
+    harness.run_steps(40);
+    harness.get_by_label("A shape made of lettering is lettering again, set anew from its words where it now is.");
+    harness.get_by_label("Select a shape that was made of lettering, in a font this computer has.");
+    keep(&mut harness, "path-panel-lettering");
+    let away = app(&mut harness).on_screen(pt(40.0, 40.0));
+    harness.hover_at(away);
+    harness.run_steps(3);
+
+    // Pressed, the lettering is its letters, each a shape, all picked:
+    // one change.
+    press(&mut harness, "Create Outlines");
+    let made = objects(&mut harness);
+    assert!(made.len() > 1 && made.iter().all(|letter| letter.lettering.is_none()));
+    assert_eq!(made[0].id, words.id);
+    assert_eq!(
+        made.iter().map(|letter| letter.path.subpaths.len()).sum::<usize>(),
+        words.path.subpaths.len()
+    );
+    let ids: Vec<ObjectId> = made.iter().map(|letter| letter.id).collect();
+    assert_eq!(picked(&mut harness), ids);
+    assert!(!pressable(&harness, "Create Outlines") && pressable(&harness, "Restore Lettering"));
+    in_path(&harness, "Create Outlines").hover();
+    harness.run_steps(40);
+    harness.get_by_label("Select lettering.");
+    harness.hover_at(away);
+    harness.run_steps(3);
+
+    // And lettering again, each of its own letter; each gone back over
+    // as one.
+    press(&mut harness, "Restore Lettering");
+    let again = objects(&mut harness);
+    assert_eq!(again.len(), made.len());
+    for (letter, was) in again.iter().zip(&made) {
+        assert!(letter.outlined.is_none());
+        assert_eq!(
+            letter.lettering.as_ref().map(|l| l.text.as_str()),
+            Some(was.name.as_str())
+        );
+    }
+    undo(&mut harness);
+    assert!(objects(&mut harness).iter().all(|letter| letter.lettering.is_none()));
+    undo(&mut harness);
+    assert_eq!(objects(&mut harness).len(), 1);
+    assert_eq!(objects(&mut harness)[0].lettering.as_ref(), Some(&set));
+}
+
 /// A row of the Path panel, by its name.
 fn in_path<'a>(harness: &'a Harness<'_, App>, name: &'a str) -> egui_kittest::Node<'a> {
     let left = harness.ctx.content_rect().right() - panels::WIDE;
@@ -12793,15 +12869,17 @@ fn the_path_panel_makes_objects_from_the_ones_picked() {
         "Split Path",
         "Fracture",
         "Flatten",
+        "Create Outlines",
+        "Restore Lettering",
     ];
 
-    // With nothing picked, all eleven are there, one under the other
-    // in three groups, and none can be pressed.
+    // With nothing picked, all thirteen are there, one under the other
+    // in four groups, and none can be pressed.
     let places: Vec<egui::Rect> = names.iter().map(|name| in_path(&harness, name).rect()).collect();
     assert!(places.windows(2).all(|two| two[0].bottom() <= two[1].top() + 0.5));
     let gaps: Vec<f32> = places.windows(2).map(|two| two[1].top() - two[0].bottom()).collect();
     let wide: Vec<usize> = (0..gaps.len()).filter(|&at| gaps[at] > 8.0).collect();
-    assert_eq!(wide, [5, 8], "{gaps:?}");
+    assert_eq!(wide, [5, 8, 10], "{gaps:?}");
     assert!(names.iter().all(|name| !pressable(&harness, name)));
     // One says what it makes, and what it wants picked.
     in_path(&harness, "Union").hover();
@@ -12822,7 +12900,8 @@ fn the_path_panel_makes_objects_from_the_ones_picked() {
     both(&mut harness);
     assert_eq!(picked(&mut harness).len(), 2);
     for name in names {
-        let apart = name == "Break Apart" || name == "Split Path";
+        // (Nor what's done to lettering: neither is words.)
+        let apart = ["Break Apart", "Split Path", "Create Outlines", "Restore Lettering"].contains(&name);
         assert_eq!(pressable(&harness, name), !apart, "{name}");
     }
     harness.get_by_label("2 layers");
@@ -13389,6 +13468,208 @@ fn the_edit_menu_groups_whats_picked_and_lets_it_go() {
     assert_eq!(groups(&mut harness), 0);
     assert!(objects(&mut harness).iter().all(|object| object.group.is_none()));
     assert_eq!(picked(&mut harness), ids);
+}
+
+/// Create Outlines, in the Edit menu, makes lettering that's picked its
+/// letters, each a shape like any other in a group by the words' name,
+/// with nodes to reshape it by; and Restore Lettering makes lettering of
+/// a letter again.
+#[test]
+fn the_edit_menu_makes_outlines_of_lettering_and_lettering_of_them_again() {
+    let mut harness = harness(egui::Theme::Light, MenuBar::InWindow);
+    harness.run_steps(3);
+    app(&mut harness).tools.take(Tool::Type);
+    harness.run_steps(3);
+    let open = |harness: &mut Harness<'_, App>| {
+        harness.get_by_label("Edit").click();
+        harness.run_steps(2);
+    };
+    let waits = |harness: &Harness<'_, App>, name: &str| in_menu(harness, name).accesskit_node().is_disabled();
+    let shut = |harness: &mut Harness<'_, App>| {
+        harness.key_press(egui::Key::Escape);
+        harness.run_steps(2);
+    };
+
+    // Under Ungroup, past a line, one under the other; with nothing
+    // picked both wait.
+    open(&mut harness);
+    let (ungroup, outlines, again) = (
+        in_menu(&harness, "Ungroup").rect(),
+        in_menu(&harness, "Create Outlines").rect(),
+        in_menu(&harness, "Restore Lettering").rect(),
+    );
+    assert!(outlines.top() > ungroup.bottom() + 2.0 && again.top() >= outlines.bottom() - 0.5);
+    assert!((outlines.left() - ungroup.left()).abs() < 0.5 && (again.left() - ungroup.left()).abs() < 0.5);
+    assert!(waits(&harness, "Create Outlines") && waits(&harness, "Restore Lettering"));
+    shut(&mut harness);
+
+    // Lettering picked: there are outlines to make of it, and no
+    // lettering to restore.
+    tap_lettering(&mut harness, "Add to Design");
+    let words = objects(&mut harness)[0].clone();
+    let set = words.lettering.clone().expect("lettering");
+    assert_eq!(picked(&mut harness), [words.id]);
+    assert!(words.outlined.is_none());
+    let stitches = app(&mut harness).document().plan.stitch_count();
+    assert!(stitches > 0);
+    // (Its keys make them, as the menu says beside it.)
+    harness.key_press_modifiers(egui::Modifiers::COMMAND | egui::Modifiers::SHIFT, egui::Key::O);
+    harness.run_steps(3);
+    assert!(objects(&mut harness).len() > 1 && objects(&mut harness)[0].lettering.is_none());
+    undo(&mut harness);
+    assert_eq!(objects(&mut harness).len(), 1);
+    assert_eq!(objects(&mut harness)[0].lettering.as_ref(), Some(&set));
+    open(&mut harness);
+    assert!(!waits(&harness, "Create Outlines") && waits(&harness, "Restore Lettering"));
+    keep(&mut harness, "edit-menu-outlines");
+
+    // Create Outlines: a letter an object, the first the object there
+    // was, the same outlines between them, all in one group by the
+    // words' name and all picked; and the panel has the next words in
+    // hand, not these.
+    in_menu(&harness, "Create Outlines").click();
+    harness.run_steps(3);
+    let made = objects(&mut harness);
+    assert!(made.len() > 1 && made.iter().all(|letter| letter.lettering.is_none()));
+    assert_eq!(made[0].id, words.id);
+    assert_eq!(
+        made.iter().map(|letter| letter.path.subpaths.len()).sum::<usize>(),
+        words.path.subpaths.len()
+    );
+    let group = made[0].group.expect("a group");
+    assert!(made.iter().all(|letter| letter.group == Some(group)));
+    let named = app(&mut harness)
+        .document()
+        .design
+        .group_info(group)
+        .map(|group| group.name.clone());
+    assert_eq!(named.as_deref(), Some(words.name.as_str()));
+    assert!(set.text.contains(made[0].name.as_str()), "{}", made[0].name);
+    assert!(app(&mut harness).document().plan.stitch_count() > 0);
+    let ids: Vec<ObjectId> = made.iter().map(|letter| letter.id).collect();
+    assert_eq!(picked(&mut harness), ids);
+    harness.get_by_label("Add to Design");
+    keep(&mut harness, "outlines-created");
+
+    // One change, which Undo goes back over.
+    undo(&mut harness);
+    assert_eq!(objects(&mut harness).len(), 1);
+    assert_eq!(objects(&mut harness)[0].lettering.as_ref(), Some(&set));
+    harness.key_press_modifiers(UNDO | egui::Modifiers::SHIFT, egui::Key::Z);
+    harness.run_steps(3);
+    assert_eq!(objects(&mut harness).len(), made.len());
+
+    // With Nodes in hand, a letter clicked is picked alone, out of its
+    // group: the points of its outline show, and one dragged goes where
+    // it's taken. (Clicked where no handle of the frame round them all
+    // is.)
+    app(&mut harness).tools.take(Tool::Nodes);
+    harness.run_steps(3);
+    let around = made
+        .iter()
+        .fold(Rect::EMPTY, |all, letter| all.union(letter.path.tight_bounds()));
+    let (low, mid, high) = (around.min, around.center(), around.max);
+    let handles = [
+        pt(low.x, low.y),
+        pt(mid.x, low.y),
+        pt(high.x, low.y),
+        pt(low.x, mid.y),
+        pt(high.x, mid.y),
+        pt(low.x, high.y),
+        pt(mid.x, high.y),
+        pt(high.x, high.y),
+    ];
+    let clear = |p: Point| {
+        handles
+            .iter()
+            .map(|handle| handle.distance(p))
+            .fold(f64::INFINITY, f64::min)
+    };
+    let letter = &made[1];
+    let nodes = letter.nodes().expect("a letter's nodes");
+    let which = (0..nodes.points.len())
+        .max_by(|a, b| clear(nodes.points[*a].at).total_cmp(&clear(nodes.points[*b].at)))
+        .unwrap();
+    let from = nodes.points[which].at;
+    click_at(&mut harness, 0.0, around.max.y + 30.0);
+    assert!(picked(&mut harness).is_empty());
+    assert!(harness.query_by_label("Split").is_none());
+    click_at(&mut harness, from.x, from.y);
+    harness.run_steps(3);
+    assert_eq!(picked(&mut harness), [letter.id]);
+    harness.get_by_label("Split");
+    keep(&mut harness, "outlines-nodes");
+    let by = (from - letter.path.tight_bounds().center()) * 0.3;
+    let to = from + by;
+    stroke(
+        &mut harness,
+        &[
+            (from.x, from.y),
+            (from.x + by.x * 0.5, from.y + by.y * 0.5),
+            (to.x, to.y),
+        ],
+    );
+    let moved = objects(&mut harness)[1].nodes().expect("its nodes still");
+    assert_eq!(moved.points.len(), nodes.points.len());
+    assert!(
+        moved.points[which].at.distance(to) < 0.3,
+        "{:?} {to:?}",
+        moved.points[which].at
+    );
+    assert_eq!(picked(&mut harness), [letter.id]);
+    undo(&mut harness);
+    // (With the arrow, a letter clicked is picked with all its group.)
+    app(&mut harness).tools.take(Tool::Select);
+    harness.run_steps(3);
+    click_at(&mut harness, 0.0, around.max.y + 30.0);
+    assert!(picked(&mut harness).is_empty());
+    click_at(&mut harness, from.x, from.y);
+    assert_eq!(picked(&mut harness), ids);
+    // And one of them all, clicked with Nodes in hand, is the one
+    // picked from then on.
+    app(&mut harness).tools.take(Tool::Nodes);
+    harness.run_steps(3);
+    assert!(harness.query_by_label("Split").is_none());
+    click_at(&mut harness, from.x, from.y);
+    harness.run_steps(3);
+    assert_eq!(picked(&mut harness), [letter.id]);
+    harness.get_by_label("Split");
+    app(&mut harness).tools.take(Tool::Select);
+    harness.run_steps(3);
+    click_at(&mut harness, 0.0, around.max.y + 30.0);
+    click_at(&mut harness, from.x, from.y);
+    app(&mut harness).tools.take(Tool::Type);
+    harness.run_steps(3);
+    assert_eq!(picked(&mut harness), ids);
+
+    // Of letters made shapes, there's lettering to restore, and no
+    // outlines to make; restored, each is lettering of its own letter,
+    // one change.
+    open(&mut harness);
+    assert!(waits(&harness, "Create Outlines") && !waits(&harness, "Restore Lettering"));
+    in_menu(&harness, "Restore Lettering").click();
+    harness.run_steps(3);
+    let back = objects(&mut harness);
+    assert_eq!(back.len(), made.len());
+    for (letter, was) in back.iter().zip(&made) {
+        assert!(letter.outlined.is_none());
+        assert_eq!(
+            letter.lettering.as_ref().map(|l| l.text.as_str()),
+            Some(was.name.as_str())
+        );
+    }
+    assert_eq!(picked(&mut harness), ids);
+    undo(&mut harness);
+    assert!(objects(&mut harness).iter().all(|letter| letter.lettering.is_none()));
+
+    // A shape that was never words has neither.
+    app(&mut harness).tools.take(Tool::Select);
+    harness.run_steps(2);
+    let star = shape(&mut harness, "star");
+    assert_eq!(picked(&mut harness), [star]);
+    open(&mut harness);
+    assert!(waits(&harness, "Create Outlines") && waits(&harness, "Restore Lettering"));
+    shut(&mut harness);
 }
 
 /// What Inkscape puts on the clipboard, in the kind that's its own,

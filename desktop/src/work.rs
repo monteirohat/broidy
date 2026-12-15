@@ -1726,7 +1726,7 @@ impl Canvas {
         self.work.lined.clear();
         self.work.gesture = match tool {
             Tool::Select | Tool::Nodes => {
-                let gesture = self.press_select(p, at, document);
+                let gesture = self.press_select(tool, p, at, document);
                 // (Of what's picked by the press itself.)
                 self.work.lining = match gesture {
                     Gesture::Moving { .. } | Gesture::Shaping { .. } => LiningUp::of(document),
@@ -1778,11 +1778,16 @@ impl Canvas {
     /// object's thread is over it; on nothing, nothing's picked any
     /// more and a band is begun.
     ///
+    /// An object is picked with all it's grouped with; but with Nodes
+    /// in hand it's picked alone, out of its group, since the nodes
+    /// that show are one object's (and one of several picked, clicked
+    /// without being moved, is the one picked from then on).
+    ///
     /// With Shift held, what's picked already stays picked: an object
     /// pressed on, or a picture, is picked along with it, or let go
     /// where it was picked (and then nothing's moved); and on nothing,
     /// the band begun picks what it reaches besides.
-    fn press_select(&mut self, p: Point, at: Pos2, document: &mut Document) -> Gesture {
+    fn press_select(&mut self, tool: Tool, p: Point, at: Pos2, document: &mut Document) -> Gesture {
         // A point of the one object picked that waits for its press is
         // put there, and held on from; or a mark of one is held.
         if let Some(marker) = self.ends.putting
@@ -1858,7 +1863,12 @@ impl Canvas {
             Some(id) if also => moving(document.toggle_whole(id)),
             Some(id) => {
                 if !document.selection().contains(&id) {
-                    document.select_whole(&[id]);
+                    // (Nodes are one object's: with Nodes in hand it's
+                    // picked alone, out of a group too.)
+                    match tool {
+                        Tool::Nodes => document.select(&[id]),
+                        _ => document.select_whole(&[id]),
+                    }
                 }
                 moving(true)
             }
@@ -2173,6 +2183,16 @@ impl Canvas {
             Gesture::Moving { from, to } => {
                 if from.distance(to) > LEAST_MOVE {
                     document.transform_selection(Transform::translate(to - from));
+                } else if tool == Tool::Nodes
+                    && !self.work.straight
+                    && let Some(id) = document.object_at(from, self.pick_reach())
+                    && document.selection().contains(&id)
+                    && document.selection() != [id]
+                {
+                    // One of several picked (a letter of a group, say),
+                    // clicked with Nodes in hand: it alone is picked,
+                    // for its nodes to show.
+                    document.select(&[id]);
                 }
             }
             Gesture::Banding { from, to, also } => {

@@ -1060,6 +1060,79 @@ impl Document {
         done
     }
 
+    /// Whether something picked is lettering, to make outlines of.
+    pub fn can_create_outlines(&self) -> bool {
+        (self.selection.iter())
+            .filter_map(|id| self.design.object(*id))
+            .any(|object| object.lettering.is_some())
+    }
+
+    /// Makes the lettering picked shapes like any other: each is taken
+    /// apart into its letters, a letter (with its hole, its dot, its
+    /// accent) an object of its own, in a group by the words' name, to
+    /// be reshaped by its nodes, cut and joined as shapes are, and no
+    /// longer set from its words (nor in need of their font). All the
+    /// letters are picked. Each keeps its own letter
+    /// ([`Document::restore_lettering_picked`]). Lettering in a font
+    /// that isn't here can't be told letter from letter: it's made the
+    /// one shape, its words kept whole. One change.
+    pub fn create_outlines_picked(&mut self) -> bool {
+        let picked = self.selection.clone();
+        let made = self.change(|design| {
+            let mut now = Vec::new();
+            let mut made = false;
+            for id in &picked {
+                match broidy_engine::text::letters_apart(design, *id, fonts()) {
+                    Ok(letters) if !letters.is_empty() => {
+                        now.extend(letters);
+                        made = true;
+                    }
+                    Ok(_) => now.push(*id),
+                    Err(_) => {
+                        made |= design.object_mut(*id).is_some_and(|object| object.create_outlines());
+                        now.push(*id);
+                    }
+                }
+            }
+            made.then_some(now)
+        });
+        match made {
+            Some(now) => {
+                self.select(&now);
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Whether something picked is a shape that was made of lettering
+    /// (a letter of it, or the whole of it), in a font there is here:
+    /// one whose words can be set again.
+    pub fn can_restore_lettering(&self) -> bool {
+        (self.selection.iter())
+            .filter_map(|id| self.design.object(*id))
+            .filter_map(|object| object.outlined.as_ref())
+            .any(|words| fonts().has(&words.font))
+    }
+
+    /// Makes lettering again of the shapes picked that were made of
+    /// lettering: each is set anew from its words (a letter from its
+    /// own letter), where it now is, and what was done to the shape
+    /// since is gone. One change.
+    pub fn restore_lettering_picked(&mut self) -> bool {
+        let picked = self.selection.clone();
+        (self.change(|design| {
+            let made = (picked.iter())
+                .filter(|id| {
+                    (design.object_mut(**id))
+                        .is_some_and(|object| matches!(broidy_engine::text::restore(object, fonts()), Ok(true)))
+                })
+                .count();
+            (made > 0).then_some(())
+        }))
+        .is_some()
+    }
+
     /// Undoes one group: one change.
     pub fn ungroup(&mut self, group: GroupId) -> bool {
         self.change(|design| design.ungroup(group).then_some(())).is_some()

@@ -364,6 +364,11 @@ pub struct Words {
     pub path_ways: [(&'static str, &'static str); 11],
     pub path_needs: [&'static str; 5],
     pub path_unchanged: &'static str,
+    /// The Path panel's last two rows, Create Outlines and Restore
+    /// Lettering (named as the Edit menu's are): what each makes, and
+    /// what each wants picked.
+    pub outlines_make: [&'static str; 2],
+    pub outlines_need: [&'static str; 2],
     /// The Document panel: its name, and what it says.
     pub document_panel: &'static str,
     /// What the design is made for: the machine (or any), with the
@@ -681,6 +686,10 @@ pub struct Words {
     pub pasted_with_notes: &'static str,
     pub group: &'static str,
     pub ungroup: &'static str,
+    /// In the Edit menu: lettering that's picked made a shape like any
+    /// other, and a shape made so made lettering again.
+    pub create_outlines: &'static str,
+    pub restore_lettering: &'static str,
     pub a_group: &'static str,
     pub new_folder: &'static str,
     pub a_folder: &'static str,
@@ -1233,6 +1242,14 @@ const ENGLISH: Words = Words {
         "Select an object in separate pieces.",
     ],
     path_unchanged: "Nothing changed: nothing to make that way.",
+    outlines_make: [
+        "The lettering becomes its letters, each a shape like any other, in a group: reshaped by its nodes as shapes are, and no longer set from its words.",
+        "A shape made of lettering is lettering again, set anew from its words where it now is.",
+    ],
+    outlines_need: [
+        "Select lettering.",
+        "Select a shape that was made of lettering, in a font this computer has.",
+    ],
     // The Document panel.
     document_panel: "Document",
     machine: "Machine",
@@ -1539,6 +1556,8 @@ const ENGLISH: Words = Words {
     couldnt_copy: "Couldn't copy to the clipboard",
     pasted_with_notes: "Pasted, with something left out",
     ungroup: "Ungroup",
+    create_outlines: "Create Outlines",
+    restore_lettering: "Restore Lettering",
     a_group: "Group",
     new_folder: "New Folder",
     a_folder: "Folder",
@@ -2054,6 +2073,14 @@ const PORTUGUESE: Words = Words {
         "Selecione um objeto em pedaços separados.",
     ],
     path_unchanged: "Nada mudou: não havia o que fazer assim.",
+    outlines_make: [
+        "O texto vira suas letras, cada uma uma forma como outra qualquer, em um grupo: remodelada pelos nós como as formas, e não mais composta a partir das palavras.",
+        "Uma forma feita de texto volta a ser texto, composto de novo a partir das palavras, onde ela está agora.",
+    ],
+    outlines_need: [
+        "Selecione um texto.",
+        "Selecione uma forma que foi feita de texto, com uma fonte que este computador tenha.",
+    ],
     // The Document panel.
     document_panel: "Documento",
     machine: "Máquina",
@@ -2372,6 +2399,8 @@ const PORTUGUESE: Words = Words {
     couldnt_copy: "Não foi possível copiar para a área de transferência",
     pasted_with_notes: "Colado, com algo deixado de fora",
     ungroup: "Desagrupar",
+    create_outlines: "Criar contornos",
+    restore_lettering: "Restaurar texto",
     a_group: "Grupo",
     new_folder: "Nova pasta",
     a_folder: "Pasta",
