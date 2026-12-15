@@ -14403,7 +14403,12 @@ fn the_type_tool_shows_the_lettering_panel_which_sets_the_next_words() {
     assert_eq!(set.font, usual);
     let tall = lettering::height(&set);
     assert!((10.0..=14.0).contains(&tall) && (tall * 2.0).fract() == 0.0, "{tall}");
-    assert!((1.5..=2.5).contains(&set.letter_spacing), "{}", set.letter_spacing);
+    // (The middle of its rail, which goes from half the capitals'
+    // height closer to their whole height further apart.)
+    let (closest, furthest) = (lettering::closest(&set), lettering::furthest(&set));
+    let middle = (closest + furthest) / 2.0;
+    assert!(closest <= -5.0 && furthest >= 10.0, "{closest} to {furthest}");
+    assert!((set.letter_spacing - middle).abs() <= 0.5, "{}", set.letter_spacing);
     assert!(matches!(set.baseline, Baseline::Arc { radius } if (180.0..=220.0).contains(&radius)));
     let apart = lettering::leading(&set);
     assert!((2.5..=3.0).contains(&apart), "{apart}");
@@ -14469,8 +14474,37 @@ fn the_lettering_panel_sets_the_lettering_picked() {
     assert!(round.height() > 2.0 * tall && round.center().x.abs() < 3.0, "{round:?}");
     undo(&mut harness);
     assert_eq!(lettering::height(&set_of(&mut harness, 0)), 8.0);
+    // (Letters are brought as much closer as half the height of their
+    // capitals: far enough for them to touch, and to run into one
+    // another, in a font that sets them well apart, whatever their
+    // size. Of capitals 8 mm tall, 4 mm; of taller ones, further.)
     slide(&mut harness, "Tracking", 0.0);
-    assert_eq!(set_of(&mut harness, 0).letter_spacing, -1.0);
+    assert_eq!(set_of(&mut harness, 0).letter_spacing, -4.0);
+    assert_eq!(set_to(&harness, "Tracking"), "-4 mm");
+    slide(&mut harness, "Height", 1.0);
+    assert_eq!(lettering::height(&set_of(&mut harness, 0)), 40.0);
+    // (What it's set to stays as it is where the capitals are made
+    // taller: it's the rail that reaches further.)
+    assert_eq!(set_of(&mut harness, 0).letter_spacing, -4.0);
+    slide(&mut harness, "Tracking", 0.0);
+    assert_eq!(set_of(&mut harness, 0).letter_spacing, -20.0);
+    // (And as much further apart as the capitals are tall: 40 mm of
+    // these, 8 of capitals 8 mm tall.)
+    slide(&mut harness, "Tracking", 1.0);
+    assert_eq!(set_of(&mut harness, 0).letter_spacing, 40.0);
+    undo(&mut harness);
+    undo(&mut harness);
+    undo(&mut harness);
+    slide(&mut harness, "Tracking", 1.0);
+    assert_eq!(set_of(&mut harness, 0).letter_spacing, 8.0);
+    undo(&mut harness);
+    assert_eq!(
+        (
+            lettering::height(&set_of(&mut harness, 0)),
+            set_of(&mut harness, 0).letter_spacing
+        ),
+        (8.0, -4.0)
+    );
     slide(&mut harness, "Leading", 1.0);
     assert_eq!(lettering::leading(&set_of(&mut harness, 0)), 5.0);
     assert_eq!(set_to(&harness, "Leading"), "5.00 ×");

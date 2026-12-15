@@ -348,7 +348,8 @@ impl FontBrowser {
         }
         let apart = self.set.letter_spacing;
         let figure = said.setting(apart, 1, unit);
-        if let Some(apart) = slider_row(ui, said.tracking, apart, -1.0..=5.0, 0.1, &figure) {
+        let rail = lettering::closest(&self.set)..=lettering::furthest(&self.set);
+        if let Some(apart) = slider_row(ui, said.tracking, apart, rail, 0.1, &figure) {
             self.set.letter_spacing = apart;
         }
         if self.set.text.contains('\n') {

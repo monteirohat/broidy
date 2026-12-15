@@ -207,6 +207,25 @@ pub fn height(lettering: &Lettering) -> f64 {
     tidy(lettering.size * capitals(&lettering.font))
 }
 
+/// The least a lettering's Tracking is set to on its rail, mm: its
+/// letters as much closer as half the height of its capitals (to a
+/// tenth; and by 1 mm at the least). A font may set its letters well
+/// apart (College leaves a seventh of its capitals' height between
+/// two), and that room grows with the letters: a millimetre closer,
+/// which was the least there was, is next to nothing of tall capitals.
+/// Half their height brings letters to touch, and into one another.
+pub fn closest(lettering: &Lettering) -> f64 {
+    -((height(lettering) * 5.0).ceil() / 10.0).max(1.0)
+}
+
+/// The most a lettering's Tracking is set to on its rail, mm: its
+/// letters as much further apart as its capitals are tall (to a tenth;
+/// and by 5 mm at the least, which was the most there was whatever the
+/// size, and little of tall capitals).
+pub fn furthest(lettering: &Lettering) -> f64 {
+    ((height(lettering) * 10.0).ceil() / 10.0).max(5.0)
+}
+
 /// Sets a lettering so its capitals are so tall, mm.
 pub fn set_height(lettering: &mut Lettering, tall: f64) {
     lettering.size = tall / capitals(&lettering.font);
@@ -1470,7 +1489,8 @@ impl LetteringPanel {
         if let Some(tall) = hand.length(ui, said.capital_height, height(shown), 3.0..=40.0, 0.5) {
             hand.adjust(|lettering| set_height(lettering, tall));
         }
-        if let Some(room) = hand.length(ui, said.tracking, shown.letter_spacing, -1.0..=5.0, 0.1) {
+        let rail = closest(shown)..=furthest(shown);
+        if let Some(room) = hand.length(ui, said.tracking, shown.letter_spacing, rail, 0.1) {
             hand.adjust(|lettering| lettering.letter_spacing = room);
         }
         self.kerning(ui, hand, shown);

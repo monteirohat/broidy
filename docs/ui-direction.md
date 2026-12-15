@@ -1721,8 +1721,17 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
       what's picked is sewn in, and what's drawn next.
     - **Height:** how tall the capitals are, 3 to 40 mm by halves; 8
       for the next words.
-    - **Tracking:** the room added between all the letters, −1 to
-      5 mm by tenths; 0.4 for the next words.
+    - **Tracking:** the room added between all the letters, by
+      tenths of a millimetre, down to half the capitals' height less
+      (−4 mm of capitals 8 mm tall, −20 of 40; never less than 1 mm
+      closer) and up to their whole height more (8 mm of capitals 8 mm
+      tall, 40 of 40; never less than 5 mm further); 0.4 for the next
+      words. (It went from −1 to 5 mm whatever the size, which the user
+      found far too little at both ends, setting College: that font leaves a seventh of its
+      capitals' height between two letters, so a millimetre is next to
+      nothing of tall ones. Half the height brings letters to touch and
+      into one another. What it's set to stays where the capitals are
+      made shorter, the rail reaching as far as it is.)
     - **Kern** and, under it, **Pair:** the room added between one
       pair of letters, −3 to 3 mm by 0.05; which pair, between two
       chevrons (Previous pair, Next pair) that go through them and
@@ -1897,7 +1906,9 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
     - Under that, what's set here, as the panel's rows are (a name 92
       wide, then what sets it): **Text**, a field three lines tall;
       **Style**, Bold and Italic; **Height**, 3 to 40 mm by 0.5;
-      **Tracking**, −1 to 5 mm by 0.1; and, of more than one line,
+      **Tracking**, as the panel's (down to half the capitals' height
+      closer, up to their whole height further, by 0.1); and, of more
+      than one line,
       **Leading**, 0.5 to 5 by 0.05. The picture follows each.
     - **Apply** sets the lettering in hand so: its words, font, bold
       and italic, height, tracking and leading, one change; where it
