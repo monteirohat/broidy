@@ -10,8 +10,11 @@
 </p>
 
 <p align="center">
+  <a href="https://apps.microsoft.com/detail/9njgvbpmpq6j"><img src="https://get.microsoft.com/images/en-us%20dark.svg" alt="Download from the Microsoft Store" width="200"></a>
+</p>
+
+<p align="center">
   <a href="https://github.com/monteirohat/broidy/releases/latest">Download the latest version</a> ·
-  <a href="https://apps.microsoft.com/detail/9njgvbpmpq6j">Microsoft Store</a> ·
   nine languages · free, no account ·
   <a href="LICENSE">MIT License</a>
 </p>
@@ -29,9 +32,11 @@ too.
 
 ## Get it
 
-On Windows, get it from the [Microsoft Store](https://apps.microsoft.com/detail/9njgvbpmpq6j):
-it installs from there without Windows asking whether you're sure, and
-the store keeps it up to date.
+On Windows, get it from the Microsoft Store: it installs from there
+without Windows asking whether you're sure, and the store keeps it up
+to date.
+
+<a href="https://apps.microsoft.com/detail/9njgvbpmpq6j"><img src="https://get.microsoft.com/images/en-us%20dark.svg" alt="Download from the Microsoft Store" width="200"></a>
 
 Each version is also on the [Releases](https://github.com/monteirohat/broidy/releases)
 page, for the three systems:
