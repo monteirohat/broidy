@@ -7,6 +7,7 @@ use super::reshape::{one_of, places};
 use super::{MOST_PICTURE, Said, Session, bounds, fabric, place, positive, said, stem};
 use crate::args::{self, Args, mm};
 use broidy_engine::geom::{Path, Point, Rect, Transform};
+use broidy_engine::model::layout::{self, Mirror};
 use broidy_engine::model::{
     After, Carry, Design, Eraser, Fabric, Measure, ObjectId, Reference, ReferenceId, RowShape, Simplify, Stitch,
     StitchRun, Trace, Unite, row_angle,
@@ -28,7 +29,7 @@ const SPARE: f64 = 5.0;
 const SNIP_REACH: f64 = 1.0;
 
 /// The most copies made at once.
-const MOST_COPIES: u64 = 200;
+const MOST_COPIES: u64 = 1000;
 
 const LAYERS: [(&str, Layer); 3] = [
     ("top", Layer::Top),
@@ -356,6 +357,31 @@ impl Session {
 
     pub fn repeat_objects(&mut self, args: &Args) -> Said {
         let ids = self.named(args, "repeat")?;
+        // (Copies follow what they're of, unless they're asked not to.)
+        let follow = match args.get("follow") {
+            None | Some(Value::Null) => true,
+            Some(asked) => asked.as_bool().ok_or("`follow` is true or false")?,
+        };
+        if let Some(way) = args::string(args, "layout")? {
+            let steps = Session::laid_out(args, way)?;
+            let made = self.change(args, |design| {
+                let round = (ids.iter().filter_map(|id| design.object(*id)))
+                    .fold(Rect::EMPTY, |all, object| all.union(object.bounds()));
+                let made = design.repeated(&ids, &steps(round));
+                if made.is_empty() {
+                    return Err(
+                        "No copy fits that way: a row drawn out less than half a step, or a circle too \
+                                small for a second one."
+                            .into(),
+                    );
+                }
+                if !follow {
+                    design.release_copies(&made);
+                }
+                Ok(made)
+            })?;
+            return Ok(said(self.rows(args, &made)?));
+        }
         let copies = whole(args, "copies", 1, MOST_COPIES)?
             .ok_or_else(|| format!("`copies` is needed: a whole number from 1 to {MOST_COPIES}"))?;
         let by = args::point(args, "move")?.unwrap_or(Point::ZERO);
@@ -373,9 +399,63 @@ impl Session {
                 .about(about)
                 .then(Transform::rotate(turn.to_radians()).about(about))
                 .then(Transform::translate(by));
-            Ok(design.repeat(&ids, step, copies))
+            let made = design.repeat(&ids, step, copies);
+            if !follow {
+                design.release_copies(&made);
+            }
+            Ok(made)
         })?;
         Ok(said(self.rows(args, &made)?))
+    }
+
+    /// The copies a `layout` asks for, as the Repeat tool lays them
+    /// out: what takes the objects in a box to each.
+    fn laid_out(args: &Args, way: &str) -> Result<impl Fn(Rect) -> Vec<Transform> + use<>, String> {
+        let none_or_more = |key: &str, unsaid: f64| match args::number(args, key)? {
+            Some(asked) if asked < 0.0 => Err(format!("`{key}` is none or more")),
+            asked => Ok(asked.unwrap_or(unsaid)),
+        };
+        let gap = none_or_more("gap", 2.0)?;
+        let count = whole(args, "count", 2, MOST_COPIES + 1)?;
+        let middle = || -> Result<Point, String> {
+            args::point(args, "center")?
+                .ok_or_else(|| "`center` is needed: the circle's middle, [across, down].".to_string())
+        };
+        enum Laid {
+            Row(Point, f64),
+            Ring(Point, bool),
+            Kaleidoscope(Point),
+            Mirror(Mirror, f64),
+        }
+        let laid = match way {
+            "row" => {
+                let to = args::point(args, "to")?
+                    .ok_or("`to` is needed: how far the row is drawn out, and which way, [across, down].")?;
+                Laid::Row(to, args::number(args, "turn")?.unwrap_or(0.0).to_radians())
+            }
+            "ring" => Laid::Ring(middle()?, !args::flag(args, "upright")?),
+            "kaleidoscope" => Laid::Kaleidoscope(middle()?),
+            "mirror" => {
+                let way = match args::string(args, "way")? {
+                    Some("across") => Mirror::Across,
+                    Some("down") => Mirror::Down,
+                    Some("both") => Mirror::Both,
+                    _ => return Err("`way` is needed: one of across, down, both.".into()),
+                };
+                Laid::Mirror(way, none_or_more("distance", 4.0)?)
+            }
+            other => {
+                return Err(format!(
+                    "`layout` is one of: row, ring, kaleidoscope, mirror. Not `{other}`."
+                ));
+            }
+        };
+        Ok(move |round: Rect| match laid {
+            Laid::Row(to, turn) => layout::row(round, to, gap, turn),
+            Laid::Ring(center, turned) => layout::ring(round, center, count, gap, turned),
+            Laid::Kaleidoscope(center) => layout::kaleidoscope(round, center, count, gap),
+            Laid::Mirror(way, apart) => layout::mirrored(round, way, apart),
+        })
     }
 
     pub fn new_swatch(&mut self, args: &Args) -> Said {

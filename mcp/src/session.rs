@@ -547,6 +547,9 @@ fn row(object: &Object, stitches: Option<usize>) -> Value {
     if let Some(layer) = object.layer {
         put("layer", json!(layer.0));
     }
+    if let Some(copy) = object.copy_of {
+        put("copy_of", json!({"of": copy.of.0}));
+    }
     if let Some(group) = object.group {
         put("group", json!(group.0));
     }
@@ -1213,6 +1216,8 @@ impl Session {
         let open = self.open.last_mut().expect("just put there");
         let before = open.design.clone();
         let done = edit(&mut open.design, host).and_then(|done| {
+            // (The copies of what was changed are made of it again.)
+            open.design.follow(&before);
             // (A photo taken out, or sewn some other way: its picture goes.)
             open.design.drop_unused_images();
             if open.design != before {

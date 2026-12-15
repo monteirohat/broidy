@@ -3,6 +3,7 @@
 
 use super::arrange::{GroupId, Layer, LayerId, ObjectGroup};
 use super::color::{Color, Spool};
+use super::copies::{CopyOf, Placed};
 use super::edited::Stitches;
 use super::fabric::{Fabric, FabricPreset};
 use super::image::{Image, ImageId};
@@ -178,6 +179,15 @@ pub struct Object {
     /// The group it's part of (see [`Design::group`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub group: Option<GroupId>,
+    /// What it's a copy of, where it follows another object: made of
+    /// it again whenever that one is changed (see [`Design::follow`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub copy_of: Option<CopyOf>,
+    /// All it's been moved, turned and resized by since the design was
+    /// opened, one after another (see [`Object::transform`]): how its
+    /// copies know it was moved and not reshaped. Not kept in a file.
+    #[serde(skip)]
+    pub placed: Placed,
 }
 
 impl Object {
@@ -262,6 +272,8 @@ impl Object {
             stitches: None,
             layer: None,
             group: None,
+            copy_of: None,
+            placed: Placed::default(),
         }
     }
 
@@ -432,7 +444,14 @@ impl Object {
 
     /// Moves, turns or resizes the outline. A fill's rows and a
     /// sashiko's pattern turn with it.
+    ///
+    /// A copy that follows another object is from then on what that
+    /// object is with this done to it as well ([`Object::copy_of`]).
     pub fn transform(&mut self, t: Transform) {
+        self.placed.0 = self.placed.0.then(t);
+        if let Some(copy) = &mut self.copy_of {
+            copy.by = copy.by.then(t);
+        }
         self.angle = turned_by(self.angle, t);
         let was = self.stitches.as_ref().map(|_| self.stitch_key());
         self.transform_drawn(t);
@@ -870,10 +889,14 @@ impl Design {
         gone
     }
 
-    /// A copy of an object, moved by `offset` and sewn last.
+    /// A copy of an object, moved by `offset` and sewn last. (Of an
+    /// object that follows another, one more that follows it.)
     pub fn duplicate(&mut self, id: ObjectId, offset: crate::geom::Point) -> Option<ObjectId> {
         let mut copy = self.object(id)?.clone();
         copy.path = copy.path.transformed(Transform::translate(offset));
+        if let Some(follows) = &mut copy.copy_of {
+            follows.by = follows.by.then(Transform::translate(offset));
+        }
         Some(self.add(copy))
     }
 

@@ -1043,8 +1043,8 @@ fn the_arrows_over_the_tools_show_them_all_in_two_columns_and_back() {
         ["Brush", "Pen"],
         ["Curvature", "Eraser"],
         ["Scissors", "Shapes"],
-        ["Type", "Type on a Path"],
-        ["Measure", "Eyedropper"],
+        ["Repeat", "Type"],
+        ["Type on a Path", "Measure"],
     ];
     let rows: Vec<[egui::Rect; 2]> = (every.iter())
         .map(|row| row.map(|tool| harness.get_by_label(tool).rect()))
@@ -1056,15 +1056,17 @@ fn the_arrows_over_the_tools_show_them_all_in_two_columns_and_back() {
         assert!(row[0].right() < row[1].left() && row[1].right() < tools::WIDE_IN_TWO);
     }
     assert!(rows.windows(2).all(|two| two[0][0].bottom() <= two[1][0].top()));
+    // (An odd one out, the last, has a row to itself, at the left.)
+    let last = harness.get_by_label("Eyedropper").rect();
+    assert_eq!(last.left(), rows[0][0].left());
+    assert!(rows[rows.len() - 1][0].bottom() <= last.top());
     let middle = (rows[0][0].left() + rows[0][1].right()) / 2.0;
     assert!((middle - tools::WIDE_IN_TWO / 2.0).abs() < 0.5, "{middle}");
     // The work area gives the bar its room.
     assert!(tab(&harness, "Rose").left() >= tools::WIDE_IN_TWO);
     let wider = tools::WIDE_IN_TWO - tools::WIDE;
     assert_eq!(harness.get_by_label("Zoom out").rect().left(), beside + wider);
-    // (The last of them, the twentieth, ends the last row.)
-    let last = harness.get_by_label("Eyedropper").rect();
-    assert_eq!(last, rows[9][1]);
+    // (The last of them, the twenty-first, is under them all.)
     assert!(harness.get_by_label("Thread color").rect().top() >= last.bottom());
     keep(&mut harness, "tools-two-columns");
     // One clicked is in hand; with the other button, it has none to offer.
@@ -5771,6 +5773,7 @@ fn every_tool_is_taken_by_a_key_of_its_own() {
         (egui::Key::U, Tool::Curvature),
         (egui::Key::E, Tool::Eraser),
         (egui::Key::X, Tool::Scissors),
+        (egui::Key::W, Tool::Repeat),
         (egui::Key::T, Tool::Type),
         (egui::Key::Y, Tool::TypeOnPath),
         (egui::Key::M, Tool::Measure),
@@ -6083,6 +6086,555 @@ fn click_twice_at(harness: &mut Harness<'_, App>, x: f64, y: f64) {
         harness.drop_at(at);
     }
     harness.run_steps(2);
+}
+
+/// Something of the Repeat tool's bar, under the cloth: not the tool of
+/// the same name in the tools' bar.
+fn in_repeats_bar<'a>(harness: &'a Harness<'_, App>, name: &'a str) -> egui_kittest::Node<'a> {
+    (harness.query_all_by_label(name))
+        .find(|node| node.rect().left() > tools::WIDE_IN_TWO)
+        .unwrap_or_else(|| panic!("{name} in the Repeat tool's bar"))
+}
+
+#[test]
+fn the_repeat_tool_draws_copies_of_whats_picked_out_in_a_row_or_round_a_circle_or_reflects_it() {
+    let mut harness = at_work(Tool::Fill);
+    let undo = |harness: &mut Harness<'_, App>| {
+        harness.key_press_modifiers(UNDO, egui::Key::Z);
+        harness.run_steps(3);
+    };
+    let shift = |harness: &mut Harness<'_, App>, held: bool| {
+        let keys = if held {
+            egui::Modifiers::SHIFT
+        } else {
+            egui::Modifiers::NONE
+        };
+        harness.event(egui::Event::ModifiersChanged(keys));
+        harness.run_steps(1);
+    };
+    // The box round each object's thread, in the order they're sewn.
+    let boxes = |harness: &mut Harness<'_, App>| -> Vec<Rect> {
+        let ids: Vec<ObjectId> = objects(harness).iter().map(|object| object.id).collect();
+        let plan = &app(harness).document().plan;
+        ids.iter().map(|id| plan.extent_of(&[*id])).collect()
+    };
+    // A small box of fill in the middle of the hoop, 8 by 6.
+    stroke(
+        &mut harness,
+        &[(-4.0, -3.0), (4.0, -3.0), (4.0, 3.0), (-4.0, 3.0), (-4.0, -3.0)],
+    );
+    assert_eq!(objects(&mut harness).len(), 1);
+    let own = objects(&mut harness)[0].id;
+    let round = boxes(&mut harness)[0];
+    assert!(
+        (round.width() - 8.0).abs() < 1.0 && (round.height() - 6.0).abs() < 1.0,
+        "{round:?}"
+    );
+    let sewn = app(&mut harness).document().stats.stitches;
+
+    // The tool, under Shapes in the tools' bar; W takes it. Its bar,
+    // under the cloth: the three ways, a row to begin with; and, with
+    // nothing picked, what to do first.
+    assert!(harness.get_by_label("Shapes").rect().bottom() <= harness.get_by_label("Repeat").rect().top());
+    harness.key_press(egui::Key::W);
+    harness.run_steps(3);
+    assert_eq!(app(&mut harness).tools.in_hand(), Tool::Repeat);
+    let ways = ["Line", "Circle", "Mirror"].map(|way| in_repeats_bar(&harness, way).rect());
+    assert!(ways.windows(2).all(|two| two[0].right() <= two[1].left()), "{ways:?}");
+    assert_eq!(set_to(&harness, "Gap"), "2 mm");
+    harness.get_by_label("Click what to repeat");
+    assert!(picked(&mut harness).is_empty());
+    keep(&mut harness, "repeat-nothing-picked");
+
+    // A row: pressed on, the box is picked; drawn out level, there's a
+    // copy for each step of its width and the gap, shown faint before
+    // it's let go, and the bar says how many and how many stitches.
+    let step = round.width() + 2.0;
+    let from = app(&mut harness).on_screen(pt(0.0, 0.0));
+    press(&mut harness, from);
+    assert_eq!(picked(&mut harness), [own]);
+    assert!(harness.query_by_label("Click what to repeat").is_none());
+    for along in [0.5, 1.2, 2.2] {
+        let at = app(&mut harness).on_screen(pt(step * along, 0.0));
+        harness.hover_at(at);
+        harness.run_steps(1);
+    }
+    harness.run_steps(2);
+    assert_eq!(app(&mut harness).repeating(), Some((2, 2 * sewn)));
+    assert_eq!(objects(&mut harness).len(), 1);
+    harness.get_by_label("Copies");
+    keep(&mut harness, "repeat-row-going");
+    let to = app(&mut harness).on_screen(pt(step * 2.2, 0.0));
+    harness.drop_at(to);
+    harness.run_steps(3);
+    assert!(app(&mut harness).repeating().is_none());
+    // Two more, each a step on from the one before, level with it;
+    // sewn after it, one group of the three, all picked: one change.
+    let row = objects(&mut harness);
+    assert_eq!(row.len(), 3);
+    assert_eq!(row[0].id, own);
+    let all: Vec<ObjectId> = row.iter().map(|object| object.id).collect();
+    assert_eq!(picked(&mut harness), all);
+    assert!(row[0].group.is_some() && row.iter().all(|object| object.group == row[0].group));
+    assert_eq!(app(&mut harness).document().design.groups.len(), 1);
+    let stand = boxes(&mut harness);
+    for (at, copy) in stand.iter().enumerate() {
+        assert!(
+            (copy.min.x - (round.min.x + step * at as f64)).abs() < 0.3,
+            "{at}: {copy:?}"
+        );
+        assert!((copy.min.y - round.min.y).abs() < 0.3 && (copy.width() - round.width()).abs() < 0.3);
+    }
+    assert_eq!(app(&mut harness).document().stats.stitches, 3 * sewn);
+    keep(&mut harness, "repeat-row");
+    undo(&mut harness);
+    assert_eq!(objects(&mut harness).len(), 1);
+    assert!(objects(&mut harness)[0].group.is_none());
+    assert!(app(&mut harness).document().design.groups.is_empty());
+
+    // With Shift held the row keeps to the angles: drawn out a little
+    // off upright, it's upright, a step of the box's height and the gap.
+    click_at(&mut harness, 0.0, 0.0);
+    assert_eq!(picked(&mut harness), [own]);
+    shift(&mut harness, true);
+    let down = round.height() + 2.0;
+    stroke(&mut harness, &[(0.0, 0.0), (0.6, down * 0.6), (1.5, down * 2.1)]);
+    shift(&mut harness, false);
+    let stand = boxes(&mut harness);
+    assert_eq!(stand.len(), 3);
+    for (at, copy) in stand.iter().enumerate() {
+        assert!((copy.min.x - round.min.x).abs() < 0.3, "{at}: {copy:?}");
+        assert!(
+            (copy.min.y - (round.min.y + down * at as f64)).abs() < 0.3,
+            "{at}: {copy:?}"
+        );
+    }
+    undo(&mut harness);
+    // (Drawn out less than half a step, there's none; and a click on
+    // nothing lets go of what's picked.)
+    click_at(&mut harness, 0.0, 0.0);
+    stroke(&mut harness, &[(0.0, 0.0), (step * 0.2, 0.0), (step * 0.4, 0.0)]);
+    assert_eq!(objects(&mut harness).len(), 1);
+    assert!(objects(&mut harness)[0].group.is_none());
+    click_at(&mut harness, 30.0, 30.0);
+    assert!(picked(&mut harness).is_empty());
+
+    // A row's copies are turned too, by as much as its bar is set to:
+    // by nothing to begin with, as above. By a quarter turn, each is a
+    // quarter on from the one before, about its own middle: the first
+    // as wide as the box is tall, the second upside down; level with
+    // the box, and the gap from the one before, as they stand.
+    assert_eq!(set_to(&harness, "Turn"), "0°");
+    slide(&mut harness, "Turn", 0.72);
+    assert_eq!(set_to(&harness, "Turn"), "90°");
+    assert_eq!(set_to(&harness, "Gap"), "2 mm");
+    click_at(&mut harness, 0.0, 0.0);
+    let step = (round.width() + round.height()) / 2.0 + 2.0;
+    stroke(&mut harness, &[(0.0, 0.0), (step * 0.5, 0.0), (step * 2.2, 0.0)]);
+    let stand = boxes(&mut harness);
+    assert_eq!(stand.len(), 3);
+    assert!(
+        (stand[1].width() - round.height()).abs() < 0.6 && (stand[1].height() - round.width()).abs() < 0.6,
+        "{:?}",
+        stand[1]
+    );
+    assert!(
+        (stand[2].width() - round.width()).abs() < 0.6 && (stand[2].height() - round.height()).abs() < 0.6,
+        "{:?}",
+        stand[2]
+    );
+    for two in stand.windows(2) {
+        assert!((two[1].min.x - two[0].max.x - 2.0).abs() < 0.6, "{two:?}");
+        assert!((two[1].center().y - two[0].center().y).abs() < 0.5, "{two:?}");
+    }
+    assert_eq!(picked(&mut harness).len(), 3);
+    keep(&mut harness, "repeat-row-turned");
+    undo(&mut harness);
+    slide(&mut harness, "Turn", 0.5);
+    assert_eq!(set_to(&harness, "Turn"), "0°");
+    click_at(&mut harness, 30.0, 30.0);
+    assert!(picked(&mut harness).is_empty());
+
+    // Round a circle: where it's dragged to is the circle's middle.
+    // As many as go round stand on it, evenly, each turned as it goes;
+    // none is over the next, and one more would be.
+    in_repeats_bar(&harness, "Circle").click();
+    harness.run_steps(3);
+    assert!(ringed(&in_repeats_bar(&harness, "Automatic")) && ringed(&in_repeats_bar(&harness, "Turn")));
+    let middle = pt(0.0, 22.0);
+    stroke(&mut harness, &[(0.0, 0.0), (0.0, 10.0), (middle.x, middle.y)]);
+    let ring = boxes(&mut harness);
+    let standing = ring.len();
+    assert!((8..=16).contains(&standing), "{standing}");
+    let turn = std::f64::consts::TAU / standing as f64;
+    for (at, copy) in ring.iter().enumerate() {
+        let out = copy.center() - middle;
+        assert!((out.length() - 22.0).abs() < 0.5, "{at}: {copy:?}");
+        let there = pt(0.0, -22.0).rotated(turn * at as f64);
+        assert!((out - there).length() < 0.6, "{at}: {out:?} for {there:?}");
+    }
+    // (Across from it, it's upside down: as wide and as tall; a quarter
+    // of the way round, where there's one, as tall as it was wide.)
+    assert!(
+        ring.windows(2)
+            .all(|two| !two[0].inflated(-0.3).intersects(&two[1].inflated(-0.3)))
+    );
+    let group = objects(&mut harness)[0].group;
+    assert!(group.is_some() && objects(&mut harness).iter().all(|object| object.group == group));
+    assert_eq!(picked(&mut harness).len(), standing);
+    keep(&mut harness, "repeat-circle");
+    undo(&mut harness);
+
+    // So many, in place of as many as go round; and upright, each as
+    // the box is.
+    in_repeats_bar(&harness, "Automatic").click();
+    harness.run_steps(3);
+    assert_eq!(set_to(&harness, "Count"), "8");
+    click_at(&mut harness, 0.0, 0.0);
+    stroke(&mut harness, &[(0.0, 0.0), (0.0, 10.0), (middle.x, middle.y)]);
+    let eight = boxes(&mut harness);
+    assert_eq!(eight.len(), 8);
+    // (A quarter of the way round, turned a quarter: as tall as it was wide.)
+    assert!((eight[2].height() - round.width()).abs() < 0.6, "{:?}", eight[2]);
+    assert!((eight[2].center() - pt(22.0, 22.0)).length() < 0.6);
+    undo(&mut harness);
+    in_repeats_bar(&harness, "Turn").click();
+    harness.run_steps(3);
+    click_at(&mut harness, 0.0, 0.0);
+    stroke(&mut harness, &[(0.0, 0.0), (0.0, 10.0), (middle.x, middle.y)]);
+    let upright = boxes(&mut harness);
+    assert_eq!(upright.len(), 8);
+    assert!((upright[2].width() - round.width()).abs() < 0.3 && (upright[2].center() - pt(22.0, 22.0)).length() < 0.6);
+    undo(&mut harness);
+
+    // Reflected, by the buttons of the bar: at the box's right, as far
+    // from it as the bar has set; and both ways, three of them.
+    in_repeats_bar(&harness, "Mirror").click();
+    harness.run_steps(3);
+    click_at(&mut harness, 30.0, 30.0);
+    for name in ["Mirror horizontally", "Mirror vertically", "Mirror both ways"] {
+        assert!(!can(&harness, name), "{name}");
+    }
+    click_at(&mut harness, 0.0, 0.0);
+    assert_eq!(set_to(&harness, "Distance"), "4 mm");
+    // (Dragged, there's nothing drawn out this way.)
+    stroke(&mut harness, &[(0.0, 0.0), (10.0, 0.0), (30.0, 0.0)]);
+    assert_eq!(objects(&mut harness).len(), 1);
+    harness.get_by_label("Mirror horizontally").click();
+    harness.run_steps(3);
+    let two = boxes(&mut harness);
+    assert_eq!(two.len(), 2);
+    assert!((two[1].min.x - two[0].max.x - 4.0).abs() < 0.3, "{two:?}");
+    assert!((two[1].min.y - two[0].min.y).abs() < 0.3);
+    assert_eq!(picked(&mut harness).len(), 2);
+    undo(&mut harness);
+    click_at(&mut harness, 0.0, 0.0);
+    harness.get_by_label("Mirror vertically").click();
+    harness.run_steps(3);
+    let two = boxes(&mut harness);
+    assert!((two[1].min.y - two[0].max.y - 4.0).abs() < 0.3 && (two[1].min.x - two[0].min.x).abs() < 0.3);
+    undo(&mut harness);
+    click_at(&mut harness, 0.0, 0.0);
+    harness.get_by_label("Mirror both ways").click();
+    harness.run_steps(3);
+    let four = boxes(&mut harness);
+    assert_eq!(four.len(), 4);
+    let all = four.iter().fold(Rect::EMPTY, |all, each| all.union(*each));
+    assert!((all.width() - (2.0 * round.width() + 4.0)).abs() < 0.5, "{all:?}");
+    assert!((all.height() - (2.0 * round.height() + 4.0)).abs() < 0.5, "{all:?}");
+    let group = objects(&mut harness)[0].group;
+    assert!(group.is_some() && objects(&mut harness).iter().all(|object| object.group == group));
+    keep(&mut harness, "repeat-mirror");
+    // The four, picked, are repeated as one: a row of them is eight in
+    // the one group.
+    in_repeats_bar(&harness, "Line").click();
+    harness.run_steps(3);
+    let wide = all.width() + 2.0;
+    stroke(&mut harness, &[(0.0, 0.0), (wide * 0.5, 0.0), (wide * 1.1, 0.0)]);
+    let eight = objects(&mut harness);
+    assert_eq!(eight.len(), 8);
+    assert!(eight.iter().all(|object| object.group == group));
+    assert_eq!(app(&mut harness).document().design.groups.len(), 1);
+}
+
+/// The box round each object's thread, in the order they're sewn.
+fn sewn_round(harness: &mut Harness<'_, App>) -> Vec<Rect> {
+    let ids: Vec<ObjectId> = objects(harness).iter().map(|object| object.id).collect();
+    let plan = &app(harness).document().plan;
+    ids.iter().map(|id| plan.extent_of(&[*id])).collect()
+}
+
+/// A small box of fill in the middle of the hoop, 8 by 6, with the
+/// Repeat tool in hand and nothing picked: the box's id.
+fn a_box_to_repeat(harness: &mut Harness<'_, App>) -> ObjectId {
+    stroke(
+        harness,
+        &[(-4.0, -3.0), (4.0, -3.0), (4.0, 3.0), (-4.0, 3.0), (-4.0, -3.0)],
+    );
+    let own = objects(harness)[0].id;
+    harness.key_press(egui::Key::W);
+    harness.run_steps(3);
+    assert_eq!(app(harness).tools.in_hand(), Tool::Repeat);
+    own
+}
+
+/// Picks one object alone, by its row in the layers: the one sewn
+/// `place`th among those of its name (the first sewn is the lowest row).
+fn pick_in_layers(harness: &mut Harness<'_, App>, name: &str, place: usize) {
+    let head = harness.get_by_label("Layers").rect();
+    let mut rows: Vec<egui::Rect> = (harness.query_all_by_label(name))
+        .map(|node| node.rect())
+        .filter(|row| row.top() > head.bottom() && row.left() >= head.left() - 120.0)
+        .collect();
+    rows.sort_by(|a, b| b.top().total_cmp(&a.top()));
+    let row = rows[place];
+    harness.hover_at(row.center());
+    harness.run_steps(1);
+    harness.drag_at(row.center());
+    harness.run_steps(1);
+    harness.drop_at(row.center());
+    harness.run_steps(3);
+}
+
+#[test]
+fn copies_made_with_the_repeat_tool_follow_the_one_theyre_of() {
+    let mut harness = at_work(Tool::Fill);
+    for over in [Panel::Sequence, Panel::Stitch] {
+        app(&mut harness).settings.collapses(over.name(), true);
+    }
+    let own = a_box_to_repeat(&mut harness);
+    let undo = |harness: &mut Harness<'_, App>| {
+        harness.key_press_modifiers(UNDO, egui::Key::Z);
+        harness.run_steps(3);
+    };
+    let thread = |harness: &mut Harness<'_, App>, name: &str| {
+        harness.get_by_label("Thread color").click();
+        harness.run_steps(3);
+        // (One chosen lately is offered twice: either is it.)
+        let named = harness.query_all_by_label(name).next().expect("a thread of that name");
+        named.click();
+        harness.run_steps(3);
+    };
+    let threads = |harness: &mut Harness<'_, App>| -> Vec<Color> {
+        objects(harness).iter().map(|object| object.thread).collect()
+    };
+    // Two more of the box, in a row: each says it's a copy of the box.
+    stroke(&mut harness, &[(0.0, 0.0), (5.0, 0.0), (22.0, 0.0)]);
+    let row = objects(&mut harness);
+    assert_eq!(row.len(), 3);
+    assert!(row[0].copy_of.is_none());
+    assert!(row[1..].iter().all(|copy| copy.copy_of.is_some_and(|of| of.of == own)));
+    let stand = sewn_round(&mut harness);
+
+    // The box picked alone, and sewn in another thread: so are its
+    // copies, one change.
+    app(&mut harness).tools.take(Tool::Select);
+    harness.run_steps(3);
+    pick_in_layers(&mut harness, &row[0].name, 0);
+    assert_eq!(picked(&mut harness), [own]);
+    thread(&mut harness, "Red");
+    let red = Color::rgb(0xC8, 0x10, 0x2E);
+    assert_eq!(threads(&mut harness), [red; 3]);
+    undo(&mut harness);
+    assert_eq!(threads(&mut harness), [tools::FIRST_THREAD; 3]);
+    thread(&mut harness, "Red");
+    keep(&mut harness, "repeat-copies-follow");
+
+    // Moved alone, with the arrows: its copies stay where they are, and
+    // follow it still.
+    for _ in 0..3 {
+        harness.key_press_modifiers(egui::Modifiers::SHIFT, egui::Key::ArrowUp);
+        harness.run_steps(2);
+    }
+    let moved = sewn_round(&mut harness);
+    assert!((moved[0].min.y - (stand[0].min.y - 3.0)).abs() < 0.05, "{:?}", moved[0]);
+    for (was, now) in stand[1..].iter().zip(&moved[1..]) {
+        assert!(
+            (was.min - now.min).length() < 0.05 && (was.max - now.max).length() < 0.05,
+            "{now:?}"
+        );
+    }
+    thread(&mut harness, "Brown");
+    let brown = threads(&mut harness)[0];
+    assert!(brown != red);
+    assert_eq!(threads(&mut harness), [brown; 3]);
+
+    // A copy sewn in another thread by itself is its own from then on:
+    // it keeps its thread when the box's is changed, and the other
+    // copy follows.
+    pick_in_layers(&mut harness, &row[0].name, 1);
+    assert_eq!(picked(&mut harness), [row[1].id]);
+    thread(&mut harness, "White");
+    let white = threads(&mut harness)[1];
+    assert_eq!(threads(&mut harness), [brown, white, brown]);
+    assert!(objects(&mut harness)[1].copy_of.is_none() && objects(&mut harness)[2].copy_of.is_some());
+    pick_in_layers(&mut harness, &row[0].name, 0);
+    thread(&mut harness, "Red");
+    assert_eq!(threads(&mut harness), [red, white, red]);
+    // All picked together and sewn in one thread: the copy that
+    // followed still does.
+    click_at(&mut harness, 40.0, 40.0);
+    click_at(&mut harness, 0.0, -3.0);
+    assert_eq!(picked(&mut harness).len(), 3);
+    thread(&mut harness, "Black");
+    assert!(objects(&mut harness)[2].copy_of.is_some_and(|of| of.of == own));
+    let where_ = sewn_round(&mut harness);
+    for (was, now) in moved.iter().zip(&where_) {
+        assert!((was.min - now.min).length() < 0.05, "{now:?}");
+    }
+}
+
+#[test]
+fn the_repeat_tools_distance_moves_the_reflection_thats_picked() {
+    let mut harness = at_work(Tool::Fill);
+    let own = a_box_to_repeat(&mut harness);
+    let undo = |harness: &mut Harness<'_, App>| {
+        harness.key_press_modifiers(UNDO, egui::Key::Z);
+        harness.run_steps(3);
+    };
+    // (How far apart the bar says, mm.)
+    let said = |harness: &Harness<'_, App>| -> f64 {
+        let said = set_to(harness, "Distance");
+        said.trim_end_matches(" mm")
+            .parse()
+            .unwrap_or_else(|_| panic!("{said}"))
+    };
+    in_repeats_bar(&harness, "Mirror").click();
+    harness.run_steps(3);
+    click_at(&mut harness, 0.0, 0.0);
+    assert_eq!(picked(&mut harness), [own]);
+    harness.get_by_label("Mirror horizontally").click();
+    harness.run_steps(3);
+    let two = sewn_round(&mut harness);
+    assert!((two[1].min.x - two[0].max.x - 4.0).abs() < 0.3, "{two:?}");
+
+    // The box and its reflection being what's picked, Distance sets how
+    // far apart they are: the reflection is moved, the box isn't; one
+    // change each time it's set.
+    slide(&mut harness, "Distance", 0.5);
+    let far = said(&harness);
+    assert!((20.0..=40.0).contains(&far), "{far}");
+    let apart = sewn_round(&mut harness);
+    assert_eq!(apart.len(), 2);
+    assert!((apart[0].min - two[0].min).length() < 0.05);
+    assert!((apart[1].min.x - apart[0].max.x - far).abs() < 0.3, "{apart:?}");
+    assert!((apart[1].min.y - apart[0].min.y).abs() < 0.3 && (apart[1].width() - two[1].width()).abs() < 0.05);
+    assert_eq!(picked(&mut harness).len(), 2);
+    keep(&mut harness, "repeat-mirror-distance");
+    undo(&mut harness);
+    let back = sewn_round(&mut harness);
+    assert_eq!(back.len(), 2);
+    assert!((back[1].min.x - back[0].max.x - 4.0).abs() < 0.3, "{back:?}");
+    assert_eq!(set_to(&harness, "Distance"), "4 mm");
+
+    // Picked again later, it says how far apart they are, and sets it
+    // from there: also once they've been moved together.
+    slide(&mut harness, "Distance", 0.5);
+    click_at(&mut harness, 30.0, 30.0);
+    assert!(picked(&mut harness).is_empty());
+    app(&mut harness).tools.take(Tool::Select);
+    harness.run_steps(3);
+    click_at(&mut harness, 0.0, 0.0);
+    assert_eq!(picked(&mut harness).len(), 2);
+    for _ in 0..5 {
+        harness.key_press_modifiers(egui::Modifiers::SHIFT, egui::Key::ArrowDown);
+        harness.run_steps(2);
+    }
+    harness.key_press(egui::Key::W);
+    harness.run_steps(3);
+    assert!((said(&harness) - far).abs() < 1e-6, "{}", said(&harness));
+    slide(&mut harness, "Distance", 0.2);
+    let nearer = said(&harness);
+    assert!((5.0..=15.0).contains(&nearer), "{nearer}");
+    let near = sewn_round(&mut harness);
+    assert!((near[1].min.x - near[0].max.x - nearer).abs() < 0.3, "{near:?}");
+    assert!((near[0].min.y - (two[0].min.y + 5.0)).abs() < 0.05 && (near[1].min.y - near[0].min.y).abs() < 0.3);
+    for _ in 0..12 {
+        if objects(&mut harness).len() > 1 {
+            undo(&mut harness);
+        }
+    }
+
+    // Both ways: the three reflections are moved, about the one middle.
+    assert_eq!(objects(&mut harness).len(), 1);
+    click_at(&mut harness, 0.0, 0.0);
+    harness.get_by_label("Mirror both ways").click();
+    harness.run_steps(3);
+    assert_eq!(set_to(&harness, "Distance"), "4 mm");
+    slide(&mut harness, "Distance", 0.5);
+    assert!((said(&harness) - far).abs() < 1e-6);
+    let four = sewn_round(&mut harness);
+    assert_eq!(four.len(), 4);
+    let all = four.iter().fold(Rect::EMPTY, |all, each| all.union(*each));
+    assert!((all.width() - (2.0 * two[0].width() + far)).abs() < 0.5, "{all:?}");
+    assert!((all.height() - (2.0 * two[0].height() + far)).abs() < 0.5, "{all:?}");
+    assert!((four[0].min - two[0].min).length() < 0.05);
+    // With nothing picked, or what's picked no reflection, it's set for
+    // the next one, and nothing is moved.
+    click_at(&mut harness, 40.0, -40.0);
+    assert!(picked(&mut harness).is_empty());
+    slide(&mut harness, "Distance", 0.25);
+    assert_eq!(sewn_round(&mut harness), four);
+}
+
+#[test]
+fn the_repeat_tools_kaleidoscope_turns_every_other_copy_over_round_the_circle() {
+    let mut harness = at_work(Tool::Fill);
+    let own = a_box_to_repeat(&mut harness);
+    // The fourth of the ways, between Circle and Mirror; set as a
+    // circle is, but for Turn: its copies are turned as they go.
+    let ways = ["Line", "Circle", "Kaleidoscope", "Mirror"].map(|way| in_repeats_bar(&harness, way).rect());
+    assert!(ways.windows(2).all(|two| two[0].right() <= two[1].left()), "{ways:?}");
+    in_repeats_bar(&harness, "Kaleidoscope").click();
+    harness.run_steps(3);
+    assert!(ringed(&in_repeats_bar(&harness, "Automatic")));
+    assert_eq!(set_to(&harness, "Gap"), "2 mm");
+    assert!(
+        harness
+            .query_all_by_label("Turn")
+            .all(|node| node.rect().left() <= tools::WIDE_IN_TWO)
+    );
+
+    // As many as go round, in pairs: evenly, each as far from the
+    // middle; every other one turned over, none over the next.
+    let middle = pt(0.0, 22.0);
+    click_at(&mut harness, 0.0, 0.0);
+    assert_eq!(picked(&mut harness), [own]);
+    stroke(&mut harness, &[(0.0, 0.0), (0.0, 10.0), (middle.x, middle.y)]);
+    let ring = sewn_round(&mut harness);
+    let standing = ring.len();
+    assert!((8..=16).contains(&standing) && standing.is_multiple_of(2), "{standing}");
+    let turn = std::f64::consts::TAU / standing as f64;
+    for (at, copy) in ring.iter().enumerate() {
+        let out = copy.center() - middle;
+        let there = pt(0.0, -22.0).rotated(turn * at as f64);
+        assert!((out - there).length() < 0.6, "{at}: {out:?} for {there:?}");
+    }
+    assert!(
+        ring.windows(2)
+            .all(|two| !two[0].inflated(-0.3).intersects(&two[1].inflated(-0.3)))
+    );
+    let made = objects(&mut harness);
+    for (at, copy) in made.iter().enumerate().skip(1) {
+        let by = copy.copy_of.expect("a copy").by;
+        assert_eq!(by.determinant() < 0.0, at % 2 == 1, "{at}");
+    }
+    assert!(made[0].group.is_some() && made.iter().all(|object| object.group == made[0].group));
+    assert_eq!(picked(&mut harness).len(), standing);
+    keep(&mut harness, "repeat-kaleidoscope");
+    harness.key_press_modifiers(UNDO, egui::Key::Z);
+    harness.run_steps(3);
+    assert_eq!(objects(&mut harness).len(), 1);
+
+    // So many: an odd number asked for is one less, as they go in pairs.
+    in_repeats_bar(&harness, "Automatic").click();
+    harness.run_steps(3);
+    assert_eq!(set_to(&harness, "Count"), "8");
+    app(&mut harness).tools.set.repeat_count = 7;
+    harness.run_steps(2);
+    click_at(&mut harness, 0.0, 0.0);
+    stroke(&mut harness, &[(0.0, 0.0), (0.0, 10.0), (middle.x, middle.y)]);
+    assert_eq!(objects(&mut harness).len(), 6);
 }
 
 /// Clicks twice on the cloth as a hand does, each press and each

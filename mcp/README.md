@@ -72,7 +72,7 @@ Anywhere a server is set up as a command (Claude Desktop, and others):
 | `text_to_shapes`, `adjust_text` | lettering made shapes (and words again); its case, and the room before single characters |
 | `get_stitches`, `set_stitches` | an object's needle points read, and set by hand (or given back to the engine) |
 | `add_reference`, `remove_reference`, `trace_reference` | a picture laid on the page to draw over, and made shapes to sew: a fill for each color, lines where it's narrow |
-| `simplify_design`, `fit_in_hoop`, `repeat_objects` | the whole design in fewer threads, without what's too small, its lines joined and shapes united; fitted to its hoop; objects repeated in a row, a ring or a spiral |
+| `simplify_design`, `fit_in_hoop`, `repeat_objects` | the whole design in fewer threads, without what's too small, its lines joined and shapes united; fitted to its hoop; objects repeated in a row, a ring or a spiral, or laid out as the app's Repeat tool does (`layout`: a row with a gap and a turn, a ring of as many as go round, a kaleidoscope, a mirror at a distance); a copy follows what it's a copy of (`copy_of`) unless `follow` is false |
 | `aim_fill`, `use_as_motif` | which way a fill's rows run: an angle, an arc, a peak, a wave, along its shape or a line of one's own; a drawing made the motif of a shape |
 | `erase`, `snip` | what an eraser goes over rubbed out; an outline cut at a place, as scissors do |
 | `set_after` | what the thread does after an object: cut, carried, sewn on to the next (by a way of one's own), the machine stopped, or left to the plan again (`planned`) |

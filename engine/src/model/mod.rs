@@ -7,12 +7,14 @@
 pub mod arrange;
 mod color;
 pub mod column;
+mod copies;
 mod design;
 mod edited;
 mod erase;
 mod fabric;
 mod history;
 mod image;
+pub mod layout;
 mod lettering;
 mod measure;
 mod paintbrush;
@@ -30,6 +32,7 @@ mod trace;
 
 pub use arrange::{GroupId, Layer, LayerId, ObjectGroup};
 pub use color::{Color, Spool};
+pub use copies::{CopyOf, Placed};
 pub use design::{
     After, AsDrawn, Carry, Design, DesignError, FILE_VERSION, Hoop, Lock, LockStyle, Object, ObjectId, Settings, Unit,
     View,

@@ -7,11 +7,12 @@ use crate::ends::Marker;
 use crate::icons::{self, Icon};
 use crate::lettering::{self, Next, OnCloth, Room};
 use crate::theme::{self, MEDIUM, Palette, faded};
-use crate::tools::{Tool, ToolSettings, Tools};
+use crate::tools::{RepeatWay, Tool, ToolSettings, Tools};
 use crate::unit::Unit;
 use crate::widgets;
 use crate::words::words;
 use broidy_engine::geom::{Anchor, FLATTEN_TOLERANCE, Nodes, Path, Point, Rect, Segment, Subpath, Transform, pt};
+use broidy_engine::model::layout::{self, Mirror};
 use broidy_engine::model::{
     self, Baseline, Color, Design, FillStitch, Lettering, Measure, Object, ObjectId, PenPoint, Snip, Stitch, column,
 };
@@ -248,6 +249,18 @@ enum Gesture {
     Measuring,
     /// Pressed, with nothing to do until it's let go.
     Pressing,
+    /// Drawing copies of what's picked out, with the Repeat tool: from
+    /// where it was pressed to where the pointer is.
+    Repeating {
+        /// Where it was pressed, on the screen.
+        pressed: Pos2,
+        from: Point,
+        to: Point,
+        dragged: bool,
+        /// It was pressed on something: let go where it was, that stays
+        /// picked.
+        on: bool,
+    },
 }
 
 /// What a move, or a resizing by the frame, is lined up with: the box
@@ -1362,6 +1375,62 @@ impl Canvas {
         self.work.changes = document.changes();
     }
 
+    /// Where the Repeat tool's copies go, drawn out from `from` to `to`:
+    /// what takes what's picked to each. In a row, a copy for each step
+    /// that way; round a circle, `to` is its middle. None, reflected
+    /// (that's its bar's buttons'), or with nothing picked.
+    fn repeat_steps(&self, from: Point, to: Point, document: &Document) -> Vec<Transform> {
+        let set = &self.work.set;
+        let Some(round) = repeated_round(document) else {
+            return Vec::new();
+        };
+        match set.repeat_way {
+            RepeatWay::Line => layout::row(round, to - from, set.repeat_gap, set.repeat_turn.to_radians()),
+            RepeatWay::Circle => {
+                let count = (!set.repeat_fits).then_some(set.repeat_count);
+                layout::ring(round, to, count, set.repeat_gap, set.repeat_turned)
+            }
+            RepeatWay::Kaleidoscope => {
+                let count = (!set.repeat_fits).then_some(set.repeat_count);
+                layout::kaleidoscope(round, to, count, set.repeat_gap)
+            }
+            RepeatWay::Mirror => Vec::new(),
+        }
+    }
+
+    /// The copies being drawn out with the Repeat tool, while they
+    /// are: what takes what's picked to each.
+    fn repeating(&self, document: &Document) -> Option<Vec<Transform>> {
+        match self.work.gesture {
+            Gesture::Repeating {
+                from,
+                to,
+                dragged: true,
+                ..
+            } => Some(self.repeat_steps(from, to, document)),
+            _ => None,
+        }
+    }
+
+    /// How many copies are being drawn out with the Repeat tool, and
+    /// how many stitches they are, while some are.
+    pub(crate) fn repeat_said(&self, document: &Document) -> Option<(usize, usize)> {
+        let copies = self.repeating(document)?.len();
+        let sewn = document.plan.object_stitches();
+        let each: usize = (document.selection().iter()).filter_map(|id| sewn.get(id)).sum();
+        Some((copies, copies * each))
+    }
+
+    /// What's picked reflected, as the Repeat tool's bar asks: as far
+    /// from it as the bar has set. One change; in one group with what
+    /// they're of, all picked. False, with nothing picked.
+    pub(crate) fn repeat_mirrored(&mut self, way: Mirror, apart: f64, document: &mut Document) -> bool {
+        let Some(round) = repeated_round(document) else {
+            return false;
+        };
+        document.repeat_selection(&layout::mirrored(round, way, apart), words().a_group)
+    }
+
     /// A place on the cloth clicked twice. Lettering, with the arrow in
     /// hand: its words are typed again there, as the Type tool types
     /// them at one click, the caret among them where they were clicked;
@@ -1441,6 +1510,8 @@ impl Canvas {
                 }
             }
             Tool::Shapes => CursorIcon::Default,
+            Tool::Repeat if document.selection().is_empty() => CursorIcon::Default,
+            Tool::Repeat => CursorIcon::Copy,
             Tool::Type | Tool::TypeOnPath => CursorIcon::Text,
             Tool::Border => CursorIcon::PointingHand,
             _ => CursorIcon::Crosshair,
@@ -1682,6 +1753,21 @@ impl Canvas {
             Tool::Pen | Tool::Curvature | Tool::SatinColumn => self.press_point(tool, p, at, document),
             // (The eyedropper's press is taken above: it never comes here.)
             Tool::Shapes | Tool::Hand | Tool::Eyedropper => Gesture::None,
+            Tool::Repeat => {
+                // What's pressed on is what's repeated, where it wasn't
+                // picked already, with all it's grouped with.
+                let under = document.object_at(p, self.pick_reach());
+                if let Some(id) = under.filter(|id| !document.selection().contains(id)) {
+                    document.select_whole(&[id]);
+                }
+                Gesture::Repeating {
+                    pressed: at,
+                    from: p,
+                    to: p,
+                    dragged: false,
+                    on: under.is_some(),
+                }
+            }
         };
         self.work.stale = true;
     }
@@ -1902,7 +1988,26 @@ impl Canvas {
         let apart = self.mm(PAINT_STEP);
         let straight = self.work.straight;
         let reach = self.mm(LINED_REACH);
+        let in_a_row = self.work.set.repeat_way == RepeatWay::Line;
         match &mut self.work.gesture {
+            // Copies drawn out: in a row, with Shift held, level,
+            // upright or half way between.
+            Gesture::Repeating {
+                pressed,
+                from,
+                to,
+                dragged,
+                ..
+            } => {
+                if *dragged || at.distance(*pressed) >= DRAGGED {
+                    *dragged = true;
+                    *to = if straight && in_a_row {
+                        p.kept_to_angles(*from, KEPT_ANGLES)
+                    } else {
+                        p
+                    };
+                }
+            }
             // What's moved is taken into line with the other objects
             // it comes near, unless Command is held.
             Gesture::Moving { from, to } => {
@@ -2008,6 +2113,19 @@ impl Canvas {
         self.work.stale = true;
         match std::mem::take(&mut self.work.gesture) {
             Gesture::None => {}
+            Gesture::Repeating {
+                from, to, dragged, on, ..
+            } => {
+                if dragged {
+                    // The copies it was drawn out to, one change: in
+                    // one group with what they're of, all picked.
+                    let steps = self.repeat_steps(from, to, document);
+                    document.repeat_selection(&steps, words().a_group);
+                } else if !on {
+                    // (A click on nothing lets go of what's picked.)
+                    document.select(&[]);
+                }
+            }
             Gesture::Drawing { pen } => {
                 self.work.forget_preview();
                 if let Some(mut object) = drawn(tool, &pen, thread, &self.work.set) {
@@ -2880,6 +2998,60 @@ impl Canvas {
             }
         }
 
+        // The copies the Repeat tool is drawing out, as shapes in their
+        // own thread, faint, with what they're laid out by: the row's
+        // line, or the circle and its middle.
+        if let Some(steps) = self.repeating(document)
+            && let Gesture::Repeating { to, .. } = self.work.gesture
+            && let Some(round) = repeated_round(document)
+        {
+            let own = round.center();
+            let guide = Stroke::new(1.0, faded(accent, 0.6));
+            match self.work.set.repeat_way {
+                RepeatWay::Circle | RepeatWay::Kaleidoscope => {
+                    let middle = self.spot(to);
+                    let radius = self.spot(own).distance(middle);
+                    painter.circle_stroke(middle, radius, guide);
+                    painter.circle_filled(middle, 3.0, accent);
+                }
+                _ => {
+                    if let Some(last) = steps.last() {
+                        painter.line_segment([self.spot(own), self.spot(last.apply(own))], guide);
+                    }
+                }
+            }
+            let picked = document.selection();
+            let mut shapes = Vec::new();
+            for flat in document.flat().iter().filter(|flat| picked.contains(&flat.object)) {
+                let ink = Color32::from_rgb(flat.color.r, flat.color.g, flat.color.b);
+                for step in &steps {
+                    let spot = |p: &[f32; 2]| self.spot(step.apply(pt(f64::from(p[0]), f64::from(p[1]))));
+                    if !flat.triangles.is_empty() {
+                        let corners = flat.corners.iter().map(|p| egui::epaint::Vertex {
+                            pos: spot(p),
+                            uv: egui::epaint::WHITE_UV,
+                            color: faded(ink, 0.35),
+                        });
+                        shapes.push(Shape::mesh(egui::Mesh {
+                            indices: flat.triangles.clone(),
+                            vertices: corners.collect(),
+                            ..egui::Mesh::default()
+                        }));
+                    }
+                    for (line, closed) in &flat.lines {
+                        let points: Vec<Pos2> = line.iter().map(spot).collect();
+                        let stroke = Stroke::new(1.0, faded(ink, 0.8));
+                        shapes.push(if *closed {
+                            Shape::closed_line(points, stroke)
+                        } else {
+                            Shape::line(points, stroke)
+                        });
+                    }
+                }
+            }
+            painter.extend(shapes);
+        }
+
         // What's being moved, or resized, is in line with another
         // object: a line along where they are.
         for (from, to) in self.lined_up() {
@@ -3228,6 +3400,14 @@ impl Canvas {
             typing.aim = text::caret_near(&written.carets, at).map(|at| (at, at));
         }
     }
+}
+
+/// The box round what the Repeat tool makes copies of: the thread of
+/// the objects picked. None, with none picked.
+fn repeated_round(document: &Document) -> Option<Rect> {
+    let picked = document.selection();
+    let round = document.plan.extent_of(picked);
+    (!picked.is_empty() && !round.is_empty()).then_some(round)
 }
 
 /// The eyedropper the pointer is, with the Eyedropper in hand, or a

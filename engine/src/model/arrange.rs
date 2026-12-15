@@ -8,6 +8,7 @@
 //! A **group** is objects (and other groups) that are picked, moved and
 //! turned as one. It says nothing about when they're sewn.
 
+use super::copies::CopyOf;
 use super::design::{Design, Object, ObjectId};
 use super::stitch::Stitch;
 use crate::geom::Transform;
@@ -388,7 +389,9 @@ impl Design {
     /// right and down of that, and as much again until they're clear.
     /// Those that were in a group together are in a group of their own
     /// here, named as it was; and each is in the layer it was in, where
-    /// this design has that layer. Gives the new objects' ids.
+    /// this design has that layer. A copy that follows another object
+    /// follows it as it's pasted, where that's pasted with it, and is
+    /// its own otherwise. Gives the new objects' ids.
     pub fn paste(&mut self, from: &Design) -> Vec<ObjectId> {
         // (To a hundredth of a mm: what was copied comes back as its
         // drawing has it written, a hair from where it was.)
@@ -459,6 +462,15 @@ impl Design {
                 photo.image = self.keep_image(picture.clone());
             }
             ids.push(self.add(object));
+        }
+        // What a copy follows has another id here.
+        let now =
+            |was: ObjectId| (from.objects.iter().zip(&ids)).find_map(|(there, id)| (there.id == was).then_some(*id));
+        for id in &ids {
+            let Some(object) = self.object_mut(*id) else {
+                continue;
+            };
+            object.copy_of = (object.copy_of).and_then(|copy| now(copy.of).map(|of| CopyOf { of, ..copy }));
         }
         ids
     }

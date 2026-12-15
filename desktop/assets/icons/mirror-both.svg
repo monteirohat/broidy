@@ -1,0 +1,19 @@
+<!-- Broidy's own: one thing in a corner and the lines it's reflected across, both ways. -->
+<svg
+  xmlns="http://www.w3.org/2000/svg"
+  width="24"
+  height="24"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M12 3v18" stroke-dasharray="2 3" />
+  <path d="M3 12h18" stroke-dasharray="2 3" />
+  <rect x="4" y="4" width="5" height="5" rx="1" />
+  <path d="M17.5 5.5v.01" />
+  <path d="M6.5 17.5v.01" />
+  <path d="M17.5 17.5v.01" />
+</svg>

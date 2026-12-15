@@ -1378,6 +1378,113 @@ impl Agent {
 }
 
 #[test]
+fn objects_are_repeated_as_the_repeat_tool_lays_them_out_and_their_copies_follow_them() {
+    let mut agent = Agent::new("repeated");
+    agent.start("repeated.svg", json!({}));
+    let near = |said: &Value, to: [f64; 4]| {
+        let at: Vec<f64> = (said["bounds"].as_array().expect("bounds").iter())
+            .map(|side| side.as_f64().expect("a number"))
+            .collect();
+        assert!(
+            at.iter().zip(&to).all(|(a, b)| (a - b).abs() < 0.02),
+            "{at:?} for {to:?}"
+        );
+    };
+    let copies = |said: &Value| said["objects"].as_array().expect("the copies").clone();
+    // A dot 4 across, 30 over the middle of the hoop.
+    let dot = agent.add(
+        json!({"kind": "circle", "center": [0, -30], "radius": 2}),
+        json!({"kind": "fill"}),
+    );
+
+    // A row, drawn out as far as `to`: a copy for each step of the
+    // dot's width and the gap. Each says what it's a copy of.
+    let row = copies(&agent.said(
+        "repeat_objects",
+        json!({"ids": [dot], "layout": "row", "to": [18, 0], "gap": 2}),
+    ));
+    assert_eq!(row.len(), 3);
+    near(&row[2], [16.0, -32.0, 20.0, -28.0]);
+    assert!(row.iter().all(|copy| copy["copy_of"]["of"] == json!(dot)), "{row:?}");
+    // They follow it: sewn in another thread, so are they; and one
+    // changed by itself is its own from then on.
+    agent.said("update_object", json!({"id": dot, "thread": "#00aa55"}));
+    let (first, second) = (row[0]["id"].clone(), row[1]["id"].clone());
+    assert_eq!(agent.said("get_object", json!({"id": first}))["thread"], "#00aa55");
+    agent.said("update_object", json!({"id": first, "thread": "#ff0000"}));
+    agent.said("update_object", json!({"id": dot, "thread": "#1d4ed8"}));
+    let alone = agent.said("get_object", json!({"id": first}));
+    assert!(alone["thread"] == "#ff0000" && alone["copy_of"].is_null(), "{alone}");
+    let still = agent.said("get_object", json!({"id": second}));
+    assert!(
+        still["thread"] == "#1d4ed8" && still["copy_of"]["of"] == json!(dot),
+        "{still}"
+    );
+    // Each turned more than the one before; and copies that don't follow.
+    let turned = copies(&agent.said(
+        "repeat_objects",
+        json!({"ids": [dot], "layout": "row", "to": [0, -12], "gap": 2, "turn": 90, "follow": false}),
+    ));
+    assert_eq!(turned.len(), 2);
+    assert!(turned.iter().all(|copy| copy["copy_of"].is_null()));
+
+    // Round a circle: so many, the dot counted; or as many as go round.
+    let ring = copies(&agent.said(
+        "repeat_objects",
+        json!({"ids": [dot], "layout": "ring", "center": [0, 0], "count": 6}),
+    ));
+    assert_eq!(ring.len(), 5);
+    near(&ring[2], [-2.0, 28.0, 2.0, 32.0]);
+    agent.said("undo", json!({}));
+    let fit = copies(&agent.said(
+        "repeat_objects",
+        json!({"ids": [dot], "layout": "ring", "center": [0, 0], "gap": 0}),
+    ));
+    assert!((30..=47).contains(&fit.len()), "{}", fit.len());
+    agent.said("undo", json!({}));
+    // As a kaleidoscope: in pairs, every other one turned over.
+    let pairs = copies(&agent.said(
+        "repeat_objects",
+        json!({"ids": [dot], "layout": "kaleidoscope", "center": [0, 0], "count": 7}),
+    ));
+    assert_eq!(pairs.len(), 5);
+    agent.said("undo", json!({}));
+
+    // Reflected: at its right, that far from it; both ways, three.
+    let across = copies(&agent.said(
+        "repeat_objects",
+        json!({"ids": [dot], "layout": "mirror", "way": "across", "distance": 4}),
+    ));
+    assert_eq!(across.len(), 1);
+    near(&across[0], [6.0, -32.0, 10.0, -28.0]);
+    agent.said("undo", json!({}));
+    let both = copies(&agent.said(
+        "repeat_objects",
+        json!({"ids": [dot], "layout": "mirror", "way": "both"}),
+    ));
+    assert_eq!(both.len(), 3);
+    near(&both[1], [6.0, -24.0, 10.0, -20.0]);
+
+    // What can't be laid out is said.
+    for (asked, why) in [
+        (json!({"layout": "spiral"}), "row, ring, kaleidoscope, mirror"),
+        (json!({"layout": "row"}), "`to`"),
+        (json!({"layout": "row", "to": [1, 0]}), "No copy"),
+        (json!({"layout": "ring"}), "`center`"),
+        (json!({"layout": "ring", "center": [0, 0], "count": 1}), "from 2"),
+        (json!({"layout": "mirror"}), "`way`"),
+        (
+            json!({"layout": "mirror", "way": "across", "distance": -1}),
+            "`distance`",
+        ),
+    ] {
+        let mut asked = asked;
+        asked["ids"] = json!([dot]);
+        agent.refused("repeat_objects", asked, why);
+    }
+}
+
+#[test]
 fn a_satins_figure_is_asked_for_by_name() {
     let mut agent = Agent::new("figures");
     agent.start("figures.svg", json!({}));
@@ -2130,7 +2237,7 @@ fn the_whole_design_is_made_simpler_fitted_and_repeated() {
     agent.refused(
         "repeat_objects",
         json!({"ids": [dot], "copies": 0, "move": [1, 0]}),
-        "from 1 to 200",
+        "from 1 to 1000",
     );
 
     // A swatch for a cloth is a design of its own.

@@ -63,6 +63,8 @@ to download, open and change.
 **You draw with stitches.** Running stitch, satin, satin columns, fills,
 borders, a brush in ten styles, a pen for curves, over a hundred ready
 shapes, and lettering: straight, round an arc or along a line you drew.
+What's drawn is repeated in a row, round a circle, as a kaleidoscope or
+mirrored, and the copies follow the one they're of when it's changed.
 Every object has its stitch, with that stitch's own settings, and its
 thread, from the charts of the makers. A photo can be sewn from its light
 and dark; a picture can be laid under the design to draw over, or traced

@@ -1,11 +1,13 @@
 //! The bar under the cloth, in the middle: how the tool in hand is set.
 
+use crate::icons::Icon;
 use crate::theme::{self, MEDIUM, Palette};
-use crate::tools::{SATINS, Tool, ToolSettings};
+use crate::tools::{MIRROR_APARTS, REPEAT_COUNTS, REPEAT_GAPS, REPEAT_TURNS, RepeatWay, SATINS, Tool, ToolSettings};
 use crate::unit::Unit;
 use crate::widgets;
 use crate::words::words;
 use broidy_engine::geom::Point;
+use broidy_engine::model::layout::Mirror;
 use broidy_engine::model::{
     BrushStyle, Measure, Paintbrush, PenPoint, SatinColumn, SatinPattern, SatinStyle, Stitch, defaults,
 };
@@ -41,9 +43,21 @@ const STYLE_STROKE: (f64, f64, f64) = (12.0, 1.9, 4.0);
 pub(crate) fn has(tool: Tool) -> bool {
     matches!(
         tool,
-        Tool::Run | Tool::Line | Tool::Satin | Tool::Fill | Tool::BlobBrush | Tool::Brush | Tool::Eraser
+        Tool::Run | Tool::Line | Tool::Satin | Tool::Fill | Tool::BlobBrush | Tool::Brush | Tool::Eraser | Tool::Repeat
     )
 }
+
+/// What the Repeat tool's bar is told: whether there's something
+/// picked to make copies of, and, while copies are being drawn out, how
+/// many they are and how many stitches.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct Repeating {
+    pub picked: bool,
+    pub going: Option<(usize, usize)>,
+}
+
+/// A button of the Repeat tool's bar, across.
+const REPEAT_BUTTON: f32 = 30.0;
 
 /// How wide a length a measure reads is, and its angle, for the bar
 /// not to move as it's dragged out.
@@ -69,7 +83,9 @@ pub(crate) fn frame(colors: &Palette) -> egui::Frame {
 /// Shows the bar for the tool in hand over the foot of the work area
 /// (`view`), and sets what's set in it. Lengths are shown in `unit`.
 /// With the measure tool in hand it's what was `measured` that it
-/// says, once something is: nothing's set there.
+/// says, once something is: nothing's set there. With the Repeat tool
+/// it's told what's `repeating`, and gives the reflection one of its
+/// buttons asked for, of what's picked.
 pub(crate) fn show(
     ctx: &egui::Context,
     view: Rect,
@@ -77,13 +93,15 @@ pub(crate) fn show(
     set: &mut ToolSettings,
     unit: Unit,
     measured: Option<Measure>,
-) {
+    repeating: Repeating,
+) -> Option<Mirror> {
     let measured = measured.filter(|_| tool == Tool::Measure);
     if !(has(tool) || measured.is_some()) || !view.is_positive() {
-        return;
+        return None;
     }
     let colors = theme::palette(ctx);
     let mut rows = Rows::last(ctx);
+    let mut asked = None;
     egui::Area::new(egui::Id::unique("tool-settings"))
         .order(egui::Order::Middle)
         .pivot(Align2::CENTER_BOTTOM)
@@ -95,19 +113,137 @@ pub(crate) fn show(
                 match tool {
                     Tool::Satin => presets(ui, &mut rows, set, unit),
                     Tool::Brush => styles(ui, &mut rows, set),
+                    Tool::Repeat => rows.row(ui, "ways", 6.0, |ui| repeat_ways(ui, set)),
                     _ => {}
                 }
                 // (A zigzag's holes are where they are: it has no figure.)
                 if tool == Tool::Satin && set.satin_style == SatinStyle::Satin {
                     rows.row(ui, "figure", BETWEEN, |ui| figure(ui, set, unit));
                 }
-                rows.row(ui, "settings", BETWEEN, |ui| match measured {
-                    Some(measure) => readings(ui, &measure, unit),
-                    None => settings(ui, tool, set, unit),
+                rows.row(ui, "settings", BETWEEN, |ui| match (measured, tool) {
+                    (Some(measure), _) => readings(ui, &measure, unit),
+                    (None, Tool::Repeat) => asked = repeat(ui, set, unit, repeating),
+                    (None, _) => settings(ui, tool, set, unit),
                 });
+                if tool == Tool::Repeat && !repeating.picked {
+                    // (With nothing picked, what to do first.)
+                    rows.row(ui, "hint", 0.0, |ui| {
+                        let hint = egui::RichText::new(words().repeat_pick)
+                            .font(theme::regular(12.0))
+                            .color(colors.text_secondary);
+                        ui.add(egui::Label::new(hint).selectable(false));
+                    });
+                }
             });
         });
     rows.keep(ctx);
+    asked
+}
+
+/// The ways the Repeat tool lays its copies out, side by side: the one
+/// it's set to in the accent.
+fn repeat_ways(ui: &mut Ui, set: &mut ToolSettings) {
+    let said = words();
+    for way in RepeatWay::ALL {
+        let name = match way {
+            RepeatWay::Line => said.line,
+            RepeatWay::Circle => said.circle,
+            RepeatWay::Kaleidoscope => said.kaleidoscope,
+            RepeatWay::Mirror => said.mirror,
+        };
+        if chip(ui, name, set.repeat_way == way).clicked() {
+            set.repeat_way = way;
+        }
+    }
+}
+
+/// What there is to set of the Repeat tool, for the way it's set to;
+/// or, while copies are being drawn out, how many they are and how many
+/// stitches. Gives the reflection asked for, of what's picked.
+fn repeat(ui: &mut Ui, set: &mut ToolSettings, unit: Unit, repeating: Repeating) -> Option<Mirror> {
+    let said = words();
+    if let Some((copies, stitches)) = repeating.going {
+        let (long, _) = READ_WIDE;
+        reading(ui, said.copies, &said.number(copies), long);
+        let colors = theme::palette(ui.ctx());
+        ui.label(
+            egui::RichText::new(said.stitches(stitches))
+                .font(theme::font(13.0, MEDIUM))
+                .color(colors.text),
+        );
+        return None;
+    }
+    let gap = |ui: &mut Ui, set: &mut ToolSettings| {
+        let shown = said.setting(set.repeat_gap, 1, unit);
+        measure(ui, said.gap, &mut set.repeat_gap, REPEAT_GAPS, 0.5, &shown, 130.0);
+    };
+    let mut asked = None;
+    match set.repeat_way {
+        RepeatWay::Line => {
+            // How far apart, and how much more each is turned than the
+            // one before.
+            gap(ui, set);
+            widgets::rule(ui, 22.0);
+            let shown = format!("{}°", set.repeat_turn.round() as i64);
+            measure(
+                ui,
+                said.turn_copies,
+                &mut set.repeat_turn,
+                REPEAT_TURNS,
+                5.0,
+                &shown,
+                130.0,
+            );
+        }
+        way @ (RepeatWay::Circle | RepeatWay::Kaleidoscope) => {
+            // As many as go round, that far apart; or so many.
+            if chip(ui, said.automatic, set.repeat_fits).clicked() {
+                set.repeat_fits = !set.repeat_fits;
+            }
+            if set.repeat_fits {
+                gap(ui, set);
+            } else {
+                let mut count = set.repeat_count as f64;
+                let shown = said.number(set.repeat_count);
+                measure(ui, said.count, &mut count, REPEAT_COUNTS, 1.0, &shown, 130.0);
+                set.repeat_count = count.round() as usize;
+            }
+            // (A kaleidoscope's are turned as they go, every other
+            // one turned over: there's no keeping them upright.)
+            if way == RepeatWay::Circle {
+                widgets::rule(ui, 22.0);
+                if chip(ui, said.turn_copies, set.repeat_turned).clicked() {
+                    set.repeat_turned = !set.repeat_turned;
+                }
+            }
+        }
+        RepeatWay::Mirror => {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 4.0;
+                for (icon, name, way) in [
+                    (Icon::FlipHorizontal, said.mirror_across, Mirror::Across),
+                    (Icon::FlipVertical, said.mirror_down, Mirror::Down),
+                    (Icon::MirrorBoth, said.mirror_both, Mirror::Both),
+                ] {
+                    if widgets::icon_button_when(ui, icon, name, REPEAT_BUTTON, repeating.picked).clicked() {
+                        asked = Some(way);
+                    }
+                }
+            });
+            widgets::rule(ui, 22.0);
+            let shown = said.setting(set.mirror_apart, 1, unit);
+            measure(
+                ui,
+                said.distance,
+                &mut set.mirror_apart,
+                MIRROR_APARTS,
+                0.5,
+                &shown,
+                150.0,
+            );
+        }
+    }
+    asked
 }
 
 /// The rows of the bar, each in the middle of the widest: as far in as

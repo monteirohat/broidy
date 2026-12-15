@@ -50,11 +50,37 @@ pub enum Tool {
     /// Takes the thread that's clicked: what's picked is sewn in it,
     /// and so is what's drawn from then on.
     Eyedropper,
+    /// Makes copies of what's picked: drawn out in a row, round a
+    /// circle, or reflected.
+    Repeat,
+}
+
+/// How the Repeat tool lays its copies out.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum RepeatWay {
+    /// In a row, drawn out from what's picked.
+    #[default]
+    Line,
+    /// Round a circle whose middle is where it's dragged to.
+    Circle,
+    /// Round a circle as Circle's, every other copy turned over.
+    Kaleidoscope,
+    /// Reflected, at a press of one of its bar's buttons.
+    Mirror,
+}
+
+impl RepeatWay {
+    pub const ALL: [RepeatWay; 4] = [
+        RepeatWay::Line,
+        RepeatWay::Circle,
+        RepeatWay::Kaleidoscope,
+        RepeatWay::Mirror,
+    ];
 }
 
 /// The places in the bar, top to bottom, each with the tools that share
 /// it: the first is the one it shows until another is taken.
-pub const PLACES: [&[Tool]; 13] = [
+pub const PLACES: [&[Tool]; 14] = [
     &[Tool::Select],
     &[Tool::Nodes],
     &[Tool::Hand],
@@ -65,6 +91,7 @@ pub const PLACES: [&[Tool]; 13] = [
     &[Tool::Pen, Tool::Curvature],
     &[Tool::Eraser, Tool::Scissors],
     &[Tool::Shapes],
+    &[Tool::Repeat],
     &[Tool::Type, Tool::TypeOnPath],
     &[Tool::Measure],
     &[Tool::Eyedropper],
@@ -175,6 +202,7 @@ impl Tool {
             Tool::TypeOnPath => Icon::TypeOnPath,
             Tool::Measure => Icon::Measure,
             Tool::Eyedropper => Icon::Eyedropper,
+            Tool::Repeat => Icon::Repeat,
         }
     }
 
@@ -202,6 +230,7 @@ impl Tool {
             Tool::TypeOnPath => said.type_on_a_path,
             Tool::Measure => said.measure,
             Tool::Eyedropper => said.eyedropper,
+            Tool::Repeat => said.repeat,
         }
     }
 
@@ -210,7 +239,8 @@ impl Tool {
     /// have one (V, N, H, P, B, E, T, I); else a letter of its name (the
     /// first that's free), or of what it does (X cuts; a border is an
     /// outline; A adds a shape; the brush draws, every letter of its
-    /// own name being another's).
+    /// own name being another's; Repeat makes a wreath, every letter of
+    /// its own being another's too).
     pub fn key(self) -> Key {
         match self {
             Tool::Select => Key::V,
@@ -233,6 +263,7 @@ impl Tool {
             Tool::TypeOnPath => Key::Y,
             Tool::Measure => Key::M,
             Tool::Eyedropper => Key::I,
+            Tool::Repeat => Key::W,
         }
     }
 
@@ -328,7 +359,31 @@ pub struct ToolSettings {
     /// The paintbrush's style, and how wide it paints.
     pub paint_style: BrushStyle,
     pub paint_size: f64,
+    /// How Repeat lays its copies out, and how far one is from the
+    /// next, box to box, in a row or round a circle.
+    pub repeat_way: RepeatWay,
+    pub repeat_gap: f64,
+    /// In a row: how much more each copy is turned than the one before
+    /// it, in degrees, the way a clock's hands go.
+    pub repeat_turn: f64,
+    /// Round a circle: whether as many as go round it stand on it
+    /// (not: `repeat_count` of them, what's picked counted), and
+    /// whether each is turned as it goes round.
+    pub repeat_fits: bool,
+    pub repeat_count: usize,
+    pub repeat_turned: bool,
+    /// Reflected: how far what's picked is from its reflection.
+    pub mirror_apart: f64,
 }
+
+/// How far apart Repeat's copies can be set, mm; how many can be asked
+/// to stand on a circle; how much more each of a row can be turned
+/// than the one before, in degrees; and how far a reflection can be
+/// set from what it's of.
+pub const REPEAT_GAPS: std::ops::RangeInclusive<f64> = 0.0..=30.0;
+pub const REPEAT_COUNTS: std::ops::RangeInclusive<f64> = 2.0..=72.0;
+pub const REPEAT_TURNS: std::ops::RangeInclusive<f64> = -180.0..=180.0;
+pub const MIRROR_APARTS: std::ops::RangeInclusive<f64> = 0.0..=60.0;
 
 impl Default for ToolSettings {
     fn default() -> Self {
@@ -349,6 +404,13 @@ impl Default for ToolSettings {
             brush_smoothness: 40.0,
             paint_style: BrushStyle::default(),
             paint_size: 4.0,
+            repeat_way: RepeatWay::default(),
+            repeat_gap: 2.0,
+            repeat_turn: 0.0,
+            repeat_fits: true,
+            repeat_count: 8,
+            repeat_turned: true,
+            mirror_apart: 4.0,
         }
     }
 }
@@ -900,20 +962,23 @@ mod tests {
     #[test]
     fn every_tool_has_one_place_in_the_bar() {
         let all: Vec<Tool> = PLACES.iter().flat_map(|tools| tools.iter().copied()).collect();
-        assert_eq!(all.len(), 20);
+        assert_eq!(all.len(), 21);
         // Select first, Nodes under it, and the hand under them; the Brush in a place of
-        // its own after the Blob Brush's; Type on a Path behind Type;
-        // and Measure under them, in a place of its own, and the
-        // Eyedropper last, in its own.
+        // its own after the Blob Brush's; Repeat under Shapes, in its
+        // own; Type on a Path behind Type; and Measure under them, in a
+        // place of its own, and the Eyedropper last, in its own.
         assert_eq!(all[..3], [Tool::Select, Tool::Nodes, Tool::Hand]);
         assert_eq!(PLACES[Tool::Nodes.place()], [Tool::Nodes]);
         assert!(Tool::Select.picks() && Tool::Nodes.picks() && !Tool::Hand.picks());
         assert_eq!(PLACES[Tool::Brush.place()], [Tool::Brush]);
         assert_eq!(Tool::Brush.place(), Tool::BlobBrush.place() + 1);
         assert_eq!(
-            all[16..],
+            all[17..],
             [Tool::Type, Tool::TypeOnPath, Tool::Measure, Tool::Eyedropper]
         );
+        assert_eq!(PLACES[Tool::Repeat.place()], [Tool::Repeat]);
+        assert_eq!(Tool::Repeat.place(), Tool::Shapes.place() + 1);
+        assert!(!Tool::Repeat.picks() && !Tool::Repeat.types());
         assert_eq!(PLACES[Tool::Eyedropper.place()], [Tool::Eyedropper]);
         assert_eq!(Tool::Eyedropper.place(), Tool::Measure.place() + 1);
         assert_eq!(PLACES[Tool::Measure.place()], [Tool::Measure]);

@@ -32,7 +32,7 @@ use crate::shapes::{self, Source};
 use crate::theme::{self, MEDIUM, SEMIBOLD};
 use crate::thread_picker::{Answered, NewColor};
 use crate::threads;
-use crate::tools::{self, Asked, Tool, Tools};
+use crate::tools::{self, Asked, RepeatWay, Tool, Tools};
 use crate::unit::Unit;
 use crate::update::{self, Updates};
 use crate::widgets;
@@ -585,6 +585,9 @@ pub struct App {
     pub player_shows: Shows,
     /// The bar for what the arrow has picked, and what's open of it.
     selection_bar: SelectionBar,
+    /// Whether the Repeat tool's Distance is moving the reflections
+    /// picked: tried out, to be one change once it's let go.
+    reflecting: bool,
     /// The panels of the work area: the layers, and the sequence.
     pub panels: Panels,
     /// The finding of what's likely to go wrong when the design that's
@@ -659,6 +662,7 @@ impl App {
             yarn: false,
             player_shows: Shows::default(),
             selection_bar: SelectionBar::default(),
+            reflecting: false,
             panels: Panels::default(),
             issue_check: issues::Check::default(),
             listing_issues: false,
@@ -796,6 +800,14 @@ impl App {
     /// characters come before each: the same, with none chosen).
     pub fn typing(&self) -> Option<(String, usize, usize)> {
         self.tabs[self.current].canvas.work.typed()
+    }
+
+    /// The copies being drawn out with the Repeat tool on the cloth of
+    /// the tab that's showing, while some are: how many, and how many
+    /// stitches they are.
+    pub fn repeating(&self) -> Option<(usize, usize)> {
+        let tab = &self.tabs[self.current];
+        tab.canvas.repeat_said(&tab.document)
     }
 
     /// What's measured on the cloth of the tab that's showing, with the
@@ -2447,7 +2459,34 @@ impl App {
             } else {
                 let tool = self.tools.in_hand();
                 let measured = tab.canvas.work.measured();
-                crate::settings_bar::show(&ctx, view, tool, &mut self.tools.set, unit, measured);
+                let repeating = crate::settings_bar::Repeating {
+                    picked: !tab.document.selection().is_empty(),
+                    going: tab.canvas.repeat_said(&tab.document),
+                };
+                // What's picked being objects with their reflections,
+                // the Repeat tool's Distance is how far apart they are,
+                // and moves the reflections where it's set: one change,
+                // once it's let go.
+                let reflected = (tool == Tool::Repeat && self.tools.set.repeat_way == RepeatWay::Mirror)
+                    .then(|| tab.document.reflection())
+                    .flatten();
+                if let Some((_, apart)) = reflected {
+                    self.tools.set.mirror_apart = apart;
+                }
+                let set = &mut self.tools.set;
+                let mirror = crate::settings_bar::show(&ctx, view, tool, set, unit, measured, repeating);
+                if let Some((_, apart)) = reflected
+                    && (self.tools.set.mirror_apart - apart).abs() > 1e-6
+                {
+                    self.reflecting = tab.document.set_reflection(self.tools.set.mirror_apart);
+                } else if self.reflecting && !ctx.input(|input| input.pointer.any_down()) {
+                    self.reflecting = false;
+                    tab.document.settle();
+                }
+                if let Some(way) = mirror {
+                    let apart = self.tools.set.mirror_apart;
+                    tab.canvas.repeat_mirrored(way, apart, &mut tab.document);
+                }
                 if tab.canvas.work.is_typing() {
                     // (While its words are typed, lettering isn't
                     // turned, copied or taken away by the arrow's bar.)

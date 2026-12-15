@@ -112,6 +112,9 @@ pub enum Icon {
     /// bottom.
     CenterAcrossHoop,
     CenterDownHoop,
+    /// The Repeat tool; and what's picked reflected both ways.
+    Repeat,
+    MirrorBoth,
     /// What's picked made one group, and let out of its groups.
     Group,
     Ungroup,
@@ -302,6 +305,8 @@ impl Icon {
             Icon::CenterInHoop => include_str!("../assets/icons/crosshair.svg"),
             Icon::CenterAcrossHoop => include_str!("../assets/icons/center-across.svg"),
             Icon::CenterDownHoop => include_str!("../assets/icons/center-down.svg"),
+            Icon::Repeat => include_str!("../assets/icons/tool-repeat.svg"),
+            Icon::MirrorBoth => include_str!("../assets/icons/mirror-both.svg"),
             Icon::Group => include_str!("../assets/icons/group.svg"),
             Icon::Ungroup => include_str!("../assets/icons/ungroup.svg"),
             Icon::Assistant => include_str!("../assets/icons/sparkles.svg"),
@@ -647,6 +652,8 @@ mod tests {
             Icon::CenterInHoop,
             Icon::CenterAcrossHoop,
             Icon::CenterDownHoop,
+            Icon::Repeat,
+            Icon::MirrorBoth,
             Icon::Group,
             Icon::Ungroup,
             Icon::Assistant,

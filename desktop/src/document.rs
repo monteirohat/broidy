@@ -5,6 +5,7 @@ use crate::issues::Issue;
 use crate::transform::Spot;
 use broidy_engine::geom::{Corner, Point, Rect, Transform, pt};
 use broidy_engine::io::{self, SvgOptions};
+use broidy_engine::model::layout::{self, Mirror};
 use broidy_engine::model::{
     After, AsDrawn, Baseline, Color, Design, GroupId, History, LayerId, Link, Object, ObjectId, Pathfinder, Reference,
     ReferenceId, SashikoStitch, Spool, Stitch,
@@ -252,6 +253,17 @@ impl Kind {
     }
 }
 
+/// What's picked, as objects with the reflections of them the Repeat
+/// tool made (see [`Document::reflection`]).
+struct Reflected {
+    /// Each reflection, with what takes its object to it.
+    copies: Vec<(ObjectId, Transform)>,
+    /// The box the objects' thread is in.
+    round: Rect,
+    way: Mirror,
+    apart: f64,
+}
+
 /// Where a design was when a stretch of changes to be made one began
 /// (see [`Document::begin_together`]).
 pub struct Together {
@@ -400,6 +412,8 @@ impl Document {
         let before = self.design.clone();
         match change(&mut self.design) {
             Some(done) => {
+                // (The copies of what was changed are made of it again.)
+                self.design.follow(&before);
                 self.spool_new(&before);
                 self.history.record(before);
                 self.changes += 1;
@@ -459,6 +473,7 @@ impl Document {
         let from = self.trying.get_or_insert_with(|| self.design.clone());
         let mut tried = from.clone();
         change(&mut tried);
+        tried.follow(from);
         if tried != self.design {
             self.design = tried;
             self.replan();
@@ -917,6 +932,116 @@ impl Document {
         let made = self.change(|design| design.group(&picked, name))?;
         self.select(&picked);
         Some(made)
+    }
+
+    /// Makes a copy of what's picked for each of `steps`, moved, turned
+    /// or turned over by it (the Repeat tool's: see the engine's
+    /// `layout`), sewn right after what they're of, copy by copy: one
+    /// change. They're in one group with what they're of, called `word`
+    /// and a number, where they aren't in one already (copies of a
+    /// group are in it), and all of them are what's picked. False, with
+    /// nothing picked or no steps.
+    pub fn repeat_selection(&mut self, steps: &[Transform], word: &str) -> bool {
+        let own = self.with_their_groups(&self.selection.clone());
+        if own.is_empty() || steps.is_empty() {
+            return false;
+        }
+        let name = Document::named_next(word, self.design.groups.iter().map(|group| group.name.as_str()));
+        let all = self.change(|design| {
+            let copies = design.repeated(&own, steps);
+            if copies.is_empty() {
+                return None;
+            }
+            let all: Vec<ObjectId> = own.iter().chain(&copies).copied().collect();
+            let outer = design.outermost_group(all[0]);
+            if outer.is_none() || all.iter().any(|id| design.outermost_group(*id) != outer) {
+                design.group(&all, name);
+            }
+            Some(all)
+        });
+        match all {
+            Some(all) => {
+                self.select(&all);
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// What's picked, where it's objects and the reflections of them
+    /// the Repeat tool made (see [`layout::mirrored`]) and nothing
+    /// else: each reflection with what takes its object to it, the box
+    /// the objects' thread is in, which way they were reflected, and
+    /// how far from them.
+    fn picked_reflection(&self) -> Option<Reflected> {
+        let picked = self.with_their_groups(&self.selection);
+        let follows = |object: &Object| object.copy_of.filter(|copy| picked.contains(&copy.of));
+        let among = || (self.design.objects.iter()).filter(|object| picked.contains(&object.id));
+        let own: Vec<ObjectId> = (among().filter(|object| follows(object).is_none()))
+            .map(|object| object.id)
+            .collect();
+        let copies: Vec<(ObjectId, Transform)> = among()
+            .filter_map(|object| Some((object.id, follows(object)?.by)))
+            .collect();
+        // The ways they're turned over, each once: every object has
+        // one of each.
+        let near = |a: &Transform, b: &Transform| {
+            let (a, b): ([f64; 6], [f64; 6]) = ((*a).into(), (*b).into());
+            a.iter().zip(&b).all(|(a, b)| (a - b).abs() < 1e-6)
+        };
+        let mut steps: Vec<Transform> = Vec::new();
+        for (_, by) in &copies {
+            if !steps.iter().any(|step| near(step, by)) {
+                steps.push(*by);
+            }
+        }
+        if own.is_empty() || copies.is_empty() || copies.len() != steps.len() * own.len() {
+            return None;
+        }
+        let round = self.plan.extent_of(&own);
+        let (way, apart) = layout::reflection(round, &steps)?;
+        Some(Reflected {
+            copies,
+            round,
+            way,
+            apart,
+        })
+    }
+
+    /// How far what's picked is from its reflections, and which way
+    /// they were made, where it's objects with their reflections (see
+    /// [`Document::set_reflection`]).
+    pub fn reflection(&self) -> Option<(Mirror, f64)> {
+        self.picked_reflection().map(|found| (found.way, found.apart))
+    }
+
+    /// Sets how far what's picked is from its reflections, where it's
+    /// objects with the reflections of them the Repeat tool made: they
+    /// are moved, and the objects stay. Tried out, to be settled
+    /// ([`Document::settle`]) once it's set: one change. False, where
+    /// what's picked isn't that.
+    pub fn set_reflection(&mut self, apart: f64) -> bool {
+        let Some(found) = self.picked_reflection() else {
+            return false;
+        };
+        let to = layout::mirrored(found.round, found.way, apart.max(0.0));
+        // (Each goes from where it is to where the reflection that's
+        // turned over as it is would be.)
+        let over = |by: &Transform| (by.a < 0.0, by.d < 0.0);
+        let moves: Vec<(ObjectId, Transform)> = (found.copies.iter())
+            .filter_map(|(id, by)| {
+                let there = to.iter().find(|step| over(step) == over(by))?;
+                Some((*id, by.inverse()?.then(*there)))
+            })
+            .collect();
+        self.try_out(|design| {
+            for (id, by) in &moves {
+                if let Some(object) = design.object_mut(*id) {
+                    object.transform(*by);
+                }
+            }
+        });
+        true
     }
 
     /// Lets what's picked out of its groups, the outermost of each:

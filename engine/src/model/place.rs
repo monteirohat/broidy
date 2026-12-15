@@ -3,6 +3,7 @@
 //!
 //! A group moves as one thing, and nothing locked is moved.
 
+use super::copies::CopyOf;
 use super::design::{Design, Object, ObjectId};
 use super::reference::ReferenceId;
 use crate::geom::{Point, Rect, Transform};
@@ -469,16 +470,57 @@ impl Design {
         true
     }
 
+    /// Makes a copy of `ids` for each of `steps`, moved, turned or
+    /// turned over by it from where they are (see [`super::layout`] for
+    /// the steps of a row, a ring and a reflection): sewn right after
+    /// the last of them, copy by copy, each in the order they're sewn
+    /// in, so a row of them is sewn along the row. A copy is neither
+    /// hidden nor locked, and is in the group its own is in. Each
+    /// follows what it's a copy of from then on ([`Design::follow`]);
+    /// a copy of what was itself a copy follows the object that one
+    /// does. The copies' ids, copy by copy.
+    pub fn repeated(&mut self, ids: &[ObjectId], steps: &[Transform]) -> Vec<ObjectId> {
+        let own: Vec<Object> = (self.objects.iter()).filter(|o| ids.contains(&o.id)).cloned().collect();
+        let Some(last) = own.last().and_then(|last| self.index_of(last.id)) else {
+            return Vec::new();
+        };
+        let mut made = Vec::new();
+        for step in steps.iter().take(MOST_COPIES) {
+            for object in &own {
+                let mut copy = object.clone();
+                copy.transform(*step);
+                copy.copy_of.get_or_insert(CopyOf {
+                    of: object.id,
+                    by: *step,
+                    seen: object.placed,
+                });
+                copy.hidden = false;
+                copy.locked = false;
+                let id = self.add(copy);
+                self.reorder(id, last + 1 + made.len());
+                made.push(id);
+            }
+        }
+        made
+    }
+
     /// Makes `copies` copies of `ids`, each moved, turned or resized by
     /// `step` from the one before (the first, from the objects
-    /// themselves), sewn after everything else, copy by copy. The new
-    /// objects' ids.
+    /// themselves), sewn after everything else, copy by copy. Each
+    /// follows what it's a copy of, as [`Design::repeated`]'s do. The
+    /// new objects' ids.
     pub fn repeat(&mut self, ids: &[ObjectId], step: Transform, copies: usize) -> Vec<ObjectId> {
         let mut last: Vec<Object> = (self.objects.iter()).filter(|o| ids.contains(&o.id)).cloned().collect();
         let mut made = Vec::new();
         for _ in 0..copies.min(MOST_COPIES) {
             for object in &mut last {
+                let seen = object.placed;
                 object.transform(step);
+                object.copy_of.get_or_insert(CopyOf {
+                    of: object.id,
+                    by: step,
+                    seen,
+                });
                 object.locked = false;
                 made.push(self.add(object.clone()));
             }
@@ -556,6 +598,43 @@ mod tests {
         let lie: Vec<ReferenceId> = d.references.iter().map(|r| r.id).collect();
         assert_eq!(lie, [free, copies[0], held, copies[1]]);
         assert!(!d.reference(copies[1]).unwrap().locked);
+    }
+
+    #[test]
+    fn copies_made_by_their_steps_are_sewn_right_after_their_own_copy_by_copy() {
+        use crate::model::layout;
+        let mut d = Design::new("ring");
+        let before = d.add(boxed(-40.0, -40.0, 4.0, 4.0));
+        let a = d.add(boxed(0.0, -30.0, 10.0, 6.0));
+        let b = d.add(boxed(2.0, -22.0, 4.0, 4.0));
+        let after = d.add(boxed(40.0, 40.0, 4.0, 4.0));
+        d.object_mut(b).unwrap().locked = true;
+        let group = d.group(&[a, b], "Pair").unwrap();
+        let round = at(&d, a).union(at(&d, b));
+
+        // Three more round a circle: six objects, sewn after the two
+        // and before what came after them, copy by copy as the two are.
+        let steps = layout::ring(round, pt(5.0, 0.0), Some(4), 0.0, true);
+        let made = d.repeated(&[a, b], &steps);
+        assert_eq!(made.len(), 6);
+        let sewn: Vec<ObjectId> = d.objects.iter().map(|o| o.id).collect();
+        let mut order = vec![before, a, b];
+        order.extend(&made);
+        order.push(after);
+        assert_eq!(sewn, order);
+        for (at_, id) in made.iter().enumerate() {
+            let copy = d.object(*id).unwrap();
+            // In the group their own are in, and none locked.
+            assert_eq!((copy.group, copy.locked, copy.hidden), (Some(group), false, false));
+            let own = if at_ % 2 == 0 { a } else { b };
+            let turned = steps[at_ / 2].apply(at(&d, own).center());
+            assert!((at(&d, *id).center() - turned).length() < 1e-6);
+        }
+        // Their own are where they were.
+        assert_eq!(at(&d, a), Rect::new(pt(0.0, -30.0), pt(10.0, -24.0)));
+        // No steps, or none of them there: nothing.
+        assert!(d.repeated(&[a], &[]).is_empty());
+        assert!(d.repeated(&[ObjectId(9999)], &steps).is_empty());
     }
 
     #[test]
