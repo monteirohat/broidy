@@ -1435,7 +1435,15 @@ const SATIN_END: (f32, f32) = (4.0, 3.0);
 /// A dashed line through points of the screen, round to the first of
 /// them where it's `closed`: only as much of it as is within `room`,
 /// the dashes where they'd be were it all drawn.
-fn dashes(painter: &Painter, points: &[Pos2], closed: bool, room: egui::Rect, stroke: Stroke, dash: f32, gap: f32) {
+pub(crate) fn dashes(
+    painter: &Painter,
+    points: &[Pos2],
+    closed: bool,
+    room: egui::Rect,
+    stroke: Stroke,
+    dash: f32,
+    gap: f32,
+) {
     let every = dash + gap;
     let back = (closed && points.len() > 2).then(|| [points[points.len() - 1], points[0]]);
     let mut gone = 0.0_f32;
@@ -1564,6 +1572,18 @@ impl Canvas {
             // Another tool in hand: what the last was at is finished.
             self.put_down(document, thread);
             self.work.tool = Some(tool);
+        }
+        // With an object's stitches being set by hand, the pointer and
+        // the keys are its needle points', and nothing else's; another
+        // tool taken in hand puts them away.
+        if self.sets_stitches().is_some() {
+            if tool == Tool::Nodes {
+                self.work.shown = None;
+                self.edit_stitches(ui, response, document);
+                self.work.changes = document.changes();
+                return;
+            }
+            self.close_stitches(document, false);
         }
         self.keys(ui, document, thread, tool);
         if std::mem::replace(&mut self.work.changes, document.changes()) != document.changes()
@@ -1852,7 +1872,9 @@ impl Canvas {
     /// hand: its words are typed again there, as the Type tool types
     /// them at one click, the caret among them where they were clicked;
     /// the arrow stays in hand. Among words being typed, both clicks:
-    /// they're all chosen, and what's typed next is in their place.
+    /// they're all chosen, and what's typed next is in their place. Any
+    /// other object, with the arrow in hand: its stitches are opened to
+    /// be set by hand (see [`crate::by_hand`]).
     fn clicked_twice(&mut self, tool: Tool, document: &mut Document) {
         let p = self.place(self.work.last);
         let room = self.typing_room();
@@ -1872,6 +1894,11 @@ impl Canvas {
         });
         if let Some(id) = words {
             self.begin_typing(p, Some(id), None, document);
+            return;
+        }
+        // Any other object: its stitches, to set by hand.
+        if let Some(id) = document.object_at(p, self.pick_reach()) {
+            self.open_stitches(id, tool, document);
         }
     }
 
@@ -3269,7 +3296,8 @@ impl Canvas {
     /// nothing held, no words being typed, no line begun, and nothing
     /// the cloth's next press is waited for (a path for lettering, a
     /// point of the object picked, a fill's rows, a flow's guides, the
-    /// order of an object's parts).
+    /// order of an object's parts), and no object's stitches showing
+    /// to be set by hand.
     pub(crate) fn at_rest(&self, tool: Tool) -> bool {
         self.is_idle()
             && (self.work.placing.as_ref()).is_none_or(|placing| placing.places().is_empty())
@@ -3279,6 +3307,7 @@ impl Canvas {
             && !self.aiming_rows(tool)
             && !self.guiding(tool)
             && !(self.ordering() && tool == Tool::Select)
+            && self.sets_stitches().is_none()
     }
 
     /// A press of the arrow at a place of the screen would take nothing
@@ -3288,6 +3317,9 @@ impl Canvas {
     /// guides, Set Order, a point to put).
     pub(crate) fn on_bare_cloth(&self, at: Pos2, document: &Document) -> bool {
         if self.rows.on || self.guiding(Tool::Select) || self.ordering() || self.ends.putting.is_some() {
+            return false;
+        }
+        if self.sets_stitches().is_some() {
             return false;
         }
         if self.marker_at(at, document).is_some()
@@ -3920,6 +3952,12 @@ impl Canvas {
         unit: Unit,
     ) {
         let tool = tools.in_hand();
+        if self.sets_stitches().is_some() {
+            // (The needle points of the object whose stitches are set
+            // by hand, in place of the frame.)
+            self.stitches_overlay(painter, document);
+            return;
+        }
         if self.aiming_rows(tool) {
             // (The line across the fill, in place of the frame.)
             self.rows_overlay(painter, document);

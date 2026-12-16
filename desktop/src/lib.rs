@@ -50,6 +50,7 @@ pub mod agents;
 pub mod app;
 pub mod assistant;
 pub mod assistant_words;
+mod by_hand;
 pub mod canvas;
 pub mod clipboard;
 mod cloth_menu;

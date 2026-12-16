@@ -2992,7 +2992,7 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
 
   | Tool | On the cloth |
   |---|---|
-  | Select | A click picks the object whose thread is under it (the one on top), or, with no thread there, the reference picture under it (the one over the others; not one that's locked or hidden); a drag on one moves what's picked, into line with the other objects it comes near (*Lined up while it's moved or resized*, below); a press on nothing lets go, and dragged from there bands the objects it reaches (objects alone: no picture is picked by a band). With Shift held, what's picked stays picked: a click on an object, or on a picture, picks it along with the rest (an object with all it's grouped with), or, where it was picked, lets it go, and then nothing is moved; a press on nothing lets nothing go, and the band from there picks what it reaches besides. The frame's handles resize, stretch and turn (§8). What's picked has a bar of its own under the cloth (the selection's bar, below). **Lettering clicked twice** (since 0.3.10) has its words typed again where it is, as the Type tool types them at one click: the box that's nothing but its edge, the caret among the words where they were clicked, none of them chosen; Select stays in hand, and Enter or a click elsewhere leaves the lettering picked with its new words, one change, Escape as it was. Two clicks more in the box choose all the words. While they're typed the frame round what's picked, its handles and the selection's bar are away (Delete and the arrows are the words'), and the pointer among the words is the one that types. What's locked, and what isn't lettering, is clicked twice to no end. |
+  | Select | A click picks the object whose thread is under it (the one on top), or, with no thread there, the reference picture under it (the one over the others; not one that's locked or hidden); a drag on one moves what's picked, into line with the other objects it comes near (*Lined up while it's moved or resized*, below); a press on nothing lets go, and dragged from there bands the objects it reaches (objects alone: no picture is picked by a band). With Shift held, what's picked stays picked: a click on an object, or on a picture, picks it along with the rest (an object with all it's grouped with), or, where it was picked, lets it go, and then nothing is moved; a press on nothing lets nothing go, and the band from there picks what it reaches besides. The frame's handles resize, stretch and turn (§8). What's picked has a bar of its own under the cloth (the selection's bar, below). **Lettering clicked twice** (since 0.3.10) has its words typed again where it is, as the Type tool types them at one click: the box that's nothing but its edge, the caret among the words where they were clicked, none of them chosen; Select stays in hand, and Enter or a click elsewhere leaves the lettering picked with its new words, one change, Escape as it was. Two clicks more in the box choose all the words. While they're typed the frame round what's picked, its handles and the selection's bar are away (Delete and the arrows are the words'), and the pointer among the words is the one that types. **Any other object clicked twice** (since 0.3.15) has its stitches opened to be set by hand, Nodes taken in hand (§8, *Stitches set by hand*). What's locked is clicked twice to no end. |
   | Nodes | The arrow, with the points of the outline of the one object picked showing in place of the frame, to reshape it by: a node, a handle or a stretch between two is dragged, a place on the outline clicked twice gets a node and a node clicked twice is taken away (§ Nodes, below). Away from the outline it picks, moves, lets go and bands as Select does, but for picking an object alone, out of its group; what has no nodes to show keeps the frame. Its bar under the cloth has Split. |
   | Running stitch, Satin stitch, Fill stitch | Drawn by hand with the button down, sewn as it's drawn. Satin is 4 mm wide; Fill closes what was drawn. |
   | Line | A straight line from the press to the release. With Shift held it keeps to the nearest of the angles an eighth of a turn apart: level, upright, or half way between. Shift pressed or let go while it's drawn turns it there and back. |
@@ -4179,6 +4179,104 @@ above it.
       Lock and Hide, the order it's sewn in, the thread, and a menu
       over a picture laid on the cloth (over one there's Paste alone,
       a picture not being an object).
+  - **Stitches set by hand** (since 0.3.15; the user, 2026-12-16, with
+    a picture of it elsewhere: two clicks on an object, the cloth a
+    little dark, the object standing out, Nodes lit in the tools' bar,
+    and its points to change): an object **clicked twice with Select
+    in hand**, one that isn't lettering (whose words are typed again),
+    has its **stitches opened to be set by hand**, a needle point at a
+    time (`desktop/src/by_hand.rs`).
+    - **What shows.** All else goes a little dark: a veil of black
+      (80 of 255) over the cloth, the table and every other object,
+      and the object drawn again over it as the design's shown, flat,
+      in thread or as yarn. **Nodes is taken in hand**, so it's the
+      one lit in the tools' bar, with none of the outline's nodes
+      showing, and the object alone is picked, out of its group as
+      Nodes picks one. Over it, in place of the frame: its own
+      outline dashed (1, 6/4) in the cloth's blue, the pale one over
+      a thread near that blue; a thin line (1) along the thread from
+      each needle point to the next, pale over a dark thread and dark
+      over a light one, with no edge of its own; and a dot at each
+      needle point, white, 5 across, with a ring of 1 in the blue.
+      They're the points of the stitching on top: the underlay under
+      it and thread carried out of sight stay as they are and don't
+      show, until Underlay in the points' menu asks for them. Of
+      points nearer one another than 11 on the screen the first sewn
+      shows, those on top told from one another and those under from
+      one another; the one picked shows whatever's near it and hides
+      none, so which of the others show doesn't change as one's
+      picked. Closer in, all of them do, and only one that shows is
+      taken hold of.
+    - **A point pressed is picked**, orange with a white ring, 7
+      across, as a node picked is, and **dragged it goes where it's
+      taken**, the design sewn so as it goes; let go, it's one
+      change. The pointer is an open hand over a point and a closed
+      one while it's held. A change is gone back over and made again
+      as ever, the stitches still showing as they are then. Delete
+      and Backspace take the point that's picked out (below), and
+      never the object.
+    - **A needle point's own menu** (the user, the same day, with a
+      picture of it elsewhere: "falta o menu do edit stitch"): with
+      the stitches showing, a click of the secondary button on the
+      cloth (Control with a click, on a Mac) brings up the points'
+      menu in place of the object's, 230 wide, in the look of the
+      menu over the cloth. The needle point under the pointer is the
+      one picked, and with none there none is. Its rows: **Add Point
+      Before** and **Add Point After**, a plus before each, put a
+      needle point half way along the stitch from the one picked to
+      the one before it or after it (of the first or the last of a
+      length of thread, half a stitch further out along it), in that
+      stitch's layer, and the new one is the one picked; **Delete
+      Point**, a minus before it and Backspace at its right, takes
+      the one picked out, the stitches either side of it one stitch,
+      and none is picked; each is one change. The three wait with no
+      point picked, and Delete Point of a length of thread's last
+      two. Under a line: **Underlay**, which shows the needle points
+      under the stitching on top as well, the underlay's and those of
+      thread carried out of sight, at half strength, with the lines
+      between them, to be moved, put in and taken out as the others
+      are, a check at its right and its name in the accent while
+      they show, chosen again to put them out of sight (one of them
+      picked then isn't picked), nothing of the design changed by it
+      and not kept from one opening to the next; and **Done**, with
+      Escape at its right, which puts the stitches away. While the
+      menu's open the keys aren't the stitches' (Escape closes the
+      menu and the stitches stay) and a press on the cloth closes it
+      and no more.
+    - **The object stays what it was**, a fill or a satin with its
+      outline and its settings; opening its stitches changes nothing,
+      the first point moved setting them. The stitches set by hand
+      are kept with the object in the design's file (the engine's
+      `Object::stitches`, the ones agents set with `set_stitches`),
+      go along when it's moved, turned or resized, and are what's
+      sewn for as long as it's the object they were made of. **Its
+      outline reshaped, a stitch setting changed, or where it starts
+      or ends, and it's sewn as the engine makes it again, without
+      them**; they're kept aside all the same, and are its again if
+      it's put back exactly as it was (Undo, or the setting set back).
+      Nothing says so when they're set aside. Its thread, its place
+      in the order, its trims and stops and its name change freely.
+    - **A bar under the cloth** while they show: "Drag a needle point
+      to move it", **Reset Stitches** (quiet; waiting where nothing's
+      set by hand), which gives the object back to be sewn as it's
+      set, one change, and **Done** (solid).
+    - **Put away** by Escape, by Done, by a press away from the
+      object (outside the box round its outline and its stitches,
+      and the press does no more), by another tool taken in hand,
+      which stays the one in hand, and where something else comes to
+      be picked or the object is gone or locked. But for another
+      tool taken, the tool there was is in hand again (Select), the
+      object still picked, alone.
+    - **Not opened so**, and clicked twice to no end: what's sewn in
+      more than one thread or in steps (a tartan, an appliqué, a
+      satin in several threads), what's hidden or locked, and what
+      has nothing sewn. With Nodes in hand two clicks are the
+      outline's still, a node more or a node away.
+    - Not built, and offered: several points picked at once or with
+      a band, the arrow keys moving the one picked, a mark in Layers on
+      an object sewn as set by hand, a word said when its stitches
+      are set aside, and the fill's angle as an arrow on the cloth
+      there.
   - **Lettering's satin path** (since 0.3.14, asked by the user
     2026-12-16 with a picture of it elsewhere): lettering sewn in
     satin, picked with Select in hand, shows over its thread how the

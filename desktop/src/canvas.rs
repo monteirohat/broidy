@@ -145,6 +145,17 @@ struct Spun {
     stitches: std::sync::Arc<Vec<u8>>,
     version: u64,
 }
+/// One object's thread, apart from the rest of the design's: drawn
+/// again over what's gone dark, while its stitches are set by hand.
+struct Standing {
+    planned: u64,
+    object: ObjectId,
+    threads: Vec<Thread>,
+    /// As the shader that draws yarn has it.
+    stitches: std::sync::Arc<Vec<u8>>,
+    version: u64,
+}
+
 /// The hoop's corners, mm.
 const HOOP_CORNER: f32 = 6.0;
 /// The grid where the design doesn't say, mm between its lines.
@@ -189,8 +200,14 @@ pub struct Canvas {
     /// The menu a click of the secondary button brings up over the
     /// cloth.
     pub(crate) menu: crate::cloth_menu::ClothMenu,
+    /// An object's stitches set by hand on the cloth: its needle
+    /// points shown, to be moved.
+    pub(crate) by_hand: crate::by_hand::ByHand,
     /// The design's stitches as yarn, as they were last drawn.
     spun: Option<Spun>,
+    /// The thread of the object that stands out over the rest, while
+    /// its stitches are set by hand, as it was last drawn.
+    standing: Option<Standing>,
     /// The density heatmap of the design, as it was last drawn.
     pub(crate) heat: crate::heat::Heat,
 }
@@ -210,7 +227,9 @@ impl Default for Canvas {
             ends: crate::ends::Ends::default(),
             turn: crate::turn::Turning::default(),
             menu: crate::cloth_menu::ClothMenu::default(),
+            by_hand: crate::by_hand::ByHand::default(),
             spun: None,
+            standing: None,
             heat: crate::heat::Heat::default(),
         }
     }
@@ -495,6 +514,12 @@ impl Canvas {
             if played.is_none() {
                 self.lay(&painter, self.work.preview(), None, None, laid, None);
             }
+        }
+        // An object whose stitches are set by hand stands out: all else
+        // a little darker, and it over that as it's shown.
+        match self.sets_stitches().filter(|_| played.is_none()) {
+            Some(object) => self.stand_out(&painter, document, object, shown, look.realistic_thread),
+            None => self.standing = None,
         }
         match played {
             // The player's own, as far as it's got; and its needle.
@@ -818,6 +843,62 @@ impl Canvas {
             let stitches = std::sync::Arc::new(spun(preview, None, None));
             painter.add(placed(1, stitches, yarn::version(), None).shape(self.view));
         }
+    }
+
+    /// Lays a little dark over the cloth and all that's on it, and one
+    /// object over that as the design is shown: flat, in thread, or as
+    /// yarn. Its thread is set apart from the rest's only when the
+    /// design's been sewn again.
+    fn stand_out(&mut self, painter: &Painter, document: &Document, object: ObjectId, shown: ClothView, yarn: bool) {
+        painter.rect_filled(self.view, 0.0, crate::by_hand::VEIL);
+        if shown == ClothView::Shapes {
+            if let Some(flat) = document.flat().iter().find(|flat| flat.object == object) {
+                self.flat(painter, std::slice::from_ref(flat), None, None);
+            }
+            return;
+        }
+        let same = (self.standing.as_ref())
+            .is_some_and(|standing| standing.planned == document.planned() && standing.object == object);
+        if !same {
+            let threads: Vec<Thread> = (document.threads.iter())
+                .filter(|thread| thread.object == Some(object))
+                .map(|thread| Thread {
+                    color: thread.color,
+                    points: thread.points.clone(),
+                    bounds: thread.bounds,
+                    object: thread.object,
+                    first: thread.first,
+                })
+                .collect();
+            self.standing = Some(Standing {
+                planned: document.planned(),
+                object,
+                stitches: std::sync::Arc::new(spun(&threads, None, None)),
+                threads,
+                version: yarn::version(),
+            });
+        }
+        let Some(standing) = &self.standing else {
+            return;
+        };
+        let yarn = shown == ClothView::Thread && yarn;
+        if yarn {
+            let drawn = yarn::Drawn {
+                of: 2,
+                stitches: standing.stitches.clone(),
+                version: standing.version,
+                only: None,
+                origin: self.on_screen(Vec2::ZERO) - self.view.min,
+                scale: self.scale(),
+                size: self.view.size(),
+            };
+            painter.add(drawn.shape(self.view));
+        }
+        let laid = Laid {
+            body: (!yarn).then_some(shown),
+            needles: shown == ClothView::Lines,
+        };
+        self.lay(painter, &standing.threads, None, None, laid, None);
     }
 
     /// Where the needle goes without sewing, from one piece of thread

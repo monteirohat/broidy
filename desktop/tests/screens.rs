@@ -6953,6 +6953,204 @@ fn the_rotate_tool_turns_whats_picked_about_a_point_thats_put_with_a_click() {
 }
 
 #[test]
+fn two_clicks_on_an_object_show_its_needle_points_to_move_with_the_rest_gone_dark() {
+    // Two boxes: one from (-40, -30) to (-20, -10), one from (10, 6)
+    // to (34, 22).
+    // (Its steps short, so that two clicks one after the other are a
+    // place clicked twice; and a wait before them, so that they aren't
+    // one with a click before.)
+    let (mut harness, boxes, folder) = two_boxes_stepping("stitches", 1.0 / 30.0);
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(2);
+    let click_twice_at = |harness: &mut Harness<'_, App>, x: f64, y: f64| {
+        harness.run_steps(20);
+        click_twice_by_hand_at(harness, x, y);
+    };
+    let changes = |harness: &mut Harness<'_, App>| app(harness).document().changes();
+    let shown = |harness: &mut Harness<'_, App>| app(harness).stitches_shown();
+    let in_hand = |harness: &mut Harness<'_, App>| app(harness).tools.in_hand();
+    let light = |color: [u8; 4]| color[..3].iter().map(|part| u32::from(*part)).sum::<u32>();
+    let bare = app(&mut harness).on_screen(pt(-30.0, 20.0));
+    let other = app(&mut harness).on_screen(pt(22.0, 14.0));
+    let (cloth, thread) = (pixel(&mut harness, bare), pixel(&mut harness, other));
+    let planned = plan::stitches_of(&app(&mut harness).document().design, boxes[0]).unwrap();
+    let before = changes(&mut harness);
+    assert_eq!(shown(&mut harness), None);
+
+    // Clicked twice with the arrow, a box has its stitches to set by
+    // hand: its needle points show, it alone is picked, Nodes is the
+    // tool in hand with the outline's nodes not showing, and nothing of
+    // the design is changed by it.
+    click_twice_at(&mut harness, -30.0, -20.0);
+    harness.run_steps(2);
+    let (id, points) = shown(&mut harness).expect("its needle points show");
+    assert_eq!(id, boxes[0]);
+    assert!(points.len() > 20, "{}", points.len());
+    let within = Rect::new(pt(-41.0, -31.0), pt(-19.0, -9.0));
+    assert!(points.iter().all(|at| within.contains(*at)), "{points:?}");
+    // (Each is a needle point of what's sewn on top.)
+    let top: Vec<Point> = (planned.iter())
+        .flat_map(|run| run.sewn())
+        .filter(|(_, layer)| *layer == broidy_engine::stitch::Layer::Top)
+        .map(|(at, _)| at)
+        .collect();
+    assert!(
+        points
+            .iter()
+            .all(|at| top.iter().any(|other| other.distance(*at) < 1e-6))
+    );
+    assert_eq!(in_hand(&mut harness), Tool::Nodes);
+    assert_eq!(picked(&mut harness), [boxes[0]]);
+    assert!(!app(&mut harness).shows_nodes());
+    assert_eq!(changes(&mut harness), before);
+    assert!(objects(&mut harness)[0].stitches.is_none());
+    // The cloth and the other box are a little darker.
+    let (dim, dimmer) = (pixel(&mut harness, bare), pixel(&mut harness, other));
+    assert!(light(dim) + 60 < light(cloth), "{dim:?} {cloth:?}");
+    assert!(light(dimmer) < light(thread), "{dimmer:?} {thread:?}");
+    keep(&mut harness, "stitches-shown");
+    // (With the stitches showing the menu over the cloth isn't the
+    // object's: a click of the secondary button has no Cut, no Paste,
+    // and changes nothing.)
+    let over = app(&mut harness).on_screen(pt(-30.0, -20.0));
+    right_click(&mut harness, over);
+    assert!(on_menu(&harness, "Cut").is_none() && on_menu(&harness, "Paste").is_none());
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(3);
+    assert!(shown(&mut harness).is_some());
+    assert_eq!(changes(&mut harness), before);
+
+    // A needle point dragged goes where it's taken: the box is sewn so,
+    // with as many stitches as it had, its outline and its settings as
+    // they were. Held, nothing's changed yet; let go, it's one change.
+    let middle = pt(-30.0, -20.0);
+    let taken = (points.iter().copied())
+        .min_by(|a, b| a.distance(middle).total_cmp(&b.distance(middle)))
+        .unwrap();
+    let to = pt(taken.x + 3.0, taken.y + 2.0);
+    let (from, onto) = (app(&mut harness).on_screen(taken), app(&mut harness).on_screen(to));
+    let was = objects(&mut harness)[0].clone();
+    press(&mut harness, from);
+    for share in [0.5, 1.0] {
+        harness.hover_at(from + (onto - from) * share);
+        harness.run_steps(1);
+    }
+    assert_eq!(changes(&mut harness), before);
+    assert!(objects(&mut harness)[0].own_stitches().is_some());
+    keep(&mut harness, "stitches-held");
+    harness.drop_at(onto);
+    harness.run_steps(3);
+    let now = objects(&mut harness)[0].clone();
+    let own = now.own_stitches().expect("stitches set by hand").clone();
+    let all = |runs: &[broidy_engine::model::StitchRun]| -> Vec<Point> {
+        runs.iter().flat_map(|run| run.points.iter().copied()).collect()
+    };
+    assert_eq!(all(&own.runs).len(), all(&planned).len());
+    let differ: Vec<(Point, Point)> = (all(&planned).into_iter().zip(all(&own.runs)))
+        .filter(|(a, b)| a.distance(*b) > 1e-9)
+        .collect();
+    assert_eq!(differ.len(), 1, "{differ:?}");
+    assert!(
+        differ[0].0.distance(taken) < 1e-6 && differ[0].1.distance(to) < 0.05,
+        "{differ:?}"
+    );
+    assert_eq!((&now.path, &now.stitch), (&was.path, &was.stitch));
+    assert!(
+        (app(&mut harness).document().plan.runs())
+            .flat_map(|run| run.points.iter())
+            .any(|at| at.distance(differ[0].1) < 1e-6)
+    );
+    // (It's still at its stitches, the point shown where it is now.)
+    let (_, points) = shown(&mut harness).expect("its needle points show");
+    assert!(points.iter().any(|at| at.distance(differ[0].1) < 1e-6));
+    assert_eq!(in_hand(&mut harness), Tool::Nodes);
+    keep(&mut harness, "stitches-moved");
+    // One change, gone back over and made again with the stitches still
+    // showing, as they are then.
+    undo(&mut harness);
+    assert!(objects(&mut harness)[0].stitches.is_none());
+    let (_, points) = shown(&mut harness).expect("its needle points show");
+    assert!(points.iter().any(|at| at.distance(taken) < 1e-6));
+    harness.key_press_modifiers(UNDO | egui::Modifiers::SHIFT, egui::Key::Z);
+    harness.run_steps(3);
+    assert_eq!(objects(&mut harness)[0].own_stitches(), Some(&own));
+    // Delete takes nothing away while the stitches show.
+    harness.key_press(egui::Key::Delete);
+    harness.run_steps(2);
+    assert_eq!(objects(&mut harness).len(), 2);
+    assert_eq!(objects(&mut harness)[0].own_stitches(), Some(&own));
+
+    // Escape puts the stitches away: the arrow is in hand again, the
+    // box still picked and sewn as it was left, the cloth as light as
+    // it was.
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(3);
+    assert_eq!(shown(&mut harness), None);
+    assert_eq!(in_hand(&mut harness), Tool::Select);
+    assert_eq!(picked(&mut harness), [boxes[0]]);
+    assert_eq!(objects(&mut harness)[0].own_stitches(), Some(&own));
+    assert_eq!(pixel(&mut harness, bare), cloth);
+
+    // Clicked twice again, they're the ones set by hand (there's no
+    // needle point where the one moved was); Reset Stitches in the bar
+    // under the cloth gives the box back to be sewn as it's set, one
+    // change, and waits where there's nothing set by hand.
+    click_twice_at(&mut harness, -30.0, -20.0);
+    harness.run_steps(2);
+    let (_, points) = shown(&mut harness).expect("its needle points show");
+    assert!(points.iter().all(|at| at.distance(taken) > 1e-6));
+    let count = changes(&mut harness);
+    assert!(!harness.get_by_label("Reset Stitches").accesskit_node().is_disabled());
+    harness.get_by_label("Reset Stitches").click();
+    harness.run_steps(3);
+    assert!(objects(&mut harness)[0].stitches.is_none());
+    assert_eq!(changes(&mut harness), count + 1);
+    let (_, points) = shown(&mut harness).expect("its needle points show");
+    assert!(points.iter().any(|at| at.distance(taken) < 1e-6));
+    assert!(harness.get_by_label("Reset Stitches").accesskit_node().is_disabled());
+    // Done puts them away as Escape does.
+    in_window(&harness, "Done").click();
+    harness.run_steps(3);
+    assert_eq!((shown(&mut harness), in_hand(&mut harness)), (None, Tool::Select));
+
+    // So does a click away from the box, which stays picked.
+    click_twice_at(&mut harness, -30.0, -20.0);
+    harness.run_steps(2);
+    assert!(shown(&mut harness).is_some());
+    click_at(&mut harness, 0.0, -40.0);
+    harness.run_steps(2);
+    assert_eq!((shown(&mut harness), in_hand(&mut harness)), (None, Tool::Select));
+    assert_eq!(picked(&mut harness), [boxes[0]]);
+    // And another tool taken in hand, which stays the one in hand.
+    click_twice_at(&mut harness, -30.0, -20.0);
+    harness.run_steps(2);
+    assert!(shown(&mut harness).is_some());
+    app(&mut harness).tools.take(Tool::Pen);
+    harness.run_steps(3);
+    assert_eq!((shown(&mut harness), in_hand(&mut harness)), (None, Tool::Pen));
+
+    // What's locked isn't opened so. (The boxes have no names to tell
+    // their locks apart by: both are locked, one after the other, a
+    // locked one's button reading Unlock.)
+    app(&mut harness).tools.take(Tool::Select);
+    harness.run_steps(2);
+    let name = objects(&mut harness)[1].name.clone();
+    for _ in 0..2 {
+        harness
+            .query_all_by_label(&format!("Lock {name}"))
+            .next()
+            .expect("a lock")
+            .click();
+        harness.run_steps(2);
+    }
+    assert!(objects(&mut harness).iter().all(|object| object.locked));
+    click_twice_at(&mut harness, 22.0, 14.0);
+    harness.run_steps(2);
+    assert_eq!((shown(&mut harness), in_hand(&mut harness)), (None, Tool::Select));
+    let _ = std::fs::remove_dir_all(folder);
+}
+
+#[test]
 fn the_rotate_tool_is_in_the_bar_after_repeat_and_g_takes_it_in_hand() {
     let mut harness = at_work(Tool::Select);
     assert_eq!(tools::PLACES[Tool::Rotate.place()], [Tool::Rotate]);
@@ -7154,6 +7352,159 @@ fn the_repeat_tools_kaleidoscope_turns_every_other_copy_over_round_the_circle() 
     assert_eq!(objects(&mut harness).len(), 6);
 }
 
+#[test]
+fn a_right_click_on_a_needle_point_has_a_menu_to_put_one_in_take_it_out_and_show_the_underlay() {
+    let (mut harness, boxes, folder) = two_boxes_stepping("stitches-menu", 1.0 / 30.0);
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(22);
+    click_twice_by_hand_at(&mut harness, -30.0, -20.0);
+    harness.run_steps(2);
+    let shown = |harness: &mut Harness<'_, App>| app(harness).stitches_shown().expect("its needle points show").1;
+    let changes = |harness: &mut Harness<'_, App>| app(harness).document().changes();
+    let all = |harness: &mut Harness<'_, App>| -> Vec<Point> {
+        let design = &app(harness).document().design;
+        let runs = plan::stitches_of(design, boxes[0]).unwrap();
+        runs.iter().flat_map(|run| run.points.iter().copied()).collect()
+    };
+    let rows = [
+        "Add Point Before",
+        "Add Point After",
+        "Delete Point",
+        "Underlay",
+        "Done",
+    ];
+    let can = |harness: &Harness<'_, App>, name: &str| {
+        let row = on_menu(harness, name).unwrap_or_else(|| panic!("{name}, in the menu"));
+        !row.accesskit_node().is_disabled()
+    };
+    let (planned, before) = (all(&mut harness), changes(&mut harness));
+    let middle = pt(-30.0, -20.0);
+    let taken = (shown(&mut harness).into_iter())
+        .min_by(|a, b| a.distance(middle).total_cmp(&b.distance(middle)))
+        .unwrap();
+    let at = planned.iter().position(|p| p.distance(taken) < 1e-9).unwrap();
+    let on_it = app(&mut harness).on_screen(taken);
+
+    // A click of the secondary button on a needle point picks it and
+    // brings up the stitches' own menu, not the object's.
+    right_click(&mut harness, on_it);
+    for name in rows {
+        assert!(can(&harness, name), "{name}");
+    }
+    assert!(on_menu(&harness, "Cut").is_none() && on_menu(&harness, "Satin").is_none());
+    assert!(!row_checked(&harness, "Underlay"));
+    assert!(app(&mut harness).stitches_shown().is_some());
+    harness.set_render_cursor(false);
+    keep(&mut harness, "stitches-menu");
+
+    // Add Point After puts a needle point half way along the stitch to
+    // the next: one change, the new one picked.
+    on_menu(&harness, "Add Point After").unwrap().click();
+    harness.run_steps(3);
+    assert!(on_menu(&harness, "Done").is_none());
+    let now = all(&mut harness);
+    assert_eq!(now.len(), planned.len() + 1);
+    assert_eq!(changes(&mut harness), before + 1);
+    let half = pt(
+        (planned[at].x + planned[at + 1].x) / 2.0,
+        (planned[at].y + planned[at + 1].y) / 2.0,
+    );
+    assert!(now[at + 1].distance(half) < 1e-6, "{:?} {half:?}", now[at + 1]);
+    assert!(now[at].distance(planned[at]) < 1e-9 && now[at + 2].distance(planned[at + 1]) < 1e-9);
+    // Add Point Before, of the one that was pressed: half way from the
+    // one before it.
+    right_click(&mut harness, on_it);
+    on_menu(&harness, "Add Point Before").unwrap().click();
+    harness.run_steps(3);
+    let now = all(&mut harness);
+    assert_eq!(now.len(), planned.len() + 2);
+    let half = pt(
+        (planned[at - 1].x + planned[at].x) / 2.0,
+        (planned[at - 1].y + planned[at].y) / 2.0,
+    );
+    assert!(now[at].distance(half) < 1e-6, "{:?} {half:?}", now[at]);
+    assert!(now[at + 1].distance(planned[at]) < 1e-9);
+    // Delete Point takes the one pressed out, the stitches either side
+    // of it one stitch; and so does Backspace, of the one picked.
+    right_click(&mut harness, on_it);
+    on_menu(&harness, "Delete Point").unwrap().click();
+    harness.run_steps(3);
+    let now = all(&mut harness);
+    assert_eq!(now.len(), planned.len() + 1);
+    assert!(now.iter().all(|p| p.distance(planned[at]) > 1e-6));
+    assert_eq!(changes(&mut harness), before + 3);
+    // (One that shows, away from the one that was taken out.)
+    let other = (shown(&mut harness).into_iter())
+        .filter(|p| p.distance(taken) > 4.0)
+        .min_by(|a, b| a.distance(middle).total_cmp(&b.distance(middle)))
+        .unwrap();
+    assert_eq!(now.iter().filter(|p| p.distance(other) < 1e-6).count(), 1);
+    let on_other = app(&mut harness).on_screen(other);
+    harness.drag_at(on_other);
+    harness.run_steps(1);
+    harness.drop_at(on_other);
+    harness.run_steps(2);
+    harness.key_press(egui::Key::Backspace);
+    harness.run_steps(3);
+    let now = all(&mut harness);
+    assert_eq!(now.len(), planned.len());
+    assert!(now.iter().all(|p| p.distance(other) > 1e-6));
+    assert_eq!(changes(&mut harness), before + 4);
+    assert_eq!(objects(&mut harness).len(), 2);
+    // Each is one change to go back over, the stitches still showing.
+    for _ in 0..4 {
+        undo(&mut harness);
+    }
+    assert_eq!(all(&mut harness), planned);
+    assert!(app(&mut harness).stitches_shown().is_some());
+
+    // Away from every needle point, with none picked, the three that
+    // are a point's wait; Underlay and Done don't.
+    let bare = app(&mut harness).on_screen(pt(-30.0, 20.0));
+    let off = app(&mut harness).on_screen(pt(-22.0, -3.0));
+    right_click(&mut harness, off);
+    assert!(!can(&harness, "Add Point Before") && !can(&harness, "Add Point After"));
+    assert!(!can(&harness, "Delete Point"));
+    assert!(can(&harness, "Underlay") && can(&harness, "Done"));
+    // Underlay shows the needle points under the stitching on top as
+    // well, to be moved as the others are; chosen again, they're out
+    // of sight again.
+    let top = shown(&mut harness).len();
+    on_menu(&harness, "Underlay").unwrap().click();
+    harness.run_steps(3);
+    assert!(app(&mut harness).stitches_shown().is_some());
+    let with = shown(&mut harness).len();
+    assert!(with > top, "{with} {top}");
+    keep(&mut harness, "stitches-underlay");
+    right_click(&mut harness, off);
+    assert!(row_checked(&harness, "Underlay"));
+    on_menu(&harness, "Underlay").unwrap().click();
+    harness.run_steps(3);
+    assert_eq!(shown(&mut harness).len(), top);
+    // Nothing of the design was changed by that.
+    assert_eq!(all(&mut harness), planned);
+    // Done puts the stitches away, as Escape does.
+    right_click(&mut harness, off);
+    on_menu(&harness, "Done").unwrap().click();
+    harness.run_steps(3);
+    assert!(app(&mut harness).stitches_shown().is_none());
+    assert_eq!(app(&mut harness).tools.in_hand(), Tool::Select);
+    // (A press on the cloth away from the object, with the menu open,
+    // closes the menu and no more: the stitches stay.)
+    harness.run_steps(22);
+    click_twice_by_hand_at(&mut harness, -30.0, -20.0);
+    harness.run_steps(2);
+    right_click(&mut harness, on_it);
+    assert!(on_menu(&harness, "Done").is_some());
+    harness.drag_at(bare);
+    harness.run_steps(1);
+    harness.drop_at(bare);
+    harness.run_steps(3);
+    assert!(on_menu(&harness, "Done").is_none());
+    assert!(app(&mut harness).stitches_shown().is_some());
+    let _ = std::fs::remove_dir_all(folder);
+}
+
 /// Clicks twice on the cloth as a hand does, each press and each
 /// letting go in a frame of its own, at a place in mm from the hoop's
 /// middle. (For a harness whose steps are short, as above.)
@@ -7268,13 +7619,21 @@ fn lettering_clicked_twice_with_the_arrow_has_its_words_typed_again_and_clicked_
     assert!(app(&mut harness).typing().is_none());
     wait(&mut harness);
 
-    // What isn't lettering is clicked twice to no end.
+    // What isn't lettering has no words to type: clicked twice, it's
+    // its stitches that are opened, to be set by hand, and Escape puts
+    // them away with the arrow in hand again.
     let side = shape(&mut harness, "rectangle");
     harness.run_steps(2);
     wait(&mut harness);
     let at = objects(&mut harness)[1].path.tight_bounds().center();
     click_twice_by_hand_at(&mut harness, at.x, at.y);
     assert!(app(&mut harness).typing().is_none());
+    assert_eq!(picked(&mut harness), [side]);
+    assert_eq!(app(&mut harness).stitches_shown().map(|(id, _)| id), Some(side));
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(3);
+    assert_eq!(app(&mut harness).stitches_shown(), None);
+    assert_eq!(app(&mut harness).tools.in_hand(), Tool::Select);
     assert_eq!(picked(&mut harness), [side]);
     harness.get_by_label("Delete").click();
     harness.run_steps(3);
@@ -14933,6 +15292,11 @@ fn paste_adds_a_drawing_copied_in_another_program_to_the_design() {
 /// the arrow in hand: one up on the left, 20 by 20; one down on the
 /// right, 24 by 16. With them, the two and the folder the file's in.
 fn two_boxes<'a>(tag: &str) -> (Harness<'a, App>, Vec<ObjectId>, std::path::PathBuf) {
+    two_boxes_stepping(tag, 0.25)
+}
+
+/// The same, in a harness whose every step is so many seconds long.
+fn two_boxes_stepping<'a>(tag: &str, step: f32) -> (Harness<'a, App>, Vec<ObjectId>, std::path::PathBuf) {
     let folder = std::env::temp_dir().join(format!("broidy-screens-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&folder);
     std::fs::create_dir_all(&folder).unwrap();
@@ -14952,7 +15316,8 @@ fn two_boxes<'a>(tag: &str) -> (Harness<'a, App>, Vec<ObjectId>, std::path::Path
     }
     let file = folder.join("Boxes.svg");
     std::fs::write(&file, io::design_to_svg(&design)).unwrap();
-    let mut harness = at_work(Tool::Select);
+    let mut harness = harness_stepping(egui::Theme::Light, MenuBar::Systems, step);
+    harness.run_steps(3);
     open_now(&mut harness, &file);
     app(&mut harness).tools.take(Tool::Select);
     harness.run_steps(2);

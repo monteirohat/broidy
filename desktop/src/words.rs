@@ -896,6 +896,16 @@ pub struct Words {
     pub set_order_hint: &'static str,
     pub order_planned_hint: &'static str,
     pub click_parts_in_order: &'static str,
+    /// An object's stitches set by hand on the cloth: what the bar
+    /// under the cloth says while its needle points show, and the
+    /// button that gives it back to be sewn as it's set.
+    pub drag_needle_points: &'static str,
+    pub reset_stitches: &'static str,
+    /// A needle point's own menu, while stitches are set by hand: one
+    /// more before it or after it, and it taken out.
+    pub add_point_before: &'static str,
+    pub add_point_after: &'static str,
+    pub delete_point: &'static str,
     pub run_row: &'static str,
     pub scale: &'static str,
     pub apply: &'static str,
@@ -1884,6 +1894,11 @@ const ENGLISH: Words = Words {
     set_order_hint: "Click the object's parts on the cloth in the order they're sewn. Where two meet, the one sewn later is on top.",
     order_planned_hint: "Broidy chooses the order the object's parts are sewn in.",
     click_parts_in_order: "Click the parts in the order they're sewn: the last is on top",
+    drag_needle_points: "Drag a needle point to move it",
+    reset_stitches: "Reset Stitches",
+    add_point_before: "Add Point Before",
+    add_point_after: "Add Point After",
+    delete_point: "Delete Point",
     run_row: "Run",
     scale: "Scale",
     apply: "Apply",
@@ -2939,6 +2954,11 @@ const PORTUGUESE: Words = Words {
     set_order_hint: "Clique nas partes do objeto, no tecido, na ordem em que são bordadas. Onde duas se encontram, a bordada depois fica por cima.",
     order_planned_hint: "O Broidy escolhe a ordem em que as partes do objeto são bordadas.",
     click_parts_in_order: "Clique nas partes na ordem em que são bordadas: a última fica por cima",
+    drag_needle_points: "Arraste um ponto da agulha para movê-lo",
+    reset_stitches: "Restaurar pontos",
+    add_point_before: "Adicionar ponto antes",
+    add_point_after: "Adicionar ponto depois",
+    delete_point: "Excluir ponto",
     run_row: "Corrido",
     scale: "Escala",
     apply: "Aplicar",

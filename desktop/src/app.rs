@@ -1290,6 +1290,19 @@ impl App {
         self.tabs[self.current].canvas.cornering()
     }
 
+    /// Whether the nodes of the outline of the object picked show on
+    /// the cloth of the tab that's showing.
+    pub fn shows_nodes(&self) -> bool {
+        self.tabs[self.current].canvas.shows_nodes()
+    }
+
+    /// The object whose stitches are being set by hand on the cloth of
+    /// the tab that's showing, with the needle points of it that show
+    /// there, mm from the hoop's middle. None, while none is.
+    pub fn stitches_shown(&self) -> Option<(ObjectId, Vec<Point>)> {
+        self.tabs[self.current].canvas.stitches_shown()
+    }
+
     /// The objects whose own line the cloth shows dashed, in the design
     /// that's showing: each with how many lines its path is of and how
     /// many points it goes through.
@@ -2834,6 +2847,11 @@ impl App {
                 Some(MenuAsk::Paste) => commands.push(Command::Paste),
                 None => {}
             }
+            // An object's stitches opened to be set by hand have Nodes
+            // taken in hand; put away, the tool there was.
+            if let Some(tool) = tab.canvas.tool_wanted() {
+                self.tools.take(tool);
+            }
             if tab.canvas.point_put() {
                 self.panels.stitch.marking = None;
             }
@@ -2886,6 +2904,20 @@ impl App {
                     Some(player::Asked::Close) => self.close_player(),
                     Some(player::Asked::HidePanels) => self.toggle_players_panels(),
                     None => {}
+                }
+            } else if tab.canvas.sets_stitches().is_some() {
+                // (An object's stitches set by hand have the bar while
+                // they show.)
+                self.selection_bar.shut(&mut tab.document);
+                let set = tab.canvas.stitches_set(&tab.document);
+                match crate::by_hand::bar(&ctx, view, set) {
+                    Some(crate::by_hand::Asked::Done) => tab.canvas.close_stitches(&mut tab.document, true),
+                    Some(crate::by_hand::Asked::Reset) => tab.canvas.reset_stitches(&mut tab.document),
+                    None => {}
+                }
+                // (Done has the tool there was taken in hand again.)
+                if let Some(tool) = tab.canvas.tool_wanted() {
+                    self.tools.take(tool);
                 }
             } else if self.panels.stitch.aiming {
                 // (The fill angle tool has the bar while it's on.)

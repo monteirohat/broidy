@@ -88,7 +88,9 @@ What's picked is turned about a point you put with a click, with the
 Rotate tool. A right-click on an object brings up a menu to change its
 stitch and to cut, copy and paste.
 Every object has its stitch, with that stitch's own settings, and its
-thread, from the charts of the makers. A photo can be sewn from its light
+thread, from the charts of the makers. Click an object twice and its
+needle points show, to be moved one at a time where a stitch lands
+badly. A photo can be sewn from its light
 and dark; a picture can be laid under the design to draw over, or traced
 into shapes.
 

@@ -236,8 +236,19 @@ pub fn stitches_of(design: &Design, id: ObjectId) -> Result<Vec<StitchRun>, NoSt
     if let Some(own) = design.object(id).and_then(Object::own_stitches) {
         return Ok(own.runs.clone());
     }
+    stitches_in(&plan(design), design, id)
+}
+
+/// As [`stitches_of`], for whoever has the design's stitches planned
+/// already (`sewn`: what [`plan`] makes of `design` as it is now), so
+/// they needn't be planned again.
+pub fn stitches_in(sewn: &StitchPlan, design: &Design, id: ObjectId) -> Result<Vec<StitchRun>, NoStitchEdit> {
+    design.stitches_editable(id)?;
+    if let Some(own) = design.object(id).and_then(Object::own_stitches) {
+        return Ok(own.runs.clone());
+    }
     let mut runs: Vec<StitchRun> = Vec::new();
-    for run in plan(design).blocks.iter().flat_map(|block| &block.runs) {
+    for run in sewn.blocks.iter().flat_map(|block| &block.runs) {
         // Each stretch of the run that's the object's, unbroken.
         let mut open: Option<StitchRun> = None;
         for (k, span) in run.spans.iter().enumerate() {
@@ -3026,6 +3037,8 @@ mod tests {
                 .sum()
         };
         assert_eq!(runs[0].points.len(), of(&made, first));
+        // (Read out of the stitches there are already, they're the same.)
+        assert_eq!(stitches_in(&made, &d, first).unwrap(), runs);
         // Given back as they are, the design sews as it did.
         d.set_stitches(first, runs.clone()).unwrap();
         assert_eq!(plan(&d), made);
@@ -3044,6 +3057,7 @@ mod tests {
         d.set_stitches(first, by_hand.clone()).unwrap();
         let p = plan(&d);
         assert!(p.notes.is_empty());
+        assert_eq!(stitches_in(&p, &d, first).unwrap(), by_hand);
         let block = &p.blocks[0];
         assert_eq!(block.runs.len(), 3);
         // (Not even a stitch shorter than the machine's shortest is
