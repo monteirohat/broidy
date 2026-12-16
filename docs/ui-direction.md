@@ -2946,7 +2946,13 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
     list was taken again as it stood on 2026-12-15, with Necchi's
     Logica NCH01AX and NCH05AX and Creator C2000 and VERITAS's
     Florence and Isabelle, makers it hadn't; asked by the user
-    2026-12-16). The Brother Innov-is NV880E is there once, Broidy's
+    2026-12-16), and Broidy's own beside them are two: the user's
+    Innov-is NV880E, and (since 0.3.15, asked by the user 2026-12-16
+    after a machine proposed that day for the list) the **Brother
+    Innov-is 750E**, 130 × 180 with the 100 × 100 and 20 × 60 frames,
+    PES by USB, its figures not tried on the machine, and without the
+    130 × 300 frame sold for it, which is sewn a part at a time where
+    a hoop here is a field sewn whole. The Brother Innov-is NV880E is there once, Broidy's
     own, which says the machine takes a design over its Wireless LAN
     as was tried on one: the list came to have the machine too, and
     that one isn't shown (`replaces`, in

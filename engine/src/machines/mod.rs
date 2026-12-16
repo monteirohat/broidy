@@ -335,6 +335,34 @@ mod tests {
     }
 
     #[test]
+    fn the_innov_is_750e_is_among_brothers_with_the_hoops_it_sews_whole() {
+        let machines = all();
+        let found = machines.iter().find(|machine| machine.id == "brother-innov-is-750e");
+        let machine = found.expect("the Innov-is 750E");
+        assert_eq!(
+            (machine.brand.as_str(), machine.name.as_str()),
+            ("Brother", "Brother Innov-is 750E")
+        );
+        assert_eq!(machine.format, Some(Format::Pes));
+        // (By USB, as Brother's others without a Wireless LAN.)
+        assert_eq!(machine.link, Some(Link::Cable));
+        let sizes: Vec<(f64, f64)> = (machine.hoops.iter()).map(|hoop| (hoop.width, hoop.height)).collect();
+        // Its usual hoop first; and not the 130 × 300 frame, which it
+        // sews a part at a time, the frame moved between them.
+        assert_eq!(sizes, [(130.0, 180.0), (100.0, 100.0), (20.0, 60.0)]);
+        // Among Brother's, in its place by name.
+        let brothers: Vec<&str> = (machines.iter())
+            .filter(|machine| machine.brand == "Brother")
+            .map(|machine| machine.name.as_str())
+            .collect();
+        let at = brothers
+            .iter()
+            .position(|name| *name == "Brother Innov-is 750E")
+            .unwrap();
+        assert!(at > 0 && at + 1 < brothers.len(), "{brothers:?}");
+    }
+
+    #[test]
     fn every_machine_of_the_list_is_well_formed() {
         let kept: Kept = serde_json::from_str(LIST).unwrap();
         let more: Kept = serde_json::from_str(MORE).unwrap();
@@ -343,7 +371,7 @@ mod tests {
         // Broidy's own among them, whatever order they're given in.
         // (But the one of the list that one of Broidy's own stands in
         // the place of.)
-        assert_eq!((kept.machines.len(), more.machines.len(), machines.len()), (97, 1, 97));
+        assert_eq!((kept.machines.len(), more.machines.len(), machines.len()), (97, 2, 98));
         let stood_for = |entry: &&Entry| more.machines.iter().any(|own| own.replaces.as_ref() == Some(&entry.id));
         assert_eq!(kept.machines.iter().filter(stood_for).count(), 1);
         let listed: Vec<&Machine> = (machines.iter())
@@ -676,7 +704,7 @@ mod tests {
         assert_eq!(find("brother-pe800").unwrap().link, Some(Link::Cable));
         assert_eq!(find("brother-nv880e").unwrap().link, Some(Link::Wireless));
         let by = |link: Link| all().iter().filter(|machine| machine.link == Some(link)).count();
-        assert_eq!((by(Link::Wireless), by(Link::Cable)), (22, 17));
+        assert_eq!((by(Link::Wireless), by(Link::Cable)), (22, 18));
         // The usual hoop first here too, where the list has the larger
         // one before it.
         let f580 = find("brother-innov-is-f580").unwrap();
