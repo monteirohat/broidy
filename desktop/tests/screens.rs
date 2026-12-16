@@ -21150,7 +21150,6 @@ echo '{"type":"result","subtype":"success","is_error":false,"num_turns":1,"durat
     let _ = std::fs::remove_dir_all(folder);
 }
 
-#[cfg(unix)]
 #[test]
 fn nodes_are_picked_by_a_band_and_those_picked_are_moved_together() {
     // A shape of eight corners, with Nodes in hand.
@@ -21501,6 +21500,7 @@ fn an_issue_is_ignored_and_restored_in_the_list_and_a_gap_is_closed_from_it() {
     assert!((across(&mut harness) - was).abs() < 0.01);
 }
 
+#[cfg(unix)]
 #[test]
 fn an_issue_in_the_list_is_given_to_the_agent_thats_set_up_to_fix() {
     use broidy_desktop::assistant::Line;
