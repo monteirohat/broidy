@@ -436,8 +436,34 @@ fn summary(document: &Document) -> String {
 /// They can't be pressed with nothing picked that can be changed, nor
 /// with a photo picked.
 fn kinds(ui: &mut Ui, document: &mut Document) {
+    let can = kinds_free(document);
+    let shown = kinds_shown(document);
+    let each = ((ui.available_width() - 3.0 * BETWEEN) / 4.0).floor();
+    for row in shown.chunks(4) {
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = BETWEEN;
+            for (kind, name, lit) in row {
+                let tile = tile(ui, kind, name, *lit, can, vec2(each, TILE));
+                if tile.clicked() {
+                    sew_as(document, kind);
+                }
+            }
+        });
+        ui.add_space(BETWEEN);
+    }
+}
+
+/// Whether what's picked can be given another kind of stitch: there's
+/// something picked that can be changed, and it's no photo.
+pub(crate) fn kinds_free(document: &Document) -> bool {
+    document.can_change_selection() && !document.photo_picked()
+}
+
+/// The kinds there are to give what's picked, in the order of their
+/// tiles: each as the engine names it, what it's called, and whether
+/// it's the kind of all that's picked.
+pub(crate) fn kinds_shown(document: &Document) -> [(&'static str, &'static str, bool); KINDS.len()] {
     let said = words();
-    let can = document.can_change_selection() && !document.photo_picked();
     let now = document.selection_kind();
     // (A pattern fill is one whatever the engine sews it as: a fill
     // with a pattern worked into it isn't a plain fill.)
@@ -445,30 +471,23 @@ fn kinds(ui: &mut Ui, document: &mut Document) {
     // (And a contour is one whether its lines cover the cloth or stand
     // open, which the engine sews as a ripple.)
     let rings = document.selection_rings().is_some();
-    let each = ((ui.available_width() - 3.0 * BETWEEN) / 4.0).floor();
-    for row in KINDS.chunks(4) {
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = BETWEEN;
-            for kind in row {
-                let (name, lit) = match *kind {
-                    "pattern" => (said.pattern_fill, patterned),
-                    "contour" => (said.kind_name(kind), rings),
-                    kind => (said.kind_name(kind), now == Some(kind) && !patterned),
-                };
-                let tile = tile(ui, kind, name, lit, can, vec2(each, TILE));
-                if tile.clicked() {
-                    match *kind {
-                        "pattern" => document.pattern_fill(),
-                        "fill" => document.plain_fill(),
-                        // (Open or not, it's a contour already.)
-                        "contour" if rings => false,
-                        kind => document.resew(kind),
-                    };
-                }
-            }
-        });
-        ui.add_space(BETWEEN);
-    }
+    KINDS.map(|kind| match kind {
+        "pattern" => (kind, said.pattern_fill, patterned),
+        "contour" => (kind, said.kind_name(kind), rings),
+        kind => (kind, said.kind_name(kind), now == Some(kind) && !patterned),
+    })
+}
+
+/// Sews what's picked as a kind of stitch, as its tile pressed does:
+/// one change.
+pub(crate) fn sew_as(document: &mut Document, kind: &str) {
+    match kind {
+        "pattern" => document.pattern_fill(),
+        "fill" => document.plain_fill(),
+        // (Open or not, it's a contour already.)
+        "contour" if document.selection_rings().is_some() => false,
+        kind => document.resew(kind),
+    };
 }
 
 /// A kind's tile: its picture, and its name under it. Lit, it's on the
@@ -515,7 +534,7 @@ fn tile(ui: &mut Ui, kind: &str, name: &str, chosen: bool, enabled: bool, size: 
 }
 
 /// A kind of stitch, drawn in lines: what it looks like sewn.
-fn kind_picture(painter: &Painter, kind: &str, rect: Rect, stroke: Stroke) {
+pub(crate) fn kind_picture(painter: &Painter, kind: &str, rect: Rect, stroke: Stroke) {
     let at = |x: f32, y: f32| pos2(rect.left() + rect.width() * x, rect.top() + rect.height() * y);
     let unit = rect.width().min(rect.height());
     let line = |points: &[Pos2]| {

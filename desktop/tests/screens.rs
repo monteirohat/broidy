@@ -27986,3 +27986,208 @@ fn the_pointer_has_the_figure_of_the_shape_tool_in_hand_beside_it() {
         assert_eq!(app(&mut harness).pointer_figure(), None, "{tool:?}");
     }
 }
+
+/// A click of the secondary button at a point of the screen.
+fn right_click(harness: &mut Harness<'_, App>, at: egui::Pos2) {
+    harness.hover_at(at);
+    harness.run_steps(1);
+    for pressed in [true, false] {
+        harness.event(egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Secondary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        });
+    }
+    harness.run_steps(3);
+}
+
+/// What's called so in the menu that's open over the cloth, if it's
+/// there: a menu's row is told from a tile or a head of the same name
+/// by its height.
+fn on_menu<'a>(harness: &'a Harness<'_, App>, name: &'a str) -> Option<egui_kittest::Node<'a>> {
+    (harness.query_all_by_label(name)).find(|node| {
+        let rect = node.rect();
+        (rect.height() - 26.0).abs() < 0.5 && rect.width() > 150.0
+    })
+}
+
+/// Whether a row of that menu has its check.
+fn row_checked(harness: &Harness<'_, App>, name: &str) -> bool {
+    let row = on_menu(harness, name).unwrap_or_else(|| panic!("{name}, in the menu"));
+    row.accesskit_node().toggled() == Some(egui::accesskit::Toggled::True)
+}
+
+#[test]
+fn a_right_click_on_the_cloth_opens_a_menu_for_whats_under_the_pointer() {
+    let (mut harness, ids, folder) = two_boxes("cloth-menu");
+    let middle = |harness: &mut Harness<'_, App>, id: ObjectId| {
+        let at = app(harness).document().plan.extent_of(&[id]).center();
+        app(harness).on_screen(at)
+    };
+    let copied = |harness: &mut Harness<'_, App>| match &app(harness).clipboard {
+        Clipboard::Handed(copied) => copied.clone(),
+        _ => panic!("the tests' own clipboard"),
+    };
+    let (first, second) = (middle(&mut harness, ids[0]), middle(&mut harness, ids[1]));
+    let empty = app(&mut harness).on_screen(pt(-30.0, 30.0));
+    assert!(picked(&mut harness).is_empty());
+    assert!(on_menu(&harness, "Cut").is_none());
+
+    // Over an object that isn't picked: it's picked, and the menu is
+    // its: the stitch it's sewn with, and Cut, Copy and Paste.
+    right_click(&mut harness, first);
+    assert_eq!(picked(&mut harness), [ids[0]]);
+    for name in ["Fill", "Cut", "Copy", "Paste"] {
+        let row = on_menu(&harness, name).unwrap_or_else(|| panic!("{name}, in the menu"));
+        assert!(!row.accesskit_node().is_disabled(), "{name}");
+    }
+    // The menu is where the pointer was.
+    let fill = on_menu(&harness, "Fill").unwrap().rect();
+    assert!(fill.left() >= first.x - 1.0 && fill.left() < first.x + 40.0, "{fill:?}");
+    assert!(fill.top() >= first.y && fill.top() < first.y + 40.0, "{fill:?}");
+
+    // The stitches there are, the Stitch panel's twelve, are in the
+    // menu itself, a row each one under another in the order of the
+    // tiles, the one it's sewn with checked, and no menu of their own
+    // to bring out; Cut, Copy and Paste are under them.
+    assert!(on_menu(&harness, "Stitch").is_none());
+    let kinds = [
+        "Fill",
+        "Satin",
+        "Run",
+        "Contour",
+        "Blanket",
+        "Appliqué",
+        "Meander",
+        "Cross-stitch",
+        "Tartan",
+        "Pattern Fill",
+        "Manual",
+        "Flow Run",
+    ];
+    for kind in kinds {
+        assert_eq!(row_checked(&harness, kind), kind == "Fill", "{kind}");
+    }
+    let tops: Vec<f32> = (kinds.iter().chain(&["Cut", "Copy", "Paste"]))
+        .map(|name| on_menu(&harness, name).unwrap().rect().top())
+        .collect();
+    assert!(tops.windows(2).all(|pair| pair[1] >= pair[0] + 26.0), "{tops:?}");
+    // (Between the stitches and Cut there's a line: more than a row's
+    // height from the last stitch's top to Cut's.)
+    assert!(tops[12] > tops[11] + 28.0, "{tops:?}");
+    harness.set_render_cursor(false);
+    keep(&mut harness, "cloth-menu");
+
+    // One chosen sews what's picked as it, as its tile does: one change
+    // to go back over, and the menu's gone.
+    on_menu(&harness, "Satin").unwrap().click();
+    harness.run_steps(3);
+    assert!(matches!(objects(&mut harness)[0].stitch, Stitch::Satin(_)));
+    assert!(matches!(objects(&mut harness)[1].stitch, Stitch::Fill(_)));
+    assert!(on_menu(&harness, "Cut").is_none() && on_menu(&harness, "Satin").is_none());
+    undo(&mut harness);
+    assert!(matches!(objects(&mut harness)[0].stitch, Stitch::Fill(_)));
+
+    // Copy has what's picked on the clipboard and leaves the design as
+    // it was; Cut takes it out too.
+    let before = objects(&mut harness);
+    right_click(&mut harness, first);
+    on_menu(&harness, "Copy").unwrap().click();
+    harness.run_steps(3);
+    assert!(copied(&mut harness).is_some_and(|drawing| io::is_svg(&drawing)));
+    assert_eq!(objects(&mut harness), before);
+    assert!(on_menu(&harness, "Copy").is_none());
+    app(&mut harness).clipboard = Clipboard::Handed(None);
+    right_click(&mut harness, first);
+    on_menu(&harness, "Cut").unwrap().click();
+    harness.run_steps(3);
+    assert!(copied(&mut harness).is_some());
+    assert_eq!(objects(&mut harness).len(), 1);
+    assert_eq!(objects(&mut harness)[0].id, ids[1]);
+
+    // Over the cloth where nothing is, the menu is Paste alone, and
+    // what's picked stays as it is.
+    harness.hover_at(second);
+    harness.run_steps(1);
+    click_at(&mut harness, 22.0, 14.0);
+    assert_eq!(picked(&mut harness), [ids[1]]);
+    right_click(&mut harness, empty);
+    assert_eq!(picked(&mut harness), [ids[1]]);
+    assert!(on_menu(&harness, "Paste").is_some());
+    for name in ["Stitch", "Cut", "Copy"] {
+        assert!(on_menu(&harness, name).is_none(), "{name}");
+    }
+    on_menu(&harness, "Paste").unwrap().click();
+    harness.run_steps(3);
+    let now = objects(&mut harness);
+    assert_eq!(now.len(), 2);
+    assert!(on_menu(&harness, "Paste").is_none());
+
+    // Over one of several picked, they all stay picked; over one
+    // that isn't, it's picked alone.
+    let all: Vec<ObjectId> = now.iter().map(|object| object.id).collect();
+    let pasted = all.iter().copied().find(|id| *id != ids[1]).unwrap();
+    let at = middle(&mut harness, pasted);
+    click_at(&mut harness, 22.0, 14.0);
+    click_with(&mut harness, at, egui::Modifiers::SHIFT);
+    assert_eq!(picked(&mut harness).len(), 2);
+    right_click(&mut harness, at);
+    assert_eq!(picked(&mut harness).len(), 2);
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(3);
+    assert!(on_menu(&harness, "Cut").is_none());
+    click_at(&mut harness, -30.0, 30.0);
+    click_at(&mut harness, 22.0, 14.0);
+    assert_eq!(picked(&mut harness), [ids[1]]);
+    right_click(&mut harness, at);
+    assert_eq!(picked(&mut harness), [pasted]);
+
+    // While the menu's open the keys aren't the cloth's, and a press
+    // elsewhere on the cloth closes it and does no more.
+    harness.key_press(egui::Key::Delete);
+    harness.run_steps(3);
+    assert_eq!(objects(&mut harness).len(), 2);
+    assert!(on_menu(&harness, "Cut").is_some());
+    click_at(&mut harness, 22.0, 14.0);
+    assert!(on_menu(&harness, "Cut").is_none());
+    assert_eq!(picked(&mut harness), [pasted]);
+    assert_eq!(objects(&mut harness), now);
+
+    // On a Mac a click with Control held is the same as the secondary
+    // button's: the menu, and nothing moved.
+    harness.ctx.set_os(egui::os::OperatingSystem::Mac);
+    click_with(&mut harness, second, egui::Modifiers::CTRL);
+    harness.run_steps(2);
+    assert_eq!(picked(&mut harness), [ids[1]]);
+    assert!(on_menu(&harness, "Cut").is_some());
+    assert_eq!(objects(&mut harness), now);
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(3);
+    assert!(on_menu(&harness, "Cut").is_none());
+
+    // With a line being placed there's no menu: the pen has the cloth.
+    app(&mut harness).tools.take(Tool::Pen);
+    harness.run_steps(2);
+    click_at(&mut harness, -30.0, 30.0);
+    right_click(&mut harness, second);
+    assert!(on_menu(&harness, "Cut").is_none() && on_menu(&harness, "Paste").is_none());
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(3);
+    // (With none begun, the pen in hand, there is one.)
+    right_click(&mut harness, second);
+    assert_eq!(picked(&mut harness), [ids[1]]);
+    assert!(on_menu(&harness, "Cut").is_some());
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(3);
+
+    // In the dark look.
+    let mut dark = harness_stepping(egui::Theme::Dark, MenuBar::Systems, 0.25);
+    dark.run_steps(3);
+    let id = shape(&mut dark, "circle");
+    let over = middle(&mut dark, id);
+    right_click(&mut dark, over);
+    dark.set_render_cursor(false);
+    keep(&mut dark, "cloth-menu-dark");
+    let _ = std::fs::remove_dir_all(folder);
+}

@@ -5,6 +5,7 @@ use crate::agents::{self, Agents};
 use crate::assistant::{Laid, Wanted};
 use crate::canvas::{self, Canvas, ClothView, NATURAL_CLOTH, Played, Seen};
 use crate::clipboard::Clipboard;
+use crate::cloth_menu::MenuAsk;
 use crate::designs::{self, GetDesigns};
 use crate::document::{self, DESIGN_EXTENSION, Document};
 use crate::export;
@@ -168,10 +169,10 @@ const UNDO: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::Z)
 const REDO: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::Z);
 /// Paste, as the menu says it. (The key itself comes as what was
 /// pasted, not as a key: see [`App::show`].)
-const PASTE: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::V);
+pub(crate) const PASTE: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::V);
 /// And Cut and Copy, which come the same way.
-const CUT: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::X);
-const COPY: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::C);
+pub(crate) const CUT: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::X);
+pub(crate) const COPY: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::C);
 
 /// The zoom while it's being typed.
 #[derive(Default)]
@@ -2824,6 +2825,14 @@ impl App {
                 .show(ui, |ui| tab.canvas.show(ui, &mut tab.document, tools, unit, seen));
             if tab.canvas.path_clicked() {
                 lettering.path_picked();
+            }
+            // What was chosen in the menu over the cloth that the Edit
+            // menu has too: done as it's done from there.
+            match tab.canvas.menu_asked() {
+                Some(MenuAsk::Cut) => commands.push(Command::Cut),
+                Some(MenuAsk::Copy) => commands.push(Command::Copy),
+                Some(MenuAsk::Paste) => commands.push(Command::Paste),
+                None => {}
             }
             if tab.canvas.point_put() {
                 self.panels.stitch.marking = None;

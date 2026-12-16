@@ -230,6 +230,52 @@ pub fn menu_row(ui: &mut Ui, name: &str, keys: Option<&str>, on: Option<bool>) -
     response
 }
 
+/// What draws a row's picture: in the room it's given, in the ink it's
+/// given.
+pub type RowPicture<'a> = &'a dyn Fn(&egui::Painter, Rect, Color32);
+
+/// A row of a menu whose rows have a picture before their names: the
+/// picture, drawn by `picture` in the room it's given and in the ink
+/// it's given, where the row has one; its name, in line with the names
+/// of the rows that have none; and at its right end the keys that do
+/// it too, or a check while it's `on`, in the accent as its picture
+/// and its name are then.
+pub fn menu_row_pictured(
+    ui: &mut Ui,
+    name: &str,
+    keys: Option<&str>,
+    on: Option<bool>,
+    picture: Option<RowPicture<'_>>,
+) -> Response {
+    let colors = theme::palette(ui.ctx());
+    let font = theme::regular(13.0);
+    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 26.0), Sense::click());
+    match on {
+        Some(on) => response.widget_info(|| WidgetInfo::selected(Role::Button, true, on, name)),
+        None => named(&response, true, name),
+    }
+    if ui.is_rect_visible(rect) {
+        let corners = CornerRadius::same(5);
+        ui.painter().rect_filled(rect, corners, ground(ui, &response, false));
+        focus_ring(ui, &response, rect, corners);
+        let ink = if on == Some(true) { colors.accent } else { colors.text };
+        if let Some(picture) = picture {
+            let room = Rect::from_center_size(pos2(rect.left() + 19.0, rect.center().y), vec2(20.0, 15.0));
+            picture(ui.painter(), room, ink);
+        }
+        let at = rect.left_center() + vec2(38.0, 0.0);
+        words_at(ui, at, Align2::LEFT_CENTER, name, font.clone(), ink);
+        if let Some(keys) = keys {
+            let at = rect.right_center() - vec2(10.0, 0.0);
+            words_at(ui, at, Align2::RIGHT_CENTER, keys, font, colors.text_secondary);
+        } else if on == Some(true) {
+            let check = Rect::from_center_size(pos2(rect.right() - 16.0, rect.center().y), Vec2::splat(13.0));
+            icons::paint(ui.painter(), Icon::Check, check, ink);
+        }
+    }
+    response
+}
+
 /// A capsule with an icon and a name, for something to show or not:
 /// solid accent while it's `on`, quiet grey while it's off.
 pub fn show_capsule(ui: &mut Ui, icon: Icon, name: &str, on: bool) -> Response {

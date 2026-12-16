@@ -4128,6 +4128,57 @@ above it.
       ways, and doesn't open on the radius the round ones have.
       Rounded the Inverted or the Chamfer way, a corner isn't known
       again. One corner alone isn't rounded by its ball: all are.
+  - **The menu over the cloth** (since 0.3.15; the user, 2026-12-16:
+    a menu at the mouse's right button over an object, to choose the
+    stitch and to cut, copy and paste): a click of the secondary
+    button on the cloth brings up a menu where the pointer is, in the
+    look of the app's other menus (rows 26 high, a row's keys at its
+    right in the secondary ink), 200 wide.
+    - **Over an object it's that object's.** One that isn't picked is
+      picked first, with all it's grouped with, as a click with Select
+      picks it (alone, with Nodes in hand); over one of several picked
+      they all stay picked. The menu acts on what's picked: the
+      stitches, and under a line **Cut**, **Copy** and **Paste**.
+    - **The stitches are in the menu itself**, a row each, the Stitch
+      panel's twelve in the order of its tiles: Fill, Satin, Run,
+      Contour, Blanket, Appliqué, Meander, Cross-stitch, Tartan,
+      Pattern Fill, Manual, Flow Run. Each has its tile's picture
+      before its name (20 × 15, lines 1.2), and the names of Cut, Copy
+      and Paste are in line with theirs. The kind of all that's picked
+      is in the accent, picture and name, with a check at the row's
+      right end (none, where what's picked is of several). One chosen
+      sews what's picked as it, exactly as its tile pressed does: one
+      change to go back over. They wait where the tiles do: with all
+      that's picked locked, or a photo. (They were first in a menu of
+      their own that a Stitch row brought out, with no pictures; the
+      user, the same day: the pictures were missing and the second
+      level wasn't good, a line to part them instead. Fifteen rows.)
+    - **Cut, Copy and Paste are the Edit menu's**, the same commands,
+      with the same keys shown at their right as that menu shows them.
+      Paste doesn't wait for something on the clipboard, as the Edit
+      menu's doesn't: with nothing to paste it says so.
+    - **Over the cloth where nothing is, it's Paste alone**, and
+      what's picked stays as it is.
+    - It comes up whatever tool is in hand, but not while the tool is
+      in the middle of something: a line being placed, words being
+      typed, a path waited for by lettering, a point of the object
+      picked waited for, a fill's rows or a flow's guides being set,
+      Set Order; nor while the player sews, nor over the rulers.
+      There a click of the secondary button does nothing, as before.
+    - **On a Mac a click with Control held** is the secondary
+      button's, as it is there everywhere: it opens the menu and
+      doesn't press with the tool in hand (the toolkit gives no such
+      click of its own; Control with a click did nothing on the cloth
+      before).
+    - While it's open the cloth's keys aren't heard (Delete, the
+      arrows that move what's picked, Escape letting go of it): Escape
+      closes the menu. A press on the cloth
+      outside it, of either button, closes it and does no more, as a
+      system's menu is dismissed: it neither picks nor draws.
+    - Not there, and offered: Delete, Duplicate, Group and Ungroup,
+      Lock and Hide, the order it's sewn in, the thread, and a menu
+      over a picture laid on the cloth (over one there's Paste alone,
+      a picture not being an object).
   - **Lettering's satin path** (since 0.3.14, asked by the user
     2026-12-16 with a picture of it elsewhere): lettering sewn in
     satin, picked with Select in hand, shows over its thread how the

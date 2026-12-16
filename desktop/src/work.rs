@@ -1655,10 +1655,13 @@ impl Canvas {
         let space = space || tool == Tool::Hand;
         // (Pressed and let go within the one frame, it's a click.)
         let ours = response.is_pointer_button_down_on() || response.clicked();
+        // (A press that's the menu's over the cloth, which it closes or
+        // asks for, isn't the tool's.)
+        let menus = self.menu_has_press(ui, tool);
         for did in stream {
             match did {
                 Did::Press(at) => {
-                    if ours && !space && self.view.contains(at) && self.work.gesture == Gesture::None {
+                    if ours && !space && !menus && self.view.contains(at) && self.work.gesture == Gesture::None {
                         self.press(at, tool, thread, document);
                     }
                 }
@@ -2027,8 +2030,9 @@ impl Canvas {
         if self.work.typing.is_some() || ui.ctx().memory(|memory| memory.focused().is_some()) {
             return;
         }
-        // (Nor are they the cloth's while something waits for an answer.)
-        if ui.ctx().memory(|memory| memory.top_modal_layer().is_some()) {
+        // (Nor are they the cloth's while something waits for an answer,
+        // or the menu over the cloth is open.)
+        if ui.ctx().memory(|memory| memory.top_modal_layer().is_some()) || self.menu_open() {
             return;
         }
         let pressed = |modifiers: Modifiers, key: Key| ui.input_mut(|input| input.consume_key(modifiers, key));
@@ -3259,6 +3263,22 @@ impl Canvas {
     /// being typed there.
     pub(crate) fn is_idle(&self) -> bool {
         self.work.gesture == Gesture::None && self.work.typing.is_none()
+    }
+
+    /// Whether the tool in hand is in the middle of nothing at all:
+    /// nothing held, no words being typed, no line begun, and nothing
+    /// the cloth's next press is waited for (a path for lettering, a
+    /// point of the object picked, a fill's rows, a flow's guides, the
+    /// order of an object's parts).
+    pub(crate) fn at_rest(&self, tool: Tool) -> bool {
+        self.is_idle()
+            && (self.work.placing.as_ref()).is_none_or(|placing| placing.places().is_empty())
+            && !self.work.lettering.picking_path
+            && !self.work.lettering.typing
+            && self.ends.putting.is_none()
+            && !self.aiming_rows(tool)
+            && !self.guiding(tool)
+            && !(self.ordering() && tool == Tool::Select)
     }
 
     /// A press of the arrow at a place of the screen would take nothing

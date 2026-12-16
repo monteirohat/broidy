@@ -186,6 +186,9 @@ pub struct Canvas {
     /// The Rotate tool: the point what's picked turns about, where it
     /// was put by hand.
     pub(crate) turn: crate::turn::Turning,
+    /// The menu a click of the secondary button brings up over the
+    /// cloth.
+    pub(crate) menu: crate::cloth_menu::ClothMenu,
     /// The design's stitches as yarn, as they were last drawn.
     spun: Option<Spun>,
     /// The density heatmap of the design, as it was last drawn.
@@ -206,6 +209,7 @@ impl Default for Canvas {
             parts_order: crate::order::Ordering::default(),
             ends: crate::ends::Ends::default(),
             turn: crate::turn::Turning::default(),
+            menu: crate::cloth_menu::ClothMenu::default(),
             spun: None,
             heat: crate::heat::Heat::default(),
         }
@@ -456,10 +460,14 @@ impl Canvas {
         // (While the player sews the design, the tools do nothing to it.)
         // (A guide drawn out of a ruler, or held by the arrow, has the
         // pointer before the tool in hand.)
-        if played.is_none() && !self.rule(ui, &response, document, tools.in_hand(), seen.rulers) {
+        let free = played.is_none() && !self.rule(ui, &response, document, tools.in_hand(), seen.rulers);
+        if free {
             self.attend(ui, &response, document, tools);
             self.point_at_ruled(ui, &response, document, tools.in_hand());
         }
+        // (The menu over the cloth, at a click of the secondary button:
+        // not while the player sews, nor with a guide in the pointer.)
+        self.cloth_menu(ui, &response, document, tools.in_hand(), free);
 
         let painter = ui.painter_at(view);
         painter.rect_filled(view, 0.0, colors.table);

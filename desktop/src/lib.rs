@@ -52,6 +52,7 @@ pub mod assistant;
 pub mod assistant_words;
 pub mod canvas;
 pub mod clipboard;
+mod cloth_menu;
 pub mod designs;
 pub mod document;
 pub mod document_panel;
