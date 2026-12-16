@@ -2800,7 +2800,16 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
     size, and takes the usual one where it hasn't; and its shortest
     stitch is the machine's, where the machine asks for one. Nothing
     sewn is moved. A press away from it, or the box again, puts it
-    away.
+    away. The makers' machines are ninety-seven (since 0.3.14: the
+    list was taken again as it stood on 2026-12-15, with Necchi's
+    Logica NCH01AX and NCH05AX and Creator C2000 and VERITAS's
+    Florence and Isabelle, makers it hadn't; asked by the user
+    2026-12-16). The Brother Innov-is NV880E is there once, Broidy's
+    own, which says the machine takes a design over its Wireless LAN
+    as was tried on one: the list came to have the machine too, and
+    that one isn't shown (`replaces`, in
+    `engine/src/machines/more.json`); a design that names it by the
+    list's word finds Broidy's.
   - **Fabric:** a box beside its name (names are 76 wide here, and a
     row 34 tall) with a menu of the eight kinds of cloth the design is
     worked out for: Woven, Light woven, Knit, Stretch knit, Cap, Soft
