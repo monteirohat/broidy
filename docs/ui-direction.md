@@ -3625,6 +3625,15 @@ copied from anywhere, is pasted the same way.
   words on the cloth, the Agent panel's message): what's pasted there
   is text, as ever. On the Mac the menu's Paste waits meanwhile, which
   is what leaves the key to the field.
+- What a field pastes is what the system's clipboard has, copied in
+  any program, and what's copied or cut in a field is there for any
+  other (since 0.3.14: the app is built with the window's own
+  clipboard, eframe's `clipboard`. Until then a field pasted only
+  what had been copied in a field of the app, which the user found
+  with the Type tool on 2026-12-16: words copied somewhere else
+  couldn't be pasted onto the cloth). Words pasted with the Type
+  tool go where the caret stands; of several lines, one, a space
+  between.
 - What a drawing has that isn't sewn (a picture, text in a font that
   isn't there) is left out, and a note says so: "Pasted, with something
   left out", over what was.

@@ -23,9 +23,12 @@ broidy-engine = { path = "../engine" }
 # The MCP server an agent draws through, run inside the app.
 broidy-mcp = { path = "../mcp" }
 # The window and everything drawn in it. Without egui's own fonts: the
-# app brings Inter and JetBrains Mono.
+# app brings Inter and JetBrains Mono. With the system's clipboard: a
+# field pastes what was copied in another program, and what's copied in
+# one is there for another program (without it, only within the app).
 eframe = { version = "0.37", default-features = false, features = [
     "accesskit",
+    "clipboard",
     "system_fonts",
     "wayland",
     "wgpu",
@@ -63,3 +66,6 @@ objc2-app-kit = { version = "0.3", default-features = false, features = ["std", 
 [dev-dependencies]
 # The app's screens as pictures, with no window.
 egui_kittest = { version = "0.37", features = ["eframe", "snapshot", "wgpu"] }
+# The window's own clipboard, as the app is built with it: for the test
+# that a field pastes what was copied in another program.
+egui-winit = { version = "0.37", default-features = false }

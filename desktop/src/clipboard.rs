@@ -209,6 +209,63 @@ mod tests {
         println!("copied and read back; what was there is back");
     }
 
+    /// A field's Paste (the words typed with the Type tool, a name, what
+    /// an agent is asked) is the window's: it reads the system's
+    /// clipboard only where the app is built with it, and otherwise
+    /// pastes only what was copied in the app itself.
+    #[test]
+    fn the_app_is_built_with_the_systems_clipboard_for_what_a_field_pastes() {
+        let manifest = include_str!("../Cargo.toml");
+        let from = manifest.find("\neframe = {").expect("the window's library");
+        let asked = &manifest[from..from + manifest[from..].find("] }").expect("its features")];
+        assert!(asked.contains("\"clipboard\""), "{asked}");
+    }
+
+    /// (It writes the clipboard of whoever runs it, so it's asked for by
+    /// name, not run with the rest; and only where what's there is text
+    /// and no more, which it keeps and puts back. With more than text
+    /// there, it's read and left: the window is to read the text the
+    /// system has, which is never said.)
+    #[test]
+    #[ignore = "writes the system's clipboard"]
+    fn text_copied_in_another_program_is_what_a_field_pastes() {
+        let systems = ClipboardContext::new().expect("the clipboard");
+        let kinds = systems.available_formats().unwrap_or_default();
+        let plain = |kind: &String| {
+            let kind = kind.to_lowercase();
+            (kind.contains("plain-text") || kind.contains("string")) && !kind.contains("rtf")
+        };
+        if !kinds.iter().all(plain) {
+            let has = systems.get_text().ok().filter(|text| !text.is_empty());
+            // SAFETY: no display handle is given, so there's none to outlive.
+            let read = unsafe { egui_winit::clipboard::Clipboard::new(None) }.get();
+            match has {
+                Some(has) => {
+                    assert!(
+                        read.as_deref() == Some(has.as_str()),
+                        "the window reads another text than the system has"
+                    );
+                    println!("left alone, and read: the window reads the text the system has");
+                }
+                None => println!("left alone: the clipboard has no text on it ({} kinds)", kinds.len()),
+            }
+            return;
+        }
+        let was = systems.get_text().ok();
+        let copied = "Bordado de outro lugar";
+        let put = systems.set_text(copied.to_string()).is_ok();
+        // (As the window reads it when the key that pastes is pressed.)
+        // SAFETY: no display handle is given, so there's none to outlive.
+        let read = unsafe { egui_winit::clipboard::Clipboard::new(None) }.get();
+        let _ = match was {
+            Some(was) => systems.set_text(was),
+            None => systems.clear(),
+        };
+        assert!(put);
+        assert_eq!(read.as_deref(), Some(copied));
+        println!("read as the window reads it; what was there is back");
+    }
+
     /// (It reads the clipboard of whoever runs it: asked for by name,
     /// with shapes copied in Inkscape, not run with the rest.)
     #[test]

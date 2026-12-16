@@ -24660,3 +24660,29 @@ fn a_new_pattern_goes_to_the_cloth_with_nothing_drawn_and_isnt_kept_until_someth
     );
     assert_eq!(app(&mut harness).kept_patterns().len(), 1);
 }
+
+#[test]
+fn words_copied_somewhere_else_are_pasted_where_the_type_tool_is_typing() {
+    let mut harness = at_work(Tool::Type);
+    click_at(&mut harness, 5.0, -10.0);
+    harness.run_steps(2);
+    harness.event(egui::Event::Text("Oi ".into()));
+    harness.run_steps(2);
+    // The key that pastes comes to the window as what the clipboard
+    // has: it's typed where the caret stands, and isn't the design's
+    // Paste while words are being typed (which would say there's no
+    // drawing to paste).
+    let ctx = harness.ctx.clone();
+    assert!(!app(&mut harness).can_paste(&ctx));
+    harness.event(egui::Event::Paste("mundo\nbom".into()));
+    harness.run_steps(2);
+    assert!(harness.query_by_label("OK").is_none());
+    assert!(objects(&mut harness).is_empty());
+    harness.key_press(egui::Key::Enter);
+    harness.run_steps(3);
+    let typed = objects(&mut harness);
+    assert_eq!(typed.len(), 1);
+    // (Its lines come as one, a space between: Enter is what ends the
+    // typing here.)
+    assert_eq!(typed[0].lettering.as_ref().unwrap().text, "Oi mundo bom");
+}
