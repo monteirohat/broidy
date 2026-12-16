@@ -54,9 +54,12 @@ pub fn list(colors: &[Color], chart: Option<Chart>) -> Vec<Listed> {
 }
 
 /// The threads of a plan, in the order they're sewn: each as the design
-/// names its spool, and otherwise as [`list`] would name it.
+/// names its spool, and otherwise as [`list`] would name it. One for
+/// each part the EXP beside it has: a stop is written there as a change
+/// of thread, so the part after one is listed too, in the thread it
+/// goes on in, and the list stays in step with the file.
 pub fn threads(plan: &StitchPlan, chart: Option<Chart>) -> Vec<Listed> {
-    let blocks: Vec<_> = plan.blocks.iter().filter(|b| !b.stop_before).collect();
+    let blocks: Vec<_> = plan.blocks.iter().collect();
     let colors: Vec<Color> = blocks.iter().map(|b| b.color).collect();
     let mut listed = list(&colors, chart);
     for (thread, block) in listed.iter_mut().zip(blocks) {
@@ -174,7 +177,21 @@ mod tests {
             name: String::new(),
         });
         let listed = threads(&plan, Some(Chart::Brother));
-        assert_eq!(listed.len(), plan.stats().colors.len());
+        // One for each part the EXP has, the part after a stop too (it
+        // listed one fewer, and every thread after a stop was the one
+        // before's on the machine).
+        let stops = plan.blocks.iter().filter(|block| block.stop_before).count();
+        assert!(stops > 0);
+        assert_eq!(listed.len(), plan.blocks.len());
+        let exp = crate::formats::write(&plan, crate::formats::Format::Exp, crate::model::Lock::NONE).unwrap();
+        let parts = crate::formats::read(&exp, crate::formats::Format::Exp)
+            .unwrap()
+            .blocks
+            .len();
+        assert_eq!(listed.len(), parts);
+        for (thread, block) in listed.iter().zip(&plan.blocks) {
+            assert_eq!(thread.color, block.color);
+        }
         assert_eq!(
             (listed[0].name.as_str(), listed[0].chart.as_str()),
             ("1839", "Madeira Polyneon")

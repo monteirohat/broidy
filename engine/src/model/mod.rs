@@ -34,8 +34,8 @@ pub use arrange::{GroupId, Layer, LayerId, ObjectGroup};
 pub use color::{Color, Spool};
 pub use copies::{CopyOf, Placed};
 pub use design::{
-    After, AsDrawn, Carry, Design, DesignError, FILE_VERSION, Hoop, Lock, LockStyle, Object, ObjectId, Settings, Unit,
-    View,
+    After, AsDrawn, Carry, Design, DesignError, FILE_VERSION, Hoop, Ignored, Lock, LockStyle, Object, ObjectId, Ruled,
+    Settings, Unit, View,
 };
 pub use edited::{NoStitchEdit, StitchRun, Stitches};
 pub use erase::Eraser;

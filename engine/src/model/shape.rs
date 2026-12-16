@@ -429,6 +429,64 @@ impl Design {
         id
     }
 
+    /// Fills the slivers of cloth between a fill and the fills sewn
+    /// before it ([`crate::checks::Problem::Gap`]): wherever the two
+    /// run side by side less than [`crate::checks::GAP`] apart, the
+    /// fill's shape is drawn out to the other's edge, and no further.
+    /// Its outline is the grown shape's in curves; its thread and what's
+    /// set of it stay, and the fill it's brought up to isn't touched.
+    /// False, with nothing changed, of what isn't a fill, of one that's
+    /// locked, and where there's no sliver to fill.
+    pub fn close_gaps(&mut self, id: ObjectId) -> bool {
+        use crate::checks::GAP;
+        /// How far past the other's edge the sliver is filled, mm: so
+        /// that the two meet, as near as drawing goes.
+        const MEETING: f64 = 0.02;
+        /// The least of a sliver worth filling, mm².
+        const LEAST: f64 = 0.05;
+        let sewn = crate::plan::order::sewn(self);
+        let is_fill = |object: &Object| matches!(object.stitch, Stitch::Fill(_)) && object.lettering.is_none();
+        let Some(at) = sewn.iter().position(|object| object.id == id) else {
+            return false;
+        };
+        let object = sewn[at];
+        if !is_fill(object) || object.locked {
+            return false;
+        }
+        let area = object.area();
+        let bounds = area.bounds();
+        // Two shapes drawn out by half the widest sliver and in again
+        // are one across whatever's narrower between them: what that
+        // adds, where both are near, is the sliver.
+        let reach = GAP / 2.0 + MEETING;
+        let mut grown = area.clone();
+        for other in sewn[..at].iter().filter(|other| is_fill(other)) {
+            let theirs = other.area();
+            if !theirs.bounds().inflated(GAP).intersects(&bounds) {
+                continue;
+            }
+            let both = area.union(&theirs);
+            let near = area.offset(GAP).intersection(&theirs.offset(GAP));
+            let sliver = both.offset(reach).offset(-reach).difference(&both).intersection(&near);
+            if sliver.area() >= LEAST {
+                grown = grown.union(&sliver.offset(MEETING));
+            }
+        }
+        if grown.area() - area.area() < LEAST {
+            return false;
+        }
+        let Some(made) = object.reshaped(&grown) else {
+            return false;
+        };
+        match self.object_mut(id) {
+            Some(object) => {
+                *object = made;
+                true
+            }
+            None => false,
+        }
+    }
+
     /// Makes the shapes among `ids` into others (see [`Pathfinder`]).
     /// What's made is where the shapes it came from were, in the sewing
     /// order, their layers and their groups. Returns what's there now
@@ -1282,6 +1340,106 @@ mod tests {
 
     fn run(path: Path) -> Object {
         Object::new(path, Stitch::Run(RunStitch::default()), NAVY)
+    }
+
+    #[test]
+    fn a_sliver_between_two_fills_is_filled_from_the_one_sewn_after() {
+        use crate::checks::{Problem, check};
+        let gaps = |d: &Design| -> Vec<ObjectId> {
+            (check(d, &plan(d)).iter())
+                .filter(|issue| matches!(issue.problem, Problem::Gap { .. }))
+                .filter_map(|issue| issue.object)
+                .collect()
+        };
+        // Two squares side by side, 0.6 mm of cloth between them.
+        let mut d = Design::new("t");
+        let first = d.add(fill(Path::rect(Rect::new(pt(-20.0, -10.0), pt(0.0, 10.0))), NAVY));
+        let second = d.add(fill(Path::rect(Rect::new(pt(0.6, -10.0), pt(20.6, 10.0))), RED));
+        assert_eq!(gaps(&d), [second]);
+        let before = d.clone();
+        // Nothing's to fill from the one sewn first, nor of what isn't
+        // a fill, isn't there or is locked.
+        assert!(!d.close_gaps(first));
+        assert!(!d.close_gaps(ObjectId(99)));
+        d.object_mut(second).unwrap().locked = true;
+        assert!(!d.close_gaps(second));
+        d.object_mut(second).unwrap().locked = false;
+        assert_eq!(d, before);
+
+        // Filled: the second reaches the first's edge and no further
+        // (the sliver was 0.6 by 20 mm), it's the object it was in the
+        // thread and stitch it had, the first is as it was, and nothing's
+        // said of a gap.
+        assert!(d.close_gaps(second));
+        let (was, now) = (before.object(second).unwrap(), d.object(second).unwrap());
+        let added = now.area().area() - was.area().area();
+        assert!((11.0..13.5).contains(&added), "{added}");
+        let bounds = now.area().bounds();
+        assert!((-0.1..=0.0).contains(&bounds.min.x), "{bounds:?}");
+        assert!(
+            (bounds.max.x - 20.6).abs() < 0.05 && (bounds.height() - 20.0).abs() < 0.1,
+            "{bounds:?}"
+        );
+        assert_eq!(
+            (now.id, now.thread, &now.stitch, &now.name),
+            (was.id, was.thread, &was.stitch, &was.name)
+        );
+        assert_eq!(d.object(first), before.object(first));
+        assert_eq!(gaps(&d), []);
+        // Again, there's nothing to fill.
+        assert!(!d.close_gaps(second));
+
+        // Further apart than a sliver is, they're simply apart.
+        let mut apart = Design::new("t");
+        apart.add(fill(Path::rect(Rect::new(pt(-20.0, -10.0), pt(0.0, 10.0))), NAVY));
+        let far = apart.add(fill(Path::rect(Rect::new(pt(3.0, -10.0), pt(23.0, 10.0))), RED));
+        assert!(!apart.close_gaps(far));
+        // Beside a curve: a circle 0.5 mm off a square's side has no
+        // stretch of sliver long enough to be said, and what's filled
+        // is small.
+        let mut round = Design::new("t");
+        round.add(fill(Path::rect(Rect::new(pt(-20.0, -10.0), pt(0.0, 10.0))), NAVY));
+        let circle = round.add(fill(Path::circle(pt(10.5, 0.0), 10.0), RED));
+        let had = round.object(circle).unwrap().area().area();
+        if round.close_gaps(circle) {
+            let has = round.object(circle).unwrap().area().area();
+            assert!(has - had < 3.0, "{}", has - had);
+        }
+    }
+
+    #[test]
+    fn an_issue_ignored_is_kept_with_the_design_until_its_restored() {
+        let mut d = Design::new("t");
+        let square = d.add(fill(Path::rect(Rect::new(pt(-20.0, -10.0), pt(0.0, 10.0))), NAVY));
+        let other = d.add(fill(Path::rect(Rect::new(pt(0.6, -10.0), pt(20.6, 10.0))), RED));
+        assert!(!d.ignores(Some(other), "gap"));
+        assert!(d.ignore_issue(Some(other), "gap"));
+        assert!(d.ignores(Some(other), "gap"));
+        // Of that kind about that object alone; once.
+        assert!(!d.ignores(Some(square), "gap") && !d.ignores(Some(other), "dense") && !d.ignores(None, "gap"));
+        assert!(!d.ignore_issue(Some(other), "gap"));
+        // One about the design as a whole; none about what isn't there.
+        assert!(d.ignore_issue(None, "outside_hoop"));
+        assert!(!d.ignore_issue(Some(ObjectId(99)), "gap"));
+        assert_eq!(d.ignored.len(), 2);
+        // The design's file keeps them, and says nothing with none.
+        let read = Design::from_json(&d.to_json()).unwrap();
+        assert_eq!(read.ignored, d.ignored);
+        let svg = crate::io::design_to_svg(&d);
+        let options = crate::io::SvgOptions::default();
+        let (opened, _) = crate::io::design_from_svg(svg.as_bytes(), "t", &options).unwrap();
+        assert_eq!(opened.ignored, d.ignored);
+        assert!(!Design::new("t").to_json().contains("ignored"));
+        // Restored, it's told of again.
+        assert!(d.restore_issue(Some(other), "gap"));
+        assert!(!d.restore_issue(Some(other), "gap"));
+        assert!(!d.ignores(Some(other), "gap") && d.ignores(None, "outside_hoop"));
+        // What was ignored of an object that's gone is forgotten when
+        // the next is.
+        assert!(d.ignore_issue(Some(other), "gap"));
+        d.objects.retain(|object| object.id != other);
+        assert!(d.ignore_issue(Some(square), "dense"));
+        assert!(d.ignored.iter().all(|ignored| ignored.object != Some(other)));
     }
 
     /// Two squares 20 mm a side, the red one over a corner of the navy.

@@ -911,6 +911,11 @@ pub(super) const WORDS: Words = Words {
     issues: "Sorunlar",
     no_issues: "Sorun yok",
     whole_design: "Tasarımın tümü",
+    ignore_issue: "Yoksay",
+    restore_issue: "Geri getir",
+    show_ignored: "Yoksayılanları göster",
+    hide_ignored: "Yoksayılanları gizle",
+    close_gap: "Boşluğu kapat",
     has_issues: "Sorunlu",
     found_in_places: "{} yerde bulundu; en kötüsü bu.",
     issue_titles: [

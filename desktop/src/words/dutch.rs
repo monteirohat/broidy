@@ -920,6 +920,11 @@ pub(super) const WORDS: Words = Words {
     issues: "Problemen",
     no_issues: "Geen problemen",
     whole_design: "Het hele ontwerp",
+    ignore_issue: "Negeren",
+    restore_issue: "Herstellen",
+    show_ignored: "Genegeerde tonen",
+    hide_ignored: "Genegeerde verbergen",
+    close_gap: "Kier dichten",
     has_issues: "Heeft problemen",
     found_in_places: "Op {} plaatsen gevonden; dit is de ergste.",
     issue_titles: [

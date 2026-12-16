@@ -585,6 +585,59 @@ fn with_no_design_yet_the_start_screen_offers_the_first_and_a_new_one_is_listed_
 }
 
 #[test]
+fn a_machine_file_opens_in_the_smallest_hoop_of_the_persons_machine_that_holds_it() {
+    // It opened in the smallest of the usual sizes, whatever machine
+    // new designs are made for.
+    let folder = folder("opened-hoop");
+    let hoop = |harness: &mut Harness<'_, App>| {
+        let hoop = app(harness).document().design.hoop;
+        (hoop.width, hoop.height)
+    };
+    // Two lines, 120 mm across and 140 down, in each kind of file.
+    let mut wide = Design::new("Wide");
+    for line in [(pt(-60.0, -70.0), pt(60.0, -70.0)), (pt(-60.0, -70.0), pt(-60.0, 70.0))] {
+        wide.add(Object::new(
+            Outline::line(line.0, line.1),
+            Stitch::Run(RunStitch::default()),
+            Color::BLACK,
+        ));
+    }
+    let names = ["Wide.pes", "Wide.jef", "Wide.dst", "Wide.vp3", "Wide.exp"];
+    for name in names {
+        let format = Format::from_extension(name.rsplit('.').next().unwrap()).unwrap();
+        let bytes = formats::write(&plan::plan(&wide), format, wide.settings.lock).unwrap();
+        std::fs::write(folder.join(name), bytes).unwrap();
+    }
+    // For any machine: the smallest of the usual sizes it's in.
+    let mut harness = harness_at_home(egui::Theme::Light, MenuBar::Systems, Settings::default());
+    open_now(&mut harness, &folder.join("Wide.pes"));
+    assert_eq!(hoop(&mut harness), (130.0, 180.0));
+
+    // For the Innov-is NV880E (160 × 260, 150 × 150, 100 × 100): the
+    // smallest of its three that holds the design, whatever kind of
+    // file it is; and it's made for no machine still.
+    let mut settings = Settings::default();
+    settings.makes_for(Some("brother-nv880e"));
+    let mut harness = harness_remembering(egui::Theme::Light, MenuBar::InWindow, 0.25, settings);
+    harness.run_steps(2);
+    for name in names {
+        open_now(&mut harness, &folder.join(name));
+        assert_eq!(hoop(&mut harness), (150.0, 150.0), "{name}");
+        assert_eq!(app(&mut harness).document().design.machine(), None, "{name}");
+    }
+    // (One that's in none of its hoops: in a usual size that holds it.)
+    wide.objects[0].path = Outline::line(pt(-100.0, -70.0), pt(100.0, -70.0));
+    let bytes = formats::write(&plan::plan(&wide), Format::Pes, wide.settings.lock).unwrap();
+    std::fs::write(folder.join("Wider.pes"), bytes).unwrap();
+    open_now(&mut harness, &folder.join("Wider.pes"));
+    assert_eq!(hoop(&mut harness), (200.0, 200.0));
+    // (A design of Broidy's own opens in the hoop it has.)
+    open_now(&mut harness, &folder.join("Bluebell.svg"));
+    let kept = flower("Bluebell", Color::BLACK).hoop;
+    assert_eq!(hoop(&mut harness), (kept.width, kept.height));
+}
+
+#[test]
 fn a_file_the_app_is_started_with_opens_straight_in_the_work_area() {
     let folder = folder("started");
     let mut harness = harness_at_home(egui::Theme::Light, MenuBar::Systems, Settings::default());
@@ -14592,6 +14645,149 @@ fn whats_dragged_is_lined_up_with_the_other_objects_and_a_line_shows_where() {
 }
 
 #[test]
+fn a_guide_is_dragged_out_of_a_ruler_and_whats_moved_is_taken_to_it() {
+    let (mut harness, ids, folder) = two_boxes("ruled");
+    let extent = |harness: &mut Harness<'_, App>, id: ObjectId| app(harness).document().plan.extent_of(&[id]);
+    let ruled = |harness: &mut Harness<'_, App>| app(harness).document().design.view.ruled.clone();
+    let near = |a: f64, b: f64| (a - b).abs() < 0.02;
+    // The rulers are along the top and the left of the room the cloth
+    // has.
+    let room = app(&mut harness).cloth_room();
+    let (top, left) = (room.top() - 11.0, room.left() - 11.0);
+    let changes = app(&mut harness).document().changes();
+    assert!(ruled(&mut harness).is_empty() && !app(&mut harness).document().unsaved());
+
+    // Dragged out of the top ruler, a level line comes with the
+    // pointer; let go over the cloth, it's a guide there, across all
+    // of it. It's kept with the design, and it isn't a change to go
+    // back over.
+    let to = app(&mut harness).on_screen(pt(0.0, -2.0));
+    press(&mut harness, egui::pos2(to.x, top));
+    harness.hover_at(egui::pos2(to.x, (top + to.y) / 2.0));
+    harness.run_steps(1);
+    harness.hover_at(to);
+    harness.run_steps(1);
+    let held = app(&mut harness).ruling().expect("a guide is held");
+    assert!(!held.upright && (held.at + 2.0).abs() < 0.2, "{held:?}");
+    assert!(ruled(&mut harness).is_empty());
+    keep(&mut harness, "guides-held");
+    harness.drop_at(to);
+    harness.run_steps(2);
+    assert!(app(&mut harness).ruling().is_none());
+    let lines = ruled(&mut harness);
+    assert!(
+        lines.len() == 1 && !lines[0].upright && (lines[0].at + 2.0).abs() < 0.2,
+        "{lines:?}"
+    );
+    let level = lines[0].at;
+    assert!(app(&mut harness).document().unsaved());
+    assert_eq!(app(&mut harness).document().changes(), changes);
+    assert_eq!(picked(&mut harness), []);
+
+    // Out of the left ruler, an upright one.
+    let to = app(&mut harness).on_screen(pt(0.0, 40.0));
+    pull(&mut harness, egui::pos2(left, to.y), to);
+    let lines = ruled(&mut harness);
+    assert!(
+        lines.len() == 2 && lines[1].upright && lines[1].at.abs() < 0.2,
+        "{lines:?}"
+    );
+    let upright = lines[1].at;
+    // (Let go on the ruler it came out of, there's none.)
+    pull(
+        &mut harness,
+        egui::pos2(left, to.y),
+        egui::pos2(left + 4.0, to.y + 30.0),
+    );
+    assert_eq!(ruled(&mut harness).len(), 2);
+
+    // Holds the second box by its middle and carries it so far, mm,
+    // from where it is.
+    let moved = extent(&mut harness, ids[1]);
+    let carry = |harness: &mut Harness<'_, App>, by: (f64, f64)| {
+        let at = extent(harness, ids[1]).center();
+        let taken = app(harness).on_screen(at);
+        press(harness, taken);
+        for share in [0.5, 1.0] {
+            let to = app(harness).on_screen(pt(at.x + by.0 * share, at.y + by.1 * share));
+            harness.hover_at(to);
+            harness.run_steps(1);
+        }
+        app(harness).on_screen(pt(at.x + by.0, at.y + by.1))
+    };
+    // Carried to where its top is all but on the level guide (a third
+    // of a mm off), it's on it, and a line along the guide says so
+    // while it's held.
+    let held = carry(&mut harness, (3.0, level - moved.min.y + 0.3));
+    let lines = app(&mut harness).lined_up();
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert!(near(lines[0].0.y, level) && near(lines[0].1.y, level), "{lines:?}");
+    keep(&mut harness, "guides-lined-up");
+    harness.drop_at(held);
+    harness.run_steps(2);
+    let now = extent(&mut harness, ids[1]);
+    assert!(near(now.min.y, level), "{now:?} {level}");
+    assert!((now.min.x - moved.min.x - 3.0).abs() < 0.2, "{now:?}");
+    // (Going back over the move leaves the guides where they are.)
+    harness.get_by_label("Undo").click();
+    harness.run_steps(2);
+    assert!(near(extent(&mut harness, ids[1]).min.y, moved.min.y));
+    assert_eq!(ruled(&mut harness).len(), 2);
+
+    // Its left to the upright one.
+    let held = carry(&mut harness, (upright - moved.min.x + 0.3, 0.0));
+    let lines = app(&mut harness).lined_up();
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert!(near(lines[0].0.x, upright) && near(lines[0].1.x, upright), "{lines:?}");
+    harness.drop_at(held);
+    harness.run_steps(2);
+    assert!(near(extent(&mut harness, ids[1]).min.x, upright));
+    harness.get_by_label("Undo").click();
+    harness.run_steps(2);
+
+    // With the arrow, a guide is held where it's on bare cloth and
+    // taken elsewhere: what's picked stays picked.
+    click_at(&mut harness, moved.center().x, moved.center().y);
+    assert_eq!(picked(&mut harness), [ids[1]]);
+    let (from, to) = (
+        app(&mut harness).on_screen(pt(-60.0, level)),
+        app(&mut harness).on_screen(pt(-60.0, level - 6.0)),
+    );
+    let changes = app(&mut harness).document().changes();
+    pull(&mut harness, from, to);
+    let lines = ruled(&mut harness);
+    assert!(lines.len() == 2 && (lines[0].at - level + 6.0).abs() < 0.2, "{lines:?}");
+    assert_eq!(picked(&mut harness), [ids[1]]);
+    assert_eq!(app(&mut harness).document().changes(), changes);
+
+    // With the rulers hidden the guides aren't shown, and nothing's
+    // taken to them; shown again, they're where they were.
+    let ctx = harness.ctx.clone();
+    app(&mut harness).run(Command::Rulers, &ctx);
+    harness.run_steps(2);
+    let held = carry(&mut harness, (upright - moved.min.x + 0.3, 0.0));
+    assert!(app(&mut harness).lined_up().is_empty());
+    harness.drop_at(held);
+    harness.run_steps(2);
+    assert!((extent(&mut harness, ids[1]).min.x - upright - 0.3).abs() < 0.1);
+    harness.get_by_label("Undo").click();
+    harness.run_steps(2);
+    app(&mut harness).run(Command::Rulers, &ctx);
+    harness.run_steps(2);
+    assert_eq!(ruled(&mut harness).len(), 2);
+
+    // Taken back onto a ruler, a guide is gone.
+    let from = app(&mut harness).on_screen(pt(-60.0, level - 6.0));
+    pull(&mut harness, from, egui::pos2(from.x, top));
+    let lines = ruled(&mut harness);
+    assert!(lines.len() == 1 && lines[0].upright, "{lines:?}");
+    let from = app(&mut harness).on_screen(pt(upright, 40.0));
+    pull(&mut harness, from, egui::pos2(left, from.y));
+    assert!(ruled(&mut harness).is_empty());
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
+#[test]
 fn whats_resized_by_the_frame_is_lined_up_with_the_other_objects_and_a_line_shows_where() {
     let (mut harness, ids, folder) = two_boxes("lined-up-resized");
     let extent = |harness: &mut Harness<'_, App>, id: ObjectId| app(harness).document().plan.extent_of(&[id]);
@@ -20217,6 +20413,246 @@ echo '{"type":"result","subtype":"success","is_error":false,"num_turns":1,"durat
 }
 
 #[cfg(unix)]
+#[test]
+fn several_nodes_are_picked_with_shift_and_taken_away_together() {
+    // A shape of eight corners, with Nodes in hand.
+    let folder = folder("nodes-several");
+    let corners: Vec<Point> = (0..8)
+        .map(|k| pt(30.0, 0.0).rotated(f64::from(k) * std::f64::consts::TAU / 8.0))
+        .collect();
+    let mut design = Design::new("Octagon");
+    let shape = design.add(Object::new(
+        Outline::polyline(&corners, true),
+        Stitch::Fill(FillStitch::default()),
+        Color::rgb(0x1F, 0x2A, 0x5C),
+    ));
+    std::fs::write(folder.join("Octagon.svg"), io::design_to_svg(&design)).unwrap();
+    let mut harness = harness_at_home(egui::Theme::Light, MenuBar::Systems, Settings::default());
+    open_now(&mut harness, &folder.join("Octagon.svg"));
+    app(&mut harness).tools.take(Tool::Nodes);
+    harness.run_steps(3);
+    click_at(&mut harness, 0.0, 0.0);
+    assert_eq!(picked(&mut harness), [shape]);
+    let nodes = |harness: &mut Harness<'_, App>| {
+        let nodes = objects(harness)[0].nodes().expect("its nodes");
+        nodes.points.iter().map(|node| node.at).collect::<Vec<Point>>()
+    };
+    let shift = |harness: &mut Harness<'_, App>, held: bool| {
+        let keys = if held {
+            egui::Modifiers::SHIFT
+        } else {
+            egui::Modifiers::NONE
+        };
+        harness.event(egui::Event::ModifiersChanged(keys));
+        harness.run_steps(1);
+    };
+    let changes = |harness: &mut Harness<'_, App>| app(harness).document().changes();
+    let at = nodes(&mut harness);
+    assert_eq!(at.len(), 8);
+    let click = |harness: &mut Harness<'_, App>, node: usize| click_at(harness, at[node].x, at[node].y);
+
+    // A click picks one node, alone; with Shift held each one clicked
+    // is picked besides, the last the one whose handles show, and one
+    // that's picked is let go.
+    click(&mut harness, 0);
+    assert_eq!(app(&mut harness).nodes_picked(), [0]);
+    click(&mut harness, 1);
+    assert_eq!(app(&mut harness).nodes_picked(), [1]);
+    shift(&mut harness, true);
+    click(&mut harness, 3);
+    click(&mut harness, 5);
+    assert_eq!(app(&mut harness).nodes_picked(), [5, 1, 3]);
+    click(&mut harness, 3);
+    assert_eq!(app(&mut harness).nodes_picked(), [5, 1]);
+    click(&mut harness, 3);
+    assert_eq!(app(&mut harness).nodes_picked(), [3, 1, 5]);
+    // (The object stays the one picked, and nothing of it has moved.)
+    assert_eq!(picked(&mut harness), [shape]);
+    assert_eq!(nodes(&mut harness), at);
+    shift(&mut harness, false);
+    keep(&mut harness, "nodes-several");
+
+    // Delete takes them all away in one change: five corners are left,
+    // the ones that weren't picked, and none is picked.
+    let before = changes(&mut harness);
+    harness.key_press(egui::Key::Delete);
+    harness.run_steps(3);
+    assert_eq!(nodes(&mut harness), [at[0], at[2], at[4], at[6], at[7]]);
+    assert_eq!(changes(&mut harness), before + 1);
+    assert!(app(&mut harness).nodes_picked().is_empty());
+    assert_eq!(objects(&mut harness).len(), 1);
+    // (The key again takes nothing more, nor the object.)
+    harness.key_press(egui::Key::Delete);
+    harness.run_steps(3);
+    assert_eq!(objects(&mut harness).len(), 1);
+    assert_eq!(nodes(&mut harness).len(), 5);
+    // Undone at once, all three are back.
+    let ctx = harness.ctx.clone();
+    app(&mut harness).run(Command::Undo, &ctx);
+    harness.run_steps(3);
+    assert_eq!(nodes(&mut harness), at);
+
+    // More picked than can go: as many go as leave a shape, three
+    // corners, and the object stays.
+    click(&mut harness, 0);
+    shift(&mut harness, true);
+    for node in 1..7 {
+        click(&mut harness, node);
+    }
+    shift(&mut harness, false);
+    assert_eq!(app(&mut harness).nodes_picked().len(), 7);
+    harness.key_press(egui::Key::Delete);
+    harness.run_steps(3);
+    assert_eq!(objects(&mut harness).len(), 1);
+    assert_eq!(nodes(&mut harness).len(), 3);
+    // A click on a node without Shift picks it alone again.
+    let left = nodes(&mut harness);
+    click_at(&mut harness, left[0].x, left[0].y);
+    assert_eq!(app(&mut harness).nodes_picked(), [0]);
+}
+
+/// The button of a name under an issue in the list: the nearest one
+/// below the issue's title.
+fn under_issue<'a>(harness: &'a Harness<'_, App>, issue: &str, name: &'a str) -> egui_kittest::Node<'a> {
+    let title = harness.get_by_label(issue).rect();
+    (harness.query_all_by_label(name))
+        .filter(|node| node.rect().top() >= title.top())
+        .min_by(|one, other| one.rect().top().total_cmp(&other.rect().top()))
+        .unwrap_or_else(|| panic!("{name} under {issue}"))
+}
+
+#[test]
+fn an_issue_is_ignored_and_restored_in_the_list_and_a_gap_is_closed_from_it() {
+    // Two squares with a sliver of cloth between them, and a scrap of
+    // thread that won't hold.
+    let folder = folder("issues-ignored");
+    let mut design = Design::new("Patch");
+    let navy = Color::rgb(0x1F, 0x2A, 0x5C);
+    let mut square = |from: f64, thread: Color| {
+        design.add(Object::new(
+            Outline::rect(Rect::new(pt(from, -10.0), pt(from + 20.0, 10.0))),
+            Stitch::Fill(FillStitch::default()),
+            thread,
+        ))
+    };
+    let (_, second) = (square(-20.0, navy), square(0.6, Color::rgb(0xC8, 0x10, 0x2E)));
+    let scrap = design.add(Object::new(
+        Outline::line(pt(0.0, 30.0), pt(1.2, 30.0)),
+        Stitch::Run(RunStitch::default()),
+        navy,
+    ));
+    std::fs::write(folder.join("Patch.svg"), io::design_to_svg(&design)).unwrap();
+    let mut harness = harness_at_home(egui::Theme::Light, MenuBar::Systems, Settings::default());
+    open_now(&mut harness, &folder.join("Patch.svg"));
+    checked(&mut harness);
+    let (gap, short) = ("Gap between fills", "Thread too short to hold");
+    let changes = |harness: &mut Harness<'_, App>| app(harness).document().changes();
+    let told = |harness: &mut Harness<'_, App>| -> Vec<&'static str> {
+        (app(harness).document().issues().iter())
+            .map(|issue| issue.problem.kind())
+            .collect()
+    };
+    let across = |harness: &mut Harness<'_, App>| {
+        let design = &app(harness).document().design;
+        design.object(second).unwrap().area().bounds().width()
+    };
+    let mut kinds = told(&mut harness);
+    kinds.sort_unstable();
+    assert_eq!(kinds, ["gap", "short_run"]);
+    harness.get_by_label("2 issues");
+
+    // The list: under each, Ignore; under the gap, the way to fill it
+    // too. Nothing's ignored, so there's nothing to show of that.
+    harness.get_by_label("Issues").click();
+    harness.run_steps(3);
+    assert_eq!(harness.query_all_by_label("Ignore").count(), 2);
+    assert_eq!(harness.query_all_by_label("Close Gap").count(), 1);
+    assert!(harness.query_by_label("Show Ignored").is_none());
+    // (In the issue's row, at its foot, from under what's said of it.)
+    let (row, close) = (
+        harness.get_by_label(gap).rect(),
+        under_issue(&harness, gap, "Close Gap").rect(),
+    );
+    assert!(
+        row.contains_rect(close) && close.top() > row.center().y,
+        "{row:?} {close:?}"
+    );
+    assert_eq!(close.left(), row.left() + 30.0);
+    assert!(under_issue(&harness, gap, "Ignore").rect().left() > close.right());
+    keep(&mut harness, "issues-ignore");
+
+    // The scrap's ignored: it's out of the list, which stays open, in
+    // one change; the design keeps it, and it's not counted.
+    let before = changes(&mut harness);
+    under_issue(&harness, short, "Ignore").click();
+    harness.run_steps(3);
+    assert!(harness.query_by_label(short).is_none());
+    harness.get_by_label(gap);
+    assert_eq!(changes(&mut harness), before + 1);
+    assert!(app(&mut harness).document().design.ignores(Some(scrap), "short_run"));
+    assert_eq!(told(&mut harness), ["gap"]);
+    checked(&mut harness);
+    assert_eq!(told(&mut harness), ["gap"]);
+    // With one ignored there's Show Ignored at the list's foot, level
+    // with Done: the ignored ones come after the rest, each with
+    // Restore in the place of Ignore.
+    let (show, done) = (
+        harness.get_by_label("Show Ignored").rect(),
+        harness.get_by_label("Done").rect(),
+    );
+    assert!((show.center().y - done.center().y).abs() < 1.0 && show.right() < done.left());
+    harness.get_by_label("Show Ignored").click();
+    harness.run_steps(3);
+    harness.get_by_label("Hide Ignored");
+    let (first, ignored) = (harness.get_by_label(gap).rect(), harness.get_by_label(short).rect());
+    assert!(ignored.top() >= first.bottom());
+    assert_eq!(harness.query_all_by_label("Ignore").count(), 1);
+    assert_eq!(harness.query_all_by_label("Restore").count(), 1);
+    keep(&mut harness, "issues-ignored-shown");
+    harness.get_by_label("Hide Ignored").click();
+    harness.run_steps(3);
+    assert!(harness.query_by_label(short).is_none());
+    // Done, the foot counts the one that's told of.
+    harness.get_by_label("Done").click();
+    harness.run_steps(3);
+    harness.get_by_label("1 issue");
+
+    // Restored, it's told of again, and with none ignored there's
+    // nothing to show.
+    harness.get_by_label("Issues").click();
+    harness.run_steps(3);
+    assert!(harness.query_by_label(short).is_none());
+    harness.get_by_label("Show Ignored").click();
+    harness.run_steps(3);
+    under_issue(&harness, short, "Restore").click();
+    harness.run_steps(3);
+    assert!(!app(&mut harness).document().design.ignores(Some(scrap), "short_run"));
+    assert_eq!(harness.query_all_by_label("Ignore").count(), 2);
+    assert!(harness.query_by_label("Show Ignored").is_none() && harness.query_by_label("Hide Ignored").is_none());
+    assert_eq!(changes(&mut harness), before + 2);
+
+    // Close Gap fills the sliver from the fill sewn after: it reaches
+    // the other's edge, in one change, and the gap's said no more.
+    let was = across(&mut harness);
+    under_issue(&harness, gap, "Close Gap").click();
+    harness.run_steps(3);
+    let now = across(&mut harness);
+    assert!((now - was - 0.6).abs() < 0.1, "{was} {now}");
+    assert_eq!(changes(&mut harness), before + 3);
+    checked(&mut harness);
+    assert_eq!(told(&mut harness), ["short_run"]);
+    assert!(harness.query_by_label(gap).is_none() && harness.query_by_label("Close Gap").is_none());
+    harness.get_by_label(short);
+    keep(&mut harness, "issues-gap-closed");
+    harness.get_by_label("Done").click();
+    harness.run_steps(3);
+    // Undone, the sliver's there again.
+    let ctx = harness.ctx.clone();
+    app(&mut harness).run(Command::Undo, &ctx);
+    harness.run_steps(2);
+    assert!((across(&mut harness) - was).abs() < 0.01);
+}
+
 #[test]
 fn an_issue_in_the_list_is_given_to_the_agent_thats_set_up_to_fix() {
     use broidy_desktop::assistant::Line;

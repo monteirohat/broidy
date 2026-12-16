@@ -2935,6 +2935,36 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
     far past its outline at any size: at twice the size, 0.1 to 0.2 mm).
     The arrow keys and the numbers typed in the selection's bar line
     nothing up.
+  - **Guides** (since 0.3.14): lines ruled straight across the cloth to
+    put things by, as in a drawing program. They aren't sewn.
+    - A press on the top ruler, dragged down onto the cloth, draws out
+      a level one; on the left ruler, dragged across, an upright one;
+      with any tool in hand but the Hand. It comes with the pointer (a
+      line 1 px, #00A6D6, light and dark, across all the room the
+      cloth has), with where it is said beside the ruler it's read on,
+      in the design's unit, on the rulers' ground; let go over the
+      cloth, it stays there, to a hundredth of a millimetre. Let go on
+      a ruler, there's none. Nothing is drawn out of the corner where
+      the rulers meet.
+    - With the arrow in hand (Select or Nodes), a guide is taken where
+      it lies on bare cloth, within 4 px, and dragged elsewhere: the
+      pointer says which way it goes (up and down for a level one,
+      across for an upright one). Where it lies over an object, a
+      picture, or a handle, node, bracket or mark of what's picked,
+      that's what the press takes. Dragged onto a ruler and let go,
+      it's gone. What's picked stays picked.
+    - What's moved or resized is taken to a guide as it is into line
+      with another object (*Lined up*, above): its left, middle or
+      right to an upright one, its top, middle or bottom to a level
+      one, within the same 6 px, the red line along the guide as far
+      as what's moved goes; and not with Command held. Nothing else is
+      taken to them: what's drawn, a node dragged, the arrow keys.
+    - They're how the design is shown: kept in its file, and not a
+      change to go back over (going back over a move leaves them where
+      they are). They're there while the rulers are: with the rulers
+      hidden (View, or the eye) they aren't shown and nothing's taken
+      to them, and they're back with the rulers. Not while the player
+      sews. Each tab has its design's.
   - What's being drawn, moved or typed is shown sewn as it will be.
 - **The tool's bar**, floating over the foot of the work area, in the
   middle, 16 from its edge: how the tool in hand is set. Solid, with a line
@@ -3103,6 +3133,15 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
     does with the arrow in hand and as the selection's Delete, in
     its bar, does; but just after a node went, the key pressed again or held
     takes nothing more, till the pointer's pressed. One change.
+  - **Several nodes at once** (since 0.3.14). With Shift held, a node
+    clicked is picked besides those that are, and one that's picked is
+    let go: all of them are drawn as picked, and the one clicked last
+    is the one whose handles show. A click without Shift picks that
+    node alone. Delete (or Backspace) takes all of them away in one
+    change, as many as leave the outline its two nodes, or its three;
+    past that, the rest stay. (Dragged, a node moves alone: several
+    aren't moved together, and no band picks nodes. A node clicked
+    with Shift twice over isn't the two clicks that take one away.)
   - **Split** makes the node picked a corner, its handles where they
     are: there to press while the outline goes smoothly through that
     node, at 35% otherwise. (It's said of the node while the object
@@ -3271,6 +3310,31 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
     to change only what it takes and check again). While the agent is
     at work the buttons are faded and can't be pressed. With no agent
     set up there's no such button.
+  - Under what's said of it, from 30 in, each has small capsules (22
+    tall, 12 medium, 6 under the words), since 0.3.14:
+    - **Ignore**: the issue isn't told of again. It goes out of the
+      list, out of the count on the Issues button and off the layer's
+      row, and the list stays open. It's kept with the design, in its
+      file, as that kind of issue about that object (or about the whole
+      design), so it stays ignored however the object is changed, and
+      another kind of issue about the same object is told as ever. It's
+      a change to go back over. An object gone takes what was ignored
+      of it with it.
+    - **Close Gap**, before Ignore, on a gap between two fills (the one
+      about cloth showing in a sliver between them): the fill sewn
+      after is grown into the sliver, as far as the other, and no
+      further anywhere else; it stays the object it was, its thread,
+      its stitch and its name. One change; the list stays open, and the
+      issue is gone from it once the design's checked again. (It closes
+      slivers under 1 mm between two fills, which is what the check
+      finds; a hole inside one fill isn't its business.) A locked fill
+      isn't grown.
+  - With some ignored, the foot has **Show Ignored** at its left (a
+    quiet capsule): pressed, the ignored ones are listed after the
+    others, paler (their inks at 55%), each with **Restore** alone
+    under it, which has it told of again; the capsule reads **Hide
+    Ignored** then. The list opens with them hidden.
+  - Agents checking the design are told of every issue, ignored or not.
   - Done (the solid accent capsule), Enter or Escape closes it. With
     none left to tell: "No issues".
 
@@ -3917,7 +3981,7 @@ and Linux. The File menu (⌘ in place of Ctrl on the Mac):
 | Item | Shortcut | What it does |
 |---|---|---|
 | New | Ctrl+N | A new design, in a tab of its own |
-| Open | Ctrl+O | The system's dialog, to open a design or a machine file, in a tab of its own |
+| Open | Ctrl+O | The system's dialog, to open a design or a machine file, in a tab of its own. A machine file opens as a design of its stitches, in the smallest hoop that holds them: of the hoops of the machine new designs are made for (Settings), where one's chosen and one of its hoops holds them, and of the usual sizes otherwise (since 0.3.14, wherever a machine file is opened: here, from the start screen, dropped on the window, by an agent in the app; before, the usual sizes alone, so a 120 × 140 mm design opened in 130 × 180 on a machine whose hoops are 150 × 150 and 200 × 200). The design is made for no machine still: it's the hoop that's taken. An EXP, which has no colors in it, opens in the colors of the thread list beside it, `Name.inf` next to `Name.exp` (what Export writes with an EXP, and what a BERNINA reads), a color for each change of thread in the order they're sewn (since 0.3.14; before, in stand-in colors); with no list there, or one that can't be read, in the stand-in colors as before. It's the colors that are taken: the threads' names in the list aren't |
 | Open Recent | | The files opened lately, to open one again |
 | Gallery | | A screen to browse folders and see the embroidery files in each as pictures, to choose one to open |
 | Save | Ctrl+S | Saves the design to its file (asks where, the first time) |

@@ -929,6 +929,11 @@ pub(super) const WORDS: Words = Words {
     issues: "Probleme",
     no_issues: "Keine Probleme",
     whole_design: "Das ganze Stickmuster",
+    ignore_issue: "Ignorieren",
+    restore_issue: "Wiederherstellen",
+    show_ignored: "Ignorierte anzeigen",
+    hide_ignored: "Ignorierte ausblenden",
+    close_gap: "Lücke schließen",
     has_issues: "Hat Probleme",
     found_in_places: "An {} Stellen gefunden; dies ist die schlimmste.",
     issue_titles: [

@@ -30,6 +30,13 @@ use std::fmt::Write as _;
 /// This is how a machine file is opened for editing. What it was drawn
 /// from can't be had back: only its stitches.
 pub fn design_from_plan(plan: &StitchPlan) -> Design {
+    design_from_plan_in(plan, &[])
+}
+
+/// A stitch plan as a design ([`design_from_plan`]) for a machine with
+/// these hoops: in the smallest of them that holds it, and where none
+/// does, or there's none, in the smallest of the usual ones.
+pub fn design_from_plan_in(plan: &StitchPlan, hoops: &[Hoop]) -> Design {
     let mut design = Design::new(plan.name.clone());
     let bounds = plan.bounds();
     let center = bounds.center();
@@ -38,9 +45,12 @@ pub fn design_from_plan(plan: &StitchPlan) -> Design {
     design.settings.remove_overlaps = false;
     design.settings.min_stitch = 0.0;
     let fits = |h: &&Hoop| h.width >= bounds.width() && h.height >= bounds.height();
-    design.hoop = Hoop::SIZES
-        .iter()
-        .find(fits)
+    let smallest = (hoops.iter().filter(fits)).min_by(|one, other| {
+        let area = |hoop: &Hoop| hoop.width * hoop.height;
+        area(one).total_cmp(&area(other))
+    });
+    design.hoop = smallest
+        .or_else(|| Hoop::SIZES.iter().find(fits))
         .copied()
         .unwrap_or(Hoop::new(bounds.width().ceil(), bounds.height().ceil()));
     for (b, block) in plan.blocks.iter().enumerate() {
@@ -72,11 +82,40 @@ pub fn machine_file_extensions() -> Vec<&'static str> {
 /// extension: a machine format's, or `cse` (see [`read_cse`], which
 /// also says what was lost in the reading).
 pub fn open_machine_file(bytes: &[u8], extension: &str) -> Result<Design, ReadError> {
+    open_machine_file_with(bytes, extension, Beside::default())
+}
+
+/// What a machine file is opened with, beyond what it holds itself.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Beside<'a> {
+    /// The thread list kept beside it, as its file has it: an EXP's
+    /// `.inf` (see [`formats::inf`]). An EXP names no threads: its
+    /// parts take the list's colors, in order. Of any other format, and
+    /// where the list can't be read, it says nothing.
+    pub threads: Option<&'a [u8]>,
+    /// The hoops of the machine it's opened for: the design is in the
+    /// smallest of them that holds it. None of them holding it, or
+    /// none given, it's in the smallest of the usual sizes that does.
+    pub hoops: &'a [Hoop],
+}
+
+/// Opens a machine file as a design ([`open_machine_file`]), with
+/// what's known of it beside its own bytes.
+pub fn open_machine_file_with(bytes: &[u8], extension: &str, beside: Beside) -> Result<Design, ReadError> {
     if extension.trim_start_matches('.').eq_ignore_ascii_case("cse") {
-        return Ok(design_from_plan(&read_cse(bytes)?.0));
+        return Ok(design_from_plan_in(&read_cse(bytes)?.0, beside.hoops));
     }
     let format = Format::from_extension(extension).ok_or(ReadError::NotThisFormat)?;
-    Ok(design_from_plan(&formats::read(bytes, format)?))
+    let mut stream = formats::read_stream(bytes, format)?;
+    // An EXP's parts in the threads its list has for them, as far as
+    // it has: one that's sewn in the thread before it is a stop.
+    if format == Format::Exp
+        && stream.colors.is_empty()
+        && let Some(Ok(threads)) = beside.threads.map(formats::inf::read)
+    {
+        stream.colors = threads.iter().map(|thread| thread.color).collect();
+    }
+    Ok(design_from_plan_in(&stream.to_plan(), beside.hoops))
 }
 
 fn num(v: f64) -> String {
@@ -411,6 +450,91 @@ mod tests {
             assert!(design.hoop.width >= again.bounds().width());
         }
         assert_eq!(open_machine_file(b"", "txt"), Err(ReadError::NotThisFormat));
+    }
+
+    #[test]
+    fn an_exp_takes_its_threads_from_the_list_beside_it() {
+        use crate::formats::inf;
+        let first = plan(&sample());
+        let exp = formats::write(&first, Format::Exp, Lock::NONE).unwrap();
+        let list = inf::write(&inf::threads(&first, None));
+        let threads = |design: &Design| -> Vec<Color> {
+            let mut colors: Vec<Color> = Vec::new();
+            for object in &design.objects {
+                if colors.last() != Some(&object.thread) {
+                    colors.push(object.thread);
+                }
+            }
+            colors
+        };
+        // (Three parts in two threads: the second is the first's thread
+        // again after a stop, which an EXP says as a change of thread.)
+        let parts: Vec<Color> = first.blocks.iter().map(|block| block.color).collect();
+        assert_eq!(parts, [Color::rgb(200, 0, 0), Color::rgb(200, 0, 0), Color::BLACK]);
+        let own = vec![parts[0], parts[2]];
+        // By itself it's in the stand-ins, a color to a part.
+        let alone = open_machine_file(&exp, "exp").unwrap();
+        assert_eq!(threads(&alone).len(), 3);
+        // With its list, in the threads it was sewn in; and sewn the same.
+        let with = |list: &[u8], extension: &str, file: &[u8]| {
+            let beside = Beside {
+                threads: Some(list),
+                ..Beside::default()
+            };
+            open_machine_file_with(file, extension, beside).unwrap()
+        };
+        let listed = with(&list, "EXP", &exp);
+        assert_eq!(threads(&listed), own);
+        assert_eq!(plan(&listed).stitch_count(), plan(&alone).stitch_count());
+        // (The stop is a stop again, not a thread to change.)
+        let (again, was) = (plan(&listed).stats(), first.stats());
+        assert_eq!((again.stops, again.color_changes), (was.stops, was.color_changes));
+        // A list of fewer threads than it has parts: the rest are
+        // stand-ins still. One that can't be read says nothing.
+        let short = inf::write(&inf::list(&own[..1], None));
+        let partly = with(&short, "exp", &exp);
+        assert_eq!(threads(&partly)[0], own[0]);
+        assert_eq!(threads(&partly)[1..], threads(&alone)[1..]);
+        assert_eq!(with(b"not a list", "exp", &exp), alone);
+        // A file that names its threads keeps them, whatever's beside it.
+        let pes = formats::write(&first, Format::Pes, Lock::NONE).unwrap();
+        let other = inf::write(&inf::list(&[Color::rgb(1, 2, 3), Color::rgb(4, 5, 6)], None));
+        assert_eq!(with(&other, "pes", &pes), open_machine_file(&pes, "pes").unwrap());
+    }
+
+    #[test]
+    fn a_machine_file_opens_in_the_smallest_of_the_machines_hoops_that_holds_it() {
+        // 45 mm across and 30 down: in the smallest of the usual sizes
+        // by itself.
+        let first = plan(&sample());
+        let pes = formats::write(&first, Format::Pes, Lock::NONE).unwrap();
+        let alone = open_machine_file(&pes, "pes").unwrap();
+        assert_eq!(alone.hoop, Hoop::new(70.0, 70.0));
+        let in_hoops = |hoops: &[Hoop]| {
+            let beside = Beside {
+                hoops,
+                ..Beside::default()
+            };
+            open_machine_file_with(&pes, "pes", beside).unwrap()
+        };
+        // For a machine, in the smallest of its hoops that holds it,
+        // in whatever order they're given (the usual one is first).
+        let nv880e = [
+            Hoop::new(160.0, 260.0),
+            Hoop::new(150.0, 150.0),
+            Hoop::new(100.0, 100.0),
+        ];
+        let opened = in_hoops(&nv880e);
+        assert_eq!(opened.hoop, Hoop::new(100.0, 100.0));
+        // (Nothing else of it is another way.)
+        assert_eq!(opened.objects, alone.objects);
+        assert_eq!(
+            in_hoops(&[Hoop::new(40.0, 40.0), Hoop::new(200.0, 300.0), Hoop::new(130.0, 180.0)]).hoop,
+            Hoop::new(130.0, 180.0)
+        );
+        // One too small alone, or none: a usual size, as without.
+        assert_eq!(in_hoops(&[Hoop::new(40.0, 40.0)]).hoop, alone.hoop);
+        assert_eq!(in_hoops(&[]).hoop, alone.hoop);
     }
 
     #[test]

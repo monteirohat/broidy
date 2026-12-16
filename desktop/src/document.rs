@@ -7,8 +7,8 @@ use broidy_engine::geom::{Corner, Point, Rect, Transform, pt};
 use broidy_engine::io::{self, SvgOptions};
 use broidy_engine::model::layout::{self, Mirror};
 use broidy_engine::model::{
-    After, AsDrawn, Baseline, Color, Design, GroupId, History, LayerId, Link, Object, ObjectId, OwnPattern, Pathfinder,
-    PatternMode, Reference, ReferenceId, Spool, Stitch,
+    After, AsDrawn, Baseline, Color, Design, GroupId, History, Hoop, LayerId, Link, Object, ObjectId, OwnPattern,
+    Pathfinder, PatternMode, Reference, ReferenceId, Ruled, Spool, Stitch,
 };
 use broidy_engine::patterns::{self, Pattern};
 use broidy_engine::plan::{self, Event, Stats, StitchPlan};
@@ -280,16 +280,45 @@ pub fn read(file: &Path) -> Result<(Design, Kind, Vec<String>), Refusal> {
     read_as(file, std::fs::read(file))
 }
 
+/// The thread list kept beside a machine file, as its file has it: of
+/// an EXP, which names no threads, the `.inf` of its name (Export
+/// writes one beside every EXP). None, of any other file, and where
+/// there's no list.
+fn thread_list(file: &Path) -> Option<Vec<u8>> {
+    if extension(file) != "exp" {
+        return None;
+    }
+    // (As it's written, or in the capitals a machine's stick has.)
+    (["inf", "INF", "Inf"].iter()).find_map(|ending| std::fs::read(file.with_extension(ending)).ok())
+}
+
 /// What was read of a file, as a design: the file's bytes, or why
 /// there are none. (Reading them is what a file can be slow at, and
 /// can be done apart: see `App::open`.)
 pub fn read_as(file: &Path, bytes: std::io::Result<Vec<u8>>) -> Result<(Design, Kind, Vec<String>), Refusal> {
+    read_for(file, bytes, &[])
+}
+
+/// What was read of a file ([`read_as`]), as a design for a machine
+/// with these hoops: a machine file is in the smallest of them that
+/// holds it (none, or none that does: of the usual sizes). A design of
+/// Broidy's own and a drawing have their own.
+pub fn read_for(
+    file: &Path,
+    bytes: std::io::Result<Vec<u8>>,
+    hoops: &[Hoop],
+) -> Result<(Design, Kind, Vec<String>), Refusal> {
     let kind = Kind::by_name(file).ok_or_else(|| crate::words::words().not_an_embroidery_file.to_string())?;
     let bytes = bytes.map_err(|e| e.to_string())?;
     let name = stem(file);
     match kind {
         Kind::MachineFile => {
-            let mut design = io::open_machine_file(&bytes, &extension(file)).map_err(|e| e.to_string())?;
+            let threads = thread_list(file);
+            let beside = io::Beside {
+                threads: threads.as_deref(),
+                hoops,
+            };
+            let mut design = io::open_machine_file_with(&bytes, &extension(file), beside).map_err(|e| e.to_string())?;
             design.name = name;
             Ok((design, kind, Vec::new()))
         }
@@ -481,7 +510,7 @@ impl Document {
             return true;
         }
         self.history.forget_since(mark);
-        let view = self.design.view;
+        let view = self.design.view.clone();
         self.design = before;
         self.design.view = view;
         self.changes += 1;
@@ -540,7 +569,7 @@ impl Document {
     /// as it is.)
     pub fn undo(&mut self) -> bool {
         self.settle();
-        let view = self.design.view;
+        let view = self.design.view.clone();
         let undone = self.history.undo(&mut self.design);
         if undone {
             self.changes += 1;
@@ -553,7 +582,7 @@ impl Document {
     /// Makes the change last gone back over again.
     pub fn redo(&mut self) -> bool {
         self.settle();
-        let view = self.design.view;
+        let view = self.design.view.clone();
         let redone = self.history.redo(&mut self.design);
         if redone {
             self.changes += 1;
@@ -604,11 +633,69 @@ impl Document {
         self.unsaved = self.design != self.kept;
     }
 
+    /// Rules a guide across the cloth the design is shown on: `upright`,
+    /// so far across it, or level, so far down, mm from the hoop's
+    /// middle. As how the design is shown, it's kept with it and isn't
+    /// a change to go back over.
+    pub fn rule(&mut self, upright: bool, at: f64) {
+        self.design.view.ruled.push(Ruled { upright, at });
+        self.unsaved = self.design != self.kept;
+    }
+
+    /// Takes one of the guides elsewhere, the way it lies.
+    pub fn rule_again(&mut self, which: usize, at: f64) {
+        if let Some(ruled) = self.design.view.ruled.get_mut(which) {
+            ruled.at = at;
+            self.unsaved = self.design != self.kept;
+        }
+    }
+
+    /// Takes one of the guides away.
+    pub fn unrule(&mut self, which: usize) {
+        if which < self.design.view.ruled.len() {
+            self.design.view.ruled.remove(which);
+            self.unsaved = self.design != self.kept;
+        }
+    }
+
     /// What's likely to go wrong when the design is sewn, the most
     /// serious first: as last found, which may be a moment behind the
     /// design (see [`Document::is_checked`]).
-    pub fn issues(&self) -> &[Issue] {
-        &self.issues
+    ///
+    /// The ones the person asked not to be told of again aren't among
+    /// them (see [`Document::ignored_issues`]).
+    pub fn issues(&self) -> Vec<&Issue> {
+        (self.issues.iter()).filter(|issue| !self.ignores(issue)).collect()
+    }
+
+    /// The issues found that aren't told of: each was ignored, of its
+    /// kind about its object, however much of it there is now.
+    pub fn ignored_issues(&self) -> Vec<&Issue> {
+        (self.issues.iter()).filter(|issue| self.ignores(issue)).collect()
+    }
+
+    fn ignores(&self, issue: &Issue) -> bool {
+        self.design.ignores(issue.object, issue.problem.kind())
+    }
+
+    /// Has an issue not told of again: one change, which the design's
+    /// file keeps. False, of one that's ignored already.
+    pub fn ignore_issue(&mut self, object: Option<ObjectId>, kind: &str) -> bool {
+        self.change(|design| design.ignore_issue(object, kind).then_some(()))
+            .is_some()
+    }
+
+    /// Has an ignored issue told of again: one change.
+    pub fn restore_issue(&mut self, object: Option<ObjectId>, kind: &str) -> bool {
+        self.change(|design| design.restore_issue(object, kind).then_some(()))
+            .is_some()
+    }
+
+    /// Fills the slivers of cloth between a fill and the fills sewn
+    /// before it (see [`Design::close_gaps`]): one change. False, where
+    /// there's none to fill.
+    pub fn close_gaps(&mut self, id: ObjectId) -> bool {
+        self.change(|design| design.close_gaps(id).then_some(())).is_some()
     }
 
     /// Whether the issues are those of the design as it is now.
@@ -2497,7 +2584,17 @@ impl Document {
 
     /// Opens a file of which this was read (see [`read_as`]).
     pub fn open_as(file: &Path, bytes: std::io::Result<Vec<u8>>) -> Result<(Document, Vec<String>), Refusal> {
-        let (design, kind, notes) = read_as(file, bytes)?;
+        Document::open_for(file, bytes, &[])
+    }
+
+    /// Opens a file of which this was read, for a machine with these
+    /// hoops (see [`read_for`]).
+    pub fn open_for(
+        file: &Path,
+        bytes: std::io::Result<Vec<u8>>,
+        hoops: &[Hoop],
+    ) -> Result<(Document, Vec<String>), Refusal> {
+        let (design, kind, notes) = read_for(file, bytes, hoops)?;
         let mut document = Document::of(design);
         document.folder = file.parent().map(Path::to_path_buf);
         document.source = Some(file.to_path_buf());
@@ -3418,6 +3515,37 @@ mod tests {
         assert_eq!(document.folder.as_deref(), Some(folder.as_path()));
         assert_eq!(document.stats.stitches, sewn.stitch_count());
         assert_eq!(document.colors().len(), 2);
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn an_exp_opens_in_the_threads_of_the_list_beside_it() {
+        // An EXP names no threads: they're in the .inf of its name,
+        // which Export writes beside it. Opened, it's in them.
+        let folder = folder("exp-inf");
+        let sewn = plan::plan(&sample());
+        let own = [Color::rgb(46, 139, 87), Color::rgb(200, 16, 46)];
+        let exp = formats::write(&sewn, Format::Exp, Lock::NONE).unwrap();
+        let alone = folder.join("Alone.exp");
+        std::fs::write(&alone, &exp).unwrap();
+        let (document, _) = Document::open(&alone).unwrap();
+        assert_eq!(document.colors().len(), 2);
+        assert_ne!(document.colors(), own);
+        let file = folder.join("Leaf.EXP");
+        std::fs::write(&file, &exp).unwrap();
+        let list = formats::inf::write(&formats::inf::threads(&sewn, None));
+        std::fs::write(folder.join("Leaf.inf"), list).unwrap();
+        let (document, notes) = Document::open(&file).unwrap();
+        assert_eq!(document.colors(), own);
+        assert!(notes.is_empty());
+        assert_eq!(document.stats.stitches, sewn.stitch_count());
+        // So is the picture of it among the designs.
+        let (design, _, _) = read(&file).unwrap();
+        assert_eq!(design.objects[0].thread, own[0]);
+        // A list that can't be read: as with none.
+        std::fs::write(folder.join("Alone.inf"), "not a list").unwrap();
+        let (document, _) = Document::open(&alone).unwrap();
+        assert_ne!(document.colors(), own);
         std::fs::remove_dir_all(folder).unwrap();
     }
 

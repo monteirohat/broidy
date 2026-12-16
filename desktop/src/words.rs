@@ -1008,6 +1008,16 @@ pub struct Words {
     pub issues: &'static str,
     pub no_issues: &'static str,
     pub whole_design: &'static str,
+    /// Under an issue in the list: not to be told of it again; and of
+    /// one that's ignored, to be told of it again.
+    pub ignore_issue: &'static str,
+    pub restore_issue: &'static str,
+    /// At the foot of the list: the ignored ones shown with the rest,
+    /// or put away.
+    pub show_ignored: &'static str,
+    pub hide_ignored: &'static str,
+    /// Under a gap between fills: fills the sliver of cloth.
+    pub close_gap: &'static str,
     pub has_issues: &'static str,
     pub found_in_places: &'static str,
     pub issue_titles: [&'static str; 18],
@@ -2036,6 +2046,11 @@ const ENGLISH: Words = Words {
     issues: "Issues",
     no_issues: "No issues",
     whole_design: "The whole design",
+    ignore_issue: "Ignore",
+    restore_issue: "Restore",
+    show_ignored: "Show Ignored",
+    hide_ignored: "Hide Ignored",
+    close_gap: "Close Gap",
     has_issues: "Has issues",
     found_in_places: "Found in {} places; this is the worst.",
     issue_titles: [
@@ -3071,6 +3086,11 @@ const PORTUGUESE: Words = Words {
     issues: "Problemas",
     no_issues: "Nenhum problema",
     whole_design: "O bordado inteiro",
+    ignore_issue: "Ignorar",
+    restore_issue: "Restaurar",
+    show_ignored: "Mostrar ignorados",
+    hide_ignored: "Ocultar ignorados",
+    close_gap: "Fechar fresta",
     has_issues: "Com problemas",
     found_in_places: "Encontrado em {} lugares; este é o pior.",
     issue_titles: [

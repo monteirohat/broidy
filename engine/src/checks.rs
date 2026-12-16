@@ -83,6 +83,36 @@ pub enum Problem {
     Planner(String),
 }
 
+impl Problem {
+    /// Which kind of problem it is, in a word that stays the same
+    /// whatever was measured of it: what a design keeps of one it's
+    /// not to be told of again ([`crate::model::Design::ignore_issue`]).
+    pub fn kind(&self) -> &'static str {
+        match self {
+            Problem::TooBigForHoop { .. } => "too_big_for_hoop",
+            Problem::OutsideHoop => "outside_hoop",
+            Problem::LongStitch { .. } => "long_stitch",
+            Problem::ShortRun { .. } => "short_run",
+            Problem::Dense { .. } => "dense",
+            Problem::NarrowSatin { .. } => "narrow_satin",
+            Problem::WideSatin { .. } => "wide_satin",
+            Problem::TinyFill { .. } => "tiny_fill",
+            Problem::TooManyThreads { .. } => "too_many_threads",
+            Problem::OffCenter { .. } => "off_center",
+            Problem::SmallLettering { .. } => "small_lettering",
+            Problem::NarrowFill { .. } => "narrow_fill",
+            Problem::Gap { .. } => "gap",
+            Problem::TravelShows { .. } => "travel_shows",
+            Problem::Knot { .. } => "knot",
+            Problem::SmallMotif { .. } => "small_motif",
+            Problem::ShortStitch { .. } => "short_stitch",
+            Problem::TinyStitches { .. } => "tiny_stitches",
+            Problem::Covered => "covered",
+            Problem::Planner(_) => "planner",
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Issue {
     pub severity: Severity,
@@ -1111,6 +1141,7 @@ mod tests {
         };
         assert!(beside(0.0).0.is_empty(), "{:?}", beside(0.0).0);
         assert!(beside(3.0).0.is_empty());
+        assert_eq!(beside(0.6).0[0].problem.kind(), "gap");
         let (issues, second) = beside(0.6);
         assert_eq!(issues.len(), 1, "{issues:?}");
         assert!(matches!(issues[0].problem, Problem::Gap { width } if (width - 0.6).abs() < 0.05));

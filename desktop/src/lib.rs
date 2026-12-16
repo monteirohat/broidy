@@ -89,6 +89,7 @@ mod pictures;
 pub mod player;
 mod references;
 mod rows;
+mod ruled;
 mod selection_bar;
 pub mod send;
 mod send_words;

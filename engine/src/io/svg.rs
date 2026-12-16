@@ -1145,6 +1145,17 @@ mod tests {
             grid: Some(3.175),
             cloth: Some(Color::rgb(30, 30, 40)),
             weave: Some(crate::weave::Weave::Denim),
+            // (Two guides, a level one and an upright one.)
+            ruled: vec![
+                crate::model::Ruled {
+                    upright: false,
+                    at: -12.5,
+                },
+                crate::model::Ruled {
+                    upright: true,
+                    at: 30.0,
+                },
+            ],
         };
         d.object_mut(second).unwrap().spool = Some(crate::model::Spool {
             chart: "Madeira Polyneon".into(),

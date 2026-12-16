@@ -950,6 +950,11 @@ pub(super) const WORDS: Words = Words {
     issues: "Problèmes",
     no_issues: "Aucun problème",
     whole_design: "Le dessin entier",
+    ignore_issue: "Ignorer",
+    restore_issue: "Rétablir",
+    show_ignored: "Afficher les ignorés",
+    hide_ignored: "Masquer les ignorés",
+    close_gap: "Combler l’écart",
     has_issues: "Présente des problèmes",
     found_in_places: "Trouvé à {} endroits\u{a0}; voici le pire.",
     issue_titles: [

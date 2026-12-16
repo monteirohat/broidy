@@ -40,7 +40,7 @@ use crate::widgets;
 use crate::words::{Language, words};
 use broidy_engine::geom::{FLATTEN_TOLERANCE, Point, Transform, pt};
 use broidy_engine::io;
-use broidy_engine::model::{MotifLayout, Object, ObjectId, OwnPattern, RunStitch, Stitch};
+use broidy_engine::model::{Hoop, MotifLayout, Object, ObjectId, OwnPattern, RunStitch, Stitch};
 use broidy_engine::raster;
 use eframe::egui::{self, Align, Key, KeyboardShortcut, Layout, Modifiers, Rect, Stroke, Ui, Vec2, vec2};
 use std::path::{Path, PathBuf};
@@ -640,6 +640,8 @@ pub struct App {
     /// showing is sewn; and the list of it, while it's open.
     issue_check: issues::Check,
     listing_issues: bool,
+    /// In that list, the ignored ones are shown after the rest.
+    showing_ignored: bool,
 }
 
 impl App {
@@ -713,6 +715,7 @@ impl App {
             panels: Panels::default(),
             issue_check: issues::Check::default(),
             listing_issues: false,
+            showing_ignored: false,
             clean: false,
             clean_for_player: false,
         };
@@ -910,11 +913,31 @@ impl App {
         self.clean_for_player = self.clean;
     }
 
+    /// Which nodes of the object picked are picked on the cloth of the
+    /// tab that's showing, with Nodes in hand: where each is along the
+    /// outline, the one whose handles show first.
+    pub fn nodes_picked(&self) -> Vec<usize> {
+        self.tabs[self.current].canvas.nodes_picked()
+    }
+
     /// Which guide line of the Flow Run in hand is picked on the cloth
     /// of the tab that's showing, while its guides are edited.
     pub fn guide_picked(&self) -> Option<usize> {
         let tab = &self.tabs[self.current];
         tab.canvas.guide_picked(&tab.document)
+    }
+
+    /// The guide the pointer holds on the cloth of the tab that's
+    /// showing, dragged out of a ruler or taken with the arrow, where
+    /// it has it: none, with none held, or with it over a ruler.
+    pub fn ruling(&self) -> Option<broidy_engine::model::Ruled> {
+        self.tabs[self.current].canvas.ruling()
+    }
+
+    /// The room on the screen the cloth of the tab that's showing has,
+    /// as it was last drawn: the work area, less the rulers.
+    pub fn cloth_room(&self) -> egui::Rect {
+        self.tabs[self.current].canvas.view
     }
 
     /// Where on the screen a place on the cloth of the tab that's
@@ -1581,18 +1604,20 @@ impl App {
                     let open = (self.tabs.iter()).position(|tab| tab.document.source.as_deref() == Some(&*file));
                     let opened = match open {
                         Some(place) => Ok((self.tabs[place].goes_by(), Vec::new())),
-                        None => Document::open_as(&file, bytes).map(|(document, mut notes)| {
-                            notes.extend(fonts_missing(&document));
-                            let tab = Tab::of(document);
-                            let id = tab.goes_by();
-                            self.tabs.push(tab);
-                            if std::mem::take(&mut self.spare) {
-                                self.tabs.remove(0);
-                                (self.made, self.current) = (0, 0);
-                            }
-                            self.reveal_tab = true;
-                            (id, notes)
-                        }),
+                        None => {
+                            Document::open_for(&file, bytes, &self.machines_hoops()).map(|(document, mut notes)| {
+                                notes.extend(fonts_missing(&document));
+                                let tab = Tab::of(document);
+                                let id = tab.goes_by();
+                                self.tabs.push(tab);
+                                if std::mem::take(&mut self.spare) {
+                                    self.tabs.remove(0);
+                                    (self.made, self.current) = (0, 0);
+                                }
+                                self.reveal_tab = true;
+                                (id, notes)
+                            })
+                        }
                     };
                     if opened.is_ok() {
                         self.settings.opened(&file);
@@ -2226,10 +2251,17 @@ impl App {
         self.opening.iter().map(|opening| name_of(&opening.file)).collect()
     }
 
+    /// The hoops of the machine new designs are made for (Settings):
+    /// a machine file is opened in the smallest of them that holds it.
+    /// None, where they're made for any machine.
+    fn machines_hoops(&self) -> Vec<Hoop> {
+        (self.settings.new_designs_machine()).map_or_else(Vec::new, |machine| machine.hoops)
+    }
+
     /// Opens a file that's been read (its bytes, or why there are none)
     /// in a tab of its own, and says so if it couldn't.
     fn opened(&mut self, file: &Path, bytes: std::io::Result<Vec<u8>>) {
-        match Document::open_as(file, bytes) {
+        match Document::open_for(file, bytes, &self.machines_hoops()) {
             Ok((document, notes)) => {
                 self.tabs.push(Tab::of(document));
                 // (The design that was only there for there to be one
@@ -2938,8 +2970,43 @@ impl App {
         let tab = &mut self.tabs[self.current];
         let design = tab.goes_by();
         let document = &mut tab.document;
-        let listed = issues::list(ctx, &issues::told(document), asking.as_ref());
+        let listed = issues::list(
+            ctx,
+            &issues::told(document),
+            &issues::ignored(document),
+            &mut self.showing_ignored,
+            asking.as_ref(),
+        );
+        // One of the list, by where it is among those told of (or,
+        // `of_ignored`, among the ignored): the object it's about and
+        // its kind.
+        let which = |document: &Document, of_ignored: bool, index: usize| {
+            let issues = if of_ignored {
+                document.ignored_issues()
+            } else {
+                document.issues()
+            };
+            (issues.get(index)).map(|issue| (issue.object, issue.problem.kind()))
+        };
         match listed {
+            // Under an issue: it's not told of again, or it is; or the
+            // sliver it's about is filled. The list stays as it is,
+            // for the next.
+            Some(Listed::Ignore(index)) => {
+                if let Some((object, kind)) = which(document, false, index) {
+                    document.ignore_issue(object, kind);
+                }
+            }
+            Some(Listed::Restore(index)) => {
+                if let Some((object, kind)) = which(document, true, index) {
+                    document.restore_issue(object, kind);
+                }
+            }
+            Some(Listed::CloseGap(index)) => {
+                if let Some((Some(id), _)) = which(document, false, index) {
+                    document.close_gaps(id);
+                }
+            }
             Some(Listed::Layer(id)) => {
                 document.select(&[id]);
                 self.tools.take(Tool::Select);
@@ -2971,7 +3038,7 @@ impl App {
                 }
                 self.listing_issues = false;
             }
-            Some(Listed::Done) => self.listing_issues = false,
+            Some(Listed::Done) => (self.listing_issues, self.showing_ignored) = (false, false),
             None => {}
         }
     }
@@ -3985,7 +4052,7 @@ impl App {
                 let open = |tab: &Tab| tab.document.source.as_deref() == Some(file.as_path());
                 match self.tabs.iter().position(open) {
                     Some(tab) => Exported::Tab(tab),
-                    None => match Document::open(&file) {
+                    None => match Document::open_for(&file, std::fs::read(&file), &self.machines_hoops()) {
                         Ok((document, _)) => Exported::Read(Box::new(document)),
                         Err(why) => {
                             // One that's gone isn't offered again.

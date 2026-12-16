@@ -732,7 +732,7 @@ pub enum Unit {
 
 /// How a design is shown while it's worked on. None of it changes what
 /// is sewn: it's kept so the design opens as it was left.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct View {
     #[serde(default)]
     pub unit: Unit,
@@ -754,6 +754,22 @@ pub struct View {
         deserialize_with = "weave_read"
     )]
     pub weave: Option<Weave>,
+    /// The guides ruled across the cloth it's shown on, to put things
+    /// by: in the order they were put there.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ruled: Vec<Ruled>,
+}
+
+/// A guide: a line ruled straight across the cloth a design is shown
+/// on, level or upright, to put things by. It isn't sewn.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Ruled {
+    /// It goes up and down the cloth; or else it's level, across it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub upright: bool,
+    /// Where it is, mm from the hoop's middle: across the cloth for an
+    /// upright one, down it for a level one.
+    pub at: f64,
 }
 
 fn weave_kept<S: serde::Serializer>(weave: &Option<Weave>, to: S) -> Result<S::Ok, S::Error> {
@@ -817,6 +833,10 @@ pub struct Design {
     /// [`crate::patterns`]).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub patterns: Vec<OwnPattern>,
+    /// The issues not to be told of again, each of a kind about an
+    /// object (see [`Design::ignore_issue`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ignored: Vec<Ignored>,
     /// The id the next object added will get.
     #[serde(default)]
     next_id: u64,
@@ -829,6 +849,17 @@ impl Default for Design {
 }
 
 /// A design file that couldn't be read.
+/// An issue the person asked not to be told of again: which kind of
+/// problem, about which object.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Ignored {
+    /// The object it's about: none, the design as a whole.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub object: Option<ObjectId>,
+    /// The kind of problem, as [`crate::checks::Problem::kind`] says it.
+    pub kind: String,
+}
+
 #[derive(Debug)]
 pub enum DesignError {
     /// Not a design file, or a damaged one.
@@ -866,8 +897,41 @@ impl Design {
             images: Vec::new(),
             references: Vec::new(),
             patterns: Vec::new(),
+            ignored: Vec::new(),
             next_id: 1,
         }
+    }
+
+    /// Whether an issue of this kind ([`crate::checks::Problem::kind`])
+    /// about this object (None: the design as a whole) isn't to be
+    /// told of.
+    pub fn ignores(&self, object: Option<ObjectId>, kind: &str) -> bool {
+        (self.ignored.iter()).any(|ignored| ignored.object == object && ignored.kind == kind)
+    }
+
+    /// Has an issue of this kind about this object not told of from
+    /// now on, however much of it is found. False, of one that's
+    /// ignored already, and of an object that isn't there. (What was
+    /// ignored of objects that are gone since is forgotten with it.)
+    pub fn ignore_issue(&mut self, object: Option<ObjectId>, kind: &str) -> bool {
+        if self.ignores(object, kind) || object.is_some_and(|id| self.object(id).is_none()) {
+            return false;
+        }
+        let there: Vec<ObjectId> = self.objects.iter().map(|object| object.id).collect();
+        (self.ignored).retain(|ignored| ignored.object.is_none_or(|id| there.contains(&id)));
+        self.ignored.push(Ignored {
+            object,
+            kind: kind.to_string(),
+        });
+        true
+    }
+
+    /// Has an issue that was ignored told of again. False, of one that
+    /// wasn't.
+    pub fn restore_issue(&mut self, object: Option<ObjectId>, kind: &str) -> bool {
+        let had = self.ignored.len();
+        (self.ignored).retain(|ignored| !(ignored.object == object && ignored.kind == kind));
+        self.ignored.len() < had
     }
 
     /// An id nothing in the design has: objects, layers and groups

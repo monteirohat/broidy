@@ -188,8 +188,18 @@ impl Check {
 /// none, the design as a whole. (One about a layer that's gone since
 /// isn't told.)
 pub fn told(document: &Document) -> Vec<(&Issue, Option<(usize, &str)>)> {
+    with_layers(document, document.issues())
+}
+
+/// The issues found that were ignored, each with its layer as those
+/// told of are (see [`told`]).
+pub fn ignored(document: &Document) -> Vec<(&Issue, Option<(usize, &str)>)> {
+    with_layers(document, document.ignored_issues())
+}
+
+fn with_layers<'a>(document: &'a Document, issues: Vec<&'a Issue>) -> Vec<(&'a Issue, Option<(usize, &'a str)>)> {
     let objects = &document.design.objects;
-    (document.issues().iter())
+    (issues.into_iter())
         .filter_map(|issue| match issue.object {
             None => Some((issue, None)),
             Some(id) => {
@@ -206,6 +216,12 @@ pub enum Listed {
     Layer(ObjectId),
     /// The agent is to put one right: which of those told.
     Fix(usize),
+    /// One of those told isn't to be told of again.
+    Ignore(usize),
+    /// One of the ignored is to be told of again.
+    Restore(usize),
+    /// The sliver one of those told is about is to be filled.
+    CloseGap(usize),
     Done,
 }
 
@@ -222,7 +238,15 @@ enum Pressed {
     Nothing,
     Row,
     Fix,
+    /// Ignore, or of one that's ignored, Restore.
+    Ignore,
+    CloseGap,
 }
+
+/// How tall the buttons under an issue are, and how far under what's
+/// said of it.
+const ACTION: f32 = 22.0;
+const ACTION_UNDER: f32 = 6.0;
 
 /// An issue as an agent is asked to put it right: what's shown in the
 /// chat as asked, in the app's language, and what the agent is asked,
@@ -257,10 +281,14 @@ pub fn asked_to_fix(issue: &Issue, layer: Option<(usize, &str)>, design: &str, t
 /// The list of what's likely to go wrong when the design is sewn, until
 /// it's closed: what each is, the layer it's about, and what to do
 /// about it. With an agent to ask (`asking`), each has a button that
-/// asks it to put that one right.
+/// asks it to put that one right. Under each, Ignore has it not told of
+/// again; with some ignored, the list's foot has the way to show them
+/// after the rest (`showing`), each with Restore.
 pub fn list(
     ctx: &egui::Context,
     told: &[(&Issue, Option<(usize, &str)>)],
+    ignored: &[(&Issue, Option<(usize, &str)>)],
+    showing: &mut bool,
     asking: Option<&Asking<'_>>,
 ) -> Option<Listed> {
     let colors = theme::palette(ctx);
@@ -281,19 +309,36 @@ pub fn list(
                     .color(colors.text),
             );
             ui.add_space(10.0);
+            let shown = if *showing { ignored } else { &[] };
             if told.is_empty() {
                 // (The last of them was put right with the list open.)
                 ui.add_space(18.0);
                 ui.vertical_centered(|ui| widgets::quiet(ui, said.no_issues, 14.0));
                 ui.add_space(18.0);
-            } else {
+            }
+            if !told.is_empty() || !shown.is_empty() {
                 egui::ScrollArea::vertical().max_height(420.0).show(ui, |ui| {
+                    let rows = told.len() + shown.len();
                     for (index, (issue, layer)) in told.iter().enumerate() {
                         match (
-                            issue_row(ui, issue, *layer, index + 1 == told.len(), asking),
+                            issue_row(ui, issue, *layer, index + 1 == rows, asking, false),
                             issue.object,
                         ) {
                             (Pressed::Fix, _) => listed = Some(Listed::Fix(index)),
+                            (Pressed::Ignore, _) => listed = Some(Listed::Ignore(index)),
+                            (Pressed::CloseGap, _) => listed = Some(Listed::CloseGap(index)),
+                            (Pressed::Row, Some(id)) => listed = Some(Listed::Layer(id)),
+                            _ => {}
+                        }
+                    }
+                    // The ignored ones after them, quieter: each can be
+                    // chosen as any, and told of again.
+                    for (index, (issue, layer)) in shown.iter().enumerate() {
+                        match (
+                            issue_row(ui, issue, *layer, told.len() + index + 1 == rows, None, true),
+                            issue.object,
+                        ) {
+                            (Pressed::Ignore, _) => listed = Some(Listed::Restore(index)),
                             (Pressed::Row, Some(id)) => listed = Some(Listed::Layer(id)),
                             _ => {}
                         }
@@ -304,6 +349,15 @@ pub fn list(
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if widgets::capsule(ui, said.done, true, true).clicked() {
                     listed = Some(Listed::Done);
+                }
+                // At the left, with some ignored: the way to see them.
+                if !ignored.is_empty() {
+                    ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                        let word = if *showing { said.hide_ignored } else { said.show_ignored };
+                        if widgets::capsule(ui, word, false, true).clicked() {
+                            *showing = !*showing;
+                        }
+                    });
                 }
             });
         });
@@ -318,14 +372,17 @@ pub fn list(
 
 /// An issue in the list: its sign, what it is, whose it is, and all
 /// there is to say of it; at its right, with an agent to ask, the
-/// button that asks it to put the issue right. What it was pressed
-/// for: one about a layer can be chosen.
+/// button that asks it to put the issue right. Under what's said of
+/// it, small: the fix there is for it (a gap's, Close Gap) and Ignore;
+/// of one that's ignored (`ignored`), drawn quieter, Restore alone.
+/// What it was pressed for: one about a layer can be chosen.
 fn issue_row(
     ui: &mut Ui,
     issue: &Issue,
     layer: Option<(usize, &str)>,
     last: bool,
     asking: Option<&Asking<'_>>,
+    ignored: bool,
 ) -> Pressed {
     let colors = theme::palette(ui.ctx());
     let said = words();
@@ -333,17 +390,27 @@ fn issue_row(
     let arrow = if layer.is_some() { 22.0 } else { 0.0 };
     let room = wide - 30.0 - arrow - if asking.is_some() { ASK + 4.0 } else { 0.0 };
     let set = |text: String, font: egui::FontId, ink: Color32| ui.painter().layout(text, font, ink, room);
-    let title = set(issue.title().to_string(), theme::font(14.0, SEMIBOLD), colors.text);
+    let quieter = |ink: Color32| if ignored { faded(ink, 0.55) } else { ink };
+    let title = set(
+        issue.title().to_string(),
+        theme::font(14.0, SEMIBOLD),
+        quieter(colors.text),
+    );
     let whose = match layer {
-        Some((number, name)) => set(format!("{number} · {name}"), theme::font(13.0, MEDIUM), colors.accent),
+        Some((number, name)) => set(
+            format!("{number} · {name}"),
+            theme::font(13.0, MEDIUM),
+            quieter(colors.accent),
+        ),
         None => set(
             said.whole_design.to_string(),
             theme::font(13.0, MEDIUM),
             colors.text_secondary,
         ),
     };
-    let detail = set(issue.detail(), theme::regular(13.0), colors.text_secondary);
-    let tall = 9.0 + title.size().y + 2.0 + whose.size().y + 3.0 + detail.size().y + 9.0;
+    let detail = set(issue.detail(), theme::regular(13.0), quieter(colors.text_secondary));
+    let said_tall = title.size().y + 2.0 + whose.size().y + 3.0 + detail.size().y;
+    let tall = 9.0 + said_tall + ACTION_UNDER + ACTION + 9.0;
     let sense = if layer.is_some() {
         Sense::click()
     } else {
@@ -368,7 +435,7 @@ fn issue_row(
             _ => Icon::Issue,
         };
         let sign = Rect::from_min_size(pos2(rect.left() + 5.0, rect.top() + 10.0), Vec2::splat(16.0));
-        icons::paint(painter, icon, sign, ink(issue.severity, colors));
+        icons::paint(painter, icon, sign, quieter(ink(issue.severity, colors)));
         let mut at = pos2(rect.left() + 30.0, rect.top() + 9.0);
         for (words, gap) in [(title, 2.0), (whose, 3.0), (detail, 0.0)] {
             let tall = words.size().y;
@@ -396,10 +463,44 @@ fn issue_row(
         fix = widgets::icon_button_tinted(&mut inside, Icon::Assistant, &name, ASK, colors.accent, !asking.busy)
             .clicked();
     }
-    match (fix, response.clicked()) {
-        (true, _) => Pressed::Fix,
-        (false, true) => Pressed::Row,
-        (false, false) => Pressed::Nothing,
+    // Under what's said, from its left: what can be done about it
+    // here. (Over the row too.)
+    let mut actions: Vec<(&str, Pressed)> = Vec::new();
+    if ignored {
+        actions.push((said.restore_issue, Pressed::Ignore));
+    } else {
+        if matches!(issue.problem, Problem::Gap { .. }) && issue.object.is_some() {
+            actions.push((said.close_gap, Pressed::CloseGap));
+        }
+        actions.push((said.ignore_issue, Pressed::Ignore));
+    }
+    let mut pressed = Pressed::Nothing;
+    let mut left = rect.left() + 30.0;
+    let top = rect.top() + 9.0 + said_tall + ACTION_UNDER;
+    for (word, what) in actions {
+        let font = theme::font(12.0, MEDIUM);
+        let words = (ui.painter()).layout_no_wrap(word.to_string(), font, colors.text);
+        let at = Rect::from_min_size(pos2(left, top), vec2(words.size().x + 20.0, ACTION));
+        let id = response.id.with(("issue-action", word));
+        let button = ui.interact(at, id, Sense::click());
+        button.widget_info(|| WidgetInfo::labeled(Role::Button, true, word));
+        let fill = if button.is_pointer_button_down_on() {
+            colors.pressed_fill()
+        } else {
+            colors.quiet_fill()
+        };
+        let painter = ui.painter();
+        painter.rect_filled(at, CornerRadius::same((ACTION / 2.0) as u8), fill);
+        painter.galley(at.center() - words.size() / 2.0, words, colors.text);
+        if button.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+            pressed = what;
+        }
+        left = at.right() + 6.0;
+    }
+    match (fix, pressed, response.clicked()) {
+        (true, _, _) => Pressed::Fix,
+        (false, Pressed::Nothing, true) => Pressed::Row,
+        (false, pressed, _) => pressed,
     }
 }
 

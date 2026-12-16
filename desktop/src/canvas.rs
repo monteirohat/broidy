@@ -174,6 +174,9 @@ pub struct Canvas {
     /// A Flow Run's direction set on the cloth: its guide lines drawn,
     /// or the point its strokes go from put.
     pub(crate) guides: crate::guides::Guides,
+    /// The guides ruled across the cloth: whether they're shown, and
+    /// the one the pointer holds.
+    pub(crate) ruled: crate::ruled::Ruling,
     /// Set Order: the parts of the object picked, clicked in the order
     /// they're to be sewn.
     pub(crate) parts_order: crate::order::Ordering,
@@ -196,6 +199,7 @@ impl Default for Canvas {
             work: Work::default(),
             rows: crate::rows::Rows::default(),
             guides: crate::guides::Guides::default(),
+            ruled: crate::ruled::Ruling::default(),
             parts_order: crate::order::Ordering::default(),
             ends: crate::ends::Ends::default(),
             spun: None,
@@ -446,8 +450,11 @@ impl Canvas {
         let reach = (hoop + view.size() / self.scale()) / 2.0 - Vec2::splat(24.0 / self.scale());
         self.middle = self.middle.clamp(-reach.max(Vec2::ZERO), reach.max(Vec2::ZERO));
         // (While the player sews the design, the tools do nothing to it.)
-        if played.is_none() {
+        // (A guide drawn out of a ruler, or held by the arrow, has the
+        // pointer before the tool in hand.)
+        if played.is_none() && !self.rule(ui, &response, document, tools.in_hand(), seen.rulers) {
             self.attend(ui, &response, document, tools);
+            self.point_at_ruled(ui, &response, document, tools.in_hand());
         }
 
         let painter = ui.painter_at(view);
@@ -507,6 +514,7 @@ impl Canvas {
             self.agent(ui, &painter, at_work, hoop);
         }
         if played.is_none() {
+            self.ruled_lines(&painter, document, colors, unit);
             let hover = response.hover_pos().filter(|at| view.contains(*at));
             self.overlay(&painter, document, tools, colors, hover, unit);
         }

@@ -14,8 +14,8 @@ use crate::words::words;
 use broidy_engine::geom::{Anchor, FLATTEN_TOLERANCE, Nodes, Path, Point, Rect, Segment, Subpath, Transform, pt};
 use broidy_engine::model::layout::{self, Mirror};
 use broidy_engine::model::{
-    self, Baseline, Color, Design, FillStitch, Lettering, Measure, Object, ObjectId, PatternMode, PenPoint, Snip,
-    Stitch, column,
+    self, Baseline, Color, Design, FillStitch, Lettering, Measure, Object, ObjectId, PatternMode, PenPoint, Ruled,
+    Snip, Stitch, column,
 };
 use broidy_engine::text::Caret;
 use broidy_engine::{plan, text};
@@ -141,6 +141,9 @@ struct Shown {
     nodes: Nodes,
     /// The one picked: its handles show.
     picked: Option<usize>,
+    /// The others picked with it, with Shift held, in the order they
+    /// were: Delete takes them all. None of them is `picked`.
+    also: Vec<usize>,
     /// The object's other lines that have nodes (a column's other
     /// side): which, as it was, and its nodes. They show too, and one
     /// pressed is the line that's reshaped from then on.
@@ -278,6 +281,9 @@ enum Gesture {
 struct LiningUp {
     frame: Rect,
     others: Vec<Rect>,
+    /// The guides ruled across the cloth: a side or the middle of
+    /// what's moved is taken to one as to another object's.
+    ruled: Vec<Ruled>,
 }
 
 /// A box's three places across (its left, its middle, its right) or
@@ -292,7 +298,7 @@ fn places(of: Rect, down: bool) -> [f64; 3] {
 impl LiningUp {
     /// What's lined up with, for a move of what's picked in a design:
     /// none, with nothing of it to see.
-    fn of(document: &Document) -> Option<LiningUp> {
+    fn of(document: &Document, ruled: Vec<Ruled>) -> Option<LiningUp> {
         let frame = document.extent()?;
         let (picked, design) = (document.selection(), &document.design);
         let shows = |id: &ObjectId| design.object(*id).is_some_and(|object| design.is_sewn(object));
@@ -300,7 +306,18 @@ impl LiningUp {
             .filter(|(id, round)| !picked.contains(id) && shows(id) && !round.is_empty())
             .map(|(_, round)| round)
             .collect();
-        Some(LiningUp { frame, others })
+        Some(LiningUp { frame, others, ruled })
+    }
+
+    /// The places across (or `down`) there are to be in line with: the
+    /// other objects' sides and middles, and the guides that way.
+    fn there(&self, down: bool) -> impl Iterator<Item = f64> + '_ {
+        let ruled = (self.ruled.iter())
+            .filter(move |ruled| ruled.upright != down)
+            .map(|ruled| ruled.at);
+        (self.others.iter())
+            .flat_map(move |other| places(*other, down))
+            .chain(ruled)
     }
 
     /// A move by `by`, lined up: where a side or the middle of what's
@@ -315,8 +332,7 @@ impl LiningUp {
         for down in [false, true] {
             let carried = |by: Point| Rect::new(self.frame.min + by, self.frame.max + by);
             let moved = places(carried(by), down);
-            let nearest = (self.others.iter())
-                .flat_map(|other| places(*other, down))
+            let nearest = (self.there(down))
                 .flat_map(|there| moved.map(|here| there - here))
                 .filter(|off| off.abs() <= reach)
                 .min_by(|a, b| a.abs().total_cmp(&b.abs()));
@@ -346,7 +362,13 @@ impl LiningUp {
     fn line(&self, now: Rect, here: f64, down: bool) -> Option<(Point, Point)> {
         let there = |other: &&Rect| places(**other, down).iter().any(|place| (place - here).abs() < 1e-6);
         let with = self.others.iter().filter(there).copied();
-        let along = with.reduce(|all, other| all.union(other))?.union(now);
+        // (A guide's: along it, as far as what's moved goes.)
+        let on_ruled = (self.ruled.iter()).any(|ruled| ruled.upright != down && (ruled.at - here).abs() < 1e-6);
+        let along = match with.reduce(|all, other| all.union(other)) {
+            Some(all) => all.union(now),
+            None if on_ruled => now,
+            None => return None,
+        };
         Some(match down {
             false => (pt(here, along.min.y), pt(here, along.max.y)),
             true => (pt(along.min.x, here), pt(along.max.x, here)),
@@ -378,8 +400,7 @@ impl LiningUp {
         let nearest = (sides.iter())
             .flat_map(|held| {
                 let here = side(now, *held);
-                let others = self.others.iter().flat_map(|other| places(*other, held.0));
-                others.map(move |there| (*held, there, there - here))
+                (self.there(held.0)).map(move |there| (*held, there, there - here))
             })
             .filter(|(_, _, off)| off.abs() <= reach)
             .min_by(|a, b| a.2.abs().total_cmp(&b.2.abs()));
@@ -1661,8 +1682,8 @@ impl Canvas {
         // or held takes nothing more, till the pointer's pressed.)
         if away {
             match self.work.shown.as_ref().map(|shown| shown.picked) {
-                Some(Some(node)) => {
-                    self.renode(Hold::Node(node), document);
+                Some(Some(_)) => {
+                    self.unnode(document);
                     self.work.unnoded = true;
                 }
                 Some(None) if self.work.unnoded => {}
@@ -1759,7 +1780,9 @@ impl Canvas {
                 let gesture = self.press_select(tool, p, at, document);
                 // (Of what's picked by the press itself.)
                 self.work.lining = match gesture {
-                    Gesture::Moving { .. } | Gesture::Shaping { .. } => LiningUp::of(document),
+                    Gesture::Moving { .. } | Gesture::Shaping { .. } => {
+                        LiningUp::of(document, self.ruled.in_force(document))
+                    }
                     _ => None,
                 };
                 gesture
@@ -1846,8 +1869,26 @@ impl Canvas {
         self.take_line_at(at);
         if let Some(hold) = self.hold_at(at) {
             if let Some(shown) = &mut self.work.shown {
-                if let Hold::Node(index) = hold {
-                    shown.picked = Some(index);
+                match hold {
+                    // With Shift held, a node is picked besides those
+                    // that are, the one whose handles show from then
+                    // on; and one that's picked is let go.
+                    Hold::Node(index) if self.work.straight => {
+                        if shown.picked == Some(index) {
+                            shown.picked = shown.also.pop();
+                        } else if let Some(among) = shown.also.iter().position(|other| *other == index) {
+                            shown.also.remove(among);
+                        } else {
+                            shown.also.extend(shown.picked.replace(index));
+                        }
+                    }
+                    // Without, it's the one picked, alone.
+                    Hold::Node(index) => {
+                        shown.picked = Some(index);
+                        shown.also.clear();
+                    }
+                    Hold::Stretch(..) if !self.work.straight => shown.also.clear(),
+                    _ => {}
                 }
                 self.work.held = Some(shown.nodes.clone());
             }
@@ -2281,10 +2322,14 @@ impl Canvas {
                 ..
             } => {
                 let before = self.work.clicked.take();
+                // (With Shift held a click picks, or lets go: it's no
+                // half of two that take a node away.)
+                let picking = self.work.straight && matches!(hold, Hold::Node(_));
                 if dragged {
                     // However far it was dragged, it's one change.
                     self.reshape(hold, from, to, document);
                     document.settle();
+                } else if picking {
                 } else if before
                     .is_some_and(|(when, there)| self.work.now - when <= TWICE.1 && (at - there).length() <= TWICE.0)
                 {
@@ -2646,6 +2691,35 @@ impl Canvas {
         self.rows.on && tool == Tool::Select
     }
 
+    /// Nothing's held by the pointer on the cloth, and no words are
+    /// being typed there.
+    pub(crate) fn is_idle(&self) -> bool {
+        self.work.gesture == Gesture::None && self.work.typing.is_none()
+    }
+
+    /// A press of the arrow at a place of the screen would take nothing
+    /// of the design: no object or picture, no handle of the frame
+    /// round what's picked, no node, bracket or mark of it; and the
+    /// arrow has no other job just now (the fill angle, a flow's
+    /// guides, Set Order, a point to put).
+    pub(crate) fn on_bare_cloth(&self, at: Pos2, document: &Document) -> bool {
+        if self.rows.on || self.guiding(Tool::Select) || self.ordering() || self.ends.putting.is_some() {
+            return false;
+        }
+        if self.marker_at(at, document).is_some()
+            || self.hold_at(at).is_some()
+            || self.other_line_at(at).is_some()
+            || self.bracket_at(at, document).is_some()
+        {
+            return false;
+        }
+        let handle = (document.extent())
+            .filter(|_| self.work.shown.is_none())
+            .and_then(|frame| self.handle_at(frame, at, !document.keeps_proportions()));
+        let p = self.place(at);
+        handle.is_none() && document.object_at(p, self.pick_reach()).is_none() && document.reference_at(p).is_none()
+    }
+
     /// The lines that say what's being moved, or resized, is in line
     /// with, while it's held: each from one end to the other, mm.
     pub(crate) fn lined_up(&self) -> Vec<(Point, Point)> {
@@ -2663,6 +2737,14 @@ impl Canvas {
 
     /// The node picked is one the outline goes smoothly through: there's
     /// it to split.
+    /// The nodes picked of those that show: the one whose handles show
+    /// first, then the others.
+    pub(crate) fn nodes_picked(&self) -> Vec<usize> {
+        (self.work.shown.as_ref()).map_or_else(Vec::new, |shown| {
+            shown.picked.into_iter().chain(shown.also.iter().copied()).collect()
+        })
+    }
+
     pub(crate) fn can_split_node(&self) -> bool {
         (self.work.shown.as_ref())
             .and_then(|shown| shown.nodes.points.get(shown.picked?))
@@ -2729,6 +2811,7 @@ impl Canvas {
                     node.split = before.split;
                 }
             }
+            let (picked, also) = same.map_or((None, Vec::new()), |was| (was.picked, was.also));
             let others = (0..lines)
                 .filter(|other| *other != line)
                 .filter_map(|other| Some((other, object.path.subpaths.get(other)?.clone(), object.nodes_of(other)?)))
@@ -2738,7 +2821,8 @@ impl Canvas {
                 line,
                 outline: outline.clone(),
                 nodes,
-                picked: same.and_then(|was| was.picked),
+                picked,
+                also,
                 others,
             }
         });
@@ -2784,6 +2868,7 @@ impl Canvas {
             );
             shown.others.insert(place, was);
             shown.picked = None;
+            shown.also.clear();
         }
     }
 
@@ -2794,6 +2879,11 @@ impl Canvas {
         };
         let outline = (document.design.object(shown.object)).and_then(|object| object.path.subpaths.get(shown.line));
         if let Some(outline) = outline {
+            // (More or fewer of them: the others picked were other
+            // nodes.)
+            if shown.nodes.points.len() != nodes.points.len() {
+                shown.also.clear();
+            }
             shown.outline = outline.clone();
             shown.nodes = nodes;
             shown.picked = picked;
@@ -2870,6 +2960,32 @@ impl Canvas {
         let (id, line) = (shown.object, shown.line);
         if (document.change(|design| design.object_mut(id)?.set_nodes_of(line, &nodes).then_some(()))).is_some() {
             self.keep_nodes(document, nodes, picked);
+        }
+    }
+
+    /// Delete, with nodes picked: they're all taken away in one change,
+    /// as many of them as leave a line (or, of a shape, a shape), from
+    /// the last along the outline back; none is picked after.
+    fn unnode(&mut self, document: &mut Document) {
+        let Some(shown) = &self.work.shown else {
+            return;
+        };
+        let mut going: Vec<usize> = shown.picked.into_iter().chain(shown.also.iter().copied()).collect();
+        going.sort_unstable_by(|one, other| other.cmp(one));
+        going.dedup();
+        let mut nodes = shown.nodes.clone();
+        for index in going {
+            match nodes.without(index) {
+                Some(fewer) => nodes = fewer,
+                None => break,
+            }
+        }
+        if nodes.points.len() == shown.nodes.points.len() {
+            return;
+        }
+        let (id, line) = (shown.object, shown.line);
+        if (document.change(|design| design.object_mut(id)?.set_nodes_of(line, &nodes).then_some(()))).is_some() {
+            self.keep_nodes(document, nodes, None);
         }
     }
 
@@ -3083,7 +3199,8 @@ impl Canvas {
                 }
             }
             for (index, node) in nodes.points.iter().enumerate() {
-                let (at, picked) = (spot(node.at), shown.picked == Some(index));
+                let picked = shown.picked == Some(index) || shown.also.contains(&index);
+                let at = spot(node.at);
                 // (The one picked solid in a color of its own, edged in
                 // white, apart from the rest in the accent.)
                 let (fill, edge) = if picked {
@@ -3644,6 +3761,47 @@ mod tests {
 
     fn near(a: Point, b: Point) -> bool {
         a.distance(b) < 1e-9
+    }
+
+    /// A side of the frame taken near a guide is on it, and one taken
+    /// nowhere near is where it was taken; a guide isn't a place for a
+    /// side that lies the other way.
+    #[test]
+    fn a_side_of_the_frame_is_taken_to_a_guide() {
+        let lining = LiningUp {
+            frame: Rect::new(pt(0.0, 0.0), pt(20.0, 10.0)),
+            others: Vec::new(),
+            ruled: vec![
+                Ruled {
+                    upright: true,
+                    at: 30.0,
+                },
+                Ruled {
+                    upright: false,
+                    at: -5.0,
+                },
+            ],
+        };
+        // Its right side, to a third of a mm short of the upright one.
+        let (taken, lines) = lining.shaped(Handle::Side(1), pt(20.0, 5.0), pt(29.7, 5.0), 0.5);
+        assert!(
+            (taken.x - 30.0).abs() < 1e-9 && (taken.y - 5.0).abs() < 1e-9,
+            "{taken:?}"
+        );
+        assert!(lines.len() == 1 && near(lines[0].0, pt(30.0, 0.0)) && near(lines[0].1, pt(30.0, 10.0)));
+        let (taken, lines) = lining.shaped(Handle::Side(1), pt(20.0, 5.0), pt(27.0, 5.0), 0.5);
+        assert!(taken == pt(27.0, 5.0) && lines.is_empty());
+        // Its top, to the level one.
+        let (taken, lines) = lining.shaped(Handle::Side(0), pt(10.0, 0.0), pt(10.0, -4.8), 0.5);
+        assert!((taken.y + 5.0).abs() < 1e-9, "{taken:?}");
+        assert!(lines.len() == 1 && near(lines[0].0, pt(0.0, -5.0)) && near(lines[0].1, pt(20.0, -5.0)));
+        // (Its right side taken to where the level one is, across: on.)
+        let (taken, _) = lining.shaped(Handle::Side(1), pt(20.0, 5.0), pt(-5.2, 5.0), 0.5);
+        assert!(taken == pt(-5.2, 5.0), "{taken:?}");
+        // And moved whole, its middle to the upright one.
+        let (by, lines) = lining.lined_up(pt(20.2, 40.0), 0.5);
+        assert!((by.x - 20.0).abs() < 1e-9 && (by.y - 40.0).abs() < 1e-9, "{by:?}");
+        assert_eq!(lines.len(), 1);
     }
 
     #[test]

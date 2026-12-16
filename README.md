@@ -115,7 +115,9 @@ needle point. The **Sequence** panel is the order it's sewn in, color by
 color, and can be seen as a chart against time. A heatmap shows where the
 thread piles up. The **Issues** list says what's likely to go wrong at the
 machine, and where: stitches too long or too short, a satin too narrow, a
-design bigger than its hoop.
+design bigger than its hoop. One you don't mind is ignored, and a gap
+between two fills is closed, from the list itself. **Guides** are dragged
+out of the rulers, and what's moved or resized is taken to them.
 
 **The player sews it for you first**, a stitch at a time, as fast or as
 slow as you like, with the jumps, trims, stops and color changes marked.
@@ -123,7 +125,9 @@ slow as you like, with the jumps, trims, stops and color changes marked.
 ![The player part of the way through a badge](docs/images/player.png)
 
 **It opens and writes machines' files.** DST, EXP, PES, PEC, JEF, VP3 and
-PEN, for the machines of the makers it knows, each with its hoops; a
+PEN, for the machines of the makers it knows, each with its hoops (a file
+opens in the smallest hoop of your machine that holds it, and an EXP in
+the colors of the thread list beside it); a
 production worksheet to print; and its own file, which is an SVG any
 drawing program opens. **Export Sizes** hands a design over in several
 sizes at once: for each hoop you choose, the design as large as goes in
