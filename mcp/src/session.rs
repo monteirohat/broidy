@@ -2262,6 +2262,45 @@ impl Session {
             },
             ..Worksheet::default()
         };
+        // The placement template, where a pdf is asked to be one: on the
+        // paper the worksheet would be on.
+        let template = match args.get("template") {
+            None | Some(Value::Null) => None,
+            Some(asked) => {
+                let asked = asked.as_object().ok_or(
+                    "`template` is what the placement template is made with: {\"shape\": \"contour\" or \"rectangle\", \"margin\": mm, \"color\": true or false}, each as it is at first where it isn't said ({} for all three)",
+                )?;
+                if let Some(other) = (asked.keys()).find(|key| !["shape", "margin", "color"].contains(&key.as_str())) {
+                    return Err(format!("`template` has no `{other}`. It has: shape, margin, color."));
+                }
+                if ending != "pdf" {
+                    return Err("`template` goes with a pdf: the placement template is one page to print.".into());
+                }
+                Some(io::Template {
+                    shape: match asked.get("shape") {
+                        None | Some(Value::Null) => io::template::Shape::Contour,
+                        Some(shape) => match shape.as_str() {
+                            Some("contour") => io::template::Shape::Contour,
+                            Some("rectangle") => io::template::Shape::Rectangle,
+                            _ => return Err(format!("{shape} isn't a shape. There are: contour, rectangle.")),
+                        },
+                    },
+                    margin: match asked.get("margin") {
+                        None | Some(Value::Null) => io::Template::MARGIN,
+                        Some(margin) => (margin.as_f64())
+                            .filter(|mm| (0.0..=io::Template::WIDEST).contains(mm))
+                            .ok_or("`margin` is how far the outline is from the stitches, mm: from 0 to 20")?,
+                    },
+                    paper: sheet.paper,
+                    color: match asked.get("color") {
+                        None | Some(Value::Null) => true,
+                        Some(color) => color
+                            .as_bool()
+                            .ok_or("`color` is true for the design in its threads' colors, false for a grey shape")?,
+                    },
+                })
+            }
+        };
         let pixels = match args.get("pixels") {
             None | Some(Value::Null) => 2048,
             Some(asked) => asked
@@ -2352,6 +2391,7 @@ impl Session {
         let (hoop, lock) = (design.hoop, design.settings.lock);
         let mut written = vec![file.display().to_string()];
         let mut held = Vec::new();
+        let mut placed = None;
         match (format, ending.as_str()) {
             (Some(format), _) => {
                 // (A format that can't hold the design is written as
@@ -2367,7 +2407,34 @@ impl Session {
                 }
             }
             (None, "html") => write_whole(&file, io::worksheet(&plan, hoop, &sheet).as_bytes())?,
-            (None, "pdf") => write_whole(&file, &io::worksheet_pdf(&plan, hoop, &sheet))?,
+            (None, "pdf") => match &template {
+                // The placement template: at the design's own size, or
+                // not at all.
+                Some(template) => {
+                    let laid = io::template::sheet(&plan, template).map_err(|why| match why {
+                        io::template::NoSheet::TooBig => format!(
+                            "{why} It's printed at actual size, never smaller, on one page: {} paper is too small for {} x {} mm of stitches with their outline, whichever way it's turned.",
+                            if template.paper == Paper::Letter { "letter" } else { "a4" },
+                            mm(plan.bounds().width()),
+                            mm(plan.bounds().height()),
+                        ),
+                        io::template::NoSheet::NothingSewn => why.to_string(),
+                    })?;
+                    write_whole(&file, &laid.pdf(&plan))?;
+                    let rulers: Vec<&str> = (laid.rulers.iter())
+                        .map(|ruler| match ruler.side {
+                            io::template::Side::Top => "top",
+                            io::template::Side::Left => "left",
+                        })
+                        .collect();
+                    placed = Some(json!({
+                        "page": [laid.page.0, laid.page.1],
+                        "turned": laid.turned,
+                        "rulers": rulers,
+                    }));
+                }
+                None => write_whole(&file, &io::worksheet_pdf(&plan, hoop, &sheet))?,
+            },
             (None, "png") => {
                 // All of it, with a little cloth round it.
                 let view = plan.stats().bounds.inflated(2.0);
@@ -2400,6 +2467,12 @@ impl Session {
         }
         if format.is_some_and(|format| !format.keeps_colors()) {
             done["note"] = json!("This format doesn't say its threads' colors: whoever sews it needs the list above.");
+        }
+        if let Some(placed) = placed {
+            done["template"] = placed;
+            done["note"] = json!(
+                "One page, to print at actual size (100%, no fitting to the page): the rulers on it are as long as the design, to hold a real one against. `page` is the paper as it's printed, mm, on its side where `turned`; a ruler that had no room isn't in `rulers`."
+            );
         }
         if !wrong.is_empty() {
             done["errors"] = json!(wrong);

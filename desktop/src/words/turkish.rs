@@ -1050,6 +1050,7 @@ pub(super) const WORDS: Words = Words {
     assistant: ASSISTANT,
     extensions: crate::extension_words::TURKISH,
     send: crate::send_words::TURKISH,
+    template: crate::template_words::TURKISH,
     settings: SETTINGS,
     mcp_server: "MCP Sunucusu",
     mcp_stopped: "Durdu",

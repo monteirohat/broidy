@@ -1053,6 +1053,7 @@ pub(super) const WORDS: Words = Words {
     assistant: ASSISTANT,
     extensions: crate::extension_words::SPANISH,
     send: crate::send_words::SPANISH,
+    template: crate::template_words::SPANISH,
     settings: SETTINGS,
     mcp_server: "Servidor MCP",
     mcp_stopped: "Detenido",

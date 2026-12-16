@@ -1089,6 +1089,7 @@ pub(super) const WORDS: Words = Words {
     assistant: ASSISTANT,
     extensions: crate::extension_words::FRENCH,
     send: crate::send_words::FRENCH,
+    template: crate::template_words::FRENCH,
     settings: SETTINGS,
     mcp_server: "Serveur MCP",
     mcp_stopped: "Arrêté",

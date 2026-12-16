@@ -112,6 +112,7 @@ impl eframe::App for Window {
                 self.app.settings.look,
                 self.app.settings.gantt,
             );
+            menu.prints(self.app.can_print_template());
             menu.offers(
                 self.app.can_copy(ui.ctx()),
                 self.app.can_paste(ui.ctx()),

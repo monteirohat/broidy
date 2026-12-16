@@ -143,6 +143,22 @@ fn parts(color: Color) -> String {
     format!("{} {} {}", part(color.r), part(color.g), part(color.b))
 }
 
+/// A line's points as a page says them: moved to the first, drawn to
+/// the rest.
+fn traced(points: &[Point]) -> String {
+    let mut said = String::new();
+    for (i, point) in points.iter().enumerate() {
+        let _ = write!(
+            said,
+            "{} {} {} ",
+            num(point.x),
+            num(point.y),
+            if i == 0 { 'm' } else { 'l' }
+        );
+    }
+    said
+}
+
 impl Pdf {
     /// A PDF of this title, on paper so wide and tall (mm), with its
     /// first page begun.
@@ -235,6 +251,41 @@ impl Pdf {
             num(to.0),
             num(to.1),
         );
+    }
+
+    /// A line through many points, of a color and a width: closed, when
+    /// it comes back to where it began, and in dashes of so long with so
+    /// much between them (mm) when it's a dashed one.
+    pub(crate) fn outline(
+        &mut self,
+        points: &[Point],
+        closed: bool,
+        ink: Color,
+        wide: f64,
+        dashes: Option<(f64, f64)>,
+    ) {
+        if points.len() < 2 {
+            return;
+        }
+        let mut said = format!("q {} RG {} w 1 J 1 j ", parts(ink), num(wide));
+        if let Some((dash, gap)) = dashes {
+            let _ = write!(said, "[{} {}] 0 d ", num(dash), num(gap));
+        }
+        said.push_str(&traced(points));
+        said.push_str(if closed { "s Q\n" } else { "S Q\n" });
+        self.drawn().push_str(&said);
+    }
+
+    /// An area filled with a color: its rings, each closed, the ones
+    /// inside another being holes in it.
+    pub(crate) fn filled(&mut self, rings: &[Vec<Point>], fill: Color) {
+        let mut said = format!("{} rg ", parts(fill));
+        for ring in rings.iter().filter(|ring| ring.len() >= 3) {
+            said.push_str(&traced(ring));
+            said.push_str("h ");
+        }
+        said.push_str("f*\n");
+        self.drawn().push_str(&said);
     }
 
     /// A plan's stitches, each thread in its color and thread-thin: the
@@ -364,6 +415,7 @@ pub(crate) fn drawn(file: &[u8]) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::geom::pt;
 
     #[test]
     fn words_are_measured_cut_and_broken() {
@@ -427,6 +479,28 @@ mod tests {
             "{drawn}"
         );
         assert!(drawn.contains("0.784 0.063 0.180 rg 14 30 9 5 re f"), "{drawn}");
+        // A line of many points, dashed and closed, and an area with a
+        // hole in it.
+        let mut pdf = Pdf::new("t", (210.0, 297.0));
+        let square = |from: f64, to: f64| vec![pt(from, from), pt(to, from), pt(to, to), pt(from, to)];
+        pdf.outline(&square(10.0, 20.0), true, Color::rgb(0, 0, 0), 0.25, Some((2.0, 1.5)));
+        pdf.outline(&square(10.0, 20.0)[..2], false, Color::rgb(0, 0, 0), 0.25, None);
+        pdf.filled(&[square(30.0, 50.0), square(35.0, 45.0)], Color::rgb(204, 204, 204));
+        let drawn = &super::drawn(&pdf.finish())[0];
+        assert!(
+            drawn.contains("q 0.000 0.000 0.000 RG 0.25 w 1 J 1 j [2 1.5] 0 d 10 10 m 20 10 l 20 20 l 10 20 l s Q"),
+            "{drawn}"
+        );
+        assert!(
+            drawn.contains("q 0.000 0.000 0.000 RG 0.25 w 1 J 1 j 10 10 m 20 10 l S Q"),
+            "{drawn}"
+        );
+        assert!(
+            drawn.contains(
+                "0.800 0.800 0.800 rg 30 30 m 50 30 l 50 50 l 30 50 l h 35 35 m 45 35 l 45 45 l 35 45 l h f*"
+            ),
+            "{drawn}"
+        );
         // The same pages, the same bytes.
         let again = || {
             let mut pdf = Pdf::new("t", (210.0, 297.0));

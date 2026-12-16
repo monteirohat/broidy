@@ -4489,6 +4489,7 @@ and Linux. The File menu (⌘ in place of Ctrl on the Mac):
 | *(a line)* | | |
 | Export | Ctrl+E | The Export window (see Files): for the design in the work area, and on the start screen for the one that's picked there. It does nothing in the gallery |
 | Send to Machine… | | The Send to Machine window (see Sending to a machine), with the same design in its list: the one in the work area, or the one picked on the start screen |
+| Print Template… | | The Print Template window (see Printing a placement template), for the design in the work area (since 0.3.15). It waits where no design is showing, and where the one that is sews nothing |
 
 The Edit menu, after it:
 
@@ -5699,6 +5700,83 @@ Not there yet, and set out part by part after this:
   by one. And all of it against a machine made up in the tests, which
   answers as the write-ups say, and drives that are folders. Not yet: a
   real drive on any system, and anything of it on Windows and Linux.
+
+### Printing a placement template
+
+- **Print Template** (since 0.3.15, asked by the user 2026-12-16) makes
+  a design's placement template: one sheet to print at actual size, cut
+  out and lay on the cloth, to put the hoop where the design is to be
+  sewn. It's opened by File › Print Template…, in the window's own menu
+  bar and in the system's, and by nothing else: the top bar has no
+  button for it, by the user's word (one beside Clean view was asked
+  for first, and then taken back: "so no menu File mesmo"), and its
+  right end is as it was. The item waits where no design is showing,
+  and where the one that is sews nothing.
+- **The sheet** has the design as large as it sews, a millimetre of
+  cloth a millimetre of paper; a line round it in dashes, to cut along;
+  a cross through the design's middle, one line across and one down,
+  each 5 mm past the line round it at both ends, to lay on the marks
+  drawn on the cloth; and two rulers, marked in millimetres with a
+  number each ten, one along the top as long as the design is wide and
+  one down the left as long as it's tall, each beginning level with the
+  design's edge. A printer that fits a page to its paper prints it
+  smaller: a real ruler held against the printed ones says so. Over
+  it all, the design's name and, under the name, its size and the line
+  round it ("Design 48 × 70.1 mm · Contour 2 mm from the stitches");
+  at the foot, that it's to be printed at actual size. The design sits
+  up against the rulers, at the page's top left, so that what's cut
+  away is one corner of the paper. The sheet's own words are in
+  English in every language, as the worksheet's are.
+- The paper is upright where the design fits it so, with its line, the
+  cross and both rulers, 10 mm clear of the paper's edge; on its side
+  where it doesn't; with one ruler alone where it fits neither way
+  with both (the one that had no room goes: the one along the top for
+  a design too tall, the one down the left for one too wide); and
+  where it still doesn't fit there's no sheet, which is said. It's
+  never made smaller, and never spread over more pages (offered, not
+  built): a design that fills a 160 × 260 mm hoop doesn't fit A4.
+- **The window** is over the app, centred, in the look of Export's (640
+  wide, corners 14, 20 round its contents): its name and the design's,
+  the round grey close; at the left the sheet as it will be printed,
+  small, on a page that's white in the light look and the dark; at the
+  right, each under its name, **Shape** (Contour, the design's own
+  outline the margin away from its stitches, the hollows inside it not
+  drawn; or Rectangle, with rounded corners, round the stitches' box),
+  **Margin** (a slider from 0 to 20 mm in steps of half a millimetre, 2
+  at first, what it's set to said over its right end), **Paper** (A4 or
+  Letter; at first Letter where sizes are shown in inches and A4
+  otherwise, as the worksheet is) and **Print** (Color, the stitches in
+  their threads; or Black & White, the design a grey shape, for a
+  printer with black alone); under them, quiet, that it's to be printed
+  at actual size, that the page is on its side, that there's room for
+  one ruler alone, or, in the error's red, that the design doesn't fit
+  the paper; and at the foot's right **Cancel** and **Save PDF…**, the
+  one that goes ahead, which waits where there's no sheet. The margin
+  is said in millimetres whatever the unit sizes are shown in: the
+  sheet's rulers are.
+- What's chosen shows in the picture at once, and is remembered from one
+  run to the next (`print_template` in the settings). The sheet is laid
+  out when the window opens and again when a choice or the design
+  changes, never for a frame of its own; the design's silhouette, the
+  long part of it, is worked out once for the design, whatever's chosen
+  after.
+- **Save PDF…**, or Enter, asks where with the system's dialog, which
+  starts in the design's folder and offers its name with `-template.pdf`
+  after it; a name typed without its ending gets `.pdf`. The file is a
+  PDF of one page, written whole or not at all, and the window is put
+  away; where it can't be written it's said why. Cancel, the close
+  button, Escape or a click outside the window puts it away with
+  nothing written. Printing is the system's own, from whatever opens
+  the PDF.
+- The sheet is the engine's (`io::template`): an agent gets the same
+  from the MCP server's `export`, a `.pdf` asked for with `template`.
+- Offered, not built: printing straight to a printer from the window;
+  a design larger than the paper spread over several pages to tape
+  together; the saved file opened once it's written.
+- Seen in the tests' pictures, in the light look and the dark, and the
+  PDF turned into a picture and looked at. Not yet: the real window,
+  the system's dialog, and a sheet on paper from a real printer with a
+  ruler held against it.
 
 ## 13. Open decisions
 

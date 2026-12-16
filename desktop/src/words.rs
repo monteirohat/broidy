@@ -1154,6 +1154,8 @@ pub struct Words {
     pub extensions: crate::extension_words::ExtensionWords,
     /// What's said of sending designs to a machine.
     pub send: crate::send_words::SendWords,
+    /// What the Print Template window says.
+    pub template: crate::template_words::TemplateWords,
     /// The Settings window's.
     pub settings: crate::settings_words::SettingsWords,
     /// The server an agent draws through, its button and its window.
@@ -2226,6 +2228,7 @@ const ENGLISH: Words = Words {
     assistant: crate::assistant_words::ENGLISH,
     extensions: crate::extension_words::ENGLISH,
     send: crate::send_words::ENGLISH,
+    template: crate::template_words::ENGLISH,
     settings: crate::settings_words::ENGLISH,
     mcp_server: "MCP Server",
     mcp_stopped: "Stopped",
@@ -3292,6 +3295,7 @@ const PORTUGUESE: Words = Words {
     assistant: crate::assistant_words::PORTUGUESE,
     extensions: crate::extension_words::PORTUGUESE,
     send: crate::send_words::PORTUGUESE,
+    template: crate::template_words::PORTUGUESE,
     settings: crate::settings_words::PORTUGUESE,
     mcp_server: "Servidor MCP",
     mcp_stopped: "Parado",

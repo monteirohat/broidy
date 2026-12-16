@@ -10,11 +10,23 @@ use crate::machines::{self, OwnMachine};
 use crate::shapes::{DownloadedShape, OwnShape};
 use crate::threads::{self, NoTable, OwnChart, Thread};
 use crate::unit::Unit;
+use broidy_engine::io::template::Shape as TemplateShape;
+use broidy_engine::io::{Paper, Template};
 use broidy_engine::machines::{Machine, same_hoop};
 use broidy_engine::model::{Hoop, OwnPattern};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
+
+/// What Print Template's sheet is made with, as it's kept: the line
+/// round the design and the paper by their names.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+struct TemplateKept {
+    shape: String,
+    margin: f64,
+    paper: String,
+    color: bool,
+}
 
 /// How many files Open Recent lists.
 pub const MOST_RECENT: usize = 10;
@@ -138,6 +150,10 @@ pub struct Settings {
     /// the three most sold are.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     export_sizes: Option<Vec<[f64; 2]>>,
+    /// What Print Template's sheet is made with, as it was last chosen.
+    /// None: never chosen, and it's as it is at first.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    print_template: Option<TemplateKept>,
     /// The agent the Agent panel talks to, by its key. None: none was
     /// ever chosen, and the panel shows how to set one up.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -672,6 +688,62 @@ impl Settings {
         }
     }
 
+    /// What Print Template's sheet is made with: as it was last chosen;
+    /// and at first the design's contour 2 mm from its stitches, in
+    /// color, on the paper of the unit sizes are shown in (Letter with
+    /// inches, A4 with any other, as the worksheet is).
+    pub fn template(&self) -> Template {
+        let paper = match self.unit {
+            Unit::Inches => Paper::Letter,
+            _ => Paper::A4,
+        };
+        match &self.print_template {
+            Some(kept) => Template {
+                shape: match kept.shape.as_str() {
+                    "rectangle" => TemplateShape::Rectangle,
+                    _ => TemplateShape::Contour,
+                },
+                margin: if kept.margin.is_finite() {
+                    kept.margin.clamp(0.0, Template::WIDEST)
+                } else {
+                    Template::MARGIN
+                },
+                paper: match kept.paper.as_str() {
+                    "letter" => Paper::Letter,
+                    "a4" => Paper::A4,
+                    _ => paper,
+                },
+                color: kept.color,
+            },
+            None => Template {
+                paper,
+                ..Template::default()
+            },
+        }
+    }
+
+    /// Print Template's sheet is made with this from now on.
+    pub fn set_template(&mut self, template: Template) {
+        if self.template() == template {
+            return;
+        }
+        self.print_template = Some(TemplateKept {
+            shape: match template.shape {
+                TemplateShape::Contour => "contour",
+                TemplateShape::Rectangle => "rectangle",
+            }
+            .to_string(),
+            margin: template.margin,
+            paper: match template.paper {
+                Paper::A4 => "a4",
+                Paper::Letter => "letter",
+            }
+            .to_string(),
+            color: template.color,
+        });
+        self.save();
+    }
+
     /// The hoops Export Sizes makes a design for, smallest first.
     pub fn sizes_exported(&self) -> Vec<Hoop> {
         let chosen = match &self.export_sizes {
@@ -1026,6 +1098,45 @@ mod tests {
     use super::*;
     use broidy_engine::geom::pt;
     use broidy_engine::model::Color;
+
+    #[test]
+    fn what_a_template_is_made_with_is_remembered_and_the_paper_at_first_is_the_units() {
+        // At first: the contour 2 mm away, in color, on A4; on Letter
+        // where sizes are shown in inches. Nothing's kept of it.
+        let mut settings = Settings::default();
+        assert_eq!(settings.template(), Template::default());
+        assert!(!serde_json::to_string(&settings).unwrap().contains("print_template"));
+        settings.unit = Unit::Inches;
+        assert_eq!(settings.template().paper, Paper::Letter);
+        // Chosen, it's kept and read back; and the paper chosen stays
+        // whatever the unit is then.
+        let chosen = Template {
+            shape: TemplateShape::Rectangle,
+            margin: 4.5,
+            paper: Paper::A4,
+            color: false,
+        };
+        settings.set_template(chosen);
+        assert_eq!(settings.template(), chosen);
+        let kept = serde_json::to_string(&settings).unwrap();
+        assert!(
+            kept.contains(r#""print_template":{"shape":"rectangle","margin":4.5,"paper":"a4","color":false}"#),
+            "{kept}"
+        );
+        let read: Settings = serde_json::from_str(&kept).unwrap();
+        assert_eq!(read.template(), chosen);
+        // What a file says that isn't a choice is read as the first.
+        let odd: Settings =
+            serde_json::from_str(r#"{"print_template":{"shape":"star","margin":900.0,"paper":"a0","color":true}}"#)
+                .unwrap();
+        assert_eq!(
+            odd.template(),
+            Template {
+                margin: Template::WIDEST,
+                ..Template::default()
+            }
+        );
+    }
 
     #[test]
     fn the_latest_file_comes_first_and_each_is_listed_once() {

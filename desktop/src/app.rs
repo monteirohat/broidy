@@ -72,6 +72,10 @@ pub enum Command {
     /// Shows the Send to Machine window, with the design that's
     /// showing in its list: sent over the network or onto a USB drive.
     Send,
+    /// Shows the Print Template window for the design that's showing:
+    /// a sheet to print at actual size, to place the hoop by. Not with
+    /// nothing sewn.
+    PrintTemplate,
     /// Goes back over the last change to the design that's showing.
     Undo,
     /// Makes the change last gone back over again.
@@ -563,6 +567,12 @@ pub struct App {
     /// are sent with: the computer's network and drives.
     send: Option<send::Window>,
     pub send_means: send::Means,
+    /// The Print Template window, while it's open, with the tab of the
+    /// design it's of; and what asks where to save its sheet, starting
+    /// in the folder given and offering the name given: the system's
+    /// own dialog.
+    template: Option<(crate::template::Window, usize)>,
+    pub template_file: fn(Option<&Path>, &str) -> Option<PathBuf>,
     notice: Option<Notice>,
     /// The files asked for that are still being read, to open.
     opening: Vec<Opening>,
@@ -684,6 +694,8 @@ impl App {
             export_archive: archive_asked,
             send: None,
             send_means: send::Means::default(),
+            template: None,
+            template_file: template_asked,
             notice: None,
             opening: Vec::new(),
             agent_work: None,
@@ -1934,6 +1946,7 @@ impl App {
                 }
             }
             Command::Send => {}
+            Command::PrintTemplate => self.show_template(),
             // (Of the design that's showing: not from the gallery.)
             // (Not under an extension that's running: what it does is
             // one change, once it's done.)
@@ -2565,6 +2578,7 @@ impl App {
         self.ask_photo(&ctx);
         self.ask_export(&ctx);
         self.ask_send(&ctx);
+        self.ask_template(&ctx);
 
         if let Some(gallery) = &mut self.gallery {
             gallery.shows_in(self.settings.unit);
@@ -3244,6 +3258,13 @@ impl App {
                         }
                         if item(ui, &format!("{}…", words().send.title), None) {
                             commands.push(Command::Send);
+                        }
+                        // The design's placement template, to print:
+                        // it waits with no design showing or nothing
+                        // sewn.
+                        let template = egui::Button::new(format!("{}…", words().template.title));
+                        if ui.add_enabled(self.can_print_template(), template).clicked() {
+                            commands.push(Command::PrintTemplate);
                         }
                     });
                     // A drawing copied in another program pasted
@@ -4451,6 +4472,79 @@ fn folder_asked(at: Option<&Path>) -> Option<PathBuf> {
         dialog = dialog.set_directory(at);
     }
     dialog.pick_folder()
+}
+
+impl App {
+    /// Whether there's a template to print: a design showing, with
+    /// something sewn.
+    pub fn can_print_template(&self) -> bool {
+        self.at_work() && export::sews(&self.tabs[self.current].document)
+    }
+
+    /// The Print Template window, while it's open.
+    pub fn print_template(&self) -> Option<&crate::template::Window> {
+        self.template.as_ref().map(|(window, _)| window)
+    }
+
+    /// Shows the Print Template window for the design that's showing.
+    fn show_template(&mut self) {
+        if self.can_print_template() {
+            self.template = Some((crate::template::Window::default(), self.current));
+        }
+    }
+
+    /// The Print Template window, while it's open: put away by its
+    /// close button, Cancel, Escape or a click outside it; its Save
+    /// PDF… asks where, and the sheet is written there, the window put
+    /// away. Where it couldn't be, it's said why.
+    fn ask_template(&mut self, ctx: &egui::Context) {
+        let covered = self.notice.is_some();
+        let Some((window, tab)) = &mut self.template else {
+            return;
+        };
+        // (Its tab was closed under it.)
+        let Some(document) = self.tabs.get(*tab).map(|tab| &tab.document) else {
+            self.template = None;
+            return;
+        };
+        match window.show(ctx, document, &mut self.settings, covered) {
+            crate::template::Outcome::Stay => {}
+            crate::template::Outcome::Close => self.template = None,
+            crate::template::Outcome::Save => {
+                let Some((name, sheet)) = window.file(document) else {
+                    return;
+                };
+                let Some(file) = (self.template_file)(document.folder.as_deref(), &name) else {
+                    return;
+                };
+                // (A name typed without its ending gets it.)
+                let file = match file.extension() {
+                    Some(_) => file,
+                    None => file.with_extension("pdf"),
+                };
+                self.template = None;
+                // (Whole or not at all, as a design is saved.)
+                if let Err(why) = crate::files::write_whole(&file, &sheet) {
+                    self.notice = Some(Notice {
+                        title: words().template.couldnt_save.to_string(),
+                        lines: vec![why.to_string()],
+                    });
+                }
+            }
+        }
+    }
+}
+
+/// Asks where to save a template's sheet with the system's own dialog,
+/// which starts in `at` and offers `name`. None: nowhere was chosen.
+fn template_asked(at: Option<&Path>, name: &str) -> Option<PathBuf> {
+    let mut dialog = rfd::FileDialog::new()
+        .add_filter(words().pdf_document, &["pdf"])
+        .set_file_name(name);
+    if let Some(at) = at {
+        dialog = dialog.set_directory(at);
+    }
+    dialog.save_file()
 }
 
 /// Asks where to keep a zip archive with the system's own dialog,

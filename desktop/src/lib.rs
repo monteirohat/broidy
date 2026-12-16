@@ -39,6 +39,8 @@
 //! | [`drives`]      | the USB drives plugged in, and a design put on one        |
 //! | [`send`]        | the Send to Machine window: where to, and which designs   |
 //! | `send_words`    | what that window says                                     |
+//! | [`template`]    | the Print Template window: a sheet to place the hoop by   |
+//! | `template_words` | what that window says                                    |
 //! | [`help`]        | the Help menu's windows: about, what's new, support       |
 //! | [`agents`]      | the MCP server inside the app, its plug and its window    |
 //! | [`assistant`]   | the Agent panel: an AI agent asked from inside the app   |
@@ -105,6 +107,8 @@ pub mod shapes;
 pub mod stitch;
 #[cfg(target_os = "macos")]
 pub mod system_menu;
+pub mod template;
+mod template_words;
 pub mod theme;
 mod thread_picker;
 pub mod threads;

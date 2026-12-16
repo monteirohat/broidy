@@ -626,6 +626,115 @@ fn what_goes_with_a_machines_file_is_written_by_its_ending() {
 }
 
 #[test]
+fn the_placement_template_is_written_as_a_pdf_of_one_page_with_what_its_asked_with() {
+    use broidy_engine::geom::{Path, Rect, pt};
+    use broidy_engine::io::template::Shape;
+    use broidy_engine::io::{Paper, Template};
+    use broidy_engine::model::{Color, FillStitch, Object, RunStitch, Stitch};
+    let mut agent = Agent::new("template");
+    let mut design = Design::new("Patch");
+    design.add(Object::new(
+        Path::circle(pt(0.0, 0.0), 20.0),
+        Stitch::Fill(FillStitch::default()),
+        Color::rgb(200, 16, 46),
+    ));
+    std::fs::write(agent.path("patch.svg"), broidy_engine::io::design_to_svg(&design)).expect("the design");
+    agent.design = Some(agent.path("patch.svg"));
+    let read = |agent: &Agent, file: &str| std::fs::read(agent.path(file)).expect("the file");
+    // (The design as its file has it, which is what the server sews.)
+    let (kept, _) = broidy_engine::io::design_from_svg(&read(&agent, "patch.svg"), "patch", &Default::default())
+        .expect("the design read back");
+    let mut plan = broidy_engine::plan::plan(&kept);
+    // As it is at first: the contour 2 mm from the stitches, in color,
+    // on A4; headed by the file's name, as the worksheet is.
+    let written = agent.said("export", json!({"path": agent.path("place.pdf"), "template": {}}));
+    plan.name = "place".into();
+    let placed = read(&agent, "place.pdf");
+    assert!(placed.starts_with(b"%PDF-1.4") && placed.ends_with(b"%%EOF\n"));
+    assert!(String::from_utf8_lossy(&placed).contains("/Count 1"));
+    assert!(String::from_utf8_lossy(&placed).contains("/MediaBox [0 0 595.28 841.89]"));
+    assert!(
+        placed == broidy_engine::io::template_pdf(&plan, &Template::default()).unwrap(),
+        "not the engine's sheet of the design"
+    );
+    assert_eq!(written["written"], json!([agent.path("place.pdf")]));
+    assert_eq!(written["template"]["page"], json!([210.0, 297.0]));
+    assert_eq!(written["template"]["turned"], json!(false));
+    assert_eq!(written["template"]["rulers"], json!(["top", "left"]));
+    assert!(
+        written["note"]
+            .as_str()
+            .is_some_and(|note| note.contains("actual size")),
+        "{written}"
+    );
+    // With each of its choices, and the paper the worksheet is asked for with.
+    agent.said(
+        "export",
+        json!({
+            "path": agent.path("boxed.pdf"),
+            "paper": "letter",
+            "template": {"shape": "rectangle", "margin": 5, "color": false},
+        }),
+    );
+    plan.name = "boxed".into();
+    let asked = Template {
+        shape: Shape::Rectangle,
+        margin: 5.0,
+        paper: Paper::Letter,
+        color: false,
+    };
+    let boxed = read(&agent, "boxed.pdf");
+    assert!(String::from_utf8_lossy(&boxed).contains("/MediaBox [0 0 612 792]"));
+    assert!(
+        boxed == broidy_engine::io::template_pdf(&plan, &asked).unwrap(),
+        "not the engine's sheet with what was asked"
+    );
+    // Without it, a pdf is the worksheet still.
+    agent.said("export", json!({"path": agent.path("sheet.pdf")}));
+    assert!(read(&agent, "sheet.pdf") != placed);
+    // The tool says so where its files are listed.
+    let tools = agent.ask("tools/list", json!({}));
+    let export = (tools["result"]["tools"].as_array().expect("the tools").iter())
+        .find(|tool| tool["name"] == "export")
+        .expect("export");
+    assert!(
+        export["description"]
+            .as_str()
+            .is_some_and(|said| said.contains("placement template")),
+        "{export}"
+    );
+    assert!(export["inputSchema"]["properties"]["template"].is_object(), "{export}");
+
+    let fails = |agent: &mut Agent, arguments: Value, why: &str| {
+        let said = agent.call("export", arguments).expect_err("refused");
+        assert!(said.contains(why), "{said}");
+    };
+    let to = agent.path("other.pdf");
+    fails(
+        &mut agent,
+        json!({"path": to, "template": {"shape": "star"}}),
+        "isn't a shape",
+    );
+    fails(&mut agent, json!({"path": to, "template": {"margin": 50}}), "0 to 20");
+    fails(&mut agent, json!({"path": to, "template": {"color": "yes"}}), "`color`");
+    fails(&mut agent, json!({"path": to, "template": "contour"}), "`template`");
+    let page = agent.path("other.html");
+    fails(&mut agent, json!({"path": page, "template": {}}), "goes with a pdf");
+    assert!(!std::path::Path::new(&to).exists() && !std::path::Path::new(&page).exists());
+    // A design larger than the paper isn't made smaller: it's said.
+    let mut large = Design::new("Large");
+    large.add(Object::new(
+        Path::rect(Rect::new(pt(0.0, 0.0), pt(250.0, 250.0))),
+        Stitch::Run(RunStitch::default()),
+        Color::BLACK,
+    ));
+    std::fs::write(agent.path("large.svg"), broidy_engine::io::design_to_svg(&large)).expect("the design");
+    agent.design = Some(agent.path("large.svg"));
+    fails(&mut agent, json!({"path": to, "template": {}}), "doesn't fit the page");
+    assert!(!std::path::Path::new(&to).exists());
+}
+
+#[test]
 fn a_machines_file_the_design_doesnt_fit_isnt_written_and_its_said_why() {
     use broidy_engine::geom::{Path, pt};
     use broidy_engine::model::{Color, Object, RunStitch, Stitch};

@@ -17,6 +17,9 @@ pub struct SystemMenu {
     recent: Submenu,
     /// The files Open Recent lists now.
     listed: Vec<PathBuf>,
+    /// Print Template in the File menu, to be chosen while there's a
+    /// design showing with something sewn.
+    print_template: MenuItem,
     /// Cut, Copy and Paste in the Edit menu, each to be chosen while
     /// its key is the design's: a field that's being typed in has the
     /// key otherwise.
@@ -93,6 +96,7 @@ impl SystemMenu {
         )
         .ok()?;
         let recent = Submenu::new(said.open_recent, true);
+        let print_template = item("print-template", &format!("{}…", said.template.title), None);
         let file = Submenu::with_items(
             said.file,
             true,
@@ -111,6 +115,7 @@ impl SystemMenu {
                 &line(),
                 &item("export", &format!("{}…", said.export), key(CMD_OR_CTRL, Code::KeyE)),
                 &item("send", &format!("{}…", said.send.title), None),
+                &print_template,
             ],
         )
         .ok()?;
@@ -237,6 +242,7 @@ impl SystemMenu {
             _menu: menu,
             recent,
             listed: Vec::new(),
+            print_template,
             cut,
             copy,
             paste,
@@ -344,6 +350,7 @@ impl SystemMenu {
                 "save-as" => Some(Command::SaveAs),
                 "export" => Some(Command::Export),
                 "send" => Some(Command::Send),
+                "print-template" => Some(Command::PrintTemplate),
                 "cut" => Some(Command::Cut),
                 "copy" => Some(Command::Copy),
                 "paste" => Some(Command::Paste),
@@ -389,6 +396,14 @@ impl SystemMenu {
             self.list(recent);
         }
         commands
+    }
+
+    /// Has the File menu offer Print Template while there's a template
+    /// to print: a design showing, with something sewn.
+    pub fn prints(&self, template: bool) {
+        if self.print_template.is_enabled() != template {
+            self.print_template.set_enabled(template);
+        }
     }
 
     /// Has the Edit menu offer Cut and Copy while there's something
