@@ -2959,8 +2959,12 @@ impl Canvas {
     pub(crate) fn shape_lines<'a>(&self, document: &'a Document) -> impl Iterator<Item = &'a Flat> {
         let shows = self.work.shown.is_none() && self.work.typing.is_none();
         let open = |id: ObjectId| {
-            (document.design.object(id))
-                .is_some_and(|object| matches!(object.stitch.patterned(), Some((_, PatternMode::Motif))))
+            (document.design.object(id)).is_some_and(|object| {
+                matches!(
+                    object.stitch.patterned(),
+                    Some((_, PatternMode::Motif | PatternMode::Outline))
+                )
+            })
         };
         (document.flat().iter())
             .filter(move |flat| shows && document.selection().contains(&flat.object) && open(flat.object))

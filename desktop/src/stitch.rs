@@ -36,9 +36,9 @@ use crate::widgets;
 use crate::words::words;
 use broidy_engine::model::Color;
 use broidy_engine::model::{
-    FabricPreset, FillStitch, FillTexture, FillUnderlay, MotifLayout, MotifStitch, Object, OwnPattern, PatternMode,
-    PhotoStitch, PhotoStyle, ReefLine, RowShape, SashikoRun, SashikoStitch, SatinColumn, SatinCorners, SatinPattern,
-    SatinStitch, SatinStyle, SatinUnderlay, Stitch, Stripe, TartanStitch, defaults,
+    AppliqueStitch, FabricPreset, FillStitch, FillTexture, FillUnderlay, MotifLayout, MotifStitch, Object, OwnPattern,
+    PatternMode, PhotoStitch, PhotoStyle, ReefLine, RowShape, SashikoRun, SashikoStitch, SatinColumn, SatinCorners,
+    SatinPattern, SatinStitch, SatinStyle, SatinUnderlay, Stitch, Stripe, TartanStitch, defaults,
 };
 use broidy_engine::plan::satin_rails;
 use broidy_engine::stitch::photo::reef;
@@ -1276,10 +1276,10 @@ fn pattern_rows(
         },
         None => {}
     }
-    let at = usize::from(mode == PatternMode::Texture);
+    const MODES: [PatternMode; 3] = [PatternMode::Motif, PatternMode::Texture, PatternMode::Outline];
+    let at = MODES.iter().position(|other| *other == mode).unwrap_or(0);
     if let Some(chosen) = pick_row(ui, said.pattern_mode, &said.pattern_modes, at) {
-        form.document
-            .set_pattern_mode([PatternMode::Motif, PatternMode::Texture][chosen]);
+        form.document.set_pattern_mode(MODES[chosen]);
     }
     note(ui, said.pattern_mode_notes[at]);
     ui.add_space(8.0);
@@ -1307,6 +1307,15 @@ fn motif_rows(ui: &mut Ui, form: &mut Form<'_>, motif: &MotifStitch, mode: Patte
             *motif = motif.as_drawn();
             motif.tile = Some((across, motif.tile_laid().1));
         });
+    }
+    // Along the outline there's one row of copies, bent to follow it:
+    // how far apart they are along it is all there is to lay out.
+    if mode == PatternMode::Outline {
+        let length = motif.length.unwrap_or(cloth.run_length);
+        if let Some(length) = form.length(ui, said.length, length, 1.0..=5.0, 0.1) {
+            tune!(form, Motif, |motif| motif.length = Some(length));
+        }
+        return;
     }
     if let Some(down) = form.length(ui, said.tile_height, tile.1, 1.0..=50.0, 0.1) {
         tune!(form, Motif, |motif| {
@@ -1360,7 +1369,14 @@ fn motif_rows(ui: &mut Ui, form: &mut Form<'_>, motif: &MotifStitch, mode: Patte
 /// how large it is and how far it's turned.
 fn sashiko_rows(ui: &mut Ui, form: &mut Form<'_>, sashiko: &SashikoStitch, mode: PatternMode, cloth: &FabricPreset) {
     let said = words();
-    let running = mode == PatternMode::Motif;
+    let running = mode != PatternMode::Texture;
+    // Along the outline: how far in from it the band of the pattern
+    // goes.
+    if let Some(band) = sashiko.band
+        && let Some(band) = form.length(ui, said.pattern_band, band, 1.0..=30.0, 0.5)
+    {
+        tune!(form, Sashiko, |sashiko| sashiko.band = Some(band));
+    }
     if running {
         let runs = SashikoRun::ALL.map(|run| said.sashiko_run(run));
         let run = sashiko.run();
@@ -1782,6 +1798,19 @@ fn plain_rows(ui: &mut Ui, form: &mut Form<'_>, stitch: &Stitch, cloth: &FabricP
             let cover = applique.width.unwrap_or(defaults::APPLIQUE_WIDTH);
             if let Some(cover) = form.length(ui, said.cover, cover, 1.5..=6.0, 0.1) {
                 adjust!(form, Applique, |applique| applique.width = Some(cover));
+            }
+            // Where the cover sits on the edge: as far in or out as
+            // one this wide can go (a cover that can't be moved has no
+            // such row).
+            let (least, most) = AppliqueStitch::position_range(applique.cover());
+            if most > least {
+                let position = applique.position_sewn();
+                let shown = percent(position);
+                if let Some(position) = slider_row(ui, said.position, position, least..=most, 1.0, &shown) {
+                    adjust!(form, Applique, |applique| applique.position = Some(position));
+                }
+                note(ui, said.applique_position_note);
+                ui.add_space(8.0);
             }
             let spacing = applique.spacing.unwrap_or(cloth.satin_spacing);
             if let Some(spacing) = form.length(ui, said.density, spacing, 0.2..=1.0, 0.01) {

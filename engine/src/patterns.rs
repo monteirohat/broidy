@@ -577,18 +577,50 @@ impl FillTexture {
     }
 }
 
+impl FillTexture {
+    /// Whether the pattern is set to be sewn along a shape's outline,
+    /// in place of over all of it.
+    pub fn along_outline(&self) -> bool {
+        match self {
+            FillTexture::Motif(motif) => motif.outline,
+            FillTexture::Sashiko(sashiko) => sashiko.band.is_some(),
+        }
+    }
+
+    /// The pattern set to be sewn along a shape's outline, or over all
+    /// of it again: a figure's copies one after another round it; a
+    /// sashiko in a band as wide as the pattern is large, where it has
+    /// none said yet. Everything else of it stays.
+    pub fn outlined(self, outline: bool) -> FillTexture {
+        match self {
+            FillTexture::Motif(motif) => FillTexture::Motif(MotifStitch { outline, ..motif }),
+            FillTexture::Sashiko(sashiko) => {
+                let usual = sashiko.size.unwrap_or(crate::model::defaults::SASHIKO_SIZE);
+                let band = outline.then(|| sashiko.band.unwrap_or(usual));
+                FillTexture::Sashiko(SashikoStitch { band, ..sashiko })
+            }
+        }
+    }
+}
+
 impl Stitch {
     /// The pattern something sewn as a pattern fill is sewn with, and
     /// which way: a motif fill's figure or a sashiko's pattern in a
     /// running stitch, or the one worked into a fill. None, of anything
     /// else.
     pub fn patterned(&self) -> Option<(FillTexture, PatternMode)> {
-        match self {
-            Stitch::Motif(motif) => Some((FillTexture::Motif(motif.clone()), PatternMode::Motif)),
-            Stitch::Sashiko(sashiko) => Some((FillTexture::Sashiko(sashiko.clone()), PatternMode::Motif)),
-            Stitch::Fill(fill) => fill.texture.clone().map(|texture| (texture, PatternMode::Texture)),
-            _ => None,
-        }
+        let texture = match self {
+            Stitch::Motif(motif) => FillTexture::Motif(motif.clone()),
+            Stitch::Sashiko(sashiko) => FillTexture::Sashiko(sashiko.clone()),
+            Stitch::Fill(fill) => return fill.texture.clone().map(|texture| (texture, PatternMode::Texture)),
+            _ => return None,
+        };
+        let mode = if texture.along_outline() {
+            PatternMode::Outline
+        } else {
+            PatternMode::Motif
+        };
+        Some((texture, mode))
     }
 
     /// The same sewn with `texture`, the way it's sewn now: a fill it's
@@ -626,12 +658,13 @@ impl Stitch {
         if now == mode {
             return None;
         }
+        let texture = texture.outlined(mode == PatternMode::Outline);
         Some(match mode {
             PatternMode::Texture => Stitch::Fill(FillStitch {
                 texture: Some(texture),
                 ..FillStitch::default()
             }),
-            PatternMode::Motif => match texture {
+            PatternMode::Motif | PatternMode::Outline => match texture {
                 FillTexture::Motif(motif) => Stitch::Motif(motif),
                 FillTexture::Sashiko(sashiko) => Stitch::Sashiko(sashiko),
             },
@@ -663,7 +696,9 @@ impl Stitch {
             (FillTexture::Sashiko(new), _) => FillTexture::Sashiko(SashikoStitch { angle, length, ..new }),
             (FillTexture::Motif(new), _) => FillTexture::Motif(MotifStitch { angle, length, ..new }),
         };
-        self.with_texture(texture)
+        // (Along the outline still, where that's how it's sewn.)
+        let outline = matches!(self.patterned(), Some((_, PatternMode::Outline)));
+        self.with_texture(texture.outlined(outline))
     }
 }
 
@@ -1210,6 +1245,102 @@ mod tests {
         assert!(design.patterns.is_empty());
         let (now, _) = set(&design, a);
         assert_eq!((now.named, now.figure), (None, before));
+    }
+
+    #[test]
+    fn a_pattern_is_sewn_along_the_outline_and_stays_so_with_another() {
+        use crate::geom::{Rect, pt};
+        use crate::model::Color;
+        use crate::plan::plan;
+        let hearts = named("hearts").unwrap();
+        let Stitch::Motif(set) = Stitch::Fill(FillStitch::default()).with_pattern(hearts) else {
+            panic!("a motif fill");
+        };
+        let rows = Stitch::Motif(set.clone());
+        assert_eq!(rows.patterned().map(|(_, mode)| mode), Some(PatternMode::Motif));
+        // Along the outline: the same figure, set as it was, and said
+        // to be sewn so. Back again, or worked into a fill, it isn't.
+        let round = rows.in_mode(PatternMode::Outline).unwrap();
+        assert_eq!(
+            round,
+            Stitch::Motif(MotifStitch {
+                outline: true,
+                ..set.clone()
+            })
+        );
+        assert_eq!(round.patterned().map(|(_, mode)| mode), Some(PatternMode::Outline));
+        assert_eq!(round.in_mode(PatternMode::Outline), None);
+        assert_eq!(round.in_mode(PatternMode::Motif), Some(rows.clone()));
+        let worked = round.in_mode(PatternMode::Texture).unwrap();
+        assert_eq!(
+            worked.patterned(),
+            Some((FillTexture::Motif(set.clone()), PatternMode::Texture))
+        );
+        assert_eq!(worked.in_mode(PatternMode::Outline), Some(round.clone()));
+        // What's set of it stays along the outline, and so does another
+        // pattern chosen: a sashiko in a band as wide as it's large.
+        let mut sized = round.clone();
+        assert!(sized.tune_pattern(|texture| {
+            if let FillTexture::Motif(motif) = texture {
+                motif.length = Some(2.0);
+            }
+        }));
+        assert_eq!(sized.patterned().map(|(_, mode)| mode), Some(PatternMode::Outline));
+        let asanoha = round.with_pattern(named("asanoha").unwrap());
+        let Stitch::Sashiko(sashiko) = &asanoha else {
+            panic!("a sashiko");
+        };
+        assert_eq!(sashiko.band, Some(crate::model::defaults::SASHIKO_SIZE));
+        assert_eq!(asanoha.patterned().map(|(_, mode)| mode), Some(PatternMode::Outline));
+        let banded = Stitch::Sashiko(SashikoStitch {
+            band: Some(5.0),
+            size: Some(6.0),
+            ..sashiko.clone()
+        });
+        let Stitch::Sashiko(other) = banded.with_pattern(named("seigaiha").unwrap()) else {
+            panic!("a sashiko");
+        };
+        assert_eq!((other.band, other.size), (Some(5.0), Some(6.0)));
+        // And back to a figure, along the outline still; over the whole
+        // shape again, the sashiko has no band.
+        let back = banded.with_pattern(hearts);
+        assert!(matches!(&back, Stitch::Motif(motif) if motif.outline));
+        assert!(matches!(banded.in_mode(PatternMode::Motif), Some(Stitch::Sashiko(sashiko)) if sashiko.band.is_none()));
+        // It's kept with the design's file only where it's said.
+        assert!(!serde_json::to_string(&rows).unwrap().contains("outline"));
+        let kept = serde_json::to_string(&round).unwrap();
+        assert!(kept.contains(r#""outline":true"#), "{kept}");
+        assert_eq!(serde_json::from_str::<Stitch>(&kept).unwrap(), round);
+        let kept = serde_json::to_string(&banded).unwrap();
+        assert!(kept.contains(r#""band":5.0"#), "{kept}");
+        assert_eq!(serde_json::from_str::<Stitch>(&kept).unwrap(), banded);
+
+        // Sewn: round a square of 40, the figure's copies are on its
+        // outline, half in and half out, and nowhere near its middle;
+        // a sashiko's band keeps within its width of the edge, inside.
+        let navy = Color::rgb(0x1d, 0x2f, 0x5f);
+        let square = Path::rect(Rect::new(pt(0.0, 0.0), pt(40.0, 40.0)));
+        let inside = |q: &crate::geom::Point| q.x.min(q.y).min(40.0 - q.x).min(40.0 - q.y);
+        let sewn = |stitch: Stitch| {
+            let mut design = Design::new("round");
+            design.add(Object::new(square.clone(), stitch, navy));
+            let plan = plan(&design);
+            assert!(plan.notes.is_empty(), "{:?}", plan.notes);
+            let far: Vec<f64> = plan.runs().flat_map(|run| run.points.iter()).map(inside).collect();
+            assert!(far.len() > 40, "{}", far.len());
+            (
+                far.iter().copied().fold(f64::INFINITY, f64::min),
+                far.iter().copied().fold(f64::NEG_INFINITY, f64::max),
+            )
+        };
+        let (_, tall) = set.figure_size();
+        let (out, into) = sewn(round);
+        assert!(out < -0.3 * tall && out > -0.5 * tall - 0.2, "{out} of {tall}");
+        assert!(into > 0.3 * tall && into < 0.5 * tall + 0.2, "{into} of {tall}");
+        let (out, into) = sewn(banded);
+        assert!(out > -0.5 && into < 5.5 && into > 3.0, "{out} {into}");
+        let (_, into) = sewn(asanoha.in_mode(PatternMode::Motif).unwrap());
+        assert!(into > 15.0, "{into}");
     }
 
     #[test]

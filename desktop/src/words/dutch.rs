@@ -718,11 +718,13 @@ pub(super) const WORDS: Words = Words {
     pattern_fill: "Patroonvulling",
     pattern_row: "Patroon",
     pattern_mode: "Modus",
-    pattern_modes: ["Motief", "Textuur"],
+    pattern_modes: ["Motief", "Textuur", "Omtrek"],
     pattern_mode_notes: [
         "De lijnen van het patroon worden in stiksteek geborduurd: een open bedekking die de stof laat zien.",
         "Het patroon wordt in een dichte vulling verwerkt: de naald gaat omlaag waar een rij een van de lijnen kruist.",
+        "Het patroon volgt de omtrek van de vorm in stiksteek, in plaats van die helemaal te bedekken.",
     ],
+    pattern_band: "Band",
     pattern_angle: "Patroonhoek",
     custom_pattern: "Eigen",
     edit_pattern: "Patroon bewerken",
@@ -746,6 +748,7 @@ pub(super) const WORDS: Words = Words {
     pattern_too_many: "Het heeft te veel punten voor een patroon.",
     pattern_tab: "Patroon: {name}",
     pattern_nothing_drawn: "Er is niets getekend om als patroon te bewaren.",
+    applique_position_note: "Hoeveel van de deksteek binnen de rand van het stuk ligt: onder 50% meer erbuiten, erboven meer erbinnen. De rand en de hechtsteek blijven bedekt.",
     coverage: "Dekking",
     coverage_choices: ["Dicht", "Open"],
     coverage_notes: [

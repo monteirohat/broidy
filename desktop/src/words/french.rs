@@ -742,11 +742,13 @@ pub(super) const WORDS: Words = Words {
     pattern_fill: "Remplissage à motif",
     pattern_row: "Motif",
     pattern_mode: "Mode",
-    pattern_modes: ["Tracé", "Texture"],
+    pattern_modes: ["Tracé", "Texture", "Contour"],
     pattern_mode_notes: [
         "Les lignes du motif sont brodées au point droit : une couverture ouverte qui laisse voir le tissu.",
         "Le motif est travaillé dans un remplissage plein : l'aiguille pique là où chaque rangée croise une de ses lignes.",
+        "Le motif suit le contour de la forme au point droit, au lieu de la couvrir entièrement.",
     ],
+    pattern_band: "Bande",
     pattern_angle: "Angle du motif",
     custom_pattern: "Personnalisé",
     edit_pattern: "Modifier le motif",
@@ -770,6 +772,7 @@ pub(super) const WORDS: Words = Words {
     pattern_too_many: "Il a trop de points pour être un motif.",
     pattern_tab: "Motif : {name}",
     pattern_nothing_drawn: "Rien n'est dessiné à garder comme motif.",
+    applique_position_note: "La part du recouvrement à l'intérieur du bord de la pièce : sous 50 % davantage dehors, au-dessus davantage dedans. Le bord et le point de fixation restent couverts.",
     coverage: "Couverture",
     coverage_choices: ["Pleine", "Ouverte"],
     coverage_notes: [

@@ -121,12 +121,13 @@ fn seen(design: &Design) -> Vec<Seen> {
 
 /// How wide a band of stitches an object's path is in the middle of, mm.
 fn wide(o: &Object) -> f64 {
-    use crate::model::defaults::{APPLIQUE_WIDTH, BLANKET_WIDTH};
+    use crate::model::defaults::BLANKET_WIDTH;
     match &o.stitch {
         Stitch::Satin(s) if !o.stitch.covers_area() => s.width,
         Stitch::Blanket(b) => b.width.unwrap_or(BLANKET_WIDTH) * 2.0,
-        // The satin over the cloth's edge, on its outline.
-        Stitch::Applique(a) => a.width.unwrap_or(APPLIQUE_WIDTH),
+        // The satin over the cloth's edge, on its outline: as far to
+        // one side of it as it reaches, where it's moved in or out.
+        Stitch::Applique(a) => a.cover() + 2.0 * a.shift().abs(),
         _ => 0.0,
     }
 }

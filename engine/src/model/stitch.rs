@@ -552,7 +552,7 @@ pub struct OwnPattern {
     pub layout: Option<MotifLayout>,
 }
 
-/// The two ways a pattern is sewn over an area.
+/// The ways a pattern is sewn of a shape.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum PatternMode {
@@ -562,6 +562,11 @@ pub enum PatternMode {
     /// Worked into a fill, as lines of needle points
     /// ([`FillStitch::texture`]).
     Texture,
+    /// Along the shape's outline, in a running stitch, in place of
+    /// over all of it: a figure's copies one after another round it
+    /// ([`MotifStitch::outline`]), a sashiko in a band inside it
+    /// ([`SashikoStitch::band`]).
+    Outline,
 }
 
 /// The figure a fill's needle points make.
@@ -1013,6 +1018,13 @@ pub struct MotifStitch {
     /// is, by its name. None: one drawn by hand.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub named: Option<String>,
+    /// Along the object's lines, in place of rows over its area: the
+    /// figure's copies one after another, bent to follow each line,
+    /// the middle of their height on it and their top outside a shape
+    /// (see [`crate::stitch::motif::along`]). They're as far apart as
+    /// `tile` says across; the rest of the layout says nothing then.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub outline: bool,
 }
 
 impl MotifStitch {
@@ -1110,6 +1122,11 @@ pub struct SashikoStitch {
     /// (a bean stitch).
     #[serde(default = "one", skip_serializing_if = "is_one")]
     pub bean: u32,
+    /// Sewn only this far in from the shape's outline, mm: a band of
+    /// the pattern along it, in place of the whole shape. None: over
+    /// all of it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub band: Option<f64>,
 }
 
 impl Default for SashikoStitch {
@@ -1120,6 +1137,7 @@ impl Default for SashikoStitch {
             length: None,
             angle: 0.0,
             bean: 1,
+            band: None,
         }
     }
 }
@@ -1160,6 +1178,12 @@ pub struct AppliqueStitch {
     /// yes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub underlay: Option<bool>,
+    /// How much of the cover's width is inside the piece's edge, %.
+    /// None: 50, half of it each side. It's sewn no further in or out
+    /// than keeps the edge and the tack-down under it
+    /// ([`AppliqueStitch::position_range`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub position: Option<f64>,
 }
 
 /// A photograph sewn from its light and dark, in one thread.

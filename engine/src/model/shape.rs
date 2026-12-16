@@ -1213,7 +1213,19 @@ impl Design {
             order: Vec::new(),
             ..object.clone()
         };
-        let width = applique.width.unwrap_or(defaults::APPLIQUE_WIDTH).max(0.5);
+        let width = applique.cover();
+        // (The cover moved in or out of the edge is a satin along the
+        // line it's sewn about.)
+        let shift = applique.shift();
+        let covered = if shift.abs() > 1e-9 {
+            let mut moved = Fit::OUTLINE.outline(&object.area().offset_sharp(-shift));
+            for line in &mut moved.subpaths {
+                line.closed = true;
+            }
+            moved
+        } else {
+            edge.clone()
+        };
         let tack = SatinStitch {
             spacing: Some(crate::stitch::applique::TACK_SPACING),
             style: SatinStyle::Zigzag,
@@ -1234,7 +1246,10 @@ impl Design {
         let pieces = vec![
             step(Stitch::Run(RunStitch::default())),
             step(Stitch::Satin(tack)),
-            step(Stitch::Satin(cover)),
+            Object {
+                path: covered,
+                ..step(Stitch::Satin(cover))
+            },
         ];
         let ids = self.put(vec![(id, pieces)]).pop()?;
         for (k, &piece) in ids.iter().enumerate() {
@@ -1935,6 +1950,7 @@ mod tests {
             width: Some(4.0),
             spacing: Some(0.5),
             underlay: Some(false),
+            position: None,
         };
         let mut object = Object::new(Path::circle(Point::ZERO, 15.0), Stitch::Applique(patch), NAVY);
         object.trim_after = true;
@@ -1958,5 +1974,30 @@ mod tests {
         let (was, is) = (before.stitch_count() as f64, after.stitch_count() as f64);
         assert!((is / was - 1.0).abs() < 0.1, "{was} then {is}");
         assert!(d.break_apart(steps[0]).is_none());
+
+        // A cover moved in from the edge is a satin along the line it's
+        // sewn about: a millimetre inside the edge, of one 4 mm wide
+        // with three quarters of it inside.
+        let mut d = Design::new("patch");
+        let patch = AppliqueStitch {
+            width: Some(4.0),
+            position: Some(75.0),
+            ..AppliqueStitch::default()
+        };
+        let id = d.add(Object::new(
+            Path::circle(Point::ZERO, 15.0),
+            Stitch::Applique(patch),
+            NAVY,
+        ));
+        let before = plan(&d).extent_of(&[id]);
+        let steps = d.break_apart(id).unwrap();
+        let widths: Vec<f64> = d.objects.iter().map(|object| object.path.bounds().width()).collect();
+        assert!((widths[0] - 30.0).abs() < 0.5 && widths[1] == widths[0], "{widths:?}");
+        assert!((widths[0] - widths[2] - 2.0).abs() < 0.1, "{widths:?}");
+        let after = plan(&d).extent_of(&steps);
+        assert!(
+            (before.width() - after.width()).abs() < 0.3,
+            "{before:?} then {after:?}"
+        );
     }
 }

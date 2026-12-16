@@ -25019,3 +25019,151 @@ fn contour_is_one_tile_for_rings_solid_and_open_with_coverage_to_choose() {
     assert!(lit(&harness, "Open"));
     harness.get_by_label("Reset to Defaults");
 }
+
+#[test]
+fn an_appliques_cover_is_moved_in_or_out_of_the_edge_with_position() {
+    let (mut harness, id) = at_stitches("square");
+    tap(&mut harness, "Appliqué");
+    let position = |harness: &mut Harness<'_, App>| match sewn(harness, id) {
+        Stitch::Applique(applique) => applique.position,
+        other => panic!("an appliqué, not {}", other.kind()),
+    };
+    let across = |harness: &mut Harness<'_, App>| app(harness).document().extent().expect("something sewn").width();
+    // As it comes: half the cover each side of the edge.
+    assert_eq!(
+        (position(&mut harness), set_to(&harness, "Position")),
+        (None, "50%".to_string())
+    );
+    harness.get_by_label_contains("How much of the cover is inside the piece's edge");
+    let centred = across(&mut harness);
+    keep(&mut harness, "applique-position");
+
+    // All the way in: three quarters of it inside, and what's sewn is
+    // that much less across. One change, however far it's dragged.
+    slide(&mut harness, "Position", 1.0);
+    assert_eq!(
+        (position(&mut harness), set_to(&harness, "Position")),
+        (Some(75.0), "75%".to_string())
+    );
+    let ctx = harness.ctx.clone();
+    app(&mut harness).run(Command::Undo, &ctx);
+    harness.run_steps(2);
+    assert_eq!(
+        (position(&mut harness), sewn(&mut harness, id).kind()),
+        (None, "applique")
+    );
+    app(&mut harness).run(Command::Redo, &ctx);
+    harness.run_steps(2);
+    assert_eq!(position(&mut harness), Some(75.0));
+    let inside = across(&mut harness);
+    assert!((centred - inside - 1.5).abs() < 0.3, "{centred} {inside}");
+    // All the way out: a quarter of it inside.
+    slide(&mut harness, "Position", 0.0);
+    assert_eq!(position(&mut harness), Some(25.0));
+    let outside = across(&mut harness);
+    assert!((outside - centred - 1.5).abs() < 0.3, "{outside} {centred}");
+    keep(&mut harness, "applique-position-out");
+
+    // A narrower cover moves less: it's sewn, and shown, no further
+    // than keeps the tack-down under it.
+    slide(&mut harness, "Cover", 0.0);
+    assert_eq!(
+        (position(&mut harness), set_to(&harness, "Position")),
+        (Some(25.0), "40%".to_string())
+    );
+    // Reset to Defaults: half and half again.
+    tap(&mut harness, "Reset to Defaults");
+    assert_eq!(
+        (position(&mut harness), set_to(&harness, "Position")),
+        (None, "50%".to_string())
+    );
+}
+
+#[test]
+fn a_pattern_fill_follows_the_outline_in_its_third_mode() {
+    let (mut harness, id) = at_stitches("square");
+    tap(&mut harness, "Pattern Fill");
+    let lit = |harness: &Harness<'_, App>, name: &str| ringed(&in_window(harness, name));
+    let across = |harness: &mut Harness<'_, App>| app(harness).document().extent().expect("something sewn").width();
+    let outlined = |harness: &mut Harness<'_, App>| match sewn(harness, id) {
+        Stitch::Motif(motif) => motif.outline,
+        Stitch::Sashiko(sashiko) => sashiko.band.is_some(),
+        _ => false,
+    };
+    let (shape, rows) = (shape_width(&mut harness, id), across(&mut harness));
+    assert!(rows <= shape + 0.01);
+    let stitches = app(&mut harness).document().stats.stitches;
+
+    // Outline: the pattern's copies one after another round the shape,
+    // half in and half out of its edge, with far fewer stitches than
+    // rows of it over the whole shape; one change.
+    assert!(lit(&harness, "Motif"));
+    tap(&mut harness, "Outline");
+    assert!(outlined(&mut harness) && lit(&harness, "Outline") && !lit(&harness, "Motif"));
+    assert_eq!(sewn(&mut harness, id).kind(), "motif");
+    harness.get_by_label_contains("The pattern follows the shape's outline");
+    harness.get_by_label("Pattern Fill · 1 layer");
+    let round = across(&mut harness);
+    assert!(round > shape + 0.5, "{round} round {shape}");
+    let fewer = app(&mut harness).document().stats.stitches;
+    assert!(fewer > 20 && fewer * 2 < stitches, "{fewer} of {stitches}");
+    // What's set of it: its size, how far apart the copies are along
+    // the outline, and how long its stitches are. Nothing of rows.
+    for name in ["Size", "Tile width", "Length"] {
+        slider(&harness, name);
+    }
+    assert!(harness.query_by_label("Fit").is_none());
+    assert_eq!(
+        (harness.query_all_by_role(egui::accesskit::Role::Slider))
+            .filter(|node| node
+                .accesskit_node()
+                .label()
+                .is_some_and(|label| label.starts_with("Tile height")))
+            .count(),
+        0
+    );
+    // (The shape's own line is on the cloth while it's picked.)
+    assert_eq!(app(&mut harness).shape_lines_shown().len(), 1);
+    keep(&mut harness, "pattern-outline");
+    slide(&mut harness, "Size", 1.0);
+    assert!(across(&mut harness) > round + 1.0);
+    let ctx = harness.ctx.clone();
+    app(&mut harness).run(Command::Undo, &ctx);
+    harness.run_steps(2);
+    assert!((across(&mut harness) - round).abs() < 1e-6);
+
+    // Another pattern chosen is sewn along the outline too: a sashiko,
+    // in a band inside the edge, as wide as Band says.
+    tap(&mut harness, "Pattern: Diamonds");
+    tap(&mut harness, "Asanoha");
+    tap(&mut harness, "Pattern: Asanoha");
+    assert!(harness.query_by_label("Roses").is_none());
+    assert!(outlined(&mut harness) && lit(&harness, "Outline"));
+    assert_eq!(sewn(&mut harness, id).kind(), "sashiko");
+    assert_eq!(set_to(&harness, "Band"), "8 mm");
+    let banded = app(&mut harness).document().stats.stitches;
+    keep(&mut harness, "pattern-outline-sashiko");
+    slide(&mut harness, "Band", 0.0);
+    assert_eq!(set_to(&harness, "Band"), "1 mm");
+    assert!(app(&mut harness).document().stats.stitches < banded);
+    // Motif again: over the whole shape, with no band.
+    tap(&mut harness, "Motif");
+    assert!(!outlined(&mut harness) && lit(&harness, "Motif"));
+    assert!(app(&mut harness).document().stats.stitches > banded);
+    assert!((harness.query_all_by_role(egui::accesskit::Role::Slider)).all(|node| {
+        node.accesskit_node()
+            .label()
+            .is_none_or(|label| !label.starts_with("Band"))
+    }));
+    // Texture, from the outline: worked into a fill, as ever.
+    tap(&mut harness, "Outline");
+    tap(&mut harness, "Texture");
+    assert_eq!(sewn(&mut harness, id).kind(), "fill");
+    assert!(lit(&harness, "Texture"));
+}
+
+/// How far across an object's own shape is, mm.
+fn shape_width(harness: &mut Harness<'_, App>, id: ObjectId) -> f64 {
+    let object = (app(harness).document().design.object(id)).expect("the object");
+    object.path.bounds().width()
+}

@@ -714,11 +714,13 @@ pub(super) const WORDS: Words = Words {
     pattern_fill: "Riempimento a motivo",
     pattern_row: "Motivo",
     pattern_mode: "Modo",
-    pattern_modes: ["Tracciato", "Trama"],
+    pattern_modes: ["Tracciato", "Trama", "Contorno"],
     pattern_mode_notes: [
         "Le linee del motivo sono ricamate a filza: una copertura aperta che lascia vedere il tessuto.",
         "Il motivo è lavorato dentro un riempimento pieno: l'ago scende dove ogni riga incrocia una delle sue linee.",
+        "Il motivo segue il contorno della forma a filza, invece di coprirla tutta.",
     ],
+    pattern_band: "Fascia",
     pattern_angle: "Angolo del motivo",
     custom_pattern: "Personalizzato",
     edit_pattern: "Modifica motivo",
@@ -742,6 +744,7 @@ pub(super) const WORDS: Words = Words {
     pattern_too_many: "Ha troppi punti per essere un motivo.",
     pattern_tab: "Motivo: {name}",
     pattern_nothing_drawn: "Non c'è niente di disegnato da tenere come motivo.",
+    applique_position_note: "Quanta copertura sta dentro il bordo del pezzo: sotto il 50% più fuori, sopra più dentro. Il bordo e la fermatura restano sempre coperti.",
     coverage: "Copertura",
     coverage_choices: ["Piena", "Aperta"],
     coverage_notes: [

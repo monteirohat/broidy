@@ -21,6 +21,10 @@ pub struct AppliqueParams {
     pub pull: f64,
     /// A line of running stitch under the cover.
     pub underlay: bool,
+    /// How far inside the piece's edge the middle of the cover is (the
+    /// piece's own side of each ring, a hole's as the outer one's);
+    /// outside it, when less than none.
+    pub shift: f64,
 }
 
 /// The width of the zigzag that tacks the piece down, mm.
@@ -38,7 +42,14 @@ pub fn applique(area: &Area, p: &AppliqueParams) -> Vec<Group> {
         .map(|r| Piece::top(running::run(&polyline::closed(r), p.run_length), Ends::Ring))
         .filter(|piece| piece.points.len() >= 3)
         .collect();
-    let column = |width: f64, params: &SatinParams| -> Vec<Piece> {
+    // (The cover's middle line, where it's moved off the edge: what a
+    // line that far inside the piece goes round, its corners kept.)
+    let moved = (p.shift.abs() > 1e-9).then(|| area.offset_sharp(-p.shift));
+    let covered: Vec<_> = match &moved {
+        Some(moved) => moved.rings().filter(|r| r.len() >= 3).collect(),
+        None => rings.clone(),
+    };
+    let column = |rings: &[&Vec<crate::geom::Point>], width: f64, params: &SatinParams| -> Vec<Piece> {
         rings
             .iter()
             .filter_map(|r| Rails::from_centerline(r, true, width))
@@ -55,6 +66,7 @@ pub fn applique(area: &Area, p: &AppliqueParams) -> Vec<Group> {
             .collect()
     };
     let tack = column(
+        &rings,
         TACK_WIDTH,
         &SatinParams {
             spacing: TACK_SPACING,
@@ -64,6 +76,7 @@ pub fn applique(area: &Area, p: &AppliqueParams) -> Vec<Group> {
         },
     );
     let cover = column(
+        &covered,
         p.width,
         &SatinParams {
             spacing: p.spacing,
@@ -112,6 +125,7 @@ mod tests {
             spacing: 0.4,
             pull: 0.15,
             underlay: true,
+            shift: 0.0,
         };
         let groups = applique(&area, &asked);
         assert_eq!(groups.len(), 3);
@@ -138,5 +152,58 @@ mod tests {
         );
         assert_eq!(bare[2].pieces[0].underlay, 0);
         assert_eq!(bare[2].pieces[0].points.len(), cover.points.len() - cover.underlay);
+    }
+
+    #[test]
+    fn the_cover_is_moved_in_or_out_of_the_edge_and_the_other_steps_stay_on_it() {
+        // A piece with a hole in it: in is away from the hole too.
+        let whole = Area::rect(Rect::new(pt(0.0, 0.0), pt(40.0, 30.0)));
+        let area = whole.difference(&Area::rect(Rect::new(pt(15.0, 10.0), pt(25.0, 20.0))));
+        let asked = AppliqueParams {
+            run_length: 2.5,
+            width: 3.0,
+            spacing: 0.4,
+            pull: 0.0,
+            underlay: true,
+            shift: 0.0,
+        };
+        // How far inside the piece a point is (outside, less than none).
+        let inside = |p: &crate::geom::Point| {
+            let outer = p.x.min(p.y).min(40.0 - p.x).min(30.0 - p.y);
+            let hole = (15.0 - p.x).max(p.x - 25.0).max(10.0 - p.y).max(p.y - 20.0);
+            outer.min(hole)
+        };
+        let reach = |groups: &[Group]| {
+            let cover = groups[2]
+                .pieces
+                .iter()
+                .flat_map(|piece| &piece.points[piece.underlay..]);
+            let all: Vec<f64> = cover.map(inside).collect();
+            (
+                all.iter().copied().fold(f64::INFINITY, f64::min),
+                all.iter().copied().fold(f64::NEG_INFINITY, f64::max),
+            )
+        };
+        let centred = applique(&area, &asked);
+        let (out, into) = reach(&centred);
+        assert!((out + 1.5).abs() < 0.2 && (into - 1.5).abs() < 0.2, "{out} {into}");
+        // Three quarters of a millimetre in: that much less outside the
+        // edge and that much more inside, round the piece and its hole.
+        let moved = applique(
+            &area,
+            &AppliqueParams {
+                shift: 0.75,
+                ..asked.clone()
+            },
+        );
+        assert_eq!(moved[2].pieces.len(), 2);
+        let (out, into) = reach(&moved);
+        assert!((out + 0.75).abs() < 0.2 && (into - 2.25).abs() < 0.2, "{out} {into}");
+        // And out, the other way.
+        let (out, into) = reach(&applique(&area, &AppliqueParams { shift: -0.75, ..asked }));
+        assert!((out + 2.25).abs() < 0.2 && (into - 0.75).abs() < 0.2, "{out} {into}");
+        // The line that places the piece and its tack-down are where
+        // they were: on the edge.
+        assert_eq!(moved[..2], centred[..2]);
     }
 }

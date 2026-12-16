@@ -65,6 +65,41 @@ impl RippleStitch {
     }
 }
 
+impl AppliqueStitch {
+    /// How wide the satin that covers the piece's edge is sewn, mm.
+    pub fn cover(&self) -> f64 {
+        self.width.unwrap_or(crate::model::defaults::APPLIQUE_WIDTH).max(0.5)
+    }
+
+    /// The least and the most of a cover `width` wide that can be
+    /// inside the piece's edge, %: a quarter of it stays on each side,
+    /// and no less than the tack-down reaches from the edge, so the
+    /// edge and the tack-down are always under it. A cover no wider
+    /// than the tack-down stays where it is, half each side.
+    pub fn position_range(width: f64) -> (f64, f64) {
+        let kept = (crate::stitch::applique::TACK_WIDTH / 2.0).max(width / 4.0);
+        let least = if width > 0.0 {
+            (100.0 * kept / width).min(50.0)
+        } else {
+            50.0
+        };
+        (least, 100.0 - least)
+    }
+
+    /// How much of the cover is inside the piece's edge as it's sewn,
+    /// %: what's said, no further than it can be.
+    pub fn position_sewn(&self) -> f64 {
+        let (least, most) = AppliqueStitch::position_range(self.cover());
+        self.position.unwrap_or(50.0).clamp(least, most)
+    }
+
+    /// How far inside the piece's edge the middle of the cover is, mm
+    /// (outside it, when less than none).
+    pub fn shift(&self) -> f64 {
+        (self.position_sewn() / 100.0 - 0.5) * self.cover()
+    }
+}
+
 impl Stitch {
     /// The kinds something drawn can be given, as [`Stitch::kind`] names
     /// them. (A photo is sewn of its picture, not of something drawn.)
@@ -934,6 +969,44 @@ mod tests {
         assert_eq!((solid.with_rings(false), open.with_rings(true)), (None, None));
         let fill = Stitch::Fill(FillStitch::default());
         assert_eq!((fill.open_rings(), fill.with_rings(true)), (None, None));
+    }
+
+    #[test]
+    fn an_appliques_cover_is_moved_no_further_than_keeps_the_edge_and_the_tack_down_under_it() {
+        use crate::model::AppliqueStitch;
+        // As it comes: half of it each side of the edge.
+        let usual = AppliqueStitch::default();
+        assert_eq!((usual.cover(), usual.position_sewn(), usual.shift()), (3.0, 50.0, 0.0));
+        // A quarter of the cover stays each side of the edge.
+        assert_eq!(AppliqueStitch::position_range(3.0), (25.0, 75.0));
+        assert_eq!(AppliqueStitch::position_range(6.0), (25.0, 75.0));
+        let out = AppliqueStitch {
+            position: Some(0.0),
+            ..usual.clone()
+        };
+        assert_eq!((out.position_sewn(), out.shift()), (25.0, -0.75));
+        let into = AppliqueStitch {
+            position: Some(70.0),
+            width: Some(5.0),
+            ..usual.clone()
+        };
+        assert_eq!(into.position_sewn(), 70.0);
+        assert!((into.shift() - 1.0).abs() < 1e-9);
+        // A narrow one moves less: the tack-down, 0.6 mm each side of
+        // the edge, stays under it. One no wider than the tack-down
+        // doesn't move.
+        let (least, most) = AppliqueStitch::position_range(1.5);
+        assert!((least - 40.0).abs() < 1e-9 && (most - 60.0).abs() < 1e-9);
+        assert_eq!(AppliqueStitch::position_range(1.2), (50.0, 50.0));
+        assert_eq!(AppliqueStitch::position_range(0.8), (50.0, 50.0));
+        // It's kept with the design's file only where it's said.
+        assert_eq!(
+            serde_json::to_string(&Stitch::Applique(usual)).unwrap(),
+            r#"{"kind":"applique"}"#
+        );
+        let kept = serde_json::to_string(&Stitch::Applique(out.clone())).unwrap();
+        assert_eq!(kept, r#"{"kind":"applique","position":0.0}"#);
+        assert_eq!(serde_json::from_str::<Stitch>(&kept).unwrap(), Stitch::Applique(out));
     }
 
     #[test]

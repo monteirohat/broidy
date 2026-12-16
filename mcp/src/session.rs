@@ -90,7 +90,7 @@ const SETTINGS: [(&str, &[&str]); 15] = [
     ("contour", &["spacing", "length", "spiral"]),
     ("blanket", &["spacing", "width", "flip"]),
     ("cross", &["cell"]),
-    ("applique", &["width", "spacing", "underlay"]),
+    ("applique", &["width", "spacing", "underlay", "position"]),
     ("photo", &["style", "contrast", "dark_cloth", "background"]),
     ("meander", &["spacing", "length"]),
     ("ripple", &["spacing", "length", "spiral"]),
@@ -98,11 +98,11 @@ const SETTINGS: [(&str, &[&str]); 15] = [
     (
         "motif",
         &[
-            "motif", "angle", "size", "spacing", "length", "figure", "tile", "layout", "named",
+            "motif", "angle", "size", "spacing", "length", "figure", "tile", "layout", "named", "outline",
         ],
     ),
     ("border", &["length", "passes"]),
-    ("sashiko", &["pattern", "size", "length", "angle", "bean"]),
+    ("sashiko", &["pattern", "size", "length", "angle", "bean", "band"]),
     ("manual", &[]),
 ];
 

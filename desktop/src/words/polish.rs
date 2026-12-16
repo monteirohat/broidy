@@ -717,11 +717,13 @@ pub(super) const WORDS: Words = Words {
     pattern_fill: "Wypełnienie wzorem",
     pattern_row: "Wzór",
     pattern_mode: "Tryb",
-    pattern_modes: ["Motyw", "Faktura"],
+    pattern_modes: ["Motyw", "Faktura", "Kontur"],
     pattern_mode_notes: [
         "Linie wzoru są szyte ściegiem prostym: otwarte krycie, przez które widać tkaninę.",
         "Wzór jest wpracowany w pełne wypełnienie: igła wbija się tam, gdzie rząd przecina jedną z jego linii.",
+        "Wzór biegnie ściegiem prostym wzdłuż konturu kształtu, zamiast pokrywać go w całości.",
     ],
+    pattern_band: "Pas",
     pattern_angle: "Kąt wzoru",
     custom_pattern: "Własny",
     edit_pattern: "Edytuj wzór",
@@ -745,6 +747,7 @@ pub(super) const WORDS: Words = Words {
     pattern_too_many: "Ma za dużo punktów na wzór.",
     pattern_tab: "Wzór: {name}",
     pattern_nothing_drawn: "Nie narysowano nic, co można zachować jako wzór.",
+    applique_position_note: "Ile pokrycia leży wewnątrz krawędzi kawałka: poniżej 50% więcej na zewnątrz, powyżej więcej wewnątrz. Krawędź i fastryga pozostają zakryte.",
     coverage: "Krycie",
     coverage_choices: ["Pełne", "Otwarte"],
     coverage_notes: [

@@ -733,11 +733,13 @@ pub(super) const WORDS: Words = Words {
     pattern_fill: "Musterfüllung",
     pattern_row: "Muster",
     pattern_mode: "Modus",
-    pattern_modes: ["Motiv", "Textur"],
+    pattern_modes: ["Motiv", "Textur", "Kontur"],
     pattern_mode_notes: [
         "Die Linien des Musters werden im Laufstich gestickt: eine offene Fläche, durch die der Stoff zu sehen ist.",
         "Das Muster wird in eine volle Füllung eingearbeitet: Die Nadel sticht ein, wo eine Reihe eine seiner Linien kreuzt.",
+        "Das Muster folgt im Laufstich dem Umriss der Form, statt sie ganz zu bedecken.",
     ],
+    pattern_band: "Band",
     pattern_angle: "Musterwinkel",
     custom_pattern: "Eigenes",
     edit_pattern: "Muster bearbeiten",
@@ -761,6 +763,7 @@ pub(super) const WORDS: Words = Words {
     pattern_too_many: "Es hat zu viele Punkte für ein Muster.",
     pattern_tab: "Muster: {name}",
     pattern_nothing_drawn: "Es ist nichts gezeichnet, das als Muster behalten werden kann.",
+    applique_position_note: "Wie viel des Deckstichs innerhalb der Kante des Stoffstücks liegt: unter 50 % mehr außen, über 50 % mehr innen. Kante und Heftstich bleiben bedeckt.",
     coverage: "Deckung",
     coverage_choices: ["Deckend", "Offen"],
     coverage_notes: [

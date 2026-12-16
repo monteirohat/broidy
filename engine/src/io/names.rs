@@ -239,6 +239,9 @@ impl Said {
                 "l" | "len" | "length" => put(stitch, "length", number.filter(|v| *v > 0.0).map(Value::from)),
                 "pc" | "pull" => put(stitch, "pull", number.filter(|v| *v >= 0.0).map(Value::from)),
                 "w" | "width" => put(stitch, "width", number.filter(|v| *v > 0.0).map(Value::from)),
+                "pos" | "position" if matches!(stitch, Stitch::Applique(_)) => {
+                    put(stitch, "position", number.map(|v| Value::from(v.clamp(0.0, 100.0))))
+                }
                 "r" | "repeats" => put(stitch, "passes", number.map(|v| Value::from(v.clamp(1.0, 9.0) as u32))),
                 "bean" => put(stitch, "bean", number.map(|v| Value::from(v.clamp(1.0, 9.0) as u32))),
                 "stagger" => put(
@@ -264,6 +267,10 @@ impl Said {
                 "spiral" => put(stitch, "spiral", on.map(Value::from)),
                 "turning" => put(stitch, "turning", on.map(Value::from)),
                 "flip" => put(stitch, "flip", on.map(Value::from)),
+                "outline" if matches!(stitch, Stitch::Motif(_)) => put(stitch, "outline", on.map(Value::from)),
+                "band" if matches!(stitch, Stitch::Sashiko(_)) => {
+                    put(stitch, "band", number.filter(|v| *v > 0.0).map(Value::from))
+                }
                 "joined" => put(stitch, "joined", on.map(Value::from)),
                 "u" | "underlay" => match (on, &*stitch) {
                     (Some(false), Stitch::Satin(_)) => put(stitch, "underlay", passes("none", &SATIN_PASSES)),
@@ -612,9 +619,11 @@ pub(crate) fn written(object: &Object) -> String {
             ("length", _) => set("l"),
             ("pull", _) => set("pc"),
             ("width", _) => set("w"),
+            ("position", Stitch::Applique(_)) => set("pos"),
             ("passes", _) => set("r"),
             ("bean" | "stagger" | "split" | "lean" | "cell" | "fade" | "size", _) => set(what),
-            ("even" | "square" | "flip" | "joined", _) => Some(format!("{what}={}", on(value))),
+            ("even" | "square" | "flip" | "joined" | "outline", _) => Some(format!("{what}={}", on(value))),
+            ("band", Stitch::Sashiko(_)) => set("band"),
             ("short_stitches", _) => Some(format!("ss={}", on(value))),
             ("spiral", _) => (value.as_bool() == Some(true)).then(|| "spiral".to_string()),
             ("turning", _) => (value.as_bool() == Some(true)).then(|| "turning".to_string()),

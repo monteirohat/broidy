@@ -896,8 +896,10 @@ pub struct Words {
     pub pattern_fill: &'static str,
     pub pattern_row: &'static str,
     pub pattern_mode: &'static str,
-    pub pattern_modes: [&'static str; 2],
-    pub pattern_mode_notes: [&'static str; 2],
+    pub pattern_modes: [&'static str; 3],
+    pub pattern_mode_notes: [&'static str; 3],
+    /// How wide the band of a sashiko sewn along the outline is.
+    pub pattern_band: &'static str,
     pub pattern_angle: &'static str,
     pub custom_pattern: &'static str,
     /// The window a pattern's points are moved in: what it's called,
@@ -928,6 +930,9 @@ pub struct Words {
     pub pattern_too_many: &'static str,
     pub pattern_tab: &'static str,
     pub pattern_nothing_drawn: &'static str,
+    /// What's said under an appliqué's Position: where the cover sits
+    /// on the piece's edge.
+    pub applique_position_note: &'static str,
     /// Whether a contour's lines cover the cloth or stand open (which
     /// is the engine's ripple): the setting, its two choices, and what
     /// each is, in a line.
@@ -1787,11 +1792,13 @@ const ENGLISH: Words = Words {
     pattern_fill: "Pattern Fill",
     pattern_row: "Pattern",
     pattern_mode: "Mode",
-    pattern_modes: ["Motif", "Texture"],
+    pattern_modes: ["Motif", "Texture", "Outline"],
     pattern_mode_notes: [
         "The pattern's lines are sewn in a running stitch: an open cover that lets the cloth show.",
         "The pattern is worked into a solid fill: the needle goes down wherever a row crosses one of its lines.",
+        "The pattern follows the shape's outline in a running stitch, in place of covering all of it.",
     ],
+    pattern_band: "Band",
     pattern_angle: "Pattern angle",
     custom_pattern: "Custom",
     edit_pattern: "Edit Pattern",
@@ -1815,6 +1822,7 @@ const ENGLISH: Words = Words {
     pattern_too_many: "It has too many points to be a pattern.",
     pattern_tab: "Pattern: {name}",
     pattern_nothing_drawn: "There's nothing drawn to keep as the pattern.",
+    applique_position_note: "How much of the cover is inside the piece's edge: under 50% more of it is outside, over 50% more inside. The edge and the tack-down stay covered.",
     coverage: "Coverage",
     coverage_choices: ["Solid", "Open"],
     coverage_notes: [
@@ -2738,11 +2746,13 @@ const PORTUGUESE: Words = Words {
     pattern_fill: "Padrão",
     pattern_row: "Padrão",
     pattern_mode: "Modo",
-    pattern_modes: ["Motivo", "Textura"],
+    pattern_modes: ["Motivo", "Textura", "Contorno"],
     pattern_mode_notes: [
         "As linhas do padrão são bordadas em ponto corrido: uma cobertura aberta, que deixa o tecido aparecer.",
         "O padrão é trabalhado dentro de um preenchimento cheio: a agulha desce onde cada fileira cruza uma das suas linhas.",
+        "O padrão segue o contorno da forma em ponto corrido, em vez de cobri-la toda.",
     ],
+    pattern_band: "Faixa",
     pattern_angle: "Ângulo do padrão",
     custom_pattern: "Personalizado",
     edit_pattern: "Editar padrão",
@@ -2766,6 +2776,7 @@ const PORTUGUESE: Words = Words {
     pattern_too_many: "Tem pontos demais para ser um padrão.",
     pattern_tab: "Padrão: {name}",
     pattern_nothing_drawn: "Não há nada desenhado para guardar como padrão.",
+    applique_position_note: "Quanto da cobertura fica para dentro da borda da peça: abaixo de 50% mais para fora, acima de 50% mais para dentro. A borda e o alinhavo ficam sempre cobertos.",
     coverage: "Cobertura",
     coverage_choices: ["Sólida", "Aberta"],
     coverage_notes: [

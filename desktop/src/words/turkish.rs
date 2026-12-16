@@ -715,11 +715,13 @@ pub(super) const WORDS: Words = Words {
     pattern_fill: "Desen Dolgusu",
     pattern_row: "Desen",
     pattern_mode: "Mod",
-    pattern_modes: ["Motif", "Doku"],
+    pattern_modes: ["Motif", "Doku", "Kontur"],
     pattern_mode_notes: [
         "Desenin çizgileri düz dikişle işlenir: kumaşı gösteren açık bir kaplama.",
         "Desen dolu bir dolgunun içine işlenir: iğne, her sıranın çizgilerden birini kestiği yere iner.",
+        "Desen, şeklin tamamını kaplamak yerine düz dikişle konturunu izler.",
     ],
+    pattern_band: "Bant",
     pattern_angle: "Desen açısı",
     custom_pattern: "Özel",
     edit_pattern: "Deseni Düzenle",
@@ -743,6 +745,7 @@ pub(super) const WORDS: Words = Words {
     pattern_too_many: "Desen olmak için çok fazla noktası var.",
     pattern_tab: "Desen: {name}",
     pattern_nothing_drawn: "Desen olarak saklanacak bir şey çizilmedi.",
+    applique_position_note: "Örtünün ne kadarının parçanın kenarının içinde kaldığı: %50'nin altında daha çok dışarıda, üstünde daha çok içeride. Kenar ve teyel hep örtülü kalır.",
     coverage: "Kaplama",
     coverage_choices: ["Dolu", "Açık"],
     coverage_notes: [

@@ -706,11 +706,13 @@ pub(super) const WORDS: Words = Words {
     pattern_fill: "Relleno de patrón",
     pattern_row: "Patrón",
     pattern_mode: "Modo",
-    pattern_modes: ["Motivo", "Textura"],
+    pattern_modes: ["Motivo", "Textura", "Contorno"],
     pattern_mode_notes: [
         "Las líneas del patrón se bordan en punto corrido: una cobertura abierta que deja ver la tela.",
         "El patrón se trabaja dentro de un relleno macizo: la aguja baja donde cada fila cruza una de sus líneas.",
+        "El patrón sigue el contorno de la forma en punto corrido, en lugar de cubrirla toda.",
     ],
+    pattern_band: "Banda",
     pattern_angle: "Ángulo del patrón",
     custom_pattern: "Personalizado",
     edit_pattern: "Editar patrón",
@@ -734,6 +736,7 @@ pub(super) const WORDS: Words = Words {
     pattern_too_many: "Tiene demasiados puntos para ser un patrón.",
     pattern_tab: "Patrón: {name}",
     pattern_nothing_drawn: "No hay nada dibujado que guardar como patrón.",
+    applique_position_note: "Cuánto de la cobertura queda dentro del borde de la pieza: por debajo del 50 % más hacia fuera, por encima más hacia dentro. El borde y el hilván quedan siempre cubiertos.",
     coverage: "Cobertura",
     coverage_choices: ["Sólida", "Abierta"],
     coverage_notes: [

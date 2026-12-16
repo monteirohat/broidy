@@ -1,12 +1,11 @@
 //! One object's stitches: its settings resolved against the cloth, and
 //! the generator for its kind of stitch called.
 
-use crate::geom::{Area, FLATTEN_TOLERANCE, Point, Rect, Segment, polyline};
+use crate::geom::{Area, FLATTEN_TOLERANCE, Point, Rect, Segment, polyline, pt};
 use crate::model::defaults::{
-    APPLIQUE_WIDTH, AUTO_SATIN_WIDEST, BLANKET_SPACING, BLANKET_WIDTH, BORDER_LENGTH, CONTOUR_SPACING, CROSS_CELL,
-    FILL_STAGGER, LETTERS_LENGTH, LETTERS_SHORTEST, LETTERS_TOUCH, LINES_TOUCH, MEANDER_SPACING, MIN_LENGTH,
-    MIN_SPACING, MOTIF_SIZE, RIPPLE_SPACING, SASHIKO_SIZE, SATIN_SPLIT, UNDERLAY_INSET, UNDERLAY_INSET_MOST,
-    UNDERLAY_LENGTH,
+    AUTO_SATIN_WIDEST, BLANKET_SPACING, BLANKET_WIDTH, BORDER_LENGTH, CONTOUR_SPACING, CROSS_CELL, FILL_STAGGER,
+    LETTERS_LENGTH, LETTERS_SHORTEST, LETTERS_TOUCH, LINES_TOUCH, MEANDER_SPACING, MIN_LENGTH, MIN_SPACING, MOTIF_SIZE,
+    RIPPLE_SPACING, SASHIKO_SIZE, SATIN_SPLIT, UNDERLAY_INSET, UNDERLAY_INSET_MOST, UNDERLAY_LENGTH,
 };
 use crate::model::{
     Color, FabricPreset, FillPattern, FillStitch, FillUnderlay, Image, MotifLayout, Object, PhotoStitch, RunStitch,
@@ -15,7 +14,7 @@ use crate::model::{
 use crate::stitch::applique::{AppliqueParams, applique};
 use crate::stitch::border::border;
 use crate::stitch::fill::{FillParams, fill};
-use crate::stitch::motif::{MotifParams, motif};
+use crate::stitch::motif::{self, Edge, MotifParams, motif};
 use crate::stitch::photo::{self, PhotoError};
 use crate::stitch::sashiko::{self, SashikoParams};
 use crate::stitch::satin::{
@@ -35,6 +34,9 @@ pub struct Sewn {
     pub notes: Vec<String>,
 }
 
+/// How far to one side of a shape's outline is looked at, mm, to tell
+/// which side of it the shape is on.
+const OUTLINE_PROBE: f64 = 0.05;
 /// How near a border keeps to the curves it's sewn along, mm: nearer
 /// than other stitches need, since it reads how they bend.
 const BORDER_TOLERANCE: f64 = 0.01;
@@ -197,10 +199,30 @@ pub(super) fn sew_as(
                 length: m.length.unwrap_or(cloth.run_length).max(MIN_LENGTH),
                 ..laid
             };
-            let pieces = motif(&own_area(), &params)
-                .into_iter()
-                .map(|row| Piece::top(row, Ends::Reversible))
-                .collect();
+            // Along its lines, where that's how it's sewn: the figure's
+            // top outside a shape, and to the left of a line that
+            // goes round nothing.
+            let rows = if m.outline {
+                let whole = object.area();
+                let edges: Vec<Edge> = flat
+                    .iter()
+                    .filter(|line| line.points.len() >= 2)
+                    .map(|line| {
+                        let (from, to) = (line.points[0], line.points[1]);
+                        let way = (to - from).normalized();
+                        let beside = from.lerp(to, 0.5) + pt(way.y, -way.x) * OUTLINE_PROBE;
+                        Edge {
+                            points: line.points.clone(),
+                            closed: line.closed,
+                            left: !(line.closed && whole.contains(beside)),
+                        }
+                    })
+                    .collect();
+                motif::along(&edges, &params)
+            } else {
+                motif(&own_area(), &params)
+            };
+            let pieces = rows.into_iter().map(|row| Piece::top(row, Ends::Reversible)).collect();
             Sewn {
                 groups: vec![Group::of(pieces)],
                 ..Sewn::default()
@@ -291,13 +313,13 @@ pub(super) fn sew_as(
         }
         Stitch::Applique(a) => {
             let area = own_area();
-            let width = a.width.unwrap_or(APPLIQUE_WIDTH).max(0.5);
             let params = AppliqueParams {
                 run_length: cloth.run_length,
-                width,
+                width: a.cover(),
                 spacing: a.spacing.unwrap_or(cloth.satin_spacing).max(MIN_SPACING),
                 pull: cloth.satin_pull,
                 underlay: a.underlay.unwrap_or(true),
+                shift: a.shift(),
             };
             Sewn {
                 groups: applique(&area, &params),
@@ -338,7 +360,16 @@ pub(super) fn sew_as(
                 // (Of the whole shape, whatever's cut out of it here.)
                 origin: sashiko::middle(&object.area()),
             };
-            let pieces: Vec<Piece> = sashiko::sashiko(&own_area(), &params)
+            // (In a band along the outline, where that's how it's
+            // sewn: what's within that of the shape's edge.)
+            let over = match s.band {
+                Some(band) => {
+                    let area = own_area();
+                    area.difference(&area.offset(-band.max(MIN_LENGTH)))
+                }
+                None => own_area(),
+            };
+            let pieces: Vec<Piece> = sashiko::sashiko(&over, &params)
                 .into_iter()
                 .map(|line| Piece::top(line, Ends::Reversible))
                 .collect();

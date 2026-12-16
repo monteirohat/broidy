@@ -202,7 +202,8 @@ let file = formats::write(&stitches, Format::Pes, design.settings.lock);
 - **Stitches**: running, satin, blanket and manual along a line; fill,
   contour (solid, or open as ripples), appliqué, meander, cross-stitch,
   tartan and motif over an area; sashiko in ten patterns; a library of patterns, each sewn in
-  a running stitch or worked into a fill as a texture, and patterns of
+  a running stitch, worked into a fill as a texture or following the
+  shape's outline, and patterns of
   your own, drawn point by point, begun from a shape or an SVG, or
   drawn on the cloth, and kept for every design; a border round
   anything; a photo sewn by its light and dark. Each with its own

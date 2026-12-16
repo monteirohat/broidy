@@ -217,6 +217,180 @@ pub fn laid(
     out
 }
 
+/// A line the figure's copies follow, and which side of it the
+/// figure's top is on.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Edge {
+    /// The line. A closed one is given without its first point repeated.
+    pub points: Vec<Point>,
+    pub closed: bool,
+    /// The figure's top is to the left of the way the line goes (as
+    /// it's drawn on screen); to its right, when not.
+    pub left: bool,
+}
+
+/// How finely a figure is cut up before it's bent along a line, mm: a
+/// straight piece of it follows a curve that closely.
+const BENT_STEP: f64 = 0.5;
+/// A stretch of a line shorter than this, mm, has no copy of the
+/// figure: the thread goes straight along it.
+const SHORTEST_STRETCH: f64 = 1.0;
+
+/// The motifs' needle points along lines, in place of rows over an
+/// area: one length of thread for each line, the figure's copies one
+/// after another along it and bent to follow it, the middle of the
+/// figure's height on the line.
+///
+/// The copies are `p.tile.0` apart, as near as whole copies come to
+/// that: each stretch of a line between two of its corners (and a line
+/// with none, whole) has as many as fit it best, at least one, drawn
+/// out or in along the line so they fill it from end to end. So no
+/// copy is bent round a corner, and round a closed line the last copy
+/// meets the first. (`p.tile.1`, the layout and the angle say nothing
+/// here.)
+pub fn along(edges: &[Edge], p: &MotifParams) -> Vec<Vec<Point>> {
+    let lines: Vec<&Vec<Point>> = p.figure.iter().filter(|line| line.len() >= 2).collect();
+    let step = p.tile.0;
+    if lines.is_empty() || step <= 0.0 || p.length <= 0.0 {
+        return Vec::new();
+    }
+    let own = Rect::of(
+        &lines
+            .iter()
+            .flat_map(|line| line.iter().copied())
+            .collect::<Vec<Point>>(),
+    );
+    let (wide, tall) = (own.width(), own.height());
+    // The figure from its own top left corner, as one line, in pieces
+    // short enough to bend.
+    let mut unit: Vec<Point> = Vec::new();
+    for line in &lines {
+        for pair in line.windows(2) {
+            let (a, b) = (pair[0] - own.min, pair[1] - own.min);
+            let parts = (a.distance(b) / BENT_STEP).ceil().max(1.0) as usize;
+            unit.extend((0..parts).map(|k| a.lerp(b, k as f64 / parts as f64)));
+        }
+        unit.push(line[line.len() - 1] - own.min);
+    }
+    let fine = p.length.min((wide.max(tall) * FINEST).max(SHORTEST));
+    let mut pieces = Vec::new();
+    for edge in edges {
+        let mut line = edge.points.clone();
+        line.dedup_by(|b, a| a.distance(*b) < 1e-9);
+        if edge.closed && line.len() > 2 && line[0].distance(line[line.len() - 1]) < 1e-9 {
+            line.pop();
+        }
+        if line.len() < 2 || (edge.closed && line.len() < 3) {
+            continue;
+        }
+        // Stretches from corner to corner: a closed line from one of
+        // its corners round to it again (from where it starts, with
+        // none).
+        let stretches: Vec<Vec<Point>> = if edge.closed {
+            let n = line.len();
+            let turn = |i: usize| {
+                let a = (line[i] - line[(i + n - 1) % n]).normalized();
+                let b = (line[(i + 1) % n] - line[i]).normalized();
+                a.dot(b).clamp(-1.0, 1.0).acos()
+            };
+            let corners: Vec<usize> = (0..n).filter(|&i| turn(i) > CORNER).collect();
+            let from = corners.first().copied().unwrap_or(0);
+            let ring: Vec<Point> = (0..=n).map(|k| line[(from + k) % n]).collect();
+            let mut cuts = vec![0];
+            cuts.extend(corners.iter().skip(1).map(|&corner| corner - from));
+            cuts.push(n);
+            cuts.windows(2).map(|w| ring[w[0]..=w[1]].to_vec()).collect()
+        } else {
+            let mut cuts = vec![0];
+            cuts.extend(polyline::corners(&line, CORNER));
+            cuts.push(line.len() - 1);
+            cuts.windows(2).map(|w| line[w[0]..=w[1]].to_vec()).collect()
+        };
+        let side = if edge.left { 1.0 } else { -1.0 };
+        let mut bent: Vec<Point> = Vec::new();
+        for stretch in &stretches {
+            let long = polyline::length(stretch);
+            if long < SHORTEST_STRETCH {
+                bent.extend(stretch.iter().copied());
+                continue;
+            }
+            let copies = (long / step).round().max(1.0);
+            // (A copy has the room of its tile, and is in the middle
+            // of it; the whole drawn out or in to fill the stretch.)
+            let drawn = long / (copies * step);
+            let lead = (step - wide) / 2.0;
+            let rail = Rail::new(stretch);
+            for copy in 0..copies as usize {
+                for &q in &unit {
+                    let far = ((copy as f64 * step + lead + q.x) * drawn).clamp(0.0, long);
+                    let (on, up) = rail.at(far);
+                    bent.push(on + up * (side * (tall / 2.0 - q.y)));
+                }
+            }
+        }
+        if edge.closed
+            && let Some(&first) = bent.first()
+        {
+            bent.push(first);
+        }
+        bent.dedup_by(|b, a| a.distance(*b) < 1e-9);
+        if bent.len() >= 2 {
+            pieces.push(sewn(&bent, p.length, fine));
+        }
+    }
+    pieces
+}
+
+/// A stretch of a line to bend a figure along: where a point so far
+/// along it is, and which way is to the left of it there.
+struct Rail<'a> {
+    points: &'a [Point],
+    /// How far along each point is.
+    far: Vec<f64>,
+    /// To the left of the line at each point: between the two pieces
+    /// that meet there, so it turns evenly round a curve.
+    left: Vec<Point>,
+}
+
+impl Rail<'_> {
+    fn new(points: &[Point]) -> Rail<'_> {
+        // (On screen, with y down, to the left of a line going right is
+        // up.)
+        let left_of = |a: Point, b: Point| {
+            let way = (b - a).normalized();
+            pt(way.y, -way.x)
+        };
+        let pieces: Vec<Point> = points.windows(2).map(|w| left_of(w[0], w[1])).collect();
+        let mut far = vec![0.0];
+        for w in points.windows(2) {
+            far.push(far[far.len() - 1] + w[0].distance(w[1]));
+        }
+        let left = (0..points.len())
+            .map(|i| {
+                let before = pieces[i.saturating_sub(1)];
+                let after = pieces[i.min(pieces.len() - 1)];
+                (before + after).normalized()
+            })
+            .collect();
+        Rail { points, far, left }
+    }
+
+    fn at(&self, far: f64) -> (Point, Point) {
+        let piece = (self.far.partition_point(|&along| along <= far))
+            .saturating_sub(1)
+            .min(self.points.len() - 2);
+        let long = self.far[piece + 1] - self.far[piece];
+        let share = if long > 0.0 {
+            ((far - self.far[piece]) / long).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        let on = self.points[piece].lerp(self.points[piece + 1], share);
+        let left = self.left[piece].lerp(self.left[piece + 1], share).normalized();
+        (on, left)
+    }
+}
+
 /// A row's needle points: each stretch of it between corners sewn in
 /// stitches no longer than `length` where it's straight, and no longer
 /// than `fine` where it curves.
@@ -239,6 +413,96 @@ fn sewn(line: &[Point], length: f64, fine: f64) -> Vec<Point> {
 mod tests {
     use super::*;
     use crate::geom::Rect;
+
+    #[test]
+    fn a_figure_follows_a_line_in_whole_copies_from_corner_to_corner() {
+        // A zigzag 4 wide and 2 tall, starting and ending at the middle
+        // of its height.
+        let zigzag = MotifParams {
+            figure: vec![vec![pt(0.0, 1.0), pt(1.0, 0.0), pt(3.0, 2.0), pt(4.0, 1.0)]],
+            tile: (4.0, 2.0),
+            layout: MotifLayout::Grid,
+            angle: 0.0,
+            length: 5.0,
+        };
+        let square = vec![pt(0.0, 0.0), pt(20.0, 0.0), pt(20.0, 20.0), pt(0.0, 20.0)];
+        let round = |left: bool| {
+            let edge = Edge {
+                points: square.clone(),
+                closed: true,
+                left,
+            };
+            along(&[edge], &zigzag)
+        };
+        let sewn = round(true);
+        assert_eq!(sewn.len(), 1);
+        let line = &sewn[0];
+        // Round the square and back to where it began, through every
+        // corner: no copy is bent round one.
+        assert!(line[0].distance(line[line.len() - 1]) < 1e-9);
+        for corner in &square {
+            assert!(line.iter().any(|q| q.distance(*corner) < 1e-9), "{corner:?}");
+        }
+        // Five copies a side: the first peak a millimetre along, and a
+        // millimetre to the left of the way the line goes (up, along the
+        // top). Nothing is further from the square's outline than half
+        // the figure's height.
+        assert!(line.iter().any(|q| q.distance(pt(1.0, -1.0)) < 1e-9), "{line:?}");
+        assert!(line.iter().any(|q| q.distance(pt(17.0, -1.0)) < 1e-9));
+        let off = |q: &Point| {
+            let inside = q.x.min(q.y).min(20.0 - q.x).min(20.0 - q.y);
+            if inside >= 0.0 {
+                inside
+            } else {
+                let dx = (-q.x).max(q.x - 20.0).max(0.0);
+                let dy = (-q.y).max(q.y - 20.0).max(0.0);
+                dx.hypot(dy)
+            }
+        };
+        assert!(line.iter().all(|q| off(q) < 1.0 + 1e-9));
+        // The other way up, the peak is inside.
+        assert!(round(false)[0].iter().any(|q| q.distance(pt(1.0, 1.0)) < 1e-9));
+
+        // Along an open line 9 long, two copies drawn out to fill it:
+        // it ends where the line ends.
+        let line = Edge {
+            points: vec![pt(0.0, 0.0), pt(9.0, 0.0)],
+            closed: false,
+            left: true,
+        };
+        let sewn = along(&[line], &zigzag);
+        assert_eq!(sewn.len(), 1);
+        let (first, last) = (sewn[0][0], sewn[0][sewn[0].len() - 1]);
+        assert!(first.distance(pt(0.0, 0.0)) < 1e-9 && last.distance(pt(9.0, 0.0)) < 1e-9);
+        assert!(sewn[0].iter().any(|q| q.distance(pt(1.125, -1.0)) < 1e-9));
+        assert!(sewn[0].iter().any(|q| q.distance(pt(5.625, -1.0)) < 1e-9));
+
+        // Round a circle, a curve all the way: the copies turn with it,
+        // none further from it than half their height (and a hair, for
+        // the circle drawn in straight pieces).
+        let circle: Vec<Point> = (0..72)
+            .map(|k| {
+                let turn = std::f64::consts::TAU * k as f64 / 72.0;
+                pt(10.0 * turn.cos(), 10.0 * turn.sin())
+            })
+            .collect();
+        let edge = Edge {
+            points: circle,
+            closed: true,
+            left: true,
+        };
+        let sewn = along(&[edge], &zigzag);
+        assert_eq!(sewn.len(), 1);
+        let reach: Vec<f64> = sewn[0].iter().map(|q| q.distance(Point::ZERO) - 10.0).collect();
+        assert!(reach.iter().all(|far| far.abs() < 1.05), "{reach:?}");
+        assert!(reach.iter().any(|far| *far > 0.9) && reach.iter().any(|far| *far < -0.9));
+        // Nothing, of no figure.
+        let none = MotifParams {
+            figure: Vec::new(),
+            ..zigzag
+        };
+        assert!(along(&[], &none).is_empty());
+    }
 
     #[test]
     fn a_figure_of_straight_lines_is_sewn_in_stitches_as_long_as_theyre_let_be() {

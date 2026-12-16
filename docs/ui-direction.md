@@ -1609,6 +1609,23 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
       a little over the column's width (1.12 times), both columns to
       the same point. Round a loop with one corner the one column
       starts and ends at it.
+    - **An appliqué's Position** (since 0.3.14, asked by the user
+      2026-12-16, who had it elsewhere): under Cover, how much of the
+      cover's width is inside the piece's edge, in %, 50 as it comes
+      (half each side). Under 50 more of the cover is outside the
+      piece, over 50 more inside; the line that places the piece and
+      the tack-down stay on the edge, and the cover's line of
+      underlay goes with it. A quarter of the cover stays on each
+      side, and no less than the tack-down reaches from the edge
+      (0.6 mm), so the edge and the tack-down are always under it:
+      the rail is 25 to 75% of a cover 2.4 mm wide or more, less of a
+      narrower one (40 to 60% at 1.5 mm), and what's set further is
+      sewn, and shown, no further than that. A line under it says
+      what it is. Tried on the cloth while it's dragged, one change;
+      Reset to Defaults puts it back to half and half. Break Apart
+      Appliqué has the cover a satin along the line it was sewn
+      about. The design's file keeps it as `position`, which agents
+      set too.
     - **Contour's Coverage** (since 0.3.14; before, Contour and Ripple
       were two tiles for the one way of sewing, lines following the
       outline inward, close together or apart): Contour is the one
@@ -1638,7 +1655,7 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
       **Border:** Length and Passes (Single, Double, Triple).
       **Contour:** Coverage (Solid, Open), Style (Rings, Spiral),
       Spacing and Length. **Blanket:** Spacing and Prong. **Appliqué:** Cover,
-      Density and Underlay: Under the cover. **Meander:** Spacing and
+      Position, Density and Underlay: Under the cover. **Meander:** Spacing and
       Length. **Cross-stitch:** Cell. **Tartan:** Stripes, Angle and
       Spacing.
     - **A tartan's Stripes** (since 0.3.14; before, the panel had only
@@ -1841,7 +1858,35 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
         A line under the rail
         says which it is. The pattern stays as it's set either way;
         going to Texture the fill is as a fill first comes, and going
-        to Motif the fill's own settings go;
+        to Motif the fill's own settings go; and, since 0.3.14,
+        **Outline**, the pattern along the shape's outline in a
+        running stitch, in place of over all of it (asked by the user
+        2026-12-16):
+        - a pattern that's a figure has its copies one after another
+          along each line of the shape, bent to follow it, the middle
+          of their height on the line (half in and half out of the
+          shape) and their top outside. Between two corners of the
+          line (a turn of more than 45°) there are as many whole
+          copies as come nearest to Tile width apart, at least one,
+          drawn out or in along the line so they fill it from corner
+          to corner: none is bent round a corner, and round a closed
+          line the last meets the first. A curve with no corner (a
+          circle) is one stretch. A line that goes round nothing has
+          the pattern along it, its top to the line's left. Its rows
+          are Size, Tile width (how far apart along the outline) and
+          Length; Tile height, Layout and Fit say nothing then and
+          aren't there;
+        - a sashiko, drawn by rule over an area, is sewn in a band
+          along the outline, inside it: what of the shape is within
+          **Band** of its edge (1 to 30 mm; as wide as the pattern is
+          large, 8 mm, when Outline is first chosen). Its other rows
+          are Motif's;
+        - the design's file keeps it as the motif fill's `outline`
+          and the sashiko's `band`, which agents set too; the pattern
+          stays as it's set going to Outline and back, another
+          pattern chosen in Outline is sewn along the outline too,
+          and the shape's own line shows on the cloth while it's
+          picked, as in Motif;
       - of a pattern that's a figure: Size (1 to 30 mm, the longer
         way), Tile width and Tile height (1 to 50 mm: how far apart
         its copies are), Layout (Grid, Brick, Brick (columns),
