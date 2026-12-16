@@ -744,7 +744,6 @@ pub(super) const WORDS: Words = Words {
     seed: "Startwaarde",
     allow_crossings: "Kruisingen toestaan",
     edge_padding: "Randafstand",
-    flow_run_hint: "Maakt organische texturen van rijgsteken binnen een vorm.",
     flow_patterns: ["Vacht", "Haar", "Veer", "Radiaal", "Krullen", "Verspreid"],
     flow_presets: [
         "Korte vacht",

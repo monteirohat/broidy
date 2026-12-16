@@ -740,7 +740,6 @@ pub(super) const WORDS: Words = Words {
     seed: "Seme",
     allow_crossings: "Consenti incroci",
     edge_padding: "Margine dal bordo",
-    flow_run_hint: "Genera texture organiche a punto filza dentro una forma.",
     flow_patterns: ["Pelliccia", "Capelli", "Piuma", "Radiale", "Riccio", "Sparso"],
     flow_presets: [
         "Pelo corto",

@@ -1040,22 +1040,15 @@ fn the_arrows_over_the_tools_show_them_all_in_two_columns_and_back() {
         ["Line", "Border"],
         ["Satin stitch", "Satin Column"],
         ["Fill stitch", "Blob Brush"],
-        ["Brush", "Flow Run"],
-        ["Pen", "Curvature"],
-        ["Eraser", "Scissors"],
-        ["Shapes", "Repeat"],
-        ["Type", "Type on a Path"],
-        ["Measure", "Eyedropper"],
+        ["Brush", "Pen"],
+        ["Curvature", "Eraser"],
+        ["Scissors", "Shapes"],
+        ["Repeat", "Type"],
+        ["Type on a Path", "Measure"],
     ];
-    // (The Flow Run's name is its kind's too: the tool's is the one at
-    // the left.)
-    let named = |tool: &str| {
-        (harness.query_all_by_label(tool))
-            .min_by(|one, other| one.rect().left().total_cmp(&other.rect().left()))
-            .unwrap_or_else(|| panic!("the {tool} tool"))
-            .rect()
-    };
-    let rows: Vec<[egui::Rect; 2]> = every.iter().map(|row| row.map(named)).collect();
+    let rows: Vec<[egui::Rect; 2]> = (every.iter())
+        .map(|row| row.map(|tool| harness.get_by_label(tool).rect()))
+        .collect();
     for row in &rows {
         assert_eq!(row[0].top(), row[1].top());
         assert_eq!(row[0].left(), rows[0][0].left());
@@ -1063,16 +1056,18 @@ fn the_arrows_over_the_tools_show_them_all_in_two_columns_and_back() {
         assert!(row[0].right() < row[1].left() && row[1].right() < tools::WIDE_IN_TWO);
     }
     assert!(rows.windows(2).all(|two| two[0][0].bottom() <= two[1][0].top()));
-    // (Twenty-two of them: eleven rows, none with a row to itself.)
-    assert_eq!(tools::PLACES.iter().map(|place| place.len()).sum::<usize>(), 22);
-    let last = rows[rows.len() - 1][1];
+    // (An odd one out, the last, has a row to itself, at the left.)
+    assert_eq!(tools::PLACES.iter().map(|place| place.len()).sum::<usize>(), 21);
+    let last = harness.get_by_label("Eyedropper").rect();
+    assert_eq!(last.left(), rows[0][0].left());
+    assert!(rows[rows.len() - 1][0].bottom() <= last.top());
     let middle = (rows[0][0].left() + rows[0][1].right()) / 2.0;
     assert!((middle - tools::WIDE_IN_TWO / 2.0).abs() < 0.5, "{middle}");
     // The work area gives the bar its room.
     assert!(tab(&harness, "Rose").left() >= tools::WIDE_IN_TWO);
     let wider = tools::WIDE_IN_TWO - tools::WIDE;
     assert_eq!(harness.get_by_label("Zoom out").rect().left(), beside + wider);
-    // (The thread is under them all.)
+    // (The last of them, the twenty-first, is under them all.)
     assert!(harness.get_by_label("Thread color").rect().top() >= last.bottom());
     keep(&mut harness, "tools-two-columns");
     // One clicked is in hand; with the other button, it has none to offer.
@@ -5823,7 +5818,6 @@ fn every_tool_is_taken_by_a_key_of_its_own() {
         (egui::Key::F, Tool::Fill),
         (egui::Key::B, Tool::BlobBrush),
         (egui::Key::D, Tool::Brush),
-        (egui::Key::G, Tool::FlowRun),
         (egui::Key::P, Tool::Pen),
         (egui::Key::U, Tool::Curvature),
         (egui::Key::E, Tool::Eraser),
@@ -5842,12 +5836,7 @@ fn every_tool_is_taken_by_a_key_of_its_own() {
         assert_eq!(tool.key(), key);
         // Its place in the bar shows it, lit; and its name to hover
         // for says its key.
-        // (The Flow Run's name is its kind's too: the tool's is the
-        // one at the left.)
-        let place = (harness.query_all_by_label(tool.name()))
-            .min_by(|one, other| one.rect().left().total_cmp(&other.rect().left()))
-            .unwrap_or_else(|| panic!("{tool:?}"));
-        assert!(ringed(&place), "{tool:?}");
+        assert!(ringed(&harness.get_by_label(tool.name())), "{tool:?}");
         assert_eq!(tool.hint(), format!("{} ({})", tool.name(), key.name()));
     }
     assert_eq!(
@@ -25149,76 +25138,47 @@ fn a_meander_is_sewn_in_a_pattern_of_its_gallery_and_set_in_the_panel() {
     keep(&mut harness, "meander-loopy");
 }
 
-/// The Flow Run's two buttons: the tool's, down the left, and the
-/// kind's tile in the stitch panel, which has the side.
-fn flow_tool<'a>(harness: &'a Harness<'_, App>) -> egui_kittest::Node<'a> {
-    (harness.query_all_by_label("Flow Run"))
-        .min_by(|one, other| one.rect().left().total_cmp(&other.rect().left()))
-        .expect("the Flow Run tool")
-}
-
+/// The Flow Run's tile in the stitch panel: the one button of that
+/// name, since the tools' bar has none.
 fn flow_tile<'a>(harness: &'a Harness<'_, App>) -> egui_kittest::Node<'a> {
-    (harness.query_all_by_label("Flow Run"))
-        .max_by(|one, other| one.rect().left().total_cmp(&other.rect().left()))
-        .expect("the Flow Run tile")
+    harness.get_by_label("Flow Run")
 }
 
 #[test]
-fn the_flow_run_tool_fills_the_shape_clicked_with_strokes() {
+fn a_flow_run_is_given_by_its_tile_to_what_select_picked_and_the_bar_has_no_tool_for_it() {
     use broidy_engine::model::FlowStitch;
     let (mut harness, square) = at_stitches("square");
     let was = sewn(&mut harness, square);
     assert!(!matches!(was, Stitch::Flow(_)));
-    // A line left open beside it, drawn after: in front of nothing.
-    app(&mut harness).tools.take(Tool::Line);
-    stroke(&mut harness, &[(-45.0, 40.0), (45.0, 40.0)]);
-    assert_eq!(objects(&mut harness).len(), 2);
     let changes = |harness: &mut Harness<'_, App>| app(harness).document().changes();
-    let cursor = |harness: &Harness<'_, App>| harness.output().platform_output.cursor_icon;
 
-    // Its place is under the Brush's, and G is its key.
-    let place = (tools::PLACES.iter()).position(|place| place.contains(&Tool::FlowRun));
-    let brush = (tools::PLACES.iter()).position(|place| place.contains(&Tool::Brush));
-    assert_eq!(place, brush.map(|brush| brush + 1));
-    assert_eq!(Tool::FlowRun.hint(), "Flow Run (G)");
-    assert_eq!(
-        Tool::FlowRun.about(),
-        Some("Generate organic running stitch textures inside a shape.")
-    );
+    // The bar has no tool of that name, in neither of its layouts: the
+    // one button called Flow Run is the tile, in the panel at the side.
+    assert_eq!(harness.query_all_by_label("Flow Run").count(), 1);
+    let cloth = app(&mut harness).on_screen(pt(0.0, 0.0));
+    assert!(flow_tile(&harness).rect().left() > cloth.x);
+    assert!((tools::PLACES.iter().copied().flatten()).all(|tool| tool.name() != "Flow Run"));
+    harness.get_by_label("Show the tools in two columns").click();
+    harness.run_steps(3);
+    assert_eq!(harness.query_all_by_label("Flow Run").count(), 1);
+    harness.get_by_label("Show the tools in one column").click();
+    harness.run_steps(3);
+    // G, which was its key, takes nothing in hand and changes nothing.
+    assert_eq!(app(&mut harness).tools.in_hand(), Tool::Select);
+    let before = changes(&mut harness);
     harness.key_press(egui::Key::G);
     harness.run_steps(2);
-    assert_eq!(app(&mut harness).tools.in_hand(), Tool::FlowRun);
-    assert!(ringed(&flow_tool(&harness)));
-
-    // Over a closed shape the pointer says it can be clicked; over the
-    // line and the cloth alone, it doesn't.
-    let (inside, on_line, off) = (
-        app(&mut harness).on_screen(pt(3.0, 4.0)),
-        app(&mut harness).on_screen(pt(0.0, 40.0)),
-        app(&mut harness).on_screen(pt(-48.0, -48.0)),
-    );
-    for (at, shown) in [
-        (on_line, egui::CursorIcon::Default),
-        (off, egui::CursorIcon::Default),
-        (inside, egui::CursorIcon::PointingHand),
-    ] {
-        harness.hover_at(at);
-        harness.run_steps(2);
-        assert_eq!(cursor(&harness), shown);
-    }
-    keep(&mut harness, "flow-run-over");
-
-    // Clicked on the line or the cloth, nothing's sewn another way.
-    let before = changes(&mut harness);
-    click_at(&mut harness, 0.0, 40.0);
-    click_at(&mut harness, -48.0, -48.0);
+    assert_eq!(app(&mut harness).tools.in_hand(), Tool::Select);
     assert_eq!(changes(&mut harness), before);
     assert_eq!(sewn(&mut harness, square), was);
+    keep(&mut harness, "flow-run-no-tool");
 
-    // Clicked in the shape: it's a flow of strokes as one first comes,
-    // in one change, the one picked, with its tile lit in the panel and
-    // what's set of it there.
-    click_at(&mut harness, 3.0, 4.0);
+    // With the arrow, the shape picked: the tile makes it a flow of
+    // strokes as one first comes, in one change, still the one picked,
+    // with the tile lit and what's set of it in the panel.
+    assert_eq!(picked(&mut harness), [square]);
+    flow_tile(&harness).click();
+    harness.run_steps(3);
     assert_eq!(sewn(&mut harness, square), Stitch::Flow(FlowStitch::default()));
     assert_eq!(changes(&mut harness), before + 1);
     assert_eq!(picked(&mut harness), [square]);
@@ -25226,7 +25186,7 @@ fn the_flow_run_tool_fills_the_shape_clicked_with_strokes() {
     assert!(ringed(&flow_tile(&harness)));
     harness.get_by_label("Preset: Custom");
     slider(&harness, "Stroke length");
-    assert_eq!(app(&mut harness).tools.in_hand(), Tool::FlowRun);
+    assert_eq!(app(&mut harness).tools.in_hand(), Tool::Select);
     // Its strokes end short of the shape's edge, here more and there
     // less: the shape's own line shows while it's picked, as large as
     // the shape is whatever of it is sewn.
@@ -25239,10 +25199,11 @@ fn the_flow_run_tool_fills_the_shape_clicked_with_strokes() {
         "{around:?} in {:?}",
         lines[0].1
     );
-    keep(&mut harness, "flow-run-tool");
+    keep(&mut harness, "flow-run-tile");
 
-    // Clicked again it stays as it's set, and nothing's changed.
-    click_at(&mut harness, -6.0, -2.0);
+    // The tile pressed again leaves it as it's set.
+    flow_tile(&harness).click();
+    harness.run_steps(3);
     assert_eq!(changes(&mut harness), before + 1);
 
     // Undone, it's sewn as it was; done again, as strokes.
@@ -25253,9 +25214,6 @@ fn the_flow_run_tool_fills_the_shape_clicked_with_strokes() {
     app(&mut harness).run(Command::Redo, &ctx);
     harness.run_steps(2);
     assert_eq!(sewn(&mut harness, square), Stitch::Flow(FlowStitch::default()));
-
-    // (A shape that's locked or hidden is passed over: the engine's
-    // test of the shape a click takes says so.)
 }
 
 #[test]

@@ -768,7 +768,6 @@ pub(super) const WORDS: Words = Words {
     seed: "Graine",
     allow_crossings: "Autoriser les croisements",
     edge_padding: "Marge du bord",
-    flow_run_hint: "Génère des textures organiques au point droit dans une forme.",
     flow_patterns: ["Fourrure", "Cheveux", "Plume", "Radial", "Bouclé", "Dispersé"],
     flow_presets: [
         "Poil court",

@@ -732,7 +732,6 @@ pub(super) const WORDS: Words = Words {
     seed: "Semilla",
     allow_crossings: "Permitir cruces",
     edge_padding: "Margen del borde",
-    flow_run_hint: "Genera texturas orgánicas de pespunte dentro de una forma.",
     flow_patterns: ["Pelaje", "Cabello", "Pluma", "Radial", "Rizado", "Disperso"],
     flow_presets: [
         "Pelo corto",

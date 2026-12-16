@@ -2727,15 +2727,6 @@ impl App {
                 self.settings.used(&thread);
                 self.tools.set_thread(thread);
             }
-            // The shape the Flow Run tool was pressed in: it's the one
-            // picked, sewn as strokes in one change (one that is
-            // already stays as it's set), and the Stitch panel is in
-            // sight with how they're set.
-            if let Some(shape) = tab.canvas.shape_flowed() {
-                tab.document.select(&[shape]);
-                tab.document.resew("flow");
-                self.panels.bring(Panel::Stitch, &mut self.settings);
-            }
             // Under the cloth, in the middle: the player's bar while
             // it's open, whatever the tool; or how the tool in hand is
             // set; or, with the arrow, what's done to what it has picked.

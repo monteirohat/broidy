@@ -53,9 +53,6 @@ pub enum Tool {
     /// Makes copies of what's picked: drawn out in a row, round a
     /// circle, or reflected.
     Repeat,
-    /// Sews the closed shape that's clicked with strokes of running
-    /// stitch, each a line of its own: fur, hair, grass.
-    FlowRun,
 }
 
 /// How the Repeat tool lays its copies out.
@@ -83,7 +80,7 @@ impl RepeatWay {
 
 /// The places in the bar, top to bottom, each with the tools that share
 /// it: the first is the one it shows until another is taken.
-pub const PLACES: [&[Tool]; 15] = [
+pub const PLACES: [&[Tool]; 14] = [
     &[Tool::Select],
     &[Tool::Nodes],
     &[Tool::Hand],
@@ -91,7 +88,6 @@ pub const PLACES: [&[Tool]; 15] = [
     &[Tool::Satin, Tool::SatinColumn],
     &[Tool::Fill, Tool::BlobBrush],
     &[Tool::Brush],
-    &[Tool::FlowRun],
     &[Tool::Pen, Tool::Curvature],
     &[Tool::Eraser, Tool::Scissors],
     &[Tool::Shapes],
@@ -207,7 +203,6 @@ impl Tool {
             Tool::Measure => Icon::Measure,
             Tool::Eyedropper => Icon::Eyedropper,
             Tool::Repeat => Icon::Repeat,
-            Tool::FlowRun => Icon::FlowRun,
         }
     }
 
@@ -236,7 +231,6 @@ impl Tool {
             Tool::Measure => said.measure,
             Tool::Eyedropper => said.eyedropper,
             Tool::Repeat => said.repeat,
-            Tool::FlowRun => said.kind_name("flow"),
         }
     }
 
@@ -246,8 +240,7 @@ impl Tool {
     /// first that's free), or of what it does (X cuts; a border is an
     /// outline; A adds a shape; the brush draws, every letter of its
     /// own name being another's; Repeat makes a wreath, every letter of
-    /// its own being another's too; and Flow Run grows grass, for the
-    /// same reason).
+    /// its own being another's too).
     pub fn key(self) -> Key {
         match self {
             Tool::Select => Key::V,
@@ -271,19 +264,12 @@ impl Tool {
             Tool::Measure => Key::M,
             Tool::Eyedropper => Key::I,
             Tool::Repeat => Key::W,
-            Tool::FlowRun => Key::G,
         }
     }
 
     /// Its name to hover for, with its key.
     pub fn hint(self) -> String {
         format!("{} ({})", self.name(), self.key().name())
-    }
-
-    /// What it does, in a line under its name to hover for, where its
-    /// name alone doesn't say.
-    pub fn about(self) -> Option<&'static str> {
-        (self == Tool::FlowRun).then(|| words().flow_run_hint)
     }
 
     /// Whether it picks what's on the cloth and moves it: the arrow,
@@ -883,10 +869,7 @@ impl Tools {
             }
         }
         if self.offered != Some(place) && !listed {
-            response.on_hover_text(match tool.about() {
-                Some(about) => format!("{}\n{about}", tool.hint()),
-                None => tool.hint(),
-            });
+            response.on_hover_text(tool.hint());
         }
         asked
     }
@@ -979,7 +962,7 @@ mod tests {
     #[test]
     fn every_tool_has_one_place_in_the_bar() {
         let all: Vec<Tool> = PLACES.iter().flat_map(|tools| tools.iter().copied()).collect();
-        assert_eq!(all.len(), 22);
+        assert_eq!(all.len(), 21);
         // Select first, Nodes under it, and the hand under them; the Brush in a place of
         // its own after the Blob Brush's; Repeat under Shapes, in its
         // own; Type on a Path behind Type; and Measure under them, in a
@@ -989,12 +972,8 @@ mod tests {
         assert!(Tool::Select.picks() && Tool::Nodes.picks() && !Tool::Hand.picks());
         assert_eq!(PLACES[Tool::Brush.place()], [Tool::Brush]);
         assert_eq!(Tool::Brush.place(), Tool::BlobBrush.place() + 1);
-        // (Flow Run under the Brush, in a place of its own.)
-        assert_eq!(PLACES[Tool::FlowRun.place()], [Tool::FlowRun]);
-        assert_eq!(Tool::FlowRun.place(), Tool::Brush.place() + 1);
-        assert!(!Tool::FlowRun.picks() && !Tool::FlowRun.types());
         assert_eq!(
-            all[18..],
+            all[17..],
             [Tool::Type, Tool::TypeOnPath, Tool::Measure, Tool::Eyedropper]
         );
         assert_eq!(PLACES[Tool::Repeat.place()], [Tool::Repeat]);
@@ -1053,7 +1032,5 @@ mod tests {
         assert_eq!(Tool::Hand.hint(), "Hand (H)");
         assert_eq!(Tool::Select.hint(), "Select (V)");
         assert_eq!(Tool::Measure.hint(), "Measure (M)");
-        assert_eq!(Tool::FlowRun.hint(), "Flow Run (G)");
-        assert!(Tool::FlowRun.about().is_some() && Tool::Measure.about().is_none());
     }
 }

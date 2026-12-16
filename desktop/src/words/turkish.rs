@@ -741,7 +741,6 @@ pub(super) const WORDS: Words = Words {
     seed: "Tohum",
     allow_crossings: "Kesişmelere izin ver",
     edge_padding: "Kenar boşluğu",
-    flow_run_hint: "Bir şeklin içinde organik düz dikiş dokuları oluşturur.",
     flow_patterns: ["Kürk", "Saç", "Tüy", "Işınsal", "Kıvırcık", "Dağınık"],
     flow_presets: [
         "Kısa kürk",

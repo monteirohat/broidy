@@ -743,7 +743,6 @@ pub(super) const WORDS: Words = Words {
     seed: "Ziarno",
     allow_crossings: "Zezwól na przecięcia",
     edge_padding: "Odstęp od krawędzi",
-    flow_run_hint: "Tworzy organiczne faktury ściegiem prostym wewnątrz kształtu.",
     flow_patterns: ["Futro", "Włosy", "Pióro", "Promienisty", "Loki", "Rozproszony"],
     flow_presets: [
         "Krótkie futro",

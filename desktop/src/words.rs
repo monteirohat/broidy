@@ -908,7 +908,6 @@ pub struct Words {
     pub seed: &'static str,
     pub allow_crossings: &'static str,
     pub edge_padding: &'static str,
-    pub flow_run_hint: &'static str,
     flow_patterns: [&'static str; 6],
     flow_presets: [&'static str; 11],
     flow_directions: [&'static str; 4],
@@ -1867,7 +1866,6 @@ const ENGLISH: Words = Words {
     seed: "Seed",
     allow_crossings: "Allow crossings",
     edge_padding: "Edge padding",
-    flow_run_hint: "Generate organic running stitch textures inside a shape.",
     flow_patterns: ["Fur", "Hair", "Feather", "Radial", "Curly", "Scatter"],
     flow_presets: [
         "Short Animal Fur",
@@ -2897,7 +2895,6 @@ const PORTUGUESE: Words = Words {
     seed: "Semente",
     allow_crossings: "Permitir cruzamentos",
     edge_padding: "Margem da borda",
-    flow_run_hint: "Gera texturas orgânicas de ponto corrido dentro de uma forma.",
     flow_patterns: ["Pelo", "Cabelo", "Pena", "Radial", "Cacheado", "Espalhado"],
     flow_presets: [
         "Pelo curto",

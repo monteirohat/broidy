@@ -887,9 +887,6 @@ pub(crate) struct Work {
     /// The thread the eyedropper took, its color and the spool the
     /// design says it is, until the app takes it.
     taken: Option<(Color, Option<model::Spool>)>,
-    /// The shape the Flow Run tool was pressed in, until the app takes
-    /// it to fill with strokes.
-    flowed: Option<ObjectId>,
     /// How far the arrow keys have moved what's picked since they were
     /// pressed, tried out until they're let go (see [`NUDGE`]).
     nudged: Option<Point>,
@@ -1396,10 +1393,6 @@ impl Canvas {
                 (Tool::Type, Some(at)) if !self.work.lettering.picking_path => {
                     (self.open_line_to_type_on(self.place(at), document)).and_then(|(_, baseline)| line_of(&baseline))
                 }
-                // The shape a click with the Flow Run would fill.
-                (Tool::FlowRun, Some(at)) => (document.design.shape_at(self.place(at)))
-                    .and_then(|id| document.design.object(id))
-                    .map(|shape| shape.path.clone()),
                 _ => None,
             };
         }
@@ -1551,8 +1544,6 @@ impl Canvas {
             Tool::Repeat => CursorIcon::Copy,
             Tool::Type | Tool::TypeOnPath => CursorIcon::Text,
             Tool::Border => CursorIcon::PointingHand,
-            Tool::FlowRun if document.design.shape_at(self.place(at)).is_some() => CursorIcon::PointingHand,
-            Tool::FlowRun => CursorIcon::Default,
             _ => CursorIcon::Crosshair,
         }
     }
@@ -1792,12 +1783,6 @@ impl Canvas {
             Tool::Pen | Tool::Curvature | Tool::SatinColumn => self.press_point(tool, p, at, document),
             // (The eyedropper's press is taken above: it never comes here.)
             Tool::Shapes | Tool::Hand | Tool::Eyedropper => Gesture::None,
-            Tool::FlowRun => {
-                // The closed shape in front there is the one to fill
-                // with strokes; on a line or the cloth alone, nothing.
-                self.work.flowed = document.design.shape_at(p);
-                Gesture::None
-            }
             Tool::Repeat => {
                 // What's pressed on is what's repeated, where it wasn't
                 // picked already, with all it's grouped with.
@@ -2604,12 +2589,6 @@ impl Canvas {
     /// color, and the spool the design says it is.
     pub(crate) fn thread_taken(&mut self) -> Option<(Color, Option<model::Spool>)> {
         self.work.taken.take()
-    }
-
-    /// The shape the Flow Run tool was pressed in since this was last
-    /// asked.
-    pub(crate) fn shape_flowed(&mut self) -> Option<ObjectId> {
-        self.work.flowed.take()
     }
 
     /// Whether something was clicked for the lettering that waited for

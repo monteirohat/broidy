@@ -759,7 +759,6 @@ pub(super) const WORDS: Words = Words {
     seed: "Startwert",
     allow_crossings: "Kreuzungen erlauben",
     edge_padding: "Randabstand",
-    flow_run_hint: "Erzeugt organische Laufstich-Texturen in einer Form.",
     flow_patterns: ["Fell", "Haar", "Feder", "Radial", "Locken", "Gestreut"],
     flow_presets: [
         "Kurzes Fell",
