@@ -2964,6 +2964,227 @@ fn the_pen_places_points_for_a_line_or_a_shape() {
 }
 
 #[test]
+fn the_pen_shows_the_stretch_a_press_would_add_before_its_pressed() {
+    let mut harness = at_work(Tool::Pen);
+    let hover = |harness: &mut Harness<'_, App>, x: f64, y: f64| {
+        let at = app(harness).on_screen(pt(x, y));
+        harness.hover_at(at);
+        harness.run_steps(2);
+    };
+    let onward = |harness: &mut Harness<'_, App>| {
+        let path = app(harness).pen_onward()?;
+        assert_eq!((path.subpaths.len(), path.subpaths[0].segments.len()), (1, 1));
+        assert!(!path.subpaths[0].closed);
+        Some((path.subpaths[0].start, path.subpaths[0].segments[0]))
+    };
+    let near = |a: Point, b: Point| a.distance(b) < 0.2;
+    // With nothing placed there's nothing to go on from.
+    hover(&mut harness, 10.0, 5.0);
+    assert_eq!(onward(&mut harness), None);
+    // A point placed: with the pointer still on it, a press would place none.
+    click_at(&mut harness, -25.0, -20.0);
+    hover(&mut harness, -25.0, -20.0);
+    assert_eq!(onward(&mut harness), None);
+    // Elsewhere: a line from the point to the pointer, straight, as the
+    // stretch a press there would add.
+    hover(&mut harness, 10.0, 5.0);
+    let (from, to) = onward(&mut harness).expect("the stretch to come");
+    let Segment::Line(to) = to else {
+        panic!("straight from a corner: {to:?}");
+    };
+    assert!(
+        near(from, pt(-25.0, -20.0)) && near(to, pt(10.0, 5.0)),
+        "{from:?} {to:?}"
+    );
+    // It follows the pointer, and nothing's in the design for it.
+    hover(&mut harness, 0.0, -30.0);
+    let (_, to) = onward(&mut harness).expect("the stretch to come");
+    assert!(near(to.end(), pt(0.0, -30.0)), "{to:?}");
+    assert!(objects(&mut harness).is_empty());
+    click_at(&mut harness, 0.0, -30.0);
+    // With Shift held it's kept to the angles from the point before, as
+    // the point pressed would be: nearly upright is upright.
+    harness.event(egui::Event::ModifiersChanged(egui::Modifiers::SHIFT));
+    hover(&mut harness, 2.0, 10.0);
+    let (from, to) = onward(&mut harness).expect("the stretch to come");
+    assert!(
+        (to.end().x - from.x).abs() < 1e-9 && (to.end().y - 10.0).abs() < 0.2,
+        "{to:?}"
+    );
+    harness.event(egui::Event::ModifiersChanged(egui::Modifiers::NONE));
+    // From a point that was pulled as it was placed, it's the curve
+    // that leaves by the point's handle.
+    stroke(&mut harness, &[(25.0, -20.0), (28.0, -17.0), (31.0, -14.0)]);
+    hover(&mut harness, 20.0, 25.0);
+    let (from, to) = onward(&mut harness).expect("the stretch to come");
+    let Segment::Cubic(leaves, reaches, end) = to else {
+        panic!("a curve from a point that was pulled: {to:?}");
+    };
+    assert!(
+        near(from, pt(25.0, -20.0)) && near(leaves, pt(31.0, -14.0)),
+        "{from:?} {leaves:?}"
+    );
+    assert!(
+        near(reaches, pt(20.0, 25.0)) && near(end, pt(20.0, 25.0)),
+        "{reaches:?} {end:?}"
+    );
+    keep(&mut harness, "pen-onward");
+    // Over the first point, where a press closes the line, it goes to
+    // that point itself.
+    hover(&mut harness, -24.7, -20.2);
+    let (_, to) = onward(&mut harness).expect("the stretch to come");
+    assert!(to.end().distance(pt(-25.0, -20.0)) < 0.02, "{to:?}");
+    // Not while the button's down, a point being placed or pulled.
+    hover(&mut harness, -5.0, 20.0);
+    let at = app(&mut harness).on_screen(pt(-5.0, 20.0));
+    press(&mut harness, at);
+    assert_eq!(onward(&mut harness), None);
+    harness.drop_at(at);
+    harness.run_steps(2);
+    // Finished, there's nothing to go on from.
+    hover(&mut harness, 10.0, 30.0);
+    assert!(onward(&mut harness).is_some());
+    harness.key_press(egui::Key::Enter);
+    harness.run_steps(2);
+    assert_eq!(objects(&mut harness).len(), 1);
+    assert_eq!(onward(&mut harness), None);
+}
+
+#[test]
+fn the_pointer_with_the_pen_in_hand_is_a_pen_and_no_cross() {
+    let mut harness = at_work(Tool::Pen);
+    let cursor = |harness: &Harness<'_, App>| harness.output().platform_output.cursor_icon;
+    let over = |harness: &mut Harness<'_, App>, x: f64, y: f64| {
+        let at = app(harness).on_screen(pt(x, y));
+        harness.hover_at(at);
+        harness.run_steps(2);
+    };
+    // Over the cloth the pointer is a pen the app draws, its tip where
+    // the pointer is: the system's own isn't shown.
+    over(&mut harness, 10.0, 10.0);
+    assert_eq!(cursor(&harness), egui::CursorIcon::None);
+    assert!(app(&mut harness).pen_pointer());
+    // While a line's placed too, on a point of it and off.
+    click_at(&mut harness, 10.0, 10.0);
+    over(&mut harness, 10.0, 10.0);
+    assert_eq!(cursor(&harness), egui::CursorIcon::None);
+    assert!(app(&mut harness).pen_pointer());
+    over(&mut harness, 30.0, -5.0);
+    assert_eq!(cursor(&harness), egui::CursorIcon::None);
+    assert!(app(&mut harness).pen_pointer());
+    // (The picture without the arrow the tests' window draws for a
+    // pointer, which the pen is under.)
+    harness.set_render_cursor(false);
+    harness.run_steps(1);
+    keep(&mut harness, "pen-pointer");
+    harness.set_render_cursor(true);
+    // Off the cloth, over the tools' bar, it's the pointer alone.
+    let off = harness.get_by_label("Pen").rect().center();
+    harness.hover_at(off);
+    harness.run_steps(2);
+    assert!(!app(&mut harness).pen_pointer());
+    assert_ne!(cursor(&harness), egui::CursorIcon::None);
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(2);
+    // Another tool that places points keeps the cross.
+    app(&mut harness).tools.take(Tool::Curvature);
+    over(&mut harness, 10.0, 10.0);
+    assert_eq!(cursor(&harness), egui::CursorIcon::Crosshair);
+    assert!(!app(&mut harness).pen_pointer());
+}
+
+#[test]
+fn the_pen_shows_what_its_point_is_in_line_with_and_places_it_there() {
+    // Two boxes: one from (-40, -30) to (-20, -10), one from (10, 6)
+    // to (34, 22).
+    let (mut harness, _, folder) = two_boxes("pen-in-line");
+    app(&mut harness).tools.take(Tool::Pen);
+    harness.run_steps(2);
+    let hover = |harness: &mut Harness<'_, App>, x: f64, y: f64| {
+        let at = app(harness).on_screen(pt(x, y));
+        harness.hover_at(at);
+        harness.run_steps(2);
+    };
+    let held = |harness: &mut Harness<'_, App>, keys: egui::Modifiers| {
+        harness.event(egui::Event::ModifiersChanged(keys));
+        harness.run_steps(2);
+    };
+    let near = |a: Point, b: Point| a.distance(b) < 0.02;
+    // Level with nothing, nor upright with anything: no line.
+    hover(&mut harness, 0.0, -40.0);
+    assert!(app(&mut harness).in_line().is_empty());
+    // Before its first point, all but level with a corner of the first
+    // box: a line from that corner to where the point would be.
+    hover(&mut harness, 0.0, -9.7);
+    let lines = app(&mut harness).in_line();
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert!(
+        near(lines[0].0, pt(-20.0, -10.0)) && near(lines[0].1, pt(0.0, -10.0)),
+        "{lines:?}"
+    );
+    // Pressed, the point is there; the pointer on it is in line with nothing.
+    click_at(&mut harness, 0.0, -9.7);
+    hover(&mut harness, 0.0, -9.7);
+    assert!(app(&mut harness).in_line().is_empty());
+    // The next, upright with the middle of the second box and level
+    // with the first's: a line each way, and the stretch to come ends
+    // where the point would be.
+    hover(&mut harness, 22.3, -20.3);
+    let lines = app(&mut harness).in_line();
+    assert_eq!(lines.len(), 2, "{lines:?}");
+    assert!(lines.iter().all(|line| near(line.1, pt(22.0, -20.0))), "{lines:?}");
+    assert!(lines.iter().any(|line| near(line.0, pt(22.0, 14.0))), "{lines:?}");
+    assert!(lines.iter().any(|line| near(line.0, pt(-30.0, -20.0))), "{lines:?}");
+    let onward = |harness: &mut Harness<'_, App>| {
+        let path = app(harness).pen_onward().expect("the stretch to come");
+        (path.subpaths[0].start, path.subpaths[0].segments[0].end())
+    };
+    let (from, to) = onward(&mut harness);
+    assert!(
+        near(from, pt(0.0, -10.0)) && near(to, pt(22.0, -20.0)),
+        "{from:?} {to:?}"
+    );
+    keep(&mut harness, "pen-in-line");
+    // With Command held the point is where the pointer is, in line
+    // with nothing.
+    held(&mut harness, egui::Modifiers::COMMAND);
+    assert!(app(&mut harness).in_line().is_empty());
+    assert!(onward(&mut harness).1.distance(pt(22.3, -20.3)) < 0.1);
+    held(&mut harness, egui::Modifiers::NONE);
+    assert_eq!(app(&mut harness).in_line().len(), 2);
+    click_at(&mut harness, 22.3, -20.3);
+    // With Shift held it's kept to the angles from the point before,
+    // and is taken nowhere else.
+    hover(&mut harness, -9.0, 5.8);
+    assert_eq!(app(&mut harness).in_line().len(), 1);
+    held(&mut harness, egui::Modifiers::SHIFT);
+    assert!(app(&mut harness).in_line().is_empty());
+    held(&mut harness, egui::Modifiers::NONE);
+    // Pressed with Command held, it's placed where it's pressed.
+    held(&mut harness, egui::Modifiers::COMMAND);
+    click_at(&mut harness, -9.0, 5.8);
+    held(&mut harness, egui::Modifiers::NONE);
+    harness.key_press(egui::Key::Enter);
+    harness.run_steps(2);
+    let made = objects(&mut harness);
+    assert_eq!(made.len(), 3);
+    let line = &made[2].path.subpaths[0];
+    let (second, third) = (line.segments[0].end(), line.segments[1].end());
+    assert!(near(line.start, pt(0.0, -10.0)), "{:?}", line.start);
+    assert!(near(second, pt(22.0, -20.0)), "{second:?}");
+    assert!(
+        third.distance(pt(-9.0, 5.8)) < 0.1 && (third.y - 6.0).abs() > 0.1,
+        "{third:?}"
+    );
+
+    // Another tool that places points is in line with nothing.
+    app(&mut harness).tools.take(Tool::Curvature);
+    hover(&mut harness, 0.0, -9.7);
+    assert!(app(&mut harness).in_line().is_empty());
+    let _ = std::fs::remove_dir_all(folder);
+}
+
+#[test]
 fn the_pen_goes_on_with_the_line_picked_from_either_of_its_ends() {
     let mut harness = at_work(Tool::Pen);
     let ends = |harness: &mut Harness<'_, App>| {

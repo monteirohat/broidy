@@ -983,6 +983,20 @@ impl App {
         self.tabs[self.current].canvas.in_line()
     }
 
+    /// The stretch a press where the pointer is would add to the line
+    /// the pen is placing, shown on the cloth of the tab that's showing
+    /// before it's pressed: none, with nothing placed yet, the pointer
+    /// on the point placed last or off the cloth, or another tool.
+    pub fn pen_onward(&self) -> Option<broidy_engine::geom::Path> {
+        self.tabs[self.current].canvas.onward()
+    }
+
+    /// Whether the pointer is drawn as a pen, its tip where the pointer
+    /// is: with the Pen in hand over the cloth of the tab that's showing.
+    pub fn pen_pointer(&self) -> bool {
+        self.tabs[self.current].canvas.pen_pointer()
+    }
+
     /// The shape tool whose figure is shown beside the pointer over
     /// the cloth of the tab that's showing: none, with another tool in
     /// hand or the pointer elsewhere.

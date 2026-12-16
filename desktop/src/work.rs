@@ -560,6 +560,17 @@ struct Knot {
     leaves: Option<Point>,
 }
 
+impl Knot {
+    /// The stretch of the line from this point to the next: straight
+    /// between two corners, a curve by the handles otherwise.
+    fn to(&self, next: &Knot) -> Segment {
+        match (self.leaves, next.reaches) {
+            (None, None) => Segment::Line(next.at),
+            (leaves, reaches) => Segment::Cubic(leaves.unwrap_or(self.at), reaches.unwrap_or(next.at), next.at),
+        }
+    }
+}
+
 /// A line the pen has taken up again, to go on with: the object it
 /// is, and how many points it had, fewer than which it's let go of.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -692,10 +703,7 @@ impl Placing {
                 if knots.len() < 2 {
                     return None;
                 }
-                let stretch = |a: &Knot, b: &Knot| match (a.leaves, b.reaches) {
-                    (None, None) => Segment::Line(b.at),
-                    (leaves, reaches) => Segment::Cubic(leaves.unwrap_or(a.at), reaches.unwrap_or(b.at), b.at),
-                };
+                let stretch = |a: &Knot, b: &Knot| a.to(b);
                 let mut segments: Vec<Segment> = knots.windows(2).map(|w| stretch(&w[0], &w[1])).collect();
                 // (Straight back to the start is what closing it does.)
                 let (first, last) = (&knots[0], &knots[knots.len() - 1]);
@@ -1007,6 +1015,12 @@ pub(crate) struct Work {
     marks: Option<Marks>,
     in_line: Vec<(Point, Point)>,
     pointing: Option<Pos2>,
+    /// With the pen in hand and a line being placed: the stretch a
+    /// press where the pointer is would add to it.
+    onward: Option<Path>,
+    /// With the pen in hand: where the pointer is over the cloth, drawn
+    /// there as a pen.
+    nib: Option<Pos2>,
     /// Alt (Option) is held: a rectangle and an ellipse are drawn out
     /// from their middle.
     from_middle: bool,
@@ -1337,6 +1351,9 @@ fn color(of: Color) -> Color32 {
 /// How wide the line of a shape is shown, where it's shown round a
 /// pattern that doesn't reach it everywhere.
 const SHAPE_LINE: f32 = 1.0;
+/// The stretch the pen would add, before it's pressed: how thick its
+/// line is, and its dashes and the gaps between them.
+const PEN_ONWARD: (f32, f32, f32) = (1.0, 5.0, 4.0);
 /// A satin's path, where it's shown over lettering: how wide a column's
 /// sides are drawn and the lines across it, and the dashes and gaps of
 /// the line across each of its ends.
@@ -1602,21 +1619,31 @@ impl Canvas {
                 _ => None,
             };
         }
+        self.work.nib = None;
         if let Some(at) = hover.filter(|_| !space) {
-            ui.ctx().set_cursor_icon(self.cursor(tool, at, document));
+            let cursor = self.cursor(tool, at, document);
+            ui.ctx().set_cursor_icon(cursor);
+            self.work.nib = (tool == Tool::Pen && cursor == CursorIcon::None).then_some(at);
         }
         // With a shape tool in hand: its figure beside the pointer, and
         // before anything's drawn, what the pointer is in line with
         // (unless Command is held).
         self.work.pointing = hover.filter(|_| tool.shapes() && !space);
+        // With the pen in hand and the button up: the point a press
+        // where the pointer is would place, taken into line the same,
+        // and the stretch to it from the point placed last.
+        let free = self.work.gesture == Gesture::None;
+        let pen = (hover.filter(|_| tool == Tool::Pen && free && !space)).map(|at| self.place(at));
+        let point = pen.and_then(|p| self.pen_point(p, document));
+        self.work.onward = pen.and_then(|p| self.stretch_to_come(p, point.as_ref().map(|(at, _)| *at)));
         if !matches!(self.work.gesture, Gesture::Figuring { .. }) {
             self.work.marks = None;
             self.work.in_line = match self.work.pointing {
-                Some(at) if self.work.gesture == Gesture::None && !self.work.only_slides => {
+                Some(at) if free && !self.work.only_slides => {
                     let marks = Marks::of(document, self.ruled.in_force(document));
                     marks.take(self.place(at), self.mm(LINED_REACH)).1
                 }
-                _ => Vec::new(),
+                _ => point.map(|(_, lines)| lines).unwrap_or_default(),
             };
         }
         // (What was done here isn't a change from under it.)
@@ -1764,6 +1791,8 @@ impl Canvas {
             Tool::Repeat => CursorIcon::Copy,
             Tool::Type | Tool::TypeOnPath => CursorIcon::Text,
             Tool::Border => CursorIcon::PointingHand,
+            // (The pen is drawn over the cloth in its place.)
+            Tool::Pen => CursorIcon::None,
             _ => CursorIcon::Crosshair,
         }
     }
@@ -1789,6 +1818,8 @@ impl Canvas {
         self.work.measured = None;
         self.work.marks = None;
         self.work.in_line.clear();
+        self.work.onward = None;
+        self.work.nib = None;
     }
 
     /// Whether there's something to go back over: a change to the
@@ -2240,7 +2271,9 @@ impl Canvas {
                 };
             }
         }
-        let straight = self.work.straight;
+        // (A point of the pen's is placed where it's taken to be: in
+        // line with what it's level or upright with.)
+        let taken = (tool == Tool::Pen).then(|| self.pen_point(p, document)).flatten();
         let placing = self.work.placing.get_or_insert_with(|| Placing::with(tool));
         let near = placing.near(p, reach);
         let on = |index: usize, made: bool, ends: bool| Gesture::Placed {
@@ -2259,14 +2292,8 @@ impl Canvas {
                 }
                 Some(i) if i + 1 == knots.len() => on(i, false, true),
                 _ => {
-                    // With Shift held, it keeps to the angles from the
-                    // point before it.
-                    let at = match knots.last() {
-                        Some(before) if straight => p.kept_to_angles(before.at, KEPT_ANGLES),
-                        _ => p,
-                    };
                     knots.push(Knot {
-                        at,
+                        at: taken.map_or(p, |(at, _)| at),
                         reaches: None,
                         leaves: None,
                     });
@@ -3046,6 +3073,87 @@ impl Canvas {
     /// point of another object to where the pointer is taken to be.
     pub(crate) fn in_line(&self) -> Vec<(Point, Point)> {
         self.work.in_line.clone()
+    }
+
+    /// The stretch a press where the pointer is would add to the line
+    /// the pen is placing, as it's shown before the press.
+    pub(crate) fn onward(&self) -> Option<Path> {
+        self.work.onward.clone()
+    }
+
+    /// Where a press of the pen at a place would put a new point, and
+    /// the lines that say what the point is in line with there, each
+    /// from a point of another object to it. With Shift held it's kept
+    /// to the angles from the point before, and taken nowhere else;
+    /// with Command held it's where it's pressed. None, where the press
+    /// places no point: on the first point of the line being placed,
+    /// which closes it, on its last, which ends it, or on an end of the
+    /// line picked, which takes that up again.
+    fn pen_point(&self, p: Point, document: &Document) -> Option<(Point, Vec<(Point, Point)>)> {
+        let reach = self.mm(NEAR_POINT);
+        match &self.work.placing {
+            None => {
+                if let Some((_, knots)) = going_on_with(document)
+                    && [knots[0].at, knots[knots.len() - 1].at]
+                        .iter()
+                        .any(|end| end.distance(p) <= reach)
+                {
+                    return None;
+                }
+            }
+            Some(placing @ Placing::Pen { knots, closed: false }) => {
+                match placing.near(p, reach) {
+                    Some(0) if knots.len() >= 2 => return None,
+                    Some(i) if i + 1 == knots.len() => return None,
+                    _ => {}
+                }
+                if let Some(before) = knots.last().filter(|_| self.work.straight) {
+                    return Some((p.kept_to_angles(before.at, KEPT_ANGLES), Vec::new()));
+                }
+            }
+            Some(_) => return None,
+        }
+        if self.work.only_slides {
+            return Some((p, Vec::new()));
+        }
+        let marks = Marks::of(document, self.ruled.in_force(document));
+        Some(marks.take(p, self.mm(LINED_REACH)))
+    }
+
+    /// The stretch a press at a place would add to the line the pen is
+    /// placing, from the point placed last: to the point the press
+    /// would place (`taken`), or to the first point, where the press
+    /// would close the line; a curve where the point it's from, or the
+    /// first, has a handle. None on the point placed last, where a
+    /// press ends the line.
+    fn stretch_to_come(&self, p: Point, taken: Option<Point>) -> Option<Path> {
+        let placing = self.work.placing.as_ref()?;
+        let Placing::Pen { knots, closed: false } = placing else {
+            return None;
+        };
+        let last = knots.last()?;
+        let next = match (taken, placing.near(p, self.mm(NEAR_POINT))) {
+            (Some(at), _) => Knot {
+                at,
+                reaches: None,
+                leaves: None,
+            },
+            (None, Some(0)) if knots.len() >= 2 => knots[0],
+            (None, _) => return None,
+        };
+        Some(Path {
+            subpaths: vec![Subpath {
+                start: last.at,
+                segments: vec![last.to(&next)],
+                closed: false,
+            }],
+        })
+    }
+
+    /// Whether the pointer is drawn as a pen: with the Pen in hand, over
+    /// the cloth.
+    pub(crate) fn pen_pointer(&self) -> bool {
+        self.work.nib.is_some()
     }
 
     /// The shape tool whose figure is shown beside the pointer, while
@@ -3843,6 +3951,14 @@ impl Canvas {
                     stretches(painter, &points, flat.closed, line);
                 }
             }
+            // Where the line would go on to, were it pressed here.
+            if let Some(path) = &self.work.onward {
+                for flat in path.flatten(FLATTEN_TOLERANCE) {
+                    let points: Vec<Pos2> = flat.points.iter().map(|p| self.spot(*p)).collect();
+                    let dashes = Stroke::new(PEN_ONWARD.0, accent);
+                    painter.extend(Shape::dashed_line(&points, dashes, PEN_ONWARD.1, PEN_ONWARD.2));
+                }
+            }
             // The point placed last is the one that's solid.
             let dot = |at: Pos2, corner: bool, last: bool| {
                 let inside = if last { accent } else { paper };
@@ -3947,6 +4063,9 @@ impl Canvas {
 
         if let Some(at) = hover.filter(|_| self.work.dropper) {
             eyedropper(painter, at);
+        }
+        if let Some(at) = self.work.nib {
+            pen_nib(painter, at);
         }
 
         if let Some(aim) = &self.work.aim {
@@ -4160,6 +4279,19 @@ fn repeated_round(document: &Document) -> Option<Rect> {
     (!picked.is_empty() && !round.is_empty()).then_some(round)
 }
 
+/// Where a pointer the app draws is drawn in white under itself, for a
+/// light edge round it.
+const HALO: [(f32, f32); 8] = [
+    (-1.0, 0.0),
+    (1.0, 0.0),
+    (0.0, -1.0),
+    (0.0, 1.0),
+    (-0.7, -0.7),
+    (0.7, 0.7),
+    (-0.7, 0.7),
+    (0.7, -0.7),
+];
+
 /// The eyedropper the pointer is, with the Eyedropper in hand, or a
 /// brush while Alt is held: its tip where the pointer is, dark with a light edge round it,
 /// to be seen on any thread.
@@ -4167,20 +4299,25 @@ fn eyedropper(painter: &Painter, at: Pos2) {
     const SIDE: f32 = 22.0;
     // (Its tip is at the bottom left of its drawing, 2 and 22 of 24.)
     let room = egui::Rect::from_min_size(at - vec2(2.0, 22.0) * (SIDE / 24.0), Vec2::splat(SIDE));
-    for (x, y) in [
-        (-1.0, 0.0),
-        (1.0, 0.0),
-        (0.0, -1.0),
-        (0.0, 1.0),
-        (-0.7, -0.7),
-        (0.7, 0.7),
-        (-0.7, 0.7),
-        (0.7, -0.7),
-    ] {
+    for (x, y) in HALO {
         icons::paint(painter, Icon::Eyedropper, room.translate(vec2(x, y)), Color32::WHITE);
     }
     icons::paint(painter, Icon::Eyedropper, room, Color32::from_gray(24));
 }
+
+/// The pen the pointer is, with the Pen in hand: its tip where the
+/// pointer is, dark with a light edge round it, to be seen on any
+/// thread.
+fn pen_nib(painter: &Painter, at: Pos2) {
+    const SIDE: f32 = 22.0;
+    // (Its tip is at the top left of its drawing, 1.92 of 24 each way.)
+    let room = egui::Rect::from_min_size(at - Vec2::splat(1.92) * (SIDE / 24.0), Vec2::splat(SIDE));
+    for (x, y) in HALO {
+        icons::paint(painter, Icon::Pen, room.translate(vec2(x, y)), Color32::WHITE);
+    }
+    icons::paint(painter, Icon::Pen, room, Color32::from_gray(24));
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

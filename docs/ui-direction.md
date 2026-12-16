@@ -3069,9 +3069,10 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
     same, with its lines, crosses and tag; not a square's or a
     circle's, whose corner isn't where the pointer is. With Command
     held (Ctrl) nothing is taken into line and nothing says so. No line
-    while Space is held for the hand, nor off the cloth. (The other
-    drawing tools have none: a running stitch or a satin drawn by hand
-    begins where it's pressed.)
+    while Space is held for the hand, nor off the cloth. (Of the
+    other drawing tools the Pen has it, for each point it places, see
+    Points; the rest have none: a running stitch or a satin drawn by
+    hand begins where it's pressed.)
   - **The shape tool beside the pointer** (since 0.3.14). With one of
     the four in hand the pointer over the cloth is the crosshair, as
     the other drawing tools', with the tool's own figure beside it: a
@@ -4039,6 +4040,46 @@ above it.
     edge.
   - A picked point is a little larger.
   - The point placed last is solid accent.
+  - **The pen's stretch to come** (since 0.3.14, asked by the user
+    2026-12-16 with a picture of it elsewhere): while a line is being
+    placed with the Pen, a dashed line (1, the accent, 5/4) goes from
+    the point placed last to the pointer, the stretch a press there
+    would add: straight from a corner, a curve leaving by the handle
+    of a point that was pulled, kept to the angles with Shift held as
+    the point pressed would be, and to the first point itself where
+    the pointer is near enough for the press to close the line. It's
+    under the points, follows the pointer, and is nothing in the
+    design. Not there before a first point, with the pointer on the
+    point placed last (a press there ends the line) or off the cloth,
+    with the button down, nor once the line is finished. Curvature
+    and Satin Column haven't it.
+  - **The pen's pointer** (since 0.3.14, asked by the user
+    2026-12-16: "o icone dela nao pode ser a cruz e sim a caneta"):
+    with the Pen in hand the pointer over the cloth is a pen and no
+    crosshair, the tool's own figure 22 across with its tip where the
+    pointer is, dark (#181818) with a white edge of 1 round it, to be
+    seen on any thread. The app draws it, as it does the eyedropper,
+    the system's pointer not showing there; off the cloth it's the
+    system's own. Curvature and Satin Column keep the crosshair.
+  - **The pen in line** (since 0.3.14, asked the same day with a
+    picture of it elsewhere: "tem que aparecer as linhas vermelhas de
+    alinhamento, como e feito quando eu desenho com retangulos"): the
+    point a press of the Pen would place is taken into line as a
+    shape tool's press is, with what it's level or upright with
+    within 6 on the screen, the points of the other objects' outlines
+    and the middle of each, one each way, and the same lines say so
+    before it's pressed: 1 in the lining-up red from that point to
+    where the pen's point would be, a cross at both ends and the
+    "align" tag up and right of it. For the first point and every one
+    after; the stretch to come ends where the point would be, and
+    pressed, the point is there exactly. A straight guide nearer
+    takes it with no line. Not with Shift held, the point being kept
+    to the angles then and taken nowhere else; not with Command held,
+    the point being where it's pressed; not where the press places
+    no point (on the first point, the last, or an end of the line
+    picked), nor while a point is pulled. The line's own points
+    aren't among what it's in line with. Curvature, Satin Column and
+    Line haven't it.
   - On the desktop, an object's nodes are on its outline drawn in the
     accent at 1.5: a corner a square 8, a smooth node a ball 9 across,
     white with an edge of 1.5 in the accent; the node picked larger (10,
