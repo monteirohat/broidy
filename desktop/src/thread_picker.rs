@@ -87,19 +87,27 @@ impl ThreadPicker {
         self.open
     }
 
+    /// Opens it, as its button pressed does: for one of several buttons
+    /// that share it, which is shown from the next drawing on.
+    pub fn open(&mut self, settings: &mut Settings) {
+        self.open = true;
+        // (A color table put in their folder since is a chart now.)
+        settings.read_charts();
+        self.recent = settings.recent_threads.clone();
+        self.search.clear();
+        self.settle = true;
+    }
+
     /// The popover, while it's open: `button` opens and closes it, and
     /// it stands to that button's right. `in_use` is the thread ringed
     /// in it. Gives what's asked for, when something is: it has closed
     /// by then.
     pub fn show(&mut self, button: &Response, in_use: &Thread, settings: &mut Settings) -> Option<Chosen> {
         if button.clicked() {
-            self.open = !self.open;
             if self.open {
-                // (A color table put in their folder since is a chart now.)
-                settings.read_charts();
-                self.recent = settings.recent_threads.clone();
-                self.search.clear();
-                self.settle = true;
+                self.open = false;
+            } else {
+                self.open(settings);
             }
         }
         if !self.open {

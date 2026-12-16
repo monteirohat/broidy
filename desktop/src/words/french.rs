@@ -770,6 +770,12 @@ pub(super) const WORDS: Words = Words {
     pattern_too_many: "Il a trop de points pour être un motif.",
     pattern_tab: "Motif : {name}",
     pattern_nothing_drawn: "Rien n'est dessiné à garder comme motif.",
+    stripes: "Rayures",
+    stripe: "Rayure {n}",
+    stripe_color: "Couleur de la rayure {n}",
+    remove_stripe: "Supprimer la rayure {n}",
+    add_stripe: "Ajouter une rayure",
+    stripes_note: "Les rayures vont puis reviennent : 1 2 3 2 1 2 3…",
     pattern_folders: [
         "Lignes",
         "Géométriques",

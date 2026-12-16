@@ -742,6 +742,12 @@ pub(super) const WORDS: Words = Words {
     pattern_too_many: "Ha troppi punti per essere un motivo.",
     pattern_tab: "Motivo: {name}",
     pattern_nothing_drawn: "Non c'è niente di disegnato da tenere come motivo.",
+    stripes: "Righe",
+    stripe: "Riga {n}",
+    stripe_color: "Colore della riga {n}",
+    remove_stripe: "Rimuovi la riga {n}",
+    add_stripe: "Aggiungi riga",
+    stripes_note: "Le righe vanno e tornano: 1 2 3 2 1 2 3…",
     pattern_folders: [
         "Linee",
         "Geometrici",

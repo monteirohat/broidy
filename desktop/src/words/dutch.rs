@@ -746,6 +746,12 @@ pub(super) const WORDS: Words = Words {
     pattern_too_many: "Het heeft te veel punten voor een patroon.",
     pattern_tab: "Patroon: {name}",
     pattern_nothing_drawn: "Er is niets getekend om als patroon te bewaren.",
+    stripes: "Strepen",
+    stripe: "Streep {n}",
+    stripe_color: "Kleur van streep {n}",
+    remove_stripe: "Streep {n} verwijderen",
+    add_stripe: "Streep toevoegen",
+    stripes_note: "De strepen lopen heen en weer terug: 1 2 3 2 1 2 3…",
     pattern_folders: [
         "Lijnen",
         "Geometrisch",

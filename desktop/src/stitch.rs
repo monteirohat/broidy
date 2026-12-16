@@ -29,13 +29,16 @@ use crate::pattern_editor::{Asked, Editor};
 use crate::patterns::{self, Chosen};
 use crate::settings::Settings;
 use crate::theme::{self, MEDIUM, SEMIBOLD, faded};
+use crate::thread_picker::{self, ThreadPicker};
+use crate::threads::{self, Thread};
 use crate::unit::Unit;
 use crate::widgets;
 use crate::words::words;
+use broidy_engine::model::Color;
 use broidy_engine::model::{
     FabricPreset, FillStitch, FillTexture, FillUnderlay, MotifLayout, MotifStitch, Object, OwnPattern, PatternMode,
     PhotoStitch, PhotoStyle, ReefLine, RowShape, SashikoRun, SashikoStitch, SatinColumn, SatinCorners, SatinPattern,
-    SatinStitch, SatinStyle, SatinUnderlay, Stitch, defaults,
+    SatinStitch, SatinStyle, SatinUnderlay, Stitch, Stripe, TartanStitch, defaults,
 };
 use broidy_engine::plan::satin_rails;
 use broidy_engine::stitch::photo::reef;
@@ -59,6 +62,13 @@ pub const KINDS: [&str; 12] = [
 /// stitches.
 const SASHIKO_SIZES: (f64, f64) = (3.0, 20.0);
 const SASHIKO_LENGTHS: (f64, f64) = (1.0, 5.0);
+/// How wide a stripe of a tartan can be set, mm, and to what part of
+/// one; how many stripes a tartan can be given here, and how wide one
+/// added to them is.
+const STRIPE_WIDTHS: (f64, f64) = (0.5, 30.0);
+const STRIPE_STEP: f64 = 0.1;
+const MOST_STRIPES: usize = 8;
+const NEW_STRIPE: f64 = 2.0;
 /// How tall a kind's tile is, how far apart the tiles are, and how
 /// large the picture in one is.
 const TILE: f32 = 56.0;
@@ -101,6 +111,16 @@ pub struct StitchPanel {
     pictured: Option<Pictured>,
     /// The window a pattern's points are moved in, while it's open.
     editor: Option<Editor>,
+    /// The threads a stripe of the tartan picked is given its color
+    /// from, and the stripe they're open for, by its place.
+    threads: ThreadPicker,
+    coloring: Option<usize>,
+    /// The stripe a color of the person's own was asked for, until
+    /// that's answered.
+    awaited: Option<usize>,
+    /// What was asked for here that the app does: a color of one's
+    /// own, a color table, the folder they're kept in.
+    asked: Option<crate::tools::Asked>,
 }
 
 type Pictured = (FillTexture, [u32; 2], (f64, f64), Vec<Vec<broidy_engine::geom::Point>>);
@@ -138,15 +158,42 @@ impl StitchPanel {
         }
     }
 
+    /// The shape chosen in the gallery the pattern's window asked for:
+    /// it's what the new pattern begins from.
+    pub fn bring_shape(&mut self, shape: &crate::shapes::ShapeItem) {
+        if let Some(editor) = &mut self.editor {
+            editor.bring_shape(shape);
+        }
+    }
+
     /// Whether the window a pattern is drawn in is open.
     pub fn editing_pattern(&self) -> bool {
         self.editor.is_some()
     }
 
+    /// What was asked for here that's the app's to do, if anything was.
+    pub fn asked(&mut self) -> Option<crate::tools::Asked> {
+        self.asked.take()
+    }
+
+    /// The color of the person's own that was asked for from a stripe's
+    /// threads has been answered: with a color, it's that stripe's, in
+    /// each tartan picked, one change. False, where it wasn't a stripe
+    /// that asked: the color is the app's to sew with, then.
+    pub fn answered(&mut self, document: &mut Document, color: Option<Color>) -> bool {
+        let Some(stripe) = self.awaited.take() else {
+            return false;
+        };
+        if let Some(color) = color {
+            document.change_picked(|object| color_stripe(object, stripe, color));
+        }
+        true
+    }
+
     /// What the panel shows under its head: the kinds of stitch, and
     /// how what's picked is set; and its foot, with what's picked in a
     /// line.
-    pub fn show(&mut self, ui: &mut Ui, document: &mut Document, settings: &Settings) {
+    pub fn show(&mut self, ui: &mut Ui, document: &mut Document, settings: &mut Settings) {
         let room = panels::foot(ui, summary(document));
         let mut list = panels::list(ui, room);
         egui::ScrollArea::vertical().auto_shrink(false).show(&mut list, |ui| {
@@ -170,9 +217,11 @@ impl StitchPanel {
     /// Under the kinds: Use as Motif, where a drawing is picked with
     /// shapes; a line that says to pick something, with nothing picked;
     /// and how what's picked is set, where it's all of one kind.
-    fn under(&mut self, ui: &mut Ui, document: &mut Document, settings: &Settings) {
+    fn under(&mut self, ui: &mut Ui, document: &mut Document, settings: &mut Settings) {
         let unit = settings.unit;
         let said = words();
+        // (A stripe's threads are open only as long as its row shows.)
+        let coloring = self.coloring.take();
         if document.can_use_as_motif() {
             ui.add_space(8.0);
             if widgets::capsule(ui, said.use_as_motif, true, true).clicked() {
@@ -238,6 +287,11 @@ impl StitchPanel {
             Stitch::Sashiko(_) | Stitch::Motif(_) => {}
             Stitch::Satin(satin) => satin_rows(ui, &mut form, satin, column, &cloth),
             Stitch::Photo(photo) => photo_rows(ui, &mut form, photo),
+            Stitch::Tartan(tartan) => {
+                self.stripes(ui, &mut form, tartan, coloring, settings);
+                ui.add_space(4.0);
+                plain_rows(ui, &mut form, &stitch, &cloth);
+            }
             other => plain_rows(ui, &mut form, other, &cloth),
         }
         ui.add_space(10.0);
@@ -1451,6 +1505,189 @@ fn photo_rows(ui: &mut Ui, form: &mut Form<'_>, photo: &PhotoStitch) {
         }
     }
     note(ui, if is_reef { said.reef_note } else { said.photo_note });
+}
+
+impl StitchPanel {
+    /// A tartan's stripes, a row each: what it goes by and how wide it
+    /// is, over a dab of its color, which opens the threads to choose
+    /// another from, the rail its width is set on, and, while there's
+    /// more than one, a button that takes it away. Under them, a button
+    /// that adds one, until there are [`MOST_STRIPES`], and how they
+    /// repeat. With several tartans picked, the rows are the first's,
+    /// and what's set is set of that stripe in each that has it.
+    fn stripes(
+        &mut self,
+        ui: &mut Ui,
+        form: &mut Form<'_>,
+        tartan: &TartanStitch,
+        coloring: Option<usize>,
+        settings: &mut Settings,
+    ) {
+        let said = words();
+        let colors = theme::palette(ui.ctx());
+        let (line, head) = ui.allocate_exact_size(vec2(ui.available_width(), 20.0), Sense::hover());
+        head.widget_info(|| WidgetInfo::labeled(Role::Label, true, said.stripes));
+        if ui.is_rect_visible(line) {
+            let font = theme::font(12.5, SEMIBOLD);
+            widgets::words_at(
+                ui,
+                line.left_center(),
+                Align2::LEFT_CENTER,
+                said.stripes,
+                font,
+                colors.text,
+            );
+        }
+        ui.add_space(2.0);
+        let scale = widgets::Scale {
+            share: &stripe_share,
+            value: &|share| stripe_stepped(stripe_at(share), 0.0),
+            stepped: &stripe_stepped,
+        };
+        let several = tartan.sett.len() > 1;
+        let mut coloring = coloring;
+        for (at, stripe) in tartan.sett.iter().enumerate() {
+            let name = said.stripe(at + 1);
+            let shown = said.setting(stripe.width, 1, form.unit);
+            slider_head(ui, &name, &shown);
+            let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), SMALL), Sense::hover());
+            let mut inside = beside(ui, &name, row, false);
+
+            // Its color: the threads open beside the dab.
+            let (dot, dab) = inside.allocate_exact_size(Vec2::splat(SMALL), Sense::click());
+            let called = said.stripe_color(at + 1);
+            dab.widget_info(|| WidgetInfo::labeled(Role::Button, true, &called));
+            if dab.clicked() && coloring != Some(at) {
+                // (Perhaps while another stripe's threads are open:
+                // these are shown from the next drawing on, when those
+                // are gone.)
+                self.threads = ThreadPicker::default();
+                self.threads.open(settings);
+                self.coloring = Some(at);
+                coloring = None;
+                ui.ctx().request_repaint();
+            }
+            if inside.is_rect_visible(dot) {
+                let ground = if dab.is_pointer_button_down_on() {
+                    colors.pressed_fill()
+                } else if dab.hovered() || dab.has_focus() || coloring == Some(at) {
+                    colors.quiet_fill()
+                } else {
+                    Color32::TRANSPARENT
+                };
+                inside.painter().rect_filled(dot, CornerRadius::same(7), ground);
+                let fill = Color32::from_rgb(stripe.color.r, stripe.color.g, stripe.color.b);
+                inside.painter().circle_filled(dot.center(), 10.0, fill);
+                let edge = Stroke::new(1.0, Color32::from_black_alpha(46));
+                inside.painter().circle_stroke(dot.center(), 9.5, edge);
+            }
+            if coloring == Some(at) {
+                let in_use = (settings.recent_threads.iter())
+                    .find(|recent| recent.color == stripe.color)
+                    .cloned()
+                    .unwrap_or_else(|| Thread::of(stripe.color));
+                match self.threads.show(&dab, &in_use, settings) {
+                    Some(thread_picker::Chosen::Thread(thread)) => {
+                        settings.used(&thread);
+                        let color = thread.color;
+                        form.change(|object| color_stripe(object, at, color));
+                    }
+                    Some(thread_picker::Chosen::NewColor) => {
+                        self.awaited = Some(at);
+                        self.asked = Some(crate::tools::Asked::NewColor);
+                    }
+                    Some(thread_picker::Chosen::AddTable) => self.asked = Some(crate::tools::Asked::ColorTable),
+                    Some(thread_picker::Chosen::ShowTables) => self.asked = Some(crate::tools::Asked::ColorTables),
+                    None => {}
+                }
+                if self.threads.is_open() {
+                    self.coloring = Some(at);
+                }
+            }
+
+            // How wide it is, and the button that takes it away.
+            let takes = if several { 26.0 } else { 0.0 };
+            let wide = (inside.available_width() - takes).max(40.0);
+            let mut now = stripe.width;
+            let slider = widgets::slider_by(&mut inside, &name, &mut now, &scale, wide, &shown);
+            let now = (now * 1e4).round() / 1e4;
+            if slider.changed() && now != stripe.width {
+                adjust!(form, Tartan, |tartan| if let Some(stripe) = tartan.sett.get_mut(at) {
+                    stripe.width = now;
+                });
+            }
+            if several && widgets::icon_button(&mut inside, Icon::Close, &said.remove_stripe(at + 1), 22.0).clicked() {
+                change!(
+                    form,
+                    Tartan,
+                    |tartan| if tartan.sett.len() > 1 && at < tartan.sett.len() {
+                        tartan.sett.remove(at);
+                    }
+                );
+            }
+            ui.add_space(6.0);
+        }
+        if tartan.sett.len() < MOST_STRIPES {
+            ui.add_space(2.0);
+            if widgets::capsule(ui, said.add_stripe, false, true).clicked() {
+                change!(form, Tartan, |tartan| if tartan.sett.len() < MOST_STRIPES {
+                    let color = unlike(&tartan.sett);
+                    tartan.sett.push(Stripe {
+                        color,
+                        width: NEW_STRIPE,
+                    });
+                });
+            }
+            ui.add_space(8.0);
+        }
+        note(ui, said.stripes_note);
+        ui.add_space(8.0);
+    }
+}
+
+/// Gives a stripe of an object sewn as a tartan a color, where it has
+/// that stripe.
+fn color_stripe(object: &mut Object, stripe: usize, color: Color) {
+    if let Stitch::Tartan(tartan) = &mut object.stitch
+        && let Some(stripe) = tartan.sett.get_mut(stripe)
+    {
+        stripe.color = color;
+    }
+}
+
+/// The color of a stripe added to those there are: of the app's own
+/// colors, the one least like any of them.
+fn unlike(sett: &[Stripe]) -> Color {
+    let apart = |one: Color, other: Color| {
+        let part = |one: u8, other: u8| (i32::from(one) - i32::from(other)).pow(2);
+        part(one.r, other.r) + part(one.g, other.g) + part(one.b, other.b)
+    };
+    let nearest = |color: Color| sett.iter().map(|stripe| apart(color, stripe.color)).min();
+    (threads::basic().iter())
+        .map(|thread| thread.color)
+        .max_by_key(|color| nearest(*color))
+        .unwrap_or(Color::rgb(0, 0, 0))
+}
+
+/// How far along its rail a stripe's width is, from 0 to 1: the rail
+/// is read by the square of how far along it, so the narrow widths,
+/// which most stripes have, are the ones with the most room.
+fn stripe_share(width: f64) -> f64 {
+    let (least, most) = STRIPE_WIDTHS;
+    ((width - least) / (most - least)).clamp(0.0, 1.0).sqrt()
+}
+
+/// The width that far along the rail.
+fn stripe_at(share: f64) -> f64 {
+    let (least, most) = STRIPE_WIDTHS;
+    least + (most - least) * share * share
+}
+
+/// A width so many steps on, to the nearest it can be set to and no
+/// further than the rail's ends.
+fn stripe_stepped(width: f64, steps: f64) -> f64 {
+    let (least, most) = STRIPE_WIDTHS;
+    (((width + steps * STRIPE_STEP) / STRIPE_STEP).round() * STRIPE_STEP).clamp(least, most)
 }
 
 /// The kinds with a few numbers and a choice or two to set: a running

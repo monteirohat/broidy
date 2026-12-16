@@ -24502,11 +24502,11 @@ fn a_new_pattern_begins_from_a_shape() {
     let (mut harness, id) = at_stitches("square");
     tap(&mut harness, "Pattern Fill");
     tap(&mut harness, "New Pattern");
-    // The shapes, beside their button: the usual ones, and no way to
-    // the gallery from here.
+    // The shapes, beside their button: the usual ones, and the way
+    // to the gallery of them all.
     in_window(&harness, "From a Shape").click();
     harness.run_steps(3);
-    assert!(harness.query_by_label("More shapes…").is_none());
+    harness.get_by_label("More shapes…");
     keep(&mut harness, "pattern-from-shape");
     harness.get_by_label("Star").click();
     harness.run_steps(3);
@@ -24728,4 +24728,211 @@ fn a_pattern_fill_picked_shows_the_line_of_its_shape_which_stays_as_the_pattern_
     harness.run_steps(3);
     assert!(picked(&mut harness).is_empty());
     assert!(app(&mut harness).shape_lines_shown().is_empty());
+}
+
+#[test]
+fn a_new_pattern_begins_from_any_shape_of_the_gallery() {
+    let (mut harness, id) = at_stitches("square");
+    tap(&mut harness, "Pattern Fill");
+    tap(&mut harness, "New Pattern");
+    in_window(&harness, "From a Shape").click();
+    harness.run_steps(3);
+    // More shapes: the gallery of them all, in place of the window
+    // while one is chosen.
+    harness.get_by_label("More shapes…").click();
+    harness.run_steps(3);
+    assert!(app(&mut harness).choosing_shape());
+    assert!(app(&mut harness).editing_pattern());
+    assert!(harness.query_by_label("Drawing").is_none());
+    keep(&mut harness, "pattern-from-gallery");
+    // Put away, the window is back as it was, with nothing drawn.
+    harness.get_by_label("Cancel").click();
+    harness.run_steps(4);
+    assert!(!app(&mut harness).choosing_shape());
+    assert!(app(&mut harness).editing_pattern());
+    harness.get_by_label("Drawing");
+    assert_eq!(points_drawn(&harness), 0);
+
+    // One chosen there is the pattern's drawing, and nothing is added
+    // to the design.
+    in_window(&harness, "From a Shape").click();
+    harness.run_steps(3);
+    harness.get_by_label("More shapes…").click();
+    harness.run_steps(3);
+    harness.get_by_label("Heart").click();
+    harness.run_steps(4);
+    assert!(!app(&mut harness).choosing_shape());
+    assert!(app(&mut harness).editing_pattern());
+    assert_eq!(objects(&mut harness).len(), 1);
+    assert!(points_drawn(&harness) >= 3);
+    keep(&mut harness, "pattern-from-gallery-drawn");
+    in_window(&harness, "Save").click();
+    harness.run_steps(4);
+    let mine = motif_of(&mut harness, id);
+    assert_eq!(mine.named.as_deref(), Some("Pattern 1"));
+    let (wide, tall) = mine.figure_size();
+    assert!((wide.max(tall) - 8.0).abs() < 0.01, "{wide} × {tall}");
+    assert_eq!(objects(&mut harness).len(), 1);
+
+    // After that the gallery adds a shape to the design again, as it
+    // does from the tools.
+    harness.get_by_label("Shapes").click();
+    harness.run_steps(3);
+    harness.get_by_label("More shapes…").click();
+    harness.run_steps(3);
+    harness.get_by_label("Heart").click();
+    harness.run_steps(4);
+    assert_eq!(objects(&mut harness).len(), 2);
+}
+
+#[test]
+fn a_tartans_stripes_are_set_added_and_taken_away_in_the_stitch_panel() {
+    let (mut harness, id) = at_stitches("square");
+    tap(&mut harness, "Tartan");
+    let sett = |harness: &mut Harness<'_, App>| match sewn(harness, id) {
+        Stitch::Tartan(tartan) => tartan.sett,
+        other => panic!("a tartan, not {}", other.kind()),
+    };
+    // As it's first sewn: two stripes, a row each, with its color, how
+    // wide it is and the button that takes it away.
+    let began = sett(&mut harness);
+    assert_eq!(began.len(), 2);
+    harness.get_by_label("Stripes");
+    for stripe in ["1", "2"] {
+        harness.get_by_label(&format!("Color of stripe {stripe}"));
+        harness.get_by_label(&format!("Remove stripe {stripe}"));
+    }
+    assert_eq!(set_to(&harness, "Stripe 1"), "4 mm");
+    assert_eq!(set_to(&harness, "Stripe 2"), "2 mm");
+    assert!(harness.query_by_label("Color of stripe 3").is_none());
+    keep(&mut harness, "tartan-stripes");
+
+    // How wide a stripe is: dragged, however far, one change.
+    slide(&mut harness, "Stripe 1", 1.0);
+    let now = sett(&mut harness);
+    assert_eq!(now[0].width, 30.0);
+    assert_eq!(now[1], began[1]);
+    slide(&mut harness, "Stripe 2", 0.0);
+    assert_eq!(sett(&mut harness)[1].width, 0.5);
+    let ctx = harness.ctx.clone();
+    for _ in 0..2 {
+        app(&mut harness).run(Command::Undo, &ctx);
+        harness.run_steps(2);
+    }
+    assert_eq!(sett(&mut harness), began);
+
+    // One more: 2 mm wide, in a color no stripe has yet.
+    tap(&mut harness, "Add Stripe");
+    let now = sett(&mut harness);
+    assert_eq!(now.len(), 3);
+    assert_eq!(now[..2], began[..]);
+    assert_eq!(now[2].width, 2.0);
+    assert!(began.iter().all(|stripe| stripe.color != now[2].color));
+    assert_eq!(set_to(&harness, "Stripe 3"), "2 mm");
+
+    // A stripe's color: its dab opens the threads, with the one it has
+    // ringed, and the one chosen there is the stripe's alone: not the
+    // object's own thread, nor the one in hand.
+    let (thread, in_hand) = (objects(&mut harness)[0].thread, app(&mut harness).tools.thread());
+    tap(&mut harness, "Color of stripe 2");
+    for name in ["New color", "Black", "Thread chart"] {
+        harness.get_by_label(name);
+    }
+    keep(&mut harness, "tartan-stripe-color");
+    harness.get_by_label("Yellow").click();
+    harness.run_steps(3);
+    assert!(harness.query_by_label("Thread chart").is_none());
+    let yellow = Color::rgb(0xF6, 0xC3, 0x24);
+    let colored = sett(&mut harness);
+    assert_eq!(colored[1].color, yellow);
+    assert_eq!((colored[0], colored[2]), (now[0], now[2]));
+    assert_eq!(objects(&mut harness)[0].thread, thread);
+    assert_eq!(app(&mut harness).tools.thread(), in_hand);
+    assert_eq!(app(&mut harness).settings.recent_threads[0].color, yellow);
+    // (Another stripe's dab pressed while one's threads are open: they
+    // are that one's.)
+    tap(&mut harness, "Color of stripe 1");
+    tap(&mut harness, "Color of stripe 3");
+    harness.get_by_label("Green").click();
+    harness.run_steps(3);
+    let green = Color::rgb(0x2E, 0x8B, 0x57);
+    let colored = sett(&mut harness);
+    assert_eq!((colored[0].color, colored[2].color), (now[0].color, green));
+
+    // A color of one's own, asked for from a stripe's threads, is that
+    // stripe's.
+    tap(&mut harness, "Color of stripe 1");
+    // (In a window this short the threads are scrolled to the one in
+    // use, the first of them half out of sight.)
+    harness.get_by_label("New color").scroll_to_me();
+    harness.run_steps(3);
+    harness.get_by_label("New color").click();
+    harness.run_steps(4);
+    assert!(app(&mut harness).asking_for_color());
+    assert!(harness.query_by_label("Thread chart").is_none());
+    field(&harness).type_text("7a1fa2");
+    harness.run_steps(3);
+    adds_color(&harness).click();
+    harness.run_steps(4);
+    assert!(!app(&mut harness).asking_for_color());
+    let own = Color::rgb(0x7A, 0x1F, 0xA2);
+    let before = colored;
+    let colored = sett(&mut harness);
+    assert_eq!(colored[0].color, own);
+    assert_eq!(colored[1..], before[1..]);
+    assert_eq!(objects(&mut harness)[0].thread, thread);
+    assert_eq!(app(&mut harness).tools.thread(), in_hand);
+    assert!(
+        app(&mut harness)
+            .settings
+            .own_threads
+            .iter()
+            .any(|kept| kept.color == own)
+    );
+    // (Left unanswered, the stripe is as it was; and a color asked for
+    // in the tools' bar afterwards is the app's to sew with, as ever.)
+    tap(&mut harness, "Color of stripe 1");
+    harness.get_by_label("New color").scroll_to_me();
+    harness.run_steps(3);
+    harness.get_by_label("New color").click();
+    harness.run_steps(4);
+    assert!(app(&mut harness).asking_for_color());
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(3);
+    assert!(!app(&mut harness).asking_for_color());
+    assert_eq!(sett(&mut harness), colored);
+
+    // Taken away: the ones after it are a place up. The last one left
+    // can't be.
+    tap(&mut harness, "Remove stripe 1");
+    let left = sett(&mut harness);
+    assert_eq!(left[..], colored[1..]);
+    assert!(harness.query_by_label("Color of stripe 3").is_none());
+    tap(&mut harness, "Remove stripe 2");
+    assert_eq!(sett(&mut harness)[..], colored[1..2]);
+    assert!(harness.query_by_label("Remove stripe 1").is_none());
+    assert!(app(&mut harness).document().stats.stitches > 0);
+
+    // Each of those was a change to go back over.
+    for _ in 0..2 {
+        app(&mut harness).run(Command::Undo, &ctx);
+        harness.run_steps(2);
+    }
+    assert_eq!(sett(&mut harness), colored);
+
+    // Eight at most: there's no adding to them then.
+    for _ in 3..8 {
+        tap(&mut harness, "Add Stripe");
+    }
+    let most = sett(&mut harness);
+    assert_eq!(most.len(), 8);
+    for (at, stripe) in most.iter().enumerate() {
+        assert!(
+            most[..at].iter().all(|other| other.color != stripe.color),
+            "stripe {}",
+            at + 1
+        );
+    }
+    assert!(harness.query_by_label("Add Stripe").is_none());
+    keep(&mut harness, "tartan-stripes-most");
 }

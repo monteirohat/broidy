@@ -761,6 +761,12 @@ pub(super) const WORDS: Words = Words {
     pattern_too_many: "Es hat zu viele Punkte für ein Muster.",
     pattern_tab: "Muster: {name}",
     pattern_nothing_drawn: "Es ist nichts gezeichnet, das als Muster behalten werden kann.",
+    stripes: "Streifen",
+    stripe: "Streifen {n}",
+    stripe_color: "Farbe von Streifen {n}",
+    remove_stripe: "Streifen {n} entfernen",
+    add_stripe: "Streifen hinzufügen",
+    stripes_note: "Die Streifen laufen hin und wieder zurück: 1 2 3 2 1 2 3…",
     pattern_folders: [
         "Linien",
         "Geometrisch",

@@ -56,20 +56,9 @@ pub struct ShapePicker {
     /// The shapes added lately, as they were when this opened: adding
     /// one doesn't shuffle them on the way out.
     recent: Vec<ShapeItem>,
-    /// Without the way to the gallery at its foot: the shapes alone,
-    /// where one is chosen for something else than adding it.
-    plain: bool,
 }
 
 impl ShapePicker {
-    /// The popover with the shapes alone, and no way to the gallery.
-    pub fn plain() -> ShapePicker {
-        ShapePicker {
-            plain: true,
-            ..ShapePicker::default()
-        }
-    }
-
     pub fn is_open(&self) -> bool {
         self.open
     }
@@ -138,12 +127,7 @@ impl ShapePicker {
         } else {
             14.0 + CELL.y + 1.0 + 3.0 * BETWEEN
         };
-        let more = if self.plain {
-            0.0
-        } else {
-            BETWEEN + 1.0 + BETWEEN + MORE_TALL
-        };
-        2.0 * MARGIN + 20.0 + BETWEEN + lately + Self::usual_tall() + more
+        2.0 * MARGIN + 20.0 + BETWEEN + lately + Self::usual_tall() + BETWEEN + 1.0 + BETWEEN + MORE_TALL
     }
 
     fn contents(&self, ui: &mut Ui) -> Option<Chosen> {
@@ -184,9 +168,6 @@ impl ShapePicker {
             }
         }
 
-        if self.plain {
-            return chosen;
-        }
         let (rule, _) = ui.allocate_exact_size(vec2(ACROSS, 1.0), Sense::hover());
         ui.painter().hline(rule.x_range(), rule.center().y, line);
 

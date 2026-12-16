@@ -7,8 +7,9 @@
 //! folder, and what's picked is sewn with it. One of the design's own is
 //! changed itself, wherever the design uses it. A sashiko is drawn by
 //! rule, and has no points to move. A new one is drawn from nothing, a
-//! click a point; or begun from a shape, or from a drawing in an SVG
-//! file.
+//! click a point; or begun from a shape (one of the usual ones, or any
+//! of the gallery's, which the app shows for it), or from a drawing in
+//! an SVG file.
 //!
 //! A point is dragged; a line clicked twice has a point more there, and
 //! a point clicked twice is taken away. For more than points, the
@@ -82,6 +83,10 @@ pub(crate) enum Asked {
     /// An SVG file to begin from: it stays, and is given what's in the
     /// file ([`Editor::bring_svg`]).
     Svg,
+    /// The gallery of every shape, to begin from one of them: it
+    /// stays, out of sight while the gallery is up, and is given the
+    /// shape chosen there ([`Editor::bring_shape`]).
+    Shapes,
     /// The pattern drawn on the cloth, in a tab of its own: it's done
     /// with, and this is what was in it.
     Canvas(Draft),
@@ -182,7 +187,7 @@ impl Editor {
             per_mm: ROOM / NEW_TALL,
             fresh: false,
             by_hand: false,
-            shapes: ShapePicker::plain(),
+            shapes: ShapePicker::default(),
             trouble: None,
             put: None,
         };
@@ -204,7 +209,7 @@ impl Editor {
             per_mm: ROOM / NEW_TALL,
             fresh: true,
             by_hand: true,
-            shapes: ShapePicker::plain(),
+            shapes: ShapePicker::default(),
             trouble: None,
             put: None,
         }
@@ -250,7 +255,7 @@ impl Editor {
 
     /// Begins from a shape: its outline, or of an emblem or a drawing
     /// of lines, its lines.
-    fn bring_shape(&mut self, shape: &shapes::ShapeItem) {
+    pub(crate) fn bring_shape(&mut self, shape: &shapes::ShapeItem) {
         let objects = shapes::objects(shape, BROUGHT, Color::BLACK);
         let paths: Vec<&Path> = objects.iter().map(|object| &object.path).collect();
         self.bring(&paths);
@@ -355,8 +360,10 @@ impl Editor {
                     ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
                     if self.fresh {
                         let from = widgets::capsule(ui, said.pattern_from_shape, false, true);
-                        if let Some(shape_picker::Chosen::Shape(shape)) = self.shapes.show(&from, settings) {
-                            self.bring_shape(&shape);
+                        match self.shapes.show(&from, settings) {
+                            Some(shape_picker::Chosen::Shape(shape)) => self.bring_shape(&shape),
+                            Some(shape_picker::Chosen::More) => asked = Asked::Shapes,
+                            None => {}
                         }
                         if widgets::capsule(ui, said.pattern_import_svg, false, true).clicked() {
                             asked = Asked::Svg;

@@ -574,6 +574,10 @@ pub struct App {
     new_color: Option<NewColor>,
     /// The gallery of shapes, while one is being chosen in it.
     shape_gallery: Option<ShapeGallery>,
+    /// The gallery of shapes is up for the window a pattern is drawn
+    /// in, which is out of sight meanwhile: the shape chosen is what
+    /// the pattern begins from, and isn't added to the design.
+    shapes_for_pattern: bool,
     /// Where the catalog of shapes is read from.
     pub shape_source: Source,
     /// Where Paste takes a drawing copied in another program from: the
@@ -682,6 +686,7 @@ impl App {
             leaving: None,
             new_color: None,
             shape_gallery: None,
+            shapes_for_pattern: false,
             shape_source: Source::default(),
             clipboard: Clipboard::default(),
             extensions: Extensions::default(),
@@ -2530,8 +2535,24 @@ impl App {
             // point to put where sewing starts or ends, which are the
             // arrow's (it's taken in hand as either is turned on, and
             // another tool taken turns it off).
-            match (self.panels.stitch).edit(&ctx, document, &mut self.settings) {
+            // (Out of sight while the gallery of shapes is up for it,
+            // and until that's been put away a whole drawing: the key
+            // or the press that put it away isn't the window's too.)
+            let asked = if self.shapes_for_pattern {
+                self.shapes_for_pattern = self.shape_gallery.is_some();
+                if !self.shapes_for_pattern {
+                    ctx.request_repaint();
+                }
+                pattern_editor::Asked::Nothing
+            } else {
+                (self.panels.stitch).edit(&ctx, document, &mut self.settings)
+            };
+            match asked {
                 pattern_editor::Asked::Nothing | pattern_editor::Asked::Done => {}
+                pattern_editor::Asked::Shapes => {
+                    self.shape_gallery = Some(ShapeGallery::new(&self.settings));
+                    self.shapes_for_pattern = true;
+                }
                 // An SVG file to begin a pattern from: what's in it is
                 // handed to the window, which says so if there's
                 // nothing in it to begin from.
@@ -2566,6 +2587,11 @@ impl App {
             // lettering told to wait for its path is clicked onto it
             // with the Type tool, taken in hand then.
             if let Some(asked) = self.panels.lettering.asked() {
+                self.give(asked);
+            }
+            // The Stitch panel's own: a color of one's own for a stripe
+            // of a tartan, a color table, the folder they're kept in.
+            if let Some(asked) = self.panels.stitch.asked() {
                 self.give(asked);
             }
             if self.panels.lettering.takes_type() && !self.tools.in_hand().types() {
@@ -4012,9 +4038,21 @@ impl App {
             return;
         };
         self.new_color = None;
+        // (Asked for from a stripe of a tartan, it's that stripe's
+        // color and no more.)
+        let added = match &answer {
+            Answered::Add(thread) => Some(thread.color),
+            _ => None,
+        };
+        let document = &mut self.tabs[self.current].document;
+        let striped = self.panels.stitch.answered(document, added);
         if let Answered::Add(thread) = answer {
             self.settings.add_thread(thread.clone());
-            self.give(Asked::Thread(thread));
+            if striped {
+                self.settings.used(&thread);
+            } else {
+                self.give(Asked::Thread(thread));
+            }
         }
     }
 }
@@ -4126,7 +4164,11 @@ impl App {
             shape_picker::Outcome::Close => self.shape_gallery = None,
             shape_picker::Outcome::Add(shape) => {
                 self.shape_gallery = None;
-                self.give(Asked::Shape(shape));
+                if self.shapes_for_pattern {
+                    self.panels.stitch.bring_shape(&shape);
+                } else {
+                    self.give(Asked::Shape(shape));
+                }
             }
             shape_picker::Outcome::NoneFound => {
                 self.notice = Some(Notice {

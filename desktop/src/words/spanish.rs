@@ -734,6 +734,12 @@ pub(super) const WORDS: Words = Words {
     pattern_too_many: "Tiene demasiados puntos para ser un patrón.",
     pattern_tab: "Patrón: {name}",
     pattern_nothing_drawn: "No hay nada dibujado que guardar como patrón.",
+    stripes: "Franjas",
+    stripe: "Franja {n}",
+    stripe_color: "Color de la franja {n}",
+    remove_stripe: "Quitar la franja {n}",
+    add_stripe: "Añadir franja",
+    stripes_note: "Las franjas van y vuelven: 1 2 3 2 1 2 3…",
     pattern_folders: [
         "Líneas",
         "Geométricos",

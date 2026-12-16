@@ -745,6 +745,12 @@ pub(super) const WORDS: Words = Words {
     pattern_too_many: "Ma za dużo punktów na wzór.",
     pattern_tab: "Wzór: {name}",
     pattern_nothing_drawn: "Nie narysowano nic, co można zachować jako wzór.",
+    stripes: "Pasy",
+    stripe: "Pas {n}",
+    stripe_color: "Kolor pasa {n}",
+    remove_stripe: "Usuń pas {n}",
+    add_stripe: "Dodaj pas",
+    stripes_note: "Pasy idą tam i z powrotem: 1 2 3 2 1 2 3…",
     pattern_folders: [
         "Linie",
         "Geometryczne",

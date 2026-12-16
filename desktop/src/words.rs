@@ -928,6 +928,15 @@ pub struct Words {
     pub pattern_too_many: &'static str,
     pub pattern_tab: &'static str,
     pub pattern_nothing_drawn: &'static str,
+    /// A tartan's stripes: what they're headed, what one goes by, its
+    /// color's button and the one that takes it away (`{n}` its place
+    /// among them), the button that adds one, and how they repeat.
+    pub stripes: &'static str,
+    pub stripe: &'static str,
+    pub stripe_color: &'static str,
+    pub remove_stripe: &'static str,
+    pub add_stripe: &'static str,
+    pub stripes_note: &'static str,
     pattern_folders: [&'static str; 7],
     pattern_names: [&'static str; 46],
     stitch_kinds: [&'static str; 14],
@@ -1800,6 +1809,12 @@ const ENGLISH: Words = Words {
     pattern_too_many: "It has too many points to be a pattern.",
     pattern_tab: "Pattern: {name}",
     pattern_nothing_drawn: "There's nothing drawn to keep as the pattern.",
+    stripes: "Stripes",
+    stripe: "Stripe {n}",
+    stripe_color: "Color of stripe {n}",
+    remove_stripe: "Remove stripe {n}",
+    add_stripe: "Add Stripe",
+    stripes_note: "The stripes are laid out and then back again: 1 2 3 2 1 2 3…",
     pattern_folders: [
         "Lines",
         "Geometric",
@@ -2739,6 +2754,12 @@ const PORTUGUESE: Words = Words {
     pattern_too_many: "Tem pontos demais para ser um padrão.",
     pattern_tab: "Padrão: {name}",
     pattern_nothing_drawn: "Não há nada desenhado para guardar como padrão.",
+    stripes: "Listras",
+    stripe: "Listra {n}",
+    stripe_color: "Cor da listra {n}",
+    remove_stripe: "Remover a listra {n}",
+    add_stripe: "Adicionar listra",
+    stripes_note: "As listras vão e voltam: 1 2 3 2 1 2 3…",
     pattern_folders: [
         "Linhas",
         "Geométricos",
@@ -3373,6 +3394,21 @@ impl Words {
     /// What a pattern's tab is called: "Pattern: Pines 2".
     pub fn pattern_tab(&self, name: &str) -> String {
         self.pattern_tab.replace("{name}", name)
+    }
+
+    /// A tartan's stripe, by its place among them: "Stripe 2".
+    pub fn stripe(&self, n: usize) -> String {
+        self.stripe.replace("{n}", &n.to_string())
+    }
+
+    /// What the button of a stripe's color goes by.
+    pub fn stripe_color(&self, n: usize) -> String {
+        self.stripe_color.replace("{n}", &n.to_string())
+    }
+
+    /// What the button that takes a stripe away goes by.
+    pub fn remove_stripe(&self, n: usize) -> String {
+        self.remove_stripe.replace("{n}", &n.to_string())
     }
 
     /// A size on the cloth: "100 × 100 mm".

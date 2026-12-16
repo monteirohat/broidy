@@ -221,7 +221,7 @@ never used for the interface).
   | Editor, left bar | Designs `chevron.left` · Undo `arrow.uturn.backward` (Lucide `undo-2`) · Redo `arrow.uturn.forward` (Lucide `redo-2`) · Clear design `circle.slash` |
   | Editor, right bar | Layers `square.3.layers.3d` · Sequence `list.number` · Stitches (own needle) · Design `gearshape` · Export `square.and.arrow.up` |
   | View bar | Shapes `seal.fill` (Lucide `badge`) · Thread `scribble.variable` (Lucide `line-squiggle`) · Stitch Lines `point.topleft.down.to.point.bottomright.curvepath` (Lucide `spline`) · Player `play.circle` (Lucide `circle-play`) |
-  | Tools | Select `cursorarrow` · Nodes `point.3.connected.trianglepath.dotted` (Lucide `waypoints`; a tool on the desktop, in the tools' bar) · Hand `hand.raised` (Lucide `hand`; the desktop's alone) · Blob Brush `paintbrush` · Brush (the desktop's alone, Lucide `brush`), and the Eyedropper, a tool of its own and the brushes' with Alt held (the desktop's alone, Lucide `pipette`) · Eraser `eraser` · Scissors `scissors` · Shapes `square.on.circle` · Repeat (the desktop's alone, and Broidy's own: one square and, round a middle point, two more in broken lines, the copies of it; its bar's Mirror both ways is Broidy's own too, a square in one corner of two broken lines that cross, and a point in each of the other three) · Type `textformat` · Measure (the desktop's alone, and Broidy's own, Lucide having no tape measure: drawn in its lines, a case with round corners and its hub, the tape out of its foot and the hook at the tape's end) · on the desktop, at the bar's end, Agent `sparkles` (Lucide `sparkles`) and under it MCP Server `powerplug` (Lucide `plug`) · in the threads' popover, Add color table `plus` (Lucide `plus`) |
+  | Tools | Select `cursorarrow` · Nodes `point.3.connected.trianglepath.dotted` (Lucide `waypoints`; a tool on the desktop, in the tools' bar) · Hand `hand.raised` (Lucide `hand`; the desktop's alone) · Blob Brush `paintbrush` · Brush (the desktop's alone, Lucide `brush`), and the Eyedropper, a tool of its own and the brushes' with Alt held (the desktop's alone, Lucide `pipette`) · Eraser `eraser` · Scissors `scissors` · Shapes `square.on.circle` · Repeat (the desktop's alone, and Broidy's own: a row of three small squares, the first inked in and the two after it in outline, the copies of it, under an arrow that arcs from the first over to the last; until 0.3.14 one square and two more in broken lines round a middle point, three things in a triangle as Shapes' triangle, square and circle are, which the user took one for the other on 2026-12-16; its bar's Mirror both ways is Broidy's own too, a square in one corner of two broken lines that cross, and a point in each of the other three) · Type `textformat` · Measure (the desktop's alone, and Broidy's own, Lucide having no tape measure: drawn in its lines, a case with round corners and its hub, the tape out of its foot and the hook at the tape's end) · on the desktop, at the bar's end, Agent `sparkles` (Lucide `sparkles`) and under it MCP Server `powerplug` (Lucide `plug`) · in the threads' popover, Add color table `plus` (Lucide `plus`) |
   | Zoom | In `plus.magnifyingglass` · Out `minus.magnifyingglass` · Fit hoop `arrow.up.left.and.arrow.down.right` · Fit between panels `arrow.right.and.line.vertical.and.arrow.left` · Rulers `ruler` |
   | Look | Open `eye` (Lucide `eye`) · Grid `grid` (Lucide `grid-3x3`) · Rulers (the desktop's alone, Lucide `ruler`) · Needle points `circle.dotted` (Lucide `circle-dot-dashed`) · Jump stitches `point.topleft.down.to.point.bottomright.curvepath` (Lucide `spline`) · Realistic thread `wand.and.sparkles` (Lucide `wand-sparkles`) · Sewing order (the desktop's alone, Lucide `arrow-down-0-1`) · Embroidery area (the desktop's alone, Lucide `square-dashed`) · Density heatmap (the desktop's alone, Lucide `flame`) |
   | Selection | Split `arrow.triangle.branch` (Lucide `split`; on the desktop in the Nodes tool's bar) · Round Corners (the desktop's alone, Lucide `square-round-corner`) · Copy `doc.on.doc` (Lucide `copy`) · Center `scope` (Lucide `crosshair`) · Group / Ungroup (the desktop's alone, Lucide `group` / `ungroup`; a group's row in the layers has `group` too, and a folder's `folder`) · Flip ⟷ / ↕ (Lucide `flip-vertical-2` / `flip-horizontal-2`: Lucide names them by the line they mirror across, so the one with a shape either side of an upright line is the flip left to right) · Turn `rotate.left` / `rotate.right` (Lucide `rotate-ccw-square` / `rotate-cw-square`) · Delete `trash` (Lucide `trash-2`; red) |
@@ -1615,7 +1615,41 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
       **Contour** and **Ripple:** Style (Rings, Spiral), Spacing and
       Length. **Blanket:** Spacing and Prong. **Appliqué:** Cover,
       Density and Underlay: Under the cover. **Meander:** Spacing and
-      Length. **Cross-stitch:** Cell. **Tartan:** Angle and Spacing.
+      Length. **Cross-stitch:** Cell. **Tartan:** Stripes, Angle and
+      Spacing.
+    - **A tartan's Stripes** (since 0.3.14; before, the panel had only
+      Angle and Spacing, and the stripes were the two it's first sewn
+      with: the object's thread 4 mm wide and a lighter one 2 mm): under
+      a "Stripes" head, a row for each stripe of the sett, called
+      Stripe 1, Stripe 2… with how wide it is at the row's right, and
+      under that a dab of its color, a rail for its width and an × that
+      takes the stripe away.
+      - The dab opens the threads beside it, the popover the tools'
+        bar has, with the stripe's color ringed: the thread chosen is
+        that stripe's color and no more (not the object's own thread,
+        nor the one in hand), one change, and it's the latest of the
+        ones chosen lately. New color there asks for a color of one's
+        own, which is kept with the app's own and is that stripe's;
+        left unanswered, nothing changes. The color tables asked for
+        there are the app's to add and to show, as from the tools' bar.
+        Another stripe's dab pressed while one's threads are open
+        shows that one's.
+      - The width's rail goes from 0.5 to 30 mm in tenths, tried on the
+        cloth while it's dragged, one change however far. It's read by
+        the square of how far along it, so the narrow widths have the
+        most room: 4 mm is about a third of the way along. The arrows
+        step it a tenth.
+      - The × isn't there while there's one stripe: a tartan with none
+        isn't sewn.
+      - **Add Stripe**, under the rows, adds one at the end, 2 mm wide,
+        in the one of the app's own colors least like any the stripes
+        have (a navy tartan's third is red). There are eight at most:
+        the button isn't there with eight.
+      - Under it, a line says how they repeat: "The stripes are laid
+        out and then back again: 1 2 3 2 1 2 3…".
+      - With several tartans picked, the rows are the first's, and what
+        is set is set of that stripe in each that has it.
+      - Reset to Defaults sews it with the two stripes it began with.
     - **Pattern Fill** (since 0.3.14, in place of the Motif tile, the
       Sashiko button under Fill and the window it opened): an area sewn
       with one of the engine's patterns (`broidy_engine::patterns`), in
@@ -1707,10 +1741,16 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
           across. A click where there's nothing is the line's next
           point (a click on the line is none; two there are a point
           more). Under the drawing, capsules: **From a Shape** (the
-          Shapes popover beside it, with the shapes added lately and
-          the usual ones, and no way to the gallery: the shape
+          Shapes popover beside it, as the tools' is, with the shapes
+          added lately, the usual ones and More shapes…: the shape
           chosen is the drawing, its longer side 8 mm; Escape and a
-          click away shut the popover, not the window), **Import
+          click away shut the popover, not the window. More shapes…
+          opens the gallery of every shape in place of the window,
+          which is out of sight meanwhile: a shape pressed there is
+          the drawing, and isn't added to the design; put away, the
+          window is back as it was. Until the user asked on
+          2026-12-16 the popover here had no way to the gallery),
+          **Import
           SVG…** (the system's window of files; every line of the
           drawing in the file, 8 mm on its longer side; "There's no
           line in it to make a pattern of." of one with none, "It has

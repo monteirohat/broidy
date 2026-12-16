@@ -743,6 +743,12 @@ pub(super) const WORDS: Words = Words {
     pattern_too_many: "Desen olmak için çok fazla noktası var.",
     pattern_tab: "Desen: {name}",
     pattern_nothing_drawn: "Desen olarak saklanacak bir şey çizilmedi.",
+    stripes: "Şeritler",
+    stripe: "Şerit {n}",
+    stripe_color: "{n}. şeridin rengi",
+    remove_stripe: "{n}. şeridi kaldır",
+    add_stripe: "Şerit ekle",
+    stripes_note: "Şeritler gidip geri döner: 1 2 3 2 1 2 3…",
     pattern_folders: [
         "Çizgiler",
         "Geometrik",
