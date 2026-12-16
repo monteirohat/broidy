@@ -950,6 +950,23 @@ mod tests {
             square(20.0, 0.0),
             Stitch::Meander(crate::model::MeanderStitch::default()),
         );
+        // (A meander in a pattern, with all there is to set of it.)
+        add(
+            "hearts",
+            square(40.0, 0.0),
+            Stitch::Meander(crate::model::MeanderStitch {
+                pattern: crate::model::MeanderPattern::Heart,
+                scale: Some(5.0),
+                spacing: Some(2.5),
+                length: Some(1.5),
+                smoothness: Some(40.0),
+                randomness: Some(80.0),
+                rotation: 30.0,
+                seed: 7,
+                crossings: Some(true),
+                padding: Some(1.5),
+            }),
+        );
         // Two of one name, and what the thread does after each.
         add(
             "sweep",
@@ -1064,6 +1081,13 @@ mod tests {
         );
         assert!(
             kept.contains(r##"<use id="picture-1-1" xlink:href="#picture-1" transform="matrix(24 0 0 18 -42 51)""##),
+            "{kept}"
+        );
+        assert!(kept.contains(r#"id="maze_meander""#), "{kept}");
+        assert!(
+            kept.contains(
+                r#"id="hearts_meander_crossings=1_l=1.5_pad=1.5_pattern=heart_random=80_rot=30_scale=5_seed=7_smooth=40_s=2.5""#
+            ),
             "{kept}"
         );
         assert!(kept.contains(r#"id="twin_fill_a=0_join=jump_hide=1""#), "{kept}");

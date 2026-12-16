@@ -4,8 +4,8 @@
 use crate::geom::{Area, FLATTEN_TOLERANCE, Point, Rect, Segment, polyline, pt};
 use crate::model::defaults::{
     AUTO_SATIN_WIDEST, BLANKET_SPACING, BLANKET_WIDTH, BORDER_LENGTH, CONTOUR_SPACING, CROSS_CELL, FILL_STAGGER,
-    LETTERS_LENGTH, LETTERS_SHORTEST, LETTERS_TOUCH, LINES_TOUCH, MEANDER_SPACING, MIN_LENGTH, MIN_SPACING, MOTIF_SIZE,
-    RIPPLE_SPACING, SASHIKO_SIZE, SATIN_SPLIT, UNDERLAY_INSET, UNDERLAY_INSET_MOST, UNDERLAY_LENGTH,
+    LETTERS_LENGTH, LETTERS_SHORTEST, LETTERS_TOUCH, LINES_TOUCH, MIN_LENGTH, MIN_SPACING, MOTIF_SIZE, RIPPLE_SPACING,
+    SASHIKO_SIZE, SATIN_SPLIT, UNDERLAY_INSET, UNDERLAY_INSET_MOST, UNDERLAY_LENGTH,
 };
 use crate::model::{
     Color, FabricPreset, FillPattern, FillStitch, FillUnderlay, Image, MotifLayout, Object, PhotoStitch, RunStitch,
@@ -139,9 +139,11 @@ pub(super) fn sew_as(
             sew_rings(own_area(), spacing, length, r.spiral, false)
         }
         Stitch::Meander(m) => {
-            let spacing = m.spacing.unwrap_or(MEANDER_SPACING).max(MIN_LENGTH);
-            let length = m.length.unwrap_or(cloth.run_length).max(MIN_LENGTH);
-            let pieces: Vec<Piece> = meander::meander(&own_area(), spacing, length)
+            let mut params = m.params(cloth.run_length);
+            params.spacing = params.spacing.max(MIN_LENGTH);
+            params.scale = params.scale.max(MIN_LENGTH);
+            params.length = params.length.max(MIN_LENGTH);
+            let pieces: Vec<Piece> = meander::meander(&own_area(), &params)
                 .into_iter()
                 .map(|line| Piece::top(line, Ends::Ring))
                 .collect();

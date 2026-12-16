@@ -92,7 +92,21 @@ const SETTINGS: [(&str, &[&str]); 15] = [
     ("cross", &["cell"]),
     ("applique", &["width", "spacing", "underlay", "position"]),
     ("photo", &["style", "contrast", "dark_cloth", "background"]),
-    ("meander", &["spacing", "length"]),
+    (
+        "meander",
+        &[
+            "pattern",
+            "scale",
+            "spacing",
+            "length",
+            "smoothness",
+            "randomness",
+            "rotation",
+            "seed",
+            "crossings",
+            "padding",
+        ],
+    ),
     ("ripple", &["spacing", "length", "spiral"]),
     ("tartan", &["sett", "angle", "spacing", "length"]),
     (

@@ -200,7 +200,8 @@ let file = formats::write(&stitches, Format::Pes, design.settings.lock);
 ### What it does
 
 - **Stitches**: running, satin, blanket and manual along a line; fill,
-  contour (solid, or open as ripples), appliqué, meander, cross-stitch,
+  contour (solid, or open as ripples), appliqué, meander (in twelve
+  patterns: classic, loops, waves, hearts, stars, pebbles…), cross-stitch,
   tartan and motif over an area; sashiko in ten patterns; a library of patterns, each sewn in
   a running stitch, worked into a fill as a texture or following the
   shape's outline, and patterns of

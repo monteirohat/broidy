@@ -900,6 +900,14 @@ pub struct Words {
     pub pattern_mode_notes: [&'static str; 3],
     /// How wide the band of a sashiko sewn along the outline is.
     pub pattern_band: &'static str,
+    // A meander's patterns, in the order the engine offers them, and
+    // what's set of one.
+    meander_patterns: [&'static str; 12],
+    pub randomness: &'static str,
+    pub rotation: &'static str,
+    pub seed: &'static str,
+    pub allow_crossings: &'static str,
+    pub edge_padding: &'static str,
     pub pattern_angle: &'static str,
     pub custom_pattern: &'static str,
     /// The window a pattern's points are moved in: what it's called,
@@ -1799,6 +1807,25 @@ const ENGLISH: Words = Words {
         "The pattern follows the shape's outline in a running stitch, in place of covering all of it.",
     ],
     pattern_band: "Band",
+    meander_patterns: [
+        "Classic",
+        "Loopy",
+        "Geometric",
+        "Spiral",
+        "Hearts",
+        "Leaves",
+        "Floral",
+        "Pebbles",
+        "Stars",
+        "Waves",
+        "Paisley",
+        "Micro",
+    ],
+    randomness: "Randomness",
+    rotation: "Rotation",
+    seed: "Seed",
+    allow_crossings: "Allow crossings",
+    edge_padding: "Edge padding",
     pattern_angle: "Pattern angle",
     custom_pattern: "Custom",
     edit_pattern: "Edit Pattern",
@@ -2753,6 +2780,25 @@ const PORTUGUESE: Words = Words {
         "O padrão segue o contorno da forma em ponto corrido, em vez de cobri-la toda.",
     ],
     pattern_band: "Faixa",
+    meander_patterns: [
+        "Clássico",
+        "Laços",
+        "Geométrico",
+        "Espiral",
+        "Corações",
+        "Folhas",
+        "Floral",
+        "Pedrinhas",
+        "Estrelas",
+        "Ondas",
+        "Paisley",
+        "Micro",
+    ],
+    randomness: "Aleatoriedade",
+    rotation: "Rotação",
+    seed: "Semente",
+    allow_crossings: "Permitir cruzamentos",
+    edge_padding: "Margem da borda",
     pattern_angle: "Ângulo do padrão",
     custom_pattern: "Personalizado",
     edit_pattern: "Editar padrão",
@@ -3394,6 +3440,12 @@ impl Words {
             Some(SatinPattern::Stars) => self.stars,
             Some(SatinPattern::DoubleWave) => self.double_wave,
         }
+    }
+
+    /// What a meander's pattern is called.
+    pub fn meander_pattern(&self, pattern: broidy_engine::model::MeanderPattern) -> &'static str {
+        let at = (broidy_engine::model::MeanderPattern::ALL.iter()).position(|other| *other == pattern);
+        self.meander_patterns[at.unwrap_or(0)]
     }
 
     /// What a kind of running stitch a sashiko is sewn in is called.

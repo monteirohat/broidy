@@ -481,7 +481,13 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
     - The threads, four across in places 72 wide and 8 apart, as much as
       392 tall and scrolling past that, with the one in use in sight. A
       maker's chart is always that tall; the app's own colors, as tall
-      as they are. (Less, in a window too short for it.)
+      as they are. (Less, in a window too short for it.) It opens
+      scrolled by whole rows, never with its first row cut by the
+      popover's edge: as far as puts the row of the one in use in the
+      middle of the rows there's room for, and not at all while that
+      row is in the upper half of what shows from the top (since 0.3.14; before, in a short
+      window, it opened scrolled to the one in use wherever that left
+      the rows).
       - Basic: first "Add", a dashed ring with a plus in it, which puts
         the popover away and asks for a color of one's own; then the
         colors the person added, the latest first, and the thirteen of
@@ -1510,7 +1516,8 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
   - With nothing picked, under the kinds: "Select an object to change
     its stitch." (11.5, secondary).
   - **Use as Motif** (a capsule in the accent, with a line under it
-    that says what it does), while a line drawn is picked with one or
+    that says what it does; under a contour's Coverage where that's
+    there, never over it), while a line drawn is picked with one or
     more shapes (or, of shapes alone, the smallest with the others):
     the line becomes the pattern of the shapes, which are sewn as
     pattern fills of it (a fill with a pattern worked in keeps its rows,
@@ -1527,7 +1534,11 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
       over. A value from a file that's past the slider's ends keeps
       them that far apart.
     - One of a few is a rail of them (30 tall) beside its name, or
-      under it where they're too long; on or off is a switch (36 × 20)
+      under it where they're too long; where they're more than the
+      panel is wide for even so, a box with a chevron beside the name,
+      saying the one chosen, that opens a list of them with that one
+      lit (since 0.3.14: a sashiko's five runs, side by side, ran into
+      one another); on or off is a switch (36 × 20)
       at the row's right; one of several is a box with a chevron (26
       tall) that opens a menu of them.
     - **Fill:** **Direction**, a row of pictures
@@ -1632,7 +1643,10 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
       tile, lit for a contour and for a ripple, which stay the kinds
       the design's file keeps and agents name, so files from before
       open as they were and a ripple in one is a contour with its
-      coverage open. Its first row is **Coverage**, Solid or Open, with
+      coverage open. Its first row is **Coverage**, Solid or Open,
+      right under the tiles and a line across the panel, over Use as
+      Motif where that's offered (since 0.3.14; a solid one and an open
+      one picked together had Use as Motif over it), with
       what the one chosen is in a line under it ("The lines are close
       enough to cover the cloth." / "The lines stand apart, and the
       cloth shows between them.").
@@ -1655,8 +1669,9 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
       **Border:** Length and Passes (Single, Double, Triple).
       **Contour:** Coverage (Solid, Open), Style (Rings, Spiral),
       Spacing and Length. **Blanket:** Spacing and Prong. **Appliqué:** Cover,
-      Position, Density and Underlay: Under the cover. **Meander:** Spacing and
-      Length. **Cross-stitch:** Cell. **Tartan:** Stripes, Angle and
+      Position, Density and Underlay: Under the cover. **Meander:** Pattern,
+      Scale, Spacing, Stitch length, Smoothness, Randomness, Rotation,
+      Seed, Allow crossings and Edge padding. **Cross-stitch:** Cell. **Tartan:** Stripes, Angle and
       Spacing.
     - **A tartan's Stripes** (since 0.3.14; before, the panel had only
       Angle and Spacing, and the stripes were the two it's first sewn
@@ -1691,6 +1706,70 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
       - With several tartans picked, the rows are the first's, and what
         is set is set of that stripe in each that has it.
       - Reset to Defaults sews it with the two stripes it began with.
+    - **A meander's patterns** (since 0.3.14; before, a meander was
+      the one wandering line, with Spacing and Length to set): a
+      meander is one line over the area, as quilting, in one of twelve
+      patterns of the engine (`broidy_engine::stitch::meander`,
+      `MeanderPattern`).
+      - **Pattern** is a box with a chevron saying the one in use,
+        which opens the gallery under it: twelve tiles (78 × 64, 6
+        apart, four across), each the pattern itself drawn small over
+        its name, the one in use lit. A tile pressed sews the shape so
+        and the gallery stays, to try another; a press outside, or the
+        box again, puts it away.
+      - The patterns, in the gallery's order: **Classic** (round,
+        uneven bends that never cross: the meander there always was,
+        and what one is where nothing's said), **Loopy** (small loops
+        along the line), **Geometric** (straight lines and square
+        corners), **Spiral** (spirals, the line going into each and
+        out again), **Hearts**, **Leaves**, **Floral** (small
+        flowers), **Pebbles** (rounds side by side), **Stars**,
+        **Waves** (one wave under another), **Paisley** (curved
+        drops), **Micro** (the classic, small and close).
+      - Classic, Geometric, Waves and Micro are a line that turns back
+        on itself; the others are figures the line goes from one to
+        the next of: each stands in a room of its own beside the line
+        (a pebble and a spiral are on it), and the line goes through
+        every room once.
+      - **Scale** (1 to 20 mm): how large the pattern's forms are, a
+        figure across or a bend wide. **Spacing** (1 to 8 mm): how far
+        the line keeps from itself, one figure from the next.
+        **Stitch length** (1 to 5 mm; the cloth's, until it's set).
+        **Smoothness** (0 to 100%): how round the line's corners are,
+        none at 0. **Randomness** (0 to 100%): how far the line and
+        its figures stray from even. **Rotation** (0° to 360°): the
+        whole pattern turned. **Seed** (0 to 99): another number,
+        another line of the same pattern, and the same number the
+        same line every time. **Allow crossings**, a switch: off, the
+        line never crosses itself, and a figure is open by a hair
+        (0.4 mm) at its foot; on, the line crosses itself at each
+        figure's foot, which closes it, and a line that turns back on
+        itself strays further. **Edge padding** (0 to 10 mm): how far
+        the line keeps from the shape's edge.
+      - A pattern comes with its own Scale, Spacing, Smoothness and
+        Randomness, and Loopy with crossings on: choosing another
+        takes that one's, whatever these were set to, and keeps Stitch
+        length, Rotation, Seed and Edge padding. The classic's Scale
+        is its Spacing until it's set. Reset to Defaults keeps the
+        pattern and gives back what it comes with.
+      - Classic and Geometric are sewn in even stitches, as a meander
+        always was: one from a file of before is sewn stitch for
+        stitch as it was. The others have stitches no longer than
+        Stitch length, shorter round a bend so it stays round, and
+        one at each sharp corner.
+      - Figures need room: where the shape hasn't four rooms together
+        (a room is Scale and Spacing across, a little more for a
+        figure on a stem) nothing of it is sewn, and the Issues list
+        says it's too small for a meander; a room alone at the end of
+        a narrow part stays empty; a curved edge is followed room by
+        room, not along its line.
+      - The design's file keeps what's set beside the kind (`pattern`,
+        `scale`, `s`, `l`, `smooth`, `random`, `rot`, `seed`,
+        `crossings`, `pad`), and a meander with nothing set is
+        `meander` alone, as before. Agents choose the pattern and set
+        each by name (`pattern`, `scale`, `spacing`, `length`,
+        `smoothness`, `randomness`, `rotation`, `seed`, `crossings`,
+        `padding`).
     - **Pattern Fill** (since 0.3.14, in place of the Motif tile, the
       Sashiko button under Fill and the window it opened): an area sewn
       with one of the engine's patterns (`broidy_engine::patterns`), in
@@ -1893,8 +1972,9 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
         Hexagon, Hexagon (columns)), with **Fit** beside it while the
         copies are set apart, to have them touching again; and, in
         Motif mode, Length;
-      - of a sashiko: in Motif mode **Run** (a rail of Running Stitch,
-        Fine Run, Bean Stitch, Heavy Bean and Basting) and Stitch
+      - of a sashiko: in Motif mode **Run** (a list of Running Stitch,
+        Fine Run, Bean Stitch, Heavy Bean and Basting: five are more
+        than the panel is wide for) and Stitch
         length (1 to 5 mm); Scale (3 to 20 mm) and Pattern angle (0°
         to 360°) in both;
       - in Texture mode, under a line across the panel, the fill's

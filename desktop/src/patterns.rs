@@ -12,9 +12,10 @@
 use crate::theme::{self, MEDIUM, SEMIBOLD};
 use crate::widgets;
 use crate::words::words;
-use broidy_engine::geom::Point;
-use broidy_engine::model::{Design, FillTexture, OwnPattern, SashikoPattern};
+use broidy_engine::geom::{Area, Point, pt};
+use broidy_engine::model::{Design, FillTexture, MeanderPattern, MeanderStitch, OwnPattern, SashikoPattern};
 use broidy_engine::patterns::{self, Folder, PATTERNS, Pattern};
+use broidy_engine::stitch::meander;
 use eframe::egui::{
     self, CornerRadius, Pos2, Rect, Response, Role, Sense, Shape, Stroke, StrokeKind, Ui, Vec2, WidgetInfo, pos2, vec2,
 };
@@ -177,6 +178,77 @@ pub(crate) fn gallery(opener: &Response, design: &Design, library: &[OwnPattern]
     pressed
 }
 
+/// A meander's pattern drawn: its lines, and the box they're over, mm.
+type MeanderPicture = (Vec<Vec<Point>>, (f64, f64));
+
+/// A meander's patterns drawn, each over a box that shows a few of its
+/// forms: the lines, and the box they're over. (They don't change:
+/// drawn once.)
+fn meander_pictures() -> &'static [MeanderPicture] {
+    static DRAWN: OnceLock<Vec<MeanderPicture>> = OnceLock::new();
+    DRAWN.get_or_init(|| {
+        let shape = f64::from((TILE.x - 12.0) / PICTURE);
+        (MeanderPattern::ALL.iter())
+            .map(|&pattern| {
+                let stitch = MeanderStitch {
+                    pattern,
+                    padding: Some(0.0),
+                    ..MeanderStitch::default()
+                };
+                let params = stitch.params(2.0);
+                // As tall as shows a few passes of a line, or two rows
+                // of figures.
+                // (The small one over as much as the classic one, to be
+                // seen smaller.)
+                let tall = match pattern {
+                    MeanderPattern::Wave => 9.0 * params.spacing,
+                    pattern if pattern.has_figures() => {
+                        let through = matches!(pattern, MeanderPattern::Pebble | MeanderPattern::Spiral);
+                        let room = params.scale * if through { 1.0 } else { 1.25 } + params.spacing;
+                        2.3 * room
+                    }
+                    _ => 5.0 * MeanderPattern::Classic.usual().spacing,
+                };
+                let of = (tall * shape, tall);
+                let area = Area::rect(broidy_engine::geom::Rect::new(Point::ZERO, pt(of.0, of.1)));
+                (meander::drawn(&area, &params), of)
+            })
+            .collect()
+    })
+}
+
+/// The gallery of a meander's patterns, under what opens it, while
+/// it's open: gives the pattern pressed. `now` is the pattern what's
+/// picked is sewn in. It stays open until somewhere else is pressed,
+/// so one after another can be tried.
+pub(crate) fn meander_gallery(opener: &Response, now: MeanderPattern) -> Option<MeanderPattern> {
+    let mut pressed = None;
+    egui::Popup::menu(opener)
+        .align(egui::RectAlign::BOTTOM_END)
+        .gap(4.0)
+        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+        .show(|ui| {
+            let wide = ACROSS as f32 * TILE.x + (ACROSS - 1) as f32 * BETWEEN;
+            ui.set_width(wide);
+            ui.spacing_mut().item_spacing = Vec2::ZERO;
+            for (row, patterns) in MeanderPattern::ALL.chunks(ACROSS).enumerate() {
+                if row > 0 {
+                    ui.add_space(BETWEEN);
+                }
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = BETWEEN;
+                    for (place, &pattern) in patterns.iter().enumerate() {
+                        let (lines, of) = &meander_pictures()[row * ACROSS + place];
+                        if tile_of(ui, words().meander_pattern(pattern), lines, *of, pattern == now).clicked() {
+                            pressed = Some(pattern);
+                        }
+                    }
+                });
+            }
+        });
+    pressed
+}
+
 /// What a folder of the gallery is called: small, in capitals.
 fn heading(ui: &mut Ui, title: &str) {
     let colors = theme::palette(ui.ctx());
@@ -191,6 +263,11 @@ fn heading(ui: &mut Ui, title: &str) {
 /// A pattern, to choose: its picture and its name. On the accent's
 /// wash, with a line round it, while it's the one chosen.
 fn tile(ui: &mut Ui, called: &str, lines: &[Vec<Point>], chosen: bool) -> Response {
+    tile_of(ui, called, lines, PICTURED, chosen)
+}
+
+/// The same, its picture's lines drawn over a box `of` mm.
+fn tile_of(ui: &mut Ui, called: &str, lines: &[Vec<Point>], of: (f64, f64), chosen: bool) -> Response {
     let colors = theme::palette(ui.ctx());
     let (rect, response) = ui.allocate_exact_size(TILE, Sense::click());
     response.widget_info(|| WidgetInfo::selected(Role::Button, true, chosen, called));
@@ -212,7 +289,7 @@ fn tile(ui: &mut Ui, called: &str, lines: &[Vec<Point>], chosen: bool) -> Respon
         }
         let ink = if chosen { colors.accent } else { colors.text };
         let room = Rect::from_min_size(rect.min + vec2(6.0, 6.0), vec2(TILE.x - 12.0, PICTURE));
-        drawn(ui, room, lines, PICTURED, Stroke::new(1.0, ink));
+        drawn(ui, room, lines, of, Stroke::new(1.0, ink));
         let words = widgets::fitted(ui, called, theme::font(10.5, MEDIUM), ink, TILE.x - 8.0);
         let at = pos2(
             rect.center().x - words.size().x / 2.0,

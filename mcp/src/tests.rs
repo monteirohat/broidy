@@ -1584,6 +1584,59 @@ fn objects_are_repeated_as_the_repeat_tool_lays_them_out_and_their_copies_follow
 }
 
 #[test]
+fn a_meanders_pattern_is_asked_for_by_name_with_what_its_set() {
+    let mut agent = Agent::new("meanders");
+    agent.start("meanders.svg", json!({}));
+    let plain = agent.add(json!({"kind": "circle", "radius": 25}), json!({"kind": "meander"}));
+    let hearts = agent.add(
+        json!({"kind": "circle", "radius": 25}),
+        json!({
+            "kind": "meander", "pattern": "heart", "scale": 5, "spacing": 2.5, "smoothness": 40,
+            "randomness": 80, "rotation": 30, "seed": 3, "crossings": true, "padding": 1.5
+        }),
+    );
+    // As it ever was, where no pattern is said: nothing kept but its kind.
+    let object = agent.said("get_object", json!({"id": plain}));
+    assert_eq!(object["stitch"], json!({"kind": "meander"}));
+    let object = agent.said("get_object", json!({"id": hearts}));
+    assert_eq!(
+        object["stitch"],
+        json!({
+            "kind": "meander", "pattern": "heart", "scale": 5.0, "spacing": 2.5, "smoothness": 40.0,
+            "randomness": 80.0, "rotation": 30.0, "seed": 3, "crossings": true, "padding": 1.5
+        })
+    );
+    let stitches = |agent: &mut Agent, id: u64| {
+        agent.said("get_stitches", json!({"id": id}))["stitches"]
+            .as_u64()
+            .expect("how many")
+    };
+    let (line, figures) = (stitches(&mut agent, plain), stitches(&mut agent, hearts));
+    assert!(line > 100 && figures > 100 && line != figures, "{line} {figures}");
+    // Another pattern, the rest as it was set.
+    agent.said("update_object", json!({"id": hearts, "stitch": {"pattern": "wave"}}));
+    let object = agent.said("get_object", json!({"id": hearts}));
+    assert_eq!(
+        (
+            &object["stitch"]["pattern"],
+            &object["stitch"]["scale"],
+            &object["stitch"]["seed"]
+        ),
+        (&json!("wave"), &json!(5.0), &json!(3))
+    );
+    assert!(stitches(&mut agent, hearts) > 100);
+    // Every pattern the agents are told of is one there is.
+    for pattern in broidy_engine::model::MeanderPattern::ALL {
+        agent.said(
+            "update_object",
+            json!({"id": plain, "stitch": {"pattern": pattern.name()}}),
+        );
+        assert!(stitches(&mut agent, plain) > 20, "{}", pattern.name());
+        assert!(crate::tools::STITCH.contains(pattern.name()), "{}", pattern.name());
+    }
+}
+
+#[test]
 fn a_satins_figure_is_asked_for_by_name() {
     let mut agent = Agent::new("figures");
     agent.start("figures.svg", json!({}));

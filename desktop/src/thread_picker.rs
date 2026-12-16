@@ -289,8 +289,7 @@ impl ThreadPicker {
         if self.settle {
             // The thread in use, where it's among them, in the middle.
             let row = (listed.iter().position(|thread| *thread == in_use)).map_or(0, |place| (place + lead) / 4);
-            let middle = 2.0 + row as f32 * (row_tall + GAP) + row_tall / 2.0;
-            area = area.vertical_scroll_offset((middle - tall / 2.0).max(0.0));
+            area = area.vertical_scroll_offset(settled(row, row_tall, tall));
             self.settle = ui.is_sizing_pass();
         }
         let mut removed = None;
@@ -824,9 +823,53 @@ fn rounded(ui: &Ui, rect: Rect, corner: f32) {
     ui.painter().rect_stroke(rect, corners, edge, StrokeKind::Inside);
 }
 
+/// How far down the threads are scrolled as the popover opens, for the
+/// one in use, in row `row`, to be about the middle of the `tall` that
+/// shows of them: by whole rows, so the one at the top is all there
+/// (in a short window, where two rows and a little show, it was cut
+/// through its swatches), with as many rows over the one in use as
+/// under it, or one fewer.
+fn settled(row: usize, row_tall: f32, tall: f32) -> f32 {
+    let pitch = row_tall + GAP;
+    let whole = (((tall - 2.0 + GAP) / pitch).floor() as usize).max(1);
+    row.saturating_sub((whole - 1) / 2) as f32 * pitch
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_threads_open_at_a_whole_row_with_the_one_in_use_in_sight() {
+        // In a short window two rows and a little show: the row at the
+        // top was cut through its swatches. However much shows, the top
+        // one is whole, and the one in use is all there.
+        for basic in [true, false] {
+            let row_tall = row_tall(basic);
+            let pitch = row_tall + GAP;
+            for tall in [2.0 * row_tall + GAP, 2.6 * pitch, 200.0, TALL] {
+                for row in 0..40 {
+                    let down = settled(row, row_tall, tall);
+                    let rows = down / pitch;
+                    assert!(
+                        (rows - rows.round()).abs() < 1e-3,
+                        "row {row}, {tall} tall: {rows} rows down"
+                    );
+                    let top = 2.0 + row as f32 * pitch - down;
+                    assert!(
+                        top >= 0.0 && top + row_tall <= tall + 0.01,
+                        "row {row}, {tall} tall: at {top}"
+                    );
+                }
+            }
+        }
+        // The first rows are where they'd be anyway; one further down
+        // has as many over it as under it, or one fewer.
+        assert_eq!(settled(1, 40.0, 400.0), 0.0);
+        let pitch = row_tall(true) + GAP;
+        let (over, under) = (settled(20, row_tall(true), 5.0 * pitch) / pitch, 4.0);
+        assert_eq!(20.0 - over, under / 2.0);
+    }
 
     #[test]
     fn a_color_is_the_same_by_its_parts_and_back() {

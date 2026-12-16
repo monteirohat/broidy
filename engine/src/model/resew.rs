@@ -6,8 +6,9 @@
 
 use super::{
     AppliqueStitch, BlanketStitch, BorderStitch, Color, ContourStitch, CrossStitch, Design, FillStitch, FillTexture,
-    FlashRows, MeanderStitch, MotifLayout, MotifStitch, Object, ObjectId, PhotoStitch, PhotoStyle, ReefLine,
-    RippleStitch, RowShape, RunStitch, SashikoStitch, SatinColumn, SatinStitch, Stitch, Stripe, TartanStitch, defaults,
+    FlashRows, MeanderPattern, MeanderStitch, MotifLayout, MotifStitch, Object, ObjectId, PhotoStitch, PhotoStyle,
+    ReefLine, RippleStitch, RowShape, RunStitch, SashikoStitch, SatinColumn, SatinStitch, Stitch, Stripe, TartanStitch,
+    defaults,
 };
 use crate::geom::{Anchor, FLATTEN_TOLERANCE, Path, Point, Rect, Segment, Subpath, Transform, polyline, pt};
 use crate::stitch::motif;
@@ -61,6 +62,164 @@ impl RippleStitch {
         RippleStitch {
             spacing: Some(RippleStitch::USUAL_SPACING),
             ..RippleStitch::default()
+        }
+    }
+}
+
+/// What a meander's pattern comes with.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct MeanderUsual {
+    /// How large its forms are, mm. None: as large as the line keeps
+    /// from itself, whatever that's set to.
+    pub scale: Option<f64>,
+    /// How far the line keeps from itself, mm.
+    pub spacing: f64,
+    /// Percent.
+    pub smoothness: f64,
+    pub randomness: f64,
+}
+
+impl MeanderPattern {
+    /// In the order they're offered.
+    pub const ALL: [MeanderPattern; 12] = [
+        MeanderPattern::Classic,
+        MeanderPattern::Loopy,
+        MeanderPattern::Geometric,
+        MeanderPattern::Spiral,
+        MeanderPattern::Heart,
+        MeanderPattern::Leaf,
+        MeanderPattern::Floral,
+        MeanderPattern::Pebble,
+        MeanderPattern::Star,
+        MeanderPattern::Wave,
+        MeanderPattern::Paisley,
+        MeanderPattern::Micro,
+    ];
+
+    /// What it's called in a design's file and by agents.
+    pub fn name(self) -> &'static str {
+        match self {
+            MeanderPattern::Classic => "classic",
+            MeanderPattern::Loopy => "loopy",
+            MeanderPattern::Geometric => "geometric",
+            MeanderPattern::Spiral => "spiral",
+            MeanderPattern::Heart => "heart",
+            MeanderPattern::Leaf => "leaf",
+            MeanderPattern::Floral => "floral",
+            MeanderPattern::Pebble => "pebble",
+            MeanderPattern::Star => "star",
+            MeanderPattern::Wave => "wave",
+            MeanderPattern::Paisley => "paisley",
+            MeanderPattern::Micro => "micro",
+        }
+    }
+
+    /// The scale, spacing, smoothness and randomness it's sewn with
+    /// where they aren't said.
+    pub fn usual(self) -> MeanderUsual {
+        let usual = |scale: Option<f64>, spacing: f64, smoothness: f64, randomness: f64| MeanderUsual {
+            scale,
+            spacing,
+            smoothness,
+            randomness,
+        };
+        match self {
+            MeanderPattern::Classic => usual(None, defaults::MEANDER_SPACING, 70.0, 50.0),
+            MeanderPattern::Micro => usual(None, 1.5, 70.0, 50.0),
+            MeanderPattern::Geometric => usual(None, defaults::MEANDER_SPACING, 0.0, 0.0),
+            MeanderPattern::Wave => usual(Some(6.0), 2.5, 100.0, 30.0),
+            MeanderPattern::Loopy => usual(Some(4.0), 2.0, 70.0, 50.0),
+            MeanderPattern::Spiral => usual(Some(7.0), 1.5, 70.0, 40.0),
+            MeanderPattern::Heart => usual(Some(6.0), 2.0, 70.0, 50.0),
+            MeanderPattern::Leaf => usual(Some(7.0), 2.0, 70.0, 50.0),
+            MeanderPattern::Floral => usual(Some(7.0), 2.0, 70.0, 50.0),
+            MeanderPattern::Pebble => usual(Some(5.0), 1.0, 70.0, 60.0),
+            MeanderPattern::Star => usual(Some(7.0), 2.0, 70.0, 50.0),
+            MeanderPattern::Paisley => usual(Some(7.0), 2.0, 70.0, 50.0),
+        }
+    }
+
+    /// Whether the line comes to figures along it, which it may be let
+    /// cross itself at, or is a line and no more.
+    pub fn has_figures(self) -> bool {
+        !matches!(
+            self,
+            MeanderPattern::Classic | MeanderPattern::Micro | MeanderPattern::Geometric | MeanderPattern::Wave
+        )
+    }
+}
+
+impl MeanderStitch {
+    /// How far the line keeps from itself, mm.
+    pub fn spacing_sewn(&self) -> f64 {
+        self.spacing.unwrap_or(self.pattern.usual().spacing)
+    }
+
+    /// How large the pattern's forms are, mm.
+    pub fn scale_sewn(&self) -> f64 {
+        (self.scale.or(self.pattern.usual().scale)).unwrap_or_else(|| self.spacing_sewn())
+    }
+
+    /// Percent, each.
+    pub fn smoothness_sewn(&self) -> f64 {
+        (self.smoothness.unwrap_or(self.pattern.usual().smoothness)).clamp(0.0, 100.0)
+    }
+
+    pub fn randomness_sewn(&self) -> f64 {
+        (self.randomness.unwrap_or(self.pattern.usual().randomness)).clamp(0.0, 100.0)
+    }
+
+    /// Whether the line may cross itself: as it's said, or as the
+    /// pattern comes, which is the one with loops alone.
+    pub fn crossings_sewn(&self) -> bool {
+        self.crossings.unwrap_or(self.pattern == MeanderPattern::Loopy)
+    }
+
+    /// How far the line keeps from the shape's edge, mm, where it isn't
+    /// said: a quarter of the least there is between the line's passes,
+    /// of a line and no more; half the spacing, of one with figures.
+    pub fn padding_sewn(&self) -> f64 {
+        self.padding.unwrap_or_else(|| {
+            if self.pattern.has_figures() {
+                self.spacing_sewn() / 2.0
+            } else if self.pattern == MeanderPattern::Wave {
+                self.spacing_sewn() * 0.25
+            } else {
+                self.spacing_sewn().min(self.scale_sewn()) * 0.25
+            }
+        })
+    }
+
+    /// How it's made, in stitches `length` long where its own length
+    /// isn't said.
+    pub fn params(&self, length: f64) -> crate::stitch::meander::MeanderParams {
+        crate::stitch::meander::MeanderParams {
+            pattern: self.pattern,
+            scale: self.scale_sewn(),
+            spacing: self.spacing_sewn(),
+            length: self.length.unwrap_or(length),
+            smoothness: self.smoothness_sewn() / 100.0,
+            randomness: self.randomness_sewn() / 100.0,
+            rotation: self.rotation,
+            seed: self.seed,
+            crossings: self.crossings_sewn(),
+            padding: self.padding,
+        }
+    }
+
+    /// Another pattern: with the scale, the spacing, the smoothness and
+    /// the randomness that one comes with (a small pattern is small by
+    /// those), crossing itself or not as that one does, and the rest as
+    /// it's set.
+    pub fn with_pattern(&self, pattern: MeanderPattern) -> MeanderStitch {
+        MeanderStitch {
+            pattern,
+            scale: None,
+            spacing: None,
+            smoothness: None,
+            randomness: None,
+            crossings: None,
+            ..self.clone()
         }
     }
 }
@@ -211,7 +370,7 @@ impl Stitch {
             Stitch::Blanket(_) => Stitch::Blanket(BlanketStitch::default()),
             Stitch::Cross(_) => Stitch::Cross(CrossStitch::default()),
             Stitch::Applique(_) => Stitch::Applique(AppliqueStitch::default()),
-            Stitch::Meander(_) => Stitch::Meander(MeanderStitch::default()),
+            Stitch::Meander(meander) => Stitch::Meander(MeanderStitch::default().with_pattern(meander.pattern)),
             Stitch::Ripple(_) => Stitch::Ripple(RippleStitch::usual()),
             Stitch::Tartan(tartan) => Stitch::Tartan(TartanStitch {
                 sett: tartan.sett.clone(),
@@ -969,6 +1128,71 @@ mod tests {
         assert_eq!((solid.with_rings(false), open.with_rings(true)), (None, None));
         let fill = Stitch::Fill(FillStitch::default());
         assert_eq!((fill.open_rings(), fill.with_rings(true)), (None, None));
+    }
+
+    #[test]
+    fn a_meanders_pattern_comes_with_its_own_settings_which_another_pattern_takes_the_place_of() {
+        // As it ever was, where nothing is said: the classic line, its
+        // bends as large as it keeps from itself, never crossing.
+        let plain = MeanderStitch::default();
+        assert_eq!(plain.pattern, MeanderPattern::Classic);
+        assert_eq!((plain.scale_sewn(), plain.spacing_sewn()), (3.0, 3.0));
+        assert_eq!((plain.smoothness_sewn(), plain.randomness_sewn()), (70.0, 50.0));
+        assert!(!plain.crossings_sewn());
+        assert_eq!(
+            plain.params(2.0),
+            crate::stitch::meander::MeanderParams::classic(3.0, 2.0)
+        );
+        // (Its scale goes along with its spacing until it's said.)
+        let wider = MeanderStitch {
+            spacing: Some(5.0),
+            ..plain.clone()
+        };
+        assert_eq!(wider.scale_sewn(), 5.0);
+        // Every pattern is offered once and has a name of its own.
+        let mut names: Vec<&str> = MeanderPattern::ALL.iter().map(|pattern| pattern.name()).collect();
+        names.sort_unstable();
+        names.dedup();
+        assert_eq!(names.len(), 12);
+        for pattern in MeanderPattern::ALL {
+            let said = serde_json::to_value(pattern).unwrap();
+            assert_eq!(said.as_str(), Some(pattern.name()));
+        }
+        // Another pattern: its own scale, spacing, smoothness and
+        // randomness, and crossing or not as it does, whatever was set;
+        // the rest stays.
+        let set = MeanderStitch {
+            scale: Some(9.0),
+            spacing: Some(4.0),
+            length: Some(1.5),
+            smoothness: Some(10.0),
+            randomness: Some(90.0),
+            rotation: 45.0,
+            seed: 3,
+            crossings: Some(true),
+            padding: Some(2.0),
+            ..plain.clone()
+        };
+        let hearts = set.with_pattern(MeanderPattern::Heart);
+        assert_eq!((hearts.scale_sewn(), hearts.spacing_sewn()), (6.0, 2.0));
+        assert_eq!((hearts.smoothness_sewn(), hearts.randomness_sewn()), (70.0, 50.0));
+        assert!(!hearts.crossings_sewn());
+        assert_eq!(
+            (hearts.length, hearts.rotation, hearts.seed, hearts.padding),
+            (Some(1.5), 45.0, 3, Some(2.0))
+        );
+        // The small one is small by what it comes with, the one of
+        // straight lines has no round bends, and the one with loops
+        // crosses itself.
+        let micro = plain.with_pattern(MeanderPattern::Micro);
+        assert_eq!((micro.scale_sewn(), micro.spacing_sewn()), (1.5, 1.5));
+        assert_eq!(plain.with_pattern(MeanderPattern::Geometric).smoothness_sewn(), 0.0);
+        assert!(plain.with_pattern(MeanderPattern::Loopy).crossings_sewn());
+        // Set as usual again, it's the pattern it was.
+        assert_eq!(
+            Stitch::Meander(set.with_pattern(MeanderPattern::Star)).reset(),
+            Stitch::Meander(MeanderStitch::default().with_pattern(MeanderPattern::Star))
+        );
     }
 
     #[test]

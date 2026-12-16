@@ -261,6 +261,30 @@ impl Said {
                 "cell" => put(stitch, "cell", number.filter(|v| *v >= 1.0).map(Value::from)),
                 "fade" => put(stitch, "fade", number.map(|v| Value::from(v.clamp(-100.0, 100.0)))),
                 "size" => put(stitch, "size", number.filter(|v| *v > 0.0).map(Value::from)),
+                // A meander's own.
+                "scale" if matches!(stitch, Stitch::Meander(_)) => {
+                    put(stitch, "scale", number.filter(|v| *v > 0.0).map(Value::from))
+                }
+                "smooth" | "smoothness" if matches!(stitch, Stitch::Meander(_)) => {
+                    put(stitch, "smoothness", number.map(|v| Value::from(v.clamp(0.0, 100.0))))
+                }
+                "random" | "randomness" if matches!(stitch, Stitch::Meander(_)) => {
+                    put(stitch, "randomness", number.map(|v| Value::from(v.clamp(0.0, 100.0))))
+                }
+                "rot" | "rotation" if matches!(stitch, Stitch::Meander(_)) => {
+                    put(stitch, "rotation", number.map(|v| Value::from(v.rem_euclid(360.0))))
+                }
+                "seed" if matches!(stitch, Stitch::Meander(_)) => put(
+                    stitch,
+                    "seed",
+                    number
+                        .filter(|v| *v >= 0.0)
+                        .map(|v| Value::from(v.min(f64::from(u32::MAX)) as u32)),
+                ),
+                "crossings" if matches!(stitch, Stitch::Meander(_)) => put(stitch, "crossings", on.map(Value::from)),
+                "pad" | "padding" if matches!(stitch, Stitch::Meander(_)) => {
+                    put(stitch, "padding", number.filter(|v| *v >= 0.0).map(Value::from))
+                }
                 "even" => put(stitch, "even", on.map(Value::from)),
                 "square" => put(stitch, "square", on.map(Value::from)),
                 "ss" => put(stitch, "short_stitches", on.map(Value::from)),
@@ -624,6 +648,12 @@ pub(crate) fn written(object: &Object) -> String {
             ("bean" | "stagger" | "split" | "lean" | "cell" | "fade" | "size", _) => set(what),
             ("even" | "square" | "flip" | "joined" | "outline", _) => Some(format!("{what}={}", on(value))),
             ("band", Stitch::Sashiko(_)) => set("band"),
+            ("scale" | "seed", Stitch::Meander(_)) => set(what),
+            ("smoothness", Stitch::Meander(_)) => set("smooth"),
+            ("randomness", Stitch::Meander(_)) => set("random"),
+            ("rotation", Stitch::Meander(_)) => set("rot"),
+            ("padding", Stitch::Meander(_)) => set("pad"),
+            ("crossings", Stitch::Meander(_)) => Some(format!("crossings={}", on(value))),
             ("short_stitches", _) => Some(format!("ss={}", on(value))),
             ("spiral", _) => (value.as_bool() == Some(true)).then(|| "spiral".to_string()),
             ("turning", _) => (value.as_bool() == Some(true)).then(|| "turning".to_string()),

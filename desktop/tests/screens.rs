@@ -10606,9 +10606,7 @@ fn a_pattern_fill_is_chosen_from_the_gallery_sewn_either_way_and_set_as_its_seen
     // What's set of a sashiko is out in the panel, each seen on the
     // cloth as it's set: how it's run, its size, its stitch, its angle.
     harness.get_by_label("Pattern: Kikko");
-    for run in ["Running Stitch", "Fine Run", "Bean Stitch", "Heavy Bean", "Basting"] {
-        harness.get_by_label(run);
-    }
+    harness.get_by_label("Run: Running Stitch");
     for name in ["Scale", "Stitch length", "Pattern angle"] {
         slider(&harness, name);
     }
@@ -10617,6 +10615,8 @@ fn a_pattern_fill_is_chosen_from_the_gallery_sewn_either_way_and_set_as_its_seen
     let size = pattern(&mut harness).0.size.unwrap();
     assert!(size > 15.0, "{size}");
     assert!(app(&mut harness).document().stats.stitches < before);
+    // (Five runs are more than the panel is wide for: a list.)
+    tap(&mut harness, "Run: Running Stitch");
     tap(&mut harness, "Bean Stitch");
     assert_eq!(pattern(&mut harness).0.bean, 3);
     keep(&mut harness, "stitch-pattern-sashiko");
@@ -10634,7 +10634,7 @@ fn a_pattern_fill_is_chosen_from_the_gallery_sewn_either_way_and_set_as_its_seen
     for name in ["Scale", "Pattern angle", "Angle", "Spacing", "Length"] {
         slider(&harness, name);
     }
-    assert!(harness.query_by_label("Bean Stitch").is_none());
+    assert!(harness.query_all_by_label_contains("Bean Stitch").count() == 0);
     assert!(harness.query_all_by_label_contains("Stitch length").count() == 0);
     // (A fill that covers the cloth, with the pattern's needle points
     // in it: its own stand twice as far apart as the cloth's, where
@@ -25012,12 +25012,157 @@ fn contour_is_one_tile_for_rings_solid_and_open_with_coverage_to_choose() {
     assert!(harness.query_by_label("Reset to Defaults").is_none());
     assert_eq!(harness.query_all_by_role(egui::accesskit::Role::Slider).count(), 0);
     keep(&mut harness, "contour-mixed");
+    // Coverage is the tile's own, right under the tiles: Use as Motif,
+    // which two shapes picked together are offered, comes after it.
+    let top = |harness: &Harness<'_, App>, name: &str| in_window(harness, name).rect().top();
+    assert!(top(&harness, "Solid") < top(&harness, "Use as Motif"));
     let before = changes(&mut harness);
     tap(&mut harness, "Open");
     assert_eq!((rings(&mut harness, id).0, rings(&mut harness, other).0), (true, true));
     assert_eq!(changes(&mut harness), before + 1);
     assert!(lit(&harness, "Open"));
     harness.get_by_label("Reset to Defaults");
+    // And of two alike, with the rest of what's set under them both.
+    assert!(top(&harness, "Open") < top(&harness, "Use as Motif"));
+    assert!(top(&harness, "Use as Motif") < top(&harness, "Rings"));
+}
+
+#[test]
+fn a_meander_is_sewn_in_a_pattern_of_its_gallery_and_set_in_the_panel() {
+    use broidy_engine::model::{MeanderPattern, MeanderStitch};
+    let (mut harness, id) = at_stitches("square");
+    tap(&mut harness, "Meander");
+    let meander = |harness: &mut Harness<'_, App>| match sewn(harness, id) {
+        Stitch::Meander(meander) => meander,
+        other => panic!("a meander, not {}", other.kind()),
+    };
+    let changes = |harness: &mut Harness<'_, App>| app(harness).document().changes();
+    let stitches = |harness: &mut Harness<'_, App>| app(harness).document().stats.stitches;
+    // As it ever came: the classic line, and what's set of it.
+    assert_eq!(meander(&mut harness), MeanderStitch::default());
+    harness.get_by_label("Pattern: Classic");
+    let shown = |harness: &Harness<'_, App>| {
+        ["Scale", "Spacing", "Smoothness", "Randomness", "Rotation", "Seed"].map(|name| set_to(harness, name))
+    };
+    assert_eq!(shown(&harness), ["3 mm", "3 mm", "70%", "50%", "0°", "0"]);
+    slider(&harness, "Stitch length");
+    slider(&harness, "Edge padding");
+    let classic = stitches(&mut harness);
+    assert!(classic > 0);
+    keep(&mut harness, "meander-classic");
+
+    // The gallery: the twelve, the one it's sewn in lit. One pressed is
+    // the pattern at once, in one change, with what that one comes with.
+    tap(&mut harness, "Pattern: Classic");
+    for name in [
+        "Classic",
+        "Loopy",
+        "Geometric",
+        "Spiral",
+        "Hearts",
+        "Leaves",
+        "Floral",
+        "Pebbles",
+        "Stars",
+        "Waves",
+        "Paisley",
+        "Micro",
+    ] {
+        in_window(&harness, name);
+    }
+    assert!(ringed(&in_window(&harness, "Classic")));
+    keep(&mut harness, "meander-gallery");
+    let before = changes(&mut harness);
+    tap(&mut harness, "Hearts");
+    assert_eq!(
+        meander(&mut harness),
+        MeanderStitch::default().with_pattern(MeanderPattern::Heart)
+    );
+    assert_eq!(changes(&mut harness), before + 1);
+    assert!(ringed(&in_window(&harness, "Hearts")) && !ringed(&in_window(&harness, "Classic")));
+    // (It stays open, for another to be tried.)
+    tap(&mut harness, "Stars");
+    assert_eq!(meander(&mut harness).pattern, MeanderPattern::Star);
+    tap(&mut harness, "Pattern: Stars");
+    assert!(harness.query_by_label("Paisley").is_none());
+    assert_eq!(shown(&harness), ["7 mm", "2 mm", "70%", "50%", "0°", "0"]);
+    assert!(stitches(&mut harness) > 0);
+    keep(&mut harness, "meander-stars");
+
+    // All that's set of it.
+    slide(&mut harness, "Scale", 0.0);
+    slide(&mut harness, "Spacing", 1.0);
+    slide(&mut harness, "Smoothness", 0.0);
+    slide(&mut harness, "Randomness", 1.0);
+    slide(&mut harness, "Rotation", 0.5);
+    slide(&mut harness, "Seed", 1.0);
+    slide(&mut harness, "Edge padding", 0.0);
+    let set = meander(&mut harness);
+    assert_eq!((set.scale, set.spacing), (Some(1.0), Some(8.0)));
+    assert_eq!((set.smoothness, set.randomness), (Some(0.0), Some(100.0)));
+    assert_eq!((set.rotation, set.seed, set.padding), (180.0, 99, Some(0.0)));
+    assert_eq!(set.crossings, None);
+    in_window(&harness, "Allow crossings").scroll_to_me();
+    harness.run_steps(6);
+    in_window(&harness, "Allow crossings").click();
+    harness.run_steps(3);
+    assert_eq!(meander(&mut harness).crossings, Some(true));
+    assert!(stitches(&mut harness) > 0);
+    keep(&mut harness, "meander-set");
+
+    // Another pattern has its own scale, spacing, smoothness and
+    // randomness, crosses or not as it does, and keeps the rest; and
+    // set as usual again it's that pattern still.
+    tap(&mut harness, "Pattern: Stars");
+    tap(&mut harness, "Loopy");
+    tap(&mut harness, "Pattern: Loopy");
+    let loopy = meander(&mut harness);
+    assert_eq!(
+        loopy,
+        MeanderStitch {
+            pattern: MeanderPattern::Loopy,
+            rotation: 180.0,
+            seed: 99,
+            padding: Some(0.0),
+            ..MeanderStitch::default()
+        }
+    );
+    assert_eq!(shown(&harness), ["4 mm", "2 mm", "70%", "50%", "180°", "99"]);
+    tap(&mut harness, "Reset to Defaults");
+    assert_eq!(
+        meander(&mut harness),
+        MeanderStitch::default().with_pattern(MeanderPattern::Loopy)
+    );
+    harness.get_by_label("Meander · 1 layer");
+    keep(&mut harness, "meander-loopy");
+}
+
+#[test]
+fn a_choice_of_more_than_the_panel_is_wide_for_is_a_list() {
+    // A sashiko's five runs: their names side by side ran into one
+    // another in the panel. They're a list there.
+    let (mut harness, id) = at_stitches("square");
+    tap(&mut harness, "Pattern Fill");
+    tap(&mut harness, "Pattern: Diamonds");
+    tap(&mut harness, "Asanoha");
+    tap(&mut harness, "Pattern: Asanoha");
+    let run = |harness: &mut Harness<'_, App>| match sewn(harness, id) {
+        Stitch::Sashiko(sashiko) => sashiko.run(),
+        other => panic!("a sashiko, not {}", other.kind()),
+    };
+    assert_eq!(run(&mut harness), broidy_engine::model::SashikoRun::Running);
+    assert!(harness.query_by_label("Fine Run").is_none());
+    keep(&mut harness, "sashiko-run-list");
+    tap(&mut harness, "Run: Running Stitch");
+    for name in ["Running Stitch", "Fine Run", "Bean Stitch", "Heavy Bean", "Basting"] {
+        harness.get_by_label(name);
+    }
+    keep(&mut harness, "sashiko-run-list-open");
+    tap(&mut harness, "Bean Stitch");
+    assert_eq!(run(&mut harness), broidy_engine::model::SashikoRun::Bean);
+    harness.get_by_label("Run: Bean Stitch");
+    // (What fits is side by side still.)
+    assert!(harness.query_by_label("Motif").is_some() && harness.query_by_label("Texture").is_some());
 }
 
 #[test]

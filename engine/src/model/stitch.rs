@@ -14,6 +14,10 @@ fn is_false(v: &bool) -> bool {
     !*v
 }
 
+fn is_default<T: Default + PartialEq>(v: &T) -> bool {
+    *v == T::default()
+}
+
 fn is_zero(v: &f64) -> bool {
     *v == 0.0
 }
@@ -885,15 +889,79 @@ pub struct ContourStitch {
     pub spiral: bool,
 }
 
-/// One wandering line that never crosses itself.
+/// One wandering line through an area, in one of the meander's
+/// patterns: the classic one never crosses itself.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct MeanderStitch {
-    /// How far the line keeps from itself, mm. None: 3.
+    /// The pattern the line makes.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub pattern: MeanderPattern,
+    /// How large the pattern's forms are, mm. None: the pattern's own
+    /// ([`MeanderPattern::usual`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scale: Option<f64>,
+    /// How far the line keeps from itself, mm. None: the pattern's own
+    /// (3, of the classic one).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub spacing: Option<f64>,
     /// The stitch length, mm. None: the cloth's running stitch.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub length: Option<f64>,
+    /// How round the line's bends are, percent. None: the pattern's own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub smoothness: Option<f64>,
+    /// How unlike one another the pattern's forms and bends are,
+    /// percent. None: the pattern's own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub randomness: Option<f64>,
+    /// The pattern turned, degrees.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub rotation: f64,
+    /// Which of the lines there could be: another number, another line,
+    /// the same number the same line.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub seed: u32,
+    /// The line may cross itself: a loop is a loop, a figure is closed
+    /// where the line crosses at its foot, and bends go further. None:
+    /// as the pattern comes (the one with loops crosses, the others
+    /// don't).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub crossings: Option<bool>,
+    /// How far the line keeps from the shape's edge, mm. None: the
+    /// pattern's own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub padding: Option<f64>,
+}
+
+/// The patterns a meander's line makes.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MeanderPattern {
+    /// Round, uneven bends that never cross.
+    #[default]
+    Classic,
+    /// A line with small loops along it.
+    Loopy,
+    /// Straight lines and corners.
+    Geometric,
+    /// Spirals, one after another.
+    Spiral,
+    /// Small hearts along the line.
+    Heart,
+    /// Leaves along the line.
+    Leaf,
+    /// Small flowers along the line.
+    Floral,
+    /// Rounds like pebbles, side by side.
+    Pebble,
+    /// Stars along the line.
+    Star,
+    /// Waves, one line under another.
+    Wave,
+    /// Curved drops.
+    Paisley,
+    /// The classic one, small and close.
+    Micro,
 }
 
 /// Open lines following the outline inward.

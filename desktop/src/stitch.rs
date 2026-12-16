@@ -60,6 +60,11 @@ pub const KINDS: [&str; 11] = [
 /// How large a pattern of sashiko can be set, mm, and how long its
 /// stitches.
 const SASHIKO_SIZES: (f64, f64) = (3.0, 20.0);
+/// How large a meander's forms can be set, mm; the seeds there are to
+/// choose from; and how far from the edge its line can be kept, mm.
+const MEANDER_SCALES: (f64, f64) = (1.0, 20.0);
+const MEANDER_SEEDS: u32 = 99;
+const MEANDER_PADDING: f64 = 10.0;
 const SASHIKO_LENGTHS: (f64, f64) = (1.0, 5.0);
 /// How wide a stripe of a tartan can be set, mm, and to what part of
 /// one; how many stripes a tartan can be given here, and how wide one
@@ -221,7 +226,19 @@ impl StitchPanel {
         let said = words();
         // (A stripe's threads are open only as long as its row shows.)
         let coloring = self.coloring.take();
-        if document.can_use_as_motif() {
+        // Contours: Coverage is the tile's own, right under the tiles,
+        // before Use as Motif, which several shapes picked are offered.
+        let rings = document.selection_rings();
+        if let Some(open) = rings {
+            ui.add_space(8.0);
+            rule(ui);
+            ui.add_space(8.0);
+            if let Some(open) = coverage_row(ui, open) {
+                document.set_rings(open);
+            }
+        }
+        let offered = document.can_use_as_motif();
+        if offered {
             ui.add_space(8.0);
             if widgets::capsule(ui, said.use_as_motif, true, true).clicked() {
                 document.use_as_motif();
@@ -234,15 +251,9 @@ impl StitchPanel {
             note(ui, said.select_to_change_stitch);
             return;
         }
-        // Contours, some covering the cloth and some open: the one to
-        // have them all, before the rest, which they set differently.
-        if document.selection_rings() == Some(None) {
-            ui.add_space(8.0);
-            rule(ui);
-            ui.add_space(8.0);
-            if let Some(open) = coverage_row(ui, None) {
-                document.set_rings(open);
-            }
+        // Some covering the cloth and some open: Coverage, to have them
+        // all one, and no more: the rest they set differently.
+        if rings == Some(None) {
             return;
         }
         let Some(sewn) = document.selection_sewn() else {
@@ -262,9 +273,12 @@ impl StitchPanel {
             }
             _ => 0.0,
         };
-        ui.add_space(8.0);
-        rule(ui);
-        ui.add_space(8.0);
+        // (A contour's line is over its Coverage already.)
+        if rings.is_none() || offered {
+            ui.add_space(8.0);
+            rule(ui);
+            ui.add_space(8.0);
+        }
         let cloth = document.design.fabric.preset();
         let patterned = stitch.patterned();
         let mut form = Form {
@@ -733,6 +747,31 @@ pub(crate) fn pick_row(ui: &mut Ui, title: &str, choices: &[&str], chosen: usize
         let mut inside = beside(ui, title, room, true);
         let wide = room.width();
         widgets::segmented(&mut inside, title, choices, &mut now, wide)
+    } else if needed > ui.available_width() {
+        // More than a whole line holds side by side (their names ran
+        // into one another): a list, in a box that says the one chosen.
+        let room = titled(ui, title);
+        let mut inside = beside(ui, title, room, true);
+        let shown = choices.get(chosen).copied().unwrap_or("");
+        let button = widgets::choice_box(&mut inside, title, shown, room.width());
+        let mut asked = None;
+        egui::Popup::menu(&button)
+            .align(egui::RectAlign::BOTTOM_END)
+            .gap(4.0)
+            .show(|ui| {
+                for (place, choice) in choices.iter().enumerate() {
+                    if ui.add(egui::Button::new(*choice).selected(place == chosen)).clicked() {
+                        asked = Some(place);
+                    }
+                }
+            });
+        match asked {
+            Some(place) if place != chosen => {
+                now = place;
+                true
+            }
+            _ => false,
+        }
     } else {
         let (line, _) = ui.allocate_exact_size(vec2(ui.available_width(), 20.0), Sense::hover());
         let name = theme::regular(12.5);
@@ -1769,9 +1808,6 @@ fn plain_rows(ui: &mut Ui, form: &mut Form<'_>, stitch: &Stitch, cloth: &FabricP
             note(ui, said.border_note);
         }
         Stitch::Contour(contour) => {
-            if let Some(open) = coverage_row(ui, Some(false)) {
-                form.document.set_rings(open);
-            }
             if let Some(spiral) = pick_row(ui, said.style, &ways, usize::from(contour.spiral)) {
                 change!(form, Contour, |contour| contour.spiral = spiral == 1);
             }
@@ -1822,19 +1858,59 @@ fn plain_rows(ui: &mut Ui, form: &mut Form<'_>, stitch: &Stitch, cloth: &FabricP
             }
         }
         Stitch::Meander(meander) => {
-            let spacing = meander.spacing.unwrap_or(defaults::MEANDER_SPACING);
+            // Its pattern, chosen from the gallery: with the scale, the
+            // spacing, the smoothness and the randomness that one comes
+            // with.
+            let room = titled(ui, said.pattern_row);
+            let mut inside = beside(ui, said.pattern_row, room, true);
+            let called = said.meander_pattern(meander.pattern);
+            let opener = widgets::choice_box(&mut inside, said.pattern_row, called, room.width());
+            if let Some(pattern) = patterns::meander_gallery(&opener, meander.pattern)
+                && pattern != meander.pattern
+            {
+                change!(form, Meander, |meander| *meander = meander.with_pattern(pattern));
+            }
+            let scale = meander.scale_sewn();
+            if let Some(scale) = form.length(ui, said.scale, scale, MEANDER_SCALES.0..=MEANDER_SCALES.1, 0.5) {
+                adjust!(form, Meander, |meander| meander.scale = Some(scale));
+            }
+            let spacing = meander.spacing_sewn();
             if let Some(spacing) = form.length(ui, said.spacing, spacing, 1.0..=8.0, 0.1) {
                 adjust!(form, Meander, |meander| meander.spacing = Some(spacing));
             }
             let length = meander.length.unwrap_or(cloth.run_length);
-            if let Some(length) = form.length(ui, said.length, length, 1.0..=5.0, 0.1) {
+            if let Some(length) = form.length(ui, said.stitch_length, length, 1.0..=5.0, 0.1) {
                 adjust!(form, Meander, |meander| meander.length = Some(length));
+            }
+            let smoothness = meander.smoothness_sewn();
+            let shown = percent(smoothness);
+            if let Some(smoothness) = slider_row(ui, said.smoothness, smoothness, 0.0..=100.0, 1.0, &shown) {
+                adjust!(form, Meander, |meander| meander.smoothness = Some(smoothness));
+            }
+            let randomness = meander.randomness_sewn();
+            let shown = percent(randomness);
+            if let Some(randomness) = slider_row(ui, said.randomness, randomness, 0.0..=100.0, 1.0, &shown) {
+                adjust!(form, Meander, |meander| meander.randomness = Some(randomness));
+            }
+            let rotation = meander.rotation;
+            if let Some(rotation) = slider_row(ui, said.rotation, rotation, 0.0..=360.0, 1.0, &degrees(rotation)) {
+                adjust!(form, Meander, |meander| meander.rotation = rotation);
+            }
+            // (Another number, another line of the same pattern.)
+            let seed = f64::from(meander.seed.min(MEANDER_SEEDS));
+            let shown = format!("{seed:.0}");
+            if let Some(seed) = slider_row(ui, said.seed, seed, 0.0..=f64::from(MEANDER_SEEDS), 1.0, &shown) {
+                adjust!(form, Meander, |meander| meander.seed = seed.round() as u32);
+            }
+            if let Some(crossings) = toggle_row(ui, said.allow_crossings, "", meander.crossings_sewn()) {
+                change!(form, Meander, |meander| meander.crossings = Some(crossings));
+            }
+            let padding = meander.padding_sewn();
+            if let Some(padding) = form.length(ui, said.edge_padding, padding, 0.0..=MEANDER_PADDING, 0.1) {
+                adjust!(form, Meander, |meander| meander.padding = Some(padding));
             }
         }
         Stitch::Ripple(ripple) => {
-            if let Some(open) = coverage_row(ui, Some(true)) {
-                form.document.set_rings(open);
-            }
             if let Some(spiral) = pick_row(ui, said.style, &ways, usize::from(ripple.spiral)) {
                 change!(form, Ripple, |ripple| ripple.spiral = spiral == 1);
             }
