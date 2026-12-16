@@ -9,6 +9,7 @@
 
 use crate::geom::{Area, FillRule, Point, Rect, Transform, pt};
 use crate::model::FillPattern;
+use crate::weave::hash;
 
 /// How an area is filled. Millimetres and radians.
 #[derive(Clone, Debug, PartialEq)]
@@ -52,6 +53,34 @@ pub struct FillParams {
     /// length or more, the row's own needle points are sewn as ever.
     /// None: a fill of its own needle points alone.
     pub texture: Vec<Vec<Point>>,
+    /// How far the needle points wander from their places on the grid,
+    /// 0 to 1: each by itself, the grid closer for it so that no stitch
+    /// is longer than `length` (up to [`WANDER`] of a stitch closer),
+    /// and a row's all together, at 1 by as much as half a stitch
+    /// either way, so that they make no lines from row to row.
+    pub randomness: f64,
+    /// The rows' ends, uneven.
+    pub feather: Feather,
+}
+
+/// A fill's ragged ends: each turn of the thread, where one row ends
+/// and the next starts, is as far from where the rows would end as
+/// chance has it, up to `depth`.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Feather {
+    /// The furthest, mm. 0: the rows end where they end.
+    pub depth: f64,
+    /// At the rows' starts (the left of level rows), and at their ends.
+    pub start: bool,
+    pub end: bool,
+    /// Past the outline, not short of it.
+    pub outside: bool,
+}
+
+impl Feather {
+    fn any(&self) -> bool {
+        self.depth > 0.0 && (self.start || self.end)
+    }
 }
 
 impl Default for FillParams {
@@ -68,6 +97,8 @@ impl Default for FillParams {
             guide: None,
             shortest: 0.0,
             texture: Vec::new(),
+            randomness: 0.0,
+            feather: Feather::default(),
         }
     }
 }
@@ -90,6 +121,23 @@ const TEXTURE_LEAST: f64 = 0.4;
 /// fine for the fill, and the fill is sewn without it.
 const MAX_CROSSINGS: usize = 4_000_000;
 
+/// How far a needle point wanders at the most randomness, as a part of
+/// a stitch: either way by half of it. The grid is that much closer, so
+/// two neighbours that wander apart are a stitch apart and no more, and
+/// two that wander together are still a quarter of a stitch apart.
+pub const WANDER: f64 = 0.375;
+/// A feathered row keeps this much of its width, at the least, where
+/// one end is feathered, and where both are.
+const FEATHER_KEEPS: f64 = 0.5;
+/// Feathered ends that go past the outline into a gap stop this far,
+/// mm, short of the gap's middle: two across a gap never meet.
+const FEATHER_CLEAR: f64 = 0.25;
+/// What chance is asked by: a needle point's wandering, and a tip's
+/// depth where a section starts or ends and at a turn of the thread.
+const WANDERS: u32 = 0x57A6;
+const STARTS: u32 = 0x0FF5;
+const TIPS: u32 = 0xFEA7;
+
 /// One row's stretch inside the area.
 #[derive(Clone, Copy, Debug)]
 struct Span {
@@ -99,6 +147,11 @@ struct Span {
     /// As it's sewn, with the pull.
     sew0: f64,
     sew1: f64,
+    /// How far past that there's cloth clear of the row's next stretch
+    /// on each side: to the middle of the gap between them, and without
+    /// end where there's none.
+    room0: f64,
+    room1: f64,
 }
 
 struct Section {
@@ -218,6 +271,137 @@ impl Bend {
         }
         out
     }
+}
+
+/// The part of an area every row of a fill covers: the area, but for a
+/// fill whose rows' ends are feathered short of the outline, which
+/// covers it for certain only as far as the deepest feather reaches in
+/// each row. What's sewn under the fill, and thread carried across it,
+/// is kept to this.
+pub fn solid(area: &Area, p: &FillParams) -> Area {
+    let feather = p.feather;
+    if !feather.any() || feather.outside || p.spacing <= 0.0 || p.length <= 0.0 {
+        return area.clone();
+    }
+    // The rows as the fill has them, level.
+    let inside = if p.inset > 0.0 {
+        area.offset(-p.inset)
+    } else {
+        area.clone()
+    };
+    let bend = p.guide.as_deref().and_then(Bend::new);
+    let back = Transform::rotate(p.angle);
+    let level = match &bend {
+        Some(bend) => bend.level(&inside),
+        None => inside.transformed(Transform::rotate(-p.angle)),
+    };
+    let bounds = level.bounds();
+    if bounds.is_empty() || bounds.height() / p.spacing > MAX_ROWS {
+        return area.clone();
+    }
+    let ys = row_ys(bounds, p);
+    // Each section's part: down its rows' left ends at their deepest,
+    // and back up their right ends, half a row past its first and last.
+    let half = p.spacing / 2.0;
+    let mut rings: Vec<Vec<Point>> = Vec::new();
+    for section in sections(&level, &ys, p) {
+        let sure: Vec<(f64, f64, f64)> = (section.rows.iter())
+            .map(|(k, span)| {
+                let [left, right] = reach(span, feather);
+                (ys[*k], span.sew0 + left, span.sew1 - right)
+            })
+            .filter(|(_, left, right)| right > left)
+            .collect();
+        let (Some(&(top, ..)), Some(&(foot, ..))) = (sure.first(), sure.last()) else {
+            continue;
+        };
+        let mut ring: Vec<Point> = Vec::with_capacity(2 * sure.len() + 4);
+        ring.push(pt(sure[0].1, top - half));
+        ring.extend(sure.iter().map(|&(y, left, _)| pt(left, y)));
+        ring.push(pt(sure[sure.len() - 1].1, foot + half));
+        ring.push(pt(sure[sure.len() - 1].2, foot + half));
+        ring.extend(sure.iter().rev().map(|&(y, _, right)| pt(right, y)));
+        ring.push(pt(sure[0].2, top - half));
+        rings.push(match &bend {
+            Some(bend) => bend.back(&ring, BEND_STEP),
+            None => ring.into_iter().map(|q| back.apply(q)).collect(),
+        });
+    }
+    Area::from_rings(&rings, FillRule::NonZero).intersection(area)
+}
+
+/// How far a feather may take a row's end at the most, left and right:
+/// its depth, less in a narrow row, which keeps a part of its width
+/// (short of the outline), and less where the row's next stretch is
+/// near (past it).
+fn reach(span: &Span, feather: Feather) -> [f64; 2] {
+    let sides = [feather.start, feather.end];
+    let room = if feather.outside {
+        [span.room0, span.room1].map(|room| (room - FEATHER_CLEAR).max(0.0))
+    } else {
+        let both = feather.start && feather.end;
+        let spare = (span.sew1 - span.sew0) * (1.0 - FEATHER_KEEPS);
+        [if both { spare / 2.0 } else { spare }; 2]
+    };
+    [0, 1].map(|side| {
+        if sides[side] {
+            room[side].min(feather.depth)
+        } else {
+            0.0
+        }
+    })
+}
+
+/// Where each row of a section is sewn from and to, left and right:
+/// its stretch with the pull, and with a feather each end as far short
+/// of that, or past it, as chance has it. A turn of the thread is one
+/// tip: the row that ends at it and the row that starts there are as
+/// far short, so the thread goes out and comes back beside itself, with
+/// nothing sewn twice. The section's own two ends are no tips: they're
+/// on the edge of the solid part ([`solid`]), where thread carried
+/// under the fill can reach them out of sight.
+fn tips(section: &Section, p: &FillParams) -> Vec<(f64, f64)> {
+    let rows = &section.rows;
+    let mut at: Vec<(f64, f64)> = rows.iter().map(|(_, span)| (span.sew0, span.sew1)).collect();
+    let feather = p.feather;
+    if !feather.any() {
+        return at;
+    }
+    // The furthest a row's end may be taken, left and right.
+    let most = |span: &Span| reach(span, feather);
+    let outward = if feather.outside { 1.0 } else { -1.0 };
+    let mut take = |row: usize, side: usize, deep: f64| {
+        if side == 0 {
+            at[row].0 -= outward * deep;
+        } else {
+            at[row].1 += outward * deep;
+        }
+    };
+    // Where the section starts and where it ends, the thread comes
+    // from under the fill and goes back under it: those two ends are
+    // where the solid part's edge is, as far short of the outline as a
+    // feather goes, or on the outline of a fill feathered past it.
+    let solid = |span: &Span, side: usize| if feather.outside { 0.0 } else { most(span)[side] };
+    // (A row sewn forward ends at the right, the next at the left.)
+    let ends_at = |row: usize| usize::from(row.is_multiple_of(2));
+    for row in 0..rows.len() {
+        let (k, span) = &rows[row];
+        let side = ends_at(row);
+        let share = hash(*k as i64, side as i64, TIPS);
+        match rows.get(row + 1) {
+            Some((_, next)) => {
+                let deep = share * most(span)[side].min(most(next)[side]);
+                take(row, side, deep);
+                take(row + 1, side, deep);
+            }
+            None => take(row, side, solid(span, side)),
+        }
+    }
+    if let Some((_, span)) = rows.first() {
+        let side = 1 - ends_at(0);
+        take(0, side, solid(span, side));
+    }
+    at
 }
 
 /// The fill's stitches, as sections: each a single length of thread that
@@ -394,6 +578,8 @@ fn spans(level: &Area, y: f64, pull: f64) -> Vec<Span> {
                 x1,
                 sew0: x0 - pull.min(room_before),
                 sew1: x1 + pull.min(room_after),
+                room0: room_before - pull.min(room_before),
+                room1: room_after - pull.min(room_after),
             }
         })
         .collect()
@@ -407,15 +593,17 @@ fn sew(section: &Section, bounds: Rect, ys: &[f64], p: &FillParams, marks: &[Vec
     // A needle point this close to a row's end would make a stitch too
     // short to lie flat: the row's end takes its place.
     let margin = p.length / 4.0;
+    // Needle points that wander are on a closer grid, so that two that
+    // wander apart are no further apart than a stitch may be long.
+    let wander = WANDER * p.randomness.clamp(0.0, 1.0) * p.length;
+    let pitch = p.length - wander;
+    let tips = tips(section, p);
     let mut out: Vec<Point> = Vec::new();
-    for (i, &(k, span)) in section.rows.iter().enumerate() {
+    for (i, &(k, _)) in section.rows.iter().enumerate() {
         let y = ys[k];
         let forward = i % 2 == 0;
-        let (from, to) = if forward {
-            (span.sew0, span.sew1)
-        } else {
-            (span.sew1, span.sew0)
-        };
+        let (sew0, sew1) = tips[i];
+        let (from, to) = if forward { (sew0, sew1) } else { (sew1, sew0) };
         if let Some(&prev) = out.last() {
             // To this row's start. Where that's a step too short to
             // sew, the row starts a hair inside its end: as far along
@@ -434,7 +622,7 @@ fn sew(section: &Section, bounds: Rect, ys: &[f64], p: &FillParams, marks: &[Vec
                 // Where the outline slants or steps, the start is some
                 // way off: go along this row's own line, which its
                 // stitches will cover, not straight across open cloth.
-                let foot = pt(prev.x.clamp(span.sew0, span.sew1), y);
+                let foot = pt(prev.x.clamp(sew0, sew1), y);
                 push_stitches(&mut out, foot, p.length);
                 push_stitches(&mut out, pt(from, y), p.length);
             }
@@ -445,14 +633,36 @@ fn sew(section: &Section, bounds: Rect, ys: &[f64], p: &FillParams, marks: &[Vec
         // never line up into ridges: the same grid whichever way the
         // row is sewn.
         let (shift, second) = p.pattern.shifts(k, stagger);
-        let (lo, hi) = (span.sew0 + margin, span.sew1 - margin);
+        // With randomness a row's needle points are all along from
+        // where the stagger has them, as far as chance has it for the
+        // row, up to half a stitch either way: what breaks up the lines
+        // they'd make from row to row, with no stitch the shorter or
+        // the longer for it.
+        let along = if wander > 0.0 {
+            (hash(k as i64, 0, STARTS) - 0.5) * p.randomness.clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        let (lo, hi) = (sew0 + margin, sew1 - margin);
         let mut xs: Vec<f64> = Vec::new();
-        for shift in std::iter::once(shift).chain(second) {
-            let offset = shift.rem_euclid(1.0) * p.length;
-            let grid = |m: f64| bounds.min.x + offset + m * p.length;
-            let mut m = ((lo - bounds.min.x - offset) / p.length).ceil();
-            while grid(m) <= hi {
-                xs.push(grid(m));
+        for (which, shift) in std::iter::once(shift).chain(second).enumerate() {
+            let offset = (shift + along).rem_euclid(1.0) * pitch;
+            let grid = |m: f64| bounds.min.x + offset + m * pitch;
+            let mut m = ((lo - wander / 2.0 - bounds.min.x - offset) / pitch).ceil();
+            while grid(m) - wander / 2.0 <= hi {
+                // Each as far from its place as chance has it for the
+                // row and the place: the same whichever way the row is
+                // sewn, and wherever the area is on the cloth.
+                let off = if wander > 0.0 {
+                    let place = 2 * m as i64 + which as i64;
+                    (hash(k as i64, place, WANDERS) - 0.5) * wander
+                } else {
+                    0.0
+                };
+                let x = grid(m) + off;
+                if x >= lo && x <= hi {
+                    xs.push(x);
+                }
                 m += 1.0;
             }
         }
@@ -469,14 +679,14 @@ fn sew(section: &Section, bounds: Rect, ys: &[f64], p: &FillParams, marks: &[Vec
             let least = TEXTURE_LEAST.max(p.shortest);
             let mut on: Vec<f64> = Vec::new();
             for &x in marked {
-                let clear = x >= span.sew0 + least && x <= span.sew1 - least;
+                let clear = x >= sew0 + least && x <= sew1 - least;
                 if clear && on.last().is_none_or(|last| x - last >= least) {
                     on.push(x);
                 }
             }
             let mut all: Vec<f64> = Vec::new();
-            let mut from = span.sew0;
-            for stop in on.iter().copied().chain([span.sew1]) {
+            let mut from = sew0;
+            for stop in on.iter().copied().chain([sew1]) {
                 if stop - from > p.length {
                     all.extend(xs.iter().filter(|&&x| x >= from + margin && x <= stop - margin));
                 }
@@ -1045,6 +1255,252 @@ mod tests {
                 ),
                 straight
             );
+        }
+    }
+    /// The rows of one section: each row's needle points, as they're
+    /// sewn.
+    fn in_rows(points: &[Point]) -> Vec<Vec<Point>> {
+        let mut rows: Vec<Vec<Point>> = Vec::new();
+        for &q in points {
+            match rows.last_mut() {
+                Some(row) if (row[0].y - q.y).abs() < 1e-6 => row.push(q),
+                _ => rows.push(vec![q]),
+            }
+        }
+        rows
+    }
+
+    /// Where each row of a section starts and ends, left and right.
+    fn ends(points: &[Point]) -> Vec<(f64, f64)> {
+        (in_rows(points).iter())
+            .map(|row| {
+                let xs = row.iter().map(|q| q.x);
+                (xs.clone().fold(f64::MAX, f64::min), xs.fold(f64::MIN, f64::max))
+            })
+            .collect()
+    }
+
+    #[test]
+    fn needle_points_wander_with_randomness_and_no_stitch_is_longer_for_it() {
+        let area = rect(40.0, 10.0);
+        let plain = FillParams::default();
+        let even = fill(&area, &plain);
+        for randomness in [0.3, 0.75, 1.0] {
+            let p = FillParams {
+                randomness,
+                ..plain.clone()
+            };
+            let sewn = fill(&area, &p);
+            assert_eq!(sewn.len(), 1);
+            // The same each time it's sewn, and the same moved.
+            assert_eq!(fill(&area, &p), sewn);
+            let moved = fill(&area.transformed(Transform::translate(pt(7.3, -2.1))), &p);
+            assert_eq!(moved[0].len(), sewn[0].len());
+            for (a, b) in moved[0].iter().zip(&sewn[0]) {
+                assert!(a.distance(*b + pt(7.3, -2.1)) < 1e-6);
+            }
+            // The rows are where they were, from edge to edge.
+            assert_eq!(ends(&sewn[0]).len(), 40);
+            for (left, right) in ends(&sewn[0]) {
+                assert!(left.abs() < 1e-9 && (right - 40.0).abs() < 1e-9, "{left} {right}");
+            }
+            // No stitch longer than the longest asked for, nor too short
+            // to lie flat: and more of them, the grid being closer.
+            assert!(longest(&sewn[0]) <= 3.0 + 1e-9, "{randomness}: {}", longest(&sewn[0]));
+            let shortest = (in_rows(&sewn[0]).iter())
+                .flat_map(|row| row.windows(2).map(|w| w[0].distance(w[1])).collect::<Vec<_>>())
+                .fold(f64::MAX, f64::min);
+            assert!(shortest >= 3.0 / 4.0 - 1e-9, "{randomness}: {shortest}");
+            let more = sewn[0].len() as f64 / even[0].len() as f64;
+            assert!(
+                more > 1.02 && more < 1.0 / (1.0 - WANDER * randomness) + 0.12,
+                "{randomness}: {more}"
+            );
+            // The needle points are off the lines a tatami's make: a
+            // plain fill's are at four places along a stitch, these at
+            // as many as there are.
+            let places = |points: &[Point]| {
+                let mut at: Vec<i64> = (in_rows(points).iter())
+                    .flat_map(|row| row[1..row.len() - 1].to_vec())
+                    .map(|q| (q.x.rem_euclid(3.0) * 1000.0).round() as i64)
+                    .collect();
+                at.sort_unstable();
+                at.dedup();
+                at.len()
+            };
+            assert!(places(&even[0]) <= 8, "{}", places(&even[0]));
+            assert!(places(&sewn[0]) > 200, "{randomness}: {}", places(&sewn[0]));
+        }
+        // More of it, further off.
+        let off = |randomness: f64| {
+            let p = FillParams {
+                randomness,
+                ..plain.clone()
+            };
+            let pitch = 3.0 * (1.0 - WANDER * randomness);
+            let rows = in_rows(&fill(&area, &p)[0]);
+            let all: Vec<f64> = (rows.iter())
+                .flat_map(|row| {
+                    row.windows(2)
+                        .map(|w| (w[0].distance(w[1]) - pitch).abs())
+                        .collect::<Vec<_>>()
+                })
+                .collect();
+            all.iter().sum::<f64>() / all.len() as f64
+        };
+        assert!(off(0.3) < off(0.75) && off(0.75) < off(1.0));
+        // And the lines a tatami's needle points make are gone: four
+        // rows on, where a plain fill's are in the same places again,
+        // these are nowhere near them, a little randomness being enough
+        // to break the lines up.
+        let astray = |randomness: f64| {
+            let p = FillParams {
+                randomness,
+                ..plain.clone()
+            };
+            let rows = in_rows(&fill(&area, &p)[0]);
+            let inner = |row: &[Point]| row[1..row.len() - 1].iter().map(|q| q.x).collect::<Vec<f64>>();
+            let mut far = Vec::new();
+            for pair in rows.windows(5) {
+                let (one, other) = (inner(&pair[0]), inner(&pair[4]));
+                for x in &other {
+                    far.push(one.iter().map(|at| (at - x).abs()).fold(f64::MAX, f64::min));
+                }
+            }
+            far.iter().sum::<f64>() / far.len() as f64
+        };
+        assert!(astray(0.0) < 1e-6, "{}", astray(0.0));
+        assert!(astray(0.3) > 0.2, "{}", astray(0.3));
+        assert!(astray(1.0) > 0.35, "{}", astray(1.0));
+    }
+
+    #[test]
+    fn feathered_rows_end_unevenly_at_the_ends_asked_for() {
+        let area = rect(40.0, 10.0);
+        let feather = |start: bool, end: bool, outside: bool| FillParams {
+            feather: Feather {
+                depth: 2.0,
+                start,
+                end,
+                outside,
+            },
+            ..FillParams::default()
+        };
+        let spread =
+            |at: &[f64]| at.iter().copied().fold(f64::MIN, f64::max) - at.iter().copied().fold(f64::MAX, f64::min);
+        for (start, end, outside) in [
+            (true, true, false),
+            (true, false, false),
+            (false, true, false),
+            (true, true, true),
+            (false, true, true),
+        ] {
+            let p = feather(start, end, outside);
+            let sewn = fill(&area, &p);
+            assert_eq!(sewn.len(), 1);
+            assert_eq!(fill(&area, &p), sewn);
+            let ends = ends(&sewn[0]);
+            assert_eq!(ends.len(), 40);
+            let lefts: Vec<f64> = ends.iter().map(|e| e.0).collect();
+            let rights: Vec<f64> = ends.iter().map(|e| e.1).collect();
+            // A feathered end is anywhere up to the depth short of the
+            // outline, or past it; one that isn't is on the outline.
+            let (near, far) = if outside { (-2.0, 0.0) } else { (0.0, 2.0) };
+            if start {
+                assert!(
+                    lefts.iter().all(|x| (near - 1e-9..=far + 1e-9).contains(x)),
+                    "{lefts:?}"
+                );
+                assert!(spread(&lefts) > 1.4, "{}", spread(&lefts));
+            } else {
+                assert!(lefts.iter().all(|x| x.abs() < 1e-9), "{lefts:?}");
+            }
+            if end {
+                assert!(
+                    rights.iter().all(|x| (near - 1e-9..=far + 1e-9).contains(&(40.0 - x))),
+                    "{rights:?}"
+                );
+                assert!(spread(&rights) > 1.4, "{}", spread(&rights));
+            } else {
+                assert!(rights.iter().all(|x| (x - 40.0).abs() < 1e-9), "{rights:?}");
+            }
+            // Each turn of the thread is one tip: the next row starts
+            // beside where the last ended, a row down and no further.
+            let rows = in_rows(&sewn[0]);
+            for pair in rows.windows(2) {
+                let (last, first) = (pair[0][pair[0].len() - 1], pair[1][0]);
+                assert!(last.distance(first) < 0.25 + 1e-9, "{last:?} {first:?}");
+            }
+            assert!(longest(&sewn[0]) <= 3.0 + 1e-9);
+        }
+        // A narrow shape keeps half of every row, whatever the depth.
+        let deep = FillParams {
+            feather: Feather {
+                depth: 5.0,
+                start: true,
+                end: true,
+                outside: false,
+            },
+            ..FillParams::default()
+        };
+        let narrow = fill(&rect(2.0, 10.0), &deep);
+        assert_eq!(narrow.len(), 1);
+        for (left, right) in ends(&narrow[0]) {
+            assert!(right - left >= 1.0 - 1e-9, "{left} {right}");
+            assert!(left >= -1e-9 && right <= 2.0 + 1e-9);
+        }
+        // Past the outline, two ends across a gap stop short of meeting.
+        let square = |x: f64| vec![pt(x, 0.0), pt(x + 10.0, 0.0), pt(x + 10.0, 10.0), pt(x, 10.0)];
+        let apart = Area::from_rings(&[square(0.0), square(11.0)], FillRule::EvenOdd);
+        let sewn = fill(
+            &apart,
+            &FillParams {
+                feather: Feather {
+                    outside: true,
+                    ..deep.feather
+                },
+                ..FillParams::default()
+            },
+        );
+        assert_eq!(sewn.len(), 2);
+        let (first, second) = (ends(&sewn[0]), ends(&sewn[1]));
+        assert!(first.iter().all(|e| e.1 <= 10.25 + 1e-9), "{first:?}");
+        assert!(second.iter().all(|e| e.0 >= 10.75 - 1e-9), "{second:?}");
+        // (And into open cloth as far as the depth.)
+        assert!(first.iter().any(|e| e.0 < -3.0) && second.iter().any(|e| e.1 > 24.0));
+    }
+
+    #[test]
+    fn the_solid_part_of_a_feathered_fill_is_what_every_row_covers() {
+        let area = rect(40.0, 10.0);
+        let feather = |start: bool, end: bool, outside: bool, angle: f64| FillParams {
+            angle,
+            feather: Feather {
+                depth: 2.0,
+                start,
+                end,
+                outside,
+            },
+            ..FillParams::default()
+        };
+        let boxed = |p: &FillParams| {
+            let b = solid(&area, p).bounds();
+            [b.min.x, b.min.y, b.max.x, b.max.y].map(|v| (v * 100.0).round() / 100.0)
+        };
+        // No feather, or one past the outline: the area itself.
+        assert_eq!(boxed(&FillParams::default()), [0.0, 0.0, 40.0, 10.0]);
+        assert_eq!(boxed(&feather(true, true, true, 0.0)), [0.0, 0.0, 40.0, 10.0]);
+        // Inside: less the depth at each feathered end, along the rows.
+        assert_eq!(boxed(&feather(true, true, false, 0.0)), [2.0, 0.0, 38.0, 10.0]);
+        assert_eq!(boxed(&feather(true, false, false, 0.0)), [2.0, 0.0, 40.0, 10.0]);
+        assert_eq!(boxed(&feather(false, true, false, 0.0)), [0.0, 0.0, 38.0, 10.0]);
+        // (Rows that run down the cloth start at the top.)
+        let down = std::f64::consts::FRAC_PI_2;
+        assert_eq!(boxed(&feather(true, false, false, down)), [0.0, 2.0, 40.0, 10.0]);
+        // Every row of the fill covers it.
+        let p = feather(true, true, false, 0.0);
+        for (left, right) in ends(&fill(&area, &p)[0]) {
+            assert!(left <= 2.0 + 1e-9 && right >= 38.0 - 1e-9);
         }
     }
 }

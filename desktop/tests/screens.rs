@@ -26609,6 +26609,143 @@ fn a_figures_pattern_is_sewn_in_a_run_chosen_as_a_sashikos_is() {
 }
 
 #[test]
+fn a_fill_is_given_a_style_and_the_style_is_set_by_hand() {
+    use broidy_engine::model::{FeatherEdges, FillStyle};
+    let (mut harness, id) = at_stitches("square");
+    let fill = |harness: &mut Harness<'_, App>| match sewn(harness, id) {
+        Stitch::Fill(fill) => fill,
+        other => panic!("a fill, not {}", other.kind()),
+    };
+    let count = |harness: &mut Harness<'_, App>| app(harness).document().plan.stitch_count();
+    let across = |harness: &mut Harness<'_, App>| app(harness).document().extent().expect("something sewn").width();
+    const STYLES: [&str; 4] = ["Tatami", "Natural", "Fur", "Thread Painting"];
+    let lit = |harness: &Harness<'_, App>| -> Vec<&'static str> {
+        (STYLES.into_iter())
+            .filter(|name| ringed(&harness.get_by_label(name)))
+            .collect()
+    };
+    // As it comes: even rows, Tatami lit of the four, and what a style
+    // sets out of sight until it's asked for.
+    assert_eq!(lit(&harness), ["Tatami"]);
+    harness.get_by_label("Fill Style: Tatami");
+    assert_eq!(fill(&mut harness).style(), Some(FillStyle::Tatami));
+    for name in ["Stagger", "Randomness", "Feather"] {
+        assert!(!has_slider(&harness, name), "{name}");
+    }
+    let (even, wide) = (count(&mut harness), across(&mut harness));
+    // (Its rows reach its outline: the frame says where the shape is.)
+    assert!(app(&mut harness).shape_lines_shown().is_empty());
+    keep(&mut harness, "fill-style");
+
+    // Fur: scattered needle points and ragged ends, in one change. The
+    // angle it had stays.
+    slide(&mut harness, "Angle", 0.75);
+    let angle = fill(&mut harness).angle;
+    assert!(angle > 20.0);
+    tap(&mut harness, "Fur");
+    let fur = fill(&mut harness);
+    assert_eq!(
+        (
+            fur.style(),
+            fur.randomness,
+            fur.feather,
+            fur.edges,
+            fur.outside,
+            fur.angle
+        ),
+        (Some(FillStyle::Fur), 75.0, 1.5, FeatherEdges::Both, false, angle)
+    );
+    assert_eq!(lit(&harness), ["Fur"]);
+    harness.get_by_label("Fill Style: Fur");
+    assert!(count(&mut harness) > even, "more stitches, shorter");
+    // Its rows end short of the outline, here more and there less: the
+    // shape's own line shows where it is.
+    let shown = app(&mut harness).shape_lines_shown();
+    assert_eq!(shown.len(), 1);
+    assert_eq!(shown[0].0, id);
+    assert!((shown[0].1.width() - 40.0).abs() < 0.01, "{:?}", shown[0].1);
+    keep(&mut harness, "fill-style-fur");
+    let ctx = harness.ctx.clone();
+    app(&mut harness).run(Command::Undo, &ctx);
+    harness.run_steps(2);
+    assert_eq!(fill(&mut harness).style(), Some(FillStyle::Tatami));
+    assert_eq!(fill(&mut harness).angle, angle);
+    app(&mut harness).run(Command::Redo, &ctx);
+    harness.run_steps(2);
+    assert_eq!(fill(&mut harness).style(), Some(FillStyle::Fur));
+
+    // The arrow beside them brings out what the style sets.
+    tap(&mut harness, "Adjust Style");
+    assert!(ringed(&harness.get_by_label("Adjust Style")));
+    assert_eq!(
+        (
+            set_to(&harness, "Stagger"),
+            set_to(&harness, "Randomness"),
+            set_to(&harness, "Feather")
+        ),
+        ("4".to_string(), "75%".to_string(), "1.5 mm".to_string())
+    );
+    for name in ["Both", "Inside", "Outside"] {
+        harness.get_by_label(name);
+    }
+    harness.get_by_label_contains("stop short of the outline");
+    keep(&mut harness, "fill-style-adjust");
+
+    // Set by hand to what no style has: Custom, none of the four lit.
+    slide(&mut harness, "Randomness", 0.2);
+    let wander = fill(&mut harness).randomness;
+    assert!((15.0..=25.0).contains(&wander), "{wander}");
+    assert_eq!(fill(&mut harness).style(), None);
+    assert!(lit(&harness).is_empty());
+    harness.get_by_label("Fill Style: Custom");
+    slide(&mut harness, "Stagger", 1.0);
+    assert_eq!(
+        (fill(&mut harness).stagger, set_to(&harness, "Stagger")),
+        (Some(8), "8".to_string())
+    );
+    // The feather past the outline: what's sewn is wider than the shape.
+    slide(&mut harness, "Feather", 1.0);
+    assert_eq!(fill(&mut harness).feather, 5.0);
+    let short = across(&mut harness);
+    tap(&mut harness, "Outside");
+    assert!(fill(&mut harness).outside);
+    harness.get_by_label_contains("go past the outline");
+    let long = across(&mut harness);
+    assert!(short <= wide + 0.01 && long > wide + 1.0, "{short} {wide} {long}");
+    keep(&mut harness, "fill-style-outside");
+    // With no feather, nothing says which ends or which side.
+    slide(&mut harness, "Feather", 0.0);
+    assert_eq!(fill(&mut harness).feather, 0.0);
+    assert!(harness.query_by_label("Both").is_none() && harness.query_by_label("Outside").is_none());
+
+    // A style again: the four settings are the style's, and which side
+    // a feather is on stays.
+    tap(&mut harness, "Thread Painting");
+    let painted = fill(&mut harness);
+    assert_eq!(
+        (
+            painted.style(),
+            painted.stagger,
+            painted.randomness,
+            painted.feather,
+            painted.edges
+        ),
+        (Some(FillStyle::ThreadPainting), None, 50.0, 2.5, FeatherEdges::End)
+    );
+    assert!(painted.outside);
+    assert_eq!(set_to(&harness, "Stagger"), "4");
+    keep(&mut harness, "fill-style-thread-painting");
+    // The arrow again puts them out of sight, as they're set.
+    tap(&mut harness, "Adjust Style");
+    assert!(!has_slider(&harness, "Randomness"));
+    assert_eq!(fill(&mut harness).style(), Some(FillStyle::ThreadPainting));
+    // Reset to Defaults: even rows.
+    tap(&mut harness, "Reset to Defaults");
+    assert_eq!(fill(&mut harness).style(), Some(FillStyle::Tatami));
+    assert_eq!(lit(&harness), ["Tatami"]);
+}
+
+#[test]
 fn an_applique_picked_shows_the_line_of_its_shape_under_the_cover() {
     let (mut harness, id) = at_stitches("square");
     // A fill covers its shape and ends at its edge: no line is shown.

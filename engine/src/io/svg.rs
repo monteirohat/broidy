@@ -958,6 +958,10 @@ mod tests {
                 guide: Some(guide),
                 pattern: crate::model::FillPattern::Diamond,
                 turning: false,
+                randomness: 40.0,
+                feather: 1.5,
+                edges: crate::model::FeatherEdges::End,
+                outside: true,
                 // (Which pattern is worked into it comes back by way of
                 // a name: not how it's set.)
                 texture: Some(crate::model::FillTexture::Sashiko(SashikoStitch {

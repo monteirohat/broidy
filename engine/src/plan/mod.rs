@@ -1920,6 +1920,103 @@ mod tests {
     }
 
     #[test]
+    fn what_is_under_a_feathered_fill_stays_under_the_part_every_row_covers() {
+        use crate::model::FeatherEdges;
+        // A fill 30 by 20 in level rows, a feather 2 mm deep: how far
+        // from its left and from its right its underlay comes (the line
+        // round its edge, half a millimetre in).
+        let under = |feather: f64, edges: FeatherEdges, outside: bool| {
+            let fill = FillStitch {
+                underlay: Some(FillUnderlay { edge: true, rows: true }),
+                pull: Some(0.0),
+                feather,
+                edges,
+                outside,
+                ..FillStitch::default()
+            };
+            let mut d = Design::new("t");
+            d.add(Object::new(rect(0.0, 0.0, 30.0, 20.0), Stitch::Fill(fill), RED));
+            let plan = plan(&d);
+            let xs: Vec<f64> = plan
+                .steps()
+                .filter(|s| s.layer == Layer::Underlay)
+                .map(|s| s.point.x)
+                .collect();
+            assert!(xs.len() > 10);
+            let (left, right) = (
+                xs.iter().copied().fold(f64::MAX, f64::min),
+                30.0 - xs.iter().copied().fold(f64::MIN, f64::max),
+            );
+            [left, right].map(|v| (v * 10.0).round() / 10.0)
+        };
+        assert_eq!(under(0.0, FeatherEdges::Both, false), [0.5, 0.5]);
+        // Short of the outline, the rows' ragged ends have nothing
+        // under them to show between.
+        assert_eq!(under(2.0, FeatherEdges::Both, false), [2.5, 2.5]);
+        assert_eq!(under(2.0, FeatherEdges::Start, false), [2.5, 0.5]);
+        assert_eq!(under(2.0, FeatherEdges::End, false), [0.5, 2.5]);
+        // Past it, the shape is filled whole, and so is what's under.
+        assert_eq!(under(2.0, FeatherEdges::Both, true), [0.5, 0.5]);
+
+        // Its rows start and end where the solid part does, so the
+        // thread comes to them from what's under it without a cut, as
+        // it does to a fill with clean ends, whichever way the rows run.
+        use crate::model::FillStyle;
+        for (angle, style, outside) in [
+            (45.0, FillStyle::Tatami, false),
+            (0.0, FillStyle::Fur, false),
+            (45.0, FillStyle::Fur, false),
+            (45.0, FillStyle::Fur, true),
+            (30.0, FillStyle::ThreadPainting, false),
+            (30.0, FillStyle::ThreadPainting, true),
+        ] {
+            let mut fill = FillStitch {
+                angle,
+                outside,
+                ..FillStitch::default()
+            };
+            fill.set_style(style);
+            let mut d = Design::new("t");
+            d.add(Object::new(rect(0.0, 0.0, 40.0, 40.0), Stitch::Fill(fill), RED));
+            let plan = plan(&d);
+            let runs: usize = plan.blocks.iter().map(|block| block.runs.len()).sum();
+            assert_eq!(runs, 1, "{angle} {style:?} {outside}");
+            assert!(plan.steps().any(|s| s.layer == Layer::Underlay));
+        }
+
+        // Two arms up from a bar, sewn in level rows: the thread carried
+        // from one part to another goes under the solid part too.
+        let arms = Path::from_svg("M 0 0 L 10 0 L 10 20 L 20 20 L 20 0 L 30 0 L 30 30 L 0 30 Z").unwrap();
+        let carried = |feather: f64| {
+            let fill = FillStitch {
+                underlay: Some(FillUnderlay::NONE),
+                pull: Some(0.0),
+                feather,
+                ..FillStitch::default()
+            };
+            let mut d = Design::new("t");
+            d.add(Object::new(arms.clone(), Stitch::Fill(fill), RED));
+            let plan = plan(&d);
+            let at: Vec<Point> = plan
+                .steps()
+                .filter(|s| s.layer == Layer::Travel)
+                .map(|s| s.point)
+                .collect();
+            at
+        };
+        assert!(!carried(0.0).is_empty());
+        for q in carried(2.0) {
+            let within = |from: f64, to: f64| q.x >= from - 0.05 && q.x <= to + 0.05;
+            let covered = if q.y < 20.0 {
+                within(2.0, 8.0) || within(22.0, 28.0)
+            } else {
+                within(2.0, 28.0)
+            };
+            assert!(covered, "{q:?}");
+        }
+    }
+
+    #[test]
     fn a_threads_spool_goes_into_the_plan_with_it() {
         let spool = Spool {
             chart: "Isacord Polyester".into(),

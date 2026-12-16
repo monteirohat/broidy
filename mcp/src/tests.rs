@@ -1378,6 +1378,82 @@ impl Agent {
 }
 
 #[test]
+fn a_fill_is_given_a_style_and_its_needle_points_and_ends_set_by_hand() {
+    let mut agent = Agent::new("styled");
+    agent.start("styled.svg", json!({}));
+    let square = agent.square([0.0, 0.0], 40.0);
+    let stitch = |agent: &mut Agent| agent.said("get_object", json!({"id": square}))["stitch"].clone();
+    // A fill as it comes says none of it.
+    let plain = stitch(&mut agent);
+    for key in ["randomness", "feather", "edges", "outside", "style"] {
+        assert!(plain.get(key).is_none(), "{key}: {plain}");
+    }
+    // A style by its name: what it sets, and nothing kept of the name.
+    agent.said(
+        "update_object",
+        json!({"id": square, "stitch": {"angle": 30, "style": "thread_painting"}}),
+    );
+    let painted = stitch(&mut agent);
+    assert_eq!(
+        (
+            &painted["randomness"],
+            &painted["feather"],
+            &painted["edges"],
+            &painted["angle"]
+        ),
+        (&json!(50.0), &json!(2.5), &json!("end"), &json!(30.0))
+    );
+    assert!(painted.get("style").is_none(), "{painted}");
+    // Another, and a setting of its own over it; the angle stays.
+    agent.said(
+        "update_object",
+        json!({"id": square, "stitch": {"style": "Fur", "feather": 3, "outside": true}}),
+    );
+    let fur = stitch(&mut agent);
+    assert_eq!(
+        (&fur["randomness"], &fur["feather"], &fur["outside"], &fur["angle"]),
+        (&json!(75.0), &json!(3.0), &json!(true), &json!(30.0))
+    );
+    assert!(fur.get("edges").is_none(), "both ends, as it comes: {fur}");
+    // Back to even rows: nothing of it said, but which side of the
+    // outline a feather would be.
+    agent.said("update_object", json!({"id": square, "stitch": {"style": "tatami"}}));
+    let even = stitch(&mut agent);
+    for key in ["randomness", "feather", "edges", "stagger"] {
+        assert!(even.get(key).is_none(), "{key}: {even}");
+    }
+    // By hand, each within what it may be.
+    agent.said(
+        "update_object",
+        json!({"id": square, "stitch": {"randomness": 20, "feather": 1, "edges": "start", "stagger": 6}}),
+    );
+    let own = stitch(&mut agent);
+    assert_eq!(
+        (&own["randomness"], &own["feather"], &own["edges"], &own["stagger"]),
+        (&json!(20.0), &json!(1.0), &json!("start"), &json!(6))
+    );
+    agent.refused(
+        "update_object",
+        json!({"id": square, "stitch": {"style": "velvet"}}),
+        "tatami, natural, fur, thread_painting",
+    );
+    agent.refused(
+        "update_object",
+        json!({"id": square, "stitch": {"feather": 9}}),
+        "feather",
+    );
+    agent.refused(
+        "update_object",
+        json!({"id": square, "stitch": {"randomness": 140}}),
+        "randomness",
+    );
+    // Every style the agents are told of is one there is.
+    for style in broidy_engine::model::FillStyle::ALL {
+        assert!(crate::tools::STITCH.contains(style.name()), "{}", style.name());
+    }
+}
+
+#[test]
 fn a_pattern_is_asked_for_by_its_name_in_a_running_stitch_and_worked_into_a_fill() {
     let mut agent = Agent::new("patterned");
     agent.start("patterned.svg", json!({}));

@@ -989,6 +989,24 @@ pub struct Words {
     pub coverage: &'static str,
     pub coverage_choices: [&'static str; 2],
     pub coverage_notes: [&'static str; 2],
+    /// A fill's style: what the row is called, the four styles, the
+    /// arrow that brings out what a style sets, and each of those: after
+    /// how many rows the needle points come round, how deep the rows'
+    /// ragged ends are, which ends are ragged (where the rows start,
+    /// where they end, both), and whether they stop short of the
+    /// outline or go past it, with a line for each. (How far the needle
+    /// points wander is [`Words::randomness`], which side of the outline
+    /// [`Words::position`], and settings that are no style's are
+    /// [`Words::custom_pattern`].)
+    pub fill_style: &'static str,
+    pub fill_styles: [&'static str; 4],
+    pub adjust_style: &'static str,
+    pub stagger: &'static str,
+    pub feather: &'static str,
+    pub feather_edges: &'static str,
+    pub feather_ends: [&'static str; 3],
+    pub feather_sides: [&'static str; 2],
+    pub feather_side_notes: [&'static str; 2],
     /// A tartan's stripes: what they're headed, what one goes by, its
     /// color's button and the one that takes it away (`{n}` its place
     /// among them), the button that adds one, and how they repeat.
@@ -1963,6 +1981,18 @@ const ENGLISH: Words = Words {
     coverage_notes: [
         "The lines are close enough to cover the cloth.",
         "The lines stand apart, and the cloth shows between them.",
+    ],
+    fill_style: "Fill Style",
+    fill_styles: ["Tatami", "Natural", "Fur", "Thread Painting"],
+    adjust_style: "Adjust Style",
+    stagger: "Stagger",
+    feather: "Feather",
+    feather_edges: "Edges",
+    feather_ends: ["Start", "End", "Both"],
+    feather_sides: ["Inside", "Outside"],
+    feather_side_notes: [
+        "The ragged ends stop short of the outline: the shape's edge is thin.",
+        "The ragged ends go past the outline: the shape is filled whole.",
     ],
     stripes: "Stripes",
     stripe: "Stripe {n}",
@@ -2999,6 +3029,18 @@ const PORTUGUESE: Words = Words {
         "As linhas ficam juntas o bastante para cobrir o tecido.",
         "As linhas ficam afastadas, e o tecido aparece entre elas.",
     ],
+    fill_style: "Estilo do preenchimento",
+    fill_styles: ["Tatami", "Natural", "Pelo", "Pintura de agulha"],
+    adjust_style: "Ajustar estilo",
+    stagger: "Escalonamento",
+    feather: "Desfiado",
+    feather_edges: "Bordas",
+    feather_ends: ["Início", "Fim", "Ambas"],
+    feather_sides: ["Dentro", "Fora"],
+    feather_side_notes: [
+        "As pontas irregulares param antes do contorno: a borda da forma fica rala.",
+        "As pontas irregulares passam do contorno: a forma fica toda preenchida.",
+    ],
     stripes: "Listras",
     stripe: "Listra {n}",
     stripe_color: "Cor da listra {n}",
@@ -3732,6 +3774,13 @@ impl Words {
             Unit::Inches => places + 2,
         };
         format!("{} {}", self.figure(unit.of(mm), places), self.unit_symbol(unit))
+    }
+
+    /// What a style of a fill is called.
+    pub fn fill_style_name(&self, style: broidy_engine::model::FillStyle) -> &'static str {
+        use broidy_engine::model::FillStyle;
+        let at = FillStyle::ALL.iter().position(|other| *other == style).unwrap_or(0);
+        self.fill_styles[at]
     }
 
     /// What a style of the paintbrush is called.

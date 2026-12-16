@@ -14,7 +14,7 @@
 
 use crate::geom::polyline::{Measured, nearest};
 use crate::geom::{Path, Point, Segment, Subpath};
-use crate::model::{Carry, Color, Object, SatinColumn, SatinStitch, Stitch};
+use crate::model::{Carry, Color, FillStitch, FillStyle, Object, SatinColumn, SatinStitch, Stitch};
 use serde_json::{Value, json};
 
 /// One setting of a name: its word, and what it's set to (nothing, for
@@ -54,7 +54,7 @@ const KINDS: [(&str, &str); 27] = [
     ("edging", "border"),
 ];
 /// Words that are a setting with nothing after them.
-const FLAGS: [&str; 13] = [
+const FLAGS: [&str; 14] = [
     "border",
     "trim",
     "trimbefore",
@@ -68,6 +68,7 @@ const FLAGS: [&str; 13] = [
     "mitred",
     "turning",
     "nobg",
+    "outside",
 ];
 /// The most points a guide line is written with.
 const LONGEST_LINE: usize = 64;
@@ -348,9 +349,25 @@ impl Said {
                 "smooth" | "smoothness" if matches!(stitch, Stitch::Meander(_)) => {
                     put(stitch, "smoothness", number.map(|v| Value::from(v.clamp(0.0, 100.0))))
                 }
-                "random" | "randomness" if matches!(stitch, Stitch::Meander(_)) => {
+                "random" | "randomness" if matches!(stitch, Stitch::Meander(_) | Stitch::Fill(_)) => {
                     put(stitch, "randomness", number.map(|v| Value::from(v.clamp(0.0, 100.0))))
                 }
+                // A fill's style, and what a style sets.
+                "style" if matches!(stitch, Stitch::Fill(_)) => {
+                    if let (Stitch::Fill(fill), Some(style)) = (stitch, FillStyle::named(text)) {
+                        fill.set_style(style);
+                    }
+                }
+                "feather" if matches!(stitch, Stitch::Fill(_)) => put(
+                    stitch,
+                    "feather",
+                    number.map(|v| Value::from(v.clamp(0.0, FillStitch::FEATHER_MOST))),
+                ),
+                "edges" if matches!(stitch, Stitch::Fill(_)) => {
+                    let edges = matches!(text, "start" | "end" | "both").then(|| Value::from(text));
+                    put(stitch, "edges", edges)
+                }
+                "outside" if matches!(stitch, Stitch::Fill(_)) => put(stitch, "outside", on.map(Value::from)),
                 "rot" | "rotation" if matches!(stitch, Stitch::Meander(_)) => {
                     put(stitch, "rotation", number.map(|v| Value::from(v.rem_euclid(360.0))))
                 }
@@ -744,7 +761,10 @@ pub(crate) fn written(object: &Object) -> String {
             ("staggered", Stitch::Flow(_)) => Some(format!("alt={}", on(value))),
             ("scale" | "seed", Stitch::Meander(_)) => set(what),
             ("smoothness", Stitch::Meander(_)) => set("smooth"),
-            ("randomness", Stitch::Meander(_)) => set("random"),
+            ("randomness", Stitch::Meander(_) | Stitch::Fill(_)) => set("random"),
+            ("feather", Stitch::Fill(_)) => set("feather"),
+            ("edges", Stitch::Fill(_)) => named("edges"),
+            ("outside", Stitch::Fill(_)) => (value.as_bool() == Some(true)).then(|| "outside".to_string()),
             ("rotation", Stitch::Meander(_)) => set("rot"),
             ("padding", Stitch::Meander(_)) => set("pad"),
             ("crossings", Stitch::Meander(_)) => Some(format!("crossings={}", on(value))),

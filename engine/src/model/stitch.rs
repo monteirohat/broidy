@@ -521,6 +521,118 @@ pub struct FillStitch {
     /// that turn with the shape.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub texture: Option<FillTexture>,
+    /// How far the needle points along a row wander from the places
+    /// the stagger gives them, percent, 0 to 100: none, and the rows'
+    /// needle points make the lines a tatami has; more, and the lines
+    /// break up into a grain with none to follow. The stitches are
+    /// shorter for it, none longer than `length`, so there are more of
+    /// them. The same every time the fill is sewn. Not in rows that
+    /// turn with the shape.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub randomness: f64,
+    /// The rows end unevenly, each turn of the thread as far short of
+    /// the outline (or past it, `outside`) as chance has it, up to
+    /// this, mm, 0 to [`Self::FEATHER_MOST`]: a ragged edge, as fur
+    /// has, in place of a clean one. Not in rows that turn with the
+    /// shape.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub feather: f64,
+    /// Which ends of the rows are feathered, where `feather` is over
+    /// zero.
+    #[serde(default, skip_serializing_if = "FeatherEdges::is_both")]
+    pub edges: FeatherEdges,
+    /// The feathered ends go past the outline, the shape filled whole
+    /// under them; false, they stop short of it and the shape's edge is
+    /// thin.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub outside: bool,
+}
+
+/// Which ends of a fill's rows are feathered ([`FillStitch::feather`]):
+/// where the rows start, going the way the fill's angle says (the left
+/// of rows that lie level), where they end, or both.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FeatherEdges {
+    Start,
+    End,
+    #[default]
+    Both,
+}
+
+impl FeatherEdges {
+    /// Every one, in the order they're offered.
+    pub const ALL: [FeatherEdges; 3] = [FeatherEdges::Start, FeatherEdges::End, FeatherEdges::Both];
+
+    pub(crate) fn is_both(&self) -> bool {
+        *self == FeatherEdges::Both
+    }
+
+    /// Whether the rows' starts are feathered, and their ends.
+    pub fn sides(self) -> (bool, bool) {
+        (self != FeatherEdges::End, self != FeatherEdges::Start)
+    }
+}
+
+/// A fill's style: how its needle points are scattered and its rows'
+/// ends feathered, set together to a look. What a fill's own settings
+/// say, not something kept beside them: a fill set by hand to what a
+/// style has is that style.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FillStyle {
+    /// Even rows, the needle points in lines, a clean edge.
+    Tatami,
+    /// The needle points a little off their lines: no grain to see.
+    Natural,
+    /// Scattered needle points and both ends of the rows ragged.
+    Fur,
+    /// Half scattered, the rows' far ends long and ragged, to run into
+    /// the color beside.
+    ThreadPainting,
+}
+
+impl FillStyle {
+    /// Every one, in the order they're offered.
+    pub const ALL: [FillStyle; 4] = [
+        FillStyle::Tatami,
+        FillStyle::Natural,
+        FillStyle::Fur,
+        FillStyle::ThreadPainting,
+    ];
+
+    /// After how many rows a style's needle points come round again.
+    pub const STAGGER: u32 = 4;
+
+    /// Its randomness, percent, how deep its feather, mm, and at which
+    /// ends.
+    pub fn settings(self) -> (f64, f64, FeatherEdges) {
+        match self {
+            FillStyle::Tatami => (0.0, 0.0, FeatherEdges::Both),
+            FillStyle::Natural => (30.0, 0.0, FeatherEdges::Both),
+            FillStyle::Fur => (75.0, 1.5, FeatherEdges::Both),
+            FillStyle::ThreadPainting => (50.0, 2.5, FeatherEdges::End),
+        }
+    }
+
+    /// As it's written for agents and read from them.
+    pub fn name(self) -> &'static str {
+        match self {
+            FillStyle::Tatami => "tatami",
+            FillStyle::Natural => "natural",
+            FillStyle::Fur => "fur",
+            FillStyle::ThreadPainting => "thread_painting",
+        }
+    }
+
+    /// The style of that name, however it's spaced and cased.
+    pub fn named(name: &str) -> Option<FillStyle> {
+        let name: String = (name.chars())
+            .filter(|c| c.is_alphanumeric())
+            .flat_map(char::to_lowercase)
+            .collect();
+        (FillStyle::ALL.into_iter()).find(|style| style.name().replace('_', "") == name)
+    }
 }
 
 /// A pattern worked into a fill ([`FillStitch::texture`]): the same
@@ -761,6 +873,62 @@ impl RowShape {
 }
 
 impl FillStitch {
+    /// The deepest a feather is, mm.
+    pub const FEATHER_MOST: f64 = 5.0;
+    /// The most rows a fill's stagger is set to with its style.
+    pub const STAGGER_MOST: u32 = 8;
+
+    /// After how many rows the needle points come round again where
+    /// that's left to the engine and the points make no figure.
+    fn stagger_said(&self) -> Option<u32> {
+        match (self.stagger, self.pattern) {
+            (Some(rows), _) => Some(rows.max(1)),
+            (None, FillPattern::Plain) => Some(FillStyle::STAGGER),
+            (None, _) => None,
+        }
+    }
+
+    /// After how many rows the needle points come round again, in rows
+    /// `spacing` apart of stitches `length` long, mm: what's said; or,
+    /// left to the engine, four for plain rows, two for bricks, and for
+    /// a figure about as many as two stitches are long.
+    pub fn stagger_rows(&self, spacing: f64, length: f64) -> u32 {
+        let usual = match self.pattern {
+            FillPattern::Plain => FillStyle::STAGGER,
+            FillPattern::Brick => 2,
+            _ => ((2.0 * length / spacing).round() as u32).clamp(4, 96),
+        };
+        self.stagger.map_or(usual, |rows| rows.max(1))
+    }
+
+    /// The style its settings are: None, of ones that are no style's
+    /// (Custom). Whether its feather is inside the outline or outside
+    /// is no part of a style, nor which ends would be feathered of a
+    /// fill with no feather.
+    pub fn style(&self) -> Option<FillStyle> {
+        let near = |a: f64, b: f64| (a - b).abs() < 1e-6;
+        (FillStyle::ALL.into_iter()).find(|style| {
+            let (randomness, feather, edges) = style.settings();
+            self.stagger_said() == Some(FillStyle::STAGGER)
+                && near(self.randomness, randomness)
+                && near(self.feather, feather)
+                && (feather == 0.0 || self.edges == edges)
+        })
+    }
+
+    /// Makes it of a style: the stagger, the randomness, the feather
+    /// and its ends. Everything else stays: the thread's the object's,
+    /// and the angle, the spacing, the stitch length, the fade, what's
+    /// under it and whether a feather is inside or outside are as they
+    /// were.
+    pub fn set_style(&mut self, style: FillStyle) {
+        let (randomness, feather, edges) = style.settings();
+        self.stagger = (self.pattern != FillPattern::Plain).then_some(FillStyle::STAGGER);
+        self.randomness = randomness;
+        self.feather = feather;
+        self.edges = edges;
+    }
+
     /// The longest a stitch is left to be, mm, where a pattern is worked
     /// into a fill that doesn't say its own length.
     pub const WORKED_LENGTH_MOST: f64 = 7.0;
@@ -1646,7 +1814,6 @@ pub mod defaults {
     /// A shape whose strokes get wider than this, mm, isn't sewn as
     /// satin columns found for it: it's a fill.
     pub const AUTO_SATIN_WIDEST: f64 = 12.0;
-    pub const FILL_STAGGER: u32 = 4;
     pub const CONTOUR_SPACING: f64 = 0.45;
     pub const MEANDER_SPACING: f64 = 3.0;
     pub const RIPPLE_SPACING: f64 = 2.0;

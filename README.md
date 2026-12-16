@@ -204,7 +204,9 @@ let file = formats::write(&stitches, Format::Pes, design.settings.lock);
 
 ### What it does
 
-- **Stitches**: running, satin, blanket and manual along a line; fill,
+- **Stitches**: running, satin, blanket and manual along a line; fill
+  (in four styles, tatami, natural, fur and thread painting: the needle
+  points scattered and the rows' ends feathered as far as you set them),
   contour (solid, or open as ripples), appliqué, meander (in twelve
   patterns: classic, loops, waves, hearts, stars, pebbles…), cross-stitch,
   tartan and motif over an area; Flow Run, a shape filled with loose

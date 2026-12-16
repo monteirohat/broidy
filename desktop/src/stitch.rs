@@ -36,10 +36,10 @@ use crate::widgets;
 use crate::words::words;
 use broidy_engine::model::Color;
 use broidy_engine::model::{
-    AppliqueStitch, FabricPreset, FillStitch, FillTexture, FillUnderlay, FlowDirection, FlowJoin, FlowPattern,
-    FlowPreset, FlowStitch, MotifLayout, MotifStitch, Object, OwnPattern, PatternMode, PatternRun, PhotoStitch,
-    PhotoStyle, ReefLine, RowShape, SashikoStitch, SatinColumn, SatinCorners, SatinPattern, SatinStitch, SatinStyle,
-    SatinUnderlay, Stitch, Stripe, TartanStitch, defaults,
+    AppliqueStitch, FabricPreset, FeatherEdges, FillStitch, FillStyle, FillTexture, FillUnderlay, FlowDirection,
+    FlowJoin, FlowPattern, FlowPreset, FlowStitch, MotifLayout, MotifStitch, Object, OwnPattern, PatternMode,
+    PatternRun, PhotoStitch, PhotoStyle, ReefLine, RowShape, SashikoStitch, SatinColumn, SatinCorners, SatinPattern,
+    SatinStitch, SatinStyle, SatinUnderlay, Stitch, Stripe, TartanStitch, defaults,
 };
 use broidy_engine::plan::satin_rails;
 use broidy_engine::stitch::photo::reef;
@@ -144,6 +144,8 @@ pub struct StitchPanel {
     /// What was asked for here that the app does: a color of one's
     /// own, a color table, the folder they're kept in.
     asked: Option<crate::tools::Asked>,
+    /// What a fill's style sets is in sight, to be set by hand.
+    styling: bool,
 }
 
 type Pictured = (FillTexture, [u32; 2], (f64, f64), Vec<Vec<broidy_engine::geom::Point>>);
@@ -319,6 +321,7 @@ impl StitchPanel {
         }
         match &stitch {
             Stitch::Fill(fill) => {
+                style_rows(ui, &mut form, fill, &cloth, &mut self.styling);
                 if rows_of(ui, &mut form, fill, laid, self.aiming) {
                     self.aiming = !self.aiming;
                     self.arrow_asked = self.aiming;
@@ -691,9 +694,9 @@ pub(crate) fn slider_row_by(
 }
 
 /// A slider's row's first line: the setting's name, with what it's at.
-fn slider_head(ui: &mut Ui, title: &str, shown: &str) {
+fn slider_head(ui: &mut Ui, title: &str, shown: &str) -> Response {
     let colors = theme::palette(ui.ctx());
-    let (line, _) = ui.allocate_exact_size(vec2(ui.available_width(), 18.0), Sense::hover());
+    let (line, response) = ui.allocate_exact_size(vec2(ui.available_width(), 18.0), Sense::hover());
     if ui.is_rect_visible(line) {
         let name = theme::regular(12.5);
         widgets::words_at(
@@ -714,6 +717,7 @@ fn slider_head(ui: &mut Ui, title: &str, shown: &str) {
             colors.text,
         );
     }
+    response
 }
 
 /// A row with a setting's name at its left: gives the room beside the
@@ -1108,6 +1112,128 @@ fn underlay_row<const N: usize>(ui: &mut Ui, set: bool, parts: [(&str, bool); N]
             }
         });
     asked
+}
+
+/// A style's button, across and down, and the picture in it.
+const STYLE: Vec2 = vec2(44.0, SMALL);
+const STYLE_PICTURE: Vec2 = vec2(32.0, 17.0);
+/// The most rows a fill's stagger is set to here, and how deep a
+/// feather, mm.
+const STAGGERS: (f64, f64) = (1.0, FillStitch::STAGGER_MOST as f64);
+const FEATHERS: (f64, f64) = (0.0, FillStitch::FEATHER_MOST);
+
+/// A fill's style: the four there are, each a button with a few rows
+/// drawn as it sews them, the one the fill is of lit and named over
+/// them (Custom, of settings that are no style's); and an arrow at
+/// their right that brings out what a style sets, to set by hand: the
+/// stagger, how far the needle points wander, how deep the rows' ragged
+/// ends are and, of a fill that has them, at which ends and on which
+/// side of the outline.
+fn style_rows(ui: &mut Ui, form: &mut Form<'_>, fill: &FillStitch, cloth: &FabricPreset, open: &mut bool) {
+    let said = words();
+    let style = fill.style();
+    let name = style.map_or(said.custom_pattern, |style| said.fill_style_name(style));
+    let whole = format!("{}: {name}", said.fill_style);
+    slider_head(ui, said.fill_style, name).widget_info(|| WidgetInfo::labeled(Role::Label, true, &whole));
+    let room = titled(ui, "");
+    let mut inside = beside(ui, said.fill_style, room, false);
+    for each in FillStyle::ALL {
+        if style_button(&mut inside, said.fill_style_name(each), each, style == Some(each)).clicked() {
+            change!(form, Fill, |fill| fill.set_style(each));
+        }
+    }
+    let mut at_right = beside(ui, said.adjust_style, room, true);
+    if widgets::icon_button_switched(&mut at_right, Icon::Opened, Icon::Shut, said.adjust_style, 26.0, *open).clicked()
+    {
+        *open = !*open;
+    }
+    if !*open {
+        return;
+    }
+    let spacing = fill.spacing.unwrap_or(cloth.fill_spacing);
+    let rows = f64::from(fill.stagger_rows(spacing, fill.length_on(cloth)));
+    let shown = format!("{}", rows as u32);
+    if let Some(rows) = slider_row(ui, said.stagger, rows, STAGGERS.0..=STAGGERS.1, 1.0, &shown) {
+        adjust!(form, Fill, |fill| fill.stagger = Some(rows.round().max(1.0) as u32));
+    }
+    let wander = fill.randomness;
+    if let Some(wander) = slider_row(ui, said.randomness, wander, 0.0..=100.0, 1.0, &percent(wander)) {
+        adjust!(form, Fill, |fill| fill.randomness = wander);
+    }
+    if let Some(deep) = form.length(ui, said.feather, fill.feather, FEATHERS.0..=FEATHERS.1, 0.1) {
+        adjust!(form, Fill, |fill| fill.feather = deep);
+    }
+    // (With no feather there are no ragged ends to say anything of.)
+    if fill.feather <= 0.0 {
+        return;
+    }
+    let ends = FeatherEdges::ALL
+        .iter()
+        .position(|ends| *ends == fill.edges)
+        .unwrap_or(0);
+    if let Some(ends) = pick_row(ui, said.feather_edges, &said.feather_ends, ends) {
+        let ends = FeatherEdges::ALL[ends];
+        change!(form, Fill, |fill| fill.edges = ends);
+    }
+    let side = usize::from(fill.outside);
+    if let Some(side) = pick_row(ui, said.position, &said.feather_sides, side) {
+        change!(form, Fill, |fill| fill.outside = side == 1);
+    }
+    note(ui, said.feather_side_notes[side]);
+    ui.add_space(6.0);
+}
+
+/// One of a fill's styles, to pick: a few rows drawn as it sews them,
+/// each stitch a dash, lit while it's the fill's.
+fn style_button(ui: &mut Ui, name: &str, style: FillStyle, lit: bool) -> Response {
+    let colors = theme::palette(ui.ctx());
+    let (rect, response) = ui.allocate_exact_size(STYLE, Sense::click());
+    let said = name.to_string();
+    response.widget_info(move || WidgetInfo::selected(Role::Button, true, lit, &said));
+    if ui.is_rect_visible(rect) {
+        small_ground(ui, &response, rect, lit);
+        let ink = if lit { colors.accent } else { colors.icon() };
+        let stroke = Stroke::new(1.4, ink);
+        let picture = Rect::from_center_size(rect.center(), STYLE_PICTURE);
+        let (wander, deep, ends) = style.settings();
+        let (at_start, at_end) = ends.sides();
+        // (A number from none to one for a place, the same every time.)
+        let chance = |row: usize, place: usize| ((row * 37 + place * 53 + 11) % 17) as f32 / 16.0;
+        // A stitch, the hole between two, and how far a millimetre of
+        // feather is here: further than to scale, the picture being
+        // what tells the styles apart.
+        let (stitch, hole, mm) = (9.0, 2.0, 6.0);
+        let wander = (wander as f32 / 100.0 * 2.2).min(1.0);
+        const ROWS: usize = 5;
+        for row in 0..ROWS {
+            let y = picture.top() + picture.height() * row as f32 / (ROWS - 1) as f32;
+            // A turn of the thread is one tip: two rows end as far in.
+            const TIPS: [f32; 6] = [0.3, 1.0, 0.1, 0.7, 0.45, 0.9];
+            let short = |turn: usize, on: bool| if on { TIPS[turn % 6] * deep as f32 * mm } else { 0.0 };
+            let left = picture.left() + short(row.div_ceil(2), at_start);
+            let right = picture.right() - short(row / 2 + 3, at_end);
+            // The needle points: a quarter of a stitch along from the
+            // row before's, and as far off that as the style wanders.
+            let shift = (row % 4) as f32 / 4.0 * stitch;
+            let mut holes: Vec<f32> = (0..6)
+                .map(|place| {
+                    let off = (chance(row, place) - 0.5) * wander * stitch * 0.9;
+                    picture.left() - stitch + shift + place as f32 * stitch + off
+                })
+                .filter(|x| *x > left + 2.5 && *x < right - 2.5)
+                .collect();
+            holes.push(right + hole / 2.0);
+            let mut from = left;
+            for at in holes {
+                let to = at - hole / 2.0;
+                if to > from {
+                    ui.painter().line_segment([pos2(from, y), pos2(to, y)], stroke);
+                }
+                from = at + hole / 2.0;
+            }
+        }
+    }
+    response.on_hover_text(name)
 }
 
 /// A fill in rows: which way they run and how far apart, how it fades,

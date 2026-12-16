@@ -3172,6 +3172,8 @@ impl Canvas {
     /// and out as if the shape were resized. And an appliqué: its cover
     /// lies over the edge of the piece, as far to each side as its
     /// Position says, and the line is the edge, where the piece is cut.
+    /// And a fill whose rows' ends are feathered: they end short of the
+    /// outline or go past it, each as far as chance has it.
     /// None while the nodes of what's picked show, which have the line
     /// through them, or while words are typed.
     pub(crate) fn shape_lines<'a>(&self, document: &'a Document) -> impl Iterator<Item = &'a Flat> {
@@ -3184,6 +3186,7 @@ impl Canvas {
                     object.stitch.patterned(),
                     Some((_, PatternMode::Motif | PatternMode::Outline))
                 ) || matches!(object.stitch, Stitch::Flow(_) | Stitch::Applique(_))
+                    || matches!(&object.stitch, Stitch::Fill(fill) if fill.feather > 0.0)
             })
         };
         (document.flat().iter())

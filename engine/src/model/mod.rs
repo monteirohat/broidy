@@ -54,10 +54,10 @@ pub use scissors::Snip;
 pub use shape::{Built, Pathfinder, Region};
 pub use simplify::{Simplified, Simplify, Unite};
 pub use stitch::{
-    AppliqueStitch, BlanketStitch, BorderStitch, ContourStitch, CrossStitch, FillPattern, FillStitch, FillTexture,
-    FillUnderlay, FlashRows, FlowDirection, FlowJoin, FlowPattern, FlowStitch, MeanderPattern, MeanderStitch, Motif,
-    MotifLayout, MotifStitch, OwnPattern, PatternMode, PhotoStitch, PhotoStyle, ReefLine, RippleStitch, RowShape,
-    RunStitch, SashikoPattern, SashikoStitch, SatinColumn, SatinCorners, SatinPattern, SatinStitch, SatinStyle,
-    SatinUnderlay, Stitch, Stripe, TartanStitch, defaults,
+    AppliqueStitch, BlanketStitch, BorderStitch, ContourStitch, CrossStitch, FeatherEdges, FillPattern, FillStitch,
+    FillStyle, FillTexture, FillUnderlay, FlashRows, FlowDirection, FlowJoin, FlowPattern, FlowStitch, MeanderPattern,
+    MeanderStitch, Motif, MotifLayout, MotifStitch, OwnPattern, PatternMode, PhotoStitch, PhotoStyle, ReefLine,
+    RippleStitch, RowShape, RunStitch, SashikoPattern, SashikoStitch, SatinColumn, SatinCorners, SatinPattern,
+    SatinStitch, SatinStyle, SatinUnderlay, Stitch, Stripe, TartanStitch, defaults,
 };
 pub use trace::{Trace, trace};

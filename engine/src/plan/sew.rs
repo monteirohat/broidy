@@ -3,9 +3,9 @@
 
 use crate::geom::{Area, FLATTEN_TOLERANCE, Point, Rect, Segment, polyline, pt};
 use crate::model::defaults::{
-    AUTO_SATIN_WIDEST, BLANKET_SPACING, BLANKET_WIDTH, BORDER_LENGTH, CONTOUR_SPACING, CROSS_CELL, FILL_STAGGER,
-    LETTERS_LENGTH, LETTERS_SHORTEST, LETTERS_TOUCH, LINES_TOUCH, MIN_LENGTH, MIN_SPACING, MOTIF_SIZE, RIPPLE_SPACING,
-    SASHIKO_SIZE, SATIN_SPLIT, UNDERLAY_INSET, UNDERLAY_INSET_MOST, UNDERLAY_LENGTH,
+    AUTO_SATIN_WIDEST, BLANKET_SPACING, BLANKET_WIDTH, BORDER_LENGTH, CONTOUR_SPACING, CROSS_CELL, LETTERS_LENGTH,
+    LETTERS_SHORTEST, LETTERS_TOUCH, LINES_TOUCH, MIN_LENGTH, MIN_SPACING, MOTIF_SIZE, RIPPLE_SPACING, SASHIKO_SIZE,
+    SATIN_SPLIT, UNDERLAY_INSET, UNDERLAY_INSET_MOST, UNDERLAY_LENGTH,
 };
 use crate::model::{
     Color, FabricPreset, FillPattern, FillStitch, FillUnderlay, Image, MotifLayout, Object, PhotoStitch, RunStitch,
@@ -13,7 +13,7 @@ use crate::model::{
 };
 use crate::stitch::applique::{AppliqueParams, applique};
 use crate::stitch::border::border;
-use crate::stitch::fill::{FillParams, fill};
+use crate::stitch::fill::{Feather, FillParams, fill, solid};
 use crate::stitch::motif::{self, Edge, MotifParams, motif};
 use crate::stitch::photo::{self, PhotoError};
 use crate::stitch::sashiko::{self, SashikoParams};
@@ -792,20 +792,13 @@ fn sew_fill(
         f.spacing.unwrap_or(cloth.fill_spacing).max(MIN_SPACING),
         f.length_on(cloth).max(MIN_LENGTH),
     );
-    // After how many rows the needle points line up again, left to the
-    // engine: a figure is about as tall as two stitches are long.
-    let usual_stagger = match f.pattern {
-        FillPattern::Plain => FILL_STAGGER,
-        FillPattern::Brick => 2,
-        _ => ((2.0 * length / spacing).round() as u32).clamp(4, 96),
-    };
     let params = FillParams {
         angle: f.angle.to_radians(),
         spacing,
         length,
         pull: f.pull.unwrap_or(cloth.fill_pull).max(0.0),
         inset: 0.0,
-        stagger: f.stagger.map_or(usual_stagger, |rows| rows.max(1)),
+        stagger: f.stagger_rows(spacing, length),
         pattern: f.pattern,
         fade: (f.fade / 100.0).clamp(-1.0, 1.0),
         guide: f
@@ -815,6 +808,13 @@ fn sew_fill(
             .map(|line| line.points),
         shortest: shortest.max(0.0),
         texture: drawn.to_vec(),
+        randomness: (f.randomness / 100.0).clamp(0.0, 1.0),
+        feather: Feather {
+            depth: f.feather.clamp(0.0, FillStitch::FEATHER_MOST),
+            start: f.edges.sides().0,
+            end: f.edges.sides().1,
+            outside: f.outside,
+        },
     };
     // (Rows along a line go the way it does, from end to end.)
     let heading = match params.guide.as_deref() {
@@ -830,9 +830,13 @@ fn sew_fill(
     } else {
         FillUnderlay::NONE
     });
+    // What every row covers: where the rows' ends are feathered short
+    // of the outline, less than the area. What's under the fill is kept
+    // to it, and nothing shows between the ragged ends.
+    let covered = solid(area, &params);
     let mut groups = Vec::new();
     if underlay.edge {
-        let rings = area.offset(-inset(f.underlay_inset, EDGE_WALK_INSET));
+        let rings = covered.offset(-inset(f.underlay_inset, EDGE_WALK_INSET));
         let pieces: Vec<Piece> = rings
             .rings()
             .map(|r| Piece::underlay(running::run(&polyline::closed(r), EDGE_WALK_LENGTH), Ends::Ring))
@@ -855,8 +859,10 @@ fn sew_fill(
             guide: None,
             shortest: shortest.max(0.0),
             texture: Vec::new(),
+            randomness: 0.0,
+            feather: Feather::default(),
         };
-        let rows: Vec<Piece> = fill(area, &under)
+        let rows: Vec<Piece> = fill(&covered, &under)
             .into_iter()
             .map(|s| Piece::underlay(s, Ends::Reversible))
             .collect();
@@ -874,8 +880,9 @@ fn sew_fill(
     groups.retain(|g| !g.pieces.is_empty());
     Sewn {
         groups,
-        // (Where a fill has faded there's nothing to hide thread under.)
-        ground: (params.fade == 0.0).then(|| area.clone()),
+        // (Where a fill has faded there's nothing to hide thread under,
+        // nor is there under ragged ends.)
+        ground: (params.fade == 0.0).then_some(covered),
         notes,
     }
 }

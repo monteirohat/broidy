@@ -8,8 +8,8 @@ use broidy_engine::geom::{Path, Point, Rect, Transform};
 use broidy_engine::io::{self, Bundle, Paper, SvgOptions, Worksheet};
 use broidy_engine::machines;
 use broidy_engine::model::{
-    AlignBy, AlignTo, Color, Design, Distribute, Fabric, GroupId, Hoop, LayerId, Lettering, Object, ObjectId,
-    PhotoStitch, Spool, Stitch,
+    AlignBy, AlignTo, Color, Design, Distribute, Fabric, FillStitch, FillStyle, GroupId, Hoop, LayerId, Lettering,
+    Object, ObjectId, PhotoStitch, Spool, Stitch,
 };
 use broidy_engine::patterns;
 use broidy_engine::plan::{self, StitchPlan};
@@ -85,6 +85,11 @@ const SETTINGS: [(&str, &[&str]); 16] = [
             "pattern",
             "turning",
             "texture",
+            "style",
+            "randomness",
+            "feather",
+            "edges",
+            "outside",
         ],
     ),
     ("contour", &["spacing", "length", "spiral"]),
@@ -941,6 +946,28 @@ fn stitch(now: Option<&Stitch>, asked: &Value) -> Result<Stitch, String> {
         ));
     }
     whole.insert("kind".into(), json!(kind));
+    // A fill's style, by its name: what it sets is set, and the name
+    // isn't kept. And its own settings, within what they may be.
+    let style = match asked.get("style").filter(|_| kind == "fill") {
+        Some(Value::String(name)) => Some(FillStyle::named(name).ok_or_else(|| {
+            let names: Vec<&str> = FillStyle::ALL.iter().map(|style| style.name()).collect();
+            format!("`{name}` isn't a fill's style. There are: {}.", names.join(", "))
+        })?),
+        Some(Value::Null) | None => None,
+        Some(_) => return Err("A fill's `style` is a name: tatami, natural, fur or thread_painting.".into()),
+    };
+    if kind == "fill" {
+        for (key, most, unit) in [
+            ("randomness", 100.0, "percent"),
+            ("feather", FillStitch::FEATHER_MOST, "mm"),
+        ] {
+            match asked.get(key) {
+                None | Some(Value::Null) => {}
+                Some(value) if value.as_f64().is_some_and(|v| (0.0..=most).contains(&v)) => {}
+                Some(_) => return Err(format!("A fill's `{key}` is from 0 to {most}, {unit}.")),
+            }
+        }
+    }
     // One of the engine's patterns, by its name: sewn in a running
     // stitch (a motif's `named`) it comes with its figure, how far apart
     // its copies are and how they're laid out; worked into a fill (its
@@ -982,12 +1009,30 @@ fn stitch(now: Option<&Stitch>, asked: &Value) -> Result<Stitch, String> {
     for (key, value) in asked {
         if value.is_null() {
             whole.remove(key);
-        } else if key == "named" && named.is_some() {
+        } else if (key == "named" && named.is_some()) || (key == "style" && kind == "fill") {
+            // (Set by what it names, and not itself kept.)
         } else if let ("texture", Some(pattern)) = (key.as_str(), worked) {
             let texture = serde_json::to_value(pattern.texture()).map_err(|e| format!("`texture`: {e}"))?;
             whole.insert(key.clone(), texture);
         } else {
             whole.insert(key.clone(), value.clone());
+        }
+    }
+    if let Some(style) = style
+        && let Ok(Stitch::Fill(mut fill)) = serde_json::from_value(Value::Object(whole.clone()))
+    {
+        fill.set_style(style);
+        if let Ok(Value::Object(mut set)) = serde_json::to_value(Stitch::Fill(fill)) {
+            // (What's said beside the style is over what the style sets.)
+            for key in ["stagger", "randomness", "feather", "edges"] {
+                match asked.get(key) {
+                    Some(Value::Null) | None => {}
+                    Some(value) => {
+                        set.insert(key.into(), value.clone());
+                    }
+                }
+            }
+            whole = set;
         }
     }
     if kind == "satin" && !whole.contains_key("width") {

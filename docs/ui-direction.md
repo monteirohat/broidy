@@ -1551,7 +1551,8 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
       one another); on or off is a switch (36 × 20)
       at the row's right; one of several is a box with a chevron (26
       tall) that opens a menu of them.
-    - **Fill:** **Direction**, a row of pictures
+    - **Fill:** **Fill Style** first (below), then **Direction**, a row
+      of pictures
       (30 × 30): Sew Straight, Arc, Peak and Wave, the rows along a
       line laid across the fill from side to side the way they run,
       through its middle (an arc 119° of a circle; a peak whose ends
@@ -1565,6 +1566,75 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
       Pull comp. (0 to 0.6 mm), Underlay (Automatic, or Edge walk and
       Rows each on or off) and its Inset (0 to 3 mm). A fill that fades
       has no underlay to set.
+    - **Fill Style** (since 0.3.14, asked by the user 2026-12-16, who
+      had it elsewhere, the first of the larger things on their list):
+      a fill's first rows. Its name with the style's at the right, as
+      a slider has its figure; under it four pictures (44 × 30), a few
+      rows drawn as the style sews them, each stitch a dash, the one
+      the fill is of lit: **Tatami** (even rows and clean ends, a fill
+      as it comes), **Natural** (the needle points a little off their
+      places: randomness 30%), **Fur** (75%, and both ends of the rows
+      ragged, a feather 1.5 mm deep) and **Thread Painting** (50%, the
+      rows' far ends ragged 2.5 mm, to run into the color beside it).
+      All four have the needle points come round every four rows. A
+      style pressed is one change, and sets those and nothing else:
+      the thread, the angle, the spacing, the stitch length, the fade,
+      what's under the fill and which side of the outline a feather is
+      on stay.
+      - At the row's right, an arrow (**Adjust Style**, lit and
+        pointing down while it's open) brings out what a style sets,
+        to set by hand, and puts it out of sight again as it's set:
+        **Stagger** (1 to 8 rows: 1 lines the needle points up in
+        ribs, 4 moves each row's a quarter of a stitch along),
+        **Randomness** (0 to 100%) and **Feather** (0 to 5 mm); and,
+        of a fill with a feather, **Edges** (Start, End, Both: the
+        rows' ends where they start, going the way the angle says, the
+        left of level rows; where they end; both) and **Position**
+        (Inside, Outside), with a line under it saying which it is.
+        Each slider is tried on the cloth while it's dragged and is
+        one change. Set to what no style has, the name reads
+        **Custom** and none of the four is lit; set back to what one
+        has, it's that style again: a style is what the settings say,
+        and nothing is kept of its name.
+      - Randomness: each needle point wanders from the place the
+        stagger gives it, and a row's all move along together as far
+        as chance has it for the row (half a stitch either way at
+        100%), so the lines a tatami's needle points make from row to
+        row break up. The grid is closer for it, up to three eighths
+        of a stitch at 100%, so no stitch is longer than Length says
+        and none shorter than a quarter of it; there are more stitches
+        for it (about a sixth more at 30%, two fifths at 75%). The
+        same every time: chance is told by the row and the place, so
+        a design sews as it did when it's opened or exported again,
+        and a fill that's moved is sewn the same.
+      - Feather: each turn of the thread, where one row ends and the
+        next starts, is one tip, as far short of the outline as chance
+        has it, up to the depth: the thread goes out and comes back
+        beside itself, and nothing is sewn twice. Inside, a row keeps
+        half its width at the least, so a narrow part thins and
+        doesn't vanish. Outside, the shape is filled whole and the
+        tips go past its edge, and two that face each other across a
+        gap stop a quarter of a millimetre short of its middle.
+      - What's under a feathered fill, its edge walk and its rows of
+        underlay, and thread carried from one part of it to another,
+        stay under the part every row covers for certain (the shape
+        less the deepest feather, row by row); a section of rows
+        starts and ends on that part's edge, so the thread comes to it
+        from the underlay without a cut.
+      - While a feathered fill is picked the shape's own line shows on
+        the cloth, as a Pattern Fill's does: the rows end short of the
+        outline or past it, and the frame is round what's sewn.
+      - Rows that turn with the shape have neither. Reset to Defaults
+        is Tatami. The design's file keeps `randomness`, `feather`,
+        `edges` (said where it isn't both) and `outside`, and says
+        nothing of a fill that has none of them, so files from before
+        read as they were; a name written for another program says
+        them as `random=`, `feather=`, `edges=` and `outside`, and
+        reads `style=fur` too. Agents set them, and a `style` by its
+        name, which sets the four and isn't kept.
+      - Not built: the pictures aren't the fill's own stitches drawn
+        small, but a drawing of each style; nothing was sewn on a
+        machine.
     - **Satin:** Stitch (Satin, S-stitch, Zig-zag); with Satin, Pattern,
       a box that opens a list (None, Wave, Double Wave, Chevron, Hearts,
       Leaves, Diamonds, Stars): a figure drawn by where the needle goes
