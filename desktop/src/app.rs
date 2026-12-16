@@ -41,7 +41,7 @@ use crate::widgets;
 use crate::words::{Language, words};
 use broidy_engine::geom::{FLATTEN_TOLERANCE, Point, Transform, pt};
 use broidy_engine::io;
-use broidy_engine::model::{Hoop, MotifLayout, Object, ObjectId, OwnPattern, RunStitch, Stitch};
+use broidy_engine::model::{Hoop, Join, MotifLayout, Object, ObjectId, OwnPattern, RunStitch, Stitch};
 use broidy_engine::raster;
 use eframe::egui::{self, Align, Key, KeyboardShortcut, Layout, Modifiers, Rect, Stroke, Ui, Vec2, vec2};
 use std::path::{Path, PathBuf};
@@ -1284,6 +1284,14 @@ impl App {
         (tab.canvas.shape_lines(&tab.document))
             .map(|flat| (flat.object, flat.bounds))
             .collect()
+    }
+
+    /// Where the columns of the satin picked meet, on the cloth of the
+    /// design that's showing, to drag: whose they are, each join's two
+    /// ends, and whether they're set by hand. None, where none show.
+    pub fn satin_joins_shown(&self) -> Option<(ObjectId, Vec<Join>, bool)> {
+        let tab = &self.tabs[self.current];
+        tab.canvas.joins_shown(&tab.document, self.tools.in_hand())
     }
 
     /// The balls in the corners of what's picked, on the cloth of the

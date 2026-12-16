@@ -10308,6 +10308,234 @@ fn slide(harness: &mut Harness<'_, App>, name: &str, to: f32) {
 }
 
 #[test]
+fn an_underlays_rows_and_a_zigzags_points_are_set_closer_or_further_apart() {
+    let mut harness = at_work(Tool::Select);
+    for over in [Panel::Layers, Panel::Sequence] {
+        app(&mut harness).settings.collapses(over.name(), true);
+    }
+    harness.run_steps(2);
+    let id = shape(&mut harness, "circle");
+    let has = |harness: &Harness<'_, App>, name: &str| {
+        (harness.query_all_by_role(egui::accesskit::Role::Slider))
+            .any(|node| (node.accesskit_node().label()).is_some_and(|label| label.starts_with(name)))
+    };
+    let under = |harness: &mut Harness<'_, App>| {
+        let plan = &app(harness).document().plan;
+        (plan.steps())
+            .filter(|step| step.layer == broidy_engine::stitch::Layer::Underlay)
+            .count()
+    };
+    let gap = |harness: &mut Harness<'_, App>| match sewn(harness, id) {
+        Stitch::Fill(fill) => fill.underlay_spacing,
+        Stitch::Satin(satin) => satin.underlay_spacing,
+        _ => None,
+    };
+    // One of what goes under, in the Underlay row's list, pressed.
+    fn list<'a>(harness: &'a Harness<'_, App>) -> egui_kittest::Node<'a> {
+        (harness.query_all_by_role(egui::accesskit::Role::Button))
+            .find(|node| (node.accesskit_node().label()).is_some_and(|label| label.starts_with("Underlay:")))
+            .expect("the underlay's list")
+    }
+    let lay = |harness: &mut Harness<'_, App>, part: &str| {
+        list(harness).scroll_to_me();
+        harness.run_steps(6);
+        list(harness).click();
+        harness.run_steps(3);
+        in_window(harness, part).click();
+        harness.run_steps(3);
+    };
+
+    // A fill has rows under it as it comes: under Inset, how far apart
+    // they are, the cloth's until it's set. A satin's isn't there.
+    assert!(has(&harness, "Row gap") && !has(&harness, "Zigzag gap"));
+    assert_eq!(gap(&mut harness), None);
+    let usual = under(&mut harness);
+    let said: f64 = (set_to(&harness, "Row gap").trim_end_matches(" mm")).parse().unwrap();
+    assert!((1.0..=2.5).contains(&said), "{said}");
+    slider(&harness, "Row gap").scroll_to_me();
+    harness.run_steps(6);
+    keep(&mut harness, "underlay-row-gap");
+    // Closer: more under it. As close as it goes is half a millimetre.
+    slide(&mut harness, "Row gap", 0.0);
+    assert_eq!(gap(&mut harness), Some(0.5));
+    assert_eq!(set_to(&harness, "Row gap"), "0.5 mm");
+    let close = under(&mut harness);
+    assert!(close > usual * 2, "{close} {usual}");
+    // Further apart: less. One change each, to go back over.
+    slide(&mut harness, "Row gap", 1.0);
+    assert_eq!(gap(&mut harness), Some(6.0));
+    assert!(under(&mut harness) < usual, "{usual}");
+    undo(&mut harness);
+    assert_eq!(gap(&mut harness), Some(0.5));
+    undo(&mut harness);
+    assert_eq!((gap(&mut harness), under(&mut harness)), (None, usual));
+    // With no rows under it, there's none to set apart.
+    lay(&mut harness, "Rows");
+    assert!(matches!(sewn(&mut harness, id), Stitch::Fill(fill) if fill.underlay.is_some_and(|under| !under.rows)));
+    assert!(!has(&harness, "Row gap"));
+
+    // A satin: with a zigzag under it, how far apart its points are
+    // along the column, a millimetre and a half as it comes.
+    tap(&mut harness, "Satin");
+    assert!(!has(&harness, "Row gap"));
+    if !has(&harness, "Zigzag gap") {
+        lay(&mut harness, "Zigzag");
+    }
+    assert!(has(&harness, "Zigzag gap"));
+    assert_eq!(
+        (gap(&mut harness), set_to(&harness, "Zigzag gap")),
+        (None, "1.5 mm".into())
+    );
+    let usual = under(&mut harness);
+    slide(&mut harness, "Zigzag gap", 0.0);
+    assert_eq!(gap(&mut harness), Some(0.5));
+    assert!(under(&mut harness) > usual, "{usual}");
+    slider(&harness, "Zigzag gap").scroll_to_me();
+    harness.run_steps(6);
+    keep(&mut harness, "underlay-zigzag-gap");
+    slide(&mut harness, "Zigzag gap", 1.0);
+    assert_eq!(gap(&mut harness), Some(6.0));
+    assert!(under(&mut harness) < usual, "{usual}");
+    // Without the zigzag, it's gone.
+    lay(&mut harness, "Zigzag");
+    assert!(!has(&harness, "Zigzag gap"));
+}
+
+#[test]
+fn where_a_satins_columns_meet_is_dragged_along_its_outline_or_whole() {
+    // A T 6 mm wide in satin columns found in it, opened from a file of
+    // its own: its bar across the top, its stem down the middle.
+    let folder = std::env::temp_dir().join(format!("broidy-screens-joins-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&folder);
+    std::fs::create_dir_all(&folder).unwrap();
+    let t = Outline::polyline(
+        &[
+            pt(-24.0, -25.0),
+            pt(24.0, -25.0),
+            pt(24.0, -19.0),
+            pt(3.0, -19.0),
+            pt(3.0, 25.0),
+            pt(-3.0, 25.0),
+            pt(-3.0, -19.0),
+            pt(-24.0, -19.0),
+        ],
+        true,
+    );
+    let mut design = Design::new("Joins");
+    let satin = SatinStitch {
+        column: SatinColumn::Auto,
+        ..SatinStitch::of_width(3.0)
+    };
+    design.add(Object::new(t, Stitch::Satin(satin), Color::rgb(0x2B, 0x6C, 0xC4)));
+    let file = folder.join("Joins.svg");
+    std::fs::write(&file, io::design_to_svg(&design)).unwrap();
+    let mut harness = at_work(Tool::Select);
+    for over in [Panel::Layers, Panel::Sequence] {
+        app(&mut harness).settings.collapses(over.name(), true);
+    }
+    open_now(&mut harness, &file);
+    app(&mut harness).tools.take(Tool::Select);
+    harness.run_steps(2);
+    let id = objects(&mut harness)[0].id;
+    let kept = |harness: &mut Harness<'_, App>| match sewn(harness, id) {
+        Stitch::Satin(satin) => satin.joins_at(),
+        _ => Vec::new(),
+    };
+    let near = |a: Point, b: Point| a.distance(b) < 0.3;
+
+    // Not picked, none shows. Picked: where the stem meets the bar, the
+    // join found there, from one inner corner to the other.
+    assert!(app(&mut harness).satin_joins_shown().is_none());
+    click_at(&mut harness, 0.0, 10.0);
+    assert_eq!(picked(&mut harness), [id]);
+    let (whose, joins, by_hand) = app(&mut harness).satin_joins_shown().expect("its joins");
+    assert_eq!((whose, joins.len(), by_hand), (id, 1, false));
+    let (left, right) = if joins[0].0.x < joins[0].1.x {
+        joins[0]
+    } else {
+        (joins[0].1, joins[0].0)
+    };
+    assert!(near(left, pt(-3.0, -19.0)) && near(right, pt(3.0, -19.0)), "{joins:?}");
+    keep(&mut harness, "satin-joins");
+
+    // Its left end dragged down the stem's side: it goes along the
+    // outline, the join turned, sewn so as it goes; one change once
+    // it's let go. The T itself isn't moved.
+    let outline = objects(&mut harness)[0].path.clone();
+    let stitches = app(&mut harness).document().stats.stitches;
+    let from = app(&mut harness).on_screen(left);
+    let to = app(&mut harness).on_screen(pt(-4.0, -11.0));
+    press(&mut harness, from);
+    for share in [0.5, 1.0] {
+        harness.hover_at(from + (to - from) * share);
+        harness.run_steps(1);
+    }
+    assert!(app(&mut harness).document().trying());
+    let (_, dragging, by_hand) = app(&mut harness).satin_joins_shown().unwrap();
+    assert!(
+        by_hand
+            && dragging
+                .iter()
+                .any(|join| near(join.0, pt(-3.0, -11.0)) || near(join.1, pt(-3.0, -11.0)))
+    );
+    keep(&mut harness, "satin-joins-dragged");
+    harness.drop_at(to);
+    harness.run_steps(3);
+    assert!(!app(&mut harness).document().trying());
+    let set = kept(&mut harness);
+    assert_eq!(set.len(), 1, "{set:?}");
+    let ends = [set[0].0, set[0].1];
+    assert!(ends.iter().any(|end| near(*end, pt(-3.0, -11.0))), "{set:?}");
+    assert!(ends.iter().any(|end| near(*end, right)), "{set:?}");
+    assert_eq!(objects(&mut harness)[0].path, outline);
+    assert_eq!(picked(&mut harness), [id]);
+    assert_ne!(app(&mut harness).document().stats.stitches, stitches);
+    let (_, shown, by_hand) = app(&mut harness).satin_joins_shown().unwrap();
+    assert!(by_hand && shown == set);
+    keep(&mut harness, "satin-joins-set");
+
+    // Its middle dragged: the whole of it goes, each end along the
+    // outline.
+    let middle = app(&mut harness).on_screen(set[0].0.lerp(set[0].1, 0.5));
+    let lower = middle
+        + egui::vec2(
+            0.0,
+            (app(&mut harness).on_screen(pt(0.0, 8.0)) - app(&mut harness).on_screen(pt(0.0, 0.0))).y,
+        );
+    pull(&mut harness, middle, lower);
+    let whole = kept(&mut harness);
+    assert_eq!(whole.len(), 1);
+    for (was, now) in [(set[0].0, whole[0].0), (set[0].1, whole[0].1)] {
+        assert!(
+            (now.y - was.y - 8.0).abs() < 0.4 && (now.x.abs() - 3.0).abs() < 0.05,
+            "{was:?} {now:?}"
+        );
+    }
+    assert_eq!(objects(&mut harness)[0].path, outline);
+    undo(&mut harness);
+    assert_eq!(kept(&mut harness), set);
+
+    // Reset Joins, in the Stitch panel while they're set by hand: found
+    // again, as they were. One change.
+    tap(&mut harness, "Reset Joins");
+    assert!(kept(&mut harness).is_empty());
+    assert_eq!(
+        app(&mut harness)
+            .satin_joins_shown()
+            .map(|(_, joins, by_hand)| (joins.len(), by_hand)),
+        Some((1, false))
+    );
+    assert!(harness.query_by_label("Reset Joins").is_none());
+    undo(&mut harness);
+    assert_eq!(kept(&mut harness), set);
+
+    // Sewn otherwise, it has none to show.
+    tap(&mut harness, "Fill");
+    assert!(app(&mut harness).satin_joins_shown().is_none());
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
+#[test]
 fn the_stitch_panel_sews_whats_picked_as_the_kind_pressed() {
     // It stands under the layers and the sequence, down the right: with
     // nothing picked, its kinds can't be pressed, and it says to pick
@@ -23408,6 +23636,152 @@ fn round_corners_in_the_arrows_bar_takes_the_corners_off_whats_picked() {
     click_at(&mut harness, 0.0, -30.0);
     assert_eq!(picked(&mut harness).len(), 1);
     assert!(harness.get_by_label("Round Corners").accesskit_node().is_disabled());
+}
+
+#[test]
+fn a_polygons_sides_and_a_stars_points_are_set_after_theyre_drawn() {
+    const NONE: egui::Modifiers = egui::Modifiers::NONE;
+    let mut harness = at_work(Tool::Polygon);
+    draw_out(&mut harness, (10.0, 5.0), (30.0, 5.0), NONE);
+    app(&mut harness).tools.take(Tool::Star);
+    harness.run_steps(2);
+    draw_out(&mut harness, (-40.0, 0.0), (-40.0, -20.0), NONE);
+    let (hexagon, star) = {
+        let drawn = objects(&mut harness);
+        (drawn[0].id, drawn[1].id)
+    };
+    app(&mut harness).tools.take(Tool::Select);
+    harness.run_steps(2);
+    let known = |harness: &mut Harness<'_, App>, id: ObjectId| {
+        let all = objects(harness);
+        all.iter().find(|object| object.id == id).unwrap().path.regular()
+    };
+    let sliders = |harness: &Harness<'_, App>| -> Vec<String> {
+        (harness.query_all_by_role(egui::accesskit::Role::Slider))
+            .filter_map(|node| node.accesskit_node().label())
+            .map(|label| label.split(':').next().unwrap_or_default().to_string())
+            .filter(|name| ["Sides", "Points", "Inner radius"].contains(&name.as_str()))
+            .collect()
+    };
+    let rail_at = |harness: &Harness<'_, App>, name: &str, share: f32| {
+        let rail = slider(harness, name).rect();
+        egui::pos2(rail.left() + rail.width() * share, rail.center().y)
+    };
+
+    // The hexagon picked: in the bar under the cloth, after Round
+    // Corners and before Copy, plain until it's pressed.
+    click_at(&mut harness, 10.0, 5.0);
+    assert_eq!(picked(&mut harness), [hexagon]);
+    let (round, sides, copy) = (
+        harness.get_by_label("Round Corners").rect(),
+        harness.get_by_label("Sides and Points").rect(),
+        harness.get_by_label("Copy").rect(),
+    );
+    assert!(
+        round.right() <= sides.left() && sides.right() <= copy.left(),
+        "{sides:?}"
+    );
+    assert!(sliders(&harness).is_empty());
+    // Pressed, over it: how many sides it has, and nothing of a star's.
+    harness.get_by_label("Sides and Points").click();
+    harness.run_steps(3);
+    assert_eq!(sliders(&harness), ["Sides"]);
+    assert_eq!(set_to(&harness, "Sides"), "6");
+    assert!(slider(&harness, "Sides").rect().bottom() < sides.top());
+    keep(&mut harness, "sides-and-points");
+    // Dragged, it has other sides on the cloth as it goes, about the
+    // same middle, as large, a corner where its first was: tried out,
+    // not yet a change.
+    let was = known(&mut harness, hexagon).unwrap();
+    let at = rail_at(&harness, "Sides", 0.0);
+    press(&mut harness, at);
+    harness.run_steps(1);
+    let three = known(&mut harness, hexagon).unwrap();
+    assert_eq!((three.count, set_to(&harness, "Sides")), (3, "3".into()));
+    let at = rail_at(&harness, "Sides", 0.3);
+    harness.hover_at(at);
+    harness.run_steps(1);
+    harness.drop_at(at);
+    harness.run_steps(2);
+    let more = known(&mut harness, hexagon).unwrap();
+    assert_eq!(more.count.to_string(), set_to(&harness, "Sides"));
+    assert!(more.count > 6 && more.count < 12, "{more:?}");
+    assert!(more.center.distance(was.center) < 1e-6 && (more.radius - was.radius).abs() < 1e-6);
+    assert!((more.turn - was.turn).abs() < 1e-6 && more.inner.is_none());
+    assert!(app(&mut harness).document().trying());
+    keep(&mut harness, "sides-and-points-more");
+    // Escape shuts it, the polygon picked still: one change, which
+    // Undo goes back over whole.
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(3);
+    assert!(sliders(&harness).is_empty());
+    assert_eq!(picked(&mut harness), [hexagon]);
+    assert!(!app(&mut harness).document().trying());
+    assert_eq!(known(&mut harness, hexagon).unwrap().count, more.count);
+    undo(&mut harness);
+    assert_eq!(known(&mut harness, hexagon).unwrap().count, 6);
+
+    // The star: its points and how far out its notches are, and no
+    // sides. Both set while it's open are one change.
+    click_at(&mut harness, -40.0, 0.0);
+    assert_eq!(picked(&mut harness), [star]);
+    harness.get_by_label("Sides and Points").click();
+    harness.run_steps(3);
+    assert_eq!(sliders(&harness), ["Points", "Inner radius"]);
+    assert_eq!(
+        (set_to(&harness, "Points"), set_to(&harness, "Inner radius")),
+        ("5".into(), "50%".into())
+    );
+    keep(&mut harness, "sides-and-points-star");
+    let was = known(&mut harness, star).unwrap();
+    let at = rail_at(&harness, "Points", 0.0);
+    press(&mut harness, at);
+    harness.drop_at(at);
+    harness.run_steps(2);
+    let at = rail_at(&harness, "Inner radius", 0.0);
+    press(&mut harness, at);
+    harness.drop_at(at);
+    harness.run_steps(2);
+    let now = known(&mut harness, star).unwrap();
+    assert_eq!((now.count, set_to(&harness, "Points")), (3, "3".into()));
+    assert_eq!(set_to(&harness, "Inner radius"), "10%");
+    assert!((now.inner_share().unwrap() - 0.1).abs() < 1e-6, "{now:?}");
+    assert!(now.center.distance(was.center) < 1e-6 && (now.radius - was.radius).abs() < 1e-6);
+    keep(&mut harness, "sides-and-points-star-set");
+    // Pressed again, the button shuts it.
+    harness.get_by_label("Sides and Points").click();
+    harness.run_steps(3);
+    assert!(sliders(&harness).is_empty());
+    undo(&mut harness);
+    let back = known(&mut harness, star).unwrap();
+    assert_eq!(back.count, 5);
+    assert!((back.inner_share().unwrap() - 0.5).abs() < 1e-6);
+
+    // Both picked: all three, each for its own.
+    let at = app(&mut harness).on_screen(pt(10.0, 5.0));
+    click_with(&mut harness, at, egui::Modifiers::SHIFT);
+    harness.run_steps(2);
+    assert_eq!(picked(&mut harness).len(), 2);
+    harness.get_by_label("Sides and Points").click();
+    harness.run_steps(3);
+    assert_eq!(sliders(&harness), ["Sides", "Points", "Inner radius"]);
+    let at = rail_at(&harness, "Sides", 0.0);
+    press(&mut harness, at);
+    harness.drop_at(at);
+    harness.run_steps(2);
+    assert_eq!(known(&mut harness, hexagon).unwrap().count, 3);
+    assert_eq!(known(&mut harness, star).unwrap().count, 5);
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(3);
+    undo(&mut harness);
+    assert_eq!(known(&mut harness, hexagon).unwrap().count, 6);
+
+    // What's no polygon nor star has none to set: with a circle
+    // picked, the button waits.
+    // (The gallery's circle is drawn in straight pieces, ninety-six:
+    // a circle still, and no polygon.)
+    shape(&mut harness, "circle");
+    assert!(harness.get_by_label("Sides and Points").accesskit_node().is_disabled());
 }
 
 /// The catalog of designs as the repository keeps it, read from its

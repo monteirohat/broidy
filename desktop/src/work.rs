@@ -205,6 +205,14 @@ impl Brackets {
     }
 }
 
+/// What of a join of a satin's columns is held: one of its ends, which
+/// goes along the outline, or the whole of it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum JoinPart {
+    End(usize),
+    Whole,
+}
+
 /// What the pointer, held down, is in the middle of.
 #[derive(Clone, Debug, Default, PartialEq)]
 enum Gesture {
@@ -295,6 +303,22 @@ enum Gesture {
         corner: CornerAt,
         whose: Vec<ObjectId>,
         pressed: Pos2,
+        to: Point,
+        dragged: bool,
+    },
+    /// Moving where the columns of the satin picked meet: whose they
+    /// are, the joins as they were when it was pressed and whether they
+    /// were set by hand, which of them is held and what of it, where it
+    /// was pressed on the screen, and on the cloth where it was pressed
+    /// and where the pointer is.
+    Joining {
+        id: ObjectId,
+        joins: Vec<(Point, Point)>,
+        by_hand: bool,
+        which: usize,
+        part: JoinPart,
+        pressed: Pos2,
+        from: Point,
         to: Point,
         dragged: bool,
     },
@@ -1054,6 +1078,10 @@ pub(crate) struct Work {
     nib: Option<Pos2>,
     /// While a ball in a corner is dragged: the radius its corner has.
     cornered: Option<f64>,
+    /// The joins of the satin picked as they were last found, with
+    /// whether they're set by hand: see [`JoinsSeen`]. (Found where none are set, they're worked
+    /// out from its shape: not done again every time it's drawn.)
+    joins_seen: std::cell::RefCell<Option<JoinsSeen>>,
     /// Alt (Option) is held: a rectangle and an ellipse are drawn out
     /// from their middle.
     from_middle: bool,
@@ -1408,6 +1436,19 @@ const CORNER_DOT: f32 = 3.0;
 const CORNER_IN: f32 = 13.0;
 const CORNER_REACH: f32 = 8.0;
 const CORNER_LEAST: f32 = 30.0;
+/// Where the columns of a satin picked meet: how wide the diamond at
+/// each end of a join is, how near a press takes an end, and the join
+/// itself, on the screen; and a dash of a join found and the gap after.
+const JOIN_DIAMOND: f32 = 10.0;
+const JOIN_REACH: f32 = 8.0;
+const JOIN_LINE_REACH: f32 = 5.0;
+const JOIN_DASH: (f32, f32) = (5.0, 3.0);
+
+/// The joins of the satin picked, as they were last found (see
+/// [`Work::joins_seen`]): whose, of what outline and stitch, whether it
+/// was free to change, and they.
+type JoinsSeen = (ObjectId, Path, Stitch, bool, Option<(Vec<(Point, Point)>, bool)>);
+
 /// How far right of the pointer and over it the radius is said while
 /// a corner's ball is held.
 const CORNER_SAID: (f32, f32) = (14.0, 10.0);
@@ -1711,6 +1752,13 @@ impl Canvas {
             // The outline as it is with what's held where the pointer is.
             self.reshape(hold, from, to, document);
         }
+        if let Gesture::Joining { id, dragged: true, .. } = &self.work.gesture {
+            // The joins with the one held where the pointer is, sewn so.
+            let (id, moved) = (*id, self.joins_moved(document));
+            document.try_out(|design| {
+                design.set_satin_joins(id, &moved);
+            });
+        }
         if let Gesture::Cornering {
             corner,
             whose,
@@ -1929,7 +1977,15 @@ impl Canvas {
                 CursorIcon::PointingHand
             }
             Tool::Select | Tool::Nodes if self.bracket_at(at, document).is_some() => CursorIcon::Grab,
-            Tool::Select if matches!(self.work.gesture, Gesture::Cornering { .. }) => CursorIcon::Grabbing,
+            Tool::Select if matches!(self.work.gesture, Gesture::Cornering { .. } | Gesture::Joining { .. }) => {
+                CursorIcon::Grabbing
+            }
+            Tool::Select
+                if (self.joins_shown(document, tool))
+                    .is_some_and(|(_, joins, _)| self.join_at(&joins, at).is_some()) =>
+            {
+                CursorIcon::Grab
+            }
             Tool::Select
                 if (self.corner_balls(document, tool).iter())
                     .any(|(_, _, ball)| self.spot(*ball).distance(at) <= CORNER_REACH) =>
@@ -2382,6 +2438,23 @@ impl Canvas {
                 to: p,
             };
         }
+        // Where the columns of the satin picked meet: an end of a join,
+        // to go along the outline, or the join, to go whole.
+        if let Some((id, joins, by_hand)) = self.joins_shown(document, tool)
+            && let Some((which, part)) = self.join_at(&joins, at)
+        {
+            return Gesture::Joining {
+                id,
+                joins,
+                by_hand,
+                which,
+                part,
+                pressed: at,
+                from: p,
+                to: p,
+                dragged: false,
+            };
+        }
         // A ball in a corner of what's picked: the corners are rounded
         // by it, all of them, of every object that has a ball.
         let balls = self.corner_balls(document, tool);
@@ -2660,6 +2733,9 @@ impl Canvas {
             }
             Gesture::Cornering {
                 pressed, to, dragged, ..
+            }
+            | Gesture::Joining {
+                pressed, to, dragged, ..
             } => {
                 *dragged |= (at - *pressed).length() >= DRAGGED;
                 *to = p;
@@ -2807,6 +2883,19 @@ impl Canvas {
                 // and not dragged, nothing's changed.)
                 if dragged {
                     document.round_by_hand(&whose, self.radius_by(&corner, to));
+                    document.settle();
+                }
+            }
+            gesture @ Gesture::Joining { id, dragged, .. } => {
+                // However far it was dragged, it's one change; and the
+                // joins are set by hand from then on, all of them where
+                // they were but the one moved. (Clicked and not dragged,
+                // nothing's changed.)
+                if dragged {
+                    let moved = self.joins_moved_by(&gesture, document);
+                    document.try_out(|design| {
+                        design.set_satin_joins(id, &moved);
+                    });
                     document.settle();
                 }
             }
@@ -3897,6 +3986,114 @@ impl Canvas {
             .collect()
     }
 
+    /// Where the columns of the satin picked meet, to drag (see
+    /// [`Design::satin_joins`]): with the arrow in hand and nothing else
+    /// held, one object picked that has them, large enough on the
+    /// screen to have them, its stitches not open: whose they are,
+    /// each join's two ends, and whether they're set by hand. While
+    /// one's dragged, as they are with it where it's been taken.
+    pub(crate) fn joins_shown(&self, document: &Document, tool: Tool) -> Option<(ObjectId, Vec<model::Join>, bool)> {
+        if let Gesture::Joining {
+            id,
+            joins,
+            by_hand,
+            dragged,
+            ..
+        } = &self.work.gesture
+        {
+            return Some(match dragged {
+                true => (*id, self.joins_moved(document), true),
+                false => (*id, joins.clone(), *by_hand),
+            });
+        }
+        let at_rest = self.work.gesture == Gesture::None && self.work.shown.is_none() && self.work.typing.is_none();
+        if tool != Tool::Select || !at_rest || self.sets_stitches().is_some() {
+            return None;
+        }
+        let [id] = document.selection() else {
+            return None;
+        };
+        let object = document.design.object(*id)?;
+        let round = object.path.tight_bounds();
+        if round.width().max(round.height()) < self.mm(CORNER_LEAST) || !object.has_joins() {
+            return None;
+        }
+        // (Found again only once its outline or its stitch has changed,
+        // it's been hidden or locked, or another's picked.)
+        let free = document.design.is_sewn(object) && !document.design.is_locked(object);
+        let mut seen = self.work.joins_seen.borrow_mut();
+        if let Some((whose, path, stitch, was_free, joins)) = &*seen
+            && *whose == *id
+            && *was_free == free
+            && *path == object.path
+            && *stitch == object.stitch
+        {
+            return joins.clone().map(|(joins, by_hand)| (*id, joins, by_hand));
+        }
+        let found = document.design.satin_joins(*id);
+        *seen = Some((*id, object.path.clone(), object.stitch.clone(), free, found.clone()));
+        found.map(|(joins, by_hand)| (*id, joins, by_hand))
+    }
+
+    /// The join under `at` on the screen, of `joins`, and what of it:
+    /// an end within reach (the nearest), or the line between them.
+    fn join_at(&self, joins: &[(Point, Point)], at: Pos2) -> Option<(usize, JoinPart)> {
+        let ends = (joins.iter().enumerate())
+            .flat_map(|(which, (a, b))| [(which, 0, *a), (which, 1, *b)])
+            .map(|(which, end, p)| (which, end, self.spot(p).distance(at)))
+            .filter(|(.., far)| *far <= JOIN_REACH)
+            .min_by(|one, other| one.2.total_cmp(&other.2));
+        if let Some((which, end, _)) = ends {
+            return Some((which, JoinPart::End(end)));
+        }
+        (joins.iter().enumerate())
+            .map(|(which, (a, b))| {
+                let (a, b) = (self.spot(*a), self.spot(*b));
+                let across = b - a;
+                let share = ((at - a).dot(across) / across.length_sq().max(1e-6)).clamp(0.0, 1.0);
+                (which, (a + across * share).distance(at))
+            })
+            .filter(|(_, far)| *far <= JOIN_LINE_REACH)
+            .min_by(|one, other| one.1.total_cmp(&other.1))
+            .map(|(which, _)| (which, JoinPart::Whole))
+    }
+
+    /// The joins as they are with the one held where it's been taken.
+    fn joins_moved(&self, document: &Document) -> Vec<(Point, Point)> {
+        self.joins_moved_by(&self.work.gesture, document)
+    }
+
+    /// The joins as `gesture` has them: the one it holds by an end with
+    /// that end where the pointer is, or held whole moved as far as the
+    /// pointer has, each end taken to the nearest point of the outline.
+    fn joins_moved_by(&self, gesture: &Gesture, document: &Document) -> Vec<(Point, Point)> {
+        let Gesture::Joining {
+            id,
+            joins,
+            which,
+            part,
+            from,
+            to,
+            ..
+        } = gesture
+        else {
+            return Vec::new();
+        };
+        let onto = |p: Point| document.design.onto_outline(*id, p).unwrap_or(p);
+        let mut moved = joins.clone();
+        if let Some(join) = moved.get_mut(*which) {
+            *join = match part {
+                JoinPart::End(0) => (onto(*to), join.1),
+                JoinPart::End(_) => (join.0, onto(*to)),
+                JoinPart::Whole => {
+                    let by = *to - *from;
+                    (onto(join.0 + by), onto(join.1 + by))
+                }
+            };
+        }
+        moved
+    }
+
     /// Where the ball of a corner is, on the cloth.
     fn ball_of(&self, corner: &CornerAt) -> Point {
         corner.at + corner.inward * (self.mm(CORNER_IN) + corner.radius / corner.half.sin().max(1e-6))
@@ -4148,6 +4345,33 @@ impl Canvas {
                 painter.circle(at, CORNER_BALL / 2.0, paper, line);
                 painter.circle_filled(at, CORNER_DOT / 2.0, accent);
                 drawn.push(at);
+            }
+        }
+        // Where the columns of the satin picked meet: a thin violet line
+        // across it, dashed while they're as they're found, a diamond
+        // at each end, white with a violet ring.
+        if let Some((_, joins, by_hand)) = self.joins_shown(document, tool) {
+            let thin = Stroke::new(1.0, theme::JOIN);
+            let ring = Stroke::new(1.5, theme::JOIN);
+            let room = painter.clip_rect();
+            for (a, b) in &joins {
+                let (a, b) = (self.spot(*a), self.spot(*b));
+                match by_hand {
+                    true => {
+                        painter.line_segment([a, b], thin);
+                    }
+                    false => dashes(painter, &[a, b], false, room, thin, JOIN_DASH.0, JOIN_DASH.1),
+                }
+                for end in [a, b] {
+                    let half = JOIN_DIAMOND / 2.0;
+                    let corners = vec![
+                        end - vec2(0.0, half),
+                        end + vec2(half, 0.0),
+                        end + vec2(0.0, half),
+                        end - vec2(half, 0.0),
+                    ];
+                    painter.add(Shape::convex_polygon(corners, paper, ring));
+                }
             }
         }
         if let (Some(radius), Gesture::Cornering { to, .. }) = (self.cornering(), &self.work.gesture) {

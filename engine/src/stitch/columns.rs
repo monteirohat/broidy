@@ -76,6 +76,110 @@ pub fn columns(area: &Area) -> Columns {
     found
 }
 
+/// Where the columns found in everything `area` covers meet: each a
+/// line across the shape, from a point of its outline to another, that
+/// one column ends at and the next begins.
+///
+/// Where three strokes meet, the two that go on as one are a column
+/// through the meeting and the third's side into it is the join; where
+/// none go through, the two straightest are taken to, so that the parts
+/// either side of the joins are columns each.
+pub fn joins(area: &Area) -> Vec<(Point, Point)> {
+    let mut found = Vec::new();
+    for polygon in &area.polygons {
+        let shape = Shape::of(polygon);
+        for t in 0..shape.tris.len() as u32 {
+            if shape.gone[t as usize] {
+                continue;
+            }
+            let ways = shape.across(t);
+            let [a, b, c] = ways[..] else { continue };
+            let (one, other) = match shape.through.get(&t) {
+                Some(&pair) => pair,
+                None => {
+                    let (ha, hb, hc) = (shape.heading(t, a), shape.heading(t, b), shape.heading(t, c));
+                    let pairs = [(ha.dot(hb), a, b), (ha.dot(hc), a, c), (hb.dot(hc), b, c)];
+                    let straightest = pairs.iter().min_by(|x, y| x.0.total_cmp(&y.0)).unwrap();
+                    (straightest.1, straightest.2)
+                }
+            };
+            for side in ways.into_iter().filter(|&side| side != one && side != other) {
+                found.push((shape.points[side.0 as usize], shape.points[side.1 as usize]));
+            }
+        }
+    }
+    found
+}
+
+/// How far past the outline a join is cut, mm, so that it's cut through
+/// where the outline slants; and how wide the cut is.
+const CUT_PAST: f64 = 0.1;
+const CUT_WIDE: f64 = 0.02;
+/// A join shorter than this, mm, cuts nothing.
+const JOIN_LEAST: f64 = 0.1;
+/// How far the columns either side of a join run on over it, mm: half
+/// each of what a stroke that butts against another runs on into it.
+const JOIN_OVER: f64 = BUTT / 2.0;
+
+/// The columns of everything `area` covers, as [`columns`] finds them;
+/// or, with joins set by hand, those of each part the shape is cut into
+/// at them, each running on a little over the joins it ends at so no
+/// cloth shows between them. A join's ends are taken to the nearest
+/// points of the outline first.
+pub fn columns_joined(area: &Area, joins: &[(Point, Point)]) -> Columns {
+    if joins.is_empty() {
+        return columns(area);
+    }
+    let cuts: Vec<Vec<Point>> = (joins.iter())
+        .filter_map(|&(a, b)| {
+            let (a, b) = (onto_outline(area, a), onto_outline(area, b));
+            let along = (b - a).normalized();
+            if a.distance(b) < JOIN_LEAST || along == Point::ZERO {
+                return None;
+            }
+            let (a, b) = (a - along * CUT_PAST, b + along * CUT_PAST);
+            let side = Point::new(-along.y, along.x) * (CUT_WIDE / 2.0);
+            Some(vec![a - side, b - side, b + side, a + side])
+        })
+        .collect();
+    if cuts.is_empty() {
+        return columns(area);
+    }
+    let parts = area.difference(&Area::from_rings(&cuts, crate::geom::FillRule::NonZero));
+    let mut found = Columns::default();
+    for part in parts.polygons {
+        let alone = Area { polygons: vec![part] };
+        // Grown over the joins, within the shape: and of what that is,
+        // only what holds the part itself (not a sliver from across a
+        // narrow gap).
+        let own = alone.area();
+        let grown = alone.offset(JOIN_OVER).intersection(area);
+        let held = Area {
+            polygons: (grown.polygons.into_iter())
+                .filter(|piece| {
+                    let piece = Area {
+                        polygons: vec![piece.clone()],
+                    };
+                    piece.intersection(&alone).area() > own * 0.5
+                })
+                .collect(),
+        };
+        let some = columns(&held);
+        found.widest = found.widest.max(some.widest);
+        found.rails.extend(some.rails);
+    }
+    found
+}
+
+/// The point of the outline of `area`, its holes' too, nearest `p`.
+/// `p` itself, of an area with none.
+pub fn onto_outline(area: &Area, p: Point) -> Point {
+    (area.rings())
+        .filter_map(|ring| polyline::nearest(&polyline::closed(ring), p))
+        .min_by(|one, other| one.distance.total_cmp(&other.distance))
+        .map_or(p, |near| near.point)
+}
+
 /// What a side of a triangle is.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Side {
@@ -908,6 +1012,91 @@ mod tests {
         assert_eq!(found.rails.len(), 3);
         let (covered, spilt) = cover(&y, &found);
         assert!(covered > 0.97 && spilt < 0.002, "{covered} {spilt}");
+    }
+
+    #[test]
+    fn where_columns_meet_is_a_join_and_columns_are_found_between_joins_moved_by_hand() {
+        // The T: where the stem meets the bar, one join, across the
+        // stem's top from one inner corner to the other.
+        let t = shape(&[vec![
+            pt(0.0, 0.0),
+            pt(24.0, 0.0),
+            pt(24.0, 3.0),
+            pt(13.5, 3.0),
+            pt(13.5, 25.0),
+            pt(10.5, 25.0),
+            pt(10.5, 3.0),
+            pt(0.0, 3.0),
+        ]]);
+        let found = joins(&t);
+        assert_eq!(found.len(), 1, "{found:?}");
+        let (a, b) = found[0];
+        let corners = [pt(10.5, 3.0), pt(13.5, 3.0)];
+        assert!(
+            corners.iter().all(|c| a.distance(*c) < 0.4 || b.distance(*c) < 0.4),
+            "{found:?}"
+        );
+        // Divided where it's suggested, it's sewn about as it is found:
+        // two columns, the bar whole and the stem, covering the T.
+        let same = columns_joined(&t, &found);
+        assert_eq!(same.rails.len(), 2);
+        let (covered, spilt) = cover(&t, &same);
+        assert!(covered > 0.98 && spilt < 0.002, "{covered} {spilt}");
+        // None: as it's found.
+        assert_eq!(columns_joined(&t, &[]).rails.len(), columns(&t).rails.len());
+
+        // Moved down the stem, 4 mm: the part over it is a T of its
+        // own, with a short stem, found as the T is; the stem's column
+        // starts lower, at the join, and runs on over it a little.
+        let low = [(pt(10.5, 7.0), pt(13.5, 7.0))];
+        let moved = columns_joined(&t, &low);
+        assert_eq!(moved.rails.len(), 3, "{:?}", moved.rails.len());
+        let highest = |r: &Rails| r.a.iter().chain(&r.b).map(|p| p.y).fold(f64::MAX, f64::min);
+        let stem = (moved.rails.iter())
+            .max_by(|one, other| highest(one).total_cmp(&highest(other)))
+            .unwrap();
+        let top = highest(stem);
+        assert!((6.4..7.0).contains(&top), "the stem from the join: {top}");
+        let (covered, spilt) = cover(&t, &moved);
+        assert!(covered > 0.98 && spilt < 0.002, "{covered} {spilt}");
+
+        // Slanted, its left end moved 2 mm down the stem's side: the
+        // stem's top is cut on the slant.
+        let slant = [(pt(10.5, 5.0), pt(13.5, 3.0))];
+        let slanted = columns_joined(&t, &slant);
+        let (covered, spilt) = cover(&t, &slanted);
+        assert!(covered > 0.98 && spilt < 0.002, "{covered} {spilt}");
+        assert_ne!(
+            slanted.rails.iter().map(|r| r.a.len() + r.b.len()).sum::<usize>(),
+            same.rails.iter().map(|r| r.a.len() + r.b.len()).sum::<usize>()
+        );
+
+        // A join's ends are put on the outline: those a little off it,
+        // inside or out, are taken to the nearest point of it.
+        assert!(onto_outline(&t, pt(5.0, 3.4)).distance(pt(5.0, 3.0)) < 1e-6);
+        assert!(onto_outline(&t, pt(11.0, 3.4)).distance(pt(10.5, 3.4)) < 1e-6);
+        assert!(onto_outline(&t, pt(5.0, -0.5)).distance(pt(5.0, 0.0)) < 1e-6);
+        let off = [(pt(10.7, 3.2), pt(13.2, 2.9))];
+        assert_eq!(columns_joined(&t, &off).rails.len(), 2);
+
+        // A bar has no join: nothing meets.
+        assert!(joins(&Area::rect(Rect::new(pt(0.0, 0.0), pt(30.0, 4.0)))).is_empty());
+        // An H: two, where the crossbar meets each upright.
+        let h = shape(&[vec![
+            pt(0.0, 0.0),
+            pt(3.0, 0.0),
+            pt(3.0, 10.0),
+            pt(12.0, 10.0),
+            pt(12.0, 0.0),
+            pt(15.0, 0.0),
+            pt(15.0, 24.0),
+            pt(12.0, 24.0),
+            pt(12.0, 13.0),
+            pt(3.0, 13.0),
+            pt(3.0, 24.0),
+            pt(0.0, 24.0),
+        ]]);
+        assert_eq!(joins(&h).len(), 2, "{:?}", joins(&h));
     }
 
     #[test]

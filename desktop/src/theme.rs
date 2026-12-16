@@ -19,6 +19,10 @@ pub fn faded(color: Color32, share: f32) -> Color32 {
 /// the cloth being as light in both.
 pub const ON_CLOTH: Color32 = hex(0x0F74FF);
 
+/// Where a satin's columns meet, over the cloth: a violet, told from the
+/// cloth's blue of what's picked, the same in light and dark.
+pub const JOIN: Color32 = hex(0xA15CFF);
+
 /// The blue a thin line laid over a thread is drawn in, to be told from
 /// the thread under it: the cloth's strong one, or, over a thread that's
 /// near that blue itself (within [`NEAR`]), the dark look's pale one.

@@ -56,6 +56,7 @@ const SETTINGS: [(&str, &[&str]); 16] = [
             "style",
             "underlay",
             "underlay_inset",
+            "underlay_spacing",
             "pull",
             "split",
             "short_stitches",
@@ -68,6 +69,7 @@ const SETTINGS: [(&str, &[&str]); 16] = [
             "pattern_length",
             "pattern_margin",
             "pattern_flip",
+            "joins",
         ],
     ),
     (
@@ -78,6 +80,7 @@ const SETTINGS: [(&str, &[&str]); 16] = [
             "length",
             "underlay",
             "underlay_inset",
+            "underlay_spacing",
             "pull",
             "stagger",
             "fade",

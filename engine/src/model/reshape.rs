@@ -7,9 +7,22 @@
 use super::design::{Design, Object, ObjectId};
 use super::stitch::{SatinColumn, Stitch};
 use crate::geom::{
-    Corner, CornerAt, Distort, FLATTEN_TOLERANCE, Fit, Nodes, Path, Point, Rect, Segment, Subpath, distance_to_segment,
-    polyline,
+    Corner, CornerAt, Distort, FLATTEN_TOLERANCE, Fit, Nodes, Path, Point, Rect, Regular, Segment, Subpath,
+    distance_to_segment, polyline,
 };
+
+/// What regular polygons and stars are made again with (see
+/// [`Design::reshape_regular`]): whatever isn't given stays.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct RegularTo {
+    /// How many sides a polygon has.
+    pub sides: Option<usize>,
+    /// How many points a star has.
+    pub points: Option<usize>,
+    /// How far out a star's notches are, as a share of how far out its
+    /// points are.
+    pub inner: Option<f64>,
+}
 
 /// What a design is cleared of (see [`Design::clean_up`]). Millimetres.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -194,6 +207,43 @@ impl Design {
             return Vec::new();
         }
         self.redraw(ids, |object| Some(object.path.rounded_to(radius)))
+    }
+
+    /// The regular polygons and stars among `ids`, each as its outline
+    /// is found to be (see [`Path::regular`]): none of lettering,
+    /// photos, what's hidden or locked.
+    pub fn regulars(&self, ids: &[ObjectId]) -> Vec<(ObjectId, Regular)> {
+        if ids.is_empty() {
+            return Vec::new();
+        }
+        (self.redrawable(ids).into_iter())
+            .filter_map(|id| Some((id, self.object(id)?.path.regular()?)))
+            .collect()
+    }
+
+    /// Makes the regular polygons and stars among `ids` again as `to`
+    /// has them: the polygons with so many sides, the stars with so
+    /// many points and their notches so far out, each about its own
+    /// middle, as large, turned the same way and its corners as round.
+    /// What isn't one stays as it is. Which of them changed.
+    pub fn reshape_regular(&mut self, ids: &[ObjectId], to: RegularTo) -> Vec<ObjectId> {
+        if ids.is_empty() {
+            return Vec::new();
+        }
+        self.redraw(ids, |object| {
+            let known = object.path.regular()?;
+            let made = match known.inner {
+                None => known.with_count(to.sides?),
+                Some(_) => {
+                    let pointed = to.points.map_or(known, |points| known.with_count(points));
+                    to.inner.map_or(pointed, |share| pointed.with_inner_share(share))
+                }
+            };
+            // (As it is already, to within what a figure is kept to: no
+            // change, the outline not made again for nothing.)
+            let share = |regular: Regular| regular.inner_share().unwrap_or(0.0);
+            (made.count != known.count || (share(made) - share(known)).abs() > 1e-6).then(|| made.path())
+        })
     }
 
     /// The corners of the outlines of `ids` that are rounded by hand,
@@ -416,6 +466,46 @@ mod tests {
 
     fn run(path: Path) -> Object {
         Object::new(path, Stitch::Run(RunStitch::default()), NAVY)
+    }
+
+    #[test]
+    fn polygons_and_stars_in_a_design_are_made_again_with_other_sides_and_points() {
+        let mut design = Design::new("shapes");
+        let hexagon = design.add(fill(Path::regular_polygon(pt(0.0, 0.0), 10.0, 6)));
+        let star = design.add(fill(Path::star(pt(40.0, 0.0), 12.0, 6.0, 5)));
+        let blob = design.add(fill(Path::circle(pt(80.0, 0.0), 8.0)));
+        let all = [hexagon, star, blob];
+        // What's among them: the polygon and the star, not the circle.
+        let known = design.regulars(&all);
+        assert_eq!(known.iter().map(|(id, _)| *id).collect::<Vec<_>>(), vec![hexagon, star]);
+        assert_eq!((known[0].1.count, known[0].1.inner), (6, None));
+        assert_eq!(known[1].1.count, 5);
+        // Sides are the polygons', points and the notches the stars'.
+        let to = RegularTo {
+            sides: Some(3),
+            ..RegularTo::default()
+        };
+        assert_eq!(design.reshape_regular(&all, to), vec![hexagon]);
+        assert_eq!(design.object(hexagon).unwrap().path.subpaths[0].segments.len(), 2);
+        let to = RegularTo {
+            points: Some(8),
+            inner: Some(0.25),
+            ..RegularTo::default()
+        };
+        assert_eq!(design.reshape_regular(&all, to), vec![star]);
+        let now = design.object(star).unwrap().path.regular().unwrap();
+        assert_eq!(now.count, 8);
+        assert!(now.center.distance(pt(40.0, 0.0)) < 1e-6 && (now.inner.unwrap() - 3.0).abs() < 1e-6);
+        // As it is already: no change. Nor of what's locked or none.
+        assert_eq!(design.reshape_regular(&all, to), vec![]);
+        assert_eq!(design.reshape_regular(&[], to), vec![]);
+        design.object_mut(star).unwrap().locked = true;
+        let to = RegularTo {
+            points: Some(4),
+            ..RegularTo::default()
+        };
+        assert_eq!(design.reshape_regular(&all, to), vec![]);
+        assert_eq!(design.regulars(&all).len(), 1);
     }
 
     #[test]

@@ -12,6 +12,7 @@ mod nodes;
 mod path;
 mod point;
 pub mod polyline;
+mod regular;
 mod transform;
 
 pub use area::{Area, FillRule, Polygon};
@@ -23,4 +24,5 @@ pub use path::{
     Anchor, FLATTEN_TOLERANCE, Flat, Path, PathError, Place, Segment, Subpath, flatten_cubic, flatten_quad,
 };
 pub use point::{Point, distance_to_segment, pt, segment_intersection};
+pub use regular::Regular;
 pub use transform::{Rect, Transform};

@@ -1931,6 +1931,73 @@ mod tests {
     }
 
     #[test]
+    fn an_underlays_rows_and_zigzag_are_as_far_apart_as_theyre_asked_to_be() {
+        // How many needle points are under a 30 by 20 fill with rows
+        // alone under it, and under a 6 mm satin 40 long with a zigzag
+        // alone.
+        let under = |stitch: Stitch, path: Path| {
+            let mut d = Design::new("t");
+            d.add(Object::new(path, stitch, RED));
+            let plan = plan(&d);
+            let (mut under, mut top) = (0, 0);
+            for step in plan.steps() {
+                match step.layer {
+                    Layer::Underlay => under += 1,
+                    _ => top += 1,
+                }
+            }
+            (under, top)
+        };
+        let filled = |gap: Option<f64>| {
+            let fill = FillStitch {
+                underlay: Some(FillUnderlay {
+                    edge: false,
+                    rows: true,
+                }),
+                underlay_spacing: gap,
+                ..FillStitch::default()
+            };
+            under(Stitch::Fill(fill), rect(0.0, 0.0, 30.0, 20.0))
+        };
+        // As it comes, the cloth's (1.5 mm on woven cloth): asked for
+        // the same, it's the same.
+        let usual = filled(None);
+        assert!(usual.0 > 50, "{usual:?}");
+        assert_eq!(filled(Some(1.5)), usual);
+        // Closer, there's more under it; further apart, less; and what's
+        // on top is as it was.
+        let (close, open) = (filled(Some(0.75)), filled(Some(3.0)));
+        assert!(close.0 as f64 > usual.0 as f64 * 1.6, "{close:?} {usual:?}");
+        assert!((open.0 as f64) < usual.0 as f64 * 0.65, "{open:?} {usual:?}");
+        assert_eq!((close.1, open.1), (usual.1, usual.1));
+        // (No closer nor further than may be asked.)
+        assert_eq!(filled(Some(0.01)), filled(Some(0.5)));
+        assert_eq!(filled(Some(40.0)), filled(Some(6.0)));
+        let column = |gap: Option<f64>| {
+            let satin = SatinStitch {
+                underlay: Some(crate::model::SatinUnderlay {
+                    center: false,
+                    edge: false,
+                    zigzag: true,
+                }),
+                underlay_spacing: gap,
+                ..SatinStitch::of_width(6.0)
+            };
+            under(Stitch::Satin(satin), Path::line(pt(0.0, 0.0), pt(40.0, 0.0)))
+        };
+        // A zigzag's points 1.5 mm apart along the column as it comes.
+        let usual = column(None);
+        assert!((24..=30).contains(&usual.0), "{usual:?}");
+        assert_eq!(column(Some(1.5)), usual);
+        let (close, open) = (column(Some(0.75)), column(Some(3.0)));
+        assert!((50..=58).contains(&close.0), "{close:?}");
+        assert!((12..=16).contains(&open.0), "{open:?}");
+        assert_eq!((close.1, open.1), (usual.1, usual.1));
+        assert_eq!(column(Some(0.01)), column(Some(0.5)));
+        assert_eq!(column(Some(40.0)), column(Some(6.0)));
+    }
+
+    #[test]
     fn what_is_under_a_feathered_fill_stays_under_the_part_every_row_covers() {
         use crate::model::FeatherEdges;
         // A fill 30 by 20 in level rows, a feather 2 mm deep: how far

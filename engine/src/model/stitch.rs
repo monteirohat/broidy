@@ -316,6 +316,11 @@ pub struct SatinStitch {
     /// 3. None: 0.4.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub underlay_inset: Option<f64>,
+    /// Between the needle points of its zigzag underlay, along the
+    /// column, mm, from 0.5 to 6: smaller, and there's more under it.
+    /// None: 1.5.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub underlay_spacing: Option<f64>,
     /// How far each end of a stitch is carried past the rail, mm. None:
     /// the cloth's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -371,6 +376,13 @@ pub struct SatinStitch {
     /// starts, a wave going to the other side first.
     #[serde(default, skip_serializing_if = "is_false")]
     pub pattern_flip: bool,
+    /// Of columns found in a shape ([`SatinColumn::Auto`]): where they
+    /// meet, set by hand, each a straight line across the shape from a
+    /// point of its outline to another. The shape is cut at them and
+    /// the columns of each part found. None: where the columns found in
+    /// it meet.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub joins: Vec<Path>,
 }
 
 impl SatinStitch {
@@ -383,6 +395,7 @@ impl SatinStitch {
             style: SatinStyle::Satin,
             underlay: None,
             underlay_inset: None,
+            underlay_spacing: None,
             pull: None,
             split: None,
             short_stitches: None,
@@ -395,7 +408,17 @@ impl SatinStitch {
             pattern_length: None,
             pattern_margin: None,
             pattern_flip: false,
+            joins: Vec::new(),
         }
+    }
+
+    /// Its joins set by hand, each as its two ends (see
+    /// [`SatinStitch::joins`]).
+    pub fn joins_at(&self) -> Vec<(Point, Point)> {
+        (self.joins.iter())
+            .filter_map(|join| join.subpaths.first())
+            .map(|line| (line.start, line.end()))
+            .collect()
     }
 
     /// How long one of its figure's repeats is along a column `width`
@@ -484,6 +507,10 @@ pub struct FillStitch {
     /// 0.5 for the edge walk, 0.4 for the rows.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub underlay_inset: Option<f64>,
+    /// Between the rows of its underlay, mm, from 0.5 to 6: smaller,
+    /// and there's more under it. None: the cloth's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub underlay_spacing: Option<f64>,
     /// How far each end of a row is carried past the outline, mm. None:
     /// the cloth's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1831,6 +1858,13 @@ pub mod defaults {
     pub const UNDERLAY_INSET_MOST: f64 = 3.0;
     /// The stitch length of underlay and of thread carried out of sight.
     pub const UNDERLAY_LENGTH: f64 = 2.5;
+    /// Between the needle points of a satin's zigzag underlay, along
+    /// the column.
+    pub const UNDERLAY_SPACING: f64 = 1.5;
+    /// The closest and the furthest apart an underlay's rows, or its
+    /// zigzag's points, may be asked to be.
+    pub const UNDERLAY_SPACING_LEAST: f64 = 0.5;
+    pub const UNDERLAY_SPACING_MOST: f64 = 6.0;
     /// The closest two rows or stitches may be asked to be.
     pub const MIN_SPACING: f64 = 0.1;
     /// The shortest stitch length that may be asked for.

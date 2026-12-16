@@ -485,6 +485,12 @@ impl Object {
         if let Stitch::Sashiko(sashiko) = &mut self.stitch {
             sashiko.angle = turned(sashiko.angle).unwrap_or(sashiko.angle);
         }
+        // Where a satin's columns meet, set by hand, goes with the shape.
+        if let Stitch::Satin(satin) = &mut self.stitch {
+            for join in &mut satin.joins {
+                *join = join.transformed(t);
+            }
+        }
         // A flow's strokes go the way they went, round with the shape,
         // and what was drawn to say which way goes with it.
         if let Stitch::Flow(flow) = &mut self.stitch {

@@ -952,6 +952,7 @@ mod tests {
                     rows: false,
                 }),
                 underlay_inset: Some(0.7),
+                underlay_spacing: Some(2.2),
                 pull: Some(0.1),
                 stagger: Some(3),
                 fade: 40.0,
@@ -1013,6 +1014,7 @@ mod tests {
             square(-40.0, -40.0),
             Stitch::Satin(SatinStitch {
                 column: SatinColumn::Auto,
+                joins: vec![Path::line(pt(-40.0, -36.0), pt(-30.0, -34.0))],
                 ..SatinStitch::of_width(3.0)
             }),
         );

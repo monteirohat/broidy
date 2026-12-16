@@ -84,6 +84,10 @@ What's drawn is repeated in a row, round a circle, as a kaleidoscope or
 mirrored, and the copies follow the one they're of when it's changed.
 A shape that's picked has a ball in each of its corners: drag one in and
 the corners round, drag it back out and they're sharp again.
+A polygon's sides and a star's points are set after it's drawn too, in
+the bar under the cloth. Where the satin columns found in a shape meet
+shows as a line across it: drag it, or either end along the outline, to
+change where one column ends and the next begins.
 What's picked is turned about a point you put with a click, with the
 Rotate tool. A right-click on an object brings up a menu to change its
 stitch and to cut, copy and paste.

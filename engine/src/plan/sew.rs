@@ -5,11 +5,12 @@ use crate::geom::{Area, FLATTEN_TOLERANCE, Point, Rect, Segment, polyline, pt};
 use crate::model::defaults::{
     AUTO_SATIN_WIDEST, BLANKET_SPACING, BLANKET_WIDTH, BORDER_LENGTH, CONTOUR_SPACING, CROSS_CELL, LETTERS_LENGTH,
     LETTERS_SHORTEST, LETTERS_TOUCH, LINES_TOUCH, MIN_LENGTH, MIN_SPACING, MOTIF_SIZE, RIPPLE_SPACING, SASHIKO_SIZE,
-    SATIN_SPLIT, UNDERLAY_INSET, UNDERLAY_INSET_MOST, UNDERLAY_LENGTH,
+    SATIN_SPLIT, UNDERLAY_INSET, UNDERLAY_INSET_MOST, UNDERLAY_LENGTH, UNDERLAY_SPACING, UNDERLAY_SPACING_LEAST,
+    UNDERLAY_SPACING_MOST,
 };
 use crate::model::{
     Color, FabricPreset, FillPattern, FillStitch, FillUnderlay, Image, MotifLayout, Object, PhotoStitch, RunStitch,
-    SatinColumn, SatinCorners, SatinStitch, SatinUnderlay, Stitch,
+    SatinColumn, SatinStitch, SatinUnderlay, Stitch,
 };
 use crate::stitch::applique::{AppliqueParams, applique};
 use crate::stitch::border::border;
@@ -589,6 +590,12 @@ fn inset(asked: Option<f64>, usual: f64) -> f64 {
     asked.map_or(usual, |inset| inset.clamp(0.0, UNDERLAY_INSET_MOST))
 }
 
+/// How far apart an underlay's rows, or its zigzag's points, are: as
+/// asked, within what may be, or `usual`.
+fn underlay_gap(asked: Option<f64>, usual: f64) -> f64 {
+    asked.map_or(usual, |gap| gap.clamp(UNDERLAY_SPACING_LEAST, UNDERLAY_SPACING_MOST))
+}
+
 /// A satin's settings against the cloth and its own width.
 pub fn satin_params(s: &SatinStitch, width: f64, cloth: &FabricPreset) -> SatinParams {
     SatinParams {
@@ -601,6 +608,7 @@ pub fn satin_params(s: &SatinStitch, width: f64, cloth: &FabricPreset) -> SatinP
             .underlay
             .unwrap_or_else(|| underlay_for_width(width, cloth.satin_underlay_from)),
         underlay_inset: inset(s.underlay_inset, UNDERLAY_INSET),
+        underlay_spacing: underlay_gap(s.underlay_spacing, UNDERLAY_SPACING),
         pull: s.pull.unwrap_or(cloth.satin_pull).max(0.0),
         split: s.split.unwrap_or(SATIN_SPLIT).max(0.0),
         split_from: 0.0,
@@ -641,13 +649,15 @@ pub fn satin_rails(object: &Object, s: &SatinStitch) -> Result<Vec<Rails>, Strin
                 .map(|r| r.with_rungs(&rungs).cornered(s.corners))
                 .ok_or_else(|| "A satin between rails needs two lines: its two sides.".into())
         }
-        SatinColumn::Auto => auto_rails(&object.area(), s.corners),
+        SatinColumn::Auto => auto_rails(&object.area(), s),
     }
 }
 
-/// The columns found in a shape, when it's one that satin suits.
-fn auto_rails(area: &Area, corners: SatinCorners) -> Result<Vec<Rails>, String> {
-    let found = columns::columns(area);
+/// The columns found in a shape, when it's one that satin suits: cut
+/// at its joins, where they're set by hand.
+fn auto_rails(area: &Area, s: &SatinStitch) -> Result<Vec<Rails>, String> {
+    let corners = s.corners;
+    let found = columns::columns_joined(area, &s.joins_at());
     if found.rails.is_empty() {
         Err("No satin columns were found in this shape".into())
     } else if found.widest > AUTO_SATIN_WIDEST {
@@ -691,7 +701,7 @@ fn sew_auto_satin(
     from_brim: bool,
     shortest: f64,
 ) -> Sewn {
-    match auto_rails(area, s.corners) {
+    match auto_rails(area, s) {
         Ok(rails) => Sewn {
             groups: satin_groups(&rails, s, own, cloth),
             ground: Some(area.clone()),
@@ -849,7 +859,7 @@ fn sew_fill(
         // so none of it shows past the edge.
         let under = FillParams {
             angle: heading + std::f64::consts::FRAC_PI_2,
-            spacing: cloth.fill_underlay_spacing,
+            spacing: underlay_gap(f.underlay_spacing, cloth.fill_underlay_spacing),
             length: UNDERLAY_LENGTH.max(params.length),
             pull: 0.0,
             inset: inset(f.underlay_inset, UNDERLAY_INSET),
@@ -908,6 +918,9 @@ fn sew_turning(area: &Area, f: &FillStitch, cloth: &FabricPreset) -> Option<Sewn
             zigzag: underlay.rows,
         },
         underlay_inset: inset(f.underlay_inset, UNDERLAY_INSET),
+        // (Rows that turn with the shape have a zigzag under them for
+        // rows: as far apart as the rows are asked to be.)
+        underlay_spacing: underlay_gap(f.underlay_spacing, UNDERLAY_SPACING),
         pull: f.pull.unwrap_or(cloth.fill_pull).max(0.0),
         // (So that no part of a stitch is longer than the fill's: sewn
         // in parts from a length whose longest part would be.)

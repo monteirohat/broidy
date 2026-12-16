@@ -112,6 +112,8 @@ pub enum Icon {
     Nodes,
     Split,
     RoundCorners,
+    /// A polygon's sides and a star's points, set after it's drawn.
+    SidesAndPoints,
     Copy,
     CenterInHoop,
     /// Into the hoop's middle one way alone: left to right, and top to
@@ -319,6 +321,7 @@ impl Icon {
             Icon::Nodes => include_str!("../assets/icons/waypoints.svg"),
             Icon::Split => include_str!("../assets/icons/split.svg"),
             Icon::RoundCorners => include_str!("../assets/icons/square-round-corner.svg"),
+            Icon::SidesAndPoints => include_str!("../assets/icons/sides-points.svg"),
             Icon::Copy => include_str!("../assets/icons/copy.svg"),
             Icon::CenterInHoop => include_str!("../assets/icons/crosshair.svg"),
             Icon::CenterAcrossHoop => include_str!("../assets/icons/center-across.svg"),
@@ -674,6 +677,7 @@ mod tests {
             Icon::Nodes,
             Icon::Split,
             Icon::RoundCorners,
+            Icon::SidesAndPoints,
             Icon::Copy,
             Icon::CenterInHoop,
             Icon::CenterAcrossHoop,

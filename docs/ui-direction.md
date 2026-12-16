@@ -224,7 +224,7 @@ never used for the interface).
   | Tools | Select `cursorarrow` · Nodes `point.3.connected.trianglepath.dotted` (Lucide `waypoints`; a tool on the desktop, in the tools' bar) · Hand `hand.raised` (Lucide `hand`; the desktop's alone) · Blob Brush `paintbrush` · Brush (the desktop's alone, Lucide `brush`), and the Eyedropper, a tool of its own and the brushes' with Alt held (the desktop's alone, Lucide `pipette`) · Eraser `eraser` · Scissors `scissors` · Shapes `square.on.circle` · Repeat (the desktop's alone, and Broidy's own: a row of three small squares, the first inked in and the two after it in outline, the copies of it, under an arrow that arcs from the first over to the last; until 0.3.14 one square and two more in broken lines round a middle point, three things in a triangle as Shapes' triangle, square and circle are, which the user took one for the other on 2026-12-16; its bar's Mirror both ways is Broidy's own too, a square in one corner of two broken lines that cross, and a point in each of the other three) · Rotate (the desktop's alone, since 0.3.14, and Broidy's own: an arrow going most of the way round a point, its head at the top, the point a dot in the middle) · Type `textformat` · Measure (the desktop's alone, and Broidy's own, Lucide having no tape measure: drawn in its lines, a case with round corners and its hub, the tape out of its foot and the hook at the tape's end) · on the desktop, at the bar's end, Agent `sparkles` (Lucide `sparkles`) and under it MCP Server `powerplug` (Lucide `plug`) · in the threads' popover, Add color table `plus` (Lucide `plus`) |
   | Zoom | In `plus.magnifyingglass` · Out `minus.magnifyingglass` · Fit hoop `arrow.up.left.and.arrow.down.right` · Fit between panels `arrow.right.and.line.vertical.and.arrow.left` · Rulers `ruler` |
   | Look | Open `eye` (Lucide `eye`) · Grid `grid` (Lucide `grid-3x3`) · Rulers (the desktop's alone, Lucide `ruler`) · Needle points `circle.dotted` (Lucide `circle-dot-dashed`) · Jump stitches `point.topleft.down.to.point.bottomright.curvepath` (Lucide `spline`) · Realistic thread `wand.and.sparkles` (Lucide `wand-sparkles`) · Sewing order (the desktop's alone, Lucide `arrow-down-0-1`) · Embroidery area (the desktop's alone, Lucide `square-dashed`) · Density heatmap (the desktop's alone, Lucide `flame`) |
-  | Selection | Split `arrow.triangle.branch` (Lucide `split`; on the desktop in the Nodes tool's bar) · Round Corners (the desktop's alone, Lucide `square-round-corner`) · Copy `doc.on.doc` (Lucide `copy`) · Center `scope` (Lucide `crosshair`) · Group / Ungroup (the desktop's alone, Lucide `group` / `ungroup`; a group's row in the layers has `group` too, and a folder's `folder`) · Flip ⟷ / ↕ (Lucide `flip-vertical-2` / `flip-horizontal-2`: Lucide names them by the line they mirror across, so the one with a shape either side of an upright line is the flip left to right) · Turn `rotate.left` / `rotate.right` (Lucide `rotate-ccw-square` / `rotate-cw-square`) · Delete `trash` (Lucide `trash-2`; red) |
+  | Selection | Split `arrow.triangle.branch` (Lucide `split`; on the desktop in the Nodes tool's bar) · Round Corners (the desktop's alone, Lucide `square-round-corner`) · Sides and Points (the desktop's alone, Broidy's own `sides-points`) · Copy `doc.on.doc` (Lucide `copy`) · Center `scope` (Lucide `crosshair`) · Group / Ungroup (the desktop's alone, Lucide `group` / `ungroup`; a group's row in the layers has `group` too, and a folder's `folder`) · Flip ⟷ / ↕ (Lucide `flip-vertical-2` / `flip-horizontal-2`: Lucide names them by the line they mirror across, so the one with a shape either side of an upright line is the flip left to right) · Turn `rotate.left` / `rotate.right` (Lucide `rotate-ccw-square` / `rotate-cw-square`) · Delete `trash` (Lucide `trash-2`; red) |
   | Layers | Issues `exclamationmark.triangle.fill` (Lucide `triangle-alert`; in the list, a note is `info.circle.fill`, Lucide `info`) · Hide `eye` / `eye.slash` (Lucide `eye` / `eye-off`) · Lock `lock.fill` / `lock.open` (Lucide `lock` / `lock-open`) · Check `checkmark.circle.fill` / `circle` (Lucide `circle-check` / `circle`) · Close `xmark` |
   | Lettering | Align Left / Center / Right `text.alignleft` / `text.aligncenter` / `text.alignright` (Lucide `text-align-start` / `text-align-center` / `text-align-end`) · Previous / next pair `chevron.left` / `chevron.right` (Lucide the same) · the font's box `chevron.up.chevron.down` (on the desktop, Lucide `chevron-down`) · the font in use `checkmark` (Lucide `check`) |
   | Transform (the desktop's alone) | Keep proportions: Lucide `link-2`, and `unlink-2` while it's off · Fit to hoop `expand` · Unite `squares-unite` · Minus Front `squares-subtract` · Intersect `squares-intersect` · Exclude `squares-exclude` · Merge `merge` · Crop `crop` · Minus Back: `squares-subtract` turned half round, made from it · Broidy's own, drawn in the same lines as two squares with round corners, one over the other: Divide (both whole), Trim (the one in front whole, and what's left of the other a little apart from it), Outline (both in dashes) · Flip, Center, Turn and Copy as in Selection |
@@ -1578,8 +1578,15 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
       to 0.8 mm), Fade (0 to 100%, with **Flip** under it while it
       fades, for the side it thins toward), Length (1.5 to 7 mm),
       Pull comp. (0 to 0.6 mm), Underlay (Automatic, or Edge walk and
-      Rows each on or off) and its Inset (0 to 3 mm). A fill that fades
-      has no underlay to set.
+      Rows each on or off) and its Inset (0 to 3 mm), and, while rows
+      go under it, **Row gap** (since 0.3.15; the user, 2026-12-16, of
+      the list of what another program has: "Faca o item 1, 2 e 3."):
+      how far apart the underlay's rows are, 0.5 to 6 mm by a tenth,
+      the cloth's until it's set (1.5 mm on woven cloth), closer for
+      more under the fill and further apart for less, what's on top as
+      it was. A fill whose rows turn with the shape has a zigzag under
+      it for rows, its points as far apart along each column. A fill
+      that fades has no underlay to set.
     - **Fill Style** (since 0.3.14, asked by the user 2026-12-16, who
       had it elsewhere, the first of the larger things on their list):
       a fill's first rows. Its name with the style's at the right, as
@@ -1700,8 +1707,17 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
       their own under the name where the panel's too narrow for them
       beside it), Density (0.2 to 1 mm),
       Pull comp., Underlay (Automatic, or Center, Contour and Zigzag)
-      and its Inset, Curves: Short stitches, Stitches: Even, Lean (−60°
+      and its Inset, and, while a zigzag goes under it, **Zigzag gap**
+      (since 0.3.15, asked with the fill's Row gap): how far apart the
+      zigzag's needle points are along the column, 0.5 to 6 mm by a
+      tenth, 1.5 until it's set (the engine's `underlay_spacing` for
+      both, `ug=` in the design's file, a setting agents have too),
+      Curves: Short stitches, Stitches: Even, Lean (−60°
       to 60°), Auto split and, while it's on, Split over (3 to 12 mm).
+      A shape sewn in columns found in it whose joins are set by hand
+      (below, "Where a satin's columns meet") has, under Corners, a row
+      **Joins** with **Reset Joins** at its right (since 0.3.15): one
+      change, and they're where the columns found in it meet again.
       A corner, to Corners, is where the column's line turns more
       than 50° at a point; and, of a satin along a line, a bend that
       turns as much within half the column's width of line, which the
@@ -3212,7 +3228,8 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
   Select in hand and something picked: what's done to it. Icon-only
   buttons, 30, each with its name to hover for; 10 inside its ends, 4 from
   one to the next, and a rule 22 tall between its groups. From the left:
-  **Round Corners**; a rule; **Copy**, **Center in hoop**, **Center
+  **Round Corners** and **Sides and Points**; a rule; **Copy**,
+  **Center in hoop**, **Center
   horizontally in hoop**, **Center vertically in hoop**, **Group** and
   **Ungroup**; a rule; **Flip
   horizontal** and **Flip vertical**; a rule; **Turn left**, **Turn
@@ -3296,6 +3313,51 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
       what was set is one change to go back over; with nothing set,
       there's none. Opened again, it starts from 0, the way last
       chosen: the corners already off are part of the outline now.
+  - **Sides and Points** (since 0.3.15; the user, 2026-12-16, of the
+    list of what another program has: "Faca o item 1, 2 e 3."; Broidy's
+    own icon, a five-sided polygon with a star in it,
+    `sides-points.svg`), after Round Corners, sets how many sides a
+    polygon picked has, and how many points a star and how far out its
+    notches, after it's drawn. It waits (35%) where nothing picked is
+    a regular polygon or a star.
+    - Nothing is kept with the object to say what it was drawn as: it's
+      known by its outline (the engine's `Path::regular`, in
+      `geom/regular.rs`). One closed line of straight sides whose
+      corners are all as far from their middle and as far round from
+      one another is a polygon; one whose corners are by turns at two
+      distances, six of them or more, is a star. Wherever it's been
+      moved, turned, flipped or resized to as a whole, it's one still,
+      with its corners rounded too (by the balls or Round Corners'
+      Round), and so is one opened from a file, or a square. One with
+      a point moved, stretched one way, with its corners bitten out or
+      cut across, or made a satin column of two sides isn't, and is an
+      outline and no more, as it is elsewhere ("editing individual
+      points turns the shape into a regular path"). Nor is what has
+      more than thirty sides: the gallery's circle is drawn in
+      ninety-six straight pieces, and is a circle.
+    - Pressed, it's on the accent's wash and opens a popover over it,
+      as Round Corners': a row for each of what there is among what's
+      picked, the name (13, secondary, the names in one column), a
+      slider 180 wide and what it's set to (13 medium, at the right).
+      **Sides**, 3 to 20, for the polygons; **Points**, 3 to 30, and
+      **Inner radius**, 10% to 90% of the way out to the points by 5,
+      for the stars: the rows, ranges and words of the Polygon and the
+      Star tools' bars. With several picked, each row says the first's
+      and sets them all; what isn't a polygon or a star among them
+      stays as it is.
+    - What's set is seen on the cloth as it's set, sewn, each time
+      from the outlines as they were when the popover opened: made
+      again about the same middle, as large (its corners, a star's
+      points, as far out), a corner where its first was and going
+      round the same way, its corners as round as they were, its
+      stitch, thread and settings its own still.
+    - Escape, the button again, or a click anywhere else shuts it, and
+      all that was set is one change to go back over; with nothing
+      set, there's none. Opening it shuts Round Corners' and the
+      angle's, and theirs shut it.
+    - Offered, not built: the same for agents (a tool of the server to
+      set an object's sides), the rows in the Path panel, a polygon
+      made a star and a star a polygon.
   - What's locked stays as it is: with nothing picked but what's locked,
     everything but Copy is at 35%.
 - **Nodes**, the tool under Select in the tools' bar (N), shows the
@@ -4134,7 +4196,51 @@ above it.
       ways, and doesn't open on the radius the round ones have.
       Rounded the Inverted or the Chamfer way, a corner isn't known
       again. One corner alone isn't rounded by its ball: all are.
-  - **The menu over the cloth** (since 0.3.15; the user, 2026-12-16:
+  - **Where a satin's columns meet** (since 0.3.15; the user,
+    2026-12-16, of the list of what another program has: "Faca o item
+    1, 2 e 3."). A shape sewn in satin columns found in it (a T, a
+    letter made outlines) is sewn column by column, one ending where
+    the next begins: the T's stem against its bar. Where that is, its
+    **join**, shows on the cloth with the arrow in hand and that one
+    object picked (not lettering, which is drawn again from its words;
+    not what's hidden or locked; not one smaller on the screen than the
+    corner balls ask, nor while its stitches are open or nodes show):
+    a thin violet line across it (`theme::JOIN`, #A15CFF, 1 wide, told
+    from the cloth's blue of what's picked, the same in both looks)
+    from a point of its outline to another, dashed (5 and 3) while
+    they're where they're found, and a diamond 10 across at each end,
+    white with a violet ring 1.5 wide.
+    - An end dragged (pressed within 8 of it) goes along the outline,
+      to the point of it nearest the pointer, a hole's too: the join
+      turns. The join pressed anywhere else within 5 of it goes whole,
+      each end along the outline as far as the pointer has gone. The
+      pointer is a hand over them, and closed while one's held. The
+      shape isn't moved and stays picked; the frame's handles come
+      first where they're under the pointer, then the joins, then the
+      corner balls.
+    - Sewn so as it's dragged; however far, it's one change once it's
+      let go, and from then on the joins are set by hand, all of them
+      where they were but the one moved: the line is solid. A click
+      on one with no drag changes nothing.
+    - Where they're found: from the triangles the columns are found by
+      (the engine's `columns::joins`), where three strokes meet the
+      side by which the one that butts against the other two comes in,
+      from an outline point to another; where none goes straight
+      through, the two straightest are taken to. Set by hand, they're
+      kept with the satin (`joins` in its settings, `joins=` in the
+      design's file, a line each, a setting agents have too) and go
+      with the shape when it's moved, turned, flipped or resized. The
+      shape is then cut at them and the columns of each part found as
+      they're found in a shape, each part running on 0.3 mm over the
+      joins it ends at (half what a stroke that butts against another
+      runs on into it, from each side), so no cloth shows between
+      them; a part that's a T of its own, the join moved down the
+      stem, is found as a T. An end off the outline, the shape
+      reshaped after, is taken to the nearest point of it.
+    - Offered, not built: a join taken away or another put in, the
+      joins with Nodes in hand, lettering's (by Create Outlines first,
+      today), the way the stitches go in each part drawn across it.
+ the user, 2026-12-16:
     a menu at the mouse's right button over an object, to choose the
     stitch and to cut, copy and paste): a click of the secondary
     button on the cloth brings up a menu where the pointer is, in the

@@ -6,7 +6,7 @@
 
 use crate::geom::polyline::{self, Measured};
 use crate::geom::{Point, distance_to_segment, segment_intersection};
-use crate::model::defaults::{PATTERN_MARGIN, UNDERLAY_INSET, UNDERLAY_LENGTH};
+use crate::model::defaults::{PATTERN_MARGIN, UNDERLAY_INSET, UNDERLAY_LENGTH, UNDERLAY_SPACING};
 use crate::model::{SatinCorners, SatinPattern, SatinStyle, SatinUnderlay};
 use crate::stitch::Layer;
 use crate::stitch::satin_pattern::{self, Figure};
@@ -927,6 +927,8 @@ pub struct SatinParams {
     pub underlay: SatinUnderlay,
     /// How far inside the rails the underlay stays.
     pub underlay_inset: f64,
+    /// Between the zigzag underlay's needle points, along the column.
+    pub underlay_spacing: f64,
     /// How far each end of a stitch is carried past its rail.
     pub pull: f64,
     /// Stitches longer than this are sewn in parts, none of them longer
@@ -969,6 +971,7 @@ impl Default for SatinParams {
             style: SatinStyle::Satin,
             underlay: SatinUnderlay::NONE,
             underlay_inset: UNDERLAY_INSET,
+            underlay_spacing: UNDERLAY_SPACING,
             pull: 0.0,
             split: 0.0,
             split_from: 0.0,
@@ -1032,8 +1035,6 @@ const S_SWAY: f64 = 1.0;
 const SHORT_FROM_PACE: f64 = 0.6;
 /// The most a shortened stitch gives up, as a share of the column's width.
 const SHORT_MOST: f64 = 0.35;
-/// Between the zigzag underlay's needle points, along the column, mm.
-const ZIGZAG_UNDERLAY_STEP: f64 = 1.5;
 /// Where the parts of split stitches fall, stitch after stitch, as
 /// shares of a part: spread so the splits of neighbouring stitches
 /// don't line up into a ridge across the column.
@@ -1080,7 +1081,7 @@ pub fn satin(rails: &Rails, p: &SatinParams, from_end: bool) -> SatinStitches {
         points.extend(pairs.iter().rev().map(|x| x.inset(p.underlay_inset).1));
     }
     if p.underlay.zigzag {
-        let pairs = col.pairs(ZIGZAG_UNDERLAY_STEP, at_end);
+        let pairs = col.pairs(p.underlay_spacing, at_end);
         points.extend(pairs.iter().enumerate().map(|(i, x)| {
             let (a, b) = x.inset(p.underlay_inset);
             if i % 2 == 0 { a } else { b }

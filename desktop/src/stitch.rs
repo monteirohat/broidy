@@ -1133,6 +1133,9 @@ fn underlay_row<const N: usize>(ui: &mut Ui, set: bool, parts: [(&str, bool); N]
     asked
 }
 
+/// How far apart an underlay's rows, and its zigzag's points, are set.
+const UNDERLAY_GAPS: RangeInclusive<f64> = defaults::UNDERLAY_SPACING_LEAST..=defaults::UNDERLAY_SPACING_MOST;
+
 /// A style's button, across and down, and the picture in it.
 const STYLE: Vec2 = vec2(44.0, SMALL);
 const STYLE_PICTURE: Vec2 = vec2(32.0, 17.0);
@@ -1310,6 +1313,14 @@ fn fill_rows(ui: &mut Ui, form: &mut Form<'_>, fill: &FillStitch, cloth: &Fabric
             adjust!(form, Fill, |fill| fill.underlay_inset = Some(inset));
         }
     }
+    // How far apart the rows under it are: closer, and there's more
+    // under it.
+    if sewn.rows {
+        let gap = fill.underlay_spacing.unwrap_or(cloth.fill_underlay_spacing);
+        if let Some(gap) = form.length(ui, said.row_gap, gap, UNDERLAY_GAPS, 0.1) {
+            adjust!(form, Fill, |fill| fill.underlay_spacing = Some(gap));
+        }
+    }
 }
 
 /// How wide a satin's columns are, as a whole, mm: what its figure is
@@ -1362,6 +1373,14 @@ fn satin_rows(ui: &mut Ui, form: &mut Form<'_>, satin: &SatinStitch, column: f64
         let corners = ways[way];
         change!(form, Satin, |satin| satin.corners = corners);
     }
+    // Where its columns meet, moved by hand on the cloth: found again.
+    if satin.column == SatinColumn::Auto && !satin.joins.is_empty() {
+        let room = titled(ui, said.joins);
+        let mut inside = beside(ui, said.reset_joins, room, true);
+        if widgets::capsule(&mut inside, said.reset_joins, false, true).clicked() {
+            change!(form, Satin, |satin| satin.joins.clear());
+        }
+    }
     let spacing = satin.spacing.unwrap_or(cloth.satin_spacing);
     if let Some(spacing) = form.length(ui, said.density, spacing, 0.2..=1.0, 0.01) {
         adjust!(form, Satin, |satin| satin.spacing = Some(spacing));
@@ -1385,6 +1404,13 @@ fn satin_rows(ui: &mut Ui, form: &mut Form<'_>, satin: &SatinStitch, column: f64
         let inset = satin.underlay_inset.unwrap_or(defaults::UNDERLAY_INSET);
         if let Some(inset) = form.length(ui, said.inset, inset, 0.0..=defaults::UNDERLAY_INSET_MOST, 0.05) {
             adjust!(form, Satin, |satin| satin.underlay_inset = Some(inset));
+        }
+    }
+    // How far apart the zigzag's points under it are, along the column.
+    if sewn.zigzag {
+        let gap = satin.underlay_spacing.unwrap_or(defaults::UNDERLAY_SPACING);
+        if let Some(gap) = form.length(ui, said.zigzag_gap, gap, UNDERLAY_GAPS, 0.1) {
+            adjust!(form, Satin, |satin| satin.underlay_spacing = Some(gap));
         }
     }
     let short = satin.short_stitches.unwrap_or(true);

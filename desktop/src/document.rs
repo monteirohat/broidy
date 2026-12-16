@@ -3,12 +3,12 @@
 
 use crate::issues::Issue;
 use crate::transform::Spot;
-use broidy_engine::geom::{Corner, CornerAt, FLATTEN_TOLERANCE, Point, Rect, Segment, Transform, pt};
+use broidy_engine::geom::{Corner, CornerAt, FLATTEN_TOLERANCE, Point, Rect, Regular, Segment, Transform, pt};
 use broidy_engine::io::{self, SvgOptions};
 use broidy_engine::model::layout::{self, Mirror};
 use broidy_engine::model::{
     After, AsDrawn, Baseline, Color, Design, GroupId, History, Hoop, LayerId, Link, Object, ObjectId, OwnPattern,
-    Pathfinder, PatternMode, Reference, ReferenceId, Ruled, Spool, Stitch,
+    Pathfinder, PatternMode, Reference, ReferenceId, RegularTo, Ruled, Spool, Stitch,
 };
 use broidy_engine::patterns::{self, Pattern};
 use broidy_engine::plan::{self, Event, Stats, StitchPlan};
@@ -2094,6 +2094,26 @@ impl Document {
     pub fn round_by_hand(&mut self, ids: &[ObjectId], radius: f64) {
         self.try_out(|design| {
             design.round_by_hand(ids, radius);
+        });
+    }
+
+    /// The regular polygons and stars among what's picked, each as its
+    /// outline is found to be (see [`Design::regulars`]): of the
+    /// outlines as they were before anything began to be tried out.
+    pub fn regulars(&self) -> Vec<(ObjectId, Regular)> {
+        let design = self.trying.as_ref().unwrap_or(&self.design);
+        design.regulars(&self.selection)
+    }
+
+    /// Makes the regular polygons and stars among what's picked again
+    /// as `to` has them (see [`Design::reshape_regular`]). Tried out:
+    /// called over and over as sides and points are set, each time
+    /// from the outlines as they were before the first, it's one
+    /// change once it's settled ([`Document::settle`]).
+    pub fn reshape_regular_selection(&mut self, to: RegularTo) {
+        let picked = self.selection.clone();
+        self.try_out(|design| {
+            design.reshape_regular(&picked, to);
         });
     }
 

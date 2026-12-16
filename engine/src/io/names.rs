@@ -70,6 +70,8 @@ const FLAGS: [&str; 14] = [
     "nobg",
     "outside",
 ];
+/// The most joins a satin's name is read with.
+const JOINS_MOST: usize = 200;
 /// The most points a guide line is written with.
 const LONGEST_LINE: usize = 64;
 
@@ -260,6 +262,14 @@ impl Said {
                         .filter(|v| *v >= 0.0)
                         .map(|v| Value::from(v.min(crate::model::defaults::UNDERLAY_INSET_MOST))),
                 ),
+                "ug" => put(
+                    stitch,
+                    "underlay_spacing",
+                    number.filter(|v| *v > 0.0).map(|v| {
+                        use crate::model::defaults::{UNDERLAY_SPACING_LEAST, UNDERLAY_SPACING_MOST};
+                        Value::from(v.clamp(UNDERLAY_SPACING_LEAST, UNDERLAY_SPACING_MOST))
+                    }),
+                ),
                 "lean" => put(stitch, "lean", number.map(Value::from)),
                 "cell" => put(stitch, "cell", number.filter(|v| *v >= 1.0).map(Value::from)),
                 "fade" => put(stitch, "fade", number.map(|v| Value::from(v.clamp(-100.0, 100.0)))),
@@ -332,6 +342,14 @@ impl Said {
                 }
                 "turns" if matches!(stitch, Stitch::Flow(_)) => {
                     put(stitch, "turns", number.filter(|v| *v > 0.0).map(Value::from))
+                }
+                "joins" if matches!(stitch, Stitch::Satin(_)) => {
+                    let lines: Vec<Value> = (text.split('/'))
+                        .filter_map(line)
+                        .take(JOINS_MOST)
+                        .map(|l| Value::from(l.to_svg(3)))
+                        .collect();
+                    put(stitch, "joins", (!lines.is_empty()).then(|| Value::from(lines)))
                 }
                 "guides" if matches!(stitch, Stitch::Flow(_)) => {
                     let lines: Vec<Value> = text
@@ -775,6 +793,7 @@ pub(crate) fn written(object: &Object) -> String {
             ("underlay", Stitch::Fill(_)) => pass("fu", &FILL_PASSES),
             ("underlay", Stitch::Applique(_)) => Some(format!("u={}", on(value))),
             ("underlay_inset", _) => set("ui"),
+            ("underlay_spacing", _) => set("ug"),
             ("style", Stitch::Satin(_)) => match value.as_str() {
                 Some("s_stitch") => Some("style=s".to_string()),
                 Some("zigzag") => Some("style=zigzag".to_string()),
@@ -842,6 +861,13 @@ pub(crate) fn written(object: &Object) -> String {
             words.extend(fill.guide.as_ref().and_then(line_written).map(|l| format!("guide={l}")));
             let worked = fill.texture.as_ref().and_then(|texture| texture.pattern());
             words.extend(worked.map(|pattern| format!("texture={}", pattern.name)));
+        }
+        Stitch::Satin(satin) => {
+            // Where its columns meet, set by hand.
+            let lines: Vec<String> = satin.joins.iter().filter_map(line_written).collect();
+            if !lines.is_empty() {
+                words.push(format!("joins={}", lines.join("/")));
+            }
         }
         Stitch::Flow(flow) => {
             // What was drawn to say which way its strokes go.
