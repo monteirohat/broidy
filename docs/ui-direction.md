@@ -406,7 +406,8 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
     tall with corners of 5) and a line under them. Pointing right, they
     widen the bar to two columns (78 wide, the buttons 2 apart) with
     every tool in it, two to a row in the order below, none behind
-    another: Select and Nodes, Hand and Running stitch, Line and Border,
+    another: Select and Nodes, Hand and Running stitch, Line and Rectangle,
+    Ellipse and Polygon, Star and Border,
     Satin stitch and Satin Column, Fill stitch and Blob Brush, Brush and
     Pen, Curvature and Eraser, Scissors and Shapes, Repeat and Type,
     Type on a Path and Measure, and Eyedropper by itself. They then
@@ -414,7 +415,8 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
     (`chevrons-left`), and put the bar back to one column, each place
     showing the tool last taken of those that share it. The work area
     gives the bar its room. It starts as one column.
-  - In order, from the top: Select; Hand; Running stitch (with Line and Border
+  - In order, from the top: Select; Hand; Running stitch (with Line, the four shape tools (since 0.3.14:
+    Rectangle, Ellipse, Polygon and Star, in that order) and Border
     behind it); Satin stitch (with Satin Column); Fill stitch (with Blob
     Brush); Pen (with Curvature); Eraser (with Scissors); Shapes; Repeat
     (since 0.3.10: copies of what's picked, § the tools on the cloth,
@@ -803,14 +805,19 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
     | Satin Column | C | | Measure | M |
     | Fill stitch | F | | Brush | D |
     | Blob Brush | B | | Eyedropper | I |
-    | Repeat | W | | | |
+    | Repeat | W | | Rectangle | Q |
+    | Ellipse | K | | Polygon | J |
+    | Star | Z | | | |
 
     They're the ones drawing programs have for the tool where they have
     one (V, N, H, P, B, E, T, I); else a letter of its name, the first that's
     free (R, L, S, C, F, U, Y, M), or of what it does (X cuts, as ⌘X
     does; a border is an outline, O; A adds a shape; the Brush draws, D,
     every letter of its name being another tool's; and so is every
-    letter of Repeat's, which has W, one that was free). The keys are the
+    letter of Repeat's, which has W, one that was free; of the shape
+    tools (since 0.3.14), a rectangle is a quadrilateral, Q, and
+    Ellipse, Polygon and Star have what was left over: K, as a circle
+    is said, J, and Z, as a star's outline goes; G is no tool's). The keys are the
     same in every language. They're the tools' only while the keys are
     the cloth's: not while words are typed onto it or into a field, nor
     while something waits for an answer; and with Ctrl, Alt or ⌘ held a
@@ -2966,6 +2973,10 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
   | Nodes | The arrow, with the points of the outline of the one object picked showing in place of the frame, to reshape it by: a node, a handle or a stretch between two is dragged, a place on the outline clicked twice gets a node and a node clicked twice is taken away (§ Nodes, below). Away from the outline it picks, moves, lets go and bands as Select does, but for picking an object alone, out of its group; what has no nodes to show keeps the frame. Its bar under the cloth has Split. |
   | Running stitch, Satin stitch, Fill stitch | Drawn by hand with the button down, sewn as it's drawn. Satin is 4 mm wide; Fill closes what was drawn. |
   | Line | A straight line from the press to the release. With Shift held it keeps to the nearest of the angles an eighth of a turn apart: level, upright, or half way between. Shift pressed or let go while it's drawn turns it there and back. |
+  | Rectangle (since 0.3.14) | A rectangle drawn out from the press to the release, the two its opposite corners, whichever way it's dragged. With Shift held it's a square, as far across as the longer of the two ways, and down; with Option held (Alt) it's drawn about the press, its middle, as far each way; both at once too, and either pressed or let go while it's drawn changes it there and back. Shown sewn while it's drawn, as it will be. Let go, it's a new object, a fill set as the Fill tool is (its angle and spacing), in the thread in use, named as a new fill is ("Fill 1"), last in the order sewn; one change. Nothing is picked after it, as after the other drawing tools, and the tool stays in hand. One too small to take two stitches isn't kept. The press, and the corner that's dragged, are taken into line with what's on the cloth (*In line before a shape is drawn*, below). |
+  | Ellipse (since 0.3.14) | An ellipse in the box drawn out from the press to the release, as the Rectangle's: a circle with Shift, about the press with Option (Alt). A fill, as a rectangle is. |
+  | Polygon (since 0.3.14) | A polygon of equal sides drawn out from its middle: the press is the middle and the pointer a corner, so dragging round turns it and dragging out grows it. With Shift held it stands upright, a corner straight up, and is as far out as the pointer is from the middle. As many sides as its bar says (6 to start with; 3 to 20); ↑ and ↓ pressed while it's drawn give it a side more and a side less, there and in the bar. A fill, as a rectangle is. |
+  | Star (since 0.3.14) | A star drawn out from its middle, as the Polygon: the pointer is one of its points, Shift stands it upright. As many points as its bar says (5 to start with; 3 to 30), ↑ and ↓ a point more and a point less while it's drawn; the corners between the points are as far in as the bar's Inner radius says, a part of the way out to the points (50% to start with; 10 to 90%). A fill, as a rectangle is. |
   | Border | A click on an object sews a border round it, and picks the border, named as a new object of its stitch is ("Border 1", "Border 2"). It goes round the outside of the object's stitches: as far past its outline as a fill's rows or a satin's stitches are carried for the pull on the design's cloth (0.2 mm round a fill on woven cloth), its corners as sharp as the outline's. |
   | Satin Column | Points placed side to side, a pair at a time, a rung drawn across each pair; the column is sewn between the two sides. |
   | Pen | A click places a corner; pulled as it's placed, a smooth point with its handles. A press on the first point closes the shape; on the last, ends the line. With Shift held a point keeps to the angles from the one before it, and its handles to the angles from it, as a line does. Finished, the line stays picked, and while nothing's being placed the open line picked alone (not locked, not lettering) shows its points, as the iPad app's resting points: a press on its last point, or its first, takes it up again, and the points placed next go on from that end (from the first, the line is turned round). Finished, it's the same object, longer, one change; closed round room of its own, a running stitch is a fill, as a line placed and closed is, and named for it. Ctrl+Z or Delete taking back a point it had lets it go, as it was. |
@@ -3033,6 +3044,42 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
     far past its outline at any size: at twice the size, 0.1 to 0.2 mm).
     The arrow keys and the numbers typed in the selection's bar line
     nothing up.
+  - **In line before a shape is drawn** (since 0.3.14). With Rectangle,
+    Ellipse, Polygon or Star in hand and nothing pressed, the cloth
+    says what the pointer is in line with, so a shape can be begun
+    level or upright with something that's there: where the pointer
+    comes within 6 px on the screen of being upright with a point of
+    what's on the cloth, or level with one, a line goes from that
+    point to the pointer, 1 px, in the red of the lines that say what's
+    lined up (#FF3B30, light and dark), with a small cross at each end
+    (8 px across, at 45°); one upright and one level at once, where
+    it's both. Beside the pointer, up and to the right of it, a tag
+    says so: "align" in white (11.5 medium) on a plate of the same red,
+    corners of 5. The points are the ones the outlines of the objects
+    that show go through (a rectangle's corners, the ends of a line,
+    the nodes of a drawn shape) and the middle of each object; the
+    nearest, each way, and of several as near, the one nearest the
+    pointer. The lines and the tag end at the place the press would be
+    taken to, which is exactly in line: a press there begins the shape
+    from that place, not from where the pointer was, that little off.
+    A level or upright guide within the same 6 px, nearer than any
+    point, takes the press to itself and has no line (it's there to
+    see). While the shape is drawn, the corner that's dragged (a
+    polygon's or a star's corner at the pointer) is taken into line the
+    same, with its lines, crosses and tag; not a square's or a
+    circle's, whose corner isn't where the pointer is. With Command
+    held (Ctrl) nothing is taken into line and nothing says so. No line
+    while Space is held for the hand, nor off the cloth. (The other
+    drawing tools have none: a running stitch or a satin drawn by hand
+    begins where it's pressed.)
+  - **The shape tool beside the pointer** (since 0.3.14). With one of
+    the four in hand the pointer over the cloth is the crosshair, as
+    the other drawing tools', with the tool's own figure beside it: a
+    white plate 18 × 18 with corners of 4 and a hairline round it
+    (black at 40 in 255), 10 to the right of the pointer and 10 under
+    it, with the tool's icon in it, 13 across, nearly black (24 in
+    255), light and dark. It goes with the pointer, while a shape is
+    drawn too, and isn't there off the cloth nor while Space is held.
   - **Guides** (since 0.3.14): lines ruled straight across the cloth to
     put things by, as in a drawing program. They aren't sewn.
     - A press on the top ruler, dragged down onto the cloth, draws out
@@ -3090,6 +3137,8 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
     | Tool | What's set |
     |---|---|
     | Running stitch, Line | Stitch length, 1 to 5 mm by 0.5 (2.5 to start with) |
+    | Polygon (since 0.3.14) | Sides, 3 to 20 by 1 (6) |
+    | Star (since 0.3.14) | Points, 3 to 30 by 1 (5); Inner radius, how far in the corners between the points are, 10 to 90% of the way out to the points by 5 (50%) |
     | Satin stitch | Width, 1 to 8 mm by 0.5 (4); Spacing, 0.3 to 1 mm by 0.05 (0.4). Over them, in a row of its own, Pattern: a box (112 wide) that opens the Stitch panel's list of figures over the bar (None to begin with); with a figure, Size (1 to 40 mm by 0.1) and Margin (0.3 to 3 mm by 0.05), as suit a satin as wide as it's set till they're moved, as in the Stitch panel (their sliders 110 long), and a Flip chip, lit while it's on. Another figure picked is as long as suits it, again. A satin drawn has the figure, its Size, Margin and Flip; Open Zigzag has no Pattern row, and the row comes back with a satin. Over them all, satins ready to pick as capsules: Satin 2 mm, Satin 3 mm, Satin 5 mm, Open Zigzag; the one it's set as is solid accent. Each row is in the middle of the bar |
     | Fill stitch | Angle of its rows, −90° to 90° by 5 (0°); Spacing, 0.2 to 0.8 mm by 0.05 (0.25) |
     | Blob Brush | Size, 1 to 40 mm by 0.5 (4); Smoothness, 0 to 100% by 5 (40%): how much of the hand's tremor is taken out |

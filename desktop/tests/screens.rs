@@ -1090,7 +1090,9 @@ fn the_arrows_over_the_tools_show_them_all_in_two_columns_and_back() {
     let every = [
         ["Select", "Nodes"],
         ["Hand", "Running stitch"],
-        ["Line", "Border"],
+        ["Line", "Rectangle"],
+        ["Ellipse", "Polygon"],
+        ["Star", "Border"],
         ["Satin stitch", "Satin Column"],
         ["Fill stitch", "Blob Brush"],
         ["Brush", "Pen"],
@@ -1110,7 +1112,7 @@ fn the_arrows_over_the_tools_show_them_all_in_two_columns_and_back() {
     }
     assert!(rows.windows(2).all(|two| two[0][0].bottom() <= two[1][0].top()));
     // (An odd one out, the last, has a row to itself, at the left.)
-    assert_eq!(tools::PLACES.iter().map(|place| place.len()).sum::<usize>(), 21);
+    assert_eq!(tools::PLACES.iter().map(|place| place.len()).sum::<usize>(), 25);
     let last = harness.get_by_label("Eyedropper").rect();
     assert_eq!(last.left(), rows[0][0].left());
     assert!(rows[rows.len() - 1][0].bottom() <= last.top());
@@ -1120,7 +1122,7 @@ fn the_arrows_over_the_tools_show_them_all_in_two_columns_and_back() {
     assert!(tab(&harness, "Rose").left() >= tools::WIDE_IN_TWO);
     let wider = tools::WIDE_IN_TWO - tools::WIDE;
     assert_eq!(harness.get_by_label("Zoom out").rect().left(), beside + wider);
-    // (The last of them, the twenty-first, is under them all.)
+    // (The last of them, the twenty-fifth, is under them all.)
     assert!(harness.get_by_label("Thread color").rect().top() >= last.bottom());
     keep(&mut harness, "tools-two-columns");
     // One clicked is in hand; with the other button, it has none to offer.
@@ -5865,6 +5867,10 @@ fn every_tool_is_taken_by_a_key_of_its_own() {
         (egui::Key::H, Tool::Hand),
         (egui::Key::R, Tool::Run),
         (egui::Key::L, Tool::Line),
+        (egui::Key::Q, Tool::Rectangle),
+        (egui::Key::K, Tool::Ellipse),
+        (egui::Key::J, Tool::Polygon),
+        (egui::Key::Z, Tool::Star),
         (egui::Key::O, Tool::Border),
         (egui::Key::S, Tool::Satin),
         (egui::Key::C, Tool::SatinColumn),
@@ -26929,4 +26935,412 @@ fn a_pattern_fill_follows_the_outline_in_its_third_mode() {
 fn shape_width(harness: &mut Harness<'_, App>, id: ObjectId) -> f64 {
     let object = (app(harness).document().design.object(id)).expect("the object");
     object.path.bounds().width()
+}
+
+/// Draws a shape out with the shape tool in hand, from one place on the
+/// cloth to another (mm from the hoop's middle), with keys held.
+fn draw_out(harness: &mut Harness<'_, App>, from: (f64, f64), to: (f64, f64), held: egui::Modifiers) {
+    harness.event(egui::Event::ModifiersChanged(held));
+    harness.run_steps(1);
+    let half = ((from.0 + to.0) / 2.0, (from.1 + to.1) / 2.0);
+    stroke(harness, &[from, half, to]);
+    harness.event(egui::Event::ModifiersChanged(egui::Modifiers::NONE));
+    harness.run_steps(1);
+}
+
+/// The box round the outline of the object drawn last, as its corners:
+/// left, top, right, bottom, mm, to the tenth.
+fn drawn_box(harness: &mut Harness<'_, App>) -> [f64; 4] {
+    let drawn = objects(harness);
+    let round = drawn[drawn.len() - 1].path.tight_bounds();
+    [round.min.x, round.min.y, round.max.x, round.max.y].map(|v| (v * 10.0).round() / 10.0 + 0.0)
+}
+
+#[test]
+fn the_shape_tools_are_behind_the_line_tool() {
+    // They share the place of the running stitch and the line, after
+    // the line.
+    let place = tools::PLACES[Tool::Line.place()];
+    assert_eq!(
+        place,
+        [
+            Tool::Run,
+            Tool::Line,
+            Tool::Rectangle,
+            Tool::Ellipse,
+            Tool::Polygon,
+            Tool::Star,
+            Tool::Border
+        ]
+    );
+    let mut harness = at_work(Tool::Select);
+    // Behind the one that shows there: offered with the other button.
+    assert!(harness.query_by_label("Rectangle").is_none());
+    harness.get_by_label("Running stitch").click_secondary();
+    harness.run_steps(4);
+    for (name, tool) in [
+        ("Rectangle", Tool::Rectangle),
+        ("Ellipse", Tool::Ellipse),
+        ("Polygon", Tool::Polygon),
+        ("Star", Tool::Star),
+    ] {
+        assert_eq!(harness.query_all_by_label(name).count(), 1, "{name}");
+        assert_eq!(tool.name(), name);
+        assert!(tool.shapes());
+    }
+    keep(&mut harness, "shape-tools-behind");
+    // One taken there is in hand, and shows in the place.
+    harness.get_by_label("Star").click();
+    harness.run_steps(3);
+    assert_eq!(app(&mut harness).tools.in_hand(), Tool::Star);
+    assert!(ringed(&harness.get_by_label("Star")));
+    assert!(harness.query_by_label("Running stitch").is_none());
+    assert!(!Tool::Line.shapes() && !Tool::Shapes.shapes());
+}
+
+#[test]
+fn a_rectangle_and_an_ellipse_are_drawn_out_from_corner_to_corner() {
+    const NONE: egui::Modifiers = egui::Modifiers::NONE;
+    const SHIFT: egui::Modifiers = egui::Modifiers::SHIFT;
+    const ALT: egui::Modifiers = egui::Modifiers::ALT;
+    let mut harness = at_work(Tool::Rectangle);
+    let back = |harness: &mut Harness<'_, App>| {
+        harness.key_press_modifiers(UNDO, egui::Key::Z);
+        harness.run_steps(2);
+        assert!(objects(harness).is_empty());
+    };
+    // From where it's pressed to where it's let go: a rectangle that
+    // fills the box between, sewn as a fill in the thread in use.
+    let at = app(&mut harness).on_screen(pt(-40.0, -30.0));
+    press(&mut harness, at);
+    let at = app(&mut harness).on_screen(pt(-20.0, -18.0));
+    harness.hover_at(at);
+    harness.run_steps(2);
+    // (While it's drawn out it's shown, and isn't in the design yet.)
+    keep(&mut harness, "rectangle-drawn-out");
+    assert!(objects(&mut harness).is_empty());
+    let at = app(&mut harness).on_screen(pt(-10.0, -12.0));
+    harness.hover_at(at);
+    harness.run_steps(1);
+    harness.drop_at(at);
+    harness.run_steps(2);
+    let drawn = objects(&mut harness);
+    assert_eq!(drawn.len(), 1);
+    assert_eq!(drawn_box(&mut harness), [-40.0, -30.0, -10.0, -12.0]);
+    assert!(matches!(drawn[0].stitch, Stitch::Fill(_)));
+    assert_eq!(drawn[0].thread, tools::FIRST_THREAD);
+    assert_eq!(drawn[0].name, "Fill 1");
+    let outline = &drawn[0].path.subpaths[0];
+    assert!(outline.closed && outline.segments.iter().all(|piece| matches!(piece, Segment::Line(_))));
+    assert!(app(&mut harness).document().stats.stitches > 100);
+    // (What's drawn isn't picked, as with the other tools that draw.)
+    assert!(picked(&mut harness).is_empty());
+    // One change, to go back over.
+    back(&mut harness);
+
+    // Drawn the other way, up and to the left, it's the same box.
+    draw_out(&mut harness, (-10.0, -12.0), (-40.0, -30.0), NONE);
+    assert_eq!(drawn_box(&mut harness), [-40.0, -30.0, -10.0, -12.0]);
+    back(&mut harness);
+    // With Shift held, a square: as far down as across, the longer way.
+    draw_out(&mut harness, (20.0, -30.0), (44.0, -20.0), SHIFT);
+    assert_eq!(drawn_box(&mut harness), [20.0, -30.0, 44.0, -6.0]);
+    back(&mut harness);
+    draw_out(&mut harness, (0.0, 0.0), (-5.0, -12.0), SHIFT);
+    assert_eq!(drawn_box(&mut harness), [-12.0, -12.0, 0.0, 0.0]);
+    back(&mut harness);
+    // With Alt (Option) held, from its middle: as far each way.
+    draw_out(&mut harness, (0.0, 20.0), (10.0, 26.0), ALT);
+    assert_eq!(drawn_box(&mut harness), [-10.0, 14.0, 10.0, 26.0]);
+    back(&mut harness);
+    draw_out(&mut harness, (0.0, 0.0), (6.0, 2.0), ALT | SHIFT);
+    assert_eq!(drawn_box(&mut harness), [-6.0, -6.0, 6.0, 6.0]);
+    back(&mut harness);
+    // A click draws nothing, nor does a drag that leaves it no height.
+    click_at(&mut harness, 10.0, 10.0);
+    draw_out(&mut harness, (0.0, 0.0), (20.0, 0.0), NONE);
+    assert!(objects(&mut harness).is_empty());
+
+    // An ellipse the same: in the box drawn out, round.
+    app(&mut harness).tools.take(Tool::Ellipse);
+    harness.run_steps(1);
+    draw_out(&mut harness, (-40.0, 10.0), (-10.0, 30.0), NONE);
+    assert_eq!(drawn_box(&mut harness), [-40.0, 10.0, -10.0, 30.0]);
+    let drawn = objects(&mut harness);
+    let outline = &drawn[0].path.subpaths[0];
+    assert!(outline.closed && outline.segments.iter().all(|piece| matches!(piece, Segment::Cubic(..))));
+    assert!(matches!(drawn[0].stitch, Stitch::Fill(_)));
+    back(&mut harness);
+    // With Shift, a circle; with Alt, about where it was pressed.
+    draw_out(&mut harness, (10.0, 10.0), (30.0, 16.0), SHIFT);
+    assert_eq!(drawn_box(&mut harness), [10.0, 10.0, 30.0, 30.0]);
+    back(&mut harness);
+    draw_out(&mut harness, (0.0, 0.0), (15.0, 5.0), ALT);
+    assert_eq!(drawn_box(&mut harness), [-15.0, -5.0, 15.0, 5.0]);
+}
+
+#[test]
+fn a_polygon_and_a_star_are_drawn_out_from_their_middle() {
+    const NONE: egui::Modifiers = egui::Modifiers::NONE;
+    let mut harness = at_work(Tool::Polygon);
+    let corners = |harness: &mut Harness<'_, App>| {
+        let drawn = objects(harness);
+        let outline = &drawn[drawn.len() - 1].path.subpaths[0];
+        assert!(outline.closed);
+        let mut all = vec![outline.start];
+        all.extend(outline.segments.iter().map(Segment::end));
+        all
+    };
+    let about = |points: &[Point]| points.iter().fold(pt(0.0, 0.0), |sum, p| sum + *p) * (1.0 / points.len() as f64);
+    // Six sides as it comes: its middle where it's pressed, a corner
+    // where it's let go, every corner as far out.
+    draw_out(&mut harness, (10.0, 5.0), (30.0, 5.0), NONE);
+    let six = corners(&mut harness);
+    assert_eq!(six.len(), 6);
+    assert!(about(&six).distance(pt(10.0, 5.0)) < 0.1, "{six:?}");
+    assert!(six[0].distance(pt(30.0, 5.0)) < 0.1, "{six:?}");
+    assert!(
+        six.iter()
+            .all(|corner| (corner.distance(pt(10.0, 5.0)) - 20.0).abs() < 0.1)
+    );
+    let drawn = objects(&mut harness);
+    assert!(matches!(drawn[0].stitch, Stitch::Fill(_)));
+    assert!(picked(&mut harness).is_empty());
+    harness.key_press_modifiers(UNDO, egui::Key::Z);
+    harness.run_steps(2);
+    assert!(objects(&mut harness).is_empty());
+    // With Shift held it stands upright: its first corner straight up.
+    draw_out(&mut harness, (10.0, 5.0), (30.0, 5.0), egui::Modifiers::SHIFT);
+    let upright = corners(&mut harness);
+    assert!(upright[0].distance(pt(10.0, -15.0)) < 0.1, "{upright:?}");
+    harness.key_press_modifiers(UNDO, egui::Key::Z);
+    harness.run_steps(2);
+
+    // Its bar sets how many sides the next has.
+    assert_eq!(set_to(&harness, "Sides"), "6");
+    app(&mut harness).tools.set.polygon_sides = 3;
+    harness.run_steps(2);
+    assert_eq!(set_to(&harness, "Sides"), "3");
+    draw_out(&mut harness, (0.0, 0.0), (0.0, -10.0), NONE);
+    assert_eq!(corners(&mut harness).len(), 3);
+    harness.key_press_modifiers(UNDO, egui::Key::Z);
+    harness.run_steps(2);
+    // While one's drawn out, the up arrow gives it a side more and the
+    // down arrow one fewer: and the next has as many.
+    let at = app(&mut harness).on_screen(pt(0.0, 0.0));
+    press(&mut harness, at);
+    let at = app(&mut harness).on_screen(pt(0.0, -12.0));
+    harness.hover_at(at);
+    harness.run_steps(1);
+    for _ in 0..5 {
+        harness.key_press(egui::Key::ArrowUp);
+        harness.run_steps(2);
+    }
+    harness.key_press(egui::Key::ArrowDown);
+    harness.run_steps(2);
+    assert_eq!(app(&mut harness).tools.set.polygon_sides, 7);
+    keep(&mut harness, "polygon-drawn-out");
+    harness.drop_at(at);
+    harness.run_steps(2);
+    assert_eq!(corners(&mut harness).len(), 7);
+    assert_eq!(set_to(&harness, "Sides"), "7");
+    // (No fewer than three, nor more than twenty.)
+    let at = app(&mut harness).on_screen(pt(30.0, 30.0));
+    press(&mut harness, at);
+    for _ in 0..9 {
+        harness.key_press(egui::Key::ArrowDown);
+        harness.run_steps(2);
+    }
+    assert_eq!(app(&mut harness).tools.set.polygon_sides, 3);
+    harness.drop_at(at);
+    harness.run_steps(2);
+    // (With nothing held, the arrows are left alone.)
+    harness.key_press(egui::Key::ArrowUp);
+    harness.run_steps(2);
+    assert_eq!(app(&mut harness).tools.set.polygon_sides, 3);
+
+    // A star: five points as it comes, the notches between them half
+    // as far out.
+    let mut harness = at_work(Tool::Star);
+    harness.run_steps(3);
+    assert_eq!(
+        (set_to(&harness, "Points"), set_to(&harness, "Inner radius")),
+        ("5".into(), "50%".into())
+    );
+    draw_out(&mut harness, (-10.0, 0.0), (-10.0, -20.0), NONE);
+    let star = corners(&mut harness);
+    assert_eq!(star.len(), 10);
+    assert!(star[0].distance(pt(-10.0, -20.0)) < 0.1, "{star:?}");
+    for (place, corner) in star.iter().enumerate() {
+        let out = if place % 2 == 0 { 20.0 } else { 10.0 };
+        assert!(
+            (corner.distance(pt(-10.0, 0.0)) - out).abs() < 0.1,
+            "{place}: {corner:?}"
+        );
+    }
+    assert!(matches!(objects(&mut harness)[0].stitch, Stitch::Fill(_)));
+    harness.key_press_modifiers(UNDO, egui::Key::Z);
+    harness.run_steps(2);
+    // Set otherwise, the next is drawn so.
+    app(&mut harness).tools.set.star_points = 8;
+    app(&mut harness).tools.set.star_inner = 0.25;
+    harness.run_steps(2);
+    assert_eq!(
+        (set_to(&harness, "Points"), set_to(&harness, "Inner radius")),
+        ("8".into(), "25%".into())
+    );
+    let at = app(&mut harness).on_screen(pt(-10.0, 0.0));
+    press(&mut harness, at);
+    let at = app(&mut harness).on_screen(pt(6.0, 12.0));
+    harness.hover_at(at);
+    harness.run_steps(1);
+    harness.key_press(egui::Key::ArrowUp);
+    harness.run_steps(2);
+    keep(&mut harness, "star-drawn-out");
+    harness.drop_at(at);
+    harness.run_steps(2);
+    let star = corners(&mut harness);
+    assert_eq!(star.len(), 18);
+    assert!((star[1].distance(pt(-10.0, 0.0)) - 5.0).abs() < 0.1, "{star:?}");
+    assert_eq!(app(&mut harness).tools.set.star_points, 9);
+}
+
+#[test]
+fn a_shape_tool_shows_what_the_pointer_is_in_line_with_before_it_draws() {
+    // Two boxes: one from (-40, -30) to (-20, -10), one from (10, 6)
+    // to (34, 22).
+    let (mut harness, _, folder) = two_boxes("in-line");
+    app(&mut harness).tools.take(Tool::Rectangle);
+    harness.run_steps(2);
+    let hover = |harness: &mut Harness<'_, App>, x: f64, y: f64| {
+        let at = app(harness).on_screen(pt(x, y));
+        harness.hover_at(at);
+        harness.run_steps(2);
+        at
+    };
+    let near = |a: Point, b: Point| a.distance(b) < 0.02;
+    // Level with nothing, nor upright with anything: no line.
+    hover(&mut harness, 0.0, -40.0);
+    assert!(app(&mut harness).in_line().is_empty());
+    // All but level with a corner of the first box (a third of a mm
+    // off): a line from that corner to the pointer, which is taken to
+    // be level with it.
+    hover(&mut harness, 0.0, -9.7);
+    let lines = app(&mut harness).in_line();
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert!(
+        near(lines[0].0, pt(-20.0, -10.0)) && near(lines[0].1, pt(0.0, -10.0)),
+        "{lines:?}"
+    );
+    keep(&mut harness, "shape-tool-in-line");
+    // Upright with the middle of the second box, and level with the
+    // first's: a line each way.
+    hover(&mut harness, 22.3, -20.3);
+    let lines = app(&mut harness).in_line();
+    assert_eq!(lines.len(), 2, "{lines:?}");
+    assert!(lines.iter().all(|line| near(line.1, pt(22.0, -20.0))), "{lines:?}");
+    assert!(lines.iter().any(|line| near(line.0, pt(22.0, 14.0))), "{lines:?}");
+    assert!(lines.iter().any(|line| near(line.0, pt(-30.0, -20.0))), "{lines:?}");
+    keep(&mut harness, "shape-tool-in-line-both");
+    // With Command held the pointer is where it is, in line with nothing.
+    harness.event(egui::Event::ModifiersChanged(egui::Modifiers::COMMAND));
+    harness.run_steps(2);
+    assert!(app(&mut harness).in_line().is_empty());
+    harness.event(egui::Event::ModifiersChanged(egui::Modifiers::NONE));
+    harness.run_steps(2);
+    assert_eq!(app(&mut harness).in_line().len(), 2);
+
+    // Pressed there, the shape starts where the pointer was taken to
+    // be; and its corner that's dragged is taken into line the same,
+    // a line saying so while it's held.
+    let at = hover(&mut harness, 0.0, -9.7);
+    press(&mut harness, at);
+    hover(&mut harness, -2.0, 0.0);
+    assert!(app(&mut harness).in_line().is_empty());
+    let held = hover(&mut harness, -9.0, 5.8);
+    let lines = app(&mut harness).in_line();
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert!(
+        near(lines[0].0, pt(10.0, 6.0)) && near(lines[0].1, pt(-9.0, 6.0)),
+        "{lines:?}"
+    );
+    keep(&mut harness, "shape-tool-in-line-drawing");
+    harness.drop_at(held);
+    harness.run_steps(2);
+    assert_eq!(objects(&mut harness).len(), 3);
+    let drawn = objects(&mut harness)[2].path.tight_bounds();
+    assert!(
+        near(drawn.min, pt(-9.0, -10.0)) && near(drawn.max, pt(0.0, 6.0)),
+        "{drawn:?}"
+    );
+    // Let go, it's what the pointer is in line with again: the corner
+    // it's on is no line.
+    assert!(app(&mut harness).in_line().is_empty());
+
+    // With Command held all the while, it's drawn where the pointer goes.
+    harness.event(egui::Event::ModifiersChanged(egui::Modifiers::COMMAND));
+    harness.run_steps(1);
+    stroke(&mut harness, &[(-10.0, 30.3), (0.0, 35.0), (9.7, 40.0)]);
+    harness.event(egui::Event::ModifiersChanged(egui::Modifiers::NONE));
+    harness.run_steps(1);
+    let free = objects(&mut harness)[3].path.tight_bounds();
+    assert!(
+        (free.min.x + 10.0).abs() < 0.05 && (free.max.x - 9.7).abs() < 0.05,
+        "{free:?}"
+    );
+
+    // The other shape tools say it too; a tool that draws no shape, not.
+    for tool in [Tool::Ellipse, Tool::Polygon, Tool::Star] {
+        app(&mut harness).tools.take(tool);
+        harness.run_steps(1);
+        hover(&mut harness, 44.0, -29.7);
+        let lines = app(&mut harness).in_line();
+        assert_eq!(lines.len(), 1, "{tool:?}: {lines:?}");
+        assert!(
+            near(lines[0].0, pt(-20.0, -30.0)) && near(lines[0].1, pt(44.0, -30.0)),
+            "{lines:?}"
+        );
+    }
+    // (A star's middle is where the press was taken to be.)
+    let at = hover(&mut harness, 44.0, -29.7);
+    press(&mut harness, at);
+    let to = hover(&mut harness, 44.0, -38.0);
+    harness.drop_at(to);
+    harness.run_steps(2);
+    let star = &objects(&mut harness)[4].path.subpaths[0];
+    assert!(near(star.start, pt(44.0, -38.0)), "{star:?}");
+    let far = star.segments[3].end();
+    assert!((far.distance(pt(44.0, -30.0)) - 8.0).abs() < 0.02, "{far:?}");
+    for tool in [Tool::Line, Tool::Fill, Tool::Select] {
+        app(&mut harness).tools.take(tool);
+        harness.run_steps(1);
+        hover(&mut harness, 0.0, -9.7);
+        assert!(app(&mut harness).in_line().is_empty(), "{tool:?}");
+    }
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
+#[test]
+fn the_pointer_has_the_figure_of_the_shape_tool_in_hand_beside_it() {
+    let mut harness = at_work(Tool::Select);
+    let over_cloth = app(&mut harness).on_screen(pt(10.0, 10.0));
+    for tool in [Tool::Rectangle, Tool::Ellipse, Tool::Polygon, Tool::Star] {
+        app(&mut harness).tools.take(tool);
+        harness.hover_at(over_cloth);
+        harness.run_steps(2);
+        assert_eq!(app(&mut harness).pointer_figure(), Some(tool));
+        keep(&mut harness, &format!("pointer-figure-{}", tool.name().to_lowercase()));
+        // (Off the cloth, over the tools' bar, it's the pointer alone.)
+        let off = harness.get_by_label(tool.name()).rect().center();
+        harness.hover_at(off);
+        harness.run_steps(2);
+        assert_eq!(app(&mut harness).pointer_figure(), None, "{tool:?}");
+    }
+    // A tool that draws no shape has none.
+    for tool in [Tool::Line, Tool::Fill, Tool::Shapes, Tool::Select] {
+        app(&mut harness).tools.take(tool);
+        harness.hover_at(over_cloth);
+        harness.run_steps(2);
+        assert_eq!(app(&mut harness).pointer_figure(), None, "{tool:?}");
+    }
 }

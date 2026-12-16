@@ -2,7 +2,9 @@
 
 use crate::icons::Icon;
 use crate::theme::{self, MEDIUM, Palette};
-use crate::tools::{MIRROR_APARTS, REPEAT_COUNTS, REPEAT_GAPS, REPEAT_TURNS, RepeatWay, SATINS, Tool, ToolSettings};
+use crate::tools::{
+    self, MIRROR_APARTS, REPEAT_COUNTS, REPEAT_GAPS, REPEAT_TURNS, RepeatWay, SATINS, Tool, ToolSettings,
+};
 use crate::unit::Unit;
 use crate::widgets;
 use crate::words::words;
@@ -43,7 +45,16 @@ const STYLE_STROKE: (f64, f64, f64) = (12.0, 1.9, 4.0);
 pub(crate) fn has(tool: Tool) -> bool {
     matches!(
         tool,
-        Tool::Run | Tool::Line | Tool::Satin | Tool::Fill | Tool::BlobBrush | Tool::Brush | Tool::Eraser | Tool::Repeat
+        Tool::Run
+            | Tool::Line
+            | Tool::Polygon
+            | Tool::Star
+            | Tool::Satin
+            | Tool::Fill
+            | Tool::BlobBrush
+            | Tool::Brush
+            | Tool::Eraser
+            | Tool::Repeat
     )
 }
 
@@ -312,6 +323,51 @@ fn settings(ui: &mut Ui, tool: Tool, set: &mut ToolSettings, unit: Unit) {
                 &shown,
                 150.0,
             );
+        }
+        // How many sides a polygon drawn next has; how many points a
+        // star, and how far in its notches are.
+        Tool::Polygon => {
+            let (least, most) = tools::POLYGON_SIDES;
+            let mut sides = set.polygon_sides as f64;
+            let shown = set.polygon_sides.to_string();
+            measure(
+                ui,
+                said.sides,
+                &mut sides,
+                least as f64..=most as f64,
+                1.0,
+                &shown,
+                150.0,
+            );
+            set.polygon_sides = (sides.round() as usize).clamp(least, most);
+        }
+        Tool::Star => {
+            let (least, most) = tools::STAR_POINTS;
+            let mut points = set.star_points as f64;
+            let shown = set.star_points.to_string();
+            measure(
+                ui,
+                said.star_points,
+                &mut points,
+                least as f64..=most as f64,
+                1.0,
+                &shown,
+                150.0,
+            );
+            set.star_points = (points.round() as usize).clamp(least, most);
+            let (least, most) = tools::STAR_INNER;
+            let mut inner = (set.star_inner * 100.0).round();
+            let shown = format!("{}%", inner as i64);
+            measure(
+                ui,
+                said.star_inner,
+                &mut inner,
+                least * 100.0..=most * 100.0,
+                5.0,
+                &shown,
+                130.0,
+            );
+            set.star_inner = (inner / 100.0).clamp(least, most);
         }
         Tool::Satin => {
             let shown = length(set.satin_width, 1);

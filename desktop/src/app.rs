@@ -976,6 +976,20 @@ impl App {
         self.tabs[self.current].canvas.lined_up()
     }
 
+    /// The lines that say what the pointer with a shape tool in hand is
+    /// in line with, on the cloth of the tab that's showing: each from
+    /// a point of another object to where the pointer is taken to be.
+    pub fn in_line(&self) -> Vec<(Point, Point)> {
+        self.tabs[self.current].canvas.in_line()
+    }
+
+    /// The shape tool whose figure is shown beside the pointer over
+    /// the cloth of the tab that's showing: none, with another tool in
+    /// hand or the pointer elsewhere.
+    pub fn pointer_figure(&self) -> Option<Tool> {
+        self.tabs[self.current].canvas.pointer_figure(self.tools.in_hand())
+    }
+
     /// The zoom of the tab that's showing, as a percentage of the real size.
     pub fn zoom_percent(&self) -> u32 {
         self.tabs[self.current].canvas.percent()
@@ -2747,6 +2761,21 @@ impl App {
             }
             if tab.canvas.point_put() {
                 self.panels.stitch.marking = None;
+            }
+            // The sides, or points, the arrows asked for while a polygon
+            // or a star was drawn out: the next is drawn with as many.
+            let more = tab.canvas.more_sides();
+            if more != 0 {
+                let in_hand = self.tools.in_hand();
+                let set = &mut self.tools.set;
+                let count = |now: usize, (least, most): (usize, usize)| {
+                    (now as i64 + i64::from(more)).clamp(least as i64, most as i64) as usize
+                };
+                match in_hand {
+                    Tool::Polygon => set.polygon_sides = count(set.polygon_sides, tools::POLYGON_SIDES),
+                    Tool::Star => set.star_points = count(set.star_points, tools::STAR_POINTS),
+                    _ => {}
+                }
             }
             // The thread the eyedropper took: what's drawn from now on
             // is sewn in it, and it's the latest of those used lately.

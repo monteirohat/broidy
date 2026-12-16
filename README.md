@@ -77,7 +77,8 @@ to download, open and change.
 ![The start screen with the designs downloaded from the catalog](docs/images/start.png)
 
 **You draw with stitches.** Running stitch, satin, satin columns, fills,
-borders, a brush in ten styles, a pen for curves, over a hundred ready
+borders, a brush in ten styles, a pen for curves, rectangles, ellipses,
+polygons and stars drawn out in line with what's there, over a hundred ready
 shapes, and lettering: straight, round an arc or along a line you drew.
 What's drawn is repeated in a row, round a circle, as a kaleidoscope or
 mirrored, and the copies follow the one they're of when it's changed.

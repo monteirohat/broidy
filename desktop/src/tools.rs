@@ -28,6 +28,14 @@ pub enum Tool {
     Hand,
     Run,
     Line,
+    /// Draw a shape out, from where they're pressed to where they're
+    /// let go: a rectangle and an ellipse from corner to corner of the
+    /// box they fill, a polygon and a star from their middle to a
+    /// corner. Each comes in as a fill.
+    Rectangle,
+    Ellipse,
+    Polygon,
+    Star,
     Border,
     Satin,
     SatinColumn,
@@ -84,7 +92,15 @@ pub const PLACES: [&[Tool]; 14] = [
     &[Tool::Select],
     &[Tool::Nodes],
     &[Tool::Hand],
-    &[Tool::Run, Tool::Line, Tool::Border],
+    &[
+        Tool::Run,
+        Tool::Line,
+        Tool::Rectangle,
+        Tool::Ellipse,
+        Tool::Polygon,
+        Tool::Star,
+        Tool::Border,
+    ],
     &[Tool::Satin, Tool::SatinColumn],
     &[Tool::Fill, Tool::BlobBrush],
     &[Tool::Brush],
@@ -187,6 +203,10 @@ impl Tool {
             Tool::Hand => Icon::Hand,
             Tool::Run => Icon::Run,
             Tool::Line => Icon::Line,
+            Tool::Rectangle => Icon::Rectangle,
+            Tool::Ellipse => Icon::Ellipse,
+            Tool::Polygon => Icon::Polygon,
+            Tool::Star => Icon::Star,
             Tool::Border => Icon::Border,
             Tool::Satin => Icon::Satin,
             Tool::SatinColumn => Icon::SatinColumn,
@@ -215,6 +235,10 @@ impl Tool {
             Tool::Hand => said.hand,
             Tool::Run => said.run,
             Tool::Line => said.line,
+            Tool::Rectangle => said.rectangle,
+            Tool::Ellipse => said.ellipse,
+            Tool::Polygon => said.polygon,
+            Tool::Star => said.star,
             Tool::Border => said.border,
             Tool::Satin => said.satin,
             Tool::SatinColumn => said.satin_column,
@@ -240,7 +264,10 @@ impl Tool {
     /// first that's free), or of what it does (X cuts; a border is an
     /// outline; A adds a shape; the brush draws, every letter of its
     /// own name being another's; Repeat makes a wreath, every letter of
-    /// its own being another's too).
+    /// its own being another's too; a rectangle is a quadrilateral, and
+    /// an ellipse, a polygon and a star have what was left over: K, as
+    /// a circle is said, J, and Z, as a star's outline goes; G, a
+    /// tool's once, is nobody's).
     pub fn key(self) -> Key {
         match self {
             Tool::Select => Key::V,
@@ -248,6 +275,10 @@ impl Tool {
             Tool::Hand => Key::H,
             Tool::Run => Key::R,
             Tool::Line => Key::L,
+            Tool::Rectangle => Key::Q,
+            Tool::Ellipse => Key::K,
+            Tool::Polygon => Key::J,
+            Tool::Star => Key::Z,
             Tool::Border => Key::O,
             Tool::Satin => Key::S,
             Tool::SatinColumn => Key::C,
@@ -277,6 +308,12 @@ impl Tool {
     /// showing.
     pub fn picks(self) -> bool {
         matches!(self, Tool::Select | Tool::Nodes)
+    }
+
+    /// Whether it draws a shape out: a rectangle, an ellipse, a
+    /// polygon, a star.
+    pub fn shapes(self) -> bool {
+        matches!(self, Tool::Rectangle | Tool::Ellipse | Tool::Polygon | Tool::Star)
     }
 
     /// Whether words are typed onto the cloth with it: where they're
@@ -374,7 +411,20 @@ pub struct ToolSettings {
     pub repeat_turned: bool,
     /// Reflected: how far what's picked is from its reflection.
     pub mirror_apart: f64,
+    /// How many sides a polygon drawn next has, how many points a
+    /// star, and how far in the notches between a star's points are,
+    /// as a part of how far out its points are.
+    pub polygon_sides: usize,
+    pub star_points: usize,
+    pub star_inner: f64,
 }
+
+/// How many sides a polygon can be drawn with, how many points a star,
+/// and how far in a star's notches can be set, as a part of how far
+/// out its points are.
+pub const POLYGON_SIDES: (usize, usize) = (3, 20);
+pub const STAR_POINTS: (usize, usize) = (3, 30);
+pub const STAR_INNER: (f64, f64) = (0.1, 0.9);
 
 /// How far apart Repeat's copies can be set, mm; how many can be asked
 /// to stand on a circle; how much more each of a row can be turned
@@ -411,6 +461,9 @@ impl Default for ToolSettings {
             repeat_count: 8,
             repeat_turned: true,
             mirror_apart: 4.0,
+            polygon_sides: 6,
+            star_points: 5,
+            star_inner: 0.5,
         }
     }
 }
@@ -962,7 +1015,20 @@ mod tests {
     #[test]
     fn every_tool_has_one_place_in_the_bar() {
         let all: Vec<Tool> = PLACES.iter().flat_map(|tools| tools.iter().copied()).collect();
-        assert_eq!(all.len(), 21);
+        assert_eq!(all.len(), 25);
+        // The shape tools behind the Line, in the running stitch's place.
+        assert_eq!(
+            PLACES[Tool::Run.place()],
+            [
+                Tool::Run,
+                Tool::Line,
+                Tool::Rectangle,
+                Tool::Ellipse,
+                Tool::Polygon,
+                Tool::Star,
+                Tool::Border
+            ]
+        );
         // Select first, Nodes under it, and the hand under them; the Brush in a place of
         // its own after the Blob Brush's; Repeat under Shapes, in its
         // own; Type on a Path behind Type; and Measure under them, in a
@@ -973,7 +1039,7 @@ mod tests {
         assert_eq!(PLACES[Tool::Brush.place()], [Tool::Brush]);
         assert_eq!(Tool::Brush.place(), Tool::BlobBrush.place() + 1);
         assert_eq!(
-            all[17..],
+            all[21..],
             [Tool::Type, Tool::TypeOnPath, Tool::Measure, Tool::Eyedropper]
         );
         assert_eq!(PLACES[Tool::Repeat.place()], [Tool::Repeat]);

@@ -7,7 +7,7 @@ use crate::ends::Marker;
 use crate::icons::{self, Icon};
 use crate::lettering::{self, Next, OnCloth, Room};
 use crate::theme::{self, MEDIUM, Palette, faded};
-use crate::tools::{RepeatWay, Tool, ToolSettings, Tools};
+use crate::tools::{POLYGON_SIDES, RepeatWay, STAR_POINTS, Tool, ToolSettings, Tools};
 use crate::unit::Unit;
 use crate::widgets;
 use crate::words::words;
@@ -84,6 +84,19 @@ const LINED_UP: Color32 = Color32::from_rgb(0xFF, 0x3B, 0x30);
 /// How near a side or the middle of another object what's being moved
 /// is taken to it, on the screen.
 const LINED_REACH: f32 = 6.0;
+/// The marks at the ends of a line that says the pointer with a shape
+/// tool is level or upright with a point of another object: how far
+/// each arm of the cross goes. And the tag that says so: how far from
+/// the pointer it is, right and up, and the room its word has in it.
+const IN_LINE_MARK: f32 = 4.0;
+const IN_LINE_TAG: (f32, f32) = (14.0, 14.0);
+const IN_LINE_ROOM: (f32, f32) = (6.0, 3.0);
+/// The figure of the shape tool in hand, beside the pointer: how far
+/// right and down of it its plate is, how large the plate, and the
+/// figure in it.
+const BADGE_AT: (f32, f32) = (10.0, 10.0);
+const BADGE: f32 = 18.0;
+const BADGE_FIGURE: f32 = 13.0;
 
 // On the cloth, in millimetres.
 /// A click picks thread at least this near, however far the zoom is out.
@@ -196,6 +209,10 @@ enum Gesture {
     None,
     /// Drawing by hand: a running stitch, a line, a satin, a fill.
     Drawing { pen: Vec<PenPoint> },
+    /// Drawing a shape out with one of the shape tools: from where it
+    /// was pressed to where the pointer is, each taken into line with
+    /// what it's level or upright with.
+    Figuring { from: Point, to: Point },
     /// Painting with the blob brush, or rubbing with the eraser.
     Painting { line: Vec<Point> },
     /// Moving what's picked.
@@ -441,6 +458,79 @@ impl LiningUp {
             .filter_map(|held| self.line(now, side(now, *held), held.0))
             .collect();
         (taken, lines)
+    }
+}
+
+/// What the pointer with a shape tool in hand can be in line with: the
+/// points the outlines of the objects that show go through, the middle
+/// of each, and the guides ruled across the cloth.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct Marks {
+    points: Vec<Point>,
+    ruled: Vec<Ruled>,
+}
+
+impl Marks {
+    fn of(document: &Document, ruled: Vec<Ruled>) -> Marks {
+        let mut points: Vec<Point> = Vec::new();
+        for object in document.design.sewn() {
+            for line in &object.path.subpaths {
+                points.push(line.start);
+                points.extend(line.segments.iter().map(Segment::end));
+            }
+        }
+        // (The middle of the box round each, as it's shown flat.)
+        points.extend(
+            (document.flat().iter())
+                .filter(|flat| !flat.bounds.is_empty())
+                .map(|flat| flat.bounds.center()),
+        );
+        points.retain(|point| point.is_finite());
+        Marks { points, ruled }
+    }
+
+    /// A place taken into line: where it's within `reach` of being
+    /// upright with one of the points, or level with one, it's taken
+    /// to be (the nearest, each way; of several as near, the one
+    /// nearest the place). With where that is, a line for each such
+    /// point, from the point to the place. A guide nearer than any
+    /// point takes the place to itself, and has no line: it's there
+    /// to see.
+    fn take(&self, place: Point, reach: f64) -> (Point, Vec<(Point, Point)>) {
+        let mut at = place;
+        let mut with: Vec<Point> = Vec::new();
+        for down in [false, true] {
+            let off = |mark: Point| if down { mark.y - place.y } else { mark.x - place.x };
+            let point = (self.points.iter().copied())
+                .filter(|mark| off(*mark).abs() <= reach)
+                .min_by(|a, b| {
+                    (off(*a).abs().total_cmp(&off(*b).abs())).then(a.distance(place).total_cmp(&b.distance(place)))
+                });
+            let guide = (self.ruled.iter())
+                .filter(|ruled| ruled.is_straight() && ruled.upright != down)
+                .map(|ruled| ruled.at - if down { place.y } else { place.x })
+                .filter(|off| off.abs() <= reach)
+                .min_by(|a, b| a.abs().total_cmp(&b.abs()));
+            let by = match (point, guide) {
+                (Some(mark), Some(guide)) if guide.abs() < off(mark).abs() => guide,
+                (Some(mark), _) => {
+                    with.push(mark);
+                    off(mark)
+                }
+                (None, Some(guide)) => guide,
+                (None, None) => continue,
+            };
+            match down {
+                false => at.x += by,
+                true => at.y += by,
+            }
+        }
+        // (A point the place is on is no line.)
+        let lines = (with.into_iter())
+            .filter(|mark| mark.distance(at) > 1e-6)
+            .map(|mark| (mark, at))
+            .collect();
+        (at, lines)
     }
 }
 
@@ -908,6 +998,21 @@ pub(crate) struct Work {
     /// say what it's in line with now.
     lining: Option<LiningUp>,
     lined: Vec<(Point, Point)>,
+    /// With a shape tool in hand: what the shape being drawn out is
+    /// taken into line with, as of when it was pressed; the lines that
+    /// say what the pointer is in line with now, each from a point of
+    /// another object to where the pointer's taken to be; and where
+    /// the pointer is over the cloth, for the tool's figure beside it.
+    marks: Option<Marks>,
+    in_line: Vec<(Point, Point)>,
+    pointing: Option<Pos2>,
+    /// Alt (Option) is held: a rectangle and an ellipse are drawn out
+    /// from their middle.
+    from_middle: bool,
+    /// How many more sides, or points, the up and down arrows asked a
+    /// polygon or a star being drawn out to have, until the app takes
+    /// it.
+    more_sides: i32,
     /// The Eyedropper is in hand, or Alt (Option) is held with a brush
     /// in hand and nothing's being drawn: the pointer is an eyedropper,
     /// and a press takes the thread it's on in place of drawing.
@@ -1072,6 +1177,66 @@ fn drawn(tool: Tool, pen: &[PenPoint], thread: Color, set: &ToolSettings) -> Opt
         Tool::Satin => Object::pressed(pen, set.satin(), thread),
         Tool::Fill => Object::drawn(pen, Stitch::Fill(set.fill()), thread),
         Tool::Brush => set.paintbrush().stroke(pen, thread),
+        _ => None,
+    }
+}
+
+/// The outline a shape tool draws out from where it was pressed to where
+/// the pointer is. A rectangle and an ellipse fill the box between the
+/// two (`middle`: the box about the first, as far each way), a square
+/// and a circle with `even`, as far across as the longer way and down.
+/// A polygon and a star have their middle at the first and a corner at
+/// the second (`even`: as far out, their first corner straight up).
+/// None, of a tool that draws none, or where the two are too near to
+/// make a shape of.
+fn figure(tool: Tool, from: Point, to: Point, even: bool, middle: bool, set: &ToolSettings) -> Option<Path> {
+    let mut reach = to - from;
+    match tool {
+        Tool::Rectangle | Tool::Ellipse => {
+            if even {
+                let side = reach.x.abs().max(reach.y.abs());
+                let toward = |way: f64| if way < 0.0 { -side } else { side };
+                reach = pt(toward(reach.x), toward(reach.y));
+            }
+            if reach.x.abs() < LEAST_SAMPLE || reach.y.abs() < LEAST_SAMPLE {
+                return None;
+            }
+            let (one, other) = if middle {
+                (from - reach, from + reach)
+            } else {
+                (from, from + reach)
+            };
+            let round = Rect::of(&[one, other]);
+            Some(match tool {
+                Tool::Rectangle => Path::rect(round),
+                _ => Path::ellipse(round.center(), round.width() / 2.0, round.height() / 2.0),
+            })
+        }
+        Tool::Polygon | Tool::Star => {
+            let out = reach.length();
+            if out < LEAST_SAMPLE {
+                return None;
+            }
+            let first = if even {
+                -std::f64::consts::FRAC_PI_2
+            } else {
+                reach.angle()
+            };
+            let (corners, inner) = match tool {
+                Tool::Polygon => (set.polygon_sides.clamp(POLYGON_SIDES.0, POLYGON_SIDES.1), out),
+                _ => (
+                    2 * set.star_points.clamp(STAR_POINTS.0, STAR_POINTS.1),
+                    out * set.star_inner.clamp(0.0, 1.0),
+                ),
+            };
+            let points: Vec<Point> = (0..corners)
+                .map(|i| {
+                    let turn = first + std::f64::consts::TAU * i as f64 / corners as f64;
+                    from + Point::from_angle(turn) * if i % 2 == 0 { out } else { inner }
+                })
+                .collect();
+            Some(Path::polyline(&points, true))
+        }
         _ => None,
     }
 }
@@ -1303,6 +1468,12 @@ impl Canvas {
         let alt = ui.input(|input| input.modifiers.alt);
         let brush = matches!(tool, Tool::Brush | Tool::BlobBrush);
         self.work.dropper = tool == Tool::Eyedropper || (alt && brush && self.work.gesture == Gesture::None);
+        if alt != self.work.from_middle {
+            // (Alt pressed or let go with a shape being drawn out: it's
+            // about its middle, or from its corner again, where it is.)
+            self.work.from_middle = alt;
+            self.work.stale |= matches!(self.work.gesture, Gesture::Figuring { .. });
+        }
         let shift = ui.input(|input| input.modifiers.shift);
         if shift != self.work.straight {
             self.work.straight = shift;
@@ -1426,6 +1597,20 @@ impl Canvas {
         }
         if let Some(at) = hover.filter(|_| !space) {
             ui.ctx().set_cursor_icon(self.cursor(tool, at, document));
+        }
+        // With a shape tool in hand: its figure beside the pointer, and
+        // before anything's drawn, what the pointer is in line with
+        // (unless Command is held).
+        self.work.pointing = hover.filter(|_| tool.shapes() && !space);
+        if !matches!(self.work.gesture, Gesture::Figuring { .. }) {
+            self.work.marks = None;
+            self.work.in_line = match self.work.pointing {
+                Some(at) if self.work.gesture == Gesture::None && !self.work.only_slides => {
+                    let marks = Marks::of(document, self.ruled.in_force(document));
+                    marks.take(self.place(at), self.mm(LINED_REACH)).1
+                }
+                _ => Vec::new(),
+            };
         }
         // (What was done here isn't a change from under it.)
         self.work.changes = document.changes();
@@ -1595,6 +1780,8 @@ impl Canvas {
         self.work.aim = None;
         self.work.lit = None;
         self.work.measured = None;
+        self.work.marks = None;
+        self.work.in_line.clear();
     }
 
     /// Whether there's something to go back over: a change to the
@@ -1659,6 +1846,18 @@ impl Canvas {
             return;
         }
         let pressed = |modifiers: Modifiers, key: Key| ui.input_mut(|input| input.consume_key(modifiers, key));
+        // While a polygon or a star is drawn out, the up and down
+        // arrows give it a side, or a point, more or fewer (with Shift
+        // held too, which keeps it upright).
+        if matches!(self.work.gesture, Gesture::Figuring { .. }) && matches!(tool, Tool::Polygon | Tool::Star) {
+            for (key, more) in [(Key::ArrowUp, 1), (Key::ArrowDown, -1)] {
+                let times = ui.input_mut(|input| {
+                    let held = input.modifiers;
+                    input.count_and_consume_key(held, key)
+                });
+                self.work.more_sides += more * times as i32;
+            }
+        }
         // (The one with Shift first: without it, it's the other's too.)
         let redo = pressed(Modifiers::COMMAND | Modifiers::SHIFT, Key::Z);
         let undo = pressed(Modifiers::COMMAND, Key::Z);
@@ -1797,6 +1996,18 @@ impl Canvas {
             Tool::Run | Tool::Line | Tool::Satin | Tool::Fill | Tool::Brush => Gesture::Drawing {
                 pen: vec![PenPoint::new(p, 1.0)],
             },
+            // A shape is drawn out from where the press is taken to be:
+            // in line with what it's level or upright with.
+            Tool::Rectangle | Tool::Ellipse | Tool::Polygon | Tool::Star => {
+                let marks = Marks::of(document, self.ruled.in_force(document));
+                let (from, lines) = match self.work.only_slides {
+                    false => marks.take(p, self.mm(LINED_REACH)),
+                    true => (p, Vec::new()),
+                };
+                self.work.marks = Some(marks);
+                self.work.in_line = lines;
+                Gesture::Figuring { from, to: from }
+            }
             Tool::BlobBrush | Tool::Eraser => Gesture::Painting { line: vec![p] },
             // (With the words of the lettering in hand being typed in the
             // Lettering panel, a press on the cloth is done typing them:
@@ -2148,6 +2359,20 @@ impl Canvas {
                     line.push(p);
                 }
             }
+            // The corner of a shape being drawn out, the same. (Not of
+            // a square or a circle, whose corner isn't where the
+            // pointer is.)
+            Gesture::Figuring { to, .. } => {
+                let even = straight && matches!(tool, Tool::Rectangle | Tool::Ellipse);
+                let marks = self.work.marks.as_ref().filter(|_| !self.work.only_slides && !even);
+                let (taken, lines) = match marks {
+                    Some(marks) => marks.take(p, reach),
+                    None => (p, Vec::new()),
+                };
+                *to = taken;
+                self.work.in_line = lines;
+                self.work.stale = true;
+            }
             // What's resized by a handle of the frame, the same.
             Gesture::Shaping { handle, from, to, .. } => {
                 *to = p;
@@ -2238,6 +2463,24 @@ impl Canvas {
                 if let Some(mut object) = drawn(tool, &pen, thread, &self.work.set) {
                     // Sewn from where the pen went down. (Less than a stitch isn't kept.)
                     object.start = pen.first().map(|first| first.at);
+                    let stitches: usize = (sewn_alone(document, object.clone()).iter())
+                        .map(|thread| thread.points.len())
+                        .sum();
+                    if stitches >= 2 {
+                        document.add(object);
+                        document.select(&[]);
+                    }
+                }
+            }
+            Gesture::Figuring { from, to } => {
+                self.work.forget_preview();
+                self.work.in_line.clear();
+                let (even, middle) = (self.work.straight, self.work.from_middle);
+                let fill = Stitch::Fill(self.work.set.fill());
+                let object =
+                    (figure(tool, from, to, even, middle, &self.work.set)).map(|path| Object::new(path, fill, thread));
+                // (Less than a stitch isn't kept.)
+                if let Some(object) = object {
                     let stitches: usize = (sewn_alone(document, object.clone()).iter())
                         .map(|thread| thread.points.len())
                         .sum();
@@ -2791,6 +3034,25 @@ impl Canvas {
         }
     }
 
+    /// The lines that say what the pointer with a shape tool in hand is
+    /// in line with, before it draws and while it does: each from a
+    /// point of another object to where the pointer is taken to be.
+    pub(crate) fn in_line(&self) -> Vec<(Point, Point)> {
+        self.work.in_line.clone()
+    }
+
+    /// The shape tool whose figure is shown beside the pointer, while
+    /// one's in hand and the pointer's over the cloth.
+    pub(crate) fn pointer_figure(&self, tool: Tool) -> Option<Tool> {
+        self.work.pointing.map(|_| tool).filter(|tool| tool.shapes())
+    }
+
+    /// How many more sides, or points, the arrows asked for while a
+    /// polygon or a star was drawn out, since this was last asked.
+    pub(crate) fn more_sides(&mut self) -> i32 {
+        std::mem::take(&mut self.work.more_sides)
+    }
+
     /// Whether nodes show: Nodes is in hand, and the one object picked
     /// has the points of its outline to reshape it by.
     pub(crate) fn shows_nodes(&self) -> bool {
@@ -3067,6 +3329,11 @@ impl Canvas {
         let next = (self.work.typing.as_ref()).and_then(|_| self.next());
         let object = match (&self.work.gesture, &self.work.placing, &self.work.typing) {
             (Gesture::Drawing { pen }, _, _) => drawn(tool, pen, thread, &self.work.set),
+            (Gesture::Figuring { from, to }, _, _) => {
+                let (even, middle) = (self.work.straight, self.work.from_middle);
+                (figure(tool, *from, *to, even, middle, &self.work.set))
+                    .map(|path| Object::new(path, Stitch::Fill(self.work.set.fill()), thread))
+            }
             (_, Some(placing), _) => {
                 let made = placing.object(thread, &self.work.set);
                 let was = (self.work.continuing).and_then(|going| document.design.object(going.id));
@@ -3452,6 +3719,41 @@ impl Canvas {
         // object: a line along where they are.
         for (from, to) in self.lined_up() {
             painter.line_segment([self.spot(from), self.spot(to)], Stroke::new(1.0, LINED_UP));
+        }
+
+        // The pointer with a shape tool is level or upright with a
+        // point of another object: a line from the point to it, a
+        // cross at each end, and a word beside the pointer that says so.
+        let in_line = &self.work.in_line;
+        for (from, to) in in_line {
+            let stroke = Stroke::new(1.0, LINED_UP);
+            painter.line_segment([self.spot(*from), self.spot(*to)], stroke);
+            for at in [self.spot(*from), self.spot(*to)] {
+                for way in [vec2(1.0, 1.0), vec2(1.0, -1.0)] {
+                    painter.line_segment([at - way * IN_LINE_MARK, at + way * IN_LINE_MARK], stroke);
+                }
+            }
+        }
+        if let Some((_, to)) = in_line.first() {
+            let at = self.spot(*to) + vec2(IN_LINE_TAG.0, -IN_LINE_TAG.1);
+            let said = painter.layout_no_wrap(words().in_line.to_string(), theme::font(11.5, MEDIUM), Color32::WHITE);
+            let room = vec2(IN_LINE_ROOM.0, IN_LINE_ROOM.1);
+            let tag = egui::Rect::from_min_size(at - vec2(0.0, said.size().y + 2.0 * room.y), said.size() + 2.0 * room);
+            painter.rect_filled(tag, 5.0, LINED_UP);
+            painter.galley(tag.min + room, said, Color32::WHITE);
+        }
+        // The shape tool's own figure beside the pointer, on a plate.
+        if let Some(at) = self.work.pointing.filter(|_| tool.shapes()) {
+            let plate = egui::Rect::from_min_size(at + vec2(BADGE_AT.0, BADGE_AT.1), Vec2::splat(BADGE));
+            painter.rect(
+                plate,
+                4.0,
+                Color32::WHITE,
+                Stroke::new(1.0, Color32::from_black_alpha(40)),
+                StrokeKind::Outside,
+            );
+            let figure = egui::Rect::from_center_size(plate.center(), Vec2::splat(BADGE_FIGURE));
+            icons::paint(painter, tool.icon(), figure, Color32::from_gray(24));
         }
 
         if let Gesture::Banding { from, to, .. } = &self.work.gesture {
@@ -3913,6 +4215,97 @@ mod tests {
         assert!(near(by.apply(pt(0.0, 0.0)), pt(0.0, 0.0)));
         assert!(near(by.apply(pt(0.0, -5.0)), pt(5.0, 0.0)));
         assert!(near(by.apply(pt(10.0, 0.0)), pt(0.0, 10.0)));
+    }
+
+    #[test]
+    fn a_place_is_taken_into_line_with_the_nearest_point_each_way_and_with_a_guide() {
+        let marks = Marks {
+            points: vec![pt(10.0, 10.0), pt(30.0, 10.0), pt(-5.0, 40.0), pt(49.0, 0.0)],
+            ruled: vec![
+                Ruled::straight(true, 50.0),
+                Ruled::straight(false, 60.2),
+                // (One that's turned takes nothing to it.)
+                Ruled {
+                    turn: 30.0,
+                    ..Ruled::straight(false, 25.0)
+                },
+            ],
+        };
+        // Nothing within reach: where it is, and no line.
+        assert_eq!(marks.take(pt(20.0, 25.0), 1.0), (pt(20.0, 25.0), Vec::new()));
+        // Level with two points: a line from the nearer.
+        let (at, lines) = marks.take(pt(26.0, 10.4), 1.0);
+        assert!(near(at, pt(26.0, 10.0)));
+        assert_eq!(lines, [(pt(30.0, 10.0), at)]);
+        // Upright with one and level with another: a line each way.
+        let (at, lines) = marks.take(pt(-5.3, 9.6), 1.0);
+        assert!(near(at, pt(-5.0, 10.0)));
+        assert_eq!(lines, [(pt(-5.0, 40.0), at), (pt(10.0, 10.0), at)]);
+        // On a point: there, and no line to itself.
+        let (at, lines) = marks.take(pt(10.1, 9.9), 1.0);
+        assert!(near(at, pt(10.0, 10.0)));
+        assert!(lines.is_empty(), "{lines:?}");
+        // A guide nearer than any point takes the place to itself, with
+        // no line of its own: an upright one across, a level one down.
+        let (at, lines) = marks.take(pt(49.6, 60.15), 1.0);
+        assert!(near(at, pt(50.0, 60.2)));
+        assert!(lines.is_empty(), "{lines:?}");
+        // (A point nearer than the guide is what it's in line with.)
+        let (at, lines) = marks.take(pt(49.4, 30.0), 1.0);
+        assert!(near(at, pt(49.0, 30.0)));
+        assert_eq!(lines, [(pt(49.0, 0.0), at)]);
+        assert_eq!(marks.take(pt(20.0, 25.3), 1.0).0, pt(20.0, 25.3));
+    }
+
+    #[test]
+    fn a_shape_tool_draws_its_own_outline_between_two_places() {
+        let set = ToolSettings::default();
+        let boxed = |tool: Tool, to: (f64, f64), even: bool, middle: bool| {
+            let round = figure(tool, pt(10.0, 20.0), pt(to.0, to.1), even, middle, &set)
+                .unwrap()
+                .tight_bounds();
+            [round.min.x, round.min.y, round.max.x, round.max.y].map(|v| (v * 1e6).round() / 1e6)
+        };
+        for tool in [Tool::Rectangle, Tool::Ellipse] {
+            assert_eq!(boxed(tool, (30.0, 26.0), false, false), [10.0, 20.0, 30.0, 26.0]);
+            assert_eq!(boxed(tool, (4.0, 26.0), false, false), [4.0, 20.0, 10.0, 26.0]);
+            assert_eq!(boxed(tool, (30.0, 26.0), true, false), [10.0, 20.0, 30.0, 40.0]);
+            assert_eq!(boxed(tool, (30.0, 14.0), true, false), [10.0, 0.0, 30.0, 20.0]);
+            assert_eq!(boxed(tool, (30.0, 26.0), false, true), [-10.0, 14.0, 30.0, 26.0]);
+            assert_eq!(boxed(tool, (30.0, 26.0), true, true), [-10.0, 0.0, 30.0, 40.0]);
+            // (With no room across, or down, there's none.)
+            assert!(figure(tool, pt(10.0, 20.0), pt(10.0, 30.0), false, false, &set).is_none());
+        }
+        // A polygon and a star: about the first place, a corner at the
+        // second; upright, their first corner straight up.
+        let corners = |tool: Tool, even: bool, set: &ToolSettings| {
+            let path = figure(tool, pt(10.0, 20.0), pt(22.0, 20.0), even, false, set).unwrap();
+            let line = &path.subpaths[0];
+            assert!(line.closed);
+            let mut all = vec![line.start];
+            all.extend(line.segments.iter().map(Segment::end));
+            all
+        };
+        let six = corners(Tool::Polygon, false, &set);
+        assert_eq!(six.len(), 6);
+        assert!(near(six[0], pt(22.0, 20.0)) && near(six[3], pt(-2.0, 20.0)));
+        assert!(near(corners(Tool::Polygon, true, &set)[0], pt(10.0, 8.0)));
+        let star = corners(Tool::Star, true, &set);
+        assert_eq!(star.len(), 10);
+        assert!(near(star[0], pt(10.0, 8.0)) && near(star[5], pt(10.0, 26.0)));
+        // As many sides and points as are set, within what there can be.
+        let many = ToolSettings {
+            polygon_sides: 400,
+            star_points: 1,
+            star_inner: 0.25,
+            ..set
+        };
+        assert_eq!(corners(Tool::Polygon, false, &many).len(), 20);
+        let three = corners(Tool::Star, false, &many);
+        assert_eq!(three.len(), 6);
+        assert!((three[1].distance(pt(10.0, 20.0)) - 3.0).abs() < 1e-9);
+        assert!(figure(Tool::Star, pt(1.0, 1.0), pt(1.0, 1.0), false, false, &set).is_none());
+        assert!(figure(Tool::Line, pt(1.0, 1.0), pt(9.0, 9.0), false, false, &set).is_none());
     }
 
     fn knot(x: f64, y: f64) -> Knot {
