@@ -1689,11 +1689,69 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
           folder under "My Patterns", in the order they were kept.
         - A sashiko is drawn by rule and has no points: its pencil is
           at 35% and can't be pressed, and says why to the pointer.
-        - Not built: the pattern edited on the cloth in a tab of its
-          own with the drawing tools, a pattern drawn
-          from nothing or imported from an SVG, points added or taken
-          away in the window, and patterns of one's own kept across
-          designs.
+        - **Points put and taken away** (asked for by the user on
+          2026-12-16): a line clicked twice has a point more where
+          it's clicked (within 7 of the line; smooth, the line as it
+          was), and a point clicked twice is taken away, where that
+          leaves a line (two points, three round a shape). A line
+          that would be none goes whole, where there are others. A
+          line under the drawing says it ("Drag a point to move it.
+          Click a line twice for a point more there, a point twice to
+          take it away."), and what couldn't be done in its place.
+        - **New Pattern** (a plus, 26 × 26, the last of the row, after
+          the pencil; asked for by the user the same day): the same
+          window, titled New Pattern, called "Pattern 1" (or by the
+          first number neither the design nor the patterns kept have),
+          with nothing drawn ("Nothing drawn yet." in a room 12 mm
+          tall) and Save at 35% until there's a line at least 0.5 mm
+          across. A click where there's nothing is the line's next
+          point (a click on the line is none; two there are a point
+          more). Under the drawing, capsules: **From a Shape** (the
+          Shapes popover beside it, with the shapes added lately and
+          the usual ones, and no way to the gallery: the shape
+          chosen is the drawing, its longer side 8 mm; Escape and a
+          click away shut the popover, not the window), **Import
+          SVG…** (the system's window of files; every line of the
+          drawing in the file, 8 mm on its longer side; "There's no
+          line in it to make a pattern of." of one with none, "It has
+          too many points to be a pattern." past 400). Begun from
+          either, a click where there's nothing adds no point: the
+          points there are moved, put and taken away. Saved, it's
+          from its own top left corner, one of the design's own, and
+          what's picked is sewn with it.
+        - **Edit on Canvas** (a capsule under the drawing, of a new
+          one and of one there was; asked for by the user the same
+          day): the window shuts, and the pattern is in a tab of its
+          own, "Pattern: Pines 2", a new design as new designs are
+          made: each of its lines an object in a running stitch,
+          six tenths of the hoop's narrower side across, in the
+          middle, all picked with Nodes in hand (of a new one with
+          nothing drawn: nothing, Pen in hand, the hoop taken to be
+          twelve patterns tall). All the tools draw there. **Save**
+          (the bar's, the menu's, its key; Save As the same) asks for
+          no file: every line of what's drawn, in the order it's
+          sewn, is the pattern at its own size, kept in the design it
+          was begun in (in place of the pattern it was, wherever
+          that's used; or one more, what was picked then sewn with
+          it) and for every design; the design's tab is shown, the
+          pattern's stays open with nothing to save, and saved again
+          it's the same pattern that changes. Closed with changes,
+          it's asked whether to save, as any tab. With nothing drawn
+          it says so ("There's nothing drawn to keep as the
+          pattern.") and nothing is kept. With the design's tab
+          closed since, it's kept for every design alone. A pattern's
+          tab isn't one once the app is opened again.
+        - **Kept for every design** (asked for by the user the same
+          day): a pattern saved in the window or from its tab is
+          kept with what the app remembers too (`patterns` in the
+          settings, as the design's file has them), in place of the
+          one called the same; Remove from Gallery takes it from
+          there as well. The gallery of every design shows them
+          among its own, by folder: the design's first, then those
+          kept that it hasn't one called as. One of those chosen is
+          the design's too from then on, in the same change that
+          sews what's picked with it; a design that has its own
+          keeps its own, whatever is done to the pattern in another.
       - **Mode**, a rail: **Motif**, the pattern's lines in a running
         stitch, the cloth showing between, and **Texture**, the
         pattern worked into a solid fill: the needle goes down

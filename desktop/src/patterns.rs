@@ -107,9 +107,9 @@ fn pictures() -> &'static [Vec<Vec<Point>>] {
 /// The gallery, under what opens it, while it's open: gives the
 /// pattern pressed. `now` is the pattern what's picked is sewn with,
 /// and `design` the design, for the patterns of its own.
-pub(crate) fn gallery(opener: &Response, design: &Design, now: &FillTexture) -> Option<Chosen> {
+pub(crate) fn gallery(opener: &Response, design: &Design, library: &[OwnPattern], now: &FillTexture) -> Option<Chosen> {
     let chosen = now.pattern();
-    let own = match now {
+    let named_own = match now {
         FillTexture::Motif(set) if chosen.is_none() => set.named.as_deref(),
         _ => None,
     };
@@ -126,22 +126,26 @@ pub(crate) fn gallery(opener: &Response, design: &Design, now: &FillTexture) -> 
                 ui.set_width(wide);
                 // The design's own, a folder after another as they
                 // were first kept.
+                // (With those kept for every design that it hasn't
+                // one called as: its own is the one it's sewn with.)
+                let kept = (library.iter()).filter(|pattern| design.own_pattern(&pattern.name).is_none());
+                let own: Vec<&OwnPattern> = design.patterns.iter().chain(kept).collect();
                 let mut folders: Vec<&str> = Vec::new();
-                for pattern in &design.patterns {
+                for pattern in &own {
                     if !folders.contains(&pattern.folder.as_str()) {
                         folders.push(&pattern.folder);
                     }
                 }
                 for folder in folders {
                     heading(ui, own_folder(folder));
-                    let inside: Vec<&OwnPattern> = (design.patterns.iter())
+                    let inside: Vec<&OwnPattern> = (own.iter().copied())
                         .filter(|pattern| pattern.folder == folder)
                         .collect();
                     for row in inside.chunks(ACROSS) {
                         ui.horizontal(|ui| {
                             ui.spacing_mut().item_spacing.x = BETWEEN;
                             for pattern in row {
-                                let lit = own == Some(pattern.name.as_str());
+                                let lit = named_own == Some(pattern.name.as_str());
                                 if tile(ui, &pattern.name, &own_picture(pattern), lit).clicked() {
                                     pressed = Some(Chosen::Own(pattern.name.clone()));
                                 }

@@ -1028,7 +1028,7 @@ impl Panels {
         match panel {
             Panel::Layers => (self.layers).show(&mut body, document, settings, &self.pictures),
             Panel::Sequence => (self.sequence).show(&mut body, document, &self.pictures),
-            Panel::Stitch => (self.stitch).show(&mut body, document, settings.unit),
+            Panel::Stitch => (self.stitch).show(&mut body, document, settings),
             Panel::Lettering => (self.lettering).show(&mut body, document, settings),
             Panel::Transform => (self.transform).show(&mut body, document, settings),
             Panel::Path => (self.path).show(&mut body, document),

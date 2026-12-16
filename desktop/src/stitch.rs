@@ -25,16 +25,17 @@ use crate::document::Document;
 use crate::ends::{self, Marker};
 use crate::icons::Icon;
 use crate::panels;
-use crate::pattern_editor::Editor;
+use crate::pattern_editor::{Asked, Editor};
 use crate::patterns::{self, Chosen};
+use crate::settings::Settings;
 use crate::theme::{self, MEDIUM, SEMIBOLD, faded};
 use crate::unit::Unit;
 use crate::widgets;
 use crate::words::words;
 use broidy_engine::model::{
-    FabricPreset, FillStitch, FillTexture, FillUnderlay, MotifLayout, MotifStitch, Object, PatternMode, PhotoStitch,
-    PhotoStyle, ReefLine, RowShape, SashikoRun, SashikoStitch, SatinColumn, SatinCorners, SatinPattern, SatinStitch,
-    SatinStyle, SatinUnderlay, Stitch, defaults,
+    FabricPreset, FillStitch, FillTexture, FillUnderlay, MotifLayout, MotifStitch, Object, OwnPattern, PatternMode,
+    PhotoStitch, PhotoStyle, ReefLine, RowShape, SashikoRun, SashikoStitch, SatinColumn, SatinCorners, SatinPattern,
+    SatinStitch, SatinStyle, SatinUnderlay, Stitch, defaults,
 };
 use broidy_engine::plan::satin_rails;
 use broidy_engine::stitch::photo::reef;
@@ -114,18 +115,38 @@ impl StitchPanel {
 
     /// Shows the window a pattern's points are moved in, while it's
     /// open: over the app's window, until it's answered.
-    pub fn edit(&mut self, ctx: &egui::Context, document: &mut Document) {
-        if let Some(editor) = &mut self.editor
-            && !editor.show(ctx, document)
-        {
+    ///
+    /// Gives what it asks of the app: an SVG file to begin a pattern
+    /// from (handed back with [`StitchPanel::bring_svg`]), or the
+    /// pattern to be drawn on the cloth, in a tab of its own.
+    pub(crate) fn edit(&mut self, ctx: &egui::Context, document: &mut Document, settings: &mut Settings) -> Asked {
+        let Some(editor) = &mut self.editor else {
+            return Asked::Nothing;
+        };
+        let asked = editor.show(ctx, document, settings);
+        if matches!(asked, Asked::Done | Asked::Canvas(_)) {
             self.editor = None;
         }
+        asked
+    }
+
+    /// What's in the SVG file the pattern's window asked for: the
+    /// drawing in it is what the new pattern begins from.
+    pub fn bring_svg(&mut self, data: &[u8]) {
+        if let Some(editor) = &mut self.editor {
+            editor.bring_svg(data);
+        }
+    }
+
+    /// Whether the window a pattern is drawn in is open.
+    pub fn editing_pattern(&self) -> bool {
+        self.editor.is_some()
     }
 
     /// What the panel shows under its head: the kinds of stitch, and
     /// how what's picked is set; and its foot, with what's picked in a
     /// line.
-    pub fn show(&mut self, ui: &mut Ui, document: &mut Document, unit: Unit) {
+    pub fn show(&mut self, ui: &mut Ui, document: &mut Document, settings: &Settings) {
         let room = panels::foot(ui, summary(document));
         let mut list = panels::list(ui, room);
         egui::ScrollArea::vertical().auto_shrink(false).show(&mut list, |ui| {
@@ -135,7 +156,7 @@ impl StitchPanel {
                     ui.spacing_mut().item_spacing = Vec2::ZERO;
                     ui.set_width(ui.available_width());
                     kinds(ui, document);
-                    self.under(ui, document, unit);
+                    self.under(ui, document, settings);
                 });
         });
         // A slider let go of: however far it was dragged, it was one
@@ -149,7 +170,8 @@ impl StitchPanel {
     /// Under the kinds: Use as Motif, where a drawing is picked with
     /// shapes; a line that says to pick something, with nothing picked;
     /// and how what's picked is set, where it's all of one kind.
-    fn under(&mut self, ui: &mut Ui, document: &mut Document, unit: Unit) {
+    fn under(&mut self, ui: &mut Ui, document: &mut Document, settings: &Settings) {
+        let unit = settings.unit;
         let said = words();
         if document.can_use_as_motif() {
             ui.add_space(8.0);
@@ -196,7 +218,7 @@ impl StitchPanel {
         // them, past a line.
         if let Some((texture, mode)) = &patterned {
             let kept = (&mut self.pictured, &mut self.editor);
-            pattern_rows(ui, &mut form, texture, *mode, &cloth, kept);
+            pattern_rows(ui, &mut form, texture, *mode, &cloth, kept, &settings.patterns);
             if mode == &PatternMode::Texture {
                 ui.add_space(8.0);
                 rule(ui);
@@ -1145,6 +1167,7 @@ fn pattern_rows(
     mode: PatternMode,
     cloth: &FabricPreset,
     (pictured, editor): (&mut Option<Pictured>, &mut Option<Editor>),
+    library: &[OwnPattern],
 ) {
     let said = words();
     pattern_picture(ui, texture, pictured);
@@ -1153,6 +1176,11 @@ fn pattern_rows(
     let mut inside = beside(ui, said.pattern_row, room, true);
     // The pencil at the row's end: the pattern's points, to move in a
     // window. (A sashiko has none: it's drawn by rule.)
+    // (Before it, at the very end: a new one, drawn from nothing or
+    // begun from a shape or an SVG file.)
+    if widgets::icon_button_when(&mut inside, Icon::Add, said.new_pattern, 26.0, true).clicked() {
+        *editor = Some(Editor::new(form.document, library));
+    }
     let drawn = matches!(texture, FillTexture::Motif(_));
     let pencil = if drawn {
         said.edit_pattern
@@ -1160,17 +1188,24 @@ fn pattern_rows(
         said.sashiko_no_points
     };
     if widgets::icon_button_when(&mut inside, Icon::EditPattern, pencil, 26.0, drawn).clicked() {
-        *editor = Editor::of(form.document, texture);
+        *editor = Editor::of(form.document, texture, library);
     }
     let wide = inside.available_width();
     let opener = widgets::choice_box(&mut inside, said.pattern_row, &patterns::name_of(texture), wide);
-    match patterns::gallery(&opener, &form.document.design, texture) {
+    match patterns::gallery(&opener, &form.document.design, library, texture) {
         Some(Chosen::Engine(pattern)) => {
             form.document.set_pattern(pattern);
         }
-        Some(Chosen::Own(name)) => {
-            form.document.set_own_pattern(&name);
-        }
+        // One of the design's own; or one kept for every design, which
+        // is the design's too from now on.
+        Some(Chosen::Own(name)) => match library.iter().find(|kept| kept.name == name) {
+            Some(kept) if form.document.design.own_pattern(&name).is_none() => {
+                form.document.set_pattern_kept(kept);
+            }
+            _ => {
+                form.document.set_own_pattern(&name);
+            }
+        },
         None => {}
     }
     let at = usize::from(mode == PatternMode::Texture);

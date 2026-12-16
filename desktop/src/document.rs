@@ -332,6 +332,25 @@ impl Document {
         document
     }
 
+    /// A drawing to go on with that's no design to keep in a file (a
+    /// pattern's, drawn on the cloth): called as `design` is until it's
+    /// saved somewhere, and nothing of it a change yet.
+    pub fn drawing(design: Design) -> Document {
+        let mut document = Document::of(design);
+        document.unnamed = true;
+        document
+    }
+
+    /// What's drawn is kept somewhere that isn't the design's file (a
+    /// pattern's drawing, as the pattern): nothing of it is unsaved,
+    /// and it's called `name` from now on.
+    pub fn kept_as(&mut self, name: &str) {
+        self.settle();
+        self.design.name = name.to_string();
+        self.kept = self.design.clone();
+        self.unsaved = false;
+    }
+
     /// The fonts this design's lettering is set in that the computer
     /// hasn't, by family: that lettering sews as it is, and can't be
     /// set again until it's given another font.
@@ -1600,6 +1619,23 @@ impl Document {
         .is_some()
     }
 
+    /// Sews what's picked with a pattern kept for every design
+    /// ([`crate::settings::Settings::patterns`]): taken among the
+    /// design's own first, where it hasn't one called so (which is the
+    /// one it's sewn with, where it has). One change.
+    pub fn set_pattern_kept(&mut self, pattern: &OwnPattern) -> bool {
+        let picked = self.selection.clone();
+        self.change(|design| {
+            design.pattern_targets(&picked)?;
+            design.adopt_pattern(pattern);
+            let made = design.set_own_pattern(&picked, &pattern.name);
+            let new: Vec<ObjectId> = made.iter().filter(|(_, new)| *new).map(|(id, _)| *id).collect();
+            rename(design, &new);
+            (!made.is_empty()).then_some(())
+        })
+        .is_some()
+    }
+
     /// Keeps a pattern among the design's own, under the name it's
     /// given: which may be another, where that one's taken. In place of
     /// the one called `was`, every object sewn with that one changes
@@ -1607,7 +1643,14 @@ impl Document {
     /// with it. One change.
     pub fn keep_pattern(&mut self, was: Option<&str>, pattern: OwnPattern) -> Option<String> {
         let picked = self.selection.clone();
-        self.change(|design| Some(design.keep_pattern(was, pattern, &picked)))
+        self.keep_pattern_for(was, pattern, &picked)
+    }
+
+    /// Keeps a pattern as [`Document::keep_pattern`] does, where it's
+    /// one more, for `ids` to be sewn with: what was picked when it was
+    /// begun, whatever is now.
+    pub fn keep_pattern_for(&mut self, was: Option<&str>, pattern: OwnPattern, ids: &[ObjectId]) -> Option<String> {
+        self.change(|design| Some(design.keep_pattern(was, pattern, ids)))
     }
 
     /// Takes a pattern from the design's own: what's sewn with it stays

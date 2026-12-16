@@ -11,7 +11,7 @@ use crate::shapes::{DownloadedShape, OwnShape};
 use crate::threads::{self, NoTable, OwnChart, Thread};
 use crate::unit::Unit;
 use broidy_engine::machines::{Machine, same_hoop};
-use broidy_engine::model::Hoop;
+use broidy_engine::model::{Hoop, OwnPattern};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -64,6 +64,10 @@ pub struct Settings {
     /// The shapes downloaded from the catalog, the latest first.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub downloaded_shapes: Vec<DownloadedShape>,
+    /// The patterns the person drew or changed, for every design: the
+    /// gallery of patterns offers them in a design that hasn't them yet.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub patterns: Vec<OwnPattern>,
     /// The designs downloaded from the catalog, each with the file
     /// it was kept in, the latest first.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -940,6 +944,36 @@ impl Settings {
         self.save();
     }
 
+    /// A pattern of the person's own to keep for every design, as it
+    /// is now: in place of the one called `was`, or of one called the
+    /// same, or with the rest.
+    pub fn keep_pattern(&mut self, was: Option<&str>, pattern: OwnPattern) {
+        let place = |name: &str| self.patterns.iter().position(|other| other.name == name);
+        match was.and_then(place).or_else(|| place(&pattern.name)) {
+            Some(at) => {
+                // (Called as another is now, that one gives way.)
+                let name = pattern.name.clone();
+                self.patterns[at] = pattern;
+                let mut index = 0;
+                self.patterns.retain(|other| {
+                    index += 1;
+                    other.name != name || index == at + 1
+                });
+            }
+            None => self.patterns.push(pattern),
+        }
+        self.save();
+    }
+
+    /// One of the person's own patterns isn't wanted any more.
+    pub fn drop_pattern(&mut self, name: &str) {
+        let before = self.patterns.len();
+        self.patterns.retain(|other| other.name != name);
+        if self.patterns.len() != before {
+            self.save();
+        }
+    }
+
     /// A shape of the catalog to keep, downloaded. (Once: again, it's
     /// what it is now.)
     pub fn download(&mut self, shape: DownloadedShape) {
@@ -1071,6 +1105,38 @@ mod tests {
         settings.remove_shape(&bud[0].id);
         assert_eq!(settings.own_shapes, leaves);
         assert_eq!(settings.recent_shapes, ["star", "moon", "plus"]);
+    }
+
+    #[test]
+    fn ones_own_patterns_are_kept_for_every_design_as_they_are_now() {
+        let drawn = |name: &str, to: f64| OwnPattern {
+            name: name.to_string(),
+            folder: String::new(),
+            figure: broidy_engine::geom::Path::polyline(&[pt(0.0, 0.0), pt(to, 2.0)], false),
+            tile: None,
+            layout: None,
+        };
+        let mut settings = Settings::default();
+        settings.keep_pattern(None, drawn("Hills", 4.0));
+        settings.keep_pattern(None, drawn("Waves", 5.0));
+        // Changed, it's in its place as it is now; called another way,
+        // too, and one called so already gives way.
+        settings.keep_pattern(Some("Hills"), drawn("Hills", 6.0));
+        assert_eq!(settings.patterns, [drawn("Hills", 6.0), drawn("Waves", 5.0)]);
+        settings.keep_pattern(None, drawn("Waves", 7.0));
+        assert_eq!(settings.patterns, [drawn("Hills", 6.0), drawn("Waves", 7.0)]);
+        settings.keep_pattern(Some("Hills"), drawn("Waves", 8.0));
+        assert_eq!(settings.patterns, [drawn("Waves", 8.0)]);
+        // They're read back as they were written, and none are no word
+        // in the file.
+        let text = serde_json::to_string(&settings).unwrap();
+        assert_eq!(
+            serde_json::from_str::<Settings>(&text).unwrap().patterns,
+            settings.patterns
+        );
+        settings.drop_pattern("Waves");
+        assert!(settings.patterns.is_empty());
+        assert!(!serde_json::to_string(&settings).unwrap().contains("patterns"));
     }
 
     #[test]

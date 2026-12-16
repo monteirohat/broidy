@@ -746,6 +746,22 @@ fn as_kept(figure: &Path) -> Path {
     Path::from_svg(&figure.to_svg(5)).unwrap_or_else(|_| figure.clone())
 }
 
+/// Every line of `paths` as one drawing, and the box round them all.
+/// None, where there's no line.
+fn gathered<'a>(paths: impl IntoIterator<Item = &'a Path>) -> Option<(Path, Rect)> {
+    let drawn = Path {
+        subpaths: (paths.into_iter())
+            .flat_map(|path| path.subpaths.iter())
+            .filter(|line| !line.segments.is_empty())
+            .cloned()
+            .collect(),
+    };
+    let all: Vec<Point> = (drawn.flatten(crate::geom::FLATTEN_TOLERANCE).into_iter())
+        .flat_map(|line| line.points)
+        .collect();
+    (!all.is_empty()).then(|| (drawn, Rect::of(&all)))
+}
+
 /// The longer side of a figure, mm.
 fn longer(figure: &Path) -> f64 {
     let (wide, tall) = MotifStitch::drawn(figure.clone()).figure_size();
@@ -765,6 +781,38 @@ impl OwnPattern {
             tile: drawn.tile,
             layout: drawn.layout,
         }
+    }
+
+    /// The smallest a pattern's figure is on its longer side, mm.
+    pub const LEAST: f64 = 0.5;
+
+    /// The figure drawings make together, for a pattern of them: every
+    /// line of `paths`, in order, `by` times as large, from the top
+    /// left corner of them all. None, where nothing is drawn, or it's
+    /// smaller than [`OwnPattern::LEAST`].
+    pub fn figure_of<'a>(paths: impl IntoIterator<Item = &'a Path>, by: f64) -> Option<Path> {
+        let (drawn, bounds) = gathered(paths)?;
+        let figure = drawn
+            .transformed(Transform::translate(pt(-bounds.min.x, -bounds.min.y)))
+            .transformed(Transform::scale(by, by));
+        (bounds.width().max(bounds.height()) * by >= Self::LEAST).then(|| as_kept(&figure))
+    }
+
+    /// The figure drawings make together ([`OwnPattern::figure_of`]),
+    /// its longer side `side` mm, whatever size they're drawn. None,
+    /// where nothing is drawn, or no more than a dot.
+    pub fn figure_sized<'a>(paths: impl IntoIterator<Item = &'a Path>, side: f64) -> Option<Path> {
+        let (drawn, bounds) = gathered(paths)?;
+        let longer = bounds.width().max(bounds.height());
+        (longer > 1e-6)
+            .then(|| Self::figure_of([&drawn], side / longer))
+            .flatten()
+    }
+
+    /// Whether there's enough drawn of it to sew: a line, and at least
+    /// [`OwnPattern::LEAST`] across.
+    pub fn is_drawn(&self) -> bool {
+        Self::figure_of([&self.figure], 1.0).is_some()
     }
 
     /// As a motif fill is set to sew it, as it first comes.
@@ -857,6 +905,17 @@ impl Design {
             });
         }
         name
+    }
+
+    /// Takes a pattern kept somewhere else (in another design, or with
+    /// the app's own) among the design's own, as it is: unless it has
+    /// one called the same already, which stays. True, if it was taken.
+    pub fn adopt_pattern(&mut self, pattern: &OwnPattern) -> bool {
+        if self.own_pattern(&pattern.name).is_some() || named(&pattern.name).is_some() {
+            return false;
+        }
+        self.patterns.push(pattern.clone());
+        true
     }
 
     /// Takes a pattern from the design's own. What's sewn with it stays
@@ -1101,6 +1160,48 @@ mod tests {
         assert!(notes.is_empty(), "{notes:?}");
         assert_eq!(back.patterns, design.patterns);
         assert_eq!(back.objects, design.objects);
+
+        // One kept elsewhere is taken among another design's own as it
+        // is, once.
+        let mut other = Design::new("other");
+        let low = design.own_pattern("Low pines").unwrap().clone();
+        assert!(other.adopt_pattern(&low) && !other.adopt_pattern(&low));
+        assert_eq!(other.patterns, vec![low.clone()]);
+
+        // A figure is made of drawings: their lines in order, from the
+        // top left corner of them all, as large as asked; nothing, of
+        // nothing drawn or next to nothing.
+        let far = Path::polyline(&[pt(30.0, -12.0), pt(38.0, -7.0)], false);
+        let stroke = Path::polyline(&[pt(50.0, 0.0), pt(50.0, 4.0)], false);
+        let made = OwnPattern::figure_of([&far, &stroke], 0.5).unwrap();
+        assert_eq!(made.subpaths.len(), 2);
+        let (w, h) = MotifStitch::drawn(made.clone()).figure_size();
+        assert!((w - 10.0).abs() < 0.01 && (h - 8.0).abs() < 0.01, "{w} × {h}");
+        let corner = Rect::of(
+            &made
+                .flatten(0.01)
+                .into_iter()
+                .flat_map(|l| l.points)
+                .collect::<Vec<_>>(),
+        )
+        .min;
+        assert!(corner.x.abs() < 1e-6 && corner.y.abs() < 1e-6, "{corner:?}");
+        // Or of a size: its longer side as long as asked, whatever
+        // size it was drawn.
+        let sized = OwnPattern::figure_sized([&far, &stroke], 8.0).unwrap();
+        let (w, h) = MotifStitch::drawn(sized).figure_size();
+        assert!((w - 8.0).abs() < 0.01 && (h - 6.4).abs() < 0.01, "{w} × {h}");
+        assert!(OwnPattern::figure_sized([&Path::default()], 8.0).is_none());
+        assert!(OwnPattern::figure_of([&Path::default()], 1.0).is_none());
+        assert!(OwnPattern::figure_of([&stroke], 0.1).is_none());
+        assert!(
+            low.is_drawn()
+                && !OwnPattern {
+                    figure: Path::default(),
+                    ..low.clone()
+                }
+                .is_drawn()
+        );
 
         // Taken from the gallery, what's sewn with it stays as it's
         // sewn, a drawing of its own.

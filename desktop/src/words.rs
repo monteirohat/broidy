@@ -910,6 +910,24 @@ pub struct Words {
     pub my_patterns: &'static str,
     pub remove_from_gallery: &'static str,
     pub pattern_point: &'static str,
+    /// A new pattern, and what's more in the window: what a new one
+    /// is called and told, what's said of its points, what its drawing
+    /// goes by, beginning from a shape or an SVG file, the way to the
+    /// cloth and what that does, what's said of a drawing with nothing
+    /// to it or too much, what a pattern's tab is called (`{name}` the
+    /// pattern), and what's said saving one with nothing drawn.
+    pub new_pattern: &'static str,
+    pub new_pattern_note: &'static str,
+    pub pattern_points_note: &'static str,
+    pub pattern_drawing: &'static str,
+    pub pattern_from_shape: &'static str,
+    pub pattern_import_svg: &'static str,
+    pub pattern_on_canvas: &'static str,
+    pub pattern_on_canvas_hint: &'static str,
+    pub pattern_nothing_in: &'static str,
+    pub pattern_too_many: &'static str,
+    pub pattern_tab: &'static str,
+    pub pattern_nothing_drawn: &'static str,
     pattern_folders: [&'static str; 7],
     pattern_names: [&'static str; 46],
     stitch_kinds: [&'static str; 14],
@@ -1770,6 +1788,18 @@ const ENGLISH: Words = Words {
     my_patterns: "My Patterns",
     remove_from_gallery: "Remove from Gallery",
     pattern_point: "Point",
+    new_pattern: "New Pattern",
+    new_pattern_note: "Click in the drawing to put points, or begin from a shape or an SVG file.",
+    pattern_points_note: "Drag a point to move it. Click a line twice for a point more there, a point twice to take it away.",
+    pattern_drawing: "Drawing",
+    pattern_from_shape: "From a Shape",
+    pattern_import_svg: "Import SVG…",
+    pattern_on_canvas: "Edit on Canvas",
+    pattern_on_canvas_hint: "Opens the pattern in a tab of its own, to draw it with the tools. Save there to keep it.",
+    pattern_nothing_in: "There's no line in it to make a pattern of.",
+    pattern_too_many: "It has too many points to be a pattern.",
+    pattern_tab: "Pattern: {name}",
+    pattern_nothing_drawn: "There's nothing drawn to keep as the pattern.",
     pattern_folders: [
         "Lines",
         "Geometric",
@@ -2697,6 +2727,18 @@ const PORTUGUESE: Words = Words {
     my_patterns: "Meus padrões",
     remove_from_gallery: "Remover da galeria",
     pattern_point: "Ponto",
+    new_pattern: "Novo padrão",
+    new_pattern_note: "Clique no desenho para pôr pontos, ou comece de uma forma ou de um arquivo SVG.",
+    pattern_points_note: "Arraste um ponto para movê-lo. Clique duas vezes numa linha para pôr mais um ponto ali, e duas vezes num ponto para tirá-lo.",
+    pattern_drawing: "Desenho",
+    pattern_from_shape: "De uma forma",
+    pattern_import_svg: "Importar SVG…",
+    pattern_on_canvas: "Editar na tela",
+    pattern_on_canvas_hint: "Abre o padrão numa aba própria, para desenhá-lo com as ferramentas. Salve ali para guardá-lo.",
+    pattern_nothing_in: "Não há nenhuma linha nele para fazer um padrão.",
+    pattern_too_many: "Tem pontos demais para ser um padrão.",
+    pattern_tab: "Padrão: {name}",
+    pattern_nothing_drawn: "Não há nada desenhado para guardar como padrão.",
     pattern_folders: [
         "Linhas",
         "Geométricos",
@@ -3326,6 +3368,11 @@ impl Words {
             true => name.to_owned(),
             false => format!("{name} ({symbol})"),
         }
+    }
+
+    /// What a pattern's tab is called: "Pattern: Pines 2".
+    pub fn pattern_tab(&self, name: &str) -> String {
+        self.pattern_tab.replace("{name}", name)
     }
 
     /// A size on the cloth: "100 × 100 mm".

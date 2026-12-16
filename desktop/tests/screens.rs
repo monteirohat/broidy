@@ -24358,3 +24358,305 @@ fn a_machine_that_isnt_found_is_asked_at_its_address_and_the_kind_of_file_is_cho
     assert!(machine.sent() == [written], "the machine has the design as a .dst");
     std::fs::remove_dir_all(folder).unwrap();
 }
+
+/// Clicks once at a point of the screen.
+fn click_on(harness: &mut Harness<'_, App>, at: egui::Pos2) {
+    press(harness, at);
+    harness.drop_at(at);
+    harness.run_steps(2);
+}
+
+/// Clicks twice at a point of the screen, one click right after the
+/// other.
+fn click_twice_on(harness: &mut Harness<'_, App>, at: egui::Pos2) {
+    harness.hover_at(at);
+    harness.run_steps(1);
+    for _ in 0..2 {
+        harness.drag_at(at);
+        harness.drop_at(at);
+    }
+    harness.run_steps(4);
+}
+
+/// How many points the drawing in the pattern's window has.
+fn points_drawn(harness: &Harness<'_, App>) -> usize {
+    (1..)
+        .take_while(|number| harness.query_by_label(&format!("Point {number}")).is_some())
+        .count()
+}
+
+fn motif_of(harness: &mut Harness<'_, App>, id: ObjectId) -> broidy_engine::model::MotifStitch {
+    match sewn(harness, id) {
+        Stitch::Motif(set) => set,
+        other => panic!("a motif fill: {other:?}"),
+    }
+}
+
+#[test]
+fn a_new_pattern_is_drawn_a_click_a_point_and_its_there_for_every_design() {
+    // (Its steps short enough for two clicks to be one after the
+    // other, as a hand's are.)
+    let mut harness = harness_stepping(egui::Theme::Light, MenuBar::Systems, 0.05);
+    harness.run_steps(3);
+    app(&mut harness).tools.take(Tool::Select);
+    for over in [Panel::Layers, Panel::Sequence] {
+        app(&mut harness).settings.collapses(over.name(), true);
+    }
+    harness.run_steps(2);
+    let id = shape(&mut harness, "square");
+    tap(&mut harness, "Pattern Fill");
+    let diamonds = motif_of(&mut harness, id);
+
+    // The plus at the end of the Pattern row opens the window on a new
+    // one, with nothing drawn: nothing to save yet.
+    tap(&mut harness, "New Pattern");
+    harness.get_by_label("Click in the drawing to put points, or begin from a shape or an SVG file.");
+    typed_in(&harness, "Pattern 1");
+    harness.get_by_label("From a Shape");
+    harness.get_by_label("Import SVG…");
+    harness.get_by_label("Edit on Canvas");
+    assert!(harness.query_by_label("Remove from Gallery").is_none());
+    assert_eq!(points_drawn(&harness), 0);
+    assert!(in_window(&harness, "Save").accesskit_node().is_disabled());
+    keep(&mut harness, "pattern-new");
+
+    // A click where there's nothing is the line's next point.
+    let room = harness.get_by_label("Drawing").rect();
+    let at = |x: f32, y: f32| room.center() + egui::vec2(x, y);
+    for (x, y) in [(-80.0, 20.0), (0.0, -40.0), (80.0, 20.0)] {
+        click_on(&mut harness, at(x, y));
+    }
+    assert_eq!(points_drawn(&harness), 3);
+    assert!(!in_window(&harness, "Save").accesskit_node().is_disabled());
+    let second = harness.get_by_label("Point 2").rect().center();
+    assert!((second - at(0.0, -40.0)).length() < 1.5, "{second:?}");
+
+    // A click on the line is none; two there are a point more, between
+    // the two it's between; and two on a point take it away.
+    click_on(&mut harness, at(-40.0, -10.0));
+    assert_eq!(points_drawn(&harness), 3);
+    harness.run_steps(12);
+    click_twice_on(&mut harness, at(-40.0, -10.0));
+    assert_eq!(points_drawn(&harness), 4);
+    let put = harness.get_by_label("Point 2").rect().center();
+    assert!((put - at(-40.0, -10.0)).length() < 2.0, "{put:?}");
+    keep(&mut harness, "pattern-new-drawn");
+    harness.run_steps(16);
+    click_twice_on(&mut harness, put);
+    assert_eq!(points_drawn(&harness), 3);
+    // Two where there's nothing are one point, not one put and taken
+    // away: it's there after both.
+    harness.run_steps(12);
+    click_twice_on(&mut harness, at(120.0, 60.0));
+    assert_eq!(points_drawn(&harness), 4);
+    harness.run_steps(16);
+    click_twice_on(&mut harness, at(120.0, 60.0));
+    assert_eq!(points_drawn(&harness), 3);
+    assert_eq!(motif_of(&mut harness, id), diamonds);
+
+    // Saved, it's one of the design's own, the shape is sewn with it,
+    // and it's kept for every design.
+    in_window(&harness, "Save").click();
+    harness.run_steps(4);
+    assert!(!app(&mut harness).editing_pattern());
+    let mine = motif_of(&mut harness, id);
+    assert_eq!(mine.named.as_deref(), Some("Pattern 1"));
+    let (wide, tall) = mine.figure_size();
+    // (160 by 60 points of a room 12 mm tall in 280.)
+    assert!(
+        (wide - 160.0 * 12.0 / 280.0).abs() < 0.1 && (tall - 60.0 * 12.0 / 280.0).abs() < 0.1,
+        "{wide} × {tall}"
+    );
+    let kept = app(&mut harness).document().design.patterns.clone();
+    assert_eq!(kept.len(), 1);
+    assert_eq!(app(&mut harness).kept_patterns(), kept);
+
+    // In another design the gallery has it, among one's own; chosen,
+    // it's that design's too, and what's picked is sewn with it.
+    let ctx = harness.ctx.clone();
+    app(&mut harness).run(Command::New, &ctx);
+    harness.run_steps(3);
+    assert!(app(&mut harness).document().design.patterns.is_empty());
+    let other = shape(&mut harness, "circle");
+    tap(&mut harness, "Pattern Fill");
+    tap(&mut harness, "Pattern: Diamonds");
+    harness.get_by_label("MY PATTERNS");
+    keep(&mut harness, "pattern-gallery-kept");
+    tap(&mut harness, "Pattern 1");
+    assert_eq!(motif_of(&mut harness, other).named.as_deref(), Some("Pattern 1"));
+    assert_eq!(app(&mut harness).document().design.patterns, kept);
+    // (One change: undone, it's neither sewn with it nor the design's.)
+    harness.key_press_modifiers(UNDO, egui::Key::Z);
+    harness.run_steps(3);
+    assert!(app(&mut harness).document().design.patterns.is_empty());
+    assert_eq!(app(&mut harness).kept_patterns(), kept);
+
+    // The next new one is called by the next number: the one kept has
+    // the first.
+    tap(&mut harness, "New Pattern");
+    typed_in(&harness, "Pattern 2");
+}
+
+#[test]
+fn a_new_pattern_begins_from_a_shape() {
+    let (mut harness, id) = at_stitches("square");
+    tap(&mut harness, "Pattern Fill");
+    tap(&mut harness, "New Pattern");
+    // The shapes, beside their button: the usual ones, and no way to
+    // the gallery from here.
+    in_window(&harness, "From a Shape").click();
+    harness.run_steps(3);
+    assert!(harness.query_by_label("More shapes…").is_none());
+    keep(&mut harness, "pattern-from-shape");
+    harness.get_by_label("Star").click();
+    harness.run_steps(3);
+    assert!(app(&mut harness).editing_pattern());
+    assert!(harness.query_by_label("Circle").is_none());
+    // A star's ten points, to move as any pattern's; and a click where
+    // there's nothing isn't a point of it.
+    assert_eq!(points_drawn(&harness), 10);
+    let room = harness.get_by_label("Drawing").rect();
+    click_on(&mut harness, room.left_top() + egui::vec2(14.0, 14.0));
+    assert_eq!(points_drawn(&harness), 10);
+    keep(&mut harness, "pattern-from-shape-drawn");
+    in_window(&harness, "Save").click();
+    harness.run_steps(4);
+    let mine = motif_of(&mut harness, id);
+    assert_eq!(mine.named.as_deref(), Some("Pattern 1"));
+    let (wide, tall) = mine.figure_size();
+    assert!((wide.max(tall) - 8.0).abs() < 0.01, "{wide} × {tall}");
+}
+
+#[test]
+fn a_pattern_is_drawn_on_the_cloth_in_a_tab_of_its_own_and_saved_there_its_the_pattern() {
+    let (mut harness, id) = at_stitches("square");
+    tap(&mut harness, "Pattern Fill");
+    tap(&mut harness, "Pattern: Diamonds");
+    tap(&mut harness, "Pines");
+    tap(&mut harness, "Pattern: Pines");
+    let pines = motif_of(&mut harness, id);
+    let lines = pines.figure.as_ref().unwrap().subpaths.len();
+
+    // Edit on Canvas, in the window: the pattern in a tab of its own,
+    // each of its lines an object, many times its size, all picked with
+    // the nodes' tool in hand; and nothing of it to save yet.
+    tap(&mut harness, "Edit Pattern");
+    in_window(&harness, "Edit on Canvas").click();
+    harness.run_steps(4);
+    assert!(!app(&mut harness).editing_pattern());
+    assert_eq!(app(&mut harness).tab_names(), ["Untitled", "Pattern: Pines 2"]);
+    assert_eq!(app(&mut harness).current_tab(), 1);
+    assert!(app(&mut harness).drawing_pattern());
+    assert_eq!(app(&mut harness).tools.in_hand(), Tool::Nodes);
+    let drawn = objects(&mut harness);
+    assert_eq!(drawn.len(), lines);
+    assert_eq!(picked(&mut harness).len(), lines);
+    assert!(!app(&mut harness).document().unsaved());
+    let all = picked(&mut harness);
+    let round = app(&mut harness).document().plan.extent_of(&all);
+    let hoop = app(&mut harness).document().design.hoop;
+    let across = round.width().max(round.height());
+    assert!((across - 0.6 * hoop.width.min(hoop.height)).abs() < 1.0, "{across}");
+    keep(&mut harness, "pattern-on-canvas");
+
+    // A line more, drawn there with the pen; saved (which asks for no
+    // file: it's the pattern that's kept), the design it's of is shown,
+    // the pattern one of its own with that line more, the shape sewn
+    // with it, and it's kept for every design.
+    app(&mut harness).tools.take(Tool::Pen);
+    harness.run_steps(1);
+    click_at(&mut harness, -30.0, 34.0);
+    click_at(&mut harness, 30.0, 34.0);
+    harness.key_press(egui::Key::Enter);
+    harness.run_steps(2);
+    assert_eq!(objects(&mut harness).len(), lines + 1);
+    assert!(app(&mut harness).document().unsaved());
+    assert!(app(&mut harness).drawing_pattern());
+    let ctx = harness.ctx.clone();
+    app(&mut harness).run(Command::Save, &ctx);
+    harness.run_steps(3);
+    assert_eq!(app(&mut harness).current_tab(), 0);
+    let mine = motif_of(&mut harness, id);
+    assert_eq!(mine.named.as_deref(), Some("Pines 2"));
+    assert_eq!(mine.figure.as_ref().unwrap().subpaths.len(), lines + 1);
+    let kept = app(&mut harness).document().design.patterns.clone();
+    assert_eq!(kept.len(), 1);
+    assert_eq!(kept[0].name, "Pines 2");
+    // (The lines it had are where they were, to the hundredth.)
+    let was = pines.figure.as_ref().unwrap().subpaths[0].start;
+    let is = kept[0].figure.subpaths[0].start;
+    assert!(was.distance(is) < 0.01, "{was:?} is {is:?}");
+    assert_eq!(app(&mut harness).kept_patterns(), kept);
+    keep(&mut harness, "pattern-from-canvas");
+
+    // Its tab is still there, with nothing to save; one more line and
+    // saved again, it's the same pattern that changes, wherever it's
+    // used.
+    app(&mut harness).show_tab(1);
+    harness.run_steps(2);
+    assert!(!app(&mut harness).document().unsaved());
+    click_at(&mut harness, -30.0, 40.0);
+    click_at(&mut harness, 30.0, 40.0);
+    harness.key_press(egui::Key::Enter);
+    harness.run_steps(2);
+    assert!(app(&mut harness).drawing_pattern());
+    app(&mut harness).run(Command::Save, &ctx);
+    harness.run_steps(3);
+    let kept = app(&mut harness).document().design.patterns.clone();
+    assert_eq!(kept.len(), 1);
+    assert_eq!(kept[0].figure.subpaths.len(), lines + 2);
+    assert_eq!(
+        motif_of(&mut harness, id).figure.as_ref().unwrap().subpaths.len(),
+        lines + 2
+    );
+    assert_eq!(app(&mut harness).kept_patterns(), kept);
+    assert_eq!(app(&mut harness).tab_names(), ["Untitled", "Pattern: Pines 2"]);
+}
+
+#[test]
+fn a_new_pattern_goes_to_the_cloth_with_nothing_drawn_and_isnt_kept_until_something_is() {
+    let (mut harness, id) = at_stitches("square");
+    tap(&mut harness, "Pattern Fill");
+    let diamonds = motif_of(&mut harness, id);
+    tap(&mut harness, "New Pattern");
+    in_window(&harness, "Edit on Canvas").click();
+    harness.run_steps(4);
+    assert_eq!(app(&mut harness).tab_names(), ["Untitled", "Pattern: Pattern 1"]);
+    assert!(app(&mut harness).drawing_pattern());
+    assert_eq!(app(&mut harness).tools.in_hand(), Tool::Pen);
+    assert!(objects(&mut harness).is_empty());
+
+    // Saved with nothing drawn, it says so, and nothing is kept.
+    let ctx = harness.ctx.clone();
+    app(&mut harness).run(Command::Save, &ctx);
+    harness.run_steps(3);
+    harness.get_by_label("There's nothing drawn to keep as the pattern.");
+    assert_eq!(app(&mut harness).current_tab(), 1);
+    assert!(app(&mut harness).kept_patterns().is_empty());
+    harness.get_by_label("OK").click();
+    harness.run_steps(3);
+
+    // A line drawn and saved: the pattern is the design's, at its own
+    // size (the hoop is taken to be twelve of it tall), and the shape
+    // that was picked is sewn with it.
+    click_at(&mut harness, -20.0, 0.0);
+    click_at(&mut harness, 0.0, -10.0);
+    click_at(&mut harness, 20.0, 0.0);
+    harness.key_press(egui::Key::Enter);
+    harness.run_steps(2);
+    let hoop = app(&mut harness).document().design.hoop;
+    let by = hoop.width.min(hoop.height) / 12.0;
+    assert!(app(&mut harness).drawing_pattern());
+    app(&mut harness).run(Command::Save, &ctx);
+    harness.run_steps(3);
+    assert_eq!(app(&mut harness).current_tab(), 0);
+    let mine = motif_of(&mut harness, id);
+    assert_ne!(mine, diamonds);
+    assert_eq!(mine.named.as_deref(), Some("Pattern 1"));
+    let (wide, tall) = mine.figure_size();
+    assert!(
+        (wide - 40.0 / by).abs() < 0.05 && (tall - 10.0 / by).abs() < 0.05,
+        "{wide} × {tall}"
+    );
+    assert_eq!(app(&mut harness).kept_patterns().len(), 1);
+}

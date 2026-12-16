@@ -20,6 +20,7 @@ use crate::issues::{self, Listed};
 use crate::layers::Addition;
 use crate::look::{self, LookMenu};
 use crate::panels::{self, Panel, Panels};
+use crate::pattern_editor;
 use crate::photo;
 use crate::player::{self, Player, Shows};
 use crate::references;
@@ -37,9 +38,9 @@ use crate::unit::Unit;
 use crate::update::{self, Updates};
 use crate::widgets;
 use crate::words::{Language, words};
-use broidy_engine::geom::Point;
+use broidy_engine::geom::{FLATTEN_TOLERANCE, Point, Transform, pt};
 use broidy_engine::io;
-use broidy_engine::model::Object;
+use broidy_engine::model::{MotifLayout, Object, ObjectId, OwnPattern, RunStitch, Stitch};
 use broidy_engine::raster;
 use eframe::egui::{self, Align, Key, KeyboardShortcut, Layout, Modifiers, Rect, Stroke, Ui, Vec2, vec2};
 use std::path::{Path, PathBuf};
@@ -448,7 +449,40 @@ struct Tab {
     canvas: Canvas,
     /// The player, while it's open on the design.
     player: Option<Player>,
+    /// The pattern it's the drawing of, where it's no design but a
+    /// pattern drawn on the cloth: saved, it's kept as the pattern.
+    pattern: Option<PatternTab>,
 }
+
+/// A pattern drawn on the cloth, in a tab of its own: whose it is, and
+/// how its drawing there stands to the pattern.
+#[derive(Clone, Debug)]
+struct PatternTab {
+    /// The tab of the design it was begun in, which it's kept in (and
+    /// with the app's own, for every design: there alone, once that
+    /// tab is closed).
+    owner: u64,
+    /// The pattern of that design's own it's kept in place of. None:
+    /// it's one more, until it's kept once.
+    was: Option<String>,
+    name: String,
+    folder: String,
+    tile: Option<(f64, f64)>,
+    layout: Option<MotifLayout>,
+    /// What's sewn with it once it's kept, where it's one more.
+    targets: Vec<ObjectId>,
+    /// How many times the pattern's size it's drawn, to be drawn at a
+    /// size the tools are for.
+    by: f64,
+    /// Where the pattern's own corner is on the cloth. None, of one
+    /// with nothing drawn yet: it's from the corner of what's drawn.
+    origin: Option<Point>,
+}
+
+/// How much of the hoop's narrower side a pattern's drawing takes, and
+/// how many patterns tall the hoop is taken to be for one not begun.
+const PATTERN_TAKES: f64 = 0.6;
+const PATTERN_ROOM: f64 = 12.0;
 
 impl Tab {
     fn of(document: Document) -> Tab {
@@ -458,6 +492,7 @@ impl Tab {
             document,
             canvas: Canvas::default(),
             player: None,
+            pattern: None,
         }
     }
 
@@ -1207,6 +1242,135 @@ impl App {
         self.spare = false;
     }
 
+    /// Opens a pattern on the cloth, in a tab of its own, to be drawn
+    /// with the tools: each of its lines an object (a line, in a
+    /// running stitch), many times its size, in the middle of the hoop;
+    /// all of them picked, with the nodes' tool in hand. Saved there,
+    /// it's kept as the pattern ([`App::keep_drawn_pattern`]).
+    fn draw_pattern(&mut self, draft: pattern_editor::Draft) {
+        let owner = self.tabs[self.current].id;
+        let pattern = draft.pattern;
+        let mut design = self.new_document(&words().pattern_tab(&pattern.name)).design;
+        let hoop = design.hoop.width.min(design.hoop.height);
+        let lines: Vec<Point> = (pattern.figure.flatten(FLATTEN_TOLERANCE).into_iter())
+            .flat_map(|line| line.points)
+            .collect();
+        let (by, origin) = if lines.is_empty() {
+            (hoop / PATTERN_ROOM, None)
+        } else {
+            let bounds = broidy_engine::geom::Rect::of(&lines);
+            let by = PATTERN_TAKES * hoop / bounds.width().max(bounds.height()).max(0.1);
+            let middle = bounds.center();
+            (by, Some(pt(-middle.x * by, -middle.y * by)))
+        };
+        let thread = self.tools.thread();
+        let mut ids = Vec::new();
+        for line in &pattern.figure.subpaths {
+            let at = origin.unwrap_or(Point::ZERO);
+            let path = broidy_engine::geom::Path {
+                subpaths: vec![line.clone()],
+            }
+            .transformed(Transform::scale(by, by))
+            .transformed(Transform::translate(at));
+            ids.push(design.add(Object::new(path, Stitch::Run(RunStitch::default()), thread)));
+        }
+        let mut tab = Tab::of(Document::drawing(design));
+        tab.document.select(&ids);
+        tab.pattern = Some(PatternTab {
+            owner,
+            was: draft.was,
+            name: pattern.name,
+            folder: pattern.folder,
+            tile: pattern.tile,
+            layout: pattern.layout,
+            targets: draft.targets,
+            by,
+            origin,
+        });
+        self.tabs.push(tab);
+        self.show_tab(self.tabs.len() - 1);
+        self.spare = false;
+        self.tools.take(if ids.is_empty() { Tool::Pen } else { Tool::Nodes });
+    }
+
+    /// Whether the tab that's showing is a pattern's drawing, not a
+    /// design: Save there keeps the pattern, and asks for no file.
+    pub fn drawing_pattern(&self) -> bool {
+        self.tabs[self.current].pattern.is_some()
+    }
+
+    /// Whether the window a pattern is drawn in is open.
+    pub fn editing_pattern(&self) -> bool {
+        self.panels.stitch.editing_pattern()
+    }
+
+    /// The patterns kept for every design.
+    pub fn kept_patterns(&self) -> &[OwnPattern] {
+        &self.settings.patterns
+    }
+
+    /// Keeps the pattern drawn in the tab that's showing: every line of
+    /// what's drawn there, in the order it's sewn, at the pattern's own
+    /// size. In the design it was begun in (in place of the pattern it
+    /// was, wherever that's used; or one more, what was picked then
+    /// sewn with it) and with the app's own, for every design; with
+    /// those alone, where that design's tab is closed. False, and it's
+    /// said, where nothing is drawn.
+    fn keep_drawn_pattern(&mut self) -> bool {
+        self.finish_work(self.current);
+        let Some(link) = self.tabs[self.current].pattern.clone() else {
+            return false;
+        };
+        let design = &self.tabs[self.current].document.design;
+        let paths: Vec<&broidy_engine::geom::Path> = design.objects.iter().map(|object| &object.path).collect();
+        let figure = match link.origin {
+            // (As it stood to its own corner, so its copies are as far
+            // from it as they were.)
+            Some(origin) => OwnPattern::figure_of(paths.iter().copied(), 1.0).map(|_| {
+                broidy_engine::geom::Path {
+                    subpaths: (paths.iter())
+                        .flat_map(|path| path.subpaths.iter())
+                        .filter(|line| !line.segments.is_empty())
+                        .cloned()
+                        .collect(),
+                }
+                .transformed(Transform::translate(pt(-origin.x, -origin.y)))
+                .transformed(Transform::scale(1.0 / link.by, 1.0 / link.by))
+            }),
+            None => OwnPattern::figure_of(paths.iter().copied(), 1.0 / link.by),
+        };
+        let pattern = figure.map(|figure| OwnPattern {
+            name: link.name.clone(),
+            folder: link.folder.clone(),
+            figure,
+            tile: link.tile,
+            layout: link.layout,
+        });
+        let Some(pattern) = pattern.filter(OwnPattern::is_drawn) else {
+            self.notice = Some(Notice {
+                title: self.tabs[self.current].document.title(),
+                lines: vec![words().pattern_nothing_drawn.to_string()],
+            });
+            return false;
+        };
+        let was = link.was.as_deref();
+        let kept = (self.tabs.iter_mut())
+            .find(|tab| tab.id == link.owner)
+            .and_then(|owner| {
+                let name = owner.document.keep_pattern_for(was, pattern.clone(), &link.targets)?;
+                owner.document.design.own_pattern(&name).cloned()
+            })
+            .unwrap_or(pattern);
+        self.settings.keep_pattern(was, kept.clone());
+        let tab = &mut self.tabs[self.current];
+        tab.document.kept_as(&words().pattern_tab(&kept.name));
+        if let Some(link) = &mut tab.pattern {
+            link.was = Some(kept.name.clone());
+            link.name = kept.name;
+        }
+        true
+    }
+
     /// Closes a tab. One with changes that aren't saved is shown, and
     /// it's asked first whether to save them.
     pub fn close_tab(&mut self, tab: usize) {
@@ -1588,6 +1752,16 @@ impl App {
             }
             // (Of the design that's showing: there's none on the start
             // screen.)
+            // (A pattern's drawing is kept as the pattern either way,
+            // and the design it's of is shown: there it's seen sewn.)
+            Command::Save | Command::SaveAs if !self.at_home && self.drawing_pattern() => {
+                let owner = self.tabs[self.current].pattern.as_ref().map(|link| link.owner);
+                if self.keep_drawn_pattern()
+                    && let Some(owner) = self.tabs.iter().position(|tab| Some(tab.id) == owner)
+                {
+                    self.show_tab(owner);
+                }
+            }
             Command::Save if !self.at_home => {
                 self.save_showing();
             }
@@ -1957,6 +2131,10 @@ impl App {
     /// Saves the design that's showing to its file, asking where the
     /// first time. False if it wasn't saved.
     fn save_showing(&mut self) -> bool {
+        // (A pattern's drawing is kept as the pattern, in no file.)
+        if self.drawing_pattern() {
+            return self.keep_drawn_pattern();
+        }
         match self.document().file.clone() {
             Some(file) => self.save(&file),
             None => self.save_as(),
@@ -2343,7 +2521,23 @@ impl App {
             // point to put where sewing starts or ends, which are the
             // arrow's (it's taken in hand as either is turned on, and
             // another tool taken turns it off).
-            (self.panels.stitch).edit(&ctx, document);
+            match (self.panels.stitch).edit(&ctx, document, &mut self.settings) {
+                pattern_editor::Asked::Nothing | pattern_editor::Asked::Done => {}
+                // An SVG file to begin a pattern from: what's in it is
+                // handed to the window, which says so if there's
+                // nothing in it to begin from.
+                pattern_editor::Asked::Svg => {
+                    let asked = rfd::FileDialog::new()
+                        .add_filter(words().drawings, &["svg"])
+                        .pick_file();
+                    if let Some(file) = asked {
+                        let data = std::fs::read(&file).unwrap_or_default();
+                        self.panels.stitch.bring_svg(&data);
+                    }
+                }
+                pattern_editor::Asked::Canvas(draft) => self.draw_pattern(draft),
+            }
+            let document = &mut self.tabs[self.current].document;
             // The Lettering panel's own: the fonts' window, while it's
             // open.
             (self.panels.lettering).browse(&ctx, document, self.settings.unit);
