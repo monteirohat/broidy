@@ -709,7 +709,7 @@ grouped: `stitch` is passed over.",
         Tool {
             name: "list_machines",
             title: "List machines",
-            description: "The embroidery machines a design can be made for (set_design's `machine`): each with its id, maker and name, the hoops it sews in (the first is its usual one), the file it reads and, where it asks for one, its shortest stitch.".into(),
+            description: "The embroidery machines a design can be made for (set_design's `machine`): each with its id, maker and name, the hoops it sews in (the first is its usual one), the file it reads and, where it asks for one, its shortest stitch. In alphabetical order, the makers and each one's machines.".into(),
             arguments: json!({
                 "brand": {"type": "string", "description": "Only this maker's: \"Brother\", \"Janome\"… Left out: the makers there are, and how many machines each has."},
             }),

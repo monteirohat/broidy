@@ -63,7 +63,8 @@ enum Line<'a> {
 
 /// The list of machines as it's shown: any machine (where `any` is
 /// offered), then the person's `own` under what they're called
-/// together, then each maker's name over its machines. Searched, the
+/// together, then each maker's name over its machines, the makers in
+/// alphabetical order and so the machines under each. Searched, the
 /// machines with what's searched for in their name or their maker's,
 /// whatever its letters' case, each still under its maker; and no "any
 /// machine".
@@ -73,9 +74,12 @@ fn listed<'a>(search: &str, own: &'a [Machine], any: bool) -> Vec<Line<'a>> {
     if wanted.is_empty() && any {
         lines.push(Line::Any);
     }
-    let mine: Vec<&Machine> = (own.iter())
+    // (In alphabetical order, as the makers' are, whatever order they
+    // were made in.)
+    let mut mine: Vec<&Machine> = (own.iter())
         .filter(|machine| wanted.is_empty() || machine.name.to_lowercase().contains(&wanted))
         .collect();
+    mine.sort_by(|a, b| machines::by_name(&a.name, &b.name));
     if !mine.is_empty() {
         lines.push(Line::Maker(words().settings.my_machines));
         lines.extend(mine.into_iter().map(Line::Machine));
@@ -723,7 +727,12 @@ mod tests {
         let count = |lines: &[Line]| lines.iter().filter(|line| matches!(line, Line::Machine(_))).count();
         assert_eq!(count(&all), machines::all().len());
         assert_eq!(all.len(), 1 + makers.len() + machines::all().len());
-        assert!(matches!((all[1], all[2]), (Line::Maker("Brother"), Line::Machine(first)) if first.brand == "Brother"));
+        // (In alphabetical order: the makers, and each one's machines.)
+        assert!(matches!(
+            (all[1], all[2]),
+            (Line::Maker("Baby Lock"), Line::Machine(first)) if first.name == "Baby Lock Alliance"
+        ));
+        assert!(matches!(all[all.len() - 1], Line::Machine(last) if last.name == "ZSK Sprint 8"));
 
         // Searched by some of a machine's name, whatever its letters'
         // case: its maker over it, and no "any machine".
@@ -735,7 +744,7 @@ mod tests {
                 _ => None,
             })
             .collect();
-        assert_eq!(names, ["Janome Memory Craft 550E", "Janome Memory Craft 500E"]);
+        assert_eq!(names, ["Janome Memory Craft 500E", "Janome Memory Craft 550E"]);
         assert_eq!(found.len(), 3);
         // By its maker's: all of that maker's.
         let makers = listed("pfaff", &[], true);
@@ -756,6 +765,24 @@ mod tests {
         assert_eq!(with.len(), all.len() + 1);
         let found = listed("pfaff", &own, true);
         assert_eq!((found.len(), count(&found)), (14, 12));
+
+        // The person's own are in alphabetical order too, whatever
+        // order they were made in, the numbers in a name as numbers.
+        let mut made: Vec<OwnMachine> = Vec::new();
+        for name in ["Workshop 10", "attic Janome", "Workshop 9", "Garage Pfaff"] {
+            let machine = OwnMachine::new(name, Hoop::new(120.0, 120.0), &made);
+            made.push(machine);
+        }
+        let own: Vec<Machine> = made.iter().filter_map(OwnMachine::machine).collect();
+        let with = listed("", &own, true);
+        let names: Vec<&str> = (with[2..6].iter())
+            .filter_map(|line| match line {
+                Line::Machine(machine) => Some(machine.name.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(names, ["attic Janome", "Garage Pfaff", "Workshop 9", "Workshop 10"]);
+        assert!(matches!((with[0], with[1]), (Line::Any, Line::Maker("My machines"))));
     }
 
     #[test]

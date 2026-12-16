@@ -2911,7 +2911,23 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
     Settings, §12; none, and the name isn't there), then
     each maker's name (11 semibold, secondary) over its machines, a row
     28 tall each, a check in the accent on the one chosen (a name too
-    long for the row is cut short, and said whole when hovered). The
+    long for the row is cut short, and said whole when hovered). **In
+    alphabetical order** (since 0.3.14, asked by the user 2026-12-16;
+    before, the makers and their machines were in the order the list's
+    file has them, Brother first and Baby Lock after it, a Janome 550E
+    over a 500E, and Broidy's own machine at the end of its maker's):
+    the makers by their names, Baby Lock, bernette, BERNINA, Brother…
+    to ZSK, and each maker's machines by theirs, whatever the letters'
+    case and a number in a name as the number it is (a PE535 before a
+    PE800 before a PR1055X, an SE630 before an SE1900); the person's
+    own machines under "My machines" the same, whatever order they
+    were made in (in Settings, where they're made and changed, they
+    stay in the order they were made). The list is put in order where
+    it's read (`machines::all`, `machines::by_name` in the engine), so
+    it's in that order wherever it's offered, here, in Settings, in
+    Send and to agents, and the list's file stays as it came. The
+    machine for any commercial one, "Commercial machine (DST)", is
+    among the makers at C, where its name puts it. The
     search is by a machine's name or its maker's; "No machines found"
     where there's none. One pressed is the machine, and the popover
     goes. A design with nothing in it takes the machine's usual hoop;

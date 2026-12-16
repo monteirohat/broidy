@@ -10,12 +10,18 @@
 //! else the file says of a machine isn't read.
 //!
 //! The machines that list hasn't are in `machines/more.json`, Broidy's
-//! own, written the same way: each comes after the last of its maker's
-//! in the list (or, of a maker the list hasn't, at the end), and one
-//! that goes by what a machine of the list does is left out, the
-//! list's standing. One of Broidy's own can stand in the place of a
-//! machine the list came to have after it (`replaces`, what that one
-//! goes by): the list's isn't shown then, and is found as Broidy's.
+//! own, written the same way: each is with its maker's, and one that
+//! goes by what a machine of the list does is left out, the list's
+//! standing. One of Broidy's own can stand in the place of a machine
+//! the list came to have after it (`replaces`, what that one goes by):
+//! the list's isn't shown then, and is found as Broidy's.
+//!
+//! The machines are given in alphabetical order, whatever order the
+//! two files have them in: the makers by their names, and each
+//! maker's machines by theirs, whatever the letters' case and the
+//! numbers in a name as numbers ([`by_name`]). Neither file is put in
+//! order for it: the list stays as it came, and an entry is added to
+//! `more.json` wherever in it.
 //!
 //! A machine is added by adding an entry to `more.json`: `id`
 //! (lowercase letters, digits and dashes, no two alike), `brand`,
@@ -30,6 +36,7 @@
 use crate::formats::Format;
 use crate::model::{Design, Hoop};
 use serde::Deserialize;
+use std::cmp::Ordering;
 
 /// A machine: who makes it, what it's called, the fields it sews (the
 /// first is the one a design for it starts in), and the file it reads.
@@ -178,21 +185,64 @@ fn with(mut list: Vec<Machine>, more: Vec<Own>) -> (Vec<Machine>, Stands) {
     (list, stands)
 }
 
+/// Which of two names comes first in a list a person reads down: as
+/// the alphabet has them, whatever their letters' case, and a number in
+/// a name as the number it is, so that 90 is before 880 and 535 before
+/// 1055. Two that are the same so far as that goes, as they're written.
+pub fn by_name(a: &str, b: &str) -> Ordering {
+    let letters = |name: &str| -> Vec<char> { name.chars().flat_map(char::to_lowercase).collect() };
+    let (one, other) = (letters(a), letters(b));
+    // (The digits from a place on, with no noughts before them.)
+    let number = |name: &[char], from: usize| -> (Vec<char>, usize) {
+        let end = (from..name.len())
+            .find(|at| !name[*at].is_ascii_digit())
+            .unwrap_or(name.len());
+        let first = (from..end).find(|at| name[*at] != '0').unwrap_or(end);
+        (name[first..end].to_vec(), end)
+    };
+    let (mut i, mut j) = (0, 0);
+    loop {
+        match (one.get(i), other.get(j)) {
+            (None, None) => return a.cmp(b),
+            (None, Some(_)) => return Ordering::Less,
+            (Some(_), None) => return Ordering::Greater,
+            (Some(x), Some(y)) if x.is_ascii_digit() && y.is_ascii_digit() => {
+                let ((first, after), (second, past)) = (number(&one, i), number(&other, j));
+                let which = first.len().cmp(&second.len()).then_with(|| first.cmp(&second));
+                if which != Ordering::Equal {
+                    return which;
+                }
+                (i, j) = (after, past);
+            }
+            (Some(x), Some(y)) if x != y => return x.cmp(y),
+            _ => (i, j) = (i + 1, j + 1),
+        }
+    }
+}
+
+/// Machines in the order they're given in: the makers by their names,
+/// and each maker's machines by theirs (see [`by_name`]).
+fn in_order(mut machines: Vec<Machine>) -> Vec<Machine> {
+    machines.sort_by(|a, b| by_name(&a.brand, &b.brand).then_with(|| by_name(&a.name, &b.name)));
+    machines
+}
+
 /// The machines there are, and which of the list's Broidy's own stand
 /// for.
 fn kept() -> &'static (Vec<Machine>, Stands) {
     static ALL: std::sync::OnceLock<(Vec<Machine>, Stands)> = std::sync::OnceLock::new();
     ALL.get_or_init(|| {
         let list = read(LIST).expect("the list of machines is kept as it's read");
-        with(
+        let (machines, stands) = with(
             list,
             read_own(MORE).expect("Broidy's own machines are kept as they're read"),
-        )
+        );
+        (in_order(machines), stands)
     })
 }
 
-/// Every machine there is, in the order the list has them, Broidy's
-/// own among them: a maker's together.
+/// Every machine there is, Broidy's own among them, in alphabetical
+/// order: the makers by their names, a maker's together, by theirs.
 pub fn all() -> &'static [Machine] {
     &kept().0
 }
@@ -207,7 +257,7 @@ pub fn find(id: &str) -> Option<&'static Machine> {
     machines.iter().find(|machine| machine.id == id)
 }
 
-/// The makers, in the order their machines are listed.
+/// The makers, in the order their machines are listed: the alphabet's.
 pub fn brands() -> Vec<&'static str> {
     let mut brands: Vec<&str> = Vec::new();
     for machine in all() {
@@ -289,8 +339,8 @@ mod tests {
         let kept: Kept = serde_json::from_str(LIST).unwrap();
         let more: Kept = serde_json::from_str(MORE).unwrap();
         let machines = all();
-        // None is left out: the list's in the order it has them, and
-        // Broidy's own among them.
+        // None is left out: every one of the list's is there once, and
+        // Broidy's own among them, whatever order they're given in.
         // (But the one of the list that one of Broidy's own stands in
         // the place of.)
         assert_eq!((kept.machines.len(), more.machines.len(), machines.len()), (97, 1, 97));
@@ -301,8 +351,13 @@ mod tests {
             .collect();
         assert_eq!(listed.len(), 96);
         let standing = kept.machines.iter().filter(|entry| !stood_for(entry));
-        for (entry, machine) in standing.clone().zip(&listed) {
-            assert_eq!(entry.id, machine.id);
+        for entry in standing.clone() {
+            assert_eq!(
+                listed.iter().filter(|machine| machine.id == entry.id).count(),
+                1,
+                "{}",
+                entry.id
+            );
         }
         let entries = standing.chain(&more.machines);
         for entry in entries {
@@ -404,6 +459,115 @@ mod tests {
     }
 
     #[test]
+    fn the_machines_are_in_alphabetical_order_by_maker_and_then_by_name() {
+        // The makers, whatever their letters' case.
+        assert_eq!(
+            brands(),
+            [
+                "Baby Lock",
+                "bernette",
+                "BERNINA",
+                "Brother",
+                "Commercial",
+                "Elna",
+                "Husqvarna Viking",
+                "Janome",
+                "JUKI",
+                "Melco",
+                "Necchi",
+                "PFAFF",
+                "Ricoma",
+                "Singer",
+                "Tajima",
+                "Toyota",
+                "VERITAS",
+                "W6 Wertarbeit",
+                "ZSK",
+            ]
+        );
+        // A maker's machines by their names, and the numbers in a name
+        // as numbers.
+        let names = |brand: &str| -> Vec<&'static str> {
+            (all().iter())
+                .filter(|machine| machine.brand == brand)
+                .map(|machine| machine.name.as_str())
+                .collect()
+        };
+        let before = |brand: &str, first: &str, then: &str| {
+            let names = names(brand);
+            let at = |name: &str| {
+                (names.iter().position(|has| *has == name)).unwrap_or_else(|| panic!("{name} isn't there"))
+            };
+            assert!(at(first) < at(then), "{first} is after {then}: {names:?}");
+        };
+        assert_eq!(names("Brother")[0], "Brother 4×4 (PE545, SE600 class)");
+        assert_eq!(names("Brother").last(), Some(&"Brother Stellaire XJ1"));
+        before(
+            "Brother",
+            "Brother 4×4 with Wi-Fi (SE700)",
+            "Brother 5×7 (SE2000, PE900)",
+        );
+        before("Brother", "Brother Innov-is NQ1700E", "Brother Innov-is NQ3550W");
+        before("Brother", "Brother Innov-is NQ3550W", "Brother Innov-is NV880E");
+        before("Brother", "Brother Innov-is NV880E", "Brother Innov-is V3 LE");
+        before("Brother", "Brother PE535", "Brother PE800");
+        before("Brother", "Brother PE800", "Brother PR1055X (10-needle)");
+        before("Brother", "Brother SE630", "Brother SE1900");
+        before("Janome", "Janome Memory Craft 400E", "Janome Memory Craft 500E");
+        before("Janome", "Janome Memory Craft 550E", "Janome Memory Craft 9850");
+        before("PFAFF", "PFAFF creative icon", "PFAFF creative icon 2");
+        before(
+            "PFAFF",
+            "PFAFF creative 1.5 / creative ambition 640",
+            "PFAFF creative 3.0",
+        );
+        before(
+            "W6 Wertarbeit",
+            "W6 Stickeinheit EU7 on N 3300 / N 5000 Pro / N 8000 V2",
+            "W6 Stickeinheit EU7 on N 5000 / N 8000 Exklusive",
+        );
+        assert_eq!(
+            (all()[0].name.as_str(), all()[all().len() - 1].name.as_str()),
+            ("Baby Lock Alliance", "ZSK Sprint 8")
+        );
+    }
+
+    #[test]
+    fn names_are_put_in_order_by_their_letters_and_their_numbers() {
+        use Ordering::{Equal, Greater, Less};
+        // Whatever the letters' case, and a number as the number it is.
+        assert_eq!(by_name("bernette", "BERNINA"), Less);
+        assert_eq!(by_name("JUKI", "Janome"), Greater);
+        assert_eq!(by_name("NV90", "NV880E"), Less);
+        assert_eq!(by_name("PE535", "PR1055X"), Less);
+        assert_eq!(by_name("SE1900", "SE630"), Greater);
+        assert_eq!(by_name("creative icon", "creative icon 2"), Less);
+        assert_eq!(by_name("Topaz 40", "Topaz 040"), Greater);
+        assert_eq!(by_name("PR (6-needle)", "PR1055X"), Less);
+        assert_eq!(by_name("W6", "W6"), Equal);
+        // (A number too long for any counting is still one.)
+        assert_eq!(by_name("a 99999999999999999999999", "a 100000000000000000000000"), Less);
+        // Whatever order they come in, the same order out.
+        let one = |brand: &str, name: &str| Machine {
+            id: name.to_lowercase(),
+            brand: brand.to_string(),
+            name: name.to_string(),
+            hoops: vec![Hoop::new(100.0, 100.0)],
+            format: None,
+            min_stitch: None,
+            link: None,
+        };
+        let mixed = vec![
+            one("Zed", "Zed 2"),
+            one("alpha", "alpha 10"),
+            one("Alpha", "Alpha 9"),
+            one("Zed", "Zed 1"),
+        ];
+        let names: Vec<String> = in_order(mixed).into_iter().map(|machine| machine.name).collect();
+        assert_eq!(names, ["Alpha 9", "alpha 10", "Zed 1", "Zed 2"]);
+    }
+
+    #[test]
     fn the_list_has_the_machines_that_came_to_it_since() {
         // Necchi's and VERITAS's, makers it hadn't: each with its usual
         // hoop, and the file it reads where the engine writes one (the
@@ -429,8 +593,8 @@ mod tests {
 
     #[test]
     fn broidys_own_machines_are_with_their_makers_in_the_list() {
-        // The Innov-is NV880E, which the list hasn't: after the last of
-        // Brother's, before the next maker's first.
+        // The Innov-is NV880E, Broidy's own: among Brother's, where its
+        // name has it, between the Innov-is NQ3550W and the V3 LE.
         let machines = all();
         let at = machines
             .iter()
@@ -450,8 +614,10 @@ mod tests {
             ]
         );
         assert_eq!(nv880e.format, Some(Format::Pes));
-        assert_eq!(machines[at - 1].brand, "Brother");
-        assert_ne!(machines[at + 1].brand, "Brother");
+        assert_eq!(
+            (machines[at - 1].name.as_str(), machines[at + 1].name.as_str()),
+            ("Brother Innov-is NQ3550W", "Brother Innov-is V3 LE")
+        );
         // A maker's machines are together, each maker once.
         let makers = brands();
         let mut seen: Vec<&str> = Vec::new();
@@ -522,31 +688,8 @@ mod tests {
         assert_eq!(f580.format, Some(Format::Pes));
         // One whose file the engine doesn't write.
         assert_eq!(find("viking-jade-35").unwrap().format, None);
-        // The makers, as they first come.
-        assert_eq!(
-            brands(),
-            [
-                "Brother",
-                "Baby Lock",
-                "BERNINA",
-                "bernette",
-                "Janome",
-                "Elna",
-                "Husqvarna Viking",
-                "PFAFF",
-                "Singer",
-                "Necchi",
-                "VERITAS",
-                "W6 Wertarbeit",
-                "Melco",
-                "Tajima",
-                "JUKI",
-                "Toyota",
-                "Ricoma",
-                "ZSK",
-                "Commercial"
-            ]
-        );
+        // The makers, each once (in what order, see the test of it).
+        assert_eq!(brands().len(), 19);
     }
 
     #[test]

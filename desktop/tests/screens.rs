@@ -17426,15 +17426,18 @@ fn the_document_panel_says_what_the_design_is_made_for_and_chooses_its_machine()
     keep(&mut harness, "document-panel");
 
     // The machine's box opens the machines there are: any machine
-    // first, checked, then each maker's under its name; and a search.
+    // first, checked, then each maker's under its name, the makers in
+    // alphabetical order and each one's machines too; and a search.
     tap_document(&mut harness, "Machine: Any machine");
     assert!(ringed(&in_document(&harness, "Any machine")[0]));
-    let (any, maker, first) = (
+    let (any, maker, first, second) = (
         in_document(&harness, "Any machine")[0].rect(),
-        in_document(&harness, "Brother")[0].rect(),
-        in_document(&harness, "Brother Skitch (PP1)")[0].rect(),
+        in_document(&harness, "Baby Lock")[0].rect(),
+        in_document(&harness, "Baby Lock Alliance")[0].rect(),
+        in_document(&harness, "Baby Lock Altair 2")[0].rect(),
     );
     assert!(any.bottom() <= maker.top() + 0.5 && maker.bottom() <= first.top() + 0.5);
+    assert!(first.bottom() <= second.top() + 0.5);
     assert!(
         in_document(&harness, "Janome Memory Craft 550E").is_empty(),
         "further down"
@@ -17446,11 +17449,11 @@ fn the_document_panel_says_what_the_design_is_made_for_and_chooses_its_machine()
     harness.run_steps(2);
     harness.event(egui::Event::Text("memory craft 5".into()));
     harness.run_steps(3);
-    assert!(harness.query_by_label("Any machine").is_none() && harness.query_by_label("Brother").is_none());
+    assert!(harness.query_by_label("Any machine").is_none() && harness.query_by_label("Baby Lock").is_none());
     let found = (
         in_document(&harness, "Janome")[0].rect(),
-        in_document(&harness, "Janome Memory Craft 550E")[0].rect(),
         in_document(&harness, "Janome Memory Craft 500E")[0].rect(),
+        in_document(&harness, "Janome Memory Craft 550E")[0].rect(),
     );
     assert!(found.0.bottom() <= found.1.top() + 0.5 && found.1.bottom() <= found.2.top() + 0.5);
     keep(&mut harness, "document-machines-searched");
@@ -22275,7 +22278,7 @@ fn the_machines_settings_say_what_new_designs_are_for_and_keep_machines_of_ones_
     // of its own; chosen, a new design is for it: in its hoop, with its
     // shortest stitch.
     tap_settings(&mut harness, "New designs are for: Any machine");
-    assert!(offered(&harness, "My machines").is_some() && offered(&harness, "Brother").is_some());
+    assert!(offered(&harness, "My machines").is_some() && offered(&harness, "Baby Lock").is_some());
     keep(&mut harness, "settings-machines-offered");
     choose(&mut harness, "Garage Pfaff");
     assert_eq!(app(&mut harness).settings.machine.as_deref(), Some("own-my-machine"));
@@ -22582,7 +22585,7 @@ fn a_machine_of_ones_own_is_chosen_for_a_design_in_the_document_panel() {
     // Its machines are offered first, under a name of their own, then
     // the makers'.
     tap_document(&mut harness, "Machine: Any machine");
-    let down: Vec<f32> = ["Any machine", "My machines", "Garage Pfaff", "Brother"]
+    let down: Vec<f32> = ["Any machine", "My machines", "Garage Pfaff", "Baby Lock"]
         .iter()
         .map(|name| in_document(&harness, name)[0].rect().top())
         .collect();
