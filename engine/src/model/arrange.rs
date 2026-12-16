@@ -10,6 +10,7 @@
 
 use super::copies::CopyOf;
 use super::design::{Design, Object, ObjectId};
+use super::smart::Smart;
 use super::stitch::Stitch;
 use crate::geom::Transform;
 use serde::{Deserialize, Serialize};
@@ -47,6 +48,10 @@ pub struct ObjectGroup {
     /// The group this one is part of.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parent: Option<GroupId>,
+    /// What it's made from, where it's a smart object (see
+    /// [`crate::model::smart`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub smart: Option<Smart>,
 }
 
 /// What a group holds directly: an object, or another group.
@@ -255,6 +260,7 @@ impl Design {
             id: new,
             name: name.into(),
             parent: around,
+            smart: None,
         });
         Some(new)
     }
@@ -439,10 +445,16 @@ impl Design {
             let Some(info) = from.group_info(*was) else {
                 continue;
             };
+            // (A smart object is one here, where it's pasted.)
+            let smart = (info.smart.clone()).map(|smart| Smart {
+                of: smart.of.transformed(moved),
+                ..smart
+            });
             self.groups.push(ObjectGroup {
                 id: *now,
                 name: info.name.clone(),
                 parent: here(info.parent),
+                smart,
             });
         }
         let mut ids = Vec::new();
@@ -471,6 +483,24 @@ impl Design {
                 continue;
             };
             object.copy_of = (object.copy_of).and_then(|copy| now(copy.of).map(|of| CopyOf { of, ..copy }));
+        }
+        // A smart object's parts are its pasted members; one pasted
+        // without all of them is an ordinary group.
+        for (_, made) in &together {
+            let Some(smart) = self.group_info_mut(*made).and_then(|info| info.smart.as_mut()) else {
+                continue;
+            };
+            let parts: Option<Vec<_>> = (smart.parts.iter())
+                .map(|part| now(part.id).map(|id| super::smart::SmartPart { id, ..part.clone() }))
+                .collect();
+            match parts {
+                Some(parts) => smart.parts = parts,
+                None => {
+                    if let Some(info) = self.group_info_mut(*made) {
+                        info.smart = None;
+                    }
+                }
+            }
         }
         ids
     }

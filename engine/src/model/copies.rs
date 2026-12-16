@@ -205,6 +205,8 @@ impl Design {
             }
             any = true;
         }
+        // (And the smart objects, made again where they were moved.)
+        any |= self.follow_smart(before);
         any
     }
 }

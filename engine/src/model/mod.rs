@@ -11,6 +11,7 @@ mod copies;
 mod design;
 mod edited;
 mod erase;
+mod eye;
 mod fabric;
 mod history;
 mod image;
@@ -27,6 +28,7 @@ mod reshape;
 mod scissors;
 mod shape;
 mod simplify;
+pub mod smart;
 mod stitch;
 mod swatch;
 mod trace;
@@ -40,6 +42,7 @@ pub use design::{
 };
 pub use edited::{NoStitchEdit, StitchRun, Stitches};
 pub use erase::Eraser;
+pub use eye::{EYE_LEAST, EYE_MOST, Eye, EyeMade, EyePart, EyePreset, EyeStyle, Strand};
 pub use fabric::{Fabric, FabricPreset};
 pub use history::History;
 pub use image::{Image, ImageId};
@@ -55,6 +58,7 @@ pub use reshape::{CleanUp, Cleaned, RegularTo};
 pub use scissors::Snip;
 pub use shape::{Built, Pathfinder, Region};
 pub use simplify::{Simplified, Simplify, Unite};
+pub use smart::{SMART_VERSION, Smart, SmartKind, SmartPart};
 pub use stitch::{
     AppliqueStitch, BlanketStitch, BorderStitch, ContourStitch, CrossStitch, FeatherEdges, FillPattern, FillStitch,
     FillStyle, FillTexture, FillUnderlay, FlashRows, FlowDirection, FlowJoin, FlowPattern, FlowStitch, MeanderPattern,

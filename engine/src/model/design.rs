@@ -334,12 +334,17 @@ impl Object {
         let area = match &self.stitch {
             Stitch::Satin(satin) => match satin.column {
                 SatinColumn::Auto => enclosed(),
-                // Between its two sides: along one and back along the other.
+                // Between its two sides: along one and back along the
+                // other; or, where both go round, what's between them.
                 SatinColumn::Rails => {
                     let flat = self.path.flatten(OUTLINE_TOLERANCE);
                     let [a, b, ..] = &flat[..] else {
                         return None;
                     };
+                    if a.closed && b.closed {
+                        let area = Area::from_rings(&[a.points.clone(), b.points.clone()], FillRule::EvenOdd);
+                        return (!area.is_empty()).then_some(area);
+                    }
                     let (Some(&end), Some(&first), Some(&last)) = (a.points.last(), b.points.first(), b.points.last())
                     else {
                         return None;

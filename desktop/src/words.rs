@@ -1165,6 +1165,8 @@ pub struct Words {
     pub send: crate::send_words::SendWords,
     /// What the Print Template window says.
     pub template: crate::template_words::TemplateWords,
+    /// What's said of the Eye Generator.
+    pub eye: crate::eye_words::EyeWords,
     /// The Settings window's.
     pub settings: crate::settings_words::SettingsWords,
     /// The server an agent draws through, its button and its window.
@@ -2247,6 +2249,7 @@ const ENGLISH: Words = Words {
     extensions: crate::extension_words::ENGLISH,
     send: crate::send_words::ENGLISH,
     template: crate::template_words::ENGLISH,
+    eye: crate::eye_words::ENGLISH,
     settings: crate::settings_words::ENGLISH,
     mcp_server: "MCP Server",
     mcp_stopped: "Stopped",
@@ -3323,6 +3326,7 @@ const PORTUGUESE: Words = Words {
     extensions: crate::extension_words::PORTUGUESE,
     send: crate::send_words::PORTUGUESE,
     template: crate::template_words::PORTUGUESE,
+    eye: crate::eye_words::PORTUGUESE,
     settings: crate::settings_words::PORTUGUESE,
     mcp_server: "Servidor MCP",
     mcp_stopped: "Parado",

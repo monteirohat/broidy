@@ -25,6 +25,8 @@
 //! | `thread_picker` | where a thread is chosen, and a color of one's own asked  |
 //! | [`shapes`]      | the shapes to add: ready, one's own, downloaded, catalog  |
 //! | `shape_picker`  | where a shape is chosen: the popover, gallery and catalog |
+//! | `smart_picker`  | Smart Objects: the generators' list, in the tools' bar    |
+//! | `eye_pictures`  | each eye style and preset drawn, as the Eye's bar shows it |
 //! | [`tools`]       | the tools, in their bar down the left of the work area    |
 //! | `work`          | what the tool in hand does on the cloth                   |
 //! | `settings_bar`  | the bar under the cloth, where the tool in hand is set    |
@@ -41,6 +43,8 @@
 //! | `send_words`    | what that window says                                     |
 //! | [`template`]    | the Print Template window: a sheet to place the hoop by   |
 //! | `template_words` | what that window says                                    |
+//! | `eye_panel`     | an eye picked, set in the Stitch panel; made with its tool |
+//! | `eye_words`     | what the Eye Generator says                               |
 //! | [`help`]        | the Help menu's windows: about, what's new, support       |
 //! | [`agents`]      | the MCP server inside the app, its plug and its window    |
 //! | [`assistant`]   | the Agent panel: an AI agent asked from inside the app   |
@@ -65,6 +69,9 @@ pub mod export;
 pub mod extension_catalog;
 mod extension_words;
 pub mod extensions;
+mod eye_panel;
+mod eye_pictures;
+mod eye_words;
 pub mod fabric;
 pub mod files;
 mod font_browser;
@@ -106,6 +113,7 @@ mod settings_words;
 mod shape_picker;
 pub mod shapes;
 mod sides;
+mod smart_picker;
 pub mod stitch;
 #[cfg(target_os = "macos")]
 pub mod system_menu;

@@ -501,8 +501,10 @@ impl Document {
         let before = self.design.clone();
         match change(&mut self.design) {
             Some(done) => {
-                // (The copies of what was changed are made of it again.)
+                // (The copies of what was changed are made of it again,
+                // and a smart object picked is picked whole still.)
                 self.design.follow(&before);
+                self.keep_smart_picked(&before);
                 self.spool_new(&before);
                 self.history.record(before);
                 self.changes += 1;
@@ -564,7 +566,8 @@ impl Document {
         change(&mut tried);
         tried.follow(from);
         if tried != self.design {
-            self.design = tried;
+            let before = std::mem::replace(&mut self.design, tried);
+            self.keep_smart_picked(&before);
             self.replan();
         }
     }
@@ -606,10 +609,12 @@ impl Document {
     pub fn undo(&mut self) -> bool {
         self.settle();
         let view = self.design.view.clone();
+        let smart = self.smart_before();
         let undone = self.history.undo(&mut self.design);
         if undone {
             self.changes += 1;
             self.design.view = view;
+            self.keep_smart_picked_from(smart);
             self.replan();
         }
         undone
@@ -619,10 +624,12 @@ impl Document {
     pub fn redo(&mut self) -> bool {
         self.settle();
         let view = self.design.view.clone();
+        let smart = self.smart_before();
         let redone = self.history.redo(&mut self.design);
         if redone {
             self.changes += 1;
             self.design.view = view;
+            self.keep_smart_picked_from(smart);
             self.replan();
         }
         redone

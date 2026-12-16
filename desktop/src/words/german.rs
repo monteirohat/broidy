@@ -1078,6 +1078,7 @@ pub(super) const WORDS: Words = Words {
     extensions: crate::extension_words::GERMAN,
     send: crate::send_words::GERMAN,
     template: crate::template_words::GERMAN,
+    eye: crate::eye_words::GERMAN,
     settings: SETTINGS,
     mcp_server: "MCP-Server",
     mcp_stopped: "Gestoppt",

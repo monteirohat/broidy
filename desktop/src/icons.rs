@@ -124,6 +124,9 @@ pub enum Icon {
     Repeat,
     /// The Rotate tool: an arrow going round a point.
     Rotate,
+    /// The Eye Generator: an eye with its lashes.
+    EyeGenerator,
+    SmartObjects,
     MirrorBoth,
     /// What's picked made one group, and let out of its groups.
     Group,
@@ -328,6 +331,8 @@ impl Icon {
             Icon::CenterDownHoop => include_str!("../assets/icons/center-down.svg"),
             Icon::Repeat => include_str!("../assets/icons/tool-repeat.svg"),
             Icon::Rotate => include_str!("../assets/icons/tool-rotate.svg"),
+            Icon::EyeGenerator => include_str!("../assets/icons/tool-eye.svg"),
+            Icon::SmartObjects => include_str!("../assets/icons/smart-objects.svg"),
             Icon::MirrorBoth => include_str!("../assets/icons/mirror-both.svg"),
             Icon::Group => include_str!("../assets/icons/group.svg"),
             Icon::Ungroup => include_str!("../assets/icons/ungroup.svg"),
@@ -684,6 +689,8 @@ mod tests {
             Icon::CenterDownHoop,
             Icon::Repeat,
             Icon::Rotate,
+            Icon::EyeGenerator,
+            Icon::SmartObjects,
             Icon::MirrorBoth,
             Icon::Group,
             Icon::Ungroup,

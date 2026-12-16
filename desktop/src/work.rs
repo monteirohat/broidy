@@ -16,7 +16,7 @@ use broidy_engine::geom::{
 };
 use broidy_engine::model::layout::{self, Mirror};
 use broidy_engine::model::{
-    self, Baseline, Color, Design, FillStitch, Lettering, Measure, Object, ObjectId, PatternMode, PenPoint, Ruled,
+    self, Baseline, Color, Design, Eye, FillStitch, Lettering, Measure, Object, ObjectId, PatternMode, PenPoint, Ruled,
     Snip, Stitch, column,
 };
 use broidy_engine::text::Caret;
@@ -1053,7 +1053,7 @@ pub(crate) struct Work {
     /// The thread of what's being made, to show before it's made.
     preview: Vec<Thread>,
     /// What's being made, as a shape.
-    sketch: Option<Flat>,
+    sketch: Vec<Flat>,
     /// The preview isn't of what's being made any more.
     stale: bool,
     /// The tool that was in hand when it was last shown.
@@ -1158,12 +1158,12 @@ impl Work {
 
     /// What's being made, as a shape, flat.
     pub(crate) fn sketch(&self) -> &[Flat] {
-        self.sketch.as_slice()
+        &self.sketch
     }
 
     fn forget_preview(&mut self) {
         self.preview.clear();
-        self.sketch = None;
+        self.sketch.clear();
         self.written = None;
         self.lit = None;
     }
@@ -1302,7 +1302,7 @@ fn drawn(tool: Tool, pen: &[PenPoint], thread: Color, set: &ToolSettings) -> Opt
 fn figure(tool: Tool, from: Point, to: Point, even: bool, middle: bool, set: &ToolSettings) -> Option<Path> {
     let mut reach = to - from;
     match tool {
-        Tool::Rectangle | Tool::Ellipse => {
+        Tool::Rectangle | Tool::Ellipse | Tool::Eye => {
             if even {
                 let side = reach.x.abs().max(reach.y.abs());
                 let toward = |way: f64| if way < 0.0 { -side } else { side };
@@ -1378,11 +1378,34 @@ fn hull(points: Vec<Pos2>) -> Vec<Pos2> {
 /// An object's thread as it would lie, sewn on its own on the
 /// document's cloth.
 fn sewn_alone(document: &Document, object: Object) -> Vec<Thread> {
+    sewn_together(document, vec![object])
+}
+
+/// Objects' thread as it would lie, sewn on their own on the document's
+/// cloth, in the order they're given.
+fn sewn_together(document: &Document, objects: Vec<Object>) -> Vec<Thread> {
     let mut alone = Design::new("");
     alone.fabric = document.design.fabric;
     alone.settings = document.design.settings;
-    alone.add(object);
+    for object in objects {
+        alone.add(object);
+    }
     document::threads(&plan::plan(&alone))
+}
+
+/// The eye the Eye Generator draws out from `from` to `to`: in the box
+/// between them, as an ellipse is drawn out (as tall as it's wide, with
+/// `even`; about the first, with `middle`). Clicked, with nothing
+/// drawn out, it's as large as its bar says, its middle where it was
+/// clicked.
+fn eye_drawn(from: Point, to: Point, even: bool, middle: bool, set: &ToolSettings) -> Eye {
+    match figure(Tool::Eye, from, to, even, middle, set) {
+        Some(drawn) => {
+            let round = drawn.tight_bounds();
+            set.eye(round.center(), Some((round.width(), round.height())))
+        }
+        None => set.eye(from, None),
+    }
 }
 
 /// The line a baseline along one is along. None, of any other.
@@ -2289,7 +2312,7 @@ impl Canvas {
             },
             // A shape is drawn out from where the press is taken to be:
             // in line with what it's level or upright with.
-            Tool::Rectangle | Tool::Ellipse | Tool::Polygon | Tool::Star => {
+            Tool::Rectangle | Tool::Ellipse | Tool::Polygon | Tool::Star | Tool::Eye => {
                 let marks = Marks::of(document, self.ruled.in_force(document));
                 let (from, lines) = match self.work.only_slides {
                     false => marks.take(p, self.mm(LINED_REACH)),
@@ -2698,7 +2721,7 @@ impl Canvas {
             // a square or a circle, whose corner isn't where the
             // pointer is.)
             Gesture::Figuring { to, .. } => {
-                let even = straight && matches!(tool, Tool::Rectangle | Tool::Ellipse);
+                let even = straight && matches!(tool, Tool::Rectangle | Tool::Ellipse | Tool::Eye);
                 let marks = self.work.marks.as_ref().filter(|_| !self.work.only_slides && !even);
                 let (taken, lines) = match marks {
                     Some(marks) => marks.take(p, reach),
@@ -2840,6 +2863,14 @@ impl Canvas {
                         document.select(&[]);
                     }
                 }
+            }
+            // An eye, in the box drawn out; or, clicked, one as large
+            // as its bar says, its middle where it was clicked: picked.
+            Gesture::Figuring { from, to } if tool == Tool::Eye => {
+                self.work.forget_preview();
+                self.work.in_line.clear();
+                let (even, middle) = (self.work.straight, self.work.from_middle);
+                crate::eye_panel::add_eye(document, eye_drawn(from, to, even, middle, &self.work.set));
             }
             Gesture::Figuring { from, to } => {
                 self.work.forget_preview();
@@ -3825,6 +3856,7 @@ impl Canvas {
         let next = (self.work.typing.as_ref()).and_then(|_| self.next());
         let object = match (&self.work.gesture, &self.work.placing, &self.work.typing) {
             (Gesture::Drawing { pen }, _, _) => drawn(tool, pen, thread, &self.work.set),
+            (Gesture::Figuring { .. }, _, _) if tool == Tool::Eye => None,
             (Gesture::Figuring { from, to }, _, _) => {
                 let (even, middle) = (self.work.straight, self.work.from_middle);
                 (figure(tool, *from, *to, even, middle, &self.work.set))
@@ -3841,8 +3873,17 @@ impl Canvas {
             (_, _, Some(typing)) => (next.as_ref()).and_then(|next| typing.object(document, thread, next)),
             _ => None,
         };
-        self.work.sketch = object.as_ref().map(document::flat);
-        self.work.preview = object.map(|object| sewn_alone(document, object)).unwrap_or_default();
+        let mut objects: Vec<Object> = object.into_iter().collect();
+        // (An eye drawn out is shown as it's made: all its parts.)
+        if let Gesture::Figuring { from, to } = self.work.gesture
+            && tool == Tool::Eye
+        {
+            let (even, middle) = (self.work.straight, self.work.from_middle);
+            let eye = eye_drawn(from, to, even, middle, &self.work.set);
+            objects = eye.made().parts.into_iter().map(|(_, object)| object).collect();
+        }
+        self.work.sketch = objects.iter().map(document::flat).collect();
+        self.work.preview = sewn_together(document, objects);
         let lettering = (self.work.typing.as_ref())
             .zip(next.as_ref())
             .and_then(|(typing, next)| typing.lettering(document, next));

@@ -7,13 +7,16 @@ use crate::icons::{self, Icon};
 use crate::settings::Settings;
 use crate::shape_picker::{self, ShapePicker};
 use crate::shapes::ShapeItem;
+use crate::smart_picker::SmartPicker;
 use crate::theme::{self, MEDIUM};
 use crate::thread_picker::{Chosen, ThreadPicker};
 use crate::threads::Thread;
 use crate::widgets;
 use crate::words::words;
+use broidy_engine::geom::Point;
 use broidy_engine::model::{
-    Brush, BrushStyle, Color, Eraser, FillStitch, Paintbrush, RunStitch, SatinPattern, SatinStitch, SatinStyle,
+    Brush, BrushStyle, Color, Eraser, Eye, EyePreset, EyeStyle, FillStitch, Paintbrush, RunStitch, SatinPattern,
+    SatinStitch, SatinStyle,
 };
 use eframe::egui::{self, Color32, CornerRadius, Key, Modifiers, Pos2, Rect, Sense, Stroke, Ui, Vec2, pos2, vec2};
 
@@ -49,6 +52,10 @@ pub enum Tool {
     Eraser,
     Scissors,
     Shapes,
+    /// The Eye Generator: an eye drawn out, or clicked for, made of its
+    /// parts as its style and size have them (the first of the smart
+    /// objects).
+    Eye,
     Type,
     /// Types words along something that was drawn: the line clicked.
     TypeOnPath,
@@ -91,7 +98,7 @@ impl RepeatWay {
 
 /// The places in the bar, top to bottom, each with the tools that share
 /// it: the first is the one it shows until another is taken.
-pub const PLACES: [&[Tool]; 15] = [
+pub const PLACES: [&[Tool]; 16] = [
     &[Tool::Select],
     &[Tool::Nodes],
     &[Tool::Hand],
@@ -110,6 +117,7 @@ pub const PLACES: [&[Tool]; 15] = [
     &[Tool::Pen, Tool::Curvature],
     &[Tool::Eraser, Tool::Scissors],
     &[Tool::Shapes],
+    &[Tool::Eye],
     &[Tool::Repeat],
     &[Tool::Rotate],
     &[Tool::Type, Tool::TypeOnPath],
@@ -222,6 +230,7 @@ impl Tool {
             Tool::Eraser => Icon::Eraser,
             Tool::Scissors => Icon::Scissors,
             Tool::Shapes => Icon::Shapes,
+            Tool::Eye => Icon::EyeGenerator,
             Tool::Type => Icon::Type,
             Tool::TypeOnPath => Icon::TypeOnPath,
             Tool::Measure => Icon::Measure,
@@ -255,6 +264,7 @@ impl Tool {
             Tool::Eraser => said.eraser,
             Tool::Scissors => said.scissors,
             Tool::Shapes => said.shapes,
+            Tool::Eye => said.eye.tool,
             Tool::Type => said.type_tool,
             Tool::TypeOnPath => said.type_on_a_path,
             Tool::Measure => said.measure,
@@ -274,7 +284,9 @@ impl Tool {
     /// an ellipse, a polygon and a star have what was left over: K, as
     /// a circle is said, J, and Z, as a star's outline goes; and what's
     /// turned gyrates, G being the one letter left, a tool's once that
-    /// isn't in the bar any more).
+    /// isn't in the bar any more). Every letter being a tool's, the Eye
+    /// Generator has 1, the first of the digits, as the smart objects
+    /// that come after it are to have the others (⌘1 is the zoom's).
     pub fn key(self) -> Key {
         match self {
             Tool::Select => Key::V,
@@ -297,6 +309,7 @@ impl Tool {
             Tool::Eraser => Key::E,
             Tool::Scissors => Key::X,
             Tool::Shapes => Key::A,
+            Tool::Eye => Key::Num1,
             Tool::Type => Key::T,
             Tool::TypeOnPath => Key::Y,
             Tool::Measure => Key::M,
@@ -425,6 +438,10 @@ pub struct ToolSettings {
     pub polygon_sides: usize,
     pub star_points: usize,
     pub star_inner: f64,
+    /// The style of eye the Eye Generator makes, and the preset, where
+    /// one is chosen: the size a click makes one, and all it's set as.
+    pub eye_style: EyeStyle,
+    pub eye_preset: Option<EyePreset>,
 }
 
 /// How many sides a polygon can be drawn with, how many points a star,
@@ -472,11 +489,36 @@ impl Default for ToolSettings {
             polygon_sides: 6,
             star_points: 5,
             star_inner: 0.5,
+            eye_style: EyeStyle::default(),
+            eye_preset: None,
         }
     }
 }
 
 impl ToolSettings {
+    /// The eye the Eye Generator makes, its middle `at`: of the preset
+    /// chosen, or of the style as it comes; as large as `size`, where
+    /// it's drawn out, or as the preset or the style is (12 × 10 mm, a
+    /// closed eye 12 × 4.5).
+    pub fn eye(&self, at: Point, size: Option<(f64, f64)>) -> Eye {
+        let mut eye = match self.eye_preset {
+            Some(preset) => preset.eye(at),
+            None => Eye {
+                at,
+                ..Eye::of(self.eye_style)
+            },
+        };
+        if let Some((width, height)) = size {
+            (eye.width, eye.height) = (width, height);
+        }
+        eye.sound()
+    }
+
+    /// How large an eye a click makes, mm.
+    pub fn eye_clicked(&self) -> (f64, f64) {
+        self.eye_preset.map_or(self.eye_style.usual(), EyePreset::size)
+    }
+
     /// How a line drawn next is sewn.
     pub fn run(&self) -> RunStitch {
         RunStitch {
@@ -562,6 +604,8 @@ pub struct Tools {
     picker: ThreadPicker,
     /// Where a shape is chosen, beside the shapes' button.
     shape_picker: ShapePicker,
+    /// Where a generator is chosen, beside Smart Objects' button.
+    smart_picker: SmartPicker,
     /// How the tools are set.
     pub set: ToolSettings,
 }
@@ -576,6 +620,7 @@ impl Default for Tools {
             thread: Thread::first(),
             picker: ThreadPicker::default(),
             shape_picker: ShapePicker::default(),
+            smart_picker: SmartPicker::default(),
             set: ToolSettings::default(),
         }
     }
@@ -861,6 +906,8 @@ impl Tools {
     /// its place: held, or with the other button, it offers the tools
     /// behind it. The shapes' button opens the shapes there are beside
     /// it, to add one: it gives the one chosen, or the gallery asked for.
+    /// The generators' place is Smart Objects': its button opens their
+    /// list beside it, and takes none in hand itself.
     fn button(&mut self, ui: &mut Ui, tool: Tool, settings: &Settings) -> Option<Asked> {
         let colors = theme::palette(ui.ctx());
         let mut asked = None;
@@ -868,7 +915,11 @@ impl Tools {
         let more = !self.in_two && PLACES[place].len() > 1;
         let chosen = self.in_hand == tool;
         let (rect, response) = ui.allocate_exact_size(Vec2::splat(BUTTON), Sense::click());
-        let name = tool.name();
+        let smart = crate::smart_picker::GENERATORS.contains(&tool);
+        let (name, icon) = match smart {
+            true => (words().eye.smart_objects, Icon::SmartObjects),
+            false => (tool.name(), tool.icon()),
+        };
         response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, chosen, name));
         if ui.is_rect_visible(rect) {
             let corners = CornerRadius::same(8);
@@ -889,7 +940,7 @@ impl Tools {
             }
             icons::paint(
                 ui.painter(),
-                tool.icon(),
+                icon,
                 Rect::from_center_size(rect.center(), Vec2::splat(18.0)),
                 ink,
             );
@@ -900,10 +951,16 @@ impl Tools {
                 ui.painter().add(egui::Shape::convex_polygon(mark, ink, Stroke::NONE));
             }
         }
-        if response.clicked() {
+        if response.clicked() && !smart {
             self.take(tool);
         }
         let mut listed = false;
+        if smart {
+            if let Some(generator) = self.smart_picker.show(&response) {
+                self.take(generator);
+            }
+            listed = self.smart_picker.is_open();
+        }
         if tool == Tool::Shapes {
             asked = match self.shape_picker.show(&response, settings) {
                 Some(shape_picker::Chosen::Shape(shape)) => Some(Asked::Shape(shape)),
@@ -930,7 +987,7 @@ impl Tools {
             }
         }
         if self.offered != Some(place) && !listed {
-            response.on_hover_text(tool.hint());
+            response.on_hover_text(if smart { name.to_string() } else { tool.hint() });
         }
         asked
     }
@@ -1023,7 +1080,7 @@ mod tests {
     #[test]
     fn every_tool_has_one_place_in_the_bar() {
         let all: Vec<Tool> = PLACES.iter().flat_map(|tools| tools.iter().copied()).collect();
-        assert_eq!(all.len(), 26);
+        assert_eq!(all.len(), 27);
         // The shape tools behind the Line, in the running stitch's place.
         assert_eq!(
             PLACES[Tool::Run.place()],
@@ -1038,8 +1095,9 @@ mod tests {
             ]
         );
         // Select first, Nodes under it, and the hand under them; the Brush in a place of
-        // its own after the Blob Brush's; Repeat under Shapes, in its
-        // own, and Rotate under Repeat, in its own; Type on a Path
+        // its own after the Blob Brush's; the Eye Generator under
+        // Shapes, in its own, Repeat under it, in its own, and Rotate
+        // under Repeat, in its own; Type on a Path
         // behind Type; and Measure under them, in a place of its own,
         // and the Eyedropper last, in its own.
         assert_eq!(all[..3], [Tool::Select, Tool::Nodes, Tool::Hand]);
@@ -1048,11 +1106,14 @@ mod tests {
         assert_eq!(PLACES[Tool::Brush.place()], [Tool::Brush]);
         assert_eq!(Tool::Brush.place(), Tool::BlobBrush.place() + 1);
         assert_eq!(
-            all[22..],
+            all[23..],
             [Tool::Type, Tool::TypeOnPath, Tool::Measure, Tool::Eyedropper]
         );
+        assert_eq!(PLACES[Tool::Eye.place()], [Tool::Eye]);
+        assert_eq!(Tool::Eye.place(), Tool::Shapes.place() + 1);
+        assert!(!Tool::Eye.picks() && !Tool::Eye.types() && !Tool::Eye.shapes());
         assert_eq!(PLACES[Tool::Repeat.place()], [Tool::Repeat]);
-        assert_eq!(Tool::Repeat.place(), Tool::Shapes.place() + 1);
+        assert_eq!(Tool::Repeat.place(), Tool::Eye.place() + 1);
         assert!(!Tool::Repeat.picks() && !Tool::Repeat.types());
         assert_eq!(PLACES[Tool::Rotate.place()], [Tool::Rotate]);
         assert_eq!(Tool::Rotate.place(), Tool::Repeat.place() + 1);
@@ -1089,9 +1150,14 @@ mod tests {
         for (i, tool) in all.iter().enumerate() {
             let same = all[..i].iter().find(|other| other.key() == tool.key());
             assert!(same.is_none(), "{tool:?} and {same:?} have one key");
-            // A letter, for nothing held to be needed with it.
+            // A letter, for nothing held to be needed with it; or, the
+            // letters being all taken, a digit: the Eye Generator's.
             assert_eq!(tool.key().name().len(), 1, "{tool:?}");
-            assert!(tool.key().name().chars().all(|letter| letter.is_ascii_uppercase()));
+            if *tool == Tool::Eye {
+                assert_eq!(tool.key(), Key::Num1);
+            } else {
+                assert!(tool.key().name().chars().all(|letter| letter.is_ascii_uppercase()));
+            }
         }
         // The ones drawing programs have.
         let usual = [
@@ -1111,5 +1177,39 @@ mod tests {
         assert_eq!(Tool::Hand.hint(), "Hand (H)");
         assert_eq!(Tool::Select.hint(), "Select (V)");
         assert_eq!(Tool::Measure.hint(), "Measure (M)");
+        assert_eq!(Tool::Eye.hint(), "Eye Generator (1)");
+    }
+
+    #[test]
+    fn the_eye_generator_makes_its_style_or_its_preset_as_large_as_its_drawn() {
+        let mut set = ToolSettings::default();
+        assert_eq!(set.eye_style, EyeStyle::Cute);
+        // Clicked: 12 × 10 mm, its middle where it's clicked.
+        let at = Point::new(3.0, -4.0);
+        let eye = set.eye(at, None);
+        assert_eq!(
+            (eye.style, eye.at, eye.width, eye.height),
+            (EyeStyle::Cute, at, 12.0, 10.0)
+        );
+        assert_eq!(set.eye_clicked(), (12.0, 10.0));
+        // Drawn out: that size.
+        set.eye_style = EyeStyle::Cartoon;
+        let eye = set.eye(at, Some((20.0, 26.0)));
+        assert_eq!((eye.style, eye.width, eye.height), (EyeStyle::Cartoon, 20.0, 26.0));
+        // A closed eye clicked: as wide, and lower.
+        set.eye_style = EyeStyle::Sleeping;
+        assert_eq!((set.eye(at, None).width, set.eye(at, None).height), (12.0, 4.5));
+        assert_eq!(set.eye_clicked(), (12.0, 4.5));
+        // A preset: its style and all it sets, clicked at its own size.
+        set.eye_preset = Some(EyePreset::TinyTeddyBear);
+        let eye = set.eye(at, None);
+        assert_eq!((eye.width, eye.height), (4.0, 5.0));
+        assert_eq!(EyePreset::of(&eye), Some(EyePreset::TinyTeddyBear));
+        assert_eq!(set.eye_clicked(), (4.0, 5.0));
+        let eye = set.eye(at, Some((9.0, 11.0)));
+        assert_eq!(
+            (eye.width, eye.height, EyePreset::of(&eye)),
+            (9.0, 11.0, Some(EyePreset::TinyTeddyBear))
+        );
     }
 }

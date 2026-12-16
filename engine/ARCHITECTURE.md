@@ -45,7 +45,9 @@ of the ones below.
 |-----------|-------------------------------------------------------------------------------|
 | `geom`    | `Point`, `Transform`, `Rect`, `Path` (lines and Béziers, SVG path data in and out), polyline tools (measure, resample, offset, simplify), `Area` (polygons with holes: union, difference, intersection, offset, stroke, scanline spans) |
 | `raster`  | `Raster` (PNG, JPEG, BMP and GIF read into pixels, EXIF orientation applied; the last two by readers of the engine's own), `Picture` (a picture as stitches read it), `Tone` (how dark, at the size it's sewn), `Mask` (which of it is the subject) |
-| `model`   | `Design` (with who made it, its notes, and the `View` it's shown in), `Object`, `Stitch` and each kind's settings, `Color` and the `Spool` a thread is, `Fabric` and its presets, `Hoop`, `Lock`, `Settings`, `Image`, `Lettering`, layers and groups (`arrange`); a line drawn by hand made into an object (`pen`), the `Eraser`, a `Measure` from one place to another, a whole design made simpler (`Simplify`) and the swatch for a cloth; pictures laid on the page to draw over (`Reference`), and a picture made shapes to fill and lines to sew (`trace`); the changes made to a design, to go back over and make again (`History`), where the changes since a `mark` can be made one (`join_since`: what a program does to a design in many steps is one to go back over) or let go as if they hadn't been made (`forget_since`) |
+| `model`   | `Design` (with who made it, its notes, and the `View` it's shown in), `Object`, `Stitch` and each kind's settings, `Color` and the `Spool` a thread is, `Fabric` and its presets, `Hoop`, `Lock`, `Settings`, `Image`, `Lettering`, layers and groups (`arrange`); smart objects, groups made
+from what they're set as and made again when that changes or they're
+moved, turned or resized (`smart`), the first of them an `Eye` (`eye`); a line drawn by hand made into an object (`pen`), the `Eraser`, a `Measure` from one place to another, a whole design made simpler (`Simplify`) and the swatch for a cloth; pictures laid on the page to draw over (`Reference`), and a picture made shapes to fill and lines to sew (`trace`); the changes made to a design, to go back over and make again (`History`), where the changes since a `mark` can be made one (`join_since`: what a program does to a design in many steps is one to go back over) or let go as if they hadn't been made (`forget_since`) |
 | `text`    | `Fonts` (the font files an app hands over, those of a folder, and the computer's own) and lettering: words set in a font as an outline, and set again when they change; carets, letters a font lacks, and a design made for each of a list of names (`names`) |
 | `stitch`  | One generator per kind: `running`, `satin`, `fill`, `contour`, `blanket`, `cross`, `applique`, `meander`, `motif`, `tartan`, `sashiko`, `border`, `photo` (`flash`, `reef`); `columns` finds the satin columns of a filled shape |
 | `plan`    | `plan(&Design) -> StitchPlan`: resolves settings against the cloth, removes fill under fill, orders and joins pieces, hides travel under an object's own stitches, cuts where it can't (or, where the design asks, sews over a fill that's there), splits into threads and stops. `plan::order` is the order a design is sewn in (`sewing`: as listed, its threads grouped, or as a cap is), and betters the order its objects are listed in |
@@ -694,6 +696,84 @@ and between them what the machine waits for (`Waited`): 8 seconds at a
 cut of the thread, none where it's carried, 30 at a change of thread or
 a stop. These are the allowances `Stats::seconds` makes, so a schedule
 ends at the time the plan's figures say.
+
+## Smart objects, and the eye
+
+A **smart object** (`model::smart`) is a group of ordinary objects
+made from what it's set as, and made again whenever that changes. The
+group (`ObjectGroup::smart`) keeps what it's set as (`Smart::of`, a
+`SmartKind`), which of its members is which of its parts (`Smart::parts`,
+each a part's key and an object's id) and the names its parts are given
+in the language it was made in (`Smart::names`). That's all it keeps, in
+the design's file where its group is, so nothing new is written there:
+the members are fills, satins and lines like any, and a program that
+doesn't know smart objects sees a group.
+
+`Design::add_smart` makes one, `set_smart` sets it otherwise and makes
+it again, and `release_smart` leaves its members as an ordinary group
+(Convert to Editable Paths). Made again, each part that was there keeps
+its object's id, name, and whether it's hidden, locked, cut after,
+stopped after or carried on from, in the place of the first member;
+a part there wasn't is added with an id and name of its own, and one
+left out is taken away. `Design::follow` (what every change made to a
+design goes through) has the smart objects follow too (`follow_smart`):
+- all its members moved, turned, flipped or resized alike (each one's
+  `placed` the same change of where it was, and its paths that change
+  of what they were) is the smart object put there: what it's set as
+  is put there too (`SmartKind::transformed`), and it's made again, so
+  a smart object made larger has its stitches, and what of it there is,
+  worked out at that size;
+- a member named, hidden, locked or cut after is the member's own, and
+  the smart object stays;
+- any other change of one member by itself (a node moved, a stitch
+  changed, a member taken out or one added) makes it an ordinary group,
+  as a copy changed by itself is no longer a copy.
+A smart object copied and pasted is one still, its parts the pasted
+objects.
+
+### The eye
+
+`model::eye` makes an eye (`Eye`) of up to eight parts (`EyePart`): the
+white (sclera), the iris, the pupil, the lashes, the outline or, on a
+sleeping eye, the closed lid, and two lights. Its four styles
+(`EyeStyle`) are Cute (a dark eye with lights), Animal and Cartoon (an
+iris and pupil, Cartoon in a white with a round outline) and Sleeping
+(a closed lid and lashes). An eye is set in its own frame, its middle at
+the origin, and put where it is by `Eye::frame` (its size, turn and
+flips): parts are worked out in millimetres in that frame. An eye comes
+12 × 10 mm, a closed one 12 × 4.5 (`EyeStyle::usual`); set in another
+style (`Eye::styled`) it stays where it is and as wide, and from open to
+closed or back it takes the height that style has for that width, a lid
+not being as deep as an open eye is high. A preset (`EyePreset`, ten of
+them) is a style at a size with its own threads and settings, put on an
+eye where it is and at its size by `EyePreset::on`.
+
+1. **Shape.** The outline is a rounded shape between an ellipse and
+   a lens (`roundness`); the iris and pupil are ellipses (round, or the
+   eye's own shape) moved by where it looks (`look`) and cut to what
+   shows of the eye; lights are on the side the light comes from
+   (`light`, the page's: an eye turned or flipped keeps its lights
+   where the light is).
+2. **Detail by size.** Under 4 mm across the eye is one dark shape with
+   no more; under 8 mm it has no white and one light; a part under
+   1 mm across, or a light under 1.3 mm, is left out, and an iris ring
+   too thin to sew is sewn as part of the pupil (`EyeMade::left_out`
+   says which were).
+3. **Layers.** What's under a part 2.5 mm across or more is cut back
+   to go 0.25 mm under it (no thread on thread); a light that large is
+   cut out of what's under it too; and what's inside a satin outline
+   stops 0.25 mm under its inner edge.
+4. **Stitches.** Each part is sewn as its width suits: a satin between
+   two rails (a part in one piece up to 6 mm wide) or round a ring, if
+   it's a millimetre wide on average; a round part over 3.5 mm a fill;
+   a part whose columns are all up to 6 mm wide and at least a
+   millimetre a satin along them; otherwise a fill. A line a
+   millimetre wide or more is a satin along it, one from 0.45 mm a
+   triple run, a thinner one a run; a lid a satin that tapers at its
+   ends. An eye too thin to have anything inside is its outline sewn
+   as a triple run.
+5. **Order.** White, iris, pupil, lashes, outline, lights (a sleeping
+   eye its lashes, then its lid).
 
 ## Thread sewn over a fill
 

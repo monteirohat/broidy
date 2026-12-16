@@ -1098,9 +1098,9 @@ fn the_arrows_over_the_tools_show_them_all_in_two_columns_and_back() {
         ["Brush", "Pen"],
         ["Curvature", "Eraser"],
         ["Scissors", "Shapes"],
-        ["Repeat", "Rotate"],
-        ["Type", "Type on a Path"],
-        ["Measure", "Eyedropper"],
+        ["Smart Objects", "Repeat"],
+        ["Rotate", "Type"],
+        ["Type on a Path", "Measure"],
     ];
     // (A panel may have a row of a tool's name: the bar's is the one
     // at the left.)
@@ -1118,10 +1118,12 @@ fn the_arrows_over_the_tools_show_them_all_in_two_columns_and_back() {
         assert!(row[0].right() < row[1].left() && row[1].right() < tools::WIDE_IN_TWO);
     }
     assert!(rows.windows(2).all(|two| two[0][0].bottom() <= two[1][0].top()));
-    // (Twenty-six of them: thirteen rows, none with a row to itself.)
-    assert_eq!(tools::PLACES.iter().map(|place| place.len()).sum::<usize>(), 26);
-    assert_eq!(2 * every.len(), 26);
-    let last = rows[rows.len() - 1][1];
+    // (Twenty-seven of them: thirteen rows of two, and the Eyedropper
+    // on a row of its own, at the left.)
+    assert_eq!(tools::PLACES.iter().map(|place| place.len()).sum::<usize>(), 27);
+    assert_eq!(2 * every.len() + 1, 27);
+    let last = in_bar("Eyedropper");
+    assert!(last.top() >= rows[rows.len() - 1][0].bottom() && last.left() == rows[0][0].left());
     let middle = (rows[0][0].left() + rows[0][1].right()) / 2.0;
     assert!((middle - tools::WIDE_IN_TWO / 2.0).abs() < 0.5, "{middle}");
     // The work area gives the bar its room.
@@ -6108,6 +6110,8 @@ fn every_tool_is_taken_by_a_key_of_its_own() {
         (egui::Key::U, Tool::Curvature),
         (egui::Key::E, Tool::Eraser),
         (egui::Key::X, Tool::Scissors),
+        // (Every letter being another's: the first of the figures.)
+        (egui::Key::Num1, Tool::Eye),
         (egui::Key::W, Tool::Repeat),
         (egui::Key::G, Tool::Rotate),
         (egui::Key::T, Tool::Type),
@@ -6121,9 +6125,14 @@ fn every_tool_is_taken_by_a_key_of_its_own() {
         harness.run_steps(2);
         assert_eq!(app(&mut harness).tools.in_hand(), tool, "{key:?}");
         assert_eq!(tool.key(), key);
-        // Its place in the bar shows it, lit; and its name to hover
-        // for says its key.
-        assert!(ringed(&harness.get_by_label(tool.name())), "{tool:?}");
+        // Its place in the bar shows it, lit (the Eye Generator's,
+        // Smart Objects); and its name to hover for says its key.
+        let place = if tool == Tool::Eye {
+            "Smart Objects"
+        } else {
+            tool.name()
+        };
+        assert!(ringed(&harness.get_by_label(place)), "{tool:?}");
         assert_eq!(tool.hint(), format!("{} ({})", tool.name(), key.name()));
     }
     assert_eq!(
@@ -25894,8 +25903,8 @@ fn extensions_have_buttons_in_the_bar_and_among_the_tools() {
     let kept = folder.join("extensions");
     std::fs::write(kept.join("barred/star.svg"), star).unwrap();
     // (A window tall enough for two of them under the tools, in one
-    // column.)
-    harness.set_size(egui::vec2(1180.0, 860.0));
+    // column: 900, since the Eye Generator has a place of its own.)
+    harness.set_size(egui::vec2(1180.0, 900.0));
     app(&mut harness).extensions.relist();
     harness.run_steps(3);
 
@@ -29147,4 +29156,407 @@ fn a_right_click_on_the_cloth_opens_a_menu_for_whats_under_the_pointer() {
     dark.set_render_cursor(false);
     keep(&mut dark, "cloth-menu-dark");
     let _ = std::fs::remove_dir_all(folder);
+}
+
+/// The eye a part is of, in the design: its group, and what it's set as.
+fn eye_of(
+    harness: &mut Harness<'_, App>,
+    part: ObjectId,
+) -> (broidy_engine::model::GroupId, broidy_engine::model::Eye) {
+    let design = &app(harness).document().design;
+    let group = design.smart_of(part).expect("a part of an eye");
+    let eye = (design.smart(group).and_then(|smart| smart.of.eye()).cloned()).expect("an eye");
+    (group, eye)
+}
+
+/// What an eye is set as now, by its group: its parts may all be new.
+fn eye_set(harness: &mut Harness<'_, App>, group: broidy_engine::model::GroupId) -> broidy_engine::model::Eye {
+    let design = &app(harness).document().design;
+    (design.smart(group).and_then(|smart| smart.of.eye()).cloned()).expect("an eye")
+}
+
+/// What's called so at the right of the screen, of several so called: a
+/// part's switch, beside its section's head.
+fn rightmost<'a>(harness: &'a Harness<'_, App>, name: &'a str) -> egui_kittest::Node<'a> {
+    (harness.query_all_by_label(name))
+        .max_by(|one, other| one.rect().right().total_cmp(&other.rect().right()))
+        .unwrap_or_else(|| panic!("{name}"))
+}
+
+/// Presses the rightmost of what's called so, scrolled to if it's out of
+/// sight: a part's switch, beside its head, or a style in the Stitch
+/// panel, which the tool's bar has too.
+fn press_rightmost(harness: &mut Harness<'_, App>, name: &str) {
+    rightmost(harness, name).scroll_to_me();
+    harness.run_steps(6);
+    rightmost(harness, name).click();
+    harness.run_steps(2);
+}
+
+#[test]
+fn the_eye_generator_draws_an_eye_out_or_makes_one_at_a_click() {
+    use broidy_engine::model::{EyePreset, EyeStyle};
+    let mut harness = at_work(Tool::Select);
+    // Its own key takes it in hand: 1, every letter being another tool's.
+    harness.key_press(egui::Key::Num1);
+    harness.run_steps(2);
+    assert_eq!(app(&mut harness).tools.in_hand(), Tool::Eye);
+    // In the bar, under Shapes, behind Smart Objects.
+    let (shapes, eye) = (
+        harness.get_by_label("Shapes").rect(),
+        harness.get_by_label("Smart Objects").rect(),
+    );
+    assert!(eye.top() >= shapes.bottom() && (eye.center().x - shapes.center().x).abs() < 0.5);
+    // Its bar: the styles, the preset, and what a click makes.
+    for style in ["Cute", "Animal", "Cartoon", "Sleeping"] {
+        harness.get_by_label(style);
+    }
+    harness.get_by_label("Drag out an eye, or click for one of 12 × 10 mm.");
+    harness.get_by_label("Cartoon").click();
+    harness.run_steps(2);
+    assert_eq!(app(&mut harness).tools.set.eye_style, EyeStyle::Cartoon);
+    keep(&mut harness, "eye-tool");
+
+    // Drawn out, it's shown as it's made while it's drawn, and then
+    // it's an eye as large as the box: a group of its parts, named in
+    // the app's language, all picked, the tool still in hand.
+    let places = [(-12.0, -24.0), (0.0, -14.0), (12.0, -4.0)];
+    let points: Vec<egui::Pos2> = (places.iter())
+        .map(|(x, y)| app(&mut harness).on_screen(pt(*x, *y)))
+        .collect();
+    press(&mut harness, points[0]);
+    for point in &points[1..] {
+        harness.hover_at(*point);
+        harness.run_steps(1);
+    }
+    assert!(objects(&mut harness).is_empty());
+    keep(&mut harness, "eye-drawing");
+    harness.drop_at(points[2]);
+    harness.run_steps(2);
+    let drawn = objects(&mut harness);
+    let names: Vec<&str> = drawn.iter().map(|object| object.name.as_str()).collect();
+    assert_eq!(
+        names,
+        ["Sclera", "Iris", "Pupil", "Outline", "Highlight", "Highlight 2"]
+    );
+    let (group, eye) = eye_of(&mut harness, drawn[0].id);
+    assert_eq!(eye.style, EyeStyle::Cartoon);
+    assert!(
+        (eye.width - 24.0).abs() < 0.3 && (eye.height - 20.0).abs() < 0.3,
+        "{} {}",
+        eye.width,
+        eye.height
+    );
+    assert!(eye.at.distance(pt(0.0, -14.0)) < 0.3, "{:?}", eye.at);
+    let named = app(&mut harness)
+        .document()
+        .design
+        .group_info(group)
+        .unwrap()
+        .name
+        .clone();
+    assert_eq!(named, "Eye 1");
+    let ids: Vec<ObjectId> = drawn.iter().map(|object| object.id).collect();
+    assert_eq!(picked(&mut harness), ids);
+    assert_eq!(app(&mut harness).tools.in_hand(), Tool::Eye);
+    keep(&mut harness, "eye-drawn");
+    // One change, to go back over and make again.
+    harness.key_press_modifiers(UNDO, egui::Key::Z);
+    harness.run_steps(2);
+    assert!(objects(&mut harness).is_empty());
+    harness.key_press_modifiers(UNDO | egui::Modifiers::SHIFT, egui::Key::Z);
+    harness.run_steps(2);
+    assert_eq!(objects(&mut harness).len(), 6);
+
+    // A click: one of 12 × 10 mm, its middle where it was clicked.
+    click_at(&mut harness, 30.0, 30.0);
+    let first = picked(&mut harness)[0];
+    let (group, clicked) = eye_of(&mut harness, first);
+    assert_eq!((clicked.width, clicked.height), (12.0, 10.0));
+    assert!(clicked.at.distance(pt(30.0, 30.0)) < 0.3, "{:?}", clicked.at);
+    let named = app(&mut harness)
+        .document()
+        .design
+        .group_info(group)
+        .unwrap()
+        .name
+        .clone();
+    assert_eq!(named, "Eye 2");
+
+    // A preset: its style lit, and a click makes one as it is, at its
+    // own size.
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(2);
+    harness.get_by_label("Preset: None").click();
+    harness.run_steps(2);
+    harness.get_by_label("Tiny Teddy Bear").click();
+    harness.run_steps(2);
+    let set = app(&mut harness).tools.set;
+    assert_eq!(
+        (set.eye_preset, set.eye_style),
+        (Some(EyePreset::TinyTeddyBear), EyeStyle::Cute)
+    );
+    harness.get_by_label("Drag out an eye, or click for one of 4 × 5 mm.");
+    keep(&mut harness, "eye-tool-preset");
+    click_at(&mut harness, -30.0, 30.0);
+    let first = picked(&mut harness)[0];
+    let (_, teddy) = eye_of(&mut harness, first);
+    assert_eq!((teddy.width, teddy.height), (4.0, 5.0));
+    assert_eq!(EyePreset::of(&teddy), Some(EyePreset::TinyTeddyBear));
+    // A style pressed: as it comes, with no preset.
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(2);
+    harness.get_by_label("Animal").click();
+    harness.run_steps(2);
+    assert_eq!(app(&mut harness).tools.set.eye_preset, None);
+    harness.get_by_label("Drag out an eye, or click for one of 12 × 10 mm.");
+    // A closed one is lower.
+    harness.get_by_label("Sleeping").click();
+    harness.run_steps(2);
+    harness.get_by_label("Drag out an eye, or click for one of 12 × 4.5 mm.");
+}
+
+#[test]
+fn smart_objects_in_the_tools_bar_list_the_eye_generator_and_its_bar_shows_each_eye_drawn() {
+    use broidy_engine::model::EyePreset;
+    let mut harness = at_work(Tool::Select);
+    // In the bar, in the place under Shapes: Smart Objects, the
+    // generators behind it.
+    let (shapes, smart) = (
+        harness.get_by_label("Shapes").rect(),
+        harness.get_by_label("Smart Objects").rect(),
+    );
+    assert!(smart.top() >= shapes.bottom() && (smart.center().x - shapes.center().x).abs() < 0.5);
+    assert!(harness.query_by_label("Eye Generator").is_none());
+    // Pressed, it lists them beside it, each with what it makes, under
+    // its title; nothing's taken in hand until one's chosen.
+    harness.get_by_label("Smart Objects").click();
+    harness.run_steps(2);
+    let row = harness.get_by_label("Eye Generator").rect();
+    assert!(row.left() > smart.right(), "{row:?}");
+    let about = harness.get_by_label("Parametric eyes").rect();
+    assert!(
+        about.top() >= row.top() && about.bottom() <= row.bottom() + 1.0,
+        "{about:?}"
+    );
+    assert_eq!(app(&mut harness).tools.in_hand(), Tool::Select);
+    keep(&mut harness, "smart-objects");
+    // Escape puts it away, and so does the button again.
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(2);
+    assert!(harness.query_by_label("Parametric eyes").is_none());
+    harness.get_by_label("Smart Objects").click();
+    harness.run_steps(2);
+    harness.get_by_label("Smart Objects").click();
+    harness.run_steps(2);
+    assert!(harness.query_by_label("Parametric eyes").is_none());
+    // One chosen is in hand, and the list goes.
+    harness.get_by_label("Smart Objects").click();
+    harness.run_steps(2);
+    harness.get_by_label("Eye Generator").click();
+    harness.run_steps(2);
+    assert_eq!(app(&mut harness).tools.in_hand(), Tool::Eye);
+    assert!(harness.query_by_label("Parametric eyes").is_none());
+
+    // Its bar: each style a tile with its eye drawn over its name, side
+    // by side. (The pictures are drawn off to the side, and come in.)
+    settle(&mut harness);
+    let tiles = ["Cute", "Animal", "Cartoon", "Sleeping"].map(|style| harness.get_by_label(style).rect());
+    for (tile, next) in tiles.iter().zip(&tiles[1..]) {
+        assert!(tile.height() >= 50.0 && tile.width() >= 56.0, "{tile:?}");
+        assert!(next.left() >= tile.right() && (next.top() - tile.top()).abs() < 0.5);
+    }
+    keep(&mut harness, "eye-tool-styles");
+    // The preset a button with its eye drawn in it, that opens the
+    // presets drawn too, in rows of several.
+    let button = harness.get_by_label("Preset: None").rect();
+    assert!(button.height() >= 30.0, "{button:?}");
+    harness.get_by_label("Preset: None").click();
+    settle(&mut harness);
+    let (tiny, classic) = (
+        harness.get_by_label("Tiny Teddy Bear").rect(),
+        harness.get_by_label("Classic Teddy Bear").rect(),
+    );
+    assert!(tiny.height() >= 60.0, "{tiny:?}");
+    assert!(classic.left() >= tiny.right() && (classic.top() - tiny.top()).abs() < 0.5);
+    let sleeping = harness.get_by_label("Sleeping Bunny").rect();
+    assert!(sleeping.top() > tiny.bottom());
+    keep(&mut harness, "eye-presets");
+    harness.get_by_label("Cute Bunny").click();
+    harness.run_steps(2);
+    assert_eq!(app(&mut harness).tools.set.eye_preset, Some(EyePreset::CuteBunny));
+    assert!(harness.query_by_label("Sleeping Bunny").is_none());
+    harness.get_by_label("Preset: Cute Bunny");
+
+    // In the dark look as well, as the list and the bar are seen there.
+    drop(harness);
+    let mut harness = self::harness(egui::Theme::Dark, MenuBar::Systems);
+    harness.run_steps(3);
+    harness.get_by_label("Smart Objects").click();
+    harness.run_steps(2);
+    keep(&mut harness, "smart-objects-dark");
+    harness.get_by_label("Eye Generator").click();
+    harness.run_steps(2);
+    harness.get_by_label("Preset: None").click();
+    settle(&mut harness);
+    keep(&mut harness, "eye-presets-dark");
+}
+
+#[test]
+fn an_eye_picked_is_set_in_the_stitch_panel_and_made_again_as_its_set() {
+    use broidy_engine::model::EyeStyle;
+    let mut harness = at_work(Tool::Select);
+    for over in [Panel::Layers, Panel::Sequence] {
+        app(&mut harness).settings.collapses(over.name(), true);
+    }
+    app(&mut harness).tools.take(Tool::Eye);
+    app(&mut harness).tools.set.eye_style = EyeStyle::Cartoon;
+    harness.run_steps(2);
+    stroke(&mut harness, &[(-12.0, -24.0), (0.0, -14.0), (12.0, -4.0)]);
+    let parts = |harness: &mut Harness<'_, App>| -> Vec<String> {
+        objects(harness).iter().map(|object| object.name.clone()).collect()
+    };
+    let first = objects(&mut harness)[0].id;
+    let (group, eye) = eye_of(&mut harness, first);
+    let whole = |harness: &mut Harness<'_, App>| {
+        let members = app(harness).document().design.smart_members(group);
+        assert!(!members.is_empty());
+        assert_eq!(picked(harness), members);
+    };
+
+    // Picked, its settings are in the Stitch panel in place of the
+    // kinds, in sections that fold, those of its style alone; the foot
+    // says it's an eye.
+    harness.run_steps(2);
+    assert!(harness.query_by_label("Meander").is_none());
+    assert!(
+        harness
+            .query_by_label("Select an object to change its stitch.")
+            .is_none()
+    );
+    for section in ["General", "Shape", "Highlights", "Lashes"] {
+        harness.get_by_role_and_label(egui::accesskit::Role::Button, section);
+    }
+    // (A part's head, and its switch beside it.)
+    for part in ["Sclera", "Iris", "Pupil", "Outline"] {
+        assert_eq!(harness.query_all_by_label(part).count(), 2, "{part}");
+    }
+    assert!(harness.query_by_label("Lid").is_none());
+    harness.get_by_label_contains("Eye Generator · 6");
+    harness.get_by_label("Convert to Editable Paths");
+    keep(&mut harness, "eye-panel");
+
+    // A section folds shut, and opens again.
+    let round = |harness: &Harness<'_, App>| {
+        (harness.query_all_by_role(egui::accesskit::Role::Slider)).any(|node| {
+            node.accesskit_node()
+                .label()
+                .is_some_and(|label| label.starts_with("Roundness"))
+        })
+    };
+    assert!(round(&harness));
+    harness
+        .get_by_role_and_label(egui::accesskit::Role::Button, "Shape")
+        .click();
+    harness.run_steps(2);
+    assert!(!round(&harness));
+    harness
+        .get_by_role_and_label(egui::accesskit::Role::Button, "Shape")
+        .click();
+    harness.run_steps(2);
+    assert!(round(&harness));
+
+    // Its width dragged: the eye is made again as it goes, all of it
+    // picked still, and it's one change to go back over.
+    slide(&mut harness, "Width", 0.8);
+    let wider = eye_set(&mut harness, group);
+    assert!(wider.width > 40.0 && wider.height == eye.height, "{}", wider.width);
+    whole(&mut harness);
+    let sclera = (objects(&mut harness).iter())
+        .find(|object| object.name == "Sclera")
+        .map(|object| object.path.tight_bounds().width())
+        .unwrap();
+    assert!(sclera > 40.0, "{sclera}");
+    harness.key_press_modifiers(UNDO, egui::Key::Z);
+    harness.run_steps(2);
+    assert_eq!(eye_set(&mut harness, group), eye);
+
+    // A part switched off isn't sewn, and on again it is, picked with
+    // the rest.
+    press_rightmost(&mut harness, "Sclera");
+    assert_eq!(
+        parts(&mut harness),
+        ["Iris", "Pupil", "Outline", "Highlight", "Highlight 2"]
+    );
+    assert!(!eye_set(&mut harness, group).sclera);
+    keep(&mut harness, "eye-panel-sclera-off");
+    press_rightmost(&mut harness, "Sclera");
+    assert_eq!(parts(&mut harness).len(), 6);
+    whole(&mut harness);
+
+    // Another style: what it has, and nothing else. (The tool's bar has
+    // its styles too, at the left.)
+    press_rightmost(&mut harness, "Sleeping");
+    harness.run_steps(1);
+    let asleep = eye_set(&mut harness, group);
+    assert_eq!(asleep.style, EyeStyle::Sleeping);
+    // (As wide, and lower: a lid isn't as deep as the eye was high.)
+    assert_eq!(asleep.width, eye.width);
+    assert!(
+        (asleep.height - eye.width * 4.5 / 12.0).abs() < 1e-9,
+        "{}",
+        asleep.height
+    );
+    assert_eq!(parts(&mut harness), ["Lashes", "Lid"]);
+    whole(&mut harness);
+    for gone in ["Sclera", "Iris", "Pupil", "Highlights", "Outline"] {
+        assert!(harness.query_by_label(gone).is_none(), "{gone}");
+    }
+    harness.get_by_role_and_label(egui::accesskit::Role::Button, "Lid");
+    keep(&mut harness, "eye-panel-sleeping");
+    // Gone back over, it's the eye it was, its parts all picked again.
+    harness.key_press_modifiers(UNDO, egui::Key::Z);
+    harness.run_steps(2);
+    assert_eq!(eye_set(&mut harness, group), eye);
+    whole(&mut harness);
+
+    // Resized on the cloth, by its frame, it's made again at that size:
+    // twice as large, and still all its parts.
+    app(&mut harness).tools.take(Tool::Select);
+    harness.run_steps(2);
+    let round = app(&mut harness).document().extent().unwrap();
+    let corner = app(&mut harness).on_screen(round.max) + egui::vec2(6.0, 6.0);
+    let to = app(&mut harness).on_screen(pt(round.max.x + round.width(), round.max.y + round.height()));
+    pull(&mut harness, corner, to + egui::vec2(6.0, 6.0));
+    let larger = eye_set(&mut harness, group);
+    assert!(
+        (larger.width - 2.0 * eye.width).abs() < 1.0 && (larger.height - 2.0 * eye.height).abs() < 1.0,
+        "{} {}",
+        larger.width,
+        larger.height
+    );
+    assert_eq!(parts(&mut harness).len(), 6);
+    whole(&mut harness);
+    keep(&mut harness, "eye-resized");
+
+    // Converted to editable paths: its parts, an ordinary group, set
+    // as any objects are.
+    tap(&mut harness, "Convert to Editable Paths");
+    assert!(app(&mut harness).document().design.smart(group).is_none());
+    assert_eq!(parts(&mut harness).len(), 6);
+    harness.get_by_label("Meander");
+    assert!(harness.query_by_label("Convert to Editable Paths").is_none());
+
+    // In the dark look.
+    let mut dark = harness_stepping(egui::Theme::Dark, MenuBar::Systems, 0.25);
+    dark.run_steps(3);
+    for over in [Panel::Layers, Panel::Sequence] {
+        app(&mut dark).settings.collapses(over.name(), true);
+    }
+    app(&mut dark).tools.take(Tool::Eye);
+    app(&mut dark).tools.set.eye_style = EyeStyle::Cartoon;
+    dark.run_steps(2);
+    stroke(&mut dark, &[(-12.0, -24.0), (0.0, -14.0), (12.0, -4.0)]);
+    dark.run_steps(2);
+    keep(&mut dark, "eye-panel-dark");
 }

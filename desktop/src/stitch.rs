@@ -146,6 +146,8 @@ pub struct StitchPanel {
     asked: Option<crate::tools::Asked>,
     /// What a fill's style sets is in sight, to be set by hand.
     styling: bool,
+    /// An eye's settings, shown in place of the rest with one picked.
+    eye: crate::eye_panel::EyePanel,
 }
 
 type Pictured = (FillTexture, [u32; 2], (f64, f64), Vec<Vec<broidy_engine::geom::Point>>);
@@ -198,7 +200,7 @@ impl StitchPanel {
 
     /// What was asked for here that's the app's to do, if anything was.
     pub fn asked(&mut self) -> Option<crate::tools::Asked> {
-        self.asked.take()
+        self.asked.take().or_else(|| self.eye.asked())
     }
 
     /// The color of the person's own that was asked for from a stripe's
@@ -206,6 +208,9 @@ impl StitchPanel {
     /// each tartan picked, one change. False, where it wasn't a stripe
     /// that asked: the color is the app's to sew with, then.
     pub fn answered(&mut self, document: &mut Document, color: Option<Color>) -> bool {
+        if self.eye.answered(document, color) {
+            return true;
+        }
         let Some(stripe) = self.awaited.take() else {
             return false;
         };
@@ -221,12 +226,18 @@ impl StitchPanel {
     pub fn show(&mut self, ui: &mut Ui, document: &mut Document, settings: &mut Settings) {
         let room = panels::foot(ui, summary(document));
         let mut list = panels::list(ui, room);
+        // (An eye picked is set as an eye, in place of the kinds.)
+        let eye = crate::eye_panel::picked_eye(document);
         egui::ScrollArea::vertical().auto_shrink(false).show(&mut list, |ui| {
             egui::Frame::new()
                 .inner_margin(Margin::symmetric(SIDE, 12))
                 .show(ui, |ui| {
                     ui.spacing_mut().item_spacing = Vec2::ZERO;
                     ui.set_width(ui.available_width());
+                    if let Some((group, eye)) = &eye {
+                        self.eye.show(ui, document, settings, *group, eye);
+                        return;
+                    }
                     kinds(ui, document);
                     self.under(ui, document, settings);
                 });
@@ -417,6 +428,9 @@ fn summary(document: &Document) -> String {
     let picked = document.selection().len();
     if picked == 0 {
         return String::new();
+    }
+    if crate::eye_panel::picked_eye(document).is_some() {
+        return format!("{} · {}", said.eye.tool, said.layer_count(picked));
     }
     match document.selection_kind() {
         Some(_) if document.selection_patterned() => {

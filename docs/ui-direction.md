@@ -221,7 +221,7 @@ never used for the interface).
   | Editor, left bar | Designs `chevron.left` · Undo `arrow.uturn.backward` (Lucide `undo-2`) · Redo `arrow.uturn.forward` (Lucide `redo-2`) · Clear design `circle.slash` |
   | Editor, right bar | Layers `square.3.layers.3d` · Sequence `list.number` · Stitches (own needle) · Design `gearshape` · Export `square.and.arrow.up` |
   | View bar | Shapes `seal.fill` (Lucide `badge`) · Thread `scribble.variable` (Lucide `line-squiggle`) · Stitch Lines `point.topleft.down.to.point.bottomright.curvepath` (Lucide `spline`) · Player `play.circle` (Lucide `circle-play`) |
-  | Tools | Select `cursorarrow` · Nodes `point.3.connected.trianglepath.dotted` (Lucide `waypoints`; a tool on the desktop, in the tools' bar) · Hand `hand.raised` (Lucide `hand`; the desktop's alone) · Blob Brush `paintbrush` · Brush (the desktop's alone, Lucide `brush`), and the Eyedropper, a tool of its own and the brushes' with Alt held (the desktop's alone, Lucide `pipette`) · Eraser `eraser` · Scissors `scissors` · Shapes `square.on.circle` · Repeat (the desktop's alone, and Broidy's own: a row of three small squares, the first inked in and the two after it in outline, the copies of it, under an arrow that arcs from the first over to the last; until 0.3.14 one square and two more in broken lines round a middle point, three things in a triangle as Shapes' triangle, square and circle are, which the user took one for the other on 2026-12-16; its bar's Mirror both ways is Broidy's own too, a square in one corner of two broken lines that cross, and a point in each of the other three) · Rotate (the desktop's alone, since 0.3.14, and Broidy's own: an arrow going most of the way round a point, its head at the top, the point a dot in the middle) · Type `textformat` · Measure (the desktop's alone, and Broidy's own, Lucide having no tape measure: drawn in its lines, a case with round corners and its hub, the tape out of its foot and the hook at the tape's end) · on the desktop, at the bar's end, Agent `sparkles` (Lucide `sparkles`) and under it MCP Server `powerplug` (Lucide `plug`) · in the threads' popover, Add color table `plus` (Lucide `plus`) |
+  | Tools | Select `cursorarrow` · Nodes `point.3.connected.trianglepath.dotted` (Lucide `waypoints`; a tool on the desktop, in the tools' bar) · Hand `hand.raised` (Lucide `hand`; the desktop's alone) · Blob Brush `paintbrush` · Brush (the desktop's alone, Lucide `brush`), and the Eyedropper, a tool of its own and the brushes' with Alt held (the desktop's alone, Lucide `pipette`) · Eraser `eraser` · Scissors `scissors` · Shapes `square.on.circle` · Smart Objects (the desktop's alone, since 0.3.15, and Broidy's own, `smart-objects.svg`: Lucide's `shapes`, Shapes' own triangle, square and circle, drawn smaller towards the foot's left, with a spark at the top's right, so the two aren't taken one for the other; the user's picture of it had Shapes' own, which Shapes has here) · Eye Generator (the desktop's alone, since 0.3.15, its picture in the Smart Objects list, and Broidy's own: an eye's opening, pointed at its corners, round an iris with its pupil filled in, and three short lashes over it; the eye's sections in the Stitch panel fold with the panels' own chevrons) · Repeat (the desktop's alone, and Broidy's own: a row of three small squares, the first inked in and the two after it in outline, the copies of it, under an arrow that arcs from the first over to the last; until 0.3.14 one square and two more in broken lines round a middle point, three things in a triangle as Shapes' triangle, square and circle are, which the user took one for the other on 2026-12-16; its bar's Mirror both ways is Broidy's own too, a square in one corner of two broken lines that cross, and a point in each of the other three) · Rotate (the desktop's alone, since 0.3.14, and Broidy's own: an arrow going most of the way round a point, its head at the top, the point a dot in the middle) · Type `textformat` · Measure (the desktop's alone, and Broidy's own, Lucide having no tape measure: drawn in its lines, a case with round corners and its hub, the tape out of its foot and the hook at the tape's end) · on the desktop, at the bar's end, Agent `sparkles` (Lucide `sparkles`) and under it MCP Server `powerplug` (Lucide `plug`) · in the threads' popover, Add color table `plus` (Lucide `plus`) |
   | Zoom | In `plus.magnifyingglass` · Out `minus.magnifyingglass` · Fit hoop `arrow.up.left.and.arrow.down.right` · Fit between panels `arrow.right.and.line.vertical.and.arrow.left` · Rulers `ruler` |
   | Look | Open `eye` (Lucide `eye`) · Grid `grid` (Lucide `grid-3x3`) · Rulers (the desktop's alone, Lucide `ruler`) · Needle points `circle.dotted` (Lucide `circle-dot-dashed`) · Jump stitches `point.topleft.down.to.point.bottomright.curvepath` (Lucide `spline`) · Realistic thread `wand.and.sparkles` (Lucide `wand-sparkles`) · Sewing order (the desktop's alone, Lucide `arrow-down-0-1`) · Embroidery area (the desktop's alone, Lucide `square-dashed`) · Density heatmap (the desktop's alone, Lucide `flame`) |
   | Selection | Split `arrow.triangle.branch` (Lucide `split`; on the desktop in the Nodes tool's bar) · Round Corners (the desktop's alone, Lucide `square-round-corner`) · Sides and Points (the desktop's alone, Broidy's own `sides-points`) · Copy `doc.on.doc` (Lucide `copy`) · Center `scope` (Lucide `crosshair`) · Group / Ungroup (the desktop's alone, Lucide `group` / `ungroup`; a group's row in the layers has `group` too, and a folder's `folder`) · Flip ⟷ / ↕ (Lucide `flip-vertical-2` / `flip-horizontal-2`: Lucide names them by the line they mirror across, so the one with a shape either side of an upright line is the flip left to right) · Turn `rotate.left` / `rotate.right` (Lucide `rotate-ccw-square` / `rotate-cw-square`) · Delete `trash` (Lucide `trash-2`; red) |
@@ -409,9 +409,11 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
     another: Select and Nodes, Hand and Running stitch, Line and Rectangle,
     Ellipse and Polygon, Star and Border,
     Satin stitch and Satin Column, Fill stitch and Blob Brush, Brush and
-    Pen, Curvature and Eraser, Scissors and Shapes, Repeat and Rotate,
-    Type and Type on a Path, Measure and Eyedropper (thirteen rows and
-    none by itself since 0.3.14, when Rotate came; before, Repeat and
+    Pen, Curvature and Eraser, Scissors and Shapes, Smart Objects and
+    Repeat, Rotate and Type, Type on a Path and Measure, and Eyedropper
+    by itself (fourteen rows since 0.3.15, when the Eye Generator came;
+    in 0.3.14 thirteen and none by itself, Repeat and Rotate, Type and
+    Type on a Path, Measure and Eyedropper; before, Repeat and
     Type, Type on a Path and Measure, and Eyedropper by itself). They then
     point left
     (`chevrons-left`), and put the bar back to one column, each place
@@ -420,7 +422,11 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
   - In order, from the top: Select; Hand; Running stitch (with Line, the four shape tools (since 0.3.14:
     Rectangle, Ellipse, Polygon and Star, in that order) and Border
     behind it); Satin stitch (with Satin Column); Fill stitch (with Blob
-    Brush); Pen (with Curvature); Eraser (with Scissors); Shapes; Repeat
+    Brush); Pen (with Curvature); Eraser (with Scissors); Shapes; Eye
+    Generator (since 0.3.15: an eye drawn out on the cloth, or made at a
+    click, that's made again as it's set, § the tools on the cloth,
+    below; its icon Broidy's own, an eye with its iris, its pupil and
+    three lashes); Repeat
     (since 0.3.10: copies of what's picked, § the tools on the cloth,
     below); Rotate (since 0.3.14: what's picked turned about a point
     that's put with a click, § the tools on the cloth, below; its icon
@@ -812,6 +818,7 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
     | Repeat | W | | Rectangle | Q |
     | Ellipse | K | | Polygon | J |
     | Star | Z | | Rotate | G |
+    | Eye Generator | 1 | | | |
 
     They're the ones drawing programs have for the tool where they have
     one (V, N, H, P, B, E, T, I); else a letter of its name, the first that's
@@ -823,7 +830,10 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
     Ellipse, Polygon and Star have what was left over: K, as a circle
     is said, J, and Z, as a star's outline goes; and Rotate (since
     0.3.14) has G, what's turned gyrating, the one letter that was left:
-    every letter is a tool's now). The keys are the
+    every letter is a tool's now; so the Eye Generator (since 0.3.15)
+    has 1, the first of the figures: on a keyboard where 1 is typed with
+    Shift, as a French one's is, that's how it's pressed, which hasn't
+    been tried). The keys are the
     same in every language. They're the tools' only while the keys are
     the cloth's: not while words are typed onto it or into a field, nor
     while something waits for an answer; and with Ctrl, Alt or ⌘ held a
@@ -833,10 +843,33 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
     its own: a click with it on thread takes that thread, for what's
     picked and for what's drawn from then on (§ the tools on the cloth,
     below). I takes it; its name to hover for says so:
-    "Eyedropper (I)". With it, Nodes, Repeat and Rotate there are fifteen places down
-    the bar (fourteen until 0.3.14), so in a window 760 tall there's room under the thread for
-    one button of an extension, the rest being in the Extensions menu
-    as all are.
+    "Eyedropper (I)". With it, Nodes, Repeat, Rotate and the Eye
+    Generator there are sixteen places down the bar (fifteen in 0.3.14,
+    when a window 760 tall had room under the thread for one button of
+    an extension; fourteen until then), so in a window 760 tall, in one
+    column, there's no room under the thread for an extension's button
+    (one 900 tall has room for two, and two columns for more), the rest
+    being in the Extensions menu as all are.
+  - **Smart Objects** (since 0.3.15; the user, 2026-12-16, with a
+    picture of the list: "No menu de ferramentas eu quero que ele entre
+    em um sessao de smart objects, pois vou criar mais itens") is the
+    place under Shapes' that the generators are behind: the Eye
+    Generator, and each other once it's made (its picture had Nose,
+    Mouth, Flower, Leaf and Feather Generators too, which aren't in the
+    list until they're made: a row there does what it says). Its
+    button opens their list beside it, as Shapes' does its shapes, and
+    takes none in hand itself; it's lit while one of them is in hand,
+    and says "Smart Objects" hovered. The list (`smart_picker.rs`) is
+    300 wide, 14 inside its edge: at its head its icon (18) and "Smart
+    Objects" (15 semibold), a line, and a row 52 tall for each
+    generator, its picture (20) on a square 40 of the quiet fill with
+    corners of 9, its name (14 semibold) and under it what it makes
+    (12.5, secondary): "Eye Generator", "Parametric eyes". The row
+    under the pointer is on the quiet fill. One chosen is the tool in
+    hand, and the list goes; Escape, the button again or a press
+    anywhere else puts it away with nothing chosen. A generator's key
+    takes it in hand as before, the list unopened (1, the Eye
+    Generator's).
   - **Flow Run has no tool in the bar.** A shape is filled with
     strokes of running stitch, as fur, hair and grass are drawn, from
     the Stitch panel: the shape picked with Select, and the Flow Run
@@ -1539,6 +1572,53 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
     picked: a photo is sewn as a photo.
   - With nothing picked, under the kinds: "Select an object to change
     its stitch." (11.5, secondary).
+  - **An eye** (since 0.3.15, the first of the smart objects; the
+    user, 2026-12-16, from their specification of the Eye Generator,
+    its Phase 1): where what's picked is an eye made by the Eye
+    Generator, all of it and nothing else, the panel shows what the eye
+    is set as in place of the kinds and all under them, and its foot
+    says "Eye Generator · 6 layers". At the top a line of what it is
+    (11.5, secondary): "Moved, turned or resized, the eye is made again
+    to suit its size; a part changed by itself makes it an ordinary
+    group." Then sections, each under a rule with a head 30 tall that
+    folds it shut and open again (a chevron, its name in 12.5
+    semibold; shut sections are remembered while the app is open):
+    - **General**: Style, Cute, Animal, Cartoon, Sleeping, a
+      segmented row, one chosen making it that style as the style
+      comes, where it is and as wide (from open to closed, or back,
+      it's as high as an eye of that style is for its width: a closed
+      eye 12 wide is 4.5 high, an open one 10); Preset, a box that
+      opens on the ten presets, saying Custom where it's none of them,
+      one chosen setting it as that preset where it is and at its size;
+      Width and Height, 2 to 60 mm by 0.5; Rotation, −180° to 180°;
+      Flip horizontal and Flip vertical, switches.
+    - **Shape**: Roundness, 0 to 100% (an almond with a point at each
+      corner at 0, an ellipse at 100%; a closed eye's, how round its
+      lid dips); and, open, Look across and Look down, −100% to 100%,
+      where the iris and pupil sit.
+    - Open, **Sclera**, **Iris** and **Pupil**, each with a switch at
+      the right of its head that leaves the part out and puts it back:
+      its Color, a dab of the thread with its name that opens the
+      threads as the tartan's stripes do; the iris's and pupil's Size,
+      as a share of what they're in (the iris of the opening, 10 to
+      100%; the pupil of the iris, 5 to 100%), and Shape, Round or
+      Oval. **Highlights**: Count, None, One, Two; their Color, Size (5
+      to 60% of what they're on), the second's Second size (5 to 30%)
+      and Light from, 0° to 360°.
+    - **Outline**, open, with its switch; **Lid**, closed: Color and
+      Width, 0.2 to 3 mm by 0.1.
+    - **Lashes**: Count, 0 to 12, and Length, 0.5 to 6 mm.
+    - Under a rule, where a part isn't sewn at this size, a line that
+      says so ("Not sewn at this size: Highlight 2."); then **Convert to
+      Editable Paths**, a capsule, and a line under it: "Its parts become
+      objects of their own, to change one by one, and it's no longer an
+      eye to set here." Pressed, the eye is an ordinary group of its
+      parts, picked still, the kinds showing again: one change.
+    Only what the style has shows (a closed eye has no Sclera, Iris,
+    Pupil, Highlights or Look). A slider is tried out as it's dragged,
+    the eye made again as it goes, and is one change when it's let go;
+    a switch, a choice or a thread is one change. The eye stays picked
+    whole as it's made again, through a change gone back over too.
   - **Use as Motif** (a capsule in the accent, with a line under it
     that says what it does; under a contour's Coverage where that's
     there, never over it), while a line drawn is picked with one or
@@ -3042,6 +3122,7 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
   | Brush | Drawn by hand with the button down, sewn as it's drawn in the style its bar is set to, 4 mm wide to begin with: a new object each stroke, a satin or a running stitch, set and reshaped afterwards as any other. A ring round the pointer shows how wide it is. A tap leaves one figure, with a style that stamps them, and nothing with another. Grass stands to the left of the way the stroke goes: up, of one drawn left to right. With Alt (Option) held, and nothing being drawn, the pointer is an eyedropper (Lucide `pipette`, 22 px, its tip where the pointer is, near black with a white edge round it, in place of the system's pointer and the ring): a click takes the thread in front there, of whatever object, locked too, the spool the design says it is with it, for what's drawn from now on, the latest of the threads used lately; nothing's drawn, and what's picked stays as it is. On the cloth alone it takes nothing. Let go of Alt, it's the brush again. |
   | Eraser | Rubs out 3 mm wide, from what's picked or, with nothing picked, from everything. |
   | Scissors | Pointed at a line, shows where they'd cut; a click cuts it in two there (a closed line is opened), the pieces picked. |
+  | Eye Generator (since 0.3.15) | Makes an eye, in the style or the preset its bar is set to. **Drawn out** from the press to the release, it's as large as the box drawn, the two its opposite corners, as the Rectangle's is (Shift keeps it as wide as high, Option, or Alt, draws it about the press), shown sewn while it's drawn, as it will be. **A click** makes one at its usual size with its middle there: 12 × 10 mm, a closed eye 12 × 4.5, or the preset's own (a Tiny Teddy Bear's 4 × 5). Let go, it's a new group of the eye's parts, each an object named in the app's language (Sclera, Iris, Pupil, Outline, Highlight, Highlight 2; a closed eye's Lashes and Lid), sewn in that order, the group named "Eye 1", "Eye 2" and so on, last in the order sewn; one change; all of it picked, so the Stitch panel shows what it's set as, and the tool stays in hand. **It's a smart object**: the group keeps what the eye is set as (in the design's file, with the group), and its parts are made from that. Set otherwise in the Stitch panel, it's made again; moved, turned or resized, all of it alike (its frame dragged, among the ways), it's made again there at its new size, so a larger eye has its details back and a smaller one is sewn simpler, not stretched; its parts' names, or one hidden or locked, change nothing of that. One of its parts changed by itself (a node moved, another thread or stitch, one part moved alone) makes it an ordinary group of the parts as they are. What's made at each size, the smaller way across: under 4 mm, its dark part alone (no light, line round it or lashes); under 8, no white and one highlight at most; a part too thin to sew left out (each said in the panel as not sewn at this size). What's under a part 2.5 mm or more across is cut back to 0.25 under it, so thread isn't piled up; a part up to 6 mm across is satin (between its sides, or round a ring; a round one up to 3.5 mm), a larger one a fill; the line round it a satin from 1 mm wide, under that a running stitch sewn three times or once. Copied and pasted, it's an eye still. |
   | Repeat | Makes copies of what's picked (since 0.3.10), laid out as its bar has it: in a row, round a circle, round one as a kaleidoscope has them, or reflected. A press on an object that isn't picked picks it first, with all it's grouped with; a click on nothing lets go of what's picked. The pointer, with something picked, is the one that copies. **Line**: dragged, copies are drawn out the way of the drag, one for each step gone: a step is as far as what's picked reaches that way, and the gap its bar is set to; the first copy comes half a step out, so a short drag makes none. With Shift held the row keeps to the angles an eighth of a turn apart, as a line does. With the bar's Turn set, each copy is turned that much more than the one before it, about its own middle, the way a clock's hands go (at 90° the first lies on its side, the second is upside down, the fourth as what's picked is again; at 180° every other one is upside down); a step is then as far as the two copies reach toward each other, each taken as its box turned with it, and the gap, so one turned is no nearer the next than the gap. **Circle**: where it's dragged to is the circle's middle, and the copies go round it from what's picked, evenly: as many as go round with none over the next and the bar's gap between them (Automatic), so the ring closes back on the first, or as many as the bar's Count says, what's picked counted among them; each turned round the middle as it goes (Turn, on to begin with), or kept upright. **Kaleidoscope**: as Circle, its copies turned as they go, but every other one turned over, so each is the reflection of the one before it and of the one after, about the line from the middle that runs half way between the two; they go in pairs, so there's an even number of them with what's picked (a Count that's odd is one less), and Automatic fits as many pairs as go round. While it's dragged the copies show as their shapes, faint, in their own thread (filled at 35%, their lines at 80%), with what they're laid out by, 1 px in the accent at 60%: the row's line, or the circle with its middle a dot (6 across, accent); and the bar says how many they are and the stitches they add. Let go, they're made, one change: sewn right after what they're of, copy by copy; what was picked and its copies in one group, named as a new group is (copies of a group are in that group, and no new one is made), all picked. **Mirror** isn't dragged: its bar's buttons reflect what's picked there and then. Nothing dragged out, nothing changes; no more than 1000 copies at once (the engine's own most). **A copy follows what it's a copy of**: whenever that object is reshaped (its outline, its nodes, its words where it's lettering), sewn some other way (its stitch and all that's set of it, where it starts and ends) or in another thread, each of its copies is made of it again where the copy lies, turned or turned over as it is, in the same change, and as it's tried out while a slider is dragged. Where each one is is its own: a copy moved, turned or resized stays as it's put, and follows from there; the object moved, turned or resized by itself leaves its copies where they are; all of them moved together are each moved as far. So are its name, its group and layer, whether it's hidden or locked, and what the thread does on its way to the next. A copy that's changed by itself some other way (another thread, another stitch, a node moved, rubbed by the eraser) is its own from then on, as it is, and so are the copies of an object that's deleted; changed alike with their object, as what's picked together is, they're its copies still. A copy of a copy follows the first object; one made again beside itself (Duplicate, Paste where its object is pasted with it) is one more copy of it, and pasted without its object it's its own. It's kept in the design's file (the object's `copy_of`: the id it follows and what takes that object to it), so copies follow when the design is opened again. Nothing on the screen marks a copy. |
   | Rotate | Turns what's picked about a point of the cloth (since 0.3.14). With the tool in hand and something picked, the point shows as a small target: a ring 10 across with a cross through it reaching 3 past the ring each way, lines of 1.5 in the cloth's blue, on a white disc 13 across. It starts at the middle of what's picked (of the box round all of it, objects and pictures). **A click puts the point** where it's clicked, on what's picked or off it: nothing of the design changes, nothing else is picked and there's nothing to undo. **Pressed anywhere and dragged**, what's picked goes round the point as the pointer does, as far round as the pointer has gone since the press, either way and any number of times: a dashed line (1 wide, dashes of 6 with 4 between, the cloth's blue, nothing round it) goes from the middle of the target to the pointer, and what's picked is shown sewn as it turns, with its frame and its own line, as the frame's knob shows it; the Transform panel follows. Pressed on the point itself, where there's no telling which way, the turn is measured from where the pointer first goes. No angle is said beside the pointer and Shift keeps it to no steps, the knob's turn having neither. Let go, it's one change to go back over. **The point is what's picked's own**: it stays where it was put (and where it was turned about, so it isn't taken to the new middle of what's been turned) while the same things are picked, through a change gone back over too, and it's the middle again of anything else picked (one point is kept, the last put). It isn't kept in the design's file. What's locked isn't turned, with the rest picked going round without it; with everything picked locked there's no point, and neither a click nor a drag does anything. **With nothing picked** there's no point: a press on an object picks it, with all it's grouped with, and does no more (the next click puts the point, the next drag turns it); a press on nothing does nothing. Escape lets go of what's picked, as with any tool. The pointer over the cloth is the crosshair with something picked and the arrow with nothing. The tool has nothing to set, so the tool's bar isn't there with it. With another tool in hand the target isn't shown; the point is kept. |
   | Type | A click starts words there, typed in place: a box that's nothing but its edge (1 px, accent, no fill; 6 px of room at the sides and 3 over and under; at least three times as wide as it's tall, growing with the words) with the caret blinking in it (1.5 px, accent, half a second on and half off, steady while typing), and the words shown sewn as they're typed, in the thread chosen, set as the Lettering panel has the next words (their font, bold and italic, the height of their capitals, their tracking and leading, their arc, and the stitch they're sewn in). The click is where their line is lined up: its middle while they're centred, as they are to begin with, its start or its end otherwise. New words begin as the ones typed for the next in the panel, where some were (the caret after them), and with nothing picked, so the panel has the next words in hand while they're typed. The arrows, Home, End, the selecting and the clipboard keys work as in any field; what's chosen is washed in the accent at 25%. A click in the box puts the caret there, and two clicks in it choose all the words, so what's typed next is in their place (since 0.3.10; the click that began them isn't one of the two); what's chosen over several lines is washed line by line. Enter, or a click anywhere else, sews them; Escape gives them up. A click on lettering types its words again, in the same box, lying as the lettering lies (with Select, it's two clicks: see Select). An open line that was drawn (not a closed shape, which is Type on a Path's), pointed at within a click's reach, lights up as Type on a Path lights it, and a click there starts the words along it as that tool does. |
@@ -3203,6 +3284,7 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
     | Blob Brush | Size, 1 to 40 mm by 0.5 (4); Smoothness, 0 to 100% by 5 (40%): how much of the hand's tremor is taken out |
     | Brush | Size, 1 to 12 mm by 0.5 (4), its slider as long as the row over it. Over it, its styles: ten buttons (40 × 28, corners of 8, 4 apart), each a picture of the stroke the engine itself makes in that style of one wave of the pen, its name to hover for; the one it's set to is in the accent on the accent's wash with a line round it (1.5). In order: Round (to begin with), Tapered, Calligraphy, Feathered, Bristles, Scribble, Grass, Stars, Hearts, Leaves (what each sews, below) |
     | Eraser | Size, 1 to 40 mm by 0.5 (3); then a rule and two round buttons, Square eraser and Round eraser, the one it is solid accent on the accent's wash |
+    | Eye Generator (since 0.3.15) | **Each eye is seen drawn before it's made** (the user, 2026-12-16: "do jeito que esta eu nao consigo ver o exemplo do olho antes de criar … nao sei que estilo e qual"): the eye itself, sewn by the engine as a click would make it and drawn as its thread on a piece of the cloth's color (rounded 6, a hairline round it), as large as fits; drawn off to the side once at the size it's shown, so the bar opens at once and the pictures come in (`desktop/src/eye_pictures.rs`). In a row of their own, the four styles as tiles 68 × 62, 6 apart, each its eye drawn over its name (11.5 medium), the one it's set to on the accent's wash with the accent round it and its name in it: Cute (to begin with: round and dark with its light, a teddy bear's), Animal (an iris from lid to lid round a pupil, in a dark line, a dog's), Cartoon (tall, its white round a large iris) and Sleeping (closed: its lid and lashes). Under them Preset (13, secondary) and a button 210 × 34 with the eye it makes drawn in it, its name and a chevron (None's picture the style's eye as it comes); pressed, it opens over the bar the eleven drawn, four to a row in tiles 104 × 100, the name in two lines where it needs them, every picture as large: None, and the ten presets, each one's style and size its own: Tiny Teddy Bear (4 × 5 mm), Classic Teddy Bear (6 × 8), Cute Bunny (5 × 7), Baby Animal (7 × 9), Golden Retriever (12 × 9), Realistic Dog (18 × 13), Friendly Cartoon (15 × 20), Princess Eye (12 × 17), Sleeping Baby (16 × 6), Sleeping Bunny (8 × 3); one chosen puts it away, a preset chosen lights its style, and a style pressed is that style with no preset. (Until the user's word the styles were chips of their names and Preset a box of names.) An eye drawn shows its stitches as they are: a fill's last row, at its side, is a straight stitch, and a small one is sewn simpler, so the Tiny Teddy Bear and the Baby Animal look much the same. Under it all a line (12, secondary): "Drag out an eye, or click for one of 12 × 10 mm.", the size a click makes. |
     | Repeat | Over what's set, in a row of its own, the four ways it lays copies out, as chips, the one it's set to solid accent: Line (to begin with), Circle, Kaleidoscope, Mirror. **Line**: Gap, 0 to 30 mm by 0.5 (2), the cloth left between one copy and the next; then a rule and Turn, −180° to 180° by 5 (0°, the copies all as what's picked is), how much more each copy is turned than the one before. **Circle**: Automatic, a chip, on to begin with: as many copies as go round, with Gap between them (as Line's); off, Count instead, 2 to 72 by 1 (8), how many there are round the circle with the one they're of; then a rule and Turn, a chip, on to begin with: each copy turned round the middle, as petals are, or all upright as the first. **Kaleidoscope**: Automatic, and Gap or Count, as Circle's and the same ones (a Count that's odd makes one less); no Turn, its copies being turned as they go. **Mirror**: three round buttons (30 across), Mirror horizontally, Mirror vertically and Mirror both ways (the two flips' icons and Broidy's own), each of which makes the reflection at once: beside what's picked to its right, under it, or all three (beside, under, and across the corner); then a rule and Distance, 0 to 60 mm by 0.5 (4), the cloth between what's picked and its reflection. While what's picked is objects with the reflections of them these buttons made (and nothing else: a click on one picks them all, being one group), Distance says how far apart they are and, set, moves the reflections there, the objects staying where they are: tried out as it's dragged, one change once it's let go; also later, when they're picked again, and after they've been moved together. It's read from the reflections themselves (each a copy that follows its object, turned over about a line beside it), so one that's been turned, moved off that line or changed by itself isn't one any more, and then Distance is for the next reflection, as it is with anything else picked or nothing. The buttons wait while nothing is picked. The reflections are grouped with what they're of and picked with it, one change, as the copies dragged out are. While copies are dragged out, in place of what's set: Copies and how many, then the stitches they add ("266 stitches"). With nothing picked, a line under it all (12, secondary): "Click what to repeat". |
     | Measure | Nothing to set: once something's measured, what it reads, each its name (13, secondary) and, 8 after it, what it is (13 medium, in room of its own for the bar not to move as it's dragged out): Distance; Angle, in degrees to a tenth from level, the way a clock's hands go, −180° to 180° (as what's picked is turned, and a fill's rows: to the right is 0°, down the cloth 90°); Width and Height, how far apart the two places are across the cloth and up and down it. Lengths in the unit chosen in the foot. No bar until something's measured |
 

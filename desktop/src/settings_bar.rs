@@ -1,5 +1,6 @@
 //! The bar under the cloth, in the middle: how the tool in hand is set.
 
+use crate::eye_pictures::{self, Drawn};
 use crate::icons::Icon;
 use crate::theme::{self, MEDIUM, Palette};
 use crate::tools::{
@@ -11,7 +12,8 @@ use crate::words::words;
 use broidy_engine::geom::Point;
 use broidy_engine::model::layout::Mirror;
 use broidy_engine::model::{
-    BrushStyle, Measure, Paintbrush, PenPoint, SatinColumn, SatinPattern, SatinStyle, Stitch, defaults,
+    BrushStyle, EyePreset, EyeStyle, Measure, Paintbrush, PenPoint, SatinColumn, SatinPattern, SatinStyle, Stitch,
+    defaults,
 };
 use eframe::egui::{
     self, Align2, Color32, CornerRadius, Margin, Rect, Response, Role, Sense, Shape, Stroke, StrokeKind, Ui, Vec2,
@@ -32,6 +34,13 @@ const SHAPE_BUTTON: f32 = 28.0;
 /// long each of its repeats is and how far in it's drawn.
 const FIGURE_WIDE: f32 = 112.0;
 const FIGURE_SLIDER: f32 = 110.0;
+/// The button an eye's preset is picked with; a style's tile, its eye
+/// drawn over its name; and a preset's, four across in the presets'
+/// popover.
+const PRESET_BUTTON: Vec2 = vec2(210.0, 34.0);
+const EYE_STYLE_TILE: Vec2 = vec2(68.0, 62.0);
+const EYE_PRESET_TILE: Vec2 = vec2(104.0, 100.0);
+const EYE_PRESETS_ACROSS: usize = 4;
 /// A button for one of the paintbrush's styles, and the room its
 /// picture has in it.
 const STYLE_BUTTON: Vec2 = vec2(40.0, 28.0);
@@ -55,6 +64,7 @@ pub(crate) fn has(tool: Tool) -> bool {
             | Tool::Brush
             | Tool::Eraser
             | Tool::Repeat
+            | Tool::Eye
     )
 }
 
@@ -125,6 +135,7 @@ pub(crate) fn show(
                     Tool::Satin => presets(ui, &mut rows, set, unit),
                     Tool::Brush => styles(ui, &mut rows, set),
                     Tool::Repeat => rows.row(ui, "ways", 6.0, |ui| repeat_ways(ui, set)),
+                    Tool::Eye => eye_styles(ui, &mut rows, set),
                     _ => {}
                 }
                 // (A zigzag's holes are where they are: it has no figure.)
@@ -136,6 +147,17 @@ pub(crate) fn show(
                     (None, Tool::Repeat) => asked = repeat(ui, set, unit, repeating),
                     (None, _) => settings(ui, tool, set, unit),
                 });
+                if tool == Tool::Eye {
+                    // (What a drag makes, and a click.)
+                    let (wide, tall) = set.eye_clicked();
+                    let size = words().size(wide, tall, unit);
+                    rows.row(ui, "hint", 0.0, |ui| {
+                        let hint = egui::RichText::new(words().eye.click_hint.replace("{}", &size))
+                            .font(theme::regular(12.0))
+                            .color(colors.text_secondary);
+                        ui.add(egui::Label::new(hint).selectable(false));
+                    });
+                }
                 if tool == Tool::Repeat && !repeating.picked {
                     // (With nothing picked, what to do first.)
                     rows.row(ui, "hint", 0.0, |ui| {
@@ -412,6 +434,8 @@ fn settings(ui: &mut Ui, tool: Tool, set: &mut ToolSettings, unit: Unit) {
                 110.0,
             );
         }
+        // The preset an eye is made as, where one is chosen.
+        Tool::Eye => eye_preset(ui, set),
         Tool::Brush => {
             let shown = length(set.paint_size, 1);
             let sizes = broidy_engine::model::pen::WIDTHS;
@@ -551,6 +575,67 @@ fn presets(ui: &mut Ui, rows: &mut Rows, set: &mut ToolSettings, unit: Unit) {
         }
     });
     ui.add_space(2.0);
+}
+
+/// The Eye Generator's styles, side by side, each a tile with its eye
+/// drawn over its name: the one it makes lit (a preset's, where one is
+/// chosen). One pressed is made from then on, as it comes, with no
+/// preset.
+fn eye_styles(ui: &mut Ui, rows: &mut Rows, set: &mut ToolSettings) {
+    let said = words();
+    rows.row(ui, "styles", 6.0, |ui| {
+        for (style, name) in EyeStyle::ALL.into_iter().zip(said.eye.styles) {
+            let on = set.eye_style == style;
+            if eye_pictures::tile(ui, Drawn::Style(style), name, on, EYE_STYLE_TILE, 1).clicked() {
+                set.eye_style = style;
+                set.eye_preset = None;
+            }
+        }
+    });
+    ui.add_space(2.0);
+}
+
+/// The preset the Eye Generator makes its eyes as: a button with its
+/// eye drawn in it and its name, that opens them all over the bar,
+/// each drawn over its name, four across. None, first, is the style's
+/// eye as it comes. One picked has its style lit.
+fn eye_preset(ui: &mut Ui, set: &mut ToolSettings) {
+    let said = words();
+    let colors = theme::palette(ui.ctx());
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 10.0;
+        ui.label(
+            egui::RichText::new(said.preset)
+                .font(theme::regular(13.0))
+                .color(colors.text_secondary),
+        );
+        let drawn = |preset: Option<EyePreset>, style| preset.map_or(Drawn::Style(style), Drawn::Preset);
+        let shown = set.eye_preset.map_or(said.none, crate::eye_panel::preset_name);
+        let which = drawn(set.eye_preset, set.eye_style);
+        let chosen = eye_pictures::preset_button(ui, which, said.preset, shown, PRESET_BUTTON);
+        egui::Popup::menu(&chosen)
+            .align(egui::RectAlign::TOP_START)
+            .gap(6.0)
+            .show(|ui| {
+                ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
+                let all: Vec<Option<EyePreset>> = std::iter::once(None).chain(EyePreset::ALL.map(Some)).collect();
+                for four in all.chunks(EYE_PRESETS_ACROSS) {
+                    ui.horizontal(|ui| {
+                        for each in four {
+                            let name = each.map_or(said.none, crate::eye_panel::preset_name);
+                            let which = drawn(*each, set.eye_style);
+                            let on = *each == set.eye_preset;
+                            if eye_pictures::tile(ui, which, name, on, EYE_PRESET_TILE, 2).clicked() {
+                                set.eye_preset = *each;
+                                if let Some(preset) = each {
+                                    set.eye_style = preset.style();
+                                }
+                            }
+                        }
+                    });
+                }
+            });
+    });
 }
 
 /// The paintbrush's styles, over how wide it is: a button each, with a
