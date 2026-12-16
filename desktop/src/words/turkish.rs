@@ -907,7 +907,7 @@ pub(super) const WORDS: Words = Words {
         "Flow Run",
     ],
     motif_layouts: ["Izgara", "Tuğla", "Tuğla (sütunlar)", "Altıgen", "Altıgen (sütunlar)"],
-    sashiko_runs: ["Düz Dikiş", "İnce Düz", "Üçlü Dikiş", "Kalın Üçlü", "Teyel"],
+    pattern_runs: ["Düz Dikiş", "İnce Düz", "Üçlü Dikiş", "Kalın Üçlü", "Teyel"],
     issues: "Sorunlar",
     no_issues: "Sorun yok",
     whole_design: "Tasarımın tümü",

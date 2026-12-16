@@ -207,7 +207,8 @@ let file = formats::write(&stitches, Format::Pes, design.settings.lock);
   strokes going at an angle, along guide curves
   drawn on the cloth, out from a point or along the shape's outline;
   sashiko in ten patterns; a library of patterns, each sewn in
-  a running stitch, worked into a fill as a texture or following the
+  a running stitch (plain, fine, bean, heavy bean or basting), worked
+  into a fill as a texture or following the
   shape's outline, and patterns of
   your own, drawn point by point, begun from a shape or an SVG, or
   drawn on the cloth, and kept for every design; a border round

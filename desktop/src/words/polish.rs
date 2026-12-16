@@ -915,7 +915,7 @@ pub(super) const WORDS: Words = Words {
         "Sześciokąt",
         "Sześciokąt (kolumny)",
     ],
-    sashiko_runs: [
+    pattern_runs: [
         "Ścieg prosty",
         "Drobny prosty",
         "Ścieg potrójny",

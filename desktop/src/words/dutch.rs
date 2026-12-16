@@ -916,7 +916,7 @@ pub(super) const WORDS: Words = Words {
         "Zeshoek",
         "Zeshoek (kolommen)",
     ],
-    sashiko_runs: ["Stiksteek", "Fijn", "Drievoudig", "Zwaar drievoudig", "Rijgsteek"],
+    pattern_runs: ["Stiksteek", "Fijn", "Drievoudig", "Zwaar drievoudig", "Rijgsteek"],
     issues: "Problemen",
     no_issues: "Geen problemen",
     whole_design: "Het hele ontwerp",

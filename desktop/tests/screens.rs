@@ -25874,7 +25874,7 @@ fn a_choice_of_more_than_the_panel_is_wide_for_is_a_list() {
         Stitch::Sashiko(sashiko) => sashiko.run(),
         other => panic!("a sashiko, not {}", other.kind()),
     };
-    assert_eq!(run(&mut harness), broidy_engine::model::SashikoRun::Running);
+    assert_eq!(run(&mut harness), broidy_engine::model::PatternRun::Running);
     assert!(harness.query_by_label("Fine Run").is_none());
     keep(&mut harness, "sashiko-run-list");
     tap(&mut harness, "Run: Running Stitch");
@@ -25883,10 +25883,90 @@ fn a_choice_of_more_than_the_panel_is_wide_for_is_a_list() {
     }
     keep(&mut harness, "sashiko-run-list-open");
     tap(&mut harness, "Bean Stitch");
-    assert_eq!(run(&mut harness), broidy_engine::model::SashikoRun::Bean);
+    assert_eq!(run(&mut harness), broidy_engine::model::PatternRun::Bean);
     harness.get_by_label("Run: Bean Stitch");
     // (What fits is side by side still.)
     assert!(harness.query_by_label("Motif").is_some() && harness.query_by_label("Texture").is_some());
+}
+
+#[test]
+fn a_figures_pattern_is_sewn_in_a_run_chosen_as_a_sashikos_is() {
+    // Run was a sashiko's alone: a pattern that's a figure had only
+    // its stitch length. It has the same five to choose from.
+    let (mut harness, id) = at_stitches("square");
+    tap(&mut harness, "Pattern Fill");
+    harness.get_by_label("Pattern: Diamonds");
+    assert_eq!(sewn(&mut harness, id).kind(), "motif");
+    let stitches = |harness: &mut Harness<'_, App>| app(harness).document().stats.stitches;
+    let changes = |harness: &mut Harness<'_, App>| app(harness).document().changes();
+    let once = stitches(&mut harness);
+    let before = changes(&mut harness);
+
+    // The row is a list of the five, as a sashiko's is.
+    harness.get_by_label("Run: Running Stitch");
+    tap(&mut harness, "Run: Running Stitch");
+    for name in ["Running Stitch", "Fine Run", "Bean Stitch", "Heavy Bean", "Basting"] {
+        harness.get_by_label(name);
+    }
+    keep(&mut harness, "pattern-run-list-open");
+    // A bean stitch: each stitch there, back and there again, in one
+    // change, the figures where they were.
+    let around = app(&mut harness).document().extent().unwrap();
+    tap(&mut harness, "Bean Stitch");
+    harness.get_by_label("Run: Bean Stitch");
+    assert_eq!(changes(&mut harness), before + 1);
+    let thrice = stitches(&mut harness);
+    assert!(thrice > once * 5 / 2 && thrice <= once * 3, "{thrice} of {once}");
+    assert_eq!(app(&mut harness).document().extent().unwrap(), around);
+    keep(&mut harness, "pattern-run-bean");
+    tap(&mut harness, "Run: Bean Stitch");
+    tap(&mut harness, "Heavy Bean");
+    let five = stitches(&mut harness);
+    assert!(five > once * 9 / 2 && five <= once * 5, "{five} of {once}");
+
+    // Along the outline it's there still, and set as it was.
+    tap(&mut harness, "Outline");
+    harness.get_by_label("Run: Heavy Bean");
+    tap(&mut harness, "Motif");
+    harness.get_by_label("Run: Heavy Bean");
+    // Worked into a fill there's no running stitch to choose.
+    tap(&mut harness, "Texture");
+    assert_eq!(sewn(&mut harness, id).kind(), "fill");
+    assert!(harness.query_all_by_label_contains("Heavy Bean").count() == 0);
+    tap(&mut harness, "Motif");
+    harness.get_by_label("Run: Heavy Bean");
+
+    // Another figure chosen is sewn the same way, and so is a sashiko.
+    tap(&mut harness, "Pattern: Diamonds");
+    tap(&mut harness, "Pines");
+    harness.get_by_label("Run: Heavy Bean");
+    tap(&mut harness, "Asanoha");
+    harness.get_by_label("Run: Heavy Bean");
+    tap(&mut harness, "Pines");
+    tap(&mut harness, "Pattern: Pines");
+    harness.get_by_label("Run: Heavy Bean");
+
+    // A fine run and a basting have their own lengths, each stitch
+    // sewn once; a plain running stitch, the cloth's again.
+    tap(&mut harness, "Run: Heavy Bean");
+    tap(&mut harness, "Fine Run");
+    harness.get_by_label("Run: Fine Run");
+    let fine = stitches(&mut harness);
+    tap(&mut harness, "Run: Fine Run");
+    tap(&mut harness, "Basting");
+    harness.get_by_label("Run: Basting");
+    let basting = stitches(&mut harness);
+    tap(&mut harness, "Run: Basting");
+    tap(&mut harness, "Running Stitch");
+    harness.get_by_label("Run: Running Stitch");
+    let plain = stitches(&mut harness);
+    assert!(basting <= plain && plain < fine, "{basting} {plain} {fine}");
+
+    // Undone, it's the run it was.
+    let ctx = harness.ctx.clone();
+    app(&mut harness).run(Command::Undo, &ctx);
+    harness.run_steps(3);
+    harness.get_by_label("Run: Basting");
 }
 
 #[test]

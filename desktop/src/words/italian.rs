@@ -912,7 +912,7 @@ pub(super) const WORDS: Words = Words {
         "Esagono",
         "Esagono (colonne)",
     ],
-    sashiko_runs: [
+    pattern_runs: [
         "Punto filza",
         "Filza fine",
         "Punto triplo",

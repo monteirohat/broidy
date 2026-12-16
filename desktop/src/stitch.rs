@@ -37,8 +37,8 @@ use crate::words::words;
 use broidy_engine::model::Color;
 use broidy_engine::model::{
     AppliqueStitch, FabricPreset, FillStitch, FillTexture, FillUnderlay, FlowDirection, FlowJoin, FlowPattern,
-    FlowPreset, FlowStitch, MotifLayout, MotifStitch, Object, OwnPattern, PatternMode, PhotoStitch, PhotoStyle,
-    ReefLine, RowShape, SashikoRun, SashikoStitch, SatinColumn, SatinCorners, SatinPattern, SatinStitch, SatinStyle,
+    FlowPreset, FlowStitch, MotifLayout, MotifStitch, Object, OwnPattern, PatternMode, PatternRun, PhotoStitch,
+    PhotoStyle, ReefLine, RowShape, SashikoStitch, SatinColumn, SatinCorners, SatinPattern, SatinStitch, SatinStyle,
     SatinUnderlay, Stitch, Stripe, TartanStitch, defaults,
 };
 use broidy_engine::plan::satin_rails;
@@ -1377,9 +1377,20 @@ fn pattern_rows(
 
 /// A pattern that's a figure: how large it is (its longer side), how
 /// far apart its copies are and how they're laid out; and, in a
-/// running stitch, how long its stitches are.
+/// running stitch, the kind of running stitch it's sewn in and how
+/// long its stitches are.
 fn motif_rows(ui: &mut Ui, form: &mut Form<'_>, motif: &MotifStitch, mode: PatternMode, cloth: &FabricPreset) {
     let said = words();
+    // In a running stitch: which, of the five a sashiko has too.
+    if mode != PatternMode::Texture {
+        let runs = PatternRun::ALL.map(|run| said.pattern_run(run));
+        let run = motif.run();
+        let at = PatternRun::ALL.iter().position(|other| *other == run).unwrap_or(0);
+        if let Some(chosen) = pick_row(ui, said.run_row, &runs, at) {
+            let run = PatternRun::ALL[chosen];
+            retune!(form, Motif, |motif| motif.set_run(run));
+        }
+    }
     let (wide, tall) = motif.figure_size();
     let longer = wide.max(tall);
     if longer > 0.001
@@ -1464,11 +1475,11 @@ fn sashiko_rows(ui: &mut Ui, form: &mut Form<'_>, sashiko: &SashikoStitch, mode:
         tune!(form, Sashiko, |sashiko| sashiko.band = Some(band));
     }
     if running {
-        let runs = SashikoRun::ALL.map(|run| said.sashiko_run(run));
+        let runs = PatternRun::ALL.map(|run| said.pattern_run(run));
         let run = sashiko.run();
-        let at = SashikoRun::ALL.iter().position(|other| *other == run).unwrap_or(0);
+        let at = PatternRun::ALL.iter().position(|other| *other == run).unwrap_or(0);
         if let Some(chosen) = pick_row(ui, said.run_row, &runs, at) {
-            let run = SashikoRun::ALL[chosen];
+            let run = PatternRun::ALL[chosen];
             retune!(form, Sashiko, |sashiko| sashiko.set_run(run));
         }
     }

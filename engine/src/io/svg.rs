@@ -913,6 +913,7 @@ mod tests {
                 tile: Some((4.0, 5.0)),
                 layout: Some(MotifLayout::HexColumn),
                 angle: 15.0,
+                bean: 3,
                 ..MotifStitch::drawn(tick)
             }),
         );

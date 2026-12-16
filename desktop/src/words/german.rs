@@ -925,7 +925,7 @@ pub(super) const WORDS: Words = Words {
         "Flow Run",
     ],
     motif_layouts: ["Raster", "Ziegel", "Ziegel (Spalten)", "Sechseck", "Sechseck (Spalten)"],
-    sashiko_runs: ["Laufstich", "Fein", "Dreifachstich", "Dreifach stark", "Heftstich"],
+    pattern_runs: ["Laufstich", "Fein", "Dreifachstich", "Dreifach stark", "Heftstich"],
     issues: "Probleme",
     no_issues: "Keine Probleme",
     whole_design: "Das ganze Stickmuster",

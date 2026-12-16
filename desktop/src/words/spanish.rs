@@ -904,7 +904,7 @@ pub(super) const WORDS: Words = Words {
         "Hexágono",
         "Hexágono (columnas)",
     ],
-    sashiko_runs: [
+    pattern_runs: [
         "Puntada corrida",
         "Corrido fino",
         "Puntada triple",

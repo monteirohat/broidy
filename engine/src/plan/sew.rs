@@ -256,7 +256,16 @@ pub(super) fn sew_as(
             } else {
                 motif(&own_area(), &params)
             };
-            let pieces = rows.into_iter().map(|row| Piece::top(row, Ends::Reversible)).collect();
+            // A bean stitch: each stitch there, back and there again
+            // (three times, or five), as a sashiko's is.
+            let times = match m.bean {
+                5.. => 5,
+                2.. => 3,
+                _ => 1,
+            };
+            let pieces = (rows.into_iter())
+                .map(|row| Piece::top(running::bean(&row, times), Ends::Reversible))
+                .collect();
             Sewn {
                 groups: vec![Group::of(pieces)],
                 ..Sewn::default()

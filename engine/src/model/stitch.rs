@@ -1242,7 +1242,7 @@ pub enum MotifLayout {
 }
 
 /// A figure repeated in rows of running stitch.
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct MotifStitch {
     /// One of the engine's own figures (sewn unless `figure` has one
     /// drawn by hand).
@@ -1285,6 +1285,28 @@ pub struct MotifStitch {
     /// `tile` says across; the rest of the layout says nothing then.
     #[serde(default, skip_serializing_if = "is_false")]
     pub outline: bool,
+    /// How many times each stitch is sewn before the next: 1, or 3 or 5
+    /// (a bean stitch), as a sashiko's.
+    #[serde(default = "one", skip_serializing_if = "is_one")]
+    pub bean: u32,
+}
+
+impl Default for MotifStitch {
+    fn default() -> Self {
+        MotifStitch {
+            motif: Motif::default(),
+            angle: 0.0,
+            size: None,
+            spacing: None,
+            length: None,
+            figure: None,
+            tile: None,
+            layout: None,
+            named: None,
+            outline: false,
+            bean: 1,
+        }
+    }
 }
 
 impl MotifStitch {

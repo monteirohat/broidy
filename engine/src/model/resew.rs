@@ -1302,9 +1302,10 @@ impl MotifLayout {
     }
 }
 
-/// The kinds of running stitch a sashiko is sewn in.
+/// The kinds of running stitch a pattern is sewn in: a sashiko's, and
+/// a figure's copies.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum SashikoRun {
+pub enum PatternRun {
     /// Each stitch once.
     Running,
     /// Once, in short stitches.
@@ -1317,55 +1318,81 @@ pub enum SashikoRun {
     Basting,
 }
 
-impl SashikoRun {
+impl PatternRun {
     /// In the order they're offered.
-    pub const ALL: [SashikoRun; 5] = [
-        SashikoRun::Running,
-        SashikoRun::Fine,
-        SashikoRun::Bean,
-        SashikoRun::HeavyBean,
-        SashikoRun::Basting,
+    pub const ALL: [PatternRun; 5] = [
+        PatternRun::Running,
+        PatternRun::Fine,
+        PatternRun::Bean,
+        PatternRun::HeavyBean,
+        PatternRun::Basting,
     ];
+}
+
+impl PatternRun {
+    /// Which of them stitches `length` long (None: the cloth's), each
+    /// sewn `bean` times, are: by how often each is sewn and, sewn
+    /// once, how long it is.
+    fn of(length: Option<f64>, bean: u32) -> PatternRun {
+        if bean >= 5 {
+            return PatternRun::HeavyBean;
+        }
+        if bean >= 2 {
+            return PatternRun::Bean;
+        }
+        match length {
+            Some(length) if length <= FINE_UNDER => PatternRun::Fine,
+            Some(length) if length >= BASTING_OVER => PatternRun::Basting,
+            _ => PatternRun::Running,
+        }
+    }
+
+    /// Makes the stitches this one. A bean stitch keeps the length they
+    /// have; a fine run and a basting have their own, and a plain
+    /// running stitch the cloth's, where they had one of theirs.
+    fn set(self, length: &mut Option<f64>, bean: &mut u32) {
+        match self {
+            PatternRun::Running => {
+                if PatternRun::of(*length, 1) != PatternRun::Running {
+                    *length = None;
+                }
+                *bean = 1;
+            }
+            PatternRun::Fine => (*length, *bean) = (Some(FINE_LENGTH), 1),
+            PatternRun::Basting => (*length, *bean) = (Some(BASTING_LENGTH), 1),
+            PatternRun::Bean => *bean = 3,
+            PatternRun::HeavyBean => *bean = 5,
+        }
+    }
 }
 
 impl SashikoStitch {
     /// Which of the kinds of running stitch it's sewn in: by how often
     /// each stitch is sewn and, sewn once, how long it is.
-    pub fn run(&self) -> SashikoRun {
-        if self.bean >= 5 {
-            return SashikoRun::HeavyBean;
-        }
-        if self.bean >= 2 {
-            return SashikoRun::Bean;
-        }
-        match self.length {
-            Some(length) if length <= FINE_UNDER => SashikoRun::Fine,
-            Some(length) if length >= BASTING_OVER => SashikoRun::Basting,
-            _ => SashikoRun::Running,
-        }
+    pub fn run(&self) -> PatternRun {
+        PatternRun::of(self.length, self.bean)
     }
 
     /// Sets it to be sewn in one of them. A bean stitch keeps the
     /// length its stitches have; a fine run and a basting have their
     /// own, and a plain running stitch the cloth's, where it had one of
     /// theirs.
-    pub fn set_run(&mut self, run: SashikoRun) {
-        match run {
-            SashikoRun::Running => {
-                let plain = SashikoStitch {
-                    bean: 1,
-                    ..self.clone()
-                };
-                if plain.run() != SashikoRun::Running {
-                    self.length = None;
-                }
-                self.bean = 1;
-            }
-            SashikoRun::Fine => (self.length, self.bean) = (Some(FINE_LENGTH), 1),
-            SashikoRun::Basting => (self.length, self.bean) = (Some(BASTING_LENGTH), 1),
-            SashikoRun::Bean => self.bean = 3,
-            SashikoRun::HeavyBean => self.bean = 5,
-        }
+    pub fn set_run(&mut self, run: PatternRun) {
+        run.set(&mut self.length, &mut self.bean);
+    }
+}
+
+impl MotifStitch {
+    /// Which of the kinds of running stitch its figures are sewn in, as
+    /// a sashiko's is said ([`SashikoStitch::run`]).
+    pub fn run(&self) -> PatternRun {
+        PatternRun::of(self.length, self.bean)
+    }
+
+    /// Sets its figures to be sewn in one of them, as a sashiko is
+    /// ([`SashikoStitch::set_run`]).
+    pub fn set_run(&mut self, run: PatternRun) {
+        run.set(&mut self.length, &mut self.bean);
     }
 }
 
@@ -1893,32 +1920,73 @@ mod tests {
     }
 
     #[test]
-    fn a_sashiko_is_sewn_in_one_of_five_runs() {
-        let mut sashiko = SashikoStitch::default();
-        assert_eq!(sashiko.run(), SashikoRun::Running);
-        sashiko.set_run(SashikoRun::Fine);
+    fn a_figures_pattern_is_sewn_in_one_of_five_runs_as_a_sashiko_is() {
+        let mut motif = MotifStitch::usual();
+        assert_eq!((motif.run(), motif.bean), (PatternRun::Running, 1));
+        motif.set_run(PatternRun::Bean);
+        assert_eq!((motif.run(), motif.length, motif.bean), (PatternRun::Bean, None, 3));
+        motif.set_run(PatternRun::Fine);
         assert_eq!(
-            (sashiko.run(), sashiko.length, sashiko.bean),
-            (SashikoRun::Fine, Some(1.5), 1)
+            (motif.run(), motif.length, motif.bean),
+            (PatternRun::Fine, Some(1.5), 1)
         );
         // A bean stitch keeps the length the stitches have.
-        sashiko.set_run(SashikoRun::HeavyBean);
+        motif.set_run(PatternRun::HeavyBean);
+        assert_eq!(
+            (motif.run(), motif.length, motif.bean),
+            (PatternRun::HeavyBean, Some(1.5), 5)
+        );
+        // A plain one is the cloth's again, where it had a fine run's.
+        motif.set_run(PatternRun::Running);
+        assert_eq!((motif.run(), motif.length, motif.bean), (PatternRun::Running, None, 1));
+        motif.set_run(PatternRun::Basting);
+        assert_eq!((motif.run(), motif.length), (PatternRun::Basting, Some(4.5)));
+        // A length of its own in between is kept by a plain one.
+        motif.length = Some(3.0);
+        motif.set_run(PatternRun::Bean);
+        motif.set_run(PatternRun::Running);
+        assert_eq!((motif.length, motif.bean), (Some(3.0), 1));
+        // Reset, it's sewn once; and the file has nothing to say of a
+        // figure sewn once, as before.
+        motif.set_run(PatternRun::HeavyBean);
+        let Stitch::Motif(reset) = Stitch::Motif(motif.clone()).reset() else {
+            panic!("a motif");
+        };
+        assert_eq!(reset.bean, 1);
+        let said = |motif: &MotifStitch| serde_json::to_string(motif).unwrap();
+        assert!(said(&motif).contains(r#""bean":5"#));
+        assert!(!said(&reset).contains("bean"));
+        let read: MotifStitch = serde_json::from_str(r#"{"motif":"wave"}"#).unwrap();
+        assert_eq!(read.bean, 1);
+    }
+
+    #[test]
+    fn a_sashiko_is_sewn_in_one_of_five_runs() {
+        let mut sashiko = SashikoStitch::default();
+        assert_eq!(sashiko.run(), PatternRun::Running);
+        sashiko.set_run(PatternRun::Fine);
         assert_eq!(
             (sashiko.run(), sashiko.length, sashiko.bean),
-            (SashikoRun::HeavyBean, Some(1.5), 5)
+            (PatternRun::Fine, Some(1.5), 1)
+        );
+        // A bean stitch keeps the length the stitches have.
+        sashiko.set_run(PatternRun::HeavyBean);
+        assert_eq!(
+            (sashiko.run(), sashiko.length, sashiko.bean),
+            (PatternRun::HeavyBean, Some(1.5), 5)
         );
         // A plain running stitch, the cloth's, where it had a fine run's.
-        sashiko.set_run(SashikoRun::Running);
+        sashiko.set_run(PatternRun::Running);
         assert_eq!(
             (sashiko.run(), sashiko.length, sashiko.bean),
-            (SashikoRun::Running, None, 1)
+            (PatternRun::Running, None, 1)
         );
         sashiko.length = Some(3.0);
-        sashiko.set_run(SashikoRun::Bean);
-        sashiko.set_run(SashikoRun::Running);
+        sashiko.set_run(PatternRun::Bean);
+        sashiko.set_run(PatternRun::Running);
         assert_eq!(sashiko.length, Some(3.0));
-        sashiko.set_run(SashikoRun::Basting);
-        assert_eq!((sashiko.run(), sashiko.length), (SashikoRun::Basting, Some(4.5)));
+        sashiko.set_run(PatternRun::Basting);
+        assert_eq!((sashiko.run(), sashiko.length), (PatternRun::Basting, Some(4.5)));
     }
 
     #[test]

@@ -3046,6 +3046,23 @@ mod tests {
         // Rows of a motif: a length of thread each.
         let motif = one(Stitch::Motif(MotifStitch::default()));
         assert_eq!(motif.runs().count(), 6);
+        // In a bean stitch each of its stitches is sewn three times, or
+        // five, in as many lengths of thread and in the same holes.
+        let beans = |bean| {
+            one(Stitch::Motif(MotifStitch {
+                bean,
+                ..MotifStitch::default()
+            }))
+        };
+        let stitches = motif.stitch_count() - 6;
+        for (bean, times) in [(3, 3), (5, 5), (2, 3), (9, 5)] {
+            let sewn = beans(bean);
+            assert_eq!(sewn.runs().count(), 6, "{bean}");
+            assert_eq!(sewn.stitch_count(), times * stitches + 6, "{bean}");
+            assert_eq!(sewn.bounds(), motif.bounds());
+        }
+        assert_eq!(beans(1), motif);
+        assert_eq!(beans(0), motif);
         // A fill that fades takes fewer stitches than one that doesn't.
         let fade = |fade| {
             one(Stitch::Fill(FillStitch {

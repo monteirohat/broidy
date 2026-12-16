@@ -673,8 +673,9 @@ impl Stitch {
 
     /// The same sewn with another of the engine's patterns, the way
     /// it's sewn now. What the two have in common stays as it's set:
-    /// how far it's turned and how long its stitches are, and between
-    /// two patterns of sashiko, everything but the pattern.
+    /// how far it's turned, how long its stitches are and how often
+    /// each is sewn, and between two patterns of sashiko, everything
+    /// but the pattern.
     pub fn with_pattern(&self, pattern: &Pattern) -> Stitch {
         self.with_pattern_set(pattern.texture())
     }
@@ -683,18 +684,28 @@ impl Stitch {
     /// (`new`): see [`Stitch::with_pattern`] for what stays.
     pub fn with_pattern_set(&self, new: FillTexture) -> Stitch {
         let was = self.patterned().map(|(texture, _)| texture);
-        let (angle, length) = match &was {
-            Some(FillTexture::Motif(motif)) => (motif.angle, motif.length),
-            Some(FillTexture::Sashiko(sashiko)) => (sashiko.angle, sashiko.length),
-            None => (0.0, None),
+        let (angle, length, bean) = match &was {
+            Some(FillTexture::Motif(motif)) => (motif.angle, motif.length, motif.bean),
+            Some(FillTexture::Sashiko(sashiko)) => (sashiko.angle, sashiko.length, sashiko.bean),
+            None => (0.0, None, 1),
         };
         let texture = match (new, was) {
             (FillTexture::Sashiko(new), Some(FillTexture::Sashiko(set))) => FillTexture::Sashiko(SashikoStitch {
                 pattern: new.pattern,
                 ..set
             }),
-            (FillTexture::Sashiko(new), _) => FillTexture::Sashiko(SashikoStitch { angle, length, ..new }),
-            (FillTexture::Motif(new), _) => FillTexture::Motif(MotifStitch { angle, length, ..new }),
+            (FillTexture::Sashiko(new), _) => FillTexture::Sashiko(SashikoStitch {
+                angle,
+                length,
+                bean,
+                ..new
+            }),
+            (FillTexture::Motif(new), _) => FillTexture::Motif(MotifStitch {
+                angle,
+                length,
+                bean,
+                ..new
+            }),
         };
         // (Along the outline still, where that's how it's sewn.)
         let outline = matches!(self.patterned(), Some((_, PatternMode::Outline)));
@@ -1394,6 +1405,24 @@ mod tests {
                 ..SashikoStitch::default()
             })
         );
+        // How often each stitch is sewn stays from a figure to a
+        // figure, and to a sashiko and back.
+        let beans = Stitch::Motif(MotifStitch {
+            bean: 3,
+            ..named("hearts").unwrap().motif().unwrap()
+        });
+        let Stitch::Motif(daisies) = beans.with_pattern(named("daisies").unwrap()) else {
+            panic!("a figure");
+        };
+        assert_eq!((daisies.named.as_deref(), daisies.bean), (Some("daisies"), 3));
+        let Stitch::Sashiko(kikko) = beans.with_pattern(named("kikko").unwrap()) else {
+            panic!("a sashiko");
+        };
+        assert_eq!(kikko.bean, 3);
+        let Stitch::Motif(back) = Stitch::Sashiko(kikko).with_pattern(named("hearts").unwrap()) else {
+            panic!("a figure");
+        };
+        assert_eq!(back.bean, 3);
         assert_eq!(plain.patterned(), None);
     }
 

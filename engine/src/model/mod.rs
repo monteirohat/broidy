@@ -48,7 +48,7 @@ pub use paintbrush::{BrushStyle, Paintbrush};
 pub use pen::{Brush, PenPoint};
 pub use place::{AlignBy, AlignTo, Distribute};
 pub use reference::{Reference, ReferenceId};
-pub use resew::{FlowPreset, FlowUsual, MeanderUsual, SashikoRun, row_angle};
+pub use resew::{FlowPreset, FlowUsual, MeanderUsual, PatternRun, row_angle};
 pub use reshape::{CleanUp, Cleaned};
 pub use scissors::Snip;
 pub use shape::{Built, Pathfinder, Region};

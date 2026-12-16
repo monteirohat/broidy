@@ -1000,7 +1000,7 @@ pub struct Words {
     pattern_names: [&'static str; 46],
     stitch_kinds: [&'static str; 15],
     motif_layouts: [&'static str; 5],
-    sashiko_runs: [&'static str; 5],
+    pattern_runs: [&'static str; 5],
     // What's likely to go wrong when the design is sewn: the list, and
     // what each kind is called and all there is to say of it (what's
     // measured of it goes where the numbers in braces are), in the
@@ -2032,7 +2032,7 @@ const ENGLISH: Words = Words {
         "Flow Run",
     ],
     motif_layouts: ["Grid", "Brick", "Brick (columns)", "Hexagon", "Hexagon (columns)"],
-    sashiko_runs: ["Running Stitch", "Fine Run", "Bean Stitch", "Heavy Bean", "Basting"],
+    pattern_runs: ["Running Stitch", "Fine Run", "Bean Stitch", "Heavy Bean", "Basting"],
     issues: "Issues",
     no_issues: "No issues",
     whole_design: "The whole design",
@@ -3061,7 +3061,7 @@ const PORTUGUESE: Words = Words {
         "Flow Run",
     ],
     motif_layouts: ["Grade", "Tijolo", "Tijolo (colunas)", "Hexágono", "Hexágono (colunas)"],
-    sashiko_runs: [
+    pattern_runs: [
         "Ponto corrido",
         "Corrido fino",
         "Ponto triplo",
@@ -3634,9 +3634,9 @@ impl Words {
     }
 
     /// What a kind of running stitch a sashiko is sewn in is called.
-    pub fn sashiko_run(&self, run: broidy_engine::model::SashikoRun) -> &'static str {
-        let at = (broidy_engine::model::SashikoRun::ALL.iter()).position(|other| *other == run);
-        self.sashiko_runs[at.unwrap_or(0)]
+    pub fn pattern_run(&self, run: broidy_engine::model::PatternRun) -> &'static str {
+        let at = (broidy_engine::model::PatternRun::ALL.iter()).position(|other| *other == run);
+        self.pattern_runs[at.unwrap_or(0)]
     }
 
     /// What follows a number in a unit: "mm".

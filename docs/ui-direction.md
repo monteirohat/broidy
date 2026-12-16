@@ -2162,8 +2162,8 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
           line the last meets the first. A curve with no corner (a
           circle) is one stretch. A line that goes round nothing has
           the pattern along it, its top to the line's left. Its rows
-          are Size, Tile width (how far apart along the outline) and
-          Length; Tile height, Layout and Fit say nothing then and
+          are Run, Size, Tile width (how far apart along the outline)
+          and Length; Tile height, Layout and Fit say nothing then and
           aren't there;
         - a sashiko, drawn by rule over an area, is sewn in a band
           along the outline, inside it: what of the shape is within
@@ -2176,15 +2176,29 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
           pattern chosen in Outline is sewn along the outline too,
           and the shape's own line shows on the cloth while it's
           picked, as in Motif;
+      - **Run**, the first of a pattern's rows wherever it's sewn in
+        a running stitch (Motif and Outline; not Texture, where
+        there's none): a list of Running Stitch (each stitch once, as
+        long as the cloth's or as Length says), Fine Run (once,
+        1.5 mm), Bean Stitch (each stitch three times: there, back and
+        there again), Heavy Bean (five times) and Basting (once,
+        4.5 mm); five are more than the panel is wide for. A bean
+        stitch keeps the length the stitches have; a plain one goes
+        back to the cloth's where the length was a fine run's or a
+        basting's. It was a sashiko's alone; since 0.3.14 a pattern
+        that's a figure has it too (asked by the user 2026-12-16), in
+        the same place, so it stays put from one pattern to another,
+        and another pattern chosen is sewn in the run this one was, a
+        figure's or a sashiko's. The design's file keeps a figure's as
+        the motif's `bean` (nothing where each stitch is sewn once,
+        so files from before read as they were), and agents set it;
       - of a pattern that's a figure: Size (1 to 30 mm, the longer
         way), Tile width and Tile height (1 to 50 mm: how far apart
         its copies are), Layout (Grid, Brick, Brick (columns),
         Hexagon, Hexagon (columns)), with **Fit** beside it while the
         copies are set apart, to have them touching again; and, in
         Motif mode, Length;
-      - of a sashiko: in Motif mode **Run** (a list of Running Stitch,
-        Fine Run, Bean Stitch, Heavy Bean and Basting: five are more
-        than the panel is wide for) and Stitch
+      - of a sashiko: in Motif mode Stitch
         length (1 to 5 mm); Scale (3 to 20 mm) and Pattern angle (0°
         to 360°) in both;
       - in Texture mode, under a line across the panel, the fill's

@@ -1412,6 +1412,21 @@ fn a_pattern_is_asked_for_by_its_name_in_a_running_stitch_and_worked_into_a_fill
         (&daisies["named"], &daisies["angle"]),
         (&json!("daisies"), &json!(15.0))
     );
+    // In a bean stitch each stitch is sewn three times; another pattern
+    // is sewn so too, and sewn once again it says nothing of it.
+    let once = stitches(&mut agent).unwrap();
+    agent.said("update_object", json!({"id": square, "stitch": {"bean": 3}}));
+    assert_eq!(stitch(&mut agent)["bean"], 3);
+    let thrice = stitches(&mut agent).unwrap();
+    assert!(thrice > once * 5 / 2 && thrice <= once * 3, "{thrice} of {once}");
+    agent.said("update_object", json!({"id": square, "stitch": {"named": "hearts"}}));
+    assert_eq!(stitch(&mut agent)["bean"], 3);
+    agent.said(
+        "update_object",
+        json!({"id": square, "stitch": {"named": "daisies", "bean": 1}}),
+    );
+    assert!(stitch(&mut agent).get("bean").is_none());
+    assert_eq!(stitches(&mut agent), Some(once));
     // One named otherwise with its figure is a pattern of the design's
     // own: it's left as it's given, and as it is when it's said again.
     let figure = daisies["figure"].clone();

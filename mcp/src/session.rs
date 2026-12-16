@@ -143,7 +143,7 @@ const SETTINGS: [(&str, &[&str]); 16] = [
     (
         "motif",
         &[
-            "motif", "angle", "size", "spacing", "length", "figure", "tile", "layout", "named", "outline",
+            "motif", "angle", "size", "spacing", "length", "figure", "tile", "layout", "named", "outline", "bean",
         ],
     ),
     ("border", &["length", "passes"]),
@@ -970,7 +970,7 @@ fn stitch(now: Option<&Stitch>, asked: &Value) -> Result<Stitch, String> {
         _ => Ok(None),
     })?;
     if let Some(set) = &named {
-        whole.retain(|key, _| key == "kind" || key == "angle" || key == "length");
+        whole.retain(|key, _| key == "kind" || key == "angle" || key == "length" || key == "bean");
         if let Ok(Value::Object(its)) = serde_json::to_value(set) {
             whole.extend(its);
         }
