@@ -633,19 +633,18 @@ impl Document {
         self.unsaved = self.design != self.kept;
     }
 
-    /// Rules a guide across the cloth the design is shown on: `upright`,
-    /// so far across it, or level, so far down, mm from the hoop's
-    /// middle. As how the design is shown, it's kept with it and isn't
-    /// a change to go back over.
-    pub fn rule(&mut self, upright: bool, at: f64) {
-        self.design.view.ruled.push(Ruled { upright, at });
+    /// Rules a guide across the cloth the design is shown on. As how
+    /// the design is shown, it's kept with it and isn't a change to go
+    /// back over.
+    pub fn rule(&mut self, ruled: Ruled) {
+        self.design.view.ruled.push(ruled);
         self.unsaved = self.design != self.kept;
     }
 
-    /// Takes one of the guides elsewhere, the way it lies.
-    pub fn rule_again(&mut self, which: usize, at: f64) {
-        if let Some(ruled) = self.design.view.ruled.get_mut(which) {
-            ruled.at = at;
+    /// One of the guides, put another way: elsewhere, or turned.
+    pub fn rule_again(&mut self, which: usize, ruled: Ruled) {
+        if let Some(was) = self.design.view.ruled.get_mut(which) {
+            *was = ruled;
             self.unsaved = self.design != self.kept;
         }
     }
@@ -656,6 +655,12 @@ impl Document {
             self.design.view.ruled.remove(which);
             self.unsaved = self.design != self.kept;
         }
+    }
+
+    /// Takes all the guides away.
+    pub fn clear_ruled(&mut self) {
+        self.design.view.ruled.clear();
+        self.unsaved = self.design != self.kept;
     }
 
     /// What's likely to go wrong when the design is sewn, the most

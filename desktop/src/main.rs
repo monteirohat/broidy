@@ -108,6 +108,7 @@ impl eframe::App for Window {
                 &self.app.panels_shown(),
                 self.app.grid_shown(),
                 self.app.rulers_shown(),
+                self.app.has_guides(),
                 self.app.settings.look,
                 self.app.settings.gantt,
             );

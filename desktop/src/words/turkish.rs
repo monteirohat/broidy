@@ -13,6 +13,7 @@ pub(super) const WORDS: Words = Words {
     zoom_to_fit: "Pencereye Sığdır",
     actual_size: "Gerçek Boyut",
     rulers: "Cetveller",
+    clear_ruled: "Kılavuzları Temizle",
     window: "Pencere",
     enter_full_screen: "Tam Ekrana Geç",
     exit_full_screen: "Tam Ekrandan Çık",

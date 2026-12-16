@@ -770,6 +770,59 @@ pub struct Ruled {
     /// Where it is, mm from the hoop's middle: across the cloth for an
     /// upright one, down it for a level one.
     pub at: f64,
+    /// Where along itself the place it's turned about is, mm from the
+    /// hoop's middle: down the cloth for an upright one, across it for
+    /// a level one. (Of one that isn't turned, it's where it was last
+    /// let go.)
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub about: f64,
+    /// How far it's turned from level, or from upright, about that
+    /// place, degrees: the way the hands of a clock go, as the cloth
+    /// is looked at. From over −90 to 90.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub turn: f64,
+}
+
+fn is_zero(v: &f64) -> bool {
+    *v == 0.0
+}
+
+impl Ruled {
+    /// A level one so far down the cloth, or an `upright` one so far
+    /// across it, not turned.
+    pub fn straight(upright: bool, at: f64) -> Ruled {
+        Ruled {
+            upright,
+            at,
+            about: 0.0,
+            turn: 0.0,
+        }
+    }
+
+    /// The place it goes through, and is turned about.
+    pub fn through(&self) -> Point {
+        match self.upright {
+            true => Point::new(self.at, self.about),
+            false => Point::new(self.about, self.at),
+        }
+    }
+
+    /// The way it goes, a step of 1 mm along it.
+    pub fn way(&self) -> Point {
+        let level = if self.upright { self.turn + 90.0 } else { self.turn };
+        Point::new(level.to_radians().cos(), level.to_radians().sin())
+    }
+
+    /// It's level, or upright: not turned.
+    pub fn is_straight(&self) -> bool {
+        self.turn == 0.0
+    }
+
+    /// How far from it a place is, mm.
+    pub fn distance(&self, to: Point) -> f64 {
+        let (off, way) = (to - self.through(), self.way());
+        (off.x * way.y - off.y * way.x).abs()
+    }
 }
 
 fn weave_kept<S: serde::Serializer>(weave: &Option<Weave>, to: S) -> Result<S::Ok, S::Error> {

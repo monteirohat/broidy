@@ -186,7 +186,14 @@ pub fn read(bytes: &[u8]) -> Result<Stream, ReadError> {
 
     let mut commands: Vec<Command> = Vec::new();
     let mut colors: Vec<Color> = Vec::new();
-    let units = |fine: i32| (fine as f64 / FINE as f64).round() as i32;
+    // Thousandths to the tenth, the half way one always the same way.
+    let units = |fine: i64| (fine + i64::from(FINE) / 2).div_euclid(i64::from(FINE)) as i32;
+    // Where the first thread starts, in thousandths: the others are
+    // placed from there, so that threads are as far apart as the file
+    // has them. (Each start taken to the tenth by itself, in a file
+    // whose middle is between two tenths the threads to the left of
+    // the middle went a tenth from those to its right.)
+    let mut first: Option<(i64, i64)> = None;
     for k in 0..count {
         r.skip(3)?;
         let len = r.u32_be()? as usize;
@@ -194,8 +201,13 @@ pub fn read(bytes: &[u8]) -> Result<Stream, ReadError> {
             r.at.checked_add(len)
                 .filter(|&e| e <= bytes.len())
                 .ok_or(ReadError::Truncated)?;
-        let x = units(cx.wrapping_add(r.i32_be()?));
-        let y = units(cy.wrapping_sub(r.i32_be()?));
+        let starts = (
+            i64::from(cx) + i64::from(r.i32_be()?),
+            i64::from(cy) - i64::from(r.i32_be()?),
+        );
+        let from = *first.get_or_insert(starts);
+        let x = units(from.0).wrapping_add(units(starts.0 - from.0));
+        let y = units(from.1).wrapping_add(units(starts.1 - from.1));
         // The thread: its shades (the first is shown), then three texts.
         let shades = r.u8()? as usize;
         r.skip(1)?;
@@ -298,6 +310,53 @@ mod tests {
         assert_eq!(&bytes[bytes.len() - 3..], &[0x80, 0x03, 0x00]);
         // Threads keep their own colors.
         assert_eq!(read.colors, written.colors);
+    }
+
+    /// A file from another program may have its middle between two
+    /// tenths of a millimetre, and so every thread's start: threads
+    /// either side of the middle are then as far apart as they were
+    /// sewn, not a tenth further (each start was taken to the tenth
+    /// further from the middle, the one to the left leftward and the
+    /// one to the right rightward).
+    #[test]
+    fn threads_stay_as_far_apart_where_the_middle_is_between_two_tenths() {
+        let at = |op, x, y| Command { op, x, y };
+        let stream = Stream {
+            name: String::new(),
+            commands: vec![
+                at(Op::Stitch, -100, -100),
+                at(Op::Stitch, -90, -100),
+                at(Op::ColorChange, -90, -100),
+                at(Op::Stitch, 100, 100),
+                at(Op::Stitch, 110, 100),
+                at(Op::End, 110, 100),
+            ],
+            colors: vec![Color::rgb(200, 0, 0), Color::BLACK],
+        };
+        let bytes = write(&stream);
+        // Where each stitch is from the first.
+        let apart = |stream: &Stream| -> Vec<(i32, i32)> {
+            let sewn: Vec<&Command> = stream.commands.iter().filter(|c| c.op == Op::Stitch).collect();
+            sewn.iter().map(|c| (c.x - sewn[0].x, c.y - sewn[0].y)).collect()
+        };
+        let plain = read(&bytes).unwrap();
+        assert_eq!(apart(&plain), [(0, 0), (10, 0), (200, 200), (210, 200)]);
+        // The same file, its middle half a tenth to the right and down.
+        assert_eq!(&bytes[98..101], &[0, 3, 0]);
+        let mut moved = bytes.clone();
+        for (place, by) in [(105, 50), (109, -50)] {
+            let was = i32::from_be_bytes(moved[place..place + 4].try_into().unwrap());
+            moved[place..place + 4].copy_from_slice(&(was + by).to_be_bytes());
+        }
+        let read_moved = read(&moved).unwrap();
+        assert_eq!(apart(&read_moved), apart(&plain));
+        // And half a tenth the other way.
+        let mut moved = bytes.clone();
+        for (place, by) in [(105, -50), (109, 50)] {
+            let was = i32::from_be_bytes(moved[place..place + 4].try_into().unwrap());
+            moved[place..place + 4].copy_from_slice(&(was + by).to_be_bytes());
+        }
+        assert_eq!(apart(&read(&moved).unwrap()), apart(&plain));
     }
 
     #[test]

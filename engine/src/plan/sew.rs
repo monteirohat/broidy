@@ -65,6 +65,72 @@ pub(super) fn sew_as(
     from_brim: bool,
     shortest: f64,
 ) -> Sewn {
+    sew_by_line(object, area, cloth, images, from_brim, shortest)
+        .unwrap_or_else(|| sew_whole(object, area, cloth, images, from_brim, shortest))
+}
+
+/// Lettering of several lines, sewn a line at a time: all of the first
+/// line, what's under its stitches too, then all of the next, as the
+/// words read, however the lettering is turned (sewn whole, a fill's
+/// underlay went under every line before any was filled, and thread
+/// went from a letter to the nearest, in the line over or under it as
+/// soon as beside it). None, to be sewn whole: what isn't lettering of
+/// several lines, lettering whose parts the person put in an order of
+/// their own, and what's sewn in more than one thread or with stops,
+/// which a line at a time would have change thread, or stop, at every
+/// line.
+fn sew_by_line(
+    object: &Object,
+    area: Option<&Area>,
+    cloth: &FabricPreset,
+    images: &[Image],
+    from_brim: bool,
+    shortest: f64,
+) -> Option<Sewn> {
+    let lettering = object.lettering.as_ref().filter(|_| object.order.is_empty())?;
+    let lines = crate::text::by_line(lettering, &object.path);
+    if lines.len() < 2 {
+        return None;
+    }
+    let mut all = Sewn::default();
+    for line in lines {
+        let mut part = object.clone();
+        part.path = line;
+        // (Of what's left of the object to sew, this line's.)
+        let left = area.map(|area| area.intersection(&part.area()));
+        if left.as_ref().is_some_and(Area::is_empty) {
+            continue;
+        }
+        let sewn = sew_whole(&part, left.as_ref(), cloth, images, from_brim, shortest);
+        if sewn
+            .groups
+            .iter()
+            .any(|group| group.thread.is_some() || group.stop_before)
+        {
+            return None;
+        }
+        all.groups.extend(sewn.groups);
+        all.ground = match (all.ground.take(), sewn.ground) {
+            (Some(so_far), Some(more)) => Some(so_far.union(&more)),
+            (so_far, more) => so_far.or(more),
+        };
+        for note in sewn.notes {
+            if !all.notes.contains(&note) {
+                all.notes.push(note);
+            }
+        }
+    }
+    Some(all)
+}
+
+fn sew_whole(
+    object: &Object,
+    area: Option<&Area>,
+    cloth: &FabricPreset,
+    images: &[Image],
+    from_brim: bool,
+    shortest: f64,
+) -> Sewn {
     let flat = object.path.flatten(FLATTEN_TOLERANCE);
     let own_area = || area.cloned().unwrap_or_else(|| object.area());
     match &object.stitch {

@@ -37,6 +37,9 @@ pub struct SystemMenu {
     /// own, and waits where none is showing.
     grid: CheckMenuItem,
     rulers: CheckMenuItem,
+    /// Takes the guides off the cloth: it waits where the design that's
+    /// showing has none.
+    clear_guides: MenuItem,
     needle_points: CheckMenuItem,
     jump_stitches: CheckMenuItem,
     realistic_thread: CheckMenuItem,
@@ -157,6 +160,7 @@ impl SystemMenu {
         let sewing_area = check("sewing-area", said.view_sewing_area, false);
         let density = check("density-heatmap", said.view_density_heatmap, false);
         let gantt = check("gantt", said.gantt_chart, false);
+        let clear_guides = MenuItem::with_id("clear-guides", said.clear_ruled, false, None);
         let view = Submenu::with_items(
             said.view,
             true,
@@ -174,6 +178,7 @@ impl SystemMenu {
                 &sewing_order,
                 &sewing_area,
                 &density,
+                &clear_guides,
                 &line(),
                 &gantt,
                 &line(),
@@ -241,6 +246,7 @@ impl SystemMenu {
             restore_lettering,
             grid,
             rulers,
+            clear_guides,
             needle_points,
             jump_stitches,
             realistic_thread,
@@ -351,6 +357,7 @@ impl SystemMenu {
                 "actual-size" => Some(Command::ActualSize),
                 "grid" => Some(Command::Grid),
                 "rulers" => Some(Command::Rulers),
+                "clear-guides" => Some(Command::ClearGuides),
                 "needle-points" => Some(Command::NeedlePoints),
                 "jump-stitches" => Some(Command::JumpStitches),
                 "realistic-thread" => Some(Command::RealisticThread),
@@ -411,9 +418,12 @@ impl SystemMenu {
     /// grid, of the design that's showing: it waits where there's
     /// none), the Gantt chart while it's shown, and the panels that
     /// are shown, in their order, and no others.
-    pub fn shows(&self, shown: &[bool], grid: Option<bool>, rulers: bool, look: Look, gantt: bool) {
+    pub fn shows(&self, shown: &[bool], grid: Option<bool>, rulers: bool, guides: bool, look: Look, gantt: bool) {
         if self.grid.is_enabled() != grid.is_some() {
             self.grid.set_enabled(grid.is_some());
+        }
+        if self.clear_guides.is_enabled() != guides {
+            self.clear_guides.set_enabled(guides);
         }
         for (item, on) in [
             (&self.grid, grid.unwrap_or(false)),

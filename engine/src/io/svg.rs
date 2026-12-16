@@ -98,11 +98,20 @@ impl std::error::Error for SvgError {}
 pub fn import_svg(data: &[u8], options: &SvgOptions) -> Result<Imported, SvgError> {
     let bad = |why: String| SvgError::Malformed(why);
     let text = std::str::from_utf8(data).map_err(|e| bad(e.to_string()))?;
-    let parsing = usvg::roxmltree::ParsingOptions {
-        allow_dtd: true,
-        ..Default::default()
+    let parse = |text| {
+        let parsing = usvg::roxmltree::ParsingOptions {
+            allow_dtd: true,
+            ..Default::default()
+        };
+        usvg::roxmltree::Document::parse_with_options(text, parsing).map_err(|e| bad(e.to_string()))
     };
-    let document = usvg::roxmltree::Document::parse_with_options(text, parsing).map_err(|e| bad(e.to_string()))?;
+    let document = parse(text)?;
+    // (With what uses a symbol sized in the drawing's own units.)
+    let sized = symbols_sized(text, &document);
+    let document = match &sized {
+        Some(sized) => parse(sized)?,
+        None => document,
+    };
     let reading = usvg::Options {
         fontdb: options.fonts.database(),
         ..usvg::Options::default()
@@ -230,6 +239,105 @@ pub fn import_svg(data: &[u8], options: &SvgOptions) -> Result<Imported, SvgErro
         design,
         notes,
     })
+}
+
+/// A drawing's text with the size of each thing that uses a symbol said
+/// on it in the drawing's own units, where it's said in hundredths of
+/// the page or by the symbol itself: None, where there's nothing to
+/// say. The reader takes a size in hundredths twice over (of the page,
+/// then of that), and a symbol's own size not at all, so a symbol sized
+/// either way was read at another size than it's drawn at.
+fn symbols_sized(text: &str, document: &usvg::roxmltree::Document) -> Option<String> {
+    use usvg::roxmltree::Node;
+    const XLINK: &str = "http://www.w3.org/1999/xlink";
+    let symbols: std::collections::HashMap<&str, Node> = (document.descendants())
+        .filter(|node| node.is_element() && node.tag_name().name() == "symbol")
+        .filter_map(|node| Some((node.attribute("id")?, node)))
+        .collect();
+    if symbols.is_empty() {
+        return None;
+    }
+    // A length in the units a drawing is drawn in (96 to the inch).
+    let pixels = |said: &str| -> Option<f64> {
+        let said = said.trim();
+        let (number, per) = [
+            ("px", 1.0),
+            ("mm", 96.0 / 25.4),
+            ("cm", 960.0 / 25.4),
+            ("in", 96.0),
+            ("pt", 96.0 / 72.0),
+        ]
+        .into_iter()
+        .find_map(|(unit, per)| Some((said.strip_suffix(unit)?, per)))
+        .unwrap_or((said, 1.0));
+        number.trim().parse::<f64>().ok().map(|number| number * per)
+    };
+    // The room hundredths are of: the nearest drawing's the thing is in.
+    let room = |node: Node, tall: bool| -> Option<f64> {
+        let within = node
+            .ancestors()
+            .skip(1)
+            .find(|above| above.tag_name().name() == "svg")?;
+        let boxed = within.attribute("viewBox").and_then(|said| {
+            let numbers: Vec<f64> = said
+                .split(|c: char| c.is_whitespace() || c == ',')
+                .filter(|part| !part.is_empty())
+                .filter_map(|part| part.parse().ok())
+                .collect();
+            (numbers.len() == 4).then(|| numbers[if tall { 3 } else { 2 }])
+        });
+        boxed.or_else(|| pixels(within.attribute(if tall { "height" } else { "width" })?))
+    };
+    // What to put in the text's place, from where to where.
+    let mut put: Vec<(std::ops::Range<usize>, String)> = Vec::new();
+    for node in document.descendants() {
+        if !node.is_element() || node.tag_name().name() != "use" {
+            continue;
+        }
+        let of = (node.attribute((XLINK, "href")).or(node.attribute("href")))
+            .and_then(|link| symbols.get(link.strip_prefix('#')?));
+        let Some(symbol) = of else {
+            continue;
+        };
+        for (name, tall) in [("width", false), ("height", true)] {
+            let own = node.attribute_node(name);
+            let Some(said) = own.map(|own| own.value()).or(symbol.attribute(name)) else {
+                continue;
+            };
+            let sized = match said.trim().strip_suffix('%') {
+                Some(hundredths) => {
+                    let (Ok(hundredths), Some(room)) = (hundredths.trim().parse::<f64>(), room(node, tall)) else {
+                        continue;
+                    };
+                    format!("{}", room * hundredths / 100.0)
+                }
+                // (As it says itself: the reader has it right.)
+                None if own.is_some() => continue,
+                None => said.trim().to_string(),
+            };
+            match own {
+                Some(own) => put.push((own.range_value(), sized)),
+                None => {
+                    // After the tag's name.
+                    let from = node.range().start + 1;
+                    let named = text[from..].find(|c: char| c.is_whitespace() || c == '/' || c == '>')?;
+                    put.push((from + named..from + named, format!(" {name}=\"{sized}\"")));
+                }
+            }
+        }
+    }
+    if put.is_empty() {
+        return None;
+    }
+    put.sort_by_key(|(range, _)| std::cmp::Reverse(range.start));
+    let mut text = text.to_string();
+    for (range, with) in put {
+        if !text.is_char_boundary(range.start) || !text.is_char_boundary(range.end) || range.end > text.len() {
+            return None;
+        }
+        text.replace_range(range, &with);
+    }
+    Some(text)
 }
 
 /// The hoop a drawing was made for, where it says: a page in
@@ -594,6 +702,58 @@ mod tests {
         );
         // A stroke 2 wide, doubled: 4 units is 1.06 mm, a satin.
         assert!(matches!(&drawn.objects[1].stitch, Stitch::Satin(s) if (s.width - 4.0 * PIXEL).abs() < 1e-6));
+    }
+
+    /// Clones and symbols, as drawing programs write them: each is the
+    /// shape it's of, where and as large as the drawing has it.
+    #[test]
+    fn clones_and_symbols_are_the_shapes_they_are_of_where_they_are_put() {
+        let drawn = read(
+            r##"<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="100mm" height="60mm" viewBox="0 0 100 60">
+                <defs>
+                    <symbol id="dot" viewBox="0 0 10 10"><rect width="10" height="10" fill="#c00"/></symbol>
+                    <symbol id="bare"><rect width="4" height="2" fill="#00c"/></symbol>
+                    <symbol id="wide" viewBox="0 0 10 6"><rect width="10" height="6" fill="#0a0"/></symbol>
+                    <symbol id="half" width="20%" height="50%" viewBox="0 0 2 3"><rect width="2" height="3" fill="#a0a"/></symbol>
+                </defs>
+                <rect id="box" width="10" height="10" fill="#333"/>
+                <use xlink:href="#box" transform="translate(30 0)"/>
+                <use id="twice" xlink:href="#box" x="0" y="20"/>
+                <use href="#twice" transform="translate(30 0)"/>
+                <use href="#dot" x="50" y="0" width="20" height="20"/>
+                <use xlink:href="#bare" width="4" height="2" transform="matrix(2 0 0 2 50 30)" overflow="visible"/>
+                <use href="#wide" x="0" y="40" width="25%" height="25%"/>
+                <use href="#half" x="80" y="0"/>
+            </svg>"##,
+        );
+        // Each one's box, from the first's corner: a clone moved, one
+        // put by x and y, a clone of that clone, a symbol at a size, a
+        // symbol with no box of its own (as older programs write it),
+        // one sized in hundredths of the page by what uses it, and one
+        // sized so by itself.
+        let boxes: Vec<Rect> = drawn.objects.iter().map(|object| object.path.tight_bounds()).collect();
+        let from = boxes[0].min;
+        let want = [
+            (0.0, 0.0, 10.0, 10.0),
+            (30.0, 0.0, 40.0, 10.0),
+            (0.0, 20.0, 10.0, 30.0),
+            (30.0, 20.0, 40.0, 30.0),
+            (50.0, 0.0, 70.0, 20.0),
+            (50.0, 30.0, 58.0, 34.0),
+            (0.0, 40.0, 25.0, 55.0),
+            (80.0, 0.0, 100.0, 30.0),
+        ];
+        assert_eq!(boxes.len(), want.len(), "{boxes:?}");
+        for (k, (round, (x0, y0, x1, y1))) in boxes.iter().zip(want).enumerate() {
+            assert!(
+                close(round.min - from, pt(x0, y0)) && close(round.max - from, pt(x1, y1)),
+                "{k}: {round:?} from {from:?}"
+            );
+        }
+        let threads: Vec<Color> = drawn.objects.iter().map(|object| object.thread).collect();
+        assert_eq!(threads[3], Color::rgb(0x33, 0x33, 0x33));
+        assert_eq!(threads[4], Color::rgb(0xCC, 0, 0));
+        assert_eq!(threads[7], Color::rgb(0xAA, 0, 0xAA));
     }
 
     #[test]
@@ -1145,16 +1305,15 @@ mod tests {
             grid: Some(3.175),
             cloth: Some(Color::rgb(30, 30, 40)),
             weave: Some(crate::weave::Weave::Denim),
-            // (Two guides, a level one and an upright one.)
+            // (Two guides, a level one turned and an upright one.)
             ruled: vec![
                 crate::model::Ruled {
                     upright: false,
                     at: -12.5,
+                    about: 4.0,
+                    turn: 30.0,
                 },
-                crate::model::Ruled {
-                    upright: true,
-                    at: 30.0,
-                },
+                crate::model::Ruled::straight(true, 30.0),
             ],
         };
         d.object_mut(second).unwrap().spool = Some(crate::model::Spool {

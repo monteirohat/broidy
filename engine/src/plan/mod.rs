@@ -3878,4 +3878,60 @@ mod tests {
         d.settings.sew_over_fill = true;
         assert_eq!(runs(&d), 1);
     }
+
+    /// Lettering of several lines is sewn a line at a time, the first
+    /// line first: all of a line, what's under its stitches too, before
+    /// any of the next; and so however it's turned.
+    #[test]
+    fn lettering_of_several_lines_is_sewn_a_line_at_a_time() {
+        use crate::model::Lettering;
+        let fonts = crate::text::testing::fonts();
+        let underlaid = SatinStitch {
+            underlay: Some(crate::model::SatinUnderlay {
+                center: true,
+                edge: true,
+                zigzag: true,
+            }),
+            ..SatinStitch::auto()
+        };
+        let stitches = [
+            ("fill", Stitch::Fill(FillStitch::default())),
+            ("satin", Stitch::Satin(SatinStitch::auto())),
+            ("satin underlaid", Stitch::Satin(underlaid)),
+        ];
+        let mut wrong = Vec::new();
+        for (name, stitch) in stitches {
+            for turn in [0.0_f64, 90.0, 180.0, 270.0, 37.0] {
+                let words = Lettering::new("HIM\nHIM\nHIM", "Graduate", 12.0);
+                let mut letters = crate::text::object(words, &fonts, RED).unwrap();
+                letters.stitch = stitch.clone();
+                let mut d = Design::new("t");
+                let id = d.add(letters);
+                d.object_mut(id)
+                    .unwrap()
+                    .transform(crate::geom::Transform::rotate(turn.to_radians()));
+                // Each needle point as the words read, before they
+                // were turned: how far down them it is.
+                let placed = d.object(id).unwrap().lettering.as_ref().unwrap().placement;
+                let back = placed.inverse().unwrap();
+                let (sewn, _) = planned(&d);
+                let down: Vec<f64> = (sewn.blocks.iter())
+                    .flat_map(|block| &block.runs)
+                    .flat_map(|run| &run.points)
+                    .map(|at| back.apply(*at).y)
+                    .collect();
+                let (top, bottom) = down
+                    .iter()
+                    .fold((f64::MAX, f64::MIN), |(a, b), y| (a.min(*y), b.max(*y)));
+                // (Three lines as tall, as far apart: a third each.)
+                let line = |y: f64| (((y - top) / (bottom - top) * 3.0) as usize).min(2);
+                let mut lines: Vec<usize> = down.iter().map(|y| line(*y)).collect();
+                lines.dedup();
+                if lines != [0, 1, 2] {
+                    wrong.push(format!("{name}, turned {turn}: {lines:?}"));
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{wrong:#?}");
+    }
 }

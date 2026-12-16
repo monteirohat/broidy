@@ -620,6 +620,35 @@ impl Along {
         })
     }
 
+    /// How far to the side lines of lettering are set beneath it a
+    /// place is from the line (the other side: less than nothing); an
+    /// open line going straight on past its ends.
+    fn beneath(&self, at: Point) -> f64 {
+        let last = self.points.len().saturating_sub(2);
+        let mut nearest = (f64::INFINITY, 0.0);
+        for (k, two) in self.points.windows(2).enumerate() {
+            let (from, way) = (two[0], two[1] - two[0]);
+            let long = way.x.hypot(way.y);
+            if long <= 1e-9 {
+                continue;
+            }
+            let way = Point::new(way.x / long, way.y / long);
+            let (off, mut on) = (at - from, 0.0);
+            on += off.x * way.x + off.y * way.y;
+            // (Past an end of an open line, on along that stretch.)
+            let on = on.clamp(
+                if k == 0 && !self.closed { f64::NEG_INFINITY } else { 0.0 },
+                if k == last && !self.closed { f64::INFINITY } else { long },
+            );
+            let foot = from + way * on;
+            let far = at.distance(foot);
+            if far < nearest.0 {
+                nearest = (far, (at.x - foot.x) * -way.y + (at.y - foot.y) * way.x);
+            }
+        }
+        nearest.1
+    }
+
     /// The place `d` along the line: round again on a closed line,
     /// straight on past the ends of an open one.
     fn at(&self, d: f64) -> Point {
@@ -896,6 +925,71 @@ pub fn capitals(family: &str, fonts: &Fonts) -> f64 {
 
 /// A lettering's outlines and its letters, set but not yet put in
 /// place.
+/// Of a line's room from its baseline, how far up its middle is, in
+/// sizes: letters go from about a size over the baseline (a capital
+/// with its accent) to a fifth under it (a descender).
+const LINE_MIDDLE: f64 = 0.4;
+
+/// The outline of lettering of several lines, a line at a time: the
+/// pieces of `outline` (the lettering's own, where it's placed) that
+/// are each line's, in the lines' order, a line with nothing to sew
+/// left out. It's told from where each piece lies, by how far beneath
+/// the first line's baseline its middle is, whatever the lines stand
+/// on; so a mark far over or under its letter may be told as the next
+/// line's. The outline whole, for lettering of one line or where
+/// there's no telling.
+pub fn by_line(lettering: &Lettering, outline: &Path) -> Vec<Path> {
+    let whole = || vec![outline.clone()];
+    let count = lettering.text.lines().count();
+    let tall = match lettering.stretch.1 {
+        v if v.is_finite() => v.clamp(STRETCH, 1.0 / STRETCH),
+        _ => 1.0,
+    };
+    let step = lettering.size * tall * lettering.line_spacing;
+    let Some(back) = lettering
+        .placement
+        .inverse()
+        .filter(|_| count > 1 && step.is_finite() && step > 1e-6)
+    else {
+        return whole();
+    };
+    // How far beneath the first line's baseline a place is, as the
+    // lettering was set (before its placement).
+    let along = match &lettering.baseline {
+        Baseline::Along { line, start, end, flip } => Along::new(line, *start, *end, *flip),
+        _ => None,
+    };
+    let beneath = |at: Point| -> f64 {
+        if let Some(along) = &along {
+            return along.beneath(at);
+        }
+        match lettering.baseline {
+            Baseline::Arc { radius } if radius.is_finite() && radius != 0.0 => {
+                let from_middle = at.distance(Point::new(0.0, radius));
+                if radius > 0.0 {
+                    radius - from_middle
+                } else {
+                    from_middle + radius
+                }
+            }
+            _ => at.y,
+        }
+    };
+    let mut lines = vec![Path::new(); count];
+    for piece in &outline.subpaths {
+        let alone = Path {
+            subpaths: vec![piece.clone()],
+        };
+        let middle = alone.transformed(back).tight_bounds().center();
+        let line = ((beneath(middle) + LINE_MIDDLE * lettering.size * tall) / step).round();
+        lines[(line.max(0.0) as usize).min(count - 1)]
+            .subpaths
+            .push(piece.clone());
+    }
+    lines.retain(|line| !line.subpaths.is_empty());
+    lines
+}
+
 fn set(lettering: &Lettering, fonts: &Fonts) -> Result<(Path, Vec<LetterBox>), TextError> {
     let set = set_all(lettering, fonts)?;
     if set.outline.is_empty() {
@@ -1754,6 +1848,56 @@ mod tests {
         let big = outline(&set("HI", 20.0), &fonts).unwrap().tight_bounds();
         assert!((big.height() / b.height() - 2.0).abs() < 0.01 && (big.width() / b.width() - 2.0).abs() < 0.01);
         assert_eq!(outline(&set("O", 10.0), &fonts).unwrap().subpaths.len(), 2);
+    }
+
+    /// Each line's pieces are told from where they lie, whatever the
+    /// lines stand on and however the lettering is placed.
+    #[test]
+    fn an_outline_is_told_apart_a_line_at_a_time() {
+        let fonts = testing::fonts();
+        let pieces = |words: &Lettering| object(words.clone(), &fonts, Color::BLACK).unwrap().path;
+        let (him, ox) = (pieces(&set("HIM", 12.0)), pieces(&set("OB", 12.0)));
+        let (him, ox) = (him.subpaths.len(), ox.subpaths.len());
+        assert!(him >= 3 && ox >= 3 && him != ox);
+        // A wavy line to set words along.
+        let mut wavy = Path::new();
+        wavy.move_to(pt(-40.0, 0.0));
+        wavy.cubic_to(pt(-20.0, -20.0), pt(20.0, 20.0), pt(40.0, 0.0));
+        let stands = [
+            Baseline::Level,
+            Baseline::Arc { radius: 70.0 },
+            Baseline::Arc { radius: -70.0 },
+            Baseline::Along {
+                line: wavy.clone(),
+                start: 0.1,
+                end: None,
+                flip: false,
+            },
+            Baseline::Along {
+                line: wavy,
+                start: 0.1,
+                end: None,
+                flip: true,
+            },
+        ];
+        for baseline in stands {
+            for turn in [0.0_f64, 90.0, 215.0] {
+                let mut words = set("HIM\nOB\n\nHIM", 12.0);
+                words.baseline = baseline.clone();
+                words.placement = Transform::rotate(turn.to_radians()).then(Transform::translate(pt(30.0, -12.0)));
+                let outline = pieces(&words);
+                let lines = by_line(&words, &outline);
+                // (The line with nothing on it is left out.)
+                let counts: Vec<usize> = lines.iter().map(|line| line.subpaths.len()).collect();
+                assert_eq!(counts, [him, ox, him], "{baseline:?}, turned {turn}");
+                // In the order the outline has them.
+                let again: Vec<_> = lines.iter().flat_map(|line| line.subpaths.clone()).collect();
+                assert_eq!(again, outline.subpaths, "{baseline:?}, turned {turn}");
+            }
+        }
+        // Of one line, it's whole.
+        let one = set("HIM", 12.0);
+        assert_eq!(by_line(&one, &pieces(&one)).len(), 1);
     }
 
     #[test]

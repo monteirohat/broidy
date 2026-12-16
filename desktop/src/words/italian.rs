@@ -13,6 +13,7 @@ pub(super) const WORDS: Words = Words {
     zoom_to_fit: "Adatta alla finestra",
     actual_size: "Dimensioni reali",
     rulers: "Righelli",
+    clear_ruled: "Cancella guide",
     window: "Finestra",
     enter_full_screen: "Attiva modalità a tutto schermo",
     exit_full_screen: "Disattiva modalità a tutto schermo",

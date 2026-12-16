@@ -2313,6 +2313,22 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
         that's left to the plan. With an End Point said too, the part
         sewn last is the one nearest it among those that may be last:
         the last of the order, or one not in it.
+      - **Lettering of several lines is sewn a line at a time** (since
+        0.3.14): all of the first line, what's under its stitches too,
+        then all of the next, as the words read, however the lettering
+        is turned and whatever its lines stand on (level, an arc, a
+        line that was drawn). Before, it was sewn whole: a fill's
+        underlay went under every line before any was filled, and
+        thread went from a letter to the nearest one, in the line over
+        or under it as soon as beside it, so three lines of a satin
+        were sewn first, second, third, second, first. Which line a
+        piece of the outline is of is told from where it lies, by how
+        far beneath the first line's baseline its middle is: a mark
+        far over or under its letter may be sewn with the next line.
+        Sewn whole still: lettering whose parts were put in an order
+        with Set Order, and what's sewn in more than one thread, or
+        with stops, which a line at a time would have change thread,
+        or stop, at every line.
       - **Thread carried between a satin's parts** (since 0.3.12)
         never lies in sight on a part that's sewn already. Asked by
         the user, who had the I's parts in the order they wanted and
@@ -2953,18 +2969,34 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
       picture, or a handle, node, bracket or mark of what's picked,
       that's what the press takes. Dragged onto a ruler and let go,
       it's gone. What's picked stays picked.
+    - **Turned.** Taken with Shift held, a guide isn't moved but turned
+      about the place it was last let go (where the pointer had it: a
+      guide drawn out, or moved, is let go at the place to turn it
+      about), to go through where the pointer is: a whole number of
+      degrees, and to the nearest of the angles 15° apart within 2° of
+      one (so level, upright, 45° are easy to have). While it's turned
+      the pointer is a cross, a dot (3 px, the guide's color) marks the
+      place it turns about, and the angle is said beside it ("45°").
+      One that's turned keeps the dot, is taken anywhere along itself
+      (the pointer the one that moves) and goes elsewhere as it's
+      turned, the place it's let go the one it turns about from then
+      on; turned back to 0° it's level, or upright, again.
     - What's moved or resized is taken to a guide as it is into line
       with another object (*Lined up*, above): its left, middle or
       right to an upright one, its top, middle or bottom to a level
       one, within the same 6 px, the red line along the guide as far
       as what's moved goes; and not with Command held. Nothing else is
-      taken to them: what's drawn, a node dragged, the arrow keys.
+      taken to them: what's drawn, a node dragged, the arrow keys. And
+      nothing's taken to a guide that's turned: it's to see.
     - They're how the design is shown: kept in its file, and not a
       change to go back over (going back over a move leaves them where
       they are). They're there while the rulers are: with the rulers
       hidden (View, or the eye) they aren't shown and nothing's taken
       to them, and they're back with the rulers. Not while the player
       sews. Each tab has its design's.
+    - **Clear Guides**, in the View menu after what the eye turns on
+      and off, takes them all off the cloth of the design that's
+      showing; it waits where there's none (§12).
   - What's being drawn, moved or typed is shown sewn as it will be.
 - **The tool's bar**, floating over the foot of the work area, in the
   middle, 16 from its edge: how the tool in hand is set. Solid, with a line
@@ -3139,9 +3171,17 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
     is the one whose handles show. A click without Shift picks that
     node alone. Delete (or Backspace) takes all of them away in one
     change, as many as leave the outline its two nodes, or its three;
-    past that, the rest stay. (Dragged, a node moves alone: several
-    aren't moved together, and no band picks nodes. A node clicked
-    with Shift twice over isn't the two clicks that take one away.)
+    past that, the rest stay. (A node clicked with Shift twice over
+    isn't the two clicks that take one away.)
+    - A band drawn from bare cloth picks the nodes it goes round, of
+      those that show, in place of those that were picked, or with
+      Shift held besides them; the object stays the one picked. A band
+      that goes round none of them does as it does with the arrow:
+      what's picked is let go, and the objects it reaches are picked.
+    - One of several picked, dragged, takes them all as far, their
+      handles with them: one change. Clicked and not dragged, it's
+      picked alone. One that isn't picked, dragged, moves alone and is
+      the one picked. (Handles and stretches are one node's, as ever.)
   - **Split** makes the node picked a corner, its handles where they
     are: there to press while the outline goes smoothly through that
     node, at 35% otherwise. (It's said of the node while the object
@@ -3981,7 +4021,7 @@ and Linux. The File menu (⌘ in place of Ctrl on the Mac):
 | Item | Shortcut | What it does |
 |---|---|---|
 | New | Ctrl+N | A new design, in a tab of its own |
-| Open | Ctrl+O | The system's dialog, to open a design or a machine file, in a tab of its own. A machine file opens as a design of its stitches, in the smallest hoop that holds them: of the hoops of the machine new designs are made for (Settings), where one's chosen and one of its hoops holds them, and of the usual sizes otherwise (since 0.3.14, wherever a machine file is opened: here, from the start screen, dropped on the window, by an agent in the app; before, the usual sizes alone, so a 120 × 140 mm design opened in 130 × 180 on a machine whose hoops are 150 × 150 and 200 × 200). The design is made for no machine still: it's the hoop that's taken. An EXP, which has no colors in it, opens in the colors of the thread list beside it, `Name.inf` next to `Name.exp` (what Export writes with an EXP, and what a BERNINA reads), a color for each change of thread in the order they're sewn (since 0.3.14; before, in stand-in colors); with no list there, or one that can't be read, in the stand-in colors as before. It's the colors that are taken: the threads' names in the list aren't |
+| Open | Ctrl+O | The system's dialog, to open a design or a machine file, in a tab of its own. A machine file opens as a design of its stitches, in the smallest hoop that holds them: of the hoops of the machine new designs are made for (Settings), where one's chosen and one of its hoops holds them, and of the usual sizes otherwise (since 0.3.14, wherever a machine file is opened: here, from the start screen, dropped on the window, by an agent in the app; before, the usual sizes alone, so a 120 × 140 mm design opened in 130 × 180 on a machine whose hoops are 150 × 150 and 200 × 200). The design is made for no machine still: it's the hoop that's taken. An EXP, which has no colors in it, opens in the colors of the thread list beside it, `Name.inf` next to `Name.exp` (what Export writes with an EXP, and what a BERNINA reads), a color for each change of thread in the order they're sewn (since 0.3.14; before, in stand-in colors); with no list there, or one that can't be read, in the stand-in colors as before. Each thread is the spool the list names it as, too: its chart where that's known, and its name, the number before it apart where there's one ("1990 Pink Rose" of "Madeira Polyneon" is number 1990, Pink Rose); one the list only counts ("Color 3", of no chart) is a color and no spool. A VP3 from a program that puts its middle between two tenths of a millimetre opens with its threads as far apart as they were sewn (since 0.3.14; before, threads either side of the middle opened 0.1 mm further apart than they are). In a drawing (an SVG opened, placed or pasted), a symbol sized in hundredths of the page, by what uses it or by itself, is the size it's drawn at (since 0.3.14; before, the hundredths were taken twice over, so half the page came in as a quarter, and a symbol's own size wasn't read); clones, and clones of clones, come in as the shapes they're of, as before |
 | Open Recent | | The files opened lately, to open one again |
 | Gallery | | A screen to browse folders and see the embroidery files in each as pictures, to choose one to open |
 | Save | Ctrl+S | Saves the design to its file (asks where, the first time) |
@@ -4169,6 +4209,7 @@ The View menu, after that:
 | Sewing Order | | With a check while each object has its number in the sewing order over it on the cloth: chosen, the numbers are shown; chosen again, they're gone. The app remembers |
 | Embroidery Area | | With a check while a dashed line goes round all the design sews, with its size in a tag on it. The app remembers |
 | Density Heatmap | | With a check while the cloth shows where the design is heavy with thread, over its stitches, with its legend (§7). The app remembers |
+| Clear Guides | | Takes the guides off the cloth of the design that's showing (since 0.3.14): all of them, level, upright and turned. It waits where the design has none, or none is showing. As the guides themselves, it isn't a change to go back over |
 | *(a line)* | | |
 | Gantt Chart | | With a check while the Gantt chart is shown under the cloth: chosen, it's shown; chosen again, it's closed (§7). The app remembers. The Sequence panel's head has the same |
 | *(a line)* | | |

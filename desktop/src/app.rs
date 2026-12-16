@@ -108,6 +108,8 @@ pub enum Command {
     Grid,
     /// Shows the rulers along the work area, or hides them.
     Rulers,
+    /// Takes the guides off the cloth of the design that's showing.
+    ClearGuides,
     /// Shows a dot where the needle goes down at each stitch, or takes
     /// the dots off.
     NeedlePoints,
@@ -925,6 +927,11 @@ impl App {
     pub fn guide_picked(&self) -> Option<usize> {
         let tab = &self.tabs[self.current];
         tab.canvas.guide_picked(&tab.document)
+    }
+
+    /// The design that's showing has guides ruled across its cloth.
+    pub fn has_guides(&self) -> bool {
+        self.at_work() && !self.tabs[self.current].document.design.view.ruled.is_empty()
     }
 
     /// The guide the pointer holds on the cloth of the tab that's
@@ -1891,6 +1898,9 @@ impl App {
                 let shown = self.rulers_shown();
                 self.settings.shows_rulers(!shown);
             }
+            // (Of the design that's showing: the guides are its own.)
+            Command::ClearGuides if self.at_work() => self.tabs[self.current].document.clear_ruled(),
+            Command::ClearGuides => {}
             Command::Gantt => self.settings.shows_gantt(!self.settings.gantt),
             // (Of the design that's showing: the grid is its own.)
             Command::Grid if self.at_work() => self.tabs[self.current].document.toggle_grid(),
@@ -3232,6 +3242,15 @@ impl App {
                             if row.inner.clicked() {
                                 commands.push(command);
                             }
+                        }
+                        // The guides of the design that's showing,
+                        // taken off its cloth: it waits where there's
+                        // none.
+                        let row = ui.add_enabled_ui(self.has_guides(), |ui| {
+                            widgets::menu_row(ui, said.clear_ruled, None, None)
+                        });
+                        if row.inner.clicked() {
+                            commands.push(Command::ClearGuides);
                         }
                         // The Gantt chart under the cloth, the same
                         // way, between two lines of its own.

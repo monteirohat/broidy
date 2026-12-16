@@ -201,8 +201,15 @@ enum Gesture {
     /// Moving what's picked.
     Moving { from: Point, to: Point },
     /// Drawing a band round what's to be picked: in place of what's
-    /// picked, or (`also`, begun with Shift held) along with it.
-    Banding { from: Point, to: Point, also: bool },
+    /// picked, or (`also`, begun with Shift held) along with it. With
+    /// `nodes` showing, it's those of them it goes round that are
+    /// picked, where it goes round any.
+    Banding {
+        from: Point,
+        to: Point,
+        also: bool,
+        nodes: bool,
+    },
     /// Holding one of the frame's handles.
     Shaping {
         handle: Handle,
@@ -1882,7 +1889,16 @@ impl Canvas {
                             shown.also.extend(shown.picked.replace(index));
                         }
                     }
-                    // Without, it's the one picked, alone.
+                    // Without, one of several that are picked is the
+                    // one whose handles show, the others staying picked
+                    // to go with it where it's dragged (let go where it
+                    // was, it's picked alone).
+                    Hold::Node(index) if shown.also.contains(&index) => {
+                        shown.also.retain(|other| *other != index);
+                        shown.also.extend(shown.picked.replace(index));
+                    }
+                    Hold::Node(index) if shown.picked == Some(index) => {}
+                    // Another is the one picked, alone.
                     Hold::Node(index) => {
                         shown.picked = Some(index);
                         shown.also.clear();
@@ -1957,10 +1973,18 @@ impl Canvas {
                     moving(true)
                 }
                 None => {
-                    if !also {
+                    // (With nodes showing, what's picked is let go of
+                    // once it's known the band goes round none of them.)
+                    let nodes = self.work.shown.is_some();
+                    if !also && !nodes {
                         document.select(&[]);
                     }
-                    Gesture::Banding { from: p, to: p, also }
+                    Gesture::Banding {
+                        from: p,
+                        to: p,
+                        also,
+                        nodes,
+                    }
                 }
             },
         }
@@ -2268,14 +2292,45 @@ impl Canvas {
                     document.select(&[id]);
                 }
             }
-            Gesture::Banding { from, to, also } => {
+            Gesture::Banding { from, to, also, nodes } => {
                 let across = self.spot(to) - self.spot(from);
-                if across.x.abs().max(across.y.abs()) >= LEAST_BAND {
-                    let found = document.objects_within(Rect::of(&[from, to]));
-                    if also {
-                        document.select_whole_also(&found);
-                    } else {
-                        document.select_whole(&found);
+                let banded = across.x.abs().max(across.y.abs()) >= LEAST_BAND;
+                let round = Rect::of(&[from, to]);
+                // The nodes it goes round, of those that show: they're
+                // picked, in place of those that are or besides them,
+                // and the object stays the one picked.
+                let within: Vec<usize> = match &self.work.shown {
+                    Some(shown) if nodes && banded => (shown.nodes.points.iter().enumerate())
+                        .filter(|(_, node)| round.contains(node.at))
+                        .map(|(index, _)| index)
+                        .collect(),
+                    _ => Vec::new(),
+                };
+                if let (Some(shown), false) = (&mut self.work.shown, within.is_empty()) {
+                    let mut all: Vec<usize> = match also {
+                        true => shown.picked.into_iter().chain(shown.also.iter().copied()).collect(),
+                        false => Vec::new(),
+                    };
+                    for index in within {
+                        if !all.contains(&index) {
+                            all.push(index);
+                        }
+                    }
+                    shown.picked = all.first().copied();
+                    shown.also = all.split_off(1);
+                } else {
+                    // (Round none of them, it's as it is with none
+                    // showing: what was picked is let go of.)
+                    if nodes && !also {
+                        document.select(&[]);
+                    }
+                    if banded {
+                        let found = document.objects_within(round);
+                        if also {
+                            document.select_whole_also(&found);
+                        } else {
+                            document.select_whole(&found);
+                        }
                     }
                 }
             }
@@ -2330,6 +2385,13 @@ impl Canvas {
                     self.reshape(hold, from, to, document);
                     document.settle();
                 } else if picking {
+                } else if let (Hold::Node(index), Some(shown)) = (hold, &mut self.work.shown)
+                    && !shown.also.is_empty()
+                {
+                    // One of several picked, clicked: it alone is.
+                    shown.picked = Some(index);
+                    shown.also.clear();
+                    self.work.clicked = Some((self.work.now, at));
                 } else if before
                     .is_some_and(|(when, there)| self.work.now - when <= TWICE.1 && (at - there).length() <= TWICE.0)
                 {
@@ -2926,7 +2988,18 @@ impl Canvas {
         };
         let by = to - from;
         let nodes = match hold {
-            Hold::Node(index) => (held.points.get(index)).map(|node| held.moved(index, node.at + by)),
+            // (With the others that are picked, where it's one of
+            // several: they all go as far.)
+            Hold::Node(index) => (held.points.get(index)).map(|_| {
+                let with = shown.picked.into_iter().chain(shown.also.iter().copied());
+                let mut going: Vec<usize> = with.filter(|other| *other < held.points.len()).collect();
+                if !going.contains(&index) {
+                    going = vec![index];
+                }
+                going.iter().fold(held.clone(), |nodes, &node| {
+                    nodes.moved(node, held.points[node].at + by)
+                })
+            }),
             Hold::Handle(index, out) => (held.handle(index, out)).map(|was| held.with_handle(index, out, was + by)),
             Hold::Stretch(after, along) => (held.place(after, along)).map(|was| held.bent(after, along, was + by)),
         };
@@ -3771,16 +3844,7 @@ mod tests {
         let lining = LiningUp {
             frame: Rect::new(pt(0.0, 0.0), pt(20.0, 10.0)),
             others: Vec::new(),
-            ruled: vec![
-                Ruled {
-                    upright: true,
-                    at: 30.0,
-                },
-                Ruled {
-                    upright: false,
-                    at: -5.0,
-                },
-            ],
+            ruled: vec![Ruled::straight(true, 30.0), Ruled::straight(false, -5.0)],
         };
         // Its right side, to a third of a mm short of the upright one.
         let (taken, lines) = lining.shaped(Handle::Side(1), pt(20.0, 5.0), pt(29.7, 5.0), 0.5);

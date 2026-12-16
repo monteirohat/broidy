@@ -162,6 +162,8 @@ pub struct Words {
     pub zoom_to_fit: &'static str,
     pub actual_size: &'static str,
     pub rulers: &'static str,
+    /// The View menu's, which takes the guides off the cloth.
+    pub clear_ruled: &'static str,
     /// The Window menu, and what it has.
     pub window: &'static str,
     pub enter_full_screen: &'static str,
@@ -1169,6 +1171,7 @@ const ENGLISH: Words = Words {
     zoom_to_fit: "Zoom to Fit",
     actual_size: "Actual Size",
     rulers: "Rulers",
+    clear_ruled: "Clear Guides",
     window: "Window",
     enter_full_screen: "Enter Full Screen",
     exit_full_screen: "Exit Full Screen",
@@ -2197,6 +2200,7 @@ const PORTUGUESE: Words = Words {
     zoom_to_fit: "Ajustar à janela",
     actual_size: "Tamanho real",
     rulers: "Réguas",
+    clear_ruled: "Limpar guias",
     window: "Janela",
     enter_full_screen: "Entrar em Tela Cheia",
     exit_full_screen: "Sair da Tela Cheia",

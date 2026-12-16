@@ -57,6 +57,8 @@ pub fn design_from_plan_in(plan: &StitchPlan, hoops: &[Hoop]) -> Design {
         for run in &block.runs {
             let points: Vec<Point> = run.points.iter().map(|&p| p - center).collect();
             let mut object = Object::new(Path::polyline(&points, false), Stitch::Manual, block.color);
+            // (The spool the file, or the list beside it, says it is.)
+            object.spool = block.spool.clone();
             // The file cut the thread here, wherever the next run starts.
             object.trim_after = true;
             design.add(object);
@@ -90,8 +92,9 @@ pub fn open_machine_file(bytes: &[u8], extension: &str) -> Result<Design, ReadEr
 pub struct Beside<'a> {
     /// The thread list kept beside it, as its file has it: an EXP's
     /// `.inf` (see [`formats::inf`]). An EXP names no threads: its
-    /// parts take the list's colors, in order. Of any other format, and
-    /// where the list can't be read, it says nothing.
+    /// parts take the list's colors, in order, and the spools it names
+    /// them as. Of any other format, and where the list can't be read,
+    /// it says nothing.
     pub threads: Option<&'a [u8]>,
     /// The hoops of the machine it's opened for: the design is in the
     /// smallest of them that holds it. None of them holding it, or
@@ -109,13 +112,51 @@ pub fn open_machine_file_with(bytes: &[u8], extension: &str, beside: Beside) -> 
     let mut stream = formats::read_stream(bytes, format)?;
     // An EXP's parts in the threads its list has for them, as far as
     // it has: one that's sewn in the thread before it is a stop.
+    let mut spools = Vec::new();
     if format == Format::Exp
         && stream.colors.is_empty()
         && let Some(Ok(threads)) = beside.threads.map(formats::inf::read)
     {
         stream.colors = threads.iter().map(|thread| thread.color).collect();
+        spools = threads
+            .iter()
+            .enumerate()
+            .map(|(k, thread)| spool_listed(thread, k))
+            .collect();
     }
-    Ok(design_from_plan_in(&stream.to_plan(), beside.hoops))
+    // (And each the spool the list says it is, where it names one.)
+    let mut plan = stream.to_plan();
+    for (block, spool) in plan.blocks.iter_mut().zip(spools) {
+        block.spool = spool;
+    }
+    Ok(design_from_plan_in(&plan, beside.hoops))
+}
+
+/// The spool a thread list names its thread number `k` (from 0) as: its
+/// chart, where that's known, and its name, the number before it apart
+/// where there's one ("1990 Pink Rose"). None, for one the list only
+/// counts ("Color 3", of no chart), which is a color and nothing more.
+fn spool_listed(thread: &formats::inf::Listed, k: usize) -> Option<crate::model::Spool> {
+    let (name, chart) = (thread.name.trim(), thread.chart.trim());
+    let chart = if chart.eq_ignore_ascii_case("unknown") {
+        ""
+    } else {
+        chart
+    };
+    if name.is_empty() || chart.is_empty() && name == format!("Color {}", k + 1) {
+        return None;
+    }
+    // (A number is the first word, where it has a figure in it.)
+    let (number, name) = match name.split_once(char::is_whitespace) {
+        Some((first, rest)) if first.bytes().any(|b| b.is_ascii_digit()) => (first, rest.trim()),
+        None if name.bytes().all(|b| b.is_ascii_digit()) => (name, ""),
+        _ => ("", name),
+    };
+    Some(crate::model::Spool {
+        chart: chart.to_string(),
+        number: number.to_string(),
+        name: name.to_string(),
+    })
 }
 
 fn num(v: f64) -> String {
@@ -450,6 +491,57 @@ mod tests {
             assert!(design.hoop.width >= again.bounds().width());
         }
         assert_eq!(open_machine_file(b"", "txt"), Err(ReadError::NotThisFormat));
+    }
+
+    #[test]
+    fn an_exp_names_its_spools_as_the_list_beside_it_does() {
+        use crate::formats::inf;
+        use crate::model::Spool;
+        let mut first = plan(&sample());
+        let red = first.blocks[0].color;
+        let rose = Spool {
+            chart: "Madeira Polyneon".into(),
+            number: "1990".into(),
+            name: "Pink Rose".into(),
+        };
+        // (The first thread's two parts, either side of a stop.)
+        first.blocks[0].spool = Some(rose.clone());
+        first.blocks[1].spool = Some(rose.clone());
+        let exp = formats::write(&first, Format::Exp, Lock::NONE).unwrap();
+        let with = |threads: &[inf::Listed]| {
+            let list = inf::write(threads);
+            let beside = Beside {
+                threads: Some(&list),
+                ..Beside::default()
+            };
+            open_machine_file_with(&exp, "exp", beside).unwrap()
+        };
+        // The thread the list names is that spool, chart, number and
+        // name; the one it only counts ("Color 3", of no chart) is a
+        // color and no spool.
+        let listed = inf::threads(&first, None);
+        let opened = with(&listed);
+        assert!(!opened.objects.is_empty());
+        for object in &opened.objects {
+            let spool = (object.thread == red).then(|| rose.clone());
+            assert_eq!(object.spool, spool, "{:?}", object.thread);
+        }
+        // Written out again, the list is the one it was opened with.
+        assert_eq!(inf::threads(&plan(&opened), None), listed);
+        // A name with no number is all name; a chart that isn't known
+        // is none.
+        let mut plain = listed.clone();
+        plain[0].name = "Pink Rose".into();
+        plain[0].chart = "Unknown".into();
+        let opened = with(&plain);
+        let spool = opened.objects[0].spool.clone().unwrap();
+        assert_eq!(
+            (spool.chart.as_str(), spool.number.as_str(), spool.name.as_str()),
+            ("", "", "Pink Rose")
+        );
+        // By itself, no spools.
+        let alone = open_machine_file(&exp, "exp").unwrap();
+        assert!(alone.objects.iter().all(|object| object.spool.is_none()));
     }
 
     #[test]

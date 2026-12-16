@@ -14776,15 +14776,108 @@ fn a_guide_is_dragged_out_of_a_ruler_and_whats_moved_is_taken_to_it() {
     harness.run_steps(2);
     assert_eq!(ruled(&mut harness).len(), 2);
 
+    // Taken with Shift held, a guide is turned about the place it was
+    // last let go, to go through where the pointer is: a whole number
+    // of degrees, and to an eighth of a turn where it's near one. It's
+    // where it was, and that place still the one it turns about.
+    let was = ruled(&mut harness)[0];
+    assert!(was.is_straight() && (was.about + 60.0).abs() < 0.2, "{was:?}");
+    let (from, to) = (
+        app(&mut harness).on_screen(pt(was.about + 20.0, was.at)),
+        app(&mut harness).on_screen(pt(was.about + 20.0, was.at + 19.4)),
+    );
+    harness.event(egui::Event::ModifiersChanged(egui::Modifiers::SHIFT));
+    harness.run_steps(1);
+    press(&mut harness, from);
+    harness.hover_at(from + (to - from) * 0.5);
+    harness.run_steps(1);
+    harness.hover_at(to);
+    harness.run_steps(1);
+    let held = app(&mut harness).ruling().expect("the guide is held");
+    assert_eq!(held.turn, 45.0, "{held:?}");
+    keep(&mut harness, "guides-turned");
+    harness.drop_at(to);
+    harness.run_steps(2);
+    harness.event(egui::Event::ModifiersChanged(egui::Modifiers::NONE));
+    harness.run_steps(1);
+    let turned = ruled(&mut harness)[0];
+    assert_eq!(
+        (turned.turn, turned.at, turned.about, turned.upright),
+        (45.0, was.at, was.about, false)
+    );
+    assert_eq!(ruled(&mut harness).len(), 2);
+    // Nothing's taken to one that's turned: it's to see.
+    let held = carry(&mut harness, (0.0, was.at - moved.min.y + 0.3));
+    assert!(app(&mut harness).lined_up().is_empty());
+    harness.drop_at(held);
+    harness.run_steps(2);
+    harness.get_by_label("Undo").click();
+    harness.run_steps(2);
+    // Taken without Shift where it lies now, it goes elsewhere as it's
+    // turned.
+    let on = pt(was.about + 10.0, was.at + 10.0);
+    let (from, to) = (
+        app(&mut harness).on_screen(on),
+        app(&mut harness).on_screen(pt(on.x + 5.0, on.y - 3.0)),
+    );
+    pull(&mut harness, from, to);
+    let moved_on = ruled(&mut harness)[0];
+    assert_eq!(moved_on.turn, 45.0);
+    assert!(
+        (moved_on.about - on.x - 5.0).abs() < 0.2 && (moved_on.at - on.y + 3.0).abs() < 0.2,
+        "{moved_on:?}"
+    );
+
     // Taken back onto a ruler, a guide is gone.
-    let from = app(&mut harness).on_screen(pt(-60.0, level - 6.0));
+    let from = app(&mut harness).on_screen(moved_on.through());
     pull(&mut harness, from, egui::pos2(from.x, top));
     let lines = ruled(&mut harness);
     assert!(lines.len() == 1 && lines[0].upright, "{lines:?}");
     let from = app(&mut harness).on_screen(pt(upright, 40.0));
     pull(&mut harness, from, egui::pos2(left, from.y));
     assert!(ruled(&mut harness).is_empty());
+
+    // Clear Guides, in the View menu, takes them all off the cloth.
+    assert!(!app(&mut harness).has_guides());
+    for across in [-30.0, 5.0] {
+        let to = app(&mut harness).on_screen(pt(across, 40.0));
+        pull(&mut harness, egui::pos2(left, to.y), to);
+    }
+    assert!(ruled(&mut harness).len() == 2 && app(&mut harness).has_guides());
+    app(&mut harness).run(Command::ClearGuides, &ctx);
+    harness.run_steps(2);
+    assert!(ruled(&mut harness).is_empty() && !app(&mut harness).has_guides());
     std::fs::remove_dir_all(folder).unwrap();
+}
+
+#[test]
+fn clear_guides_is_in_the_view_menu_and_waits_where_there_are_none() {
+    let mut harness = harness(egui::Theme::Light, MenuBar::InWindow);
+    harness.run_steps(3);
+    let waits = |harness: &mut Harness<'_, App>| {
+        harness.get_by_label("View").click();
+        harness.run_steps(2);
+        let waits = in_menu(harness, "Clear Guides").accesskit_node().is_disabled();
+        harness.key_press(egui::Key::Escape);
+        harness.run_steps(2);
+        waits
+    };
+    // With no guide on the cloth, it's there and can't be chosen.
+    assert!(waits(&mut harness));
+    // With one dragged out of the top ruler, it can: chosen, the guide
+    // is gone, and it waits again.
+    let room = app(&mut harness).cloth_room();
+    let to = app(&mut harness).on_screen(pt(0.0, 12.0));
+    pull(&mut harness, egui::pos2(to.x, room.top() - 11.0), to);
+    assert_eq!(app(&mut harness).document().design.view.ruled.len(), 1);
+    assert!(!waits(&mut harness));
+    harness.get_by_label("View").click();
+    harness.run_steps(2);
+    keep(&mut harness, "guides-clear-menu");
+    in_menu(&harness, "Clear Guides").click();
+    harness.run_steps(3);
+    assert!(app(&mut harness).document().design.view.ruled.is_empty());
+    assert!(waits(&mut harness));
 }
 
 #[test]
@@ -20413,6 +20506,116 @@ echo '{"type":"result","subtype":"success","is_error":false,"num_turns":1,"durat
 }
 
 #[cfg(unix)]
+#[test]
+fn nodes_are_picked_by_a_band_and_those_picked_are_moved_together() {
+    // A shape of eight corners, with Nodes in hand.
+    let folder = folder("nodes-band");
+    let corners: Vec<Point> = (0..8)
+        .map(|k| pt(30.0, 0.0).rotated(f64::from(k) * std::f64::consts::TAU / 8.0))
+        .collect();
+    let mut design = Design::new("Octagon");
+    let shape = design.add(Object::new(
+        Outline::polyline(&corners, true),
+        Stitch::Fill(FillStitch::default()),
+        Color::rgb(0x1F, 0x2A, 0x5C),
+    ));
+    std::fs::write(folder.join("Octagon.svg"), io::design_to_svg(&design)).unwrap();
+    let mut harness = harness_at_home(egui::Theme::Light, MenuBar::Systems, Settings::default());
+    open_now(&mut harness, &folder.join("Octagon.svg"));
+    app(&mut harness).tools.take(Tool::Nodes);
+    harness.run_steps(3);
+    click_at(&mut harness, 0.0, 0.0);
+    assert_eq!(picked(&mut harness), [shape]);
+    let nodes = |harness: &mut Harness<'_, App>| {
+        let nodes = objects(harness)[0].nodes().expect("its nodes");
+        nodes.points.iter().map(|node| node.at).collect::<Vec<Point>>()
+    };
+    let chosen = |harness: &mut Harness<'_, App>| {
+        let mut chosen = app(harness).nodes_picked();
+        chosen.sort_unstable();
+        chosen
+    };
+    let shift = |harness: &mut Harness<'_, App>, held: bool| {
+        let keys = if held {
+            egui::Modifiers::SHIFT
+        } else {
+            egui::Modifiers::NONE
+        };
+        harness.event(egui::Event::ModifiersChanged(keys));
+        harness.run_steps(1);
+    };
+    let changes = |harness: &mut Harness<'_, App>| app(harness).document().changes();
+    let at = nodes(&mut harness);
+    assert_eq!(at.len(), 8);
+    let before = changes(&mut harness);
+
+    // A band drawn from bare cloth over three of its corners picks
+    // those nodes: the object stays the one picked, as it was.
+    stroke(&mut harness, &[(15.0, -40.0), (30.0, 0.0), (45.0, 40.0)]);
+    assert_eq!(chosen(&mut harness), [0, 1, 7]);
+    assert_eq!(picked(&mut harness), [shape]);
+    // With Shift held, a band picks its nodes besides.
+    shift(&mut harness, true);
+    stroke(&mut harness, &[(-45.0, -10.0), (-35.0, 0.0), (-25.0, 10.0)]);
+    shift(&mut harness, false);
+    assert_eq!(chosen(&mut harness), [0, 1, 4, 7]);
+    assert_eq!((nodes(&mut harness), changes(&mut harness)), (at.clone(), before));
+    keep(&mut harness, "nodes-band");
+
+    // One of them dragged takes them all as far, in one change; the
+    // others stay where they were, and the same nodes are picked.
+    stroke(
+        &mut harness,
+        &[
+            (at[0].x, at[0].y),
+            (at[0].x + 2.0, at[0].y),
+            (at[0].x + 5.0, at[0].y + 3.0),
+        ],
+    );
+    let now = nodes(&mut harness);
+    for (k, (was, is)) in at.iter().zip(&now).enumerate() {
+        let by = if [0, 1, 4, 7].contains(&k) {
+            pt(5.0, 3.0)
+        } else {
+            pt(0.0, 0.0)
+        };
+        assert!(
+            (*is - *was - by).x.abs() < 0.2 && (*is - *was - by).y.abs() < 0.2,
+            "{k}: {was:?} {is:?}"
+        );
+    }
+    assert_eq!(chosen(&mut harness), [0, 1, 4, 7]);
+    // (One change: gone back over once, they're all where they were.)
+    let ctx = harness.ctx.clone();
+    app(&mut harness).run(Command::Undo, &ctx);
+    harness.run_steps(3);
+    assert_eq!(nodes(&mut harness), at);
+
+    // One that isn't picked, dragged, moves alone, and is the one
+    // picked from then on.
+    stroke(
+        &mut harness,
+        &[(at[2].x, at[2].y), (at[2].x, at[2].y + 2.0), (at[2].x, at[2].y + 4.0)],
+    );
+    let now = nodes(&mut harness);
+    assert!((now[2].y - at[2].y - 4.0).abs() < 0.2 && now[0] == at[0] && now[1] == at[1]);
+    assert_eq!(chosen(&mut harness), [2]);
+    app(&mut harness).run(Command::Undo, &ctx);
+    harness.run_steps(3);
+
+    // One of several picked, clicked and not dragged, is picked alone.
+    stroke(&mut harness, &[(15.0, -40.0), (30.0, 0.0), (45.0, 40.0)]);
+    assert_eq!(chosen(&mut harness), [0, 1, 7]);
+    click_at(&mut harness, at[1].x, at[1].y);
+    assert_eq!(chosen(&mut harness), [1]);
+    assert_eq!(nodes(&mut harness), at);
+
+    // A band over none of its nodes does as ever: over nothing, it
+    // lets go of the object, as a click on bare cloth does.
+    stroke(&mut harness, &[(40.0, 40.0), (43.0, 43.0), (46.0, 46.0)]);
+    assert_eq!(picked(&mut harness), []);
+}
+
 #[test]
 fn several_nodes_are_picked_with_shift_and_taken_away_together() {
     // A shape of eight corners, with Nodes in hand.
