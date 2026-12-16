@@ -1752,6 +1752,21 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
           the design's too from then on, in the same change that
           sews what's picked with it; a design that has its own
           keeps its own, whatever is done to the pattern in another.
+      - **The shape's line** (since 0.3.14, asked for by the user on
+        2026-12-16, to whom dragging Size looked like resizing the
+        object): a shape sewn with a pattern in a running stitch
+        (Motif) shows its own outline on the cloth while it's picked,
+        1 wide in the accent, solid, under the dashed frame: where
+        the shape is, whatever of it is sewn. The pattern's copies
+        end short of the edge, here more and there less, and
+        differently as Size and the tile are set, so the frame round
+        what's sewn goes in and out; the line stays. It goes along
+        while what's picked is moved; it isn't shown while the nodes
+        show (they have the line through them), nor of a pattern
+        worked into a fill (Texture), whose thread covers the shape,
+        nor of what isn't picked. Nothing of it is sewn. The frame
+        and its handles are still round what's sewn, as of every
+        object.
       - **Mode**, a rail: **Motif**, the pattern's lines in a running
         stitch, the cloth showing between, and **Texture**, the
         pattern worked into a solid fill: the needle goes down

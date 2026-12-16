@@ -24686,3 +24686,46 @@ fn words_copied_somewhere_else_are_pasted_where_the_type_tool_is_typing() {
     // typing here.)
     assert_eq!(typed[0].lettering.as_ref().unwrap().text, "Oi mundo bom");
 }
+
+#[test]
+fn a_pattern_fill_picked_shows_the_line_of_its_shape_which_stays_as_the_pattern_is_set() {
+    let (mut harness, id) = at_stitches("circle");
+    // A fill covers its shape: the thread says where it is, and no
+    // line is shown.
+    assert!(app(&mut harness).shape_lines_shown().is_empty());
+    tap(&mut harness, "Pattern Fill");
+    // A pattern in a running stitch doesn't: its copies end short of
+    // the shape's edge, here and there. The shape's own line shows,
+    // round where the copies are, wider than all they sew.
+    let shown = app(&mut harness).shape_lines_shown();
+    assert_eq!(shown.len(), 1);
+    assert_eq!(shown[0].0, id);
+    let shape = shown[0].1;
+    let sewn = app(&mut harness).document().extent().unwrap();
+    assert!(
+        (shape.width() - 40.0).abs() < 0.01 && (shape.height() - 40.0).abs() < 0.01,
+        "{shape:?}"
+    );
+    assert!(sewn.width() < shape.width() - 0.5, "{sewn:?} in {shape:?}");
+    keep(&mut harness, "pattern-fill-shape-line");
+
+    // The pattern larger: what's sewn reaches somewhere else, and the
+    // line is where it was, the shape as large as it was.
+    slide(&mut harness, "Size", 0.6);
+    let larger = app(&mut harness).document().extent().unwrap();
+    assert_ne!(larger, sewn);
+    let after = app(&mut harness).shape_lines_shown();
+    assert_eq!(after, [(id, shape)]);
+    keep(&mut harness, "pattern-fill-shape-line-larger");
+
+    // Worked into a solid fill, the thread says where the shape is
+    // again; and with nothing picked there's no line.
+    tap(&mut harness, "Texture");
+    assert!(app(&mut harness).shape_lines_shown().is_empty());
+    tap(&mut harness, "Motif");
+    assert_eq!(app(&mut harness).shape_lines_shown().len(), 1);
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(3);
+    assert!(picked(&mut harness).is_empty());
+    assert!(app(&mut harness).shape_lines_shown().is_empty());
+}

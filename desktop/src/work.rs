@@ -14,7 +14,8 @@ use crate::words::words;
 use broidy_engine::geom::{Anchor, FLATTEN_TOLERANCE, Nodes, Path, Point, Rect, Segment, Subpath, Transform, pt};
 use broidy_engine::model::layout::{self, Mirror};
 use broidy_engine::model::{
-    self, Baseline, Color, Design, FillStitch, Lettering, Measure, Object, ObjectId, PenPoint, Snip, Stitch, column,
+    self, Baseline, Color, Design, FillStitch, Lettering, Measure, Object, ObjectId, PatternMode, PenPoint, Snip,
+    Stitch, column,
 };
 use broidy_engine::text::Caret;
 use broidy_engine::{plan, text};
@@ -1138,6 +1139,10 @@ enum Did {
 fn color(of: Color) -> Color32 {
     Color32::from_rgb(of.r, of.g, of.b)
 }
+
+/// How wide the line of a shape is shown, where it's shown round a
+/// pattern that doesn't reach it everywhere.
+const SHAPE_LINE: f32 = 1.0;
 
 /// Draws a line through points a stretch at a time: a sharp corner of
 /// it doesn't throw a spike, as one drawn all in one does.
@@ -2944,6 +2949,23 @@ impl Canvas {
         }
     }
 
+    /// The shapes picked whose own line is shown on the cloth: those
+    /// sewn with a pattern in a running stitch, whose thread doesn't
+    /// say where the shape is (its copies end short of the edge, here
+    /// more and there less, and differently as the pattern is set, so
+    /// the frame round what's sewn goes in and out as if the shape
+    /// were resized). None while the nodes of what's picked show, which
+    /// have the line through them, or while words are typed.
+    pub(crate) fn shape_lines<'a>(&self, document: &'a Document) -> impl Iterator<Item = &'a Flat> {
+        let shows = self.work.shown.is_none() && self.work.typing.is_none();
+        let open = |id: ObjectId| {
+            (document.design.object(id))
+                .is_some_and(|object| matches!(object.stitch.patterned(), Some((_, PatternMode::Motif))))
+        };
+        (document.flat().iter())
+            .filter(move |flat| shows && document.selection().contains(&flat.object) && open(flat.object))
+    }
+
     /// Draws what the tool in hand shows over the cloth: the frame
     /// round what's picked, the band, the points being placed, the
     /// paint, and where the scissors would cut.
@@ -2970,6 +2992,19 @@ impl Canvas {
         let accent = colors.accent;
         let line = Stroke::new(1.5, accent);
         let paper = Color32::WHITE;
+
+        // The line of a shape sewn with a pattern in a running stitch,
+        // under the frame: where the shape is, whatever of it is sewn.
+        // (Moved, it goes along.)
+        let by = self.work.gesture.moving().unwrap_or(Transform::IDENTITY);
+        for flat in self.shape_lines(document) {
+            for (edge, closed) in &flat.lines {
+                let points: Vec<Pos2> = (edge.iter())
+                    .map(|at| self.spot(by.apply(pt(f64::from(at[0]), f64::from(at[1])))))
+                    .collect();
+                stretches(painter, &points, *closed, Stroke::new(SHAPE_LINE, accent));
+            }
+        }
 
         if let Some(shown) = &self.work.shown {
             // The outline through the nodes of what's picked, a ball at

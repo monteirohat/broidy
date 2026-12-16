@@ -1178,6 +1178,15 @@ impl App {
         tab.canvas.sewn_area(&tab.document)
     }
 
+    /// The shapes whose own line the cloth shows round what's picked,
+    /// in the design that's showing: each with the box round it, mm.
+    pub fn shape_lines_shown(&self) -> Vec<(ObjectId, broidy_engine::geom::Rect)> {
+        let tab = &self.tabs[self.current];
+        (tab.canvas.shape_lines(&tab.document))
+            .map(|flat| (flat.object, flat.bounds))
+            .collect()
+    }
+
     /// Whether the grid is ruled on the cloth of the design that's
     /// showing. None, where no design is showing.
     pub fn grid_shown(&self) -> Option<bool> {
