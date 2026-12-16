@@ -997,6 +997,22 @@ impl App {
         self.tabs[self.current].canvas.pen_pointer()
     }
 
+    /// The point what's picked turns about, shown on the cloth of the
+    /// tab that's showing with the Rotate tool in hand: none with
+    /// another tool, nothing picked, or all of it locked.
+    pub fn rotate_point(&self) -> Option<Point> {
+        let tab = &self.tabs[self.current];
+        tab.canvas.turn_point(&tab.document, self.tools.in_hand())
+    }
+
+    /// How far round, in degrees the way a clock's hands go, the
+    /// Rotate tool has what's picked while it's held and dragged.
+    pub fn turning(&self) -> Option<f64> {
+        let (about, from, to) = self.tabs[self.current].canvas.work.turning()?;
+        let by = (to - about).angle() - (from - about).angle();
+        Some(by.to_degrees().rem_euclid(360.0))
+    }
+
     /// The shape tool whose figure is shown beside the pointer over
     /// the cloth of the tab that's showing: none, with another tool in
     /// hand or the pointer elsewhere.

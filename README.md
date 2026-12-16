@@ -84,6 +84,8 @@ What's drawn is repeated in a row, round a circle, as a kaleidoscope or
 mirrored, and the copies follow the one they're of when it's changed.
 A shape that's picked has a ball in each of its corners: drag one in and
 the corners round, drag it back out and they're sharp again.
+What's picked is turned about a point you put with a click, with the
+Rotate tool.
 Every object has its stitch, with that stitch's own settings, and its
 thread, from the charts of the makers. A photo can be sewn from its light
 and dark; a picture can be laid under the design to draw over, or traced

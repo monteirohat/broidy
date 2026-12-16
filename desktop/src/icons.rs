@@ -120,6 +120,8 @@ pub enum Icon {
     CenterDownHoop,
     /// The Repeat tool; and what's picked reflected both ways.
     Repeat,
+    /// The Rotate tool: an arrow going round a point.
+    Rotate,
     MirrorBoth,
     /// What's picked made one group, and let out of its groups.
     Group,
@@ -322,6 +324,7 @@ impl Icon {
             Icon::CenterAcrossHoop => include_str!("../assets/icons/center-across.svg"),
             Icon::CenterDownHoop => include_str!("../assets/icons/center-down.svg"),
             Icon::Repeat => include_str!("../assets/icons/tool-repeat.svg"),
+            Icon::Rotate => include_str!("../assets/icons/tool-rotate.svg"),
             Icon::MirrorBoth => include_str!("../assets/icons/mirror-both.svg"),
             Icon::Group => include_str!("../assets/icons/group.svg"),
             Icon::Ungroup => include_str!("../assets/icons/ungroup.svg"),
@@ -676,6 +679,7 @@ mod tests {
             Icon::CenterAcrossHoop,
             Icon::CenterDownHoop,
             Icon::Repeat,
+            Icon::Rotate,
             Icon::MirrorBoth,
             Icon::Group,
             Icon::Ungroup,

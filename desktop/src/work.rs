@@ -310,6 +310,17 @@ enum Gesture {
         /// picked.
         on: bool,
     },
+    /// Turning what's picked about a point, with the Rotate tool: the
+    /// point, where it was pressed and where the pointer is. Let go
+    /// where it was pressed, it's a click, which puts the point there.
+    Turning {
+        /// Where it was pressed, on the screen.
+        pressed: Pos2,
+        about: Point,
+        from: Point,
+        to: Point,
+        dragged: bool,
+    },
 }
 
 /// What a move, or a resizing by the frame, is lined up with: the box
@@ -559,6 +570,13 @@ impl Gesture {
                 from,
                 to,
             } => Some(shaping(*handle, *frame, *from, *to)),
+            Gesture::Turning {
+                about,
+                from,
+                to,
+                dragged: true,
+                ..
+            } => crate::turn::turned(*about, *from, *to),
             _ => None,
         }
     }
@@ -1107,6 +1125,21 @@ impl Work {
     /// so before it's let go.
     pub(crate) fn moving(&self) -> Option<Transform> {
         self.gesture.moving()
+    }
+
+    /// What's picked is being turned with the Rotate tool: the point
+    /// it's turned about, where the pointer began from and where it is.
+    pub(crate) fn turning(&self) -> Option<(Point, Point, Point)> {
+        match self.gesture {
+            Gesture::Turning {
+                about,
+                from,
+                to,
+                dragged: true,
+                ..
+            } => Some((about, from, to)),
+            _ => None,
+        }
     }
 
     /// The object not to show: the lettering whose words are being typed
@@ -1902,6 +1935,8 @@ impl Canvas {
             Tool::Shapes => CursorIcon::Default,
             Tool::Repeat if document.selection().is_empty() => CursorIcon::Default,
             Tool::Repeat => CursorIcon::Copy,
+            // (With nothing picked a click picks, as the arrow's does.)
+            Tool::Rotate if !document.has_picked() => CursorIcon::Default,
             Tool::Type | Tool::TypeOnPath => CursorIcon::Text,
             Tool::Border => CursorIcon::PointingHand,
             // (The pen is drawn over the cloth in its place.)
@@ -2190,6 +2225,18 @@ impl Canvas {
                     on: under.is_some(),
                 }
             }
+            // What's picked is turned about its point, or the point is
+            // put: which, is known when it's let go.
+            Tool::Rotate => match self.turn_pressed(p, document) {
+                Some(about) => Gesture::Turning {
+                    pressed: at,
+                    about,
+                    from: p,
+                    to: p,
+                    dragged: false,
+                },
+                None => Gesture::None,
+            },
         };
         self.work.stale = true;
     }
@@ -2473,6 +2520,7 @@ impl Canvas {
         let straight = self.work.straight;
         let reach = self.mm(LINED_REACH);
         let in_a_row = self.work.set.repeat_way == RepeatWay::Line;
+        let on_the_point = self.mm(DRAGGED);
         match &mut self.work.gesture {
             // Copies drawn out: in a row, with Shift held, level,
             // upright or half way between.
@@ -2585,6 +2633,24 @@ impl Canvas {
                 *dragged |= (at - *pressed).length() >= DRAGGED;
                 *to = p;
             }
+            // What's turned about a point goes round it as the pointer
+            // does, from where the pointer was when it began to. (Begun
+            // on the point itself, that's where it has first gone to.)
+            Gesture::Turning {
+                pressed,
+                about,
+                from,
+                to,
+                dragged,
+            } => {
+                if !*dragged && (at - *pressed).length() >= DRAGGED {
+                    *dragged = true;
+                    if from.distance(*about) < on_the_point {
+                        *from = p;
+                    }
+                }
+                *to = p;
+            }
             Gesture::Aiming | Gesture::Pressing | Gesture::Measuring | Gesture::None => {}
         }
     }
@@ -2630,6 +2696,13 @@ impl Canvas {
                     document.select(&[]);
                 }
             }
+            Gesture::Turning {
+                about,
+                from,
+                to,
+                dragged,
+                ..
+            } => self.turn_let_go(about, from, to, dragged, document),
             Gesture::Drawing { pen } => {
                 self.work.forget_preview();
                 if let Some(mut object) = drawn(tool, &pen, thread, &self.work.set) {
@@ -4343,6 +4416,7 @@ impl Canvas {
         if let Some(at) = self.work.nib {
             pen_nib(painter, at);
         }
+        self.turn_overlay(painter, document, tool);
 
         if let Some(aim) = &self.work.aim {
             if let Some(path) = document.design.object(aim.object).map(|object| &object.path) {

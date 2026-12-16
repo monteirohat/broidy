@@ -61,6 +61,9 @@ pub enum Tool {
     /// Makes copies of what's picked: drawn out in a row, round a
     /// circle, or reflected.
     Repeat,
+    /// Turns what's picked about a point of the cloth: a click puts the
+    /// point, a drag takes what's picked round it.
+    Rotate,
 }
 
 /// How the Repeat tool lays its copies out.
@@ -88,7 +91,7 @@ impl RepeatWay {
 
 /// The places in the bar, top to bottom, each with the tools that share
 /// it: the first is the one it shows until another is taken.
-pub const PLACES: [&[Tool]; 14] = [
+pub const PLACES: [&[Tool]; 15] = [
     &[Tool::Select],
     &[Tool::Nodes],
     &[Tool::Hand],
@@ -108,6 +111,7 @@ pub const PLACES: [&[Tool]; 14] = [
     &[Tool::Eraser, Tool::Scissors],
     &[Tool::Shapes],
     &[Tool::Repeat],
+    &[Tool::Rotate],
     &[Tool::Type, Tool::TypeOnPath],
     &[Tool::Measure],
     &[Tool::Eyedropper],
@@ -223,6 +227,7 @@ impl Tool {
             Tool::Measure => Icon::Measure,
             Tool::Eyedropper => Icon::Eyedropper,
             Tool::Repeat => Icon::Repeat,
+            Tool::Rotate => Icon::Rotate,
         }
     }
 
@@ -255,6 +260,7 @@ impl Tool {
             Tool::Measure => said.measure,
             Tool::Eyedropper => said.eyedropper,
             Tool::Repeat => said.repeat,
+            Tool::Rotate => said.rotate,
         }
     }
 
@@ -266,8 +272,9 @@ impl Tool {
     /// own name being another's; Repeat makes a wreath, every letter of
     /// its own being another's too; a rectangle is a quadrilateral, and
     /// an ellipse, a polygon and a star have what was left over: K, as
-    /// a circle is said, J, and Z, as a star's outline goes; G, a
-    /// tool's once, is nobody's).
+    /// a circle is said, J, and Z, as a star's outline goes; and what's
+    /// turned gyrates, G being the one letter left, a tool's once that
+    /// isn't in the bar any more).
     pub fn key(self) -> Key {
         match self {
             Tool::Select => Key::V,
@@ -295,6 +302,7 @@ impl Tool {
             Tool::Measure => Key::M,
             Tool::Eyedropper => Key::I,
             Tool::Repeat => Key::W,
+            Tool::Rotate => Key::G,
         }
     }
 
@@ -1015,7 +1023,7 @@ mod tests {
     #[test]
     fn every_tool_has_one_place_in_the_bar() {
         let all: Vec<Tool> = PLACES.iter().flat_map(|tools| tools.iter().copied()).collect();
-        assert_eq!(all.len(), 25);
+        assert_eq!(all.len(), 26);
         // The shape tools behind the Line, in the running stitch's place.
         assert_eq!(
             PLACES[Tool::Run.place()],
@@ -1031,24 +1039,29 @@ mod tests {
         );
         // Select first, Nodes under it, and the hand under them; the Brush in a place of
         // its own after the Blob Brush's; Repeat under Shapes, in its
-        // own; Type on a Path behind Type; and Measure under them, in a
-        // place of its own, and the Eyedropper last, in its own.
+        // own, and Rotate under Repeat, in its own; Type on a Path
+        // behind Type; and Measure under them, in a place of its own,
+        // and the Eyedropper last, in its own.
         assert_eq!(all[..3], [Tool::Select, Tool::Nodes, Tool::Hand]);
         assert_eq!(PLACES[Tool::Nodes.place()], [Tool::Nodes]);
         assert!(Tool::Select.picks() && Tool::Nodes.picks() && !Tool::Hand.picks());
         assert_eq!(PLACES[Tool::Brush.place()], [Tool::Brush]);
         assert_eq!(Tool::Brush.place(), Tool::BlobBrush.place() + 1);
         assert_eq!(
-            all[21..],
+            all[22..],
             [Tool::Type, Tool::TypeOnPath, Tool::Measure, Tool::Eyedropper]
         );
         assert_eq!(PLACES[Tool::Repeat.place()], [Tool::Repeat]);
         assert_eq!(Tool::Repeat.place(), Tool::Shapes.place() + 1);
         assert!(!Tool::Repeat.picks() && !Tool::Repeat.types());
+        assert_eq!(PLACES[Tool::Rotate.place()], [Tool::Rotate]);
+        assert_eq!(Tool::Rotate.place(), Tool::Repeat.place() + 1);
+        assert!(!Tool::Rotate.picks() && !Tool::Rotate.types());
         assert_eq!(PLACES[Tool::Eyedropper.place()], [Tool::Eyedropper]);
         assert_eq!(Tool::Eyedropper.place(), Tool::Measure.place() + 1);
         assert_eq!(PLACES[Tool::Measure.place()], [Tool::Measure]);
         assert_eq!(Tool::Measure.place(), Tool::Type.place() + 1);
+        assert_eq!(Tool::Type.place(), Tool::Rotate.place() + 1);
         assert_eq!(Tool::Type.place(), Tool::TypeOnPath.place());
         assert!(Tool::Type.types() && Tool::TypeOnPath.types() && !Tool::Select.types());
         for (i, tool) in all.iter().enumerate() {

@@ -1098,12 +1098,19 @@ fn the_arrows_over_the_tools_show_them_all_in_two_columns_and_back() {
         ["Brush", "Pen"],
         ["Curvature", "Eraser"],
         ["Scissors", "Shapes"],
-        ["Repeat", "Type"],
-        ["Type on a Path", "Measure"],
+        ["Repeat", "Rotate"],
+        ["Type", "Type on a Path"],
+        ["Measure", "Eyedropper"],
     ];
-    let rows: Vec<[egui::Rect; 2]> = (every.iter())
-        .map(|row| row.map(|tool| harness.get_by_label(tool).rect()))
-        .collect();
+    // (A panel may have a row of a tool's name: the bar's is the one
+    // at the left.)
+    let in_bar = |tool: &str| {
+        (harness.query_all_by_label(tool))
+            .map(|node| node.rect())
+            .find(|rect| rect.right() <= tools::WIDE_IN_TWO)
+            .unwrap_or_else(|| panic!("{tool} in the bar"))
+    };
+    let rows: Vec<[egui::Rect; 2]> = every.iter().map(|row| row.map(in_bar)).collect();
     for row in &rows {
         assert_eq!(row[0].top(), row[1].top());
         assert_eq!(row[0].left(), rows[0][0].left());
@@ -1111,18 +1118,17 @@ fn the_arrows_over_the_tools_show_them_all_in_two_columns_and_back() {
         assert!(row[0].right() < row[1].left() && row[1].right() < tools::WIDE_IN_TWO);
     }
     assert!(rows.windows(2).all(|two| two[0][0].bottom() <= two[1][0].top()));
-    // (An odd one out, the last, has a row to itself, at the left.)
-    assert_eq!(tools::PLACES.iter().map(|place| place.len()).sum::<usize>(), 25);
-    let last = harness.get_by_label("Eyedropper").rect();
-    assert_eq!(last.left(), rows[0][0].left());
-    assert!(rows[rows.len() - 1][0].bottom() <= last.top());
+    // (Twenty-six of them: thirteen rows, none with a row to itself.)
+    assert_eq!(tools::PLACES.iter().map(|place| place.len()).sum::<usize>(), 26);
+    assert_eq!(2 * every.len(), 26);
+    let last = rows[rows.len() - 1][1];
     let middle = (rows[0][0].left() + rows[0][1].right()) / 2.0;
     assert!((middle - tools::WIDE_IN_TWO / 2.0).abs() < 0.5, "{middle}");
     // The work area gives the bar its room.
     assert!(tab(&harness, "Rose").left() >= tools::WIDE_IN_TWO);
     let wider = tools::WIDE_IN_TWO - tools::WIDE;
     assert_eq!(harness.get_by_label("Zoom out").rect().left(), beside + wider);
-    // (The last of them, the twenty-fifth, is under them all.)
+    // (The thread is under the last of them.)
     assert!(harness.get_by_label("Thread color").rect().top() >= last.bottom());
     keep(&mut harness, "tools-two-columns");
     // One clicked is in hand; with the other button, it has none to offer.
@@ -6103,6 +6109,7 @@ fn every_tool_is_taken_by_a_key_of_its_own() {
         (egui::Key::E, Tool::Eraser),
         (egui::Key::X, Tool::Scissors),
         (egui::Key::W, Tool::Repeat),
+        (egui::Key::G, Tool::Rotate),
         (egui::Key::T, Tool::Type),
         (egui::Key::Y, Tool::TypeOnPath),
         (egui::Key::M, Tool::Measure),
@@ -6811,6 +6818,187 @@ fn copies_made_with_the_repeat_tool_follow_the_one_theyre_of() {
     for (was, now) in moved.iter().zip(&where_) {
         assert!((was.min - now.min).length() < 0.05, "{now:?}");
     }
+}
+
+#[test]
+fn the_rotate_tool_turns_whats_picked_about_a_point_thats_put_with_a_click() {
+    // Two boxes: one from (-40, -30) to (-20, -10), one from (10, 6)
+    // to (34, 22).
+    let (mut harness, boxes, folder) = two_boxes("rotate");
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(2);
+    assert!(picked(&mut harness).is_empty());
+    app(&mut harness).tools.take(Tool::Rotate);
+    harness.run_steps(2);
+    let near = |a: Point, b: Point, within: f64| a.distance(b) < within;
+    let middle = |harness: &mut Harness<'_, App>, at: usize| objects(harness)[at].path.tight_bounds().center();
+    let changes = |harness: &mut Harness<'_, App>| app(harness).document().changes();
+    // Pressed at a place and taken to another, the button still down.
+    let hold = |harness: &mut Harness<'_, App>, from: egui::Pos2, to: egui::Pos2| {
+        press(harness, from);
+        for share in [0.5, 1.0] {
+            harness.hover_at(from + (to - from) * share);
+            harness.run_steps(1);
+        }
+    };
+    // With nothing picked there's nothing to turn, and no point.
+    assert_eq!(app(&mut harness).rotate_point(), None);
+    // A click on a box picks it: its point is its middle.
+    click_at(&mut harness, -30.0, -20.0);
+    assert_eq!(picked(&mut harness), [boxes[0]]);
+    let point = app(&mut harness).rotate_point().expect("a point to turn about");
+    assert!(near(point, pt(-30.0, -20.0), 0.6), "{point:?}");
+    // A click puts the point where it's clicked, off the box as well as
+    // on it, and that's all it does.
+    let before = changes(&mut harness);
+    click_at(&mut harness, -25.0, -12.0);
+    let point = app(&mut harness).rotate_point().expect("a point to turn about");
+    assert!(near(point, pt(-25.0, -12.0), 0.05), "{point:?}");
+    click_at(&mut harness, -10.0, 0.0);
+    let point = app(&mut harness).rotate_point().expect("a point to turn about");
+    assert!(near(point, pt(-10.0, 0.0), 0.05), "{point:?}");
+    assert_eq!((picked(&mut harness), changes(&mut harness)), (vec![boxes[0]], before));
+    assert!(near(middle(&mut harness, 0), pt(-30.0, -20.0), 1e-6));
+
+    // Pressed anywhere and dragged, what's picked goes round the point
+    // as the pointer does: a quarter of the way round, here. While it's
+    // held nothing's changed yet.
+    let from = app(&mut harness).on_screen(pt(10.0, 0.0));
+    let to = app(&mut harness).on_screen(pt(-10.0, 20.0));
+    assert_eq!(app(&mut harness).turning(), None);
+    hold(&mut harness, from, to);
+    let by = app(&mut harness).turning().expect("it's being turned");
+    assert!((by - 90.0).abs() < 0.5, "{by}");
+    assert_eq!(changes(&mut harness), before);
+    assert!(near(app(&mut harness).rotate_point().unwrap(), pt(-10.0, 0.0), 0.05));
+    keep(&mut harness, "rotate-turning");
+    // Let go, it's turned: its middle a quarter round the point, its
+    // size what it was. One change, and the point is where it was put.
+    harness.drop_at(to);
+    harness.run_steps(3);
+    assert_eq!(app(&mut harness).turning(), None);
+    assert_eq!(changes(&mut harness), before + 1);
+    assert!(
+        near(middle(&mut harness, 0), pt(10.0, -20.0), 0.2),
+        "{:?}",
+        middle(&mut harness, 0)
+    );
+    let turned = objects(&mut harness)[0].path.tight_bounds();
+    assert!(
+        (turned.width() - 20.0).abs() < 0.2 && (turned.height() - 20.0).abs() < 0.2,
+        "{turned:?}"
+    );
+    assert!(near(middle(&mut harness, 1), pt(22.0, 14.0), 1e-6));
+    assert_eq!(picked(&mut harness), [boxes[0]]);
+    assert!(near(app(&mut harness).rotate_point().unwrap(), pt(-10.0, 0.0), 0.05));
+    keep(&mut harness, "rotate-turned");
+    undo(&mut harness);
+    assert!(near(middle(&mut harness, 0), pt(-30.0, -20.0), 1e-6));
+    assert!(near(app(&mut harness).rotate_point().unwrap(), pt(-10.0, 0.0), 0.05));
+
+    // Something else picked has its own point: its middle.
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(2);
+    assert_eq!(app(&mut harness).rotate_point(), None);
+    click_at(&mut harness, 22.0, 14.0);
+    assert_eq!(picked(&mut harness), [boxes[1]]);
+    let point = app(&mut harness).rotate_point().expect("a point to turn about");
+    assert!(near(point, pt(22.0, 14.0), 0.6), "{point:?}");
+    // Turned about its middle with no point put, the point stays where
+    // the middle was. (Half way round: the box is where it was.)
+    let from = app(&mut harness).on_screen(pt(42.0, 14.0));
+    let to = app(&mut harness).on_screen(pt(2.0, 14.0));
+    pull(&mut harness, from, to);
+    assert!(
+        near(middle(&mut harness, 1), pt(22.0, 14.0), 0.6),
+        "{:?}",
+        middle(&mut harness, 1)
+    );
+    assert!(near(app(&mut harness).rotate_point().unwrap(), point, 1e-6));
+
+    // With another tool in hand there's no point on the cloth.
+    app(&mut harness).tools.take(Tool::Select);
+    harness.run_steps(2);
+    assert_eq!(app(&mut harness).rotate_point(), None);
+    app(&mut harness).tools.take(Tool::Rotate);
+    harness.run_steps(2);
+    assert!(app(&mut harness).rotate_point().is_some());
+
+    // What's locked isn't turned, and has no point. (The boxes have no
+    // names to tell their locks apart by: both are locked, one after
+    // the other, a locked one's button reading Unlock.)
+    let name = objects(&mut harness)[1].name.clone();
+    for _ in 0..2 {
+        harness
+            .query_all_by_label(&format!("Lock {name}"))
+            .next()
+            .expect("a lock")
+            .click();
+        harness.run_steps(2);
+    }
+    assert!(objects(&mut harness).iter().all(|object| object.locked));
+    assert_eq!(picked(&mut harness), [boxes[1]]);
+    assert_eq!(app(&mut harness).rotate_point(), None);
+    let was = objects(&mut harness)[1].path.clone();
+    let before = changes(&mut harness);
+    let from = app(&mut harness).on_screen(pt(42.0, 14.0));
+    let to = app(&mut harness).on_screen(pt(22.0, 34.0));
+    hold(&mut harness, from, to);
+    assert_eq!(app(&mut harness).turning(), None);
+    harness.drop_at(to);
+    harness.run_steps(3);
+    assert_eq!(objects(&mut harness)[1].path, was);
+    assert_eq!(changes(&mut harness), before);
+    let _ = std::fs::remove_dir_all(folder);
+}
+
+#[test]
+fn the_rotate_tool_is_in_the_bar_after_repeat_and_g_takes_it_in_hand() {
+    let mut harness = at_work(Tool::Select);
+    assert_eq!(tools::PLACES[Tool::Rotate.place()], [Tool::Rotate]);
+    assert_eq!(Tool::Rotate.place(), Tool::Repeat.place() + 1);
+    assert_eq!(
+        (Tool::Rotate.name(), Tool::Rotate.hint().as_str()),
+        ("Rotate", "Rotate (G)")
+    );
+    // Its button is in the bar under Repeat's, and takes it in hand.
+    let in_bar = |harness: &Harness<'_, App>| {
+        (harness.query_all_by_label("Rotate"))
+            .map(|node| node.rect())
+            .find(|rect| rect.right() <= tools::WIDE)
+            .expect("the tool's button")
+    };
+    let repeat = harness.get_by_label("Repeat").rect();
+    let button = in_bar(&harness);
+    assert!(button.top() >= repeat.bottom() && (button.center().x - repeat.center().x).abs() < 0.5);
+    harness.hover_at(button.center());
+    harness.run_steps(1);
+    harness.drag_at(button.center());
+    harness.run_steps(1);
+    harness.drop_at(button.center());
+    harness.run_steps(3);
+    assert_eq!(app(&mut harness).tools.in_hand(), Tool::Rotate);
+    // G takes it too.
+    app(&mut harness).tools.take(Tool::Select);
+    harness.run_steps(2);
+    harness.key_press(egui::Key::G);
+    harness.run_steps(2);
+    assert_eq!(app(&mut harness).tools.in_hand(), Tool::Rotate);
+    keep(&mut harness, "rotate-tool");
+    // Over the cloth with nothing picked the pointer is the arrow, a
+    // click picking; with something picked, the cross.
+    let cursor = |harness: &Harness<'_, App>| harness.output().platform_output.cursor_icon;
+    let over = app(&mut harness).on_screen(pt(10.0, 10.0));
+    harness.hover_at(over);
+    harness.run_steps(2);
+    assert_eq!(cursor(&harness), egui::CursorIcon::Default);
+    let circle = shape(&mut harness, "circle");
+    app(&mut harness).tools.take(Tool::Rotate);
+    harness.run_steps(2);
+    assert_eq!(picked(&mut harness), [circle]);
+    harness.hover_at(over);
+    harness.run_steps(2);
+    assert_eq!(cursor(&harness), egui::CursorIcon::Crosshair);
 }
 
 #[test]
@@ -26259,13 +26447,16 @@ fn a_flow_run_is_given_by_its_tile_to_what_select_picked_and_the_bar_has_no_tool
     assert_eq!(harness.query_all_by_label("Flow Run").count(), 1);
     harness.get_by_label("Show the tools in one column").click();
     harness.run_steps(3);
-    // G, which was its key, takes nothing in hand and changes nothing.
+    // G, which was its key, is the Rotate tool's now: it takes no Flow
+    // Run in hand and changes nothing.
     assert_eq!(app(&mut harness).tools.in_hand(), Tool::Select);
     let before = changes(&mut harness);
     harness.key_press(egui::Key::G);
     harness.run_steps(2);
-    assert_eq!(app(&mut harness).tools.in_hand(), Tool::Select);
+    assert_eq!(app(&mut harness).tools.in_hand(), Tool::Rotate);
     assert_eq!(changes(&mut harness), before);
+    app(&mut harness).tools.take(Tool::Select);
+    harness.run_steps(2);
     assert_eq!(sewn(&mut harness, square), was);
     keep(&mut harness, "flow-run-no-tool");
 

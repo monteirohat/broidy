@@ -108,6 +108,7 @@ mod thread_picker;
 pub mod threads;
 pub mod tools;
 pub mod transform;
+mod turn;
 pub mod unit;
 pub mod update;
 pub mod widgets;

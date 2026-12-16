@@ -183,6 +183,9 @@ pub struct Canvas {
     /// The point of the one object picked that a press on the cloth is
     /// to put, where sewing starts or ends.
     pub(crate) ends: crate::ends::Ends,
+    /// The Rotate tool: the point what's picked turns about, where it
+    /// was put by hand.
+    pub(crate) turn: crate::turn::Turning,
     /// The design's stitches as yarn, as they were last drawn.
     spun: Option<Spun>,
     /// The density heatmap of the design, as it was last drawn.
@@ -202,6 +205,7 @@ impl Default for Canvas {
             ruled: crate::ruled::Ruling::default(),
             parts_order: crate::order::Ordering::default(),
             ends: crate::ends::Ends::default(),
+            turn: crate::turn::Turning::default(),
             spun: None,
             heat: crate::heat::Heat::default(),
         }

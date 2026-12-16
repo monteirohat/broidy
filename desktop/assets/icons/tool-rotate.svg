@@ -1,0 +1,16 @@
+<!-- Broidy's own: an arrow going round a point, for the Rotate tool. -->
+<svg
+  xmlns="http://www.w3.org/2000/svg"
+  width="24"
+  height="24"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M16.59 5.45A8 8 0 1 1 7.41 5.45" />
+  <path d="M2.98 4.67 7.41 5.45 6.63 9.88" />
+  <circle cx="12" cy="12" r="1.5" fill="currentColor" />
+</svg>
