@@ -156,6 +156,67 @@ pub fn motif(area: &Area, p: &MotifParams) -> Vec<Vec<Point>> {
     pieces
 }
 
+/// A figure's copies as they're laid out over a box, each line of each
+/// copy by itself: for where the figure's lines are, not to sew. The
+/// copies are `tile` apart, one of them with its middle at `origin`,
+/// and all of them turned about it by `angle`, radians. They cover
+/// `bounds`, and go some way past. None, of copies past counting.
+pub fn laid(
+    figure: &[Vec<Point>],
+    tile: (f64, f64),
+    layout: MotifLayout,
+    angle: f64,
+    origin: Point,
+    bounds: Rect,
+) -> Vec<Vec<Point>> {
+    let lines: Vec<&Vec<Point>> = figure.iter().filter(|line| line.len() >= 2).collect();
+    let usable = |far: f64| far.is_finite() && far > 0.05;
+    if lines.is_empty() || !usable(tile.0) || !usable(tile.1) || bounds.is_empty() {
+        return Vec::new();
+    }
+    let all: Vec<Point> = lines.iter().flat_map(|line| line.iter().copied()).collect();
+    let own = Rect::of(&all);
+    // The box as the copies see it: turned back about the origin.
+    let turn = Transform::rotate(-angle);
+    let back = Transform::rotate(angle);
+    let corners = [
+        bounds.min,
+        pt(bounds.max.x, bounds.min.y),
+        bounds.max,
+        pt(bounds.min.x, bounds.max.y),
+    ];
+    let level = Rect::of(&corners.map(|q| turn.apply(q - origin)));
+    let reach = own.width().max(own.height()) + tile.0.max(tile.1);
+    let (packed_across, packed_down) = match layout {
+        MotifLayout::Hex => (1.0, PACKED),
+        MotifLayout::HexColumn => (PACKED, 1.0),
+        _ => (1.0, 1.0),
+    };
+    let step = (tile.0 * packed_across, tile.1 * packed_down);
+    let columns = (
+        ((level.min.x - reach) / step.0).floor() as i64,
+        ((level.max.x + reach) / step.0).ceil() as i64,
+    );
+    let rows = (
+        ((level.min.y - reach) / step.1).floor() as i64,
+        ((level.max.y + reach) / step.1).ceil() as i64,
+    );
+    if (columns.1 - columns.0 + 1) as f64 * (rows.1 - rows.0 + 1) as f64 > MAX_FIGURES {
+        return Vec::new();
+    }
+    let middle = own.center();
+    let mut out = Vec::new();
+    for row in rows.0..=rows.1 {
+        for column in columns.0..=columns.1 {
+            let at = layout.offset(tile, column, row) - middle;
+            for line in &lines {
+                out.push(line.iter().map(|&q| origin + back.apply(q + at)).collect());
+            }
+        }
+    }
+    out
+}
+
 /// A row's needle points: each stretch of it between corners sewn in
 /// stitches no longer than `length` where it's straight, and no longer
 /// than `fine` where it curves.

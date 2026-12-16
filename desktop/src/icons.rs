@@ -130,6 +130,8 @@ pub enum Icon {
     TurnLeft,
     TurnRight,
     Delete,
+    /// A pencil: to change a pattern's drawing.
+    EditPattern,
     /// The panels down the right of the work area: put away, and
     /// brought back.
     HidePanel,
@@ -326,6 +328,7 @@ impl Icon {
             Icon::TurnLeft => include_str!("../assets/icons/rotate-ccw-square.svg"),
             Icon::TurnRight => include_str!("../assets/icons/rotate-cw-square.svg"),
             Icon::Delete => include_str!("../assets/icons/trash-2.svg"),
+            Icon::EditPattern => include_str!("../assets/icons/pencil.svg"),
             Icon::HidePanel => include_str!("../assets/icons/panel-right-close.svg"),
             Icon::ShowPanel => include_str!("../assets/icons/panel-right-open.svg"),
             Icon::HidePanelLeft => include_str!("../assets/icons/panel-left-close.svg"),
@@ -672,6 +675,7 @@ mod tests {
             Icon::TurnLeft,
             Icon::TurnRight,
             Icon::Delete,
+            Icon::EditPattern,
             Icon::HidePanel,
             Icon::ShowPanel,
             Icon::HidePanelLeft,

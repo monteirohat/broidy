@@ -11,6 +11,7 @@ use broidy_engine::model::{
     AlignBy, AlignTo, Color, Design, Distribute, Fabric, GroupId, Hoop, LayerId, Lettering, Object, ObjectId,
     PhotoStitch, Spool, Stitch,
 };
+use broidy_engine::patterns;
 use broidy_engine::plan::{self, StitchPlan};
 use broidy_engine::raster::Raster;
 use broidy_engine::shapes::{self, catalog::CatalogShape};
@@ -83,6 +84,7 @@ const SETTINGS: [(&str, &[&str]); 15] = [
             "guide",
             "pattern",
             "turning",
+            "texture",
         ],
     ),
     ("contour", &["spacing", "length", "spiral"]),
@@ -96,7 +98,7 @@ const SETTINGS: [(&str, &[&str]); 15] = [
     (
         "motif",
         &[
-            "motif", "angle", "size", "spacing", "length", "figure", "tile", "layout",
+            "motif", "angle", "size", "spacing", "length", "figure", "tile", "layout", "named",
         ],
     ),
     ("border", &["length", "passes"]),
@@ -894,9 +896,51 @@ fn stitch(now: Option<&Stitch>, asked: &Value) -> Result<Stitch, String> {
         ));
     }
     whole.insert("kind".into(), json!(kind));
+    // One of the engine's patterns, by its name: sewn in a running
+    // stitch (a motif's `named`) it comes with its figure, how far apart
+    // its copies are and how they're laid out; worked into a fill (its
+    // `texture`), as it's first set.
+    // (A motif named as it is already, or given with its figure, is one
+    // of the design's own patterns: left as it is.)
+    let named_now = whole.get("named").and_then(Value::as_str).map(str::to_string);
+    let own = |key: &str, name: &str| {
+        key == "named" && (asked.get("figure").is_some_and(Value::is_string) || named_now.as_deref() == Some(name))
+    };
+    let library = |key: &str| match asked.get(key) {
+        Some(Value::String(name)) if patterns::named(name).is_none() && own(key, name) => Ok(None),
+        Some(Value::String(name)) => patterns::named(name).map(Some).ok_or_else(|| {
+            let names: Vec<&str> = patterns::PATTERNS.iter().map(|pattern| pattern.name).collect();
+            format!("`{name}` isn't a pattern. There are: {}.", names.join(", "))
+        }),
+        _ => Ok(None),
+    };
+    let named = library("named").and_then(|pattern| match pattern {
+        Some(pattern) if kind == "motif" => match pattern.motif() {
+            Some(set) => Ok(Some(set)),
+            None => Err(format!(
+                "`{0}` is a pattern of sashiko: {{\"kind\": \"sashiko\", \"pattern\": \"{0}\"}} sews it.",
+                pattern.name
+            )),
+        },
+        _ => Ok(None),
+    })?;
+    if let Some(set) = &named {
+        whole.retain(|key, _| key == "kind" || key == "angle" || key == "length");
+        if let Ok(Value::Object(its)) = serde_json::to_value(set) {
+            whole.extend(its);
+        }
+    } else if kind == "motif" && (asked.contains_key("figure") || asked.contains_key("motif")) {
+        // (A figure of the agent's own is no longer the pattern's.)
+        whole.remove("named");
+    }
+    let worked = library("texture")?;
     for (key, value) in asked {
         if value.is_null() {
             whole.remove(key);
+        } else if key == "named" && named.is_some() {
+        } else if let ("texture", Some(pattern)) = (key.as_str(), worked) {
+            let texture = serde_json::to_value(pattern.texture()).map_err(|e| format!("`texture`: {e}"))?;
+            whole.insert(key.clone(), texture);
         } else {
             whole.insert(key.clone(), value.clone());
         }
@@ -904,7 +948,19 @@ fn stitch(now: Option<&Stitch>, asked: &Value) -> Result<Stitch, String> {
     if kind == "satin" && !whole.contains_key("width") {
         whole.insert("width".into(), json!(SATIN_WIDTH));
     }
-    serde_json::from_value(Value::Object(whole)).map_err(|e| format!("`stitch`: {e}"))
+    // A figure that's drawn is as large as it's drawn: `size` makes it
+    // so, its copies as far apart with it.
+    let size = (kind == "motif" && whole.get("figure").is_some_and(|figure| !figure.is_null()))
+        .then(|| asked.get("size").and_then(Value::as_f64))
+        .flatten();
+    if size.is_some() {
+        whole.remove("size");
+    }
+    let mut stitch: Stitch = serde_json::from_value(Value::Object(whole)).map_err(|e| format!("`stitch`: {e}"))?;
+    if let (Stitch::Motif(set), Some(size)) = (&mut stitch, size) {
+        set.resize(size);
+    }
+    Ok(stitch)
 }
 
 /// The outline a shape is asked for as: one of the `downloaded` ones

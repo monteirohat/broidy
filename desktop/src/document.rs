@@ -7,9 +7,10 @@ use broidy_engine::geom::{Corner, Point, Rect, Transform, pt};
 use broidy_engine::io::{self, SvgOptions};
 use broidy_engine::model::layout::{self, Mirror};
 use broidy_engine::model::{
-    After, AsDrawn, Baseline, Color, Design, GroupId, History, LayerId, Link, Object, ObjectId, Pathfinder, Reference,
-    ReferenceId, SashikoStitch, Spool, Stitch,
+    After, AsDrawn, Baseline, Color, Design, GroupId, History, LayerId, Link, Object, ObjectId, OwnPattern, Pathfinder,
+    PatternMode, Reference, ReferenceId, Spool, Stitch,
 };
+use broidy_engine::patterns::{self, Pattern};
 use broidy_engine::plan::{self, Event, Stats, StitchPlan};
 use broidy_engine::text::Fonts;
 use broidy_engine::weave::Weave;
@@ -1542,34 +1543,110 @@ impl Document {
         made.is_some()
     }
 
-    /// What of what's picked a sashiko is sewn over: none, with nothing
-    /// picked that can be, or something picked that can't.
-    pub fn sashiko_targets(&self) -> Option<Vec<ObjectId>> {
-        self.design.sashiko_targets(&self.selection)
+    /// Whether all that's picked is sewn as a pattern fill: a pattern
+    /// in a running stitch (a motif fill, a sashiko), or one worked
+    /// into a fill.
+    pub fn selection_patterned(&self) -> bool {
+        let mut picked = (self.selection.iter()).filter_map(|id| self.design.object(*id));
+        let all = picked.clone().all(|object| object.stitch.patterned().is_some());
+        picked.next().is_some() && all
     }
 
-    /// How a sashiko over what's picked is set to begin with.
-    pub fn sashiko_of(&self) -> SashikoStitch {
-        self.design.sashiko_of(&self.selection)
-    }
-
-    /// Sews the fills picked as this sashiko, and sets the ones that
-    /// are one already: one change. Each that's one now is named for
-    /// it. Those there's nothing to sew of that way stay.
-    pub fn set_sashiko(&mut self, sashiko: &SashikoStitch) -> bool {
-        let Some(targets) = self.sashiko_targets() else {
+    /// Sews what's picked as a pattern fill: what isn't one yet, with
+    /// the pattern they start from (diamonds, in a running stitch).
+    /// One change; each is named for what it is now. False, where
+    /// nothing of it can be, or all of it is one already.
+    pub fn pattern_fill(&mut self) -> bool {
+        let Some(first) = patterns::named("diamonds") else {
             return false;
         };
+        let plain: Vec<ObjectId> = (self.free())
+            .filter(|object| object.stitch.patterned().is_none())
+            .map(|object| object.id)
+            .collect();
+        self.set_pattern_of(&plain, first)
+    }
+
+    /// Sews what's picked with one of the engine's patterns, the way
+    /// each is sewn now (in a running stitch, where it isn't a pattern
+    /// fill yet): one change. Each that's another kind of stitch for
+    /// it is named for what it is now.
+    pub fn set_pattern(&mut self, pattern: &Pattern) -> bool {
+        let picked = self.selection.clone();
+        self.set_pattern_of(&picked, pattern)
+    }
+
+    fn set_pattern_of(&mut self, ids: &[ObjectId], pattern: &Pattern) -> bool {
         self.change(|design| {
-            let sewn = plan::stitches_as(design, &targets, &Stitch::Sashiko(sashiko.clone()));
-            let over: Vec<ObjectId> = (sewn.iter())
-                .filter(|(_, stitches)| *stitches > 0)
-                .map(|(id, _)| *id)
-                .collect();
-            let made = design.set_sashiko(&over, sashiko);
+            let made = design.set_pattern(ids, pattern);
             let new: Vec<ObjectId> = made.iter().filter(|(_, new)| *new).map(|(id, _)| *id).collect();
             rename(design, &new);
             (!made.is_empty()).then_some(())
+        })
+        .is_some()
+    }
+
+    /// Sews what's picked with one of the design's own patterns, as
+    /// [`Document::set_pattern`] does with one of the engine's: one
+    /// change.
+    pub fn set_own_pattern(&mut self, name: &str) -> bool {
+        let picked = self.selection.clone();
+        self.change(|design| {
+            let made = design.set_own_pattern(&picked, name);
+            let new: Vec<ObjectId> = made.iter().filter(|(_, new)| *new).map(|(id, _)| *id).collect();
+            rename(design, &new);
+            (!made.is_empty()).then_some(())
+        })
+        .is_some()
+    }
+
+    /// Keeps a pattern among the design's own, under the name it's
+    /// given: which may be another, where that one's taken. In place of
+    /// the one called `was`, every object sewn with that one changes
+    /// with it; with none, it's one more, and what's picked is sewn
+    /// with it. One change.
+    pub fn keep_pattern(&mut self, was: Option<&str>, pattern: OwnPattern) -> Option<String> {
+        let picked = self.selection.clone();
+        self.change(|design| Some(design.keep_pattern(was, pattern, &picked)))
+    }
+
+    /// Takes a pattern from the design's own: what's sewn with it stays
+    /// as it's sewn. One change.
+    pub fn drop_pattern(&mut self, name: &str) -> bool {
+        self.change(|design| design.drop_pattern(name).then_some(())).is_some()
+    }
+
+    /// Sews the pattern fills picked the other way: their patterns in a
+    /// running stitch, or worked into a fill. One change; each is
+    /// named for what it is now.
+    pub fn set_pattern_mode(&mut self, mode: PatternMode) -> bool {
+        let picked = self.selection.clone();
+        self.change(|design| {
+            let made = design.set_pattern_mode(&picked, mode);
+            rename(design, &made);
+            (!made.is_empty()).then_some(())
+        })
+        .is_some()
+    }
+
+    /// Sews what's picked as a plain fill: a fill with a pattern worked
+    /// into it, without; anything else, as [`Document::resew`] has it.
+    /// One change.
+    pub fn plain_fill(&mut self) -> bool {
+        let picked = self.selection.clone();
+        self.change(|design| {
+            let sewn = design.resew(&picked, "fill");
+            rename(design, &sewn);
+            let mut any = !sewn.is_empty();
+            for &id in &picked {
+                let free = design.object(id).is_some_and(|object| !design.is_locked(object));
+                if let Some(Stitch::Fill(fill)) =
+                    design.object_mut(id).filter(|_| free).map(|object| &mut object.stitch)
+                {
+                    any |= fill.texture.take().is_some();
+                }
+            }
+            any.then_some(())
         })
         .is_some()
     }
@@ -3141,33 +3218,33 @@ mod tests {
     }
 
     #[test]
-    fn a_sashiko_is_sewn_over_the_fills_picked_that_have_room_for_it() {
-        let (mut document, square, line) = square_and_line();
-        // A line can't be one: nor anything picked with it.
-        document.select(&[square, line]);
-        assert_eq!(document.sashiko_targets(), None);
-        assert!(!document.set_sashiko(&SashikoStitch::default()));
-        // A fill too small for any of the pattern stays a fill.
-        let speck = document.add(Object::new(
-            Outline::rect(Rect::centered(pt(40.0, 40.0), 0.4, 0.4)),
-            Stitch::Fill(FillStitch::default()),
-            Color::rgb(27, 42, 73),
-        ));
-        document.select(&[square, speck]);
-        assert_eq!(document.sashiko_targets(), Some(vec![square, speck]));
-        let chosen = SashikoStitch {
-            size: Some(6.0),
-            ..document.sashiko_of()
-        };
-        assert!(document.set_sashiko(&chosen));
-        let kind = |document: &Document, id| document.design.object(id).unwrap().stitch.kind();
-        assert_eq!((kind(&document, square), kind(&document, speck)), ("sashiko", "fill"));
-        assert_eq!(document.design.object(square).unwrap().name, "Sashiko 1");
-        // What it's set to is what's offered when it's asked for again.
+    fn whats_picked_is_sewn_with_a_pattern_either_way_and_as_a_plain_fill_again() {
+        let (mut document, square, _) = square_and_line();
         document.select(&[square]);
-        assert_eq!(document.sashiko_of(), chosen);
+        assert!(!document.selection_patterned());
+        // As a pattern fill it starts from diamonds, in a running
+        // stitch: and is one already when it's asked for again.
+        assert!(document.pattern_fill());
+        let object = |document: &Document| document.design.object(square).unwrap().clone();
+        assert_eq!(
+            (object(&document).stitch.kind(), object(&document).name.as_str()),
+            ("motif", "Motif 1")
+        );
+        assert!(document.selection_patterned() && !document.pattern_fill());
+        // Another pattern, of sashiko: sewn the same way, named for it.
+        assert!(document.set_pattern(patterns::named("asanoha").unwrap()));
+        assert_eq!(object(&document).name, "Sashiko 1");
+        // The other way it's worked into a fill, and is a pattern fill
+        // still; as a plain fill again, it's one with nothing set.
+        assert!(document.set_pattern_mode(PatternMode::Texture));
+        assert_eq!(object(&document).stitch.kind(), "fill");
+        assert!(document.selection_patterned());
+        assert!(!document.set_pattern_mode(PatternMode::Texture));
+        assert!(document.plain_fill());
+        assert!(!document.selection_patterned());
+        assert_eq!(object(&document).stitch, Stitch::Fill(FillStitch::default()));
         assert!(document.undo());
-        assert_eq!(kind(&document, square), "fill");
+        assert!(document.selection_patterned());
     }
 
     #[test]

@@ -5,9 +5,9 @@
 //! as it's shown across the fill to be turned and bent by hand.
 
 use super::{
-    AppliqueStitch, BlanketStitch, BorderStitch, Color, ContourStitch, CrossStitch, Design, FillStitch, FlashRows,
-    MeanderStitch, MotifLayout, MotifStitch, Object, ObjectId, PhotoStitch, PhotoStyle, ReefLine, RippleStitch,
-    RowShape, RunStitch, SashikoStitch, SatinColumn, SatinStitch, Stitch, Stripe, TartanStitch, defaults,
+    AppliqueStitch, BlanketStitch, BorderStitch, Color, ContourStitch, CrossStitch, Design, FillStitch, FillTexture,
+    FlashRows, MeanderStitch, MotifLayout, MotifStitch, Object, ObjectId, PhotoStitch, PhotoStyle, ReefLine,
+    RippleStitch, RowShape, RunStitch, SashikoStitch, SatinColumn, SatinStitch, Stitch, Stripe, TartanStitch, defaults,
 };
 use crate::geom::{Anchor, FLATTEN_TOLERANCE, Path, Point, Rect, Segment, Subpath, Transform, polyline, pt};
 use crate::stitch::motif;
@@ -125,7 +125,20 @@ impl Stitch {
                 colors: satin.colors.clone(),
                 ..SatinStitch::of_width(SatinStitch::USUAL_WIDTH)
             }),
-            Stitch::Fill(_) => Stitch::Fill(FillStitch::default()),
+            // (A pattern worked into it stays, set as it first comes.)
+            Stitch::Fill(fill) => Stitch::Fill(FillStitch {
+                texture: fill.texture.as_ref().map(|texture| match texture {
+                    FillTexture::Motif(motif) => match Stitch::Motif(motif.clone()).reset() {
+                        Stitch::Motif(motif) => FillTexture::Motif(motif),
+                        _ => texture.clone(),
+                    },
+                    FillTexture::Sashiko(sashiko) => FillTexture::Sashiko(SashikoStitch {
+                        pattern: sashiko.pattern,
+                        ..SashikoStitch::default()
+                    }),
+                }),
+                ..FillStitch::default()
+            }),
             Stitch::Contour(_) => Stitch::Contour(ContourStitch::default()),
             Stitch::Blanket(_) => Stitch::Blanket(BlanketStitch::default()),
             Stitch::Cross(_) => Stitch::Cross(CrossStitch::default()),
@@ -139,6 +152,7 @@ impl Stitch {
             Stitch::Motif(motif) => Stitch::Motif(MotifStitch {
                 motif: motif.motif,
                 figure: motif.figure.clone(),
+                named: motif.named.clone(),
                 ..MotifStitch::default()
             }),
             Stitch::Border(_) => Stitch::Border(BorderStitch::default()),
@@ -409,6 +423,11 @@ impl Design {
                 Stitch::Motif(motif) => {
                     motif.figure = Some(figure.clone());
                     motif.tile = None;
+                    motif.named = None;
+                }
+                // (Worked into a fill, where a pattern is already.)
+                Stitch::Fill(fill) if fill.texture.is_some() => {
+                    fill.texture = Some(FillTexture::Motif(MotifStitch::drawn(figure.clone())));
                 }
                 stitch => *stitch = Stitch::Motif(MotifStitch::drawn(figure.clone())),
             }

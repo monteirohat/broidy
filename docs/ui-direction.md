@@ -1492,7 +1492,8 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
     kind; nothing with nothing picked).
   - **The kinds**, a tile each, four to a row and 6 apart: Fill, Satin,
     Run, Contour; Blanket, Appliqué, Meander, Ripple; Cross-stitch,
-    Tartan, Motif, Manual. A tile is 56 tall on the quiet fill with
+    Tartan, Pattern Fill (where Motif was, since 0.3.14: see below),
+    Manual. A tile is 56 tall on the quiet fill with
     corners of 10: the kind's picture (30 × 22, drawn in lines of 1.7 as
     the iPad app draws it) over its name (10.5 medium; 9.5 where it's
     too long for the tile). The kind of all that's picked is in the
@@ -1510,9 +1511,11 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
   - **Use as Motif** (a capsule in the accent, with a line under it
     that says what it does), while a line drawn is picked with one or
     more shapes (or, of shapes alone, the smallest with the others):
-    the line becomes the motif of the shapes, which are sewn as motif
-    fills of it, and goes. One change; the shapes stay picked, with the
-    motif's size and layout to set.
+    the line becomes the pattern of the shapes, which are sewn as
+    pattern fills of it (a fill with a pattern worked in keeps its rows,
+    with the line worked into them), and goes. One change; the shapes
+    stay picked, the Pattern row saying Custom, with its size and layout
+    to set.
   - **What's set**, under a line across the panel, where what's picked
     is all of one kind (the first that isn't locked speaks for them all,
     and what's set is set of each). Manual has nothing to set.
@@ -1526,7 +1529,7 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
       under it where they're too long; on or off is a switch (36 × 20)
       at the row's right; one of several is a box with a chevron (26
       tall) that opens a menu of them.
-    - **Fill:** the Sashiko button; **Direction**, a row of pictures
+    - **Fill:** **Direction**, a row of pictures
       (30 × 30): Sew Straight, Arc, Peak and Wave, the rows along a
       line laid across the fill from side to side the way they run,
       through its middle (an arc 119° of a circle; a peak whose ends
@@ -1613,12 +1616,112 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
       Length. **Blanket:** Spacing and Prong. **Appliqué:** Cover,
       Density and Underlay: Under the cover. **Meander:** Spacing and
       Length. **Cross-stitch:** Cell. **Tartan:** Angle and Spacing.
-    - **Motif:** a picture of the motif as it's laid out (52 tall, on
-      the quiet fill); Size (1 to 30 mm, the longer way), Tile width
-      and Tile height (1 to 50 mm: how far apart its copies are),
-      Layout (Grid, Brick, Brick (columns), Hexagon, Hexagon
-      (columns)), with **Fit** beside it while the copies are set
-      apart, to have them touching again; and Length.
+    - **Pattern Fill** (since 0.3.14, in place of the Motif tile, the
+      Sashiko button under Fill and the window it opened): an area sewn
+      with one of the engine's patterns (`broidy_engine::patterns`), in
+      one of two modes. Its tile is the one lit for a motif fill, a
+      sashiko and a fill with a pattern worked into it, which are what
+      the design's file keeps (`motif`, `sashiko`, and a `fill` with a
+      `texture`): files from before open as they were. Pressed on what
+      isn't one yet, the tile sews it with Diamonds in a running stitch;
+      Fill pressed on a fill with a pattern worked in takes the pattern
+      away and leaves the rows as they're set. Whatever can be sewn
+      another way can be given a pattern (not lettering, not a photo):
+      where nothing of it fits, the object's note in Issues says so.
+      Its rows, each tried on the cloth as it's dragged, one change
+      however far:
+      - a picture of the pattern as it's laid out (52 tall, on the
+        quiet fill), about two rows of it;
+      - **Pattern**, a box with the pattern's name ("Custom" for a
+        line of one's own, from Use as Motif) that opens the gallery:
+        the design's own patterns first, in their folders (see Edit
+        Pattern below), then every one of the engine's in its folder
+        (Lines, Geometric, Decorative,
+        Floral, Nature, Texture, Sashiko; a heading each, in capitals,
+        11 semibold, secondary), a tile each (78 × 64, four to a row, its picture
+        over its name, the one chosen in the accent on the accent
+        wash), scrolled where they're more than 380 tall. A tile
+        pressed sews what's picked with it and the gallery stays open
+        for another; a click outside, or the box again, shuts it. The
+        mode, the angle and the stitch length stay as they were; of
+        two sashiko, everything but the pattern. Each that changes its
+        kind is named for what it is now. There are 56: the 46 drawn
+        for Broidy (each one line from the left of its box to the
+        right, so its copies chain into rows), and sashiko's ten;
+      - **Edit Pattern** (a pencil, 26 × 26, at the row's end after the
+        box; Lucide `pencil`), asked for by the user on 2026-12-16:
+        the window a pattern's points are moved in, up over the app's
+        (460 wide inside, as the other windows are drawn). Its title;
+        a line that says what's being changed; **Name** and **Folder**
+        (a field each, 26 tall; Folder says "My Patterns" while it's
+        empty); the drawing in a room 280 tall on the quiet fill,
+        its lines 1.5 in the text's color and every point they go
+        through a dot in the accent (4.5, and 6 under the pointer or
+        in hand); **Cancel** (Escape, or a click outside) and
+        **Save** (Enter) at the right of its foot.
+        - A point is dragged, no further than the room goes; the
+          points at the same place go together, so lines that meet
+          stay met; a curve's handles go with its point. The drawing
+          takes six tenths of the room as the window opens and lies
+          where it lay until it's shut: the points move, not the page.
+          Nothing is sewn otherwise until Save.
+        - Of one of the engine's patterns, or a Custom one, it's a
+          copy that's changed ("Drag the points to change a copy. The
+          pattern it's made from stays in the gallery."): called as
+          the pattern and numbered ("Pines 2"; "Pattern 1" of a
+          Custom one), as large as it's set on what's picked. Saved,
+          it's one of the design's own patterns (the design's file
+          keeps them: `patterns`, each a name, a folder, its figure,
+          and how its copies are spaced and laid out), and what's
+          picked is sewn with it, the way each is sewn, named for it.
+          A name that's taken (by one of the engine's, or another of
+          the design's own) is numbered on.
+        - Of one of the design's own, it's the pattern itself ("Drag
+          the points to change this pattern wherever the design uses
+          it."): saved, every object sewn with it has the new
+          drawing, each as large as it was beside the pattern, and is
+          named for what the pattern is called now. **Remove from
+          Gallery**, at the left of the foot, takes it from the
+          design's own: what's sewn with it stays as it's sewn, a
+          Custom drawing from then on.
+        - Each is one change to go back over. In the gallery the
+          design's own are under their folders' names, those in no
+          folder under "My Patterns", in the order they were kept.
+        - A sashiko is drawn by rule and has no points: its pencil is
+          at 35% and can't be pressed, and says why to the pointer.
+        - Not built: the pattern edited on the cloth in a tab of its
+          own with the drawing tools, a pattern drawn
+          from nothing or imported from an SVG, points added or taken
+          away in the window, and patterns of one's own kept across
+          designs.
+      - **Mode**, a rail: **Motif**, the pattern's lines in a running
+        stitch, the cloth showing between, and **Texture**, the
+        pattern worked into a solid fill: the needle goes down
+        wherever a row crosses one of its lines, so the pattern is
+        seen as lines pressed into the thread (a line of it that
+        runs along the rows is crossed by none and doesn't show: the
+        fill's Angle, or the pattern's, turns one against the other).
+        A line under the rail
+        says which it is. The pattern stays as it's set either way;
+        going to Texture the fill is as a fill first comes, and going
+        to Motif the fill's own settings go;
+      - of a pattern that's a figure: Size (1 to 30 mm, the longer
+        way), Tile width and Tile height (1 to 50 mm: how far apart
+        its copies are), Layout (Grid, Brick, Brick (columns),
+        Hexagon, Hexagon (columns)), with **Fit** beside it while the
+        copies are set apart, to have them touching again; and, in
+        Motif mode, Length;
+      - of a sashiko: in Motif mode **Run** (a rail of Running Stitch,
+        Fine Run, Bean Stitch, Heavy Bean and Basting) and Stitch
+        length (1 to 5 mm); Scale (3 to 20 mm) and Pattern angle (0°
+        to 360°) in both;
+      - in Texture mode, under a line across the panel, the fill's
+        own rows as any fill has them (Direction, Angle, Spacing,
+        Length and the rest). Its Length, where it hasn't been set, is
+        twice the cloth's (6 mm on the usual cloth, 7 at most): at
+        the cloth's own the fill's needle points, a stitch apart,
+        hide the pattern's among them. A fill whose rows turn with
+        its shape is sewn in columns and has no pattern worked in.
     - **Photo:** Style first, the two ways a photo is sewn by their own
       names in any language: **Flash**, rows across it that are wide
       where it's dark, and **Reef**, one line of running stitch
@@ -1633,11 +1736,9 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
       have: Contrast, Fabric (Light, Dark: the thread it starts with
       goes with it), Remove background and, while it's on, its
       Tolerance; and a note of what the style is.
-    - **Sashiko:** its button, with the name of the pattern it is at
-      its right.
     - **Reset to Defaults**, a quiet capsule at the foot of them: what's
       picked is sewn as its kind usually is again (a satin keeps its
-      column, a motif fill its motif, a sashiko its pattern, a tartan
+      column, a pattern fill its pattern, a tartan
       its stripes, a photo its picture). One change.
     - **Start** and **End**, under a line across the panel after it:
       where what's picked starts and ends sewing, and what the thread
@@ -1771,20 +1872,6 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
         each object's parts with the plan, and `Object::order`. An
         agent has both: `get_object`'s `parts` and `update_object`'s
         `order`.)
-  - **Sashiko** (a button as wide as the panel's room, 32 tall, with
-    the hemp leaf's star), for fills and sashiko picked: a sheet over
-    the window, 540 wide, to choose one for them. Its ten patterns, a
-    tile each, five to a row, each its picture and its name (the one
-    chosen in the accent on the accent wash); **Run**, a rail of
-    Running Stitch, Fine Run, Bean Stitch, Heavy Bean and Basting;
-    Scale (3 to 20 mm), Stitch length (1 to 5 mm) and Angle (0° to
-    360°); and under them how many stitches it would take over what's
-    picked, counted again a moment after each change, or, in red,
-    "There's nothing to sew of this pattern here." **Apply** (Enter)
-    sews what's picked as it: one change, and each that's a sashiko now
-    is named for it; a fill too small for anything of the pattern stays
-    as it is, and with nothing to sew at all Apply can't be pressed.
-    **Cancel** (Escape, or a click outside) leaves everything as it was.
   - **Fill Angle** (an angle, 30 × 30, at the right of Direction; in
     the accent on the accent wash while it's on) sets on the cloth
     which way the rows of the one fill picked run. Pressed, it takes
@@ -4063,8 +4150,9 @@ named, copied, deleted, and laid over or under another picture), with
 how strongly it shows where they have their thread; picked, it's moved,
 resized and turned on the cloth, and the arrow's bar works on it.
 How what's picked is sewn is in the Stitch panel (§7): its kind, what
-there is to set of it, a sashiko chosen for it, a line used as a
-shape's motif, and the way a fill's rows run, set on the cloth.
+there is to set of it, a pattern chosen for it from the gallery, a
+line used as a shape's pattern, and the way a fill's rows run, set on
+the cloth.
 Words and how they're set are in the Lettering panel (§7), shown by the
 Type tool: what they say, their font (from a list that's searched),
 bold, italic and thread, the height of their capitals, the room between

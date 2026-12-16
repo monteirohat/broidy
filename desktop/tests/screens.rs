@@ -9508,7 +9508,7 @@ fn the_stitch_panel_sews_whats_picked_as_the_kind_pressed() {
         "Ripple",
         "Cross-stitch",
         "Tartan",
-        "Motif",
+        "Pattern Fill",
         "Manual",
     ];
     // Four to a row, in three rows.
@@ -9534,15 +9534,7 @@ fn the_stitch_panel_sews_whats_picked_as_the_kind_pressed() {
     for name in ["Angle", "Spacing", "Fade", "Length", "Pull comp."] {
         slider(&harness, name);
     }
-    for name in [
-        "Sashiko",
-        "Sew Straight",
-        "Arc",
-        "Peak",
-        "Wave",
-        "Fill Angle",
-        "Reset to Defaults",
-    ] {
+    for name in ["Sew Straight", "Arc", "Peak", "Wave", "Fill Angle", "Reset to Defaults"] {
         harness.get_by_label(name);
     }
     assert!(
@@ -9561,7 +9553,7 @@ fn the_stitch_panel_sews_whats_picked_as_the_kind_pressed() {
     assert!(ringed(&kind_tile(&harness, "Contour")) && !ringed(&kind_tile(&harness, "Fill")));
     harness.get_by_label("Contour · 1 layer");
     assert!(ringed(&harness.get_by_label("Rings")) && !ringed(&harness.get_by_label("Spiral")));
-    assert!(harness.query_by_label("Sashiko").is_none() && harness.query_by_label("Fill Angle").is_none());
+    assert!(harness.query_by_label("Fill Angle").is_none());
     keep(&mut harness, "stitch-contour");
     harness.key_press_modifiers(UNDO, egui::Key::Z);
     harness.run_steps(3);
@@ -9578,7 +9570,7 @@ fn the_stitch_panel_sews_whats_picked_as_the_kind_pressed() {
         ("Ripple", "ripple", "Spiral"),
         ("Cross-stitch", "cross", "Cell"),
         ("Tartan", "tartan", "Angle"),
-        ("Motif", "motif", "Tile width"),
+        ("Pattern Fill", "motif", "Tile width"),
     ] {
         tap(&mut harness, name);
         assert_eq!(sewn(&mut harness, id).kind(), kind);
@@ -10550,83 +10542,271 @@ fn a_start_or_end_point_is_put_on_the_outline_with_a_click_and_dragged_along_it(
 }
 
 #[test]
-fn a_sashiko_is_chosen_for_the_fills_picked_and_counted_before_its_applied() {
+fn a_pattern_fill_is_chosen_from_the_gallery_sewn_either_way_and_set_as_its_seen() {
     let (mut harness, id) = at_stitches("square");
-    let window = harness.ctx.content_rect();
-    tap(&mut harness, "Sashiko");
-    assert!(app(&mut harness).panels.stitch.choosing_sashiko());
-    // Its patterns, five to a row; how it's run; and its size, its
-    // stitch and its angle.
-    let names = [
-        "Asanoha", "Uroko", "Kikko", "Igeta", "Sayagata", "Seigaiha", "Amime", "Shippo", "Yabane", "Tatewaku",
-    ];
-    let tiles: Vec<egui::Rect> = names.iter().map(|name| harness.get_by_label(name).rect()).collect();
-    assert!(tiles[..5].iter().all(|tile| tile.top() == tiles[0].top()) && tiles[5].top() > tiles[0].bottom());
-    assert!(tiles[5].left() == tiles[0].left() && window.contains_rect(tiles[9]));
+    let plain = app(&mut harness).document().stats.stitches;
+    // Pattern Fill pressed: the shape is sewn with the pattern it
+    // starts from, in a running stitch, and what's set of it is under
+    // the kinds.
+    tap(&mut harness, "Pattern Fill");
+    let Stitch::Motif(motif) = sewn(&mut harness, id) else {
+        panic!("a motif fill");
+    };
+    assert_eq!(motif.named.as_deref(), Some("diamonds"));
+    assert_eq!(objects(&mut harness)[0].name, "Motif 1");
+    assert!(ringed(&kind_tile(&harness, "Pattern Fill")) && !ringed(&kind_tile(&harness, "Fill")));
+    harness.get_by_label("Pattern Fill · 1 layer");
+    harness.get_by_label("Pattern Fill: Diamonds");
+    assert!(ringed(&harness.get_by_label("Motif")) && !ringed(&harness.get_by_label("Texture")));
+    for name in ["Size", "Tile width", "Tile height", "Length"] {
+        slider(&harness, name);
+    }
+    keep(&mut harness, "stitch-pattern");
+
+    // Its pattern's row opens the gallery: every pattern in its
+    // folder, four to a row, sashiko's among them.
+    tap(&mut harness, "Pattern: Diamonds");
+    let tiles: Vec<egui::Rect> = ["Wave", "Zigzag", "Scallop", "Loop", "Steps"]
+        .iter()
+        .map(|name| harness.get_by_label(name).rect())
+        .collect();
+    assert!(tiles[..4].iter().all(|tile| tile.top() == tiles[0].top()) && tiles[4].top() > tiles[0].bottom());
+    assert!(tiles[4].left() == tiles[0].left());
+    assert!(harness.query_all_by_label("Diamonds").any(|node| ringed(&node)));
+    for name in ["Hearts", "Roses", "Basket weave", "Asanoha", "Tatewaku"] {
+        harness.get_by_label(name);
+    }
+    keep(&mut harness, "pattern-gallery");
+    // One pressed is the shape's pattern at once, and the gallery
+    // stays, for another to be tried.
+    tap(&mut harness, "Hearts");
+    let Stitch::Motif(motif) = sewn(&mut harness, id) else {
+        panic!("a motif fill");
+    };
+    assert_eq!(motif.named.as_deref(), Some("hearts"));
+    assert!(harness.query_all_by_label("Hearts").any(|node| ringed(&node)));
+    harness.get_by_label("Roses");
+    keep(&mut harness, "pattern-gallery-hearts");
+    // One of sashiko's: the shape is a sashiko, named for it.
+    tap(&mut harness, "Kikko");
+    let pattern = |harness: &mut Harness<'_, App>| match sewn(harness, id).patterned() {
+        Some((broidy_engine::model::FillTexture::Sashiko(sashiko), mode)) => (sashiko, mode),
+        other => panic!("a sashiko: {other:?}"),
+    };
+    assert_eq!(sewn(&mut harness, id).kind(), "sashiko");
+    assert_eq!(
+        pattern(&mut harness).0.pattern,
+        broidy_engine::model::SashikoPattern::Kikko
+    );
+    assert_eq!(objects(&mut harness)[0].name, "Sashiko 1");
+    // (Its row pressed again shuts the gallery.)
+    tap(&mut harness, "Pattern: Kikko");
+    assert!(harness.query_by_label("Roses").is_none());
+
+    // What's set of a sashiko is out in the panel, each seen on the
+    // cloth as it's set: how it's run, its size, its stitch, its angle.
+    harness.get_by_label("Pattern: Kikko");
     for run in ["Running Stitch", "Fine Run", "Bean Stitch", "Heavy Bean", "Basting"] {
         harness.get_by_label(run);
     }
-    for name in ["Scale", "Stitch length", "Angle"] {
+    for name in ["Scale", "Stitch length", "Pattern angle"] {
         slider(&harness, name);
     }
-    // What it would take is counted as it's set.
-    let counted = |harness: &mut Harness<'_, App>| {
-        for _ in 0..60 {
-            harness.run_steps(2);
-            let found = (harness.query_all_by_label_contains(" stitches"))
-                .filter_map(|node| node.accesskit_node().value().or(node.accesskit_node().label()))
-                .find(|said| said.ends_with(" stitches") && !said.contains('·'));
-            if let Some(found) = found {
-                let figures: String = found.chars().filter(char::is_ascii_digit).collect();
-                return figures.parse::<usize>().unwrap();
-            }
-            std::thread::sleep(std::time::Duration::from_millis(25));
-        }
-        panic!("the stitches are counted");
-    };
-    let first = counted(&mut harness);
-    assert!(first > 0);
-    keep(&mut harness, "sashiko");
-    tap(&mut harness, "Seigaiha");
-    assert!(ringed(&harness.get_by_label("Seigaiha")) && !ringed(&harness.get_by_label("Asanoha")));
+    let before = app(&mut harness).document().stats.stitches;
+    slide(&mut harness, "Scale", 0.9);
+    let size = pattern(&mut harness).0.size.unwrap();
+    assert!(size > 15.0, "{size}");
+    assert!(app(&mut harness).document().stats.stitches < before);
     tap(&mut harness, "Bean Stitch");
-    std::thread::sleep(std::time::Duration::from_millis(200));
-    let bean = counted(&mut harness);
-    assert!(bean > 0);
-    keep(&mut harness, "sashiko-seigaiha");
+    assert_eq!(pattern(&mut harness).0.bean, 3);
+    keep(&mut harness, "stitch-pattern-sashiko");
 
-    // Cancel leaves the fill as it was.
-    tap(&mut harness, "Cancel");
-    assert!(!app(&mut harness).panels.stitch.choosing_sashiko());
+    // The other way, the pattern is worked into a fill, set as it was:
+    // the fill's own settings are under the pattern's, and what's only
+    // a running stitch's is gone.
+    tap(&mut harness, "Texture");
     assert_eq!(sewn(&mut harness, id).kind(), "fill");
+    let (worked, mode) = pattern(&mut harness);
+    assert_eq!(mode, broidy_engine::model::PatternMode::Texture);
+    assert_eq!((worked.size, worked.bean), (Some(size), 3));
+    assert!(ringed(&kind_tile(&harness, "Pattern Fill")) && !ringed(&kind_tile(&harness, "Fill")));
+    assert!(ringed(&harness.get_by_label("Texture")));
+    for name in ["Scale", "Pattern angle", "Angle", "Spacing", "Length"] {
+        slider(&harness, name);
+    }
+    assert!(harness.query_by_label("Bean Stitch").is_none());
+    assert!(harness.query_all_by_label_contains("Stitch length").count() == 0);
+    // (A fill that covers the cloth, with the pattern's needle points
+    // in it: its own stand twice as far apart as the cloth's, where
+    // its length hasn't been set, so the pattern's are what's seen.)
+    assert_ne!(app(&mut harness).document().stats.stitches, plain);
+    assert_eq!(set_to(&harness, "Length"), "6 mm");
+    slide(&mut harness, "Pattern angle", 0.25);
+    assert!((pattern(&mut harness).0.angle - 90.0).abs() < 8.0);
+    keep(&mut harness, "stitch-pattern-texture");
 
-    // Applied, the fill is sewn as the sashiko chosen, named for it,
-    // and the panel has the sashiko's button, by its pattern's name.
-    tap(&mut harness, "Sashiko");
-    tap(&mut harness, "Kikko");
-    tap(&mut harness, "Apply");
-    assert!(!app(&mut harness).panels.stitch.choosing_sashiko());
-    let Stitch::Sashiko(sashiko) = sewn(&mut harness, id) else {
-        panic!("a sashiko");
-    };
-    assert_eq!(sashiko.pattern, broidy_engine::model::SashikoPattern::Kikko);
-    assert_eq!(objects(&mut harness)[0].name, "Sashiko 1");
-    assert!(app(&mut harness).document().stats.stitches > 0);
-    harness.get_by_label("Sashiko · 1 layer");
-    keep(&mut harness, "stitch-sashiko");
-    // Its button, which says the pattern it is, opens the chooser on
-    // that, to set it otherwise.
-    tap(&mut harness, "Sashiko: Kikko");
-    assert!(app(&mut harness).panels.stitch.choosing_sashiko());
-    assert!(harness.query_all_by_label("Kikko").any(|node| ringed(&node)));
-    assert!(!ringed(&harness.get_by_label("Asanoha")));
-    harness.key_press(egui::Key::Escape);
-    harness.run_steps(3);
-    assert!(!app(&mut harness).panels.stitch.choosing_sashiko());
-    // One change to go back over.
+    // Fill pressed, it's a plain fill again.
+    tap(&mut harness, "Fill");
+    assert_eq!(sewn(&mut harness, id).patterned(), None);
+    assert!(ringed(&kind_tile(&harness, "Fill")) && !ringed(&kind_tile(&harness, "Pattern Fill")));
+    assert_eq!(app(&mut harness).document().stats.stitches, plain);
+    // Each was a change to go back over.
     harness.key_press_modifiers(UNDO, egui::Key::Z);
     harness.run_steps(3);
-    assert_eq!(sewn(&mut harness, id).kind(), "fill");
+    assert_eq!(pattern(&mut harness).1, broidy_engine::model::PatternMode::Texture);
+}
+
+/// What's called so in a window up over the app's: the lowest of that
+/// name (the bar at the top has a Save of its own, which asks where).
+fn in_window<'a>(harness: &'a Harness<'_, App>, name: &'a str) -> egui_kittest::Node<'a> {
+    (harness.query_all_by_label(name))
+        .max_by(|one, other| one.rect().top().total_cmp(&other.rect().top()))
+        .unwrap_or_else(|| panic!("{name}, in the window"))
+}
+
+#[test]
+fn a_patterns_points_are_moved_in_a_window_and_its_kept_among_the_designs_own() {
+    let (mut harness, id) = at_stitches("square");
+    tap(&mut harness, "Pattern Fill");
+    tap(&mut harness, "Pattern: Diamonds");
+    tap(&mut harness, "Pines");
+    tap(&mut harness, "Pattern: Pines");
+    let set = |harness: &mut Harness<'_, App>| match sewn(harness, id) {
+        Stitch::Motif(set) => set,
+        other => panic!("a motif fill: {other:?}"),
+    };
+    let pines = set(&mut harness);
+    assert_eq!(pines.named.as_deref(), Some("pines"));
+    let changes = app(&mut harness).document().can_undo();
+    assert!(changes);
+
+    // The pencil at the end of the Pattern row opens the window: a
+    // copy, called as the pattern and numbered, with every point the
+    // drawing goes through to take hold of.
+    assert!(harness.query_by_label("Cancel").is_none());
+    tap(&mut harness, "Edit Pattern");
+    harness.get_by_label("Drag the points to change a copy. The pattern it's made from stays in the gallery.");
+    typed_in(&harness, "Pines 2");
+    harness.get_by_label("Folder");
+    assert!(harness.query_by_label("Remove from Gallery").is_none());
+    let nodes = broidy_engine::geom::Nodes::of(&pines.figure.as_ref().unwrap().subpaths[0]).unwrap();
+    let points = |harness: &Harness<'_, App>| -> Vec<egui::Pos2> {
+        (1..=nodes.points.len())
+            .map(|number| harness.get_by_label(&format!("Point {number}")).rect().center())
+            .collect()
+    };
+    let before = points(&harness);
+    assert!(harness.query_by_label(&format!("Point {}", before.len() + 1)).is_none());
+    keep(&mut harness, "pattern-editor");
+
+    // The highest of them dragged up: the drawing goes with it, and
+    // nothing is sewn otherwise yet.
+    let top = (0..before.len())
+        .min_by(|i, j| before[*i].y.total_cmp(&before[*j].y))
+        .unwrap();
+    let to = before[top] - egui::vec2(0.0, 40.0);
+    press(&mut harness, before[top]);
+    for share in [0.5, 1.0] {
+        harness.hover_at(before[top] + (to - before[top]) * share);
+        harness.run_steps(1);
+    }
+    harness.drop_at(to);
+    harness.run_steps(3);
+    let after = points(&harness);
+    assert!((after[top].y - to.y).abs() < 1.5, "{:?} to {to:?}", after[top]);
+    let stayed = (0..before.len()).filter(|i| after[*i] == before[*i]).count();
+    assert!(
+        stayed >= before.len() - 2,
+        "the others stay: {stayed} of {}",
+        before.len()
+    );
+    assert_eq!(set(&mut harness), pines);
+    keep(&mut harness, "pattern-editor-moved");
+
+    // Cancel leaves everything as it was.
+    in_window(&harness, "Cancel").click();
+    harness.run_steps(3);
+    assert!(harness.query_by_label("Cancel").is_none());
+    assert_eq!(set(&mut harness), pines);
+    assert!(app(&mut harness).document().design.patterns.is_empty());
+
+    // Moved again and saved: the copy is one of the design's own, and
+    // the shape is sewn with it, taller by what the point was moved.
+    tap(&mut harness, "Edit Pattern");
+    let before = points(&harness);
+    press(&mut harness, before[top]);
+    harness.hover_at(to);
+    harness.run_steps(2);
+    harness.drop_at(to);
+    harness.run_steps(3);
+    in_window(&harness, "Save").click();
+    harness.run_steps(4);
+    assert!(harness.query_by_label("Cancel").is_none());
+    let mine = set(&mut harness);
+    assert_eq!(mine.named.as_deref(), Some("Pines 2"));
+    assert!(
+        mine.figure_size().1 > pines.figure_size().1 + 0.5,
+        "{:?}",
+        mine.figure_size()
+    );
+    let kept = app(&mut harness).document().design.patterns.clone();
+    assert_eq!(kept.len(), 1);
+    assert_eq!((kept[0].name.as_str(), kept[0].folder.as_str()), ("Pines 2", ""));
+    assert_eq!(Some(&kept[0].figure), mine.figure.as_ref());
+
+    // The row says its name, and the gallery has it first, among one's
+    // own, the engine's still there.
+    tap(&mut harness, "Pattern: Pines 2");
+    harness.get_by_label("MY PATTERNS");
+    assert!(harness.query_all_by_label("Pines 2").any(|node| ringed(&node)));
+    assert!(harness.get_by_label("Pines 2").rect().top() < harness.get_by_label("Wave").rect().top());
+    assert!(!ringed(&harness.get_by_label("Pines")));
+    keep(&mut harness, "pattern-gallery-own");
+    // The engine's chosen again, and then one's own: by its tile.
+    tap(&mut harness, "Pines");
+    assert_eq!(set(&mut harness).named.as_deref(), Some("pines"));
+    tap(&mut harness, "Pines 2");
+    assert_eq!(set(&mut harness), mine);
+    tap(&mut harness, "Pattern: Pines 2");
+
+    // The window again: it's the design's own that's changed now, and
+    // it can be taken from the gallery. Called something else, in a
+    // folder, what's sewn with it is named for it.
+    tap(&mut harness, "Edit Pattern");
+    harness.get_by_label("Drag the points to change this pattern wherever the design uses it.");
+    harness.get_by_label("Remove from Gallery");
+    typed_in(&harness, "Pines 2").click();
+    harness.run_steps(3);
+    harness.event(egui::Event::Text("Firs".into()));
+    harness.run_steps(2);
+    in_window(&harness, "Save").click();
+    harness.run_steps(4);
+    assert_eq!(set(&mut harness).named.as_deref(), Some("Firs"));
+    let kept = app(&mut harness).document().design.patterns.clone();
+    assert_eq!((kept.len(), kept[0].name.as_str()), (1, "Firs"));
+    harness.get_by_label("Pattern: Firs");
+
+    // Taken from the gallery, the shape stays as it's sewn: a drawing
+    // of its own.
+    tap(&mut harness, "Edit Pattern");
+    in_window(&harness, "Remove from Gallery").click();
+    harness.run_steps(4);
+    assert!(app(&mut harness).document().design.patterns.is_empty());
+    let left = set(&mut harness);
+    assert_eq!((left.named.as_deref(), &left.figure), (None, &mine.figure));
+    harness.get_by_label("Pattern: Custom");
+    // Each was a change to go back over.
+    harness.key_press_modifiers(UNDO, egui::Key::Z);
+    harness.run_steps(3);
+    assert_eq!(app(&mut harness).document().design.patterns.len(), 1);
+
+    // A sashiko is drawn by rule: its pencil can't be pressed.
+    tap(&mut harness, "Pattern: Firs");
+    tap(&mut harness, "Kikko");
+    tap(&mut harness, "Pattern: Kikko");
+    assert!(harness.query_by_label("Edit Pattern").is_none());
+    let pencil = harness.get_by_label("A sashiko is drawn by rule: it has no points to move.");
+    assert!(pencil.accesskit_node().is_disabled());
 }
 
 #[test]
@@ -10666,7 +10846,9 @@ fn a_drawing_picked_with_shapes_is_used_as_their_motif() {
     assert!(left.iter().all(|object| object.id != line));
     assert_eq!(sewn(&mut harness, id).kind(), "motif");
     assert_eq!(picked(&mut harness), [id]);
-    assert!(ringed(&kind_tile(&harness, "Motif")));
+    assert!(ringed(&kind_tile(&harness, "Pattern Fill")));
+    // (A drawing of one's own isn't one of the gallery's.)
+    harness.get_by_label("Pattern: Custom");
     for name in ["Size", "Tile width", "Tile height", "Length"] {
         slider(&harness, name);
     }

@@ -22,15 +22,32 @@ Along the outline:
 - border: the outline gone over through the same holes. length; passes (2).
 - manual: the needle goes down at each point of the path.
 Over what a closed outline encloses:
-- fill: rows of stitches. angle; spacing (between rows); length; pattern: plain, brick, chevron, wave, diamond, scatter; fade (-100 to 100); turning (true: the rows turn with a bending shape).
+- fill: rows of stitches. angle; spacing (between rows); length; pattern: plain, brick, chevron, wave, diamond, scatter; fade (-100 to 100); turning (true: the rows turn with a bending shape); texture (a pattern worked into the rows, the needle going down wherever a row crosses one of its lines: a pattern's name from the list below, or null for none; where `length` isn't said the fill's own stitches are then twice the cloth's, so the pattern is what's seen; set further as {\"motif\": a motif's settings} or {\"sashiko\": a sashiko's}).
 - contour: rings following the outline inward. spacing; length; spiral.
 - ripple: open lines following the outline inward. spacing; length; spiral.
 - meander: one wandering line, as quilting. spacing; length.
 - cross: a grid of crosses. cell.
-- motif: a small figure in rows. motif: wave, chevron, scallop, loop, steps; size; spacing; angle; layout: grid, brick, brick_column, hex, hex_column.
+- motif: a pattern's figure repeated over the shape in a running stitch, the cloth showing between (in the app, Pattern Fill in its Motif mode). named: a pattern from the list below, which comes with its figure, how far apart its copies are and how they're laid out (a name that isn't in the list, given with a `figure`, is one of the design's own patterns, made in the app: left as it is); size (the figure's longer side); tile: [across, down], how far apart the copies are; layout: grid, brick, brick_column, hex, hex_column; angle; length. Or a figure of the engine's five in rows, motif: wave, chevron, scallop, loop, steps, with size and spacing (between rows).
 - sashiko: a Japanese pattern in running stitch. pattern: asanoha, uroko, kikko, igeta, sayagata, seigaiha, amime, shippo, yabane, tatewaku; size; angle; bean.
 - tartan: woven stripes. sett: [{\"color\": \"#rrggbb\", \"width\": 4}, …]; angle; spacing.
 - applique: cloth sewn on: a placement line, a tack-down and a satin cover, the machine stopping between. width; spacing.";
+
+/// The engine's patterns, as a motif's `named` and a fill's `texture`
+/// ask for them: by folder, each by its name.
+fn patterns_said() -> String {
+    use broidy_engine::patterns::{Folder, in_folder};
+    let folders: Vec<String> = Folder::ALL
+        .into_iter()
+        .map(|folder| {
+            let names: Vec<&str> = in_folder(folder).map(|pattern| pattern.name).collect();
+            format!("{}: {}", folder.name(), names.join(", "))
+        })
+        .collect();
+    format!(
+        "The patterns, by name: {}. Those of sashiko are sewn in a running stitch as the sashiko kind, and worked into a fill as its texture.",
+        folders.join("; ")
+    )
+}
 
 struct Tool {
     name: &'static str,
@@ -248,7 +265,7 @@ an emblem (`emblem`) is its circles and ring in satin and its words on their arc
 `text` (\"YOUR TEXT\" where it isn't said) in `font` (bold), seven tenths of the hoop across unless `size` says, \
 grouped: `stitch` is passed over.",
                 },
-                "stitch": stitch(&format!("{STITCH} Needed, but for a drawing of lines or an emblem downloaded in the app.")),
+                "stitch": stitch(&format!("{STITCH}\n{} Needed, but for a drawing of lines or an emblem downloaded in the app.", patterns_said())),
                 "thread": thread,
                 "name": {"type": "string", "description": "What to call it."},
             }),

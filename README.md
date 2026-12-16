@@ -201,8 +201,10 @@ let file = formats::write(&stitches, Format::Pes, design.settings.lock);
 
 - **Stitches**: running, satin, blanket and manual along a line; fill,
   contour, appliqué, meander, ripple, cross-stitch, tartan and motif over
-  an area; sashiko in ten patterns; a border round anything; a photo sewn
-  by its light and dark. Each with its own settings.
+  an area; sashiko in ten patterns; a library of patterns, each sewn in
+  a running stitch or worked into a fill as a texture; a border round
+  anything; a photo sewn by its light and dark. Each with its own
+  settings.
 - **Sewing order**: the whole design planned as it's sewn, with the joins,
   travel, cuts and thread changes between pieces.
 - **Lettering**: text set in fonts of shapes (filled or satin) or of single

@@ -9,7 +9,7 @@ use super::fabric::{Fabric, FabricPreset};
 use super::image::{Image, ImageId};
 use super::lettering::Lettering;
 use super::reference::Reference;
-use super::stitch::{BorderStitch, PhotoStitch, SatinColumn, Stitch};
+use super::stitch::{BorderStitch, OwnPattern, PhotoStitch, SatinColumn, Stitch};
 use crate::geom::{Area, FLATTEN_TOLERANCE, FillRule, Flat, Path, Point, Rect, Transform, polyline};
 use crate::raster::RasterError;
 use crate::weave::Weave;
@@ -799,6 +799,11 @@ pub struct Design {
     /// everything that's sewn, and never sewn themselves.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub references: Vec<Reference>,
+    /// The patterns of its own, in the order they were kept: figures
+    /// to sew over an area, chosen with the engine's (see
+    /// [`crate::patterns`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub patterns: Vec<OwnPattern>,
     /// The id the next object added will get.
     #[serde(default)]
     next_id: u64,
@@ -847,6 +852,7 @@ impl Design {
             groups: Vec::new(),
             images: Vec::new(),
             references: Vec::new(),
+            patterns: Vec::new(),
             next_id: 1,
         }
     }

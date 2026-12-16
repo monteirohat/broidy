@@ -116,7 +116,15 @@ pub(super) fn sew_as(
             sew_auto_satin(&own_area(), s, object.thread, cloth, from_brim, shortest)
         }
         Stitch::Satin(s) => sew_satin(object, s, cloth),
-        Stitch::Fill(f) => sew_fill(&own_area(), f, cloth, from_brim, shortest),
+        Stitch::Fill(f) => {
+            // (A pattern worked into it is laid out from the middle of
+            // the whole shape, whatever's cut out of it here.)
+            let area = own_area();
+            let drawn = f.texture.as_ref().map_or_else(Vec::new, |texture| {
+                texture.lines_over(sashiko::middle(&object.area()), area.bounds())
+            });
+            sew_fill(&area, f, &drawn, cloth, from_brim, shortest)
+        }
         Stitch::Contour(c) => {
             let spacing = c.spacing.unwrap_or(CONTOUR_SPACING).max(MIN_SPACING);
             let length = c.length.unwrap_or(cloth.run_length).max(MIN_LENGTH);
@@ -549,7 +557,7 @@ fn sew_auto_satin(
             notes: Vec::new(),
         },
         Err(why) => {
-            let mut sewn = sew_fill(area, &FillStitch::default(), cloth, from_brim, shortest);
+            let mut sewn = sew_fill(area, &FillStitch::default(), &[], cloth, from_brim, shortest);
             sewn.notes.push(format!("{why}: it's sewn as a fill."));
             sewn
         }
@@ -619,8 +627,16 @@ fn rows_from_brim(mut sections: Vec<Piece>, angle: f64) -> Vec<Piece> {
 
 /// `from_brim`: its rows and its underlay's are sewn from the brim up
 /// (see [`rows_from_brim`]). `shortest`: the shortest stitch that's
-/// kept, which its rows turn by.
-fn sew_fill(area: &Area, f: &FillStitch, cloth: &FabricPreset, from_brim: bool, shortest: f64) -> Sewn {
+/// kept, which its rows turn by. `drawn`: the lines of a pattern worked
+/// into it, where they are on the cloth.
+fn sew_fill(
+    area: &Area,
+    f: &FillStitch,
+    drawn: &[Vec<Point>],
+    cloth: &FabricPreset,
+    from_brim: bool,
+    shortest: f64,
+) -> Sewn {
     let mut notes = Vec::new();
     if f.turning {
         match sew_turning(area, f, cloth) {
@@ -633,7 +649,7 @@ fn sew_fill(area: &Area, f: &FillStitch, cloth: &FabricPreset, from_brim: bool, 
     }
     let (spacing, length) = (
         f.spacing.unwrap_or(cloth.fill_spacing).max(MIN_SPACING),
-        f.length.unwrap_or(cloth.fill_length).max(MIN_LENGTH),
+        f.length_on(cloth).max(MIN_LENGTH),
     );
     // After how many rows the needle points line up again, left to the
     // engine: a figure is about as tall as two stitches are long.
@@ -657,6 +673,7 @@ fn sew_fill(area: &Area, f: &FillStitch, cloth: &FabricPreset, from_brim: bool, 
             .and_then(|guide| guide.flatten(FLATTEN_TOLERANCE).into_iter().next())
             .map(|line| line.points),
         shortest: shortest.max(0.0),
+        texture: drawn.to_vec(),
     };
     // (Rows along a line go the way it does, from end to end.)
     let heading = match params.guide.as_deref() {
@@ -696,6 +713,7 @@ fn sew_fill(area: &Area, f: &FillStitch, cloth: &FabricPreset, from_brim: bool, 
             fade: 0.0,
             guide: None,
             shortest: shortest.max(0.0),
+            texture: Vec::new(),
         };
         let rows: Vec<Piece> = fill(area, &under)
             .into_iter()

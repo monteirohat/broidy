@@ -343,6 +343,13 @@ impl Said {
                 "guide" if matches!(stitch, Stitch::Fill(_)) => {
                     put(stitch, "guide", line(text).map(|l| Value::from(l.to_svg(3))))
                 }
+                // One of the engine's patterns worked into a fill, as
+                // it first comes.
+                "texture" if matches!(stitch, Stitch::Fill(_)) => {
+                    let worked = crate::patterns::named(&text.to_lowercase())
+                        .and_then(|pattern| serde_json::to_value(pattern.texture()).ok());
+                    put(stitch, "texture", worked)
+                }
                 "t" | "thread" => {
                     if let Some(color) = thread(text) {
                         object.thread = color;
@@ -678,7 +685,11 @@ pub(crate) fn written(object: &Object) -> String {
                 words.push(format!("motif={}", strokes.join("/")));
             }
         }
-        Stitch::Fill(fill) => words.extend(fill.guide.as_ref().and_then(line_written).map(|l| format!("guide={l}"))),
+        Stitch::Fill(fill) => {
+            words.extend(fill.guide.as_ref().and_then(line_written).map(|l| format!("guide={l}")));
+            let worked = fill.texture.as_ref().and_then(|texture| texture.pattern());
+            words.extend(worked.map(|pattern| format!("texture={}", pattern.name)));
+        }
         _ => {}
     }
     if object.trim_before {

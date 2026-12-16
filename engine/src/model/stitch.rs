@@ -5,6 +5,7 @@
 //! that hasn't been told otherwise.
 
 use super::color::Color;
+use super::fabric::FabricPreset;
 use super::image::ImageId;
 use crate::geom::{Path, Point, Rect, Segment, Subpath, Transform, pt};
 use serde::{Deserialize, Serialize};
@@ -505,6 +506,62 @@ pub struct FillStitch {
     /// note says so.
     #[serde(default, skip_serializing_if = "is_false")]
     pub turning: bool,
+    /// A pattern worked into the fill: the needle goes down wherever a
+    /// row crosses one of its lines, so it shows in the fill as lines
+    /// of needle points, the cloth covered all the same. Not in rows
+    /// that turn with the shape.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub texture: Option<FillTexture>,
+}
+
+/// A pattern worked into a fill ([`FillStitch::texture`]): the same
+/// that's sewn by itself in a running stitch as a motif fill or a
+/// sashiko, set the same way, read for where its lines are. (How long
+/// its own stitches would be, and how many times sewn, isn't read: the
+/// fill's stitches are the fill's.)
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FillTexture {
+    /// A figure, its copies laid out over the area.
+    Motif(MotifStitch),
+    /// One of the patterns of sashiko.
+    Sashiko(SashikoStitch),
+}
+
+/// A pattern of one's own, kept in the design that uses it
+/// ([`crate::model::Design::patterns`]): a figure with a name, in a
+/// folder, chosen as the engine's patterns are. What's sewn with it has
+/// its figure (a motif's `figure`, as large as that one is set) and is
+/// `named` for it: changed, the pattern is changed wherever the design
+/// uses it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct OwnPattern {
+    /// What it's called: no other of the design's is, nor one of the
+    /// engine's.
+    pub name: String,
+    /// The folder it's in. Empty: with those in no folder.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub folder: String,
+    /// Its lines, mm, as large as it's sewn when it's first chosen.
+    pub figure: Path,
+    /// How far apart its copies are, and how they're laid out, when
+    /// it's first chosen (as a motif's `tile` and `layout`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tile: Option<(f64, f64)>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub layout: Option<MotifLayout>,
+}
+
+/// The two ways a pattern is sewn over an area.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PatternMode {
+    /// Its lines, in a running stitch: an open cover ([`Stitch::Motif`],
+    /// [`Stitch::Sashiko`]).
+    Motif,
+    /// Worked into a fill, as lines of needle points
+    /// ([`FillStitch::texture`]).
+    Texture,
 }
 
 /// The figure a fill's needle points make.
@@ -690,6 +747,26 @@ impl RowShape {
 }
 
 impl FillStitch {
+    /// The longest a stitch is left to be, mm, where a pattern is worked
+    /// into a fill that doesn't say its own length.
+    pub const WORKED_LENGTH_MOST: f64 = 7.0;
+
+    /// The longest stitch along a row on this cloth, mm: the length
+    /// that's said, or the cloth's. With a pattern worked into rows that
+    /// don't say theirs, twice the cloth's and [`Self::WORKED_LENGTH_MOST`]
+    /// at most: the fill's own needle points, a stitch apart, would hide
+    /// the pattern's among them.
+    pub fn length_on(&self, cloth: &FabricPreset) -> f64 {
+        self.length.unwrap_or_else(|| {
+            // (A turning fill is sewn in columns: no pattern is worked in.)
+            if self.texture.is_some() && !self.turning {
+                (2.0 * cloth.fill_length).min(Self::WORKED_LENGTH_MOST.max(cloth.fill_length))
+            } else {
+                cloth.fill_length
+            }
+        })
+    }
+
     /// How near a guide's points are to a laid line's, mm, to be it:
     /// what a line kept in a file and read again is within.
     const SAME_LINE: f64 = 0.05;
@@ -932,6 +1009,10 @@ pub struct MotifStitch {
     /// rows, each over the one below; a drawn one as bricks.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub layout: Option<MotifLayout>,
+    /// Which of the engine's patterns ([`crate::patterns`]) `figure`
+    /// is, by its name. None: one drawn by hand.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub named: Option<String>,
 }
 
 impl MotifStitch {

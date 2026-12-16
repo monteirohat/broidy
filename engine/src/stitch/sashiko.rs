@@ -879,6 +879,49 @@ fn again(holes: &[Pt], passes: u32) -> Vec<Pt> {
     out
 }
 
+/// A pattern's lines where they are on the cloth: `size` mm large, laid
+/// out from `origin` and turned about it by `angle`, radians, as a
+/// sashiko over a shape with its middle there is sewn. What of them may
+/// reach `bounds`: for where the pattern's lines are, not to sew.
+pub fn laid(
+    pattern: SashikoPattern,
+    size: f64,
+    angle: f64,
+    origin: Point,
+    bounds: crate::geom::Rect,
+) -> Vec<Vec<Point>> {
+    if !(size.is_finite() && angle.is_finite()) || bounds.is_empty() {
+        return Vec::new();
+    }
+    let scale = size.clamp(SCALES.0, SCALES.1);
+    let (sin, cos) = angle.sin_cos();
+    let into = |q: Point| -> Pt {
+        let d = (q.x - origin.x, q.y - origin.y);
+        (d.0 * cos + d.1 * sin, d.1 * cos - d.0 * sin)
+    };
+    let out = |q: Pt| Point::new(origin.x + q.0 * cos - q.1 * sin, origin.y + q.0 * sin + q.1 * cos);
+    let corners = [
+        bounds.min,
+        Point::new(bounds.max.x, bounds.min.y),
+        bounds.max,
+        Point::new(bounds.min.x, bounds.max.y),
+    ]
+    .map(into);
+    let (lo, hi) = corners
+        .iter()
+        .fold(((f64::MAX, f64::MAX), (f64::MIN, f64::MIN)), |(lo, hi), q| {
+            ((lo.0.min(q.0), lo.1.min(q.1)), (hi.0.max(q.0), hi.1.max(q.1)))
+        });
+    // (Not over a box so large for the pattern that it's past sewing.)
+    if (hi.0 - lo.0) / scale * ((hi.1 - lo.1) / scale) > 250_000.0 {
+        return Vec::new();
+    }
+    drawn(pattern, scale, lo, hi)
+        .into_iter()
+        .map(|line| line.into_iter().map(out).collect())
+        .collect()
+}
+
 /// A pattern `size` mm large as it's drawn over a box `width` by
 /// `height` mm, laid out from its middle: its lines, from the box's top
 /// left corner. For a picture of the pattern to choose it by.

@@ -45,6 +45,13 @@ pub struct FillParams {
     /// with its own needle points, and no stitch is too short to keep.
     /// 0: rows start at their ends whatever the step.
     pub shortest: f64,
+    /// A drawing worked into the fill: its lines, where they are on
+    /// the cloth, in straight pieces. The needle goes down wherever a
+    /// row crosses one of them, so the drawing shows in the fill as a
+    /// line of needle points; between them, where there's a stitch's
+    /// length or more, the row's own needle points are sewn as ever.
+    /// None: a fill of its own needle points alone.
+    pub texture: Vec<Vec<Point>>,
 }
 
 impl Default for FillParams {
@@ -60,6 +67,7 @@ impl Default for FillParams {
             fade: 0.0,
             guide: None,
             shortest: 0.0,
+            texture: Vec::new(),
         }
     }
 }
@@ -73,6 +81,14 @@ const MAX_ROWS: f64 = 200_000.0;
 /// Where a fading fill's rows have opened to this many times their
 /// spacing, the rest is bare cloth.
 const BAREST: f64 = 8.0;
+
+/// A needle point on a drawing worked into the fill is sewn where it's
+/// this far, mm, from the row's ends and from the last one on a
+/// drawing: nearer, the stitch between would be too short to lie flat.
+const TEXTURE_LEAST: f64 = 0.4;
+/// The most places rows may cross a drawing: over it, the drawing is too
+/// fine for the fill, and the fill is sewn without it.
+const MAX_CROSSINGS: usize = 4_000_000;
 
 /// One row's stretch inside the area.
 #[derive(Clone, Copy, Debug)]
@@ -163,6 +179,25 @@ impl Bend {
         Area::from_rings(&rings, FillRule::EvenOdd)
     }
 
+    /// A line turned and bent as an area is ([`Bend::level`]).
+    fn level_line(&self, line: &[Point]) -> Vec<Point> {
+        let turn = Transform::rotate(-self.angle);
+        let mut bent: Vec<Point> = Vec::new();
+        for w in line.windows(2) {
+            let (a, b) = (turn.apply(w[0]), turn.apply(w[1]));
+            let parts = (a.distance(b) / BEND_STEP).ceil().max(1.0) as usize;
+            for k in 0..parts {
+                let q = a.lerp(b, k as f64 / parts as f64);
+                bent.push(pt(q.x, q.y - self.at(q.x)));
+            }
+        }
+        if let Some(&last) = line.last() {
+            let q = turn.apply(last);
+            bent.push(pt(q.x, q.y - self.at(q.x)));
+        }
+        bent
+    }
+
     /// Level rows' needle points back where they're sewn: bent as the
     /// line is, with a stitch that the bend made longer than `length`
     /// sewn in two or more.
@@ -209,10 +244,17 @@ pub fn fill(area: &Area, p: &FillParams) -> Vec<Vec<Point>> {
     }
     let ys = row_ys(bounds, p);
     let sections = sections(&level, &ys, p);
+    let drawn: Vec<Vec<Point>> = (p.texture.iter())
+        .map(|line| match &bend {
+            Some(bend) => bend.level_line(line),
+            None => line.iter().map(|&q| turn.apply(q)).collect(),
+        })
+        .collect();
+    let marks = crossings(&drawn, &ys);
     sections
         .iter()
         .map(|s| {
-            let points = sew(s, bounds, &ys, p);
+            let points = sew(s, bounds, &ys, p, &marks);
             match &bend {
                 Some(bend) => bend.back(&points, p.length),
                 None => points.into_iter().map(|q| back.apply(q)).collect(),
@@ -249,6 +291,43 @@ fn row_ys(bounds: Rect, p: &FillParams) -> Vec<f64> {
         ys.reverse();
     }
     ys
+}
+
+/// Where each row crosses the lines of a drawing, the lines level as
+/// the rows are: for each row, how far along it, from the left. None
+/// for any row, with no drawing, or one the rows cross in more places
+/// than can be sewn.
+fn crossings(lines: &[Vec<Point>], ys: &[f64]) -> Vec<Vec<f64>> {
+    if lines.is_empty() {
+        return Vec::new();
+    }
+    let mut at: Vec<Vec<f64>> = vec![Vec::new(); ys.len()];
+    let mut found = 0;
+    for w in lines.iter().flat_map(|line| line.windows(2)) {
+        let (top, low) = if w[0].y <= w[1].y { (w[0], w[1]) } else { (w[1], w[0]) };
+        // (A piece that lies along the rows crosses none.)
+        if !(top.is_finite() && low.is_finite()) || low.y - top.y < 1e-9 {
+            continue;
+        }
+        // The rows from its top down to its foot, the foot's own row
+        // left to the piece that goes on from it: a corner is one
+        // needle point, not two.
+        let first = ys.partition_point(|&y| y < top.y);
+        for (k, &y) in ys.iter().enumerate().skip(first) {
+            if y >= low.y {
+                break;
+            }
+            at[k].push(top.x + (y - top.y) * (low.x - top.x) / (low.y - top.y));
+            found += 1;
+        }
+        if found > MAX_CROSSINGS {
+            return Vec::new();
+        }
+    }
+    for xs in &mut at {
+        xs.sort_by(f64::total_cmp);
+    }
+    at
 }
 
 fn sections(level: &Area, ys: &[f64], p: &FillParams) -> Vec<Section> {
@@ -321,8 +400,9 @@ fn spans(level: &Area, y: f64, pull: f64) -> Vec<Span> {
 }
 
 /// A section's needle points, in the level frame: back and forth, row
-/// after row.
-fn sew(section: &Section, bounds: Rect, ys: &[f64], p: &FillParams) -> Vec<Point> {
+/// after row. `marks`: where each row crosses a drawing worked into
+/// the fill ([`crossings`]).
+fn sew(section: &Section, bounds: Rect, ys: &[f64], p: &FillParams, marks: &[Vec<f64>]) -> Vec<Point> {
     let stagger = p.stagger.max(1) as usize;
     // A needle point this close to a row's end would make a stitch too
     // short to lie flat: the row's end takes its place.
@@ -381,6 +461,30 @@ fn sew(section: &Section, bounds: Rect, ys: &[f64], p: &FillParams) -> Vec<Point
             // one does for both.)
             xs.sort_by(f64::total_cmp);
             xs.dedup_by(|b, a| *b - *a < margin);
+        }
+        if let Some(marked) = marks.get(k) {
+            // The drawing's needle points, none too near the row's ends
+            // or the one before: and the row's own only between two of
+            // them that are more than a stitch apart, clear of both.
+            let least = TEXTURE_LEAST.max(p.shortest);
+            let mut on: Vec<f64> = Vec::new();
+            for &x in marked {
+                let clear = x >= span.sew0 + least && x <= span.sew1 - least;
+                if clear && on.last().is_none_or(|last| x - last >= least) {
+                    on.push(x);
+                }
+            }
+            let mut all: Vec<f64> = Vec::new();
+            let mut from = span.sew0;
+            for stop in on.iter().copied().chain([span.sew1]) {
+                if stop - from > p.length {
+                    all.extend(xs.iter().filter(|&&x| x >= from + margin && x <= stop - margin));
+                }
+                all.push(stop);
+                from = stop;
+            }
+            all.pop();
+            xs = all;
         }
         if !forward {
             xs.reverse();
@@ -608,6 +712,81 @@ mod tests {
         // Half a fade never gets to bare cloth.
         let half = rows(&FillParams { fade: 0.5, ..p.clone() });
         assert!(half[half.len() - 1] > 29.0 && half.len() > ys.len());
+    }
+
+    /// The needle points of a section that are on the line from `a` to
+    /// `b`, as near as makes no difference.
+    fn on_line(points: &[Point], a: Point, b: Point) -> usize {
+        (points.iter())
+            .filter(|&&q| crate::geom::distance_to_segment(q, a, b).0 < 1e-6)
+            .count()
+    }
+
+    #[test]
+    fn the_needle_goes_down_where_a_row_crosses_a_drawing_worked_into_the_fill() {
+        // A box of rows half a millimetre apart, and a line drawn down
+        // it on the slant, nowhere near where the rows' own needle
+        // points fall in line: every row has a needle point on it.
+        let (a, b) = (pt(6.1, -2.0), pt(9.7, 12.0));
+        let p = FillParams {
+            spacing: 0.5,
+            length: 4.0,
+            texture: vec![vec![a, b]],
+            ..FillParams::default()
+        };
+        let sections = fill(&rect(20.0, 10.0), &p);
+        assert_eq!(sections.len(), 1);
+        let rows = (10.0_f64 / 0.5) as usize;
+        assert_eq!(on_line(&sections[0], a, b), rows);
+        // Without it there are next to none there.
+        let plain = fill(
+            &rect(20.0, 10.0),
+            &FillParams {
+                texture: Vec::new(),
+                ..p.clone()
+            },
+        );
+        assert!(on_line(&plain[0], a, b) < 2);
+        // No stitch is over the length for it, nor too short to sew.
+        assert!(longest(&sections[0]) <= 4.0 + 1e-6);
+        let shortest = (sections[0].windows(2))
+            .filter(|w| (w[0].y - w[1].y).abs() < 1e-9)
+            .map(|w| w[0].distance(w[1]))
+            .fold(f64::MAX, f64::min);
+        assert!(shortest >= 0.4 - 1e-6, "{shortest}");
+        // And the cover is what it was: as many rows, end to end.
+        let ends = |points: &[Point]| points.iter().filter(|q| q.x < 1e-6 || q.x > 20.0 - 1e-6).count();
+        assert_eq!(ends(&sections[0]), ends(&plain[0]));
+    }
+
+    #[test]
+    fn a_drawing_is_worked_into_rows_that_turn_or_follow_a_line() {
+        // Rows at 30 degrees: the needle points on the drawing are on
+        // it still, where it is on the cloth.
+        let (a, b) = (pt(4.0, 9.0), pt(15.0, 1.0));
+        let turned = FillParams {
+            angle: 30f64.to_radians(),
+            spacing: 0.5,
+            length: 4.0,
+            texture: vec![vec![a, b]],
+            ..FillParams::default()
+        };
+        let sewn: Vec<Point> = fill(&rect(20.0, 10.0), &turned).concat();
+        assert!(on_line(&sewn, a, b) > 10, "{}", on_line(&sewn, a, b));
+        // Rows that follow an arc: the same, to within the bend's own
+        // fineness.
+        let arc: Vec<Point> = (0..=20)
+            .map(|k| pt(k as f64, 5.0 - (k as f64 - 10.0).powi(2) / 40.0))
+            .collect();
+        let bent = FillParams {
+            guide: Some(arc),
+            ..turned.clone()
+        };
+        let sewn: Vec<Point> = fill(&rect(20.0, 10.0), &bent).concat();
+        let near = (sewn.iter())
+            .filter(|&&q| crate::geom::distance_to_segment(q, a, b).0 < 0.05)
+            .count();
+        assert!(near > 10, "{near}");
     }
 
     #[test]

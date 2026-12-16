@@ -9,6 +9,12 @@
 //! that kind, down to Reset to Defaults. A slider dragged is one
 //! change to go back over, however far it's dragged.
 //!
+//! Pattern Fill is one tile for the two ways a pattern is sewn over an
+//! area: in a running stitch (a motif fill, a sashiko) or worked into
+//! a fill. Under it are the pattern, chosen from the gallery (see
+//! [`crate::patterns`]), the way it's sewn, and all that's set of it,
+//! each seen on the cloth as it's set.
+//!
 //! Under them, Start and End: where what's picked starts and ends,
 //! and what the thread does either side of it (see [`crate::ends`]).
 //!
@@ -17,15 +23,18 @@
 
 use crate::document::Document;
 use crate::ends::{self, Marker};
+use crate::icons::Icon;
 use crate::panels;
-use crate::sashiko::{self, Chooser, Chosen};
+use crate::pattern_editor::Editor;
+use crate::patterns::{self, Chosen};
 use crate::theme::{self, MEDIUM, SEMIBOLD, faded};
 use crate::unit::Unit;
 use crate::widgets;
 use crate::words::words;
 use broidy_engine::model::{
-    FabricPreset, FillStitch, FillUnderlay, MotifLayout, MotifStitch, Object, PhotoStitch, PhotoStyle, ReefLine,
-    RowShape, SatinColumn, SatinCorners, SatinPattern, SatinStitch, SatinStyle, SatinUnderlay, Stitch, defaults,
+    FabricPreset, FillStitch, FillTexture, FillUnderlay, MotifLayout, MotifStitch, Object, PatternMode, PhotoStitch,
+    PhotoStyle, ReefLine, RowShape, SashikoRun, SashikoStitch, SatinColumn, SatinCorners, SatinPattern, SatinStitch,
+    SatinStyle, SatinUnderlay, Stitch, defaults,
 };
 use broidy_engine::plan::satin_rails;
 use broidy_engine::stitch::photo::reef;
@@ -38,10 +47,17 @@ use eframe::egui::{
 use std::ops::RangeInclusive;
 
 /// The kinds there are to give what's picked, as the engine names
-/// them, in the order of their tiles: four to a row.
+/// them, in the order of their tiles: four to a row. `pattern` is the
+/// panel's own: a pattern fill, which the engine sews as a motif fill,
+/// a sashiko, or a fill with a pattern worked into it.
 pub const KINDS: [&str; 12] = [
-    "fill", "satin", "run", "contour", "blanket", "applique", "meander", "ripple", "cross", "tartan", "motif", "manual",
+    "fill", "satin", "run", "contour", "blanket", "applique", "meander", "ripple", "cross", "tartan", "pattern",
+    "manual",
 ];
+/// How large a pattern of sashiko can be set, mm, and how long its
+/// stitches.
+const SASHIKO_SIZES: (f64, f64) = (3.0, 20.0);
+const SASHIKO_LENGTHS: (f64, f64) = (1.0, 5.0);
 /// How tall a kind's tile is, how far apart the tiles are, and how
 /// large the picture in one is.
 const TILE: f32 = 56.0;
@@ -78,9 +94,15 @@ pub struct StitchPanel {
     /// A setting is being tried out with a slider: not yet a change to
     /// go back over.
     trying: bool,
-    /// The sashiko's chooser, while it's open.
-    chooser: Option<Chooser>,
+    /// The picture of the pattern what's picked is sewn with, as it
+    /// was last drawn: the pattern, the room it was drawn for, and its
+    /// lines over the box they're of, mm.
+    pictured: Option<Pictured>,
+    /// The window a pattern's points are moved in, while it's open.
+    editor: Option<Editor>,
 }
+
+type Pictured = (FillTexture, [u32; 2], (f64, f64), Vec<Vec<broidy_engine::geom::Point>>);
 
 impl StitchPanel {
     /// Whether the fill angle tool was turned on since this was last
@@ -90,9 +112,14 @@ impl StitchPanel {
         std::mem::take(&mut self.arrow_asked)
     }
 
-    /// Whether the sashiko's chooser is open.
-    pub fn choosing_sashiko(&self) -> bool {
-        self.chooser.is_some()
+    /// Shows the window a pattern's points are moved in, while it's
+    /// open: over the app's window, until it's answered.
+    pub fn edit(&mut self, ctx: &egui::Context, document: &mut Document) {
+        if let Some(editor) = &mut self.editor
+            && !editor.show(ctx, document)
+        {
+            self.editor = None;
+        }
     }
 
     /// What the panel shows under its head: the kinds of stitch, and
@@ -116,22 +143,6 @@ impl StitchPanel {
         if self.trying && !ui.input(|input| input.pointer.any_down()) {
             document.settle();
             self.trying = false;
-        }
-    }
-
-    /// The sashiko's chooser, until it's answered: applied, the fills
-    /// picked are sewn as the sashiko chosen.
-    pub fn ask(&mut self, ctx: &egui::Context, document: &mut Document, unit: Unit) {
-        let Some(chooser) = &mut self.chooser else {
-            return;
-        };
-        match chooser.show(ctx, document, unit) {
-            Some(Chosen::Apply(sashiko)) => {
-                document.set_sashiko(&sashiko);
-                self.chooser = None;
-            }
-            Some(Chosen::Cancel) => self.chooser = None,
-            None => {}
         }
     }
 
@@ -174,17 +185,26 @@ impl StitchPanel {
         rule(ui);
         ui.add_space(8.0);
         let cloth = document.design.fabric.preset();
-        let can_sashiko = document.sashiko_targets().is_some();
+        let patterned = stitch.patterned();
         let mut form = Form {
             document,
             unit,
             tried: false,
         };
+        // A pattern fill: its pattern, the way it's sewn, and all that's
+        // set of the pattern. Worked into a fill, the fill's own under
+        // them, past a line.
+        if let Some((texture, mode)) = &patterned {
+            let kept = (&mut self.pictured, &mut self.editor);
+            pattern_rows(ui, &mut form, texture, *mode, &cloth, kept);
+            if mode == &PatternMode::Texture {
+                ui.add_space(8.0);
+                rule(ui);
+                ui.add_space(8.0);
+            }
+        }
         match &stitch {
             Stitch::Fill(fill) => {
-                if can_sashiko && sashiko_button(ui, "").clicked() {
-                    self.chooser = Chooser::of(form.document);
-                }
                 if rows_of(ui, &mut form, fill, laid, self.aiming) {
                     self.aiming = !self.aiming;
                     self.arrow_asked = self.aiming;
@@ -193,13 +213,8 @@ impl StitchPanel {
                 }
                 fill_rows(ui, &mut form, fill, &cloth);
             }
-            Stitch::Sashiko(sewn) => {
-                if can_sashiko && sashiko_button(ui, sashiko::name(sewn.pattern)).clicked() {
-                    self.chooser = Chooser::of(form.document);
-                }
-            }
+            Stitch::Sashiko(_) | Stitch::Motif(_) => {}
             Stitch::Satin(satin) => satin_rows(ui, &mut form, satin, column, &cloth),
-            Stitch::Motif(motif) => motif_rows(ui, &mut form, motif, &cloth),
             Stitch::Photo(photo) => photo_rows(ui, &mut form, photo),
             other => plain_rows(ui, &mut form, other, &cloth),
         }
@@ -270,6 +285,9 @@ fn summary(document: &Document) -> String {
         return String::new();
     }
     match document.selection_kind() {
+        Some(_) if document.selection_patterned() => {
+            format!("{} · {}", said.pattern_fill, said.layer_count(picked))
+        }
         Some(kind) => format!("{} · {}", said.kind_name(kind), said.layer_count(picked)),
         None => said.layer_count(picked),
     }
@@ -283,21 +301,25 @@ fn kinds(ui: &mut Ui, document: &mut Document) {
     let said = words();
     let can = document.can_change_selection() && !document.photo_picked();
     let now = document.selection_kind();
+    // (A pattern fill is one whatever the engine sews it as: a fill
+    // with a pattern worked into it isn't a plain fill.)
+    let patterned = document.selection_patterned();
     let each = ((ui.available_width() - 3.0 * BETWEEN) / 4.0).floor();
     for row in KINDS.chunks(4) {
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = BETWEEN;
             for kind in row {
-                let tile = tile(
-                    ui,
-                    kind,
-                    said.kind_name(kind),
-                    now == Some(*kind),
-                    can,
-                    vec2(each, TILE),
-                );
+                let (name, lit) = match *kind {
+                    "pattern" => (said.pattern_fill, patterned),
+                    kind => (said.kind_name(kind), now == Some(kind) && !patterned),
+                };
+                let tile = tile(ui, kind, name, lit, can, vec2(each, TILE));
                 if tile.clicked() {
-                    document.resew(kind);
+                    match *kind {
+                        "pattern" => document.pattern_fill(),
+                        "fill" => document.plain_fill(),
+                        kind => document.resew(kind),
+                    };
                 }
             }
         });
@@ -439,7 +461,7 @@ fn kind_picture(painter: &Painter, kind: &str, rect: Rect, stroke: Stroke) {
             }
         }
         // The same small shape, over and over, in rows.
-        "motif" => {
+        "pattern" => {
             for (top, bottom) in [(0.14, 0.4), (0.6, 0.86)] {
                 let row: Vec<Pos2> = (0..=6)
                     .map(|i| at(0.05 + 0.15 * i as f32, if i % 2 == 0 { bottom } else { top }))
@@ -640,55 +662,6 @@ pub(crate) fn pick_row(ui: &mut Ui, title: &str, choices: &[&str], chosen: usize
     changed.then_some(now)
 }
 
-/// A wide button with the sashiko's leaf and its name, and at its
-/// right the pattern of one that's a sashiko already: it opens the
-/// sashiko's chooser.
-fn sashiko_button(ui: &mut Ui, pattern: &str) -> Response {
-    let colors = theme::palette(ui.ctx());
-    let name = words().sashiko;
-    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 32.0), Sense::click());
-    let said = if pattern.is_empty() {
-        name.to_string()
-    } else {
-        format!("{name}: {pattern}")
-    };
-    response.widget_info(move || WidgetInfo::labeled(Role::Button, true, &said));
-    if ui.is_rect_visible(rect) {
-        let corners = CornerRadius::same(8);
-        let fill = if response.hovered() || response.is_pointer_button_down_on() {
-            colors.pressed_fill()
-        } else {
-            colors.quiet_fill()
-        };
-        ui.painter().rect_filled(rect, corners, fill);
-        if response.has_focus() {
-            let ring = Stroke::new(2.0, colors.accent);
-            ui.painter().rect_stroke(rect, corners, ring, StrokeKind::Outside);
-        }
-        let leaf = Rect::from_center_size(pos2(rect.left() + 20.0, rect.center().y), Vec2::splat(20.0));
-        sashiko::leaf(ui.painter(), leaf, Stroke::new(1.2, colors.text));
-        let at = pos2(rect.left() + 38.0, rect.center().y);
-        widgets::words_at(
-            ui,
-            at,
-            Align2::LEFT_CENTER,
-            name,
-            theme::font(13.0, MEDIUM),
-            colors.text,
-        );
-        widgets::words_at(
-            ui,
-            pos2(rect.right() - 12.0, rect.center().y),
-            Align2::RIGHT_CENTER,
-            pattern,
-            theme::regular(13.0),
-            colors.text_secondary,
-        );
-    }
-    ui.add_space(6.0);
-    response
-}
-
 /// The settings of what's picked, and the design they're set in.
 struct Form<'a> {
     document: &'a mut Document,
@@ -748,6 +721,34 @@ macro_rules! change {
             if let Stitch::$kind($stitch) = &mut object.stitch {
                 $set;
             }
+        })
+    };
+}
+
+/// Tries a setting of the pattern out on each pattern fill picked
+/// that's sewn with that kind of pattern, whichever way it's sewn.
+macro_rules! tune {
+    ($form:expr, $kind:ident, |$set:ident| $to:expr) => {
+        $form.adjust(|object| {
+            object.stitch.tune_pattern(|texture| {
+                if let FillTexture::$kind($set) = texture {
+                    $to;
+                }
+            });
+        })
+    };
+}
+
+/// Sets the pattern of each pattern fill picked that's sewn with that
+/// kind of pattern otherwise: one change.
+macro_rules! retune {
+    ($form:expr, $kind:ident, |$set:ident| $to:expr) => {
+        $form.change(|object| {
+            object.stitch.tune_pattern(|texture| {
+                if let FillTexture::$kind($set) = texture {
+                    $to;
+                }
+            });
         })
     };
 }
@@ -960,7 +961,7 @@ fn fill_rows(ui: &mut Ui, form: &mut Form<'_>, fill: &FillStitch, cloth: &Fabric
             change!(form, Fill, |fill| fill.fade = -fill.fade);
         }
     }
-    let length = fill.length.unwrap_or(cloth.fill_length);
+    let length = fill.length_on(cloth);
     if let Some(length) = form.length(ui, said.length, length, 1.5..=7.0, 0.1) {
         adjust!(form, Fill, |fill| fill.length = Some(length));
     }
@@ -1134,29 +1135,78 @@ fn figure_rows(ui: &mut Ui, form: &mut Form<'_>, satin: &SatinStitch, column: f6
     }
 }
 
-/// A motif fill: its motif repeated as it's laid out, how large it is,
-/// how far apart its copies are and how they're laid out, and how long
-/// its stitches are.
-fn motif_rows(ui: &mut Ui, form: &mut Form<'_>, motif: &MotifStitch, cloth: &FabricPreset) {
+/// A pattern fill: a picture of its pattern as it's laid out; the
+/// pattern, chosen from the gallery; the way it's sewn, in a running
+/// stitch or worked into a fill; and all that's set of the pattern.
+fn pattern_rows(
+    ui: &mut Ui,
+    form: &mut Form<'_>,
+    texture: &FillTexture,
+    mode: PatternMode,
+    cloth: &FabricPreset,
+    (pictured, editor): (&mut Option<Pictured>, &mut Option<Editor>),
+) {
     let said = words();
-    motif_picture(ui, motif);
+    pattern_picture(ui, texture, pictured);
     ui.add_space(8.0);
+    let room = titled(ui, said.pattern_row);
+    let mut inside = beside(ui, said.pattern_row, room, true);
+    // The pencil at the row's end: the pattern's points, to move in a
+    // window. (A sashiko has none: it's drawn by rule.)
+    let drawn = matches!(texture, FillTexture::Motif(_));
+    let pencil = if drawn {
+        said.edit_pattern
+    } else {
+        said.sashiko_no_points
+    };
+    if widgets::icon_button_when(&mut inside, Icon::EditPattern, pencil, 26.0, drawn).clicked() {
+        *editor = Editor::of(form.document, texture);
+    }
+    let wide = inside.available_width();
+    let opener = widgets::choice_box(&mut inside, said.pattern_row, &patterns::name_of(texture), wide);
+    match patterns::gallery(&opener, &form.document.design, texture) {
+        Some(Chosen::Engine(pattern)) => {
+            form.document.set_pattern(pattern);
+        }
+        Some(Chosen::Own(name)) => {
+            form.document.set_own_pattern(&name);
+        }
+        None => {}
+    }
+    let at = usize::from(mode == PatternMode::Texture);
+    if let Some(chosen) = pick_row(ui, said.pattern_mode, &said.pattern_modes, at) {
+        form.document
+            .set_pattern_mode([PatternMode::Motif, PatternMode::Texture][chosen]);
+    }
+    note(ui, said.pattern_mode_notes[at]);
+    ui.add_space(8.0);
+    match texture {
+        FillTexture::Motif(motif) => motif_rows(ui, form, motif, mode, cloth),
+        FillTexture::Sashiko(sashiko) => sashiko_rows(ui, form, sashiko, mode, cloth),
+    }
+}
+
+/// A pattern that's a figure: how large it is (its longer side), how
+/// far apart its copies are and how they're laid out; and, in a
+/// running stitch, how long its stitches are.
+fn motif_rows(ui: &mut Ui, form: &mut Form<'_>, motif: &MotifStitch, mode: PatternMode, cloth: &FabricPreset) {
+    let said = words();
     let (wide, tall) = motif.figure_size();
     let longer = wide.max(tall);
     if longer > 0.001
         && let Some(longer) = form.length(ui, said.size, longer, 1.0..=30.0, 0.1)
     {
-        adjust!(form, Motif, |motif| motif.resize(longer));
+        tune!(form, Motif, |motif| motif.resize(longer));
     }
     let tile = motif.tile_laid();
     if let Some(across) = form.length(ui, said.tile_width, tile.0, 1.0..=50.0, 0.1) {
-        adjust!(form, Motif, |motif| {
+        tune!(form, Motif, |motif| {
             *motif = motif.as_drawn();
             motif.tile = Some((across, motif.tile_laid().1));
         });
     }
     if let Some(down) = form.length(ui, said.tile_height, tile.1, 1.0..=50.0, 0.1) {
-        adjust!(form, Motif, |motif| {
+        tune!(form, Motif, |motif| {
             *motif = motif.as_drawn();
             motif.tile = Some((motif.tile_laid().0, down));
         });
@@ -1168,7 +1218,10 @@ fn motif_rows(ui: &mut Ui, form: &mut Form<'_>, motif: &MotifStitch, cloth: &Fab
     let tiled = motif.as_drawn().tile.is_some();
     let mut inside = beside(ui, said.layout, room, true);
     if tiled && widgets::capsule(&mut inside, said.fit, false, true).clicked() {
-        adjust_tile_away(form);
+        retune!(form, Motif, |motif| {
+            *motif = motif.as_drawn();
+            motif.tile = None;
+        });
     }
     let wide = inside.available_width();
     let chosen = widgets::choice_box(&mut inside, said.layout, said.motif_layout(layout), wide);
@@ -1185,61 +1238,85 @@ fn motif_rows(ui: &mut Ui, form: &mut Form<'_>, motif: &MotifStitch, cloth: &Fab
             }
         });
     if let Some(layout) = asked {
-        change!(form, Motif, |motif| {
+        retune!(form, Motif, |motif| {
             *motif = motif.as_drawn();
             motif.layout = Some(layout);
         });
     }
-    let length = motif.length.unwrap_or(cloth.run_length);
-    if let Some(length) = form.length(ui, said.length, length, 1.0..=5.0, 0.1) {
-        adjust!(form, Motif, |motif| motif.length = Some(length));
+    if mode == PatternMode::Motif {
+        let length = motif.length.unwrap_or(cloth.run_length);
+        if let Some(length) = form.length(ui, said.length, length, 1.0..=5.0, 0.1) {
+            tune!(form, Motif, |motif| motif.length = Some(length));
+        }
     }
     note(ui, said.motif_note);
 }
 
-/// A motif's copies as far apart as it's wide and tall again: one
-/// change.
-fn adjust_tile_away(form: &mut Form<'_>) {
-    change!(form, Motif, |motif| {
-        *motif = motif.as_drawn();
-        motif.tile = None;
-    });
+/// A pattern of sashiko: in a running stitch, the kind of running
+/// stitch it's sewn in and how long its stitches are; and either way,
+/// how large it is and how far it's turned.
+fn sashiko_rows(ui: &mut Ui, form: &mut Form<'_>, sashiko: &SashikoStitch, mode: PatternMode, cloth: &FabricPreset) {
+    let said = words();
+    let running = mode == PatternMode::Motif;
+    if running {
+        let runs = SashikoRun::ALL.map(|run| said.sashiko_run(run));
+        let run = sashiko.run();
+        let at = SashikoRun::ALL.iter().position(|other| *other == run).unwrap_or(0);
+        if let Some(chosen) = pick_row(ui, said.run_row, &runs, at) {
+            let run = SashikoRun::ALL[chosen];
+            retune!(form, Sashiko, |sashiko| sashiko.set_run(run));
+        }
+    }
+    let size = sashiko.size.unwrap_or(defaults::SASHIKO_SIZE);
+    if let Some(size) = form.length(ui, said.scale, size, SASHIKO_SIZES.0..=SASHIKO_SIZES.1, 0.5) {
+        tune!(form, Sashiko, |sashiko| sashiko.size = Some(size));
+    }
+    if running {
+        let length = sashiko.length.unwrap_or(cloth.run_length);
+        let lengths = SASHIKO_LENGTHS.0..=SASHIKO_LENGTHS.1;
+        if let Some(length) = form.length(ui, said.stitch_length, length, lengths, 0.1) {
+            tune!(form, Sashiko, |sashiko| sashiko.length = Some(length));
+        }
+    }
+    let angle = sashiko.angle;
+    if let Some(angle) = slider_row(ui, said.pattern_angle, angle, 0.0..=360.0, 1.0, &degrees(angle)) {
+        tune!(form, Sashiko, |sashiko| sashiko.angle = angle);
+    }
 }
 
-/// A motif as it's sewn over an area: its copies, laid out, in a
+/// A pattern as it's sewn over an area: its lines, laid out, in a
 /// window. About two rows of it, however large it is.
-fn motif_picture(ui: &mut Ui, motif: &MotifStitch) {
+fn pattern_picture(ui: &mut Ui, texture: &FillTexture, pictured: &mut Option<Pictured>) {
     let colors = theme::palette(ui.ctx());
     let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), MOTIF), Sense::hover());
-    let said = words().kind_name("motif");
-    response.widget_info(move || WidgetInfo::labeled(Role::Image, true, said));
+    let said = format!("{}: {}", words().pattern_fill, patterns::name_of(texture));
+    response.widget_info(move || WidgetInfo::labeled(Role::Image, true, &said));
     if !ui.is_rect_visible(rect) {
         return;
     }
     ui.painter()
         .rect_filled(rect, CornerRadius::same(8), colors.quiet_fill());
-    let (lines, tile, layout) = (motif.lines(), motif.tile_laid(), motif.layout_laid());
-    if tile.0 <= 0.01 || tile.1 <= 0.01 {
-        return;
-    }
-    let scale = rect.height() / (tile.0.max(tile.1) as f32 * 2.2);
-    let columns = (rect.width() / (tile.0 as f32 * scale * 0.7)) as i64 + 3;
-    let rows = (rect.height() / (tile.1 as f32 * scale * 0.7)) as i64 + 3;
-    let painter = ui.painter_at(rect.shrink(1.0));
-    let stroke = Stroke::new(1.2, colors.text);
-    for row in -1..rows.min(40) {
-        for column in -1..columns.min(80) {
-            let by = layout.offset(tile, column, row);
-            for line in &lines {
-                let points: Vec<Pos2> = (line.iter())
-                    .map(|at| {
-                        let (x, y) = ((at.x + by.x) as f32, (at.y + by.y) as f32);
-                        rect.min + vec2(x * scale + 6.0, y * scale + 6.0)
-                    })
-                    .collect();
-                painter.add(Shape::line(points, stroke));
+    // (Drawn again only when the pattern or the room for it changes.)
+    let room = [rect.width().round() as u32, rect.height().round() as u32];
+    let kept = pictured
+        .as_ref()
+        .is_some_and(|(of, at, _, _)| of == texture && *at == room);
+    if !kept {
+        // As large as shows about two of it down the window.
+        let one = match texture {
+            FillTexture::Motif(motif) => {
+                let tile = motif.tile_laid();
+                tile.0.max(tile.1)
             }
-        }
+            FillTexture::Sashiko(sashiko) => sashiko.size.unwrap_or(defaults::SASHIKO_SIZE),
+        };
+        let tall = (one * 2.2).clamp(2.0, 200.0);
+        let across = tall * f64::from(rect.width() / rect.height().max(1.0));
+        let lines = texture.drawn_over(across, tall, 1.0);
+        *pictured = Some((texture.clone(), room, (across, tall), lines));
+    }
+    if let Some((_, _, of, lines)) = pictured {
+        patterns::drawn(ui, rect.shrink(1.0), lines, *of, Stroke::new(1.2, colors.text));
     }
 }
 

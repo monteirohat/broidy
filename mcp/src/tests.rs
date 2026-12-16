@@ -1378,6 +1378,105 @@ impl Agent {
 }
 
 #[test]
+fn a_pattern_is_asked_for_by_its_name_in_a_running_stitch_and_worked_into_a_fill() {
+    let mut agent = Agent::new("patterned");
+    agent.start("patterned.svg", json!({}));
+    let square = agent.square([0.0, 0.0], 40.0);
+    let stitch = |agent: &mut Agent| agent.said("get_object", json!({"id": square}))["stitch"].clone();
+    let stitches = |agent: &mut Agent| agent.said("get_design", json!({}))["stitches"].as_u64();
+
+    // In a running stitch: the pattern comes with its figure, how far
+    // apart its copies are and how they're laid out.
+    agent.said(
+        "update_object",
+        json!({"id": square, "stitch": {"kind": "motif", "named": "hearts", "angle": 15}}),
+    );
+    let hearts = stitch(&mut agent);
+    assert_eq!(
+        (&hearts["kind"], &hearts["named"], &hearts["angle"]),
+        (&json!("motif"), &json!("hearts"), &json!(15.0))
+    );
+    assert!(hearts["figure"].is_string() && hearts["layout"].is_string(), "{hearts}");
+    let open = stitches(&mut agent);
+    assert!(open > Some(200), "{open:?}");
+    // Its size is its longer side, the copies as far apart with it.
+    agent.said("update_object", json!({"id": square, "stitch": {"size": 12}}));
+    let larger = stitch(&mut agent);
+    assert_eq!(larger["named"], "hearts");
+    assert_ne!(larger["figure"], hearts["figure"]);
+    assert!(stitches(&mut agent) < open, "fewer, larger hearts");
+    // Another pattern takes its place, the angle as it was.
+    agent.said("update_object", json!({"id": square, "stitch": {"named": "daisies"}}));
+    let daisies = stitch(&mut agent);
+    assert_eq!(
+        (&daisies["named"], &daisies["angle"]),
+        (&json!("daisies"), &json!(15.0))
+    );
+    // One named otherwise with its figure is a pattern of the design's
+    // own: it's left as it's given, and as it is when it's said again.
+    let figure = daisies["figure"].clone();
+    agent.said(
+        "update_object",
+        json!({"id": square, "stitch": {"named": "Mine", "figure": figure}}),
+    );
+    assert_eq!(stitch(&mut agent)["named"], "Mine");
+    agent.said(
+        "update_object",
+        json!({"id": square, "stitch": {"named": "Mine", "length": 2}}),
+    );
+    let mine = stitch(&mut agent);
+    assert_eq!((&mine["named"], &mine["figure"]), (&json!("Mine"), &figure));
+    agent.refused(
+        "update_object",
+        json!({"id": square, "stitch": {"named": "Theirs"}}),
+        "`Theirs` isn't a pattern",
+    );
+    // A figure of the agent's own is no longer the pattern's.
+    agent.said(
+        "update_object",
+        json!({"id": square, "stitch": {"motif": "wave", "figure": null}}),
+    );
+    assert!(stitch(&mut agent).get("named").is_none());
+
+    // Worked into a fill: its texture, by the same name, and none again.
+    agent.said(
+        "update_object",
+        json!({"id": square, "stitch": {"kind": "fill", "texture": "hearts"}}),
+    );
+    let worked = stitch(&mut agent);
+    assert_eq!(worked["texture"]["motif"]["named"], "hearts", "{worked}");
+    let with = stitches(&mut agent);
+    agent.said("update_object", json!({"id": square, "stitch": {"texture": "kikko"}}));
+    assert_eq!(stitch(&mut agent)["texture"], json!({"sashiko": {"pattern": "kikko"}}));
+    agent.said("update_object", json!({"id": square, "stitch": {"texture": null}}));
+    assert_eq!(stitch(&mut agent), json!({"kind": "fill", "angle": 0.0}));
+    assert_ne!(stitches(&mut agent), with);
+
+    // What isn't a pattern is said, with those there are; and a pattern
+    // of sashiko is sewn as sashiko.
+    agent.refused(
+        "update_object",
+        json!({"id": square, "stitch": {"texture": "paisley"}}),
+        "`paisley` isn't a pattern. There are: wave, zigzag",
+    );
+    agent.refused(
+        "update_object",
+        json!({"id": square, "stitch": {"kind": "motif", "named": "kikko"}}),
+        "{\"kind\": \"sashiko\", \"pattern\": \"kikko\"}",
+    );
+    // And the patterns are said where a stitch is asked for.
+    let said = agent.ask("tools/list", json!({})).to_string();
+    for name in [
+        "hearts",
+        "herringbone",
+        "asanoha",
+        "texture (a pattern worked into the rows",
+    ] {
+        assert!(said.contains(name), "{name}");
+    }
+}
+
+#[test]
 fn objects_are_repeated_as_the_repeat_tool_lays_them_out_and_their_copies_follow_them() {
     let mut agent = Agent::new("repeated");
     agent.start("repeated.svg", json!({}));

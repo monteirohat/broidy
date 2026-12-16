@@ -2338,12 +2338,12 @@ impl App {
             }
             let document = &mut self.tabs[self.current].document;
             (self.panels).floating(ui, document, &mut self.settings, self.clean);
-            // The Stitch panel's own: the sashiko's chooser, while it's
-            // open; and the fill angle tool, and a point to put where
-            // sewing starts or ends, which are the arrow's (it's taken in
-            // hand as either is turned on, and another tool taken turns
-            // it off).
-            (self.panels.stitch).ask(&ctx, document, self.settings.unit);
+            // The Stitch panel's own: the window a pattern's points are
+            // moved in, while it's open; and the fill angle tool, and a
+            // point to put where sewing starts or ends, which are the
+            // arrow's (it's taken in hand as either is turned on, and
+            // another tool taken turns it off).
+            (self.panels.stitch).edit(&ctx, document);
             // The Lettering panel's own: the fonts' window, while it's
             // open.
             (self.panels.lettering).browse(&ctx, document, self.settings.unit);

@@ -798,6 +798,12 @@ mod tests {
                 guide: Some(guide),
                 pattern: crate::model::FillPattern::Diamond,
                 turning: false,
+                // (Which pattern is worked into it comes back by way of
+                // a name: not how it's set.)
+                texture: Some(crate::model::FillTexture::Sashiko(SashikoStitch {
+                    pattern: crate::model::SashikoPattern::Kikko,
+                    ..SashikoStitch::default()
+                })),
             }),
         );
         add(
