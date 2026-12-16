@@ -2,7 +2,7 @@
 //! pointer and the keys, and what it shows while it does.
 
 use crate::canvas::Canvas;
-use crate::document::{self, Document, Flat, Thread};
+use crate::document::{self, ColumnShown, Document, Flat, Thread};
 use crate::ends::Marker;
 use crate::icons::{self, Icon};
 use crate::lettering::{self, Next, OnCloth, Room};
@@ -23,6 +23,7 @@ use eframe::egui::{
     self, Align, Color32, CursorIcon, Key, Layout, Modifiers, Painter, PointerButton, Pos2, Response, Shape, Stroke,
     StrokeKind, Ui, Vec2, pos2, vec2,
 };
+use std::rc::Rc;
 
 // On the screen, in points.
 /// How near an object's thread a click picks it.
@@ -1336,6 +1337,12 @@ fn color(of: Color) -> Color32 {
 /// How wide the line of a shape is shown, where it's shown round a
 /// pattern that doesn't reach it everywhere.
 const SHAPE_LINE: f32 = 1.0;
+/// A satin's path, where it's shown over lettering: how wide a column's
+/// sides are drawn and the lines across it, and the dashes and gaps of
+/// the line across each of its ends.
+const SATIN_SIDE: f32 = 1.5;
+const SATIN_ACROSS: f32 = 1.0;
+const SATIN_END: (f32, f32) = (4.0, 3.0);
 
 /// Draws a line through points a stretch at a time: a sharp corner of
 /// it doesn't throw a spike, as one drawn all in one does.
@@ -3431,6 +3438,25 @@ impl Canvas {
         }
     }
 
+    /// The lettering picked whose satin's path is shown on the cloth,
+    /// with the arrow in hand: each sewn as satin, with the columns it's
+    /// sewn as. None while the nodes of what's picked show or words are
+    /// typed, and none of lettering that's sewn another way.
+    pub(crate) fn satin_paths(&self, document: &Document, tool: Tool) -> Vec<(ObjectId, Rc<Vec<ColumnShown>>)> {
+        if tool != Tool::Select || self.work.shown.is_some() || self.work.typing.is_some() {
+            return Vec::new();
+        }
+        (document.selection().iter())
+            .filter(|id| {
+                (document.design.object(**id)).is_some_and(|object| {
+                    object.lettering.is_some() && !object.hidden && matches!(object.stitch, Stitch::Satin(_))
+                })
+            })
+            .map(|id| (*id, document.satin_path(*id)))
+            .filter(|(_, path)| !path.is_empty())
+            .collect()
+    }
+
     /// The shapes picked whose own line is shown on the cloth: those
     /// whose thread doesn't say where the shape is. One sewn with a
     /// pattern in a running stitch, or as a flow of strokes: its copies
@@ -3503,6 +3529,32 @@ impl Canvas {
                     .map(|at| self.spot(by.apply(pt(f64::from(at[0]), f64::from(at[1])))))
                     .collect();
                 stretches(painter, &points, *closed, Stroke::new(SHAPE_LINE, accent));
+            }
+        }
+
+        // The path of a lettering's satin, over its thread: each column
+        // it's sewn as by its two sides, thin lines across it as its
+        // stitches lie, and a dashed line across each of its ends.
+        // (Moved, it goes along.)
+        for (_, path) in self.satin_paths(document, tool) {
+            let spot = |p: Point| self.spot(by.apply(p));
+            let side = Stroke::new(SATIN_SIDE, accent);
+            for column in path.iter() {
+                for [a, b] in &column.across {
+                    let across = Stroke::new(SATIN_ACROSS, faded(accent, 0.55));
+                    painter.line_segment([spot(*a), spot(*b)], across);
+                }
+                for line in &column.sides {
+                    let points: Vec<Pos2> = line.iter().map(|p| spot(*p)).collect();
+                    stretches(painter, &points, false, side);
+                }
+                if let ([Some(first), Some(other)], false) = (column.sides.each_ref().map(|s| s.first()), column.closed)
+                    && let [Some(last), Some(far)] = column.sides.each_ref().map(|s| s.last())
+                {
+                    for end in [[spot(*first), spot(*other)], [spot(*last), spot(*far)]] {
+                        painter.extend(Shape::dashed_line(&end, side, SATIN_END.0, SATIN_END.1));
+                    }
+                }
             }
         }
 

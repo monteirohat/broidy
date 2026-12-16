@@ -4013,6 +4013,25 @@ above it.
       the middle one moves the start alone.
     - The letters are shown as they'd be all the while; let go, it's
       one change, and the panel's Start, End and Flip say the same.
+  - **Lettering's satin path** (since 0.3.14, asked by the user
+    2026-12-16 with a picture of it elsewhere): lettering sewn in
+    satin, picked with Select in hand, shows over its thread how the
+    satin goes, inside the frame: each column's **two sides** (1.5,
+    the accent), thin **lines across** from one side to the place
+    facing it on the other, as the stitches lie there (1, the accent
+    at 55%; about 6 mm apart along the column, one at the least), and
+    a **dashed line across each end** of a column that has ends (1.5,
+    the accent, 4/3), a loop having none. The columns are the ones
+    the engine finds in the letters and sews, a letter's bar and stem
+    each its own, a corner made a corner being where one ends and the
+    next begins. Every piece of lettering picked has it; moved,
+    resized or turned, it goes along.
+    It's to look at: nothing on it is taken hold of, a column being
+    reshaped after Split into Columns, by the nodes of its two sides.
+    Not there with another tool in hand, while the words are typed,
+    while the nodes show, for lettering that's hidden, nor for
+    lettering sewn as a fill or a run; a satin that isn't lettering
+    hasn't it.
 - **Dragging out a selection:** a solid accent line with the accent at 10%
   inside.
 - **Points** (Nodes, Pen, Curvature):

@@ -14,9 +14,10 @@ use broidy_engine::patterns::{self, Pattern};
 use broidy_engine::plan::{self, Event, Stats, StitchPlan};
 use broidy_engine::text::Fonts;
 use broidy_engine::weave::Weave;
-use std::cell::OnceCell;
+use std::cell::{OnceCell, RefCell};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -59,6 +60,18 @@ pub struct Flat {
     pub bounds: Rect,
 }
 
+/// A satin column as it's shown on the cloth, not its stitches: its
+/// two sides, whether it's a loop, and lines across it as its stitches
+/// lie. Millimetres from the hoop's middle.
+pub struct ColumnShown {
+    pub sides: [Vec<Point>; 2],
+    pub closed: bool,
+    pub across: Vec<[Point; 2]>,
+}
+
+/// How far apart, mm, the lines across a column that's shown are.
+const ACROSS_EVERY: f64 = 6.0;
+
 /// The design being worked on.
 pub struct Document {
     pub design: Design,
@@ -72,6 +85,9 @@ pub struct Document {
     /// The design's objects as shapes, to draw: worked out when they're
     /// first asked for, and again after the design has changed.
     flat: OnceCell<Vec<Flat>>,
+    /// The columns of the satins asked about since the design was last
+    /// planned (see [`Document::satin_path`]).
+    satin_paths: RefCell<HashMap<ObjectId, Rc<Vec<ColumnShown>>>>,
     /// Where each object comes in the sewing, and the middle of what
     /// it sews, to number it there: worked out when it's first asked
     /// for, and again after the design has changed.
@@ -412,6 +428,7 @@ impl Document {
             stats,
             threads,
             flat: OnceCell::new(),
+            satin_paths: RefCell::default(),
             numbered: OnceCell::new(),
             jumps,
             events,
@@ -447,6 +464,7 @@ impl Document {
         self.stats = self.plan.stats();
         self.threads = threads(&self.plan);
         self.flat = OnceCell::new();
+        self.satin_paths = RefCell::default();
         self.numbered = OnceCell::new();
         self.jumps = jumps(&self.plan);
         self.events = self.plan.events();
@@ -2647,6 +2665,33 @@ impl Document {
     /// sewn: what's sewn later lies over what's sewn before.
     pub fn flat(&self) -> &[Flat] {
         (self.flat).get_or_init(|| self.design.sewn().map(flat).collect())
+    }
+
+    /// The path of an object's satin: the columns it's sewn as, each
+    /// with its sides and lines across it. None, of an object that's no
+    /// satin, or one no columns are found in (which is sewn as a fill).
+    /// Worked out once for a design as it's planned.
+    pub fn satin_path(&self, id: ObjectId) -> Rc<Vec<ColumnShown>> {
+        if let Some(known) = self.satin_paths.borrow().get(&id) {
+            return known.clone();
+        }
+        let columns = match self.design.object(id) {
+            Some(object) => match &object.stitch {
+                Stitch::Satin(satin) => plan::satin_rails(object, satin).unwrap_or_default(),
+                _ => Vec::new(),
+            },
+            None => Vec::new(),
+        };
+        let shown: Vec<ColumnShown> = (columns.into_iter())
+            .map(|rails| ColumnShown {
+                across: rails.across(ACROSS_EVERY),
+                closed: rails.closed,
+                sides: [rails.a, rails.b],
+            })
+            .collect();
+        let shown = Rc::new(shown);
+        self.satin_paths.borrow_mut().insert(id, shown.clone());
+        shown
     }
 
     /// The objects that sew something, in the order they're sewn: each

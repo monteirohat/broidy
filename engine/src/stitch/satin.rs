@@ -738,6 +738,26 @@ impl Rails {
         line
     }
 
+    /// Lines across the column, each from a place on one side to the
+    /// place facing it on the other, as its stitches lie: at even steps
+    /// along it, about `every` mm apart and one at the least, none at
+    /// its ends (a loop's, all the way round).
+    pub fn across(&self, every: f64) -> Vec<[Point; 2]> {
+        let column = Column::new(self);
+        if column.length < 1e-9 {
+            return Vec::new();
+        }
+        let count = (column.length / every.max(1e-6)).round().max(1.0) as usize;
+        // (A loop has no ends to keep clear of: one where it starts.)
+        let (from, steps) = if self.closed { (0, count) } else { (1, count + 1) };
+        (from..from + count)
+            .map(|k| {
+                let facing = column.at(column.length * k as f64 / steps as f64);
+                [facing.a, facing.b]
+            })
+            .collect()
+    }
+
     /// The outline of the cloth the column covers.
     pub fn outline(&self) -> Vec<Vec<Point>> {
         if self.closed {
@@ -1427,6 +1447,54 @@ mod tests {
 
     fn longest(points: &[Point]) -> f64 {
         points.windows(2).map(|w| w[0].distance(w[1])).fold(0.0, f64::max)
+    }
+
+    #[test]
+    fn lines_across_a_column_lie_as_its_stitches_do() {
+        // A column 20 long and 4 wide along a level line: three lines
+        // across it, evenly, none at its ends, each from side to side.
+        let column = Rails::from_centerline(&[pt(0.0, 0.0), pt(20.0, 0.0)], false, 4.0).unwrap();
+        let across = column.across(6.0);
+        assert_eq!(across.len(), 3);
+        for (line, x) in across.iter().zip([5.0, 10.0, 15.0]) {
+            assert!((line[0].x - x).abs() < 1e-6 && (line[1].x - x).abs() < 1e-6, "{line:?}");
+            assert!((line[0].distance(line[1]) - 4.0).abs() < 1e-6);
+        }
+        // A short one has one, in its middle; further apart, fewer.
+        let short = Rails::from_centerline(&[pt(0.0, 0.0), pt(3.0, 0.0)], false, 2.0).unwrap();
+        assert_eq!(short.across(6.0).len(), 1);
+        assert!((short.across(6.0)[0][0].x - 1.5).abs() < 1e-6);
+        assert_eq!(column.across(10.0).len(), 2);
+        // Round a bend each joins the places that face each other: the
+        // line across is as long as the column is wide.
+        let bent: Vec<Point> = (0..=24)
+            .map(|k| {
+                let turn = std::f64::consts::PI * k as f64 / 24.0;
+                pt(10.0 * turn.cos(), 10.0 * turn.sin())
+            })
+            .collect();
+        let arch = Rails::from_centerline(&bent, false, 4.0).unwrap();
+        let across = arch.across(6.0);
+        assert!(across.len() >= 4, "{}", across.len());
+        for line in &across {
+            assert!((line[0].distance(line[1]) - 4.0).abs() < 0.3, "{line:?}");
+            let middle = line[0].midpoint(line[1]);
+            assert!((middle.distance(pt(0.0, 0.0)) - 10.0).abs() < 0.3, "{middle:?}");
+        }
+        // A ring's go all the way round it.
+        let ring: Vec<Point> = (0..48)
+            .map(|k| {
+                let turn = std::f64::consts::TAU * k as f64 / 48.0;
+                pt(10.0 * turn.cos(), 10.0 * turn.sin())
+            })
+            .collect();
+        let round = Rails::from_centerline(&ring, true, 4.0).unwrap();
+        assert!(round.closed);
+        let all = round.across(6.0);
+        assert!((10..=13).contains(&all.len()), "{}", all.len());
+        for line in &all {
+            assert!((line[0].distance(line[1]) - 4.0).abs() < 0.3, "{line:?}");
+        }
     }
 
     #[test]

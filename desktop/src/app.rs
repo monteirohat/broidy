@@ -1243,6 +1243,16 @@ impl App {
             .collect()
     }
 
+    /// The lettering whose satin's path the cloth shows, in the design
+    /// that's showing: each with how many columns it's sewn as and how
+    /// many lines are drawn across them.
+    pub fn satin_paths_shown(&self) -> Vec<(ObjectId, usize, usize)> {
+        let tab = &self.tabs[self.current];
+        (tab.canvas.satin_paths(&tab.document, self.tools.in_hand()).iter())
+            .map(|(id, path)| (*id, path.len(), path.iter().map(|column| column.across.len()).sum()))
+            .collect()
+    }
+
     /// Whether the grid is ruled on the cloth of the design that's
     /// showing. None, where no design is showing.
     pub fn grid_shown(&self) -> Option<bool> {

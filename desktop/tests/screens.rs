@@ -16323,6 +16323,61 @@ fn a_design_with_lettering_in_a_font_the_computer_hasnt_says_so_when_its_opened(
 }
 
 #[test]
+fn lettering_picked_with_the_arrow_shows_the_path_of_its_satin() {
+    let mut harness = at_lettering();
+    tap_lettering(&mut harness, "Add to Design");
+    let id = picked(&mut harness)[0];
+    // (Tall enough for its columns to be told apart in the picture.)
+    slide(&mut harness, "Height", 0.5);
+    assert_eq!(sewn(&mut harness, id).kind(), "satin");
+    // With the Type tool in hand its words are what's set: no path.
+    assert!(app(&mut harness).satin_paths_shown().is_empty());
+    // With the arrow: the columns it's sewn as, their sides and lines
+    // across each as its stitches lie, a line across every one at the
+    // least.
+    app(&mut harness).tools.take(Tool::Select);
+    harness.run_steps(2);
+    let shown = app(&mut harness).satin_paths_shown();
+    assert_eq!(shown.len(), 1);
+    let (whose, columns, across) = shown[0];
+    assert_eq!(whose, id);
+    let letters = objects(&mut harness)[0]
+        .lettering
+        .as_ref()
+        .unwrap()
+        .text
+        .chars()
+        .filter(|c| !c.is_whitespace())
+        .count();
+    assert!(
+        columns >= letters && across >= columns,
+        "{letters} letters: {columns} columns, {across} across"
+    );
+    keep(&mut harness, "lettering-satin-path");
+    // Nothing picked: no path.
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(2);
+    assert!(picked(&mut harness).is_empty());
+    assert!(app(&mut harness).satin_paths_shown().is_empty());
+    // Picked again, and sewn as a fill: no satin, no path; as satin
+    // again, there it is.
+    let on_it = app(&mut harness).document().parts_of(id)[0].at;
+    click_at(&mut harness, on_it.x, on_it.y);
+    harness.run_steps(2);
+    assert_eq!(picked(&mut harness), [id]);
+    assert_eq!(app(&mut harness).satin_paths_shown(), [(id, columns, across)]);
+    tap_lettering(&mut harness, "Fill");
+    assert_eq!(sewn(&mut harness, id).kind(), "fill");
+    assert!(app(&mut harness).satin_paths_shown().is_empty());
+    tap_lettering(&mut harness, "Satin");
+    assert_eq!(app(&mut harness).satin_paths_shown(), [(id, columns, across)]);
+    // A shape that's no lettering, sewn as satin, has its frame alone.
+    let circle = shape(&mut harness, "circle");
+    assert_eq!(picked(&mut harness), [circle]);
+    assert!(app(&mut harness).satin_paths_shown().is_empty());
+}
+
+#[test]
 fn lettering_stretched_by_its_frame_says_how_wide_and_is_reset() {
     let mut harness = at_lettering();
     tap_lettering(&mut harness, "Add to Design");
