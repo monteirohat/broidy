@@ -734,6 +734,12 @@ pub(super) const WORDS: Words = Words {
     pattern_too_many: "Tiene demasiados puntos para ser un patrón.",
     pattern_tab: "Patrón: {name}",
     pattern_nothing_drawn: "No hay nada dibujado que guardar como patrón.",
+    coverage: "Cobertura",
+    coverage_choices: ["Sólida", "Abierta"],
+    coverage_notes: [
+        "Las líneas quedan lo bastante juntas para cubrir la tela.",
+        "Las líneas quedan separadas y la tela se ve entre ellas.",
+    ],
     stripes: "Franjas",
     stripe: "Franja {n}",
     stripe_color: "Color de la franja {n}",

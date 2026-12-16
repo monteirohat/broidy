@@ -761,6 +761,12 @@ pub(super) const WORDS: Words = Words {
     pattern_too_many: "Es hat zu viele Punkte für ein Muster.",
     pattern_tab: "Muster: {name}",
     pattern_nothing_drawn: "Es ist nichts gezeichnet, das als Muster behalten werden kann.",
+    coverage: "Deckung",
+    coverage_choices: ["Deckend", "Offen"],
+    coverage_notes: [
+        "Die Linien liegen so dicht, dass sie den Stoff decken.",
+        "Die Linien stehen auseinander, der Stoff ist dazwischen zu sehen.",
+    ],
     stripes: "Streifen",
     stripe: "Streifen {n}",
     stripe_color: "Farbe von Streifen {n}",

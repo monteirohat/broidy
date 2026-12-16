@@ -54,9 +54,8 @@ use std::ops::RangeInclusive;
 /// them, in the order of their tiles: four to a row. `pattern` is the
 /// panel's own: a pattern fill, which the engine sews as a motif fill,
 /// a sashiko, or a fill with a pattern worked into it.
-pub const KINDS: [&str; 12] = [
-    "fill", "satin", "run", "contour", "blanket", "applique", "meander", "ripple", "cross", "tartan", "pattern",
-    "manual",
+pub const KINDS: [&str; 11] = [
+    "fill", "satin", "run", "contour", "blanket", "applique", "meander", "cross", "tartan", "pattern", "manual",
 ];
 /// How large a pattern of sashiko can be set, mm, and how long its
 /// stitches.
@@ -235,6 +234,17 @@ impl StitchPanel {
             note(ui, said.select_to_change_stitch);
             return;
         }
+        // Contours, some covering the cloth and some open: the one to
+        // have them all, before the rest, which they set differently.
+        if document.selection_rings() == Some(None) {
+            ui.add_space(8.0);
+            rule(ui);
+            ui.add_space(8.0);
+            if let Some(open) = coverage_row(ui, None) {
+                document.set_rings(open);
+            }
+            return;
+        }
         let Some(sewn) = document.selection_sewn() else {
             return;
         };
@@ -365,6 +375,10 @@ fn summary(document: &Document) -> String {
             format!("{} · {}", said.pattern_fill, said.layer_count(picked))
         }
         Some(kind) => format!("{} · {}", said.kind_name(kind), said.layer_count(picked)),
+        // (Rings, some open and some not: a contour each.)
+        None if document.selection_rings().is_some() => {
+            format!("{} · {}", said.kind_name("contour"), said.layer_count(picked))
+        }
         None => said.layer_count(picked),
     }
 }
@@ -380,6 +394,9 @@ fn kinds(ui: &mut Ui, document: &mut Document) {
     // (A pattern fill is one whatever the engine sews it as: a fill
     // with a pattern worked into it isn't a plain fill.)
     let patterned = document.selection_patterned();
+    // (And a contour is one whether its lines cover the cloth or stand
+    // open, which the engine sews as a ripple.)
+    let rings = document.selection_rings().is_some();
     let each = ((ui.available_width() - 3.0 * BETWEEN) / 4.0).floor();
     for row in KINDS.chunks(4) {
         ui.horizontal(|ui| {
@@ -387,6 +404,7 @@ fn kinds(ui: &mut Ui, document: &mut Document) {
             for kind in row {
                 let (name, lit) = match *kind {
                     "pattern" => (said.pattern_fill, patterned),
+                    "contour" => (said.kind_name(kind), rings),
                     kind => (said.kind_name(kind), now == Some(kind) && !patterned),
                 };
                 let tile = tile(ui, kind, name, lit, can, vec2(each, TILE));
@@ -394,6 +412,8 @@ fn kinds(ui: &mut Ui, document: &mut Document) {
                     match *kind {
                         "pattern" => document.pattern_fill(),
                         "fill" => document.plain_fill(),
+                        // (Open or not, it's a contour already.)
+                        "contour" if rings => false,
                         kind => document.resew(kind),
                     };
                 }
@@ -514,12 +534,6 @@ fn kind_picture(painter: &Painter, kind: &str, rect: Rect, stroke: Stroke) {
             curve([at(0.05, 0.85), at(0.02, 0.05), at(0.36, 0.0), at(0.36, 0.5)]);
             curve([at(0.36, 0.5), at(0.36, 1.0), at(0.62, 1.0), at(0.62, 0.45)]);
             curve([at(0.62, 0.45), at(0.62, -0.1), at(0.95, 0.0), at(0.95, 0.75)]);
-        }
-        // A ring and the ring it spreads to.
-        "ripple" => {
-            for radius in [0.46, 0.2] {
-                painter.circle_stroke(at(0.5, 0.5), radius * unit, stroke);
-            }
         }
         "cross" => {
             let arm = 0.15 * unit;
@@ -1690,9 +1704,26 @@ fn stripe_stepped(width: f64, steps: f64) -> f64 {
     (((width + steps * STRIPE_STEP) / STRIPE_STEP).round() * STRIPE_STEP).clamp(least, most)
 }
 
+/// Coverage, of a contour: Solid, its lines covering the cloth, or
+/// Open, the cloth showing between them, with what the one it has is
+/// in a line under them. Neither is lit of contours picked together
+/// that are some of each. Gives whether it's to be open, when one of
+/// the two is chosen.
+fn coverage_row(ui: &mut Ui, open: Option<bool>) -> Option<bool> {
+    let said = words();
+    let now = open.map_or(usize::MAX, usize::from);
+    let chosen = pick_row(ui, said.coverage, &said.coverage_choices, now);
+    if let Some(open) = open {
+        note(ui, said.coverage_notes[usize::from(open)]);
+        ui.add_space(8.0);
+    }
+    chosen.map(|chosen| chosen == 1)
+}
+
 /// The kinds with a few numbers and a choice or two to set: a running
-/// stitch, a border, a contour, a blanket stitch, an appliqué, a
-/// meander, ripples, cross stitch and a tartan.
+/// stitch, a border, a contour (solid, or open: the engine's ripple),
+/// a blanket stitch, an appliqué, a meander, cross stitch and a
+/// tartan.
 fn plain_rows(ui: &mut Ui, form: &mut Form<'_>, stitch: &Stitch, cloth: &FabricPreset) {
     let said = words();
     let ways = [said.rings, said.spiral];
@@ -1722,6 +1753,9 @@ fn plain_rows(ui: &mut Ui, form: &mut Form<'_>, stitch: &Stitch, cloth: &FabricP
             note(ui, said.border_note);
         }
         Stitch::Contour(contour) => {
+            if let Some(open) = coverage_row(ui, Some(false)) {
+                form.document.set_rings(open);
+            }
             if let Some(spiral) = pick_row(ui, said.style, &ways, usize::from(contour.spiral)) {
                 change!(form, Contour, |contour| contour.spiral = spiral == 1);
             }
@@ -1769,6 +1803,9 @@ fn plain_rows(ui: &mut Ui, form: &mut Form<'_>, stitch: &Stitch, cloth: &FabricP
             }
         }
         Stitch::Ripple(ripple) => {
+            if let Some(open) = coverage_row(ui, Some(true)) {
+                form.document.set_rings(open);
+            }
             if let Some(spiral) = pick_row(ui, said.style, &ways, usize::from(ripple.spiral)) {
                 change!(form, Ripple, |ripple| ripple.spiral = spiral == 1);
             }

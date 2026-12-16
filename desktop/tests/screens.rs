@@ -9505,12 +9505,13 @@ fn the_stitch_panel_sews_whats_picked_as_the_kind_pressed() {
         "Blanket",
         "Appliqué",
         "Meander",
-        "Ripple",
         "Cross-stitch",
         "Tartan",
         "Pattern Fill",
         "Manual",
     ];
+    // (Ripple has no tile of its own: it's Contour, its coverage open.)
+    assert!(harness.query_by_label("Ripple").is_none());
     // Four to a row, in three rows.
     let tiles: Vec<egui::Rect> = names.iter().map(|name| kind_tile(&harness, name).rect()).collect();
     for (place, tile) in tiles.iter().enumerate() {
@@ -9567,7 +9568,6 @@ fn the_stitch_panel_sews_whats_picked_as_the_kind_pressed() {
         ("Blanket", "blanket", "Prong"),
         ("Appliqué", "applique", "Under the cover"),
         ("Meander", "meander", "Spacing"),
-        ("Ripple", "ripple", "Spiral"),
         ("Cross-stitch", "cross", "Cell"),
         ("Tartan", "tartan", "Angle"),
         ("Pattern Fill", "motif", "Tile width"),
@@ -24935,4 +24935,87 @@ fn a_tartans_stripes_are_set_added_and_taken_away_in_the_stitch_panel() {
     }
     assert!(harness.query_by_label("Add Stripe").is_none());
     keep(&mut harness, "tartan-stripes-most");
+}
+
+#[test]
+fn contour_is_one_tile_for_rings_solid_and_open_with_coverage_to_choose() {
+    let (mut harness, id) = at_stitches("square");
+    let lit = |harness: &Harness<'_, App>, name: &str| ringed(&in_window(harness, name));
+    let rings = |harness: &mut Harness<'_, App>, id: ObjectId| match sewn(harness, id) {
+        Stitch::Contour(contour) => (false, contour.spiral, contour.spacing, contour.length),
+        Stitch::Ripple(ripple) => (true, ripple.spiral, ripple.spacing, ripple.length),
+        other => panic!("rings, not {}", other.kind()),
+    };
+    let changes = |harness: &mut Harness<'_, App>| app(harness).document().changes();
+
+    // Contour: solid, as it ever was, with Coverage over its settings.
+    assert!(harness.query_by_label("Ripple").is_none());
+    tap(&mut harness, "Contour");
+    assert_eq!(rings(&mut harness, id), (false, false, None, None));
+    assert!(lit(&harness, "Solid") && !lit(&harness, "Open"));
+    harness.get_by_label("The lines are close enough to cover the cloth.");
+    assert_eq!(set_to(&harness, "Spacing"), "0.45 mm");
+    tap(&mut harness, "Spiral");
+    slide(&mut harness, "Length", 1.0);
+    assert_eq!(rings(&mut harness, id), (false, true, None, Some(5.0)));
+    keep(&mut harness, "contour-solid");
+
+    // Open: what Ripple was. Its style and length stay, its lines are
+    // as far apart as a ripple's first are, and it's one change. The
+    // tile, the foot and the object's name still say Contour.
+    let before = changes(&mut harness);
+    tap(&mut harness, "Open");
+    assert_eq!(rings(&mut harness, id), (true, true, Some(2.5), Some(5.0)));
+    assert_eq!(changes(&mut harness), before + 1);
+    assert!(lit(&harness, "Open") && !lit(&harness, "Solid"));
+    assert!(ringed(&kind_tile(&harness, "Contour")));
+    harness.get_by_label("The lines stand apart, and the cloth shows between them.");
+    harness.get_by_label("Contour · 1 layer");
+    assert_eq!(objects(&mut harness)[0].name, "Contour 1");
+    assert_eq!(set_to(&harness, "Spacing"), "2.5 mm");
+    assert!(ringed(&in_window(&harness, "Spiral")));
+    assert!(app(&mut harness).document().stats.stitches > 0);
+    keep(&mut harness, "contour-open");
+    // Its own settings are set as they were, and Reset to Defaults
+    // leaves it open.
+    slide(&mut harness, "Spacing", 1.0);
+    assert_eq!(rings(&mut harness, id).2, Some(6.0));
+    tap(&mut harness, "Reset to Defaults");
+    assert_eq!(rings(&mut harness, id), (true, false, Some(2.5), None));
+    // (The tile pressed on what's Contour already changes nothing.)
+    let before = changes(&mut harness);
+    tap(&mut harness, "Contour");
+    assert_eq!(rings(&mut harness, id), (true, false, Some(2.5), None));
+    assert_eq!(changes(&mut harness), before);
+
+    // Solid again: as close as a contour's first are.
+    tap(&mut harness, "Rings");
+    tap(&mut harness, "Solid");
+    assert_eq!(rings(&mut harness, id), (false, false, None, None));
+    let ctx = harness.ctx.clone();
+    app(&mut harness).run(Command::Undo, &ctx);
+    harness.run_steps(2);
+    assert!(rings(&mut harness, id).0);
+
+    // One open and one solid picked together: Contour still, with
+    // Coverage alone to set, neither of the two lit; the one chosen is
+    // both's, in one change.
+    let other = shape(&mut harness, "circle");
+    tap(&mut harness, "Contour");
+    assert!(!rings(&mut harness, other).0);
+    assert_eq!(objects(&mut harness)[1].name, "Contour 2");
+    stroke(&mut harness, &[(-45.0, -45.0), (0.0, 0.0), (45.0, 45.0)]);
+    assert_eq!(picked(&mut harness).len(), 2);
+    assert!(ringed(&kind_tile(&harness, "Contour")));
+    harness.get_by_label("Contour · 2 layers");
+    assert!(!lit(&harness, "Solid") && !lit(&harness, "Open"));
+    assert!(harness.query_by_label("Reset to Defaults").is_none());
+    assert_eq!(harness.query_all_by_role(egui::accesskit::Role::Slider).count(), 0);
+    keep(&mut harness, "contour-mixed");
+    let before = changes(&mut harness);
+    tap(&mut harness, "Open");
+    assert_eq!((rings(&mut harness, id).0, rings(&mut harness, other).0), (true, true));
+    assert_eq!(changes(&mut harness), before + 1);
+    assert!(lit(&harness, "Open"));
+    harness.get_by_label("Reset to Defaults");
 }

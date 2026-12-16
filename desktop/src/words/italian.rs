@@ -742,6 +742,12 @@ pub(super) const WORDS: Words = Words {
     pattern_too_many: "Ha troppi punti per essere un motivo.",
     pattern_tab: "Motivo: {name}",
     pattern_nothing_drawn: "Non c'è niente di disegnato da tenere come motivo.",
+    coverage: "Copertura",
+    coverage_choices: ["Piena", "Aperta"],
+    coverage_notes: [
+        "Le linee sono abbastanza vicine da coprire il tessuto.",
+        "Le linee sono distanziate e il tessuto si vede tra loro.",
+    ],
     stripes: "Righe",
     stripe: "Riga {n}",
     stripe_color: "Colore della riga {n}",

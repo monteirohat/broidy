@@ -745,6 +745,12 @@ pub(super) const WORDS: Words = Words {
     pattern_too_many: "Ma za dużo punktów na wzór.",
     pattern_tab: "Wzór: {name}",
     pattern_nothing_drawn: "Nie narysowano nic, co można zachować jako wzór.",
+    coverage: "Krycie",
+    coverage_choices: ["Pełne", "Otwarte"],
+    coverage_notes: [
+        "Linie leżą dość gęsto, by zakryć tkaninę.",
+        "Linie są rozsunięte, a między nimi widać tkaninę.",
+    ],
     stripes: "Pasy",
     stripe: "Pas {n}",
     stripe_color: "Kolor pasa {n}",

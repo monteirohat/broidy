@@ -746,6 +746,12 @@ pub(super) const WORDS: Words = Words {
     pattern_too_many: "Het heeft te veel punten voor een patroon.",
     pattern_tab: "Patroon: {name}",
     pattern_nothing_drawn: "Er is niets getekend om als patroon te bewaren.",
+    coverage: "Dekking",
+    coverage_choices: ["Dicht", "Open"],
+    coverage_notes: [
+        "De lijnen liggen dicht genoeg om de stof te bedekken.",
+        "De lijnen staan uit elkaar en de stof is ertussen te zien.",
+    ],
     stripes: "Strepen",
     stripe: "Streep {n}",
     stripe_color: "Kleur van streep {n}",

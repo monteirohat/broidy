@@ -110,6 +110,39 @@ impl Stitch {
         })
     }
 
+    /// Whether rings following the outline inward stand open, the cloth
+    /// showing between them (a ripple), or cover it (a contour): the
+    /// one way of sewing, which is the two kinds. None, of any other
+    /// stitch.
+    pub fn open_rings(&self) -> Option<bool> {
+        match self {
+            Stitch::Contour(_) => Some(false),
+            Stitch::Ripple(_) => Some(true),
+            _ => None,
+        }
+    }
+
+    /// Rings following the outline inward made open, or made to cover
+    /// the cloth: the other kind of the two, with the same rings or
+    /// spiral and the same stitch length, its lines as far apart as
+    /// that kind's first are. None, of rings that are so already and
+    /// of any other stitch.
+    pub fn with_rings(&self, open: bool) -> Option<Stitch> {
+        match (self, open) {
+            (Stitch::Contour(contour), true) => Some(Stitch::Ripple(RippleStitch {
+                length: contour.length,
+                spiral: contour.spiral,
+                ..RippleStitch::usual()
+            })),
+            (Stitch::Ripple(ripple), false) => Some(Stitch::Contour(ContourStitch {
+                length: ripple.length,
+                spiral: ripple.spiral,
+                ..ContourStitch::default()
+            })),
+            _ => None,
+        }
+    }
+
     /// The stitch set as is usual for its kind again. What it is stays:
     /// a motif fill's motif, a sashiko's pattern, a tartan's stripes, a
     /// photo's picture, the way it's sewn and the cloth it's for, and
@@ -867,6 +900,40 @@ mod tests {
             ..RippleStitch::default()
         });
         assert_eq!(set.reset(), Stitch::Ripple(ripple));
+    }
+
+    #[test]
+    fn rings_inward_are_solid_or_open_and_made_the_other_keep_their_style_and_length() {
+        let solid = Stitch::Contour(ContourStitch {
+            spacing: Some(0.6),
+            length: Some(2.0),
+            spiral: true,
+        });
+        assert_eq!(solid.open_rings(), Some(false));
+        // Open: a ripple, its lines as far apart as one's first are.
+        let open = solid.with_rings(true).expect("a contour can be open");
+        assert_eq!(
+            open,
+            Stitch::Ripple(RippleStitch {
+                spacing: Some(RippleStitch::USUAL_SPACING),
+                length: Some(2.0),
+                spiral: true,
+            })
+        );
+        assert_eq!(open.open_rings(), Some(true));
+        // Solid again: a contour, as close as one's first are.
+        assert_eq!(
+            open.with_rings(false),
+            Some(Stitch::Contour(ContourStitch {
+                spacing: None,
+                length: Some(2.0),
+                spiral: true,
+            }))
+        );
+        // What's so already isn't made so, and nothing else is rings.
+        assert_eq!((solid.with_rings(false), open.with_rings(true)), (None, None));
+        let fill = Stitch::Fill(FillStitch::default());
+        assert_eq!((fill.open_rings(), fill.with_rings(true)), (None, None));
     }
 
     #[test]

@@ -743,6 +743,12 @@ pub(super) const WORDS: Words = Words {
     pattern_too_many: "Desen olmak için çok fazla noktası var.",
     pattern_tab: "Desen: {name}",
     pattern_nothing_drawn: "Desen olarak saklanacak bir şey çizilmedi.",
+    coverage: "Kaplama",
+    coverage_choices: ["Dolu", "Açık"],
+    coverage_notes: [
+        "Çizgiler kumaşı örtecek kadar sıktır.",
+        "Çizgiler aralıklıdır, aralarından kumaş görünür.",
+    ],
     stripes: "Şeritler",
     stripe: "Şerit {n}",
     stripe_color: "{n}. şeridin rengi",

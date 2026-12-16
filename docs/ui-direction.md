@@ -1491,9 +1491,10 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
     ("Fill · 2 layers"; the layers alone where they're of more than one
     kind; nothing with nothing picked).
   - **The kinds**, a tile each, four to a row and 6 apart: Fill, Satin,
-    Run, Contour; Blanket, Appliqué, Meander, Ripple; Cross-stitch,
-    Tartan, Pattern Fill (where Motif was, since 0.3.14: see below),
-    Manual. A tile is 56 tall on the quiet fill with
+    Run, Contour; Blanket, Appliqué, Meander, Cross-stitch; Tartan,
+    Pattern Fill (where Motif was, since 0.3.14: see below), Manual:
+    eleven, since 0.3.14, when Ripple's tile went and Contour became
+    the one for both (see Contour's Coverage below). A tile is 56 tall on the quiet fill with
     corners of 10: the kind's picture (30 × 22, drawn in lines of 1.7 as
     the iPad app draws it) over its name (10.5 medium; 9.5 where it's
     too long for the tile). The kind of all that's picked is in the
@@ -1608,12 +1609,35 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
       a little over the column's width (1.12 times), both columns to
       the same point. Round a loop with one corner the one column
       starts and ends at it.
-    - **Ripple** comes with its lines 2.5 mm apart.
+    - **Contour's Coverage** (since 0.3.14; before, Contour and Ripple
+      were two tiles for the one way of sewing, lines following the
+      outline inward, close together or apart): Contour is the one
+      tile, lit for a contour and for a ripple, which stay the kinds
+      the design's file keeps and agents name, so files from before
+      open as they were and a ripple in one is a contour with its
+      coverage open. Its first row is **Coverage**, Solid or Open, with
+      what the one chosen is in a line under it ("The lines are close
+      enough to cover the cloth." / "The lines stand apart, and the
+      cloth shows between them.").
+      - Solid is the engine's contour, Open its ripple. Choosing the
+        other is one change: Style (Rings, Spiral) and Length stay, and
+        Spacing is what that one first comes with, 0.45 mm solid and
+        2.5 mm open (its rail is 0.25 to 1.5 mm solid, 0.5 to 6 mm
+        open). The object keeps its name.
+      - Contour pressed on what's a contour already, solid or open,
+        changes nothing; pressed on anything else it sews it solid.
+      - The foot says Contour of both, and a new object sewn so is
+        called Contour and its number, open or not. Reset to Defaults
+        leaves the coverage as it is.
+      - Some solid and some open picked together: Contour is lit, the
+        foot says Contour and how many layers, and Coverage is the one
+        row there is, neither choice lit; the one chosen is all's, in
+        one change, and the rest of the rows are there then.
     - **Run:** Length (1 to 5 mm) and Passes (Single, Double, Triple), as
       a border's: Double is there and back, ending where it began.
       **Border:** Length and Passes (Single, Double, Triple).
-      **Contour** and **Ripple:** Style (Rings, Spiral), Spacing and
-      Length. **Blanket:** Spacing and Prong. **Appliqué:** Cover,
+      **Contour:** Coverage (Solid, Open), Style (Rings, Spiral),
+      Spacing and Length. **Blanket:** Spacing and Prong. **Appliqué:** Cover,
       Density and Underlay: Under the cover. **Meander:** Spacing and
       Length. **Cross-stitch:** Cell. **Tartan:** Stripes, Angle and
       Spacing.

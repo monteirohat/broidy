@@ -928,6 +928,12 @@ pub struct Words {
     pub pattern_too_many: &'static str,
     pub pattern_tab: &'static str,
     pub pattern_nothing_drawn: &'static str,
+    /// Whether a contour's lines cover the cloth or stand open (which
+    /// is the engine's ripple): the setting, its two choices, and what
+    /// each is, in a line.
+    pub coverage: &'static str,
+    pub coverage_choices: [&'static str; 2],
+    pub coverage_notes: [&'static str; 2],
     /// A tartan's stripes: what they're headed, what one goes by, its
     /// color's button and the one that takes it away (`{n}` its place
     /// among them), the button that adds one, and how they repeat.
@@ -1809,6 +1815,12 @@ const ENGLISH: Words = Words {
     pattern_too_many: "It has too many points to be a pattern.",
     pattern_tab: "Pattern: {name}",
     pattern_nothing_drawn: "There's nothing drawn to keep as the pattern.",
+    coverage: "Coverage",
+    coverage_choices: ["Solid", "Open"],
+    coverage_notes: [
+        "The lines are close enough to cover the cloth.",
+        "The lines stand apart, and the cloth shows between them.",
+    ],
     stripes: "Stripes",
     stripe: "Stripe {n}",
     stripe_color: "Color of stripe {n}",
@@ -2754,6 +2766,12 @@ const PORTUGUESE: Words = Words {
     pattern_too_many: "Tem pontos demais para ser um padrão.",
     pattern_tab: "Padrão: {name}",
     pattern_nothing_drawn: "Não há nada desenhado para guardar como padrão.",
+    coverage: "Cobertura",
+    coverage_choices: ["Sólida", "Aberta"],
+    coverage_notes: [
+        "As linhas ficam juntas o bastante para cobrir o tecido.",
+        "As linhas ficam afastadas, e o tecido aparece entre elas.",
+    ],
     stripes: "Listras",
     stripe: "Listra {n}",
     stripe_color: "Cor da listra {n}",
@@ -3317,7 +3335,12 @@ impl Words {
 
     /// What a kind of stitch is called, as the engine names it: "Fill",
     /// "Cross-stitch".
+    ///
+    /// A ripple is called a contour: see [`Words::coverage`].
     pub fn kind_name(&self, kind: &str) -> &'static str {
+        // (Rings that stand open are a contour too, here: the engine's
+        // ripple, which has no name of its own in the app.)
+        let kind = if kind == "ripple" { "contour" } else { kind };
         let at = broidy_engine::model::Stitch::KINDS
             .iter()
             .position(|other| *other == kind);

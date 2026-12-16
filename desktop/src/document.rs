@@ -1465,6 +1465,32 @@ impl Document {
         picked.all(|object| object.stitch.kind() == kind).then_some(kind)
     }
 
+    /// Whether what's picked is all rings following the outline inward,
+    /// which is the one kind in the Stitch panel (Contour) whether they
+    /// cover the cloth or stand open: whether they're open, then, or
+    /// nothing of that where some are and some aren't. None, with
+    /// anything else picked, or nothing.
+    pub fn selection_rings(&self) -> Option<Option<bool>> {
+        let mut picked = (self.selection.iter()).filter_map(|id| self.design.object(*id));
+        let first = picked.next()?.stitch.open_rings()?;
+        let mut alike = true;
+        for object in picked {
+            alike &= object.stitch.open_rings()? == first;
+        }
+        Some(alike.then_some(first))
+    }
+
+    /// Has the rings picked stand open, or cover the cloth (see
+    /// [`Stitch::with_rings`]): one change. They keep their names.
+    /// False, where they're all so already.
+    pub fn set_rings(&mut self, open: bool) -> bool {
+        self.change_picked(|object| {
+            if let Some(stitch) = object.stitch.with_rings(open) {
+                object.stitch = stitch;
+            }
+        })
+    }
+
     /// How what's picked is sewn, if it's all of one kind: the first of
     /// them that isn't locked speaks for them all.
     pub fn selection_sewn(&self) -> Option<&Object> {
