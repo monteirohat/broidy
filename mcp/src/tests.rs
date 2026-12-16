@@ -1644,6 +1644,73 @@ fn a_flow_of_strokes_is_asked_for_by_name_with_what_its_set() {
         );
         assert!(stitches(&mut agent, plain) > 20, "{connection}");
     }
+    // What gives the strokes their way: each one there is, by name.
+    let led = agent.add(json!({"kind": "circle", "radius": 25}), json!({"kind": "flow"}));
+    let fur = stitches(&mut agent, led);
+    for direction in ["guides", "radial", "boundary", "angle"] {
+        agent.said("update_object", json!({"id": led, "stitch": {"direction": direction}}));
+        assert!(stitches(&mut agent, led) > 100, "{direction}");
+        assert!(crate::tools::STITCH.contains(direction), "{direction}");
+    }
+    // Lines to follow, a point to go to, a turn: kept as they're said.
+    agent.said(
+        "update_object",
+        json!({"id": led, "stitch": {
+            "direction": "guides", "guides": ["M -20 0 Q 0 -12 20 0", "M -20 12 L 20 14"]
+        }}),
+    );
+    let object = agent.said("get_object", json!({"id": led}));
+    assert_eq!(object["stitch"]["direction"], json!("guides"));
+    assert_eq!(object["stitch"]["guides"].as_array().map(Vec::len), Some(2));
+    assert!(
+        object["stitch"]["guides"][0]
+            .as_str()
+            .is_some_and(|line| line.contains('Q')),
+        "{object}"
+    );
+    let along = stitches(&mut agent, led);
+    assert!(along > 100 && along != fur, "{along} {fur}");
+    agent.said(
+        "update_object",
+        json!({"id": led, "stitch": {"direction": "radial", "centre": [5, -4], "inward": true, "turn": 30}}),
+    );
+    let object = agent.said("get_object", json!({"id": led}));
+    assert_eq!(
+        (
+            &object["stitch"]["centre"],
+            &object["stitch"]["inward"],
+            &object["stitch"]["turn"]
+        ),
+        (&json!([5.0, -4.0]), &json!(true), &json!(30.0))
+    );
+    assert!(stitches(&mut agent, led) > 100);
+    // A feather's and the curls' own.
+    agent.said(
+        "update_object",
+        json!({"id": led, "stitch": {"pattern": "feather", "branch": 60, "staggered": true}}),
+    );
+    let object = agent.said("get_object", json!({"id": led}));
+    assert_eq!(
+        (&object["stitch"]["branch"], &object["stitch"]["staggered"]),
+        (&json!(60.0), &json!(true))
+    );
+    let feather = agent.said("get_stitches", json!({"id": led}));
+    assert!(feather["stitches"].as_u64().is_some_and(|many| many > 100), "{feather}");
+    agent.said(
+        "update_object",
+        json!({"id": led, "stitch": {"pattern": "curly", "turns": 2}}),
+    );
+    assert_eq!(
+        agent.said("get_object", json!({"id": led}))["stitch"]["turns"],
+        json!(2.0)
+    );
+    assert!(stitches(&mut agent, led) > 100);
+    // What isn't a line is refused, and says so.
+    agent.refused(
+        "update_object",
+        json!({"id": led, "stitch": {"guides": ["not a line"]}}),
+        "path data",
+    );
 }
 
 #[test]

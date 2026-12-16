@@ -55,9 +55,9 @@ pub use shape::{Built, Pathfinder, Region};
 pub use simplify::{Simplified, Simplify, Unite};
 pub use stitch::{
     AppliqueStitch, BlanketStitch, BorderStitch, ContourStitch, CrossStitch, FillPattern, FillStitch, FillTexture,
-    FillUnderlay, FlashRows, FlowJoin, FlowPattern, FlowStitch, MeanderPattern, MeanderStitch, Motif, MotifLayout,
-    MotifStitch, OwnPattern, PatternMode, PhotoStitch, PhotoStyle, ReefLine, RippleStitch, RowShape, RunStitch,
-    SashikoPattern, SashikoStitch, SatinColumn, SatinCorners, SatinPattern, SatinStitch, SatinStyle, SatinUnderlay,
-    Stitch, Stripe, TartanStitch, defaults,
+    FillUnderlay, FlashRows, FlowDirection, FlowJoin, FlowPattern, FlowStitch, MeanderPattern, MeanderStitch, Motif,
+    MotifLayout, MotifStitch, OwnPattern, PatternMode, PhotoStitch, PhotoStyle, ReefLine, RippleStitch, RowShape,
+    RunStitch, SashikoPattern, SashikoStitch, SatinColumn, SatinCorners, SatinPattern, SatinStitch, SatinStyle,
+    SatinUnderlay, Stitch, Stripe, TartanStitch, defaults,
 };
 pub use trace::{Trace, trace};

@@ -304,6 +304,43 @@ impl Said {
                 "link" | "connection" if matches!(stitch, Stitch::Flow(_)) => {
                     put(stitch, "connection", Some(Value::from(text)))
                 }
+                "dir" | "direction" if matches!(stitch, Stitch::Flow(_)) => {
+                    let direction = match text.to_lowercase().as_str() {
+                        "guide" | "guides" => "guides",
+                        "radial" => "radial",
+                        "boundary" | "outline" | "edge" => "boundary",
+                        _ => "angle",
+                    };
+                    put(stitch, "direction", Some(Value::from(direction)))
+                }
+                "at" | "centre" | "center" if matches!(stitch, Stitch::Flow(_)) => {
+                    let place: Option<Vec<f64>> = text
+                        .split(':')
+                        .map(|n| n.parse::<f64>().ok().filter(|v| v.is_finite()))
+                        .collect();
+                    let place = place.filter(|place| place.len() == 2);
+                    put(stitch, "centre", place.map(|at| json!([at[0], at[1]])))
+                }
+                "in" | "inward" if matches!(stitch, Stitch::Flow(_)) => put(stitch, "inward", on.map(Value::from)),
+                "alt" | "staggered" if matches!(stitch, Stitch::Flow(_)) => {
+                    put(stitch, "staggered", on.map(Value::from))
+                }
+                "turn" if matches!(stitch, Stitch::Flow(_)) => put(stitch, "turn", number.map(Value::from)),
+                "branch" if matches!(stitch, Stitch::Flow(_)) => {
+                    put(stitch, "branch", number.map(|v| Value::from(v.clamp(10.0, 90.0))))
+                }
+                "turns" if matches!(stitch, Stitch::Flow(_)) => {
+                    put(stitch, "turns", number.filter(|v| *v > 0.0).map(Value::from))
+                }
+                "guides" if matches!(stitch, Stitch::Flow(_)) => {
+                    let lines: Vec<Value> = text
+                        .split('/')
+                        .filter_map(line)
+                        .take(crate::model::FlowStitch::MOST_GUIDES)
+                        .map(|l| Value::from(l.to_svg(3)))
+                        .collect();
+                    put(stitch, "guides", (!lines.is_empty()).then(|| Value::from(lines)))
+                }
                 // A meander's own.
                 "scale" if matches!(stitch, Stitch::Meander(_)) => {
                     put(stitch, "scale", number.filter(|v| *v > 0.0).map(Value::from))
@@ -701,6 +738,10 @@ pub(crate) fn written(object: &Object) -> String {
             ("shortest", Stitch::Flow(_)) => set("min"),
             ("overlap", Stitch::Flow(_)) => Some(format!("over={}", on(value))),
             ("connection", Stitch::Flow(_)) => named("link"),
+            ("direction", Stitch::Flow(_)) => named("dir"),
+            ("turn" | "branch" | "turns", Stitch::Flow(_)) => set(what),
+            ("inward", Stitch::Flow(_)) => Some(format!("in={}", on(value))),
+            ("staggered", Stitch::Flow(_)) => Some(format!("alt={}", on(value))),
             ("scale" | "seed", Stitch::Meander(_)) => set(what),
             ("smoothness", Stitch::Meander(_)) => set("smooth"),
             ("randomness", Stitch::Meander(_)) => set("random"),
@@ -781,6 +822,16 @@ pub(crate) fn written(object: &Object) -> String {
             words.extend(fill.guide.as_ref().and_then(line_written).map(|l| format!("guide={l}")));
             let worked = fill.texture.as_ref().and_then(|texture| texture.pattern());
             words.extend(worked.map(|pattern| format!("texture={}", pattern.name)));
+        }
+        Stitch::Flow(flow) => {
+            // What was drawn to say which way its strokes go.
+            let lines: Vec<String> = flow.guides.iter().filter_map(line_written).collect();
+            if !lines.is_empty() {
+                words.push(format!("guides={}", lines.join("/")));
+            }
+            if let Some(at) = flow.centre {
+                words.push(format!("at={}:{}", number(at.x), number(at.y)));
+            }
         }
         _ => {}
     }

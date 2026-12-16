@@ -1034,6 +1034,38 @@ pub struct FlowStitch {
     /// or carried, mm: the thread is cut for a longer one. None: 3.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub jump: Option<f64>,
+    /// What says which way the strokes go at each place. (A feather, a
+    /// radial flow and curls have their own way, whatever this says.)
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub direction: FlowDirection,
+    /// Lines the strokes follow, each from its first point to its
+    /// last: they're drawn on the cloth to say a way, and never sewn.
+    /// With [`FlowDirection::Guides`] the strokes go the way of the
+    /// lines near them; a feather's stem is the first of them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub guides: Vec<Path>,
+    /// The point strokes go from, or to ([`FlowDirection::Radial`],
+    /// [`FlowPattern::Radial`]). None: the middle of the shape.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub centre: Option<Point>,
+    /// Strokes go to that point, not from it.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub inward: bool,
+    /// How far the strokes are turned from the way a point or the
+    /// outline gives them, degrees: a quarter turn from the outline's
+    /// way is in from the edge.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub turn: f64,
+    /// The angle a feather's barbs leave its stem at, degrees. None: 45.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch: Option<f64>,
+    /// A feather's barbs leave the stem by turns, one side then the
+    /// other, each its own length; off, in pairs alike.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub staggered: bool,
+    /// How many times round a curl goes. None: 1.25.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub turns: Option<f64>,
 }
 
 impl Default for FlowStitch {
@@ -1057,6 +1089,14 @@ impl Default for FlowStitch {
             passes: 1,
             connection: FlowJoin::default(),
             jump: None,
+            direction: FlowDirection::default(),
+            guides: Vec::new(),
+            centre: None,
+            inward: false,
+            turn: 0.0,
+            branch: None,
+            staggered: false,
+            turns: None,
         }
     }
 }
@@ -1070,8 +1110,31 @@ pub enum FlowPattern {
     Fur,
     /// Long strands that go the same way side by side, in waves.
     Hair,
+    /// A stem with barbs leaving it to both sides: a feather, a fern.
+    Feather,
+    /// Strokes in rings about a point, going from it or to it: a
+    /// flower, a sunburst.
+    Radial,
+    /// Small curls, each turned its own way: wool.
+    Curly,
     /// Short strokes each its own way, spread evenly: grass, a sketch.
     Scatter,
+}
+
+/// What says which way a flow's strokes go.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FlowDirection {
+    /// The same way everywhere: the flow's angle.
+    #[default]
+    Angle,
+    /// The way of the guide lines near each place, one or many; with
+    /// none drawn yet, the angle.
+    Guides,
+    /// From a point, or to it.
+    Radial,
+    /// Along the shape's outline.
+    Boundary,
 }
 
 /// What the thread does from one of a flow's strokes to the next.

@@ -171,6 +171,9 @@ pub struct Canvas {
     /// The fill angle tool: which way the rows of the fill picked run,
     /// set on the cloth.
     pub(crate) rows: crate::rows::Rows,
+    /// A Flow Run's direction set on the cloth: its guide lines drawn,
+    /// or the point its strokes go from put.
+    pub(crate) guides: crate::guides::Guides,
     /// Set Order: the parts of the object picked, clicked in the order
     /// they're to be sewn.
     pub(crate) parts_order: crate::order::Ordering,
@@ -192,6 +195,7 @@ impl Default for Canvas {
             view: Rect::NOTHING,
             work: Work::default(),
             rows: crate::rows::Rows::default(),
+            guides: crate::guides::Guides::default(),
             parts_order: crate::order::Ordering::default(),
             ends: crate::ends::Ends::default(),
             spun: None,

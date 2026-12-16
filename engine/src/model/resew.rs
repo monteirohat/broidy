@@ -6,9 +6,9 @@
 
 use super::{
     AppliqueStitch, BlanketStitch, BorderStitch, Color, ContourStitch, CrossStitch, Design, FillStitch, FillTexture,
-    FlashRows, FlowPattern, FlowStitch, MeanderPattern, MeanderStitch, MotifLayout, MotifStitch, Object, ObjectId,
-    PhotoStitch, PhotoStyle, ReefLine, RippleStitch, RowShape, RunStitch, SashikoStitch, SatinColumn, SatinStitch,
-    Stitch, Stripe, TartanStitch, defaults,
+    FlashRows, FlowDirection, FlowPattern, FlowStitch, MeanderPattern, MeanderStitch, MotifLayout, MotifStitch, Object,
+    ObjectId, PhotoStitch, PhotoStyle, ReefLine, RippleStitch, RowShape, RunStitch, SashikoStitch, SatinColumn,
+    SatinStitch, Stitch, Stripe, TartanStitch, defaults,
 };
 use crate::geom::{Anchor, FLATTEN_TOLERANCE, Path, Point, Rect, Segment, Subpath, Transform, polyline, pt};
 use crate::stitch::motif;
@@ -242,20 +242,40 @@ pub struct FlowUsual {
 
 impl FlowPattern {
     /// The patterns, in the order they're offered.
-    pub const ALL: [FlowPattern; 3] = [FlowPattern::Fur, FlowPattern::Hair, FlowPattern::Scatter];
+    pub const ALL: [FlowPattern; 6] = [
+        FlowPattern::Fur,
+        FlowPattern::Hair,
+        FlowPattern::Feather,
+        FlowPattern::Radial,
+        FlowPattern::Curly,
+        FlowPattern::Scatter,
+    ];
 
     /// The pattern's name, as a file keeps it.
     pub fn name(self) -> &'static str {
         match self {
             FlowPattern::Fur => "fur",
             FlowPattern::Hair => "hair",
+            FlowPattern::Feather => "feather",
+            FlowPattern::Radial => "radial",
+            FlowPattern::Curly => "curly",
             FlowPattern::Scatter => "scatter",
         }
     }
 
+    /// Whether the pattern's strokes go the way the flow's direction
+    /// says ([`FlowDirection`]). The others have their own: a
+    /// feather's barbs leave its stem, a radial flow goes from its
+    /// point, and curls turn every way.
+    pub fn directed(self) -> bool {
+        matches!(self, FlowPattern::Fur | FlowPattern::Hair | FlowPattern::Scatter)
+    }
+
     /// What the pattern comes with: a coat's short strokes, a little
-    /// bent; long strands that keep side by side; short strokes every
-    /// way, moved well off their even places.
+    /// bent; long strands that keep side by side; a feather's long
+    /// barbs, close together; straight rays; curls as wide as its
+    /// stroke is long; short strokes every way, moved well off their
+    /// even places.
     pub fn usual(self) -> FlowUsual {
         match self {
             FlowPattern::Fur => FlowUsual {
@@ -277,6 +297,36 @@ impl FlowPattern {
                 curvature: 30.0,
                 curvature_variation: 20.0,
                 jitter: 20.0,
+            },
+            FlowPattern::Feather => FlowUsual {
+                stroke: 12.0,
+                stroke_variation: 15.0,
+                spacing: 1.2,
+                spacing_variation: 10.0,
+                angle_variation: 4.0,
+                curvature: 35.0,
+                curvature_variation: 15.0,
+                jitter: 0.0,
+            },
+            FlowPattern::Radial => FlowUsual {
+                stroke: 6.0,
+                stroke_variation: 30.0,
+                spacing: 1.5,
+                spacing_variation: 20.0,
+                angle_variation: 6.0,
+                curvature: 10.0,
+                curvature_variation: 20.0,
+                jitter: 20.0,
+            },
+            FlowPattern::Curly => FlowUsual {
+                stroke: 5.0,
+                stroke_variation: 25.0,
+                spacing: 1.5,
+                spacing_variation: 20.0,
+                angle_variation: 180.0,
+                curvature: 60.0,
+                curvature_variation: 20.0,
+                jitter: 40.0,
             },
             FlowPattern::Scatter => FlowUsual {
                 stroke: 4.0,
@@ -302,21 +352,27 @@ pub enum FlowPreset {
     GoldenRetriever,
     StraightHair,
     WavyHair,
+    CurlyWool,
     FineGrass,
     Sketch,
+    Sunburst,
+    BirdFeather,
 }
 
 impl FlowPreset {
     /// The presets, in the order they're offered.
-    pub const ALL: [FlowPreset; 8] = [
+    pub const ALL: [FlowPreset; 11] = [
         FlowPreset::ShortFur,
         FlowPreset::LongFur,
         FlowPreset::TeddyBear,
         FlowPreset::GoldenRetriever,
         FlowPreset::StraightHair,
         FlowPreset::WavyHair,
+        FlowPreset::CurlyWool,
         FlowPreset::FineGrass,
         FlowPreset::Sketch,
+        FlowPreset::Sunburst,
+        FlowPreset::BirdFeather,
     ];
 
     /// Its pattern, and its stroke (mm), spacing (mm) and curvature
@@ -329,6 +385,9 @@ impl FlowPreset {
             FlowPreset::GoldenRetriever => (FlowPattern::Fur, 10.5, 1.7, 79.0),
             FlowPreset::StraightHair => (FlowPattern::Hair, 15.0, 1.0, 10.0),
             FlowPreset::WavyHair => (FlowPattern::Hair, 20.0, 1.5, 70.0),
+            FlowPreset::CurlyWool => (FlowPattern::Curly, 5.0, 1.5, 85.0),
+            FlowPreset::Sunburst => (FlowPattern::Radial, 8.0, 1.5, 0.0),
+            FlowPreset::BirdFeather => (FlowPattern::Feather, 14.0, 1.0, 45.0),
             FlowPreset::FineGrass => (FlowPattern::Scatter, 5.0, 1.0, 15.0),
             FlowPreset::Sketch => (FlowPattern::Scatter, 4.0, 2.0, 10.0),
         }
@@ -372,6 +431,112 @@ impl FlowStitch {
     pub const USUAL_PADDING: f64 = 0.3;
     /// The longest way sewn across or carried where it isn't said, mm.
     pub const USUAL_JUMP: f64 = 3.0;
+    /// The angle a feather's barbs leave its stem at where it isn't
+    /// said, degrees.
+    pub const USUAL_BRANCH: f64 = 45.0;
+    /// How many times round a curl goes where it isn't said.
+    pub const USUAL_TURNS: f64 = 1.25;
+    /// The most guide lines a flow keeps.
+    pub const MOST_GUIDES: usize = 12;
+
+    pub fn branch_sewn(&self) -> f64 {
+        self.branch.unwrap_or(FlowStitch::USUAL_BRANCH)
+    }
+
+    pub fn turns_sewn(&self) -> f64 {
+        self.turns.unwrap_or(FlowStitch::USUAL_TURNS)
+    }
+
+    /// What says the way its strokes go: its direction, or the angle
+    /// where its pattern has a way of its own.
+    pub fn direction_sewn(&self) -> FlowDirection {
+        if self.pattern.directed() {
+            self.direction
+        } else {
+            FlowDirection::Angle
+        }
+    }
+
+    /// Whether a point is what its strokes go from, or to: a radial
+    /// flow's, or a flow's whose direction is one.
+    pub fn has_centre(&self) -> bool {
+        self.pattern == FlowPattern::Radial || self.direction_sewn() == FlowDirection::Radial
+    }
+
+    /// Whether guide lines say anything of it: the way its strokes go,
+    /// or where a feather's stem is.
+    pub fn takes_guides(&self) -> bool {
+        self.pattern == FlowPattern::Feather || self.direction_sewn() == FlowDirection::Guides
+    }
+
+    /// The guide lines turned round, each to go from its last point to
+    /// its first: `which` alone, or all of them. False, where there's
+    /// none to turn.
+    pub fn reverse_guides(&mut self, which: Option<usize>) -> bool {
+        let mut turned = false;
+        for (index, guide) in self.guides.iter_mut().enumerate() {
+            if which.is_none_or(|which| which == index) {
+                guide.subpaths = guide.subpaths.iter().map(Subpath::reversed).collect();
+                turned = true;
+            }
+        }
+        turned
+    }
+
+    /// One more guide line, through `points` in the order they were
+    /// drawn, smooth: no more of them than keep it within `tolerance`
+    /// mm of what was drawn. Gives which it is; None, of a line that's
+    /// no line, or with as many as a flow keeps already.
+    pub fn add_guide(&mut self, points: &[Point], tolerance: f64) -> Option<usize> {
+        if self.guides.len() >= FlowStitch::MOST_GUIDES {
+            return None;
+        }
+        let mut kept = crate::geom::polyline::simplify(points, tolerance.max(1e-3));
+        kept.dedup_by(|b, a| a.distance(*b) < 1e-6);
+        if kept.len() < 2 || crate::geom::polyline::length(&kept) < 1.0 {
+            return None;
+        }
+        let anchors: Vec<Anchor> = (kept.iter()).map(|at| Anchor { at: *at, corner: false }).collect();
+        let line = Subpath::through(&anchors, false)?;
+        self.guides.push(Path { subpaths: vec![line] });
+        Some(self.guides.len() - 1)
+    }
+
+    /// Takes guide `which` away. False, where there's none such.
+    pub fn remove_guide(&mut self, which: usize) -> bool {
+        if which < self.guides.len() {
+            self.guides.remove(which);
+            true
+        } else {
+            false
+        }
+    }
+
+    /// A guide's points, the ones it's dragged by.
+    pub fn guide_points(&self, which: usize) -> Vec<Point> {
+        (self.guides.get(which))
+            .and_then(|guide| guide.subpaths.first())
+            .map(|line| line.anchors().iter().map(|anchor| anchor.at).collect())
+            .unwrap_or_default()
+    }
+
+    /// Moves point `index` of guide `which` to `to`, the line through
+    /// its points smooth still. False, where there's no such point.
+    pub fn drag_guide(&mut self, which: usize, index: usize, to: Point) -> bool {
+        if !to.is_finite() {
+            return false;
+        }
+        let moved = (self.guides.get(which))
+            .and_then(|guide| guide.subpaths.first())
+            .and_then(|line| line.dragged(index, to));
+        match moved {
+            Some(line) => {
+                self.guides[which] = Path { subpaths: vec![line] };
+                true
+            }
+            None => false,
+        }
+    }
 
     pub fn stroke_sewn(&self) -> f64 {
         self.stroke.unwrap_or(self.pattern.usual().stroke)
@@ -456,6 +621,22 @@ impl FlowStitch {
             passes: self.passes.clamp(1, 3),
             connection: self.connection,
             jump: within(self.jump_sewn(), 0.0, 50.0),
+            direction: self.direction_sewn(),
+            guides: (self.guides.iter())
+                .flat_map(|guide| guide.flatten(FLATTEN_TOLERANCE))
+                .map(|line| crate::geom::polyline::simplify(&line.points, 0.03))
+                .filter(|line| line.len() >= 2 && line.iter().all(|at| at.is_finite()))
+                .collect(),
+            centre: self.centre.filter(|at| at.is_finite()),
+            inward: self.inward,
+            turn: if self.turn.is_finite() {
+                self.turn.to_radians()
+            } else {
+                0.0
+            },
+            branch: within(self.branch_sewn(), 10.0, 90.0).to_radians(),
+            staggered: self.staggered,
+            turns: within(self.turns_sewn(), 0.25, 4.0),
         }
     }
 
@@ -646,10 +827,16 @@ impl Stitch {
             Stitch::Cross(_) => Stitch::Cross(CrossStitch::default()),
             Stitch::Applique(_) => Stitch::Applique(AppliqueStitch::default()),
             Stitch::Meander(meander) => Stitch::Meander(MeanderStitch::default().with_pattern(meander.pattern)),
-            // (Its pattern and the way its strokes go are what it is.)
+            // (Its pattern and the way its strokes go are what it is:
+            // the angle, or what was drawn and set to say the way.)
             Stitch::Flow(flow) => Stitch::Flow(FlowStitch {
                 pattern: flow.pattern,
                 angle: flow.angle,
+                direction: flow.direction,
+                guides: flow.guides.clone(),
+                centre: flow.centre,
+                inward: flow.inward,
+                turn: flow.turn,
                 ..FlowStitch::default()
             }),
             Stitch::Ripple(_) => Stitch::Ripple(RippleStitch::usual()),
@@ -1814,5 +2001,210 @@ mod tests {
         assert_eq!(row_angle(pt(-1.0, -1.0), 1.0), 45.0);
         assert_eq!(row_angle(pt(0.0, 1.0), 1.0), 90.0);
         assert_eq!(row_angle(pt(0.0, -1.0), 1.0), 90.0);
+    }
+
+    #[test]
+    fn a_flows_guide_lines_are_drawn_moved_turned_round_and_taken_away() {
+        let mut flow = FlowStitch {
+            direction: FlowDirection::Guides,
+            ..FlowStitch::default()
+        };
+        // Drawn by hand: many points, a little unsteady. Kept as a
+        // smooth line through a few of them, from where it began to
+        // where it ended.
+        let drawn: Vec<Point> = (0..=80)
+            .map(|k| {
+                let x = f64::from(k) * 0.5;
+                pt(
+                    x,
+                    10.0 + 5.0 * (x / 40.0 * std::f64::consts::TAU).sin() + 0.03 * f64::from(k % 3),
+                )
+            })
+            .collect();
+        assert_eq!(flow.add_guide(&drawn, 0.3), Some(0));
+        let points = flow.guide_points(0);
+        assert!((3..=12).contains(&points.len()), "{} points", points.len());
+        assert_eq!((points[0], points[points.len() - 1]), (drawn[0], drawn[80]));
+        let line = flow.guides[0].flatten(0.05);
+        for at in &drawn {
+            let far = (line[0].points.windows(2)).fold(f64::INFINITY, |least, pair| {
+                least.min(crate::geom::distance_to_segment(*at, pair[0], pair[1]).0)
+            });
+            assert!(far < 0.6, "{at:?} is {far} mm from the line kept");
+        }
+        // What's no line is none: a dab, a point, nothing.
+        assert_eq!(flow.add_guide(&[pt(0.0, 0.0), pt(0.3, 0.2)], 0.3), None);
+        assert_eq!(flow.add_guide(&[pt(4.0, 4.0)], 0.3), None);
+        assert_eq!(flow.add_guide(&[], 0.3), None);
+        assert_eq!(flow.guides.len(), 1);
+        // A second, and they're given to the generator as lines of
+        // points, each from its first to its last.
+        assert_eq!(flow.add_guide(&[pt(0.0, 30.0), pt(20.0, 30.0)], 0.3), Some(1));
+        let given = flow.params().guides;
+        assert_eq!(given.len(), 2);
+        assert_eq!(
+            (given[1][0], given[1][given[1].len() - 1]),
+            (pt(0.0, 30.0), pt(20.0, 30.0))
+        );
+        assert!(given[0].len() > 8, "a curve given as {} points", given[0].len());
+        // A point dragged: the line goes through where it's put, and
+        // its other points stay.
+        let was = flow.guide_points(0);
+        assert!(flow.drag_guide(0, 1, pt(9.0, 22.0)));
+        let now = flow.guide_points(0);
+        assert_eq!(now.len(), was.len());
+        assert_eq!(now[1], pt(9.0, 22.0));
+        assert_eq!((now[0], now[2]), (was[0], was[2]));
+        assert!(!flow.drag_guide(0, 99, pt(0.0, 0.0)) && !flow.drag_guide(7, 0, pt(0.0, 0.0)));
+        assert!(!flow.drag_guide(0, 1, pt(f64::NAN, 0.0)));
+        // Turned round: one, or all of them.
+        assert!(flow.reverse_guides(Some(1)));
+        assert_eq!(flow.guide_points(1), [pt(20.0, 30.0), pt(0.0, 30.0)]);
+        assert_eq!(flow.guide_points(0), now);
+        assert!(flow.reverse_guides(None));
+        assert_eq!(flow.guide_points(1), [pt(0.0, 30.0), pt(20.0, 30.0)]);
+        let turned: Vec<Point> = now.iter().rev().copied().collect();
+        assert_eq!(flow.guide_points(0), turned);
+        // Taken away.
+        assert!(flow.remove_guide(0) && !flow.remove_guide(5));
+        assert_eq!(flow.guides.len(), 1);
+        assert!(flow.remove_guide(0));
+        assert!(!flow.reverse_guides(None) && !flow.reverse_guides(Some(0)));
+        // No more than a flow keeps.
+        for k in 0..FlowStitch::MOST_GUIDES {
+            assert!(flow.add_guide(&[pt(0.0, k as f64), pt(20.0, k as f64)], 0.3).is_some());
+        }
+        assert_eq!(flow.add_guide(&[pt(0.0, 50.0), pt(20.0, 50.0)], 0.3), None);
+    }
+
+    #[test]
+    fn a_flow_says_what_gives_its_strokes_their_way() {
+        let flow = |pattern: FlowPattern, direction: FlowDirection| FlowStitch {
+            pattern,
+            direction,
+            ..FlowStitch::default()
+        };
+        // Fur, hair and scattered strokes go the way the direction
+        // says; a feather, a sunburst and curls have ways of their own.
+        for pattern in FlowPattern::ALL {
+            let set = flow(pattern, FlowDirection::Boundary);
+            let own = matches!(pattern, FlowPattern::Feather | FlowPattern::Radial | FlowPattern::Curly);
+            assert_eq!(pattern.directed(), !own, "{pattern:?}");
+            let sewn = if own {
+                FlowDirection::Angle
+            } else {
+                FlowDirection::Boundary
+            };
+            assert_eq!(set.direction_sewn(), sewn);
+            assert_eq!(set.params().direction, sewn);
+        }
+        // A point is what a sunburst goes from, and any flow told to.
+        assert!(flow(FlowPattern::Radial, FlowDirection::Angle).has_centre());
+        assert!(flow(FlowPattern::Fur, FlowDirection::Radial).has_centre());
+        assert!(!flow(FlowPattern::Fur, FlowDirection::Guides).has_centre());
+        assert!(!flow(FlowPattern::Curly, FlowDirection::Radial).has_centre());
+        // Guide lines are a feather's stem, and the way of a flow told
+        // to follow them.
+        assert!(flow(FlowPattern::Feather, FlowDirection::Angle).takes_guides());
+        assert!(flow(FlowPattern::Hair, FlowDirection::Guides).takes_guides());
+        assert!(!flow(FlowPattern::Hair, FlowDirection::Angle).takes_guides());
+        assert!(!flow(FlowPattern::Curly, FlowDirection::Guides).takes_guides());
+        // What's set in degrees is given in radians, within what can
+        // be sewn.
+        let set = FlowStitch {
+            turn: 90.0,
+            branch: Some(200.0),
+            turns: Some(40.0),
+            inward: true,
+            staggered: true,
+            centre: Some(pt(3.0, 4.0)),
+            ..FlowStitch::default()
+        };
+        let given = set.params();
+        assert!((given.turn - std::f64::consts::FRAC_PI_2).abs() < 1e-12);
+        assert!((given.branch - std::f64::consts::FRAC_PI_2).abs() < 1e-12);
+        assert_eq!(given.turns, 4.0);
+        assert!(given.inward && given.staggered);
+        assert_eq!(given.centre, Some(pt(3.0, 4.0)));
+        let usual = FlowStitch::default().params();
+        assert!((usual.branch - 45.0_f64.to_radians()).abs() < 1e-12);
+        assert_eq!((usual.turns, usual.turn, usual.centre), (1.25, 0.0, None));
+        // The presets that came with the new patterns.
+        let plain = FlowStitch::default();
+        for (preset, pattern, stroke, spacing, curvature) in [
+            (FlowPreset::CurlyWool, FlowPattern::Curly, 5.0, 1.5, 85.0),
+            (FlowPreset::Sunburst, FlowPattern::Radial, 8.0, 1.5, 0.0),
+            (FlowPreset::BirdFeather, FlowPattern::Feather, 14.0, 1.0, 45.0),
+        ] {
+            let set = preset.applied(&plain);
+            assert_eq!(
+                (set.pattern, set.stroke_sewn(), set.spacing_sewn(), set.curvature_sewn()),
+                (pattern, stroke, spacing, curvature)
+            );
+            assert_eq!(set.preset(), Some(preset));
+        }
+        // Set back as it comes, a flow keeps what says its way.
+        let led = Stitch::Flow(FlowStitch {
+            direction: FlowDirection::Radial,
+            centre: Some(pt(1.0, 2.0)),
+            inward: true,
+            turn: 30.0,
+            stroke: Some(9.0),
+            branch: Some(70.0),
+            ..FlowStitch::default()
+        });
+        assert_eq!(
+            led.reset(),
+            Stitch::Flow(FlowStitch {
+                direction: FlowDirection::Radial,
+                centre: Some(pt(1.0, 2.0)),
+                inward: true,
+                turn: 30.0,
+                ..FlowStitch::default()
+            })
+        );
+    }
+
+    #[test]
+    fn a_flow_moved_or_turned_takes_its_guides_and_its_point_with_it() {
+        use crate::geom::Transform;
+        let mut flow = FlowStitch {
+            direction: FlowDirection::Radial,
+            centre: Some(pt(4.0, 6.0)),
+            turn: 30.0,
+            angle: 0.0,
+            ..FlowStitch::default()
+        };
+        flow.add_guide(&[pt(0.0, 5.0), pt(10.0, 5.0)], 0.3).unwrap();
+        let object = Object::new(square(0.0, 10.0), Stitch::Flow(flow), NAVY);
+        let of = |object: &Object| match &object.stitch {
+            Stitch::Flow(flow) => flow.clone(),
+            other => panic!("{other:?}"),
+        };
+        let near = |a: Point, b: Point| a.distance(b) < 1e-9;
+        // Moved: the point and the line with it.
+        let mut moved = object.clone();
+        moved.transform(Transform::translate(pt(20.0, -3.0)));
+        let now = of(&moved);
+        assert!(near(now.centre.unwrap(), pt(24.0, 3.0)));
+        assert_eq!(now.guide_points(0), [pt(20.0, 2.0), pt(30.0, 2.0)]);
+        assert_eq!((now.angle, now.turn), (0.0, 30.0));
+        // A quarter turn about the shape's middle: the angle, the line
+        // and the point go round with it.
+        let mut turned = object.clone();
+        turned.transform(Transform::rotate(std::f64::consts::FRAC_PI_2).about(pt(5.0, 5.0)));
+        let now = of(&turned);
+        assert!((now.angle - 90.0).abs() < 1e-9, "{}", now.angle);
+        assert!(near(now.centre.unwrap(), pt(4.0, 4.0)), "{:?}", now.centre);
+        let line = now.guide_points(0);
+        assert!(near(line[0], pt(5.0, 0.0)) && near(line[1], pt(5.0, 10.0)), "{line:?}");
+        assert_eq!(now.turn, 30.0);
+        // Turned over: what was turned to one hand is to the other.
+        let mut over = object.clone();
+        over.transform(Transform::scale(-1.0, 1.0).about(pt(5.0, 5.0)));
+        let now = of(&over);
+        assert_eq!(now.turn, -30.0);
+        assert!(near(now.centre.unwrap(), pt(6.0, 6.0)));
+        assert_eq!(now.guide_points(0), [pt(10.0, 5.0), pt(0.0, 5.0)]);
     }
 }

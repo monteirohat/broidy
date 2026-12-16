@@ -203,7 +203,10 @@ let file = formats::write(&stitches, Format::Pes, design.settings.lock);
   contour (solid, or open as ripples), appliqué, meander (in twelve
   patterns: classic, loops, waves, hearts, stars, pebbles…), cross-stitch,
   tartan and motif over an area; Flow Run, a shape filled with loose
-  strokes as fur, hair or grass, from a tool of its own; sashiko in ten patterns; a library of patterns, each sewn in
+  strokes as fur, hair, grass, a feather, a sunburst or curls, from a
+  tool of its own, the strokes going at an angle, along guide curves
+  drawn on the cloth, out from a point or along the shape's outline;
+  sashiko in ten patterns; a library of patterns, each sewn in
   a running stitch, worked into a fill as a texture or following the
   shape's outline, and patterns of
   your own, drawn point by point, begun from a shape or an SVG, or

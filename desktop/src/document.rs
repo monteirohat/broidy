@@ -1734,6 +1734,21 @@ impl Document {
         })
     }
 
+    /// The flow whose direction is set on the cloth: the one object
+    /// picked, if it's a flow that guide lines or a point say the way
+    /// of, and neither lettering, locked nor hidden.
+    pub fn led_flow(&self) -> Option<&Object> {
+        let [only] = self.selection[..] else {
+            return None;
+        };
+        (self.design.object(only)).filter(|object| {
+            matches!(&object.stitch, Stitch::Flow(flow) if flow.takes_guides() || flow.has_centre())
+                && object.lettering.is_none()
+                && self.design.is_sewn(object)
+                && !self.design.is_locked(object)
+        })
+    }
+
     /// Changes what's picked: one change, to go back over as one. With
     /// no object picked, what's picked is pictures to draw over, which
     /// aren't sewn: the stitches are left as they are.

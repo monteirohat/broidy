@@ -485,6 +485,19 @@ impl Object {
         if let Stitch::Sashiko(sashiko) = &mut self.stitch {
             sashiko.angle = turned(sashiko.angle).unwrap_or(sashiko.angle);
         }
+        // A flow's strokes go the way they went, round with the shape,
+        // and what was drawn to say which way goes with it.
+        if let Stitch::Flow(flow) = &mut self.stitch {
+            flow.angle = turned(flow.angle).unwrap_or(flow.angle);
+            for guide in &mut flow.guides {
+                *guide = guide.transformed(t);
+            }
+            flow.centre = flow.centre.map(|at| t.apply(at));
+            if t.determinant() < 0.0 {
+                // (Turned over, what was to one side is to the other.)
+                flow.turn = -flow.turn;
+            }
+        }
         if let Stitch::Satin(satin) = &mut self.stitch {
             satin.width *= t.mean_scale();
         }

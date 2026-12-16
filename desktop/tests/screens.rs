@@ -25280,7 +25280,8 @@ fn a_flow_run_is_set_in_the_stitch_panel_and_kept_in_the_designs_file() {
 
     // As fur first comes: the parts under their names, each with what
     // it's set to.
-    assert!(ringed(&in_window(&harness, "Fur")));
+    // (Six patterns are more than the panel is wide for: a list.)
+    harness.get_by_label("Pattern: Fur");
     harness.get_by_label("Preset: Custom");
     let shown = |harness: &Harness<'_, App>| {
         [
@@ -25313,11 +25314,18 @@ fn a_flow_run_is_set_in_the_stitch_panel_and_kept_in_the_designs_file() {
 
     // Another pattern comes with its own strokes, in one change.
     let before = changes(&mut harness);
-    tap(&mut harness, "Hair");
+    tap(&mut harness, "Pattern: Fur");
+    for pattern in ["Fur", "Hair", "Feather", "Radial", "Curly", "Scatter"] {
+        harness.get_by_label(pattern);
+    }
+    keep(&mut harness, "flow-run-patterns");
+    in_window(&harness, "Hair").click();
+    harness.run_steps(3);
     assert_eq!(
         flow(&mut harness),
         FlowStitch::default().with_pattern(FlowPattern::Hair)
     );
+    harness.get_by_label("Pattern: Hair");
     assert_eq!(changes(&mut harness), before + 1);
     assert_eq!(set_to(&harness, "Stroke length"), "15 mm");
     assert_ne!(stitches(&mut harness), fur);
@@ -25326,10 +25334,21 @@ fn a_flow_run_is_set_in_the_stitch_panel_and_kept_in_the_designs_file() {
     // A preset from the list: the pattern, the strokes, the spacing and
     // the curvature it's known by, and it's said while they stand.
     tap(&mut harness, "Preset: Custom");
-    for preset in ["Short Animal Fur", "Golden Retriever", "Wavy Hair", "Sketch Texture"] {
+    for preset in [
+        "Short Animal Fur",
+        "Long Animal Fur",
+        "Soft Teddy Bear",
+        "Golden Retriever",
+        "Straight Hair",
+        "Wavy Hair",
+        "Curly Wool",
+        "Fine Grass",
+        "Sketch Texture",
+        "Sunburst",
+        "Bird Feather",
+    ] {
         harness.get_by_label(preset);
     }
-    assert!(harness.query_by_label("Curly Wool").is_none());
     keep(&mut harness, "flow-run-presets");
     let before = changes(&mut harness);
     tap(&mut harness, "Golden Retriever");
@@ -25440,6 +25459,448 @@ fn a_flow_run_is_set_in_the_stitch_panel_and_kept_in_the_designs_file() {
             ..FlowStitch::default()
         }
     );
+}
+
+/// A flow of strokes over a ready shape, picked, its rows in the
+/// Stitch panel: the harness, the shape and where it lies.
+fn at_a_flow<'a>(shaped: &str) -> (Harness<'a, App>, ObjectId, Rect) {
+    let (mut harness, id) = at_stitches(shaped);
+    flow_tile(&harness).scroll_to_me();
+    harness.run_steps(6);
+    flow_tile(&harness).click();
+    harness.run_steps(3);
+    let bounds = objects(&mut harness)[0].bounds();
+    (harness, id, bounds)
+}
+
+/// Chooses from a list of the Stitch panel: the row's box as it says
+/// what's chosen now, then the choice.
+fn choose(harness: &mut Harness<'_, App>, row: &str, choice: &str) {
+    tap(harness, row);
+    in_window(harness, choice).click();
+    harness.run_steps(3);
+}
+
+/// Whether the Stitch panel has a slider called just that.
+fn has_slider(harness: &Harness<'_, App>, name: &str) -> bool {
+    (harness.query_all_by_role(egui::accesskit::Role::Slider)).any(|node| {
+        let label = node.accesskit_node().label().unwrap_or_default();
+        label == name || label.starts_with(&format!("{name}:"))
+    })
+}
+
+#[test]
+fn a_flow_runs_direction_and_its_patterns_own_rows_are_set_in_the_stitch_panel() {
+    use broidy_engine::model::{FlowDirection, FlowPattern, FlowPreset, FlowStitch};
+    let (mut harness, id, _) = at_a_flow("square");
+    let flow = |harness: &mut Harness<'_, App>| match sewn(harness, id) {
+        Stitch::Flow(flow) => flow,
+        other => panic!("a flow of strokes, not {}", other.kind()),
+    };
+    let changes = |harness: &mut Harness<'_, App>| app(harness).document().changes();
+    let plan = |harness: &mut Harness<'_, App>| app(harness).document().plan.clone();
+    let has = |harness: &Harness<'_, App>, name: &str| harness.query_by_label(name).is_some();
+
+    // Fur goes the way its angle says: the angle is set, the way can
+    // be turned round, and there's nothing of guides nor of a point.
+    harness.get_by_label("Mode: Fixed Angle");
+    assert!(has_slider(&harness, "Angle") && !has_slider(&harness, "Angular offset"));
+    for absent in ["Edit Guides", "Clear Guides", "Move Center", "Reset Center", "Inward"] {
+        assert!(!has(&harness, absent), "{absent}");
+    }
+    let (before, straight) = (changes(&mut harness), plan(&mut harness));
+    tap(&mut harness, "Reverse Direction");
+    assert_eq!(flow(&mut harness).angle, 180.0);
+    assert_eq!(changes(&mut harness), before + 1);
+    assert!(plan(&mut harness) != straight);
+    tap(&mut harness, "Reverse Direction");
+    assert_eq!(flow(&mut harness).angle, 0.0);
+
+    // The four ways there are, in a list.
+    tap(&mut harness, "Mode: Fixed Angle");
+    for way in ["Fixed Angle", "Guide Curves", "Radial", "Boundary Following"] {
+        harness.get_by_label(way);
+    }
+    keep(&mut harness, "flow-run-directions");
+    in_window(&harness, "Guide Curves").click();
+    harness.run_steps(3);
+    // Guide curves: with none drawn the angle is the way still, and
+    // it's said; there's nothing to clear.
+    assert_eq!(flow(&mut harness).direction, FlowDirection::Guides);
+    harness.get_by_label("Mode: Guide Curves");
+    harness.get_by_label_contains("No guide yet");
+    assert!(has(&harness, "Edit Guides") && has(&harness, "Clear Guides") && has(&harness, "Reverse Direction"));
+    assert!(has_slider(&harness, "Angle"));
+    assert!(plan(&mut harness) == straight, "with no guide, as the angle sews it");
+    let before = changes(&mut harness);
+    tap(&mut harness, "Clear Guides");
+    assert_eq!(changes(&mut harness), before);
+    keep(&mut harness, "flow-run-guides-none");
+
+    // Radial: a point to move, in or out, and how far turned from it.
+    choose(&mut harness, "Mode: Guide Curves", "Radial");
+    assert_eq!(flow(&mut harness).direction, FlowDirection::Radial);
+    assert!(has(&harness, "Move Center") && has(&harness, "Reset Center") && has(&harness, "Inward"));
+    assert!(!has(&harness, "Edit Guides") && !has(&harness, "Reverse Direction"));
+    assert!(!has_slider(&harness, "Angle") && has_slider(&harness, "Angular offset"));
+    assert_eq!(set_to(&harness, "Angular offset"), "0°");
+    let out = plan(&mut harness);
+    assert!(out != straight);
+    in_window(&harness, "Inward").click();
+    harness.run_steps(3);
+    assert!(flow(&mut harness).inward);
+    assert!(plan(&mut harness) != out);
+    slide(&mut harness, "Angular offset", 1.0);
+    assert_eq!(flow(&mut harness).turn, 180.0);
+    keep(&mut harness, "flow-run-radial");
+
+    // Along the outline: the turn from it, and round the other way.
+    choose(&mut harness, "Mode: Radial", "Boundary Following");
+    assert_eq!(flow(&mut harness).direction, FlowDirection::Boundary);
+    assert!(!has(&harness, "Move Center") && !has(&harness, "Inward") && !has(&harness, "Edit Guides"));
+    assert!(!has_slider(&harness, "Angle") && has_slider(&harness, "Angular offset"));
+    let round = plan(&mut harness);
+    tap(&mut harness, "Reverse Direction");
+    assert_eq!(flow(&mut harness).turn, 0.0);
+    assert!(plan(&mut harness) != round);
+    tap(&mut harness, "Reverse Direction");
+    assert_eq!(flow(&mut harness).turn, 180.0);
+    assert!(plan(&mut harness) == round);
+    keep(&mut harness, "flow-run-boundary");
+
+    // A feather: its stem is a guide's to say, and its barbs' angle
+    // and whether they leave in pairs are its own.
+    choose(&mut harness, "Pattern: Fur", "Feather");
+    let feather = flow(&mut harness);
+    assert_eq!(feather.pattern, FlowPattern::Feather);
+    assert!(!has(&harness, "Mode: Boundary Following"));
+    harness.get_by_label_contains("The stem runs through the middle");
+    assert!(has(&harness, "Edit Guides") && has(&harness, "Reverse Direction") && has_slider(&harness, "Angle"));
+    assert!(!has_slider(&harness, "Angular offset") && !has_slider(&harness, "Turns"));
+    assert_eq!(set_to(&harness, "Branch angle"), "45°");
+    slide(&mut harness, "Branch angle", 1.0);
+    assert_eq!(flow(&mut harness).branch, Some(90.0));
+    assert!(!flow(&mut harness).staggered);
+    in_window(&harness, "Symmetric").scroll_to_me();
+    harness.run_steps(6);
+    let paired = plan(&mut harness);
+    in_window(&harness, "Symmetric").click();
+    harness.run_steps(3);
+    assert!(flow(&mut harness).staggered);
+    assert!(plan(&mut harness) != paired);
+    keep(&mut harness, "flow-run-feather");
+
+    // Curls: nothing says their way; how wide and how many times round.
+    choose(&mut harness, "Pattern: Feather", "Curly");
+    assert_eq!(flow(&mut harness).pattern, FlowPattern::Curly);
+    for absent in ["Reverse Direction", "Edit Guides", "Move Center", "Symmetric"] {
+        assert!(!has(&harness, absent), "{absent}");
+    }
+    assert!(!has_slider(&harness, "Angle") && !has_slider(&harness, "Angle variation"));
+    assert!(!has_slider(&harness, "Stroke length") && !has_slider(&harness, "Branch angle"));
+    assert_eq!(set_to(&harness, "Curl size"), "5 mm");
+    assert_eq!(set_to(&harness, "Turns"), "1.25");
+    let once = plan(&mut harness);
+    slide(&mut harness, "Turns", 1.0);
+    assert_eq!(flow(&mut harness).turns, Some(4.0));
+    assert!(plan(&mut harness) != once);
+    keep(&mut harness, "flow-run-curly");
+
+    // The radial pattern goes from its point whatever was said of the
+    // direction.
+    choose(&mut harness, "Pattern: Curly", "Radial");
+    assert_eq!(flow(&mut harness).pattern, FlowPattern::Radial);
+    assert!(!has(&harness, "Mode: Boundary Following"));
+    assert!(has(&harness, "Move Center") && has(&harness, "Inward") && has_slider(&harness, "Angular offset"));
+    assert!(!has_slider(&harness, "Angle"));
+
+    // The presets the new patterns came with.
+    tap(&mut harness, "Preset: Custom");
+    in_window(&harness, "Bird Feather").click();
+    harness.run_steps(3);
+    let bird = flow(&mut harness);
+    assert_eq!(bird.preset(), Some(FlowPreset::BirdFeather));
+    assert_eq!(
+        (bird.pattern, bird.stroke, bird.spacing, bird.curvature),
+        (FlowPattern::Feather, Some(14.0), Some(1.0), Some(45.0))
+    );
+    harness.get_by_label("Preset: Bird Feather");
+    choose(&mut harness, "Preset: Bird Feather", "Curly Wool");
+    assert_eq!(flow(&mut harness).preset(), Some(FlowPreset::CurlyWool));
+    choose(&mut harness, "Preset: Curly Wool", "Sunburst");
+    assert_eq!(flow(&mut harness).preset(), Some(FlowPreset::Sunburst));
+    keep(&mut harness, "flow-run-sunburst");
+
+    // The design's file keeps what's set, and it's read as it was.
+    let set = flow(&mut harness);
+    assert!(set.inward && set.staggered && set.turn == 180.0 && set.direction == FlowDirection::Boundary);
+    let file = io::design_to_svg(&app(&mut harness).document().design);
+    let (read, said) = io::design_from_svg(file.as_bytes(), "", &Default::default()).expect("a design");
+    assert!(said.is_empty(), "{said:?}");
+    assert_eq!(read.objects[0].stitch, Stitch::Flow(set.clone()));
+
+    // Set as usual again, it keeps its pattern and what says its way.
+    tap(&mut harness, "Reset to Defaults");
+    assert_eq!(
+        flow(&mut harness),
+        FlowStitch {
+            pattern: FlowPattern::Radial,
+            direction: FlowDirection::Boundary,
+            inward: true,
+            turn: set.turn,
+            ..FlowStitch::default()
+        }
+    );
+}
+
+#[test]
+fn a_flow_runs_guides_are_drawn_on_the_cloth_and_its_point_is_put_there() {
+    use broidy_engine::model::FlowDirection;
+    let (mut harness, id, bounds) = at_a_flow("square");
+    let flow = |harness: &mut Harness<'_, App>| match sewn(harness, id) {
+        Stitch::Flow(flow) => flow,
+        other => panic!("a flow of strokes, not {}", other.kind()),
+    };
+    let changes = |harness: &mut Harness<'_, App>| app(harness).document().changes();
+    let plan = |harness: &mut Harness<'_, App>| app(harness).document().plan.clone();
+    let guiding = |harness: &mut Harness<'_, App>| app(harness).panels.stitch.guiding;
+    let (middle, wide, tall) = (bounds.center(), bounds.width(), bounds.height());
+    assert!(wide > 20.0 && tall > 20.0, "{bounds:?}");
+    // A place in the shape: so far across and down it, of its size.
+    let at = |across: f64, down: f64| (bounds.min.x + wide * across, bounds.min.y + tall * down);
+    let near = |a: Point, b: (f64, f64), within: f64| a.distance(pt(b.0, b.1)) <= within;
+    choose(&mut harness, "Mode: Fixed Angle", "Guide Curves");
+    let straight = plan(&mut harness);
+    app(&mut harness).tools.take(Tool::Line);
+    harness.run_steps(2);
+
+    // Edit Guides takes the arrow in hand and turns the editing on: a
+    // bar under the cloth says what there is to do, with Reverse and
+    // Delete for a guide that's picked, and Done.
+    tap(&mut harness, "Edit Guides");
+    assert!(guiding(&mut harness));
+    assert_eq!(app(&mut harness).tools.in_hand(), Tool::Select);
+    harness.get_by_label_contains("Drag across the shape to draw a guide");
+    assert!(harness.query_by_label("Flip horizontal").is_none());
+    for button in ["Reverse", "Delete", "Done"] {
+        harness.get_by_label(button);
+    }
+
+    // A drag across the shape draws a guide: one change, and the
+    // strokes follow it, from where it was begun to where it ended.
+    let before = changes(&mut harness);
+    let bow: Vec<(f64, f64)> = (0..=24)
+        .map(|k| {
+            let along = f64::from(k) / 24.0;
+            at(0.1 + 0.8 * along, 0.3 - 0.15 * (along * std::f64::consts::PI).sin())
+        })
+        .collect();
+    stroke(&mut harness, &bow);
+    let drawn = flow(&mut harness);
+    assert_eq!(drawn.guides.len(), 1);
+    assert_eq!(changes(&mut harness), before + 1);
+    let points = drawn.guide_points(0);
+    assert!((3..=10).contains(&points.len()), "{} points", points.len());
+    assert!(
+        near(points[0], bow[0], 0.5) && near(points[points.len() - 1], bow[24], 0.5),
+        "{points:?}"
+    );
+    assert!(plan(&mut harness) != straight);
+    assert_eq!(objects(&mut harness).len(), 1);
+    assert_eq!(objects(&mut harness)[0].bounds(), bounds);
+    assert!(harness.query_by_label_contains("No guide yet").is_none());
+    assert!(!has_slider(&harness, "Angle"));
+    keep(&mut harness, "flow-run-guide-drawn");
+
+    // Another, lower down: the way between the two is between theirs.
+    let one = plan(&mut harness);
+    let rise: Vec<(f64, f64)> = (0..=12)
+        .map(|k| at(0.15 + 0.7 * f64::from(k) / 12.0, 0.9 - 0.25 * f64::from(k) / 12.0))
+        .collect();
+    stroke(&mut harness, &rise);
+    assert_eq!(flow(&mut harness).guides.len(), 2);
+    assert!(plan(&mut harness) != one);
+    // The one just drawn is picked: Reverse turns it round, in one
+    // change, and the other is as it was.
+    let (before, two) = (changes(&mut harness), flow(&mut harness));
+    assert_eq!(app(&mut harness).guide_picked(), Some(1));
+    in_window(&harness, "Reverse").click();
+    harness.run_steps(3);
+    let turned = flow(&mut harness);
+    assert_eq!(changes(&mut harness), before + 1);
+    assert_eq!(turned.guides[0], two.guides[0]);
+    let (was, now) = (two.guide_points(1), turned.guide_points(1));
+    assert_eq!(now, was.iter().rev().copied().collect::<Vec<_>>());
+    assert!(near(now[0], rise[12], 0.5));
+    keep(&mut harness, "flow-run-guides");
+
+    // A point of a guide dragged bends it: one change to go back over,
+    // the line's other points where they were.
+    let was = flow(&mut harness).guide_points(0);
+    let from = was[1];
+    let to = at(0.5, 0.55);
+    stroke(
+        &mut harness,
+        &[(from.x, from.y), ((from.x + to.0) / 2.0, (from.y + to.1) / 2.0), to],
+    );
+    let bent = flow(&mut harness);
+    assert_eq!(bent.guides.len(), 2, "a point dragged is no line drawn");
+    let now = bent.guide_points(0);
+    assert_eq!(now.len(), was.len());
+    assert!(near(now[1], to, 0.3), "{:?}", now[1]);
+    assert_eq!((now[0], now[2]), (was[0], was[2]));
+    assert_eq!(app(&mut harness).guide_picked(), Some(0));
+    let ctx = harness.ctx.clone();
+    app(&mut harness).run(Command::Undo, &ctx);
+    harness.run_steps(2);
+    assert_eq!(flow(&mut harness), turned);
+    app(&mut harness).run(Command::Redo, &ctx);
+    harness.run_steps(2);
+    assert_eq!(flow(&mut harness), bent);
+
+    // A click on a guide picks it, and Delete takes it away: the
+    // guide, not the shape.
+    let other = flow(&mut harness).guide_points(1);
+    let on = other[0].lerp(other[other.len() - 1], 0.5);
+    click_at(&mut harness, on.x, on.y);
+    assert_eq!(app(&mut harness).guide_picked(), Some(1));
+    assert_eq!(flow(&mut harness).guides.len(), 2);
+    let before = changes(&mut harness);
+    harness.key_press(egui::Key::Delete);
+    harness.run_steps(3);
+    let left = flow(&mut harness);
+    assert_eq!(objects(&mut harness).len(), 1, "Delete took the shape");
+    assert_eq!(left.guides, vec![bent.guides[0].clone()]);
+    assert_eq!(changes(&mut harness), before + 1);
+    assert_eq!(app(&mut harness).guide_picked(), None);
+    assert_eq!(picked(&mut harness), [id]);
+    // (A click on the cloth away from every guide picks none: a click
+    // is no line.)
+    click_at(&mut harness, at(0.5, 0.95).0, at(0.5, 0.95).1);
+    assert_eq!(app(&mut harness).guide_picked(), None);
+    assert_eq!(flow(&mut harness).guides.len(), 1);
+    // The bar's Delete does the same.
+    let on = flow(&mut harness).guide_points(0)[0];
+    stroke(&mut harness, &[(on.x, on.y)]);
+    assert_eq!(app(&mut harness).guide_picked(), Some(0));
+    in_window(&harness, "Delete").click();
+    harness.run_steps(3);
+    assert!(flow(&mut harness).guides.is_empty());
+    assert_eq!(objects(&mut harness).len(), 1);
+    assert!(
+        plan(&mut harness) == straight,
+        "with no guide, the angle's the way again"
+    );
+    // Each was one change to go back over.
+    harness.key_press_modifiers(UNDO, egui::Key::Z);
+    harness.run_steps(3);
+    assert_eq!(flow(&mut harness).guides, left.guides);
+
+    // The panel's Reverse Direction turns every guide round, and Clear
+    // Guides takes them all away.
+    tap(&mut harness, "Reverse Direction");
+    let round = flow(&mut harness).guide_points(0);
+    assert_eq!(round, left.guide_points(0).iter().rev().copied().collect::<Vec<_>>());
+    tap(&mut harness, "Clear Guides");
+    assert!(flow(&mut harness).guides.is_empty());
+    harness.get_by_label_contains("No guide yet");
+
+    // Done turns the editing off, and so does Escape; the shape stays
+    // picked.
+    assert!(guiding(&mut harness));
+    tap(&mut harness, "Done");
+    assert!(!guiding(&mut harness));
+    harness.get_by_label("Flip horizontal");
+    tap(&mut harness, "Edit Guides");
+    assert!(guiding(&mut harness));
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(3);
+    assert!(!guiding(&mut harness));
+    assert_eq!(picked(&mut harness), [id]);
+
+    // A radial flow has its point on the cloth: put where the shape is
+    // clicked, dragged from there, and back in the middle when reset.
+    choose(&mut harness, "Mode: Guide Curves", "Radial");
+    assert_eq!(flow(&mut harness).direction, FlowDirection::Radial);
+    assert_eq!(flow(&mut harness).centre, None);
+    let from_middle = plan(&mut harness);
+    tap(&mut harness, "Move Center");
+    assert!(guiding(&mut harness));
+    harness.get_by_label_contains("to set where the strokes go out from");
+    assert!(harness.query_by_label("Reverse").is_none());
+    let before = changes(&mut harness);
+    let corner = at(0.25, 0.3);
+    click_at(&mut harness, corner.0, corner.1);
+    let put = flow(&mut harness).centre.expect("a point");
+    assert!(near(put, corner, 0.3), "{put:?}");
+    assert_eq!(changes(&mut harness), before + 1);
+    assert!(plan(&mut harness) != from_middle);
+    let over = at(0.7, 0.75);
+    stroke(
+        &mut harness,
+        &[(put.x, put.y), ((put.x + over.0) / 2.0, (put.y + over.1) / 2.0), over],
+    );
+    let moved = flow(&mut harness).centre.expect("a point");
+    assert!(near(moved, over, 0.3), "{moved:?}");
+    assert!(flow(&mut harness).guides.is_empty(), "a drag draws no guide here");
+    keep(&mut harness, "flow-run-centre");
+    // (The drag was one change to go back over.)
+    app(&mut harness).run(Command::Undo, &ctx);
+    harness.run_steps(2);
+    assert_eq!(flow(&mut harness).centre, Some(put));
+    app(&mut harness).run(Command::Redo, &ctx);
+    harness.run_steps(2);
+    assert_eq!(flow(&mut harness).centre, Some(moved));
+    tap(&mut harness, "Reset Center");
+    assert_eq!(flow(&mut harness).centre, None);
+    assert!(plan(&mut harness) == from_middle);
+    // (With the point in the middle, that's where it's held.)
+    stroke(
+        &mut harness,
+        &[
+            (middle.x, middle.y),
+            (middle.x + 3.0, middle.y + 2.0),
+            (middle.x + 6.0, middle.y + 4.0),
+        ],
+    );
+    let moved = flow(&mut harness).centre.expect("a point");
+    assert!(near(moved, (middle.x + 6.0, middle.y + 4.0), 0.3), "{moved:?}");
+
+    // A flow that neither guides nor a point say the way of has
+    // nothing to set on the cloth: the editing is put down with it.
+    choose(&mut harness, "Mode: Radial", "Fixed Angle");
+    assert!(harness.query_by_label("Move Center").is_none() && harness.query_by_label("Edit Guides").is_none());
+    harness.get_by_label_contains("Pick a Flow Run to set which way its strokes go");
+    tap(&mut harness, "Done");
+    assert!(!guiding(&mut harness));
+}
+
+#[test]
+fn the_flow_run_sampler_opens_in_the_app_with_every_swatch_sewn() {
+    // The design kept in docs/samples to sew on a machine: opened from
+    // its file, it's twelve swatches of flow, each with thread on it,
+    // and nothing said against any of them but what's said of a flow.
+    let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("../docs/samples/flow-run-sampler.svg");
+    let mut harness = at_work(Tool::Select);
+    app(&mut harness).open(&file);
+    until(&mut harness, "the sampler to open", |harness| {
+        app(harness).opening().is_empty() && app(harness).document().design.objects.len() == 12
+    });
+    harness.run_steps(3);
+    let swatches = objects(&mut harness);
+    assert_eq!(swatches.len(), 12);
+    assert!(swatches.iter().all(|swatch| matches!(swatch.stitch, Stitch::Flow(_))));
+    let sewn = app(&mut harness).document().plan.object_stitches();
+    for swatch in &swatches {
+        assert!(
+            sewn.get(&swatch.id).is_some_and(|stitches| *stitches > 100),
+            "{}",
+            swatch.name
+        );
+    }
+    let hoop = app(&mut harness).document().design.hoop;
+    assert_eq!((hoop.width, hoop.height), (160.0, 260.0));
+    keep(&mut harness, "flow-run-sampler");
 }
 
 #[test]

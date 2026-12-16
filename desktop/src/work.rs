@@ -1256,6 +1256,14 @@ impl Canvas {
             self.work.changes = document.changes();
             return;
         }
+        // So with a Flow Run's guides: it draws them and moves their
+        // points, or puts the point strokes go from.
+        if self.guiding(tool) {
+            self.work.shown = None;
+            self.edit_guides(ui, response, document);
+            self.work.changes = document.changes();
+            return;
+        }
         // So with Set Order: it puts the parts of the object picked in
         // order, and does nothing else.
         if self.ordering() && tool == Tool::Select {
@@ -2628,6 +2636,24 @@ impl Canvas {
         }
     }
 
+    /// Turns a Flow Run's guide editing on or off: the arrow then
+    /// draws the lines its strokes follow, or puts the point they go
+    /// from, on the cloth (see [`crate::guides`]). What it was in the
+    /// middle of is let go.
+    pub(crate) fn set_guiding(&mut self, on: bool) {
+        if on != self.guides.on {
+            self.work.gesture = Gesture::None;
+            self.work.held = None;
+            self.guides = crate::guides::Guides::turned(on);
+        }
+    }
+
+    /// Whether a Flow Run's guide editing has the cloth: it's on, with
+    /// the arrow in hand.
+    fn guiding(&self, tool: Tool) -> bool {
+        self.guides.on && tool == Tool::Select
+    }
+
     /// What the arrow was in the middle of is let go: something else
     /// has the cloth.
     pub(crate) fn let_go(&mut self) {
@@ -3010,6 +3036,12 @@ impl Canvas {
         if self.aiming_rows(tool) {
             // (The line across the fill, in place of the frame.)
             self.rows_overlay(painter, document);
+            return;
+        }
+        if self.guiding(tool) {
+            // (The flow's guide lines, or its point, in place of the
+            // frame.)
+            self.guides_overlay(painter, document);
             return;
         }
         if self.ordering() && tool == Tool::Select {

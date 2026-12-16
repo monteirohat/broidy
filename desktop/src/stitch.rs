@@ -36,10 +36,10 @@ use crate::widgets;
 use crate::words::words;
 use broidy_engine::model::Color;
 use broidy_engine::model::{
-    AppliqueStitch, FabricPreset, FillStitch, FillTexture, FillUnderlay, FlowJoin, FlowPattern, FlowPreset, FlowStitch,
-    MotifLayout, MotifStitch, Object, OwnPattern, PatternMode, PhotoStitch, PhotoStyle, ReefLine, RowShape, SashikoRun,
-    SashikoStitch, SatinColumn, SatinCorners, SatinPattern, SatinStitch, SatinStyle, SatinUnderlay, Stitch, Stripe,
-    TartanStitch, defaults,
+    AppliqueStitch, FabricPreset, FillStitch, FillTexture, FillUnderlay, FlowDirection, FlowJoin, FlowPattern,
+    FlowPreset, FlowStitch, MotifLayout, MotifStitch, Object, OwnPattern, PatternMode, PhotoStitch, PhotoStyle,
+    ReefLine, RowShape, SashikoRun, SashikoStitch, SatinColumn, SatinCorners, SatinPattern, SatinStitch, SatinStyle,
+    SatinUnderlay, Stitch, Stripe, TartanStitch, defaults,
 };
 use broidy_engine::plan::satin_rails;
 use broidy_engine::stitch::photo::reef;
@@ -68,6 +68,10 @@ const FLOW_LENGTHS: (f64, f64) = (0.5, 5.0);
 const FLOW_SHORTEST: (f64, f64) = (0.2, 2.0);
 const FLOW_JUMPS: (f64, f64) = (0.5, 20.0);
 const FLOW_SEEDS: (u32, u32) = (1, 99);
+/// How many times round a curl can be set to go, and the angles a
+/// feather's barbs can be set to leave its stem at, degrees.
+const FLOW_TURNS: (f64, f64) = (0.25, 4.0);
+const FLOW_BRANCHES: (f64, f64) = (10.0, 90.0);
 /// How large a pattern of sashiko can be set, mm, and how long its
 /// stitches.
 const SASHIKO_SIZES: (f64, f64) = (3.0, 20.0);
@@ -108,6 +112,10 @@ pub struct StitchPanel {
     /// The fill angle tool is on: which way the rows of the fill picked
     /// run is set on the cloth.
     pub aiming: bool,
+    /// A Flow Run's direction is being set on the cloth: its guide
+    /// lines drawn, or the point its strokes go from put (see
+    /// [`crate::guides`]).
+    pub guiding: bool,
     /// A point of the one object picked waits to be put on the cloth:
     /// where its sewing starts, or ends.
     pub marking: Option<Marker>,
@@ -314,6 +322,7 @@ impl StitchPanel {
                 if rows_of(ui, &mut form, fill, laid, self.aiming) {
                     self.aiming = !self.aiming;
                     self.arrow_asked = self.aiming;
+                    self.guiding = false;
                     self.marking = None;
                     self.ordering = false;
                 }
@@ -327,7 +336,15 @@ impl StitchPanel {
                 ui.add_space(4.0);
                 plain_rows(ui, &mut form, &stitch, &cloth);
             }
-            Stitch::Flow(flow) => flow_rows(ui, &mut form, flow),
+            Stitch::Flow(flow) => {
+                if flow_rows(ui, &mut form, flow, self.guiding) {
+                    self.guiding = !self.guiding;
+                    self.arrow_asked = self.guiding;
+                    self.aiming = false;
+                    self.marking = None;
+                    self.ordering = false;
+                }
+            }
             other => plain_rows(ui, &mut form, other, &cloth),
         }
         ui.add_space(10.0);
@@ -350,12 +367,14 @@ impl StitchPanel {
                 self.marking = Some(marker);
                 self.arrow_asked = true;
                 self.aiming = false;
+                self.guiding = false;
                 self.ordering = false;
             }
             Some(ends::Chosen::Order) => {
                 self.ordering = true;
                 self.arrow_asked = true;
                 self.aiming = false;
+                self.guiding = false;
                 self.marking = None;
             }
             Some(ends::Chosen::OrderPlanned) => {
@@ -1825,8 +1844,13 @@ fn part(ui: &mut Ui, title: &str) {
 /// What's set of a flow of strokes: its pattern, a preset and its seed;
 /// then, each under its name, how the strokes are drawn, how they're
 /// cut into stitches, and what the thread does between them.
-fn flow_rows(ui: &mut Ui, form: &mut Form<'_>, flow: &FlowStitch) {
+/// A flow's rows: only those that say something of its pattern and of
+/// what gives its strokes their way. True, when the button that sets
+/// its direction on the cloth (its guide lines, or its point) is
+/// pressed.
+fn flow_rows(ui: &mut Ui, form: &mut Form<'_>, flow: &FlowStitch, guiding: bool) -> bool {
     let said = words();
+    let mut edit = false;
     // The pattern: another comes with its own strokes.
     let patterns = FlowPattern::ALL.map(|pattern| said.flow_pattern(pattern));
     let now = (FlowPattern::ALL.iter())
@@ -1872,14 +1896,125 @@ fn flow_rows(ui: &mut Ui, form: &mut Form<'_>, flow: &FlowStitch) {
         });
     }
 
+    // What gives the strokes their way. (Curls go round where they
+    // stand: nothing does.)
+    let curls = flow.pattern == FlowPattern::Curly;
+    let (guided, pointed) = (flow.takes_guides(), flow.has_centre());
+    let drawn = guided && !flow.guides.is_empty();
+    let outlined = flow.direction_sewn() == FlowDirection::Boundary;
+    if !curls {
+        part(ui, said.direction);
+        if flow.pattern.directed() {
+            let ways = said.flow_directions();
+            let names = ways.map(|(_, name)| name);
+            let now = (ways.iter()).position(|(way, _)| *way == flow.direction).unwrap_or(0);
+            if let Some(chosen) = pick_row(ui, said.pattern_mode, &names, now) {
+                let way = ways[chosen].0;
+                change!(form, Flow, |flow| flow.direction = way);
+            }
+        }
+        if guided && !drawn {
+            let stem = flow.pattern == FlowPattern::Feather;
+            note(ui, if stem { said.no_stem_note } else { said.no_guides_note });
+            ui.add_space(6.0);
+        }
+        let (mut reverse, mut clear, mut middle) = (false, false, false);
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
+            if guided {
+                edit |= widgets::capsule(ui, said.edit_guides, guiding, true).clicked();
+            }
+            if pointed {
+                edit |= widgets::capsule(ui, said.move_centre, guiding, true).clicked();
+                middle = widgets::capsule(ui, said.reset_centre, false, flow.centre.is_some()).clicked();
+            } else {
+                reverse = widgets::capsule(ui, said.reverse_direction, false, true).clicked();
+            }
+            if guided {
+                clear = widgets::capsule(ui, said.clear_guides, false, drawn).clicked();
+            }
+        });
+        ui.add_space(8.0);
+        if reverse {
+            // (Its lines turned round; or, with none, the way itself.)
+            change!(form, Flow, |flow| {
+                let half = |angle: f64| (angle + 180.0).rem_euclid(360.0);
+                if !(flow.takes_guides() && flow.reverse_guides(None)) {
+                    if flow.direction_sewn() == FlowDirection::Boundary {
+                        // (From half a turn back to half a turn on.)
+                        let turn = half(flow.turn);
+                        flow.turn = if turn > 180.0 { turn - 360.0 } else { turn };
+                    } else {
+                        flow.angle = half(flow.angle);
+                    }
+                }
+            });
+        }
+        if clear {
+            change!(form, Flow, |flow| flow.guides.clear());
+        }
+        if middle {
+            change!(form, Flow, |flow| flow.centre = None);
+        }
+        if pointed && let Some(inward) = toggle_row(ui, said.inward, "", flow.inward) {
+            change!(form, Flow, |flow| flow.inward = inward);
+        }
+        // (The angle, where nothing else says the way.)
+        if !pointed && !outlined && !drawn {
+            let angle = flow.angle;
+            if let Some(angle) = slider_row(ui, said.angle, angle, 0.0..=360.0, 1.0, &degrees(angle)) {
+                adjust!(form, Flow, |flow| flow.angle = angle);
+            }
+        }
+        // (How far strokes are turned from the way a point or the
+        // outline gives.)
+        if pointed || outlined {
+            let turn = flow.turn.clamp(-180.0, 180.0);
+            if let Some(turn) = slider_row(ui, said.angular_offset, turn, -180.0..=180.0, 1.0, &degrees(turn)) {
+                adjust!(form, Flow, |flow| flow.turn = turn);
+            }
+        }
+    }
+
     part(ui, said.geometry);
     let stroke = flow.stroke_sewn();
-    if let Some(stroke) = form.length(ui, said.stroke_length, stroke, FLOW_STROKES.0..=FLOW_STROKES.1, 0.5) {
+    let long = if curls { said.curl_size } else { said.stroke_length };
+    if let Some(stroke) = form.length(ui, long, stroke, FLOW_STROKES.0..=FLOW_STROKES.1, 0.5) {
         adjust!(form, Flow, |flow| flow.stroke = Some(stroke));
     }
     let varies = flow.stroke_variation_sewn();
     if let Some(varies) = slider_row(ui, said.length_variation, varies, 0.0..=100.0, 1.0, &percent(varies)) {
         adjust!(form, Flow, |flow| flow.stroke_variation = Some(varies));
+    }
+    // A pattern's own.
+    if curls {
+        let turns = flow.turns_sewn().clamp(FLOW_TURNS.0, FLOW_TURNS.1);
+        if let Some(turns) = slider_row(
+            ui,
+            said.turns,
+            turns,
+            FLOW_TURNS.0..=FLOW_TURNS.1,
+            0.25,
+            &format!("{turns:.2}"),
+        ) {
+            adjust!(form, Flow, |flow| flow.turns = Some(turns));
+        }
+    }
+    if flow.pattern == FlowPattern::Feather {
+        let branch = flow.branch_sewn().clamp(FLOW_BRANCHES.0, FLOW_BRANCHES.1);
+        if let Some(branch) = slider_row(
+            ui,
+            said.branch_angle,
+            branch,
+            FLOW_BRANCHES.0..=FLOW_BRANCHES.1,
+            1.0,
+            &degrees(branch),
+        ) {
+            adjust!(form, Flow, |flow| flow.branch = Some(branch));
+        }
+        if let Some(alike) = toggle_row(ui, said.symmetric, "", !flow.staggered) {
+            change!(form, Flow, |flow| flow.staggered = !alike);
+        }
     }
     let spacing = flow.spacing_sewn();
     if let Some(spacing) = form.length(ui, said.spacing, spacing, FLOW_SPACINGS.0..=FLOW_SPACINGS.1, 0.1) {
@@ -1889,13 +2024,11 @@ fn flow_rows(ui: &mut Ui, form: &mut Form<'_>, flow: &FlowStitch) {
     if let Some(varies) = slider_row(ui, said.spacing_variation, varies, 0.0..=100.0, 1.0, &percent(varies)) {
         adjust!(form, Flow, |flow| flow.spacing_variation = Some(varies));
     }
-    let angle = flow.angle;
-    if let Some(angle) = slider_row(ui, said.angle, angle, 0.0..=360.0, 1.0, &degrees(angle)) {
-        adjust!(form, Flow, |flow| flow.angle = angle);
-    }
-    let varies = flow.angle_variation_sewn();
-    if let Some(varies) = slider_row(ui, said.angle_variation, varies, 0.0..=180.0, 1.0, &degrees(varies)) {
-        adjust!(form, Flow, |flow| flow.angle_variation = Some(varies));
+    if !curls {
+        let varies = flow.angle_variation_sewn();
+        if let Some(varies) = slider_row(ui, said.angle_variation, varies, 0.0..=180.0, 1.0, &degrees(varies)) {
+            adjust!(form, Flow, |flow| flow.angle_variation = Some(varies));
+        }
     }
     let curvature = flow.curvature_sewn();
     if let Some(curvature) = slider_row(ui, said.curvature, curvature, 0.0..=100.0, 1.0, &percent(curvature)) {
@@ -1958,6 +2091,7 @@ fn flow_rows(ui: &mut Ui, form: &mut Form<'_>, flow: &FlowStitch) {
             adjust!(form, Flow, |flow| flow.jump = Some(jump));
         }
     }
+    edit
 }
 
 /// The kinds with a few numbers and a choice or two to set: a running

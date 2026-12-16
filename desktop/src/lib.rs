@@ -67,6 +67,7 @@ mod font_browser;
 pub mod font_samples;
 pub mod gallery;
 pub mod gantt;
+mod guides;
 pub mod heat;
 pub mod help;
 pub mod home;

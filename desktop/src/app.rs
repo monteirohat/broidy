@@ -910,6 +910,13 @@ impl App {
         self.clean_for_player = self.clean;
     }
 
+    /// Which guide line of the Flow Run in hand is picked on the cloth
+    /// of the tab that's showing, while its guides are edited.
+    pub fn guide_picked(&self) -> Option<usize> {
+        let tab = &self.tabs[self.current];
+        tab.canvas.guide_picked(&tab.document)
+    }
+
     /// Where on the screen a place on the cloth of the tab that's
     /// showing is: millimetres from the hoop's middle.
     pub fn on_screen(&self, at: Point) -> egui::Pos2 {
@@ -2579,6 +2586,7 @@ impl App {
             }
             if self.tools.in_hand() != Tool::Select || self.clean || !self.panel_shown(Panel::Stitch) {
                 self.panels.stitch.aiming = false;
+                self.panels.stitch.guiding = false;
                 self.panels.stitch.marking = None;
                 self.panels.stitch.ordering = false;
             }
@@ -2642,6 +2650,17 @@ impl App {
             }
             *aiming &= tab.player.is_none();
             tab.canvas.set_aiming(*aiming);
+            // So with a Flow Run's guides, whose Delete is the picked
+            // guide's and not the object's.
+            let guiding = &mut self.panels.stitch.guiding;
+            if *guiding && !typing && !elsewhere {
+                *guiding = !ctx.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Escape));
+            }
+            *guiding &= tab.player.is_none();
+            tab.canvas.set_guiding(*guiding);
+            if *guiding && !typing && !elsewhere {
+                tab.canvas.hear_guides(&ctx, &mut tab.document);
+            }
             // So does it give up a point waiting for its press, which is
             // for the one object picked.
             let marking = &mut self.panels.stitch.marking;
@@ -2736,6 +2755,20 @@ impl App {
                 self.selection_bar.shut(&mut tab.document);
                 if crate::rows::bar(&ctx, view, &tab.document) {
                     self.panels.stitch.aiming = false;
+                }
+            } else if self.panels.stitch.guiding {
+                // (So do a Flow Run's guides.)
+                self.selection_bar.shut(&mut tab.document);
+                let picked = tab.canvas.guide_picked(&tab.document);
+                match crate::guides::bar(&ctx, view, &tab.document, picked) {
+                    Some(crate::guides::Asked::Done) => self.panels.stitch.guiding = false,
+                    Some(crate::guides::Asked::Reverse) => {
+                        tab.canvas.reverse_guide(&mut tab.document);
+                    }
+                    Some(crate::guides::Asked::Delete) => {
+                        tab.canvas.delete_guide(&mut tab.document);
+                    }
+                    None => {}
                 }
             } else if let Some(marker) = self.panels.stitch.marking {
                 // (And a point, while it waits for its press.)

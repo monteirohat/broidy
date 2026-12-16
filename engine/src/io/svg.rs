@@ -995,6 +995,62 @@ mod tests {
                 passes: 2,
                 connection: crate::model::FlowJoin::Connected,
                 jump: Some(4.5),
+                ..crate::model::FlowStitch::default()
+            }),
+        );
+        // One that goes from a point, one along its outline, a feather
+        // and curls, each with what's its own to set.
+        add(
+            "sun",
+            square(60.0, 40.0),
+            Stitch::Flow(crate::model::FlowStitch {
+                direction: crate::model::FlowDirection::Radial,
+                centre: Some(pt(62.5, 47.25)),
+                inward: true,
+                turn: 20.0,
+                ..crate::model::FlowStitch::default()
+            }),
+        );
+        add(
+            "rim",
+            square(60.0, 60.0),
+            Stitch::Flow(crate::model::FlowStitch {
+                direction: crate::model::FlowDirection::Boundary,
+                turn: 90.0,
+                ..crate::model::FlowStitch::default()
+            }),
+        );
+        add(
+            "plume",
+            square(60.0, 80.0),
+            Stitch::Flow(crate::model::FlowStitch {
+                pattern: crate::model::FlowPattern::Feather,
+                branch: Some(60.0),
+                staggered: true,
+                guides: vec![Path::from_svg("M 61 82 C 64 84 66 86 69 89").unwrap()],
+                ..crate::model::FlowStitch::default()
+            }),
+        );
+        // One that follows lines drawn over it: two, each kept as drawn.
+        add(
+            "stream",
+            square(80.0, 40.0),
+            Stitch::Flow(crate::model::FlowStitch {
+                direction: crate::model::FlowDirection::Guides,
+                guides: vec![
+                    Path::from_svg("M 80 42 C 83 40 86 46 90 44").unwrap(),
+                    Path::from_svg("M 90 49 L 85 48.5 L 80 49.25").unwrap(),
+                ],
+                ..crate::model::FlowStitch::default()
+            }),
+        );
+        add(
+            "fleece",
+            square(60.0, 100.0),
+            Stitch::Flow(crate::model::FlowStitch {
+                pattern: crate::model::FlowPattern::Curly,
+                turns: Some(2.0),
+                ..crate::model::FlowStitch::default()
             }),
         );
         // Two of one name, and what the thread does after each.

@@ -1728,37 +1728,125 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
       The tool gives it to the shape clicked, and so does its tile to
       what's picked. The object is called Flow Run and its number, in
       every language.
-      - **Pattern**: Fur (short strokes a little bent, much the same
-        way, in rows that don't line up), Hair (long strands side by
-        side, swaying together in waves) or Scatter (short strokes each
-        its own way, spread evenly over the shape). Another chosen
-        comes with its own stroke, spacing, variations, curvature and
-        jitter, and keeps the angle, the seed, the padding, the
-        overlap, the stitches and the connection: one change.
+      - **Pattern**, a box with a chevron that opens a list of six
+        (three, side by side, before Feather, Radial and Curly came):
+        Fur (short strokes a little bent, much the same way, in rows
+        that don't line up), Hair (long strands side by side, swaying
+        together in waves), Feather (a stem through the shape with
+        barbs leaving it to both sides), Radial (strokes out from a
+        point, a sunburst), Curly (curls, each going round where it
+        stands) or Scatter (short strokes each its own way, spread
+        evenly over the shape). Another chosen comes with its own
+        stroke, spacing, variations, curvature and jitter, and keeps
+        the angle, the seed, the padding, the overlap, the stitches,
+        the connection and what's set of the direction: one change.
       - **Preset**, a box with a chevron that opens a list: Short
         Animal Fur (Fur, 3 mm strokes 1 mm apart, curvature 20), Long
         Animal Fur (Fur 8 / 1.5 / 45), Soft Teddy Bear (Fur 4 / 1.2 /
         40), Golden Retriever (Fur 10.5 / 1.7 / 79, at 70° with the
         length varied 48%, the angle 22° and the jitter 48%, seed 1),
         Straight Hair (Hair 15 / 1 / 10), Wavy Hair (Hair 20 / 1.5 /
-        70), Fine Grass (Scatter 5 / 1 / 15) and Sketch Texture (Scatter
-        4 / 2 / 10). One chosen sets its pattern and those numbers in
+        70), Curly Wool (Curly 5 / 1.5 / 85), Fine Grass (Scatter 5 / 1
+        / 15), Sketch Texture (Scatter 4 / 2 / 10), Sunburst (Radial 8
+        / 1.5 / 0) and Bird Feather (Feather 14 / 1 / 45); the last
+        two aren't in the specification the tool was built from. One
+        chosen sets its pattern and those numbers in
         one change and keeps the rest. The box says the preset while
         the flow is set as it, and "Custom" once it isn't.
       - **Seed**, 1 to 99: another number, other strokes of the same
         pattern; the same number, the same strokes, in this design or
         another. **Regenerate**, a capsule under it, takes the next
         seed (round to 1 after 99): one change.
-      - Under a line and a small quiet head, **Geometry**: Stroke
-        length (0.5 to 50 mm), Length variation (0 to 100%), Spacing
-        (0.2 to 10 mm between strokes), Spacing variation, Angle (0 to
-        360°: 0 to the right, 90 down the cloth), Angle variation (0 to
-        180° to either side), Curvature (how much a stroke bends, 0 to
+      - Under a line and a small quiet head, **Direction**: what gives
+        the strokes their way. Only the rows that say something of the
+        pattern and the mode chosen are there, and curls, which go
+        round where they stand, have none of them.
+        - **Mode**, of Fur, Hair and Scatter, a list of four. **Fixed
+          Angle**, as it first comes: the angle, everywhere. **Guide
+          Curves**: along lines drawn over the shape (below); beside a
+          line its way, between two a way between theirs, turning
+          smoothly from the one to the other, and where two go against
+          each other and say nothing between them, the nearer one's;
+          with none drawn the angle is the way still, and a line under
+          the buttons says so. (One mode for one line or many: the
+          specification's Single and Multiple Guide Curve are this
+          one.) **Radial**: out from a point. **Boundary Following**:
+          along the shape's outline, its holes' too, the inside always
+          to the same hand. A feather, a sunburst and curls have ways
+          of their own and no Mode: the mode a flow had is kept for
+          when it's fur again.
+        - Capsules under it, as many as fit side by side. **Edit
+          Guides** (Guide Curves, and a feather, whose stem its first
+          guide is), lit while it's on: it takes the arrow in hand and
+          the guides are drawn on the cloth (below). **Clear Guides**
+          takes them all away, dim with none. **Move Center** (Radial,
+          the mode or the pattern), lit while on: the point is put on
+          the cloth; **Reset Center**, dim while the point is the
+          shape's middle, puts it back there. **Reverse Direction**
+          (all but Radial, which has Inward): every guide turned
+          round; with none, the angle half a turn on; along the
+          outline, the offset half a turn on.
+        - **Inward** (Radial): to the point, not from it. **Angular
+          offset** (Radial and Boundary Following), −180° to 180°: how
+          far strokes are turned from the way the point or the outline
+          gives; a quarter turn goes round the point, or comes in from
+          the edge.
+        - **Angle** (0 to 360°: 0 to the right, 90 down the cloth) is
+          here where it's the way: Fixed Angle, Guide Curves with no
+          guide yet, and a feather with none (its stem goes through
+          the shape's middle at it).
+        - Where the way isn't the same everywhere (a guide, a point,
+          the outline, the Radial pattern), strokes are set along
+          lines that follow it a spacing apart, side by side as rows
+          are, and where strokes that gave way to one another left the
+          cloth bare, one more is put.
+      - **Guides on the cloth** (`desktop/src/guides.rs`, as the fill
+        angle tool is made): on from Edit Guides or Move Center, with
+        the arrow in hand, a bar under the cloth in place of the
+        arrow's says what there is to do, with Done; Escape, another
+        tool or the panel shut puts it down too. The shape stays
+        picked, and the frame gives way to the guides.
+        - A drag across the cloth draws a guide, yellow as the fill
+          angle's line: kept as a smooth line through a few points, no
+          further from what was drawn than 3 px (0.2 mm at least), one
+          change, and picked. Strokes follow it from where it was
+          begun to where it ended; an arrowhead at its end says which
+          way, a square its first point, round dots the points
+          between. Twelve at most; a dab under 1 mm is none.
+        - A point dragged bends the line through where it's put, tried
+          on the cloth as it goes and one change when let go. A click
+          on a guide picks it (bolder); on the cloth away from them,
+          none.
+        - The bar's **Reverse** turns the picked guide round and
+          **Delete** takes it away, both dim with none picked; the
+          Delete key does the same, and takes the guide, not the
+          shape. Guides are never sewn, and go with the shape when
+          it's moved, turned or resized.
+        - With Move Center it's the point that shows, a yellow dot on
+          a cross: dragged, or put where the cloth is clicked.
+        - With nothing picked that guides or a point say the way of,
+          the bar says to pick a Flow Run, and a click on one picks
+          it.
+      - Under **Geometry**: Stroke length (0.5 to 50 mm; of curls it's
+        **Curl size**, how wide a curl is), Length variation (0 to
+        100%), then the pattern's own: of curls, **Turns** (0.25 to 4
+        times round; 1.25 at first); of a feather, **Branch angle** (10
+        to 90°, the angle barbs leave the stem at; 45 at first) and
+        **Symmetric** (on, barbs leave in pairs alike; off, by turns,
+        each its own length). Then Spacing (0.2 to 10 mm between
+        strokes; of a feather, between barbs along the stem), Spacing
+        variation, Angle variation (0 to 180° to either side; not of
+        curls), Curvature (how much a stroke bends, 0 to
         100%), Curvature variation, Position jitter (how far a stroke
         strays from its place in its row), Edge padding (0 to 5 mm kept
         clear inside the edge; 0.3 at first) and Allow overlap (off,
         strokes give way to one another and none crosses another; on,
-        each is drawn as if alone).
+        each is drawn as if alone). A curl's Curvature is how far it
+        winds in towards its middle, and a feather's how far a barb
+        bends back towards the way the stem goes.
+      - A curl that has no room among the others is drawn smaller (to
+        half its size) before it's left out, and a small one is put
+        where the cloth is left bare: a corner, a narrow part.
       - Under **Stitch**: Stitch length (0.5 to 5 mm; 2 at first), Min
         stitch length (0.2 to 2 mm; 0.5 at first: no stitch of a
         stroke is shorter, a bend taking more stitches down to it) and
@@ -1785,6 +1873,13 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
         (0.5 to 20 mm; 3 at first) isn't there with Trim. It's also the
         distance past which the thread is cut: there's no trim
         threshold apart from it.
+      - Connected goes back along the stroke just sewn, over its own
+        stitches, to where it's nearest the next one, when the way
+        across from there is well shorter than from its tip: the
+        joining stitches are short, and what's sewn back lies on the
+        stroke. A feather with Auto or Connected is one length of
+        thread: along the stem, each barb out and back; with Jump or
+        Trim its stem and barbs are strokes apart.
       - Nothing a connection does moves a stroke: the strokes are the
         same in all four. Every stitch is inside the shape and out of
         its holes, the joining ones too.
@@ -1793,7 +1888,8 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
         cloth, as a Pattern Fill's does.
       - Each setting is tried on the cloth while it's dragged and is
         one change once it's let go. Reset to Defaults keeps the
-        pattern and the angle.
+        pattern and what says the way: the angle, the mode, the
+        guides, the point, Inward and the offset.
       - A shape with nothing left inside its padding, or too small for
         a stroke, has nothing sewn and the Issues list says so. A flow
         of more than 6000 strokes is sewn further apart than its
@@ -1803,14 +1899,25 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
       - The design's file keeps what's set beside the kind, in words of
         its own (`pattern`, `seed`, `stroke`, `strokevar`, `s`, `svar`,
         `a`, `avar`, `curve`, `curvevar`, `jitter`, `pad`, `over`, `l`,
-        `min`, `r`, `link`, `jump`), and a flow with nothing set is
-        `flow` alone. Agents ask for `flow` by name and set each by
-        name (the MCP server's `stitch` tool).
-      - Not built yet: guide curves and the directions that follow
-        them, a point or the outline (the engine's `Field` is where
-        they come in), the Feather, Radial and Curly patterns, the
-        Curly Wool preset, and a way of joining strokes back along
-        themselves.
+        `min`, `r`, `link`, `jump`; and of the direction `dir`,
+        `turn`, `in`, `at` for the point, `guides` for the lines, each
+        as a path, with `/` between two; a feather's `branch` and
+        `alt`, curls' `turns`), and a flow with nothing set is `flow`
+        alone. Agents ask for `flow` by name and set each by name (the
+        MCP server's `stitch` tool: `direction`, `guides` as a list of
+        paths, `centre`, `inward`, `turn`, `branch`, `staggered`,
+        `turns`).
+      - `docs/samples/flow-run-sampler.svg` is a design to sew on a
+        machine and judge the thread by: twelve swatches 40 mm wide in
+        a hoop of 160 × 260 mm, all of one thread, with every pattern
+        and every mode among them (fur left to Auto and fur Connected
+        side by side). It's the file as the engine writes it, kept so
+        by a test (`engine/tests/flow_sampler.rs`, which writes it
+        anew when run with `BROIDY_SAMPLES=write`) that also holds
+        each swatch to the stitches it had, within 3%.
+      - Not built: a simpler preview while a setting is dragged (every
+        change sews the flow whole, as any setting does), and guides
+        of a feather's own beyond its stem.
     - **A meander's patterns** (since 0.3.14; before, a meander was
       the one wandering line, with Spacing and Length to set): a
       meander is one line over the area, as quilting, in one of twelve
