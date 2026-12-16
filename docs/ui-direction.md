@@ -1647,6 +1647,18 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
       Appliqué has the cover a satin along the line it was sewn
       about. The design's file keeps it as `position`, which agents
       set too.
+    - **An appliqué's own line** (since 0.3.14, asked by the user
+      2026-12-16 with a picture of it elsewhere: a square made an
+      appliqué showed nothing of where the square was): while an
+      appliqué is picked, the line of its shape shows on the cloth
+      over the cover, thin and in the accent, as a Pattern Fill's and
+      a Flow Run's does. It's the piece's edge, where the piece is
+      cut: down the middle of the cover at a Position of 50%, nearer
+      the cover's inner side under 50 and its outer side over, and it
+      stays where it is while Position and Cover are dragged, the
+      cover going in and out about it. The frame is round what's sewn
+      as ever. Moved, the line goes along; it isn't there while the
+      nodes show, which have the line through them.
     - **Contour's Coverage** (since 0.3.14; before, Contour and Ripple
       were two tiles for the one way of sewing, lines following the
       outline inward, close together or apart): Contour is the one

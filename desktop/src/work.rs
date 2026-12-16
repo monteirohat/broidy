@@ -3165,13 +3165,15 @@ impl Canvas {
     }
 
     /// The shapes picked whose own line is shown on the cloth: those
-    /// sewn with a pattern in a running stitch or as a flow of strokes,
-    /// whose thread doesn't
-    /// say where the shape is (its copies end short of the edge, here
-    /// more and there less, and differently as the pattern is set, so
-    /// the frame round what's sewn goes in and out as if the shape
-    /// were resized). None while the nodes of what's picked show, which
-    /// have the line through them, or while words are typed.
+    /// whose thread doesn't say where the shape is. One sewn with a
+    /// pattern in a running stitch, or as a flow of strokes: its copies
+    /// end short of the edge, here more and there less, and differently
+    /// as the pattern is set, so the frame round what's sewn goes in
+    /// and out as if the shape were resized. And an appliqué: its cover
+    /// lies over the edge of the piece, as far to each side as its
+    /// Position says, and the line is the edge, where the piece is cut.
+    /// None while the nodes of what's picked show, which have the line
+    /// through them, or while words are typed.
     pub(crate) fn shape_lines<'a>(&self, document: &'a Document) -> impl Iterator<Item = &'a Flat> {
         let shows = self.work.shown.is_none() && self.work.typing.is_none();
         let open = |id: ObjectId| {
@@ -3181,7 +3183,7 @@ impl Canvas {
                 matches!(
                     object.stitch.patterned(),
                     Some((_, PatternMode::Motif | PatternMode::Outline))
-                ) || matches!(object.stitch, Stitch::Flow(_))
+                ) || matches!(object.stitch, Stitch::Flow(_) | Stitch::Applique(_))
             })
         };
         (document.flat().iter())

@@ -26609,6 +26609,44 @@ fn a_figures_pattern_is_sewn_in_a_run_chosen_as_a_sashikos_is() {
 }
 
 #[test]
+fn an_applique_picked_shows_the_line_of_its_shape_under_the_cover() {
+    let (mut harness, id) = at_stitches("square");
+    // A fill covers its shape and ends at its edge: no line is shown.
+    assert!(app(&mut harness).shape_lines_shown().is_empty());
+    let filled = app(&mut harness).document().extent().unwrap();
+    tap(&mut harness, "Appliqué");
+    // An appliqué's cover lies over the edge of the piece, half of it
+    // each side as it comes: the thread doesn't say where the edge
+    // is, so the shape's own line shows while it's picked, down the
+    // middle of the cover.
+    let shown = app(&mut harness).shape_lines_shown();
+    assert_eq!(shown.len(), 1);
+    assert_eq!(shown[0].0, id);
+    let shape = shown[0].1;
+    assert!(
+        (shape.width() - filled.width()).abs() < 0.5 && (shape.center() - filled.center()).x.abs() < 0.01,
+        "{shape:?} {filled:?}"
+    );
+    let sewn = app(&mut harness).document().extent().unwrap();
+    assert!(
+        (sewn.width() - shape.width() - 3.0).abs() < 0.4,
+        "{sewn:?} round {shape:?}"
+    );
+    keep(&mut harness, "applique-shape-line");
+    // The cover moved in: what's sewn is less across, and the line is
+    // where it was, the edge of the piece, nearer the cover's outside.
+    slide(&mut harness, "Position", 1.0);
+    let inside = app(&mut harness).document().extent().unwrap();
+    assert!(inside.width() < sewn.width() - 1.0, "{inside:?} {sewn:?}");
+    assert_eq!(app(&mut harness).shape_lines_shown(), [(id, shape)]);
+    keep(&mut harness, "applique-shape-line-inside");
+    // With nothing picked there's no line; nor of a fill again.
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(3);
+    assert!(app(&mut harness).shape_lines_shown().is_empty());
+}
+
+#[test]
 fn an_appliques_cover_is_moved_in_or_out_of_the_edge_with_position() {
     let (mut harness, id) = at_stitches("square");
     tap(&mut harness, "Appliqué");
