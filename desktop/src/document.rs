@@ -3,7 +3,7 @@
 
 use crate::issues::Issue;
 use crate::transform::Spot;
-use broidy_engine::geom::{Corner, Point, Rect, Transform, pt};
+use broidy_engine::geom::{Corner, FLATTEN_TOLERANCE, Point, Rect, Segment, Transform, pt};
 use broidy_engine::io::{self, SvgOptions};
 use broidy_engine::model::layout::{self, Mirror};
 use broidy_engine::model::{
@@ -60,6 +60,15 @@ pub struct Flat {
     pub bounds: Rect,
 }
 
+/// An object's own line as it's shown on the cloth while the object is
+/// picked: the lines of its path, each with whether it comes back
+/// round to where it starts, and the points the path goes through.
+/// Millimetres from the hoop's middle.
+pub struct OwnLine {
+    pub lines: Vec<(Vec<Point>, bool)>,
+    pub points: Vec<Point>,
+}
+
 /// A satin column as it's shown on the cloth, not its stitches: its
 /// two sides, whether it's a loop, and lines across it as its stitches
 /// lie. Millimetres from the hoop's middle.
@@ -88,6 +97,10 @@ pub struct Document {
     /// The columns of the satins asked about since the design was last
     /// planned (see [`Document::satin_path`]).
     satin_paths: RefCell<HashMap<ObjectId, Rc<Vec<ColumnShown>>>>,
+    /// The objects' own lines, each worked out when it's first shown
+    /// and kept until the design is planned again (see
+    /// [`Document::own_line`]).
+    own_lines: RefCell<HashMap<ObjectId, Rc<OwnLine>>>,
     /// Where each object comes in the sewing, and the middle of what
     /// it sews, to number it there: worked out when it's first asked
     /// for, and again after the design has changed.
@@ -429,6 +442,7 @@ impl Document {
             threads,
             flat: OnceCell::new(),
             satin_paths: RefCell::default(),
+            own_lines: RefCell::default(),
             numbered: OnceCell::new(),
             jumps,
             events,
@@ -465,6 +479,7 @@ impl Document {
         self.threads = threads(&self.plan);
         self.flat = OnceCell::new();
         self.satin_paths = RefCell::default();
+        self.own_lines = RefCell::default();
         self.numbered = OnceCell::new();
         self.jumps = jumps(&self.plan);
         self.events = self.plan.events();
@@ -2665,6 +2680,36 @@ impl Document {
     /// sewn: what's sewn later lies over what's sewn before.
     pub fn flat(&self) -> &[Flat] {
         (self.flat).get_or_init(|| self.design.sewn().map(flat).collect())
+    }
+
+    /// An object's own line: its path, as the nodes go along it,
+    /// whatever is sewn of it, with the points it goes through (one
+    /// that's where another is, a closed line's last on its first,
+    /// once). Worked out once for a design as it's planned.
+    pub fn own_line(&self, id: ObjectId) -> Rc<OwnLine> {
+        if let Some(known) = self.own_lines.borrow().get(&id) {
+            return known.clone();
+        }
+        let mut own = OwnLine {
+            lines: Vec::new(),
+            points: Vec::new(),
+        };
+        if let Some(object) = self.design.object(id) {
+            for flat in object.path.flatten(FLATTEN_TOLERANCE) {
+                own.lines.push((flat.points, flat.closed));
+            }
+            for line in &object.path.subpaths {
+                let from = own.points.len();
+                for at in [line.start].into_iter().chain(line.segments.iter().map(Segment::end)) {
+                    if at.is_finite() && own.points[from..].iter().all(|other| other.distance(at) > 1e-6) {
+                        own.points.push(at);
+                    }
+                }
+            }
+        }
+        let own = Rc::new(own);
+        self.own_lines.borrow_mut().insert(id, own.clone());
+        own
     }
 
     /// The path of an object's satin: the columns it's sewn as, each

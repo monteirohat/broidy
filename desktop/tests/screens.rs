@@ -16544,6 +16544,53 @@ fn a_design_with_lettering_in_a_font_the_computer_hasnt_says_so_when_its_opened(
 }
 
 #[test]
+fn whats_picked_with_the_arrow_shows_its_own_line_dashed_with_its_points() {
+    // Two boxes: one from (-40, -30) to (-20, -10), one from (10, 6)
+    // to (34, 22).
+    let (mut harness, boxes, folder) = two_boxes("own-line");
+    // A line drawn beside them, in a running stitch.
+    app(&mut harness).tools.take(Tool::Pen);
+    harness.run_steps(2);
+    click_at(&mut harness, -40.0, 30.0);
+    click_at(&mut harness, 0.0, 38.0);
+    harness.key_press(egui::Key::Enter);
+    harness.run_steps(2);
+    let line = objects(&mut harness)[2].id;
+    // Picked with the pen still in hand, it has the frame alone.
+    assert_eq!(picked(&mut harness), [line]);
+    assert!(app(&mut harness).own_lines_shown().is_empty());
+    // With the arrow, its own line shows along it, with its two points.
+    app(&mut harness).tools.take(Tool::Select);
+    harness.run_steps(2);
+    assert_eq!(app(&mut harness).own_lines_shown(), [(line, 1, 2)]);
+    // A box picked too: the line round it as well, with its corners.
+    let on_box = app(&mut harness).on_screen(pt(22.0, 14.0));
+    click_with(&mut harness, on_box, egui::Modifiers::SHIFT);
+    harness.event(egui::Event::ModifiersChanged(egui::Modifiers::NONE));
+    let bare = app(&mut harness).on_screen(pt(-10.0, -40.0));
+    harness.hover_at(bare);
+    harness.run_steps(2);
+    let mut shown = app(&mut harness).own_lines_shown();
+    shown.sort();
+    let mut both = vec![(boxes[1], 1, 4), (line, 1, 2)];
+    both.sort();
+    assert_eq!(shown, both);
+    keep(&mut harness, "own-line");
+    // With the nodes in hand it's the nodes that show, on the line itself.
+    app(&mut harness).tools.take(Tool::Nodes);
+    harness.run_steps(2);
+    assert!(app(&mut harness).own_lines_shown().is_empty());
+    app(&mut harness).tools.take(Tool::Select);
+    harness.run_steps(2);
+    assert_eq!(app(&mut harness).own_lines_shown().len(), 2);
+    // Nothing picked, nothing shown.
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(2);
+    assert!(app(&mut harness).own_lines_shown().is_empty());
+    let _ = std::fs::remove_dir_all(folder);
+}
+
+#[test]
 fn lettering_picked_with_the_arrow_shows_the_path_of_its_satin() {
     let mut harness = at_lettering();
     tap_lettering(&mut harness, "Add to Design");
@@ -16574,6 +16621,8 @@ fn lettering_picked_with_the_arrow_shows_the_path_of_its_satin() {
         columns >= letters && across >= columns,
         "{letters} letters: {columns} columns, {across} across"
     );
+    // (The path is in the place of the dashed line others picked have.)
+    assert!(app(&mut harness).own_lines_shown().is_empty());
     keep(&mut harness, "lettering-satin-path");
     // Nothing picked: no path.
     harness.key_press(egui::Key::Escape);
@@ -16590,12 +16639,18 @@ fn lettering_picked_with_the_arrow_shows_the_path_of_its_satin() {
     tap_lettering(&mut harness, "Fill");
     assert_eq!(sewn(&mut harness, id).kind(), "fill");
     assert!(app(&mut harness).satin_paths_shown().is_empty());
+    // (Its letters' own line, dashed, as anything picked has.)
+    let own = app(&mut harness).own_lines_shown();
+    assert!(own.len() == 1 && own[0].0 == id && own[0].1 >= letters, "{own:?}");
     tap_lettering(&mut harness, "Satin");
     assert_eq!(app(&mut harness).satin_paths_shown(), [(id, columns, across)]);
-    // A shape that's no lettering, sewn as satin, has its frame alone.
+    assert!(app(&mut harness).own_lines_shown().is_empty());
+    // A shape that's no lettering, sewn as satin, has no such path: its
+    // own line, dashed.
     let circle = shape(&mut harness, "circle");
     assert_eq!(picked(&mut harness), [circle]);
     assert!(app(&mut harness).satin_paths_shown().is_empty());
+    assert_eq!(app(&mut harness).own_lines_shown().len(), 1);
 }
 
 #[test]

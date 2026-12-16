@@ -2,7 +2,7 @@
 //! pointer and the keys, and what it shows while it does.
 
 use crate::canvas::Canvas;
-use crate::document::{self, ColumnShown, Document, Flat, Thread};
+use crate::document::{self, ColumnShown, Document, Flat, OwnLine, Thread};
 use crate::ends::Marker;
 use crate::icons::{self, Icon};
 use crate::lettering::{self, Next, OnCloth, Room};
@@ -1351,6 +1351,15 @@ fn color(of: Color) -> Color32 {
 /// How wide the line of a shape is shown, where it's shown round a
 /// pattern that doesn't reach it everywhere.
 const SHAPE_LINE: f32 = 1.0;
+/// How thick the line of the frame round what's picked is.
+const FRAME_LINE: f32 = 1.0;
+/// The own line of an object picked with the arrow: how thick it's
+/// drawn, its dashes and the gaps between them; how wide the square at
+/// each of its points is, and how far apart on the screen two of them
+/// are at the least.
+const OWN_LINE: (f32, f32, f32) = (1.0, 6.0, 4.0);
+const OWN_POINT: f32 = 5.0;
+const OWN_POINT_APART: f32 = 7.0;
 /// The stretch the pen would add, before it's pressed: how thick its
 /// line is, and its dashes and the gaps between them.
 const PEN_ONWARD: (f32, f32, f32) = (1.0, 5.0, 4.0);
@@ -1363,6 +1372,58 @@ const SATIN_END: (f32, f32) = (4.0, 3.0);
 
 /// Draws a line through points a stretch at a time: a sharp corner of
 /// it doesn't throw a spike, as one drawn all in one does.
+/// A dashed line through points of the screen, round to the first of
+/// them where it's `closed`: only as much of it as is within `room`,
+/// the dashes where they'd be were it all drawn.
+fn dashes(painter: &Painter, points: &[Pos2], closed: bool, room: egui::Rect, stroke: Stroke, dash: f32, gap: f32) {
+    let every = dash + gap;
+    let back = (closed && points.len() > 2).then(|| [points[points.len() - 1], points[0]]);
+    let mut gone = 0.0_f32;
+    for [a, b] in points.windows(2).map(|two| [two[0], two[1]]).chain(back) {
+        let long = a.distance(b);
+        if long < 1e-6 {
+            continue;
+        }
+        if let Some((from, to)) = stretch_within(a, b, room) {
+            let (from, to) = (gone + from * long, gone + to * long);
+            let mut k = (from / every).floor();
+            while k * every < to {
+                let (start, end) = ((k * every).max(from), (k * every + dash).min(to));
+                if end > start {
+                    let on = |along: f32| a + (b - a) * ((along - gone) / long);
+                    painter.line_segment([on(start), on(end)], stroke);
+                }
+                k += 1.0;
+            }
+        }
+        gone += long;
+    }
+}
+
+/// How much of the stretch from `a` to `b` is within `room`: from what
+/// share of the way along it to what share. None, where none of it is.
+fn stretch_within(a: Pos2, b: Pos2, room: egui::Rect) -> Option<(f32, f32)> {
+    let (mut from, mut to) = (0.0_f32, 1.0_f32);
+    let way = b - a;
+    for (toward, left) in [
+        (-way.x, a.x - room.min.x),
+        (way.x, room.max.x - a.x),
+        (-way.y, a.y - room.min.y),
+        (way.y, room.max.y - a.y),
+    ] {
+        if toward == 0.0 {
+            if left < 0.0 {
+                return None;
+            }
+        } else if toward < 0.0 {
+            from = from.max(left / toward);
+        } else {
+            to = to.min(left / toward);
+        }
+    }
+    (from <= to).then_some((from, to))
+}
+
 pub(crate) fn stretches(painter: &Painter, points: &[Pos2], closed: bool, stroke: Stroke) {
     for two in points.windows(2) {
         painter.line_segment([two[0], two[1]], stroke);
@@ -3594,6 +3655,25 @@ impl Canvas {
             .filter(move |flat| shows && document.selection().contains(&flat.object) && open(flat.object))
     }
 
+    /// The objects picked whose own line is shown dashed on the cloth,
+    /// with the points it goes through: each with that line.
+    /// With the arrow in hand, every object picked that isn't hidden,
+    /// but for lettering whose satin's path shows in its place. None
+    /// while the nodes of what's picked show, which have the line
+    /// through them, or while words are typed.
+    pub(crate) fn own_lines(&self, document: &Document, tool: Tool) -> Vec<(ObjectId, Rc<OwnLine>)> {
+        if tool != Tool::Select || self.work.shown.is_some() || self.work.typing.is_some() {
+            return Vec::new();
+        }
+        let satin: Vec<ObjectId> = (self.satin_paths(document, tool).iter()).map(|(id, _)| *id).collect();
+        (document.selection().iter())
+            .filter(|id| !satin.contains(id))
+            .filter(|id| document.design.object(**id).is_some_and(|object| !object.hidden))
+            .map(|id| (*id, document.own_line(*id)))
+            .filter(|(_, own)| !own.lines.is_empty())
+            .collect()
+    }
+
     /// Draws what the tool in hand shows over the cloth: the frame
     /// round what's picked, the band, the points being placed, the
     /// paint, and where the scissors would cut.
@@ -3620,18 +3700,23 @@ impl Canvas {
         }
         if self.ordering() && tool == Tool::Select {
             // (Each part's number, in place of the frame.)
-            self.order_overlay(painter, document, colors.accent);
+            self.order_overlay(painter, document, theme::ON_CLOTH);
             return;
         }
-        let accent = colors.accent;
+        // (Over the cloth, as light in the dark look as in the light,
+        // it's the cloth's own blue, stronger than either's accent.)
+        let accent = theme::ON_CLOTH;
         let line = Stroke::new(1.5, accent);
         let paper = Color32::WHITE;
 
         // The line of a shape sewn with a pattern in a running stitch,
         // under the frame: where the shape is, whatever of it is sewn.
         // (Moved, it goes along.)
+        // (With the arrow in hand it's the dashed line every object
+        // picked has, further on.)
         let by = self.work.gesture.moving().unwrap_or(Transform::IDENTITY);
-        for flat in self.shape_lines(document) {
+        let own = self.own_lines(document, tool);
+        for flat in (self.shape_lines(document)).filter(|flat| own.iter().all(|(id, _)| *id != flat.object)) {
             for (edge, closed) in &flat.lines {
                 let points: Vec<Pos2> = (edge.iter())
                     .map(|at| self.spot(by.apply(pt(f64::from(at[0]), f64::from(at[1])))))
@@ -3662,6 +3747,34 @@ impl Canvas {
                     for end in [[spot(*first), spot(*other)], [spot(*last), spot(*far)]] {
                         painter.extend(Shape::dashed_line(&end, side, SATIN_END.0, SATIN_END.1));
                     }
+                }
+            }
+        }
+
+        // The own line of each object picked with the arrow, dashed
+        // along its path, whatever is sewn of it, and a small square
+        // at each point it goes through (of points too close to tell
+        // apart, the first). Only what's in sight is drawn. (Moved, it
+        // goes along.)
+        let room = painter.clip_rect().expand(OWN_POINT);
+        for (id, own) in &own {
+            let spot = |p: Point| self.spot(by.apply(p));
+            // (A thin line, in the blue that's told from the thread it
+            // lies on: the pale one, over a thread near the cloth's own.)
+            let ink = match document.design.object(*id) {
+                Some(object) => theme::over_thread(color(object.thread)),
+                None => accent,
+            };
+            for (line, closed) in &own.lines {
+                let points: Vec<Pos2> = line.iter().map(|p| spot(*p)).collect();
+                let stroke = Stroke::new(OWN_LINE.0, ink);
+                dashes(painter, &points, *closed, room, stroke, OWN_LINE.1, OWN_LINE.2);
+            }
+            let mut last: Option<Pos2> = None;
+            for at in own.points.iter().map(|p| spot(*p)) {
+                if room.contains(at) && last.is_none_or(|last| last.distance(at) >= OWN_POINT_APART) {
+                    painter.rect_filled(egui::Rect::from_center_size(at, Vec2::splat(OWN_POINT)), 0.0, ink);
+                    last = Some(at);
                 }
             }
         }
@@ -3728,10 +3841,11 @@ impl Canvas {
         {
             let by = self.work.gesture.moving().unwrap_or(Transform::IDENTITY);
             let grown = frame.inflated(self.mm(FRAME_ROOM));
-            let mut round: Vec<Pos2> = corners(grown).iter().map(|c| self.spot(by.apply(*c))).collect();
+            let round: Vec<Pos2> = corners(grown).iter().map(|c| self.spot(by.apply(*c))).collect();
             painter.add(Shape::convex_polygon(round.clone(), faded(accent, 0.06), Stroke::NONE));
-            round.push(round[0]);
-            painter.extend(Shape::dashed_line(&round, line, 6.0, 4.0));
+            // (A thin solid line: it's what's inside that's dashed, the
+            // own line of each object picked.)
+            stretches(painter, &round, true, Stroke::new(FRAME_LINE, accent));
             if tool.picks() && self.work.gesture == Gesture::None {
                 for (handle, at) in self.handles(frame, !document.keeps_proportions()) {
                     match handle {
@@ -4116,7 +4230,7 @@ impl Canvas {
         hover: Option<Pos2>,
         unit: Unit,
     ) {
-        let line = Stroke::new(1.5, colors.accent);
+        let line = Stroke::new(1.5, theme::ON_CLOTH);
         if self.work.gesture == Gesture::None
             && let Some(at) = hover
             && let Some(taken) = document.design.measure_at(self.place(at), self.mm(MEASURE_REACH))
@@ -4150,7 +4264,7 @@ impl Canvas {
         let far = MEASURE_SAID + (aside.x.abs() * capsule.x + aside.y.abs() * capsule.y) / 2.0;
         let middle = from + along / 2.0 + aside * far;
         let ground = egui::Rect::from_center_size(middle, capsule);
-        painter.rect_filled(ground, capsule.y / 2.0, colors.accent);
+        painter.rect_filled(ground, capsule.y / 2.0, theme::ON_CLOTH);
         painter.galley(middle - words.size() / 2.0, words, ink);
     }
 

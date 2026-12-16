@@ -3984,6 +3984,21 @@ above it.
 - **Selection:**
   - A frame 8 outside what's selected, dashed 6/4 in the accent at 1.5, with
     the accent at 6% inside.
+  - **On the desktop the frame is a thin solid line** (1, since 0.3.14;
+    the user, 2026-12-16, with the dashed own line inside a dashed
+    frame before them and a picture of it elsewhere: "a linha de fora
+    tem que ser lisa e a de dentro pontilhada"): what's dashed is the
+    own line of each object picked, inside it (below).
+  - **The cloth's blue** (since 0.3.14, asked in the same message: "um
+    azul mais forte"): what's drawn over the cloth for what's picked
+    and by the tools (the frame, its handles and knob, the own line,
+    the nodes and their outline, the points being placed and the pen's
+    stretch to come, the band, lettering's brackets and satin path, a
+    shape's own line, Set Order's numbers, the measure) is in one
+    strong blue, #0F74FF (`theme::ON_CLOTH`), the same in light and
+    dark, the cloth being as light in both; it was each look's accent,
+    #2B6CC4 in the light and the pale #8FB4EE in the dark, which was
+    weak on the cloth. The window's own parts keep the accent.
   - Square handles at the corners to resize, round ones at the sides to
     stretch (11, white with an accent edge of 2).
   - An accent knob above, on a stem, to turn it.
@@ -4014,6 +4029,33 @@ above it.
       the middle one moves the start alone.
     - The letters are shown as they'd be all the while; let go, it's
       one change, and the panel's Start, End and Flip say the same.
+  - **The own line of what's picked** (since 0.3.14, asked by the
+    user 2026-12-16 with a picture of it elsewhere: "falta a linha
+    pontilhada"): with Select in hand, every object picked has its own
+    line drawn over its thread, inside the frame: its path, as its
+    nodes go along it and whatever is sewn of it (a line down the
+    middle of a running stitch, the outline of a fill, the middle or
+    the two sides of a satin), **dashed**, thin and delicate (1, the
+    accent, 6/4), with a small solid **square** (5, the accent) at
+    each point the path goes through, nothing round either. (It was
+    1.5 with a light edge of 1 round dashes and squares for a few
+    hours; the user, seeing it in the window beside the picture: "o
+    traco ficou grosso demais".) So that so thin a line is told from
+    the thread it lies on, it's in the cloth's blue (above) but over a
+    thread that's about that blue itself, where it's in the pale one,
+    #8FB4EE (`theme::over_thread`: nearer than 150 by the distance
+    between two colors that leans on their red). Of points
+    nearer than 7 on the screen, the first has the square; only
+    what's in sight is drawn. Each object of several picked, and of a group, has its own.
+    It's to look at: the points are taken hold of with Nodes, where
+    the line is solid and the nodes larger. Moved, resized or turned,
+    it goes along. Not there with another tool in hand, while the
+    nodes show, while words are typed, nor for an object that's
+    hidden; lettering in satin has its satin's path in its place
+    (next). It's also in the place, with Select in hand, of the solid
+    line a Pattern Fill's, a Flow Run's, an appliqué's and a feathered
+    fill's shape shows while it's picked, which is that same line; with
+    another tool in hand those four keep the solid one.
   - **Lettering's satin path** (since 0.3.14, asked by the user
     2026-12-16 with a picture of it elsewhere): lettering sewn in
     satin, picked with Select in hand, shows over its thread how the

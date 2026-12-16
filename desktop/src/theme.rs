@@ -14,6 +14,35 @@ pub fn faded(color: Color32, share: f32) -> Color32 {
     color.gamma_multiply(share)
 }
 
+/// What's picked on the cloth, and the lines the tools draw over it: a
+/// blue stronger than either look's accent, the same in light and dark,
+/// the cloth being as light in both.
+pub const ON_CLOTH: Color32 = hex(0x0F74FF);
+
+/// The blue a thin line laid over a thread is drawn in, to be told from
+/// the thread under it: the cloth's strong one, or, over a thread that's
+/// near that blue itself (within [`NEAR`]), the dark look's pale one.
+pub fn over_thread(under: Color32) -> Color32 {
+    if apart(ON_CLOTH, under) >= NEAR {
+        ON_CLOTH
+    } else {
+        DARK.accent
+    }
+}
+
+/// How far apart two colors are to the eye, by the weighted distance
+/// between them that leans on the red they have: 0 for the same, about
+/// 765 from black to white.
+fn apart(a: Color32, b: Color32) -> f32 {
+    let part = |of: fn(&Color32) -> u8| f32::from(of(&a)) - f32::from(of(&b));
+    let red = (f32::from(a.r()) + f32::from(b.r())) / 2.0;
+    let (r, g, b) = (part(Color32::r), part(Color32::g), part(Color32::b));
+    ((2.0 + red / 256.0) * r * r + 4.0 * g * g + (2.0 + (255.0 - red) / 256.0) * b * b).sqrt()
+}
+
+/// How near the cloth's blue a thread is for a line in it to be lost.
+const NEAR: f32 = 150.0;
+
 /// The colors of the window's parts, light or dark.
 pub struct Palette {
     /// What's chosen, and the one button that goes ahead.
@@ -246,5 +275,23 @@ pub fn apply(ctx: &egui::Context) {
                 state.expansion = 0.0;
             }
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A line over a thread is in the cloth's strong blue, on navy, on
+    /// black, on white and on red; over a thread that's about that blue
+    /// itself, it's in the pale one.
+    #[test]
+    fn a_line_over_a_thread_is_in_the_blue_thats_told_from_it() {
+        for thread in [0x1D2F5F, 0x000000, 0xFFFFFF, 0xC8102E, 0x8FB4EE] {
+            assert_eq!(over_thread(hex(thread)), ON_CLOTH, "{thread:06X}");
+        }
+        for thread in [0x0F74FF, 0x2B6CC4, 0x1E90FF] {
+            assert_eq!(over_thread(hex(thread)), DARK.accent, "{thread:06X}");
+        }
     }
 }

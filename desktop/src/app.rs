@@ -1257,6 +1257,16 @@ impl App {
             .collect()
     }
 
+    /// The objects whose own line the cloth shows dashed, in the design
+    /// that's showing: each with how many lines its path is of and how
+    /// many points it goes through.
+    pub fn own_lines_shown(&self) -> Vec<(ObjectId, usize, usize)> {
+        let tab = &self.tabs[self.current];
+        (tab.canvas.own_lines(&tab.document, self.tools.in_hand()).iter())
+            .map(|(id, own)| (*id, own.lines.len(), own.points.len()))
+            .collect()
+    }
+
     /// The lettering whose satin's path the cloth shows, in the design
     /// that's showing: each with how many columns it's sewn as and how
     /// many lines are drawn across them.
