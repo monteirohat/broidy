@@ -1257,6 +1257,22 @@ impl App {
             .collect()
     }
 
+    /// The balls in the corners of what's picked, on the cloth of the
+    /// design that's showing: where each is, and the radius its corner
+    /// is rounded by (none, of a sharp one).
+    pub fn corner_balls(&self) -> Vec<(Point, f64)> {
+        let tab = &self.tabs[self.current];
+        (tab.canvas.corner_balls(&tab.document, self.tools.in_hand()).iter())
+            .map(|(_, corner, at)| (*at, corner.radius))
+            .collect()
+    }
+
+    /// The radius the corners are being rounded to by the ball that's
+    /// held, mm. None, with none held.
+    pub fn cornering(&self) -> Option<f64> {
+        self.tabs[self.current].canvas.cornering()
+    }
+
     /// The objects whose own line the cloth shows dashed, in the design
     /// that's showing: each with how many lines its path is of and how
     /// many points it goes through.

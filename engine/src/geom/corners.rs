@@ -28,6 +28,13 @@ const SHARP: f64 = 0.02;
 pub(super) const CHORDS: usize = 48;
 /// A corner cut back less than this, mm, is left as it is.
 const LEAST: f64 = 1e-6;
+/// How far off a line a curve's handle may point and still be along
+/// it: the sine of the angle between them.
+const ALONG: f64 = 1e-4;
+/// The share of a line that stays whatever the radius, where corners
+/// are rounded by hand: a sliver, for a corner rounded all the way to
+/// be known for one still (see [`Path::rounded_to`]).
+const SLIVER: f64 = 0.002;
 
 /// How far along each of a segment's chords ends, by its length.
 pub(super) fn measured(segment: &Segment, from: Point) -> [f64; CHORDS + 1] {
@@ -136,6 +143,13 @@ impl Subpath {
     /// it half each). `only`: the corners to take off, as
     /// [`Subpath::corners`] numbers them; empty, all of them.
     pub fn cornered(&self, radius: f64, kind: Corner, only: &[usize]) -> Subpath {
+        self.cornered_keeping(radius, kind, only, 0.0)
+    }
+
+    /// [`Subpath::cornered`], with a share of each line kept whatever
+    /// the radius (`keep`, of what could be cut back): none, and a
+    /// line between two corners rounded all the way is gone.
+    fn cornered_keeping(&self, radius: f64, kind: Corner, only: &[usize], keep: f64) -> Subpath {
         let segments = self.round();
         let n = segments.len();
         let corners: Vec<usize> = (self.corners().into_iter())
@@ -152,7 +166,7 @@ impl Subpath {
         let spare = |i: usize, at_start: bool| {
             let other = if at_start { (i + 1) % n } else { i };
             let shared = corners.contains(&other) && (self.closed || (other != 0 && other != n));
-            long(i) * if shared { 0.5 } else { 1.0 }
+            long(i) * if shared { 0.5 } else { 1.0 } * (1.0 - keep)
         };
         // How much of each segment stays: from where to where along it.
         let mut stays: Vec<(f64, f64)> = vec![(0.0, 1.0); n];
@@ -239,7 +253,173 @@ impl Subpath {
     }
 }
 
+/// A corner of a path, as it's shown to be rounded by hand: a sharp
+/// one, or one that's rounded already, a curve between two straight
+/// lines that runs smoothly into both.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CornerAt {
+    /// Where the corner is: the point itself, or, of a rounded one,
+    /// where its two lines would meet.
+    pub at: Point,
+    /// The way into it from there, between its two lines (of length 1).
+    pub inward: Point,
+    /// Half the angle between its two lines, radians.
+    pub half: f64,
+    /// The radius it's rounded by, mm: none, of a sharp one.
+    pub radius: f64,
+}
+
+impl Subpath {
+    /// The subpath's corners, sharp and rounded (see [`CornerAt`]).
+    pub fn corners_at(&self) -> Vec<CornerAt> {
+        let segments = self.round();
+        let n = segments.len();
+        let sharp = self.corners().into_iter().map(|i| {
+            let before = (i + n - 1) % n;
+            let u = heading(&segments[before], self.from(&segments, before), 1.0);
+            let v = heading(&segments[i], self.from(&segments, i), 0.0);
+            CornerAt {
+                at: self.from(&segments, i),
+                inward: (v - u).normalized(),
+                half: (std::f64::consts::PI - turn(u, v)) / 2.0,
+                radius: 0.0,
+            }
+        });
+        sharp
+            .chain(self.rounds(&segments).into_iter().map(|(_, corner)| corner))
+            .collect()
+    }
+
+    /// The rounded corners among `segments` (the subpath's, all the way
+    /// round): each with which segment is its curve. A curve is one
+    /// where the segments either side of it are straight lines that
+    /// would meet past it, and it leaves the one and reaches the other
+    /// along them, its handles no further than where they'd meet.
+    fn rounds(&self, segments: &[Segment]) -> Vec<(usize, CornerAt)> {
+        let n = segments.len();
+        let mut found = Vec::new();
+        for i in 0..n {
+            let Segment::Cubic(c1, c2, b) = segments[i] else {
+                continue;
+            };
+            if n < 3 || (!self.closed && (i == 0 || i + 1 == n)) {
+                continue;
+            }
+            let (before, after) = ((i + n - 1) % n, (i + 1) % n);
+            let (Segment::Line(_), Segment::Line(_)) = (segments[before], segments[after]) else {
+                continue;
+            };
+            let a = self.from(segments, i);
+            let u = heading(&segments[before], self.from(segments, before), 1.0);
+            let v = heading(&segments[after], b, 0.0);
+            let turned = turn(u, v);
+            if !(SHARP..std::f64::consts::PI - SHARP).contains(&turned) {
+                continue;
+            }
+            // Where the two lines would meet: so far on from the one's
+            // end, and so far back from the other's start.
+            let across = u.cross(v);
+            let (on, back) = ((b - a).cross(v) / across, u.cross(b - a) / across);
+            let along = |handle: Point, way: Point, most: f64| {
+                let long = handle.length();
+                long > LEAST
+                    && long <= most * (1.0 + 1e-6)
+                    && handle.cross(way).abs() <= ALONG * long
+                    && handle.dot(way) > 0.0
+            };
+            if !(on > LEAST && back > LEAST && along(c1 - a, u, on) && along(b - c2, v, back)) {
+                continue;
+            }
+            let half = (std::f64::consts::PI - turned) / 2.0;
+            found.push((
+                i,
+                CornerAt {
+                    at: a + u * on,
+                    inward: (v - u).normalized(),
+                    half,
+                    radius: (on * back).sqrt() * half.tan(),
+                },
+            ));
+        }
+        found
+    }
+
+    /// The subpath with its rounded corners sharp again: each curve
+    /// between two straight lines that runs smoothly into both taken
+    /// out, and the lines met where they cross.
+    pub fn sharpened(&self) -> Subpath {
+        let segments = self.round();
+        let rounds = self.rounds(&segments);
+        if rounds.is_empty() {
+            return self.clone();
+        }
+        let mut start = self.start;
+        let mut out: Vec<Segment> = Vec::with_capacity(segments.len());
+        // (A closed one that starts with a curve: the line before the
+        // curve is its last.)
+        let mut last_to: Option<Point> = None;
+        for (i, segment) in segments.iter().enumerate() {
+            match rounds.iter().find(|(curve, _)| *curve == i) {
+                Some((_, corner)) if i == 0 => {
+                    start = corner.at;
+                    last_to = Some(corner.at);
+                }
+                Some((_, corner)) => {
+                    if let Some(Segment::Line(end)) = out.last_mut() {
+                        *end = corner.at;
+                    }
+                    // (A closed one that ends with a curve: the line
+                    // after the curve is its first, from the start.)
+                    if i + 1 == segments.len() {
+                        start = corner.at;
+                    }
+                }
+                None => out.push(*segment),
+            }
+        }
+        if let (Some(at), Some(Segment::Line(end))) = (last_to, out.last_mut()) {
+            *end = at;
+        }
+        Subpath {
+            start,
+            segments: out,
+            closed: self.closed,
+        }
+    }
+}
+
 impl Path {
+    /// The corners of all its lines, sharp and rounded (see
+    /// [`CornerAt`]).
+    pub fn corners_at(&self) -> Vec<CornerAt> {
+        self.subpaths.iter().flat_map(Subpath::corners_at).collect()
+    }
+
+    /// The path with its rounded corners sharp again (see
+    /// [`Subpath::sharpened`]).
+    pub fn sharpened(&self) -> Path {
+        Path {
+            subpaths: self.subpaths.iter().map(Subpath::sharpened).collect(),
+        }
+    }
+
+    /// The path with every corner of it round by `radius`, mm, the
+    /// ones rounded already too, more or less than they were: none,
+    /// and they're sharp again. Each as near the radius as the lines
+    /// either side have the length for, a sliver of each line staying,
+    /// so that what's rounded all the way is still known for a corner.
+    pub fn rounded_to(&self, radius: f64) -> Path {
+        let sharp = self.sharpened();
+        if radius.is_nan() || radius <= 0.0 {
+            return sharp;
+        }
+        Path {
+            subpaths: (sharp.subpaths.iter())
+                .map(|s| s.cornered_keeping(radius, Corner::Round, &[], SLIVER))
+                .collect(),
+        }
+    }
+
     /// The path with every corner of every one of its lines taken off
     /// (see [`Subpath::cornered`]).
     pub fn cornered(&self, radius: f64, kind: Corner) -> Path {
@@ -343,6 +523,86 @@ mod tests {
             area(&disc)
         );
         assert!(disc.subpaths[0].corners().is_empty());
+    }
+
+    #[test]
+    fn a_rounded_corner_is_known_again_and_rounded_more_or_less_or_made_sharp() {
+        let near = |a: Point, b: Point| a.distance(b) < 1e-6;
+        let square = square();
+        // A square's four corners, sharp: each at its point, the way in
+        // towards the middle, half a right angle either side.
+        let sharp = square.corners_at();
+        assert_eq!(sharp.len(), 4);
+        for corner in &sharp {
+            assert_eq!(corner.radius, 0.0);
+            assert!((corner.half - std::f64::consts::FRAC_PI_4).abs() < 1e-9);
+            assert!(
+                near(corner.at + corner.inward * 200.0_f64.sqrt(), pt(10.0, 10.0)),
+                "{corner:?}"
+            );
+        }
+        // Rounded, they're known for the corners they were, where the
+        // sides would meet, with the radius they have.
+        let round = square.cornered(4.0, Corner::Round);
+        assert!(round.subpaths[0].corners().is_empty());
+        let known = round.corners_at();
+        assert_eq!(known.len(), 4);
+        for corner in &known {
+            assert!((corner.radius - 4.0).abs() < 1e-6, "{corner:?}");
+            assert!(
+                sharp
+                    .iter()
+                    .any(|was| near(was.at, corner.at) && near(was.inward, corner.inward))
+            );
+        }
+        // Made sharp again, it's the square.
+        assert!((area(&round.sharpened()) - 400.0).abs() < 1e-6);
+        assert_eq!(round.sharpened().corners_at().len(), 4);
+        assert!(round.sharpened().corners_at().iter().all(|corner| corner.radius == 0.0));
+        // Rounded to another radius, more or less, from what it is; to
+        // none, sharp.
+        for radius in [1.5, 4.0, 7.0] {
+            let again = round.rounded_to(radius);
+            assert!(
+                (area(&again) - area(&square.cornered(radius, Corner::Round))).abs() < 0.05,
+                "{radius}: {} {}",
+                area(&again),
+                area(&square.cornered(radius, Corner::Round))
+            );
+            let known = again.corners_at();
+            assert!(
+                known.len() == 4 && known.iter().all(|corner| (corner.radius - radius).abs() < 1e-6),
+                "{radius}: {known:?}"
+            );
+        }
+        assert!((area(&round.rounded_to(0.0)) - 400.0).abs() < 1e-6);
+        // All the way, it's all but a disc, and its corners are known still.
+        let most = square.rounded_to(100.0);
+        assert!(
+            (area(&most) - std::f64::consts::PI * 100.0).abs() < 0.5,
+            "{}",
+            area(&most)
+        );
+        assert_eq!(most.corners_at().len(), 4);
+        assert!((area(&most.rounded_to(0.0)) - 400.0).abs() < 1e-6);
+        // What was drawn round has no corner: an ellipse, a disc.
+        assert!(Path::ellipse(pt(10.0, 10.0), 10.0, 6.0).corners_at().is_empty());
+        assert!(Path::ellipse(pt(10.0, 10.0), 10.0, 10.0).corners_at().is_empty());
+        // A bend in an open line is a corner; its ends aren't.
+        let bend = Path {
+            subpaths: vec![Subpath {
+                start: pt(0.0, 0.0),
+                segments: vec![Segment::Line(pt(10.0, 0.0)), Segment::Line(pt(10.0, 30.0))],
+                closed: false,
+            }],
+        };
+        assert_eq!(bend.corners_at().len(), 1);
+        let bent = bend.rounded_to(3.0);
+        let known = bent.corners_at();
+        assert!(known.len() == 1 && (known[0].radius - 3.0).abs() < 1e-6 && near(known[0].at, pt(10.0, 0.0)));
+        let sharp = &bent.rounded_to(0.0).subpaths[0];
+        assert!(sharp.segments.len() == 2 && near(sharp.segments[0].end(), pt(10.0, 0.0)));
+        assert!(near(sharp.start, pt(0.0, 0.0)) && near(sharp.end(), pt(10.0, 30.0)));
     }
 
     #[test]

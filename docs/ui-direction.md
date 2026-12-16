@@ -4072,6 +4072,53 @@ above it.
     line a Pattern Fill's, a Flow Run's, an appliqué's and a feathered
     fill's shape shows while it's picked, which is that same line; with
     another tool in hand those four keep the solid one.
+  - **Balls in the corners** (since 0.3.14; the user, 2026-12-16, with
+    a picture of it elsewhere: balls in an object's corners that
+    round them when one's pressed and dragged): with Select in hand,
+    what's picked has a **ball in each of its corners**, on the line
+    between the corner's two sides, 13 in from it on the screen:
+    white, 10 across, with a ring of 1.5 and a dot of 3 in the
+    cloth's blue. Within 8 of one the pointer is an open hand, closed
+    while it's held, and a press there takes the ball before it moves
+    the object (the frame's handles before the ball).
+    - **Dragged towards the middle, every corner rounds**, of every
+      object picked that has balls, to the one radius: that which has
+      the ball where the pointer is, as near as it's on its line. The
+      stitches follow as it's dragged and the radius the corner has
+      come to is said in a capsule up and right of the pointer, in
+      the unit sizes are shown in ("4 mm"). Each corner goes as far as
+      its sides have the length for, two at the ends of one side
+      sharing it half each, as Round Corners does; all the way, a
+      square is all but a disc. Let go, it's one change; clicked and
+      not dragged, nothing's changed.
+    - **Rounded corners keep their balls**, further in, at the middle
+      of their round and 13 past it: dragged in for more, out for
+      less, and back out past where a sharp corner's ball is, sharp
+      again. Nothing is kept of it in the design's file: a rounded
+      corner is known again by its shape, a curve between two
+      straight lines that leaves the one and reaches the other along
+      them (`Path::corners_at`), so it's known after the design's
+      saved and opened, and what's moved, turned or resized keeps its
+      balls; the corners of a shape stretched one way are round again
+      when a ball is next dragged. A sliver of each side stays (two
+      thousandths of it) however far a ball is dragged, for the corner
+      to be known still. Corners between curves have balls and are
+      rounded with the rest, but aren't known again afterwards: they
+      go on rounded, with no ball. What was drawn round, an ellipse,
+      has none; a curve drawn by hand between two straight lines has
+      one, being such a corner.
+    - Every corner of an open line too, but its two ends. None for
+      lettering, a photo, what's hidden or locked, an outline of more
+      than 64 points (a machine file's stitches, a tracing's edge),
+      nor an object under 30 across on the screen; of two balls nearer
+      than 10, the first shows. Not there with another tool in hand,
+      while the nodes show or words are typed, nor while what's picked
+      is moved or resized.
+    - Round Corners in the selection's bar is as it was: it takes off
+      the corners that are sharp, by a radius and in one of three
+      ways, and doesn't open on the radius the round ones have.
+      Rounded the Inverted or the Chamfer way, a corner isn't known
+      again. One corner alone isn't rounded by its ball: all are.
   - **Lettering's satin path** (since 0.3.14, asked by the user
     2026-12-16 with a picture of it elsewhere): lettering sewn in
     satin, picked with Select in hand, shows over its thread how the

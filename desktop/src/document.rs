@@ -3,7 +3,7 @@
 
 use crate::issues::Issue;
 use crate::transform::Spot;
-use broidy_engine::geom::{Corner, FLATTEN_TOLERANCE, Point, Rect, Segment, Transform, pt};
+use broidy_engine::geom::{Corner, CornerAt, FLATTEN_TOLERANCE, Point, Rect, Segment, Transform, pt};
 use broidy_engine::io::{self, SvgOptions};
 use broidy_engine::model::layout::{self, Mirror};
 use broidy_engine::model::{
@@ -80,6 +80,9 @@ pub struct ColumnShown {
 
 /// How far apart, mm, the lines across a column that's shown are.
 const ACROSS_EVERY: f64 = 6.0;
+/// An outline of more points than this has no corners to round by hand:
+/// it's no shape drawn, a machine file's stitches or a tracing's edge.
+const CORNERS_MOST: usize = 64;
 
 /// The design being worked on.
 pub struct Document {
@@ -2074,6 +2077,24 @@ impl Document {
     pub fn corner_reach(&self, kind: Corner) -> Option<f64> {
         let design = self.trying.as_ref().unwrap_or(&self.design);
         design.corner_reach(&self.selection, kind)
+    }
+
+    /// The corners of what's picked that are rounded by hand, sharp
+    /// and rounded, each with whose it is (see [`Design::corners_at`]):
+    /// of the design as it's shown, a change being tried out and all.
+    pub fn corners(&self) -> Vec<(ObjectId, CornerAt)> {
+        self.design.corners_at(&self.selection, CORNERS_MOST)
+    }
+
+    /// Rounds every corner of `ids` to `radius`, mm, by hand (see
+    /// [`Design::round_by_hand`]). Tried out: called over and over as
+    /// a ball in a corner is dragged, each time from the outlines as
+    /// they were before the first, it's one change once it's settled
+    /// ([`Document::settle`]).
+    pub fn round_by_hand(&mut self, ids: &[ObjectId], radius: f64) {
+        self.try_out(|design| {
+            design.round_by_hand(ids, radius);
+        });
     }
 
     /// Takes the corners off what's picked, each by `radius`, mm, or as

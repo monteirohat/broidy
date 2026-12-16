@@ -11,7 +11,9 @@ use crate::tools::{POLYGON_SIDES, RepeatWay, STAR_POINTS, Tool, ToolSettings, To
 use crate::unit::Unit;
 use crate::widgets;
 use crate::words::words;
-use broidy_engine::geom::{Anchor, FLATTEN_TOLERANCE, Nodes, Path, Point, Rect, Segment, Subpath, Transform, pt};
+use broidy_engine::geom::{
+    Anchor, CornerAt, FLATTEN_TOLERANCE, Nodes, Path, Point, Rect, Segment, Subpath, Transform, pt,
+};
 use broidy_engine::model::layout::{self, Mirror};
 use broidy_engine::model::{
     self, Baseline, Color, Design, FillStitch, Lettering, Measure, Object, ObjectId, PatternMode, PenPoint, Ruled,
@@ -285,6 +287,17 @@ enum Gesture {
     Measuring,
     /// Pressed, with nothing to do until it's let go.
     Pressing,
+    /// Rounding the corners of what's picked by a ball in one of them:
+    /// the corner as it was when the ball was pressed, whose corners
+    /// are rounded, where it was pressed on the screen and where the
+    /// pointer is on the cloth.
+    Cornering {
+        corner: CornerAt,
+        whose: Vec<ObjectId>,
+        pressed: Pos2,
+        to: Point,
+        dragged: bool,
+    },
     /// Drawing copies of what's picked out, with the Repeat tool: from
     /// where it was pressed to where the pointer is.
     Repeating {
@@ -1021,6 +1034,8 @@ pub(crate) struct Work {
     /// With the pen in hand: where the pointer is over the cloth, drawn
     /// there as a pen.
     nib: Option<Pos2>,
+    /// While a ball in a corner is dragged: the radius its corner has.
+    cornered: Option<f64>,
     /// Alt (Option) is held: a rectangle and an ellipse are drawn out
     /// from their middle.
     from_middle: bool,
@@ -1351,6 +1366,18 @@ fn color(of: Color) -> Color32 {
 /// How wide the line of a shape is shown, where it's shown round a
 /// pattern that doesn't reach it everywhere.
 const SHAPE_LINE: f32 = 1.0;
+/// The ball in a corner of what's picked: how wide it is and the dot in
+/// its middle, how far in from a sharp corner it is, how near a press
+/// takes it, and how large on the screen an object is at the least to
+/// have them.
+const CORNER_BALL: f32 = 10.0;
+const CORNER_DOT: f32 = 3.0;
+const CORNER_IN: f32 = 13.0;
+const CORNER_REACH: f32 = 8.0;
+const CORNER_LEAST: f32 = 30.0;
+/// How far right of the pointer and over it the radius is said while
+/// a corner's ball is held.
+const CORNER_SAID: (f32, f32) = (14.0, 10.0);
 /// How thick the line of the frame round what's picked is.
 const FRAME_LINE: f32 = 1.0;
 /// The own line of an object picked with the arrow: how thick it's
@@ -1628,6 +1655,24 @@ impl Canvas {
             // The outline as it is with what's held where the pointer is.
             self.reshape(hold, from, to, document);
         }
+        if let Gesture::Cornering {
+            corner,
+            whose,
+            to,
+            dragged: true,
+            ..
+        } = &self.work.gesture
+        {
+            // The corners as round as the ball is far in; and how round
+            // the one whose ball it is has come to be.
+            let (at, radius) = (corner.at, self.radius_by(corner, *to));
+            document.round_by_hand(whose, radius);
+            self.work.cornered = (document.corners().iter())
+                .find(|(_, other)| other.at.distance(at) < 1e-3)
+                .map(|(_, other)| other.radius);
+        } else {
+            self.work.cornered = None;
+        }
         if let Gesture::Bracketing {
             bracket,
             room,
@@ -1821,6 +1866,13 @@ impl Canvas {
                 CursorIcon::PointingHand
             }
             Tool::Select | Tool::Nodes if self.bracket_at(at, document).is_some() => CursorIcon::Grab,
+            Tool::Select if matches!(self.work.gesture, Gesture::Cornering { .. }) => CursorIcon::Grabbing,
+            Tool::Select
+                if (self.corner_balls(document, tool).iter())
+                    .any(|(_, _, ball)| self.spot(*ball).distance(at) <= CORNER_REACH) =>
+            {
+                CursorIcon::Grab
+            }
             Tool::Select | Tool::Nodes => {
                 // (The frame's handles aren't there while nodes show.)
                 let handle = (document.extent())
@@ -2252,6 +2304,25 @@ impl Canvas {
                 to: p,
             };
         }
+        // A ball in a corner of what's picked: the corners are rounded
+        // by it, all of them, of every object that has a ball.
+        let balls = self.corner_balls(document, tool);
+        if let Some((_, corner, _)) = (balls.iter())
+            .map(|ball| (ball, self.spot(ball.2).distance(at)))
+            .filter(|(_, far)| *far <= CORNER_REACH)
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .map(|(ball, _)| ball)
+        {
+            let mut whose: Vec<ObjectId> = balls.iter().map(|(id, ..)| *id).collect();
+            whose.dedup();
+            return Gesture::Cornering {
+                corner: *corner,
+                whose,
+                pressed: at,
+                to: p,
+                dragged: false,
+            };
+        }
         let also = self.work.straight;
         let moving = |picked: bool| match picked {
             true => Gesture::Moving { from: p, to: p },
@@ -2508,6 +2579,12 @@ impl Canvas {
                     self.work.stale = true;
                 }
             }
+            Gesture::Cornering {
+                pressed, to, dragged, ..
+            } => {
+                *dragged |= (at - *pressed).length() >= DRAGGED;
+                *to = p;
+            }
             Gesture::Aiming | Gesture::Pressing | Gesture::Measuring | Gesture::None => {}
         }
     }
@@ -2613,6 +2690,20 @@ impl Canvas {
                         let picked: Vec<ObjectId> = only.into_iter().chain(left).collect();
                         document.select(&picked);
                     }
+                }
+            }
+            Gesture::Cornering {
+                corner,
+                whose,
+                to,
+                dragged,
+                ..
+            } => {
+                // However far it was dragged, it's one change. (Clicked
+                // and not dragged, nothing's changed.)
+                if dragged {
+                    document.round_by_hand(&whose, self.radius_by(&corner, to));
+                    document.settle();
                 }
             }
             Gesture::Moving { from, to } => {
@@ -3655,6 +3746,55 @@ impl Canvas {
             .filter(move |flat| shows && document.selection().contains(&flat.object) && open(flat.object))
     }
 
+    /// The balls in the corners of what's picked, to round them by:
+    /// each with whose corner it is, the corner, and where on the cloth
+    /// the ball is.
+    /// With the arrow in hand and nothing else held: a ball for every
+    /// corner of what's picked that can be redrawn, sharp or rounded
+    /// already, on the line between its two sides, a little way in
+    /// from it and as much further as the middle of its round is. None
+    /// of an object too small on the screen for them, nor while the
+    /// nodes show or words are typed.
+    pub(crate) fn corner_balls(&self, document: &Document, tool: Tool) -> Vec<(ObjectId, CornerAt, Point)> {
+        let free = matches!(self.work.gesture, Gesture::None | Gesture::Cornering { .. });
+        if tool != Tool::Select || !free || self.work.shown.is_some() || self.work.typing.is_some() {
+            return Vec::new();
+        }
+        let least = self.mm(CORNER_LEAST);
+        (document.corners().into_iter())
+            .filter(|(id, _)| {
+                (document.design.object(*id)).is_some_and(|object| {
+                    let round = object.path.tight_bounds();
+                    round.width().max(round.height()) >= least
+                })
+            })
+            .map(|(id, corner)| (id, corner, self.ball_of(&corner)))
+            .collect()
+    }
+
+    /// Where the ball of a corner is, on the cloth.
+    fn ball_of(&self, corner: &CornerAt) -> Point {
+        corner.at + corner.inward * (self.mm(CORNER_IN) + corner.radius / corner.half.sin().max(1e-6))
+    }
+
+    /// The radius a corner's ball asks for, taken to a place: that
+    /// which has the ball there, as near as it's on its line. None, at
+    /// the corner's side of where a sharp one's ball is.
+    fn radius_by(&self, corner: &CornerAt, to: Point) -> f64 {
+        let far = (to - corner.at).dot(corner.inward) - self.mm(CORNER_IN);
+        far.max(0.0) * corner.half.sin()
+    }
+
+    /// The radius the corners are being rounded to by the ball that's
+    /// held, mm: as the corner it's in has it, which is as near what's
+    /// asked for as its sides have the length for.
+    pub(crate) fn cornering(&self) -> Option<f64> {
+        match &self.work.gesture {
+            Gesture::Cornering { dragged: true, .. } => self.work.cornered,
+            _ => None,
+        }
+    }
+
     /// The objects picked whose own line is shown dashed on the cloth,
     /// with the points it goes through: each with that line.
     /// With the arrow in hand, every object picked that isn't hidden,
@@ -3864,6 +4004,28 @@ impl Canvas {
                     }
                 }
             }
+        }
+
+        // A ball in each corner of what's picked, to round them by:
+        // white with a ring and a dot in the cloth's blue. (Of two too
+        // near to tell apart, the first.) While one's held, the radius
+        // its corner has, in a capsule beside the pointer.
+        let mut drawn: Vec<Pos2> = Vec::new();
+        for (_, _, ball) in self.corner_balls(document, tool) {
+            let at = self.spot(ball);
+            if drawn.iter().all(|other| other.distance(at) >= CORNER_BALL) {
+                painter.circle(at, CORNER_BALL / 2.0, paper, line);
+                painter.circle_filled(at, CORNER_DOT / 2.0, accent);
+                drawn.push(at);
+            }
+        }
+        if let (Some(radius), Gesture::Cornering { to, .. }) = (self.cornering(), &self.work.gesture) {
+            let said = words().setting(radius, 1, unit);
+            let words = painter.layout_no_wrap(said, theme::font(12.0, MEDIUM), colors.on_accent);
+            let capsule = words.size() + vec2(16.0, 6.0);
+            let middle = self.spot(*to) + vec2(CORNER_SAID.0 + capsule.x / 2.0, -CORNER_SAID.1 - capsule.y / 2.0);
+            painter.rect_filled(egui::Rect::from_center_size(middle, capsule), capsule.y / 2.0, accent);
+            painter.galley(middle - words.size() / 2.0, words, colors.on_accent);
         }
 
         if matches!(self.work.gesture, Gesture::None | Gesture::Bracketing { .. })

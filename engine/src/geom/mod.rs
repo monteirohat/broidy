@@ -15,7 +15,7 @@ pub mod polyline;
 mod transform;
 
 pub use area::{Area, FillRule, Polygon};
-pub use corners::Corner;
+pub use corners::{Corner, CornerAt};
 pub use distort::Distort;
 pub use fit::Fit;
 pub use nodes::{NO_HANDLE, Node, Nodes};

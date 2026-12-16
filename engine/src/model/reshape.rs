@@ -7,7 +7,8 @@
 use super::design::{Design, Object, ObjectId};
 use super::stitch::{SatinColumn, Stitch};
 use crate::geom::{
-    Corner, Distort, FLATTEN_TOLERANCE, Fit, Nodes, Path, Point, Rect, Segment, Subpath, distance_to_segment, polyline,
+    Corner, CornerAt, Distort, FLATTEN_TOLERANCE, Fit, Nodes, Path, Point, Rect, Segment, Subpath, distance_to_segment,
+    polyline,
 };
 
 /// What a design is cleared of (see [`Design::clean_up`]). Millimetres.
@@ -182,6 +183,46 @@ impl Design {
             return Vec::new();
         }
         self.redraw(ids, |object| Some(object.path.cornered(radius, kind)))
+    }
+
+    /// Rounds every corner of the outlines of `ids` to `radius`, mm, as
+    /// it's done by hand (see [`Path::rounded_to`]): the ones rounded
+    /// already too, more or less than they were, and with none, sharp
+    /// again. Which of them changed.
+    pub fn round_by_hand(&mut self, ids: &[ObjectId], radius: f64) -> Vec<ObjectId> {
+        if ids.is_empty() {
+            return Vec::new();
+        }
+        self.redraw(ids, |object| Some(object.path.rounded_to(radius)))
+    }
+
+    /// The corners of the outlines of `ids` that are rounded by hand,
+    /// sharp and rounded (see [`CornerAt`]), each with whose it is:
+    /// none of lettering, photos, what's hidden or locked, nor of an
+    /// outline of more than `most` points, which is no shape to round.
+    pub fn corners_at(&self, ids: &[ObjectId], most: usize) -> Vec<(ObjectId, CornerAt)> {
+        if ids.is_empty() {
+            return Vec::new();
+        }
+        (self.redrawable(ids).into_iter())
+            .filter_map(|id| self.object(id))
+            .filter(|object| {
+                object
+                    .path
+                    .subpaths
+                    .iter()
+                    .map(|line| line.segments.len())
+                    .sum::<usize>()
+                    <= most
+            })
+            .flat_map(|object| {
+                object
+                    .path
+                    .corners_at()
+                    .into_iter()
+                    .map(move |corner| (object.id, corner))
+            })
+            .collect()
     }
 
     /// The largest radius, mm, worth asking of [`Design::round_corners`]

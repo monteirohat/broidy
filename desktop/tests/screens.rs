@@ -16544,6 +16544,123 @@ fn a_design_with_lettering_in_a_font_the_computer_hasnt_says_so_when_its_opened(
 }
 
 #[test]
+fn the_balls_in_the_corners_of_whats_picked_round_them_as_theyre_dragged() {
+    // Two boxes: one from (-40, -30) to (-20, -10), one from (10, 6)
+    // to (34, 22).
+    let (mut harness, boxes, folder) = two_boxes("corner-balls");
+    let area = |harness: &mut Harness<'_, App>| objects(harness)[0].area().area();
+    let hover = |harness: &mut Harness<'_, App>, p: Point| {
+        let at = app(harness).on_screen(p);
+        harness.hover_at(at);
+        harness.run_steps(2);
+        at
+    };
+    let away = pt(0.0, -42.0);
+    // Nothing picked: no balls.
+    hover(&mut harness, away);
+    assert!(app(&mut harness).corner_balls().is_empty());
+    // The first box picked: a ball in each of its four corners, a little
+    // way in from it, each corner sharp.
+    click_at(&mut harness, -30.0, -20.0);
+    hover(&mut harness, away);
+    assert_eq!(picked(&mut harness), [boxes[0]]);
+    let balls = app(&mut harness).corner_balls();
+    assert_eq!(balls.len(), 4, "{balls:?}");
+    for corner in [pt(-40.0, -30.0), pt(-20.0, -30.0), pt(-20.0, -10.0), pt(-40.0, -10.0)] {
+        let (ball, radius) = (balls.iter().copied())
+            .min_by(|a, b| a.0.distance(corner).total_cmp(&b.0.distance(corner)))
+            .unwrap();
+        let (in_x, in_y) = ((ball.x - corner.x).abs(), (ball.y - corner.y).abs());
+        assert!(
+            radius == 0.0 && in_x > 0.5 && in_x < 5.0 && (in_x - in_y).abs() < 1e-6,
+            "{ball:?}"
+        );
+    }
+    keep(&mut harness, "corner-balls");
+    assert_eq!(app(&mut harness).cornering(), None);
+    // One of them dragged 4 mm each way towards the middle: every
+    // corner of the box round by 4 mm, shown as it's dragged with the
+    // radius said, the ball where the pointer is.
+    let first = |harness: &mut Harness<'_, App>| {
+        (app(harness).corner_balls().into_iter())
+            .min_by(|a, b| {
+                a.0.distance(pt(-40.0, -30.0))
+                    .total_cmp(&b.0.distance(pt(-40.0, -30.0)))
+            })
+            .unwrap()
+    };
+    let (ball, _) = first(&mut harness);
+    let at = hover(&mut harness, ball);
+    press(&mut harness, at);
+    hover(&mut harness, ball + pt(2.0, 2.0));
+    let held = hover(&mut harness, ball + pt(4.0, 4.0));
+    let said = app(&mut harness).cornering().expect("a ball held");
+    assert!((said - 4.0).abs() < 0.2, "{said}");
+    let round = 400.0 - (4.0 - std::f64::consts::PI) * said * said;
+    assert!((area(&mut harness) - round).abs() < 0.5, "{}", area(&mut harness));
+    assert!(first(&mut harness).0.distance(ball + pt(4.0, 4.0)) < 0.2);
+    keep(&mut harness, "corner-balls-held");
+    harness.drop_at(held);
+    harness.run_steps(2);
+    assert_eq!(app(&mut harness).cornering(), None);
+    assert!((area(&mut harness) - round).abs() < 0.5, "{}", area(&mut harness));
+    // One change to go back over.
+    harness.key_press_modifiers(UNDO, egui::Key::Z);
+    harness.run_steps(2);
+    assert!((area(&mut harness) - 400.0).abs() < 1e-6);
+    harness.key_press_modifiers(UNDO | egui::Modifiers::SHIFT, egui::Key::Z);
+    harness.run_steps(2);
+    assert!((area(&mut harness) - round).abs() < 0.5);
+    // Rounded, the corners keep their balls, further in, and say the
+    // radius they have.
+    hover(&mut harness, away);
+    let balls = app(&mut harness).corner_balls();
+    assert_eq!(balls.len(), 4);
+    assert!(
+        balls.iter().all(|(_, radius)| (radius - said).abs() < 1e-6),
+        "{balls:?}"
+    );
+    assert!(first(&mut harness).0.distance(ball + pt(4.0, 4.0)) < 0.2);
+    // Dragged back out past the corner, they're sharp again.
+    let (ball, _) = first(&mut harness);
+    let at = hover(&mut harness, ball);
+    press(&mut harness, at);
+    hover(&mut harness, pt(-39.0, -29.0));
+    let held = hover(&mut harness, pt(-43.0, -33.0));
+    assert_eq!(app(&mut harness).cornering(), Some(0.0));
+    harness.drop_at(held);
+    harness.run_steps(2);
+    assert!((area(&mut harness) - 400.0).abs() < 1e-6, "{}", area(&mut harness));
+    // All the way in, the box is all but a disc, and still has its four.
+    hover(&mut harness, away);
+    let (ball, _) = first(&mut harness);
+    let at = hover(&mut harness, ball);
+    press(&mut harness, at);
+    hover(&mut harness, pt(-35.0, -25.0));
+    let held = hover(&mut harness, pt(-25.0, -15.0));
+    harness.drop_at(held);
+    harness.run_steps(2);
+    assert!(
+        (area(&mut harness) - std::f64::consts::PI * 100.0).abs() < 1.0,
+        "{}",
+        area(&mut harness)
+    );
+    hover(&mut harness, away);
+    assert_eq!(app(&mut harness).corner_balls().len(), 4);
+    // A ball clicked and not dragged changes nothing.
+    let was = area(&mut harness);
+    let (ball, _) = first(&mut harness);
+    click_at(&mut harness, ball.x, ball.y);
+    assert_eq!(area(&mut harness), was);
+    assert_eq!(picked(&mut harness), [boxes[0]]);
+    // With another tool in hand there are none.
+    app(&mut harness).tools.take(Tool::Pen);
+    hover(&mut harness, away);
+    assert!(app(&mut harness).corner_balls().is_empty());
+    let _ = std::fs::remove_dir_all(folder);
+}
+
+#[test]
 fn whats_picked_with_the_arrow_shows_its_own_line_dashed_with_its_points() {
     // Two boxes: one from (-40, -30) to (-20, -10), one from (10, 6)
     // to (34, 22).
