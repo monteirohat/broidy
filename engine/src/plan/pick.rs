@@ -149,6 +149,26 @@ impl Design {
         best.map(|(id, baseline, _)| (id, baseline))
     }
 
+    /// The shape a click at `at` takes to fill with something of its
+    /// own, as the Flow Run tool does: of what was drawn closed that's
+    /// shown and not locked (not lettering, nor a photo), the one in
+    /// front of those whose outline encloses the place, whatever of it
+    /// is sewn there. None, on a line left open, in a hole of a shape
+    /// with nothing under it, or on the cloth alone.
+    pub fn shape_at(&self, at: Point) -> Option<ObjectId> {
+        (self.objects.iter().rev())
+            .find(|object| {
+                let drawn = object.lettering.is_none() && !matches!(object.stitch, Stitch::Photo(_));
+                drawn
+                    && self.is_sewn(object)
+                    && !self.is_locked(object)
+                    && object.path.subpaths.iter().any(|line| line.closed)
+                    && object.path.bounds().contains(at)
+                    && object.area().contains(at)
+            })
+            .map(|object| object.id)
+    }
+
     /// The objects a box drawn over the cloth picks: those with thread
     /// in it or across it, in the order they're sewn, leaving out
     /// what's locked. `plan` is this design's.
@@ -269,6 +289,40 @@ mod tests {
         let words = crate::model::Lettering::new("HI", "Graduate", 10.0);
         design.object_mut(square).unwrap().lettering = Some(words);
         assert_eq!(along(&design, pt(-5.0, -10.2), 0.5), None);
+    }
+
+    #[test]
+    fn a_click_takes_the_closed_shape_in_front_whose_outline_goes_round_it() {
+        let (mut design, square, line) = design();
+        // In the square, away from its thread's edge and on the line
+        // across it: the square, which is closed; the line isn't.
+        assert_eq!(design.shape_at(pt(0.0, 0.0)), Some(square));
+        assert_eq!(design.shape_at(pt(-7.0, 6.0)), Some(square));
+        // On the line where it has left the square, and on the cloth.
+        assert_eq!(design.shape_at(pt(14.0, 0.0)), None);
+        assert_eq!(design.shape_at(pt(0.0, 30.0)), None);
+        let _ = line;
+        // A smaller one sewn after is in front where it is, and the
+        // square is taken beside it.
+        let small = design.add(Object::new(
+            Path::rect(Rect::centered(pt(5.0, 5.0), 6.0, 6.0)),
+            Stitch::Run(RunStitch::default()),
+            Color::BLACK,
+        ));
+        assert_eq!(
+            design.shape_at(pt(5.0, 5.0)),
+            Some(small),
+            "a shape sewn as a line is one all the same"
+        );
+        assert_eq!(design.shape_at(pt(-5.0, -5.0)), Some(square));
+        // Hidden or locked, it's passed over for the one under it.
+        design.object_mut(small).expect("there").hidden = true;
+        assert_eq!(design.shape_at(pt(5.0, 5.0)), Some(square));
+        design.object_mut(small).expect("there").hidden = false;
+        design.object_mut(small).expect("there").locked = true;
+        assert_eq!(design.shape_at(pt(5.0, 5.0)), Some(square));
+        design.object_mut(square).expect("there").locked = true;
+        assert_eq!(design.shape_at(pt(5.0, 5.0)), None);
     }
 
     #[test]

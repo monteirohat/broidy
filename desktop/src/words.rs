@@ -908,6 +908,27 @@ pub struct Words {
     pub seed: &'static str,
     pub allow_crossings: &'static str,
     pub edge_padding: &'static str,
+    pub flow_run_hint: &'static str,
+    flow_patterns: [&'static str; 3],
+    flow_presets: [&'static str; 8],
+    pub preset: &'static str,
+    pub regenerate: &'static str,
+    pub geometry: &'static str,
+    pub stitch_part: &'static str,
+    pub stroke_length: &'static str,
+    pub length_variation: &'static str,
+    pub spacing_variation: &'static str,
+    pub angle_variation: &'static str,
+    pub curvature_variation: &'static str,
+    pub position_jitter: &'static str,
+    pub allow_overlap: &'static str,
+    pub min_stitch_length: &'static str,
+    pub run_style: &'static str,
+    pub connections: &'static str,
+    pub connection: &'static str,
+    flow_joins: [&'static str; 4],
+    flow_join_hints: [&'static str; 4],
+    pub max_jump: &'static str,
     pub pattern_angle: &'static str,
     pub custom_pattern: &'static str,
     /// The window a pattern's points are moved in: what it's called,
@@ -958,7 +979,7 @@ pub struct Words {
     pub stripes_note: &'static str,
     pattern_folders: [&'static str; 7],
     pattern_names: [&'static str; 46],
-    stitch_kinds: [&'static str; 14],
+    stitch_kinds: [&'static str; 15],
     motif_layouts: [&'static str; 5],
     sashiko_runs: [&'static str; 5],
     // What's likely to go wrong when the design is sewn: the list, and
@@ -1826,6 +1847,41 @@ const ENGLISH: Words = Words {
     seed: "Seed",
     allow_crossings: "Allow crossings",
     edge_padding: "Edge padding",
+    flow_run_hint: "Generate organic running stitch textures inside a shape.",
+    flow_patterns: ["Fur", "Hair", "Scatter"],
+    flow_presets: [
+        "Short Animal Fur",
+        "Long Animal Fur",
+        "Soft Teddy Bear",
+        "Golden Retriever",
+        "Straight Hair",
+        "Wavy Hair",
+        "Fine Grass",
+        "Sketch Texture",
+    ],
+    preset: "Preset",
+    regenerate: "Regenerate",
+    geometry: "Geometry",
+    stitch_part: "Stitch",
+    stroke_length: "Stroke length",
+    length_variation: "Length variation",
+    spacing_variation: "Spacing variation",
+    angle_variation: "Angle variation",
+    curvature_variation: "Curvature variation",
+    position_jitter: "Position jitter",
+    allow_overlap: "Allow overlap",
+    min_stitch_length: "Min stitch length",
+    run_style: "Run style",
+    connections: "Connections",
+    connection: "Connection",
+    flow_joins: ["Auto", "Jump", "Connected", "Trim"],
+    flow_join_hints: [
+        "A stroke is sewn on to the next only where that lies along the strokes, and the thread is cut between the rest: a clean look, with fewer cuts than one after every stroke.",
+        "Nothing is sewn between strokes: the needle jumps short gaps with the thread uncut, to snip afterwards, and long ones are cut.",
+        "Every short gap inside the shape is sewn across, and the rest cut: the fewest cuts, and the joining stitches show.",
+        "The thread is cut after every stroke: the cleanest look, and the longest to sew.",
+    ],
+    max_jump: "Max jump length",
     pattern_angle: "Pattern angle",
     custom_pattern: "Custom",
     edit_pattern: "Edit Pattern",
@@ -1934,6 +1990,7 @@ const ENGLISH: Words = Words {
         "Manual",
         "Border",
         "Sashiko",
+        "Flow Run",
     ],
     motif_layouts: ["Grid", "Brick", "Brick (columns)", "Hexagon", "Hexagon (columns)"],
     sashiko_runs: ["Running Stitch", "Fine Run", "Bean Stitch", "Heavy Bean", "Basting"],
@@ -2799,6 +2856,41 @@ const PORTUGUESE: Words = Words {
     seed: "Semente",
     allow_crossings: "Permitir cruzamentos",
     edge_padding: "Margem da borda",
+    flow_run_hint: "Gera texturas orgânicas de ponto corrido dentro de uma forma.",
+    flow_patterns: ["Pelo", "Cabelo", "Espalhado"],
+    flow_presets: [
+        "Pelo curto",
+        "Pelo longo",
+        "Ursinho de pelúcia",
+        "Golden retriever",
+        "Cabelo liso",
+        "Cabelo ondulado",
+        "Grama fina",
+        "Esboço",
+    ],
+    preset: "Predefinição",
+    regenerate: "Gerar de novo",
+    geometry: "Geometria",
+    stitch_part: "Ponto",
+    stroke_length: "Comprimento do traço",
+    length_variation: "Variação do comprimento",
+    spacing_variation: "Variação do espaçamento",
+    angle_variation: "Variação do ângulo",
+    curvature_variation: "Variação da curvatura",
+    position_jitter: "Desvio de posição",
+    allow_overlap: "Permitir sobreposição",
+    min_stitch_length: "Ponto mínimo",
+    run_style: "Estilo do ponto",
+    connections: "Conexões",
+    connection: "Conexão",
+    flow_joins: ["Automático", "Salto", "Conectado", "Corte"],
+    flow_join_hints: [
+        "Um traço só é costurado ao seguinte onde isso segue a direção dos traços, e a linha é cortada entre os demais: um visual limpo, com menos cortes do que um depois de cada traço.",
+        "Nada é costurado entre os traços: a agulha salta os espaços curtos sem cortar a linha, para aparar depois, e os longos são cortados.",
+        "Todo espaço curto dentro da forma é costurado, e o resto é cortado: menos cortes, e os pontos de ligação aparecem.",
+        "A linha é cortada depois de cada traço: o visual mais limpo e o bordado mais demorado.",
+    ],
+    max_jump: "Salto máximo",
     pattern_angle: "Ângulo do padrão",
     custom_pattern: "Personalizado",
     edit_pattern: "Editar padrão",
@@ -2907,6 +2999,7 @@ const PORTUGUESE: Words = Words {
         "Manual",
         "Borda",
         "Sashiko",
+        "Flow Run",
     ],
     motif_layouts: ["Grade", "Tijolo", "Tijolo (colunas)", "Hexágono", "Hexágono (colunas)"],
     sashiko_runs: [
@@ -3402,6 +3495,26 @@ impl Words {
             .iter()
             .position(|other| *other == kind);
         at.map_or(self.object_names[2], |at| self.stitch_kinds[at])
+    }
+
+    /// What one of a flow's patterns is called.
+    pub fn flow_pattern(&self, pattern: broidy_engine::model::FlowPattern) -> &'static str {
+        let at = (broidy_engine::model::FlowPattern::ALL.iter()).position(|other| *other == pattern);
+        self.flow_patterns[at.unwrap_or(0)]
+    }
+
+    /// What one of a flow's presets is called.
+    pub fn flow_preset(&self, preset: broidy_engine::model::FlowPreset) -> &'static str {
+        let at = (broidy_engine::model::FlowPreset::ALL.iter()).position(|other| *other == preset);
+        self.flow_presets[at.unwrap_or(0)]
+    }
+
+    /// The ways a flow's strokes are joined, as they're called, in the
+    /// order they're offered, and what each does, in a line.
+    pub fn flow_joins(&self) -> [(broidy_engine::model::FlowJoin, &'static str, &'static str); 4] {
+        use broidy_engine::model::FlowJoin;
+        let ways = [FlowJoin::Auto, FlowJoin::Jump, FlowJoin::Connected, FlowJoin::Trim];
+        std::array::from_fn(|k| (ways[k], self.flow_joins[k], self.flow_join_hints[k]))
     }
 
     /// What one of the engine's patterns is called, by the name the

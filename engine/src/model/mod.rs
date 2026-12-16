@@ -48,15 +48,16 @@ pub use paintbrush::{BrushStyle, Paintbrush};
 pub use pen::{Brush, PenPoint};
 pub use place::{AlignBy, AlignTo, Distribute};
 pub use reference::{Reference, ReferenceId};
-pub use resew::{MeanderUsual, SashikoRun, row_angle};
+pub use resew::{FlowPreset, FlowUsual, MeanderUsual, SashikoRun, row_angle};
 pub use reshape::{CleanUp, Cleaned};
 pub use scissors::Snip;
 pub use shape::{Built, Pathfinder, Region};
 pub use simplify::{Simplified, Simplify, Unite};
 pub use stitch::{
     AppliqueStitch, BlanketStitch, BorderStitch, ContourStitch, CrossStitch, FillPattern, FillStitch, FillTexture,
-    FillUnderlay, FlashRows, MeanderPattern, MeanderStitch, Motif, MotifLayout, MotifStitch, OwnPattern, PatternMode,
-    PhotoStitch, PhotoStyle, ReefLine, RippleStitch, RowShape, RunStitch, SashikoPattern, SashikoStitch, SatinColumn,
-    SatinCorners, SatinPattern, SatinStitch, SatinStyle, SatinUnderlay, Stitch, Stripe, TartanStitch, defaults,
+    FillUnderlay, FlashRows, FlowJoin, FlowPattern, FlowStitch, MeanderPattern, MeanderStitch, Motif, MotifLayout,
+    MotifStitch, OwnPattern, PatternMode, PhotoStitch, PhotoStyle, ReefLine, RippleStitch, RowShape, RunStitch,
+    SashikoPattern, SashikoStitch, SatinColumn, SatinCorners, SatinPattern, SatinStitch, SatinStyle, SatinUnderlay,
+    Stitch, Stripe, TartanStitch, defaults,
 };
 pub use trace::{Trace, trace};

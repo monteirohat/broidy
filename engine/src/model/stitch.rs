@@ -68,6 +68,9 @@ pub enum Stitch {
     Ripple(RippleStitch),
     /// Stripes of several threads woven across each other.
     Tartan(TartanStitch),
+    /// Strokes of running stitch over what the path encloses, each a
+    /// short line of its own with cloth between them: fur, hair, grass.
+    Flow(FlowStitch),
     /// A small figure repeated in rows over what the path encloses.
     Motif(MotifStitch),
     /// The path gone over twice through the same holes: the outline a
@@ -95,6 +98,7 @@ impl Stitch {
             Stitch::Meander(_) => "meander",
             Stitch::Ripple(_) => "ripple",
             Stitch::Tartan(_) => "tartan",
+            Stitch::Flow(_) => "flow",
             Stitch::Motif(_) => "motif",
             Stitch::Border(_) => "border",
             Stitch::Sashiko(_) => "sashiko",
@@ -113,6 +117,7 @@ impl Stitch {
             | Stitch::Meander(_)
             | Stitch::Ripple(_)
             | Stitch::Tartan(_)
+            | Stitch::Flow(_)
             | Stitch::Motif(_)
             | Stitch::Sashiko(_) => true,
             Stitch::Satin(s) => s.column != SatinColumn::Centerline,
@@ -962,6 +967,130 @@ pub enum MeanderPattern {
     Paisley,
     /// The classic one, small and close.
     Micro,
+}
+
+/// Strokes of running stitch over an area, each a line of its own: the
+/// cloth shows between them, as between the hairs of a coat drawn with
+/// a pen. What's left as `None` is the pattern's own (see
+/// [`FlowPattern::usual`]).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct FlowStitch {
+    /// How the strokes are laid and drawn.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub pattern: FlowPattern,
+    /// Which of the textures there could be: another number, other
+    /// strokes, the same number the same strokes.
+    #[serde(default = "one", skip_serializing_if = "is_one")]
+    pub seed: u32,
+    /// How long a stroke is along its own line, mm.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stroke: Option<f64>,
+    /// How unlike in length the strokes are, percent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stroke_variation: Option<f64>,
+    /// How far a stroke is from the ones beside it, mm.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spacing: Option<f64>,
+    /// How unlike that distance is from one to the next, percent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spacing_variation: Option<f64>,
+    /// The way the strokes go, degrees: 0 to the right, 90 down the
+    /// cloth.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub angle: f64,
+    /// How far a stroke may turn from that way, degrees to either side.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub angle_variation: Option<f64>,
+    /// How much a stroke bends along its length, percent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub curvature: Option<f64>,
+    /// How unlike in their bend the strokes are, percent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub curvature_variation: Option<f64>,
+    /// How far a stroke is moved from its even place, percent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub jitter: Option<f64>,
+    /// How far the strokes keep from the shape's edge, mm. None: 0.3.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub padding: Option<f64>,
+    /// A stroke may cross another, or come as near as it will. Off: one
+    /// that would is cut short where it would, or left out.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub overlap: bool,
+    /// The stitch length, mm: a stroke is cut into stitches no longer.
+    /// None: 2.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub length: Option<f64>,
+    /// The shortest stitch a stroke is cut into, mm. None: 0.5.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shortest: Option<f64>,
+    /// How many times each stroke is sewn: there, back, there again.
+    #[serde(default = "one", skip_serializing_if = "is_one")]
+    pub passes: u32,
+    /// What the thread does from one stroke to the next.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub connection: FlowJoin,
+    /// The longest way from one stroke to the next that's sewn across
+    /// or carried, mm: the thread is cut for a longer one. None: 3.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub jump: Option<f64>,
+}
+
+impl Default for FlowStitch {
+    fn default() -> FlowStitch {
+        FlowStitch {
+            pattern: FlowPattern::default(),
+            seed: 1,
+            stroke: None,
+            stroke_variation: None,
+            spacing: None,
+            spacing_variation: None,
+            angle: 0.0,
+            angle_variation: None,
+            curvature: None,
+            curvature_variation: None,
+            jitter: None,
+            padding: None,
+            overlap: false,
+            length: None,
+            shortest: None,
+            passes: 1,
+            connection: FlowJoin::default(),
+            jump: None,
+        }
+    }
+}
+
+/// How a flow's strokes are laid and drawn.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FlowPattern {
+    /// Short strokes, a little bent, all much the same way: a coat.
+    #[default]
+    Fur,
+    /// Long strands that go the same way side by side, in waves.
+    Hair,
+    /// Short strokes each its own way, spread evenly: grass, a sketch.
+    Scatter,
+}
+
+/// What the thread does from one of a flow's strokes to the next.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FlowJoin {
+    /// Sewn on to the next only where the way is short, inside the
+    /// shape and lies along both strokes, and cut between the rest: no
+    /// thread is left across the strokes.
+    #[default]
+    Auto,
+    /// The needle is carried across with the thread uncut, and nothing
+    /// is sewn between strokes: the thread lies loose there, to snip.
+    Jump,
+    /// Sewn across where the way is short and inside the shape, and
+    /// cut otherwise: no thread is left loose.
+    Connected,
+    /// Cut after every stroke.
+    Trim,
 }
 
 /// Open lines following the outline inward.

@@ -6,9 +6,9 @@
 
 use super::{
     AppliqueStitch, BlanketStitch, BorderStitch, Color, ContourStitch, CrossStitch, Design, FillStitch, FillTexture,
-    FlashRows, MeanderPattern, MeanderStitch, MotifLayout, MotifStitch, Object, ObjectId, PhotoStitch, PhotoStyle,
-    ReefLine, RippleStitch, RowShape, RunStitch, SashikoStitch, SatinColumn, SatinStitch, Stitch, Stripe, TartanStitch,
-    defaults,
+    FlashRows, FlowPattern, FlowStitch, MeanderPattern, MeanderStitch, MotifLayout, MotifStitch, Object, ObjectId,
+    PhotoStitch, PhotoStyle, ReefLine, RippleStitch, RowShape, RunStitch, SashikoStitch, SatinColumn, SatinStitch,
+    Stitch, Stripe, TartanStitch, defaults,
 };
 use crate::geom::{Anchor, FLATTEN_TOLERANCE, Path, Point, Rect, Segment, Subpath, Transform, polyline, pt};
 use crate::stitch::motif;
@@ -224,6 +224,280 @@ impl MeanderStitch {
     }
 }
 
+/// What a flow's pattern comes with, where it isn't said.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FlowUsual {
+    /// A stroke's length, mm.
+    pub stroke: f64,
+    pub stroke_variation: f64,
+    /// Between strokes, mm.
+    pub spacing: f64,
+    pub spacing_variation: f64,
+    /// Degrees to either side.
+    pub angle_variation: f64,
+    pub curvature: f64,
+    pub curvature_variation: f64,
+    pub jitter: f64,
+}
+
+impl FlowPattern {
+    /// The patterns, in the order they're offered.
+    pub const ALL: [FlowPattern; 3] = [FlowPattern::Fur, FlowPattern::Hair, FlowPattern::Scatter];
+
+    /// The pattern's name, as a file keeps it.
+    pub fn name(self) -> &'static str {
+        match self {
+            FlowPattern::Fur => "fur",
+            FlowPattern::Hair => "hair",
+            FlowPattern::Scatter => "scatter",
+        }
+    }
+
+    /// What the pattern comes with: a coat's short strokes, a little
+    /// bent; long strands that keep side by side; short strokes every
+    /// way, moved well off their even places.
+    pub fn usual(self) -> FlowUsual {
+        match self {
+            FlowPattern::Fur => FlowUsual {
+                stroke: 5.0,
+                stroke_variation: 30.0,
+                spacing: 1.5,
+                spacing_variation: 20.0,
+                angle_variation: 15.0,
+                curvature: 30.0,
+                curvature_variation: 20.0,
+                jitter: 20.0,
+            },
+            FlowPattern::Hair => FlowUsual {
+                stroke: 15.0,
+                stroke_variation: 20.0,
+                spacing: 1.2,
+                spacing_variation: 15.0,
+                angle_variation: 4.0,
+                curvature: 30.0,
+                curvature_variation: 20.0,
+                jitter: 20.0,
+            },
+            FlowPattern::Scatter => FlowUsual {
+                stroke: 4.0,
+                stroke_variation: 30.0,
+                spacing: 1.5,
+                spacing_variation: 20.0,
+                angle_variation: 40.0,
+                curvature: 10.0,
+                curvature_variation: 20.0,
+                jitter: 70.0,
+            },
+        }
+    }
+}
+
+/// A flow set for something there's a name for: a pattern with its
+/// stroke, its spacing and its bend.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum FlowPreset {
+    ShortFur,
+    LongFur,
+    TeddyBear,
+    GoldenRetriever,
+    StraightHair,
+    WavyHair,
+    FineGrass,
+    Sketch,
+}
+
+impl FlowPreset {
+    /// The presets, in the order they're offered.
+    pub const ALL: [FlowPreset; 8] = [
+        FlowPreset::ShortFur,
+        FlowPreset::LongFur,
+        FlowPreset::TeddyBear,
+        FlowPreset::GoldenRetriever,
+        FlowPreset::StraightHair,
+        FlowPreset::WavyHair,
+        FlowPreset::FineGrass,
+        FlowPreset::Sketch,
+    ];
+
+    /// Its pattern, and its stroke (mm), spacing (mm) and curvature
+    /// (percent).
+    pub fn set(self) -> (FlowPattern, f64, f64, f64) {
+        match self {
+            FlowPreset::ShortFur => (FlowPattern::Fur, 3.0, 1.0, 20.0),
+            FlowPreset::LongFur => (FlowPattern::Fur, 8.0, 1.5, 45.0),
+            FlowPreset::TeddyBear => (FlowPattern::Fur, 4.0, 1.2, 40.0),
+            FlowPreset::GoldenRetriever => (FlowPattern::Fur, 10.5, 1.7, 79.0),
+            FlowPreset::StraightHair => (FlowPattern::Hair, 15.0, 1.0, 10.0),
+            FlowPreset::WavyHair => (FlowPattern::Hair, 20.0, 1.5, 70.0),
+            FlowPreset::FineGrass => (FlowPattern::Scatter, 5.0, 1.0, 15.0),
+            FlowPreset::Sketch => (FlowPattern::Scatter, 4.0, 2.0, 10.0),
+        }
+    }
+
+    /// `flow` set so: the preset's pattern with what that one comes
+    /// with, then the preset's own stroke, spacing and curvature. The
+    /// stitches, the connections, the padding, the angle and the seed
+    /// stay as they're set (but of the one preset that says an angle
+    /// and a seed, and how unlike its strokes are).
+    pub fn applied(self, flow: &FlowStitch) -> FlowStitch {
+        let (pattern, stroke, spacing, curvature) = self.set();
+        let set = FlowStitch {
+            stroke: Some(stroke),
+            spacing: Some(spacing),
+            curvature: Some(curvature),
+            ..flow.with_pattern(pattern)
+        };
+        match self {
+            // (Its strokes about half unlike one another: in length,
+            // in place, and in the way they go by half a quarter turn.)
+            FlowPreset::GoldenRetriever => FlowStitch {
+                angle: 70.0,
+                seed: 1,
+                stroke_variation: Some(48.0),
+                angle_variation: Some(22.0),
+                jitter: Some(48.0),
+                ..set
+            },
+            _ => set,
+        }
+    }
+}
+
+impl FlowStitch {
+    /// The stitch length where none is said, mm.
+    pub const USUAL_LENGTH: f64 = 2.0;
+    /// The shortest stitch where none is said, mm.
+    pub const USUAL_SHORTEST: f64 = 0.5;
+    /// How far the strokes keep from the edge where it isn't said, mm.
+    pub const USUAL_PADDING: f64 = 0.3;
+    /// The longest way sewn across or carried where it isn't said, mm.
+    pub const USUAL_JUMP: f64 = 3.0;
+
+    pub fn stroke_sewn(&self) -> f64 {
+        self.stroke.unwrap_or(self.pattern.usual().stroke)
+    }
+
+    pub fn stroke_variation_sewn(&self) -> f64 {
+        self.stroke_variation.unwrap_or(self.pattern.usual().stroke_variation)
+    }
+
+    pub fn spacing_sewn(&self) -> f64 {
+        self.spacing.unwrap_or(self.pattern.usual().spacing)
+    }
+
+    pub fn spacing_variation_sewn(&self) -> f64 {
+        self.spacing_variation.unwrap_or(self.pattern.usual().spacing_variation)
+    }
+
+    pub fn angle_variation_sewn(&self) -> f64 {
+        self.angle_variation.unwrap_or(self.pattern.usual().angle_variation)
+    }
+
+    pub fn curvature_sewn(&self) -> f64 {
+        self.curvature.unwrap_or(self.pattern.usual().curvature)
+    }
+
+    pub fn curvature_variation_sewn(&self) -> f64 {
+        self.curvature_variation
+            .unwrap_or(self.pattern.usual().curvature_variation)
+    }
+
+    pub fn jitter_sewn(&self) -> f64 {
+        self.jitter.unwrap_or(self.pattern.usual().jitter)
+    }
+
+    pub fn padding_sewn(&self) -> f64 {
+        self.padding.unwrap_or(FlowStitch::USUAL_PADDING)
+    }
+
+    pub fn length_sewn(&self) -> f64 {
+        self.length.unwrap_or(FlowStitch::USUAL_LENGTH)
+    }
+
+    pub fn shortest_sewn(&self) -> f64 {
+        self.shortest.unwrap_or(FlowStitch::USUAL_SHORTEST)
+    }
+
+    pub fn jump_sewn(&self) -> f64 {
+        self.jump.unwrap_or(FlowStitch::USUAL_JUMP)
+    }
+
+    /// How it's made: everything said or the pattern's own, within what
+    /// can be sewn.
+    pub fn params(&self) -> crate::stitch::flow::FlowParams {
+        let share = |percent: f64| (percent / 100.0).clamp(0.0, 1.0);
+        let within = |value: f64, least: f64, most: f64| {
+            if value.is_finite() {
+                value.clamp(least, most)
+            } else {
+                least
+            }
+        };
+        crate::stitch::flow::FlowParams {
+            pattern: self.pattern,
+            seed: self.seed,
+            stroke: within(self.stroke_sewn(), 0.5, 50.0),
+            stroke_variation: share(self.stroke_variation_sewn()),
+            spacing: within(self.spacing_sewn(), 0.2, 10.0),
+            spacing_variation: share(self.spacing_variation_sewn()),
+            angle: if self.angle.is_finite() {
+                self.angle.to_radians()
+            } else {
+                0.0
+            },
+            angle_variation: within(self.angle_variation_sewn(), 0.0, 180.0).to_radians(),
+            curvature: share(self.curvature_sewn()),
+            curvature_variation: share(self.curvature_variation_sewn()),
+            jitter: share(self.jitter_sewn()),
+            padding: within(self.padding_sewn(), 0.0, 50.0),
+            overlap: self.overlap,
+            length: within(self.length_sewn(), 0.5, 12.0),
+            shortest: within(self.shortest_sewn(), 0.1, 5.0),
+            passes: self.passes.clamp(1, 3),
+            connection: self.connection,
+            jump: within(self.jump_sewn(), 0.0, 50.0),
+        }
+    }
+
+    /// Another pattern: with the stroke, the spacing, the bend and the
+    /// unlikeness that one comes with, and the rest as it's set (the
+    /// angle, the seed, the padding, the stitches, the connections).
+    pub fn with_pattern(&self, pattern: FlowPattern) -> FlowStitch {
+        FlowStitch {
+            pattern,
+            stroke: None,
+            stroke_variation: None,
+            spacing: None,
+            spacing_variation: None,
+            angle_variation: None,
+            curvature: None,
+            curvature_variation: None,
+            jitter: None,
+            ..self.clone()
+        }
+    }
+
+    /// The preset it's set as, if it's set as one still.
+    pub fn preset(&self) -> Option<FlowPreset> {
+        // (What's said that's the pattern's own anyway is the same.)
+        let plain = |flow: &FlowStitch| FlowStitch {
+            stroke: Some(flow.stroke_sewn()),
+            stroke_variation: Some(flow.stroke_variation_sewn()),
+            spacing: Some(flow.spacing_sewn()),
+            spacing_variation: Some(flow.spacing_variation_sewn()),
+            angle_variation: Some(flow.angle_variation_sewn()),
+            curvature: Some(flow.curvature_sewn()),
+            curvature_variation: Some(flow.curvature_variation_sewn()),
+            jitter: Some(flow.jitter_sewn()),
+            ..flow.clone()
+        };
+        let own = plain(self);
+        FlowPreset::ALL
+            .into_iter()
+            .find(|preset| plain(&preset.applied(self)) == own)
+    }
+}
+
 impl AppliqueStitch {
     /// How wide the satin that covers the piece's edge is sewn, mm.
     pub fn cover(&self) -> f64 {
@@ -262,9 +536,9 @@ impl AppliqueStitch {
 impl Stitch {
     /// The kinds something drawn can be given, as [`Stitch::kind`] names
     /// them. (A photo is sewn of its picture, not of something drawn.)
-    pub const KINDS: [&'static str; 14] = [
+    pub const KINDS: [&'static str; 15] = [
         "fill", "satin", "run", "contour", "blanket", "applique", "meander", "ripple", "cross", "tartan", "motif",
-        "manual", "border", "sashiko",
+        "manual", "border", "sashiko", "flow",
     ];
 
     /// A kind of stitch as it first comes, for something sewn in
@@ -280,6 +554,7 @@ impl Stitch {
             "cross" => Stitch::Cross(CrossStitch::default()),
             "applique" => Stitch::Applique(AppliqueStitch::default()),
             "meander" => Stitch::Meander(MeanderStitch::default()),
+            "flow" => Stitch::Flow(FlowStitch::default()),
             "ripple" => Stitch::Ripple(RippleStitch::usual()),
             // Two threads: its own, in stripes twice as wide as the
             // other's.
@@ -371,6 +646,12 @@ impl Stitch {
             Stitch::Cross(_) => Stitch::Cross(CrossStitch::default()),
             Stitch::Applique(_) => Stitch::Applique(AppliqueStitch::default()),
             Stitch::Meander(meander) => Stitch::Meander(MeanderStitch::default().with_pattern(meander.pattern)),
+            // (Its pattern and the way its strokes go are what it is.)
+            Stitch::Flow(flow) => Stitch::Flow(FlowStitch {
+                pattern: flow.pattern,
+                angle: flow.angle,
+                ..FlowStitch::default()
+            }),
             Stitch::Ripple(_) => Stitch::Ripple(RippleStitch::usual()),
             Stitch::Tartan(tartan) => Stitch::Tartan(TartanStitch {
                 sett: tartan.sett.clone(),

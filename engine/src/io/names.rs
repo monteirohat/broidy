@@ -23,7 +23,7 @@ type Setting = (String, Option<String>);
 
 /// The kinds of stitch a name can say (some by more than one word), as
 /// the word a design file has for each.
-const KINDS: [(&str, &str); 25] = [
+const KINDS: [(&str, &str); 27] = [
     ("fill", "fill"),
     ("tatami", "fill"),
     ("satin", "satin"),
@@ -48,6 +48,8 @@ const KINDS: [(&str, &str); 25] = [
     ("motif", "motif"),
     ("photo", "photo"),
     ("sashiko", "sashiko"),
+    ("flow", "flow"),
+    ("flowrun", "flow"),
     // (`border` alone says a satin goes along a shape's outline.)
     ("edging", "border"),
 ];
@@ -261,6 +263,47 @@ impl Said {
                 "cell" => put(stitch, "cell", number.filter(|v| *v >= 1.0).map(Value::from)),
                 "fade" => put(stitch, "fade", number.map(|v| Value::from(v.clamp(-100.0, 100.0)))),
                 "size" => put(stitch, "size", number.filter(|v| *v > 0.0).map(Value::from)),
+                // A flow's own.
+                "stroke" if matches!(stitch, Stitch::Flow(_)) => {
+                    put(stitch, "stroke", number.filter(|v| *v > 0.0).map(Value::from))
+                }
+                "strokevar" | "svar" | "curvevar" | "curve" | "curvature" | "jitter"
+                    if matches!(stitch, Stitch::Flow(_)) =>
+                {
+                    let what = match word.as_str() {
+                        "strokevar" => "stroke_variation",
+                        "svar" => "spacing_variation",
+                        "curvevar" => "curvature_variation",
+                        "jitter" => "jitter",
+                        _ => "curvature",
+                    };
+                    put(stitch, what, number.map(|v| Value::from(v.clamp(0.0, 100.0))))
+                }
+                "avar" if matches!(stitch, Stitch::Flow(_)) => put(
+                    stitch,
+                    "angle_variation",
+                    number.map(|v| Value::from(v.clamp(0.0, 180.0))),
+                ),
+                "seed" if matches!(stitch, Stitch::Flow(_)) => put(
+                    stitch,
+                    "seed",
+                    number
+                        .filter(|v| *v >= 0.0)
+                        .map(|v| Value::from(v.min(f64::from(u32::MAX)) as u32)),
+                ),
+                "pad" | "padding" if matches!(stitch, Stitch::Flow(_)) => {
+                    put(stitch, "padding", number.filter(|v| *v >= 0.0).map(Value::from))
+                }
+                "over" if matches!(stitch, Stitch::Flow(_)) => put(stitch, "overlap", on.map(Value::from)),
+                "min" if matches!(stitch, Stitch::Flow(_)) => {
+                    put(stitch, "shortest", number.filter(|v| *v > 0.0).map(Value::from))
+                }
+                "jump" if matches!(stitch, Stitch::Flow(_)) => {
+                    put(stitch, "jump", number.filter(|v| *v >= 0.0).map(Value::from))
+                }
+                "link" | "connection" if matches!(stitch, Stitch::Flow(_)) => {
+                    put(stitch, "connection", Some(Value::from(text)))
+                }
                 // A meander's own.
                 "scale" if matches!(stitch, Stitch::Meander(_)) => {
                     put(stitch, "scale", number.filter(|v| *v > 0.0).map(Value::from))
@@ -648,6 +691,16 @@ pub(crate) fn written(object: &Object) -> String {
             ("bean" | "stagger" | "split" | "lean" | "cell" | "fade" | "size", _) => set(what),
             ("even" | "square" | "flip" | "joined" | "outline", _) => Some(format!("{what}={}", on(value))),
             ("band", Stitch::Sashiko(_)) => set("band"),
+            ("stroke" | "jitter" | "seed" | "jump", Stitch::Flow(_)) => set(what),
+            ("stroke_variation", Stitch::Flow(_)) => set("strokevar"),
+            ("spacing_variation", Stitch::Flow(_)) => set("svar"),
+            ("angle_variation", Stitch::Flow(_)) => set("avar"),
+            ("curvature", Stitch::Flow(_)) => set("curve"),
+            ("curvature_variation", Stitch::Flow(_)) => set("curvevar"),
+            ("padding", Stitch::Flow(_)) => set("pad"),
+            ("shortest", Stitch::Flow(_)) => set("min"),
+            ("overlap", Stitch::Flow(_)) => Some(format!("over={}", on(value))),
+            ("connection", Stitch::Flow(_)) => named("link"),
             ("scale" | "seed", Stitch::Meander(_)) => set(what),
             ("smoothness", Stitch::Meander(_)) => set("smooth"),
             ("randomness", Stitch::Meander(_)) => set("random"),

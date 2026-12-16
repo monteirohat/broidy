@@ -21,7 +21,7 @@ use crate::stitch::satin::{
     Rails, SPLIT_OVER, SatinParams, enters_anywhere, satin, spacing_for_width, underlay_for_width,
 };
 use crate::stitch::tartan::{TartanParams, tartan};
-use crate::stitch::{Ends, Group, Piece, blanket, columns, contour, cross, meander, running, strokes};
+use crate::stitch::{Ends, Group, Piece, blanket, columns, contour, cross, flow, meander, running, strokes};
 
 /// What an object comes to: its stitches in groups, sewn in order.
 #[derive(Clone, Debug, Default)]
@@ -158,6 +158,38 @@ pub(super) fn sew_as(
                 notes,
             }
         }
+        Stitch::Flow(f) => {
+            let area = own_area();
+            let params = f.params();
+            let made = flow::flow(&area, &params);
+            let mut notes = Vec::new();
+            if made.pieces.is_empty() {
+                notes.push(
+                    if !area.is_empty() && params.padding > 0.0 && area.offset(-params.padding).is_empty() {
+                        "The edge padding leaves nothing of this shape for a Flow Run: nothing of it is sewn."
+                    } else {
+                        "This shape is too small for a Flow Run: nothing of it is sewn."
+                    }
+                    .to_string(),
+                );
+            } else if made.thinned {
+                notes.push(format!(
+                    "This Flow Run would be more than {} strokes: they're sewn further apart than its spacing says.",
+                    flow::MOST
+                ));
+            }
+            let pieces = (made.pieces.into_iter())
+                .map(|points| Piece::top(points, Ends::Reversible))
+                .collect();
+            Sewn {
+                groups: vec![Group {
+                    between: Some(made.between),
+                    ..Group::of(pieces)
+                }],
+                ground: None,
+                notes,
+            }
+        }
         Stitch::Motif(m) => {
             let size = m.size.unwrap_or(MOTIF_SIZE).max(1.0);
             // A figure drawn by hand, in straight pieces: or with none
@@ -265,6 +297,7 @@ pub(super) fn sew_as(
                         stop_before: false,
                         thread: Some(thread),
                         ground: Some(own().fold(Area::empty(), |all, (woven, _)| all.union(&woven.cloth))),
+                        between: None,
                     }
                 })
                 .filter(|g| !g.pieces.is_empty())

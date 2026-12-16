@@ -1040,15 +1040,22 @@ fn the_arrows_over_the_tools_show_them_all_in_two_columns_and_back() {
         ["Line", "Border"],
         ["Satin stitch", "Satin Column"],
         ["Fill stitch", "Blob Brush"],
-        ["Brush", "Pen"],
-        ["Curvature", "Eraser"],
-        ["Scissors", "Shapes"],
-        ["Repeat", "Type"],
-        ["Type on a Path", "Measure"],
+        ["Brush", "Flow Run"],
+        ["Pen", "Curvature"],
+        ["Eraser", "Scissors"],
+        ["Shapes", "Repeat"],
+        ["Type", "Type on a Path"],
+        ["Measure", "Eyedropper"],
     ];
-    let rows: Vec<[egui::Rect; 2]> = (every.iter())
-        .map(|row| row.map(|tool| harness.get_by_label(tool).rect()))
-        .collect();
+    // (The Flow Run's name is its kind's too: the tool's is the one at
+    // the left.)
+    let named = |tool: &str| {
+        (harness.query_all_by_label(tool))
+            .min_by(|one, other| one.rect().left().total_cmp(&other.rect().left()))
+            .unwrap_or_else(|| panic!("the {tool} tool"))
+            .rect()
+    };
+    let rows: Vec<[egui::Rect; 2]> = every.iter().map(|row| row.map(named)).collect();
     for row in &rows {
         assert_eq!(row[0].top(), row[1].top());
         assert_eq!(row[0].left(), rows[0][0].left());
@@ -1056,17 +1063,16 @@ fn the_arrows_over_the_tools_show_them_all_in_two_columns_and_back() {
         assert!(row[0].right() < row[1].left() && row[1].right() < tools::WIDE_IN_TWO);
     }
     assert!(rows.windows(2).all(|two| two[0][0].bottom() <= two[1][0].top()));
-    // (An odd one out, the last, has a row to itself, at the left.)
-    let last = harness.get_by_label("Eyedropper").rect();
-    assert_eq!(last.left(), rows[0][0].left());
-    assert!(rows[rows.len() - 1][0].bottom() <= last.top());
+    // (Twenty-two of them: eleven rows, none with a row to itself.)
+    assert_eq!(tools::PLACES.iter().map(|place| place.len()).sum::<usize>(), 22);
+    let last = rows[rows.len() - 1][1];
     let middle = (rows[0][0].left() + rows[0][1].right()) / 2.0;
     assert!((middle - tools::WIDE_IN_TWO / 2.0).abs() < 0.5, "{middle}");
     // The work area gives the bar its room.
     assert!(tab(&harness, "Rose").left() >= tools::WIDE_IN_TWO);
     let wider = tools::WIDE_IN_TWO - tools::WIDE;
     assert_eq!(harness.get_by_label("Zoom out").rect().left(), beside + wider);
-    // (The last of them, the twenty-first, is under them all.)
+    // (The thread is under them all.)
     assert!(harness.get_by_label("Thread color").rect().top() >= last.bottom());
     keep(&mut harness, "tools-two-columns");
     // One clicked is in hand; with the other button, it has none to offer.
@@ -5817,6 +5823,7 @@ fn every_tool_is_taken_by_a_key_of_its_own() {
         (egui::Key::F, Tool::Fill),
         (egui::Key::B, Tool::BlobBrush),
         (egui::Key::D, Tool::Brush),
+        (egui::Key::G, Tool::FlowRun),
         (egui::Key::P, Tool::Pen),
         (egui::Key::U, Tool::Curvature),
         (egui::Key::E, Tool::Eraser),
@@ -5835,7 +5842,12 @@ fn every_tool_is_taken_by_a_key_of_its_own() {
         assert_eq!(tool.key(), key);
         // Its place in the bar shows it, lit; and its name to hover
         // for says its key.
-        assert!(ringed(&harness.get_by_label(tool.name())), "{tool:?}");
+        // (The Flow Run's name is its kind's too: the tool's is the
+        // one at the left.)
+        let place = (harness.query_all_by_label(tool.name()))
+            .min_by(|one, other| one.rect().left().total_cmp(&other.rect().left()))
+            .unwrap_or_else(|| panic!("{tool:?}"));
+        assert!(ringed(&place), "{tool:?}");
         assert_eq!(tool.hint(), format!("{} ({})", tool.name(), key.name()));
     }
     assert_eq!(
@@ -25135,6 +25147,299 @@ fn a_meander_is_sewn_in_a_pattern_of_its_gallery_and_set_in_the_panel() {
     );
     harness.get_by_label("Meander · 1 layer");
     keep(&mut harness, "meander-loopy");
+}
+
+/// The Flow Run's two buttons: the tool's, down the left, and the
+/// kind's tile in the stitch panel, which has the side.
+fn flow_tool<'a>(harness: &'a Harness<'_, App>) -> egui_kittest::Node<'a> {
+    (harness.query_all_by_label("Flow Run"))
+        .min_by(|one, other| one.rect().left().total_cmp(&other.rect().left()))
+        .expect("the Flow Run tool")
+}
+
+fn flow_tile<'a>(harness: &'a Harness<'_, App>) -> egui_kittest::Node<'a> {
+    (harness.query_all_by_label("Flow Run"))
+        .max_by(|one, other| one.rect().left().total_cmp(&other.rect().left()))
+        .expect("the Flow Run tile")
+}
+
+#[test]
+fn the_flow_run_tool_fills_the_shape_clicked_with_strokes() {
+    use broidy_engine::model::FlowStitch;
+    let (mut harness, square) = at_stitches("square");
+    let was = sewn(&mut harness, square);
+    assert!(!matches!(was, Stitch::Flow(_)));
+    // A line left open beside it, drawn after: in front of nothing.
+    app(&mut harness).tools.take(Tool::Line);
+    stroke(&mut harness, &[(-45.0, 40.0), (45.0, 40.0)]);
+    assert_eq!(objects(&mut harness).len(), 2);
+    let changes = |harness: &mut Harness<'_, App>| app(harness).document().changes();
+    let cursor = |harness: &Harness<'_, App>| harness.output().platform_output.cursor_icon;
+
+    // Its place is under the Brush's, and G is its key.
+    let place = (tools::PLACES.iter()).position(|place| place.contains(&Tool::FlowRun));
+    let brush = (tools::PLACES.iter()).position(|place| place.contains(&Tool::Brush));
+    assert_eq!(place, brush.map(|brush| brush + 1));
+    assert_eq!(Tool::FlowRun.hint(), "Flow Run (G)");
+    assert_eq!(
+        Tool::FlowRun.about(),
+        Some("Generate organic running stitch textures inside a shape.")
+    );
+    harness.key_press(egui::Key::G);
+    harness.run_steps(2);
+    assert_eq!(app(&mut harness).tools.in_hand(), Tool::FlowRun);
+    assert!(ringed(&flow_tool(&harness)));
+
+    // Over a closed shape the pointer says it can be clicked; over the
+    // line and the cloth alone, it doesn't.
+    let (inside, on_line, off) = (
+        app(&mut harness).on_screen(pt(3.0, 4.0)),
+        app(&mut harness).on_screen(pt(0.0, 40.0)),
+        app(&mut harness).on_screen(pt(-48.0, -48.0)),
+    );
+    for (at, shown) in [
+        (on_line, egui::CursorIcon::Default),
+        (off, egui::CursorIcon::Default),
+        (inside, egui::CursorIcon::PointingHand),
+    ] {
+        harness.hover_at(at);
+        harness.run_steps(2);
+        assert_eq!(cursor(&harness), shown);
+    }
+    keep(&mut harness, "flow-run-over");
+
+    // Clicked on the line or the cloth, nothing's sewn another way.
+    let before = changes(&mut harness);
+    click_at(&mut harness, 0.0, 40.0);
+    click_at(&mut harness, -48.0, -48.0);
+    assert_eq!(changes(&mut harness), before);
+    assert_eq!(sewn(&mut harness, square), was);
+
+    // Clicked in the shape: it's a flow of strokes as one first comes,
+    // in one change, the one picked, with its tile lit in the panel and
+    // what's set of it there.
+    click_at(&mut harness, 3.0, 4.0);
+    assert_eq!(sewn(&mut harness, square), Stitch::Flow(FlowStitch::default()));
+    assert_eq!(changes(&mut harness), before + 1);
+    assert_eq!(picked(&mut harness), [square]);
+    assert!(app(&mut harness).document().stats.stitches > 0);
+    assert!(ringed(&flow_tile(&harness)));
+    harness.get_by_label("Preset: Custom");
+    slider(&harness, "Stroke length");
+    assert_eq!(app(&mut harness).tools.in_hand(), Tool::FlowRun);
+    // Its strokes end short of the shape's edge, here more and there
+    // less: the shape's own line shows while it's picked, as large as
+    // the shape is whatever of it is sewn.
+    let lines = app(&mut harness).shape_lines_shown();
+    assert_eq!(lines.len(), 1);
+    assert_eq!(lines[0].0, square);
+    let around = app(&mut harness).document().extent().unwrap();
+    assert!(
+        around.width() < lines[0].1.width() - 0.5,
+        "{around:?} in {:?}",
+        lines[0].1
+    );
+    keep(&mut harness, "flow-run-tool");
+
+    // Clicked again it stays as it's set, and nothing's changed.
+    click_at(&mut harness, -6.0, -2.0);
+    assert_eq!(changes(&mut harness), before + 1);
+
+    // Undone, it's sewn as it was; done again, as strokes.
+    let ctx = harness.ctx.clone();
+    app(&mut harness).run(Command::Undo, &ctx);
+    harness.run_steps(2);
+    assert_eq!(sewn(&mut harness, square), was);
+    app(&mut harness).run(Command::Redo, &ctx);
+    harness.run_steps(2);
+    assert_eq!(sewn(&mut harness, square), Stitch::Flow(FlowStitch::default()));
+
+    // (A shape that's locked or hidden is passed over: the engine's
+    // test of the shape a click takes says so.)
+}
+
+#[test]
+fn a_flow_run_is_set_in_the_stitch_panel_and_kept_in_the_designs_file() {
+    use broidy_engine::model::{FlowJoin, FlowPattern, FlowPreset, FlowStitch};
+    let (mut harness, id) = at_stitches("square");
+    // The twelfth tile, after the tartan's.
+    assert!(!ringed(&flow_tile(&harness)));
+    flow_tile(&harness).scroll_to_me();
+    harness.run_steps(6);
+    flow_tile(&harness).click();
+    harness.run_steps(3);
+    let flow = |harness: &mut Harness<'_, App>| match sewn(harness, id) {
+        Stitch::Flow(flow) => flow,
+        other => panic!("a flow of strokes, not {}", other.kind()),
+    };
+    let changes = |harness: &mut Harness<'_, App>| app(harness).document().changes();
+    let stitches = |harness: &mut Harness<'_, App>| app(harness).document().stats.stitches;
+    assert_eq!(flow(&mut harness), FlowStitch::default());
+    assert!(ringed(&flow_tile(&harness)));
+    harness.get_by_label("Flow Run · 1 layer");
+
+    // As fur first comes: the parts under their names, each with what
+    // it's set to.
+    assert!(ringed(&in_window(&harness, "Fur")));
+    harness.get_by_label("Preset: Custom");
+    let shown = |harness: &Harness<'_, App>| {
+        [
+            "Seed",
+            "Stroke length",
+            "Length variation",
+            "Spacing",
+            "Spacing variation",
+            "Angle",
+            "Angle variation",
+            "Curvature",
+            "Curvature variation",
+            "Position jitter",
+            "Edge padding",
+            "Stitch length",
+            "Min stitch length",
+            "Max jump length",
+        ]
+        .map(|name| set_to(harness, name))
+    };
+    assert_eq!(
+        shown(&harness),
+        [
+            "1", "5 mm", "30%", "1.5 mm", "20%", "0°", "15°", "30%", "20%", "20%", "0.3 mm", "2 mm", "0.5 mm", "3 mm"
+        ]
+    );
+    let fur = stitches(&mut harness);
+    assert!(fur > 0);
+    keep(&mut harness, "flow-run-fur");
+
+    // Another pattern comes with its own strokes, in one change.
+    let before = changes(&mut harness);
+    tap(&mut harness, "Hair");
+    assert_eq!(
+        flow(&mut harness),
+        FlowStitch::default().with_pattern(FlowPattern::Hair)
+    );
+    assert_eq!(changes(&mut harness), before + 1);
+    assert_eq!(set_to(&harness, "Stroke length"), "15 mm");
+    assert_ne!(stitches(&mut harness), fur);
+    keep(&mut harness, "flow-run-hair");
+
+    // A preset from the list: the pattern, the strokes, the spacing and
+    // the curvature it's known by, and it's said while they stand.
+    tap(&mut harness, "Preset: Custom");
+    for preset in ["Short Animal Fur", "Golden Retriever", "Wavy Hair", "Sketch Texture"] {
+        harness.get_by_label(preset);
+    }
+    assert!(harness.query_by_label("Curly Wool").is_none());
+    keep(&mut harness, "flow-run-presets");
+    let before = changes(&mut harness);
+    tap(&mut harness, "Golden Retriever");
+    let golden = flow(&mut harness);
+    assert_eq!(golden.preset(), Some(FlowPreset::GoldenRetriever));
+    assert_eq!(
+        (
+            golden.pattern,
+            golden.stroke,
+            golden.spacing,
+            golden.curvature,
+            golden.angle
+        ),
+        (FlowPattern::Fur, Some(10.5), Some(1.7), Some(79.0), 70.0)
+    );
+    assert_eq!(changes(&mut harness), before + 1);
+    harness.get_by_label("Preset: Golden Retriever");
+    keep(&mut harness, "flow-run-golden");
+    // Set another way, it's its own again.
+    slide(&mut harness, "Stroke length", 0.0);
+    assert_eq!(flow(&mut harness).stroke, Some(0.5));
+    harness.get_by_label("Preset: Custom");
+
+    // Regenerate: other strokes of the same pattern, the next seed, in
+    // one change.
+    let (before, sewn_so) = (changes(&mut harness), app(&mut harness).document().plan.clone());
+    tap(&mut harness, "Regenerate");
+    assert_eq!(flow(&mut harness).seed, 2);
+    assert_eq!(changes(&mut harness), before + 1);
+    assert_eq!(set_to(&harness, "Seed"), "2");
+    assert!(app(&mut harness).document().plan != sewn_so);
+
+    // All that's set of it.
+    slide(&mut harness, "Seed", 1.0);
+    slide(&mut harness, "Stroke length", 1.0);
+    slide(&mut harness, "Length variation", 1.0);
+    slide(&mut harness, "Spacing", 1.0);
+    slide(&mut harness, "Spacing variation", 0.0);
+    slide(&mut harness, "Angle", 0.5);
+    slide(&mut harness, "Angle variation", 1.0);
+    slide(&mut harness, "Curvature", 0.0);
+    slide(&mut harness, "Curvature variation", 1.0);
+    slide(&mut harness, "Position jitter", 0.0);
+    slide(&mut harness, "Edge padding", 1.0);
+    slide(&mut harness, "Stitch length", 1.0);
+    slide(&mut harness, "Min stitch length", 1.0);
+    slide(&mut harness, "Max jump length", 1.0);
+    let set = flow(&mut harness);
+    assert_eq!(
+        (set.seed, set.stroke, set.stroke_variation),
+        (99, Some(50.0), Some(100.0))
+    );
+    assert_eq!((set.spacing, set.spacing_variation), (Some(10.0), Some(0.0)));
+    assert_eq!((set.angle, set.angle_variation), (180.0, Some(180.0)));
+    assert_eq!((set.curvature, set.curvature_variation), (Some(0.0), Some(100.0)));
+    assert_eq!((set.jitter, set.padding), (Some(0.0), Some(5.0)));
+    assert_eq!((set.length, set.shortest, set.jump), (Some(5.0), Some(2.0), Some(20.0)));
+    assert!(!set.overlap);
+    in_window(&harness, "Allow overlap").scroll_to_me();
+    harness.run_steps(6);
+    in_window(&harness, "Allow overlap").click();
+    harness.run_steps(3);
+    assert!(flow(&mut harness).overlap);
+    // How a stroke is sewn: once, there and back, three times.
+    assert_eq!(flow(&mut harness).passes, 1);
+    tap(&mut harness, "Triple");
+    assert_eq!(flow(&mut harness).passes, 3);
+    // What the thread does between strokes, each said under the row;
+    // cut after every one, there's no jump to set.
+    assert_eq!(flow(&mut harness).connection, FlowJoin::Auto);
+    // (Four names are more than the panel is wide for: a list.)
+    for (now, name, join) in [
+        ("Auto", "Connected", FlowJoin::Connected),
+        ("Connected", "Jump", FlowJoin::Jump),
+        ("Jump", "Trim", FlowJoin::Trim),
+    ] {
+        slider(&harness, "Max jump length");
+        tap(&mut harness, &format!("Connection: {now}"));
+        if name == "Connected" {
+            keep(&mut harness, "flow-run-connections");
+        }
+        in_window(&harness, name).click();
+        harness.run_steps(3);
+        assert_eq!(flow(&mut harness).connection, join);
+    }
+    harness.get_by_label("Connection: Trim");
+    assert!((harness.query_all_by_role(egui::accesskit::Role::Slider)).all(|node| {
+        !node
+            .accesskit_node()
+            .label()
+            .is_some_and(|label| label.starts_with("Max jump"))
+    }));
+    keep(&mut harness, "flow-run-set");
+
+    // The design's file keeps it all, and it's read as it was set.
+    let set = flow(&mut harness);
+    let file = io::design_to_svg(&app(&mut harness).document().design);
+    let (read, said) = io::design_from_svg(file.as_bytes(), "", &Default::default()).expect("a design");
+    assert!(said.is_empty(), "{said:?}");
+    assert_eq!(read.objects[0].stitch, Stitch::Flow(set.clone()));
+
+    // Set as usual again, it's the pattern and the angle it was.
+    tap(&mut harness, "Reset to Defaults");
+    assert_eq!(
+        flow(&mut harness),
+        FlowStitch {
+            angle: 180.0,
+            ..FlowStitch::default()
+        }
+    );
 }
 
 #[test]

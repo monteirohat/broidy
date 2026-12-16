@@ -88,7 +88,7 @@ Anywhere a server is set up as a command (Claude Desktop, and others):
 | `undo`, `redo` | takes back the last change made here, and makes it again |
 
 The kinds of stitch: run, satin, blanket, border and manual along an
-outline; fill, contour, ripple, meander, cross, motif, sashiko, tartan and
+outline; fill, contour, ripple, meander, flow, cross, motif, sashiko, tartan and
 appliqué over what it encloses. A motif is one of the engine's patterns
 by its name (`named`), and a fill has one worked into its rows as its
 `texture`. Each tool says its arguments in full when an agent lists them.

@@ -29,7 +29,7 @@ use crate::model::{
     After, Carry, Color, Design, Link, NoStitchEdit, Object, ObjectId, Settings, Spool, Stitch, StitchRun, Stitches,
 };
 use crate::stitch::satin::satin_between;
-use crate::stitch::{Ends, Layer, Piece, running};
+use crate::stitch::{Ends, Joins, Layer, Piece, running};
 use std::collections::HashMap;
 
 /// A stretch of a run that belongs to one object and one layer of it.
@@ -412,6 +412,7 @@ impl Builder {
                 self.stop_next = true;
             }
             let thread = group.thread.unwrap_or(object.thread);
+            let said = group.between;
             // A group with cloth of its own carries its thread there.
             let own_ground = group.ground.as_ref().map(Ground::new);
             let mut cloth = Cloth {
@@ -582,9 +583,27 @@ impl Builder {
                 let coming: Vec<&Lid> = (lids.iter().flatten()).chain(&kept_lid).chain(&lid).collect();
                 let sewn_so_far: Vec<&Lid> = done.iter().collect();
                 let seen = satin.then_some((&sewn_so_far[..], &coming[..]));
-                let way = match (self.cursor, sewn_any) {
+                let way = match (self.cursor, sewn_any, said) {
+                    // What the group says of the thread between its
+                    // pieces is done, and no way looked for.
+                    (Some(_), true, Some(Joins::Cut)) => {
+                        self.cut_next = true;
+                        None
+                    }
+                    (Some(from), true, Some(Joins::Close)) => {
+                        self.cut_next = from.distance(points[0]) > HOP.max(self.connect);
+                        None
+                    }
+                    (Some(from), true, Some(Joins::Carried(reach))) => {
+                        if from.distance(points[0]) <= reach {
+                            self.carry_next = Some(Carry::Jump);
+                        } else {
+                            self.cut_next = true;
+                        }
+                        None
+                    }
                     // Within the object, look for a way out of sight.
-                    (Some(from), true) if !self.breaks(thread) && from.distance(points[0]) > HOP => {
+                    (Some(from), true, None) if !self.breaks(thread) && from.distance(points[0]) > HOP => {
                         hidden(&mut cloth, (from, points[0]), seen)
                     }
                     _ => None,
@@ -628,7 +647,7 @@ impl Builder {
                 let way = way.or_else(|| {
                     let from = self
                         .cursor
-                        .filter(|_| sewn_any && self.over_fill && between.is_none())?;
+                        .filter(|_| sewn_any && self.over_fill && between.is_none() && said.is_none())?;
                     if self.breaks(thread) || from.distance(points[0]) <= HOP.max(self.connect) {
                         return None;
                     }
@@ -2537,6 +2556,101 @@ mod tests {
         assert_eq!((p.blocks.len(), p.blocks[0].runs.len(), p.stats().trims), (2, 2, 1));
         assert!(p.runs().all(|r| !r.carried));
         assert_eq!(p.stitch_count(), cut.stitch_count());
+    }
+
+    #[test]
+    fn a_flows_strokes_are_joined_cut_or_carried_as_its_connection_says() {
+        use crate::formats::{Op, Stream};
+        use crate::model::{FlowJoin, FlowStitch, Lock};
+        use crate::stitch::flow;
+        let sewn_as = |connection: FlowJoin| {
+            let set = FlowStitch {
+                connection,
+                ..FlowStitch::default()
+            };
+            let mut d = Design::new("t");
+            let id = d.add(Object::new(rect(0.0, 0.0, 40.0, 40.0), Stitch::Flow(set.clone()), RED));
+            let area = d.object(id).unwrap().area();
+            (plan(&d), flow::flow(&area, &set.params()).strokes)
+        };
+        let gaps = |plan: &StitchPlan| -> Vec<(f64, bool)> {
+            let runs = &plan.blocks[0].runs;
+            (runs.windows(2))
+                .map(|two| {
+                    (
+                        two[0].points[two[0].points.len() - 1].distance(two[1].points[0]),
+                        two[1].carried,
+                    )
+                })
+                .collect()
+        };
+        for connection in [FlowJoin::Auto, FlowJoin::Jump, FlowJoin::Connected, FlowJoin::Trim] {
+            let (p, strokes) = sewn_as(connection);
+            assert!(
+                strokes > 100 && p.notes.is_empty(),
+                "{connection:?}: {strokes} {:?}",
+                p.notes
+            );
+            assert_eq!(p.blocks.len(), 1);
+            let runs = &p.blocks[0].runs;
+            // Whatever the thread does between them, every stitch is
+            // in the shape, and none is longer than the stitch asked
+            // for: nothing's sewn from one stroke to another but a way
+            // the flow itself made.
+            for run in runs {
+                assert!(
+                    (run.points.iter())
+                        .all(|at| (-1e-6..=40.0 + 1e-6).contains(&at.x) && (-1e-6..=40.0 + 1e-6).contains(&at.y)),
+                    "{connection:?}"
+                );
+            }
+            assert!(longest(&p) <= 2.0 + 1e-6, "{connection:?}: {}", longest(&p));
+            let between = gaps(&p);
+            // In the machine's file: a cut for each there is in the
+            // plan and one at the end, and none where it's carried.
+            let stream = Stream::from_plan(&p, Lock::default(), 121);
+            assert_eq!(stream.count(Op::Trim), p.stats().trims + 1, "{connection:?}");
+            match connection {
+                // A cut after every stroke.
+                FlowJoin::Trim => {
+                    assert_eq!((runs.len(), p.stats().trims), (strokes, strokes - 1));
+                    assert!(between.iter().all(|(_, carried)| !carried));
+                }
+                // Every stroke apart: carried to the next where that's
+                // no further than the jump, cut where it's further.
+                // (A hop between two is sewn across, as anywhere.)
+                FlowJoin::Jump => {
+                    assert!(
+                        runs.len() <= strokes && runs.len() * 10 > strokes * 8,
+                        "{} of {strokes}",
+                        runs.len()
+                    );
+                    assert!(
+                        (between.iter()).all(|(far, carried)| *far > HOP && *carried == (*far <= 3.0)),
+                        "{between:?}"
+                    );
+                    let carried = between.iter().filter(|(_, carried)| *carried).count();
+                    assert!(carried > strokes / 2, "{carried} of {strokes}");
+                    assert_eq!(p.stats().trims, runs.len() - 1 - carried);
+                }
+                // Strokes sewn on to one another where they're in line,
+                // and a cut between the lengths (but for a hop, sewn
+                // across as anywhere): no thread lies across.
+                FlowJoin::Auto => {
+                    assert!(runs.len() * 10 < strokes * 7, "{} of {strokes}", runs.len());
+                    assert!(
+                        between.iter().all(|(far, carried)| !carried && *far > HOP),
+                        "{between:?}"
+                    );
+                    assert_eq!(p.stats().trims, runs.len() - 1);
+                }
+                // The fewest cuts.
+                FlowJoin::Connected => {
+                    assert!(runs.len() * 5 < strokes, "{} of {strokes}", runs.len());
+                    assert!(between.iter().all(|(_, carried)| !carried));
+                }
+            }
+        }
     }
 
     #[test]

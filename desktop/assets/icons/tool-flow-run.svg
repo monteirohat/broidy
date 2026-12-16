@@ -1,0 +1,19 @@
+<!-- Broidy's own: strokes side by side, each a little bent, for the Flow Run tool. -->
+<svg
+  xmlns="http://www.w3.org/2000/svg"
+  width="24"
+  height="24"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M3 8c2.5-3 5.5-3 8-1" />
+  <path d="M13 6c2.500-2.500 5.500-2.500 8-.5" />
+  <path d="M5 14.500c2.500-3 5.500-3 8-1" />
+  <path d="M15 13c2-2 4.500-2 6-.5" />
+  <path d="M3 20c2-2.500 4.500-2.500 6.500-1" />
+  <path d="M12 20c2.500-3 5.500-3 8-1" />
+</svg>

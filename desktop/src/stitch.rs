@@ -36,9 +36,10 @@ use crate::widgets;
 use crate::words::words;
 use broidy_engine::model::Color;
 use broidy_engine::model::{
-    AppliqueStitch, FabricPreset, FillStitch, FillTexture, FillUnderlay, MotifLayout, MotifStitch, Object, OwnPattern,
-    PatternMode, PhotoStitch, PhotoStyle, ReefLine, RowShape, SashikoRun, SashikoStitch, SatinColumn, SatinCorners,
-    SatinPattern, SatinStitch, SatinStyle, SatinUnderlay, Stitch, Stripe, TartanStitch, defaults,
+    AppliqueStitch, FabricPreset, FillStitch, FillTexture, FillUnderlay, FlowJoin, FlowPattern, FlowPreset, FlowStitch,
+    MotifLayout, MotifStitch, Object, OwnPattern, PatternMode, PhotoStitch, PhotoStyle, ReefLine, RowShape, SashikoRun,
+    SashikoStitch, SatinColumn, SatinCorners, SatinPattern, SatinStitch, SatinStyle, SatinUnderlay, Stitch, Stripe,
+    TartanStitch, defaults,
 };
 use broidy_engine::plan::satin_rails;
 use broidy_engine::stitch::photo::reef;
@@ -54,9 +55,19 @@ use std::ops::RangeInclusive;
 /// them, in the order of their tiles: four to a row. `pattern` is the
 /// panel's own: a pattern fill, which the engine sews as a motif fill,
 /// a sashiko, or a fill with a pattern worked into it.
-pub const KINDS: [&str; 11] = [
-    "fill", "satin", "run", "contour", "blanket", "applique", "meander", "cross", "tartan", "pattern", "manual",
+pub const KINDS: [&str; 12] = [
+    "fill", "satin", "run", "contour", "blanket", "applique", "meander", "cross", "tartan", "pattern", "manual", "flow",
 ];
+/// What a flow's settings can be set to: a stroke's length, the
+/// spacing, the padding, the stitch, the shortest stitch and the
+/// longest jump, mm; and the seeds there are to choose from.
+const FLOW_STROKES: (f64, f64) = (0.5, 50.0);
+const FLOW_SPACINGS: (f64, f64) = (0.2, 10.0);
+const FLOW_PADDING: f64 = 5.0;
+const FLOW_LENGTHS: (f64, f64) = (0.5, 5.0);
+const FLOW_SHORTEST: (f64, f64) = (0.2, 2.0);
+const FLOW_JUMPS: (f64, f64) = (0.5, 20.0);
+const FLOW_SEEDS: (u32, u32) = (1, 99);
 /// How large a pattern of sashiko can be set, mm, and how long its
 /// stitches.
 const SASHIKO_SIZES: (f64, f64) = (3.0, 20.0);
@@ -316,6 +327,7 @@ impl StitchPanel {
                 ui.add_space(4.0);
                 plain_rows(ui, &mut form, &stitch, &cloth);
             }
+            Stitch::Flow(flow) => flow_rows(ui, &mut form, flow),
             other => plain_rows(ui, &mut form, other, &cloth),
         }
         ui.add_space(10.0);
@@ -571,6 +583,22 @@ fn kind_picture(painter: &Painter, kind: &str, rect: Rect, stroke: Stroke) {
                     .map(|i| at(0.05 + 0.15 * i as f32, if i % 2 == 0 { bottom } else { top }))
                     .collect();
                 line(&row);
+            }
+        }
+        // Strokes side by side, each a little bent.
+        "flow" => {
+            for (x, y, long) in [
+                (0.04, 0.3, 0.44),
+                (0.52, 0.22, 0.44),
+                (0.16, 0.66, 0.4),
+                (0.6, 0.78, 0.36),
+            ] {
+                curve([
+                    at(x, y),
+                    at(x + long * 0.3, y - 0.2),
+                    at(x + long * 0.7, y - 0.2),
+                    at(x + long, y),
+                ]);
             }
         }
         // Each stitch put where it's wanted.
@@ -1773,6 +1801,163 @@ fn coverage_row(ui: &mut Ui, open: Option<bool>) -> Option<bool> {
         ui.add_space(8.0);
     }
     chosen.map(|chosen| chosen == 1)
+}
+
+/// A part of a kind's settings that has many: a line across the panel,
+/// and what the part is under it, small and quiet.
+fn part(ui: &mut Ui, title: &str) {
+    let colors = theme::palette(ui.ctx());
+    ui.add_space(8.0);
+    rule(ui);
+    ui.add_space(8.0);
+    let (line, _) = ui.allocate_exact_size(vec2(ui.available_width(), 18.0), Sense::hover());
+    widgets::words_at(
+        ui,
+        line.left_center(),
+        Align2::LEFT_CENTER,
+        title,
+        theme::font(11.5, SEMIBOLD),
+        colors.text_secondary,
+    );
+    ui.add_space(4.0);
+}
+
+/// What's set of a flow of strokes: its pattern, a preset and its seed;
+/// then, each under its name, how the strokes are drawn, how they're
+/// cut into stitches, and what the thread does between them.
+fn flow_rows(ui: &mut Ui, form: &mut Form<'_>, flow: &FlowStitch) {
+    let said = words();
+    // The pattern: another comes with its own strokes.
+    let patterns = FlowPattern::ALL.map(|pattern| said.flow_pattern(pattern));
+    let now = (FlowPattern::ALL.iter())
+        .position(|pattern| *pattern == flow.pattern)
+        .unwrap_or(0);
+    if let Some(chosen) = pick_row(ui, said.pattern_row, &patterns, now) {
+        let pattern = FlowPattern::ALL[chosen];
+        change!(form, Flow, |flow| *flow = flow.with_pattern(pattern));
+    }
+    // A preset: the one it's set as still, or that it's its own.
+    let room = titled(ui, said.preset);
+    let mut inside = beside(ui, said.preset, room, true);
+    let set = flow.preset();
+    let called = set.map_or(said.custom_pattern, |preset| said.flow_preset(preset));
+    let opener = widgets::choice_box(&mut inside, said.preset, called, room.width());
+    let mut asked = None;
+    egui::Popup::menu(&opener)
+        .align(egui::RectAlign::BOTTOM_END)
+        .gap(4.0)
+        .show(|ui| {
+            for preset in FlowPreset::ALL {
+                let name = said.flow_preset(preset);
+                if ui.add(egui::Button::new(name).selected(set == Some(preset))).clicked() {
+                    asked = Some(preset);
+                }
+            }
+        });
+    if let Some(preset) = asked.filter(|preset| set != Some(*preset)) {
+        change!(form, Flow, |flow| *flow = preset.applied(flow));
+    }
+    // (Another number, other strokes of the same pattern.)
+    let seed = f64::from(flow.seed.clamp(FLOW_SEEDS.0, FLOW_SEEDS.1));
+    let seeds = f64::from(FLOW_SEEDS.0)..=f64::from(FLOW_SEEDS.1);
+    if let Some(seed) = slider_row(ui, said.seed, seed, seeds, 1.0, &format!("{seed:.0}")) {
+        adjust!(form, Flow, |flow| flow.seed = seed.round() as u32);
+    }
+    if widgets::capsule(ui, said.regenerate, false, true).clicked() {
+        // (The next of them, and round to the first.)
+        change!(form, Flow, |flow| flow.seed = if flow.seed >= FLOW_SEEDS.1 {
+            FLOW_SEEDS.0
+        } else {
+            flow.seed.max(FLOW_SEEDS.0) + 1
+        });
+    }
+
+    part(ui, said.geometry);
+    let stroke = flow.stroke_sewn();
+    if let Some(stroke) = form.length(ui, said.stroke_length, stroke, FLOW_STROKES.0..=FLOW_STROKES.1, 0.5) {
+        adjust!(form, Flow, |flow| flow.stroke = Some(stroke));
+    }
+    let varies = flow.stroke_variation_sewn();
+    if let Some(varies) = slider_row(ui, said.length_variation, varies, 0.0..=100.0, 1.0, &percent(varies)) {
+        adjust!(form, Flow, |flow| flow.stroke_variation = Some(varies));
+    }
+    let spacing = flow.spacing_sewn();
+    if let Some(spacing) = form.length(ui, said.spacing, spacing, FLOW_SPACINGS.0..=FLOW_SPACINGS.1, 0.1) {
+        adjust!(form, Flow, |flow| flow.spacing = Some(spacing));
+    }
+    let varies = flow.spacing_variation_sewn();
+    if let Some(varies) = slider_row(ui, said.spacing_variation, varies, 0.0..=100.0, 1.0, &percent(varies)) {
+        adjust!(form, Flow, |flow| flow.spacing_variation = Some(varies));
+    }
+    let angle = flow.angle;
+    if let Some(angle) = slider_row(ui, said.angle, angle, 0.0..=360.0, 1.0, &degrees(angle)) {
+        adjust!(form, Flow, |flow| flow.angle = angle);
+    }
+    let varies = flow.angle_variation_sewn();
+    if let Some(varies) = slider_row(ui, said.angle_variation, varies, 0.0..=180.0, 1.0, &degrees(varies)) {
+        adjust!(form, Flow, |flow| flow.angle_variation = Some(varies));
+    }
+    let curvature = flow.curvature_sewn();
+    if let Some(curvature) = slider_row(ui, said.curvature, curvature, 0.0..=100.0, 1.0, &percent(curvature)) {
+        adjust!(form, Flow, |flow| flow.curvature = Some(curvature));
+    }
+    let varies = flow.curvature_variation_sewn();
+    if let Some(varies) = slider_row(ui, said.curvature_variation, varies, 0.0..=100.0, 1.0, &percent(varies)) {
+        adjust!(form, Flow, |flow| flow.curvature_variation = Some(varies));
+    }
+    let jitter = flow.jitter_sewn();
+    if let Some(jitter) = slider_row(ui, said.position_jitter, jitter, 0.0..=100.0, 1.0, &percent(jitter)) {
+        adjust!(form, Flow, |flow| flow.jitter = Some(jitter));
+    }
+    let padding = flow.padding_sewn();
+    if let Some(padding) = form.length(ui, said.edge_padding, padding, 0.0..=FLOW_PADDING, 0.1) {
+        adjust!(form, Flow, |flow| flow.padding = Some(padding));
+    }
+    if let Some(overlap) = toggle_row(ui, said.allow_overlap, "", flow.overlap) {
+        change!(form, Flow, |flow| flow.overlap = overlap);
+    }
+
+    part(ui, said.stitch_part);
+    let length = flow.length_sewn();
+    if let Some(length) = form.length(ui, said.stitch_length, length, FLOW_LENGTHS.0..=FLOW_LENGTHS.1, 0.1) {
+        adjust!(form, Flow, |flow| flow.length = Some(length));
+    }
+    let shortest = flow.shortest_sewn();
+    if let Some(shortest) = form.length(
+        ui,
+        said.min_stitch_length,
+        shortest,
+        FLOW_SHORTEST.0..=FLOW_SHORTEST.1,
+        0.1,
+    ) {
+        adjust!(form, Flow, |flow| flow.shortest = Some(shortest));
+    }
+    // (As a running stitch's: once along, there and back, three times.)
+    let passes = [said.single, said.double, said.triple];
+    let now = (flow.passes.clamp(1, 3) - 1) as usize;
+    if let Some(passes) = pick_row(ui, said.run_style, &passes, now) {
+        change!(form, Flow, |flow| flow.passes = passes as u32 + 1);
+    }
+
+    part(ui, said.connections);
+    let joins = said.flow_joins();
+    let names = joins.map(|(_, name, _)| name);
+    let now = (joins.iter())
+        .position(|(join, ..)| *join == flow.connection)
+        .unwrap_or(0);
+    if let Some(chosen) = pick_row(ui, said.connection, &names, now) {
+        let join = joins[chosen].0;
+        change!(form, Flow, |flow| flow.connection = join);
+    }
+    note(ui, joins[now].2);
+    ui.add_space(8.0);
+    // (Cut after every stroke, no way is jumped.)
+    if flow.connection != FlowJoin::Trim {
+        let jump = flow.jump_sewn();
+        if let Some(jump) = form.length(ui, said.max_jump, jump, FLOW_JUMPS.0..=FLOW_JUMPS.1, 0.5) {
+            adjust!(form, Flow, |flow| flow.jump = Some(jump));
+        }
+    }
 }
 
 /// The kinds with a few numbers and a choice or two to set: a running

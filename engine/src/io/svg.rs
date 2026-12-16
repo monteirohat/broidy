@@ -967,6 +967,36 @@ mod tests {
                 padding: Some(1.5),
             }),
         );
+        // A flow as it comes, and one with all there is to set of it.
+        add(
+            "coat",
+            square(60.0, 0.0),
+            Stitch::Flow(crate::model::FlowStitch::default()),
+        );
+        add(
+            "mane",
+            square(60.0, 20.0),
+            Stitch::Flow(crate::model::FlowStitch {
+                pattern: crate::model::FlowPattern::Hair,
+                seed: 9,
+                stroke: Some(12.0),
+                stroke_variation: Some(40.0),
+                spacing: Some(1.1),
+                spacing_variation: Some(10.0),
+                angle: 70.0,
+                angle_variation: Some(8.0),
+                curvature: Some(55.0),
+                curvature_variation: Some(35.0),
+                jitter: Some(25.0),
+                padding: Some(0.6),
+                overlap: true,
+                length: Some(1.8),
+                shortest: Some(0.7),
+                passes: 2,
+                connection: crate::model::FlowJoin::Connected,
+                jump: Some(4.5),
+            }),
+        );
         // Two of one name, and what the thread does after each.
         add(
             "sweep",
@@ -1090,6 +1120,8 @@ mod tests {
             ),
             "{kept}"
         );
+        assert!(kept.contains(r#"id="coat_flow""#), "{kept}");
+        assert!(kept.contains(r#"id="mane_flow_a=70_avar=8_link=connected_curve=55_curvevar=35_jitter=25_jump=4.5_l=1.8_over=1_pad=0.6_r=2_pattern=hair_seed=9_min=0.7_s=1.1_svar=10_stroke=12_strokevar=40""#), "{kept}");
         assert!(kept.contains(r#"id="twin_fill_a=0_join=jump_hide=1""#), "{kept}");
         assert!(kept.contains(r#"id="twin_fill_a=0_trim_st=0.125_en=0.375""#), "{kept}");
         assert!(kept.contains(r#"id="here_ripple_stop_lock=1""#), "{kept}");

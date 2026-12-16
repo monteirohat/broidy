@@ -12,6 +12,7 @@ pub mod columns;
 pub mod contour;
 pub mod cross;
 pub mod fill;
+pub mod flow;
 pub mod meander;
 pub mod motif;
 pub mod photo;
@@ -94,6 +95,24 @@ impl Piece {
     }
 }
 
+/// What the thread does from one of a group's pieces to the next,
+/// where the group says so itself (a flow's strokes) and it isn't left
+/// to what the design and the cloth there say.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Joins {
+    /// Cut, every time.
+    Cut,
+    /// Cut, but for a hop, sewn across as anywhere (see
+    /// [`crate::plan::HOP`]): a cut there would leave more of a mark
+    /// than the stitch does.
+    Close,
+    /// The needle carried across with the thread uncut where the way is
+    /// no longer than this, mm, and the thread lies loose there (see
+    /// [`crate::plan::Run::carried`]); cut where it's longer. (A hop is
+    /// sewn across as anywhere: see [`crate::plan::HOP`].)
+    Carried(f64),
+}
+
 /// Pieces that may be sewn in any order among themselves. An object's
 /// groups are sewn in the order given: underlay before what it lies
 /// under.
@@ -108,6 +127,8 @@ pub struct Group {
     /// The cloth this group's own stitches cover, when that's less than
     /// the object's: thread carried between its pieces keeps to it.
     pub ground: Option<Area>,
+    /// What the thread does between its pieces, where the group says.
+    pub between: Option<Joins>,
 }
 
 impl Group {
@@ -117,6 +138,7 @@ impl Group {
             stop_before: false,
             thread: None,
             ground: None,
+            between: None,
         }
     }
 }

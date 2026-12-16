@@ -1584,6 +1584,69 @@ fn objects_are_repeated_as_the_repeat_tool_lays_them_out_and_their_copies_follow
 }
 
 #[test]
+fn a_flow_of_strokes_is_asked_for_by_name_with_what_its_set() {
+    let mut agent = Agent::new("flows");
+    agent.start("flows.svg", json!({}));
+    let plain = agent.add(json!({"kind": "circle", "radius": 25}), json!({"kind": "flow"}));
+    let mane = agent.add(
+        json!({"kind": "circle", "radius": 25}),
+        json!({
+            "kind": "flow", "pattern": "hair", "seed": 4, "stroke": 12, "spacing": 1.2, "angle": 70,
+            "curvature": 55, "angle_variation": 6, "jitter": 30, "padding": 0.5, "overlap": true,
+            "length": 1.8, "shortest": 0.6, "passes": 2, "connection": "trim", "jump": 4
+        }),
+    );
+    // As it comes: fur, and nothing kept but its kind.
+    let object = agent.said("get_object", json!({"id": plain}));
+    assert_eq!(object["stitch"], json!({"kind": "flow"}));
+    let object = agent.said("get_object", json!({"id": mane}));
+    assert_eq!(
+        object["stitch"],
+        json!({
+            "kind": "flow", "pattern": "hair", "seed": 4, "stroke": 12.0, "spacing": 1.2, "angle": 70.0,
+            "curvature": 55.0, "angle_variation": 6.0, "jitter": 30.0, "padding": 0.5, "overlap": true,
+            "length": 1.8, "shortest": 0.6, "passes": 2, "connection": "trim", "jump": 4.0
+        })
+    );
+    let stitches = |agent: &mut Agent, id: u64| {
+        agent.said("get_stitches", json!({"id": id}))["stitches"]
+            .as_u64()
+            .expect("how many")
+    };
+    let (fur, hair) = (stitches(&mut agent, plain), stitches(&mut agent, mane));
+    assert!(fur > 100 && hair > 100 && fur != hair, "{fur} {hair}");
+    // Another seed, other strokes; another pattern, the rest as set.
+    agent.said("update_object", json!({"id": plain, "stitch": {"seed": 2}}));
+    assert!(stitches(&mut agent, plain) > 100);
+    agent.said("update_object", json!({"id": mane, "stitch": {"pattern": "scatter"}}));
+    let object = agent.said("get_object", json!({"id": mane}));
+    assert_eq!(
+        (
+            &object["stitch"]["pattern"],
+            &object["stitch"]["stroke"],
+            &object["stitch"]["seed"]
+        ),
+        (&json!("scatter"), &json!(12.0), &json!(4))
+    );
+    // Every pattern and connection the agents are told of is one there is.
+    for pattern in broidy_engine::model::FlowPattern::ALL {
+        agent.said(
+            "update_object",
+            json!({"id": plain, "stitch": {"pattern": pattern.name()}}),
+        );
+        assert!(stitches(&mut agent, plain) > 20, "{}", pattern.name());
+        assert!(crate::tools::STITCH.contains(pattern.name()), "{}", pattern.name());
+    }
+    for connection in ["auto", "jump", "connected", "trim"] {
+        agent.said(
+            "update_object",
+            json!({"id": plain, "stitch": {"connection": connection}}),
+        );
+        assert!(stitches(&mut agent, plain) > 20, "{connection}");
+    }
+}
+
+#[test]
 fn a_meanders_pattern_is_asked_for_by_name_with_what_its_set() {
     let mut agent = Agent::new("meanders");
     agent.start("meanders.svg", json!({}));

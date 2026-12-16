@@ -45,7 +45,7 @@ const OUTLINE_SAID: usize = 4000;
 const SATIN_WIDTH: f64 = 3.0;
 
 /// The settings each kind of stitch has, by the names they're given in.
-const SETTINGS: [(&str, &[&str]); 15] = [
+const SETTINGS: [(&str, &[&str]); 16] = [
     ("run", &["length", "passes", "bean", "joined"]),
     (
         "satin",
@@ -108,6 +108,29 @@ const SETTINGS: [(&str, &[&str]); 15] = [
         ],
     ),
     ("ripple", &["spacing", "length", "spiral"]),
+    (
+        "flow",
+        &[
+            "pattern",
+            "seed",
+            "stroke",
+            "stroke_variation",
+            "spacing",
+            "spacing_variation",
+            "angle",
+            "angle_variation",
+            "curvature",
+            "curvature_variation",
+            "jitter",
+            "padding",
+            "overlap",
+            "length",
+            "shortest",
+            "passes",
+            "connection",
+            "jump",
+        ],
+    ),
     ("tartan", &["sett", "angle", "spacing", "length"]),
     (
         "motif",
