@@ -10405,30 +10405,7 @@ fn an_underlays_rows_and_a_zigzags_points_are_set_closer_or_further_apart() {
 fn where_a_satins_columns_meet_is_dragged_along_its_outline_or_whole() {
     // A T 6 mm wide in satin columns found in it, opened from a file of
     // its own: its bar across the top, its stem down the middle.
-    let folder = std::env::temp_dir().join(format!("broidy-screens-joins-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&folder);
-    std::fs::create_dir_all(&folder).unwrap();
-    let t = Outline::polyline(
-        &[
-            pt(-24.0, -25.0),
-            pt(24.0, -25.0),
-            pt(24.0, -19.0),
-            pt(3.0, -19.0),
-            pt(3.0, 25.0),
-            pt(-3.0, 25.0),
-            pt(-3.0, -19.0),
-            pt(-24.0, -19.0),
-        ],
-        true,
-    );
-    let mut design = Design::new("Joins");
-    let satin = SatinStitch {
-        column: SatinColumn::Auto,
-        ..SatinStitch::of_width(3.0)
-    };
-    design.add(Object::new(t, Stitch::Satin(satin), Color::rgb(0x2B, 0x6C, 0xC4)));
-    let file = folder.join("Joins.svg");
-    std::fs::write(&file, io::design_to_svg(&design)).unwrap();
+    let (folder, file) = satin_t("joins");
     let mut harness = at_work(Tool::Select);
     for over in [Panel::Layers, Panel::Sequence] {
         app(&mut harness).settings.collapses(over.name(), true);
@@ -10448,8 +10425,9 @@ fn where_a_satins_columns_meet_is_dragged_along_its_outline_or_whole() {
     assert!(app(&mut harness).satin_joins_shown().is_none());
     click_at(&mut harness, 0.0, 10.0);
     assert_eq!(picked(&mut harness), [id]);
-    let (whose, joins, by_hand) = app(&mut harness).satin_joins_shown().expect("its joins");
-    assert_eq!((whose, joins.len(), by_hand), (id, 1, false));
+    let (whose, shown) = app(&mut harness).satin_joins_shown().expect("its joins");
+    assert_eq!((whose, shown.len(), shown[0].1), (id, 1, false));
+    let joins: Vec<(Point, Point)> = shown.iter().map(|(join, _)| *join).collect();
     let (left, right) = if joins[0].0.x < joins[0].1.x {
         joins[0]
     } else {
@@ -10471,12 +10449,10 @@ fn where_a_satins_columns_meet_is_dragged_along_its_outline_or_whole() {
         harness.run_steps(1);
     }
     assert!(app(&mut harness).document().trying());
-    let (_, dragging, by_hand) = app(&mut harness).satin_joins_shown().unwrap();
+    let (_, dragging) = app(&mut harness).satin_joins_shown().unwrap();
     assert!(
-        by_hand
-            && dragging
-                .iter()
-                .any(|join| near(join.0, pt(-3.0, -11.0)) || near(join.1, pt(-3.0, -11.0)))
+        (dragging.iter())
+            .any(|(join, by_hand)| *by_hand && (near(join.0, pt(-3.0, -11.0)) || near(join.1, pt(-3.0, -11.0))))
     );
     keep(&mut harness, "satin-joins-dragged");
     harness.drop_at(to);
@@ -10490,8 +10466,14 @@ fn where_a_satins_columns_meet_is_dragged_along_its_outline_or_whole() {
     assert_eq!(objects(&mut harness)[0].path, outline);
     assert_eq!(picked(&mut harness), [id]);
     assert_ne!(app(&mut harness).document().stats.stitches, stitches);
-    let (_, shown, by_hand) = app(&mut harness).satin_joins_shown().unwrap();
-    assert!(by_hand && shown == set);
+    // (Shown set by hand, and where the columns of the part over it
+    // meet found, if they meet.)
+    let (_, shown) = app(&mut harness).satin_joins_shown().unwrap();
+    let by_hand: Vec<(Point, Point)> = (shown.iter())
+        .filter(|(_, by_hand)| *by_hand)
+        .map(|(join, _)| *join)
+        .collect();
+    assert_eq!(by_hand, set);
     keep(&mut harness, "satin-joins-set");
 
     // Its middle dragged: the whole of it goes, each end along the
@@ -10522,7 +10504,7 @@ fn where_a_satins_columns_meet_is_dragged_along_its_outline_or_whole() {
     assert_eq!(
         app(&mut harness)
             .satin_joins_shown()
-            .map(|(_, joins, by_hand)| (joins.len(), by_hand)),
+            .map(|(_, joins)| (joins.len(), joins[0].1)),
         Some((1, false))
     );
     assert!(harness.query_by_label("Reset Joins").is_none());
@@ -10533,6 +10515,175 @@ fn where_a_satins_columns_meet_is_dragged_along_its_outline_or_whole() {
     tap(&mut harness, "Fill");
     assert!(app(&mut harness).satin_joins_shown().is_none());
     std::fs::remove_dir_all(folder).unwrap();
+}
+
+/// A T 6 mm wide in satin columns found in it, in a file of its own in a
+/// folder of its own: its bar across the top, its stem down the middle.
+/// The folder, and the file.
+fn satin_t(name: &str) -> (std::path::PathBuf, std::path::PathBuf) {
+    let folder = std::env::temp_dir().join(format!("broidy-screens-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&folder);
+    std::fs::create_dir_all(&folder).unwrap();
+    let t = Outline::polyline(
+        &[
+            pt(-24.0, -25.0),
+            pt(24.0, -25.0),
+            pt(24.0, -19.0),
+            pt(3.0, -19.0),
+            pt(3.0, 25.0),
+            pt(-3.0, 25.0),
+            pt(-3.0, -19.0),
+            pt(-24.0, -19.0),
+        ],
+        true,
+    );
+    let mut design = Design::new("Joins");
+    let satin = SatinStitch {
+        column: SatinColumn::Auto,
+        ..SatinStitch::of_width(3.0)
+    };
+    design.add(Object::new(t, Stitch::Satin(satin), Color::rgb(0x2B, 0x6C, 0xC4)));
+    let file = folder.join("Joins.svg");
+    std::fs::write(&file, io::design_to_svg(&design)).unwrap();
+    (folder, file)
+}
+
+#[test]
+fn a_join_is_put_in_and_taken_away_over_the_cloth_and_lettering_has_its_own() {
+    let (folder, file) = satin_t("joins-menu");
+    let mut harness = at_work(Tool::Select);
+    for over in [Panel::Layers, Panel::Sequence] {
+        app(&mut harness).settings.collapses(over.name(), true);
+    }
+    open_now(&mut harness, &file);
+    app(&mut harness).tools.take(Tool::Select);
+    harness.run_steps(2);
+    let id = objects(&mut harness)[0].id;
+    let kept = |harness: &mut Harness<'_, App>, id: ObjectId| match sewn(harness, id) {
+        Stitch::Satin(satin) => satin.joins_at(),
+        _ => Vec::new(),
+    };
+    let changes = |harness: &mut Harness<'_, App>| app(harness).document().changes();
+    let near = |a: Point, b: Point| a.distance(b) < 0.3;
+    let across = |join: (Point, Point), a: Point, b: Point| {
+        (near(join.0, a) && near(join.1, b)) || (near(join.0, b) && near(join.1, a))
+    };
+    let waits = |harness: &Harness<'_, App>, name: &str| {
+        (on_menu(harness, name).unwrap_or_else(|| panic!("{name}, in the menu")))
+            .accesskit_node()
+            .is_disabled()
+    };
+    click_at(&mut harness, 0.0, 10.0);
+    assert_eq!(picked(&mut harness), [id]);
+
+    // The menu over it, down the stem: Add Join, and Delete Join waiting
+    // (no join set by hand is there).
+    let stem = app(&mut harness).on_screen(pt(0.0, 15.0));
+    right_click(&mut harness, stem);
+    assert!(!waits(&harness, "Add Join") && waits(&harness, "Delete Join"));
+    keep(&mut harness, "join-menu");
+    // Add Join: one straight across the stem where it was asked for,
+    // set by hand; where the stem meets the bar, still found. One
+    // change, the T picked still.
+    let before = changes(&mut harness);
+    on_menu(&harness, "Add Join").unwrap().click();
+    harness.run_steps(3);
+    let set = kept(&mut harness, id);
+    assert!(
+        matches!(&set[..], [join] if across(*join, pt(-3.0, 15.0), pt(3.0, 15.0))),
+        "{set:?}"
+    );
+    let (_, shown) = app(&mut harness).satin_joins_shown().unwrap();
+    assert_eq!(
+        shown.iter().map(|(_, by_hand)| *by_hand).collect::<Vec<_>>(),
+        [true, false]
+    );
+    assert!(across(shown[1].0, pt(-3.0, -19.0), pt(3.0, -19.0)), "{shown:?}");
+    assert_eq!(changes(&mut harness), before + 1);
+    assert_eq!(picked(&mut harness), [id]);
+    keep(&mut harness, "join-added");
+
+    // Over it, Delete Join takes it away: only the one found again.
+    // One change.
+    right_click(&mut harness, stem);
+    assert!(!waits(&harness, "Delete Join"));
+    on_menu(&harness, "Delete Join").unwrap().click();
+    harness.run_steps(3);
+    assert!(kept(&mut harness, id).is_empty());
+    let (_, shown) = app(&mut harness).satin_joins_shown().unwrap();
+    assert!(shown.len() == 1 && !shown[0].1, "{shown:?}");
+    assert_eq!(changes(&mut harness), before + 2);
+    undo(&mut harness);
+    assert_eq!(kept(&mut harness, id), set);
+
+    // Over the one found where the stem meets the bar, Delete Join
+    // waits: the strokes meet there, and a join there is where they do.
+    let top = app(&mut harness).on_screen(pt(0.0, -19.0));
+    right_click(&mut harness, top);
+    assert!(waits(&harness, "Delete Join"));
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(3);
+    // Sewn otherwise, the menu has no joins.
+    tap(&mut harness, "Fill");
+    right_click(&mut harness, stem);
+    assert!(on_menu(&harness, "Cut").is_some());
+    assert!(on_menu(&harness, "Add Join").is_none() && on_menu(&harness, "Delete Join").is_none());
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(3);
+    std::fs::remove_dir_all(folder).unwrap();
+
+    // Lettering in satin columns: its joins show, picked, and one put
+    // in is kept with its letter, to be where it was in it when the
+    // words are set again.
+    let folder = programs("joins-lettering");
+    let fonts = broidy_desktop::document::fonts();
+    let words = Lettering {
+        align: broidy_engine::model::Align::Start,
+        placement: broidy_engine::geom::Transform::translate(pt(-30.0, 10.0)),
+        ..Lettering::new("TL", "Graduate", 30.0)
+    };
+    let mut words = broidy_engine::text::object(words, fonts, Color::rgb(0, 0, 120)).expect("words set");
+    words.stitch = Stitch::Satin(SatinStitch {
+        column: SatinColumn::Auto,
+        ..SatinStitch::of_width(3.0)
+    });
+    let t = broidy_engine::text::letters(words.lettering.as_ref().unwrap(), fonts).unwrap()[0];
+    let mut design = Design::new("Words");
+    design.add(words);
+    let file = folder.join("Words.svg");
+    std::fs::write(&file, io::design_to_svg(&design)).unwrap();
+    open_now(&mut harness, &file);
+    app(&mut harness).tools.take(Tool::Select);
+    harness.run_steps(2);
+    let id = objects(&mut harness)[0].id;
+    // (The T's stem, two thirds of the way down from its head.)
+    let (head, foot) = (
+        t.corners[3].lerp(t.corners[2], 0.5),
+        t.corners[0].lerp(t.corners[1], 0.5),
+    );
+    let stem = head.lerp(foot, 0.67);
+    let on_stem = app(&mut harness).on_screen(stem);
+    harness.hover_at(on_stem);
+    harness.run_steps(1);
+    click_at(&mut harness, stem.x, stem.y);
+    assert_eq!(picked(&mut harness), [id]);
+    let (whose, shown) = app(&mut harness).satin_joins_shown().expect("the lettering's joins");
+    assert!(whose == id && !shown.is_empty() && shown.iter().all(|(_, by_hand)| !by_hand));
+    right_click(&mut harness, on_stem);
+    on_menu(&harness, "Add Join").expect("Add Join").click();
+    harness.run_steps(3);
+    let set = kept(&mut harness, id);
+    assert!(
+        matches!(&set[..], [join] if t.holds(join.0.lerp(join.1, 0.5))),
+        "{set:?}"
+    );
+    let object = objects(&mut harness)[0].clone();
+    let joins = &object.lettering.as_ref().unwrap().joins;
+    assert!(
+        matches!(&joins[..], [join] if join.letter == 0 && join.says == "T"),
+        "{joins:?}"
+    );
+    keep(&mut harness, "join-lettering");
 }
 
 #[test]
@@ -14494,6 +14645,73 @@ fn the_path_panel_splits_a_satin_into_its_columns() {
     assert!(split.iter().all(|object| column(object) || object.lettering.is_none()));
     undo(&mut harness);
     assert_eq!(objects(&mut harness).len(), letters);
+}
+
+#[test]
+fn the_path_panel_sets_a_polygons_sides_and_a_stars_points_too() {
+    const NONE: egui::Modifiers = egui::Modifiers::NONE;
+    let mut harness = at_transform(Tool::Polygon);
+    app(&mut harness).settings.closes_panel(Panel::Transform.name(), true);
+    app(&mut harness).settings.closes_panel(Panel::Path.name(), false);
+    harness.run_steps(3);
+    draw_out(&mut harness, (10.0, 5.0), (30.0, 5.0), NONE);
+    let hexagon = objects(&mut harness)[0].id;
+    app(&mut harness).tools.take(Tool::Select);
+    harness.run_steps(2);
+    let known = |harness: &mut Harness<'_, App>| objects(harness)[0].path.regular();
+    let sliders = |harness: &Harness<'_, App>| -> Vec<String> {
+        (harness.query_all_by_role(egui::accesskit::Role::Slider))
+            .filter_map(|node| node.accesskit_node().label())
+            .map(|label| label.split(':').next().unwrap_or_default().to_string())
+            .filter(|name| ["Sides", "Points", "Inner radius"].contains(&name.as_str()))
+            .collect()
+    };
+    let waits = |harness: &Harness<'_, App>| in_path(harness, "Sides and Points").accesskit_node().is_disabled();
+
+    // Nothing picked: at the panel's foot, under a line of its own, and
+    // faint.
+    let (row, last) = (
+        in_path(&harness, "Sides and Points").rect(),
+        in_path(&harness, "Restore Lettering").rect(),
+    );
+    assert!(row.top() > last.bottom() + 8.0, "{row:?} {last:?}");
+    assert!(waits(&harness));
+    // The hexagon picked: pressed, the popover the bar under the cloth
+    // has, beside the row, with how many sides it has.
+    click_at(&mut harness, 10.0, 5.0);
+    assert_eq!(picked(&mut harness), [hexagon]);
+    assert!(!waits(&harness));
+    in_path(&harness, "Sides and Points").click();
+    harness.run_steps(3);
+    assert_eq!(sliders(&harness), ["Sides"]);
+    assert_eq!(set_to(&harness, "Sides"), "6");
+    assert!(slider(&harness, "Sides").rect().right() < row.left(), "{row:?}");
+    keep(&mut harness, "path-sides");
+    // Set to three: seen on the cloth as it's set.
+    let rail = slider(&harness, "Sides").rect();
+    let at = egui::pos2(rail.left(), rail.center().y);
+    press(&mut harness, at);
+    harness.drop_at(at);
+    harness.run_steps(2);
+    assert_eq!(known(&mut harness).unwrap().count, 3);
+    assert!(app(&mut harness).document().trying());
+    // Escape shuts it, the hexagon picked still: one change, which Undo
+    // goes back over.
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(3);
+    assert!(sliders(&harness).is_empty());
+    assert_eq!(picked(&mut harness), [hexagon]);
+    assert!(!app(&mut harness).document().trying());
+    assert_eq!(known(&mut harness).unwrap().count, 3);
+    undo(&mut harness);
+    assert_eq!(known(&mut harness).unwrap().count, 6);
+    // Pressed again, the row shuts it.
+    in_path(&harness, "Sides and Points").click();
+    harness.run_steps(3);
+    assert_eq!(sliders(&harness), ["Sides"]);
+    in_path(&harness, "Sides and Points").click();
+    harness.run_steps(3);
+    assert!(sliders(&harness).is_empty());
 }
 
 /// A row of the Path panel, by its name.

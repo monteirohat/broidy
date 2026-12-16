@@ -371,6 +371,8 @@ pub struct Words {
     /// what each wants picked.
     pub outlines_make: [&'static str; 2],
     pub outlines_need: [&'static str; 2],
+    pub sides_points_makes: &'static str,
+    pub sides_points_wants: &'static str,
     /// The Document panel: its name, and what it says.
     pub document_panel: &'static str,
     /// What the design is made for: the machine (or any), with the
@@ -766,6 +768,8 @@ pub struct Words {
     pub row_gap: &'static str,
     pub joins: &'static str,
     pub reset_joins: &'static str,
+    pub add_join: &'static str,
+    pub delete_join: &'static str,
     pub zigzag_gap: &'static str,
     pub satin_style: &'static str,
     pub plain_satin: &'static str,
@@ -1437,6 +1441,8 @@ const ENGLISH: Words = Words {
         "Select lettering.",
         "Select a shape that was made of lettering, in a font this computer has.",
     ],
+    sides_points_makes: "How many sides a polygon has, and how many points a star has and its inner radius, set again: in a popover beside the row, seen on the cloth as they're set.",
+    sides_points_wants: "Select a polygon or a star.",
     // The Document panel.
     document_panel: "Document",
     machine: "Machine",
@@ -1803,6 +1809,8 @@ const ENGLISH: Words = Words {
     row_gap: "Row gap",
     joins: "Joins",
     reset_joins: "Reset Joins",
+    add_join: "Add Join",
+    delete_join: "Delete Join",
     zigzag_gap: "Zigzag gap",
     satin_style: "Stitch",
     plain_satin: "Satin",
@@ -2491,6 +2499,8 @@ const PORTUGUESE: Words = Words {
         "Selecione um texto.",
         "Selecione uma forma que foi feita de texto, com uma fonte que este computador tenha.",
     ],
+    sides_points_makes: "Quantos lados um polígono tem, e quantas pontas uma estrela tem e seu raio interno, definidos de novo: em um popover ao lado da linha, vistos no tecido enquanto são definidos.",
+    sides_points_wants: "Selecione um polígono ou uma estrela.",
     // The Document panel.
     document_panel: "Documento",
     machine: "Máquina",
@@ -2869,6 +2879,8 @@ const PORTUGUESE: Words = Words {
     row_gap: "Vão das fileiras",
     joins: "Junções",
     reset_joins: "Redefinir junções",
+    add_join: "Adicionar junção",
+    delete_join: "Excluir junção",
     zigzag_gap: "Vão do zigue-zague",
     satin_style: "Ponto",
     plain_satin: "Cetim",

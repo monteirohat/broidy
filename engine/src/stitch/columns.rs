@@ -127,10 +127,25 @@ const JOIN_OVER: f64 = BUTT / 2.0;
 /// cloth shows between them. A join's ends are taken to the nearest
 /// points of the outline first.
 pub fn columns_joined(area: &Area, joins: &[(Point, Point)]) -> Columns {
-    if joins.is_empty() {
+    let Some(parts) = parts_joined(area, joins) else {
         return columns(area);
+    };
+    let mut found = Columns::default();
+    for part in parts {
+        let some = columns(&part);
+        found.widest = found.widest.max(some.widest);
+        found.rails.extend(some.rails);
     }
+    found
+}
+
+/// The parts a shape is cut into at its joins set by hand, each grown
+/// over the joins it ends at: what's sewn a part at a time. None, where
+/// none of them cuts it: one whose middle isn't in the shape (of
+/// another line of lettering, or put off it) is across nothing.
+fn parts_joined(area: &Area, joins: &[(Point, Point)]) -> Option<Vec<Area>> {
     let cuts: Vec<Vec<Point>> = (joins.iter())
+        .filter(|&&(a, b)| area.contains(a.lerp(b, 0.5)))
         .filter_map(|&(a, b)| {
             let (a, b) = (onto_outline(area, a), onto_outline(area, b));
             let along = (b - a).normalized();
@@ -143,18 +158,17 @@ pub fn columns_joined(area: &Area, joins: &[(Point, Point)]) -> Columns {
         })
         .collect();
     if cuts.is_empty() {
-        return columns(area);
+        return None;
     }
     let parts = area.difference(&Area::from_rings(&cuts, crate::geom::FillRule::NonZero));
-    let mut found = Columns::default();
-    for part in parts.polygons {
+    let held = (parts.polygons.into_iter()).map(|part| {
         let alone = Area { polygons: vec![part] };
         // Grown over the joins, within the shape: and of what that is,
         // only what holds the part itself (not a sliver from across a
         // narrow gap).
         let own = alone.area();
         let grown = alone.offset(JOIN_OVER).intersection(area);
-        let held = Area {
+        Area {
             polygons: (grown.polygons.into_iter())
                 .filter(|piece| {
                     let piece = Area {
@@ -163,12 +177,73 @@ pub fn columns_joined(area: &Area, joins: &[(Point, Point)]) -> Columns {
                     piece.intersection(&alone).area() > own * 0.5
                 })
                 .collect(),
-        };
-        let some = columns(&held);
-        found.widest = found.widest.max(some.widest);
-        found.rails.extend(some.rails);
+        }
+    });
+    Some(held.collect())
+}
+
+/// Where the columns of the parts a shape is cut into at its joins set
+/// by hand meet, as they're found in each part (see [`joins`]): with
+/// none set, where they meet in the whole of it. One found where a join
+/// set by hand already is isn't said again.
+pub fn joins_beside(area: &Area, kept: &[(Point, Point)]) -> Vec<(Point, Point)> {
+    let Some(parts) = parts_joined(area, kept) else {
+        return joins(area);
+    };
+    let near_kept = |(a, b): (Point, Point)| {
+        let middle = a.lerp(b, 0.5);
+        (kept.iter()).any(|&(c, d)| polyline::nearest(&[c, d], middle).is_some_and(|near| near.distance < JOIN_SAME))
+    };
+    (parts.iter())
+        .flat_map(joins)
+        .filter(|&join| !near_kept(join))
+        .collect()
+}
+
+/// A join found this near one set by hand, mm (its middle from it), is
+/// that one.
+const JOIN_SAME: f64 = 1.0;
+/// How many ways through a point a join put in there is tried, over a
+/// half turn.
+const ACROSS_WAYS: usize = 180;
+
+/// The shortest straight line across a shape through `p`, from a point
+/// of its outline to another: where a join put in at `p` goes. None,
+/// where `p` isn't in the shape.
+pub fn across(area: &Area, p: Point) -> Option<(Point, Point)> {
+    if !area.contains(p) {
+        return None;
     }
-    found
+    let steps: Vec<(Point, Point)> = (area.rings())
+        .flat_map(|ring| (0..ring.len()).map(move |k| (ring[k], ring[(k + 1) % ring.len()])))
+        .collect();
+    let mut shortest: Option<(f64, Point, Point)> = None;
+    for k in 0..ACROSS_WAYS {
+        let turn = std::f64::consts::PI * k as f64 / ACROSS_WAYS as f64;
+        let way = Point::new(turn.cos(), turn.sin());
+        // How far the outline is ahead along it, and behind.
+        let (mut ahead, mut behind) = (f64::INFINITY, f64::INFINITY);
+        for &(a, b) in &steps {
+            let (step, to) = (b - a, a - p);
+            let facing = way.cross(step);
+            if facing.abs() < 1e-12 {
+                continue;
+            }
+            let (far, share) = (to.cross(step) / facing, to.cross(way) / facing);
+            if !(0.0..=1.0).contains(&share) {
+                continue;
+            }
+            match far >= 0.0 {
+                true => ahead = ahead.min(far),
+                false => behind = behind.min(-far),
+            }
+        }
+        let long = ahead + behind;
+        if long.is_finite() && shortest.is_none_or(|(least, ..)| long < least) {
+            shortest = Some((long, p - way * behind, p + way * ahead));
+        }
+    }
+    shortest.map(|(_, a, b)| (a, b))
 }
 
 /// The point of the outline of `area`, its holes' too, nearest `p`.
@@ -1097,6 +1172,57 @@ mod tests {
             pt(0.0, 24.0),
         ]]);
         assert_eq!(joins(&h).len(), 2, "{:?}", joins(&h));
+    }
+
+    #[test]
+    fn the_joins_between_those_set_by_hand_are_found_and_one_put_in_goes_across_where_its_put() {
+        let t = shape(&[vec![
+            pt(0.0, 0.0),
+            pt(24.0, 0.0),
+            pt(24.0, 3.0),
+            pt(13.5, 3.0),
+            pt(13.5, 25.0),
+            pt(10.5, 25.0),
+            pt(10.5, 3.0),
+            pt(0.0, 3.0),
+        ]]);
+        let middle = |(a, b): (Point, Point)| a.lerp(b, 0.5);
+        // None set: those found in the whole of it.
+        assert_eq!(joins_beside(&t, &[]), joins(&t));
+        // One set lower down the stem: the part over it is a T with a
+        // short stem, and where that meets the bar is found in it.
+        let low = [(pt(10.5, 7.0), pt(13.5, 7.0))];
+        let beside = joins_beside(&t, &low);
+        assert_eq!(beside.len(), 1, "{beside:?}");
+        assert!(middle(beside[0]).distance(pt(12.0, 3.0)) < 0.6, "{beside:?}");
+        // Set where it's found: it isn't found again.
+        assert!(
+            joins_beside(&t, &joins(&t)).is_empty(),
+            "{:?}",
+            joins_beside(&t, &joins(&t))
+        );
+
+        // Put in down the stem, it goes straight across it; in the bar,
+        // from its top to its foot; outside the shape, nowhere.
+        let (a, b) = across(&t, pt(12.0, 15.0)).unwrap();
+        let ends = [pt(10.5, 15.0), pt(13.5, 15.0)];
+        assert!(
+            ends.iter().all(|e| a.distance(*e) < 0.05 || b.distance(*e) < 0.05),
+            "{a:?} {b:?}"
+        );
+        let (a, b) = across(&t, pt(5.0, 1.0)).unwrap();
+        let ends = [pt(5.0, 0.0), pt(5.0, 3.0)];
+        assert!(
+            ends.iter().all(|e| a.distance(*e) < 0.05 || b.distance(*e) < 0.05),
+            "{a:?} {b:?}"
+        );
+        assert_eq!(across(&t, pt(20.0, 20.0)), None);
+
+        // A join that isn't across it (another line of lettering's)
+        // cuts nothing.
+        let elsewhere = [(pt(10.5, 40.0), pt(13.5, 40.0))];
+        assert_eq!(columns_joined(&t, &elsewhere).rails.len(), columns(&t).rails.len());
+        assert_eq!(joins_beside(&t, &elsewhere), joins(&t));
     }
 
     #[test]

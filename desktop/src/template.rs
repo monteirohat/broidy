@@ -63,6 +63,8 @@ pub enum Outcome {
     Close,
     /// The sheet is to be saved, where it's asked.
     Save,
+    /// The sheet is to be printed, with no file saved.
+    Print,
 }
 
 impl Window {
@@ -84,6 +86,15 @@ impl Window {
         let laid = self.laid.as_ref()?;
         let sheet = laid.sheet.as_ref().ok()?;
         Some((format!("{}-template.pdf", laid.name), sheet.pdf(&document.plan)))
+    }
+
+    /// The sheet that's showing, to print, with what it's called while
+    /// it's printed: the design's name and "template". None, where
+    /// there's none.
+    pub fn to_print(&self, document: &Document) -> Option<(String, Vec<u8>)> {
+        let laid = self.laid.as_ref()?;
+        let sheet = laid.sheet.as_ref().ok()?;
+        Some((format!("{} template", laid.name), sheet.pdf(&document.plan)))
     }
 
     /// Lays the sheet out, where the design or what it's made with
@@ -137,7 +148,7 @@ impl Window {
         self.lay(document, &template);
         let sheet = self.laid.as_ref().map(|laid| &laid.sheet);
         let can = matches!(sheet, Some(Ok(_)));
-        let (mut close, mut save) = (false, false);
+        let (mut close, mut save, mut print) = (false, false, false);
         let shown = egui::Modal::new(egui::Id::unique("print-template"))
             .frame(
                 egui::Frame::popup(&ctx.global_style())
@@ -243,6 +254,7 @@ impl Window {
                 ui.allocate_ui_with_layout(row, Layout::right_to_left(Align::Center), |ui| {
                     ui.spacing_mut().item_spacing.x = 8.0;
                     save = widgets::capsule(ui, own.save_pdf, true, can).clicked();
+                    print = widgets::capsule(ui, own.print_now, false, can).clicked();
                     close |= widgets::capsule(ui, said.cancel, false, true).clicked();
                 });
             });
@@ -255,6 +267,8 @@ impl Window {
         let pressed = |key: Key| ctx.input_mut(|input| input.consume_key(Modifiers::NONE, key));
         if (save || pressed(Key::Enter)) && can {
             Outcome::Save
+        } else if print && can {
+            Outcome::Print
         } else if close || pressed(Key::Escape) || shown.should_close() {
             Outcome::Close
         } else {

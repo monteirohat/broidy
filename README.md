@@ -85,9 +85,11 @@ mirrored, and the copies follow the one they're of when it's changed.
 A shape that's picked has a ball in each of its corners: drag one in and
 the corners round, drag it back out and they're sharp again.
 A polygon's sides and a star's points are set after it's drawn too, in
-the bar under the cloth. Where the satin columns found in a shape meet
-shows as a line across it: drag it, or either end along the outline, to
-change where one column ends and the next begins.
+the bar under the cloth or the Path panel. Where the satin columns found
+in a shape or in lettering meet shows as a line across it: drag it, or
+either end along the outline, to change where one column ends and the
+next begins, and add one or delete one with a right-click; a letter
+keeps its own when the words are typed again.
 What's picked is turned about a point you put with a click, with the
 Rotate tool. A right-click on an object brings up a menu to change its
 stitch and to cut, copy and paste.
@@ -161,7 +163,8 @@ outline round it to cut along (the design's own contour, or a rectangle,
 as far from the stitches as you set), a cross through its middle and
 rulers as long as the design: print it at 100%, check the rulers with a
 real one, and lay it on the cloth where the design is to go. A4 or
-Letter, in color or in black alone, saved as a PDF.
+Letter, in color or in black alone, saved as a PDF or printed straight
+away with your computer's own printing.
 
 **An AI assistant can draw in it.** In the **Agent** panel you say what you
 want, and an assistant you have (Codex, Claude Code or Antigravity) works

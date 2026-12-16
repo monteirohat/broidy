@@ -205,10 +205,30 @@ impl Brackets {
     }
 }
 
+/// Of the joins of a satin's columns, those set by hand.
+fn by_hand(joins: &[(model::Join, bool)]) -> Vec<model::Join> {
+    (joins.iter())
+        .filter(|(_, by_hand)| *by_hand)
+        .map(|(join, _)| *join)
+        .collect()
+}
+
+/// Sets the joins of the columns of `id` set by hand to `joins`, in the
+/// design (see [`Design::set_satin_joins`]): of lettering, they're kept
+/// with its letters too, to be where they were in them when its words
+/// are set again.
+pub(crate) fn joins_set(design: &mut Design, id: ObjectId, joins: &[model::Join]) {
+    design.set_satin_joins(id, joins);
+    if let Some(object) = design.object_mut(id).filter(|object| object.lettering.is_some()) {
+        // (In a font that isn't here, they're kept as they are.)
+        let _ = text::keep_joins(object, document::fonts());
+    }
+}
+
 /// What of a join of a satin's columns is held: one of its ends, which
 /// goes along the outline, or the whole of it.
 #[derive(Clone, Copy, Debug, PartialEq)]
-enum JoinPart {
+pub(crate) enum JoinPart {
     End(usize),
     Whole,
 }
@@ -307,14 +327,13 @@ enum Gesture {
         dragged: bool,
     },
     /// Moving where the columns of the satin picked meet: whose they
-    /// are, the joins as they were when it was pressed and whether they
-    /// were set by hand, which of them is held and what of it, where it
-    /// was pressed on the screen, and on the cloth where it was pressed
-    /// and where the pointer is.
+    /// are, the joins as they were when it was pressed, each with
+    /// whether it was set by hand, which of them is held and what of
+    /// it, where it was pressed on the screen, and on the cloth where
+    /// it was pressed and where the pointer is.
     Joining {
         id: ObjectId,
-        joins: Vec<(Point, Point)>,
-        by_hand: bool,
+        joins: Vec<(model::Join, bool)>,
         which: usize,
         part: JoinPart,
         pressed: Pos2,
@@ -1446,8 +1465,8 @@ const JOIN_DASH: (f32, f32) = (5.0, 3.0);
 
 /// The joins of the satin picked, as they were last found (see
 /// [`Work::joins_seen`]): whose, of what outline and stitch, whether it
-/// was free to change, and they.
-type JoinsSeen = (ObjectId, Path, Stitch, bool, Option<(Vec<(Point, Point)>, bool)>);
+/// was free to change, and they, each with whether it's set by hand.
+type JoinsSeen = (ObjectId, Path, Stitch, bool, Option<Vec<(model::Join, bool)>>);
 
 /// How far right of the pointer and over it the radius is said while
 /// a corner's ball is held.
@@ -1754,7 +1773,7 @@ impl Canvas {
         }
         if let Gesture::Joining { id, dragged: true, .. } = &self.work.gesture {
             // The joins with the one held where the pointer is, sewn so.
-            let (id, moved) = (*id, self.joins_moved(document));
+            let (id, moved) = (*id, by_hand(&self.joins_moved(document)));
             document.try_out(|design| {
                 design.set_satin_joins(id, &moved);
             });
@@ -1981,8 +2000,7 @@ impl Canvas {
                 CursorIcon::Grabbing
             }
             Tool::Select
-                if (self.joins_shown(document, tool))
-                    .is_some_and(|(_, joins, _)| self.join_at(&joins, at).is_some()) =>
+                if (self.joins_shown(document, tool)).is_some_and(|(_, joins)| self.join_at(&joins, at).is_some()) =>
             {
                 CursorIcon::Grab
             }
@@ -2440,13 +2458,12 @@ impl Canvas {
         }
         // Where the columns of the satin picked meet: an end of a join,
         // to go along the outline, or the join, to go whole.
-        if let Some((id, joins, by_hand)) = self.joins_shown(document, tool)
+        if let Some((id, joins)) = self.joins_shown(document, tool)
             && let Some((which, part)) = self.join_at(&joins, at)
         {
             return Gesture::Joining {
                 id,
                 joins,
-                by_hand,
                 which,
                 part,
                 pressed: at,
@@ -2888,14 +2905,12 @@ impl Canvas {
             }
             gesture @ Gesture::Joining { id, dragged, .. } => {
                 // However far it was dragged, it's one change; and the
-                // joins are set by hand from then on, all of them where
-                // they were but the one moved. (Clicked and not dragged,
-                // nothing's changed.)
+                // one moved is set by hand where it's been taken, with
+                // those that were (the others are found again between
+                // them). Clicked and not dragged, nothing's changed.
                 if dragged {
-                    let moved = self.joins_moved_by(&gesture, document);
-                    document.try_out(|design| {
-                        design.set_satin_joins(id, &moved);
-                    });
+                    let moved = by_hand(&self.joins_moved_by(&gesture, document));
+                    document.try_out(|design| joins_set(design, id, &moved));
                     document.settle();
                 }
             }
@@ -3989,21 +4004,14 @@ impl Canvas {
     /// Where the columns of the satin picked meet, to drag (see
     /// [`Design::satin_joins`]): with the arrow in hand and nothing else
     /// held, one object picked that has them, large enough on the
-    /// screen to have them, its stitches not open: whose they are,
-    /// each join's two ends, and whether they're set by hand. While
-    /// one's dragged, as they are with it where it's been taken.
-    pub(crate) fn joins_shown(&self, document: &Document, tool: Tool) -> Option<(ObjectId, Vec<model::Join>, bool)> {
-        if let Gesture::Joining {
-            id,
-            joins,
-            by_hand,
-            dragged,
-            ..
-        } = &self.work.gesture
-        {
+    /// screen to have them, its stitches not open: whose they are, and
+    /// each join's two ends with whether it's set by hand. While one's
+    /// dragged, as they are with it where it's been taken.
+    pub(crate) fn joins_shown(&self, document: &Document, tool: Tool) -> Option<(ObjectId, Vec<(model::Join, bool)>)> {
+        if let Gesture::Joining { id, joins, dragged, .. } = &self.work.gesture {
             return Some(match dragged {
-                true => (*id, self.joins_moved(document), true),
-                false => (*id, joins.clone(), *by_hand),
+                true => (*id, self.joins_moved(document)),
+                false => (*id, joins.clone()),
             });
         }
         let at_rest = self.work.gesture == Gesture::None && self.work.shown.is_none() && self.work.typing.is_none();
@@ -4028,18 +4036,18 @@ impl Canvas {
             && *path == object.path
             && *stitch == object.stitch
         {
-            return joins.clone().map(|(joins, by_hand)| (*id, joins, by_hand));
+            return joins.clone().map(|joins| (*id, joins));
         }
         let found = document.design.satin_joins(*id);
         *seen = Some((*id, object.path.clone(), object.stitch.clone(), free, found.clone()));
-        found.map(|(joins, by_hand)| (*id, joins, by_hand))
+        found.map(|joins| (*id, joins))
     }
 
     /// The join under `at` on the screen, of `joins`, and what of it:
     /// an end within reach (the nearest), or the line between them.
-    fn join_at(&self, joins: &[(Point, Point)], at: Pos2) -> Option<(usize, JoinPart)> {
+    pub(crate) fn join_at(&self, joins: &[(model::Join, bool)], at: Pos2) -> Option<(usize, JoinPart)> {
         let ends = (joins.iter().enumerate())
-            .flat_map(|(which, (a, b))| [(which, 0, *a), (which, 1, *b)])
+            .flat_map(|(which, ((a, b), _))| [(which, 0, *a), (which, 1, *b)])
             .map(|(which, end, p)| (which, end, self.spot(p).distance(at)))
             .filter(|(.., far)| *far <= JOIN_REACH)
             .min_by(|one, other| one.2.total_cmp(&other.2));
@@ -4047,7 +4055,7 @@ impl Canvas {
             return Some((which, JoinPart::End(end)));
         }
         (joins.iter().enumerate())
-            .map(|(which, (a, b))| {
+            .map(|(which, ((a, b), _))| {
                 let (a, b) = (self.spot(*a), self.spot(*b));
                 let across = b - a;
                 let share = ((at - a).dot(across) / across.length_sq().max(1e-6)).clamp(0.0, 1.0);
@@ -4059,14 +4067,15 @@ impl Canvas {
     }
 
     /// The joins as they are with the one held where it's been taken.
-    fn joins_moved(&self, document: &Document) -> Vec<(Point, Point)> {
+    fn joins_moved(&self, document: &Document) -> Vec<(model::Join, bool)> {
         self.joins_moved_by(&self.work.gesture, document)
     }
 
     /// The joins as `gesture` has them: the one it holds by an end with
     /// that end where the pointer is, or held whole moved as far as the
-    /// pointer has, each end taken to the nearest point of the outline.
-    fn joins_moved_by(&self, gesture: &Gesture, document: &Document) -> Vec<(Point, Point)> {
+    /// pointer has, each end taken to the nearest point of the outline,
+    /// and set by hand.
+    fn joins_moved_by(&self, gesture: &Gesture, document: &Document) -> Vec<(model::Join, bool)> {
         let Gesture::Joining {
             id,
             joins,
@@ -4081,7 +4090,7 @@ impl Canvas {
         };
         let onto = |p: Point| document.design.onto_outline(*id, p).unwrap_or(p);
         let mut moved = joins.clone();
-        if let Some(join) = moved.get_mut(*which) {
+        if let Some((join, by_hand)) = moved.get_mut(*which) {
             *join = match part {
                 JoinPart::End(0) => (onto(*to), join.1),
                 JoinPart::End(_) => (join.0, onto(*to)),
@@ -4090,6 +4099,7 @@ impl Canvas {
                     (onto(join.0 + by), onto(join.1 + by))
                 }
             };
+            *by_hand = true;
         }
         moved
     }
@@ -4350,13 +4360,13 @@ impl Canvas {
         // Where the columns of the satin picked meet: a thin violet line
         // across it, dashed while they're as they're found, a diamond
         // at each end, white with a violet ring.
-        if let Some((_, joins, by_hand)) = self.joins_shown(document, tool) {
+        if let Some((_, joins)) = self.joins_shown(document, tool) {
             let thin = Stroke::new(1.0, theme::JOIN);
             let ring = Stroke::new(1.5, theme::JOIN);
             let room = painter.clip_rect();
-            for (a, b) in &joins {
+            for ((a, b), by_hand) in &joins {
                 let (a, b) = (self.spot(*a), self.spot(*b));
-                match by_hand {
+                match *by_hand {
                     true => {
                         painter.line_segment([a, b], thin);
                     }

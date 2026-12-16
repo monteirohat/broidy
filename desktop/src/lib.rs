@@ -91,6 +91,7 @@ mod patterns;
 pub mod photo;
 mod pictures;
 pub mod player;
+pub mod printing;
 mod references;
 mod rows;
 mod ruled;
@@ -104,6 +105,7 @@ pub mod settings_window;
 mod settings_words;
 mod shape_picker;
 pub mod shapes;
+mod sides;
 pub mod stitch;
 #[cfg(target_os = "macos")]
 pub mod system_menu;

@@ -5,13 +5,17 @@
 //! groups with a line between them, as a drawing program's Path menu
 //! has them: shapes made of shapes (Union, Difference, Intersection,
 //! Exclusion, Division, Cut Path); objects made one and taken apart
-//! (Combine, Break Apart, Split Path); what overlaps made what
+//! (Combine, Break Apart, Split Path, Split into Columns); what
+//! overlaps made what
 //! doesn't (Fracture, Flatten); and lettering made a shape, and
 //! lettering again (Create Outlines, Restore Lettering, which the Edit
 //! menu has too). The shape in front is the one sewn last. A row pressed does it to what's picked, as one change to go
-//! back over, and what's made is what's picked.
+//! back over, and what's made is what's picked. Under a last line,
+//! Sides and Points opens the popover the bar under the cloth opens
+//! with its button of that name, beside the row: a polygon's sides and
+//! a star's points, set again (see [`crate::sides`]).
 //!
-//! All thirteen are always there. One that can't be done with what's
+//! All fifteen are always there. One that can't be done with what's
 //! picked is faint, and says what it wants picked when the pointer
 //! rests on it, under what it makes. One that found nothing to do (two
 //! shapes that don't overlap have nothing in common) changes nothing,
@@ -21,6 +25,7 @@
 use crate::document::Document;
 use crate::icons::{self, Icon};
 use crate::panels;
+use crate::sides::SidesPopover;
 use crate::stitch::rule;
 use crate::theme::{self, faded};
 use crate::widgets;
@@ -268,6 +273,9 @@ pub struct PathPanel {
     /// A way found nothing to do: the foot says so until then, by the
     /// window's clock.
     unchanged_until: Option<f64>,
+    /// The sides of the polygons picked and the points of the stars,
+    /// where they're being set.
+    sides: SidesPopover,
 }
 
 impl PathPanel {
@@ -283,6 +291,13 @@ impl PathPanel {
                 room
             }
         }
+    }
+
+    /// Shuts the popover of sides and points at Escape, where it's open.
+    /// (To be heard before the cloth is: there, Escape lets go of
+    /// what's picked.)
+    pub(crate) fn hear(&mut self, ctx: &egui::Context, document: &mut Document) {
+        self.sides.hear(ctx, document);
     }
 
     /// Whether a way can be done with what's picked.
@@ -310,7 +325,8 @@ impl PathPanel {
         };
         let room = panels::foot(ui, foot);
         let there = self.room(document);
-        let mut pressed = None;
+        let regulars = document.regulars();
+        let (mut pressed, mut sides) = (None, None);
         let mut list = panels::list(ui, room);
         egui::ScrollArea::vertical().auto_shrink(false).show(&mut list, |ui| {
             egui::Frame::new()
@@ -325,26 +341,39 @@ impl PathPanel {
                             ui.add_space(6.0);
                         }
                         for &way in *group {
-                            if row(ui, way, there.has(way.needs())).clicked() {
+                            let (name, makes, wants) = (way.name(), way.makes(), way.wants());
+                            if row(ui, (name, way.icon()), (makes, wants), there.has(way.needs()), false).clicked() {
                                 pressed = Some(way);
                             }
                         }
                     }
+                    ui.add_space(6.0);
+                    rule(ui);
+                    ui.add_space(6.0);
+                    let said = (said.sides_and_points, Icon::SidesAndPoints);
+                    let tip = (words().sides_points_makes, words().sides_points_wants);
+                    sides = Some(row(ui, said, tip, !regulars.is_empty(), self.sides.is_open()));
                 });
         });
         if let Some(way) = pressed {
+            self.sides.shut(document);
             self.unchanged_until = (!way.make(document)).then_some(now + SAID_FOR);
+        }
+        if let Some(sides) = sides {
+            if sides.clicked() {
+                self.sides.toggle(document);
+            }
+            (self.sides).show(&sides, egui::RectAlign::LEFT, "path-sides", &regulars, document);
         }
     }
 }
 
-/// A row of the panel: a way's picture and its name, pressed to do it.
-/// One that can't be done with what's picked is at 35%. The pointer
-/// resting on it, what it makes; and, where it can't be done, what it
-/// wants picked.
-fn row(ui: &mut Ui, way: Way, enabled: bool) -> Response {
+/// A row of the panel: its name and picture, pressed to do what it
+/// does. One that can't be done with what's picked is at 35%; one
+/// that's `on` (its popover open) is filled. The pointer resting on it,
+/// what it makes; and, where it can't be done, what it wants picked.
+fn row(ui: &mut Ui, (name, icon): (&str, Icon), (makes, wants): (&str, &str), enabled: bool, on: bool) -> Response {
     let colors = theme::palette(ui.ctx());
-    let name = way.name();
     let sense = if enabled { Sense::click() } else { Sense::hover() };
     let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), ROW), sense);
     response.widget_info(|| WidgetInfo::labeled(Role::Button, enabled, name));
@@ -352,7 +381,7 @@ fn row(ui: &mut Ui, way: Way, enabled: bool) -> Response {
         let corners = CornerRadius::same(7);
         if enabled && response.is_pointer_button_down_on() {
             ui.painter().rect_filled(rect, corners, colors.pressed_fill());
-        } else if enabled && response.hovered() {
+        } else if enabled && (on || response.hovered()) {
             ui.painter().rect_filled(rect, corners, colors.quiet_fill());
         }
         if response.has_focus() {
@@ -362,7 +391,7 @@ fn row(ui: &mut Ui, way: Way, enabled: bool) -> Response {
         let share = if enabled { 1.0 } else { 0.35 };
         let middle = pos2(rect.left() + BEFORE + PICTURE / 2.0, rect.center().y);
         let picture = egui::Rect::from_center_size(middle, Vec2::splat(PICTURE));
-        icons::paint(ui.painter(), way.icon(), picture, faded(colors.icon(), share));
+        icons::paint(ui.painter(), icon, picture, faded(colors.icon(), share));
         widgets::words_at(
             ui,
             pos2(picture.right() + 10.0, rect.center().y),
@@ -374,9 +403,9 @@ fn row(ui: &mut Ui, way: Way, enabled: bool) -> Response {
     }
     response.on_hover_ui(|ui| {
         ui.set_max_width(TIP_WIDE);
-        ui.add(egui::Label::new(way.makes()).wrap());
+        ui.add(egui::Label::new(makes).wrap());
         if !enabled {
-            let wants = egui::RichText::new(way.wants()).color(colors.text_secondary);
+            let wants = egui::RichText::new(wants).color(colors.text_secondary);
             ui.add(egui::Label::new(wants).wrap());
         }
     })

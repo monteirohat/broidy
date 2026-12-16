@@ -260,6 +260,8 @@ pub(super) const WORDS: Words = Words {
         "Einen Text auswählen.",
         "Eine Form auswählen, die aus Text entstanden ist, in einer Schrift, die dieser Computer hat.",
     ],
+    sides_points_makes: "Wie viele Seiten ein Polygon hat und wie viele Zacken ein Stern hat, samt Innenradius, neu festgelegt: in einem Popover neben der Zeile, auf dem Stoff sichtbar, während sie festgelegt werden.",
+    sides_points_wants: "Wählen Sie ein Polygon oder einen Stern aus.",
     // The Document panel.
     document_panel: "Dokument",
     machine: "Maschine",
@@ -638,6 +640,8 @@ pub(super) const WORDS: Words = Words {
     row_gap: "Reihenabstand",
     joins: "Übergänge",
     reset_joins: "Übergänge zurücksetzen",
+    add_join: "Übergang hinzufügen",
+    delete_join: "Übergang löschen",
     zigzag_gap: "Zickzackabstand",
     satin_style: "Stich",
     plain_satin: "Satin",

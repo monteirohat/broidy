@@ -1714,8 +1714,9 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
       both, `ug=` in the design's file, a setting agents have too),
       Curves: Short stitches, Stitches: Even, Lean (−60°
       to 60°), Auto split and, while it's on, Split over (3 to 12 mm).
-      A shape sewn in columns found in it whose joins are set by hand
-      (below, "Where a satin's columns meet") has, under Corners, a row
+      A shape sewn in columns found in it, or lettering in satin, whose
+      joins are set by hand (below, "Where a satin's columns meet") has,
+      under Corners, a row
       **Joins** with **Reset Joins** at its right (since 0.3.15): one
       change, and they're where the columns found in it meet again.
       A corner, to Corners, is where the column's line turns more
@@ -2834,9 +2835,9 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
 
 - **Path.** In its panel (Lucide `vector-square`), the objects made
   from the ones picked: what a drawing program has in its Path menu,
-  by the names it has there. Thirteen rows, always all there, 8 in
+  by the names it has there. Fifteen rows, always all there, 8 in
   from the panel's sides and 8 under its head, scrolled where there's
-  more than fits; in four groups, a line between with 6 over it and
+  more than fits; in five groups, a line between with 6 over it and
   under it:
   - **Union**, **Difference**, **Intersection**, **Exclusion**,
     **Division**, **Cut Path**: shapes made of shapes. Union is all of
@@ -2887,6 +2888,17 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
     and letters made so made lettering again: the Edit menu's two
     ("Lettering made shapes", §12), here because this is where the
     user looked for them, among what makes shapes of what's picked.
+  - **Sides and Points** (since 0.3.15; the user, 2026-12-16, of what
+    was offered with it: "Sides and Points para os agentes e no painel
+    Path"), alone after a last line, with its icon of the selection's
+    bar: the polygon's sides and the star's points set again, as that
+    bar's button of the name does (§ The selection's bar). Pressed,
+    the row stays filled as pressed and the same popover opens at its
+    left, out over the cloth, the panel being at the window's right;
+    Escape, the row again, a click anywhere else or another row
+    pressed shuts it, as one change. Escape shuts it alone: what's
+    picked stays picked. It waits, saying it wants a regular polygon
+    or a star picked, where nothing picked is one.
   - **A row** is 30 tall, the panel's width, with corners of 7: its
     icon, 17, 6 in from its left, and 10 after it its name (13). The
     quiet fill under the pointer, the pressed fill while it's pressed,
@@ -3355,9 +3367,10 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
       all that was set is one change to go back over; with nothing
       set, there's none. Opening it shuts Round Corners' and the
       angle's, and theirs shut it.
-    - Offered, not built: the same for agents (a tool of the server to
-      set an object's sides), the rows in the Path panel, a polygon
-      made a star and a star a polygon.
+    - The Path panel has it too, as a row of its own, and agents have
+      it (§ Agents: `sides`, `points` and `inner` to `update_object`),
+      since 0.3.15, the user asking for both the same day.
+    - Offered, not built: a polygon made a star and a star a polygon.
   - What's locked stays as it is: with nothing picked but what's locked,
     everything but Copy is at 35%.
 - **Nodes**, the tool under Select in the tools' bar (N), shows the
@@ -4202,8 +4215,8 @@ above it.
     letter made outlines) is sewn column by column, one ending where
     the next begins: the T's stem against its bar. Where that is, its
     **join**, shows on the cloth with the arrow in hand and that one
-    object picked (not lettering, which is drawn again from its words;
-    not what's hidden or locked; not one smaller on the screen than the
+    object picked (lettering in satin too, since the user asked for
+    its joins the same day; not what's hidden or locked; not one smaller on the screen than the
     corner balls ask, nor while its stitches are open or nodes show):
     a thin violet line across it (`theme::JOIN`, #A15CFF, 1 wide, told
     from the cloth's blue of what's picked, the same in both looks)
@@ -4219,9 +4232,13 @@ above it.
       first where they're under the pointer, then the joins, then the
       corner balls.
     - Sewn so as it's dragged; however far, it's one change once it's
-      let go, and from then on the joins are set by hand, all of them
-      where they were but the one moved: the line is solid. A click
-      on one with no drag changes nothing.
+      let go, and from then on that join is set by hand: its line is
+      solid. The others stay as they were: those set by hand where
+      they were, and those found found again in the parts the shape is
+      cut into at the joins set by hand, dashed still (the engine's
+      `columns::joins_beside`; one found within a millimetre of one set
+      by hand isn't shown twice). A click on one with no drag changes
+      nothing.
     - Where they're found: from the triangles the columns are found by
       (the engine's `columns::joins`), where three strokes meet the
       side by which the one that butts against the other two comes in,
@@ -4237,9 +4254,39 @@ above it.
       them; a part that's a T of its own, the join moved down the
       stem, is found as a T. An end off the outline, the shape
       reshaped after, is taken to the nearest point of it.
-    - Offered, not built: a join taken away or another put in, the
-      joins with Nodes in hand, lettering's (by Create Outlines first,
-      today), the way the stitches go in each part drawn across it.
+    - **A join put in and taken away** (since 0.3.15; the user, the
+      same day, of what was offered then: "tirar ou acrescentar uma
+      junção"), at the mouse's right button over the shape while its
+      joins show (the menu below): under the stitches, after a line,
+      **Add Join** (a plus) and **Delete Join** (a minus).
+      - **Add Join** puts one in across the shape where the menu was
+        opened: the shortest line through that point from one side of
+        the outline to the other, a hole's too (tried every degree
+        round; the engine's `columns::across`). It's set by hand, as
+        are those set by hand already; those found are found again
+        between them. It waits where the point isn't in the shape.
+      - **Delete Join** takes away the join set by hand under the
+        pointer (its line or an end, as near as for a drag), the
+        others staying as they are. One found can't be: it's where the
+        shape's columns meet by themselves, and it waits over one, as
+        where there's none.
+      - Each is one change to go back over. **Reset Joins** (the
+        Stitch panel) takes them all away at once.
+    - **Lettering's joins** (since 0.3.15; the user, the same day:
+      "junções nas letras") are shown, dragged, put in and taken away
+      as a shape's are, each letter's in it. They're kept with their
+      letter (in the lettering's settings, each end where it is in the
+      letter's own box, the box's width one way and the letter's own
+      ink the other, and what the letter says), so that typed again,
+      its size, spacing, font or path changed, a letter that's still
+      there has its joins with it, where they are in it; a letter
+      that's gone takes its joins with it, as one now another letter
+      in its place does (a link between letters is kept the same
+      way). Reset Joins takes them all away.
+    - Offered, not built: the joins with Nodes in hand, the way the
+      stitches go in each part drawn across it, Split into Columns
+      cutting at the joins set by hand, Delete Join by the Delete key
+      over a join.
  the user, 2026-12-16:
     a menu at the mouse's right button over an object, to choose the
     stitch and to cut, copy and paste): a click of the secondary
@@ -4265,6 +4312,9 @@ above it.
       their own that a Stitch row brought out, with no pictures; the
       user, the same day: the pictures were missing and the second
       level wasn't good, a line to part them instead. Fifteen rows.)
+    - Over a shape whose joins show (above, "Where a satin's columns
+      meet"), **Add Join** and **Delete Join** come after the
+      stitches, a line before and after them (since 0.3.15).
     - **Cut, Copy and Paste are the Edit menu's**, the same commands,
       with the same keys shown at their right as that menu shows them.
       Paste doesn't wait for something on the clipboard, as the Edit
@@ -5856,8 +5906,9 @@ Not there yet, and set out part by part after this:
   printer with black alone); under them, quiet, that it's to be printed
   at actual size, that the page is on its side, that there's room for
   one ruler alone, or, in the error's red, that the design doesn't fit
-  the paper; and at the foot's right **Cancel** and **Save PDF…**, the
-  one that goes ahead, which waits where there's no sheet. The margin
+  the paper; and at the foot's right **Cancel**, **Print…** (since
+  0.3.15, secondary) and **Save PDF…**, the one that goes ahead; the
+  two wait where there's no sheet. The margin
   is said in millimetres whatever the unit sizes are shown in: the
   sheet's rulers are.
 - What's chosen shows in the picture at once, and is remembered from one
@@ -5872,17 +5923,42 @@ Not there yet, and set out part by part after this:
   PDF of one page, written whole or not at all, and the window is put
   away; where it can't be written it's said why. Cancel, the close
   button, Escape or a click outside the window puts it away with
-  nothing written. Printing is the system's own, from whatever opens
-  the PDF.
+  nothing written.
+- **Print…** (since 0.3.15; the user, the same day: "imprimir direto,
+  sem salvar o PDF") prints the sheet with no file saved, as it's
+  shown, by the system's own printing (`desktop/src/printing.rs`; in
+  tests a hook of the app's, `template_print`, so nothing is printed):
+  - On a Mac, the print panel every program has: the printer, the
+    copies, the paper and a picture of the page, with the page on paper
+    of its size, no margins, at 100% and not fitted to the paper, upright
+    or on its side as the sheet is, the job named for the design
+    ("Flower template"). Printed, the window is put away; given up in
+    the panel (Cancel), it stays, as it was. The page is drawn from the
+    PDF itself, its lines as fine as the printer prints, at its size to
+    a hundredth of a point (CoreGraphics', the picture AppKit makes of
+    a PDF being a point larger, A4 596 × 842).
+  - On Windows, the sheet is handed to the program that prints PDF
+    files there, as Print in a PDF's menu in the File Explorer, from a
+    file of the design's name in the system's temporary folder; where
+    there's none, it's said to save the PDF and print it from the
+    program that opens it.
+  - On Linux, it's sent to the printer that's set as the one to print
+    on, by CUPS's `lp`, with no fitting to the paper; where there's no
+    `lp`, it's said, as above, and what `lp` says where it can't.
+  - Where it can't be printed, the window stays and a notice says why,
+    "The template couldn't be printed".
 - The sheet is the engine's (`io::template`): an agent gets the same
   from the MCP server's `export`, a `.pdf` asked for with `template`.
-- Offered, not built: printing straight to a printer from the window;
-  a design larger than the paper spread over several pages to tape
-  together; the saved file opened once it's written.
+- Offered, not built: a design larger than the paper spread over
+  several pages to tape together; the saved file opened once it's
+  written; on Windows and Linux, a print dialog of the app's own to
+  choose the printer.
 - Seen in the tests' pictures, in the light look and the dark, and the
-  PDF turned into a picture and looked at. Not yet: the real window,
-  the system's dialog, and a sheet on paper from a real printer with a
-  ruler held against it.
+  PDF turned into a picture and looked at; the Mac's printing run to a
+  PDF file in place of a printer, the ink where it is on the sheet to a
+  tenth of a millimetre. Not yet: the real window, the system's dialog,
+  the Mac's print panel, Windows' and Linux's printing, and a sheet on
+  paper from a real printer with a ruler held against it.
 
 ## 13. Open decisions
 

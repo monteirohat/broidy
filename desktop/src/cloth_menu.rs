@@ -6,7 +6,10 @@
 //! it, and one of those picked leaves them all picked. The menu has the
 //! stitches what's picked can be sewn with, the Stitch panel's kinds a
 //! row each with its tile's picture, the one in use checked, and under
-//! a line Cut, Copy and Paste, which are the Edit menu's. With an
+//! a line Cut, Copy and Paste, which are the Edit menu's. Over a satin
+//! whose joins show (where its columns meet), Add Join and Delete Join
+//! are between them: one put in across it where the pointer is, and the
+//! one set by hand under the pointer taken away. With an
 //! object's stitches being set by hand it's the needle points' menu in
 //! its place: a point more before the one under the pointer or after
 //! it, that one taken out, the underlay's points shown or not, and
@@ -28,6 +31,8 @@ use crate::tools::Tool;
 use crate::widgets;
 use crate::widgets::RowPicture;
 use crate::words::words;
+use crate::work::joins_set;
+use broidy_engine::model::{Join, ObjectId};
 use eframe::egui::os::OperatingSystem;
 use eframe::egui::{self, Color32, Key, Modifiers, Painter, PointerButton, Rect, Response, Stroke, Ui, vec2};
 
@@ -44,6 +49,25 @@ pub enum MenuAsk {
     Cut,
     Copy,
     Paste,
+}
+
+/// The joins of the satin a menu was opened over, where they show: whose
+/// they are, they as they showed, each with whether it's set by hand,
+/// the one put in where the pointer was if there can be one, and which
+/// of them was under the pointer.
+#[derive(Clone)]
+struct JoinsThere {
+    id: ObjectId,
+    shown: Vec<(Join, bool)>,
+    put: Option<Join>,
+    under: Option<usize>,
+}
+
+/// What was chosen in the menu of the joins.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum JoinAsk {
+    Add,
+    Delete,
 }
 
 /// What the menu was opened over: the cloth alone, where it's Paste and
@@ -71,6 +95,8 @@ pub(crate) struct ClothMenu {
     control: bool,
     /// What was chosen in it, until the app asks.
     asked: Option<MenuAsk>,
+    /// The joins of the satin it was opened over, where they show.
+    joins: Option<JoinsThere>,
 }
 
 /// Whether the primary button went down with Control held, on a Mac,
@@ -150,12 +176,19 @@ impl Canvas {
                 }
                 None => self.menu.over = Over::Cloth,
             }
+            self.menu.joins = (self.menu.over == Over::Object)
+                .then(|| self.joins_there(document, tool, at))
+                .flatten();
             open = Some(egui::SetOpenCommand::Bool(true));
         }
         let over = self.menu.over;
         let of_stitches = self.stitch_menu_shows();
         let wide = if over == Over::Stitches { STITCHES_WIDE } else { WIDE };
-        let (mut chosen, mut of_points) = (None, None);
+        let (mut chosen, mut of_points, mut of_joins) = (None, None, None);
+        let joins = (self.menu.joins.as_ref()).map(|there| {
+            let under = there.under.filter(|k| there.shown[*k].1);
+            (there.put.is_some(), under.is_some())
+        });
         egui::Popup::menu(response)
             .open_memory(open)
             .at_pointer_fixed()
@@ -165,21 +198,89 @@ impl Canvas {
                 ui.spacing_mut().item_spacing.y = 0.0;
                 match over {
                     Over::Stitches => of_points = stitch_rows(ui, of_stitches),
-                    _ => chosen = rows(ui, document, over == Over::Object),
+                    _ => (chosen, of_joins) = rows(ui, document, over == Over::Object, joins),
                 }
             });
         if let Some(asked) = of_points {
             self.stitch_menu_asked(asked, document);
+        }
+        if let Some(asked) = of_joins {
+            self.join_asked(asked, document);
         }
         self.menu.asked = chosen.or(self.menu.asked);
         self.menu.open = egui::Popup::is_id_open(ui.ctx(), id);
     }
 }
 
+impl Canvas {
+    /// The joins of the satin picked, where they show (see
+    /// [`Canvas::joins_shown`]), for the menu opened at `at` on the
+    /// screen.
+    fn joins_there(&self, document: &Document, tool: Tool, at: egui::Pos2) -> Option<JoinsThere> {
+        let (id, shown) = self.joins_shown(document, tool)?;
+        Some(JoinsThere {
+            id,
+            put: document.design.join_across(id, self.place(at)),
+            under: self.join_at(&shown, at).map(|(which, _)| which),
+            shown,
+        })
+    }
+
+    /// Does what was chosen in the menu of the joins: one put in where
+    /// the menu was opened, or the one set by hand under it taken away,
+    /// with the others set by hand as they are (those found are found
+    /// again between them). One change.
+    fn join_asked(&mut self, asked: JoinAsk, document: &mut Document) {
+        let Some(there) = self.menu.joins.take() else {
+            return;
+        };
+        let mut set: Vec<Join> = (there.shown.iter())
+            .filter(|(_, by_hand)| *by_hand)
+            .map(|(join, _)| *join)
+            .collect();
+        match asked {
+            JoinAsk::Add => set.extend(there.put),
+            JoinAsk::Delete => {
+                let Some(gone) = there
+                    .under
+                    .and_then(|k| there.shown.get(k))
+                    .filter(|(_, by_hand)| *by_hand)
+                else {
+                    return;
+                };
+                set.retain(|join| *join != gone.0);
+            }
+        }
+        document.change(|design| {
+            joins_set(design, there.id, &set);
+            Some(())
+        });
+    }
+}
+
+/// A plus or a minus, as the tiles' pictures are drawn: lines.
+fn sign(plus: bool) -> impl Fn(&Painter, Rect, Color32) {
+    move |painter: &Painter, room: Rect, ink: Color32| {
+        let (middle, arm) = (room.center(), 5.5);
+        let line = Stroke::new(PICTURE_LINE + 0.3, ink);
+        painter.line_segment([middle - vec2(arm, 0.0), middle + vec2(arm, 0.0)], line);
+        if plus {
+            painter.line_segment([middle - vec2(0.0, arm), middle + vec2(0.0, arm)], line);
+        }
+    }
+}
+
 /// The menu's rows: over an object, the stitches and under a line Cut,
-/// Copy and Paste; over the cloth alone, Paste. Gives what was chosen
-/// that's the app's to do.
-fn rows(ui: &mut Ui, document: &mut Document, over_object: bool) -> Option<MenuAsk> {
+/// Copy and Paste; over a satin whose joins show, Add Join and Delete
+/// Join between them, as `joins` says they can be had; over the cloth
+/// alone, Paste. Gives what was chosen that's the app's to do, and what
+/// was of the joins.
+fn rows(
+    ui: &mut Ui,
+    document: &mut Document,
+    over_object: bool,
+    joins: Option<(bool, bool)>,
+) -> (Option<MenuAsk>, Option<JoinAsk>) {
     let said = words();
     let mut chosen = None;
     let mut row = |ui: &mut Ui, name: &str, keys: &egui::KeyboardShortcut, can: bool, ask: MenuAsk| {
@@ -198,19 +299,38 @@ fn rows(ui: &mut Ui, document: &mut Document, over_object: bool) -> Option<MenuA
     };
     if !over_object {
         row(ui, said.paste, &PASTE, true, MenuAsk::Paste);
-        return chosen;
+        return (chosen, None);
     }
     stitches(ui, document);
     ui.add_space(3.0);
     ui.separator();
     ui.add_space(3.0);
+    let mut of_joins = None;
+    if let Some((can_add, can_delete)) = joins {
+        let (plus, minus) = (sign(true), sign(false));
+        for (name, picture, can, asked) in [
+            (said.add_join, &plus as RowPicture<'_>, can_add, JoinAsk::Add),
+            (said.delete_join, &minus, can_delete, JoinAsk::Delete),
+        ] {
+            let row = ui.add_enabled_ui(can, |ui| {
+                widgets::menu_row_pictured(ui, name, None, None, Some(picture))
+            });
+            if row.inner.clicked() {
+                of_joins = Some(asked);
+                ui.close();
+            }
+        }
+        ui.add_space(3.0);
+        ui.separator();
+        ui.add_space(3.0);
+    }
     // (As the Edit menu has them: the first two wait for something
     // picked.)
     let picked = !document.selection().is_empty();
     row(ui, said.cut, &CUT, picked, MenuAsk::Cut);
     row(ui, said.copy, &COPY, picked, MenuAsk::Copy);
     row(ui, said.paste, &PASTE, true, MenuAsk::Paste);
-    chosen
+    (chosen, of_joins)
 }
 
 /// The rows of a needle point's menu, while an object's stitches are
@@ -225,17 +345,6 @@ fn stitch_rows(ui: &mut Ui, (picked, takes, under): (bool, bool, bool)) -> Optio
     let key = |ui: &Ui, key: Key| {
         ui.ctx()
             .format_shortcut(&egui::KeyboardShortcut::new(Modifiers::NONE, key))
-    };
-    // (A plus and a minus, as the tiles' pictures are drawn: lines.)
-    let sign = |plus: bool| {
-        move |painter: &Painter, room: Rect, ink: Color32| {
-            let (middle, arm) = (room.center(), 5.5);
-            let line = Stroke::new(PICTURE_LINE + 0.3, ink);
-            painter.line_segment([middle - vec2(arm, 0.0), middle + vec2(arm, 0.0)], line);
-            if plus {
-                painter.line_segment([middle - vec2(0.0, arm), middle + vec2(0.0, arm)], line);
-            }
-        }
     };
     let (plus, minus) = (sign(true), sign(false));
     let backspace = key(ui, Key::Backspace);

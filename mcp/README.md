@@ -57,8 +57,8 @@ Anywhere a server is set up as a command (Claude Desktop, and others):
 | `add_shape` | a rectangle, ellipse, circle, polygon, star, line, SVG path or ready shape, and how it's sewn; in the app, a shape downloaded there too, added as its gallery adds it (a drawing of lines sewn where it's drawn, an emblem with its words) |
 | `add_text` | lettering: level, round an arc or along a line |
 | `add_photo` | a picture (PNG, JPEG, BMP, GIF) sewn from its light and dark, in rows or in one wandering line |
-| `get_object` | everything about one object |
-| `update_object` | its stitch, thread, outline, words, where its sewing starts and ends (`start`, `end`: taken to the nearest place on its outline, or null for the plan's), and what the thread does round it |
+| `get_object` | everything about one object; for a regular polygon or a star, known by its outline, what it is (`regular`: its `sides` and `radius`, or its `points`, `outer` and `inner`, in mm) |
+| `update_object` | its stitch, thread, outline, words, where its sewing starts and ends (`start`, `end`: taken to the nearest place on its outline, or null for the plan's), what the thread does round it, and a polygon's sides or a star's points and inner radius set again (`sides` 3 to 20; `points` 3 to 30, `inner` in mm), the outline made again about its middle |
 | `transform_objects` | moves, turns, resizes |
 | `remove_objects`, `duplicate_objects`, `reorder_objects`, `arrange_objects` | what they say |
 | `add_layer`, `update_layer`, `remove_layer`, `move_to_layer` | layers: what's sewn before what, hidden or locked together |

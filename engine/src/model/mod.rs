@@ -44,7 +44,7 @@ pub use fabric::{Fabric, FabricPreset};
 pub use history::History;
 pub use image::{Image, ImageId};
 pub use joins::Join;
-pub use lettering::{Align, Baseline, Case, Kern, LetterLink, Lettering, Link};
+pub use lettering::{Align, Baseline, Case, Kern, LetterJoin, LetterLink, Lettering, Link};
 pub use measure::Measure;
 pub use paintbrush::{BrushStyle, Paintbrush};
 pub use pen::{Brush, PenPoint};

@@ -9,7 +9,7 @@ use broidy_engine::io::{self, Bundle, Paper, SvgOptions, Worksheet};
 use broidy_engine::machines;
 use broidy_engine::model::{
     AlignBy, AlignTo, Color, Design, Distribute, Fabric, FillStitch, FillStyle, GroupId, Hoop, LayerId, Lettering,
-    Object, ObjectId, PhotoStitch, Spool, Stitch,
+    Object, ObjectId, PhotoStitch, RegularTo, Spool, Stitch,
 };
 use broidy_engine::patterns;
 use broidy_engine::plan::{self, StitchPlan};
@@ -887,6 +887,72 @@ fn thread(value: &Value) -> Result<(Color, Option<Spool>), String> {
     }
 }
 
+/// How many sides a polygon may be given, and points a star; and how far
+/// out a star's notches may be, as a share of how far out its points
+/// are: as the app has them.
+const SIDES: (usize, usize) = (3, 20);
+const POINTS: (usize, usize) = (3, 30);
+const INNER: (f64, f64) = (0.1, 0.9);
+
+/// Sets the sides of a regular polygon, or the points of a star and how
+/// far out its notches are, mm, as asked (`sides`, `points`, `inner`):
+/// it's made again about its middle, as large, turned the same way and
+/// its corners as round. Nothing asked, nothing done.
+fn regular_asked(design: &mut Design, id: ObjectId, args: &Args) -> Result<(), String> {
+    let (sides, points, inner) = (
+        args::number(args, "sides")?,
+        args::number(args, "points")?,
+        args::number(args, "inner")?,
+    );
+    if sides.is_none() && points.is_none() && inner.is_none() {
+        return Ok(());
+    }
+    let Some((_, regular)) = design.regulars(&[id]).into_iter().next() else {
+        return Err(
+            "It isn't a regular polygon or a star (drawn as add_shape draws them, and not stretched or \
+                    reshaped since): it has no sides or points to set."
+                .into(),
+        );
+    };
+    let whole = |asked: f64, (least, most): (usize, usize), what: &str| match asked.fract() == 0.0
+        && (least as f64..=most as f64).contains(&asked)
+    {
+        true => Ok(asked as usize),
+        false => Err(format!("`{what}` is a whole number from {least} to {most}.")),
+    };
+    let to = match regular.inner {
+        None if points.is_some() || inner.is_some() => {
+            return Err("It's a polygon: it has `sides`. A star has `points` and `inner`.".into());
+        }
+        None => RegularTo {
+            sides: sides.map(|asked| whole(asked, SIDES, "sides")).transpose()?,
+            ..RegularTo::default()
+        },
+        Some(_) if sides.is_some() => {
+            return Err("It's a star: it has `points` and `inner`. A polygon has `sides`.".into());
+        }
+        Some(_) => {
+            let (least, most) = (regular.radius * INNER.0, regular.radius * INNER.1);
+            let inner = (inner.map(|asked| match (least..=most).contains(&asked) {
+                true => Ok(asked / regular.radius),
+                false => Err(format!(
+                    "A star's `inner` is how far out its notches are, mm: from {least:.1} to {most:.1}, a tenth to nine \
+                     tenths of how far out its points are ({:.1}).",
+                    regular.radius
+                )),
+            }))
+            .transpose()?;
+            RegularTo {
+                points: points.map(|asked| whole(asked, POINTS, "points")).transpose()?,
+                inner,
+                ..RegularTo::default()
+            }
+        }
+    };
+    design.reshape_regular(&[id], to);
+    Ok(())
+}
+
 /// A kind of stitch and its settings, from what's asked: laid over
 /// `now` where it's the same kind (what isn't named stays as it is, and
 /// what's named `null` goes back to the cloth's), and a stitch of its
@@ -1721,6 +1787,7 @@ impl Session {
         object.spool = spool;
         if let Some(asked) = args.get("stitch") {
             object.stitch = stitch(Some(&object.stitch), asked)?;
+            text::keep_joins(&mut object, &fonts).map_err(|e| e.to_string())?;
         }
         if let Some(name) = args::string(args, "name")? {
             object.name = name.to_string();
@@ -1781,6 +1848,13 @@ impl Session {
         }
         kept["bounds"] = bounds(object.bounds());
         kept["closed"] = json!(object.path.is_closed());
+        // A regular polygon or a star: what it is, to be set again.
+        if let Some((_, regular)) = open.design.regulars(&[id]).into_iter().next() {
+            kept["regular"] = match regular.inner {
+                None => json!({"sides": regular.count, "radius": mm(regular.radius)}),
+                Some(inner) => json!({"points": regular.count, "outer": mm(regular.radius), "inner": mm(inner)}),
+            };
+        }
         kept["stitch_count"] = json!(stitches);
         if !parts.is_empty() {
             kept["parts"] = json!(parts);
@@ -1796,8 +1870,11 @@ impl Session {
             let asked = asked.as_str().ok_or("A text's `font` is its family's name")?;
             family = Some(self.library().family(asked)?);
         }
-        let fonts = args.get("text").map(|_| self.library().fonts.clone());
+        // (Joins set on lettering are kept with its letters, by its font.)
+        let joined = args.get("stitch").is_some_and(|asked| asked.get("joins").is_some());
+        let fonts = (args.get("text").is_some() || joined).then(|| self.library().fonts.clone());
         self.change(args, |design| {
+            regular_asked(design, id, args)?;
             let object = design
                 .object_mut(id)
                 .ok_or_else(|| format!("There's no object {}.", id.0))?;
@@ -1809,6 +1886,9 @@ impl Session {
             }
             if let Some(asked) = args.get("stitch") {
                 object.stitch = stitch(Some(&object.stitch), asked)?;
+                if let (true, Some(fonts)) = (joined, &fonts) {
+                    text::keep_joins(object, fonts).map_err(|e| e.to_string())?;
+                }
             }
             if let Some(d) = args::string(args, "path")? {
                 if object.lettering.is_some() {

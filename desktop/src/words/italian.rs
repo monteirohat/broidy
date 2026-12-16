@@ -241,6 +241,8 @@ pub(super) const WORDS: Words = Words {
         "Seleziona una scritta.",
         "Seleziona una forma ricavata da una scritta, in un font presente su questo computer.",
     ],
+    sides_points_makes: "Quanti lati ha un poligono, e quante punte ha una stella e il suo raggio interno, impostati di nuovo: in un popover accanto alla riga, visibili sul tessuto mentre si impostano.",
+    sides_points_wants: "Seleziona un poligono o una stella.",
     // The Document panel.
     document_panel: "Documento",
     machine: "Macchina",
@@ -619,6 +621,8 @@ pub(super) const WORDS: Words = Words {
     row_gap: "Distanza delle righe",
     joins: "Giunzioni",
     reset_joins: "Ripristina giunzioni",
+    add_join: "Aggiungi giunzione",
+    delete_join: "Elimina giunzione",
     zigzag_gap: "Distanza dello zig-zag",
     satin_style: "Punto",
     plain_satin: "Raso",

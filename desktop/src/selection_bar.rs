@@ -6,13 +6,14 @@ use crate::canvas::Canvas;
 use crate::document::Document;
 use crate::icons::Icon;
 use crate::settings_bar;
+use crate::sides::SidesPopover;
 use crate::theme::{self, MEDIUM, SEMIBOLD, faded};
-use crate::tools::{self, Tool};
+use crate::tools::Tool;
 use crate::unit::Unit;
 use crate::widgets;
 use crate::words::words;
-use broidy_engine::geom::{Corner, Regular};
-use broidy_engine::model::{ObjectId, RegularTo};
+use broidy_engine::geom::Corner;
+use broidy_engine::model::ObjectId;
 use eframe::egui::{self, Align2, CornerRadius, Margin, Rect, Response, Role, Sense, Ui, Vec2, WidgetInfo, pos2, vec2};
 
 /// How far the bar keeps from the foot of the work area.
@@ -50,21 +51,10 @@ pub(crate) struct SelectionBar {
     /// What was picked as that began: with anything else picked, it's
     /// over.
     rounding_of: Vec<ObjectId>,
-    /// The sides of the polygons picked and the points of the stars
-    /// are being set: they're showing, and what's set there is tried
-    /// out on the cloth, not yet a change to go back over.
-    siding: bool,
-    /// What's been set of them since they showed: the rest is as it is.
-    sided: RegularTo,
-    /// What was picked as that began: with anything else picked, it's
-    /// over.
-    siding_of: Vec<ObjectId>,
+    /// The sides of the polygons picked and the points of the stars,
+    /// where they're being set.
+    sides: SidesPopover,
 }
-
-/// In what sets sides and points: the slider, and the room what it's
-/// set to is said in.
-const SIDES_SLIDER: f32 = 180.0;
-const SIDES_SET: f32 = 40.0;
 
 /// The three ways a corner is taken off, as they're offered.
 const CORNERS: [Corner; 3] = [Corner::Round, Corner::Inverted, Corner::Chamfer];
@@ -142,7 +132,7 @@ impl SelectionBar {
     /// is: there, Escape lets go of what's picked.)
     pub(crate) fn hear(&mut self, ctx: &egui::Context, document: &mut Document) {
         let escaped = |input: &mut egui::InputState| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape);
-        if (self.setting_angle || self.rounding || self.siding) && ctx.input_mut(escaped) {
+        if (self.setting_angle || self.rounding || self.sides.is_open()) && ctx.input_mut(escaped) {
             self.shut(document);
         }
     }
@@ -152,17 +142,7 @@ impl SelectionBar {
     pub(crate) fn shut(&mut self, document: &mut Document) {
         self.shut_angle(document);
         self.shut_corners(document);
-        self.shut_sides(document);
-    }
-
-    /// The polygons and stars are as they were set: one change, where
-    /// anything of them was set otherwise at all.
-    fn shut_sides(&mut self, document: &mut Document) {
-        if std::mem::take(&mut self.siding) {
-            document.settle();
-        }
-        self.sided = RegularTo::default();
-        self.siding_of.clear();
+        self.sides.shut(document);
     }
 
     fn shut_angle(&mut self, document: &mut Document) {
@@ -207,7 +187,7 @@ impl SelectionBar {
                 self.shut_corners(document);
             } else {
                 self.shut_angle(document);
-                self.shut_sides(document);
+                self.sides.shut(document);
                 self.rounding = true;
                 self.radius = 0.0;
                 self.rounding_of = document.selection().to_vec();
@@ -227,24 +207,17 @@ impl SelectionBar {
             Icon::SidesAndPoints,
             said.sides_and_points,
             BUTTON,
-            self.siding,
+            self.sides.is_open(),
             !regulars.is_empty(),
         );
         if sides.clicked() {
-            if self.siding {
-                self.shut_sides(document);
-            } else {
+            if !self.sides.is_open() {
                 self.shut_angle(document);
                 self.shut_corners(document);
-                self.siding = true;
-                self.siding_of = document.selection().to_vec();
             }
+            self.sides.toggle(document);
         }
-        if self.siding && !regulars.is_empty() && self.siding_of == document.selection() {
-            self.sides(&sides, &regulars, document);
-        } else {
-            self.shut_sides(document);
-        }
+        (self.sides).show(&sides, egui::RectAlign::TOP, "selection-sides", &regulars, document);
         divider(ui);
         if widgets::icon_button(ui, Icon::Copy, said.copy, BUTTON).clicked() {
             document.copy_selection();
@@ -368,126 +341,6 @@ impl SelectionBar {
         let away = shown.is_some_and(|shown| shown.response.clicked_elsewhere()) && !field.clicked();
         if !open || away {
             self.shut_angle(document);
-        }
-    }
-
-    /// How many sides the polygons picked have, and how many points
-    /// the stars and how far out their notches, in a popover over the
-    /// button: a slider each, as the tools that draw them have, for
-    /// those there are among what's picked (the first of each says
-    /// what they're set to). What's set is seen on the cloth as it's
-    /// set, each time from the outlines as they were; and it's one
-    /// change to go back over, once the popover is shut.
-    fn sides(&mut self, button: &Response, regulars: &[(ObjectId, Regular)], document: &mut Document) {
-        let ctx = button.ctx.clone();
-        let colors = theme::palette(&ctx);
-        let said = words();
-        // (Gone back over while it shows: as they were again.)
-        if self.sided != RegularTo::default() && !document.trying() {
-            self.sided = RegularTo::default();
-        }
-        let first =
-            |star: bool| (regulars.iter().map(|(_, regular)| regular)).find(|regular| regular.inner.is_some() == star);
-        let (polygon, star) = (first(false), first(true));
-        let mut open = true;
-        let frame = egui::Frame::popup(&ctx.global_style())
-            .inner_margin(Margin::same(16))
-            .corner_radius(theme::TILE);
-        let shown = egui::Popup::from_response(button)
-            .id(egui::Id::unique("selection-sides"))
-            .open_bool(&mut open)
-            .close_behavior(egui::PopupCloseBehavior::IgnoreClicks)
-            .align(egui::RectAlign::TOP)
-            .gap(14.0)
-            .frame(frame)
-            .show(|ui| {
-                ui.spacing_mut().item_spacing = vec2(0.0, 8.0);
-                let names = [
-                    (polygon.is_some(), said.sides),
-                    (star.is_some(), said.star_points),
-                    (star.is_some(), said.star_inner),
-                ];
-                // The names in one column, as wide as the widest.
-                let font = theme::regular(13.0);
-                let wide = (names.iter().filter(|(shown, _)| *shown))
-                    .map(|(_, name)| {
-                        let laid = (ui.painter()).layout_no_wrap(name.to_string(), font.clone(), colors.text_secondary);
-                        laid.size().x
-                    })
-                    .fold(0.0, f32::max);
-                let row =
-                    |ui: &mut Ui, name: &str, value: &mut f64, (least, most): (f64, f64), step: f64, set: &str| {
-                        ui.horizontal(|ui| {
-                            ui.spacing_mut().item_spacing.x = 12.0;
-                            let (room, _) = ui.allocate_exact_size(vec2(wide, 22.0), Sense::hover());
-                            let at = room.left_center();
-                            widgets::words_at(ui, at, Align2::LEFT_CENTER, name, font.clone(), colors.text_secondary);
-                            let slider = widgets::slider(ui, name, value, least..=most, step, SIDES_SLIDER, set);
-                            let (room, _) = ui.allocate_exact_size(vec2(SIDES_SET, 22.0), Sense::hover());
-                            let at = room.right_center();
-                            widgets::words_at(
-                                ui,
-                                at,
-                                Align2::RIGHT_CENTER,
-                                set,
-                                theme::font(13.0, MEDIUM),
-                                colors.text,
-                            );
-                            slider.changed()
-                        })
-                        .inner
-                    };
-                let mut changed = false;
-                if let Some(polygon) = polygon {
-                    let (least, most) = tools::POLYGON_SIDES;
-                    let sides = self.sided.sides.unwrap_or(polygon.count).clamp(least, most);
-                    let mut set = sides as f64;
-                    if row(
-                        ui,
-                        said.sides,
-                        &mut set,
-                        (least as f64, most as f64),
-                        1.0,
-                        &sides.to_string(),
-                    ) {
-                        self.sided.sides = Some((set.round() as usize).clamp(least, most));
-                        changed = true;
-                    }
-                }
-                if let Some(star) = star {
-                    let (least, most) = tools::STAR_POINTS;
-                    let points = self.sided.points.unwrap_or(star.count).clamp(least, most);
-                    let mut set = points as f64;
-                    if row(
-                        ui,
-                        said.star_points,
-                        &mut set,
-                        (least as f64, most as f64),
-                        1.0,
-                        &points.to_string(),
-                    ) {
-                        self.sided.points = Some((set.round() as usize).clamp(least, most));
-                        changed = true;
-                    }
-                    let (least, most) = tools::STAR_INNER;
-                    let share = (self.sided.inner).unwrap_or(star.inner_share().unwrap_or(least));
-                    let mut set = (share.clamp(least, most) * 100.0).round();
-                    let says = format!("{}%", set as i64);
-                    if row(ui, said.star_inner, &mut set, (least * 100.0, most * 100.0), 5.0, &says) {
-                        self.sided.inner = Some((set / 100.0).clamp(least, most));
-                        changed = true;
-                    }
-                }
-                if changed {
-                    document.reshape_regular_selection(self.sided);
-                    // (What a slider is set to is said from the next
-                    // drawing on.)
-                    ui.ctx().request_repaint();
-                }
-            });
-        let away = shown.is_some_and(|shown| shown.response.clicked_elsewhere()) && !button.clicked();
-        if !open || away {
-            self.shut_sides(document);
         }
     }
 

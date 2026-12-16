@@ -245,6 +245,8 @@ pub(super) const WORDS: Words = Words {
         "Selecteer een tekst.",
         "Selecteer een vorm die van tekst is gemaakt, in een lettertype dat op deze computer staat.",
     ],
+    sides_points_makes: "Hoeveel zijden een veelhoek heeft, en hoeveel punten een ster heeft en haar binnenstraal, opnieuw ingesteld: in een popover naast de rij, op de stof te zien terwijl ze worden ingesteld.",
+    sides_points_wants: "Selecteer een veelhoek of een ster.",
     // The Document panel.
     document_panel: "Document",
     machine: "Machine",
@@ -623,6 +625,8 @@ pub(super) const WORDS: Words = Words {
     row_gap: "Rijafstand",
     joins: "Verbindingen",
     reset_joins: "Verbindingen herstellen",
+    add_join: "Verbinding toevoegen",
+    delete_join: "Verbinding verwijderen",
     zigzag_gap: "Zigzagafstand",
     satin_style: "Steek",
     plain_satin: "Satijn",

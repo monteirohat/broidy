@@ -248,6 +248,8 @@ pub(super) const WORDS: Words = Words {
         "Selecciona un texto.",
         "Selecciona una forma hecha de texto, con una fuente que este ordenador tenga.",
     ],
+    sides_points_makes: "Cuántos lados tiene un polígono, y cuántas puntas tiene una estrella y su radio interior, definidos de nuevo: en un popover junto a la fila, visibles en la tela mientras se ajustan.",
+    sides_points_wants: "Selecciona un polígono o una estrella.",
     // The Document panel.
     document_panel: "Documento",
     machine: "Máquina",
@@ -611,6 +613,8 @@ pub(super) const WORDS: Words = Words {
     row_gap: "Separación de filas",
     joins: "Uniones",
     reset_joins: "Restablecer uniones",
+    add_join: "Añadir unión",
+    delete_join: "Eliminar unión",
     zigzag_gap: "Separación del zigzag",
     satin_style: "Puntada",
     plain_satin: "Satén",

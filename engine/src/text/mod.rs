@@ -10,7 +10,9 @@ pub mod names;
 
 use crate::geom::polyline::{self, Measured};
 use crate::geom::{Area, FillRule, Fit, Path, Point, Rect, Subpath, Transform};
-use crate::model::{Align, Baseline, Color, Design, FillStitch, Lettering, Object, ObjectId, RunStitch, Stitch};
+use crate::model::{
+    Align, Baseline, Color, Design, FillStitch, LetterJoin, Lettering, Object, ObjectId, RunStitch, Stitch,
+};
 use std::sync::Arc;
 use usvg::fontdb;
 use usvg::tiny_skia_path::PathSegment;
@@ -1283,8 +1285,144 @@ pub fn reset(object: &mut Object, fonts: &Fonts) -> Result<(), TextError> {
         let path = path.transformed(lettering.placement);
         link_up(lettering, &boxes);
         shape(object, path);
+        rejoin(object, &boxes);
     }
     Ok(())
+}
+
+/// Keeps where the satin columns of an object's lettering meet, as
+/// they're set by hand (see [`Design::set_satin_joins`]), with the
+/// letters they're in: set again, it has each where it was in its
+/// letter, for as long as that's the same letter in the same place
+/// (see [`reset`]). One in no letter isn't kept. An object that isn't
+/// lettering is left as it is.
+pub fn keep_joins(object: &mut Object, fonts: &Fonts) -> Result<(), TextError> {
+    let Some(lettering) = &object.lettering else {
+        return Ok(());
+    };
+    let joins = match &object.stitch {
+        Stitch::Satin(satin) => satin.joins_at(),
+        _ => Vec::new(),
+    };
+    let mut kept = Vec::new();
+    if !joins.is_empty() {
+        let boxes = letters(lettering, fonts)?;
+        let theirs = shared_out(&object.path, &boxes);
+        for (a, b) in joins {
+            let Some(k) = letter_at(&boxes, a.lerp(b, 0.5)) else {
+                continue;
+            };
+            if let Some(own) = Own::of(&boxes[k], &theirs[k]) {
+                kept.push(LetterJoin {
+                    letter: k,
+                    says: boxes[k].said(&lettering.text),
+                    ends: [own.share(a), own.share(b)],
+                });
+            }
+        }
+    }
+    if let Some(lettering) = &mut object.lettering {
+        lettering.joins = kept;
+    }
+    Ok(())
+}
+
+/// Puts the joins kept with a lettering's letters (see [`keep_joins`])
+/// where those letters now are, set as they're in `boxes` (before its
+/// placement): its satin's joins are those; those of a letter that's
+/// gone, or another in its place, are let go.
+fn rejoin(object: &mut Object, boxes: &[LetterBox]) {
+    let Some(lettering) = &mut object.lettering else {
+        return;
+    };
+    let boxes: Vec<LetterBox> = boxes.iter().map(|b| b.placed(lettering.placement)).collect();
+    let theirs = shared_out(&object.path, &boxes);
+    let text = lettering.text.clone();
+    let mut lines = Vec::new();
+    lettering.joins.retain(|join| {
+        let Some(b) = boxes.get(join.letter).filter(|b| b.said(&text) == join.says) else {
+            return false;
+        };
+        let Some(own) = Own::of(b, &theirs[join.letter]) else {
+            return false;
+        };
+        lines.push(Path::line(own.at(join.ends[0]), own.at(join.ends[1])));
+        true
+    });
+    if let Stitch::Satin(satin) = &mut object.stitch {
+        satin.joins = lines;
+    }
+}
+
+/// Whose each outline of `path` is, of the letters in `boxes`: the
+/// letter whose box its middle is in (see [`letter_at`]). Each letter's,
+/// by its place among them.
+fn shared_out<'a>(path: &'a Path, boxes: &[LetterBox]) -> Vec<Vec<&'a Subpath>> {
+    let mut theirs: Vec<Vec<&Subpath>> = vec![Vec::new(); boxes.len()];
+    for outline in &path.subpaths {
+        let around = Rect::of(&outline.flatten(FINE));
+        if let Some(k) = letter_at(boxes, around.center()) {
+            theirs[k].push(outline);
+        }
+    }
+    theirs
+}
+
+/// The letter a place is in, of those in `boxes`: the one whose box
+/// it's in (the nearest of them, where boxes lie over each other), or
+/// else the nearest there is.
+fn letter_at(boxes: &[LetterBox], p: Point) -> Option<usize> {
+    let far = |k: &usize| boxes[*k].middle().distance(p);
+    let nearest = |among: Vec<usize>| among.into_iter().min_by(|a, b| far(a).total_cmp(&far(b)));
+    let within = (0..boxes.len()).filter(|k| boxes[*k].holds(p)).collect();
+    nearest(within).or_else(|| nearest((0..boxes.len()).collect()))
+}
+
+/// Where a letter is, along its line and up it: as wide as its box and
+/// as far from its foot to its head as its own outlines go. A place in
+/// it is said as shares of those, and found again where the letter's
+/// set anew, of whatever size, turned however.
+struct Own {
+    from: Point,
+    along: Point,
+    up: Point,
+}
+
+impl Own {
+    /// Of the letter in box `b` with outlines `outlines`. None, of one
+    /// with none, or as thin as a line.
+    fn of(b: &LetterBox, outlines: &[&Subpath]) -> Option<Own> {
+        let (from, along, up) = (b.corners[0], b.corners[1] - b.corners[0], b.corners[3] - b.corners[0]);
+        let boxed = Own { from, along, up };
+        let (mut low, mut high) = (f64::INFINITY, f64::NEG_INFINITY);
+        for outline in outlines {
+            for p in outline.flatten(FINE) {
+                let (_, up) = boxed.share(p);
+                (low, high) = (low.min(up), high.max(up));
+            }
+        }
+        // (No ink at all leaves it from infinity to less than it.)
+        let tall = high - low;
+        if tall.is_nan() || tall <= 1e-6 || along.cross(up).abs() < 1e-9 {
+            return None;
+        }
+        Some(Own {
+            from: from + up * low,
+            along,
+            up: up * (high - low),
+        })
+    }
+
+    /// A place, as shares of how wide and how tall the letter is.
+    fn share(&self, p: Point) -> (f64, f64) {
+        let (to, square) = (p - self.from, self.along.cross(self.up));
+        (to.cross(self.up) / square, self.along.cross(to) / square)
+    }
+
+    /// The place `share` says.
+    fn at(&self, (along, up): (f64, f64)) -> Point {
+        self.from + self.along * along + self.up * up
+    }
 }
 
 /// Makes lettering again of an object whose lettering was made a shape
@@ -1318,27 +1456,26 @@ pub fn letter_shapes(object: &Object, fonts: &Fonts) -> Result<Vec<Object>, Text
     };
     let (_, set) = set(lettering, fonts)?;
     let boxes: Vec<LetterBox> = set.iter().map(|b| b.placed(lettering.placement)).collect();
-    // Whose each outline is: the letter whose box its middle is in (the
-    // nearest of them, where boxes lie over each other), or else the
-    // nearest there is.
-    let mut theirs: Vec<Vec<(f64, Subpath)>> = vec![Vec::new(); boxes.len()];
-    for outline in &object.path.subpaths {
-        let around = Rect::of(&outline.flatten(FINE));
-        let far = |k: &usize| boxes[*k].middle().distance(around.center());
-        let nearest = |among: Vec<usize>| among.into_iter().min_by(|a, b| far(a).total_cmp(&far(b)));
-        let within = (0..boxes.len()).filter(|k| boxes[*k].holds(around.center())).collect();
-        if let Some(k) = nearest(within).or_else(|| nearest((0..boxes.len()).collect())) {
-            theirs[k].push((
-                around.width() * around.height() + around.width() + around.height(),
-                outline.clone(),
-            ));
-        }
-    }
+    // Whose each outline is, and each join set by hand.
+    let theirs = shared_out(&object.path, &boxes);
+    let joins = match &object.stitch {
+        Stitch::Satin(satin) => satin.joins_at(),
+        _ => Vec::new(),
+    };
     let mut letters: Vec<Object> = Vec::new();
-    for (k, mut outlines) in theirs.into_iter().enumerate() {
+    for (k, outlines) in theirs.into_iter().enumerate() {
         if outlines.is_empty() {
             continue;
         }
+        let mut outlines: Vec<(f64, Subpath)> = (outlines.into_iter())
+            .map(|outline| {
+                let around = Rect::of(&outline.flatten(FINE));
+                (
+                    around.width() * around.height() + around.width() + around.height(),
+                    outline.clone(),
+                )
+            })
+            .collect();
         outlines.sort_by(|a, b| b.0.total_cmp(&a.0));
         let said = set[k].said(&lettering.text);
         let mut letter = Object {
@@ -1358,7 +1495,14 @@ pub fn letter_shapes(object: &Object, fonts: &Fonts) -> Result<Vec<Object>, Text
         if !said.trim().is_empty() {
             letter.name = said.trim().to_string();
         }
-        letter.outlined = alone(&letter, lettering, &set[k], fonts);
+        // (Its own joins, of those set by hand.)
+        if let Stitch::Satin(satin) = &mut letter.stitch {
+            satin.joins = (joins.iter())
+                .filter(|(a, b)| letter_at(&boxes, a.lerp(*b, 0.5)) == Some(k))
+                .map(|&(a, b)| Path::line(a, b))
+                .collect();
+        }
+        letter.outlined = alone(&letter, lettering, k, &set[k], fonts);
         letters.push(letter);
     }
     // One letter is all there was: the object, by its own name.
@@ -1377,15 +1521,23 @@ pub fn letter_shapes(object: &Object, fonts: &Fonts) -> Result<Vec<Object>, Text
 
 /// One letter of a lettering as words of its own: what it says, in the
 /// lettering's font and size, put where the letter stands (`stood` is
-/// its box before the lettering's placement). None, where that letter
-/// set alone isn't the shape it is among the others (a script whose
-/// letters take their shape from their neighbours).
-fn alone(letter: &Object, lettering: &Lettering, stood: &LetterBox, fonts: &Fonts) -> Option<Lettering> {
+/// its box before the lettering's placement), with the joins kept with
+/// it (it's letter `k`). None, where that letter set alone isn't the
+/// shape it is among the others (a script whose letters take their
+/// shape from their neighbours).
+fn alone(letter: &Object, lettering: &Lettering, k: usize, stood: &LetterBox, fonts: &Fonts) -> Option<Lettering> {
     let mut words = Lettering {
         text: stood.said(&lettering.text),
         baseline: Baseline::Level,
         kerning: Vec::new(),
         links: Vec::new(),
+        joins: (lettering.joins.iter())
+            .filter(|join| join.letter == k)
+            .map(|join| LetterJoin {
+                letter: 0,
+                ..join.clone()
+            })
+            .collect(),
         placement: Transform::IDENTITY,
         ..lettering.clone()
     };
@@ -1406,8 +1558,16 @@ fn alone(letter: &Object, lettering: &Lettering, stood: &LetterBox, fonts: &Font
     reset(&mut again, fonts).ok()?;
     let (a, b) = (again.path.tight_bounds(), letter.path.tight_bounds());
     let near = 0.02 * lettering.placement.mean_scale().max(1.0) + 0.002 * lettering.size;
+    // (Its joins as near as set again makes them.)
+    let unjoined = |stitch: &Stitch| {
+        let mut stitch = stitch.clone();
+        if let Stitch::Satin(satin) = &mut stitch {
+            satin.joins.clear();
+        }
+        stitch
+    };
     let same = again.path.subpaths.len() == letter.path.subpaths.len()
-        && again.stitch == letter.stitch
+        && unjoined(&again.stitch) == unjoined(&letter.stitch)
         && a.min.distance(b.min) <= near
         && a.max.distance(b.max) <= near;
     same.then_some(words)
@@ -1629,6 +1789,99 @@ mod tests {
         made.create_outlines();
         assert!(matches!(restore(made, &Fonts::new()), Err(TextError::NoFont(_))));
         assert!(made.outlined.is_some() && made.lettering.is_none());
+    }
+
+    #[test]
+    fn a_letterings_joins_stay_with_their_letters_as_its_set_again() {
+        use crate::model::{SatinColumn, SatinStitch};
+        let fonts = testing::fonts();
+        let words = Lettering {
+            align: Align::Start,
+            ..set("TL", 20.0)
+        };
+        let mut words = object(words, &fonts, Color::BLACK).unwrap();
+        words.stitch = Stitch::Satin(SatinStitch {
+            column: SatinColumn::Auto,
+            ..SatinStitch::of_width(3.0)
+        });
+        let mut d = Design::new("t");
+        let id = d.add(words);
+        let boxes = |d: &Design| letters(d.object(id).unwrap().lettering.as_ref().unwrap(), &fonts).unwrap();
+        let kept = |d: &Design| match &d.object(id).unwrap().stitch {
+            Stitch::Satin(satin) => satin.joins_at(),
+            _ => Vec::new(),
+        };
+        let close = |x: (Point, Point), y: (Point, Point)| x.0.distance(y.0) < 0.02 && x.1.distance(y.1) < 0.02;
+        let middle = |(a, b): (Point, Point)| a.lerp(b, 0.5);
+        let set_again = |d: &mut Design, change: &dyn Fn(&mut Lettering)| {
+            let object = d.object_mut(id).unwrap();
+            change(object.lettering.as_mut().unwrap());
+            reset(object, &fonts).unwrap();
+        };
+
+        // Where the T's stem meets its bar, found; one put in further
+        // down its stem, by hand, and kept with the T.
+        let t = boxes(&d)[0];
+        let shown = d.satin_joins(id).unwrap();
+        let top = (shown.iter().map(|(join, _)| *join))
+            .find(|join| t.holds(middle(*join)))
+            .expect("the T's");
+        let down = (t.corners[0] - t.corners[3]).normalized();
+        let low = d.join_across(id, middle(top) + down * 5.0).unwrap();
+        assert!(d.set_satin_joins(id, &[low]));
+        keep_joins(d.object_mut(id).unwrap(), &fonts).unwrap();
+        let joins = &d.object(id).unwrap().lettering.as_ref().unwrap().joins;
+        assert!(
+            matches!(&joins[..], [join] if join.letter == 0 && join.says == "T"),
+            "{joins:?}"
+        );
+
+        // A letter more after them: the T's where it was, and so's its
+        // join.
+        set_again(&mut d, &|words| words.text = "TLA".into());
+        assert!(matches!(&kept(&d)[..], [join] if close(*join, low)), "{:?}", kept(&d));
+        // Moved and turned, and set again there: it goes with it.
+        let by = Transform::translate(pt(15.0, -5.0)).then(Transform::rotate(0.3));
+        d.object_mut(id).unwrap().transform(by);
+        set_again(&mut d, &|_| {});
+        let moved = (by.apply(low.0), by.apply(low.1));
+        assert!(matches!(&kept(&d)[..], [join] if close(*join, moved)), "{:?}", kept(&d));
+        // Larger: as far down the larger stem, and as much longer.
+        set_again(&mut d, &|words| words.size = 30.0);
+        let [larger] = kept(&d)[..] else {
+            panic!("{:?}", kept(&d));
+        };
+        assert!(boxes(&d)[0].holds(middle(larger)));
+        let long = |(a, b): (Point, Point)| a.distance(b);
+        assert!((long(larger) - 1.5 * long(low)).abs() < 0.1, "{larger:?} {low:?}");
+
+        // Taken apart into letters, the T has it and the L none; and
+        // the T made lettering again has it too.
+        let mut apart = d.clone();
+        let ids = letters_apart(&mut apart, id, &fonts).unwrap();
+        let joins_of = |object: &Object| match &object.stitch {
+            Stitch::Satin(satin) => satin.joins_at(),
+            _ => Vec::new(),
+        };
+        let (t, l) = (apart.object(ids[0]).unwrap(), apart.object(ids[1]).unwrap());
+        assert!(
+            matches!(&joins_of(t)[..], [join] if close(*join, larger)),
+            "{:?}",
+            joins_of(t)
+        );
+        assert!(joins_of(l).is_empty());
+        let mut t = t.clone();
+        assert!(restore(&mut t, &fonts).unwrap());
+        assert!(
+            matches!(&joins_of(&t)[..], [join] if close(*join, larger)),
+            "{:?}",
+            joins_of(&t)
+        );
+
+        // Another letter in the T's place: it's let go.
+        set_again(&mut d, &|words| words.text = "LLA".into());
+        assert!(kept(&d).is_empty(), "{:?}", kept(&d));
+        assert!(d.object(id).unwrap().lettering.as_ref().unwrap().joins.is_empty());
     }
 
     #[test]

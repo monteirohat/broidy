@@ -135,6 +135,28 @@ pub struct Lettering {
     /// isn't left to the planner (see [`Lettering::link`]).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub links: Vec<LetterLink>,
+    /// Where its satin columns meet, set by hand, kept with the letters
+    /// they're in as it's set again (see [`crate::text::keep_joins`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub joins: Vec<LetterJoin>,
+}
+
+/// A join of a lettering's satin columns set by hand (see
+/// [`crate::model::Join`]), kept with the letter it's in: set again,
+/// the lettering has it where it was in that letter, for as long as
+/// it's the same letter in the same place.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct LetterJoin {
+    /// The letter it's in: counted as a link's are, from 0 along each
+    /// line as they stand on it, line after line.
+    pub letter: usize,
+    /// What the letter says: where another comes in its place, the
+    /// join is let go.
+    pub says: String,
+    /// Its two ends, where they are in the letter: each as shares of how
+    /// wide the letter is along its line, from where it starts, and of
+    /// how far it goes from its foot to its head, from its foot.
+    pub ends: [(f64, f64); 2],
 }
 
 /// What the thread does between two letters.
@@ -347,6 +369,7 @@ impl Lettering {
             baseline: Baseline::Level,
             placement: Transform::default(),
             links: Vec::new(),
+            joins: Vec::new(),
         }
     }
 }

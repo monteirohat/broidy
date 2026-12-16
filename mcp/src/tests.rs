@@ -915,6 +915,101 @@ fn lettering_is_set_again_as_its_words_change() {
 }
 
 #[test]
+fn joins_set_on_lettering_stay_with_their_letters_as_its_words_change() {
+    let mut agent = Agent::new("words-joins");
+    agent.start("words.svg", json!({}));
+    let added = agent.said(
+        "add_text",
+        json!({"text": "Hi", "size": 20, "at": [0, 0], "align": "start", "thread": "#000000",
+               "stitch": {"kind": "satin", "column": "auto"}}),
+    );
+    let id = added["objects"][0]["id"].clone();
+    let bounds = added["objects"][0]["bounds"].clone();
+    let [left, top, right, foot] = [0, 1, 2, 3].map(|k| bounds[k].as_f64().unwrap());
+    // Across the H's first stem, low down: from outside it, to its
+    // inside, each end taken to the outline.
+    let (y, width) = (top + 0.85 * (foot - top), right - left);
+    let across = format!("M {} {y} L {} {y}", left - 0.5, left + 0.12 * width);
+    agent.said("update_object", json!({"id": id, "stitch": {"joins": [across]}}));
+    let joins = |agent: &mut Agent| {
+        let object = agent.said("get_object", json!({"id": id}));
+        object["stitch"]["joins"].as_array().map_or(0, Vec::len)
+    };
+    assert_eq!(joins(&mut agent), 1);
+    // Words after it: the H is where it was, and keeps its join.
+    agent.said("update_object", json!({"id": id, "text": {"text": "Hip"}}));
+    assert_eq!(joins(&mut agent), 1);
+    // Another letter in its place: let go.
+    agent.said("update_object", json!({"id": id, "text": {"text": "Lip"}}));
+    assert_eq!(joins(&mut agent), 0);
+}
+
+#[test]
+fn a_polygons_sides_and_a_stars_points_are_set_after_theyre_drawn() {
+    let mut agent = Agent::new("sides-points");
+    agent.start("shapes.svg", json!({}));
+    let near = |said: &Value, want: f64| said.as_f64().is_some_and(|v| (v - want).abs() < 0.01);
+    let fill = json!({"kind": "fill"});
+    let added = agent.said(
+        "add_shape",
+        json!({"shape": {"kind": "regular_polygon", "center": [-20, 0], "radius": 10, "sides": 6},
+               "stitch": fill, "thread": "#000000"}),
+    );
+    let polygon = added["objects"][0]["id"].clone();
+    let added = agent.said(
+        "add_shape",
+        json!({"shape": {"kind": "star", "center": [20, 0], "outer": 12, "inner": 5, "points": 5},
+               "stitch": fill, "thread": "#000000"}),
+    );
+    let star = added["objects"][0]["id"].clone();
+    let regular = |agent: &mut Agent, id: &Value| agent.said("get_object", json!({"id": id}))["regular"].clone();
+
+    // Each says what it is.
+    let said = regular(&mut agent, &polygon);
+    assert!(said["sides"] == 6 && near(&said["radius"], 10.0), "{said}");
+    let said = regular(&mut agent, &star);
+    assert!(
+        said["points"] == 5 && near(&said["outer"], 12.0) && near(&said["inner"], 5.0),
+        "{said}"
+    );
+    // Set again: the polygon with eight sides, the star with seven
+    // points and its notches further out, each as large as it was.
+    agent.said("update_object", json!({"id": polygon, "sides": 8}));
+    let said = regular(&mut agent, &polygon);
+    assert!(said["sides"] == 8 && near(&said["radius"], 10.0), "{said}");
+    agent.said("update_object", json!({"id": star, "points": 7, "inner": 6}));
+    let said = regular(&mut agent, &star);
+    assert!(
+        said["points"] == 7 && near(&said["outer"], 12.0) && near(&said["inner"], 6.0),
+        "{said}"
+    );
+
+    // What isn't asked of the one it's asked of is said, and nothing
+    // changes: a star's points of a polygon, sides of a star, too few
+    // or too many, notches past the points, either of a rectangle.
+    let rect = agent.said(
+        "add_shape",
+        json!({"shape": {"kind": "rect", "width": 10, "height": 6}, "stitch": fill, "thread": "#000000"}),
+    )["objects"][0]["id"]
+        .clone();
+    for (id, asked) in [
+        (&polygon, json!({"points": 5})),
+        (&star, json!({"sides": 5})),
+        (&polygon, json!({"sides": 2})),
+        (&star, json!({"points": 31})),
+        (&star, json!({"inner": 13})),
+        (&rect, json!({"sides": 5})),
+    ] {
+        let mut arguments = asked.clone();
+        arguments["id"] = id.clone();
+        assert!(agent.call("update_object", arguments).is_err(), "{asked}");
+    }
+    assert!(agent.said("get_object", json!({"id": rect})).get("regular").is_none());
+    assert_eq!(regular(&mut agent, &polygon)["sides"], 8);
+    assert_eq!(regular(&mut agent, &star)["points"], 7);
+}
+
+#[test]
 fn what_cant_be_done_is_said_and_nothing_changes() {
     let mut agent = Agent::new("refused");
     let fails = |agent: &mut Agent, tool: &str, arguments: Value, why: &str| {

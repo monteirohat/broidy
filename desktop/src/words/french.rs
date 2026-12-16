@@ -269,6 +269,8 @@ pub(super) const WORDS: Words = Words {
         "Sélectionnez un texte.",
         "Sélectionnez une forme issue d'un texte, dans une police présente sur cet ordinateur.",
     ],
+    sides_points_makes: "Le nombre de côtés d'un polygone, et le nombre de branches d'une étoile et son rayon intérieur, définis à nouveau : dans une fenêtre contextuelle à côté de la ligne, visibles sur le tissu pendant qu'on les règle.",
+    sides_points_wants: "Sélectionnez un polygone ou une étoile.",
     // The Document panel.
     document_panel: "Document",
     machine: "Machine",
@@ -647,6 +649,8 @@ pub(super) const WORDS: Words = Words {
     row_gap: "Écart des rangées",
     joins: "Jonctions",
     reset_joins: "Réinitialiser les jonctions",
+    add_join: "Ajouter une jonction",
+    delete_join: "Supprimer la jonction",
     zigzag_gap: "Écart du zigzag",
     satin_style: "Point",
     plain_satin: "Satin",

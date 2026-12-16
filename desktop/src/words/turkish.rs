@@ -242,6 +242,8 @@ pub(super) const WORDS: Words = Words {
         "Bir yazı seçin.",
         "Bu bilgisayarda bulunan bir yazı tipiyle yazılmış, yazıdan yapılmış bir şekil seçin.",
     ],
+    sides_points_makes: "Bir çokgenin kaç kenarı, bir yıldızın kaç ucu ve iç yarıçapı olduğu yeniden ayarlanır: satırın yanındaki bir açılır pencerede, ayarlanırken kumaşta görünür.",
+    sides_points_wants: "Bir çokgen veya yıldız seçin.",
     // The Document panel.
     document_panel: "Belge",
     machine: "Makine",
@@ -620,6 +622,8 @@ pub(super) const WORDS: Words = Words {
     row_gap: "Sıra aralığı",
     joins: "Birleşimler",
     reset_joins: "Birleşimleri Sıfırla",
+    add_join: "Birleşim Ekle",
+    delete_join: "Birleşimi Sil",
     zigzag_gap: "Zikzak aralığı",
     satin_style: "Dikiş",
     plain_satin: "Saten",

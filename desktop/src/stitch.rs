@@ -1378,7 +1378,15 @@ fn satin_rows(ui: &mut Ui, form: &mut Form<'_>, satin: &SatinStitch, column: f64
         let room = titled(ui, said.joins);
         let mut inside = beside(ui, said.reset_joins, room, true);
         if widgets::capsule(&mut inside, said.reset_joins, false, true).clicked() {
-            change!(form, Satin, |satin| satin.joins.clear());
+            // (Lettering's, kept with its letters, too.)
+            form.change(|object| {
+                if let Stitch::Satin(satin) = &mut object.stitch {
+                    satin.joins.clear();
+                }
+                if let Some(words) = &mut object.lettering {
+                    words.joins.clear();
+                }
+            });
         }
     }
     let spacing = satin.spacing.unwrap_or(cloth.satin_spacing);

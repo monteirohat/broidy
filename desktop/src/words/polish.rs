@@ -244,6 +244,8 @@ pub(super) const WORDS: Words = Words {
         "Zaznacz napis.",
         "Zaznacz kształt powstały z napisu, w czcionce, która jest na tym komputerze.",
     ],
+    sides_points_makes: "Ile boków ma wielokąt, a ile ramion ma gwiazda i jaki jest jej promień wewnętrzny, ustawione na nowo: w okienku obok wiersza, widoczne na tkaninie podczas ustawiania.",
+    sides_points_wants: "Zaznacz wielokąt lub gwiazdę.",
     // The Document panel.
     document_panel: "Dokument",
     machine: "Maszyna",
@@ -622,6 +624,8 @@ pub(super) const WORDS: Words = Words {
     row_gap: "Odstęp rzędów",
     joins: "Połączenia",
     reset_joins: "Resetuj połączenia",
+    add_join: "Dodaj połączenie",
+    delete_join: "Usuń połączenie",
     zigzag_gap: "Odstęp zygzaka",
     satin_style: "Ścieg",
     plain_satin: "Satyna",

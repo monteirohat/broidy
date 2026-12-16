@@ -573,6 +573,11 @@ pub struct App {
     /// own dialog.
     template: Option<(crate::template::Window, usize)>,
     pub template_file: fn(Option<&Path>, &str) -> Option<PathBuf>,
+    /// What prints a template's sheet, a PDF, called by the name given
+    /// (see [`crate::printing`]): whether it was printed (not, where
+    /// it was given up in the system's print panel), or why it couldn't
+    /// be.
+    pub template_print: fn(&[u8], &str) -> Result<bool, String>,
     notice: Option<Notice>,
     /// The files asked for that are still being read, to open.
     opening: Vec<Opening>,
@@ -696,6 +701,7 @@ impl App {
             send_means: send::Means::default(),
             template: None,
             template_file: template_asked,
+            template_print: crate::printing::print_pdf,
             notice: None,
             opening: Vec::new(),
             agent_work: None,
@@ -1287,9 +1293,9 @@ impl App {
     }
 
     /// Where the columns of the satin picked meet, on the cloth of the
-    /// design that's showing, to drag: whose they are, each join's two
-    /// ends, and whether they're set by hand. None, where none show.
-    pub fn satin_joins_shown(&self) -> Option<(ObjectId, Vec<Join>, bool)> {
+    /// design that's showing, to drag: whose they are, and each join's
+    /// two ends with whether it's set by hand. None, where none show.
+    pub fn satin_joins_shown(&self) -> Option<(ObjectId, Vec<(Join, bool)>)> {
         let tab = &self.tabs[self.current];
         tab.canvas.joins_shown(&tab.document, self.tools.in_hand())
     }
@@ -2800,6 +2806,7 @@ impl App {
                 agent,
             };
             self.selection_bar.hear(&ctx, &mut tab.document);
+            self.panels.path.hear(&ctx, &mut tab.document);
             // (Escape puts the fill angle tool down, before the cloth
             // hears it: there, it lets go of what's picked.)
             let aiming = &mut self.panels.stitch.aiming;
@@ -4504,7 +4511,9 @@ impl App {
     /// The Print Template window, while it's open: put away by its
     /// close button, Cancel, Escape or a click outside it; its Save
     /// PDF… asks where, and the sheet is written there, the window put
-    /// away. Where it couldn't be, it's said why.
+    /// away; its Print… has the sheet printed with the system's own
+    /// printing, and once it's printed the window's put away (given up
+    /// there, it stays). Where it couldn't be, it's said why.
     fn ask_template(&mut self, ctx: &egui::Context) {
         let covered = self.notice.is_some();
         let Some((window, tab)) = &mut self.template else {
@@ -4537,6 +4546,21 @@ impl App {
                         title: words().template.couldnt_save.to_string(),
                         lines: vec![why.to_string()],
                     });
+                }
+            }
+            crate::template::Outcome::Print => {
+                let Some((name, sheet)) = window.to_print(document) else {
+                    return;
+                };
+                match (self.template_print)(&sheet, &name) {
+                    Ok(true) => self.template = None,
+                    Ok(false) => {}
+                    Err(why) => {
+                        self.notice = Some(Notice {
+                            title: words().template.couldnt_print.to_string(),
+                            lines: vec![why],
+                        })
+                    }
                 }
             }
         }

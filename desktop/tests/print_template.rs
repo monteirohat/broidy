@@ -5,7 +5,8 @@
 //! naming a folder, what it looks like, as pictures.
 //!
 //! (No test presses Save PDF… without first handing the app the place
-//! to save in: the system's own dialog is never opened.)
+//! to save in: the system's own dialog is never opened. Nor is anything
+//! printed: what Print… hands the sheet to is the test's own.)
 
 use broidy_desktop::app::{App, Command, MenuBar};
 use broidy_desktop::clipboard::Clipboard;
@@ -78,8 +79,10 @@ fn harness<'a>(theme: egui::Theme, menu_bar: MenuBar, settings: Settings) -> Har
             let mut app = App::new(&created.egui_ctx, settings, menu_bar);
             // (Never the clipboard of whoever runs the tests.)
             app.clipboard = Clipboard::Handed(None);
-            // (Nor the system's dialog, whatever a test forgets.)
+            // (Nor the system's dialog, whatever a test forgets, nor its
+            // printing.)
             app.template_file = |_, _| None;
+            app.template_print = |_, _| Ok(false);
             app.run(Command::New, &created.egui_ctx);
             app
         });
@@ -348,6 +351,7 @@ fn the_paper_is_letter_at_first_where_sizes_are_in_inches_and_the_page_turns_for
     assert_eq!(window.sheet().unwrap().clone(), Err(NoSheet::TooBig));
     harness.get_by_label("The design at its own size doesn't fit this paper.");
     assert!(harness.get_by_label("Save PDF…").accesskit_node().is_disabled());
+    assert!(harness.get_by_label("Print…").accesskit_node().is_disabled());
     keep(&mut harness, "template-too-big");
     app(&mut harness).template_file = |_, _| panic!("there's nothing to save");
     harness.key_press(egui::Key::Enter);
@@ -420,6 +424,91 @@ fn save_pdf_writes_the_sheet_where_its_asked() {
     std::fs::remove_dir_all(folder).unwrap();
 }
 
+/// What the tests' printing was handed: each sheet, and what it was to
+/// be called.
+static PRINTED: std::sync::Mutex<Vec<(Vec<u8>, String)>> = std::sync::Mutex::new(Vec::new());
+
+#[test]
+fn print_hands_the_sheet_to_the_systems_printing_with_no_file_saved() {
+    let folder = folder("print");
+    let mut harness = harness(egui::Theme::Light, MenuBar::Systems, Settings::default());
+    open(&mut harness, &folder, &flower());
+    asked(&mut harness);
+    // Print… is beside Save PDF…, between it and Cancel.
+    let (cancel, print, save) = (
+        within(&harness, "Cancel").rect(),
+        harness.get_by_label("Print…").rect(),
+        harness.get_by_label("Save PDF…").rect(),
+    );
+    assert!(
+        cancel.right() <= print.left() && print.right() <= save.left(),
+        "{print:?}"
+    );
+    assert!((print.center().y - save.center().y).abs() < 1.0);
+    keep(&mut harness, "template-print");
+    // Given up in the system's print panel: the window stays.
+    app(&mut harness).template_print = |sheet, name| {
+        PRINTED.lock().unwrap().push((sheet.to_vec(), name.to_string()));
+        Ok(false)
+    };
+    tap(&mut harness, "Print…");
+    assert!(app(&mut harness).print_template().is_some());
+    assert!(app(&mut harness).notice().is_none());
+    // Printed: the window's put away, nothing's saved anywhere, and what
+    // was printed is the sheet the engine makes of the design, called
+    // by its name; with the choices made in the window, too.
+    choose(&mut harness, "Black & White");
+    app(&mut harness).template_file = |_, _| panic!("nothing's saved");
+    app(&mut harness).template_print = |sheet, name| {
+        PRINTED.lock().unwrap().push((sheet.to_vec(), name.to_string()));
+        Ok(true)
+    };
+    tap(&mut harness, "Print…");
+    assert!(app(&mut harness).print_template().is_none());
+    assert!(app(&mut harness).notice().is_none());
+    let printed = std::mem::take(&mut *PRINTED.lock().unwrap());
+    let mut named = app(&mut harness).document().plan.clone();
+    named.name = "Flower".into();
+    let grey = Template {
+        color: false,
+        ..Template::default()
+    };
+    assert_eq!(printed.len(), 2);
+    assert_eq!(
+        printed[0],
+        (
+            io::template_pdf(&named, &Template::default()).unwrap(),
+            "Flower template".into()
+        )
+    );
+    assert_eq!(
+        printed[1],
+        (io::template_pdf(&named, &grey).unwrap(), "Flower template".into())
+    );
+    // The Mac's print panel is handed the sheet as the page it is, a
+    // point of it a point of paper: A4, upright.
+    #[cfg(target_os = "macos")]
+    for (sheet, _) in &printed {
+        let (wide, high) = broidy_desktop::printing::page_size(sheet).expect("the Mac reads it");
+        assert!(
+            (wide - 595.28).abs() < 0.01 && (high - 841.89).abs() < 0.01,
+            "{wide} × {high}"
+        );
+    }
+    assert!(std::fs::read_dir(&folder).unwrap().all(|file| {
+        let file = file.unwrap().path();
+        file.extension().is_some_and(|ending| ending == "svg")
+    }));
+    // Where it can't be printed, it's said why.
+    asked(&mut harness);
+    app(&mut harness).template_print = |_, _| Err("No printer is set up.".into());
+    tap(&mut harness, "Print…");
+    let (title, lines) = app(&mut harness).notice().expect("it's said");
+    assert_eq!(title, "The template couldn't be printed");
+    assert_eq!(lines, ["No printer is set up."]);
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
 /// The window as it's seen in each language the app speaks, for someone
 /// to look the pictures over, with the File menu that has its item. The
 /// language is the whole program's, so this is run alone:
@@ -449,6 +538,7 @@ fn every_language_is_seen_in_the_window() {
             said.template.black_white,
             said.cancel,
             said.template.save_pdf,
+            said.template.print_now,
             said.template.actual_size,
         ] {
             assert!(harness.query_all_by_label(name).count() >= 1, "{code}: {name}");
