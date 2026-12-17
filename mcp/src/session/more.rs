@@ -271,6 +271,7 @@ impl Session {
                 Some(asked) if asked < 0.0 => return Err("`lines` is none or more".into()),
                 asked => asked.unwrap_or(usual.lines),
             },
+            smoothing: usual.smoothing,
         };
         let made = self.change(args, |design| {
             if design.reference(id).is_none() {

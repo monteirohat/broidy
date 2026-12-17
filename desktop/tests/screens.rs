@@ -20786,6 +20786,314 @@ fn a_file_thats_no_picture_is_said_to_be_none_and_the_window_cancelled_leaves_th
     std::fs::remove_dir_all(folder).unwrap();
 }
 
+/// Where the picture itself is in the window, shown Original: as large
+/// as fits its room, `across` × `down` pixels of it.
+fn original_at(harness: &Harness<'_, App>, across: f32, down: f32) -> egui::Rect {
+    let room = (harness.get_by_role_and_label(egui::accesskit::Role::Image, "Original"))
+        .rect()
+        .shrink(14.0);
+    let fit = (room.width() / across).min(room.height() / down);
+    egui::Rect::from_center_size(room.center(), egui::vec2(across, down) * fit)
+}
+
+/// A point of the picture shown at `at`: so far across and down it.
+fn of_picture(at: egui::Rect, across: f32, down: f32) -> egui::Pos2 {
+    at.min + egui::vec2(at.width() * across, at.height() * down)
+}
+
+/// What the window's Crop row says of the part of the picture that's
+/// kept: how many of its pixels it has across and down.
+fn cropped_to(harness: &Harness<'_, App>) -> String {
+    (harness.query_all_by_role(egui::accesskit::Role::Label))
+        .filter_map(|node| node.accesskit_node().value())
+        .find(|said| said.ends_with(" px"))
+        .expect("the Crop row's pixels")
+}
+
+/// The color on the screen at a point.
+fn shade_at(harness: &mut Harness<'_, App>, at: egui::Pos2) -> [u8; 4] {
+    let picture = harness.render().expect("the screen is drawn");
+    picture.get_pixel((at.x * 2.0) as u32, (at.y * 2.0) as u32).0
+}
+
+/// The color on the screen about a point, taken all together: red,
+/// green and blue, each the mean of the pixels within 5 of it.
+fn seen_around(harness: &mut Harness<'_, App>, at: egui::Pos2) -> [f32; 3] {
+    let picture = harness.render().expect("the screen is drawn");
+    let (x, y) = ((at.x * 2.0) as i32, (at.y * 2.0) as i32);
+    let mut sum = [0.0f32; 3];
+    let mut many = 0.0;
+    for dy in -5..=5 {
+        for dx in -5..=5 {
+            let pixel = picture.get_pixel((x + dx) as u32, (y + dy) as u32).0;
+            for (sum, value) in sum.iter_mut().zip(pixel) {
+                *sum += f32::from(value);
+            }
+            many += 1.0;
+        }
+    }
+    sum.map(|sum| sum / many)
+}
+
+#[test]
+fn a_picture_is_cropped_on_itself_and_only_the_part_kept_is_sewn_and_placed_as_a_photo() {
+    let folder = folder("crop");
+    let portrait = folder.join("Portrait.bmp");
+    std::fs::write(&portrait, disc_bmp(120, 160)).unwrap();
+    let mut harness = harness(egui::Theme::Light, MenuBar::InWindow);
+    harness.run_steps(2);
+    open_now(&mut harness, &portrait);
+    let whole = photo_sewn(&mut harness);
+    harness.get_by_label_contains("stitches · 60 × 80 mm");
+    let button = egui::accesskit::Role::Button;
+    // All of it is kept, to begin with: the Crop row, between how it's
+    // sewn and how wide, says how many of its pixels, and there's no
+    // going back to all of it.
+    assert_eq!(cropped_to(&harness), "120 × 160 px");
+    let whole_picture = |harness: &Harness<'_, App>| harness.get_by_role_and_label(button, "Whole Picture").rect();
+    assert!(
+        (harness.get_by_role_and_label(button, "Whole Picture"))
+            .accesskit_node()
+            .is_disabled()
+    );
+    let (sew_as, width) = (
+        harness.get_by_role_and_label(button, "Photo").rect(),
+        slider(&harness, "Width").rect(),
+    );
+    assert!(sew_as.bottom() <= whole_picture(&harness).top() && whole_picture(&harness).bottom() <= width.top());
+
+    // It's cropped on the picture itself, its handles at the corners and
+    // sides of all of it.
+    harness.get_by_role_and_label(button, "Original").click();
+    harness.run_steps(2);
+    let at = original_at(&harness, 120.0, 160.0);
+    let (low, high) = (of_picture(at, 0.5, 0.75), of_picture(at, 0.5, 0.25));
+    let (lit_low, lit_high) = (shade_at(&mut harness, low), shade_at(&mut harness, high));
+    keep(&mut harness, "picture-crop-whole");
+
+    // Its bottom handle dragged up to the middle: the lower half is
+    // outside, darkened, and the part kept is the top half, as wide as
+    // it was and half as tall, in fewer stitches.
+    pull(&mut harness, at.center_bottom(), at.center());
+    assert_eq!(cropped_to(&harness), "120 × 80 px");
+    let top = photo_sewn(&mut harness);
+    assert!(top < whole, "{top} of the top half, {whole} of all of it");
+    harness.get_by_label_contains("stitches · 60 × 40 mm");
+    assert!(
+        !(harness.get_by_role_and_label(button, "Whole Picture"))
+            .accesskit_node()
+            .is_disabled()
+    );
+    let (dim, lit) = (shade_at(&mut harness, low), shade_at(&mut harness, high));
+    assert!(dim[0] + 40 < lit_low[0], "{dim:?} outside, {lit_low:?} before");
+    assert_eq!(lit, lit_high);
+    keep(&mut harness, "picture-crop-top-half");
+
+    // Pressed inside, it's moved as it is: the bottom half kept now, the
+    // top darkened.
+    pull(&mut harness, of_picture(at, 0.5, 0.25), of_picture(at, 0.5, 0.75));
+    assert_eq!(cropped_to(&harness), "120 × 80 px");
+    photo_sewn(&mut harness);
+    harness.get_by_label_contains("stitches · 60 × 40 mm");
+    let (lit, dim) = (shade_at(&mut harness, low), shade_at(&mut harness, high));
+    assert_eq!(lit, lit_low);
+    assert!(dim[0] + 40 < lit_high[0], "{dim:?} outside, {lit_high:?} before");
+
+    // Its left side dragged in a quarter of the way: three quarters as
+    // wide in pixels, and as wide sewn, so taller for it.
+    pull(&mut harness, of_picture(at, 0.0, 0.75), of_picture(at, 0.25, 0.75));
+    assert_eq!(cropped_to(&harness), "90 × 80 px");
+    photo_sewn(&mut harness);
+    harness.get_by_label_contains("stitches · 60 × 53.3 mm");
+    keep(&mut harness, "picture-crop-side");
+
+    // Shown sewn, it's the part kept that's sewn.
+    harness.get_by_role_and_label(button, "Stitched").click();
+    photo_sewn(&mut harness);
+    keep(&mut harness, "picture-crop-stitched");
+
+    // Whole Picture keeps all of it again, as it first was.
+    harness.get_by_role_and_label(button, "Whole Picture").click();
+    assert_eq!(photo_sewn(&mut harness), whole);
+    assert_eq!(cropped_to(&harness), "120 × 160 px");
+    harness.get_by_label_contains("stitches · 60 × 80 mm");
+    assert!(
+        (harness.get_by_role_and_label(button, "Whole Picture"))
+            .accesskit_node()
+            .is_disabled()
+    );
+
+    // With all of it kept, a press on it draws a new part out from
+    // there.
+    harness.get_by_role_and_label(button, "Original").click();
+    harness.run_steps(2);
+    pull(&mut harness, of_picture(at, 0.25, 0.6), of_picture(at, 0.75, 0.9));
+    harness.run_steps(2);
+    assert_eq!(cropped_to(&harness), "60 × 48 px");
+    let part = photo_sewn(&mut harness);
+    harness.get_by_label_contains("stitches · 60 × 48 mm");
+    keep(&mut harness, "picture-crop-new");
+
+    // Placed, the photo is of that part alone: a picture of its own, as
+    // many pixels as the part, as wide as it was set and as tall for it.
+    harness.get_by_label("Place").click();
+    harness.run_steps(4);
+    assert!(!app(&mut harness).setting_photo());
+    assert_eq!(app(&mut harness).document().title(), "Portrait");
+    let (object, photo) = photo_placed(&mut harness);
+    let bounds = object.bounds();
+    assert!(
+        (bounds.width() - 60.0).abs() < 1e-6 && (bounds.height() - 48.0).abs() < 1e-6,
+        "{bounds:?}"
+    );
+    let design = &app(&mut harness).document().design;
+    let image = design.image(photo.image).expect("the part's picture");
+    let picture = broidy_engine::raster::Raster::decode(image.data()).expect("a picture");
+    assert_eq!((picture.width(), picture.height()), (60, 48));
+    assert_eq!(app(&mut harness).document().stats.stitches, part);
+    settle(&mut harness);
+    keep(&mut harness, "picture-crop-placed");
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
+#[test]
+fn a_pictures_colors_are_adjusted_and_its_grain_smoothed_before_its_made_shapes_and_a_part_of_it_placed() {
+    let folder = folder("adjusted-shapes");
+    let badge = folder.join("Badge.bmp");
+    std::fs::write(&badge, badge_bmp()).unwrap();
+    let mut harness = harness(egui::Theme::Dark, MenuBar::Systems);
+    harness.run_steps(2);
+    open_now(&mut harness, &badge);
+    photo_sewn(&mut harness);
+    as_shapes(&harness).click();
+    let shapes = photo_sewn(&mut harness);
+    harness.get_by_label_contains("stitches · 80 × 53.3 mm · 3 colors");
+
+    // As shapes there's how much grain is smoothed out of the picture,
+    // none to begin with, and its colors' hue, saturation and
+    // brightness, as they are.
+    for (name, said) in [
+        ("Smoothing", "None"),
+        ("Hue", "0°"),
+        ("Saturation", "0%"),
+        ("Brightness", "0%"),
+    ] {
+        let label = slider(&harness, name).accesskit_node().label().unwrap();
+        assert!(label.contains(said), "{label}");
+    }
+    let rows = [
+        "Smallest shape",
+        "Smoothing",
+        "Remove background",
+        "Hue",
+        "Saturation",
+        "Brightness",
+    ];
+    let tops: Vec<f32> = (rows.iter())
+        .map(|name| {
+            (harness.query_all_by_label_contains(name))
+                .map(|node| node.rect().top())
+                .fold(f32::MAX, f32::min)
+        })
+        .collect();
+    assert!(tops.windows(2).all(|two| two[0] < two[1]), "{tops:?}");
+    // (All of it in the window, Place under the last row.)
+    let place = harness
+        .get_by_role_and_label(egui::accesskit::Role::Button, "Place")
+        .rect();
+    assert!(place.bottom() <= 760.0 && slider(&harness, "Brightness").rect().bottom() < place.top());
+    keep(&mut harness, "picture-window-shapes-adjust");
+    // The disc as it's shown sewn: 16.7 mm left of the picture's middle
+    // and 3.3 mm up, the 80 mm across shown in the picture's 312 points.
+    let stitched = (harness.get_by_role_and_label(egui::accesskit::Role::Image, "Stitched")).rect();
+    let disc_at = stitched.center() + egui::vec2(-16.67, -3.33) * (312.0 / 80.0);
+    let red = seen_around(&mut harness, disc_at);
+    assert!(red[0] > red[1] + 80.0 && red[0] > red[2] + 80.0, "{red:?}");
+
+    // Smoothed by as much as can be, its edges are made over: other
+    // stitches; and none again, as it was.
+    slide(&mut harness, "Smoothing", 1.0);
+    let smoothed = photo_sewn(&mut harness);
+    assert!(smoothed != shapes, "{smoothed}");
+    let label = slider(&harness, "Smoothing").accesskit_node().label().unwrap();
+    assert!(label.ends_with("2 mm"), "{label}");
+    keep(&mut harness, "picture-window-shapes-smoothed");
+    slide(&mut harness, "Smoothing", 0.0);
+    assert_eq!(photo_sewn(&mut harness), shapes);
+
+    // Without its colors' saturation, the disc is sewn in a gray; with
+    // it back, as it was.
+    slide(&mut harness, "Saturation", 0.0);
+    photo_sewn(&mut harness);
+    let label = slider(&harness, "Saturation").accesskit_node().label().unwrap();
+    assert!(label.contains("-100%"), "{label}");
+    let gray = seen_around(&mut harness, disc_at);
+    assert!(gray[0] - gray[1] < 20.0 && gray[0] - gray[2] < 20.0, "{gray:?}");
+    keep(&mut harness, "picture-window-shapes-gray");
+    slide(&mut harness, "Saturation", 0.5);
+    assert_eq!(photo_sewn(&mut harness), shapes);
+    harness.get_by_label_contains("· 3 colors");
+
+    // Darker, it's sewn in a darker red; and as it was again.
+    slide(&mut harness, "Brightness", 0.25);
+    photo_sewn(&mut harness);
+    let label = slider(&harness, "Brightness").accesskit_node().label().unwrap();
+    assert!(label.contains("-"), "{label}");
+    let darker = seen_around(&mut harness, disc_at);
+    assert!(
+        darker[0] < red[0] * 0.8 && darker[0] > darker[1] + 20.0,
+        "{darker:?} of {red:?}"
+    );
+    keep(&mut harness, "picture-window-shapes-darker");
+    slide(&mut harness, "Brightness", 0.5);
+    assert_eq!(photo_sewn(&mut harness), shapes);
+
+    // A third of the way round the hue, the red disc is green.
+    slide(&mut harness, "Hue", 300.0 / 360.0);
+    photo_sewn(&mut harness);
+    // (About a third: the slider's knob is where it was let go of.)
+    let label = slider(&harness, "Hue").accesskit_node().label().unwrap();
+    let turned: i64 = (label.trim_start_matches("Hue: ").trim_end_matches('°'))
+        .parse()
+        .unwrap();
+    assert!((100..=140).contains(&turned), "{label}");
+    let green = seen_around(&mut harness, disc_at);
+    assert!(green[1] > green[0] + 50.0, "{green:?}");
+    keep(&mut harness, "picture-window-shapes-hue");
+
+    // Cropped to the disc alone, it's the disc alone that's made a
+    // shape: in one color.
+    harness
+        .get_by_role_and_label(egui::accesskit::Role::Button, "Original")
+        .click();
+    harness.run_steps(2);
+    let at = original_at(&harness, 240.0, 160.0);
+    pull(&mut harness, at.right_bottom(), of_picture(at, 0.5, 0.8));
+    assert_eq!(cropped_to(&harness), "120 × 128 px");
+    let disc = photo_sewn(&mut harness);
+    harness.get_by_label_contains("stitches · 80 × 85.3 mm · 1 color");
+    keep(&mut harness, "picture-window-shapes-cropped");
+
+    // Placed, it's the disc, green, as wide in the part as it is in the
+    // picture (90 of the part's 120 pixels).
+    harness.get_by_label("Place").click();
+    harness.run_steps(4);
+    assert!(!app(&mut harness).setting_photo());
+    let placed = objects(&mut harness);
+    assert_eq!((placed.len(), kinds(&placed)), (1, (1, 0, 0)));
+    let thread = placed[0].thread;
+    assert!(thread.g > 150 && thread.r < 80, "{thread:?}");
+    assert!(
+        (placed[0].bounds().width() - 60.0).abs() < 0.5,
+        "{:?}",
+        placed[0].bounds()
+    );
+    assert_eq!(app(&mut harness).document().stats.stitches, disc);
+    settle(&mut harness);
+    keep(&mut harness, "picture-shapes-cropped-placed");
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
 /// The pages asked to be shown in the browser at the frame just drawn.
 fn pages_asked(harness: &Harness<'_, App>) -> Vec<String> {
     (harness.output().platform_output.commands.iter())

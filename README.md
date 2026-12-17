@@ -114,7 +114,8 @@ thread, from the charts of the makers. Click an object twice and its
 needle points show, to be moved one at a time where a stitch lands
 badly. A photo can be sewn from its light
 and dark; a picture can be laid under the design to draw over, or traced
-into shapes.
+into shapes, cropped first to the part you want, its grain smoothed out
+and its colors' hue, saturation and brightness adjusted.
 
 The list of fonts says each font's name in the font itself, and **Browse
 Fonts** tries your words out in one, at their true size against the hoop,

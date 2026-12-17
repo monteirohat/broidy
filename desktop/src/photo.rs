@@ -3,16 +3,19 @@
 //! As a photo, how wide it is, which way its rows run and how close
 //! they are, its contrast, the cloth it's for and whether its
 //! background is sewn; as shapes, how wide, in how many threads, how
-//! small a shape is kept, whether what's thin is sewn as lines and
-//! whether its background is left bare. Placed, it's a design of its
-//! own with the photo, or the shapes, in the middle of the hoop, to
-//! move and size, and to set otherwise in the panel of stitches.
+//! small a shape is kept, how much of its grain is smoothed out,
+//! whether what's thin is sewn as lines, whether its background is left
+//! bare, and its colors' hue, saturation and brightness. Either way,
+//! the part of it that's kept, cropped on the picture itself. Placed,
+//! it's a design of its own with the photo (of that part), or the
+//! shapes, in the middle of the hoop, to move and size, and to set
+//! otherwise in the panel of stitches.
 
 use crate::document;
 use crate::gallery;
 use crate::references;
 use crate::stitch::{
-    FLASH_SPACINGS, PHOTO_STYLES, degrees, note, percent, pick_row, reef_line, slider_row, toggle_row,
+    FLASH_SPACINGS, PHOTO_STYLES, beside, degrees, note, percent, pick_row, reef_line, slider_row, titled, toggle_row,
 };
 use crate::theme::{self, BOLD, MEDIUM};
 use crate::unit::Unit;
@@ -26,9 +29,10 @@ use broidy_engine::plan;
 use broidy_engine::raster::{self, Raster};
 use broidy_engine::stitch::photo::reef;
 use eframe::egui::{
-    self, Align, Color32, ColorImage, CornerRadius, Key, Layout, Modifiers, Rect, Sense, Stroke, StrokeKind,
-    TextureHandle, TextureOptions, Ui, Vec2, WidgetInfo, pos2, vec2,
+    self, Align, Color32, ColorImage, CornerRadius, CursorIcon, Key, Layout, Modifiers, Pos2, Rect, Response, Sense,
+    Stroke, StrokeKind, TextureHandle, TextureOptions, Ui, Vec2, WidgetInfo, pos2, vec2,
 };
+use std::borrow::Cow;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -52,6 +56,19 @@ const TRACED: usize = 4096;
 /// what's sewn as a line: mm.
 const SMALLEST: (f64, f64) = (0.5, 5.0);
 const WIDEST_LINE: (f64, f64) = (1.0, 4.0);
+/// How far across the grain smoothed out of a picture made shapes can
+/// be, mm (none, to begin with).
+const SMOOTHING: (f64, f64) = (0.0, 2.0);
+/// The frame round the part of the picture that's kept: how near one of
+/// its corners or sides a press takes hold of it, how large its handles
+/// are, and how much what's outside it is darkened.
+const GRIP: f32 = 9.0;
+const HANDLE: f32 = 8.0;
+const OUTSIDE: Color32 = Color32::from_black_alpha(140);
+/// The least a part of the picture can be, either way: a share of it, or
+/// so many of its pixels, whichever's more.
+const LEAST_SHARE: f64 = 0.02;
+const LEAST_PIXELS: f64 = 8.0;
 /// The cloth a photo is shown on, and the one its design is given
 /// where it's sewn for dark cloth (a light thread wouldn't show on a
 /// light one).
@@ -76,9 +93,180 @@ pub(crate) enum Answer {
     Place(Box<Design>, Vec<ObjectId>),
 }
 
+/// The part of the picture that's kept, to be sewn or made shapes: how
+/// far across and down its edges are, each a share of the picture's
+/// width or height.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Crop {
+    left: f64,
+    top: f64,
+    right: f64,
+    bottom: f64,
+}
+
+impl Crop {
+    const WHOLE: Crop = Crop {
+        left: 0.0,
+        top: 0.0,
+        right: 1.0,
+        bottom: 1.0,
+    };
+
+    /// The part in the pixels of a picture `across` × `down`: where its
+    /// top left is, and how many it has across and down (one at least).
+    fn pixels(&self, across: u32, down: u32) -> [u32; 4] {
+        let (across, down) = (across.max(1), down.max(1));
+        let edge = |share: f64, of: u32| (share * f64::from(of)).round().clamp(0.0, f64::from(of)) as u32;
+        let (left, top) = (
+            edge(self.left, across).min(across - 1),
+            edge(self.top, down).min(down - 1),
+        );
+        let (right, bottom) = (edge(self.right, across), edge(self.bottom, down));
+        [
+            left,
+            top,
+            right.saturating_sub(left).max(1),
+            bottom.saturating_sub(top).max(1),
+        ]
+    }
+
+    /// Where the part lies in `at`, where all the picture is shown.
+    fn within(&self, at: Rect) -> Rect {
+        let spot = |x: f64, y: f64| at.min + vec2(x as f32 * at.width(), y as f32 * at.height());
+        Rect::from_min_max(spot(self.left, self.top), spot(self.right, self.bottom))
+    }
+}
+
+/// What a press on the picture itself holds of the frame round the part
+/// that's kept.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Grip {
+    /// A corner or a side: which of the part's edges (its left, top,
+    /// right and bottom) go where the pointer goes.
+    Edges([bool; 4]),
+    /// All of it, moved as it is.
+    Inside,
+    /// A new part, drawn out from where it was pressed.
+    New,
+}
+
+impl Grip {
+    /// What's held of `frame` by a press at `at`: a corner, else a side,
+    /// within [`GRIP`] of it; else all of it, from inside it; else a new
+    /// one.
+    fn at(frame: Rect, at: Pos2) -> Grip {
+        let near = |x: f32, y: f32| (at - pos2(x, y)).length() <= GRIP;
+        for (left, top) in [(true, true), (false, true), (false, false), (true, false)] {
+            let x = if left { frame.left() } else { frame.right() };
+            let y = if top { frame.top() } else { frame.bottom() };
+            if near(x, y) {
+                return Grip::Edges([left, top, !left, !top]);
+            }
+        }
+        let (across, down) = (frame.x_range().expand(GRIP), frame.y_range().expand(GRIP));
+        let sides = [
+            down.contains(at.y) && (at.x - frame.left()).abs() <= GRIP,
+            across.contains(at.x) && (at.y - frame.top()).abs() <= GRIP,
+            down.contains(at.y) && (at.x - frame.right()).abs() <= GRIP,
+            across.contains(at.x) && (at.y - frame.bottom()).abs() <= GRIP,
+        ];
+        if let Some(side) = sides.iter().position(|near| *near) {
+            let mut edges = [false; 4];
+            edges[side] = true;
+            return Grip::Edges(edges);
+        }
+        if frame.contains(at) { Grip::Inside } else { Grip::New }
+    }
+
+    /// The pointer over what it would hold.
+    fn pointer(self, held: bool) -> CursorIcon {
+        match self {
+            Grip::Edges([true, true, _, _] | [_, _, true, true]) => CursorIcon::ResizeNwSe,
+            Grip::Edges([true, _, _, true] | [_, true, true, _]) => CursorIcon::ResizeNeSw,
+            Grip::Edges([true, false, false, false] | [false, false, true, false]) => CursorIcon::ResizeHorizontal,
+            Grip::Edges(_) => CursorIcon::ResizeVertical,
+            Grip::Inside if held => CursorIcon::Grabbing,
+            Grip::Inside => CursorIcon::Grab,
+            Grip::New => CursorIcon::Crosshair,
+        }
+    }
+
+    /// The part `from`, as it is when what's held of it is moved `by`
+    /// (shares of the picture across and down), from where it was
+    /// pressed, `pressed`: no smaller than `least` either way, and
+    /// within the picture.
+    fn moved(self, from: Crop, by: (f64, f64), pressed: (f64, f64), least: (f64, f64)) -> Crop {
+        match self {
+            Grip::Edges([left, top, right, bottom]) => {
+                let mut part = from;
+                if left {
+                    part.left = (from.left + by.0).clamp(0.0, from.right - least.0);
+                }
+                if top {
+                    part.top = (from.top + by.1).clamp(0.0, from.bottom - least.1);
+                }
+                if right {
+                    part.right = (from.right + by.0).clamp(from.left + least.0, 1.0);
+                }
+                if bottom {
+                    part.bottom = (from.bottom + by.1).clamp(from.top + least.1, 1.0);
+                }
+                part
+            }
+            Grip::Inside => {
+                let (wide, tall) = (from.right - from.left, from.bottom - from.top);
+                let left = (from.left + by.0).clamp(0.0, 1.0 - wide);
+                let top = (from.top + by.1).clamp(0.0, 1.0 - tall);
+                Crop {
+                    left,
+                    top,
+                    right: left + wide,
+                    bottom: top + tall,
+                }
+            }
+            Grip::New => {
+                // (From the press to the pointer, whichever way, and at
+                // least the least: grown on from the press.)
+                let span = |pressed: f64, by: f64, least: f64| {
+                    let (start, end) = (pressed.clamp(0.0, 1.0), (pressed + by).clamp(0.0, 1.0));
+                    let (low, high) = (start.min(end), start.max(end));
+                    if high - low >= least {
+                        (low, high)
+                    } else if end >= start {
+                        let low = start.min(1.0 - least);
+                        (low, low + least)
+                    } else {
+                        let high = start.max(least);
+                        (high - least, high)
+                    }
+                };
+                let (left, right) = span(pressed.0, by.0, least.0);
+                let (top, bottom) = span(pressed.1, by.1, least.1);
+                Crop {
+                    left,
+                    top,
+                    right,
+                    bottom,
+                }
+            }
+        }
+    }
+}
+
+/// A press on the picture itself that's being dragged: what it holds,
+/// the part as it was when it was pressed, and where it was pressed.
+#[derive(Clone, Copy, Debug)]
+struct Held {
+    grip: Grip,
+    from: Crop,
+    at: Pos2,
+}
+
 /// All that what's sewn depends on.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Asked {
+    /// The part of the picture sewn, as a photo or as shapes.
+    crop: Crop,
     width: f64,
     /// Sewn as Reef's one wandering line, not as Flash's rows.
     reef: bool,
@@ -105,15 +293,25 @@ struct Asked {
     smallest: f64,
     lines: Option<f64>,
     bare: bool,
+    /// And how much the picture's grain is smoothed out first (mm), and
+    /// how its colors are adjusted first: their hue turned so many
+    /// degrees, their saturation and brightness so many hundredths more
+    /// or less.
+    smoothing: f64,
+    hue: f64,
+    saturation: f64,
+    brightness: f64,
 }
 
 /// A picture's file as it was read: a new design with the photo in it,
-/// how tall the picture is for its width, the picture itself to show,
-/// and its pixels to make shapes of.
+/// how tall the picture is for its width and how many pixels it has
+/// across and down, the picture itself to show, and its pixels to make
+/// shapes of.
 struct Read {
     design: Design,
     photo: ObjectId,
     aspect: f64,
+    size: [u32; 2],
     original: ColorImage,
     picture: Raster,
 }
@@ -122,18 +320,24 @@ struct Read {
 /// them, in the order they're sewn.
 type Shapes = (Design, Vec<ObjectId>);
 
+/// A design of its own for a photo of a part of the picture, and the
+/// photo in it.
+type Photo = (Design, ObjectId);
+
 /// One way of sewing the photo to show: as it's asked for, in a
 /// picture so many pixels across and down.
 type Wanted = (Asked, [u32; 2]);
 
 /// What comes back of one sewn off to one side: its thread as a
-/// picture, how many stitches it took and in how many threads, and, of
-/// one made shapes, those.
+/// picture, how many stitches it took and in how many threads; of one
+/// made shapes, those; and of a photo of a part of the picture made a
+/// design of its own there, that part and the design.
 struct Told {
     picture: Option<ColorImage>,
     stitches: usize,
     colors: usize,
     shapes: Option<Shapes>,
+    cropped: Option<(Crop, Photo)>,
 }
 
 type Sewing = (Wanted, Receiver<Told>);
@@ -153,8 +357,15 @@ struct Ready {
     design: Design,
     photo: ObjectId,
     aspect: f64,
+    /// How many pixels the file's picture has, across and down.
+    size: [u32; 2],
     original: TextureHandle,
     picture: Arc<Raster>,
+    /// The photo of the part of the picture last made a design of its
+    /// own, and which part: made again only when the part is another.
+    cropped: Option<(Crop, Photo)>,
+    /// A press on the picture itself being dragged, to crop it.
+    held: Option<Held>,
     asked: Asked,
     /// How tolerant the background's removal was when it was last on,
     /// and how wide a line could be when what's thin was last sewn.
@@ -187,6 +398,7 @@ fn read(file: &Path) -> Result<Read, String> {
     let raster = Raster::decode(&bytes).map_err(|why| why.to_string())?;
     let original = references::scaled(&raster, ORIGINAL);
     let aspect = f64::from(raster.height().max(1)) / f64::from(raster.width().max(1));
+    let size = [raster.width(), raster.height()];
     let picture = kept(raster);
     let name = stem(file);
     let mut design = Design::new(name.clone());
@@ -196,6 +408,7 @@ fn read(file: &Path) -> Result<Read, String> {
         design,
         photo,
         aspect,
+        size,
         original,
         picture,
     })
@@ -228,15 +441,54 @@ fn shapes(picture: &Raster, name: &str, aspect: f64, asked: &Asked) -> Shapes {
         smallest: asked.smallest * asked.smallest,
         ground: !asked.bare,
         lines: asked.lines.unwrap_or(0.0),
+        smoothing: asked.smoothing,
         ..Trace::default()
     };
-    let ids: Vec<ObjectId> = (trace(picture, place, &how).into_iter())
+    // (The part that's kept, its colors adjusted.)
+    let part = part(picture, asked.crop);
+    let (hue, saturation, brightness) = (asked.hue, asked.saturation / 100.0, asked.brightness / 100.0);
+    let adjusted = match hue == 0.0 && saturation == 0.0 && brightness == 0.0 {
+        true => part,
+        false => Cow::Owned(part.adjusted(hue, saturation, brightness)),
+    };
+    let ids: Vec<ObjectId> = (trace(&adjusted, place, &how).into_iter())
         .map(|object| design.add(object.named(name)))
         .collect();
     if ids.len() > 1 {
         design.group(&ids, name);
     }
     (design, ids)
+}
+
+/// The part of the picture that's kept: all of it, or a picture of its
+/// own.
+fn part(picture: &Raster, crop: Crop) -> Cow<'_, Raster> {
+    if crop == Crop::WHOLE {
+        return Cow::Borrowed(picture);
+    }
+    let [x, y, across, down] = crop.pixels(picture.width(), picture.height());
+    Cow::Owned(picture.cropped(x, y, across, down))
+}
+
+/// How tall the part of the picture that's kept is for its width:
+/// `whole`, of all of it.
+fn aspect_of(picture: &Raster, crop: Crop, whole: f64) -> f64 {
+    if crop == Crop::WHOLE {
+        return whole;
+    }
+    let [_, _, across, down] = crop.pixels(picture.width(), picture.height());
+    f64::from(down) / f64::from(across)
+}
+
+/// A design of its own for a photo of the part of the picture that's
+/// kept, called `name`: that part a picture of its own (a PNG), in the
+/// middle of the hoop. None, where it can't be made one.
+fn cropped_photo(picture: &Raster, name: &str, crop: Crop) -> Option<Photo> {
+    let part = part(picture, crop);
+    let mut design = Design::new(name);
+    let width = (design.hoop).photo_width(f64::from(part.height()) / f64::from(part.width()));
+    let photo = design.add_photo(name, part.png(), width).ok()?;
+    Some((design, photo))
 }
 
 /// Sets the photo in its design as it's asked for: its frame that wide
@@ -284,7 +536,11 @@ impl Ready {
             design: read.design,
             photo: read.photo,
             aspect: read.aspect,
+            size: read.size,
+            cropped: None,
+            held: None,
             asked: Asked {
+                crop: Crop::WHOLE,
                 width,
                 reef: false,
                 angle: rows.angle,
@@ -301,6 +557,10 @@ impl Ready {
                 smallest: (how.smallest.sqrt() * 10.0).round() / 10.0,
                 lines: Some(how.lines),
                 bare: !how.ground,
+                smoothing: how.smoothing,
+                hue: 0.0,
+                saturation: 0.0,
+                brightness: 0.0,
             },
             tolerance: PhotoStitch::BACKGROUND_TOLERANCE,
             line: how.lines,
@@ -308,6 +568,45 @@ impl Ready {
             sewing: None,
             shows_original: false,
             pixels: [0; 2],
+        }
+    }
+
+    /// How tall the part of the picture that's kept is for its width.
+    fn aspect(&self) -> f64 {
+        aspect_of(&self.picture, self.asked.crop, self.aspect)
+    }
+
+    /// The least a part of the picture can be, across and down: shares
+    /// of it.
+    fn least(&self) -> (f64, f64) {
+        let least = |pixels: u32| (LEAST_PIXELS / f64::from(pixels.max(1))).clamp(LEAST_SHARE, 1.0);
+        (least(self.picture.width()), least(self.picture.height()))
+    }
+
+    /// Keeps that part of the picture: its width as it was, where that
+    /// fits the hoop at the part's height.
+    fn crop_to(&mut self, crop: Crop) {
+        self.asked.crop = crop;
+        let (least, most) = self.design.hoop.photo_widths(self.aspect());
+        self.asked.width = self.asked.width.clamp(least, most.max(least));
+    }
+
+    /// The photo's design as it's asked for: the one the file was read
+    /// into, where all of the picture is kept; else one of its own of the
+    /// part, made where it hasn't been. None, of a part that can't be
+    /// made one.
+    fn photo_design(&mut self) -> Option<Photo> {
+        let crop = self.asked.crop;
+        if crop == Crop::WHOLE {
+            return Some((self.design.clone(), self.photo));
+        }
+        match &self.cropped {
+            Some((made, photo)) if *made == crop => Some(photo.clone()),
+            _ => {
+                let photo = cropped_photo(&self.picture, &self.design.name, crop)?;
+                self.cropped = Some((crop, photo.clone()));
+                Some(photo)
+            }
         }
     }
 
@@ -329,6 +628,9 @@ impl Ready {
                         colors: told.colors,
                         shapes: told.shapes,
                     });
+                    if told.cropped.is_some() {
+                        self.cropped = told.cropped;
+                    }
                     self.sewing = None;
                 }
                 Err(TryRecvError::Empty) => {}
@@ -340,21 +642,35 @@ impl Ready {
         if sewn || self.sewing.is_some() {
             return;
         }
-        let design = self.design.clone();
-        let (asked, aspect) = (self.asked, self.aspect);
-        let traced = asked.shapes.then(|| self.picture.clone());
+        let (asked, aspect, name) = (self.asked, self.aspect(), self.design.name.clone());
+        let picture = self.picture.clone();
+        // (A photo's design: the one read, or the part's, where that's
+        // been made; else it's made there.)
+        let photo = match (asked.crop == Crop::WHOLE, &self.cropped) {
+            (true, _) => Some((self.design.clone(), self.photo)),
+            (false, Some((made, photo))) if *made == asked.crop => Some(photo.clone()),
+            _ => None,
+        };
         let (width, height) = (asked.width, asked.width * aspect);
         let (sent, sewing) = mpsc::channel();
         let ctx = ctx.clone();
         std::thread::spawn(move || {
             let scale = ctx.pixels_per_point();
             let told = move || {
-                let (design, made) = match traced {
-                    Some(picture) => {
-                        let (design, made) = shapes(&picture, &design.name, aspect, &asked);
-                        (design, Some(made))
-                    }
-                    None => (design, None),
+                let (design, made, cropped) = if asked.shapes {
+                    let (design, made) = shapes(&picture, &name, aspect, &asked);
+                    (design, Some(made), None)
+                } else {
+                    let (photo, cropped) = match photo {
+                        Some(photo) => (Some(photo), None),
+                        None => {
+                            let made = cropped_photo(&picture, &name, asked.crop);
+                            (made.clone(), made.map(|made| (asked.crop, made)))
+                        }
+                    };
+                    let (mut design, photo) = photo.unwrap_or_else(|| (Design::new(name.as_str()), ObjectId(0)));
+                    set(&mut design, photo, aspect, &asked);
+                    (design, None, cropped)
                 };
                 let sewn = plan::plan(&design);
                 let threads = document::threads(&sewn);
@@ -375,6 +691,7 @@ impl Ready {
                     stitches: sewn.stitch_count(),
                     colors: colors.len(),
                     shapes: made.map(|made| (design, made)),
+                    cropped,
                 }
             };
             // (A picture that trips the sewing up has nothing to sew:
@@ -384,6 +701,7 @@ impl Ready {
                 stitches: 0,
                 colors: 0,
                 shapes: None,
+                cropped: None,
             });
             let _ = sent.send(told);
             ctx.request_repaint();
@@ -525,15 +843,17 @@ impl Converter {
                     .filter(|sewn| sewn.of.0 == ready.asked)
                     .and_then(|sewn| sewn.shapes.take());
                 let (design, made) =
-                    shown.unwrap_or_else(|| shapes(&ready.picture, &ready.design.name, ready.aspect, &ready.asked));
+                    shown.unwrap_or_else(|| shapes(&ready.picture, &ready.design.name, ready.aspect(), &ready.asked));
                 // (With nothing to sew there's nothing to place: the
                 // window stays, and says so.)
                 (!made.is_empty()).then(|| Answer::Place(Box::new(design), made))
             }
             (true, Some(ready)) => {
-                // (As it's set now, whatever was last sewn for its picture.)
-                set(&mut ready.design, ready.photo, ready.aspect, &ready.asked);
-                Some(Answer::Place(Box::new(ready.design.clone()), vec![ready.photo]))
+                // (As it's set now, whatever was last sewn for its
+                // picture: the part of it that's kept.)
+                let (mut design, photo) = ready.photo_design()?;
+                set(&mut design, photo, ready.aspect(), &ready.asked);
+                Some(Answer::Place(Box::new(design), vec![photo]))
             }
             _ => Some(Answer::Cancel),
         }
@@ -545,9 +865,11 @@ impl Converter {
     fn picture(&mut self, ui: &mut Ui, unit: Unit, stitches: Option<usize>) {
         let said = words();
         let colors = theme::palette(ui.ctx());
-        let (rect, response) = ui.allocate_exact_size(PICTURE, Sense::hover());
-        let ready = self.ready.as_mut();
+        let mut ready = self.ready.as_mut();
         let shows_original = ready.as_ref().is_some_and(|ready| ready.shows_original);
+        // (The picture itself is cropped by pressing on it.)
+        let sense = if shows_original { Sense::drag() } else { Sense::hover() };
+        let (rect, response) = ui.allocate_exact_size(PICTURE, sense);
         let label = if shows_original { said.original } else { said.stitched };
         response.widget_info(move || WidgetInfo::labeled(egui::Role::Image, true, label));
         let corners = CornerRadius::same(14);
@@ -560,13 +882,14 @@ impl Converter {
         };
         ui.painter().rect_filled(rect, corners, cloth);
         let whole = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
-        match &ready {
+        match &mut ready {
             Some(ready) if shows_original => {
                 let room = rect.shrink(AROUND);
                 let size = ready.original.size_vec2();
                 let fit = (room.width() / size.x.max(1.0)).min(room.height() / size.y.max(1.0));
                 let at = Rect::from_center_size(room.center(), size * fit);
                 ui.painter().image(ready.original.id(), at, whole, Color32::WHITE);
+                ready.crop_on(ui, &response, at);
             }
             Some(ready) => {
                 if let Some(picture) = ready.sewn.as_ref().and_then(|sewn| sewn.picture.as_ref()) {
@@ -596,7 +919,7 @@ impl Converter {
             Some(0) if in_colors.is_some() => (said.nothing_of_picture.to_string(), colors.error),
             Some(0) => (said.nothing_of_photo.to_string(), colors.error),
             Some(stitches) => {
-                let size = said.size(ready.asked.width, ready.asked.width * ready.aspect, unit);
+                let size = said.size(ready.asked.width, ready.asked.width * ready.aspect(), unit);
                 let mut told = format!("{} · {size}", said.stitches(stitches));
                 if let Some(in_colors) = in_colors {
                     told = format!("{told} · {}", said.color_count(in_colors));
@@ -616,12 +939,15 @@ impl Ready {
     /// and what there is to set of that. Each change is sewn again.
     fn settings(&mut self, ui: &mut Ui, unit: Unit) {
         let said = words();
-        let asked = &mut self.asked;
         let made = [said.photo, said.shapes];
-        if let Some(made) = pick_row(ui, said.sew_as, &made, usize::from(asked.shapes)) {
-            asked.shapes = made == 1;
+        if let Some(made) = pick_row(ui, said.sew_as, &made, usize::from(self.asked.shapes)) {
+            self.asked.shapes = made == 1;
         }
-        let (least, most) = self.design.hoop.photo_widths(self.aspect);
+        // The part of the picture that's kept, as a photo or as shapes;
+        // then how wide that part is.
+        self.crop_row(ui);
+        let (least, most) = self.design.hoop.photo_widths(self.aspect());
+        let asked = &mut self.asked;
         let shown = said.setting(asked.width, 1, unit);
         if let Some(width) = slider_row(ui, said.width, asked.width, least..=most, 0.5, &shown) {
             asked.width = width;
@@ -634,6 +960,16 @@ impl Ready {
             let (shown, sizes) = (said.setting(asked.smallest, 1, unit), SMALLEST.0..=SMALLEST.1);
             if let Some(smallest) = slider_row(ui, said.smallest_shape, asked.smallest, sizes, 0.1, &shown) {
                 asked.smallest = smallest;
+            }
+            // (Grain smoothed out of a photograph, not only the specks
+            // under the smallest shape: none, to begin with.)
+            let shown = match asked.smoothing > 0.0 {
+                true => said.setting(asked.smoothing, 1, unit),
+                false => said.none.to_string(),
+            };
+            let amounts = SMOOTHING.0..=SMOOTHING.1;
+            if let Some(smoothing) = slider_row(ui, said.smoothing, asked.smoothing, amounts, 0.1, &shown) {
+                asked.smoothing = smoothing;
             }
             // (Turned on again, a line can be as wide as when it was
             // last on.)
@@ -649,6 +985,19 @@ impl Ready {
             }
             if let Some(bare) = toggle_row(ui, said.remove_background, "", asked.bare) {
                 asked.bare = bare;
+            }
+            // The picture's colors adjusted before it's made shapes, to
+            // tell those that are near apart.
+            if let Some(hue) = slider_row(ui, said.hue, asked.hue, -180.0..=180.0, 1.0, &degrees(asked.hue)) {
+                asked.hue = hue;
+            }
+            let shown = percent(asked.saturation);
+            if let Some(more) = slider_row(ui, said.saturation, asked.saturation, -100.0..=100.0, 1.0, &shown) {
+                asked.saturation = more;
+            }
+            let shown = percent(asked.brightness);
+            if let Some(more) = slider_row(ui, said.brightness, asked.brightness, -100.0..=100.0, 1.0, &shown) {
+                asked.brightness = more;
             }
             ui.add_space(4.0);
             note(ui, said.shapes_note);
@@ -711,7 +1060,125 @@ impl Ready {
                 said.photo_note
             },
         );
-        set(&mut self.design, self.photo, self.aspect, &self.asked);
+    }
+
+    /// The part of the picture that's kept: how many of the file's
+    /// pixels it has across and down, and the way back to all of it.
+    fn crop_row(&mut self, ui: &mut Ui) {
+        let said = words();
+        let colors = theme::palette(ui.ctx());
+        let room = titled(ui, said.crop);
+        let cropped = self.asked.crop != Crop::WHOLE;
+        let mut inside = beside(ui, said.whole_picture, room, true);
+        let whole = widgets::capsule(&mut inside, said.whole_picture, false, cropped);
+        if whole.clicked() {
+            self.crop_to(Crop::WHOLE);
+        }
+        let [_, _, across, down] = self.asked.crop.pixels(self.size[0], self.size[1]);
+        let room = Rect::from_min_max(room.min, pos2(whole.rect.left() - 8.0, room.max.y));
+        let pixels = format!("{across} × {down} px");
+        let words = widgets::fitted(ui, &pixels, theme::font(12.5, MEDIUM), colors.text, room.width());
+        let at = pos2(room.left(), room.center().y - words.size().y / 2.0);
+        let told = ui.interact(
+            Rect::from_min_size(at, words.size()),
+            egui::Id::unique("photo-crop-pixels"),
+            Sense::hover(),
+        );
+        told.widget_info(|| WidgetInfo::labeled(egui::Role::Label, true, &pixels));
+        ui.painter().galley(at, words, colors.text);
+    }
+
+    /// The frame round the part of the picture that's kept, over the
+    /// picture shown at `at`: what's outside it darkened, a handle at
+    /// each corner and side. Pressed and dragged (`response`), a handle
+    /// moves its corner or side, a press inside moves all of it, and one
+    /// outside draws a new one out from there.
+    fn crop_on(&mut self, ui: &Ui, response: &Response, at: Rect) {
+        let size = at.size().max(Vec2::splat(1.0));
+        let share = |p: Pos2| {
+            (
+                f64::from((p.x - at.left()) / size.x),
+                f64::from((p.y - at.top()) / size.y),
+            )
+        };
+        if response.drag_started()
+            && let Some(pressed) = ui.input(|input| input.pointer.press_origin())
+        {
+            let grip = self.grip(at, pressed);
+            self.held = Some(Held {
+                grip,
+                from: self.asked.crop,
+                at: pressed,
+            });
+        }
+        if let (Some(held), Some(now)) = (self.held, response.interact_pointer_pos())
+            && response.dragged()
+        {
+            let moved = now - held.at;
+            let by = (f64::from(moved.x / size.x), f64::from(moved.y / size.y));
+            let crop = held.grip.moved(held.from, by, share(held.at), self.least());
+            if crop != self.asked.crop {
+                self.crop_to(crop);
+            }
+        }
+        if response.drag_stopped() {
+            self.held = None;
+        }
+
+        let frame = self.asked.crop.within(at);
+        let painter = ui.painter();
+        if self.asked.crop != Crop::WHOLE {
+            for outside in [
+                Rect::from_min_max(at.min, pos2(at.right(), frame.top())),
+                Rect::from_min_max(pos2(at.left(), frame.bottom()), at.max),
+                Rect::from_min_max(pos2(at.left(), frame.top()), pos2(frame.left(), frame.bottom())),
+                Rect::from_min_max(pos2(frame.right(), frame.top()), pos2(at.right(), frame.bottom())),
+            ] {
+                if outside.is_positive() {
+                    painter.rect_filled(outside, 0.0, OUTSIDE);
+                }
+            }
+        }
+        // (As what's picked on the cloth is framed: a thin line in the
+        // cloth's blue, white squares at its corners and balls at its
+        // sides.)
+        let line = Stroke::new(1.5, theme::ON_CLOTH);
+        painter.rect_stroke(frame, 0.0, Stroke::new(1.0, theme::ON_CLOTH), StrokeKind::Middle);
+        for corner in [
+            frame.left_top(),
+            frame.right_top(),
+            frame.right_bottom(),
+            frame.left_bottom(),
+        ] {
+            let square = Rect::from_center_size(corner, Vec2::splat(HANDLE));
+            painter.rect(square, 1.0, Color32::WHITE, line, StrokeKind::Middle);
+        }
+        for side in [
+            frame.center_top(),
+            frame.right_center(),
+            frame.center_bottom(),
+            frame.left_center(),
+        ] {
+            painter.circle(side, HANDLE / 2.0, Color32::WHITE, line);
+        }
+        // The pointer says what a press would hold, and holds.
+        let over = match self.held {
+            Some(held) => Some((held.grip, true)),
+            None => response.hover_pos().map(|pointer| (self.grip(at, pointer), false)),
+        };
+        if let Some((grip, held)) = over {
+            ui.ctx().set_cursor_icon(grip.pointer(held));
+        }
+    }
+
+    /// What a press at `pointer` holds of the frame, over the picture
+    /// shown at `at`. Inside all of the picture, with all of it kept,
+    /// that's a new part drawn out (there being nowhere to move it).
+    fn grip(&self, at: Rect, pointer: Pos2) -> Grip {
+        match Grip::at(self.asked.crop.within(at), pointer) {
+            Grip::Inside if self.asked.crop == Crop::WHOLE => Grip::New,
+            grip => grip,
+        }
     }
 }
 
@@ -767,13 +1234,14 @@ mod tests {
             mut design,
             photo,
             aspect,
+            size,
             original,
             picture,
         } = read(&file).unwrap();
         assert_eq!((picture.width(), picture.height()), (64, 32));
         assert_eq!(
-            (design.name.as_str(), aspect, original.size),
-            ("stripes", 0.5, [64, 32])
+            (design.name.as_str(), aspect, size, original.size),
+            ("stripes", 0.5, [64, 32], [64, 32])
         );
         // Four fifths of the hoop across, about its middle.
         let bounds = design.object(photo).unwrap().bounds();
@@ -781,6 +1249,7 @@ mod tests {
         assert_eq!(bounds.center(), Point::ZERO);
 
         let asked = Asked {
+            crop: Crop::WHOLE,
             width: 60.0,
             reef: false,
             angle: 30.0,
@@ -796,6 +1265,10 @@ mod tests {
             smallest: 1.4,
             lines: Some(2.0),
             bare: true,
+            smoothing: 0.0,
+            hue: 0.0,
+            saturation: 0.0,
+            brightness: 0.0,
         };
         set(&mut design, photo, aspect, &asked);
         let object = design.object(photo).unwrap();
@@ -873,9 +1346,10 @@ mod tests {
         })
     }
 
-    #[test]
-    fn a_picture_is_made_shapes_as_theyre_asked_for_in_a_design_of_their_own() {
-        let asked = Asked {
+    /// What's asked of the badge made shapes, to begin with.
+    fn as_shapes() -> Asked {
+        Asked {
+            crop: Crop::WHOLE,
             width: 60.0,
             reef: false,
             angle: 0.0,
@@ -891,7 +1365,126 @@ mod tests {
             smallest: 1.4,
             lines: Some(2.0),
             bare: true,
+            smoothing: 0.0,
+            hue: 0.0,
+            saturation: 0.0,
+            brightness: 0.0,
+        }
+    }
+
+    #[test]
+    fn a_part_of_the_picture_is_all_thats_made_shapes_or_sewn_as_a_photo() {
+        // The badge's left half, down to over its line: the disc alone,
+        // 90 of its 120 pixels across, so 45 mm of 60.
+        let part = Crop {
+            left: 0.0,
+            top: 0.0,
+            right: 0.5,
+            bottom: 0.8,
         };
+        assert_eq!(part.pixels(240, 160), [0, 0, 120, 128]);
+        let aspect = aspect_of(&badge(), part, 160.0 / 240.0);
+        assert_eq!(aspect, 128.0 / 120.0);
+        let asked = Asked {
+            crop: part,
+            ..as_shapes()
+        };
+        let (design, made) = shapes(&badge(), "Badge", aspect, &asked);
+        assert_eq!(made.len(), 1);
+        let disc = &design.objects[0];
+        assert!(matches!(disc.stitch, Stitch::Fill(_)) && disc.thread.r > 150);
+        let bounds = disc.bounds();
+        assert!((bounds.width() - 45.0).abs() < 0.5, "{bounds:?}");
+        // Its middle where the disc's is in the part: 70 of 120 pixels
+        // across, so 5 mm right of the part's.
+        assert!((bounds.center().x - 5.0).abs() < 0.5, "{bounds:?}");
+
+        // As a photo, it's that part, a picture of its own, in a design
+        // of its own: as tall for its width as the part.
+        let (design, photo) = cropped_photo(&badge(), "Badge", part).unwrap();
+        let Stitch::Photo(stitch) = &design.object(photo).unwrap().stitch else {
+            panic!("a photo is sewn as one");
+        };
+        let picture = Raster::decode(design.image(stitch.image).unwrap().data()).unwrap();
+        assert_eq!((picture.width(), picture.height()), (120, 128));
+        assert_eq!(picture.pixel(70, 70), badge().pixel(70, 70));
+        // A part's edges are kept within the picture, and a part is a
+        // pixel at least.
+        let past = Crop {
+            left: -0.5,
+            top: 0.99,
+            right: 2.0,
+            bottom: 0.995,
+        };
+        assert_eq!(past.pixels(240, 160), [0, 158, 240, 1]);
+        assert_eq!(Crop::WHOLE.pixels(240, 160), [0, 0, 240, 160]);
+    }
+
+    #[test]
+    fn a_pictures_colors_are_adjusted_and_smoothed_before_its_made_shapes() {
+        let threads = |asked: &Asked| -> Vec<Color> {
+            let (design, _) = shapes(&badge(), "Badge", 160.0 / 240.0, asked);
+            design.objects.iter().map(|object| object.thread).collect()
+        };
+        let red = |threads: &[Color]| {
+            *threads
+                .iter()
+                .find(|thread| u16::from(thread.r) > 2 * u16::from(thread.g.max(thread.b).max(20)))
+                .expect("the red disc")
+        };
+        let before = threads(&as_shapes());
+        let disc = red(&before);
+        // A third of the way round, the red disc is green, and the blue
+        // bar red.
+        let turned = threads(&Asked {
+            hue: 120.0,
+            ..as_shapes()
+        });
+        assert_eq!(turned.len(), before.len());
+        assert!(
+            turned.iter().any(|thread| thread.g > 150 && thread.r < 80),
+            "{turned:?}"
+        );
+        assert!(turned.iter().all(|thread| *thread != disc), "{turned:?}");
+        // Without saturation, every thread is a gray; darker, the disc's
+        // thread is half as light.
+        let gray = threads(&Asked {
+            saturation: -100.0,
+            ..as_shapes()
+        });
+        assert!(
+            gray.iter()
+                .all(|thread| thread.r.abs_diff(thread.g) < 6 && thread.g.abs_diff(thread.b) < 6),
+            "{gray:?}"
+        );
+        let darker = red(&threads(&Asked {
+            brightness: -50.0,
+            ..as_shapes()
+        }));
+        assert!(darker.r.abs_diff(disc.r / 2) < 8, "{darker:?} of {disc:?}");
+        // Smoothed by 2 mm (4 pixels each way, at a quarter of a
+        // millimetre a pixel), the line, a millimetre wide, is gone.
+        let (smoothed, _) = shapes(
+            &badge(),
+            "Badge",
+            160.0 / 240.0,
+            &Asked {
+                smoothing: 2.0,
+                ..as_shapes()
+            },
+        );
+        assert_eq!(smoothed.objects.len(), 2);
+        assert!(
+            smoothed
+                .objects
+                .iter()
+                .all(|object| matches!(object.stitch, Stitch::Fill(_)))
+        );
+    }
+
+    #[test]
+    fn a_picture_is_made_shapes_as_theyre_asked_for_in_a_design_of_their_own() {
+        let asked = as_shapes();
         let kinds = |design: &Design| {
             let of =
                 |wanted: fn(&Stitch) -> bool| design.objects.iter().filter(|object| wanted(&object.stitch)).count();

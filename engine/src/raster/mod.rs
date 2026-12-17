@@ -4,6 +4,7 @@
 //! Nothing here knows about thread. It stands beside [`crate::geom`],
 //! under everything else.
 
+mod adjust;
 mod bmp;
 mod edges;
 mod gif;
@@ -106,6 +107,29 @@ impl Raster {
     pub fn pixel(&self, x: u32, y: u32) -> [u8; 4] {
         let i = (y as usize * self.width as usize + x as usize) * 4;
         [self.rgba[i], self.rgba[i + 1], self.rgba[i + 2], self.rgba[i + 3]]
+    }
+
+    /// The picture as a PNG file's bytes, to keep (a part cut out of a
+    /// photo, say, as the photo's own picture). Nothing is written
+    /// anywhere.
+    pub fn png(&self) -> Vec<u8> {
+        fn written(raster: &Raster, out: &mut Vec<u8>) -> Result<(), png::EncodingError> {
+            let mut encoder = png::Encoder::new(out, raster.width, raster.height);
+            encoder.set_color(png::ColorType::Rgba);
+            encoder.set_depth(png::BitDepth::Eight);
+            // (Quick to write, and small enough: a photo's part is
+            // written again each time its frame is moved.)
+            encoder.set_compression(png::Compression::Fast);
+            let mut writer = encoder.write_header()?;
+            writer.write_image_data(&raster.rgba)?;
+            writer.finish()
+        }
+        let mut out = Vec::new();
+        // (Into memory, where nothing goes wrong but running out of it.)
+        match written(self, &mut out) {
+            Ok(()) => out,
+            Err(_) => Vec::new(),
+        }
     }
 
     /// The picture turned the way a camera's note (EXIF orientation, 1
@@ -280,6 +304,25 @@ mod tests {
         let read = Raster::decode(&testing::png(&drawn)).unwrap();
         assert_eq!(read, drawn);
         assert_eq!(read.pixel(4, 2), [160, 160, 7, 255]);
+    }
+
+    #[test]
+    fn a_picture_kept_as_a_png_reads_back_as_itself() {
+        let drawn = Raster::from_fn(37, 21, |x, y| {
+            [
+                (x * 7) as u8,
+                (y * 12) as u8,
+                (x * y) as u8,
+                if (x + y) % 5 == 0 { 0 } else { 255 },
+            ]
+        });
+        let file = drawn.png();
+        assert!(
+            file.starts_with(&[0x89, b'P', b'N', b'G']),
+            "{:?}",
+            &file[..file.len().min(8)]
+        );
+        assert_eq!(Raster::decode(&file).unwrap(), drawn);
     }
 
     #[test]

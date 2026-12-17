@@ -41,6 +41,12 @@ pub struct Trace {
     /// [`RUN`] wide. Nothing (0): what's too narrow to fill is left
     /// out.
     pub lines: f64,
+    /// Specks and grain up to about this far across, mm, are smoothed
+    /// out of the picture before its colors are found, and the edges
+    /// between its colors made smooth: so a photograph's grain isn't
+    /// sewn as scraps, slivers and holes along those edges. Nothing (0):
+    /// the picture is traced as it is.
+    pub smoothing: f64,
 }
 
 impl Default for Trace {
@@ -51,6 +57,7 @@ impl Default for Trace {
             overlap: 0.3,
             ground: false,
             lines: 2.0,
+            smoothing: 0.0,
         }
     }
 }
@@ -155,6 +162,140 @@ fn regions(picture: &tracer::Raster, threads: usize, speck: f64) -> Option<(trac
         }
     }
     None
+}
+
+/// The farthest a pixel's neighbors are looked at to smooth it, each
+/// way: more is slow, and smoothes away what's no speck.
+const MOST_REACH: f64 = 24.0;
+
+/// The picture smoothed, `reach` pixels each way, and in `colors` colors
+/// at most: each part of each pixel the middle of those round it (so a
+/// speck, or the grain, smaller than about that square goes, and an edge
+/// stays where it was); then its colors found, and each pixel the color
+/// most of those round it are (so an edge between two shades the grain
+/// left ragged is smooth, and what's left of the grain between them
+/// gone). Flat, in its colors, to be traced as flat art is.
+fn smoothed(picture: &tracer::Raster, reach: usize, colors: usize) -> tracer::Raster {
+    let (wide, tall) = (picture.width as usize, picture.height as usize);
+    let Ok(middle) = tracer::Raster::new(picture.width, picture.height, medians(&picture.rgba, wide, tall, reach))
+    else {
+        return picture.clone();
+    };
+    let toned = tracer::TraceParams {
+        mode: tracer::Mode::Color,
+        palette: tracer::Palette::Limited,
+        colors: colors as u32,
+        ..tracer::TraceParams::default()
+    };
+    let found = tracer::quantize(&middle, &toned);
+    if found.labels.len() != wide * tall || found.palette.is_empty() {
+        return middle;
+    }
+    let kinds = found.palette.len();
+    let mut labels: Vec<usize> = (found.labels.iter())
+        .map(|&label| usize::from(label).min(kinds))
+        .collect();
+    // (Twice: once leaves a little of the raggedness.)
+    for _ in 0..2 {
+        labels = most_round(&labels, wide, tall, reach, kinds + 1);
+    }
+    let rgba = (labels.iter())
+        .flat_map(|&label| match found.palette.get(label) {
+            Some(color) => [color[0], color[1], color[2], 255],
+            // (What's clear stays so.)
+            None => [0; 4],
+        })
+        .collect();
+    tracer::Raster::new(picture.width, picture.height, rgba).unwrap_or(middle)
+}
+
+/// Each part of each pixel (`rgba`, `wide` × `tall` of them) made the
+/// middle of that part of those up to `reach` away across and down: a
+/// square of them, the picture's edge standing for what's past it.
+fn medians(rgba: &[u8], wide: usize, tall: usize, reach: usize) -> Vec<u8> {
+    let mut out = vec![0; rgba.len()];
+    if wide == 0 || tall == 0 {
+        return out;
+    }
+    let reach = reach as isize;
+    let at = |x: isize, y: isize, part: usize| {
+        let (x, y) = (
+            x.clamp(0, wide as isize - 1) as usize,
+            y.clamp(0, tall as isize - 1) as usize,
+        );
+        usize::from(rgba[(y * wide + x) * 4 + part])
+    };
+    // (The middle of so many is the one with half of them before it.)
+    let half = ((2 * reach + 1) * (2 * reach + 1) / 2) as u32;
+    for y in 0..tall as isize {
+        // How many of each value each part has among those round the
+        // pixel: moved along the row a column at a time.
+        let mut counts = [[0u32; 256]; 4];
+        for down in y - reach..=y + reach {
+            for across in -reach..=reach {
+                for (part, count) in counts.iter_mut().enumerate() {
+                    count[at(across, down, part)] += 1;
+                }
+            }
+        }
+        for x in 0..wide as isize {
+            if x > 0 {
+                for down in y - reach..=y + reach {
+                    for (part, count) in counts.iter_mut().enumerate() {
+                        count[at(x - reach - 1, down, part)] -= 1;
+                        count[at(x + reach, down, part)] += 1;
+                    }
+                }
+            }
+            for (part, count) in counts.iter().enumerate() {
+                let (mut value, mut before) = (0, count[0]);
+                while before <= half {
+                    value += 1;
+                    before += count[value];
+                }
+                out[(y as usize * wide + x as usize) * 4 + part] = value as u8;
+            }
+        }
+    }
+    out
+}
+
+/// Each pixel's label (from 0 to `kinds`, less one) made the one most
+/// of those up to `reach` away across and down have: its own, where
+/// that's as many as any. The picture's edge stands for what's past it.
+fn most_round(labels: &[usize], wide: usize, tall: usize, reach: usize, kinds: usize) -> Vec<usize> {
+    let mut out = labels.to_vec();
+    if wide == 0 || tall == 0 {
+        return out;
+    }
+    let reach = reach as isize;
+    let at = |x: isize, y: isize| {
+        let (x, y) = (
+            x.clamp(0, wide as isize - 1) as usize,
+            y.clamp(0, tall as isize - 1) as usize,
+        );
+        labels[y * wide + x]
+    };
+    for y in 0..tall as isize {
+        let mut counts = vec![0u32; kinds];
+        for down in y - reach..=y + reach {
+            for across in -reach..=reach {
+                counts[at(across, down)] += 1;
+            }
+        }
+        for x in 0..wide as isize {
+            if x > 0 {
+                for down in y - reach..=y + reach {
+                    counts[at(x - reach - 1, down)] -= 1;
+                    counts[at(x + reach, down)] += 1;
+                }
+            }
+            let own = at(x, y);
+            let most = (0..kinds).max_by_key(|&kind| (counts[kind], kind == own, usize::MAX - kind));
+            out[y as usize * wide + x as usize] = most.unwrap_or(own);
+        }
+    }
+    out
 }
 
 /// One thread: its color as the eye measures it, and what's sewn in it.
@@ -389,6 +530,13 @@ pub fn trace(picture: &Raster, place: Transform, how: &Trace) -> Vec<Object> {
     // it's a color of the picture, and no thread.)
     let most = how.threads.clamp(2, 16);
     let looked_for = most + usize::from(!how.ground);
+    // (Its grain smoothed out first, where that's asked: as many pixels
+    // each way as make half of what's smoothed away.)
+    let reach = (how.smoothing.max(0.0) / (2.0 * pixel)).round();
+    let pixels = match reach >= 1.0 {
+        true => smoothed(&pixels, reach.min(MOST_REACH) as usize, looked_for),
+        false => pixels,
+    };
     let Some((found, stacked)) = regions(&pixels, looked_for, how.smallest.max(0.0) / (pixel * pixel)) else {
         return Vec::new();
     };
@@ -1063,5 +1211,172 @@ mod tests {
                 .unwrap()
                 .is_empty()
         );
+    }
+
+    /// Of what's found, how many scraps there are (each running stitch's
+    /// line, each piece of a satin column, each piece of a fill under
+    /// the smallest shape that's usually kept, 2 mm²), and how many
+    /// holes over a fleck's size the fills have.
+    fn scraps(found: &[Object]) -> (usize, usize) {
+        let (mut scraps, mut holes) = (0, 0);
+        for object in found {
+            if !matches!(object.stitch, Stitch::Fill(_)) {
+                scraps += object.path.subpaths.len();
+                continue;
+            }
+            for ring in area_of(object).rings() {
+                match polyline::signed_area(ring) {
+                    size if size < -FLECK => holes += 1,
+                    size if size > 0.0 && size < 2.0 => scraps += 1,
+                    _ => {}
+                }
+            }
+        }
+        (scraps, holes)
+    }
+
+    /// A number from 0 to 1 that looks like chance, the same each time.
+    fn chance(seed: u64) -> f64 {
+        let mut n = seed
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        n ^= n >> 29;
+        n = n.wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        n ^= n >> 32;
+        (n >> 11) as f64 / (1u64 << 53) as f64
+    }
+
+    /// A blue square on white, hard-edged, with a hundred and twenty
+    /// specks over all of it, white on the blue and red on the white:
+    /// each a pixel or two across, under 0.75 mm² where it's laid.
+    fn specked() -> Raster {
+        let specks: Vec<(f64, f64, f64)> = (0..120)
+            .map(|k| {
+                (
+                    chance(3 * k) * 300.0,
+                    chance(3 * k + 1) * 200.0,
+                    0.8 + chance(3 * k + 2) * 1.6,
+                )
+            })
+            .collect();
+        Raster::from_fn(300, 200, |x, y| {
+            let (x, y) = (f64::from(x) + 0.5, f64::from(y) + 0.5);
+            let square = (100.0..220.0).contains(&x) && (40.0..160.0).contains(&y);
+            let speck = specks.iter().any(|&(sx, sy, r)| (x - sx).hypot(y - sy) <= r);
+            match (square, speck) {
+                (true, false) => [20, 60, 160, 255],
+                (false, true) => [200, 30, 40, 255],
+                _ => [255; 4],
+            }
+        })
+    }
+
+    #[test]
+    fn specks_under_the_smallest_shape_kept_are_left_to_whats_round_them() {
+        // The square, in one piece with no holes, and nothing of the
+        // specks on the white round it.
+        let found = trace(&specked(), laid(), &Trace::default());
+        assert_eq!(
+            found.len(),
+            1,
+            "{:?}",
+            found.iter().map(|o| o.thread).collect::<Vec<_>>()
+        );
+        assert!(near(found[0].thread, BLUE));
+        assert_eq!(found[0].path.subpaths.len(), 1);
+        assert!((area_of(&found[0]).area() - 576.0).abs() < 4.0);
+        // As small as they are, kept: the red ones sewn, the white ones
+        // holes in the square.
+        let fine = Trace {
+            smallest: 0.25,
+            ..Trace::default()
+        };
+        let found = trace(&specked(), laid(), &fine);
+        assert!(near(found[0].thread, BLUE) && found[0].path.subpaths.len() > 5);
+        assert!(found.len() > 1 && found[1..].iter().all(|o| near(o.thread, RED)));
+    }
+
+    /// A photograph's grain over a red disc, a dark dot and the cream
+    /// and green halves round them: each pixel a little lighter or
+    /// darker than it is, by chance, as a camera's are.
+    fn grainy() -> Raster {
+        Raster::from_fn(300, 200, |x, y| {
+            let (fx, fy) = (f64::from(x) + 0.5, f64::from(y) + 0.5);
+            let base = if (fx - 150.0).hypot(fy - 100.0) <= 70.0 {
+                [200.0, 60.0, 50.0]
+            } else if (fx - 60.0).hypot(fy - 50.0) <= 6.0 {
+                DARK
+            } else if fx < 150.0 {
+                [240.0, 230.0, 200.0]
+            } else {
+                [60.0, 120.0, 60.0]
+            };
+            let grain = (chance(u64::from(y) * 1000 + u64::from(x)) - 0.5) * 40.0;
+            let part = |k: usize| (base[k] + grain).clamp(0.0, 255.0) as u8;
+            [part(0), part(1), part(2), 255]
+        })
+    }
+
+    #[test]
+    fn smoothing_takes_a_pictures_grain_out_before_its_colors_are_found() {
+        // Grain is no speck under the smallest shape kept: it's sewn as
+        // scraps of running stitch and satin along the edges between
+        // two shades the grain makes of one color, with holes in them.
+        let how = Trace {
+            threads: 4,
+            ground: true,
+            ..Trace::default()
+        };
+        let found = trace(&grainy(), laid(), &how);
+        let (many, holes) = scraps(&found);
+        assert!(many > 20 && holes > 3, "{many} scraps, {holes} holes");
+        // Smoothed out first, it's the four colors there are, each a
+        // fill in one piece, and the dot's hole in the cream (the dot,
+        // 2.4 mm across, being larger than what's smoothed).
+        let smooth = Trace { smoothing: 0.8, ..how };
+        let found = trace(&grainy(), laid(), &smooth);
+        assert_eq!(scraps(&found), (0, 1));
+        assert_eq!((found.len(), filled(&found).len(), spools(&found)), (4, 4, 4));
+        assert!(found.iter().any(|object| near(object.thread, DARK)));
+        // A glow with grain, in six threads: the edges between its
+        // shades ragged, scraps of running stitch along them and cloth
+        // showing through; smoothed, a fill for each shade, rings one in
+        // another, and no scraps.
+        let glow = Raster::from_fn(300, 200, |x, y| {
+            let far = (f64::from(x) - 150.0).hypot(f64::from(y) - 100.0) / 180.0;
+            let light = (1.0 - far).clamp(0.0, 1.0);
+            let grain = (chance(u64::from(y) * 1000 + u64::from(x) + 7) - 0.5) * 30.0;
+            let part = |dark: f64, more: f64| (dark + more * light + grain).clamp(0.0, 255.0) as u8;
+            [part(40.0, 200.0), part(30.0, 150.0), part(60.0, 90.0), 255]
+        });
+        let how = Trace {
+            ground: true,
+            ..Trace::default()
+        };
+        let (many, _) = scraps(&trace(&glow, laid(), &how));
+        assert!(many > 20, "{many} scraps");
+        let found = trace(&glow, laid(), &Trace { smoothing: 0.8, ..how });
+        assert_eq!((scraps(&found).0, filled(&found).len()), (0, found.len()));
+        assert!((4..=6).contains(&spools(&found)), "{}", spools(&found));
+        // A picture with no grain keeps its shapes where they were, to a
+        // quarter of a millimetre: the disc, the square, and the hairline
+        // a running stitch still, its ends a little shorter, rounded off
+        // as a corner is.
+        let flat = trace(&badge(Some(WHITE)), laid(), &Trace::default());
+        let smoothed = Trace {
+            smoothing: 0.4,
+            ..Trace::default()
+        };
+        let found = trace(&badge(Some(WHITE)), laid(), &smoothed);
+        assert_eq!(found.len(), 3);
+        for ((one, other), by) in flat.iter().zip(&found).zip([0.25, 0.25, 0.7]) {
+            assert_eq!(one.thread, other.thread);
+            assert_eq!(
+                std::mem::discriminant(&one.stitch),
+                std::mem::discriminant(&other.stitch)
+            );
+            let (b, want) = (other.path.tight_bounds(), one.path.tight_bounds());
+            assert!(within(b, want, by), "{b:?} {want:?}");
+        }
     }
 }

@@ -3959,12 +3959,33 @@ gallery, the start screen or the work area, whichever it was opened from:
   off to one side: the last one stands until the next is ready. While
   the file is read, "Reading the picture…" stands where the settings
   will.
+- **The picture cropped on Original** (since 0.3.16; the user's item 2
+  for 0.3.16): over the picture itself, a frame round the part that's
+  kept, all of it to begin with, as what's picked on the cloth is
+  framed: a 1-wide line in the cloth's blue (`ON_CLOTH`), white squares
+  of 8 at its corners and white balls at its sides, each with a 1.5
+  line of that blue; what's outside it is darkened (black at 140 of
+  255). A corner or a side pressed within 9 of it moves that corner or
+  side; a press inside moves all of it as it is, within the picture; a
+  press outside it, or anywhere on the picture while all of it is kept,
+  draws a new one out from there, whichever way it's dragged. A part is
+  never less than 8 of the picture's pixels, or a fiftieth of it, either
+  way. The pointer says what a press would hold: the corners' and sides'
+  arrows, a hand inside (closed while it's held), a crosshair where a
+  new one would be drawn. The part is what's sewn, as a photo or as
+  shapes, and Width is the part's: as wide as it was, where that fits
+  the hoop at the part's height, so a part half as tall is sewn half as
+  tall, and the stitches' line under the picture says its size.
 - **At the right, what there is to set**, 300 wide, as the Stitch panel's
   rows are. First **Sew as**, a rail of two, **Photo | Shapes**, a photo
-  to begin with; then Width (from where its shorter side is 5 mm to
-  where it fills the hoop one way; to begin with, as large as fits four
-  fifths of the hoop both ways); then what there is to set of the one
-  chosen, each keeping what was set of it while the other is tried:
+  to begin with; then **Crop** (since 0.3.16): how many of the file's
+  pixels the part that's kept has, "1200 × 800 px" (12.5 medium), and
+  at its right **Whole Picture**, a capsule that keeps all of the
+  picture again, off while all of it is; then Width (from where its
+  shorter side is 5 mm to where it fills the hoop one way; to begin
+  with, as large as fits four fifths of the hoop both ways); then what
+  there is to set of the one chosen, each keeping what was set of it
+  while the other is tried:
   - **As a photo:** Style and the rest as the Stitch panel has them for a
     photo (Flash or Reef and that style's rows, Contrast, Fabric, Remove
     background and its Tolerance), and the style's note. Each style
@@ -3973,19 +3994,37 @@ gallery, the start screen or the work area, whichever it was opened from:
     threads they're sewn in, from 2 to 16, 6 to begin with (the
     background left bare isn't one of them); **Smallest shape**, how
     far across the smallest that's kept is, from 0.5 to 5 mm, 1.4 to
-    begin with; **Thin parts as lines**, a switch that's on, with
-    **Widest line** under it while it is, from 1 to 4 mm, 2 to begin
-    with: what's no wider is a satin column, or a running stitch where
-    it's under 0.8 mm, and with the switch off it's filled as the rest
-    is; **Remove background**, a switch that's on: the color round the
-    picture's edge is left as cloth; and a note of what's made of it.
+    begin with (a speck smaller than that, a shape of its own, is taken
+    into what's round it); **Smoothing** (since 0.3.16), how far across
+    the grain smoothed out of the picture before its colors are found
+    is, from None (to begin with) to 2 mm: a photograph's grain makes
+    the edges of its colors ragged and leaves crumbs and pinholes along
+    them that Smallest shape can't take, being parts of large shapes,
+    each crumb a stray stitch; smoothed, each pixel takes the middle
+    value of those round it and then the color most of them have, so
+    the edges are clean and the crumbs gone, and what's thinner than the
+    smoothing goes with them; **Thin parts as lines**, a switch that's
+    on, with **Widest line** under it while it is, from 1 to 4 mm, 2 to
+    begin with: what's no wider is a satin column, or a running stitch
+    where it's under 0.8 mm, and with the switch off it's filled as the
+    rest is; **Remove background**, a switch that's on: the color round
+    the picture's edge is left as cloth; then the picture's colors
+    adjusted before they're found (since 0.3.16), to tell apart colors
+    that are near or bring together ones that aren't: **Hue**, turned
+    from -180° to 180°, **Saturation** and **Brightness**, each from
+    -100% to 100% (brighter goes toward white, darker toward black), all
+    of them 0 to begin with; and a note of what's made of it. (A photo
+    has its own Contrast, and none of these.)
 - **Cancel** and **Place**, the accent capsule, at the bottom right.
   Escape, or a press outside, cancels; Enter places. Place is off while
   there's nothing to sew.
 - **Placed**, it's a design of its own, called as the file is, in a tab
   in the work area. A photo is in the middle of the hoop, picked, for
   the Stitch panel to set it otherwise; one set for dark fabric has its
-  design on a dark cloth, where its light thread shows. Shapes are the
+  design on a dark cloth, where its light thread shows. A part of the
+  picture cropped is placed as a picture of its own (a PNG of that part
+  alone, in the design), the rest of the picture not kept (since
+  0.3.16). Shapes are the
   ones that were shown, where the picture would lie in the middle of the
   hoop: what's filled first, the largest first, then the satin columns,
   then the running stitches, one object for each thread of each, all

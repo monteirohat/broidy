@@ -857,6 +857,15 @@ pub struct Words {
     pub thin_as_lines: &'static str,
     pub widest_line: &'static str,
     pub shapes_note: &'static str,
+    /// The part of a picture that's kept, as a photo or made shapes, and
+    /// the way back to all of it; how much a picture's grain is smoothed
+    /// out before it's made shapes; and its colors adjusted first.
+    pub crop: &'static str,
+    pub whole_picture: &'static str,
+    pub smoothing: &'static str,
+    pub hue: &'static str,
+    pub saturation: &'static str,
+    pub brightness: &'static str,
     /// Under a picture's file in the gallery: what opening it does.
     pub opens_to_sew: &'static str,
     /// In the gallery's bar, the kinds of file it shows: before the
@@ -1884,6 +1893,12 @@ const ENGLISH: Words = Words {
     thin_as_lines: "Thin parts as lines",
     widest_line: "Widest line",
     shapes_note: "Each color of the picture is a shape filled in its own thread; what's thin is a satin column, or a running stitch where it's thinner still. Placed, they're shapes like any others, to reshape and to sew another way.",
+    crop: "Crop",
+    whole_picture: "Whole Picture",
+    smoothing: "Smoothing",
+    hue: "Hue",
+    saturation: "Saturation",
+    brightness: "Brightness",
     opens_to_sew: "Opens as photo or shapes",
     gallery_opens: ("Opens", "Pictures, as a photo or shapes"),
     gallery_show: "Show",
@@ -2956,6 +2971,12 @@ const PORTUGUESE: Words = Words {
     thin_as_lines: "Partes finas como traços",
     widest_line: "Traço mais largo",
     shapes_note: "Cada cor da imagem vira uma forma preenchida com a sua linha; o que é fino vira coluna de cetim, ou ponto corrido onde é mais fino ainda. Depois de colocadas, são formas como quaisquer outras: para remodelar e bordar de outro jeito.",
+    crop: "Recorte",
+    whole_picture: "Imagem inteira",
+    smoothing: "Suavização",
+    hue: "Matiz",
+    saturation: "Saturação",
+    brightness: "Brilho",
     opens_to_sew: "Abre como foto ou formas",
     gallery_opens: ("Abre", "Imagens, como foto ou formas"),
     gallery_show: "Mostrar",
