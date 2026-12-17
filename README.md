@@ -118,7 +118,11 @@ needle points show, to be moved one at a time where a stitch lands
 badly. A photo can be sewn from its light
 and dark; a picture can be laid under the design to draw over, or traced
 into shapes, cropped first to the part you want, its grain smoothed out
-and its colors' hue, saturation and brightness adjusted. Either way its
+and its colors' hue, saturation and brightness adjusted; or into lines,
+a line drawing in one thread: down the middle of its dark strokes, or
+along the borders between its colors, the short ones left out and the
+rest smoothed, sewn as a running stitch, a bean stitch or a satin, the
+nearest next. Each way its
 background can be left as cloth: the color round its edge, or all but
 its subject, however busy the ground behind it, found by the Mac's own
 Vision (macOS 14 and later) or elsewhere by the BiRefNet model,
@@ -291,7 +295,7 @@ let file = formats::write(&stitches, Format::Pes, design.settings.lock);
 - **Its file is an SVG**: a design is kept as a drawing any program opens,
   that also holds the whole design.
 - **Shapes**: over a hundred ready to draw with, the catalog of more to
-  download, and the shapes found in a drawing or a picture.
+  download, and the shapes and lines found in a drawing or a picture.
 
 Everything is in millimetres, from the middle of the hoop.
 [engine/ARCHITECTURE.md](engine/ARCHITECTURE.md) says how it's put together.

@@ -44,10 +44,10 @@ of the ones below.
 | Layer     | What it holds                                                                 |
 |-----------|-------------------------------------------------------------------------------|
 | `geom`    | `Point`, `Transform`, `Rect`, `Path` (lines and Béziers, SVG path data in and out), polyline tools (measure, resample, offset, simplify), `Area` (polygons with holes: union, difference, intersection, offset, stroke, scanline spans) |
-| `raster`  | `Raster` (PNG, JPEG, BMP and GIF read into pixels, EXIF orientation applied; the last two by readers of the engine's own), `Picture` (a picture as stitches read it), `Tone` (how dark, at the size it's sewn), `Mask` (which of it is the subject), `Matte` (a segmentation model's answer, how much of each place is the subject: read between its cells, cleaned for sewing, and a picture cut out by it, see Photo), `model_input` (a picture as such a model is given it), and a picture resized, fitted within a size and written as a PNG |
+| `raster`  | `Raster` (PNG, JPEG, BMP and GIF read into pixels, EXIF orientation applied; the last two by readers of the engine's own), `Picture` (a picture as stitches read it), `Tone` (how dark, at the size it's sewn), `Mask` (which of it is the subject), `Matte` (a segmentation model's answer, how much of each place is the subject: read between its cells, cleaned for sewing, and a picture cut out by it, see Photo), `model_input` (a picture as such a model is given it), a picture resized, fitted within a size and written as a PNG, and the lines in a picture's pixels (`strands`: what's darker than so much, or a border between colors, thinned to chains a cell wide, with how wide the stroke is at each cell) |
 | `model`   | `Design` (with who made it, its notes, and the `View` it's shown in), `Object`, `Stitch` and each kind's settings, `Color` and the `Spool` a thread is, `Fabric` and its presets, `Hoop`, `Lock`, `Settings`, `Image`, `Lettering`, layers and groups (`arrange`); smart objects, groups made
 from what they're set as and made again when that changes or they're
-moved, turned or resized (`smart`), the first of them an `Eye` (`eye`) and a `Flower` (`flower`); a line drawn by hand made into an object (`pen`), the `Eraser`, a `Measure` from one place to another, a whole design made simpler (`Simplify`) and the swatch for a cloth; pictures laid on the page to draw over (`Reference`), and a picture made shapes to fill and lines to sew (`trace`); the changes made to a design, to go back over and make again (`History`), where the changes since a `mark` can be made one (`join_since`: what a program does to a design in many steps is one to go back over) or let go as if they hadn't been made (`forget_since`) |
+moved, turned or resized (`smart`), the first of them an `Eye` (`eye`) and a `Flower` (`flower`); a line drawn by hand made into an object (`pen`), the `Eraser`, a `Measure` from one place to another, a whole design made simpler (`Simplify`) and the swatch for a cloth; pictures laid on the page to draw over (`Reference`), a picture made shapes to fill and lines to sew (`trace`), and a picture made lines alone, down its drawn strokes or along the borders between its colors (`line_trace`); the changes made to a design, to go back over and make again (`History`), where the changes since a `mark` can be made one (`join_since`: what a program does to a design in many steps is one to go back over) or let go as if they hadn't been made (`forget_since`) |
 | `text`    | `Fonts` (the font files an app hands over, those of a folder, and the computer's own) and lettering: words set in a font as an outline, and set again when they change; carets, letters a font lacks, and a design made for each of a list of names (`names`) |
 | `stitch`  | One generator per kind: `running`, `satin`, `fill`, `contour`, `blanket`, `cross`, `applique`, `meander`, `motif`, `tartan`, `sashiko`, `border`, `photo` (`flash`, `reef`); `columns` finds the satin columns of a filled shape |
 | `plan`    | `plan(&Design) -> StitchPlan`: resolves settings against the cloth, removes fill under fill, orders and joins pieces, hides travel under an object's own stitches, cuts where it can't (or, where the design asks, sews over a fill that's there), splits into threads and stops. `plan::order` is the order a design is sewn in (`sewing`: as listed, its threads grouped, or as a cap is), and betters the order its objects are listed in |
@@ -1174,6 +1174,57 @@ people's work). What's made of them for sewing is the engine's own:
    after it, so no cloth shows between two threads. The outlines are
    fitted in curves again (`geom::Fit`), within a twentieth of a
    millimetre of where the tracer drew them.
+
+`model::line_trace` (since 0.3.16) makes a picture lines alone
+(`trace_lines`, with a `LineTrace`): line art sewn down the middles of
+its strokes, or a photo along the borders between its colors. It's the
+engine's own, start to end, and pure: pixels in, objects out.
+
+1. **Cells**: the picture is looked at in cells half its pixels across,
+   from a tenth to a fifth of a millimetre where it lies, and coarser
+   past four million of them (`raster::strands::Cells`). With
+   `LineTrace::bare`, the ground is taken away first: all that's the
+   color round the picture's edge, wherever it is (the paper inside a
+   ring drawn on it as well as outside it), with the blend where it meets
+   something lighter (as dark as a stroke, maybe, and none); what's
+   darker than the ground beside it is a stroke's own edge, and kept.
+2. **What makes a line**: of `LineSource::Drawn`, what's darker than
+   `threshold`, specks under a tenth of a square millimetre left out
+   and pinholes filled; of `LineSource::Edges`, where the color changes
+   most sharply across a border (as the eye tells colors apart, and how
+   solid it is: a cut-out's outline is a border), once the picture's
+   blurred by half a millimetre down to 0.15 as `detail` asks for
+   fainter borders, each border a cell wide, as far as it goes on
+   fading.
+3. **Thinning**: what's marked is thinned a layer at a time from each
+   side to lines a cell wide down its middle, never broken and never
+   closed up, and read as chains from where lines end or meet to the
+   next (`strands::thinned`, `strands::chains`); how far each cell is
+   from the stroke's side (`strands::distances`, as the crow flies)
+   says how wide the stroke is there.
+4. **The web**: meetings nearer each other than they're wide are one
+   (two strokes that cross thin to two meetings a hair apart); a spur
+   that reaches less than `shortest` past the strokes it grows from is
+   taken away (a square end leaves one to each corner), over and over,
+   and so is a piece of lines shorter than that all told (or than the
+   2 mm a run must be).
+5. **Runs**: the web is walked from the end of a line nearest where the
+   needle is, on through each meeting along the strand that goes on
+   straightest, till there's no way on; then from the nearest end left,
+   every line of one piece before the next. Inside a meeting the cells
+   say nothing of where lines go, so a run goes straight across.
+6. **Shaping**: a drawn line goes on to the end of its stroke (a satin
+   half that, its square end in the round one), and a satin that ends
+   where it meets another goes into that one's column by 0.3 mm. Each
+   run is smoothed (each place averaged along it, 0.15 to 1.65 mm as
+   `smoothness` asks), its ends kept, and fitted in curves. A running
+   or bean stitch's run under 2 mm is sewn there and back along the run
+   it meets; one that meets none is left out.
+7. **Objects**: one an object, in the order they're sewn, all in
+   `LineTrace::thread`: a running stitch or a bean stitch (three
+   passes) as long as `length`, shorter where a run would have fewer
+   than four; or a satin down the line, as wide as the stroke (from
+   1 mm to `satin`) or, along a border, as wide as `satin`.
 
 ## Ready shapes, and shapes found in a file
 

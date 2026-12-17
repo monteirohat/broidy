@@ -1110,6 +1110,7 @@ pub(super) const WORDS: Words = Words {
     send: crate::send_words::FRENCH,
     template: crate::template_words::FRENCH,
     subject: crate::subject_words::FRENCH,
+    lines: crate::lines_words::FRENCH,
     eye: crate::eye_words::FRENCH,
     flower: crate::flower_words::FRENCH,
     settings: SETTINGS,

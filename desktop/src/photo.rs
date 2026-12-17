@@ -1,31 +1,40 @@
-//! A picture's file opened, to be sewn as a photo or made shapes to
-//! sew: how it will look in thread beside what there is to set of it.
-//! As a photo, how wide it is, which way its rows run and how close
-//! they are, its contrast, the cloth it's for and whether its
+//! A picture's file opened, to be sewn as a photo or made shapes or
+//! lines to sew: how it will look in thread beside what there is to set
+//! of it. As a photo, how wide it is, which way its rows run and how
+//! close they are, its contrast, the cloth it's for and whether its
 //! background is sewn; as shapes, how wide, in how many threads, how
 //! small a shape is kept, how much of its grain is smoothed out,
 //! whether what's thin is sewn as lines, whether its background is left
-//! bare, and its colors' hue, saturation and brightness. Either way,
-//! the part of it that's kept, cropped on the picture itself. Placed,
-//! it's a design of its own with the photo (of that part), or the
-//! shapes, in the middle of the hoop, to move and size, and to set
+//! bare, and its colors' hue, saturation and brightness; as lines, how
+//! wide, whether they're its drawn strokes or the borders between its
+//! colors, how dark a stroke is or how faint a border, the shortest
+//! line kept, how smooth they are, how they're sewn and in which
+//! thread, and whether its background is left bare. Each way, the part
+//! of it that's kept, cropped on the picture itself. Placed, it's a
+//! design of its own with the photo (of that part), or the shapes, or
+//! the lines, in the middle of the hoop, to move and size, and to set
 //! otherwise in the panel of stitches.
 
 use crate::document;
 use crate::gallery;
 use crate::install::Progress;
 use crate::references;
+use crate::settings::Settings;
 use crate::stitch::{
     FLASH_SPACINGS, PHOTO_STYLES, beside, degrees, note, percent, pick_row, reef_line, slider_row, titled, toggle_row,
 };
 use crate::subject::{Lost, Means};
 use crate::theme::{self, BOLD, MEDIUM};
+use crate::thread_picker::{Answered, Chosen, NewColor, ThreadPicker};
+use crate::threads::{self, Thread};
+use crate::tools::Asked as Wish;
 use crate::unit::Unit;
 use crate::widgets;
 use crate::words::words;
 use broidy_engine::geom::{Path as Outline, Point, Rect as Frame, Transform};
 use broidy_engine::model::{
-    Color, Design, FlashRows, ObjectId, PhotoStitch, PhotoStyle, ReefLine, Stitch, Trace, trace,
+    Color, Design, FlashRows, LineSource, LineStitch, LineTrace, ObjectId, PhotoStitch, PhotoStyle, ReefLine, Stitch,
+    Trace, trace, trace_lines,
 };
 use broidy_engine::plan;
 use broidy_engine::raster::{self, Raster};
@@ -63,6 +72,14 @@ const WIDEST_LINE: (f64, f64) = (1.0, 4.0);
 /// How far across the grain smoothed out of a picture made shapes can
 /// be, mm (none, to begin with).
 const SMOOTHING: (f64, f64) = (0.0, 2.0);
+/// Of a picture made lines: how short the shortest line kept can be
+/// set, how long a stitch of a running or bean stitch, and how wide a
+/// satin: mm.
+const SHORTEST_LINE: (f64, f64) = (0.5, 10.0);
+const LINE_STITCH: (f64, f64) = (1.0, 5.0);
+const LINE_SATIN: (f64, f64) = (1.0, 6.0);
+/// A thread's dab, across, in the row that chooses the lines' thread.
+const DAB: f32 = 30.0;
 /// The frame round the part of the picture that's kept: how near one of
 /// its corners or sides a press takes hold of it, how large its handles
 /// are, and how much what's outside it is darkened.
@@ -270,10 +287,23 @@ struct Held {
     at: Pos2,
 }
 
+/// What the picture is made, to sew.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Way {
+    Photo,
+    Shapes,
+    Lines,
+}
+
+impl Way {
+    /// In the order Sew as has them.
+    const ALL: [Way; 3] = [Way::Photo, Way::Shapes, Way::Lines];
+}
+
 /// All that what's sewn depends on.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Asked {
-    /// The part of the picture sewn, as a photo or as shapes.
+    /// The part of the picture sewn, whichever way.
     crop: Crop,
     width: f64,
     /// Sewn as Reef's one wandering line, not as Flash's rows.
@@ -292,11 +322,11 @@ struct Asked {
     /// How much of it is taken for background and left bare, where
     /// that's asked.
     background: Option<f64>,
-    /// Made shapes to sew, not sewn as a photo. And as shapes: the most
-    /// threads they're in, how far across the smallest that's kept is,
-    /// how wide what's sewn as a line can be (where what's thin is sewn
-    /// at all), and whether the picture's ground is left as cloth.
-    shapes: bool,
+    /// Sewn as a photo, or made shapes or lines to sew. As shapes: the
+    /// most threads they're in, how far across the smallest that's kept
+    /// is, how wide what's sewn as a line can be (where what's thin is
+    /// sewn at all), and whether the picture's ground is left as cloth.
+    way: Way,
     threads: usize,
     smallest: f64,
     lines: Option<f64>,
@@ -309,20 +339,55 @@ struct Asked {
     hue: f64,
     saturation: f64,
     brightness: f64,
-    /// Its background, where it's removed (as a photo or as shapes), is
+    /// Its background, where it's removed (whichever way it's sewn), is
     /// all but its subject, not the color round its edge.
     subject: bool,
+    /// As lines: whether they're its drawn strokes or the borders
+    /// between its colors; what's darker than how light a share of
+    /// white is a stroke, or how faint a border is still one (from 0, the
+    /// sharpest alone, to 100); the shortest line kept (mm); how much
+    /// they're smoothed (0 to 100); how they're sewn, how long a stitch
+    /// and how wide a satin (mm); whether the picture's ground is left
+    /// out; and the thread they're in.
+    source: LineSource,
+    threshold: f64,
+    faint: f64,
+    shortest: f64,
+    smoothness: f64,
+    stitch: LineStitch,
+    length: f64,
+    satin: f64,
+    lines_bare: bool,
+    thread: Color,
 }
 
 impl Asked {
     /// Its background is removed, and found as all but its subject.
     fn by_subject(&self) -> bool {
         self.subject
-            && if self.shapes {
-                self.bare
-            } else {
-                self.background.is_some()
+            && match self.way {
+                Way::Photo => self.background.is_some(),
+                Way::Shapes => self.bare,
+                Way::Lines => self.lines_bare,
             }
+    }
+
+    /// How the picture is made lines, as it's asked.
+    fn line_trace(&self) -> LineTrace {
+        LineTrace {
+            source: self.source,
+            threshold: self.threshold / 100.0,
+            detail: self.faint / 100.0,
+            shortest: self.shortest,
+            smoothness: self.smoothness / 100.0,
+            stitch: self.stitch,
+            length: self.length,
+            satin: self.satin,
+            // (Of a picture cut out to its subject, what isn't the
+            // subject is see-through already.)
+            bare: self.lines_bare && !self.subject,
+            thread: self.thread,
+        }
     }
 }
 
@@ -452,6 +517,12 @@ struct Ready {
     /// and how wide a line could be when what's thin was last sewn.
     tolerance: f64,
     line: f64,
+    /// The thread the lines are sewn in, as it was chosen (a chart's,
+    /// it's that spool); the threads it's chosen from, where they're
+    /// open; and the color of one's own being asked for there.
+    thread: Thread,
+    threads: ThreadPicker,
+    new_color: Option<NewColor>,
     sewn: Option<Sewn>,
     /// One being sewn, off to one side.
     sewing: Option<Sewing>,
@@ -468,6 +539,9 @@ pub(crate) struct Converter {
     /// The file being read, off to one side.
     reading: Option<Receiver<Result<Read, String>>>,
     ready: Option<Ready>,
+    /// What was asked for among the lines' threads that's the app's to
+    /// do: a color table added, or their folder shown.
+    wish: Option<Wish>,
 }
 
 fn stem(file: &Path) -> String {
@@ -537,6 +611,33 @@ fn shapes(picture: &Raster, name: &str, aspect: f64, asked: &Asked) -> Shapes {
         false => Cow::Owned(part.adjusted(hue, saturation, brightness)),
     };
     let ids: Vec<ObjectId> = (trace(&adjusted, place, &how).into_iter())
+        .map(|object| design.add(object.named(name)))
+        .collect();
+    if ids.len() > 1 {
+        design.group(&ids, name);
+    }
+    (design, ids)
+}
+
+/// Makes a picture shapes or lines, whichever's asked for.
+fn made(picture: &Raster, name: &str, aspect: f64, asked: &Asked) -> Shapes {
+    match asked.way {
+        Way::Lines => lines(picture, name, aspect, asked),
+        _ => shapes(picture, name, aspect, asked),
+    }
+}
+
+/// Makes a picture lines as they're asked for, in a design of their own
+/// called `name`: the part of the picture that's kept that wide about
+/// the middle of the hoop (`aspect` is how tall it is for its width),
+/// in the order they're sewn, one group called as the design is. No
+/// lines, where there's nothing in it to sew as it's set.
+fn lines(picture: &Raster, name: &str, aspect: f64, asked: &Asked) -> Shapes {
+    let mut design = Design::new(name);
+    let (width, height) = (asked.width, asked.width * aspect);
+    let place = Transform::scale(width, height).then(Transform::translate(Point::new(-width / 2.0, -height / 2.0)));
+    let part = part(picture, asked.crop);
+    let ids: Vec<ObjectId> = (trace_lines(&part, place, &asked.line_trace()).into_iter())
         .map(|object| design.add(object.named(name)))
         .collect();
     if ids.len() > 1 {
@@ -615,6 +716,17 @@ impl Ready {
             None => (read.design.hoop.photo_width(read.aspect), 0.0),
         };
         let (rows, line, how) = (FlashRows::default(), ReefLine::default(), Trace::default());
+        let traced = LineTrace::default();
+        // (The app's own black, which the lines are in to begin with.)
+        let thread = (threads::basic().iter())
+            .find(|thread| thread.color == traced.thread)
+            .cloned()
+            .unwrap_or(Thread {
+                chart: String::new(),
+                code: String::new(),
+                name: String::new(),
+                color: traced.thread,
+            });
         Ready {
             original: ctx.load_texture("photo-original", read.original, TextureOptions::LINEAR),
             picture: Arc::new(read.picture),
@@ -636,7 +748,7 @@ impl Ready {
                 contrast: 0.0,
                 dark: false,
                 background: None,
-                shapes: false,
+                way: Way::Photo,
                 threads: how.threads,
                 // (To the tenth of a millimetre, as it's set.)
                 smallest: (how.smallest.sqrt() * 10.0).round() / 10.0,
@@ -647,11 +759,24 @@ impl Ready {
                 saturation: 0.0,
                 brightness: 0.0,
                 subject: false,
+                source: traced.source,
+                threshold: traced.threshold * 100.0,
+                faint: traced.detail * 100.0,
+                shortest: traced.shortest,
+                smoothness: traced.smoothness * 100.0,
+                stitch: traced.stitch,
+                length: traced.length,
+                satin: traced.satin,
+                lines_bare: traced.bare,
+                thread: thread.color,
             },
             means,
             subject: Subject::Unasked,
             tolerance: PhotoStitch::BACKGROUND_TOLERANCE,
             line: how.lines,
+            thread,
+            threads: ThreadPicker::default(),
+            new_color: None,
             sewn: None,
             sewing: None,
             shows_original: false,
@@ -751,10 +876,10 @@ impl Ready {
             return;
         }
         let (asked, aspect, name) = (self.photo_asked(), self.aspect(), self.design.name.clone());
-        // (Made shapes: the part of the picture kept, or that part cut
-        // out to its subject. A photo's design: the one read, the
-        // part's or the subject's, where that's been made; else it's
-        // made there of the part.)
+        // (Made shapes or lines: the part of the picture kept, or that
+        // part cut out to its subject. A photo's design: the one read,
+        // the part's or the subject's, where that's been made; else
+        // it's made there of the part.)
         let (traced, kept) = self.traced().unwrap_or((self.picture.clone(), asked.crop));
         let picture = self.picture.clone();
         let photo = self.photo_made();
@@ -764,8 +889,8 @@ impl Ready {
         std::thread::spawn(move || {
             let scale = ctx.pixels_per_point();
             let told = move || {
-                let (design, made, cropped) = if asked.shapes {
-                    let (design, made) = shapes(&traced, &name, aspect, &Asked { crop: kept, ..asked });
+                let (design, made, cropped) = if asked.way != Way::Photo {
+                    let (design, made) = made(&traced, &name, aspect, &Asked { crop: kept, ..asked });
                     (design, Some(made), None)
                 } else {
                     let (photo, cropped) = match photo {
@@ -1003,7 +1128,14 @@ impl Converter {
             means,
             reading: None,
             ready: None,
+            wish: None,
         }
+    }
+
+    /// What was asked for among the lines' threads that's the app's to
+    /// do, once.
+    pub(crate) fn wished(&mut self) -> Option<Wish> {
+        self.wish.take()
     }
 
     /// How many stitches the photo takes, once it's been sewn the way
@@ -1049,11 +1181,14 @@ impl Converter {
         }
     }
 
-    /// Shows the window over the app's, until it's answered.
-    pub(crate) fn show(&mut self, ctx: &egui::Context, unit: Unit) -> Option<Answer> {
+    /// Shows the window over the app's, until it's answered. (The
+    /// settings are the app's: the unit things are measured in, and the
+    /// threads chosen lately and of one's own.)
+    pub(crate) fn show(&mut self, ctx: &egui::Context, settings: &mut Settings) -> Option<Answer> {
         if let Some(refused) = self.take_in(ctx) {
             return Some(refused);
         }
+        let unit = settings.unit;
         let said = words();
         let colors = theme::palette(ctx);
         let scale = ctx.pixels_per_point();
@@ -1097,7 +1232,11 @@ impl Converter {
                     ui.vertical(|ui| {
                         ui.set_width(SETTINGS);
                         match &mut self.ready {
-                            Some(ready) => ready.settings(ui, unit),
+                            Some(ready) => {
+                                if let Some(wish) = ready.settings(ui, settings) {
+                                    self.wish = Some(wish);
+                                }
+                            }
                             None => {
                                 widgets::quiet(ui, said.reading_picture, 12.5);
                             }
@@ -1115,6 +1254,22 @@ impl Converter {
                     }
                 });
             });
+        // A color of one's own, asked for among the lines' threads, over
+        // the window: added to the person's own, and the lines' thread.
+        if let Some(ready) = &mut self.ready
+            && let Some(new_color) = &mut ready.new_color
+        {
+            // (While it's asked, the window under it waits.)
+            if let Some(answered) = new_color.show(ctx) {
+                ready.new_color = None;
+                if let Answered::Add(thread) = answered {
+                    settings.add_thread(thread.clone());
+                    settings.used(&thread);
+                    ready.set_thread(thread);
+                }
+            }
+            return None;
+        }
         let pressed = |key: Key| ctx.input_mut(|input| input.consume_key(Modifiers::NONE, key));
         if pressed(Key::Escape) || shown.should_close() {
             answer = Some(false);
@@ -1122,13 +1277,13 @@ impl Converter {
             answer = Some(true);
         }
         match (answer?, &mut self.ready) {
-            (true, Some(ready)) if ready.asked.shapes => {
+            (true, Some(ready)) if ready.asked.way != Way::Photo => {
                 // (As they're set now: the ones shown, where those are;
                 // else they're made here, and the window waits.)
                 let shown = (ready.sewn.as_mut())
                     .filter(|sewn| sewn.of.0 == ready.asked)
                     .and_then(|sewn| sewn.shapes.take());
-                let (design, made) = match shown {
+                let (mut design, made) = match shown {
                     Some(shown) => shown,
                     None => {
                         let (traced, kept) = ready.traced()?;
@@ -1136,9 +1291,17 @@ impl Converter {
                             crop: kept,
                             ..ready.asked
                         };
-                        shapes(&traced, &ready.design.name, ready.aspect(), &asked)
+                        self::made(&traced, &ready.design.name, ready.aspect(), &asked)
                     }
                 };
+                // (Lines in a maker's thread are that spool.)
+                if ready.asked.way == Way::Lines {
+                    for &id in &made {
+                        if let Some(object) = design.object_mut(id) {
+                            object.spool = ready.thread.spool();
+                        }
+                    }
+                }
                 // (With nothing to sew there's nothing to place: the
                 // window stays, and says so.)
                 (!made.is_empty()).then(|| Answer::Place(Box::new(design), made))
@@ -1169,8 +1332,9 @@ impl Converter {
         let label = if shows_original { said.original } else { said.stitched };
         response.widget_info(move || WidgetInfo::labeled(egui::Role::Image, true, label));
         let corners = CornerRadius::same(14);
-        // (The cloth is a photo's to choose: shapes have their colors.)
-        let dark = (ready.as_ref()).is_some_and(|ready| ready.asked.dark && !ready.asked.shapes);
+        // (The cloth is a photo's to choose: shapes and lines have their
+        // colors.)
+        let dark = (ready.as_ref()).is_some_and(|ready| ready.asked.dark && ready.asked.way == Way::Photo);
         let cloth = match (shows_original, dark) {
             (true, _) => colors.quiet_fill(),
             (false, true) => Color32::from_rgb(DARK_CLOTH.r, DARK_CLOTH.g, DARK_CLOTH.b),
@@ -1207,18 +1371,22 @@ impl Converter {
             ready.shows_original = chosen == 1;
         }
         ui.add_space(10.0);
-        // (Of the one that's shown, which is the last one sewn.)
-        let in_colors = (ready.sewn.as_ref())
-            .filter(|sewn| sewn.of.0.shapes)
-            .map(|sewn| sewn.colors);
+        // (Of the one that's shown, which is the last one sewn: shapes in
+        // so many colors, or so many lines.)
+        let sewn = ready.sewn.as_ref();
+        let made = sewn.map_or(Way::Photo, |sewn| sewn.of.0.way);
+        let counted = sewn.map(|sewn| match made {
+            Way::Shapes => said.color_count(sewn.colors),
+            _ => said.line_count(sewn.shapes.as_ref().map_or(0, |(_, made)| made.len())),
+        });
         let (told, ink) = match stitches {
-            Some(0) if in_colors.is_some() => (said.nothing_of_picture.to_string(), colors.error),
+            Some(0) if made != Way::Photo => (said.nothing_of_picture.to_string(), colors.error),
             Some(0) => (said.nothing_of_photo.to_string(), colors.error),
             Some(stitches) => {
                 let size = said.size(ready.asked.width, ready.asked.width * ready.aspect(), unit);
                 let mut told = format!("{} · {size}", said.stitches(stitches));
-                if let Some(in_colors) = in_colors {
-                    told = format!("{told} · {}", said.color_count(in_colors));
+                if let Some(counted) = counted.filter(|_| made != Way::Photo) {
+                    told = format!("{told} · {counted}");
                 }
                 (told, colors.text_secondary)
             }
@@ -1233,13 +1401,17 @@ impl Converter {
 impl Ready {
     /// What there is to set of the picture: what it's made, how wide,
     /// and what there is to set of that. Each change is sewn again.
-    fn settings(&mut self, ui: &mut Ui, unit: Unit) {
+    /// Gives what was asked for among the lines' threads that's the
+    /// app's to do, when something was.
+    fn settings(&mut self, ui: &mut Ui, settings: &mut Settings) -> Option<Wish> {
         let said = words();
-        let made = [said.photo, said.shapes];
-        if let Some(made) = pick_row(ui, said.sew_as, &made, usize::from(self.asked.shapes)) {
-            self.asked.shapes = made == 1;
+        let unit = settings.unit;
+        let made = [said.photo, said.shapes, said.lines.lines];
+        let way = Way::ALL.iter().position(|&way| way == self.asked.way).unwrap_or(0);
+        if let Some(made) = pick_row(ui, said.sew_as, &made, way) {
+            self.asked.way = Way::ALL[made];
         }
-        // The part of the picture that's kept, as a photo or as shapes;
+        // The part of the picture that's kept, whichever way it's sewn;
         // then how wide that part is.
         self.crop_row(ui);
         let (least, most) = self.design.hoop.photo_widths(self.aspect());
@@ -1248,7 +1420,10 @@ impl Ready {
         if let Some(width) = slider_row(ui, said.width, asked.width, least..=most, 0.5, &shown) {
             asked.width = width;
         }
-        if asked.shapes {
+        if asked.way == Way::Lines {
+            return self.line_rows(ui, settings);
+        }
+        if asked.way == Way::Shapes {
             let shown = said.figure(asked.threads as f64, 0);
             if let Some(threads) = slider_row(ui, said.colors, asked.threads as f64, 2.0..=16.0, 1.0, &shown) {
                 asked.threads = threads.round() as usize;
@@ -1309,7 +1484,7 @@ impl Ready {
             }
             ui.add_space(4.0);
             note(ui, said.shapes_note);
-            return;
+            return None;
         }
         // The way it's sewn, then what there is to set of that way.
         if let Some(style) = pick_row(ui, said.style, &PHOTO_STYLES, usize::from(asked.reef)) {
@@ -1380,6 +1555,153 @@ impl Ready {
                 said.photo_note
             },
         );
+        None
+    }
+
+    /// What there is to set of the picture made lines: where they're
+    /// found, how dark a drawn stroke is or how faint a border, the
+    /// shortest kept, how smooth they are, how they're sewn (how long a
+    /// stitch, or how wide a satin), their thread, and whether the
+    /// picture's background is left out (and how it's found). The hue,
+    /// saturation and brightness that shapes are found by aren't here:
+    /// Threshold says how dark a stroke is, and a border is found by
+    /// all of a color, not its lightness alone. Nor is Smoothing: a
+    /// drawing's specks and pinholes are cleaned of themselves, a
+    /// border's grain is blurred by Detail, and Shortest line takes the
+    /// crumbs.
+    fn line_rows(&mut self, ui: &mut Ui, settings: &mut Settings) -> Option<Wish> {
+        let said = words();
+        let (lines, unit) = (&said.lines, settings.unit);
+        let asked = &mut self.asked;
+        let sources = [lines.drawn, lines.edges];
+        let source = usize::from(asked.source == LineSource::Edges);
+        if let Some(source) = pick_row(ui, lines.source, &sources, source) {
+            asked.source = if source == 1 {
+                LineSource::Edges
+            } else {
+                LineSource::Drawn
+            };
+        }
+        match asked.source {
+            LineSource::Drawn => {
+                let shown = percent(asked.threshold);
+                if let Some(threshold) = slider_row(ui, lines.threshold, asked.threshold, 1.0..=99.0, 1.0, &shown) {
+                    asked.threshold = threshold;
+                }
+            }
+            LineSource::Edges => {
+                let shown = percent(asked.faint);
+                if let Some(faint) = slider_row(ui, said.detail, asked.faint, 0.0..=100.0, 1.0, &shown) {
+                    asked.faint = faint;
+                }
+            }
+        }
+        let (shown, lengths) = (said.setting(asked.shortest, 1, unit), SHORTEST_LINE.0..=SHORTEST_LINE.1);
+        if let Some(shortest) = slider_row(ui, lines.shortest, asked.shortest, lengths, 0.5, &shown) {
+            asked.shortest = shortest;
+        }
+        let shown = percent(asked.smoothness);
+        if let Some(smoothness) = slider_row(ui, said.smoothness, asked.smoothness, 0.0..=100.0, 1.0, &shown) {
+            asked.smoothness = smoothness;
+        }
+        let stitches = [LineStitch::Run, LineStitch::Bean, LineStitch::Satin];
+        let at = stitches.iter().position(|&stitch| stitch == asked.stitch).unwrap_or(0);
+        if let Some(at) = pick_row(ui, lines.stitch, &[lines.run, lines.bean, lines.satin], at) {
+            asked.stitch = stitches[at];
+        }
+        if asked.stitch == LineStitch::Satin {
+            // (Down a drawn stroke, a satin's as wide as the stroke, up to
+            // this; along a border, it's this wide.)
+            let title = match asked.source {
+                LineSource::Drawn => lines.widest_satin,
+                LineSource::Edges => lines.satin_width,
+            };
+            let (shown, widths) = (said.setting(asked.satin, 1, unit), LINE_SATIN.0..=LINE_SATIN.1);
+            if let Some(satin) = slider_row(ui, title, asked.satin, widths, 0.1, &shown) {
+                asked.satin = satin;
+            }
+        } else {
+            let (shown, lengths) = (said.setting(asked.length, 1, unit), LINE_STITCH.0..=LINE_STITCH.1);
+            if let Some(length) = slider_row(ui, said.stitch_length, asked.length, lengths, 0.1, &shown) {
+                asked.length = length;
+            }
+        }
+        let wish = self.thread_row(ui, settings);
+        let asked = &mut self.asked;
+        if let Some(bare) = toggle_row(ui, said.remove_background, "", asked.lines_bare) {
+            asked.lines_bare = bare;
+        }
+        // (How the background's found: by the color round its edge, or
+        // as all but its subject.)
+        if asked.lines_bare {
+            let methods = [said.subject.edge_color, said.subject.subject];
+            if let Some(method) = pick_row(ui, said.subject.method, &methods, usize::from(asked.subject)) {
+                asked.subject = method == 1;
+            }
+        }
+        if self.asked.by_subject() {
+            self.subject_rows(ui);
+        }
+        ui.add_space(4.0);
+        note(
+            ui,
+            match self.asked.source {
+                LineSource::Drawn => lines.drawn_note,
+                LineSource::Edges => lines.edges_note,
+            },
+        );
+        wish
+    }
+
+    /// The lines' thread: a dab of its color with what it's called,
+    /// which opens the threads to choose another from, as the tools'
+    /// bar's thread does. Gives what was asked for there that's the
+    /// app's to do, when something was.
+    fn thread_row(&mut self, ui: &mut Ui, settings: &mut Settings) -> Option<Wish> {
+        let said = words();
+        let colors = theme::palette(ui.ctx());
+        let room = titled(ui, said.thread_color);
+        let mut inside = beside(ui, "photo-lines-thread", room, false);
+        let (dot, dab) = inside.allocate_exact_size(Vec2::splat(DAB), Sense::click());
+        let called = format!("{}: {}", said.thread_color, self.thread.title());
+        dab.widget_info(|| WidgetInfo::labeled(egui::Role::Button, true, &called));
+        if inside.is_rect_visible(dot) {
+            let ground = if dab.is_pointer_button_down_on() {
+                colors.pressed_fill()
+            } else if dab.hovered() || dab.has_focus() || self.threads.is_open() {
+                colors.quiet_fill()
+            } else {
+                Color32::TRANSPARENT
+            };
+            inside.painter().rect_filled(dot, CornerRadius::same(7), ground);
+            let color = self.thread.color;
+            let painter = inside.painter();
+            painter.circle_filled(dot.center(), 10.0, Color32::from_rgb(color.r, color.g, color.b));
+            painter.circle_stroke(dot.center(), 9.5, Stroke::new(1.0, Color32::from_black_alpha(46)));
+            let wide = (room.right() - dot.right() - 8.0).max(0.0);
+            let name = widgets::fitted(&inside, &self.thread.title(), theme::regular(12.5), colors.text, wide);
+            let at = pos2(dot.right() + 8.0, dot.center().y - name.size().y / 2.0);
+            inside.painter().galley(at, name, colors.text);
+        }
+        match self.threads.show(&dab, &self.thread, settings)? {
+            Chosen::Thread(picked) => {
+                settings.used(&picked);
+                self.set_thread(picked);
+                None
+            }
+            Chosen::NewColor => {
+                self.new_color = Some(NewColor::default());
+                None
+            }
+            Chosen::AddTable => Some(Wish::ColorTable),
+            Chosen::ShowTables => Some(Wish::ColorTables),
+        }
+    }
+
+    /// The lines sewn in another thread.
+    fn set_thread(&mut self, thread: Thread) {
+        self.asked.thread = thread.color;
+        self.thread = thread;
     }
 
     /// The part of the picture that's kept: how many of the file's
@@ -1580,7 +1902,7 @@ mod tests {
             contrast: 25.0,
             dark: true,
             background: Some(0.4),
-            shapes: false,
+            way: Way::Photo,
             threads: 6,
             smallest: 1.4,
             lines: Some(2.0),
@@ -1590,6 +1912,7 @@ mod tests {
             saturation: 0.0,
             brightness: 0.0,
             subject: false,
+            ..as_shapes()
         };
         set(&mut design, photo, aspect, &asked);
         let object = design.object(photo).unwrap();
@@ -1681,7 +2004,7 @@ mod tests {
             contrast: 0.0,
             dark: false,
             background: None,
-            shapes: true,
+            way: Way::Shapes,
             threads: 6,
             smallest: 1.4,
             lines: Some(2.0),
@@ -1691,7 +2014,114 @@ mod tests {
             saturation: 0.0,
             brightness: 0.0,
             subject: false,
+            source: LineSource::Drawn,
+            threshold: 50.0,
+            faint: 50.0,
+            shortest: 3.0,
+            smoothness: 40.0,
+            stitch: LineStitch::Run,
+            length: 2.5,
+            satin: 3.0,
+            lines_bare: false,
+            thread: Color::rgb(0x1F, 0x1F, 0x1F),
         }
+    }
+
+    /// What's asked of the badge made lines, to begin with: its dark line
+    /// alone, darker than a fifth of white (the disc and the bar aren't).
+    fn as_lines() -> Asked {
+        Asked {
+            way: Way::Lines,
+            threshold: 20.0,
+            thread: Color::rgb(0x2B, 0x6C, 0xC4),
+            ..as_shapes()
+        }
+    }
+
+    #[test]
+    fn a_picture_is_made_lines_as_theyre_asked_for_in_a_design_of_their_own() {
+        let aspect = 160.0 / 240.0;
+        // The dark line under the disc and the bar, end to end (180 of
+        // the 240 pixels across, so 45 mm of 60, 15 mm under the middle),
+        // in the thread asked for and called as the design is.
+        let (design, made) = lines(&badge(), "Badge", aspect, &as_lines());
+        assert_eq!((design.name.as_str(), made.len()), ("Badge", 1));
+        assert_eq!(made, design.objects.iter().map(|object| object.id).collect::<Vec<_>>());
+        let line = &design.objects[0];
+        assert_eq!((line.name.as_str(), line.thread), ("Badge", as_lines().thread));
+        assert!(
+            matches!(&line.stitch, Stitch::Run(run) if run.length == Some(2.5) && run.bean == 1),
+            "{:?}",
+            line.stitch
+        );
+        let bounds = line.bounds();
+        assert!(
+            (bounds.min.x + 22.5).abs() < 0.6 && (bounds.max.x - 22.5).abs() < 0.6,
+            "{bounds:?}"
+        );
+        assert!((bounds.center().y - 15.0).abs() < 0.3, "{bounds:?}");
+        // Lighter, the disc and the bar are strokes too: more lines, one
+        // group called as the design is.
+        let (more, made) = lines(
+            &badge(),
+            "Badge",
+            aspect,
+            &Asked {
+                threshold: 50.0,
+                ..as_lines()
+            },
+        );
+        assert!(made.len() > 1, "{}", made.len());
+        let group = more.objects[0].group.expect("they're one group");
+        assert!((more.objects.iter()).all(|object| object.group == Some(group) && object.name == "Badge"));
+        assert_eq!(more.group_info(group).unwrap().name, "Badge");
+        // Sewn as it's asked: a bean stitch, or a satin as wide as the
+        // line (a millimetre).
+        let (bean, _) = lines(
+            &badge(),
+            "Badge",
+            aspect,
+            &Asked {
+                stitch: LineStitch::Bean,
+                ..as_lines()
+            },
+        );
+        assert!(matches!(&bean.objects[0].stitch, Stitch::Run(run) if run.bean == 3));
+        let satin = Asked {
+            stitch: LineStitch::Satin,
+            satin: 4.0,
+            ..as_lines()
+        };
+        let (satin, _) = lines(&badge(), "Badge", aspect, &satin);
+        assert!(
+            matches!(&satin.objects[0].stitch, Stitch::Satin(s) if (s.width - 1.0).abs() < 0.3),
+            "{:?}",
+            satin.objects[0].stitch
+        );
+        // Of the part that's kept, the borders in it alone: of the badge's
+        // left half, down to over its line, the disc's edge, a ring 45 mm
+        // across about 5 mm right of the part's middle and 3 mm under it.
+        let part = Crop {
+            left: 0.0,
+            top: 0.0,
+            right: 0.5,
+            bottom: 0.8,
+        };
+        let edges = Asked {
+            crop: part,
+            source: LineSource::Edges,
+            ..as_lines()
+        };
+        let (disc, made) = lines(&badge(), "Badge", aspect_of(&badge(), part, aspect), &edges);
+        assert_eq!(made.len(), 1);
+        assert!(disc.objects[0].path.subpaths[0].closed);
+        let bounds = disc.objects[0].bounds();
+        assert!((bounds.width() - 45.0).abs() < 0.6, "{bounds:?}");
+        assert!(bounds.center().distance(Point::new(5.0, 3.0)) < 0.5, "{bounds:?}");
+        // And a picture with nothing in it to draw is no lines.
+        let blank = Raster::from_fn(40, 40, |_, _| [255; 4]);
+        let (design, made) = lines(&blank, "Blank", 1.0, &as_lines());
+        assert!(made.is_empty() && design.objects.is_empty());
     }
 
     #[test]

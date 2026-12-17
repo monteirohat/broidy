@@ -46,6 +46,7 @@
 //! | `template_words` | what that window says                                    |
 //! | [`subject`]     | a picture's subject found: Vision, or a model downloaded  |
 //! | `subject_words` | what the Picture window says of it                        |
+//! | `lines_words`   | what the Picture window says of a picture made lines      |
 //! | `eye_panel`     | an eye picked, set in the Stitch panel; made with its tool |
 //! | `eye_words`     | what the Eye Generator says                               |
 //! | `flower_panel`  | a flower picked, set in the Stitch panel; made with its tool |
@@ -93,6 +94,7 @@ pub mod install;
 pub mod issues;
 pub mod layers;
 pub mod lettering;
+mod lines_words;
 mod look;
 pub mod machines;
 pub mod opened;

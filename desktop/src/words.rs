@@ -1184,6 +1184,8 @@ pub struct Words {
     /// What the Picture window says of a picture's subject, found to
     /// remove its background.
     pub subject: crate::subject_words::SubjectWords,
+    /// What the Picture window says of a picture made lines.
+    pub lines: crate::lines_words::LinesWords,
     /// What's said of the Eye Generator.
     pub eye: crate::eye_words::EyeWords,
     /// What's said of the Flower Generator.
@@ -2281,6 +2283,7 @@ const ENGLISH: Words = Words {
     send: crate::send_words::ENGLISH,
     template: crate::template_words::ENGLISH,
     subject: crate::subject_words::ENGLISH,
+    lines: crate::lines_words::ENGLISH,
     eye: crate::eye_words::ENGLISH,
     flower: crate::flower_words::ENGLISH,
     settings: crate::settings_words::ENGLISH,
@@ -3370,6 +3373,7 @@ const PORTUGUESE: Words = Words {
     send: crate::send_words::PORTUGUESE,
     template: crate::template_words::PORTUGUESE,
     subject: crate::subject_words::PORTUGUESE,
+    lines: crate::lines_words::PORTUGUESE,
     eye: crate::eye_words::PORTUGUESE,
     flower: crate::flower_words::PORTUGUESE,
     settings: crate::settings_words::PORTUGUESE,
@@ -3522,6 +3526,11 @@ impl Words {
     /// "3 objects", of what a group or a folder holds.
     pub fn object_count(&self, n: usize) -> String {
         self.counted(n, self.object_found)
+    }
+
+    /// "12 lines", of a picture made lines.
+    pub fn line_count(&self, n: usize) -> String {
+        self.counted(n, self.lines.line)
     }
 
     /// "4 colors", of the color blocks a design is sewn in.

@@ -3946,7 +3946,7 @@ place while it's open:
 **A picture opened** (from the gallery, from Open…, or the app started
 with its file) is no design yet: what a file is decides what opening it
 does, and a picture is set first, in the **Picture** window, to be sewn
-as a photo or made shapes to sew. It's a panel in the middle, over the
+as a photo or made shapes or lines to sew. It's a panel in the middle, over the
 gallery, the start screen or the work area, whichever it was opened from:
 
 - **Its head:** "Picture" (16 bold) and the file's name (12, secondary).
@@ -3955,8 +3955,9 @@ gallery, the start screen or the work area, whichever it was opened from:
   set so, a dark one), with 14 round it. Under it a rail, **Stitched |
   Original**, the second showing the picture itself; and under that
   "6,347 stitches · 60 × 80 mm" (13, secondary), with "· 3 colors" after
-  it of shapes, or in red "There's nothing to sew of this photo as it's
-  set." (of shapes, "of this picture"). It's sewn again at each change,
+  it of shapes or "· 12 lines" of lines, or in red "There's nothing to
+  sew of this photo as it's set." (of shapes or lines, "of this
+  picture"). It's sewn again at each change,
   off to one side: the last one stands until the next is ready. While
   the file is read, "Reading the picture…" stands where the settings
   will.
@@ -3973,20 +3974,21 @@ gallery, the start screen or the work area, whichever it was opened from:
   never less than 8 of the picture's pixels, or a fiftieth of it, either
   way. The pointer says what a press would hold: the corners' and sides'
   arrows, a hand inside (closed while it's held), a crosshair where a
-  new one would be drawn. The part is what's sewn, as a photo or as
-  shapes, and Width is the part's: as wide as it was, where that fits
+  new one would be drawn. The part is what's sewn, as a photo, as
+  shapes or as lines, and Width is the part's: as wide as it was, where that fits
   the hoop at the part's height, so a part half as tall is sewn half as
   tall, and the stitches' line under the picture says its size.
 - **At the right, what there is to set**, 300 wide, as the Stitch panel's
-  rows are. First **Sew as**, a rail of two, **Photo | Shapes**, a photo
-  to begin with; then **Crop** (since 0.3.16): how many of the file's
+  rows are. First **Sew as**, a rail of three, **Photo | Shapes |
+  Lines** (Lines since 0.3.16), a photo to begin with; then **Crop**
+  (since 0.3.16): how many of the file's
   pixels the part that's kept has, "1200 × 800 px" (12.5 medium), and
   at its right **Whole Picture**, a capsule that keeps all of the
   picture again, off while all of it is; then Width (from where its
   shorter side is 5 mm to where it fills the hoop one way; to begin
   with, as large as fits four fifths of the hoop both ways); then what
   there is to set of the one chosen, each keeping what was set of it
-  while the other is tried:
+  while another is tried:
   - **As a photo:** Style and the rest as the Stitch panel has them for a
     photo (Flash or Reef and that style's rows, Contrast, Fabric, Remove
     background and, by its edge's color, its Tolerance; see Method
@@ -4017,8 +4019,51 @@ gallery, the start screen or the work area, whichever it was opened from:
     -100% to 100% (brighter goes toward white, darker toward black), all
     of them 0 to begin with; and a note of what's made of it. (A photo
     has its own Contrast, and none of these.)
+  - **As lines** (since 0.3.16; the user's item 4 for 0.3.16; the
+    engine's `model::line_trace`), a line drawing of the picture, all of
+    it in one thread: **Source**, a rail of two, **Drawn lines |
+    Edges**, drawn lines to begin with. Drawn lines are the picture's
+    dark strokes, each a line down its middle: what's darker than
+    **Threshold** (from 1% to 99% of white, 50% to begin with) is ink,
+    thinned to a line a cell wide, its specks and pinholes cleaned away
+    first. Edges are the borders between its colors (as the eye tells
+    colors apart, and where it's see-through and where it isn't), each a
+    line along it: **Detail**, in its place, from 0% to 100%, 50% to
+    begin with, is how faint a border is still one and how little the
+    picture's blurred first, so that with more of it fainter borders and
+    finer turns are found, and with less, only the strong ones, its grain
+    smoothed away. Then **Shortest line**, from 0.5 to 10 mm, 3 to begin
+    with: a line, or lines that meet, shorter than that is left out, and
+    so is a spur off a line reaching less than that past the stroke it
+    grows from (one that's kept but too short to hold as a run of its
+    own is sewn out and back from the line it grows from);
+    **Smoothness**, from 0% (the pixels' steps alone) to 100% (wobbles
+    of a millimetre and a half), 40% to begin with; **Stitch**, a rail of
+    three, **Run | Bean | Satin**, Run to begin with, with **Stitch
+    length** under Run and Bean, from 1 to 5 mm, 2.5 to begin with (a
+    bean stitch sews each stitch three times), and under Satin **Widest
+    satin** of drawn lines, a satin as wide as the stroke it's down the
+    middle of, up to that, or **Satin width** of edges, a satin that
+    wide along each border, from 1 to 6 mm, 3 to begin with; **Thread
+    color**, a dab of the lines' one thread with its name (Black to
+    begin with), which opens the threads to choose another from, as the
+    tools' bar's thread does (its New color, its charts and all);
+    **Remove background**, a switch that's off, with its Method under it
+    while it's on (see below): by the edge's color, all that's that
+    color is left as cloth, inside a ring drawn on it as outside it, so
+    a drawing on paper darker than Threshold is its strokes alone; and
+    the note of the source. Lines that touch are one where that saves a
+    jump, sewn straight on through where they cross, and the lines are
+    sewn the nearest next, each from its nearer end. Hue, Saturation,
+    Brightness and Smoothing aren't rows of lines: Threshold is how dark
+    a stroke is, and a border's found by all of a color, not by its
+    lightness alone, so turning or paling the colors tells no strokes or
+    borders apart that weren't; and a drawing's specks and pinholes are
+    cleaned of themselves, a border's grain is blurred by Detail, and
+    Shortest line takes the crumbs. (Without them, all of the window
+    fits in one 760 high, Method's download and all.)
   - **Method**, since 0.3.16, under Remove background while it's on, for
-    a photo and for shapes alike: a rail of two, **Edge color |
+    a photo, for shapes and for lines alike: a rail of two, **Edge color |
     Subject**. Edge color is the background as it was found before, the
     color round the picture's edge (a photo's with its Tolerance under
     it). Subject leaves all but the picture's subject as cloth, however
@@ -4028,7 +4073,7 @@ gallery, the start screen or the work area, whichever it was opened from:
     once another part is kept (when the frame's let go, not as it's
     dragged); whichever way the picture is then sewn, that part's cut
     out to it first, all else see-through, before it's made shapes or
-    sewn as a photo, and shapes' Hue, Saturation and Brightness are
+    lines or sewn as a photo, and shapes' Hue, Saturation and Brightness are
     tried on the cut-out without finding it again; the subject's edge is evened
     out for sewing (a speck of it on its own dropped, a pinhole in it
     filled). On a Mac from macOS 14 on it's the Mac's own Vision that
@@ -4068,7 +4113,13 @@ gallery, the start screen or the work area, whichever it was opened from:
   hoop: what's filled first, the largest first, then the satin columns,
   then the running stitches, one object for each thread of each, all
   called as the file is, one group, picked; the picture itself isn't
-  kept in the design. Nothing of it is saved yet (a dot in its tab; on
+  kept in the design. Lines (since 0.3.16) are the ones that were shown,
+  where the picture would lie in the middle of the hoop: an object for
+  each, a running stitch, a bean stitch or a satin down its middle, in
+  their thread and in the order they're sewn, all called as the file
+  is, one group (where there's more than one), picked, lines like any
+  others to reshape and to sew another way; nor is the picture kept
+  with them. Nothing of it is saved yet (a dot in its tab; on
   the start screen, "Not saved yet"), and Save as starts in the
   picture's folder.
 - **A file that's called a picture and isn't one** closes the window and

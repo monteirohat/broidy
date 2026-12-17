@@ -4446,10 +4446,16 @@ impl App {
         let Some(asked) = &mut self.photo else {
             return;
         };
-        let Some(answer) = asked.show(ctx, self.settings.unit) else {
+        let answer = asked.show(ctx, &mut self.settings);
+        let file = asked.file().to_path_buf();
+        // (A color table added among the lines' threads, or their folder
+        // shown, as the tools' bar's threads do.)
+        if let Some(wish) = asked.wished() {
+            self.give(wish);
+        }
+        let Some(answer) = answer else {
             return;
         };
-        let file = asked.file().to_path_buf();
         self.photo = None;
         match answer {
             photo::Answer::Cancel => {}

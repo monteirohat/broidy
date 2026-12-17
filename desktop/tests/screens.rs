@@ -21569,6 +21569,471 @@ fn a_pictures_colors_are_adjusted_and_its_grain_smoothed_before_its_made_shapes_
     std::fs::remove_dir_all(folder).unwrap();
 }
 
+use broidy_engine::checks::{self, Problem, Severity};
+
+/// A picture's file (a BMP), `across` by `down` pixels, each the color
+/// (red, green, blue) `color` gives at its middle.
+fn picture_bmp(across: u32, down: u32, color: impl Fn(f32, f32) -> [u8; 3]) -> Vec<u8> {
+    let row = (across as usize * 3).div_ceil(4) * 4;
+    let mut file = b"BM".to_vec();
+    file.extend_from_slice(&((54 + row * down as usize) as u32).to_le_bytes());
+    file.extend_from_slice(&[0; 4]);
+    file.extend_from_slice(&54u32.to_le_bytes());
+    file.extend_from_slice(&40u32.to_le_bytes());
+    file.extend_from_slice(&(across as i32).to_le_bytes());
+    file.extend_from_slice(&(down as i32).to_le_bytes());
+    file.extend_from_slice(&1u16.to_le_bytes());
+    file.extend_from_slice(&24u16.to_le_bytes());
+    file.extend_from_slice(&[0; 24]);
+    // (Its rows from the bottom one up, each color blue first.)
+    for y in (0..down).rev() {
+        for x in 0..across {
+            let [red, green, blue] = color(x as f32 + 0.5, y as f32 + 0.5);
+            file.extend_from_slice(&[blue, green, red]);
+        }
+        file.resize(file.len() + row - across as usize * 3, 0);
+    }
+    file
+}
+
+/// A drawing on `ground`, 240 by 160 pixels (laid 80 mm wide, three to
+/// the millimetre), each stroke 6 of them wide: a black ring 80 across
+/// round (70, 75), a gray wavy line and a faint gray one right of it, a
+/// black dash 18 long under those, and a black line along the bottom.
+fn sketch_bmp(ground: [u8; 3]) -> Vec<u8> {
+    const INK: [u8; 3] = [25, 25, 25];
+    picture_bmp(240, 160, |x, y| {
+        let right = (140.0..220.0).contains(&x);
+        let wave = 45.0 + 4.0 * ((x - 140.0) / 3.0).sin();
+        let ring = ((x - 70.0).hypot(y - 75.0) - 40.0).abs() <= 3.0;
+        let dash = (150.0..168.0).contains(&x) && (97.0..103.0).contains(&y);
+        let bottom = (30.0..210.0).contains(&x) && (135.0..141.0).contains(&y);
+        if ring || dash || bottom {
+            INK
+        } else if right && (y - wave).abs() <= 3.0 {
+            [110, 110, 110]
+        } else if right && (75.0..81.0).contains(&y) {
+            [200, 200, 200]
+        } else {
+            ground
+        }
+    })
+}
+
+/// Where the Picture window is: from its title to its Place.
+fn window_at(harness: &Harness<'_, App>) -> egui::Rect {
+    let title = harness.get_by_label("Picture").rect();
+    let place = (harness.get_by_role_and_label(egui::accesskit::Role::Button, "Place")).rect();
+    egui::Rect::from_min_max(title.min, place.max).expand(1.0)
+}
+
+/// A button of the Picture window's, by what it says: not one of that
+/// name in the work area behind it.
+fn in_picture_window<'a>(harness: &'a Harness<'_, App>, label: &'a str) -> egui_kittest::Node<'a> {
+    let window = window_at(harness);
+    (harness.query_all_by_role_and_label(egui::accesskit::Role::Button, label))
+        .find(|node| window.contains_rect(node.rect()))
+        .unwrap_or_else(|| panic!("{label}, in the window"))
+}
+
+/// What's said under the picture of what it's made: how many stitches,
+/// how large, and of how many colors or lines.
+fn told_of(harness: &Harness<'_, App>) -> String {
+    (harness.query_all_by_role(egui::accesskit::Role::Label))
+        .filter_map(|node| node.accesskit_node().value())
+        .find(|said| said.contains(" stitches · "))
+        .expect("what's said under the picture")
+}
+
+/// What a machine couldn't sew of a design, or couldn't hold: anything
+/// wrong, a run too short, stitches too small or too long, a knot.
+fn unsewable(design: &Design) -> Vec<checks::Issue> {
+    let sewn = plan::plan(design);
+    (checks::check(design, &sewn).into_iter())
+        .filter(|issue| {
+            issue.severity == Severity::Error
+                || matches!(
+                    issue.problem,
+                    Problem::ShortRun { .. }
+                        | Problem::TinyStitches { .. }
+                        | Problem::ShortStitch { .. }
+                        | Problem::Knot { .. }
+                        | Problem::LongStitch { .. }
+                )
+        })
+        .collect()
+}
+
+#[test]
+fn a_picture_is_made_lines_in_the_window_each_row_changing_them_and_placed_as_a_group_of_lines() {
+    /// Nothing's downloaded: the subject's never found here.
+    fn never(_: &subject::Model, _: &Path, _: &Progress) -> Result<String, Lost> {
+        panic!("nothing's downloaded");
+    }
+    let folder = folder("picture-lines");
+    let sketch = folder.join("Sketch.bmp");
+    std::fs::write(&sketch, sketch_bmp([255, 255, 255])).unwrap();
+    let mut harness = harness(egui::Theme::Light, MenuBar::InWindow);
+    harness.run_steps(2);
+    app(&mut harness).subjects = tiny_means(&folder, never);
+    open_now(&mut harness, &sketch);
+    let as_photo = photo_sewn(&mut harness);
+    let button = egui::accesskit::Role::Button;
+
+    // Made lines, a third way, it has its own things to set: where they
+    // come from (drawn strokes, to begin with), how dark a stroke is, the
+    // shortest line, how smooth, how they're sewn and how long a stitch,
+    // their one thread, and whether the background's removed, which it
+    // isn't. Under it, how many lines: the ring, the wave, the dash and
+    // the bottom line, the faint one being lighter than half.
+    in_picture_window(&harness, "Lines").click();
+    let lines = photo_sewn(&mut harness);
+    assert!(
+        lines > 50 && lines != as_photo,
+        "{lines} as lines, {as_photo} as a photo"
+    );
+    let told = told_of(&harness);
+    assert!(told.ends_with(" stitches · 80 × 53.3 mm · 4 lines"), "{told}");
+    let rail = ["Photo", "Shapes", "Lines"].map(|name| in_picture_window(&harness, name).rect());
+    assert!(
+        rail.windows(2).all(|two| two[0].right() <= two[1].left() + 0.5),
+        "{rail:?}"
+    );
+    for name in ["Width", "Threshold", "Shortest line", "Smoothness", "Stitch length"] {
+        slider(&harness, name);
+    }
+    for name in [
+        "Drawn lines",
+        "Edges",
+        "Run",
+        "Bean",
+        "Satin",
+        "Whole Picture",
+        "Cancel",
+    ] {
+        in_picture_window(&harness, name);
+    }
+    for name in [
+        "Detail",
+        "Widest satin",
+        "Satin width",
+        "Colors",
+        "Smallest shape",
+        "Smoothing",
+        "Hue",
+        "Saturation",
+        "Brightness",
+        "Angle",
+        "Contrast",
+        "Tolerance",
+    ] {
+        assert!(!has_slider(&harness, name), "{name}");
+    }
+    for name in [
+        "Flash",
+        "Reef",
+        "Light",
+        "Dark",
+        "Thin parts as lines",
+        "Edge color",
+        "Subject",
+    ] {
+        assert_eq!(harness.query_all_by_label(name).count(), 0, "{name}");
+    }
+    harness.get_by_label_contains("Each dark stroke of the picture is a line down its middle, all in one thread.");
+    // In this order, all of it in the window, Place under the last row.
+    let tops = [
+        in_picture_window(&harness, "Drawn lines").rect().top(),
+        slider(&harness, "Threshold").rect().top(),
+        slider(&harness, "Shortest line").rect().top(),
+        slider(&harness, "Smoothness").rect().top(),
+        in_picture_window(&harness, "Run").rect().top(),
+        slider(&harness, "Stitch length").rect().top(),
+        in_picture_window(&harness, "Thread color: Black").rect().top(),
+        in_picture_window(&harness, "Remove background").rect().top(),
+    ];
+    assert!(tops.windows(2).all(|two| two[0] < two[1]), "{tops:?}");
+    let place = in_picture_window(&harness, "Place").rect();
+    assert!(place.bottom() <= 760.0 && tops[7] < place.top(), "{place:?}");
+    keep(&mut harness, "picture-window-lines");
+
+    // Each row makes other lines. Darker than a fifth of white, the gray
+    // wave is no stroke: a line fewer; and as it was again.
+    slide(&mut harness, "Threshold", 0.2);
+    let darker = photo_sewn(&mut harness);
+    assert!(darker < lines, "{darker} of {lines}");
+    assert!(told_of(&harness).ends_with(" · 3 lines"), "{}", told_of(&harness));
+    keep(&mut harness, "picture-window-lines-threshold");
+    slide(&mut harness, "Threshold", 0.5);
+    assert_eq!(photo_sewn(&mut harness), lines);
+    // None shorter than 10 mm: the dash is left out.
+    slide(&mut harness, "Shortest line", 1.0);
+    let longer = photo_sewn(&mut harness);
+    assert!(longer < lines, "{longer} of {lines}");
+    assert!(told_of(&harness).ends_with(" · 3 lines"), "{}", told_of(&harness));
+    slide(&mut harness, "Shortest line", 2.5 / 9.5);
+    assert_eq!(photo_sewn(&mut harness), lines);
+    // Not smoothed at all, the wave keeps all its wobbles and the lines
+    // the pixels' steps; smoothed all it can be, the wave's nearly
+    // straight: shorter, in fewer stitches.
+    slide(&mut harness, "Smoothness", 0.0);
+    let rough = photo_sewn(&mut harness);
+    keep(&mut harness, "picture-window-lines-rough");
+    slide(&mut harness, "Smoothness", 1.0);
+    let smooth = photo_sewn(&mut harness);
+    assert!(smooth < rough, "{smooth} smoothed, {rough} not");
+    keep(&mut harness, "picture-window-lines-smooth");
+    // (Half way, from here on.)
+    slide(&mut harness, "Smoothness", 0.5);
+    let lines = photo_sewn(&mut harness);
+    assert_eq!(set_to(&harness, "Smoothness"), "50%");
+    // A shorter stitch is more of them.
+    slide(&mut harness, "Stitch length", 0.0);
+    let shorter = photo_sewn(&mut harness);
+    assert!(shorter > lines, "{shorter} of {lines}");
+    slide(&mut harness, "Stitch length", 1.5 / 4.0);
+    assert_eq!(photo_sewn(&mut harness), lines);
+    // A bean stitch sews each stitch three times.
+    in_picture_window(&harness, "Bean").click();
+    let bean = photo_sewn(&mut harness);
+    assert!(bean > 2 * lines, "{bean} as beans, {lines} run");
+    // As a satin, with no stitch length but how wide it can be: as wide
+    // as a stroke (2 mm), or narrower.
+    in_picture_window(&harness, "Satin").click();
+    let satin = photo_sewn(&mut harness);
+    assert!(satin != lines && satin != bean, "{satin}");
+    assert!(has_slider(&harness, "Widest satin") && !has_slider(&harness, "Stitch length"));
+    keep(&mut harness, "picture-window-lines-satin");
+    slide(&mut harness, "Widest satin", 0.0);
+    let narrow = photo_sewn(&mut harness);
+    assert!(narrow != satin, "{narrow}");
+    keep(&mut harness, "picture-window-lines-satin-narrow");
+    slide(&mut harness, "Widest satin", 0.4);
+    assert_eq!(photo_sewn(&mut harness), satin);
+
+    // With its background removed, how it's found to choose; and found
+    // as all but the subject, with no model to find it with, what it
+    // takes. The window's at its tallest, and still all in the window.
+    harness.get_by_label("Remove background").click();
+    photo_sewn(&mut harness);
+    in_picture_window(&harness, "Edge color");
+    in_picture_window(&harness, "Subject").click();
+    until(&mut harness, "the model to be asked for", |harness| {
+        harness.query_all_by_label("Download").count() == 1
+    });
+    let place = in_picture_window(&harness, "Place");
+    assert!(place.accesskit_node().is_disabled());
+    assert!(place.rect().bottom() <= 760.0, "{:?}", place.rect());
+    keep(&mut harness, "picture-window-lines-tallest");
+    harness.get_by_label("Remove background").click();
+    assert_eq!(photo_sewn(&mut harness), satin);
+    in_picture_window(&harness, "Run").click();
+    assert_eq!(photo_sewn(&mut harness), lines);
+
+    // Found at the borders between its colors, each stroke has two: the
+    // ring two rings, and a loop round each of the others but the faint
+    // one, too faint to be a border unless all the detail is asked for.
+    in_picture_window(&harness, "Edges").click();
+    let edges = photo_sewn(&mut harness);
+    assert!(edges != lines, "{edges}");
+    assert!(told_of(&harness).ends_with(" · 5 lines"), "{}", told_of(&harness));
+    assert!(has_slider(&harness, "Detail") && !has_slider(&harness, "Threshold"));
+    harness.get_by_label_contains("Each border between the picture's colors is a line, all in one thread.");
+    keep(&mut harness, "picture-window-lines-edges");
+    slide(&mut harness, "Detail", 1.0);
+    let detailed = photo_sewn(&mut harness);
+    assert!(detailed > edges, "{detailed} of {edges}");
+    assert!(told_of(&harness).ends_with(" · 6 lines"), "{}", told_of(&harness));
+    slide(&mut harness, "Detail", 0.5);
+    assert_eq!(photo_sewn(&mut harness), edges);
+    // A satin along a border is as wide as it's set.
+    in_picture_window(&harness, "Satin").click();
+    let along = photo_sewn(&mut harness);
+    assert!(has_slider(&harness, "Satin width"), "the satin's width");
+    slide(&mut harness, "Satin width", 0.0);
+    assert!(photo_sewn(&mut harness) != along);
+    in_picture_window(&harness, "Run").click();
+    in_picture_window(&harness, "Drawn lines").click();
+    assert_eq!(photo_sewn(&mut harness), lines);
+
+    // Their thread is chosen as the tools' bar's is: in red, they're
+    // sewn as they were.
+    in_picture_window(&harness, "Thread color: Black").click();
+    harness.run_steps(3);
+    harness.get_by_label("Red").click();
+    harness.run_steps(3);
+    in_picture_window(&harness, "Thread color: Red");
+    assert_eq!(photo_sewn(&mut harness), lines);
+    keep(&mut harness, "picture-window-lines-red");
+
+    // Placed, they're a design of their own called as the file is, one
+    // group of four running lines that's picked, each in the red; the
+    // ring closed, 26.7 mm across about its middle in the picture; and no
+    // photo, nor the picture. A machine sews them, and they hold.
+    harness.get_by_role_and_label(button, "Place").click();
+    harness.run_steps(4);
+    assert!(!app(&mut harness).setting_photo() && !app(&mut harness).at_home());
+    assert_eq!(app(&mut harness).document().title(), "Sketch");
+    let placed = objects(&mut harness);
+    assert_eq!((placed.len(), kinds(&placed)), (4, (0, 0, 4)));
+    assert_eq!(
+        picked(&mut harness),
+        placed.iter().map(|object| object.id).collect::<Vec<_>>()
+    );
+    let group = placed[0].group.expect("they're one group");
+    let red = Color::rgb(0xC8, 0x10, 0x2E);
+    assert!(
+        (placed.iter()).all(|object| object.group == Some(group) && object.name == "Sketch" && object.thread == red)
+    );
+    let ring = (placed.iter())
+        .find(|object| object.path.subpaths[0].closed)
+        .expect("the ring");
+    let bounds = ring.bounds();
+    assert!(
+        (bounds.width() - 26.7).abs() < 1.0 && (bounds.height() - 26.7).abs() < 1.0,
+        "{bounds:?}"
+    );
+    assert!(bounds.center().distance(pt(-16.7, -1.7)) < 0.5, "{bounds:?}");
+    let document = app(&mut harness).document();
+    assert_eq!(document.design.group_info(group).unwrap().name, "Sketch");
+    assert!(document.unsaved() && document.file.is_none() && document.source.is_none());
+    assert!(document.design.view.cloth.is_none() && document.design.images.is_empty());
+    assert_eq!(document.stats.stitches, lines);
+    assert_eq!(document.folder.as_deref(), Some(folder.as_path()));
+    let bad = unsewable(&document.design);
+    assert!(bad.is_empty(), "{bad:?}");
+    settle(&mut harness);
+    keep(&mut harness, "lines-placed");
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
+#[test]
+fn a_drawings_lines_leave_out_its_ground_where_its_background_is_removed_and_are_of_the_part_thats_kept() {
+    let folder = folder("picture-lines-ground");
+    let paper = folder.join("Paper.bmp");
+    std::fs::write(&paper, sketch_bmp([110, 110, 110])).unwrap();
+    let mut harness = harness(egui::Theme::Dark, MenuBar::Systems);
+    harness.run_steps(2);
+    open_now(&mut harness, &paper);
+    photo_sewn(&mut harness);
+    in_picture_window(&harness, "Lines").click();
+    // On gray paper darker than half, the paper's a stroke too, the ink
+    // in it and all: one line down the middle of all of it, round the
+    // faint line, the one thing lighter.
+    let with_paper = photo_sewn(&mut harness);
+    assert!(told_of(&harness).ends_with(" · 1 line"), "{}", told_of(&harness));
+    keep(&mut harness, "picture-window-lines-paper");
+
+    // With the background removed, the color round its edge is left as
+    // cloth, inside the ring as outside it: the drawing alone, its ring,
+    // its dash and its bottom line (the wave, as gray as the paper, is
+    // paper). It's found by that color, with no tolerance to set; or as
+    // all but the subject.
+    harness.get_by_label("Remove background").click();
+    let drawing = photo_sewn(&mut harness);
+    assert!(drawing != with_paper, "{drawing}");
+    assert!(told_of(&harness).ends_with(" · 3 lines"), "{}", told_of(&harness));
+    for name in ["Edge color", "Subject"] {
+        in_picture_window(&harness, name);
+    }
+    assert!(!has_slider(&harness, "Tolerance"));
+    keep(&mut harness, "picture-window-lines-paper-removed");
+
+    // Cropped to the ring, it's the ring alone: one line.
+    in_picture_window(&harness, "Original").click();
+    harness.run_steps(2);
+    let at = original_at(&harness, 240.0, 160.0);
+    pull(&mut harness, at.right_bottom(), of_picture(at, 0.5, 0.8));
+    assert_eq!(cropped_to(&harness), "120 × 128 px");
+    let ring = photo_sewn(&mut harness);
+    let told = told_of(&harness);
+    assert!(told.ends_with(" stitches · 80 × 85.3 mm · 1 line"), "{told}");
+    keep(&mut harness, "picture-window-lines-cropped");
+
+    // Placed, the ring is one closed running line in the lines' thread,
+    // 80 of the part's 120 pixels across (53.3 mm) about where it is in
+    // the part; and a machine sews it.
+    harness.get_by_label("Place").click();
+    harness.run_steps(4);
+    assert!(!app(&mut harness).setting_photo());
+    let placed = objects(&mut harness);
+    assert_eq!((placed.len(), kinds(&placed)), (1, (0, 0, 1)));
+    assert!(placed[0].path.subpaths[0].closed);
+    assert_eq!(
+        (placed[0].name.as_str(), placed[0].thread),
+        ("Paper", Color::rgb(0x1F, 0x1F, 0x1F))
+    );
+    let bounds = placed[0].bounds();
+    assert!(
+        (bounds.width() - 53.3).abs() < 1.5 && (bounds.height() - 53.3).abs() < 1.5,
+        "{bounds:?}"
+    );
+    assert!(bounds.center().distance(pt(6.7, 7.3)) < 0.7, "{bounds:?}");
+    let document = app(&mut harness).document();
+    assert_eq!(document.stats.stitches, ring);
+    let bad = unsewable(&document.design);
+    assert!(bad.is_empty(), "{bad:?}");
+    settle(&mut harness);
+    keep(&mut harness, "lines-cropped-placed");
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
+#[test]
+fn a_pictures_lines_are_its_subjects_alone_where_its_background_is_removed_as_all_but_that() {
+    /// Nothing's downloaded: the model's there already.
+    fn never(_: &subject::Model, _: &Path, _: &Progress) -> Result<String, Lost> {
+        panic!("nothing's downloaded");
+    }
+    let folder = folder("picture-lines-subject");
+    let busy = folder.join("Busy.bmp");
+    std::fs::write(&busy, busy_bmp()).unwrap();
+    std::fs::create_dir_all(folder.join("models")).unwrap();
+    std::fs::write(folder.join("models/tiny.onnx"), tiny()).unwrap();
+    let mut harness = harness(egui::Theme::Light, MenuBar::Systems);
+    harness.run_steps(2);
+    app(&mut harness).subjects = tiny_means(&folder, never);
+    open_now(&mut harness, &busy);
+    photo_sewn(&mut harness);
+    in_picture_window(&harness, "Lines").click();
+    photo_sewn(&mut harness);
+
+    // Its borders: the squares' of its ground, and the disc's.
+    in_picture_window(&harness, "Edges").click();
+    let borders = photo_sewn(&mut harness);
+    keep(&mut harness, "picture-window-lines-busy");
+    // By its subject, the model being there, it's found straight away:
+    // the disc's edge alone, one line.
+    harness.get_by_label("Remove background").click();
+    photo_sewn(&mut harness);
+    in_picture_window(&harness, "Subject").click();
+    let subject = photo_sewn(&mut harness);
+    assert!(subject < borders, "{subject} by its subject, {borders} with its ground");
+    assert!(told_of(&harness).ends_with(" · 1 line"), "{}", told_of(&harness));
+    assert_eq!(harness.query_all_by_label("Download").count(), 0);
+    let place = in_picture_window(&harness, "Place");
+    assert!(!place.accesskit_node().is_disabled() && place.rect().bottom() <= 760.0);
+    keep(&mut harness, "picture-window-lines-subject");
+
+    // Placed, it's the disc's edge: a closed line 33.3 mm across about
+    // the middle, and a machine sews it.
+    harness.get_by_label("Place").click();
+    harness.run_steps(4);
+    let placed = objects(&mut harness);
+    assert_eq!((placed.len(), kinds(&placed)), (1, (0, 0, 1)));
+    assert!(placed[0].path.subpaths[0].closed);
+    let bounds = placed[0].bounds();
+    assert!(
+        (bounds.width() - 33.3).abs() < 1.0 && (bounds.height() - 33.3).abs() < 1.0,
+        "{bounds:?}"
+    );
+    assert!(bounds.center().length() < 0.5, "{bounds:?}");
+    let document = app(&mut harness).document();
+    assert_eq!(document.stats.stitches, subject);
+    let bad = unsewable(&document.design);
+    assert!(bad.is_empty(), "{bad:?}");
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
 /// The pages asked to be shown in the browser at the frame just drawn.
 fn pages_asked(harness: &Harness<'_, App>) -> Vec<String> {
     (harness.output().platform_output.commands.iter())

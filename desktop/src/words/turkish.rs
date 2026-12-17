@@ -1071,6 +1071,7 @@ pub(super) const WORDS: Words = Words {
     send: crate::send_words::TURKISH,
     template: crate::template_words::TURKISH,
     subject: crate::subject_words::TURKISH,
+    lines: crate::lines_words::TURKISH,
     eye: crate::eye_words::TURKISH,
     flower: crate::flower_words::TURKISH,
     settings: SETTINGS,

@@ -1089,6 +1089,7 @@ pub(super) const WORDS: Words = Words {
     send: crate::send_words::GERMAN,
     template: crate::template_words::GERMAN,
     subject: crate::subject_words::GERMAN,
+    lines: crate::lines_words::GERMAN,
     eye: crate::eye_words::GERMAN,
     flower: crate::flower_words::GERMAN,
     settings: SETTINGS,

@@ -11,6 +11,7 @@ mod gif;
 mod matte;
 mod picture;
 mod recent;
+pub(crate) mod strands;
 
 pub(crate) use edges::edges;
 pub use matte::{Matte, model_input};
