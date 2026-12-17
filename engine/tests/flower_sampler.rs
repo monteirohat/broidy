@@ -3,7 +3,11 @@
 //! each comes to at each size. It's kept in
 //! `docs/samples/flower-sampler.svg` as the engine writes it, and this
 //! keeps the file in step with what the engine makes of it: read back,
-//! each is the flower it was, and sewn again it has the stitches it had.
+//! each is the flower it was, each part where the engine makes it now,
+//! and sewn again it has the stitches it had. (Not to the last figure:
+//! a flower's parts are worked out with sines and powers that don't
+//! come out the same to the last place on every system, where the Flow
+//! Run sampler's shapes are whole numbers.)
 //!
 //! Run with `BROIDY_SAMPLES=write` to write the file anew.
 
@@ -63,19 +67,14 @@ fn file() -> std::path::PathBuf {
 }
 
 #[test]
-fn the_flower_sampler_is_kept_as_the_engine_writes_it_and_sews_as_it_did() {
+fn the_flower_sampler_is_kept_as_the_engine_makes_it_and_sews_as_it_did() {
     let design = sampler();
-    let written = io::design_to_svg(&design);
     if std::env::var_os("BROIDY_SAMPLES").is_some_and(|asked| asked == "write") {
-        std::fs::write(file(), &written).expect("the sampler's file written");
+        std::fs::write(file(), io::design_to_svg(&design)).expect("the sampler's file written");
     }
     let kept = std::fs::read_to_string(file())
         .expect("docs/samples/flower-sampler.svg")
         .replace("\r\n", "\n");
-    assert_eq!(
-        kept, written,
-        "the sampler's file isn't what the engine writes: BROIDY_SAMPLES=write writes it anew"
-    );
 
     // Read back, it's the design it was: thirty flowers, each a flower
     // still, of its style and at its size.
@@ -97,8 +96,33 @@ fn the_flower_sampler_is_kept_as_the_engine_writes_it_and_sews_as_it_did() {
             "{name}"
         );
     }
-    let names = |design: &Design| -> Vec<String> { design.objects.iter().map(|object| object.name.clone()).collect() };
-    assert_eq!(names(&read), names(&design));
+    // Each set as the engine sets it now, and each part as it's made
+    // now, to a fiftieth of a millimetre: else the file isn't in step,
+    // and BROIDY_SAMPLES=write writes it anew.
+    let set = |design: &Design| -> Vec<SmartKind> {
+        (design.groups.iter())
+            .filter_map(|group| Some(group.smart.as_ref()?.of.clone()))
+            .collect()
+    };
+    assert_eq!(set(&read), set(&design), "BROIDY_SAMPLES=write writes the file anew");
+    assert_eq!(read.objects.len(), design.objects.len());
+    for (kept, made) in read.objects.iter().zip(&design.objects) {
+        let (one, other) = (kept.path.bounds(), made.path.bounds());
+        assert!(
+            kept.name == made.name
+                && kept.stitch.kind() == made.stitch.kind()
+                && kept.thread == made.thread
+                && one.min.distance(other.min) < 0.02
+                && one.max.distance(other.max) < 0.02,
+            "{}: {} in {:?} at {one:?} in the file, and {} in {:?} at {other:?} made now \
+             (BROIDY_SAMPLES=write writes the file anew)",
+            kept.name,
+            kept.stitch.kind(),
+            kept.thread,
+            made.stitch.kind(),
+            made.thread,
+        );
+    }
 
     // Sewn: all of it in the hoop, nothing to tell of, and as many
     // stitches in each flower as it had (within a little: the
