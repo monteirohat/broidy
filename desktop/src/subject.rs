@@ -67,6 +67,7 @@ pub const BIREFNET: Model = Model {
 
 /// The most pixels a side of the picture handed to the Mac's Vision:
 /// its mask comes back as large.
+#[cfg(target_os = "macos")]
 const FOR_VISION: u32 = 1536;
 
 /// Why a subject wasn't found.
