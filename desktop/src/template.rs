@@ -2,7 +2,9 @@
 //! actual size and lay on the cloth to put the hoop by. The window
 //! shows the sheet as it will be printed, beside what it's made with
 //! (the line round the design, how far from the stitches it is, the
-//! paper, and color or black alone), and saves it as a PDF.
+//! paper, and color or black alone), and saves it as a PDF. Where the
+//! design doesn't fit the paper, it says what would, with a button that
+//! sets it.
 //!
 //! The sheet itself is the engine's ([`broidy_engine::io::template`]):
 //! the window lays it out again when the design or a choice changes,
@@ -11,11 +13,12 @@
 use crate::document::Document;
 use crate::export;
 use crate::settings::Settings;
+use crate::template_words::TemplateWords;
 use crate::theme::{self, SEMIBOLD, TILE};
 use crate::widgets;
 use crate::words::words;
 use broidy_engine::geom::Point;
-use broidy_engine::io::template::{self, NoSheet, Shape, Sheet, Side};
+use broidy_engine::io::template::{self, Instead, NoSheet, Shape, Sheet, Side};
 use broidy_engine::io::{Paper, Silhouette, Template};
 use eframe::egui::{
     self, Align, Align2, Color32, CornerRadius, Key, Layout, Modifiers, Pos2, Rect, Sense, Stroke, Ui, Vec2, vec2,
@@ -26,8 +29,6 @@ use eframe::egui::{
 const WIDE: f32 = 640.0;
 const PICTURE: Vec2 = vec2(350.0, 410.0);
 const BETWEEN: f32 = 20.0;
-/// A step of the margin's slider, mm.
-const STEP: f64 = 0.5;
 /// A printer's point, mm.
 const POINT: f64 = 25.4 / 72.0;
 /// The sheet's ink, and the grey of a design printed in black alone.
@@ -198,7 +199,7 @@ impl Window {
                         ui.add_space(10.0);
                         // How far from the stitches, said over its
                         // slider's right end.
-                        let set_to = format!("{} mm", (template.margin * 10.0).round() / 10.0);
+                        let set_to = format!("{} mm", millimetres(template.margin));
                         let row = widgets::quiet(ui, said.margin, 12.0).rect;
                         widgets::words_at(
                             ui,
@@ -209,7 +210,8 @@ impl Window {
                             colors.text,
                         );
                         let widest = 0.0..=Template::WIDEST;
-                        widgets::slider(ui, said.margin, &mut template.margin, widest, STEP, wide, &set_to);
+                        let step = Template::STEP;
+                        widgets::slider(ui, said.margin, &mut template.margin, widest, step, wide, &set_to);
                         ui.add_space(10.0);
                         widgets::quiet(ui, own.paper, 12.0);
                         let mut at = usize::from(template.paper == Paper::Letter);
@@ -236,12 +238,23 @@ impl Window {
                                     widgets::quiet(ui, own.one_ruler, 11.0);
                                 }
                             }
-                            Some(Err(NoSheet::TooBig)) => {
+                            Some(Err(NoSheet::TooBig(instead))) => {
                                 ui.label(
                                     egui::RichText::new(own.too_big)
                                         .font(theme::regular(11.0))
                                         .color(colors.error),
                                 );
+                                // What would fit, and a button that sets
+                                // it where there's something to set.
+                                let (fits, set) = instead_said(own, *instead, &template);
+                                widgets::quiet(ui, fits, 11.0);
+                                if let Some((what, instead)) = set {
+                                    ui.add_space(4.0);
+                                    let called = own.use_instead.replace("{what}", &what);
+                                    if widgets::capsule(ui, &called, false, true).clicked() {
+                                        template = instead;
+                                    }
+                                }
                             }
                             Some(Err(NoSheet::NothingSewn)) | None => {
                                 widgets::quiet(ui, said.nothing_drawn, 11.0);
@@ -274,6 +287,45 @@ impl Window {
         } else {
             Outcome::Stay
         }
+    }
+}
+
+/// A margin as it's said, mm: to a tenth, with no tenths where it has
+/// none ("2", "1.5").
+fn millimetres(margin: f64) -> String {
+    ((margin * 10.0).round() / 10.0).to_string()
+}
+
+/// What would fit where the design doesn't, in words; and, where there's
+/// something to set, what its button says it sets and what the sheet is
+/// then made with.
+fn instead_said(own: &TemplateWords, instead: Instead, asked: &Template) -> (String, Option<(String, Template)>) {
+    match instead {
+        Instead::Margin(margin) => (
+            own.fits_margin.replace("{mm}", &millimetres(margin)),
+            Some((format!("{} mm", millimetres(margin)), Template { margin, ..*asked })),
+        ),
+        Instead::Paper(paper) => (
+            own.fits_paper.replace("{paper}", template::paper_name(paper)),
+            Some((template::paper_name(paper).into(), Template { paper, ..*asked })),
+        ),
+        Instead::PaperAndMargin(paper, margin) => {
+            let (paper_is, mm) = (template::paper_name(paper), millimetres(margin));
+            (
+                (own.fits_paper_margin)
+                    .replace("{paper}", paper_is)
+                    .replace("{mm}", &mm),
+                Some((
+                    format!("{paper_is}, {mm} mm"),
+                    Template {
+                        paper,
+                        margin,
+                        ..*asked
+                    },
+                )),
+            )
+        }
+        Instead::Neither => (own.fits_neither.into(), None),
     }
 }
 

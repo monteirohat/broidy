@@ -1005,6 +1005,18 @@ reader has (Helvetica, nothing kept in the file, so a letter western
 Europe's alphabets haven't is a question mark), boxes, lines and
 stitches, each page packed, and the same pages always the same bytes.
 
+`io::template` is the placement template, one page at actual size to
+lay on the cloth: the design, a line round it to cut along, a cross
+and rulers. With the contour, the line is the design's silhouette grown
+by the margin, and only what can be cut is drawn (since 0.3.16): the
+outer ring of each piece that isn't in a hole of another, so neither a
+hole nor an island in it has a line. Where the design doesn't fit the
+paper, `NoSheet::TooBig` carries what would (`Instead`): the widest
+narrower margin in steps of `Template::STEP`, found by halving the steps
+with the line worked out again at each (the room it takes only grows
+with the margin), else the other paper at that margin or a narrower
+one, else neither.
+
 **Thread as wide as it lies.** Every picture of a plan's stitches draws
 each thread `plan::THREAD_WIDTH` wide (0.4 mm), how wide a thread lies
 on the cloth: `io::plan_to_svg`, the worksheet's and the proof's

@@ -6370,6 +6370,17 @@ Not there yet, and set out part by part after this:
   up against the rulers, at the page's top left, so that what's cut
   away is one corner of the paper. The sheet's own words are in
   English in every language, as the worksheet's are.
+- **Only what can be cut has a line** (since 0.3.16, the user's item 34):
+  with Contour, the outside of each piece of the design's contour,
+  pieces apart each with their own. A hole in a piece, the middle of a
+  ring or of an O, has no line: the sheet is laid on the cloth whole,
+  the cross often meets in that hole, and cut away it would be gone. Nor
+  has a piece inside a hole, the dot in the ring or what's in the O:
+  it's on paper that's kept, and a line round it could only be cut by
+  cutting the paper that holds it. However deep they go, a ring in a
+  ring with a dot in that, the line is the outside alone. The design
+  itself is drawn whole, hole and dot as they are, in color and in
+  black alone. Rectangle is one line, as it was.
 - The paper is upright where the design fits it so, with its line, the
   cross and both rulers, 10 mm clear of the paper's edge; on its side
   where it doesn't; with one ruler alone where it fits neither way
@@ -6378,13 +6389,29 @@ Not there yet, and set out part by part after this:
   where it still doesn't fit there's no sheet, which is said. It's
   never made smaller, and never spread over more pages (offered, not
   built): a design that fills a 160 × 260 mm hoop doesn't fit A4.
+- **What would fit is said** (since 0.3.16, the user's item 34), the
+  engine working it out (`io::template::Instead`) by laying the sheet
+  out again, the line round the design with it, at narrower margins:
+  first a narrower margin on the paper chosen, the widest that fits in
+  the margin's own steps of half a millimetre ("It fits with a margin
+  of 11 mm."), the paper in the printer coming before another; where
+  no margin, not even none, lets it fit that paper, the other one, A4
+  or Letter, at the margin chosen ("It fits on Letter.") or at the
+  widest narrower one that fits it ("It fits on Letter with a margin of
+  1 mm."); and where neither paper takes it at any margin, that ("It's
+  larger than A4 and Letter at any margin."), with nothing offered in
+  its place. A margin found is one that fits: wider by a step, it
+  doesn't. It's worked out only where the sheet doesn't fit, a few
+  times over halving the steps, each margin's line once for both
+  papers.
 - **The window** is over the app, centred, in the look of Export's (640
   wide, corners 14, 20 round its contents): its name and the design's,
   the round grey close; at the left the sheet as it will be printed,
   small, on a page that's white in the light look and the dark; at the
   right, each under its name, **Shape** (Contour, the design's own
   outline the margin away from its stitches, the hollows inside it not
-  drawn; or Rectangle, with rounded corners, round the stitches' box),
+  drawn, nor, since 0.3.16, what's in them; or Rectangle, with rounded
+  corners, round the stitches' box),
   **Margin** (a slider from 0 to 20 mm in steps of half a millimetre, 2
   at first, what it's set to said over its right end), **Paper** (A4 or
   Letter; at first Letter where sizes are shown in inches and A4
@@ -6393,9 +6420,17 @@ Not there yet, and set out part by part after this:
   printer with black alone); under them, quiet, that it's to be printed
   at actual size, that the page is on its side, that there's room for
   one ruler alone, or, in the error's red, that the design doesn't fit
-  the paper; and at the foot's right **Cancel**, **Print…** (since
-  0.3.15, secondary) and **Save PDF…**, the one that goes ahead; the
-  two wait where there's no sheet. The margin
+  the paper; under that, quiet, what would fit, and, since 0.3.16, a
+  button under it that sets it, a quiet capsule saying what it sets
+  (**Use 11 mm**, **Use Letter**, **Use Letter, 1 mm**): pressed, the
+  margin's slider and the paper's choice are as it says, remembered as
+  any choice is, and the sheet is laid out at once, the words gone with
+  the error. It's a button because it's one step to what the window was
+  asked for, where the slider would have to be found and stepped down,
+  and it changes nothing until it's pressed; there's none where
+  neither paper fits. And at the foot's right **Cancel**, **Print…**
+  (since 0.3.15, secondary) and **Save PDF…**, the one that goes ahead;
+  the two wait where there's no sheet. The margin
   is said in millimetres whatever the unit sizes are shown in: the
   sheet's rulers are.
 - What's chosen shows in the picture at once, and is remembered from one
@@ -6435,13 +6470,18 @@ Not there yet, and set out part by part after this:
   - Where it can't be printed, the window stays and a notice says why,
     "The template couldn't be printed".
 - The sheet is the engine's (`io::template`): an agent gets the same
-  from the MCP server's `export`, a `.pdf` asked for with `template`.
+  from the MCP server's `export`, a `.pdf` asked for with `template`,
+  its lines the same; where it doesn't fit, the error says what would,
+  as the window does, in the tool's own words (`template`'s `margin`,
+  `paper`).
 - Offered, not built: a design larger than the paper spread over
   several pages to tape together; the saved file opened once it's
   written; on Windows and Linux, a print dialog of the app's own to
   choose the printer.
 - Seen in the tests' pictures, in the light look and the dark, and the
-  PDF turned into a picture and looked at; the Mac's printing run to a
+  PDF turned into a picture and looked at (since 0.3.16 a ring with a
+  dot in it too, before and after, and each of what would fit with its
+  button, before it's pressed and after); the Mac's printing run to a
   PDF file in place of a printer, the ink where it is on the sheet to a
   tenth of a millimetre. Not yet: the real window, the system's dialog,
   the Mac's print panel, Windows' and Linux's printing, and a sheet on

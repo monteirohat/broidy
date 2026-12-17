@@ -749,7 +749,72 @@ fn the_placement_template_is_written_as_a_pdf_of_one_page_with_what_its_asked_wi
     std::fs::write(agent.path("large.svg"), broidy_engine::io::design_to_svg(&large)).expect("the design");
     agent.design = Some(agent.path("large.svg"));
     fails(&mut agent, json!({"path": to, "template": {}}), "doesn't fit the page");
+    // Nor at any margin on either paper: it's said, with nothing to ask
+    // for instead.
+    let said = agent
+        .call("export", json!({"path": to, "template": {}}))
+        .expect_err("refused");
+    assert!(
+        said.contains("It's larger than a4 and letter paper at any margin."),
+        "{said}"
+    );
+    assert!(!said.contains("ask again"), "{said}");
     assert!(!std::path::Path::new(&to).exists());
+}
+
+#[test]
+fn a_placement_template_that_doesnt_fit_says_what_would() {
+    use broidy_engine::geom::{Path, Rect, pt};
+    use broidy_engine::model::{Color, Object, RunStitch, Stitch};
+    let mut agent = Agent::new("template-instead");
+    let boxed = |agent: &mut Agent, name: &str, wide: f64, tall: f64| {
+        let mut design = Design::new(name);
+        design.add(Object::new(
+            Path::rect(Rect::new(pt(0.0, 0.0), pt(wide, tall))),
+            Stitch::Run(RunStitch::default()),
+            Color::BLACK,
+        ));
+        let file = agent.path(&format!("{name}.svg"));
+        std::fs::write(&file, broidy_engine::io::design_to_svg(&design)).expect("the design");
+        agent.design = Some(file);
+    };
+    let to = agent.path("placed.pdf");
+    let refused = |agent: &mut Agent, arguments: Value| agent.call("export", arguments).expect_err("refused");
+    // A narrower margin on the paper asked for: the widest that fits, in
+    // the window's steps of half a millimetre, and how to ask for it.
+    boxed(&mut agent, "tall", 157.4, 200.0);
+    let said = refused(&mut agent, json!({"path": to, "template": {"margin": 15}}));
+    assert!(said.contains("doesn't fit the page"), "{said}");
+    assert!(said.contains("It fits with a margin of 11 mm"), "{said}");
+    assert!(said.contains("ask again with `template`'s `margin` at 11."), "{said}");
+    assert!(!std::path::Path::new(&to).exists());
+    // Asked so, it's written.
+    agent.said("export", json!({"path": to, "template": {"margin": 11}}));
+    assert!(std::fs::read(&to).expect("written").starts_with(b"%PDF-1.4"));
+    std::fs::remove_file(&to).expect("taken away");
+    // The other paper, at the margin asked for.
+    boxed(&mut agent, "wide", 181.0, 165.0);
+    let said = refused(&mut agent, json!({"path": to, "template": {}}));
+    assert!(
+        said.contains("It fits on letter paper: ask again with `paper` at \"letter\"."),
+        "{said}"
+    );
+    agent.said("export", json!({"path": to, "paper": "letter", "template": {}}));
+    std::fs::remove_file(&to).expect("written, and taken away");
+    // The other paper with a narrower margin.
+    boxed(&mut agent, "broad", 184.0, 165.0);
+    let said = refused(&mut agent, json!({"path": to, "paper": "a4", "template": {}}));
+    assert!(
+        said.contains(
+            "It fits on letter paper with a margin of 1 mm: ask again with `paper` at \"letter\" and `template`'s `margin` at 1."
+        ),
+        "{said}"
+    );
+    agent.said(
+        "export",
+        json!({"path": to, "paper": "letter", "template": {"margin": 1}}),
+    );
+    assert!(std::fs::read(&to).expect("written").starts_with(b"%PDF-1.4"));
 }
 
 #[test]

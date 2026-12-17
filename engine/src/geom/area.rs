@@ -65,6 +65,11 @@ impl Polygon {
         ring_contains(&self.outer, p) && !self.holes.iter().any(|h| ring_contains(h, p))
     }
 
+    /// Whether `p` is within its outer ring, in one of its holes or not.
+    pub fn encloses(&self, p: Point) -> bool {
+        ring_contains(&self.outer, p)
+    }
+
     fn raw(&self) -> Vec<Ring> {
         self.rings().map(|r| r.iter().map(|p| [p.x, p.y]).collect()).collect()
     }

@@ -19,7 +19,7 @@ use broidy_desktop::export::{self, Kind};
 use broidy_desktop::settings::Settings;
 use broidy_desktop::unit::Unit;
 use broidy_engine::geom::{Path as Outline, Rect, pt};
-use broidy_engine::io::template::{NoSheet, Shape, Side};
+use broidy_engine::io::template::{Instead, NoSheet, Shape, Sheet, Side};
 use broidy_engine::io::{self, Paper, Template};
 use broidy_engine::model::{Color, Design, FillStitch, Object, RunStitch, SatinStitch, Stitch};
 use eframe::egui;
@@ -666,8 +666,12 @@ fn the_paper_is_letter_at_first_where_sizes_are_in_inches_and_the_page_turns_for
     open(&mut harness, &folder, &boxed("Huge", 250.0, 250.0));
     asked(&mut harness);
     let window = app(&mut harness).print_template().unwrap();
-    assert_eq!(window.sheet().unwrap().clone(), Err(NoSheet::TooBig));
+    assert_eq!(window.sheet().unwrap().clone(), Err(NoSheet::TooBig(Instead::Neither)));
     harness.get_by_label("The design at its own size doesn't fit this paper.");
+    // Larger than the other paper too, at any margin: said, with
+    // nothing to set.
+    harness.get_by_label("It's larger than A4 and Letter at any margin.");
+    assert!(harness.query_by_label_contains("Use ").is_none());
     assert!(harness.get_by_label("Save PDF…").accesskit_node().is_disabled());
     assert!(harness.get_by_label("Print…").accesskit_node().is_disabled());
     keep(&mut harness, "template-too-big");
@@ -675,6 +679,158 @@ fn the_paper_is_letter_at_first_where_sizes_are_in_inches_and_the_page_turns_for
     harness.key_press(egui::Key::Enter);
     harness.run_steps(3);
     assert!(app(&mut harness).print_template().is_some());
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
+/// The sheet the window shows, or why there's none.
+fn shown(harness: &mut Harness<'_, App>) -> Result<Sheet, NoSheet> {
+    (app(harness).print_template().unwrap().sheet())
+        .expect("laid out")
+        .clone()
+}
+
+/// A ring with a dot in its middle, as an O with something in it: a
+/// satin ring and a filled dot.
+fn dotted() -> Design {
+    let mut design = Design::new("Dotted");
+    design.add(Object::new(
+        Outline::circle(pt(0.0, 0.0), 25.0),
+        Stitch::Satin(SatinStitch::of_width(4.0)),
+        Color::rgb(0xC8, 0x10, 0x2E),
+    ));
+    design.add(Object::new(
+        Outline::circle(pt(0.0, 0.0), 4.0),
+        Stitch::Fill(FillStitch::default()),
+        Color::rgb(0xF6, 0xC3, 0x24),
+    ));
+    design
+}
+
+#[test]
+fn a_ring_with_a_dot_in_it_has_one_line_to_cut_round_its_outside() {
+    let folder = folder("dotted");
+    for (theme, name) in [
+        (egui::Theme::Light, "template-dotted"),
+        (egui::Theme::Dark, "template-dotted-dark"),
+    ] {
+        let mut harness = harness(theme, MenuBar::Systems, Settings::default());
+        open(&mut harness, &folder, &dotted());
+        asked(&mut harness);
+        keep(&mut harness, name);
+        // (Where the pictures are kept, the sheet's file too, to be
+        // turned into a picture and looked at.)
+        if let Some(screens) = std::env::var_os("BROIDY_SCREENS") {
+            let app = app(&mut harness);
+            let (_, file) = (app.print_template().unwrap().file(app.document())).expect("a sheet");
+            std::fs::write(Path::new(&screens).join(format!("{name}.pdf")), file).unwrap();
+        }
+        // The paper is cut along the ring's outside alone: not round
+        // its hole, nor round the dot in it, which is on paper that's
+        // kept.
+        let sheet = shown(&mut harness).unwrap();
+        assert_eq!(sheet.outline.len(), 1, "{} lines to cut", sheet.outline.len());
+        let middle = sheet.design.center();
+        assert!(sheet.outline[0].iter().all(|point| point.distance(middle) > 27.0));
+        // Each way it's made: in black alone, the dot is still drawn.
+        choose(&mut harness, "Black & White");
+        let sheet = shown(&mut harness).unwrap();
+        assert_eq!(sheet.outline.len(), 1);
+        assert!(
+            sheet
+                .body
+                .iter()
+                .any(|ring| ring.iter().all(|point| point.distance(middle) < 7.0))
+        );
+        keep(&mut harness, &format!("{name}-grey"));
+    }
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
+#[test]
+fn where_the_design_doesnt_fit_what_would_is_said_and_a_button_sets_it() {
+    let folder = folder("instead");
+    for (theme, name) in [
+        (egui::Theme::Light, "template-instead"),
+        (egui::Theme::Dark, "template-instead-dark"),
+    ] {
+        let mut settings = Settings::default();
+        settings.set_template(Template {
+            margin: 15.0,
+            ..Template::default()
+        });
+        let mut harness = harness(theme, MenuBar::Systems, settings);
+        let set = |harness: &mut Harness<'_, App>| app(harness).settings.template();
+
+        // A margin narrower than 15 mm fits this paper: the widest that
+        // does, in the margin's steps, is said, with a button that sets
+        // it. The button is the one way the window changes.
+        open(&mut harness, &folder, &boxed("Tall", 157.4, 200.0));
+        asked(&mut harness);
+        assert_eq!(shown(&mut harness), Err(NoSheet::TooBig(Instead::Margin(11.0))));
+        harness.get_by_label("The design at its own size doesn't fit this paper.");
+        harness.get_by_label("It fits with a margin of 11 mm.");
+        assert!(harness.get_by_label("Save PDF…").accesskit_node().is_disabled());
+        assert_eq!(set(&mut harness).margin, 15.0);
+        keep(&mut harness, &format!("{name}-margin"));
+        tap(&mut harness, "Use 11 mm");
+        assert_eq!(
+            set(&mut harness),
+            Template {
+                margin: 11.0,
+                ..Template::default()
+            }
+        );
+        assert!(shown(&mut harness).is_ok());
+        harness.get_by_label("Margin: 11 mm");
+        assert!(harness.query_by_label("It fits with a margin of 11 mm.").is_none());
+        assert!(harness.query_by_label_contains("Use ").is_none());
+        assert!(!harness.get_by_label("Save PDF…").accesskit_node().is_disabled());
+        keep(&mut harness, &format!("{name}-margin-set"));
+        tap(&mut harness, "Cancel");
+
+        // Too wide for A4 at any margin, and not for Letter: the other
+        // paper, at the margin there is.
+        app(&mut harness).settings.set_template(Template::default());
+        open(&mut harness, &folder, &boxed("Wide", 181.0, 165.0));
+        asked(&mut harness);
+        assert_eq!(shown(&mut harness), Err(NoSheet::TooBig(Instead::Paper(Paper::Letter))));
+        harness.get_by_label("It fits on Letter.");
+        keep(&mut harness, &format!("{name}-paper"));
+        tap(&mut harness, "Use Letter");
+        assert_eq!(
+            set(&mut harness),
+            Template {
+                paper: Paper::Letter,
+                ..Template::default()
+            }
+        );
+        assert!(shown(&mut harness).is_ok());
+        tap(&mut harness, "Cancel");
+
+        // Letter with a narrower margin, and A4 at none: both are set.
+        app(&mut harness).settings.set_template(Template::default());
+        open(&mut harness, &folder, &boxed("Broad", 184.0, 165.0));
+        asked(&mut harness);
+        assert_eq!(
+            shown(&mut harness),
+            Err(NoSheet::TooBig(Instead::PaperAndMargin(Paper::Letter, 1.0)))
+        );
+        harness.get_by_label("It fits on Letter with a margin of 1 mm.");
+        keep(&mut harness, &format!("{name}-paper-margin"));
+        tap(&mut harness, "Use Letter, 1 mm");
+        assert_eq!(
+            set(&mut harness),
+            Template {
+                margin: 1.0,
+                paper: Paper::Letter,
+                ..Template::default()
+            }
+        );
+        assert!(shown(&mut harness).unwrap().turned);
+        harness.get_by_label("Margin: 1 mm");
+        harness.get_by_label("The page is on its side, for the design to fit.");
+        keep(&mut harness, &format!("{name}-paper-margin-set"));
+    }
     std::fs::remove_dir_all(folder).unwrap();
 }
 

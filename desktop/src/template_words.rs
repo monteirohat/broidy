@@ -47,6 +47,16 @@ pub struct TemplateWords {
     pub on_its_side: &'static str,
     pub one_ruler: &'static str,
     pub too_big: &'static str,
+    /// Under that, what would fit: a narrower margin (`{mm}`, in mm), the
+    /// other paper (`{paper}`, A4 or Letter, said as it is everywhere),
+    /// the other paper with a narrower margin; or neither paper at any.
+    pub fits_margin: &'static str,
+    pub fits_paper: &'static str,
+    pub fits_paper_margin: &'static str,
+    pub fits_neither: &'static str,
+    /// The button that sets it: `{what}` is the margin ("11 mm"), the
+    /// paper ("Letter") or both ("Letter, 1 mm").
+    pub use_instead: &'static str,
     /// Over why the file wasn't written.
     pub couldnt_save: &'static str,
     /// Over why it wasn't printed.
@@ -76,6 +86,11 @@ pub const ENGLISH: TemplateWords = TemplateWords {
     on_its_side: "The page is on its side, for the design to fit.",
     one_ruler: "There's room for one ruler alone.",
     too_big: "The design at its own size doesn't fit this paper.",
+    fits_margin: "It fits with a margin of {mm} mm.",
+    fits_paper: "It fits on {paper}.",
+    fits_paper_margin: "It fits on {paper} with a margin of {mm} mm.",
+    fits_neither: "It's larger than A4 and Letter at any margin.",
+    use_instead: "Use {what}",
     couldnt_save: "The template couldn't be saved",
     couldnt_print: "The template couldn't be printed",
 };
@@ -103,6 +118,11 @@ pub const PORTUGUESE: TemplateWords = TemplateWords {
     on_its_side: "A página fica deitada, para o design caber.",
     one_ruler: "Só há espaço para uma régua.",
     too_big: "O design em tamanho real não cabe neste papel.",
+    fits_margin: "Cabe com uma margem de {mm} mm.",
+    fits_paper: "Cabe no papel {paper}.",
+    fits_paper_margin: "Cabe no papel {paper} com uma margem de {mm} mm.",
+    fits_neither: "É maior que A4 e Letter com qualquer margem.",
+    use_instead: "Usar {what}",
     couldnt_save: "Não foi possível salvar o gabarito",
     couldnt_print: "Não foi possível imprimir o gabarito",
 };
@@ -130,6 +150,11 @@ pub const GERMAN: TemplateWords = TemplateWords {
     on_its_side: "Die Seite liegt quer, damit das Stickmuster passt.",
     one_ruler: "Es ist nur Platz für ein Lineal.",
     too_big: "Das Stickmuster passt in Originalgröße nicht auf dieses Papier.",
+    fits_margin: "Mit einem Rand von {mm} mm passt es.",
+    fits_paper: "Auf {paper} passt es.",
+    fits_paper_margin: "Auf {paper} passt es mit einem Rand von {mm} mm.",
+    fits_neither: "Es ist bei jedem Rand größer als A4 und Letter.",
+    use_instead: "{what} verwenden",
     couldnt_save: "Die Schablone konnte nicht gespeichert werden",
     couldnt_print: "Die Schablone konnte nicht gedruckt werden",
 };
@@ -157,6 +182,11 @@ pub const SPANISH: TemplateWords = TemplateWords {
     on_its_side: "La página va apaisada, para que quepa el diseño.",
     one_ruler: "Solo hay sitio para una regla.",
     too_big: "El diseño a tamaño real no cabe en este papel.",
+    fits_margin: "Cabe con un margen de {mm} mm.",
+    fits_paper: "Cabe en papel {paper}.",
+    fits_paper_margin: "Cabe en papel {paper} con un margen de {mm} mm.",
+    fits_neither: "Es más grande que A4 y Letter con cualquier margen.",
+    use_instead: "Usar {what}",
     couldnt_save: "No se pudo guardar la plantilla",
     couldnt_print: "No se pudo imprimir la plantilla",
 };
@@ -184,6 +214,11 @@ pub const FRENCH: TemplateWords = TemplateWords {
     on_its_side: "La page est en paysage, pour que le dessin tienne.",
     one_ruler: "Il n'y a de place que pour une règle.",
     too_big: "Le dessin en taille réelle ne tient pas sur ce papier.",
+    fits_margin: "Il tient avec une marge de {mm} mm.",
+    fits_paper: "Il tient sur le format {paper}.",
+    fits_paper_margin: "Il tient sur le format {paper} avec une marge de {mm} mm.",
+    fits_neither: "Il est plus grand que l'A4 et le Letter, quelle que soit la marge.",
+    use_instead: "Utiliser {what}",
     couldnt_save: "Impossible d'enregistrer le gabarit",
     couldnt_print: "Impossible d'imprimer le gabarit",
 };
@@ -211,6 +246,11 @@ pub const ITALIAN: TemplateWords = TemplateWords {
     on_its_side: "La pagina è in orizzontale, perché il disegno ci stia.",
     one_ruler: "C'è posto per un solo righello.",
     too_big: "Il disegno a grandezza reale non sta su questa carta.",
+    fits_margin: "Ci sta con un margine di {mm} mm.",
+    fits_paper: "Ci sta su carta {paper}.",
+    fits_paper_margin: "Ci sta su carta {paper} con un margine di {mm} mm.",
+    fits_neither: "È più grande di A4 e Letter con qualsiasi margine.",
+    use_instead: "Usa {what}",
     couldnt_save: "Impossibile salvare la dima",
     couldnt_print: "Impossibile stampare la dima",
 };
@@ -238,6 +278,11 @@ pub const DUTCH: TemplateWords = TemplateWords {
     on_its_side: "De pagina ligt op haar kant, zodat het ontwerp past.",
     one_ruler: "Er is maar plaats voor één liniaal.",
     too_big: "Het ontwerp past op ware grootte niet op dit papier.",
+    fits_margin: "Het past met een marge van {mm} mm.",
+    fits_paper: "Het past op {paper}.",
+    fits_paper_margin: "Het past op {paper} met een marge van {mm} mm.",
+    fits_neither: "Het is bij elke marge groter dan A4 en Letter.",
+    use_instead: "{what} gebruiken",
     couldnt_save: "Het sjabloon kon niet worden opgeslagen",
     couldnt_print: "Het sjabloon kon niet worden afgedrukt",
 };
@@ -265,6 +310,11 @@ pub const POLISH: TemplateWords = TemplateWords {
     on_its_side: "Strona leży poziomo, żeby projekt się zmieścił.",
     one_ruler: "Jest miejsce tylko na jedną linijkę.",
     too_big: "Projekt w rzeczywistym rozmiarze nie mieści się na tym papierze.",
+    fits_margin: "Zmieści się z marginesem {mm} mm.",
+    fits_paper: "Zmieści się na papierze {paper}.",
+    fits_paper_margin: "Zmieści się na papierze {paper} z marginesem {mm} mm.",
+    fits_neither: "Przy każdym marginesie jest większy niż A4 i Letter.",
+    use_instead: "Użyj {what}",
     couldnt_save: "Nie udało się zapisać szablonu",
     couldnt_print: "Nie udało się wydrukować szablonu",
 };
@@ -292,6 +342,11 @@ pub const TURKISH: TemplateWords = TemplateWords {
     on_its_side: "Tasarım sığsın diye sayfa yatay duruyor.",
     one_ruler: "Yalnızca bir cetvele yer var.",
     too_big: "Tasarım gerçek boyutunda bu kâğıda sığmıyor.",
+    fits_margin: "{mm} mm kenar payıyla sığıyor.",
+    fits_paper: "{paper} kâğıda sığıyor.",
+    fits_paper_margin: "{paper} kâğıda {mm} mm kenar payıyla sığıyor.",
+    fits_neither: "Hangi kenar payıyla olursa olsun A4 ve Letter'dan büyük.",
+    use_instead: "{what} kullan",
     couldnt_save: "Şablon kaydedilemedi",
     couldnt_print: "Şablon yazdırılamadı",
 };
@@ -319,6 +374,11 @@ mod tests {
                 said.on_its_side,
                 said.one_ruler,
                 said.too_big,
+                said.fits_margin,
+                said.fits_paper,
+                said.fits_paper_margin,
+                said.fits_neither,
+                said.use_instead,
                 said.couldnt_save,
                 said.print_it,
                 said.worksheet_item,
@@ -341,6 +401,20 @@ mod tests {
                 assert!(sentence.ends_with('.'), "{sentence}");
             }
             assert!(!said.worksheet_item.ends_with('…') && !said.template_item.ends_with('…'));
+            // What would fit is a sentence with the margin and the paper
+            // in it where it has them; its button says what it sets.
+            let fits = [
+                said.fits_margin,
+                said.fits_paper,
+                said.fits_paper_margin,
+                said.fits_neither,
+            ];
+            assert!(fits.iter().all(|words| words.ends_with('.')));
+            assert!(said.fits_margin.contains("{mm} mm") && !said.fits_margin.contains("{paper}"));
+            assert!(said.fits_paper.contains("{paper}") && !said.fits_paper.contains("{mm}"));
+            assert!(said.fits_paper_margin.contains("{paper}") && said.fits_paper_margin.contains("{mm} mm"));
+            assert!(said.fits_neither.contains("A4") && said.fits_neither.contains("Letter"));
+            assert!(said.use_instead.contains("{what}") && !said.use_instead.ends_with('.'));
         }
         // No two languages have the same name for either window.
         for (i, one) in all.iter().enumerate() {

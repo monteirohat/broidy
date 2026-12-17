@@ -2520,12 +2520,30 @@ impl Session {
                 // The placement template: at the design's own size, or
                 // not at all.
                 Some(template) => {
+                    let paper_is = |paper: Paper| if paper == Paper::Letter { "letter" } else { "a4" };
                     let laid = io::template::sheet(&plan, template).map_err(|why| match why {
-                        io::template::NoSheet::TooBig => format!(
-                            "{why} It's printed at actual size, never smaller, on one page: {} paper is too small for {} x {} mm of stitches with their outline, whichever way it's turned.",
-                            if template.paper == Paper::Letter { "letter" } else { "a4" },
+                        // What would fit, and how to ask for it.
+                        io::template::NoSheet::TooBig(instead) => format!(
+                            "The design at its own size doesn't fit the page. It's printed at actual size, never smaller, on one page: {} paper is too small for {} x {} mm of stitches with their outline, whichever way it's turned. {}",
+                            paper_is(template.paper),
                             mm(plan.bounds().width()),
                             mm(plan.bounds().height()),
+                            match instead {
+                                io::template::Instead::Margin(margin) => format!(
+                                    "It fits with a margin of {margin} mm: ask again with `template`'s `margin` at {margin}."
+                                ),
+                                io::template::Instead::Paper(paper) => format!(
+                                    "It fits on {0} paper: ask again with `paper` at \"{0}\".",
+                                    paper_is(paper)
+                                ),
+                                io::template::Instead::PaperAndMargin(paper, margin) => format!(
+                                    "It fits on {0} paper with a margin of {margin} mm: ask again with `paper` at \"{0}\" and `template`'s `margin` at {margin}.",
+                                    paper_is(paper)
+                                ),
+                                io::template::Instead::Neither => {
+                                    "It's larger than a4 and letter paper at any margin.".to_string()
+                                }
+                            }
                         ),
                         io::template::NoSheet::NothingSewn => why.to_string(),
                     })?;

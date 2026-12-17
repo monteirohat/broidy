@@ -3,11 +3,12 @@
 //!
 //! The page has the design as large as it sews, an outline round it to
 //! cut along (the design's own contour a margin away from its stitches,
-//! or a rounded rectangle), a cross through the design's middle with
-//! its arms past the outline, to line up with the marks on the cloth,
-//! and rulers as long as the design, to hold a real one against: a
-//! printer that fits a page to its paper prints it smaller, and the
-//! rulers say so.
+//! the outside of it alone, or a rounded rectangle), a cross through
+//! the design's middle with its arms past the outline, to line up with
+//! the marks on the cloth, and rulers as long as the design, to hold a
+//! real one against: a printer that fits a page to its paper prints it
+//! smaller, and the rulers say so. Where the design doesn't fit the
+//! paper there's no page, and what would fit is said ([`Instead`]).
 //!
 //! [`sheet`] works out where everything is on the page, for a picture
 //! of it to be drawn from, and [`Sheet::pdf`] is the file. Like the
@@ -15,7 +16,7 @@
 
 use super::Paper;
 use super::pdf::{self, Face, Pdf};
-use crate::geom::{Area, Point, Rect, pt};
+use crate::geom::{Area, Point, Polygon, Rect, pt};
 use crate::model::Color;
 use crate::plan::StitchPlan;
 
@@ -47,6 +48,9 @@ impl Template {
     pub const MARGIN: f64 = 2.0;
     /// The widest margin, mm.
     pub const WIDEST: f64 = 20.0;
+    /// The margin's step, mm: what it's set in, and what a narrower
+    /// one that fits is worked out to.
+    pub const STEP: f64 = 0.5;
 }
 
 impl Default for Template {
@@ -61,21 +65,62 @@ impl Default for Template {
 }
 
 /// Why there's no sheet.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub enum NoSheet {
     /// The design has nothing to sew.
     NothingSewn,
     /// The design at its own size, with its outline and the cross, is
-    /// larger than the paper, whichever way the page is turned.
-    TooBig,
+    /// larger than the paper, whichever way the page is turned; and
+    /// what would fit.
+    TooBig(Instead),
+}
+
+/// What would fit, where the design with its margin doesn't fit the
+/// paper: never the design made smaller, nor spread over more pages.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Instead {
+    /// The same paper with a narrower margin: the widest that fits, in
+    /// the margin's steps ([`Template::STEP`]), mm.
+    Margin(f64),
+    /// The other paper, with the margin asked for.
+    Paper(Paper),
+    /// The other paper with a narrower margin, the widest that fits
+    /// there, mm: the paper asked for doesn't take the design at any.
+    PaperAndMargin(Paper, f64),
+    /// Neither paper, at any margin.
+    Neither,
+}
+
+/// A paper's name, as it's said.
+pub fn paper_name(paper: Paper) -> &'static str {
+    match paper {
+        Paper::A4 => "A4",
+        Paper::Letter => "Letter",
+    }
+}
+
+impl std::fmt::Display for Instead {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match *self {
+            Instead::Margin(margin) => write!(f, "It fits with a margin of {} mm.", super::num(margin)),
+            Instead::Paper(paper) => write!(f, "It fits on {}.", paper_name(paper)),
+            Instead::PaperAndMargin(paper, margin) => write!(
+                f,
+                "It fits on {} with a margin of {} mm.",
+                paper_name(paper),
+                super::num(margin)
+            ),
+            Instead::Neither => f.write_str("It's larger than A4 and Letter at any margin."),
+        }
+    }
 }
 
 impl std::fmt::Display for NoSheet {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(match self {
-            NoSheet::NothingSewn => "There's nothing in the design to sew.",
-            NoSheet::TooBig => "The design at its own size doesn't fit the page.",
-        })
+        match self {
+            NoSheet::NothingSewn => f.write_str("There's nothing in the design to sew."),
+            NoSheet::TooBig(instead) => write!(f, "The design at its own size doesn't fit the page. {instead}"),
+        }
     }
 }
 
@@ -156,7 +201,8 @@ pub struct Sheet {
     pub shift: Point,
     /// The stitches' box.
     pub design: Rect,
-    /// The line round the design: closed rings.
+    /// The line round the design: closed rings, one round each piece
+    /// that can be cut out, none in a hole of another.
     pub outline: Vec<Vec<Point>>,
     /// The design in its threads' colors, or as `body` in grey.
     pub color: bool,
@@ -243,7 +289,8 @@ pub struct Said {
 /// The paper is upright where the design fits it so, and on its side
 /// where it doesn't; a design that fits neither way with both rulers
 /// has one of them alone, and one that still doesn't fit has no sheet:
-/// it's never made smaller, nor spread over more pages.
+/// it's never made smaller, nor spread over more pages, and what would
+/// fit is said instead ([`Instead`]).
 pub fn sheet(plan: &StitchPlan, template: &Template) -> Result<Sheet, NoSheet> {
     // (A rectangle round a design in color needs no silhouette.)
     let body = if template.shape == Shape::Contour || !template.color {
@@ -267,45 +314,19 @@ pub fn sheet_of(plan: &StitchPlan, body: &Silhouette, template: &Template) -> Re
     } else {
         Template::MARGIN
     };
-    let outline: Vec<Vec<Point>> = match template.shape {
-        Shape::Contour => {
-            let grown = margin - THREAD / 2.0;
-            let round = if grown > 1e-6 { body.offset(grown) } else { body.clone() };
-            // Its holes aren't cut: the sheet is laid on the cloth whole.
-            round.polygons.iter().map(|polygon| thinned(&polygon.outer)).collect()
-        }
-        Shape::Rectangle => vec![rounded(stitched.inflated(margin), margin.max(3.0))],
+    let outline = outline_of(body, stitched, template.shape, margin);
+    let content = reach(stitched, &outline);
+    let (wide, tall) = size(template.paper);
+    let Some(Placed {
+        turned,
+        top,
+        left,
+        room,
+    }) = placed(content, template.paper)
+    else {
+        let reach_at = |margin: f64| reach(stitched, &outline_of(body, stitched, template.shape, margin));
+        return Err(NoSheet::TooBig(instead(reach_at, content, margin, template.paper)));
     };
-    let around = outline
-        .iter()
-        .fold(stitched, |around, ring| around.union(Rect::of(ring)));
-    let content = around.inflated(ARM);
-    let (wide, tall) = match template.paper {
-        Paper::A4 => (210.0, 297.0),
-        Paper::Letter => (215.9, 279.4),
-    };
-    let tries = [
-        (false, true, true),
-        (true, true, true),
-        (false, false, true),
-        (false, true, false),
-        (true, false, true),
-        (true, true, false),
-    ];
-    let (turned, top, left, room) = tries
-        .into_iter()
-        .find_map(|(turned, top, left)| {
-            let page = if turned { (tall, wide) } else { (wide, tall) };
-            let room = Rect::new(
-                pt(
-                    EDGE + if left { RULER } else { 0.0 },
-                    EDGE + HEAD + if top { RULER } else { 0.0 },
-                ),
-                pt(page.0 - EDGE, page.1 - EDGE - FOOT),
-            );
-            (content.width() <= room.width() && content.height() <= room.height()).then_some((turned, top, left, room))
-        })
-        .ok_or(NoSheet::TooBig)?;
     // Up against the rulers, which begin level with the design: what's
     // cut away is one corner of the paper.
     let shift = room.min - content.min;
@@ -370,6 +391,150 @@ pub fn sheet_of(plan: &StitchPlan, body: &Silhouette, template: &Template) -> Re
 /// The template of a plan as a PDF of one page; or why there's none.
 pub fn template_pdf(plan: &StitchPlan, template: &Template) -> Result<Vec<u8>, NoSheet> {
     Ok(sheet(plan, template)?.pdf(plan))
+}
+
+/// The line round the design, closed rings, the margin away from its
+/// stitches: the contour of `body`, the design's silhouette, or a
+/// rectangle round the stitches' box.
+///
+/// It's a line to cut along, and only what can be cut is drawn: the
+/// outside of each piece of the contour. The paper is laid on the cloth
+/// whole, so a piece's holes aren't cut out (the cross's lines meet in
+/// the hole of a ring, and cut away they'd be gone); and a piece in a
+/// hole, the dot in an O, is on paper that's kept, so it has no line of
+/// its own either. Pieces apart are cut round each.
+fn outline_of(body: &Area, stitched: Rect, shape: Shape, margin: f64) -> Vec<Vec<Point>> {
+    match shape {
+        Shape::Contour => {
+            let grown = margin - THREAD / 2.0;
+            let offset;
+            let round = if grown > 1e-6 {
+                offset = body.offset(grown);
+                &offset
+            } else {
+                body
+            };
+            outermost(round).map(|polygon| thinned(&polygon.outer)).collect()
+        }
+        Shape::Rectangle => vec![rounded(stitched.inflated(margin), margin.max(3.0))],
+    }
+}
+
+/// What would fit where the design doesn't at `margin` on `paper`,
+/// `content` being what it needs room for there, and `reach_at` what
+/// it needs at another margin (the line round it being worked out
+/// again for each, and the room it takes growing with the margin): a
+/// narrower margin on the same paper first, the widest in the margin's
+/// steps; then the other paper at that margin, or at the widest
+/// narrower one that fits there; or neither.
+fn instead(reach_at: impl Fn(f64) -> Rect, content: Rect, margin: f64, paper: Paper) -> Instead {
+    let other = match paper {
+        Paper::A4 => Paper::Letter,
+        Paper::Letter => Paper::A4,
+    };
+    // The steps narrower than the margin asked for, each worked out
+    // once whichever paper it's tried on.
+    let narrower = (margin / Template::STEP - 1e-9).ceil().max(0.0) as usize;
+    let mut known: Vec<Option<Rect>> = vec![None; narrower];
+    let mut fits = |step: usize, paper: Paper| {
+        let content = *known[step].get_or_insert_with(|| reach_at(step as f64 * Template::STEP));
+        placed(content, paper).is_some()
+    };
+    // The widest step that fits a paper, by halves: the narrower the
+    // margin, the less room it takes.
+    let mut widest = |paper: Paper| {
+        if narrower == 0 || !fits(0, paper) {
+            return None;
+        }
+        let (mut fitting, mut not) = (0, narrower);
+        while not - fitting > 1 {
+            let middle = (fitting + not) / 2;
+            if fits(middle, paper) {
+                fitting = middle;
+            } else {
+                not = middle;
+            }
+        }
+        Some(fitting as f64 * Template::STEP)
+    };
+    if let Some(fitting) = widest(paper) {
+        Instead::Margin(fitting)
+    } else if placed(content, other).is_some() {
+        Instead::Paper(other)
+    } else if let Some(fitting) = widest(other) {
+        Instead::PaperAndMargin(other, fitting)
+    } else {
+        Instead::Neither
+    }
+}
+
+/// The pieces of an area that aren't in a hole of another.
+fn outermost(area: &Area) -> impl Iterator<Item = &Polygon> {
+    let polygons = &area.polygons;
+    polygons.iter().enumerate().filter_map(move |(i, piece)| {
+        let (bounds, &at) = (piece.bounds(), piece.outer.first()?);
+        // (Pieces never cross: one is in another where any point of its
+        // edge is.)
+        let inside = |(j, other): (usize, &Polygon)| {
+            j != i && !other.holes.is_empty() && other.bounds().contains_rect(&bounds) && other.encloses(at)
+        };
+        (!polygons.iter().enumerate().any(inside)).then_some(piece)
+    })
+}
+
+/// What a sheet needs room for: the stitches and the line round them,
+/// with the cross's arms past it.
+fn reach(stitched: Rect, outline: &[Vec<Point>]) -> Rect {
+    (outline.iter())
+        .fold(stitched, |around, ring| around.union(Rect::of(ring)))
+        .inflated(ARM)
+}
+
+/// The paper, so wide and tall upright, mm.
+fn size(paper: Paper) -> (f64, f64) {
+    match paper {
+        Paper::A4 => (210.0, 297.0),
+        Paper::Letter => (215.9, 279.4),
+    }
+}
+
+/// How a sheet is laid on its paper: on its side or not, which rulers
+/// it has, and the room left for the design.
+struct Placed {
+    turned: bool,
+    top: bool,
+    left: bool,
+    room: Rect,
+}
+
+/// Where what's so large goes on the paper: upright with both rulers,
+/// on its side, then with one ruler alone. None: it fits no way.
+fn placed(content: Rect, paper: Paper) -> Option<Placed> {
+    let (wide, tall) = size(paper);
+    let tries = [
+        (false, true, true),
+        (true, true, true),
+        (false, false, true),
+        (false, true, false),
+        (true, false, true),
+        (true, true, false),
+    ];
+    tries.into_iter().find_map(|(turned, top, left)| {
+        let page = if turned { (tall, wide) } else { (wide, tall) };
+        let room = Rect::new(
+            pt(
+                EDGE + if left { RULER } else { 0.0 },
+                EDGE + HEAD + if top { RULER } else { 0.0 },
+            ),
+            pt(page.0 - EDGE, page.1 - EDGE - FOOT),
+        );
+        (content.width() <= room.width() && content.height() <= room.height()).then_some(Placed {
+            turned,
+            top,
+            left,
+            room,
+        })
+    })
 }
 
 impl Sheet {
@@ -586,6 +751,85 @@ mod tests {
         assert!((sheet.design.min - plan.bounds().min).distance(sheet.shift) < 1e-9);
     }
 
+    /// Rings sewn round with a run, each about a middle and so wide.
+    fn rings(rings: &[(Point, f64)]) -> StitchPlan {
+        let mut design = Design::new("Rings");
+        for &(middle, radius) in rings {
+            design.add(Object::new(
+                Path::circle(middle, radius),
+                Stitch::Run(RunStitch::default()),
+                Color::BLACK,
+            ));
+        }
+        crate::plan::plan(&design)
+    }
+
+    #[test]
+    fn a_hole_and_what_is_in_it_have_no_line_to_cut() {
+        let contour = |plan: &StitchPlan| sheet(plan, &Template::default()).unwrap();
+        // A ring with a dot in its middle, as an O with something in it:
+        // the paper is cut along the outside alone. The ring's hole has
+        // no line, and the dot in it none of its own either.
+        let middle = pt(0.0, 0.0);
+        let dotted = contour(&rings(&[(middle, 25.0), (middle, 3.0)]));
+        assert_eq!(dotted.outline.len(), 1, "{} lines", dotted.outline.len());
+        // The one there is goes round the outside, the margin away.
+        let at = middle + dotted.shift;
+        for &point in &dotted.outline[0] {
+            assert!((point.distance(at) - 27.0).abs() < 0.2, "{}", point.distance(at));
+        }
+        // A ring in a ring with a dot in that: still the outside alone.
+        let nested = contour(&rings(&[(middle, 40.0), (middle, 20.0), (middle, 3.0)]));
+        assert_eq!(nested.outline.len(), 1, "{} lines", nested.outline.len());
+        // With the margin so wide the ring's hole closes up, one line as
+        // before.
+        let wide = Template {
+            margin: 20.0,
+            ..Template::default()
+        };
+        assert_eq!(
+            sheet(&rings(&[(middle, 25.0), (middle, 3.0)]), &wide)
+                .unwrap()
+                .outline
+                .len(),
+            1
+        );
+        // In black alone the design is drawn whole, its ring's hole and
+        // the dot in it as they are; the line round it is the same.
+        let grey = Template {
+            color: false,
+            ..Template::default()
+        };
+        let drawn = sheet(&rings(&[(middle, 25.0), (middle, 3.0)]), &grey).unwrap();
+        assert_eq!(drawn.outline, dotted.outline);
+        assert!(drawn.body.len() >= 3, "{} rings", drawn.body.len());
+    }
+
+    #[test]
+    fn pieces_apart_keep_a_line_each() {
+        let contour = |plan: &StitchPlan| sheet(plan, &Template::default()).unwrap();
+        // Side by side.
+        let apart = contour(&rings(&[(pt(0.0, 0.0), 10.0), (pt(40.0, 0.0), 10.0)]));
+        assert_eq!(apart.outline.len(), 2);
+        // A dot in the mouth of a C is inside the C's box, but not in a
+        // hole of it: it's cut round as a piece of its own.
+        let mut design = Design::new("C");
+        let arc: Vec<Point> = (0..=50)
+            .map(|step| {
+                let turn = (30.0 + 300.0 * f64::from(step) / 50.0).to_radians();
+                pt(turn.cos(), turn.sin()) * 20.0
+            })
+            .collect();
+        for path in [Path::polyline(&arc, false), Path::circle(pt(0.0, 0.0), 3.0)] {
+            design.add(Object::new(path, Stitch::Run(RunStitch::default()), Color::BLACK));
+        }
+        let mouth = contour(&crate::plan::plan(&design));
+        assert_eq!(mouth.outline.len(), 2);
+        // And a ring and a dot beside it, not in it.
+        let beside = contour(&rings(&[(pt(0.0, 0.0), 25.0), (pt(40.0, 0.0), 3.0)]));
+        assert_eq!(beside.outline.len(), 2);
+    }
+
     #[test]
     fn the_cross_is_at_the_designs_middle_and_goes_past_the_outline() {
         let plan = sample();
@@ -700,12 +944,103 @@ mod tests {
             }
         }
         // Larger than the paper: no sheet, and nothing made smaller.
-        assert_eq!(laid(300.0, 300.0, Paper::A4), Err(NoSheet::TooBig));
-        assert_eq!(laid(160.0, 260.0, Paper::A4), Err(NoSheet::TooBig));
+        assert_eq!(laid(300.0, 300.0, Paper::A4), Err(NoSheet::TooBig(Instead::Neither)));
+        assert_eq!(laid(160.0, 260.0, Paper::A4), Err(NoSheet::TooBig(Instead::Neither)));
         // Letter is wider and shorter than A4.
         assert_eq!(laid(100.0, 100.0, Paper::Letter).unwrap().page, (215.9, 279.4));
         assert_eq!(sides(&laid(150.0, 225.0, Paper::Letter).unwrap()), [Side::Left]);
         assert_eq!(sides(&laid(150.0, 225.0, Paper::A4).unwrap()), [Side::Top, Side::Left]);
+    }
+
+    /// A box so wide and tall on a paper, its line a margin from it.
+    fn laid(wide: f64, tall: f64, shape: Shape, paper: Paper, margin: f64) -> Result<Sheet, NoSheet> {
+        sheet(
+            &boxed(wide, tall),
+            &Template {
+                shape,
+                margin,
+                paper,
+                ..Template::default()
+            },
+        )
+    }
+
+    #[test]
+    fn where_it_doesnt_fit_the_widest_margin_that_does_is_said() {
+        // 157.4 × 200 mm on A4 is upright with the ruler down the left
+        // gone, 190 mm across for the design, its margin either side and
+        // the cross's arms past it (5 mm each): a margin of 11.3 mm at
+        // most, 11 in the margin's steps.
+        for shape in [Shape::Contour, Shape::Rectangle] {
+            let at = |margin: f64| laid(157.4, 200.0, shape, Paper::A4, margin);
+            for asked in [20.0, 15.0, 11.5, 11.4] {
+                assert_eq!(
+                    at(asked),
+                    Err(NoSheet::TooBig(Instead::Margin(11.0))),
+                    "{shape:?} {asked}"
+                );
+            }
+            // And with that, it fits.
+            let sides: Vec<Side> = at(11.0).unwrap().rulers.iter().map(|ruler| ruler.side).collect();
+            assert_eq!(sides, [Side::Top], "{shape:?}");
+        }
+        // A narrower margin on the paper asked for comes before the
+        // other paper, which may not be to hand: 176.6 × 165 mm fits A4
+        // at a margin of 1.5 mm, though Letter at 2.
+        let both = |paper: Paper, margin: f64| laid(176.6, 165.0, Shape::Contour, paper, margin);
+        assert_eq!(both(Paper::A4, 2.0), Err(NoSheet::TooBig(Instead::Margin(1.5))));
+        assert!(both(Paper::A4, 1.5).is_ok() && both(Paper::Letter, 2.0).is_ok());
+    }
+
+    #[test]
+    fn where_no_margin_fits_the_paper_the_other_paper_is_said() {
+        // Letter is wider than A4: 181 × 165 mm is too wide for A4
+        // upright and too tall for it on its side, at any margin, and
+        // fits Letter at the margin asked for.
+        assert_eq!(
+            laid(181.0, 165.0, Shape::Contour, Paper::A4, 2.0),
+            Err(NoSheet::TooBig(Instead::Paper(Paper::Letter)))
+        );
+        assert!(laid(181.0, 165.0, Shape::Contour, Paper::Letter, 2.0).is_ok());
+        // A4 is taller than Letter.
+        assert_eq!(
+            laid(150.0, 240.0, Shape::Rectangle, Paper::Letter, 2.0),
+            Err(NoSheet::TooBig(Instead::Paper(Paper::A4)))
+        );
+        assert!(laid(150.0, 240.0, Shape::Rectangle, Paper::A4, 2.0).is_ok());
+        // 184 × 165 mm fits Letter on its side at a margin of 1 mm at
+        // most, and A4 at none.
+        for shape in [Shape::Contour, Shape::Rectangle] {
+            assert_eq!(
+                laid(184.0, 165.0, shape, Paper::A4, 2.0),
+                Err(NoSheet::TooBig(Instead::PaperAndMargin(Paper::Letter, 1.0))),
+                "{shape:?}"
+            );
+            let letter = laid(184.0, 165.0, shape, Paper::Letter, 1.0).unwrap();
+            assert!(letter.turned);
+            assert!(laid(184.0, 165.0, shape, Paper::Letter, 1.5).is_err());
+        }
+    }
+
+    #[test]
+    fn larger_than_either_paper_at_any_margin_is_said() {
+        for (wide, tall) in [(300.0, 300.0), (160.0, 260.0), (250.0, 250.0)] {
+            for paper in [Paper::A4, Paper::Letter] {
+                for margin in [0.0, 2.0, 20.0] {
+                    assert_eq!(
+                        laid(wide, tall, Shape::Contour, paper, margin),
+                        Err(NoSheet::TooBig(Instead::Neither)),
+                        "{wide} × {tall} on {paper:?} at {margin}"
+                    );
+                }
+            }
+        }
+        // At no margin at all, nothing narrower is offered; the other
+        // paper is, where it fits.
+        assert_eq!(
+            laid(181.0, 165.0, Shape::Contour, Paper::A4, 0.0),
+            Err(NoSheet::TooBig(Instead::Paper(Paper::Letter)))
+        );
     }
 
     #[test]
@@ -717,9 +1052,19 @@ mod tests {
             NoSheet::NothingSewn.to_string(),
             "There's nothing in the design to sew."
         );
+        // Where it doesn't fit, what would.
         assert_eq!(
-            NoSheet::TooBig.to_string(),
-            "The design at its own size doesn't fit the page."
+            NoSheet::TooBig(Instead::Neither).to_string(),
+            "The design at its own size doesn't fit the page. It's larger than A4 and Letter at any margin."
+        );
+        assert_eq!(
+            NoSheet::TooBig(Instead::Margin(1.5)).to_string(),
+            "The design at its own size doesn't fit the page. It fits with a margin of 1.5 mm."
+        );
+        assert_eq!(Instead::Paper(Paper::Letter).to_string(), "It fits on Letter.");
+        assert_eq!(
+            Instead::PaperAndMargin(Paper::A4, 11.0).to_string(),
+            "It fits on A4 with a margin of 11 mm."
         );
     }
 

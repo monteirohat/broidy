@@ -196,14 +196,18 @@ with Wireless LAN speak the same way, and haven't been tried one by one.
 **It prints a template to place the hoop by, and the worksheet.** File ›
 Print › **Template…** makes one sheet of the design at its real size, with an
 outline round it to cut along (the design's own contour, or a rectangle,
-as far from the stitches as you set), a cross through its middle and
-rulers as long as the design: print it at 100%, check the rulers with a
-real one, and lay it on the cloth where the design is to go. A4 or
-Letter, in color or in black alone, saved as a PDF or printed straight
-away with your computer's own printing. File › Print › **Worksheet…**
-(⌘P, Ctrl+P) prints the production worksheet, the pages Export writes as
-its PDF: on a Mac in the system's print panel, and on Windows and Linux
-after a small window has said what's to be printed and where it goes.
+as far from the stitches as you set; round the outside alone, not round
+a hole in the design or what's inside it), a cross through its middle
+and rulers as long as the design: print it at 100%, check the rulers
+with a real one, and lay it on the cloth where the design is to go. A4
+or Letter, in color or in black alone, saved as a PDF or printed
+straight away with your computer's own printing. A design that doesn't
+fit the paper is never made smaller: Broidy says what would fit, a
+narrower margin or the other paper, with a button that sets it. File ›
+Print › **Worksheet…** (⌘P, Ctrl+P) prints the production worksheet,
+the pages Export writes as its PDF: on a Mac in the system's print
+panel, and on Windows and Linux after a small window has said what's to
+be printed and where it goes.
 
 **An AI assistant can draw in it.** In the **Agent** panel you say what you
 want, and an assistant you have (Codex, Claude Code or Antigravity) works
