@@ -64,8 +64,9 @@ muda = { version = "0.21", default-features = false }
 # The files the Finder asks the app to open (desktop/src/opened.rs): the
 # versions the window's own library already brings.
 objc2 = "0.6"
-# And the system's print panel, a template's sheet is printed with
-# (desktop/src/printing.rs).
+# And the system's print panel, a template's sheet and a worksheet's
+# pages are printed with (desktop/src/printing.rs; the worksheet's by the
+# Mac's own PDFKit, linked there, with nothing more to build).
 objc2-foundation = { version = "0.3", default-features = false, features = [
     "std",
     "NSAppleEventDescriptor",
@@ -121,8 +122,8 @@ objc2-core-video = { version = "0.3", default-features = false, features = [
     "CVReturn",
 ] }
 
-# A template's sheet handed to the program that prints PDF files
-# (desktop/src/printing.rs).
+# A template's sheet, and a worksheet's pages, handed to the program that
+# prints PDF files (desktop/src/printing.rs).
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 

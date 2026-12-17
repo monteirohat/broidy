@@ -7,6 +7,99 @@
 //! program that prints PDF files there, as Print in a PDF's own menu in
 //! the File Explorer does. On Linux it's sent to the printer that's set
 //! as the one to print on, by CUPS's `lp`, at its own size.
+//!
+//! A template is one page ([`print_pdf`]); a worksheet may be more
+//! ([`print_pages`]): on Windows and Linux they're printed alike, every
+//! page there is.
+
+/// The system's printing asks itself what's printed and where, before
+/// anything is: a Mac's print panel does. Linux's `lp` prints at once,
+/// on the printer set as the default, and the program that prints PDF
+/// files on Windows may.
+pub const ASKS: bool = cfg!(target_os = "macos");
+
+/// Prints `pages`, a PDF of as many pages as it has, each at its own
+/// size, called `name` where the system says what's being printed: as
+/// [`print_pdf`] prints its one page. Whether it was printed (not,
+/// where it was given up in the print panel), or why it couldn't be.
+#[cfg(target_os = "macos")]
+pub fn print_pages(pages: &[u8], name: &str) -> Result<bool, String> {
+    use objc2::MainThreadMarker;
+    use objc2_foundation::NSString;
+
+    let mtm = MainThreadMarker::new().ok_or("It's printed from the app's window.")?;
+    let printing = pages_to_print(pages, mtm)?;
+    printing.setJobTitle(Some(&NSString::from_str(name)));
+    printing.setShowsPrintPanel(true);
+    printing.setShowsProgressPanel(true);
+    Ok(printing.runOperation())
+}
+
+// PDFKit, the Mac's own reading and printing of PDF files, as Preview
+// prints them: there with the system since macOS 10.13.
+#[cfg(target_os = "macos")]
+#[link(name = "PDFKit", kind = "framework")]
+unsafe extern "C" {}
+
+/// How every page of `pages` is printed: by PDFKit, each page at its
+/// own size and not fitted to the paper, turned where the paper chosen
+/// is turned the other way, on paper of the first page's size to begin
+/// with (A4 or Letter, a worksheet's), with no margins.
+#[cfg(target_os = "macos")]
+pub fn pages_to_print(
+    pages: &[u8],
+    _on_the_main_thread: objc2::MainThreadMarker,
+) -> Result<objc2::rc::Retained<objc2_app_kit::NSPrintOperation>, String> {
+    use objc2::msg_send;
+    use objc2::rc::{Allocated, Retained};
+    use objc2::runtime::{AnyClass, AnyObject};
+    use objc2_app_kit::{NSPaperOrientation, NSPrintInfo, NSPrintOperation};
+    use objc2_foundation::{NSData, NSSize};
+
+    /// PDFKit's kPDFPrintPageScaleNone: a page at its own size.
+    const AT_ITS_SIZE: isize = 0;
+    let unread = "The pages couldn't be read to be printed.";
+    let (wide, high) = page_size(pages).ok_or(unread)?;
+    let class = AnyClass::get(c"PDFDocument").ok_or("The Mac's PDFKit wasn't found.")?;
+    let data = NSData::with_bytes(pages);
+    // SAFETY: PDFDocument is an NSObject; its initWithData: takes an
+    // NSData and gives the document, or nil where it can't be read.
+    let document: Option<Retained<AnyObject>> = unsafe {
+        let made: Allocated<AnyObject> = msg_send![class, alloc];
+        msg_send![made, initWithData: &*data]
+    };
+    let document = document.ok_or(unread)?;
+    let info = NSPrintInfo::new();
+    info.setOrientation(match wide > high {
+        true => NSPaperOrientation::Landscape,
+        false => NSPaperOrientation::Portrait,
+    });
+    info.setPaperSize(NSSize::new(wide, high));
+    info.setTopMargin(0.0);
+    info.setBottomMargin(0.0);
+    info.setLeftMargin(0.0);
+    info.setRightMargin(0.0);
+    // SAFETY: printOperationForPrintInfo:scalingMode:autoRotate: takes
+    // the print info, a PDFPrintScalingMode (an NSInteger) and a BOOL,
+    // and gives the operation, or nil.
+    let printing: Option<Retained<NSPrintOperation>> = unsafe {
+        msg_send![
+            &*document,
+            printOperationForPrintInfo: &*info,
+            scalingMode: AT_ITS_SIZE,
+            autoRotate: true
+        ]
+    };
+    printing.ok_or_else(|| "The Mac couldn't print these pages.".to_string())
+}
+
+/// Prints `pages`, a PDF of as many pages as it has, each at its own
+/// size, called `name` where the system says what's being printed: as
+/// [`print_pdf`] prints a template's one page.
+#[cfg(not(target_os = "macos"))]
+pub fn print_pages(pages: &[u8], name: &str) -> Result<bool, String> {
+    print_pdf(pages, name)
+}
 
 /// Prints `sheet`, a PDF, called `name` where the system says what's
 /// being printed. Whether it was printed (not, where it was given up in

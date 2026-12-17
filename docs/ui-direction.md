@@ -838,7 +838,8 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
     same in every language. They're the tools' only while the keys are
     the cloth's: not while words are typed onto it or into a field, nor
     while something waits for an answer; and with Ctrl, Alt or ⌘ held a
-    letter is a command's. The shapes' key opens the shapes beside
+    letter is a command's (Ctrl+P, ⌘P on a Mac, prints the worksheet,
+    since 0.3.16, and doesn't take the Pen). The shapes' key opens the shapes beside
     their button, as a press on it does, and pressed again shuts them.
   - **Eyedropper** has the last place, under Measure's, a place of
     its own: a click with it on thread takes that thread, for what's
@@ -5120,7 +5121,9 @@ and Linux. The File menu (⌘ in place of Ctrl on the Mac):
 | *(a line)* | | |
 | Export | Ctrl+E | The Export window (see Files): for the design in the work area, and on the start screen for the one that's picked there. It does nothing in the gallery |
 | Send to Machine… | | The Send to Machine window (see Sending to a machine), with the same design in its list: the one in the work area, or the one picked on the start screen |
-| Print Template… | | The Print Template window (see Printing a placement template), for the design in the work area (since 0.3.15). It waits where no design is showing, and where the one that is sews nothing |
+| Print | | A submenu, opened as Open Recent is (since 0.3.16; before, File › Print Template… was where Template… is now), with two items, the same in the window's own menu bar and in the Mac's. Each waits where no design is showing, and where the one that is sews nothing, and so does Worksheet's key |
+| Print › Worksheet… | Ctrl+P | The design in the work area's production worksheet printed (see Printing the worksheet), the pages Export's worksheet PDF has (since 0.3.16; before, it was only written as a file, by Export). On a Mac, straight to the system's print panel; on Windows and Linux, after the Print Worksheet window has said what's to be printed. The key is the one programs have for Print, and was no other command's: P alone is the Pen's |
+| Print › Template… | | The Print Template window (see Printing a placement template), for the design in the work area (since 0.3.15, as File › Print Template… until 0.3.16) |
 
 The Edit menu, after it:
 
@@ -6344,12 +6347,14 @@ Not there yet, and set out part by part after this:
 - **Print Template** (since 0.3.15, asked by the user 2026-12-16) makes
   a design's placement template: one sheet to print at actual size, cut
   out and lay on the cloth, to put the hoop where the design is to be
-  sewn. It's opened by File › Print Template…, in the window's own menu
-  bar and in the system's, and by nothing else: the top bar has no
-  button for it, by the user's word (one beside Clean view was asked
-  for first, and then taken back: "so no menu File mesmo"), and its
-  right end is as it was. The item waits where no design is showing,
-  and where the one that is sews nothing.
+  sewn. It's opened by File › Print › Template… (since 0.3.16, the
+  user's item 37; before, by File › Print Template…, the item Print's
+  submenu took the place of), in the window's own menu bar and in the
+  system's, and by nothing else: the top bar has no button for it, by
+  the user's word (one beside Clean view was asked for first, and then
+  taken back: "so no menu File mesmo"), and its right end is as it
+  was. The item waits where no design is showing, and where the one
+  that is sews nothing.
 - **The sheet** has the design as large as it sews, a millimetre of
   cloth a millimetre of paper; a line round it in dashes, to cut along;
   a cross through the design's middle, one line across and one down,
@@ -6441,6 +6446,73 @@ Not there yet, and set out part by part after this:
   tenth of a millimetre. Not yet: the real window, the system's dialog,
   the Mac's print panel, Windows' and Linux's printing, and a sheet on
   paper from a real printer with a ruler held against it.
+
+### Printing the worksheet
+
+- **Worksheet…** (since 0.3.16, the user's item 37 for it: File › Print
+  a submenu, Worksheet… beside Template…) prints the design
+  in the work area's production worksheet with no file saved: the same
+  pages Export's worksheet PDF has, to the byte (the engine's
+  `io::worksheet_pdf`, the design's name over it, its hoop, its threads
+  named from the chart last browsed, its paper A4, or Letter where
+  sizes are shown in inches, as Files says), as many pages as its
+  threads' rows go on to. It's File › Print › Worksheet…, Ctrl+P (⌘P on
+  a Mac), in the window's own menu bar and in the Mac's; it waits, and
+  its key does nothing, where no design is showing and where the one
+  that is sews nothing, as Template… does. The job is named for the
+  design ("Flower worksheet").
+- **How it's printed** depends on whether the system's printing asks
+  first what's printed and where (`printing::ASKS`; in tests the app's
+  `printing_asks`, and the printing itself a hook, `worksheet_print`,
+  so nothing is printed):
+  - On a Mac, it goes straight to the system's print panel, as ⌘P does
+    in every Mac program: the panel asks for the printer, the copies
+    and the paper, with a picture of every page, and nothing's printed
+    till Print is pressed there. The pages are printed by PDFKit, the
+    Mac's own printing of PDF files, as Preview prints them: every page,
+    each at its own size and not fitted to the paper (turned where the
+    paper chosen is turned the other way), on paper of the worksheet's
+    size to begin with (the worksheet keeps 14 mm clear of its edge,
+    more than a printer leaves). Given up in the panel, nothing more's
+    done. (Not the template's way, one page drawn on a view of its own,
+    which prints a page alone.)
+  - On Windows and Linux, the **Print Worksheet** window comes first,
+    since what prints there asks nothing itself: Linux's `lp` prints at
+    once on the printer set as the default, and the program that prints
+    PDF files on Windows may too, so a key pressed by mistake would
+    print with nothing asked. The window is over the app, centred, in
+    the look of the template's (420 wide, corners 14, 20 round its
+    contents): its name and the design's, the round grey close; what's
+    on the worksheet ("The design's size, hoop, stitches, threads and
+    time, a picture of its stitches, and a row for each thread in the
+    order they go on."); under that, each under its name in quiet
+    words, its **Paper** and how many **Pages**; what Print does with
+    it there, quiet (on Linux "Print sends it straight to the printer
+    set as the default, with nothing more asked.", on Windows "Print
+    hands it to the program that prints PDF files on this computer.");
+    and at the foot's right **Cancel** and **Print**, the one that goes
+    ahead (no dots: nothing more is asked after it). Print, or Enter,
+    prints it, the same way the template's Print… does there, and the
+    window is put away; Cancel, the close button, Escape or a click
+    outside it puts it away with nothing printed. The worksheet is made
+    when the window opens, and again only where the design or what it's
+    made with changes.
+  - Where it can't be printed, a notice says why, "The worksheet
+    couldn't be printed", as the template's Print… says it; the window,
+    where there is one, stays.
+- Offered, not built: Save PDF… in the Print Worksheet window (Export
+  writes it); the worksheet's client, order, date and notes, which the
+  engine can put on it; an agent's tool to print it.
+- Seen in the tests' pictures, the File menu's Print and the window,
+  in the light look and the dark; the Mac's printing of a worksheet of
+  two pages run once into a PDF file in place of a printer (not in the
+  tests: it's the Mac's own printing, which wants the app's main
+  thread), the pages turned into pictures and looked at: both pages,
+  each on A4, as the worksheet has them, sitting about 8 mm higher on
+  the paper than on the page, as the printing system puts a page at
+  100% within what the printer prints, nothing cut off. Not yet: the
+  real window, the Mac's print panel, Windows' and Linux's printing,
+  and a worksheet on paper.
 
 ## 13. Open decisions
 

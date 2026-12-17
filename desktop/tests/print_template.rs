@@ -1,15 +1,21 @@
-//! Print Template, drawn with no window as the app's other screens are
-//! (see `screens.rs`): that it's in the File menu and nowhere else, that
-//! its window shows the sheet and remembers what's chosen in it, and
-//! that the sheet is saved where it's asked. With `BROIDY_SCREENS`
-//! naming a folder, what it looks like, as pictures.
+//! File › Print, drawn with no window as the app's other screens are
+//! (see `screens.rs`): that it's a submenu of the File menu with the
+//! worksheet and the template in it, and nowhere else; that the
+//! template's window shows the sheet and remembers what's chosen in it,
+//! and that the sheet is saved where it's asked; and that the worksheet
+//! is printed as the Export window's PDF of it is, straight to the
+//! system's print panel where that asks first, and after a window of
+//! the app's own has said what's to be printed where it doesn't. With
+//! `BROIDY_SCREENS` naming a folder, what it looks like, as pictures.
 //!
 //! (No test presses Save PDF… without first handing the app the place
 //! to save in: the system's own dialog is never opened. Nor is anything
-//! printed: what Print… hands the sheet to is the test's own.)
+//! printed: what Print… and Worksheet… hand their pages to is the
+//! test's own.)
 
 use broidy_desktop::app::{App, Command, MenuBar};
 use broidy_desktop::clipboard::Clipboard;
+use broidy_desktop::export::{self, Kind};
 use broidy_desktop::settings::Settings;
 use broidy_desktop::unit::Unit;
 use broidy_engine::geom::{Path as Outline, Rect, pt};
@@ -83,6 +89,7 @@ fn harness<'a>(theme: egui::Theme, menu_bar: MenuBar, settings: Settings) -> Har
             // printing.)
             app.template_file = |_, _| None;
             app.template_print = |_, _| Ok(false);
+            app.worksheet_print = |_, _| Ok(false);
             app.run(Command::New, &created.egui_ctx);
             app
         });
@@ -150,39 +157,90 @@ fn choose(harness: &mut Harness<'_, App>, name: &str) {
     harness.run_steps(3);
 }
 
+/// Worksheet…'s key: ⌘P on a Mac, Ctrl+P on Windows and Linux.
+const PRINT: egui::KeyboardShortcut = egui::KeyboardShortcut::new(egui::Modifiers::COMMAND, egui::Key::P);
+
+/// File › Print, opened as Open Recent is.
+fn print_menu(harness: &mut Harness<'_, App>) {
+    tap(harness, "File");
+    tap(harness, "Print");
+}
+
+/// The File menu's Print › Worksheet…, said with its key after it:
+/// whether it's there to press.
+fn worksheet_item(harness: &Harness<'_, App>) -> bool {
+    let item = harness.get_by_label_contains("Worksheet…");
+    let said = item.accesskit_node().label().unwrap_or_default();
+    let keys = harness.ctx.format_shortcut(&PRINT);
+    assert!(said.contains(&keys), "{said}, with {keys}");
+    !item.accesskit_node().is_disabled()
+}
+
 #[test]
-fn print_template_is_in_the_file_menu_alone_and_waits_with_nothing_sewn() {
+fn print_is_a_submenu_of_the_file_menu_with_the_worksheet_and_the_template_which_wait_with_nothing_sewn() {
     let folder = folder("menu");
     let mut harness = harness(egui::Theme::Light, MenuBar::InWindow, Settings::default());
-    // Under Send to Machine, the last of the File menu; and, with
-    // nothing sewn, waiting.
+    // (Nothing's printed with nothing sewn: not by the menu, nor its
+    // key, nor the command.)
+    app(&mut harness).printing_asks = true;
+    app(&mut harness).worksheet_print = |_, _| panic!("there's nothing to print");
+    // Under Send to Machine, the last of the File menu: Print, which
+    // opens as Open Recent does. Print Template… is gone.
     tap(&mut harness, "File");
     let (send, print) = (
         harness.get_by_label_contains("Send to Machine…").rect(),
-        harness.get_by_label("Print Template…").rect(),
+        harness.get_by_label("Print").rect(),
     );
     assert!(send.bottom() <= print.top(), "{send:?} {print:?}");
-    assert!(harness.get_by_label("Print Template…").accesskit_node().is_disabled());
-    keep(&mut harness, "template-menu-waiting");
+    assert!(harness.query_by_label_contains("Print Template").is_none());
+    keep(&mut harness, "print-menu-closed");
+    tap(&mut harness, "Print");
+    // In it, Worksheet… with its key, over Template…; with nothing
+    // sewn, both waiting.
+    let (worksheet, template) = (
+        harness.get_by_label_contains("Worksheet…").rect(),
+        harness.get_by_label("Template…").rect(),
+    );
+    assert!(worksheet.bottom() <= template.top(), "{worksheet:?} {template:?}");
+    assert!(!worksheet_item(&harness));
+    assert!(harness.get_by_label("Template…").accesskit_node().is_disabled());
+    keep(&mut harness, "print-menu-waiting");
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(3);
     harness.key_press(egui::Key::Escape);
     harness.run_steps(3);
     assert!(!app(&mut harness).can_print_template());
     asked(&mut harness);
     assert!(app(&mut harness).print_template().is_none());
+    let ctx = harness.ctx.clone();
+    app(&mut harness).run(Command::PrintWorksheet, &ctx);
+    harness.run_steps(3);
+    harness.key_press_modifiers(PRINT.modifiers, PRINT.logical_key);
+    harness.run_steps(3);
+    app(&mut harness).printing_asks = false;
+    app(&mut harness).run(Command::PrintWorksheet, &ctx);
+    harness.run_steps(3);
+    assert!(app(&mut harness).print_worksheet().is_none());
+    assert!(app(&mut harness).notice().is_none());
 
-    // The top bar has no button for it: its right end is as it was,
-    // Clean view and the panels' button.
+    // The top bar has no button for either: its right end is as it
+    // was, Clean view and the panels' button.
     assert!(harness.query_by_label("Print Template").is_none());
+    assert!(harness.query_by_label_contains("Worksheet").is_none());
     harness.get_by_label("Clean view");
 
-    // With something sewn it's there to press, and shows the window.
+    // With something sewn both are there to press, and Template… shows
+    // the template's window.
+    app(&mut harness).worksheet_print = |_, _| Ok(false);
     open(&mut harness, &folder, &flower());
     assert!(app(&mut harness).can_print_template());
-    tap(&mut harness, "File");
-    assert!(!harness.get_by_label("Print Template…").accesskit_node().is_disabled());
-    keep(&mut harness, "template-menu");
-    tap(&mut harness, "Print Template…");
+    print_menu(&mut harness);
+    assert!(worksheet_item(&harness));
+    assert!(!harness.get_by_label("Template…").accesskit_node().is_disabled());
+    keep(&mut harness, "print-menu");
+    tap(&mut harness, "Template…");
     assert!(app(&mut harness).print_template().is_some());
+    assert!(app(&mut harness).print_worksheet().is_none());
     // (Still no button of that name in the bar: the one thing so named
     // is the window's own heading.)
     assert_eq!(harness.query_all_by_label("Print Template").count(), 1);
@@ -198,11 +256,271 @@ fn print_template_is_in_the_file_menu_alone_and_waits_with_nothing_sewn() {
     tap(&mut harness, "Cancel");
     assert!(app(&mut harness).print_template().is_none());
 
-    // Not on the start screen: there's no design showing.
+    // Not on the start screen: there's no design showing. Both wait
+    // there, and the worksheet's key does nothing.
     tap(&mut harness, "Designs");
     assert!(!app(&mut harness).can_print_template());
     asked(&mut harness);
     assert!(app(&mut harness).print_template().is_none());
+    app(&mut harness).worksheet_print = |_, _| panic!("there's no design showing");
+    print_menu(&mut harness);
+    assert!(!worksheet_item(&harness));
+    assert!(harness.get_by_label("Template…").accesskit_node().is_disabled());
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(3);
+    harness.key_press_modifiers(PRINT.modifiers, PRINT.logical_key);
+    harness.run_steps(3);
+    assert!(app(&mut harness).print_worksheet().is_none());
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
+/// A design of many threads, each a line of its own color: its
+/// worksheet's rows go on to a second page.
+fn many_threads() -> Design {
+    let mut design = Design::new("Sampler");
+    for i in 0..24 {
+        let y = f64::from(i) * 3.0;
+        design.add(Object::new(
+            Outline::line(pt(0.0, y), pt(40.0, y)),
+            Stitch::Run(RunStitch::default()),
+            Color::rgb(10 * i as u8, 200 - 8 * i as u8, 90),
+        ));
+    }
+    design
+}
+
+/// The worksheet the Export window writes as a PDF of the design that's
+/// showing, with the same settings: what's to be printed.
+fn worksheet(harness: &mut Harness<'_, App>) -> Vec<u8> {
+    let app = app(harness);
+    let sheet = export::sheet(&app.settings);
+    let (files, _) = export::files(app.document(), &[Kind::WorksheetPdf], &sheet);
+    assert_eq!(files.len(), 1);
+    files[0].1.clone()
+}
+
+/// What the tests' printing of the worksheet was handed, in the test
+/// that goes straight to the print panel: each worksheet, and what it
+/// was to be called.
+static PANEL: std::sync::Mutex<Vec<(Vec<u8>, String)>> = std::sync::Mutex::new(Vec::new());
+
+#[test]
+fn worksheet_goes_straight_to_the_systems_print_panel_where_that_asks_first() {
+    let folder = folder("worksheet-panel");
+    let mut harness = harness(egui::Theme::Light, MenuBar::InWindow, Settings::default());
+    // (As on a Mac: its print panel asks what's printed, and where.)
+    app(&mut harness).printing_asks = true;
+    app(&mut harness).template_file = |_, _| panic!("nothing's saved");
+    app(&mut harness).export_folder = |_| panic!("nothing's exported");
+    open(&mut harness, &folder, &flower());
+    // Given up in the print panel: nothing more's done, and nothing's
+    // said.
+    app(&mut harness).worksheet_print = |sheet, name| {
+        PANEL.lock().unwrap().push((sheet.to_vec(), name.to_string()));
+        Ok(false)
+    };
+    print_menu(&mut harness);
+    harness.get_by_label_contains("Worksheet…").click();
+    harness.run_steps(3);
+    assert!(app(&mut harness).print_worksheet().is_none());
+    assert!(app(&mut harness).notice().is_none());
+    // Its key does the same; and, held with it, P doesn't take the Pen.
+    let tool = app(&mut harness).tools.in_hand();
+    harness.key_press_modifiers(PRINT.modifiers, PRINT.logical_key);
+    harness.run_steps(3);
+    assert_eq!(app(&mut harness).tools.in_hand(), tool);
+    // Printed: as given up, nothing more.
+    app(&mut harness).worksheet_print = |sheet, name| {
+        PANEL.lock().unwrap().push((sheet.to_vec(), name.to_string()));
+        Ok(true)
+    };
+    let ctx = harness.ctx.clone();
+    app(&mut harness).run(Command::PrintWorksheet, &ctx);
+    harness.run_steps(3);
+    assert!(app(&mut harness).print_worksheet().is_none());
+    assert!(app(&mut harness).notice().is_none());
+    // Each time, the pages the Export window's worksheet PDF has, called
+    // by the design's name; and no file kept anywhere.
+    let printed = std::mem::take(&mut *PANEL.lock().unwrap());
+    let pages = worksheet(&mut harness);
+    assert_eq!(printed.len(), 3);
+    for (sheet, name) in &printed {
+        assert!(*sheet == pages, "not the Export window's worksheet");
+        assert_eq!(name, "Flower worksheet");
+    }
+    // The Mac's print panel is handed it as the page it is, A4 upright,
+    // where sizes are shown in millimetres.
+    #[cfg(target_os = "macos")]
+    {
+        let (wide, high) = broidy_desktop::printing::page_size(&pages).expect("the Mac reads it");
+        assert!(
+            (wide - 595.28).abs() < 0.01 && (high - 841.89).abs() < 0.01,
+            "{wide} × {high}"
+        );
+    }
+    assert!(std::fs::read_dir(&folder).unwrap().all(|file| {
+        let file = file.unwrap().path();
+        file.extension().is_some_and(|ending| ending == "svg")
+    }));
+    // Where it can't be printed, it's said why, as the template's
+    // Print… says it.
+    app(&mut harness).worksheet_print = |_, _| Err("No printer is set up.".into());
+    print_menu(&mut harness);
+    harness.get_by_label_contains("Worksheet…").click();
+    harness.run_steps(3);
+    let (title, lines) = app(&mut harness).notice().expect("it's said");
+    assert_eq!(title, "The worksheet couldn't be printed");
+    assert_eq!(lines, ["No printer is set up."]);
+    assert!(app(&mut harness).print_worksheet().is_none());
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
+/// What the tests' printing of the worksheet was handed, in the test of
+/// the app's own window.
+static ASKED: std::sync::Mutex<Vec<(Vec<u8>, String)>> = std::sync::Mutex::new(Vec::new());
+
+/// What's so named in the Print Worksheet window: of all that is, the
+/// one nearest the window's Cancel.
+fn in_worksheet<'a>(harness: &'a Harness<'_, App>, name: &'a str) -> egui_kittest::Node<'a> {
+    let cancel = harness.get_by_label("Cancel").rect().center();
+    (harness.query_all_by_label(name))
+        .min_by(|one, other| {
+            let far = |node: &egui_kittest::Node<'_>| node.rect().center().distance(cancel);
+            far(one).total_cmp(&far(other))
+        })
+        .unwrap_or_else(|| panic!("{name}, in the window"))
+}
+
+#[test]
+fn where_the_systems_printing_asks_nothing_a_window_says_what_will_be_printed_and_prints_it_when_asked() {
+    let folder = folder("worksheet-window");
+    for (theme, name) in [(egui::Theme::Light, "worksheet"), (egui::Theme::Dark, "worksheet-dark")] {
+        let mut harness = harness(theme, MenuBar::InWindow, Settings::default());
+        // (As on Windows and Linux: what the system prints with asks
+        // nothing more, Linux's lp printing at once.)
+        app(&mut harness).printing_asks = false;
+        app(&mut harness).worksheet_print = |_, _| panic!("nothing's printed till Print is pressed");
+        open(&mut harness, &folder, &flower());
+        print_menu(&mut harness);
+        keep(&mut harness, &format!("{name}-menu"));
+        harness.get_by_label_contains("Worksheet…").click();
+        harness.run_steps(3);
+        assert!(app(&mut harness).print_worksheet().is_some());
+        // What's to be printed: the worksheet of the design named, what
+        // it has on it, its paper and how many pages; where it goes;
+        // and Cancel and Print.
+        for said in [
+            "Print Worksheet",
+            "Flower",
+            "Paper",
+            "A4",
+            "Pages",
+            "1",
+            "Cancel",
+            "Print",
+        ] {
+            in_worksheet(&harness, said);
+        }
+        harness.get_by_label(
+            "The design's size, hoop, stitches, threads and time, a picture of its stitches, and a row for each \
+             thread in the order they go on.",
+        );
+        harness.get_by_label(if cfg!(windows) {
+            "Print hands it to the program that prints PDF files on this computer."
+        } else {
+            "Print sends it straight to the printer set as the default, with nothing more asked."
+        });
+        let (cancel, print) = (
+            harness.get_by_label("Cancel").rect(),
+            in_worksheet(&harness, "Print").rect(),
+        );
+        assert!(cancel.right() <= print.left(), "{cancel:?} {print:?}");
+        keep(&mut harness, name);
+
+        // Its close button, Cancel and Escape put it away, with nothing
+        // printed.
+        tap(&mut harness, "Close");
+        assert!(app(&mut harness).print_worksheet().is_none());
+        let ctx = harness.ctx.clone();
+        app(&mut harness).run(Command::PrintWorksheet, &ctx);
+        harness.run_steps(3);
+        tap(&mut harness, "Cancel");
+        assert!(app(&mut harness).print_worksheet().is_none());
+        // (By its key, too.)
+        harness.key_press_modifiers(PRINT.modifiers, PRINT.logical_key);
+        harness.run_steps(3);
+        assert!(app(&mut harness).print_worksheet().is_some());
+        harness.key_press(egui::Key::Escape);
+        harness.run_steps(3);
+        assert!(app(&mut harness).print_worksheet().is_none());
+
+        // Print hands it to the system's printing, the pages the Export
+        // window's worksheet PDF has, called by the design's name: the
+        // window's put away once it's printed; given up, it stays.
+        app(&mut harness).worksheet_print = |sheet, name| {
+            ASKED.lock().unwrap().push((sheet.to_vec(), name.to_string()));
+            Ok(false)
+        };
+        app(&mut harness).run(Command::PrintWorksheet, &ctx);
+        harness.run_steps(3);
+        tap(&mut harness, "Print");
+        assert!(app(&mut harness).print_worksheet().is_some());
+        app(&mut harness).worksheet_print = |sheet, name| {
+            ASKED.lock().unwrap().push((sheet.to_vec(), name.to_string()));
+            Ok(true)
+        };
+        tap(&mut harness, "Print");
+        assert!(app(&mut harness).print_worksheet().is_none());
+        assert!(app(&mut harness).notice().is_none());
+        // (Enter prints too.)
+        app(&mut harness).run(Command::PrintWorksheet, &ctx);
+        harness.run_steps(3);
+        harness.key_press(egui::Key::Enter);
+        harness.run_steps(3);
+        assert!(app(&mut harness).print_worksheet().is_none());
+        let printed = std::mem::take(&mut *ASKED.lock().unwrap());
+        let pages = worksheet(&mut harness);
+        assert_eq!(printed.len(), 3);
+        for (sheet, name) in &printed {
+            assert!(*sheet == pages, "not the Export window's worksheet");
+            assert_eq!(name, "Flower worksheet");
+        }
+
+        // Where it can't be printed, the window stays and it's said why.
+        app(&mut harness).worksheet_print = |_, _| Err("lp: Error - No default destination.".into());
+        app(&mut harness).run(Command::PrintWorksheet, &ctx);
+        harness.run_steps(3);
+        tap(&mut harness, "Print");
+        let (title, lines) = app(&mut harness).notice().expect("it's said");
+        assert_eq!(title, "The worksheet couldn't be printed");
+        assert_eq!(lines, ["lp: Error - No default destination."]);
+        assert!(app(&mut harness).print_worksheet().is_some());
+        keep(&mut harness, &format!("{name}-couldnt"));
+    }
+
+    // A design of many threads: two pages, which it says; on Letter,
+    // where sizes are shown in inches, as the Export window's is.
+    let mut settings = Settings::default();
+    settings.unit = Unit::Inches;
+    let mut harness = harness(egui::Theme::Light, MenuBar::InWindow, settings);
+    app(&mut harness).printing_asks = false;
+    open(&mut harness, &folder, &many_threads());
+    let ctx = harness.ctx.clone();
+    app(&mut harness).run(Command::PrintWorksheet, &ctx);
+    harness.run_steps(3);
+    for said in ["Sampler", "Letter", "2"] {
+        in_worksheet(&harness, said);
+    }
+    keep(&mut harness, "worksheet-two-pages");
+    app(&mut harness).worksheet_print = |sheet, name| {
+        ASKED.lock().unwrap().push((sheet.to_vec(), name.to_string()));
+        Ok(true)
+    };
+    tap(&mut harness, "Print");
+    let printed = std::mem::take(&mut *ASKED.lock().unwrap());
+    let pages = worksheet(&mut harness);
+    assert!(String::from_utf8_lossy(&pages).contains("/Count 2"));
+    assert_eq!(printed, [(pages, "Sampler worksheet".to_string())]);
     std::fs::remove_dir_all(folder).unwrap();
 }
 
@@ -509,9 +827,10 @@ fn print_hands_the_sheet_to_the_systems_printing_with_no_file_saved() {
     std::fs::remove_dir_all(folder).unwrap();
 }
 
-/// The window as it's seen in each language the app speaks, for someone
-/// to look the pictures over, with the File menu that has its item. The
-/// language is the whole program's, so this is run alone:
+/// The windows as they're seen in each language the app speaks, for
+/// someone to look the pictures over, with the File menu's Print that
+/// has their items. The language is the whole program's, so this is run
+/// alone:
 /// `BROIDY_SCREENS=… cargo test -p broidy-desktop --test print_template every_language -- --ignored`.
 #[test]
 #[ignore = "speaks each language in turn, which every other test would hear"]
@@ -524,9 +843,30 @@ fn every_language_is_seen_in_the_window() {
         let said = words();
         let mut harness = harness(egui::Theme::Dark, MenuBar::InWindow, Settings::default());
         open(&mut harness, &folder, &flower());
+        // The worksheet's window first, where the system's printing
+        // asks nothing.
+        app(&mut harness).printing_asks = false;
         tap(&mut harness, said.file);
+        tap(&mut harness, said.template.print_it);
         keep(&mut harness, &format!("template-{code}-menu"));
-        tap(&mut harness, &format!("{}…", said.template.title));
+        (harness.get_by_label_contains(&format!("{}…", said.template.worksheet_item))).click();
+        harness.run_steps(3);
+        for name in [
+            said.template.worksheet_title,
+            said.template.paper,
+            said.template.pages,
+            said.template.worksheet_has,
+            said.template.print_it,
+            said.cancel,
+        ] {
+            assert!(harness.query_all_by_label(name).count() >= 1, "{code}: {name}");
+        }
+        keep(&mut harness, &format!("worksheet-{code}"));
+        harness.key_press(egui::Key::Escape);
+        harness.run_steps(3);
+        tap(&mut harness, said.file);
+        tap(&mut harness, said.template.print_it);
+        tap(&mut harness, &format!("{}…", said.template.template_item));
         for name in [
             said.template.title,
             said.template.shape,

@@ -193,14 +193,17 @@ onto a USB drive, written as the file that machine reads. Sending over
 the network was tried on a Brother Innov-is NV880E; the other machines
 with Wireless LAN speak the same way, and haven't been tried one by one.
 
-**It prints a template to place the hoop by.** File › **Print
-Template…** makes one sheet of the design at its real size, with an
+**It prints a template to place the hoop by, and the worksheet.** File ›
+Print › **Template…** makes one sheet of the design at its real size, with an
 outline round it to cut along (the design's own contour, or a rectangle,
 as far from the stitches as you set), a cross through its middle and
 rulers as long as the design: print it at 100%, check the rulers with a
 real one, and lay it on the cloth where the design is to go. A4 or
 Letter, in color or in black alone, saved as a PDF or printed straight
-away with your computer's own printing.
+away with your computer's own printing. File › Print › **Worksheet…**
+(⌘P, Ctrl+P) prints the production worksheet, the pages Export writes as
+its PDF: on a Mac in the system's print panel, and on Windows and Linux
+after a small window has said what's to be printed and where it goes.
 
 **An AI assistant can draw in it.** In the **Agent** panel you say what you
 want, and an assistant you have (Codex, Claude Code or Antigravity) works

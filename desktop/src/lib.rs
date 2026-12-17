@@ -143,4 +143,5 @@ pub mod widgets;
 pub mod wifi;
 pub mod words;
 mod work;
+pub mod worksheet;
 mod yarn;

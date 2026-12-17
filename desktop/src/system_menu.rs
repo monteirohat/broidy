@@ -17,8 +17,9 @@ pub struct SystemMenu {
     recent: Submenu,
     /// The files Open Recent lists now.
     listed: Vec<PathBuf>,
-    /// Print Template in the File menu, to be chosen while there's a
-    /// design showing with something sewn.
+    /// The File menu's Print: its Worksheet and its Template, each to be
+    /// chosen while there's a design showing with something sewn.
+    print_worksheet: MenuItem,
     print_template: MenuItem,
     /// Cut, Copy and Paste in the Edit menu, each to be chosen while
     /// its key is the design's: a field that's being typed in has the
@@ -100,7 +101,16 @@ impl SystemMenu {
         )
         .ok()?;
         let recent = Submenu::new(said.open_recent, true);
-        let print_template = item("print-template", &format!("{}…", said.template.title), None);
+        // Print, which opens as Open Recent does: the design's
+        // production worksheet, with the key programs have for Print,
+        // and its placement template.
+        let print_worksheet = item(
+            "print-worksheet",
+            &format!("{}…", said.template.worksheet_item),
+            key(CMD_OR_CTRL, Code::KeyP),
+        );
+        let print_template = item("print-template", &format!("{}…", said.template.template_item), None);
+        let print = Submenu::with_items(said.template.print_it, true, &[&print_worksheet, &print_template]).ok()?;
         let file = Submenu::with_items(
             said.file,
             true,
@@ -119,7 +129,7 @@ impl SystemMenu {
                 &line(),
                 &item("export", &format!("{}…", said.export), key(CMD_OR_CTRL, Code::KeyE)),
                 &item("send", &format!("{}…", said.send.title), None),
-                &print_template,
+                &print,
             ],
         )
         .ok()?;
@@ -246,6 +256,7 @@ impl SystemMenu {
             _menu: menu,
             recent,
             listed: Vec::new(),
+            print_worksheet,
             print_template,
             cut,
             copy,
@@ -354,6 +365,7 @@ impl SystemMenu {
                 "save-as" => Some(Command::SaveAs),
                 "export" => Some(Command::Export),
                 "send" => Some(Command::Send),
+                "print-worksheet" => Some(Command::PrintWorksheet),
                 "print-template" => Some(Command::PrintTemplate),
                 "cut" => Some(Command::Cut),
                 "copy" => Some(Command::Copy),
@@ -403,11 +415,15 @@ impl SystemMenu {
         commands
     }
 
-    /// Has the File menu offer Print Template while there's a template
-    /// to print: a design showing, with something sewn.
-    pub fn prints(&self, template: bool) {
-        if self.print_template.is_enabled() != template {
-            self.print_template.set_enabled(template);
+    /// Has the File menu's Print offer its Worksheet and its Template
+    /// while there's a worksheet and a template to print: a design
+    /// showing, with something sewn. (Worksheet's key does nothing while
+    /// it waits.)
+    pub fn prints(&self, can: bool) {
+        for item in [&self.print_worksheet, &self.print_template] {
+            if item.is_enabled() != can {
+                item.set_enabled(can);
+            }
         }
     }
 

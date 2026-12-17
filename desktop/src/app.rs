@@ -77,6 +77,11 @@ pub enum Command {
     /// a sheet to print at actual size, to place the hoop by. Not with
     /// nothing sewn.
     PrintTemplate,
+    /// Prints the production worksheet of the design that's showing,
+    /// the pages Export's worksheet PDF has: straight to the system's
+    /// print panel where that asks first (a Mac's), and after the Print
+    /// Worksheet window where it doesn't. Not with nothing sewn.
+    PrintWorksheet,
     /// Goes back over the last change to the design that's showing.
     Undo,
     /// Makes the change last gone back over again.
@@ -178,6 +183,8 @@ const CREATE_OUTLINES: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMA
 const SAVE: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::S);
 const SAVE_AS: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::S);
 const EXPORT: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::E);
+/// File › Print › Worksheet…, as programs have Print.
+const PRINT: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::P);
 const UNDO: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::Z);
 const REDO: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::Z);
 /// Paste, as the menu says it. (The key itself comes as what was
@@ -587,6 +594,17 @@ pub struct App {
     /// it was given up in the system's print panel), or why it couldn't
     /// be.
     pub template_print: fn(&[u8], &str) -> Result<bool, String>,
+    /// The Print Worksheet window, while it's open, with the tab of the
+    /// design it's of; and what prints a worksheet, a PDF of as many
+    /// pages as it has, called by the name given (see
+    /// [`crate::printing`]), as `template_print` does.
+    worksheet: Option<(crate::worksheet::Window, usize)>,
+    pub worksheet_print: fn(&[u8], &str) -> Result<bool, String>,
+    /// The system's printing asks itself what's printed and where, as
+    /// the Mac's print panel does: the worksheet goes straight to it.
+    /// Where it doesn't (Linux's `lp` prints at once), the Print
+    /// Worksheet window says first what's to be printed.
+    pub printing_asks: bool,
     notice: Option<Notice>,
     /// The files asked for that are still being read, to open.
     opening: Vec<Opening>,
@@ -721,6 +739,9 @@ impl App {
             template: None,
             template_file: template_asked,
             template_print: crate::printing::print_pdf,
+            worksheet: None,
+            worksheet_print: crate::printing::print_pages,
+            printing_asks: crate::printing::ASKS,
             notice: None,
             opening: Vec::new(),
             agent_work: None,
@@ -2052,6 +2073,7 @@ impl App {
             }
             Command::Send => {}
             Command::PrintTemplate => self.show_template(),
+            Command::PrintWorksheet => self.show_worksheet(),
             // (Of the design that's showing: not from the gallery.)
             // (Not under an extension that's running: what it does is
             // one change, once it's done.)
@@ -2637,6 +2659,7 @@ impl App {
                 (&CREATE_OUTLINES, Command::CreateOutlines),
                 (&OPEN, Command::Open),
                 (&EXPORT, Command::Export),
+                (&PRINT, Command::PrintWorksheet),
                 (&FULL_SCREEN, Command::FullScreen),
             ] {
                 if pressed(shortcut) {
@@ -2689,6 +2712,7 @@ impl App {
         self.ask_export(&ctx);
         self.ask_send(&ctx);
         self.ask_template(&ctx);
+        self.ask_worksheet(&ctx);
 
         if let Some(gallery) = &mut self.gallery {
             gallery.shows_in(self.settings.unit);
@@ -3399,13 +3423,24 @@ impl App {
                         if item(ui, &format!("{}…", words().send.title), None) {
                             commands.push(Command::Send);
                         }
-                        // The design's placement template, to print:
-                        // it waits with no design showing or nothing
-                        // sewn.
-                        let template = egui::Button::new(format!("{}…", words().template.title));
-                        if ui.add_enabled(self.can_print_template(), template).clicked() {
-                            commands.push(Command::PrintTemplate);
-                        }
+                        // Print, which opens as Open Recent does: the
+                        // design's production worksheet, with its key,
+                        // and its placement template, each waiting with
+                        // no design showing or nothing sewn.
+                        ui.menu_button(words().template.print_it, |ui| {
+                            ui.set_min_width(200.0);
+                            let said = &words().template;
+                            let can = self.can_print_template();
+                            let worksheet = egui::Button::new(format!("{}…", said.worksheet_item))
+                                .shortcut_text(ui.ctx().format_shortcut(&PRINT));
+                            if ui.add_enabled(can, worksheet).clicked() {
+                                commands.push(Command::PrintWorksheet);
+                            }
+                            let template = egui::Button::new(format!("{}…", said.template_item));
+                            if ui.add_enabled(can, template).clicked() {
+                                commands.push(Command::PrintTemplate);
+                            }
+                        });
                     });
                     // A drawing copied in another program pasted
                     // into the design; and, under a line, what's done
@@ -4635,8 +4670,8 @@ fn folder_asked(at: Option<&Path>) -> Option<PathBuf> {
 }
 
 impl App {
-    /// Whether there's a template to print: a design showing, with
-    /// something sewn.
+    /// Whether there's a template to print, or a worksheet: a design
+    /// showing, with something sewn.
     pub fn can_print_template(&self) -> bool {
         self.at_work() && export::sews(&self.tabs[self.current].document)
     }
@@ -4644,6 +4679,11 @@ impl App {
     /// The Print Template window, while it's open.
     pub fn print_template(&self) -> Option<&crate::template::Window> {
         self.template.as_ref().map(|(window, _)| window)
+    }
+
+    /// The Print Worksheet window, while it's open.
+    pub fn print_worksheet(&self) -> Option<&crate::worksheet::Window> {
+        self.worksheet.as_ref().map(|(window, _)| window)
     }
 
     /// Shows the Print Template window for the design that's showing.
@@ -4706,6 +4746,71 @@ impl App {
                             lines: vec![why],
                         })
                     }
+                }
+            }
+        }
+    }
+
+    /// Prints the production worksheet of the design that's showing,
+    /// the pages Export's worksheet PDF has: where the system's printing
+    /// asks first what's printed and where (a Mac's print panel), it's
+    /// handed straight to it; where it doesn't (Linux's `lp` prints at
+    /// once), the Print Worksheet window says first what's to be
+    /// printed, and it's printed from there. It waits, as Print Template
+    /// does, with no design showing or nothing sewn.
+    fn show_worksheet(&mut self) {
+        if !self.can_print_template() {
+            return;
+        }
+        if self.printing_asks {
+            let pages = crate::worksheet::to_print(&self.tabs[self.current].document, &self.settings);
+            self.hand_worksheet(pages);
+        } else {
+            self.worksheet = Some((crate::worksheet::Window::default(), self.current));
+        }
+    }
+
+    /// Hands a worksheet to the system's printing: whether it was
+    /// printed (not, where it was given up in the print panel). Where it
+    /// couldn't be, it's said why, as the template's Print… says it.
+    fn hand_worksheet(&mut self, pages: Option<(String, Vec<u8>)>) -> bool {
+        let Some((name, pages)) = pages else {
+            return false;
+        };
+        match (self.worksheet_print)(&pages, &name) {
+            Ok(printed) => printed,
+            Err(why) => {
+                self.notice = Some(Notice {
+                    title: words().template.worksheet_couldnt_print.to_string(),
+                    lines: vec![why],
+                });
+                false
+            }
+        }
+    }
+
+    /// The Print Worksheet window, while it's open: put away by its
+    /// close button, Cancel, Escape or a click outside it, with nothing
+    /// printed; its Print, or Enter, has the worksheet printed with the
+    /// system's own printing, and once it's printed the window's put
+    /// away. Where it couldn't be, it stays, and it's said why.
+    fn ask_worksheet(&mut self, ctx: &egui::Context) {
+        let covered = self.notice.is_some();
+        let Some((window, tab)) = &mut self.worksheet else {
+            return;
+        };
+        // (Its tab was closed under it.)
+        let Some(document) = self.tabs.get(*tab).map(|tab| &tab.document) else {
+            self.worksheet = None;
+            return;
+        };
+        match window.show(ctx, document, &self.settings, covered) {
+            crate::worksheet::Outcome::Stay => {}
+            crate::worksheet::Outcome::Close => self.worksheet = None,
+            crate::worksheet::Outcome::Print => {
+                let pages = window.to_print();
+                if self.hand_worksheet(pages) {
+                    self.worksheet = None;
                 }
             }
         }

@@ -1,14 +1,33 @@
-//! What the app says of a design's placement template, in each of its
-//! languages. (The sheet's own words are the engine's, and in English,
-//! as the worksheet's are.)
+//! What the app says of printing a design's placement template and its
+//! production worksheet, in each of its languages. (The sheets' own
+//! words are the engine's, and in English.)
 
-/// The words of the Print Template window and of its place in the File
-/// menu. (Rectangle, Margin, Cancel and the kind of file are the app's
-/// own words, said the same everywhere.)
+/// The words of the Print Template window, of the Print Worksheet
+/// window, and of their place in the File menu, its Print. (Rectangle,
+/// Margin, Cancel and the kind of file are the app's own words, said the
+/// same everywhere.)
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TemplateWords {
-    /// The window's name; with its dots, what the File menu says.
+    /// The window's name.
     pub title: &'static str,
+    /// Print, as it's done: the File menu's submenu, and the button of
+    /// the Print Worksheet window that prints at once.
+    pub print_it: &'static str,
+    /// The submenu's items, with their dots: the worksheet, and the
+    /// template.
+    pub worksheet_item: &'static str,
+    pub template_item: &'static str,
+    /// The Print Worksheet window, where the system's printing asks
+    /// nothing itself (Windows and Linux): its name; what's on the
+    /// worksheet; how many pages, beside the paper; and what Print does
+    /// with it there, on Linux and on Windows.
+    pub worksheet_title: &'static str,
+    pub worksheet_has: &'static str,
+    pub pages: &'static str,
+    pub straight_to_printer: &'static str,
+    pub to_pdf_program: &'static str,
+    /// Over why the worksheet wasn't printed.
+    pub worksheet_couldnt_print: &'static str,
     /// The line round the design: which, over its two choices, and the
     /// one that follows the design.
     pub shape: &'static str,
@@ -36,6 +55,15 @@ pub struct TemplateWords {
 
 pub const ENGLISH: TemplateWords = TemplateWords {
     title: "Print Template",
+    print_it: "Print",
+    worksheet_item: "Worksheet",
+    template_item: "Template",
+    worksheet_title: "Print Worksheet",
+    worksheet_has: "The design's size, hoop, stitches, threads and time, a picture of its stitches, and a row for each thread in the order they go on.",
+    pages: "Pages",
+    straight_to_printer: "Print sends it straight to the printer set as the default, with nothing more asked.",
+    to_pdf_program: "Print hands it to the program that prints PDF files on this computer.",
+    worksheet_couldnt_print: "The worksheet couldn't be printed",
     shape: "Shape",
     contour: "Contour",
     paper: "Paper",
@@ -54,6 +82,15 @@ pub const ENGLISH: TemplateWords = TemplateWords {
 
 pub const PORTUGUESE: TemplateWords = TemplateWords {
     title: "Imprimir gabarito",
+    print_it: "Imprimir",
+    worksheet_item: "Ficha de produção",
+    template_item: "Gabarito",
+    worksheet_title: "Imprimir ficha de produção",
+    worksheet_has: "O tamanho do design, o bastidor, os pontos, as linhas e o tempo, uma imagem dos pontos e uma fileira para cada linha, na ordem em que entram.",
+    pages: "Páginas",
+    straight_to_printer: "Imprimir a envia direto para a impressora padrão, sem perguntar mais nada.",
+    to_pdf_program: "Imprimir a entrega ao programa que imprime arquivos PDF neste computador.",
+    worksheet_couldnt_print: "Não foi possível imprimir a ficha de produção",
     shape: "Forma",
     contour: "Contorno",
     paper: "Papel",
@@ -72,6 +109,15 @@ pub const PORTUGUESE: TemplateWords = TemplateWords {
 
 pub const GERMAN: TemplateWords = TemplateWords {
     title: "Schablone drucken",
+    print_it: "Drucken",
+    worksheet_item: "Produktionsblatt",
+    template_item: "Schablone",
+    worksheet_title: "Produktionsblatt drucken",
+    worksheet_has: "Größe, Stickrahmen, Stiche, Garne und Dauer des Stickmusters, ein Bild der Stiche und eine Zeile für jedes Garn in der Reihenfolge, in der es drankommt.",
+    pages: "Seiten",
+    straight_to_printer: "„Drucken“ schickt es sofort an den Standarddrucker, ohne weitere Rückfrage.",
+    to_pdf_program: "„Drucken“ übergibt es dem Programm, das auf diesem Computer PDF-Dateien druckt.",
+    worksheet_couldnt_print: "Das Produktionsblatt konnte nicht gedruckt werden",
     shape: "Form",
     contour: "Kontur",
     paper: "Papier",
@@ -90,6 +136,15 @@ pub const GERMAN: TemplateWords = TemplateWords {
 
 pub const SPANISH: TemplateWords = TemplateWords {
     title: "Imprimir plantilla",
+    print_it: "Imprimir",
+    worksheet_item: "Hoja de producción",
+    template_item: "Plantilla",
+    worksheet_title: "Imprimir hoja de producción",
+    worksheet_has: "El tamaño del diseño, el bastidor, las puntadas, los hilos y el tiempo, una imagen de las puntadas y una fila por cada hilo, en el orden en que se ponen.",
+    pages: "Páginas",
+    straight_to_printer: "Imprimir la envía directamente a la impresora predeterminada, sin preguntar nada más.",
+    to_pdf_program: "Imprimir la entrega al programa que imprime archivos PDF en este ordenador.",
+    worksheet_couldnt_print: "No se pudo imprimir la hoja de producción",
     shape: "Forma",
     contour: "Contorno",
     paper: "Papel",
@@ -108,6 +163,15 @@ pub const SPANISH: TemplateWords = TemplateWords {
 
 pub const FRENCH: TemplateWords = TemplateWords {
     title: "Imprimer le gabarit",
+    print_it: "Imprimer",
+    worksheet_item: "Fiche de production",
+    template_item: "Gabarit",
+    worksheet_title: "Imprimer la fiche de production",
+    worksheet_has: "La taille du dessin, le cadre, les points, les fils et la durée, une image des points et une ligne par fil, dans l'ordre où ils sont mis.",
+    pages: "Pages",
+    straight_to_printer: "Imprimer l'envoie directement à l'imprimante par défaut, sans rien demander de plus.",
+    to_pdf_program: "Imprimer la confie au programme qui imprime les fichiers PDF sur cet ordinateur.",
+    worksheet_couldnt_print: "Impossible d'imprimer la fiche de production",
     shape: "Forme",
     contour: "Contour",
     paper: "Papier",
@@ -126,6 +190,15 @@ pub const FRENCH: TemplateWords = TemplateWords {
 
 pub const ITALIAN: TemplateWords = TemplateWords {
     title: "Stampa dima",
+    print_it: "Stampa",
+    worksheet_item: "Scheda di produzione",
+    template_item: "Dima",
+    worksheet_title: "Stampa scheda di produzione",
+    worksheet_has: "Le dimensioni del disegno, il telaio, i punti, i fili e il tempo, un'immagine dei punti e una riga per ogni filo, nell'ordine in cui si montano.",
+    pages: "Pagine",
+    straight_to_printer: "Stampa la invia subito alla stampante predefinita, senza chiedere altro.",
+    to_pdf_program: "Stampa la affida al programma che stampa i file PDF su questo computer.",
+    worksheet_couldnt_print: "Impossibile stampare la scheda di produzione",
     shape: "Forma",
     contour: "Contorno",
     paper: "Carta",
@@ -144,6 +217,15 @@ pub const ITALIAN: TemplateWords = TemplateWords {
 
 pub const DUTCH: TemplateWords = TemplateWords {
     title: "Sjabloon afdrukken",
+    print_it: "Afdrukken",
+    worksheet_item: "Productieblad",
+    template_item: "Sjabloon",
+    worksheet_title: "Productieblad afdrukken",
+    worksheet_has: "De grootte van het ontwerp, de borduurraam, de steken, de garens en de tijd, een afbeelding van de steken en een regel voor elk garen, in de volgorde waarin ze erop gaan.",
+    pages: "Pagina's",
+    straight_to_printer: "Afdrukken stuurt het meteen naar de standaardprinter, zonder verder iets te vragen.",
+    to_pdf_program: "Afdrukken geeft het aan het programma dat op deze computer pdf-bestanden afdrukt.",
+    worksheet_couldnt_print: "Het productieblad kon niet worden afgedrukt",
     shape: "Vorm",
     contour: "Contour",
     paper: "Papier",
@@ -162,6 +244,15 @@ pub const DUTCH: TemplateWords = TemplateWords {
 
 pub const POLISH: TemplateWords = TemplateWords {
     title: "Drukuj szablon",
+    print_it: "Drukuj",
+    worksheet_item: "Karta produkcyjna",
+    template_item: "Szablon",
+    worksheet_title: "Drukuj kartę produkcyjną",
+    worksheet_has: "Rozmiar projektu, tamborek, ściegi, nici i czas, obraz ściegów oraz wiersz dla każdej nici, w kolejności, w jakiej są zakładane.",
+    pages: "Strony",
+    straight_to_printer: "Drukuj wysyła ją od razu do drukarki domyślnej, bez dalszych pytań.",
+    to_pdf_program: "Drukuj przekazuje ją programowi, który drukuje pliki PDF na tym komputerze.",
+    worksheet_couldnt_print: "Nie udało się wydrukować karty produkcyjnej",
     shape: "Kształt",
     contour: "Kontur",
     paper: "Papier",
@@ -180,6 +271,15 @@ pub const POLISH: TemplateWords = TemplateWords {
 
 pub const TURKISH: TemplateWords = TemplateWords {
     title: "Şablon Yazdır",
+    print_it: "Yazdır",
+    worksheet_item: "Üretim föyü",
+    template_item: "Şablon",
+    worksheet_title: "Üretim Föyü Yazdır",
+    worksheet_has: "Tasarımın boyutu, kasnağı, dikişleri, iplikleri ve süresi, dikişlerin bir resmi ve takıldıkları sırayla her iplik için bir satır.",
+    pages: "Sayfa",
+    straight_to_printer: "Yazdır, onu başka bir şey sormadan doğrudan varsayılan yazıcıya gönderir.",
+    to_pdf_program: "Yazdır, onu bu bilgisayarda PDF dosyalarını yazdıran programa verir.",
+    worksheet_couldnt_print: "Üretim föyü yazdırılamadı",
     shape: "Şekil",
     contour: "Kontur",
     paper: "Kâğıt",
@@ -220,16 +320,36 @@ mod tests {
                 said.one_ruler,
                 said.too_big,
                 said.couldnt_save,
+                said.print_it,
+                said.worksheet_item,
+                said.template_item,
+                said.worksheet_title,
+                said.worksheet_has,
+                said.pages,
+                said.straight_to_printer,
+                said.to_pdf_program,
+                said.worksheet_couldnt_print,
             ];
             assert!(each.iter().all(|words| !words.trim().is_empty()));
             // What opens the system's dialog ends in dots, and what's
-            // said under the choices is a sentence.
+            // said under the choices is a sentence; and so is what's said
+            // of the worksheet, and of where it goes. (The menu's items
+            // get their dots where they're shown.)
             assert!(said.save_pdf.ends_with('…'));
             assert!(said.actual_size.ends_with('.') && said.too_big.ends_with('.'));
+            for sentence in [said.worksheet_has, said.straight_to_printer, said.to_pdf_program] {
+                assert!(sentence.ends_with('.'), "{sentence}");
+            }
+            assert!(!said.worksheet_item.ends_with('…') && !said.template_item.ends_with('…'));
         }
-        // No two languages have the same name for it.
+        // No two languages have the same name for either window.
         for (i, one) in all.iter().enumerate() {
             assert!(all[i + 1..].iter().all(|other| other.title != one.title));
+            assert!(
+                (all[i + 1..].iter()).all(|other| other.worksheet_title != one.worksheet_title),
+                "{}",
+                one.worksheet_title
+            );
         }
     }
 }
