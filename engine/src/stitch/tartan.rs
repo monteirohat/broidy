@@ -9,12 +9,23 @@
 //! way, square to them: where two stripes of different threads cross,
 //! each shows through the other, and where a thread crosses itself it's
 //! solid.
+//!
+//! Laid one way only, the stripes are bands across the area and not a
+//! check: each is sewn in rows along it as close as a fill's, the rows
+//! of the one fill of the whole area at that angle, so the cloth is
+//! covered as evenly as by a fill, row after row from one band into the
+//! next, each row in the thread of the band it's in.
 
 use super::fill::{FillParams, fill};
 use crate::geom::{Area, FillRule, Point, Rect, Transform, pt};
 
 /// The most stripes laid across an area either way.
 const MAX_STRIPES: usize = 4000;
+/// How many rows a stripe at the area's edge holds at the least to be
+/// sewn as a stripe of its own, and how wide it is at the least, mm:
+/// where the edge is a corner, a stripe across it is only its tip.
+const EDGE_ROWS: f64 = 3.0;
+const EDGE_WIDTH: f64 = 1.5;
 
 /// How a tartan is sewn. Millimetres and radians.
 #[derive(Clone, Debug, PartialEq)]
@@ -29,7 +40,17 @@ pub struct TartanParams {
     pub length: f64,
     /// How far each end of a row is carried past the area's outline.
     pub pull: f64,
+    /// The stripes are laid one way only, level once the cloth is
+    /// turned: a striped cloth, not a check.
+    pub one_way: bool,
+    /// The shortest stitch that's sewn, where one way's rows turn (see
+    /// [`FillParams::shortest`]): they're as close as a fill's.
+    pub shortest: f64,
 }
+
+/// A stripe laid across the area: which of the sett's it is, and from
+/// where to where it lies.
+type Laid = (usize, f64, f64);
 
 /// The order the sett's stripes come in across one whole repeat: out
 /// and back, the two ends once each.
@@ -47,14 +68,16 @@ pub struct Woven {
     /// The lengths of thread that sew it: each can be sewn from either
     /// end.
     pub lengths: Vec<Vec<Point>>,
-    /// The cloth it covers: its stripes both ways, within the area.
+    /// The cloth it covers: its stripes (both ways, or the one way),
+    /// within the area.
     pub cloth: Area,
 }
 
 /// Each stripe of the sett, by its place in `widths`.
 ///
 /// The middle of the area is the middle of the sett's first stripe, both
-/// ways: the pattern is the same about it left, right, up and down.
+/// ways: the pattern is the same about it left, right, up and down. One
+/// way, the stripes are the level ones (once the cloth is turned).
 pub fn tartan(area: &Area, widths: &[f64], p: &TartanParams) -> Vec<Woven> {
     let mut sewn: Vec<Woven> = vec![Woven::default(); widths.len()];
     let order = repeat(widths.len());
@@ -69,9 +92,12 @@ pub fn tartan(area: &Area, widths: &[f64], p: &TartanParams) -> Vec<Woven> {
     if bounds.is_empty() {
         return sewn;
     }
+    // Both ways, each way's rows are twice the spacing apart; one way,
+    // the spacing apart.
+    let apart = if p.one_way { p.spacing } else { p.spacing * 2.0 };
     // The stripes over a stretch from `low` to `high` about `middle`:
     // (stripe, from, to).
-    let stripes = |low: f64, high: f64, middle: f64| -> Vec<(usize, f64, f64)> {
+    let stripes = |low: f64, high: f64, middle: f64| -> Vec<Laid> {
         let mut out = Vec::new();
         let mut at = middle - widths[0] / 2.0;
         at -= ((at - low) / whole).ceil().max(0.0) * whole;
@@ -86,21 +112,38 @@ pub fn tartan(area: &Area, widths: &[f64], p: &TartanParams) -> Vec<Woven> {
                 at += widths[i];
             }
         }
+        // A stripe the area's edge leaves too thin to hold a few rows is
+        // sewn as the one beside it: a sliver, or the tip of a corner,
+        // in a thread of its own would be stitches too few to hold, and
+        // thread carried along the edge to them.
+        let thin = |&(_, from, to): &Laid| to - from < (EDGE_ROWS * apart).max(EDGE_WIDTH);
+        if out.len() > 1 && out.first().is_some_and(thin) {
+            let (_, from, _) = out.remove(0);
+            out[0].1 = from;
+        }
+        if out.len() > 1 && out.last().is_some_and(thin) {
+            let (_, _, to) = out.remove(out.len() - 1);
+            let last = out.len() - 1;
+            out[last].2 = to;
+        }
         out
     };
     let middle = bounds.center();
     let across = stripes(bounds.min.x, bounds.max.x, middle.x);
     let down = stripes(bounds.min.y, bounds.max.y, middle.y);
+    // One way, on the rows of a fill of the whole area.
     let rows = FillParams {
-        spacing: p.spacing * 2.0,
+        spacing: apart,
         length: p.length,
         pull: p.pull,
+        grid: p.one_way.then_some(bounds),
+        shortest: if p.one_way { p.shortest } else { 0.0 },
         ..FillParams::default()
     };
     for (stripe, woven) in sewn.iter_mut().enumerate() {
         // The stripes that lie level (their rows run along them), then
         // the upright ones.
-        let bands = |all: &[(usize, f64, f64)], upright: bool| -> Area {
+        let bands = |all: &[Laid], upright: bool| -> Area {
             let rings: Vec<Vec<Point>> = all
                 .iter()
                 .filter(|&&(i, from, to)| i == stripe && to - from > 1e-6)
@@ -115,10 +158,13 @@ pub fn tartan(area: &Area, widths: &[f64], p: &TartanParams) -> Vec<Woven> {
                 .collect();
             level.intersection(&Area::from_rings(&rings, FillRule::NonZero))
         };
-        for (cloth, angle) in [
-            (bands(&down, false), 0.0),
-            (bands(&across, true), std::f64::consts::FRAC_PI_2),
-        ] {
+        let ways: &[(&[Laid], bool, f64)] = if p.one_way {
+            &[(&down, false, 0.0)]
+        } else {
+            &[(&down, false, 0.0), (&across, true, std::f64::consts::FRAC_PI_2)]
+        };
+        for &(laid, upright, angle) in ways {
+            let cloth = bands(laid, upright);
             if cloth.is_empty() {
                 continue;
             }
@@ -144,6 +190,8 @@ mod tests {
             spacing: 0.3,
             length: 3.0,
             pull: 0.0,
+            one_way: false,
+            shortest: 0.0,
         }
     }
 
@@ -190,6 +238,111 @@ mod tests {
                 .flat_map(|s| s.iter())
                 .all(|s| s.windows(2).all(|w| w[0].distance(w[1]) <= 3.0 + 1e-9))
         );
+    }
+
+    #[test]
+    fn one_way_lays_the_stripes_along_the_angle_alone_and_covers_the_cloth_evenly() {
+        // 6 mm of the first thread, 4 of the second, one way only.
+        let area = Area::rect(Rect::new(pt(0.0, 0.0), pt(30.0, 30.0)));
+        let one_way = TartanParams {
+            one_way: true,
+            ..params()
+        };
+        let woven = tartan(&area, &[6.0, 4.0], &one_way);
+        assert_eq!(woven.len(), 2);
+        // Each covers its own bands and nothing more, from side to side:
+        // the first's are 2 to 8, 12 to 18 and 22 to 28 down; together
+        // they're the whole of it, neither over the other.
+        assert!((woven[0].cloth.area() - 18.0 * 30.0).abs() < 0.01);
+        assert!((woven[1].cloth.area() - 12.0 * 30.0).abs() < 0.01);
+        assert!((woven[0].cloth.union(&woven[1].cloth).area() - 900.0).abs() < 0.01);
+        assert!(woven[0].cloth.intersection(&woven[1].cloth).area() < 0.01);
+        let in_first = |y: f64| (2.0..=8.0).contains(&y) || (12.0..=18.0).contains(&y) || (22.0..=28.0).contains(&y);
+        for (stripe, w) in woven.iter().enumerate() {
+            assert!(!w.lengths.is_empty());
+            for q in w.lengths.iter().flatten() {
+                assert_eq!(in_first(q.y), stripe == 0, "{q:?}");
+            }
+        }
+        // The rows are level, as far apart as a fill's (the spacing, not
+        // twice it): every needle point is on one, and each row of the
+        // cloth is sewn once, in its band's thread, the rows going on
+        // evenly from one band to the next.
+        for angle in [0.0, 30.0, -45.0, 90.0] {
+            let p = TartanParams {
+                angle: f64::to_radians(angle),
+                ..one_way.clone()
+            };
+            let turn = Transform::rotate(-p.angle);
+            let top = area.transformed(turn).bounds().min.y;
+            let woven = tartan(&area, &[6.0, 4.0], &p);
+            let mut rows: Vec<i64> = Vec::new();
+            for w in &woven {
+                for q in w.lengths.iter().flatten() {
+                    let row = (turn.apply(*q).y - top) / p.spacing - 0.5;
+                    assert!((row - row.round()).abs() < 1e-6, "{angle}°: {q:?} is between rows");
+                    rows.push(row.round() as i64);
+                }
+                // (No stitch over the length.)
+                assert!(
+                    w.lengths
+                        .iter()
+                        .all(|s| s.windows(2).all(|w| w[0].distance(w[1]) <= 3.0 + 1e-9))
+                );
+            }
+            rows.sort_unstable();
+            rows.dedup();
+            assert!(rows.windows(2).all(|w| w[1] == w[0] + 1), "{angle}°: {rows:?}");
+            let fill_rows = super::super::fill::fill(
+                &area,
+                &FillParams {
+                    angle: p.angle,
+                    spacing: p.spacing,
+                    length: p.length,
+                    ..FillParams::default()
+                },
+            );
+            let mut filled: Vec<i64> = (fill_rows.iter().flatten())
+                .map(|q| ((turn.apply(*q).y - top) / p.spacing - 0.5).round() as i64)
+                .collect();
+            filled.sort_unstable();
+            filled.dedup();
+            assert_eq!(rows, filled, "{angle}°");
+        }
+        // Both ways is as it was: rows across and down.
+        let both = tartan(&area, &[6.0, 4.0], &params());
+        assert!(both[0].lengths.iter().any(|s| (s[1].x - s[0].x).abs() < 1e-9));
+    }
+
+    #[test]
+    fn a_stripe_the_edge_leaves_too_thin_is_sewn_as_the_one_beside_it() {
+        // 4 mm of the first thread about the middle (10), 7 of the
+        // second either side, and the first again: a millimetre of it at
+        // each edge, too thin for the three rows a stripe is to hold.
+        let area = Area::rect(Rect::new(pt(0.0, 0.0), pt(20.0, 20.0)));
+        let woven = tartan(&area, &[4.0, 7.0], &params());
+        // Both ways, the second thread covers the edges: the first is 8
+        // to 12 across and down, less where it crosses itself.
+        assert!(
+            (woven[0].cloth.area() - (80.0 + 80.0 - 16.0)).abs() < 0.01,
+            "{}",
+            woven[0].cloth.area()
+        );
+        assert!((woven[1].cloth.area() - (320.0 + 320.0 - 256.0)).abs() < 0.01);
+        // One way, as well.
+        let one_way = TartanParams {
+            one_way: true,
+            ..params()
+        };
+        let woven = tartan(&area, &[4.0, 7.0], &one_way);
+        assert!((woven[0].cloth.area() - 80.0).abs() < 0.01, "{}", woven[0].cloth.area());
+        assert!((woven[1].cloth.area() - 320.0).abs() < 0.01);
+        for q in woven[0].lengths.iter().flatten() {
+            assert!((8.0..=12.0).contains(&q.y), "{q:?}");
+        }
+        // Two millimetres hold their rows: they stay the first's.
+        let woven = tartan(&area, &[4.0, 6.0], &params());
+        assert!((woven[0].cloth.area() - (160.0 + 160.0 - 64.0)).abs() < 0.01);
     }
 
     #[test]

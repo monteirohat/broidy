@@ -1391,6 +1391,12 @@ pub struct TartanStitch {
     /// The longest stitch along a row, mm. None: the cloth's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub length: Option<f64>,
+    /// The stripes are laid one way only, along the angle, as a fill's
+    /// rows run: a striped cloth and not a check. Else they're laid
+    /// both ways, across each other (as a tartan from before this was
+    /// is).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub one_way: bool,
 }
 
 impl TartanStitch {
@@ -2162,6 +2168,21 @@ mod tests {
         let Stitch::Tartan(t) = &tartan else { panic!() };
         assert_eq!(t.threads(), vec![Color::rgb(0, 80, 40), Color::rgb(20, 20, 90)]);
         assert!(tartan.covers_area());
+        // Its stripes one way only are said; both ways, as a tartan
+        // always was, isn't: one kept before is read as both ways.
+        assert!(!t.one_way);
+        let one_way = Stitch::Tartan(TartanStitch {
+            one_way: true,
+            ..t.clone()
+        });
+        let json = serde_json::to_string(&one_way).unwrap();
+        assert!(json.ends_with(r#""width":1.0}],"one_way":true}"#), "{json}");
+        assert_eq!(serde_json::from_str::<Stitch>(&json).unwrap(), one_way);
+        let before = r##"{"kind":"tartan","sett":[{"color":"#c8102e","width":4.0}],"angle":45.0}"##;
+        let Ok(Stitch::Tartan(before)) = serde_json::from_str::<Stitch>(before) else {
+            panic!("a tartan")
+        };
+        assert!(!before.one_way && before.angle == 45.0);
     }
 
     #[test]

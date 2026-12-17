@@ -906,6 +906,16 @@ pub(super) const WORDS: Words = Words {
     remove_stripe: "Supprimer la rayure {n}",
     add_stripe: "Ajouter une rayure",
     stripes_note: "Les rayures vont puis reviennent : 1 2 3 2 1 2 3…",
+    sett: "Motif",
+    sett_names: [
+        "Vichy",
+        "Carreaux bûcheron",
+        "Carreaux fenêtre",
+        "Tattersall",
+        "Fines rayures",
+        "Rayures store",
+    ],
+    ways: ["Deux sens", "Un sens"],
     pattern_folders: [
         "Lignes",
         "Géométriques",

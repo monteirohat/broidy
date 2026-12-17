@@ -39,7 +39,7 @@ use broidy_engine::model::{
     AppliqueStitch, FabricPreset, FeatherEdges, FillStitch, FillStyle, FillTexture, FillUnderlay, FlowDirection,
     FlowJoin, FlowPattern, FlowPreset, FlowStitch, MotifLayout, MotifStitch, Object, OwnPattern, PatternMode,
     PatternRun, PhotoStitch, PhotoStyle, ReefLine, RowShape, SashikoStitch, SatinColumn, SatinCorners, SatinPattern,
-    SatinStitch, SatinStyle, SatinUnderlay, Stitch, Stripe, TartanStitch, defaults,
+    SatinStitch, SatinStyle, SatinUnderlay, Sett, Stitch, Stripe, TartanStitch, defaults,
 };
 use broidy_engine::plan::satin_rails;
 use broidy_engine::stitch::photo::reef;
@@ -88,6 +88,13 @@ const STRIPE_WIDTHS: (f64, f64) = (0.5, 30.0);
 const STRIPE_STEP: f64 = 0.1;
 const MOST_STRIPES: usize = 8;
 const NEW_STRIPE: f64 = 2.0;
+/// How many ready-made setts to a row, how tall each one's tile is,
+/// how tall the swatch in it, and how much of a sett the swatch shows
+/// across, mm: the same for each, so they're seen at their sizes.
+const SETTS_ACROSS: usize = 3;
+const SETT_TALL: f32 = 64.0;
+const SETT_SWATCH: f32 = 36.0;
+const SETT_SHOWN: f32 = 26.0;
 /// How tall a kind's tile is, how far apart the tiles are, and how
 /// large the picture in one is.
 const TILE: f32 = 56.0;
@@ -302,6 +309,8 @@ impl StitchPanel {
             return;
         };
         let (stitch, laid, ending) = (sewn.stitch.clone(), sewn.rows_laid(), ends::Said::of(sewn));
+        // (A tartan's ready-made setts are shown in its thread.)
+        let main = sewn.thread;
         if stitch == Stitch::Manual {
             return;
         }
@@ -356,7 +365,15 @@ impl StitchPanel {
             Stitch::Satin(satin) => satin_rows(ui, &mut form, satin, column, &cloth),
             Stitch::Photo(photo) => photo_rows(ui, &mut form, photo),
             Stitch::Tartan(tartan) => {
+                sett_rows(ui, &mut form, tartan, main);
                 self.stripes(ui, &mut form, tartan, coloring, settings);
+                if let Some(way) = pick_row(ui, said.direction, &said.ways, usize::from(tartan.one_way)) {
+                    form.change(|object| {
+                        if let Stitch::Tartan(tartan) = &mut object.stitch {
+                            tartan.one_way = way == 1;
+                        }
+                    });
+                }
                 ui.add_space(4.0);
                 plain_rows(ui, &mut form, &stitch, &cloth);
             }
@@ -1838,6 +1855,121 @@ fn photo_rows(ui: &mut Ui, form: &mut Form<'_>, photo: &PhotoStitch) {
         }
     }
     note(ui, if is_reef { said.reef_note } else { said.photo_note });
+}
+
+/// A tartan's ready-made setts: under a "Sett" head, with the one its
+/// stripes and direction are at its right (Custom, where they're no
+/// sett's), a tile for each, three to a row as wide as the panel, with
+/// a swatch of it in the thread of what's picked and its name. One
+/// pressed sets the stripes and their direction of each tartan picked,
+/// in its own thread: one change; the rows under them are its stripes,
+/// to change as any.
+fn sett_rows(ui: &mut Ui, form: &mut Form<'_>, tartan: &TartanStitch, main: Color) {
+    let said = words();
+    let now = tartan.ready_sett();
+    let name = now.map_or(said.custom_pattern, |sett| said.sett_name(sett));
+    let whole = format!("{}: {name}", said.sett);
+    slider_head(ui, said.sett, name).widget_info(|| WidgetInfo::labeled(Role::Label, true, &whole));
+    ui.add_space(4.0);
+    let between = (SETTS_ACROSS - 1) as f32 * BETWEEN;
+    let each = ((ui.available_width() - between) / SETTS_ACROSS as f32).floor();
+    for (row, setts) in Sett::ALL.chunks(SETTS_ACROSS).enumerate() {
+        if row > 0 {
+            ui.add_space(BETWEEN);
+        }
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = BETWEEN;
+            for &sett in setts {
+                if sett_tile(ui, sett, main, now == Some(sett), vec2(each, SETT_TALL)).clicked() {
+                    form.change(|object| {
+                        let main = object.thread;
+                        if let Stitch::Tartan(tartan) = &mut object.stitch {
+                            tartan.set_sett(sett, main);
+                        }
+                    });
+                }
+            }
+        });
+    }
+    ui.add_space(12.0);
+}
+
+/// A ready-made sett, to choose: a swatch of it, and its name under it.
+/// On the accent's wash, with a line round it, while it's the tartan's.
+fn sett_tile(ui: &mut Ui, sett: Sett, main: Color, lit: bool, size: Vec2) -> Response {
+    let colors = theme::palette(ui.ctx());
+    let called = words().sett_name(sett);
+    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+    response.widget_info(|| WidgetInfo::selected(Role::Button, true, lit, called));
+    if ui.is_rect_visible(rect) {
+        let corners = CornerRadius::same(10);
+        let fill = match (lit, response.hovered()) {
+            (true, _) => colors.accent_wash(),
+            (false, true) => colors.pressed_fill(),
+            (false, false) => colors.quiet_fill(),
+        };
+        ui.painter().rect_filled(rect, corners, fill);
+        if lit {
+            let edge = Stroke::new(1.5, colors.accent);
+            ui.painter().rect_stroke(rect, corners, edge, StrokeKind::Inside);
+        }
+        if response.has_focus() {
+            let ring = Stroke::new(2.0, colors.accent);
+            ui.painter().rect_stroke(rect, corners, ring, StrokeKind::Outside);
+        }
+        let swatch = Rect::from_min_size(rect.min + vec2(7.0, 7.0), vec2(size.x - 14.0, SETT_SWATCH));
+        woven(ui, swatch, &sett.stripes(main), sett.one_way());
+        let ink = if lit { colors.accent } else { colors.text };
+        let words = widgets::fitted(ui, called, theme::font(10.5, MEDIUM), ink, size.x - 8.0);
+        let at = pos2(
+            rect.center().x - words.size().x / 2.0,
+            rect.bottom() - 6.0 - words.size().y,
+        );
+        ui.painter().galley(at, words, ink);
+    }
+    response
+}
+
+/// A swatch of a sett over `room`: its stripes laid out and back from
+/// the middle as the engine lays them, level, and, both ways, upright
+/// too, each showing through the other where they cross.
+fn woven(ui: &Ui, room: Rect, stripes: &[Stripe], one_way: bool) {
+    let order = broidy_engine::stitch::tartan::repeat(stripes.len());
+    let whole: f32 = order.iter().map(|&i| stripes[i].width as f32).sum();
+    if stripes.is_empty() || whole <= 0.0 || room.width() < 1.0 {
+        return;
+    }
+    let scale = room.width() / SETT_SHOWN;
+    // Each stripe's stretch along a side from `low` to `high`, pixels,
+    // the first about `middle`.
+    let laid = |low: f32, high: f32, middle: f32| -> Vec<(Color32, f32, f32)> {
+        let mut out = Vec::new();
+        let mut at = middle - stripes[0].width as f32 * scale / 2.0;
+        at -= ((at - low) / (whole * scale)).ceil().max(0.0) * whole * scale;
+        while at < high {
+            for &i in &order {
+                let wide = stripes[i].width as f32 * scale;
+                let c = stripes[i].color;
+                out.push((Color32::from_rgb(c.r, c.g, c.b), at, at + wide));
+                at += wide;
+            }
+        }
+        out
+    };
+    let painter = ui.painter_at(room);
+    for (color, from, to) in laid(room.top(), room.bottom(), room.center().y) {
+        let band = Rect::from_x_y_ranges(room.x_range(), from..=to);
+        painter.rect_filled(band, CornerRadius::ZERO, color);
+    }
+    if !one_way {
+        for (color, from, to) in laid(room.left(), room.right(), room.center().x) {
+            let band = Rect::from_x_y_ranges(from..=to, room.y_range());
+            painter.rect_filled(band, CornerRadius::ZERO, color.gamma_multiply(0.5));
+        }
+    }
+    let edge = Stroke::new(1.0, Color32::from_black_alpha(46));
+    ui.painter()
+        .rect_stroke(room, CornerRadius::ZERO, edge, StrokeKind::Inside);
 }
 
 impl StitchPanel {

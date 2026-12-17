@@ -61,6 +61,12 @@ pub struct FillParams {
     pub randomness: f64,
     /// The rows' ends, uneven.
     pub feather: Feather,
+    /// The box the rows and their needle points are laid out over, in
+    /// the level frame (the area turned so its rows are level): None,
+    /// the area's own. Part of an area filled with the whole's box has
+    /// the very rows and needle points that part has in a fill of the
+    /// whole.
+    pub grid: Option<Rect>,
 }
 
 /// A fill's ragged ends: each turn of the thread, where one row ends
@@ -99,6 +105,7 @@ impl Default for FillParams {
             texture: Vec::new(),
             randomness: 0.0,
             feather: Feather::default(),
+            grid: None,
         }
     }
 }
@@ -426,6 +433,11 @@ pub fn fill(area: &Area, p: &FillParams) -> Vec<Vec<Point>> {
     if bounds.is_empty() || bounds.height() / p.spacing > MAX_ROWS {
         return Vec::new();
     }
+    // (Laid out over a larger box where it's part of one.)
+    let bounds = match p.grid {
+        Some(grid) if !grid.is_empty() && grid.height() / p.spacing <= MAX_ROWS => grid,
+        _ => bounds,
+    };
     let ys = row_ys(bounds, p);
     let sections = sections(&level, &ys, p);
     let drawn: Vec<Vec<Point>> = (p.texture.iter())

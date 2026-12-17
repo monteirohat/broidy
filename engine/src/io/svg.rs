@@ -976,6 +976,64 @@ mod tests {
     }
 
     #[test]
+    fn a_tartan_kept_before_its_stripes_went_one_way_is_read_as_both_ways() {
+        use crate::model::{Hoop, Stripe, TartanStitch};
+        let mut d = Design::new("stripes");
+        d.hoop = Hoop::new(100.0, 100.0);
+        let sett = vec![
+            Stripe {
+                color: Color::rgb(29, 47, 95),
+                width: 5.0,
+            },
+            Stripe {
+                color: Color::rgb(250, 250, 247),
+                width: 1.0,
+            },
+        ];
+        let id = d.add(
+            Object::new(
+                Path::rect(Rect::new(pt(-20.0, -15.0), pt(20.0, 15.0))),
+                Stitch::Tartan(TartanStitch {
+                    sett,
+                    angle: 90.0,
+                    one_way: true,
+                    ..TartanStitch::default()
+                }),
+                Color::rgb(29, 47, 95),
+            )
+            .named("suit"),
+        );
+        let one_way = |design: &Design| match &design.object(id).unwrap().stitch {
+            Stitch::Tartan(tartan) => tartan.one_way,
+            other => panic!("a tartan, not {}", other.kind()),
+        };
+        // Kept with the rest of it, and in its name; read back so.
+        let kept = design_to_svg(&d);
+        assert!(kept.contains(",&quot;one_way&quot;:true"), "{kept}");
+        assert!(kept.contains(r#"id="suit_tartan_a=90_oneway_sett="#), "{kept}");
+        let (back, _) = design_from_svg(kept.as_bytes(), "suit", &SvgOptions::default()).unwrap();
+        assert!(one_way(&back));
+        // A file from before has neither, and its tartan is woven both
+        // ways, as it was.
+        let before = kept.replace(",&quot;one_way&quot;:true", "").replace("_oneway", "");
+        let (back, _) = design_from_svg(before.as_bytes(), "suit", &SvgOptions::default()).unwrap();
+        assert!(!one_way(&back));
+        // And both ways is written as it was before: nothing more.
+        let mut both = d.clone();
+        if let Stitch::Tartan(tartan) = &mut both.object_mut(id).unwrap().stitch {
+            tartan.one_way = false;
+        }
+        assert_eq!(design_to_svg(&both), before);
+        // A drawing named so elsewhere is sewn one way.
+        let drawn = read(
+            r##"<svg xmlns="http://www.w3.org/2000/svg" width="50mm" height="50mm" viewBox="0 0 50 50">
+                <rect id="cloth_tartan_oneway_sett=1d2f5f:5+fafaf7:1" x="5" y="5" width="40" height="30" fill="#1d2f5f"/>
+            </svg>"##,
+        );
+        assert!(matches!(&drawn.objects[0].stitch, Stitch::Tartan(tartan) if tartan.one_way && tartan.sett.len() == 2));
+    }
+
+    #[test]
     fn a_design_kept_as_a_drawing_is_sewn_as_it_was() {
         use crate::model::{
             BlanketStitch, Carry, ContourStitch, CrossStitch, FillUnderlay, Hoop, MotifLayout, MotifStitch,
@@ -1116,6 +1174,7 @@ mod tests {
                 angle: 45.0,
                 spacing: Some(0.6),
                 length: None,
+                one_way: true,
             }),
         );
         let mut tick = Path::polyline(&[pt(0.0, 0.0), pt(1.5, 2.0), pt(3.0, 0.0)], false);
@@ -1402,6 +1461,11 @@ mod tests {
             "{kept}"
         );
         assert!(kept.contains(r#"id="coat_flow""#), "{kept}");
+        // (A tartan's stripes one way only, in its name too.)
+        assert!(
+            kept.contains(r#"id="checks_tartan_a=45_oneway_sett=c80000:4+003c00:1.5_s=0.6""#),
+            "{kept}"
+        );
         assert!(kept.contains(r#"id="mane_flow_a=70_avar=8_link=connected_curve=55_curvevar=35_jitter=25_jump=4.5_l=1.8_over=1_pad=0.6_r=2_pattern=hair_seed=9_min=0.7_s=1.1_svar=10_stroke=12_strokevar=40""#), "{kept}");
         assert!(kept.contains(r#"id="twin_fill_a=0_join=jump_hide=1""#), "{kept}");
         assert!(kept.contains(r#"id="twin_fill_a=0_trim_st=0.125_en=0.375""#), "{kept}");

@@ -1065,6 +1065,13 @@ pub struct Words {
     pub remove_stripe: &'static str,
     pub add_stripe: &'static str,
     pub stripes_note: &'static str,
+    /// A tartan's ready-made setts: what they're headed, and each one's
+    /// name, in the order the engine has them (see [`Words::sett_name`]);
+    /// and whether its stripes are laid both ways or one way, under
+    /// [`Words::direction`].
+    pub sett: &'static str,
+    sett_names: [&'static str; 6],
+    pub ways: [&'static str; 2],
     pattern_folders: [&'static str; 7],
     pattern_names: [&'static str; 46],
     stitch_kinds: [&'static str; 15],
@@ -2094,6 +2101,16 @@ const ENGLISH: Words = Words {
     remove_stripe: "Remove stripe {n}",
     add_stripe: "Add Stripe",
     stripes_note: "The stripes are laid out and then back again: 1 2 3 2 1 2 3…",
+    sett: "Sett",
+    sett_names: [
+        "Gingham",
+        "Buffalo Check",
+        "Windowpane",
+        "Tattersall",
+        "Pinstripe",
+        "Awning Stripe",
+    ],
+    ways: ["Both Ways", "One Way"],
     pattern_folders: [
         "Lines",
         "Geometric",
@@ -3180,6 +3197,16 @@ const PORTUGUESE: Words = Words {
     remove_stripe: "Remover a listra {n}",
     add_stripe: "Adicionar listra",
     stripes_note: "As listras vão e voltam: 1 2 3 2 1 2 3…",
+    sett: "Padronagem",
+    sett_names: [
+        "Vichy",
+        "Xadrez búfalo",
+        "Janela",
+        "Tattersall",
+        "Risca de giz",
+        "Listra de toldo",
+    ],
+    ways: ["Dois sentidos", "Um sentido"],
     pattern_folders: [
         "Linhas",
         "Geométricos",
@@ -3924,6 +3951,13 @@ impl Words {
         use broidy_engine::model::FillStyle;
         let at = FillStyle::ALL.iter().position(|other| *other == style).unwrap_or(0);
         self.fill_styles[at]
+    }
+
+    /// What a ready-made sett of a tartan is called.
+    pub fn sett_name(&self, sett: broidy_engine::model::Sett) -> &'static str {
+        use broidy_engine::model::Sett;
+        let at = Sett::ALL.iter().position(|other| *other == sett).unwrap_or(0);
+        self.sett_names[at]
     }
 
     /// What a style of the paintbrush is called.

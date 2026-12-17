@@ -9,7 +9,7 @@ use broidy_engine::io::{self, Bundle, Paper, SvgOptions, Worksheet};
 use broidy_engine::machines;
 use broidy_engine::model::{
     AlignBy, AlignTo, Color, Design, Distribute, Fabric, FillStitch, FillStyle, GroupId, Hoop, LayerId, Lettering,
-    Object, ObjectId, PhotoStitch, RegularTo, Spool, Stitch,
+    Object, ObjectId, PhotoStitch, RegularTo, Sett, Spool, Stitch,
 };
 use broidy_engine::patterns;
 use broidy_engine::plan::{self, StitchPlan};
@@ -147,7 +147,7 @@ const SETTINGS: [(&str, &[&str]); 16] = [
             "turns",
         ],
     ),
-    ("tartan", &["sett", "angle", "spacing", "length"]),
+    ("tartan", &["sett", "angle", "spacing", "length", "one_way"]),
     (
         "motif",
         &[
@@ -956,8 +956,9 @@ fn regular_asked(design: &mut Design, id: ObjectId, args: &Args) -> Result<(), S
 /// A kind of stitch and its settings, from what's asked: laid over
 /// `now` where it's the same kind (what isn't named stays as it is, and
 /// what's named `null` goes back to the cloth's), and a stitch of its
-/// own where it's another.
-fn stitch(now: Option<&Stitch>, asked: &Value) -> Result<Stitch, String> {
+/// own where it's another. `main` is the thread of what it's for: a
+/// tartan's ready-made sett is in it.
+fn stitch(now: Option<&Stitch>, asked: &Value, main: Color) -> Result<Stitch, String> {
     let wrong = "`stitch` is a kind and its settings: {\"kind\": \"fill\", \"angle\": 45}";
     let asked = asked.as_object().ok_or(wrong)?;
     let kind = match (asked.get("kind"), now) {
@@ -1075,10 +1076,26 @@ fn stitch(now: Option<&Stitch>, asked: &Value) -> Result<Stitch, String> {
         whole.remove("named");
     }
     let worked = library("texture")?;
+    // A tartan's ready-made sett, by its name: its stripes, in `main`
+    // where they're of the shape's own thread, and the way they're laid,
+    // unless `one_way` says otherwise. Nothing of the name is kept.
+    let sett = match asked.get("sett").filter(|_| kind == "tartan") {
+        Some(Value::String(name)) => Some(Sett::named(name).ok_or_else(|| {
+            let names: Vec<&str> = Sett::ALL.iter().map(|sett| sett.name()).collect();
+            format!(
+                "`{name}` isn't a ready-made sett. There are: {}; or the stripes: [{{\"color\": \"#rrggbb\", \"width\": 4}}, …].",
+                names.join(", ")
+            )
+        })?),
+        _ => None,
+    };
     for (key, value) in asked {
         if value.is_null() {
             whole.remove(key);
-        } else if (key == "named" && named.is_some()) || (key == "style" && kind == "fill") {
+        } else if (key == "named" && named.is_some())
+            || (key == "style" && kind == "fill")
+            || (key == "sett" && sett.is_some())
+        {
             // (Set by what it names, and not itself kept.)
         } else if let ("texture", Some(pattern)) = (key.as_str(), worked) {
             let texture = serde_json::to_value(pattern.texture()).map_err(|e| format!("`texture`: {e}"))?;
@@ -1102,6 +1119,13 @@ fn stitch(now: Option<&Stitch>, asked: &Value) -> Result<Stitch, String> {
                 }
             }
             whole = set;
+        }
+    }
+    if let Some(sett) = sett {
+        let stripes = serde_json::to_value(sett.stripes(main)).map_err(|e| format!("`sett`: {e}"))?;
+        whole.insert("sett".into(), stripes);
+        if asked.get("one_way").is_none_or(Value::is_null) {
+            whole.insert("one_way".into(), json!(sett.one_way()));
         }
     }
     if kind == "satin" && !whole.contains_key("width") {
@@ -1688,8 +1712,9 @@ impl Session {
             return self.add_downloaded(args, asked, shape);
         }
         let path = outline(asked, &downloaded)?;
-        let stitch = stitch(None, args.get("stitch").ok_or("`stitch` is needed: how it's sewn")?)?;
+        let asked_stitch = args.get("stitch").ok_or("`stitch` is needed: how it's sewn")?;
         let (color, spool) = thread(args.get("thread").ok_or("`thread` is needed: its color")?)?;
+        let stitch = stitch(None, asked_stitch, color)?;
         let mut object = Object::new(path, stitch, color);
         object.spool = spool;
         if let Some(name) = args::string(args, "name")? {
@@ -1717,7 +1742,7 @@ impl Session {
         let name = args::string(args, "name")?.map(str::to_string);
         if let Some(lines) = shape.drawn_lines().cloned() {
             let stitch = match args.get("stitch") {
-                Some(asked) => stitch(None, asked)?,
+                Some(asked) => stitch(None, asked, color)?,
                 None => Stitch::Manual,
             };
             let id = self.change(args, |design| {
@@ -1787,7 +1812,7 @@ impl Session {
         let mut object = text::object(lettering, &fonts, color).map_err(|e| e.to_string())?;
         object.spool = spool;
         if let Some(asked) = args.get("stitch") {
-            object.stitch = stitch(Some(&object.stitch), asked)?;
+            object.stitch = stitch(Some(&object.stitch), asked, object.thread)?;
             text::keep_joins(&mut object, &fonts).map_err(|e| e.to_string())?;
         }
         if let Some(name) = args::string(args, "name")? {
@@ -1886,7 +1911,7 @@ impl Session {
                 (object.thread, object.spool) = thread(asked)?;
             }
             if let Some(asked) = args.get("stitch") {
-                object.stitch = stitch(Some(&object.stitch), asked)?;
+                object.stitch = stitch(Some(&object.stitch), asked, object.thread)?;
                 if let (true, Some(fonts)) = (joined, &fonts) {
                     text::keep_joins(object, fonts).map_err(|e| e.to_string())?;
                 }
@@ -2666,7 +2691,7 @@ impl Session {
             let object = design.object_mut(id).ok_or("The photo wasn't added.")?;
             object.transform(Transform::translate(center));
             if let Some(settings) = args.get("stitch") {
-                object.stitch = stitch(Some(&object.stitch), settings)?;
+                object.stitch = stitch(Some(&object.stitch), settings, object.thread)?;
             }
             match asked {
                 Some((color, spool)) => (object.thread, object.spool) = (color, spool),

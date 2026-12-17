@@ -270,7 +270,9 @@ let file = formats::write(&stitches, Format::Pes, design.settings.lock);
   points scattered and the rows' ends feathered as far as you set them),
   contour (solid, or open as ripples), appliqué, meander (in twelve
   patterns: classic, loops, waves, hearts, stars, pebbles…), cross-stitch,
-  tartan and motif over an area; Flow Run, a shape filled with loose
+  tartan (stripes of your own or a ready-made sett, gingham, buffalo
+  check, windowpane, tattersall, pinstripe or awning stripe, woven both
+  ways as a check or laid one way as bands) and motif over an area; Flow Run, a shape filled with loose
   strokes as fur, hair, grass, a feather, a sunburst or curls, the
   strokes going at an angle, along guide curves
   drawn on the cloth, out from a point or along the shape's outline;

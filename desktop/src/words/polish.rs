@@ -881,6 +881,16 @@ pub(super) const WORDS: Words = Words {
     remove_stripe: "Usuń pas {n}",
     add_stripe: "Dodaj pas",
     stripes_note: "Pasy idą tam i z powrotem: 1 2 3 2 1 2 3…",
+    sett: "Wzór",
+    sett_names: [
+        "Kratka vichy",
+        "Kratka bawola",
+        "Kratka okienna",
+        "Tattersall",
+        "Prążek",
+        "Pasy markizowe",
+    ],
+    ways: ["Dwa kierunki", "Jeden kierunek"],
     pattern_folders: [
         "Linie",
         "Geometryczne",

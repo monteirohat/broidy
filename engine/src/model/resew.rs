@@ -794,7 +794,8 @@ impl Stitch {
     }
 
     /// The stitch set as is usual for its kind again. What it is stays:
-    /// a motif fill's motif, a sashiko's pattern, a tartan's stripes, a
+    /// a motif fill's motif, a sashiko's pattern, a tartan's stripes
+    /// (and whether they're laid one way), a
     /// photo's picture, the way it's sewn and the cloth it's for, and
     /// what a satin's outline is of its column.
     pub fn reset(&self) -> Stitch {
@@ -842,6 +843,7 @@ impl Stitch {
             Stitch::Ripple(_) => Stitch::Ripple(RippleStitch::usual()),
             Stitch::Tartan(tartan) => Stitch::Tartan(TartanStitch {
                 sett: tartan.sett.clone(),
+                one_way: tartan.one_way,
                 ..TartanStitch::default()
             }),
             Stitch::Motif(motif) => Stitch::Motif(MotifStitch {
@@ -1827,6 +1829,22 @@ mod tests {
             Stitch::Satin(SatinStitch {
                 column: SatinColumn::Rails,
                 ..SatinStitch::of_width(4.0)
+            })
+        );
+        // A tartan's stripes are what it is, and whether they're laid one
+        // way.
+        let mut striped = TartanStitch {
+            angle: 30.0,
+            spacing: Some(0.6),
+            ..TartanStitch::default()
+        };
+        striped.set_sett(crate::model::Sett::Pinstripe, NAVY);
+        assert_eq!(
+            Stitch::Tartan(striped.clone()).reset(),
+            Stitch::Tartan(TartanStitch {
+                sett: striped.sett.clone(),
+                one_way: true,
+                ..TartanStitch::default()
             })
         );
     }

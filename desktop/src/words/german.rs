@@ -897,6 +897,16 @@ pub(super) const WORDS: Words = Words {
     remove_stripe: "Streifen {n} entfernen",
     add_stripe: "Streifen hinzufügen",
     stripes_note: "Die Streifen laufen hin und wieder zurück: 1 2 3 2 1 2 3…",
+    sett: "Muster",
+    sett_names: [
+        "Vichy-Karo",
+        "Büffelkaro",
+        "Fensterkaro",
+        "Tattersall",
+        "Nadelstreifen",
+        "Markisenstreifen",
+    ],
+    ways: ["Beide Richtungen", "Eine Richtung"],
     pattern_folders: [
         "Linien",
         "Geometrisch",

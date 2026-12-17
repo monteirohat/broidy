@@ -878,6 +878,16 @@ pub(super) const WORDS: Words = Words {
     remove_stripe: "Rimuovi la riga {n}",
     add_stripe: "Aggiungi riga",
     stripes_note: "Le righe vanno e tornano: 1 2 3 2 1 2 3…",
+    sett: "Motivo",
+    sett_names: [
+        "Vichy",
+        "Quadri buffalo",
+        "Finestra",
+        "Tattersall",
+        "Gessato",
+        "Righe da tenda",
+    ],
+    ways: ["Due versi", "Un verso"],
     pattern_folders: [
         "Linee",
         "Geometrici",

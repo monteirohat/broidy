@@ -882,6 +882,16 @@ pub(super) const WORDS: Words = Words {
     remove_stripe: "Streep {n} verwijderen",
     add_stripe: "Streep toevoegen",
     stripes_note: "De strepen lopen heen en weer terug: 1 2 3 2 1 2 3…",
+    sett: "Patroon",
+    sett_names: [
+        "Vichyruit",
+        "Buffaloruit",
+        "Vensterruit",
+        "Tattersall",
+        "Krijtstreep",
+        "Markiesstreep",
+    ],
+    ways: ["Twee richtingen", "Eén richting"],
     pattern_folders: [
         "Lijnen",
         "Geometrisch",

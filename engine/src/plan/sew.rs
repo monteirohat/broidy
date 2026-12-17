@@ -351,6 +351,8 @@ fn sew_whole(
                 spacing: t.spacing.unwrap_or(cloth.fill_spacing).max(MIN_SPACING),
                 length: t.length.unwrap_or(cloth.fill_length).max(MIN_LENGTH),
                 pull: cloth.fill_pull,
+                one_way: t.one_way,
+                shortest: shortest.max(0.0),
             };
             let widths: Vec<f64> = t.sett.iter().map(|s| s.width).collect();
             let sewn = tartan(&area, &widths, &params);
@@ -825,6 +827,7 @@ fn sew_fill(
             end: f.edges.sides().1,
             outside: f.outside,
         },
+        grid: None,
     };
     // (Rows along a line go the way it does, from end to end.)
     let heading = match params.guide.as_deref() {
@@ -871,6 +874,7 @@ fn sew_fill(
             texture: Vec::new(),
             randomness: 0.0,
             feather: Feather::default(),
+            grid: None,
         };
         let rows: Vec<Piece> = fill(&covered, &under)
             .into_iter()

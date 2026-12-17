@@ -1775,6 +1775,72 @@ fn a_fill_is_given_a_style_and_its_needle_points_and_ends_set_by_hand() {
 }
 
 #[test]
+fn a_tartan_is_given_a_ready_made_sett_by_its_name_and_its_stripes_laid_one_way() {
+    use broidy_engine::model::Sett;
+    let mut agent = Agent::new("checked");
+    agent.start("checked.svg", json!({}));
+    // A gingham in the shape's own thread: its stripes, both ways.
+    let square = agent.add(
+        json!({"kind": "rect", "center": [0, 0], "width": 40, "height": 40}),
+        json!({"kind": "tartan", "sett": "gingham", "angle": 45}),
+    );
+    let stitch = |agent: &mut Agent| agent.said("get_object", json!({"id": square}))["stitch"].clone();
+    let gingham = stitch(&mut agent);
+    assert_eq!(
+        (&gingham["sett"], &gingham["angle"]),
+        (
+            &json!([{"color": "#1d4ed8", "width": 3.0}, {"color": "#fafaf7", "width": 3.0}]),
+            &json!(45.0)
+        )
+    );
+    assert!(gingham.get("one_way").is_none(), "{gingham}");
+    // A sett of stripes laid one way: one way, and the angle stays.
+    agent.said(
+        "update_object",
+        json!({"id": square, "stitch": {"sett": "Awning Stripe"}}),
+    );
+    let awning = stitch(&mut agent);
+    assert_eq!(
+        (&awning["sett"][0]["width"], &awning["one_way"], &awning["angle"]),
+        (&json!(6.0), &json!(true), &json!(45.0))
+    );
+    // Laid both ways after all, as said with it; or one way, on its own.
+    agent.said(
+        "update_object",
+        json!({"id": square, "stitch": {"sett": "pinstripe", "one_way": false}}),
+    );
+    let both = stitch(&mut agent);
+    assert_eq!(both["sett"][1]["width"], json!(1.0));
+    assert!(both.get("one_way").is_none(), "{both}");
+    agent.said("update_object", json!({"id": square, "stitch": {"one_way": true}}));
+    assert_eq!(stitch(&mut agent)["one_way"], json!(true));
+    // In another thread, the shape's own stripes are in it.
+    agent.said(
+        "update_object",
+        json!({"id": square, "thread": "#c8102e", "stitch": {"sett": "tattersall"}}),
+    );
+    let tattersall = stitch(&mut agent);
+    assert_eq!(tattersall["sett"][0]["color"], json!("#c8102e"));
+    assert_eq!(tattersall["sett"][2]["color"], json!("#1d2f5f"));
+    // Stripes of its own, as ever; and a name that's no sett's is said.
+    agent.said(
+        "update_object",
+        json!({"id": square, "stitch": {"sett": [{"color": "#000000", "width": 2}]}}),
+    );
+    assert_eq!(stitch(&mut agent)["sett"], json!([{"color": "#000000", "width": 2.0}]));
+    agent.refused(
+        "update_object",
+        json!({"id": square, "stitch": {"sett": "argyle"}}),
+        "gingham, buffalo_check, windowpane, tattersall, pinstripe, awning_stripe",
+    );
+    // Every sett, and laying stripes one way, the agents are told of.
+    for sett in Sett::ALL {
+        assert!(crate::tools::STITCH.contains(sett.name()), "{}", sett.name());
+    }
+    assert!(crate::tools::STITCH.contains("one_way"));
+}
+
+#[test]
 fn a_pattern_is_asked_for_by_its_name_in_a_running_stitch_and_worked_into_a_fill() {
     let mut agent = Agent::new("patterned");
     agent.start("patterned.svg", json!({}));

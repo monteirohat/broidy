@@ -91,7 +91,10 @@ The kinds of stitch: run, satin, blanket, border and manual along an
 outline; fill, contour, ripple, meander, flow, cross, motif, sashiko, tartan and
 appliqué over what it encloses. A motif is one of the engine's patterns
 by its name (`named`), and a fill has one worked into its rows as its
-`texture`. Each tool says its arguments in full when an agent lists them.
+`texture`. A tartan's `sett` is its stripes, or a ready-made sett by its
+name (gingham, buffalo_check, windowpane, tattersall, pinstripe,
+awning_stripe) in the object's thread, and `one_way` lays its stripes
+one way only, as bands. Each tool says its arguments in full when an agent lists them.
 
 ## In a program of its own
 

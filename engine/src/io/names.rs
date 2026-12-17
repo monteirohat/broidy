@@ -54,7 +54,7 @@ const KINDS: [(&str, &str); 27] = [
     ("edging", "border"),
 ];
 /// Words that are a setting with nothing after them.
-const FLAGS: [&str; 14] = [
+const FLAGS: [&str; 15] = [
     "border",
     "trim",
     "trimbefore",
@@ -69,6 +69,7 @@ const FLAGS: [&str; 14] = [
     "turning",
     "nobg",
     "outside",
+    "oneway",
 ];
 /// The most joins a satin's name is read with.
 const JOINS_MOST: usize = 200;
@@ -386,6 +387,7 @@ impl Said {
                     put(stitch, "edges", edges)
                 }
                 "outside" if matches!(stitch, Stitch::Fill(_)) => put(stitch, "outside", on.map(Value::from)),
+                "oneway" if matches!(stitch, Stitch::Tartan(_)) => put(stitch, "one_way", on.map(Value::from)),
                 "rot" | "rotation" if matches!(stitch, Stitch::Meander(_)) => {
                     put(stitch, "rotation", number.map(|v| Value::from(v.rem_euclid(360.0))))
                 }
@@ -783,6 +785,7 @@ pub(crate) fn written(object: &Object) -> String {
             ("feather", Stitch::Fill(_)) => set("feather"),
             ("edges", Stitch::Fill(_)) => named("edges"),
             ("outside", Stitch::Fill(_)) => (value.as_bool() == Some(true)).then(|| "outside".to_string()),
+            ("one_way", Stitch::Tartan(_)) => (value.as_bool() == Some(true)).then(|| "oneway".to_string()),
             ("rotation", Stitch::Meander(_)) => set("rot"),
             ("padding", Stitch::Meander(_)) => set("pad"),
             ("crossings", Stitch::Meander(_)) => Some(format!("crossings={}", on(value))),

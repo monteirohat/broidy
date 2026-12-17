@@ -5,7 +5,7 @@ use super::{Said, Session, name_new, positive, said, stitch};
 use crate::Host;
 use crate::args::{self, Args, mm};
 use broidy_engine::geom::{Corner, Distort, Point, Rect};
-use broidy_engine::model::{Case, CleanUp, Design, ObjectId, Pathfinder, RunStitch, Stitch};
+use broidy_engine::model::{Case, CleanUp, Color, Design, ObjectId, Pathfinder, RunStitch, Stitch};
 use broidy_engine::text;
 use serde_json::{Value, json};
 
@@ -307,7 +307,8 @@ impl Session {
         let ids = self.named(args, "sew an outline round")?;
         let sewn = match args.get("stitch") {
             None | Some(Value::Null) => Stitch::Run(RunStitch::default()),
-            Some(asked) => stitch(None, asked)?,
+            // (A line's stitch: no tartan's sett to be in its thread.)
+            Some(asked) => stitch(None, asked, Color::BLACK)?,
         };
         if !ROUND.contains(&sewn.kind()) {
             return Err(format!(

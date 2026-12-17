@@ -1950,8 +1950,48 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
       Spacing and Length. **Blanket:** Spacing and Prong. **Appliqué:** Cover,
       Position, Density and Underlay: Under the cover. **Meander:** Pattern,
       Scale, Spacing, Stitch length, Smoothness, Randomness, Rotation,
-      Seed, Allow crossings and Edge padding. **Cross-stitch:** Cell. **Tartan:** Stripes, Angle and
-      Spacing.
+      Seed, Allow crossings and Edge padding. **Cross-stitch:** Cell. **Tartan:** Sett (since
+      0.3.16), Stripes, Direction (since 0.3.16), Angle and Spacing.
+    - **A tartan's Sett** (since 0.3.16): over the Stripes, a "Sett"
+      head with the ready-made sett the tartan is at its right (Custom,
+      where its stripes and direction are no sett's), and under it a
+      tile for each, three to a row as wide as the panel's rows: a
+      swatch of it in the thread of what's picked (the first, with
+      several), its stripes laid out and back from the middle as the
+      engine lays them, both ways showing through each other where
+      they cross, and its name under it; the tile of the one the tartan
+      is is lit as a kind's is. They're nobody's: no clan's tartan and
+      no maker's check (`broidy_engine::model::Sett`).
+      - Gingham: the shape's thread and white, 3 mm each, both ways.
+        Buffalo Check: red and black, 10 mm each, both ways, whatever
+        the shape's thread. Windowpane: panes of the shape's thread
+        10 mm across, white lines 2.5 mm, both ways. Tattersall: lines
+        2 mm of the shape's thread and of red by turns, 6 mm of white
+        between, both ways. Pinstripe: the shape's thread 5 mm, a
+        white line 1 mm, one way. Awning Stripe: the shape's thread and
+        white, 6 mm each, one way. Beside a thread white is hardly told
+        from, the white is gray; beside a red one, a tattersall's red
+        is navy. White, gray, red, black and navy are of the app's own
+        colors, shown by their names in the stripes' threads.
+      - A tile pressed sets the stripes and the direction of each
+        tartan picked, each in its own thread, in one change; its
+        Angle and Spacing stay. The rows under them are its stripes,
+        to change as any: changed, it's the tartan's own (Custom), and
+        nothing of the sett's name is kept.
+    - **A tartan's Direction** (since 0.3.16): under the stripes' line,
+      Both Ways | One Way. Both Ways, the stripes cross as a check, as
+      a tartan was always sewn. One Way, they're bands across the shape
+      at the Angle and not a check: each band's rows run along it as
+      close as a fill's (the Spacing apart, not twice it), the rows of
+      one fill of the whole shape at that angle, so the cloth is
+      covered as evenly as by a fill, row after row from one band into
+      the next, each row in its band's thread. One change; kept in the
+      design's file (a tartan kept before reads as Both Ways).
+    - A stripe the shape's edge leaves too thin to hold three rows (or
+      1.5 mm) is sewn as the one beside it (since 0.3.16), both ways
+      and one way: a sliver, or a corner's tip, in a thread of its own
+      would be stitches too few to hold and thread carried along the
+      edge to them.
     - **A tartan's Stripes** (since 0.3.14; before, the panel had only
       Angle and Spacing, and the stripes were the two it's first sewn
       with: the object's thread 4 mm wide and a lighter one 2 mm): under
@@ -1984,7 +2024,8 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
         out and then back again: 1 2 3 2 1 2 3…".
       - With several tartans picked, the rows are the first's, and what
         is set is set of that stripe in each that has it.
-      - Reset to Defaults sews it with the two stripes it began with.
+      - Reset to Defaults keeps the stripes and their direction, and
+        sets the Angle and Spacing as they're first.
     - **A Flow Run's rows** (since 0.3.14): a flow fills a closed
       shape with strokes of running stitch, each a short line of its
       own with the cloth showing between them, as fur, hair and grass

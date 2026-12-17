@@ -29159,6 +29159,197 @@ fn a_tartans_stripes_are_set_added_and_taken_away_in_the_stitch_panel() {
     keep(&mut harness, "tartan-stripes-most");
 }
 
+/// The ready-made setts' tiles of the Stitch panel, by their names, in
+/// the order they're offered.
+const SETTS: [&str; 6] = [
+    "Gingham",
+    "Buffalo Check",
+    "Windowpane",
+    "Tattersall",
+    "Pinstripe",
+    "Awning Stripe",
+];
+
+/// How an object sewn as a tartan is set.
+fn tartan_of(harness: &mut Harness<'_, App>, id: ObjectId) -> broidy_engine::model::TartanStitch {
+    match sewn(harness, id) {
+        Stitch::Tartan(tartan) => tartan,
+        other => panic!("a tartan, not {}", other.kind()),
+    }
+}
+
+/// How many stitches meant to be seen run upright on the cloth (more
+/// than a millimetre long, straight down): a tartan at no angle has
+/// them where its stripes are laid both ways.
+fn upright_stitches(harness: &mut Harness<'_, App>) -> usize {
+    let plan = app(harness).document().plan.clone();
+    (plan.blocks.iter().flat_map(|block| &block.runs))
+        .map(|run| {
+            (1..run.points.len())
+                .filter(|&i| {
+                    let (from, to) = (run.points[i - 1], run.points[i]);
+                    (run.span_at(i)).is_some_and(|span| span.layer == broidy_engine::stitch::Layer::Top)
+                        && (from.x - to.x).abs() < 1e-6
+                        && (from.y - to.y).abs() > 1.0
+                })
+                .count()
+        })
+        .sum()
+}
+
+#[test]
+fn a_ready_made_sett_sets_a_tartans_stripes_and_direction_in_one_change() {
+    let (mut harness, id) = at_stitches("square");
+    tap(&mut harness, "Tartan");
+    let thread = objects(&mut harness)[0].thread;
+    let began = tartan_of(&mut harness, id);
+    let changes = |harness: &mut Harness<'_, App>| app(harness).document().changes();
+
+    // A tile for each sett, three to a row as wide as the panel's rows,
+    // none of them lit: the stripes a tartan's first sewn with are no
+    // sett's.
+    harness.get_by_label("Sett: Custom");
+    let head = harness.get_by_label("Stripes").rect();
+    let tiles: Vec<egui::Rect> = SETTS.iter().map(|name| kind_tile(&harness, name).rect()).collect();
+    for (name, tile) in SETTS.iter().zip(&tiles) {
+        assert!(
+            tile.left() >= head.left() - 0.5 && tile.right() <= head.right() + 0.5,
+            "{name} at {tile:?}, the rows {head:?}"
+        );
+        assert!(tile.width() >= 60.0 && tile.height() >= 60.0, "{name} at {tile:?}");
+        assert!(!ringed(&kind_tile(&harness, name)), "{name}");
+    }
+    for row in tiles.chunks(3) {
+        assert!(row.iter().all(|tile| (tile.top() - row[0].top()).abs() < 0.5));
+        assert!(row.windows(2).all(|two| two[0].right() < two[1].left()));
+        assert!(row[2].right() > head.right() - 4.0, "{row:?}, the rows {head:?}");
+    }
+    assert!(tiles[3].top() > tiles[0].bottom() && tiles[3].bottom() < head.top());
+    keep(&mut harness, "tartan-setts");
+
+    // Gingham: the shape's own thread and white, 3 mm each, both ways,
+    // in one change; what else is set of the tartan stays. Its tile is
+    // lit, the head says it, and the rows under them are its stripes,
+    // as the cloth is.
+    let before = changes(&mut harness);
+    tap(&mut harness, "Gingham");
+    let gingham = tartan_of(&mut harness, id);
+    assert_eq!(gingham.sett, broidy_engine::model::Sett::Gingham.stripes(thread));
+    assert_eq!(gingham.sett[0].color, thread);
+    assert!(!gingham.one_way);
+    assert_eq!(
+        (gingham.angle, gingham.spacing, gingham.length),
+        (began.angle, began.spacing, began.length)
+    );
+    assert_eq!(changes(&mut harness), before + 1);
+    assert!(ringed(&kind_tile(&harness, "Gingham")));
+    assert!(SETTS[1..].iter().all(|name| !ringed(&kind_tile(&harness, name))));
+    harness.get_by_label("Sett: Gingham");
+    assert_eq!(set_to(&harness, "Stripe 1"), "3 mm");
+    assert_eq!(set_to(&harness, "Stripe 2"), "3 mm");
+    assert!(harness.query_by_label("Color of stripe 3").is_none());
+    assert!(ringed(&in_window(&harness, "Both Ways")));
+    let white = Color::rgb(0xFA, 0xFA, 0xF7);
+    let sewn_in: Vec<Color> = (app(&mut harness).document().plan.blocks.iter())
+        .map(|block| block.color)
+        .collect();
+    assert_eq!(sewn_in, [thread, white]);
+    keep(&mut harness, "tartan-sett-gingham");
+
+    // Pinstripe: thin white lines on the shape's thread, one way.
+    tap(&mut harness, "Pinstripe");
+    let pinstripe = tartan_of(&mut harness, id);
+    assert_eq!(pinstripe.sett, broidy_engine::model::Sett::Pinstripe.stripes(thread));
+    assert!(pinstripe.one_way);
+    assert!(ringed(&in_window(&harness, "One Way")));
+    harness.get_by_label("Sett: Pinstripe");
+    assert_eq!(set_to(&harness, "Stripe 2"), "1 mm");
+    assert_eq!(upright_stitches(&mut harness), 0);
+    keep(&mut harness, "tartan-sett-pinstripe");
+    harness.ctx.set_theme(egui::Theme::Dark);
+    harness.run_steps(3);
+    keep(&mut harness, "tartan-sett-pinstripe-dark");
+    harness.ctx.set_theme(egui::Theme::Light);
+    harness.run_steps(3);
+
+    // Buffalo check: red and black, whatever the shape's thread, both
+    // ways again.
+    tap(&mut harness, "Buffalo Check");
+    let buffalo = tartan_of(&mut harness, id);
+    let (red, black) = (Color::rgb(0xC8, 0x10, 0x2E), Color::rgb(0x1F, 0x1F, 0x1F));
+    assert_eq!(
+        buffalo.sett.iter().map(|s| (s.color, s.width)).collect::<Vec<_>>(),
+        [(red, 10.0), (black, 10.0)]
+    );
+    assert!(!buffalo.one_way);
+    assert!(upright_stitches(&mut harness) > 0);
+
+    // A stripe changed from there: it's the tartan's own stripes, no
+    // sett's.
+    slide(&mut harness, "Stripe 1", 0.0);
+    assert_eq!(tartan_of(&mut harness, id).sett[0].width, 0.5);
+    harness.get_by_label("Sett: Custom");
+    assert!(SETTS.iter().all(|name| !ringed(&kind_tile(&harness, name))));
+
+    // Each was one change to go back over.
+    let ctx = harness.ctx.clone();
+    for (back, was) in [&buffalo, &pinstripe, &gingham, &began].into_iter().enumerate() {
+        app(&mut harness).run(Command::Undo, &ctx);
+        harness.run_steps(2);
+        assert_eq!(&tartan_of(&mut harness, id), was, "{} back", back + 1);
+    }
+}
+
+#[test]
+fn a_tartans_stripes_are_laid_one_way_or_both_in_the_stitch_panel() {
+    let (mut harness, id) = at_stitches("square");
+    tap(&mut harness, "Tartan");
+    let changes = |harness: &mut Harness<'_, App>| app(harness).document().changes();
+    // Both ways, as it's first sewn: rows across and down.
+    assert!(!tartan_of(&mut harness, id).one_way);
+    assert!(ringed(&in_window(&harness, "Both Ways")) && !ringed(&in_window(&harness, "One Way")));
+    let checked = upright_stitches(&mut harness);
+    assert!(checked > 0);
+
+    // One way: the stripes are bands across, their rows level at the
+    // tartan's angle (none), and nothing upright. One change; the
+    // stripes stay as they are.
+    let (before, stripes) = (changes(&mut harness), tartan_of(&mut harness, id).sett);
+    tap(&mut harness, "One Way");
+    let one_way = tartan_of(&mut harness, id);
+    assert!(one_way.one_way);
+    assert_eq!(one_way.sett, stripes);
+    assert_eq!(changes(&mut harness), before + 1);
+    assert!(ringed(&in_window(&harness, "One Way")) && !ringed(&in_window(&harness, "Both Ways")));
+    assert_eq!(upright_stitches(&mut harness), 0);
+    assert!(app(&mut harness).document().stats.stitches > 0);
+    keep(&mut harness, "tartan-one-way");
+    harness.ctx.set_theme(egui::Theme::Dark);
+    harness.run_steps(3);
+    keep(&mut harness, "tartan-one-way-dark");
+    harness.ctx.set_theme(egui::Theme::Light);
+    harness.run_steps(3);
+
+    // Turned to upright, the bands are upright, and so are their rows.
+    slide(&mut harness, "Angle", 1.0);
+    assert_eq!(tartan_of(&mut harness, id).angle, 90.0);
+    assert!(upright_stitches(&mut harness) > 0);
+    let ctx = harness.ctx.clone();
+    app(&mut harness).run(Command::Undo, &ctx);
+    harness.run_steps(2);
+
+    // And back: both ways, as it was.
+    tap(&mut harness, "Both Ways");
+    assert!(!tartan_of(&mut harness, id).one_way);
+    assert_eq!(upright_stitches(&mut harness), checked);
+    // (Each a change to go back over.)
+    for was in [true, false] {
+        app(&mut harness).run(Command::Undo, &ctx);
+        harness.run_steps(2);
+        assert_eq!(tartan_of(&mut harness, id).one_way, was);
+    }
+}
+
 #[test]
 fn contour_is_one_tile_for_rings_solid_and_open_with_coverage_to_choose() {
     let (mut harness, id) = at_stitches("square");

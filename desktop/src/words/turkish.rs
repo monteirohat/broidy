@@ -879,6 +879,16 @@ pub(super) const WORDS: Words = Words {
     remove_stripe: "{n}. şeridi kaldır",
     add_stripe: "Şerit ekle",
     stripes_note: "Şeritler gidip geri döner: 1 2 3 2 1 2 3…",
+    sett: "Desen",
+    sett_names: [
+        "Pötikare",
+        "Oduncu kareli",
+        "Pencere kareli",
+        "Tattersall",
+        "İnce çizgili",
+        "Tente çizgili",
+    ],
+    ways: ["İki yön", "Tek yön"],
     pattern_folders: [
         "Çizgiler",
         "Geometrik",

@@ -870,6 +870,16 @@ pub(super) const WORDS: Words = Words {
     remove_stripe: "Quitar la franja {n}",
     add_stripe: "Añadir franja",
     stripes_note: "Las franjas van y vuelven: 1 2 3 2 1 2 3…",
+    sett: "Diseño",
+    sett_names: [
+        "Vichy",
+        "Cuadro búfalo",
+        "Ventana",
+        "Tattersall",
+        "Raya diplomática",
+        "Raya de toldo",
+    ],
+    ways: ["Ambos sentidos", "Un sentido"],
     pattern_folders: [
         "Líneas",
         "Geométricos",
