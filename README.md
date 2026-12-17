@@ -316,6 +316,13 @@ the file people download, on the system it's run on. The
 systems when a version's tag is pushed, and its first lines say how a
 version is released, and what it needs to sign the Mac's app.
 
+Since 0.3.16 the [Audit workflow](.github/workflows/audit.yml) looks up
+every crate in `Cargo.lock` in the [RustSec](https://rustsec.org) advisory
+database with `cargo audit`: once a week, whenever a push to `main` changes
+`Cargo.lock` or a `Cargo.toml`, and when run by hand. It fails on a crate
+with a vulnerability; `cargo update -p <crate>` most often moves it on to
+the version with the fix.
+
 The pictures on this page and in the guides are taken from the app itself,
 by a test: `cargo test -p broidy-desktop --test screens
 the_pictures_the_readme_shows -- --ignored` takes them again.

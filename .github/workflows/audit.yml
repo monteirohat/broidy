@@ -1,0 +1,50 @@
+# Looks up every crate Broidy is built with, at the version Cargo.lock
+# has, in the RustSec advisory database (https://rustsec.org), with
+# cargo audit: once a week, whenever what's pushed to main changes
+# Cargo.lock or a Cargo.toml, and when run by hand (Actions › Audit › Run
+# workflow).
+#
+# It fails on a crate with a vulnerability. A crate that's unmaintained,
+# unsound or yanked is told of in the run's log as a warning, and doesn't
+# fail it. A crate with a fix in a version its Cargo.toml allows is most
+# often moved on to it with
+#
+#     cargo update -p <crate>
+#
+# and Cargo.lock committed.
+name: Audit
+
+on:
+  schedule:
+    # Mondays at 06:00 UTC.
+    - cron: "0 6 * * 1"
+  push:
+    branches: [main]
+    paths:
+      - Cargo.lock
+      - "**/Cargo.toml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: audit-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  audit:
+    name: Advisories
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - name: Rust
+        run: rustup toolchain install stable --profile minimal && rustup default stable
+      - name: cargo-audit
+        run: cargo install cargo-audit --version ^0.23 --locked
+      - name: No vulnerabilities
+        run: cargo audit
