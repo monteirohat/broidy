@@ -100,6 +100,14 @@ princess's, each shown drawn before you make it, its white, iris, pupil,
 highlights, outline and lashes set in the Stitch panel. It stays an eye: resized, it's made again
 to suit its size, simpler when small, so it sews cleanly, and **Convert to
 Editable Paths** leaves it as its parts to change one by one.
+The **Flower Generator**, beside it, draws a flower: a daisy, a
+wildflower, a forget-me-not, a cherry blossom or a sunflower, or one of
+seven presets, each shown drawn before you make it; its petals, center,
+border, stem and leaves, how they're sewn and in what threads (or one of
+five palettes) set in the Stitch panel. Each petal is a layer of its own,
+the thread running on from one to the next under the center, and like
+the eye it's made again to suit its size, from 5 mm to 35 mm and more;
+a sampler of every style at six sizes is in `docs/samples`.
 Every object has its stitch, with that stitch's own settings, and its
 thread, from the charts of the makers. Click an object twice and its
 needle points show, to be moved one at a time where a stitch lands

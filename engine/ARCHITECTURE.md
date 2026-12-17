@@ -47,7 +47,7 @@ of the ones below.
 | `raster`  | `Raster` (PNG, JPEG, BMP and GIF read into pixels, EXIF orientation applied; the last two by readers of the engine's own), `Picture` (a picture as stitches read it), `Tone` (how dark, at the size it's sewn), `Mask` (which of it is the subject) |
 | `model`   | `Design` (with who made it, its notes, and the `View` it's shown in), `Object`, `Stitch` and each kind's settings, `Color` and the `Spool` a thread is, `Fabric` and its presets, `Hoop`, `Lock`, `Settings`, `Image`, `Lettering`, layers and groups (`arrange`); smart objects, groups made
 from what they're set as and made again when that changes or they're
-moved, turned or resized (`smart`), the first of them an `Eye` (`eye`); a line drawn by hand made into an object (`pen`), the `Eraser`, a `Measure` from one place to another, a whole design made simpler (`Simplify`) and the swatch for a cloth; pictures laid on the page to draw over (`Reference`), and a picture made shapes to fill and lines to sew (`trace`); the changes made to a design, to go back over and make again (`History`), where the changes since a `mark` can be made one (`join_since`: what a program does to a design in many steps is one to go back over) or let go as if they hadn't been made (`forget_since`) |
+moved, turned or resized (`smart`), the first of them an `Eye` (`eye`) and a `Flower` (`flower`); a line drawn by hand made into an object (`pen`), the `Eraser`, a `Measure` from one place to another, a whole design made simpler (`Simplify`) and the swatch for a cloth; pictures laid on the page to draw over (`Reference`), and a picture made shapes to fill and lines to sew (`trace`); the changes made to a design, to go back over and make again (`History`), where the changes since a `mark` can be made one (`join_since`: what a program does to a design in many steps is one to go back over) or let go as if they hadn't been made (`forget_since`) |
 | `text`    | `Fonts` (the font files an app hands over, those of a folder, and the computer's own) and lettering: words set in a font as an outline, and set again when they change; carets, letters a font lacks, and a design made for each of a list of names (`names`) |
 | `stitch`  | One generator per kind: `running`, `satin`, `fill`, `contour`, `blanket`, `cross`, `applique`, `meander`, `motif`, `tartan`, `sashiko`, `border`, `photo` (`flash`, `reef`); `columns` finds the satin columns of a filled shape |
 | `plan`    | `plan(&Design) -> StitchPlan`: resolves settings against the cloth, removes fill under fill, orders and joins pieces, hides travel under an object's own stitches, cuts where it can't (or, where the design asks, sews over a fill that's there), splits into threads and stops. `plan::order` is the order a design is sewn in (`sewing`: as listed, its threads grouped, or as a cap is), and betters the order its objects are listed in |
@@ -697,7 +697,7 @@ cut of the thread, none where it's carried, 30 at a change of thread or
 a stop. These are the allowances `Stats::seconds` makes, so a schedule
 ends at the time the plan's figures say.
 
-## Smart objects, and the eye
+## Smart objects: the eye and the flower
 
 A **smart object** (`model::smart`) is a group of ordinary objects
 made from what it's set as, and made again whenever that changes. The
@@ -774,6 +774,65 @@ eye where it is and at its size by `EyePreset::on`.
    as a triple run.
 5. **Order.** White, iris, pupil, lashes, outline, lights (a sleeping
    eye its lashes, then its lid).
+
+### The flower
+
+`model::flower` makes a flower (`Flower`) of its parts (`FlowerPart`):
+leaves, a stem, its petals, each an object of its own ("petal-1",
+"petal-2"…, numbered as the leaves are), a center and a border round it.
+Its five styles (`FlowerStyle`) are Daisy, Wildflower, Forget-me-not,
+Cherry Blossom and Sunflower, each with its usual size (`usual`), its
+petals (how many, their `PetalProfile`, how long and wide) and its
+threads; set in another style (`Flower::styled`) it keeps where it is,
+how large, its stem and leaves. A preset (`FlowerPreset`, seven of them)
+is a style at a size with its own threads and settings, and a palette
+(`FlowerPalette`, five) sets every part's thread at once. Its size is
+its head's, from one petal's tip to the one across; a stem and leaves go
+out from it. As the eye's, it's set in its own frame (`Flower::frame`),
+the head's middle at the origin and its stem going down, and worked out
+in millimetres there:
+
+1. **Where the petals are.** Round the middle, the first straight up,
+   each from its root (as far in as `petal_length` says) out to the
+   head's edge, shaped by its profile (`Shape`: where it's widest and
+   how its tip rounds) and as wide as its share of the room round the
+   head; `variation` makes each a little longer, shorter, wider or
+   turned, by the `seed`.
+2. **What's sewn at this size** (`FlowerDetail`, by size where it's
+   Auto: the least under 8 mm, all of it over 40). Petals too many for
+   the room round the head are fewer, a notch under 0.5 mm deep isn't
+   cut, the least detail is six regular petals and no border, a center
+   under 1 mm isn't sewn and a border needs a center 3 mm across
+   (`FlowerMade::left_out` says what wasn't made, `FlowerLeft`).
+3. **What's under.** Each petal is under the next round, all under the
+   center, the stem and leaves under the head: under a part 2.5 mm or
+   more across, what's covered is cut back to reach only `margin` under
+   it (`optimize`); a sliver of cloth between two filled petals, or a
+   petal and the center, too narrow to sew cleanly, is filled by the
+   petal before it.
+4. **Stitches** (`FlowerMode`). Auto: a satin from root to tip between
+   the petal's sides where it's up to 6 mm wide, a notched petal a
+   satin along the columns found in it up to 3.5 mm, a fill where it's
+   wider, a running stitch out and back where it's narrower on the
+   average than a satin can be. Satin: a satin wherever it can be, up to
+   9 mm (`SatinStitch::split` sews the longest stitches in two), a fill
+   where a petal is wider or too round for one. Fill: a fill with its
+   rows `Along` or `Across` (`PetalDirection`) where it's wide enough to
+   fill well. Outline: each petal's line where it shows. A center too
+   small to fill is a dot, a star of stitches across it twice round; a
+   stem is a satin narrowing to its foot where it's wide enough, a line
+   where it isn't.
+5. **Order and the thread between.** The leaves from the top down, the
+   stem from its foot (a satin up on its underlay and back down), the
+   petals round the head, the center, its border. Each petal begins and
+   ends at its root: where the way to the next is hidden under the
+   petals and the center sewn after, the thread runs on there
+   (`Carry::Run`, or `Carry::Along` to where a fill begins), with no cut.
+
+Then the whole is flipped, turned and moved to where the flower is
+(`Flower::made`). `engine/tests/flower_sampler.rs` keeps
+`docs/samples/flower-sampler.svg`, every style at six sizes from 5 to
+35 mm, sewing with nothing to tell of.
 
 ## Thread sewn over a fill
 

@@ -13,6 +13,7 @@ mod edited;
 mod erase;
 mod eye;
 mod fabric;
+mod flower;
 mod history;
 mod image;
 mod joins;
@@ -44,6 +45,10 @@ pub use edited::{NoStitchEdit, StitchRun, Stitches};
 pub use erase::Eraser;
 pub use eye::{EYE_LEAST, EYE_MOST, Eye, EyeMade, EyePart, EyePreset, EyeStyle, Strand};
 pub use fabric::{Fabric, FabricPreset};
+pub use flower::{
+    FLOWER_LEAST, FLOWER_MOST, Flower, FlowerDetail, FlowerLeft, FlowerMade, FlowerMode, FlowerPalette, FlowerPart,
+    FlowerPreset, FlowerStyle, LEAVES_MOST, LeafProfile, PETALS, PetalDirection, PetalProfile,
+};
 pub use history::History;
 pub use image::{Image, ImageId};
 pub use joins::Join;

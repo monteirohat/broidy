@@ -1,0 +1,15 @@
+<!-- Broidy's own: a flower of five round petals round its center, for the Flower Generator. -->
+<svg
+  xmlns="http://www.w3.org/2000/svg"
+  width="24"
+  height="24"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M9.3 8.88A3.3 3.3 0 1 1 14.7 8.88A3.3 3.3 0 1 1 16.38 14.02A3.3 3.3 0 1 1 12 17.2A3.3 3.3 0 1 1 7.63 14.02A3.3 3.3 0 1 1 9.3 8.88Z" />
+  <circle cx="12" cy="12.6" r="2.1" />
+</svg>

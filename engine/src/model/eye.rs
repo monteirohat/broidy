@@ -48,7 +48,7 @@ pub const EYE_LEAST: f64 = 1.0;
 pub const EYE_MOST: f64 = 400.0;
 /// The least across a part is sewn at, mm: less than this of it
 /// showing, and it's left out.
-const FEATURE: f64 = 1.0;
+pub(super) const FEATURE: f64 = 1.0;
 /// The least across a highlight is sewn at, mm: under it, its satin
 /// would be narrower than a satin sews cleanly at, and it would be a
 /// needle's hole in white and no light.
@@ -56,11 +56,11 @@ const HIGHLIGHT_LEAST: f64 = 1.3;
 /// The narrowest a satin is made, on the average along it, mm: what
 /// the checks say a satin narrower than is better as another stitch
 /// (see [`super::Settings::narrow_satin`]).
-const NARROWEST: f64 = 1.0;
+pub(super) const NARROWEST: f64 = 1.0;
 /// How near its outlines are fitted to what's worked out, mm: well
 /// under a thread's width, so a part kept inside another is inside it
 /// still in curves.
-const FIT: Fit = Fit {
+pub(super) const FIT: Fit = Fit {
     tolerance: 0.02,
     corner: Some(40.0),
 };
@@ -69,7 +69,7 @@ const FIT: Fit = Fit {
 const MICRO: f64 = 4.0;
 const SMALL: f64 = 8.0;
 /// The widest a part is sewn as satin, mm: a longer stitch lies loose.
-const SATIN_MOST: f64 = 6.0;
+pub(super) const SATIN_MOST: f64 = 6.0;
 /// The widest a round part is sewn as satin, mm, and how much longer
 /// than it's wide a part is to be long and not round: a round part's
 /// column ends in a pile of short stitches at each end, so a larger
@@ -78,17 +78,17 @@ const ROUND_SATIN_MOST: f64 = 3.5;
 const LONG: f64 = 1.5;
 /// A line this wide or wider, mm, is a satin; under [`TRIPLE_FROM`]
 /// it's a running stitch sewn once, and between them three times over.
-const SATIN_LINE: f64 = 1.0;
-const TRIPLE_FROM: f64 = 0.45;
+pub(super) const SATIN_LINE: f64 = 1.0;
+pub(super) const TRIPLE_FROM: f64 = 0.45;
 /// How far a part reaches under the one sewn over it, mm.
-const OVERLAP: f64 = 0.25;
+pub(super) const OVERLAP: f64 = 0.25;
 /// What's this far across or more, mm, has what's under it cut back.
-const CUT_LEAST: f64 = 2.5;
+pub(super) const CUT_LEAST: f64 = 2.5;
 /// The least between two lashes at the lid, mm, and the shortest lash.
 const LASH_APART: f64 = 0.8;
 const LASH_LEAST: f64 = 0.8;
 /// A stitch of a line of the eye's, mm: short, to follow its curves.
-const LINE_STITCH: f64 = 1.2;
+pub(super) const LINE_STITCH: f64 = 1.2;
 /// How wide a closed lid is at its ends, as a share of its middle.
 const TAPER: f64 = 0.45;
 /// How many straight pieces the opening's edge is worked out in.
@@ -430,45 +430,14 @@ impl Eye {
     /// there, as large as that makes it across and from lid to lid.
     /// (Leaned over, it's upright still: an eye has no lean.)
     pub fn transformed(&self, by: Transform) -> Eye {
-        let frame = self.frame().then(by);
-        let (across, down) = (frame.apply_vector(pt(1.0, 0.0)), frame.apply_vector(pt(0.0, 1.0)));
-        let (wider, taller) = (across.length(), down.length());
-        if !(wider.is_finite() && taller.is_finite()) || wider < 1e-9 || taller < 1e-9 {
+        let Some(there) = Turned::by(self.frame().then(by), self.turn, self.flip) else {
             return self.clone();
-        }
+        };
         let mut eye = self.clone();
-        eye.at = frame.apply(Point::ZERO);
-        eye.width = self.width * wider;
-        eye.height = self.height * taller;
-        // Turned and flipped: of the two ways there are to say it, the
-        // one that turns it the less from how it was.
-        let turned = |flip: bool| {
-            let level = if flip { -across } else { across };
-            let turn = level.angle().to_degrees();
-            let mut off = (turn - self.turn) % 360.0;
-            if off > 180.0 {
-                off -= 360.0;
-            }
-            if off < -180.0 {
-                off += 360.0;
-            }
-            (off.abs(), turn)
-        };
-        let (kept, other) = (turned(self.flip), turned(!self.flip));
-        let (flip, turn) = if other.0 + 1e-6 < kept.0 {
-            (!self.flip, other.1)
-        } else {
-            (self.flip, kept.1)
-        };
-        let over = across.cross(down) < 0.0;
-        eye.flip = flip;
-        eye.flop = over != flip;
-        // (A hair either side of a whole degree is the whole degree.)
-        let whole = turn.round();
-        eye.turn = if (turn - whole).abs() < 1e-7 { whole } else { turn };
-        if eye.turn <= -180.0 {
-            eye.turn += 360.0;
-        }
+        eye.at = there.at;
+        eye.width = self.width * there.wider;
+        eye.height = self.height * there.taller;
+        (eye.turn, eye.flip, eye.flop) = (there.turn, there.flip, there.flop);
         eye.sound()
     }
 
@@ -760,6 +729,67 @@ impl Eye {
     }
 }
 
+/// Where something set by its middle, its size, how far it's turned and
+/// whether it's turned over (an eye, a flower) comes to, where its own
+/// frame (its middle at the origin, level, unflipped) is taken to the
+/// cloth by `frame`: there, as many times wider and taller, turned and
+/// flipped. (Leaned over, it's upright still: it has no lean.)
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Turned {
+    pub at: Point,
+    pub wider: f64,
+    pub taller: f64,
+    pub turn: f64,
+    pub flip: bool,
+    pub flop: bool,
+}
+
+impl Turned {
+    /// From how it was turned and flipped before: of the two ways there
+    /// are to say how it is, the one that turns it the less from that.
+    /// None, where `frame` makes it nothing.
+    pub fn by(frame: Transform, was_turned: f64, was_flipped: bool) -> Option<Turned> {
+        let (across, down) = (frame.apply_vector(pt(1.0, 0.0)), frame.apply_vector(pt(0.0, 1.0)));
+        let (wider, taller) = (across.length(), down.length());
+        if !(wider.is_finite() && taller.is_finite()) || wider < 1e-9 || taller < 1e-9 {
+            return None;
+        }
+        let turned = |flip: bool| {
+            let level = if flip { -across } else { across };
+            let turn = level.angle().to_degrees();
+            let mut off = (turn - was_turned) % 360.0;
+            if off > 180.0 {
+                off -= 360.0;
+            }
+            if off < -180.0 {
+                off += 360.0;
+            }
+            (off.abs(), turn)
+        };
+        let (kept, other) = (turned(was_flipped), turned(!was_flipped));
+        let (flip, turn) = if other.0 + 1e-6 < kept.0 {
+            (!was_flipped, other.1)
+        } else {
+            (was_flipped, kept.1)
+        };
+        let over = across.cross(down) < 0.0;
+        // (A hair either side of a whole degree is the whole degree.)
+        let whole = turn.round();
+        let mut turn = if (turn - whole).abs() < 1e-7 { whole } else { turn };
+        if turn <= -180.0 {
+            turn += 360.0;
+        }
+        Some(Turned {
+            at: frame.apply(Point::ZERO),
+            wider,
+            taller,
+            turn,
+            flip,
+            flop: over != flip,
+        })
+    }
+}
+
 /// Eyes ready to pick: a style at a size, set as suits what it's an
 /// eye of.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -981,11 +1011,11 @@ fn round(at: Point, radii: (f64, f64)) -> Area {
 
 /// Whether an area is `across` mm wide anywhere: whether there's room
 /// in it for a part that wide.
-fn thick(area: &Area, across: f64) -> bool {
+pub(super) fn thick(area: &Area, across: f64) -> bool {
     !area.is_empty() && area.offset(-across / 2.0).area() > 1e-4
 }
 
-fn spooled(mut object: Object, thread: &Strand) -> Object {
+pub(super) fn spooled(mut object: Object, thread: &Strand) -> Object {
     object.spool.clone_from(&thread.spool);
     object
 }
@@ -996,7 +1026,7 @@ fn spooled(mut object: Object, thread: &Strand) -> Object {
 /// than that, and otherwise a fill with its rows at `angle`; and a
 /// round piece larger than a round satin is made, a fill. None, of no
 /// area.
-fn cover(area: &Area, thread: &Strand, angle: f64) -> Option<Object> {
+pub(super) fn cover(area: &Area, thread: &Strand, angle: f64) -> Option<Object> {
     if area.is_empty() {
         return None;
     }
@@ -1026,7 +1056,7 @@ fn cover(area: &Area, thread: &Strand, angle: f64) -> Option<Object> {
 
 /// Whether a satin between two sides is as wide as a satin is made,
 /// on the average along it.
-fn wide_enough(sides: &Path) -> bool {
+pub(super) fn wide_enough(sides: &Path) -> bool {
     let flat = sides.flatten(crate::geom::FLATTEN_TOLERANCE);
     let [a, b] = &flat[..] else {
         return false;
@@ -1114,7 +1144,7 @@ fn around(area: &Area) -> Option<Path> {
 /// A line of the eye's as an object: a satin of its width where it's
 /// wide enough for one; a running stitch three times over where it's
 /// narrower; and sewn once where it's a hair.
-fn line(path: Path, wide: f64, thread: &Strand) -> Object {
+pub(super) fn line(path: Path, wide: f64, thread: &Strand) -> Object {
     let stitch = if wide >= SATIN_LINE {
         Stitch::Satin(SatinStitch::of_width(wide))
     } else {

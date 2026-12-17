@@ -1167,6 +1167,8 @@ pub struct Words {
     pub template: crate::template_words::TemplateWords,
     /// What's said of the Eye Generator.
     pub eye: crate::eye_words::EyeWords,
+    /// What's said of the Flower Generator.
+    pub flower: crate::flower_words::FlowerWords,
     /// The Settings window's.
     pub settings: crate::settings_words::SettingsWords,
     /// The server an agent draws through, its button and its window.
@@ -2250,6 +2252,7 @@ const ENGLISH: Words = Words {
     send: crate::send_words::ENGLISH,
     template: crate::template_words::ENGLISH,
     eye: crate::eye_words::ENGLISH,
+    flower: crate::flower_words::ENGLISH,
     settings: crate::settings_words::ENGLISH,
     mcp_server: "MCP Server",
     mcp_stopped: "Stopped",
@@ -3327,6 +3330,7 @@ const PORTUGUESE: Words = Words {
     send: crate::send_words::PORTUGUESE,
     template: crate::template_words::PORTUGUESE,
     eye: crate::eye_words::PORTUGUESE,
+    flower: crate::flower_words::PORTUGUESE,
     settings: crate::settings_words::PORTUGUESE,
     mcp_server: "Servidor MCP",
     mcp_stopped: "Parado",

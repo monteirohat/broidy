@@ -1118,9 +1118,11 @@ fn the_arrows_over_the_tools_show_them_all_in_two_columns_and_back() {
         assert!(row[0].right() < row[1].left() && row[1].right() < tools::WIDE_IN_TWO);
     }
     assert!(rows.windows(2).all(|two| two[0][0].bottom() <= two[1][0].top()));
-    // (Twenty-seven of them: thirteen rows of two, and the Eyedropper
-    // on a row of its own, at the left.)
-    assert_eq!(tools::PLACES.iter().map(|place| place.len()).sum::<usize>(), 27);
+    // (Twenty-seven places: thirteen rows of two, and the Eyedropper
+    // on a row of its own, at the left; twenty-eight tools, the Flower
+    // Generator behind Smart Objects with the eye's, in two columns
+    // too.)
+    assert_eq!(tools::PLACES.iter().map(|place| place.len()).sum::<usize>(), 28);
     assert_eq!(2 * every.len() + 1, 27);
     let last = in_bar("Eyedropper");
     assert!(last.top() >= rows[rows.len() - 1][0].bottom() && last.left() == rows[0][0].left());
@@ -6110,8 +6112,10 @@ fn every_tool_is_taken_by_a_key_of_its_own() {
         (egui::Key::U, Tool::Curvature),
         (egui::Key::E, Tool::Eraser),
         (egui::Key::X, Tool::Scissors),
-        // (Every letter being another's: the first of the figures.)
+        // (Every letter being another's: the first of the figures,
+        // and the next.)
         (egui::Key::Num1, Tool::Eye),
+        (egui::Key::Num2, Tool::Flower),
         (egui::Key::W, Tool::Repeat),
         (egui::Key::G, Tool::Rotate),
         (egui::Key::T, Tool::Type),
@@ -6125,9 +6129,10 @@ fn every_tool_is_taken_by_a_key_of_its_own() {
         harness.run_steps(2);
         assert_eq!(app(&mut harness).tools.in_hand(), tool, "{key:?}");
         assert_eq!(tool.key(), key);
-        // Its place in the bar shows it, lit (the Eye Generator's,
-        // Smart Objects); and its name to hover for says its key.
-        let place = if tool == Tool::Eye {
+        // Its place in the bar shows it, lit (the Eye and Flower
+        // Generators', Smart Objects); and its name to hover for says
+        // its key.
+        let place = if matches!(tool, Tool::Eye | Tool::Flower) {
             "Smart Objects"
         } else {
             tool.name()
@@ -28115,6 +28120,43 @@ fn the_flow_run_sampler_opens_in_the_app_with_every_swatch_sewn() {
 }
 
 #[test]
+fn the_flower_sampler_opens_in_the_app_with_each_flower_a_flower_still() {
+    // The design kept in docs/samples to sew on a machine: opened from
+    // its file, it's thirty flowers, a row of each style from 5 to 35 mm
+    // across, each one a flower to set in the Stitch panel, with thread
+    // on each part and nothing said against it.
+    let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("../docs/samples/flower-sampler.svg");
+    let mut harness = at_work(Tool::Select);
+    app(&mut harness).open(&file);
+    until(&mut harness, "the sampler to open", |harness| {
+        app(harness).opening().is_empty() && !app(harness).document().design.objects.is_empty()
+    });
+    harness.run_steps(3);
+    let design = app(&mut harness).document().design.clone();
+    let flowers: Vec<_> = (design.groups.iter())
+        .filter(|group| {
+            matches!(
+                group.smart.as_ref().map(|smart| &smart.of),
+                Some(broidy_engine::model::smart::SmartKind::Flower(_))
+            )
+        })
+        .collect();
+    assert_eq!(flowers.len(), 30);
+    let sewn = app(&mut harness).document().plan.object_stitches();
+    for object in &design.objects {
+        assert!(design.smart_of(object.id).is_some(), "{}", object.name);
+        assert!(
+            sewn.get(&object.id).is_some_and(|stitches| *stitches > 3),
+            "{}",
+            object.name
+        );
+    }
+    let hoop = design.hoop;
+    assert_eq!((hoop.width, hoop.height), (160.0, 260.0));
+    keep(&mut harness, "flower-sampler");
+}
+
+#[test]
 fn a_choice_of_more_than_the_panel_is_wide_for_is_a_list() {
     // A sashiko's five runs: their names side by side ran into one
     // another in the panel. They're a list there.
@@ -29559,4 +29601,344 @@ fn an_eye_picked_is_set_in_the_stitch_panel_and_made_again_as_its_set() {
     stroke(&mut dark, &[(-12.0, -24.0), (0.0, -14.0), (12.0, -4.0)]);
     dark.run_steps(2);
     keep(&mut dark, "eye-panel-dark");
+}
+
+/// The flower a part is of, in the design: its group, and what it's set
+/// as.
+fn flower_of(
+    harness: &mut Harness<'_, App>,
+    part: ObjectId,
+) -> (broidy_engine::model::GroupId, broidy_engine::model::Flower) {
+    let design = &app(harness).document().design;
+    let group = design.smart_of(part).expect("a part of a flower");
+    let flower = (design.smart(group).and_then(|smart| smart.of.flower()).cloned()).expect("a flower");
+    (group, flower)
+}
+
+/// What a flower is set as now, by its group: its parts may all be new.
+fn flower_set(harness: &mut Harness<'_, App>, group: broidy_engine::model::GroupId) -> broidy_engine::model::Flower {
+    let design = &app(harness).document().design;
+    (design.smart(group).and_then(|smart| smart.of.flower()).cloned()).expect("a flower")
+}
+
+#[test]
+fn the_flower_generator_draws_a_flower_out_or_makes_one_at_a_click() {
+    use broidy_engine::model::{FlowerPreset, FlowerStyle};
+    let mut harness = at_work(Tool::Select);
+    // Its own key takes it in hand: 2, after the Eye Generator's 1. It's
+    // behind Smart Objects, with the eye.
+    harness.key_press(egui::Key::Num2);
+    harness.run_steps(2);
+    assert_eq!(app(&mut harness).tools.in_hand(), Tool::Flower);
+    assert_eq!(harness.query_all_by_label("Smart Objects").count(), 1);
+    // Its bar: the styles, the preset, and what a click makes.
+    for style in ["Daisy", "Wildflower", "Forget-me-not", "Cherry Blossom", "Sunflower"] {
+        harness.get_by_label(style);
+    }
+    harness.get_by_label("Drag out a flower, or click for one of 18 × 18 mm.");
+    harness.get_by_label("Forget-me-not").click();
+    harness.run_steps(2);
+    assert_eq!(app(&mut harness).tools.set.flower_style, FlowerStyle::ForgetMeNot);
+    harness.get_by_label("Drag out a flower, or click for one of 10 × 10 mm.");
+    keep(&mut harness, "flower-tool");
+
+    // Drawn out, it's shown as it's made while it's drawn, and then
+    // it's a flower whose head is as large as the box: a group of its
+    // parts, each petal one, named in the app's language, all picked,
+    // the tool still in hand.
+    let places = [(-12.0, -26.0), (0.0, -14.0), (12.0, -2.0)];
+    let points: Vec<egui::Pos2> = (places.iter())
+        .map(|(x, y)| app(&mut harness).on_screen(pt(*x, *y)))
+        .collect();
+    press(&mut harness, points[0]);
+    for point in &points[1..] {
+        harness.hover_at(*point);
+        harness.run_steps(1);
+    }
+    assert!(objects(&mut harness).is_empty());
+    keep(&mut harness, "flower-drawing");
+    harness.drop_at(points[2]);
+    harness.run_steps(2);
+    let drawn = objects(&mut harness);
+    let names: Vec<&str> = drawn.iter().map(|object| object.name.as_str()).collect();
+    assert_eq!(names, ["Petal 1", "Petal 2", "Petal 3", "Petal 4", "Petal 5", "Center"]);
+    let (group, flower) = flower_of(&mut harness, drawn[0].id);
+    assert_eq!(flower.style, FlowerStyle::ForgetMeNot);
+    assert!(
+        (flower.width - 24.0).abs() < 0.3 && (flower.height - 24.0).abs() < 0.3,
+        "{} {}",
+        flower.width,
+        flower.height
+    );
+    assert!(flower.at.distance(pt(0.0, -14.0)) < 0.3, "{:?}", flower.at);
+    let named = app(&mut harness)
+        .document()
+        .design
+        .group_info(group)
+        .unwrap()
+        .name
+        .clone();
+    assert_eq!(named, "Flower 1");
+    let ids: Vec<ObjectId> = drawn.iter().map(|object| object.id).collect();
+    assert_eq!(picked(&mut harness), ids);
+    assert_eq!(app(&mut harness).tools.in_hand(), Tool::Flower);
+    keep(&mut harness, "flower-drawn");
+    // One change, to go back over and make again.
+    harness.key_press_modifiers(UNDO, egui::Key::Z);
+    harness.run_steps(2);
+    assert!(objects(&mut harness).is_empty());
+    harness.key_press_modifiers(UNDO | egui::Modifiers::SHIFT, egui::Key::Z);
+    harness.run_steps(2);
+    assert_eq!(objects(&mut harness).len(), 6);
+
+    // A click: one 10 mm across, its head's middle where it was clicked
+    // (over the bar under the cloth, which a click lower would land on).
+    click_at(&mut harness, 30.0, 10.0);
+    let first = picked(&mut harness)[0];
+    let (group, clicked) = flower_of(&mut harness, first);
+    assert_eq!((clicked.width, clicked.height), (10.0, 10.0));
+    assert!(clicked.at.distance(pt(30.0, 10.0)) < 0.3, "{:?}", clicked.at);
+    let named = app(&mut harness)
+        .document()
+        .design
+        .group_info(group)
+        .unwrap()
+        .name
+        .clone();
+    assert_eq!(named, "Flower 2");
+
+    // A preset: its style lit, and a click makes one as it is, at its
+    // own size.
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(2);
+    harness.get_by_label("Preset: None").click();
+    harness.run_steps(2);
+    harness.get_by_label("Classic Daisy").click();
+    harness.run_steps(2);
+    let set = app(&mut harness).tools.set;
+    assert_eq!(
+        (set.flower_preset, set.flower_style),
+        (Some(FlowerPreset::ClassicDaisy), FlowerStyle::Daisy)
+    );
+    harness.get_by_label("Drag out a flower, or click for one of 20 × 20 mm.");
+    keep(&mut harness, "flower-tool-preset");
+    click_at(&mut harness, -30.0, 10.0);
+    let first = picked(&mut harness)[0];
+    let (_, daisy) = flower_of(&mut harness, first);
+    assert_eq!((daisy.width, daisy.height), (20.0, 20.0));
+    assert_eq!(FlowerPreset::of(&daisy), Some(FlowerPreset::ClassicDaisy));
+    // A style pressed: as it comes, with no preset.
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(2);
+    harness.get_by_label("Sunflower").click();
+    harness.run_steps(2);
+    assert_eq!(app(&mut harness).tools.set.flower_preset, None);
+    harness.get_by_label("Drag out a flower, or click for one of 30 × 30 mm.");
+}
+
+#[test]
+fn smart_objects_list_the_flower_generator_under_the_eye_and_its_bar_shows_each_flower_drawn() {
+    use broidy_engine::model::FlowerPreset;
+    let mut harness = at_work(Tool::Select);
+    // Pressed, Smart Objects lists both generators, the flower under the
+    // eye, each with what it makes.
+    harness.get_by_label("Smart Objects").click();
+    harness.run_steps(2);
+    let (eye, flower) = (
+        harness.get_by_label("Eye Generator").rect(),
+        harness.get_by_label("Flower Generator").rect(),
+    );
+    assert!(flower.top() >= eye.bottom() && (flower.left() - eye.left()).abs() < 0.5);
+    let about = harness.get_by_label("Parametric flowers").rect();
+    assert!(
+        about.top() >= flower.top() && about.bottom() <= flower.bottom() + 1.0,
+        "{about:?}"
+    );
+    keep(&mut harness, "smart-objects-both");
+    // Chosen, it's in hand, and the place in the bar is Smart Objects
+    // still, with nothing behind it to hold for.
+    harness.get_by_label("Flower Generator").click();
+    harness.run_steps(2);
+    assert_eq!(app(&mut harness).tools.in_hand(), Tool::Flower);
+    assert!(harness.query_by_label("Parametric flowers").is_none());
+    assert_eq!(harness.query_all_by_label("Smart Objects").count(), 1);
+
+    // Its bar: each style a tile with its flower drawn over its name,
+    // side by side.
+    settle(&mut harness);
+    let tiles = ["Daisy", "Wildflower", "Forget-me-not", "Cherry Blossom", "Sunflower"]
+        .map(|style| harness.get_by_label(style).rect());
+    for (tile, next) in tiles.iter().zip(&tiles[1..]) {
+        assert!(tile.height() >= 60.0 && tile.width() >= 60.0, "{tile:?}");
+        assert!(next.left() >= tile.right() && (next.top() - tile.top()).abs() < 0.5);
+    }
+    keep(&mut harness, "flower-tool-styles");
+    // The preset a button with its flower drawn in it, that opens the
+    // presets drawn too, in rows of four.
+    let button = harness.get_by_label("Preset: None").rect();
+    assert!(button.height() >= 30.0, "{button:?}");
+    harness.get_by_label("Preset: None").click();
+    settle(&mut harness);
+    let (tiny, classic) = (
+        harness.get_by_label("Tiny Baby Flower").rect(),
+        harness.get_by_label("Classic Daisy").rect(),
+    );
+    assert!(tiny.height() >= 60.0, "{tiny:?}");
+    assert!(classic.left() >= tiny.right() && (classic.top() - tiny.top()).abs() < 0.5);
+    let chamomile = harness.get_by_label("Chamomile").rect();
+    assert!(chamomile.top() > tiny.bottom());
+    keep(&mut harness, "flower-presets");
+    harness.get_by_label("Chamomile").click();
+    harness.run_steps(2);
+    assert_eq!(app(&mut harness).tools.set.flower_preset, Some(FlowerPreset::Chamomile));
+    harness.get_by_label("Preset: Chamomile");
+
+    // In two columns, the generators are there once, as Smart Objects.
+    app(&mut harness).tools.take(Tool::Select);
+    harness.get_by_label("Show the tools in two columns").click();
+    harness.run_steps(2);
+    assert_eq!(harness.query_all_by_label("Smart Objects").count(), 1);
+
+    // In the dark look as well.
+    drop(harness);
+    let mut harness = self::harness(egui::Theme::Dark, MenuBar::Systems);
+    harness.run_steps(3);
+    harness.get_by_label("Smart Objects").click();
+    harness.run_steps(2);
+    keep(&mut harness, "smart-objects-both-dark");
+    harness.get_by_label("Flower Generator").click();
+    settle(&mut harness);
+    keep(&mut harness, "flower-tool-styles-dark");
+    harness.get_by_label("Preset: None").click();
+    settle(&mut harness);
+    keep(&mut harness, "flower-presets-dark");
+}
+
+#[test]
+fn a_flower_picked_is_set_in_the_stitch_panel_and_made_again_as_its_set() {
+    use broidy_engine::model::{FlowerMode, FlowerStyle, Stitch};
+    let mut harness = at_work(Tool::Select);
+    for over in [Panel::Layers, Panel::Sequence] {
+        app(&mut harness).settings.collapses(over.name(), true);
+    }
+    app(&mut harness).tools.take(Tool::Flower);
+    app(&mut harness).tools.set.flower_style = FlowerStyle::ForgetMeNot;
+    harness.run_steps(2);
+    stroke(&mut harness, &[(-12.0, -26.0), (0.0, -14.0), (12.0, -2.0)]);
+    let parts = |harness: &mut Harness<'_, App>| -> Vec<String> {
+        objects(harness).iter().map(|object| object.name.clone()).collect()
+    };
+    let first = objects(&mut harness)[0].id;
+    let (group, flower) = flower_of(&mut harness, first);
+    let whole = |harness: &mut Harness<'_, App>| {
+        let members = app(harness).document().design.smart_members(group);
+        assert!(!members.is_empty());
+        assert_eq!(picked(harness), members);
+    };
+
+    // Picked, its settings are in the Stitch panel in place of the
+    // kinds, in sections that fold; the foot says it's a flower.
+    harness.run_steps(2);
+    assert!(harness.query_by_label("Meander").is_none());
+    for section in ["General", "Petals", "Appearance", "Optimization", "Variation"] {
+        harness.get_by_role_and_label(egui::accesskit::Role::Button, section);
+    }
+    // (A part's head, and its switch beside it; the leaves only with a
+    // stem.)
+    for part in ["Center", "Border", "Stem"] {
+        assert_eq!(harness.query_all_by_label(part).count(), 2, "{part}");
+    }
+    assert!(harness.query_by_label("Leaves").is_none());
+    harness.get_by_label_contains("Flower Generator · 6");
+    harness.get_by_label("Convert to Editable Paths");
+    keep(&mut harness, "flower-panel");
+
+    // More petals, dragged: made again as it goes, each a part of its
+    // own, all picked still, and one change to go back over.
+    slide(&mut harness, "Count", 0.2);
+    let more = flower_set(&mut harness, group);
+    assert!(more.petals > 5, "{}", more.petals);
+    let petals = parts(&mut harness)
+        .iter()
+        .filter(|name| name.starts_with("Petal "))
+        .count();
+    assert_eq!(petals, more.petals as usize);
+    whole(&mut harness);
+    harness.key_press_modifiers(UNDO, egui::Key::Z);
+    harness.run_steps(2);
+    assert_eq!(flower_set(&mut harness, group), flower);
+    whole(&mut harness);
+
+    // A stem switched on: sewn first, and its leaves to set; with them
+    // on, they're sewn before it.
+    press_rightmost(&mut harness, "Stem");
+    assert_eq!(parts(&mut harness)[0], "Stem");
+    assert!(flower_set(&mut harness, group).stem);
+    whole(&mut harness);
+    press_rightmost(&mut harness, "Leaves");
+    assert_eq!(parts(&mut harness)[..3], ["Leaf 1", "Leaf 2", "Stem"]);
+    whole(&mut harness);
+    keep(&mut harness, "flower-panel-stem");
+    // The center switched off: not sewn, and its border not to set.
+    press_rightmost(&mut harness, "Center");
+    assert!(!parts(&mut harness).iter().any(|name| name == "Center"));
+    assert!(harness.query_by_label("Border").is_none());
+    press_rightmost(&mut harness, "Center");
+    assert!(parts(&mut harness).iter().any(|name| name == "Center"));
+
+    // Sewn as lines round its petals: each a running stitch, and which
+    // way the stitches lie (Along, Across) isn't to set.
+    harness.get_by_label("Across");
+    press_rightmost(&mut harness, "Outline");
+    let set = flower_set(&mut harness, group);
+    assert_eq!(set.mode, FlowerMode::Outline);
+    for object in objects(&mut harness)
+        .iter()
+        .filter(|object| object.name.starts_with("Petal "))
+    {
+        assert!(matches!(object.stitch, Stitch::Run(_)), "{}", object.name);
+    }
+    assert!(harness.query_by_label("Across").is_none());
+    whole(&mut harness);
+    keep(&mut harness, "flower-panel-outline");
+
+    // Resized on the cloth, by its frame, it's made again at that size:
+    // its head twice as large.
+    app(&mut harness).tools.take(Tool::Select);
+    harness.run_steps(2);
+    let before = flower_set(&mut harness, group);
+    let round = app(&mut harness).document().extent().unwrap();
+    let corner = app(&mut harness).on_screen(round.max) + egui::vec2(6.0, 6.0);
+    let to = app(&mut harness).on_screen(pt(round.max.x + round.width(), round.max.y + round.height()));
+    pull(&mut harness, corner, to + egui::vec2(6.0, 6.0));
+    let larger = flower_set(&mut harness, group);
+    assert!(
+        (larger.width - 2.0 * before.width).abs() < 1.0 && (larger.height - 2.0 * before.height).abs() < 1.0,
+        "{} {}",
+        larger.width,
+        larger.height
+    );
+    whole(&mut harness);
+    keep(&mut harness, "flower-resized");
+
+    // Converted to editable paths: its parts, an ordinary group, set
+    // as any objects are.
+    let count = parts(&mut harness).len();
+    tap(&mut harness, "Convert to Editable Paths");
+    assert!(app(&mut harness).document().design.smart(group).is_none());
+    assert_eq!(parts(&mut harness).len(), count);
+    assert!(harness.query_by_label("Convert to Editable Paths").is_none());
+
+    // In the dark look.
+    let mut dark = harness_stepping(egui::Theme::Dark, MenuBar::Systems, 0.25);
+    dark.run_steps(3);
+    for over in [Panel::Layers, Panel::Sequence] {
+        app(&mut dark).settings.collapses(over.name(), true);
+    }
+    app(&mut dark).tools.take(Tool::Flower);
+    app(&mut dark).tools.set.flower_style = FlowerStyle::Daisy;
+    dark.run_steps(2);
+    stroke(&mut dark, &[(-12.0, -26.0), (0.0, -14.0), (12.0, -2.0)]);
+    dark.run_steps(2);
+    keep(&mut dark, "flower-panel-dark");
 }

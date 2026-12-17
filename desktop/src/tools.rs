@@ -15,8 +15,8 @@ use crate::widgets;
 use crate::words::words;
 use broidy_engine::geom::Point;
 use broidy_engine::model::{
-    Brush, BrushStyle, Color, Eraser, Eye, EyePreset, EyeStyle, FillStitch, Paintbrush, RunStitch, SatinPattern,
-    SatinStitch, SatinStyle,
+    Brush, BrushStyle, Color, Eraser, Eye, EyePreset, EyeStyle, FillStitch, Flower, FlowerPreset, FlowerStyle,
+    Paintbrush, RunStitch, SatinPattern, SatinStitch, SatinStyle,
 };
 use eframe::egui::{self, Color32, CornerRadius, Key, Modifiers, Pos2, Rect, Sense, Stroke, Ui, Vec2, pos2, vec2};
 
@@ -56,6 +56,10 @@ pub enum Tool {
     /// parts as its style and size have them (the first of the smart
     /// objects).
     Eye,
+    /// The Flower Generator: a flower drawn out, its head as large as
+    /// the box, or clicked for, made of its petals, its center, and a
+    /// stem and leaves where it has them.
+    Flower,
     Type,
     /// Types words along something that was drawn: the line clicked.
     TypeOnPath,
@@ -117,7 +121,7 @@ pub const PLACES: [&[Tool]; 16] = [
     &[Tool::Pen, Tool::Curvature],
     &[Tool::Eraser, Tool::Scissors],
     &[Tool::Shapes],
-    &[Tool::Eye],
+    &[Tool::Eye, Tool::Flower],
     &[Tool::Repeat],
     &[Tool::Rotate],
     &[Tool::Type, Tool::TypeOnPath],
@@ -231,6 +235,7 @@ impl Tool {
             Tool::Scissors => Icon::Scissors,
             Tool::Shapes => Icon::Shapes,
             Tool::Eye => Icon::EyeGenerator,
+            Tool::Flower => Icon::FlowerGenerator,
             Tool::Type => Icon::Type,
             Tool::TypeOnPath => Icon::TypeOnPath,
             Tool::Measure => Icon::Measure,
@@ -265,6 +270,7 @@ impl Tool {
             Tool::Scissors => said.scissors,
             Tool::Shapes => said.shapes,
             Tool::Eye => said.eye.tool,
+            Tool::Flower => said.flower.tool,
             Tool::Type => said.type_tool,
             Tool::TypeOnPath => said.type_on_a_path,
             Tool::Measure => said.measure,
@@ -285,8 +291,9 @@ impl Tool {
     /// a circle is said, J, and Z, as a star's outline goes; and what's
     /// turned gyrates, G being the one letter left, a tool's once that
     /// isn't in the bar any more). Every letter being a tool's, the Eye
-    /// Generator has 1, the first of the digits, as the smart objects
-    /// that come after it are to have the others (⌘1 is the zoom's).
+    /// Generator has 1, the first of the digits, and the Flower
+    /// Generator 2, as the smart objects that come after them are to
+    /// have the others (⌘1 is the zoom's).
     pub fn key(self) -> Key {
         match self {
             Tool::Select => Key::V,
@@ -310,6 +317,7 @@ impl Tool {
             Tool::Scissors => Key::X,
             Tool::Shapes => Key::A,
             Tool::Eye => Key::Num1,
+            Tool::Flower => Key::Num2,
             Tool::Type => Key::T,
             Tool::TypeOnPath => Key::Y,
             Tool::Measure => Key::M,
@@ -442,6 +450,10 @@ pub struct ToolSettings {
     /// one is chosen: the size a click makes one, and all it's set as.
     pub eye_style: EyeStyle,
     pub eye_preset: Option<EyePreset>,
+    /// The style of flower the Flower Generator makes, and the preset,
+    /// the same.
+    pub flower_style: FlowerStyle,
+    pub flower_preset: Option<FlowerPreset>,
 }
 
 /// How many sides a polygon can be drawn with, how many points a star,
@@ -491,6 +503,8 @@ impl Default for ToolSettings {
             star_inner: 0.5,
             eye_style: EyeStyle::default(),
             eye_preset: None,
+            flower_style: FlowerStyle::default(),
+            flower_preset: None,
         }
     }
 }
@@ -517,6 +531,32 @@ impl ToolSettings {
     /// How large an eye a click makes, mm.
     pub fn eye_clicked(&self) -> (f64, f64) {
         self.eye_preset.map_or(self.eye_style.usual(), EyePreset::size)
+    }
+
+    /// The flower the Flower Generator makes, the middle of its head
+    /// `at`: of the preset chosen, or of the style as it comes; its head
+    /// as large as `size`, where it's drawn out, or as the preset or the
+    /// style has it (a daisy's 18 mm across).
+    pub fn flower(&self, at: Point, size: Option<(f64, f64)>) -> Flower {
+        let mut flower = match self.flower_preset {
+            Some(preset) => preset.flower(at),
+            None => Flower {
+                at,
+                ..Flower::of(self.flower_style)
+            },
+        };
+        if let Some((width, height)) = size {
+            (flower.width, flower.height) = (width, height);
+        }
+        flower.sound()
+    }
+
+    /// How large a flower's head a click makes, mm.
+    pub fn flower_clicked(&self) -> (f64, f64) {
+        match self.flower_preset {
+            Some(preset) => preset.size(),
+            None => (self.flower_style.usual(), self.flower_style.usual()),
+        }
     }
 
     /// How a line drawn next is sewn.
@@ -751,8 +791,16 @@ impl Tools {
                     ui.painter().hline(rule.x_range(), rule.center().y, line);
                     ui.add_space(5.0);
                     if self.in_two {
-                        // Every tool, two to a row, in the places' order.
-                        let every: Vec<Tool> = PLACES.iter().flat_map(|tools| tools.iter().copied()).collect();
+                        // Every tool, two to a row, in the places' order;
+                        // the generators once, as Smart Objects.
+                        let every: Vec<Tool> = (PLACES.iter().enumerate())
+                            .flat_map(
+                                |(place, tools)| match crate::smart_picker::GENERATORS.contains(&tools[0]) {
+                                    true => vec![self.shown[place]],
+                                    false => tools.to_vec(),
+                                },
+                            )
+                            .collect();
                         let row = vec2(2.0 * BUTTON + 2.0, BUTTON);
                         for pair in every.chunks(2) {
                             ui.allocate_ui_with_layout(row, egui::Layout::left_to_right(egui::Align::Center), |ui| {
@@ -912,10 +960,12 @@ impl Tools {
         let colors = theme::palette(ui.ctx());
         let mut asked = None;
         let place = tool.place();
-        let more = !self.in_two && PLACES[place].len() > 1;
+        let smart = crate::smart_picker::GENERATORS.contains(&tool);
+        // (The generators are chosen from their list: none's behind
+        // another.)
+        let more = !self.in_two && PLACES[place].len() > 1 && !smart;
         let chosen = self.in_hand == tool;
         let (rect, response) = ui.allocate_exact_size(Vec2::splat(BUTTON), Sense::click());
-        let smart = crate::smart_picker::GENERATORS.contains(&tool);
         let (name, icon) = match smart {
             true => (words().eye.smart_objects, Icon::SmartObjects),
             false => (tool.name(), tool.icon()),
@@ -1080,7 +1130,7 @@ mod tests {
     #[test]
     fn every_tool_has_one_place_in_the_bar() {
         let all: Vec<Tool> = PLACES.iter().flat_map(|tools| tools.iter().copied()).collect();
-        assert_eq!(all.len(), 27);
+        assert_eq!(all.len(), 28);
         // The shape tools behind the Line, in the running stitch's place.
         assert_eq!(
             PLACES[Tool::Run.place()],
@@ -1096,7 +1146,8 @@ mod tests {
         );
         // Select first, Nodes under it, and the hand under them; the Brush in a place of
         // its own after the Blob Brush's; the Eye Generator under
-        // Shapes, in its own, Repeat under it, in its own, and Rotate
+        // Shapes, the Flower Generator with it in the place of the Smart
+        // Objects, Repeat under it, in its own, and Rotate
         // under Repeat, in its own; Type on a Path
         // behind Type; and Measure under them, in a place of its own,
         // and the Eyedropper last, in its own.
@@ -1106,12 +1157,15 @@ mod tests {
         assert_eq!(PLACES[Tool::Brush.place()], [Tool::Brush]);
         assert_eq!(Tool::Brush.place(), Tool::BlobBrush.place() + 1);
         assert_eq!(
-            all[23..],
+            all[24..],
             [Tool::Type, Tool::TypeOnPath, Tool::Measure, Tool::Eyedropper]
         );
-        assert_eq!(PLACES[Tool::Eye.place()], [Tool::Eye]);
+        assert_eq!(PLACES[Tool::Eye.place()], [Tool::Eye, Tool::Flower]);
         assert_eq!(Tool::Eye.place(), Tool::Shapes.place() + 1);
+        assert_eq!(Tool::Flower.place(), Tool::Eye.place());
         assert!(!Tool::Eye.picks() && !Tool::Eye.types() && !Tool::Eye.shapes());
+        assert!(!Tool::Flower.picks() && !Tool::Flower.types() && !Tool::Flower.shapes());
+        assert_eq!(crate::smart_picker::GENERATORS, [Tool::Eye, Tool::Flower]);
         assert_eq!(PLACES[Tool::Repeat.place()], [Tool::Repeat]);
         assert_eq!(Tool::Repeat.place(), Tool::Eye.place() + 1);
         assert!(!Tool::Repeat.picks() && !Tool::Repeat.types());
@@ -1151,10 +1205,12 @@ mod tests {
             let same = all[..i].iter().find(|other| other.key() == tool.key());
             assert!(same.is_none(), "{tool:?} and {same:?} have one key");
             // A letter, for nothing held to be needed with it; or, the
-            // letters being all taken, a digit: the Eye Generator's.
+            // letters being all taken, a digit: the generators'.
             assert_eq!(tool.key().name().len(), 1, "{tool:?}");
             if *tool == Tool::Eye {
                 assert_eq!(tool.key(), Key::Num1);
+            } else if *tool == Tool::Flower {
+                assert_eq!(tool.key(), Key::Num2);
             } else {
                 assert!(tool.key().name().chars().all(|letter| letter.is_ascii_uppercase()));
             }
@@ -1178,6 +1234,44 @@ mod tests {
         assert_eq!(Tool::Select.hint(), "Select (V)");
         assert_eq!(Tool::Measure.hint(), "Measure (M)");
         assert_eq!(Tool::Eye.hint(), "Eye Generator (1)");
+        assert_eq!(Tool::Flower.hint(), "Flower Generator (2)");
+    }
+
+    #[test]
+    fn the_flower_generator_makes_its_style_or_its_preset_as_large_as_its_drawn() {
+        let mut set = ToolSettings::default();
+        assert_eq!(set.flower_style, FlowerStyle::Daisy);
+        // Clicked: a daisy 18 mm across, its head's middle where it's
+        // clicked.
+        let at = Point::new(3.0, -4.0);
+        let flower = set.flower(at, None);
+        assert_eq!(
+            (flower.style, flower.at, flower.width, flower.height),
+            (FlowerStyle::Daisy, at, 18.0, 18.0)
+        );
+        assert_eq!(set.flower_clicked(), (18.0, 18.0));
+        // Drawn out: its head as large as the box.
+        set.flower_style = FlowerStyle::Sunflower;
+        let flower = set.flower(at, Some((40.0, 30.0)));
+        assert_eq!(
+            (flower.style, flower.width, flower.height),
+            (FlowerStyle::Sunflower, 40.0, 30.0)
+        );
+        assert_eq!(set.flower_clicked(), (30.0, 30.0));
+        // A preset: as it is, at its own size, and drawn out larger.
+        set.flower_preset = Some(FlowerPreset::TinyBabyFlower);
+        let flower = set.flower(at, None);
+        assert_eq!((flower.width, flower.height), (6.0, 6.0));
+        assert_eq!(FlowerPreset::of(&flower), Some(FlowerPreset::TinyBabyFlower));
+        assert_eq!(set.flower_clicked(), (6.0, 6.0));
+        let flower = set.flower(at, Some((12.0, 12.0)));
+        assert_eq!(
+            (flower.width, FlowerPreset::of(&flower)),
+            (12.0, Some(FlowerPreset::TinyBabyFlower))
+        );
+        // Too small a box: as small as a flower's made.
+        let flower = set.flower(at, Some((0.5, 0.5)));
+        assert_eq!((flower.width, flower.height), (3.0, 3.0));
     }
 
     #[test]

@@ -146,8 +146,10 @@ pub struct StitchPanel {
     asked: Option<crate::tools::Asked>,
     /// What a fill's style sets is in sight, to be set by hand.
     styling: bool,
-    /// An eye's settings, shown in place of the rest with one picked.
+    /// An eye's settings, shown in place of the rest with one picked;
+    /// and a flower's.
     eye: crate::eye_panel::EyePanel,
+    flower: crate::flower_panel::FlowerPanel,
 }
 
 type Pictured = (FillTexture, [u32; 2], (f64, f64), Vec<Vec<broidy_engine::geom::Point>>);
@@ -200,7 +202,9 @@ impl StitchPanel {
 
     /// What was asked for here that's the app's to do, if anything was.
     pub fn asked(&mut self) -> Option<crate::tools::Asked> {
-        self.asked.take().or_else(|| self.eye.asked())
+        (self.asked.take())
+            .or_else(|| self.eye.asked())
+            .or_else(|| self.flower.asked())
     }
 
     /// The color of the person's own that was asked for from a stripe's
@@ -208,7 +212,7 @@ impl StitchPanel {
     /// each tartan picked, one change. False, where it wasn't a stripe
     /// that asked: the color is the app's to sew with, then.
     pub fn answered(&mut self, document: &mut Document, color: Option<Color>) -> bool {
-        if self.eye.answered(document, color) {
+        if self.eye.answered(document, color) || self.flower.answered(document, color) {
             return true;
         }
         let Some(stripe) = self.awaited.take() else {
@@ -226,8 +230,10 @@ impl StitchPanel {
     pub fn show(&mut self, ui: &mut Ui, document: &mut Document, settings: &mut Settings) {
         let room = panels::foot(ui, summary(document));
         let mut list = panels::list(ui, room);
-        // (An eye picked is set as an eye, in place of the kinds.)
+        // (An eye picked is set as an eye, in place of the kinds; a
+        // flower as a flower.)
         let eye = crate::eye_panel::picked_eye(document);
+        let flower = crate::flower_panel::picked_flower(document);
         egui::ScrollArea::vertical().auto_shrink(false).show(&mut list, |ui| {
             egui::Frame::new()
                 .inner_margin(Margin::symmetric(SIDE, 12))
@@ -236,6 +242,10 @@ impl StitchPanel {
                     ui.set_width(ui.available_width());
                     if let Some((group, eye)) = &eye {
                         self.eye.show(ui, document, settings, *group, eye);
+                        return;
+                    }
+                    if let Some((group, flower)) = &flower {
+                        self.flower.show(ui, document, settings, *group, flower);
                         return;
                     }
                     kinds(ui, document);
@@ -431,6 +441,9 @@ fn summary(document: &Document) -> String {
     }
     if crate::eye_panel::picked_eye(document).is_some() {
         return format!("{} · {}", said.eye.tool, said.layer_count(picked));
+    }
+    if crate::flower_panel::picked_flower(document).is_some() {
+        return format!("{} · {}", said.flower.tool, said.layer_count(picked));
     }
     match document.selection_kind() {
         Some(_) if document.selection_patterned() => {

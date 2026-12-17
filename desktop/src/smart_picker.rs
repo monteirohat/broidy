@@ -1,8 +1,8 @@
 //! Smart Objects: the generators, behind one place in the tools' bar.
 //! Its button opens their list beside it, each with its picture, its
 //! name and, under it, what it makes; one chosen is the tool in hand.
-//! The Eye Generator is the one there is: each other is put in the list
-//! once it's made.
+//! The Eye Generator and the Flower Generator are the ones there are:
+//! each other is put in the list once it's made.
 
 use crate::icons::{self, Icon};
 use crate::theme::{self, SEMIBOLD};
@@ -15,7 +15,7 @@ use eframe::egui::{
 };
 
 /// The generators, in the list's order.
-pub const GENERATORS: [Tool; 1] = [Tool::Eye];
+pub const GENERATORS: [Tool; 2] = [Tool::Eye, Tool::Flower];
 
 /// How wide the list is, the room round it and between its parts, and
 /// how tall a generator's row is.
@@ -32,6 +32,7 @@ fn said(tool: Tool) -> (&'static str, &'static str) {
     let said = words();
     match tool {
         Tool::Eye => (said.eye.tool, said.eye.makes),
+        Tool::Flower => (said.flower.tool, said.flower.makes),
         _ => (tool.name(), ""),
     }
 }

@@ -1,7 +1,8 @@
-//! Each eye the Eye Generator makes, drawn: its styles as they come and
-//! its presets, for its bar to show them before one's made. Each is the
-//! eye itself, sewn by the engine and drawn as its thread, on the
-//! cloth's color, so what's seen is what a click makes.
+//! Each eye the Eye Generator makes and each flower the Flower Generator
+//! makes, drawn: their styles as they come and their presets, for their
+//! bars to show them before one's made. Each is the eye or the flower
+//! itself, sewn by the engine and drawn as its thread, on the cloth's
+//! color, so what's seen is what a click makes.
 //!
 //! A picture is drawn once at the size it's shown and kept, off to the
 //! side: the bar opens at once, and they come in as they're drawn.
@@ -12,7 +13,7 @@ use crate::gallery;
 use crate::theme::{self, MEDIUM};
 use crate::widgets;
 use broidy_engine::geom::Point;
-use broidy_engine::model::{Design, Eye, EyePreset, EyeStyle, SmartKind};
+use broidy_engine::model::{Design, Eye, EyePreset, EyeStyle, Flower, FlowerPreset, FlowerStyle, SmartKind};
 use broidy_engine::plan;
 use eframe::egui::{
     self, Color32, ColorImage, CornerRadius, Id, Rect, Response, Role, Sense, Stroke, StrokeKind, TextureHandle,
@@ -21,30 +22,35 @@ use eframe::egui::{
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 
-/// What's drawn: a style's eye as it comes, or a preset's.
+/// What's drawn: a style's eye as it comes, or a preset's; a style's
+/// flower as it comes, or a preset's.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum Drawn {
     Style(EyeStyle),
     Preset(EyePreset),
+    FlowerStyle(FlowerStyle),
+    FlowerPreset(FlowerPreset),
 }
 
 impl Drawn {
-    fn eye(self) -> Eye {
+    fn smart(self) -> SmartKind {
         match self {
-            Drawn::Style(style) => Eye::of(style),
-            Drawn::Preset(preset) => preset.eye(Point::ZERO),
+            Drawn::Style(style) => SmartKind::Eye(Eye::of(style)),
+            Drawn::Preset(preset) => SmartKind::Eye(preset.eye(Point::ZERO)),
+            Drawn::FlowerStyle(style) => SmartKind::Flower(Flower::of(style)),
+            Drawn::FlowerPreset(preset) => SmartKind::Flower(preset.flower(Point::ZERO)),
         }
     }
 }
 
-/// The share of the picture the eye fills, at most, either way.
+/// The share of the picture what's drawn fills, at most, either way.
 const FILLED: f64 = 0.84;
 
-/// The eye drawn as its thread, `wide` by `tall` pixels, as large as
-/// fits: none, where it sews nothing.
+/// The eye or the flower drawn as its thread, `wide` by `tall` pixels,
+/// as large as fits: none, where it sews nothing.
 pub(crate) fn picture(which: Drawn, (wide, tall): (u32, u32)) -> Option<ColorImage> {
     let mut design = Design::default();
-    design.add_smart(SmartKind::Eye(which.eye()), "Eye", BTreeMap::new())?;
+    design.add_smart(which.smart(), "", BTreeMap::new())?;
     let sewn = plan::plan(&design);
     if sewn.stitch_count() == 0 {
         return None;
@@ -67,7 +73,7 @@ type Asked = (Drawn, u32, u32);
 type Back = Arc<Mutex<Vec<(Asked, Option<ColorImage>)>>>;
 
 /// The pictures drawn so far; those asked for and being drawn, off to
-/// the side so the window never waits (an eye is sewn to be drawn); and
+/// the side so the window never waits (each is sewn to be drawn); and
 /// those come back from being drawn.
 #[derive(Clone, Default)]
 struct Kept {
@@ -86,7 +92,7 @@ fn texture(ui: &Ui, which: Drawn, size: Vec2) -> Option<TextureHandle> {
         (size.x * points).round() as u32,
         (size.y * points).round() as u32,
     );
-    let id = Id::unique("eye pictures");
+    let id = Id::unique("smart pictures");
     let (kept, back) = ctx.data(|data| {
         let kept = data.get_temp::<Kept>(id).unwrap_or_default();
         (kept.drawn.get(&asked).cloned(), kept.back)
@@ -97,7 +103,7 @@ fn texture(ui: &Ui, which: Drawn, size: Vec2) -> Option<TextureHandle> {
     let come: Vec<_> = std::mem::take(&mut *back.lock().unwrap_or_else(|held| held.into_inner()));
     let come: Vec<(Asked, Option<TextureHandle>)> = (come.into_iter())
         .map(|((which, wide, tall), image)| {
-            let name = format!("eye-{which:?}-{wide}x{tall}");
+            let name = format!("smart-{which:?}-{wide}x{tall}");
             let made = image.map(|image| ctx.load_texture(name, image, TextureOptions::LINEAR));
             ((which, wide, tall), made)
         })
@@ -111,7 +117,7 @@ fn texture(ui: &Ui, which: Drawn, size: Vec2) -> Option<TextureHandle> {
     });
     if let Some(back) = ask {
         std::thread::spawn(move || {
-            // (An eye the engine trips over is one with no picture.)
+            // (One the engine trips over is one with no picture.)
             let image = std::panic::catch_unwind(|| picture(asked.0, (asked.1, asked.2)))
                 .ok()
                 .flatten();
@@ -124,7 +130,7 @@ fn texture(ui: &Ui, which: Drawn, size: Vec2) -> Option<TextureHandle> {
     shown
 }
 
-/// The eye drawn on a piece of cloth: rounded, in the cloth's color.
+/// What's drawn, on a piece of cloth: rounded, in the cloth's color.
 fn on_cloth(ui: &Ui, which: Drawn, room: Rect) {
     let cloth = Color32::from_rgb(NATURAL_CLOTH.r, NATURAL_CLOTH.g, NATURAL_CLOTH.b);
     let colors = theme::palette(ui.ctx());
@@ -138,7 +144,7 @@ fn on_cloth(ui: &Ui, which: Drawn, room: Rect) {
     }
 }
 
-/// A tile: the eye drawn over its name, on the accent's wash with the
+/// A tile: the eye or the flower drawn over its name, on the accent's wash with the
 /// accent round it while it's the one that's set. Room is kept under
 /// the picture for so many lines of the name, so that tiles side by
 /// side have their pictures as large whatever their names.
@@ -183,8 +189,8 @@ pub(crate) fn tile(ui: &mut Ui, which: Drawn, name: &str, on: bool, size: Vec2, 
 /// How tall a line of a tile's name is.
 const LINE: f32 = 14.0;
 
-/// The button the preset is chosen with: its eye drawn, its name and a
-/// chevron, called "Preset: …" as the box it's in place of was.
+/// The button the preset is chosen with: its eye or its flower drawn,
+/// its name and a chevron, called "Preset: …" as the box it's in place of was.
 pub(crate) fn preset_button(ui: &mut Ui, which: Drawn, label: &str, name: &str, size: Vec2) -> Response {
     let colors = theme::palette(ui.ctx());
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());
@@ -241,6 +247,29 @@ mod tests {
             (most - least + 1) as f64
         };
         reach(|at| at.1) / reach(|at| at.0)
+    }
+
+    #[test]
+    fn each_flower_style_and_preset_is_drawn_as_its_flower_and_no_two_alike() {
+        let size = (104, 72);
+        let all: Vec<Drawn> = (FlowerStyle::ALL.into_iter().map(Drawn::FlowerStyle))
+            .chain(FlowerPreset::ALL.into_iter().map(Drawn::FlowerPreset))
+            .collect();
+        let drawn: Vec<ColorImage> = (all.iter())
+            .map(|which| picture(*which, size).unwrap_or_else(|| panic!("{which:?} drawn")))
+            .collect();
+        for (which, image) in all.iter().zip(&drawn) {
+            assert_eq!(image.size, [104, 72]);
+            // Thread in it, cloth round it; a head as tall as it's wide.
+            let share = inked(image) as f64 / (104.0 * 72.0);
+            assert!(share > 0.05 && share < 0.9, "{which:?} {share}");
+            assert!((shape(image) - 1.0).abs() < 0.2, "{which:?} {}", shape(image));
+        }
+        for (k, image) in drawn.iter().enumerate() {
+            for other in &drawn[..k] {
+                assert_ne!(image.pixels, other.pixels, "{:?}", all[k]);
+            }
+        }
     }
 
     #[test]

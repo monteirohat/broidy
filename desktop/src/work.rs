@@ -16,8 +16,8 @@ use broidy_engine::geom::{
 };
 use broidy_engine::model::layout::{self, Mirror};
 use broidy_engine::model::{
-    self, Baseline, Color, Design, Eye, FillStitch, Lettering, Measure, Object, ObjectId, PatternMode, PenPoint, Ruled,
-    Snip, Stitch, column,
+    self, Baseline, Color, Design, Eye, FillStitch, Flower, Lettering, Measure, Object, ObjectId, PatternMode,
+    PenPoint, Ruled, Snip, Stitch, column,
 };
 use broidy_engine::text::Caret;
 use broidy_engine::{plan, text};
@@ -1302,7 +1302,7 @@ fn drawn(tool: Tool, pen: &[PenPoint], thread: Color, set: &ToolSettings) -> Opt
 fn figure(tool: Tool, from: Point, to: Point, even: bool, middle: bool, set: &ToolSettings) -> Option<Path> {
     let mut reach = to - from;
     match tool {
-        Tool::Rectangle | Tool::Ellipse | Tool::Eye => {
+        Tool::Rectangle | Tool::Ellipse | Tool::Eye | Tool::Flower => {
             if even {
                 let side = reach.x.abs().max(reach.y.abs());
                 let toward = |way: f64| if way < 0.0 { -side } else { side };
@@ -1405,6 +1405,20 @@ fn eye_drawn(from: Point, to: Point, even: bool, middle: bool, set: &ToolSetting
             set.eye(round.center(), Some((round.width(), round.height())))
         }
         None => set.eye(from, None),
+    }
+}
+
+/// The flower the Flower Generator draws out from `from` to `to`: its
+/// head in the box between them, as the eye's is. Clicked, with nothing
+/// drawn out, it's as large as its bar says, its head's middle where it
+/// was clicked.
+fn flower_drawn(from: Point, to: Point, even: bool, middle: bool, set: &ToolSettings) -> Flower {
+    match figure(Tool::Flower, from, to, even, middle, set) {
+        Some(drawn) => {
+            let round = drawn.tight_bounds();
+            set.flower(round.center(), Some((round.width(), round.height())))
+        }
+        None => set.flower(from, None),
     }
 }
 
@@ -2312,7 +2326,7 @@ impl Canvas {
             },
             // A shape is drawn out from where the press is taken to be:
             // in line with what it's level or upright with.
-            Tool::Rectangle | Tool::Ellipse | Tool::Polygon | Tool::Star | Tool::Eye => {
+            Tool::Rectangle | Tool::Ellipse | Tool::Polygon | Tool::Star | Tool::Eye | Tool::Flower => {
                 let marks = Marks::of(document, self.ruled.in_force(document));
                 let (from, lines) = match self.work.only_slides {
                     false => marks.take(p, self.mm(LINED_REACH)),
@@ -2721,7 +2735,7 @@ impl Canvas {
             // a square or a circle, whose corner isn't where the
             // pointer is.)
             Gesture::Figuring { to, .. } => {
-                let even = straight && matches!(tool, Tool::Rectangle | Tool::Ellipse | Tool::Eye);
+                let even = straight && matches!(tool, Tool::Rectangle | Tool::Ellipse | Tool::Eye | Tool::Flower);
                 let marks = self.work.marks.as_ref().filter(|_| !self.work.only_slides && !even);
                 let (taken, lines) = match marks {
                     Some(marks) => marks.take(p, reach),
@@ -2871,6 +2885,13 @@ impl Canvas {
                 self.work.in_line.clear();
                 let (even, middle) = (self.work.straight, self.work.from_middle);
                 crate::eye_panel::add_eye(document, eye_drawn(from, to, even, middle, &self.work.set));
+            }
+            // A flower, the same.
+            Gesture::Figuring { from, to } if tool == Tool::Flower => {
+                self.work.forget_preview();
+                self.work.in_line.clear();
+                let (even, middle) = (self.work.straight, self.work.from_middle);
+                crate::flower_panel::add_flower(document, flower_drawn(from, to, even, middle, &self.work.set));
             }
             Gesture::Figuring { from, to } => {
                 self.work.forget_preview();
@@ -3856,7 +3877,7 @@ impl Canvas {
         let next = (self.work.typing.as_ref()).and_then(|_| self.next());
         let object = match (&self.work.gesture, &self.work.placing, &self.work.typing) {
             (Gesture::Drawing { pen }, _, _) => drawn(tool, pen, thread, &self.work.set),
-            (Gesture::Figuring { .. }, _, _) if tool == Tool::Eye => None,
+            (Gesture::Figuring { .. }, _, _) if matches!(tool, Tool::Eye | Tool::Flower) => None,
             (Gesture::Figuring { from, to }, _, _) => {
                 let (even, middle) = (self.work.straight, self.work.from_middle);
                 (figure(tool, *from, *to, even, middle, &self.work.set))
@@ -3874,13 +3895,17 @@ impl Canvas {
             _ => None,
         };
         let mut objects: Vec<Object> = object.into_iter().collect();
-        // (An eye drawn out is shown as it's made: all its parts.)
-        if let Gesture::Figuring { from, to } = self.work.gesture
-            && tool == Tool::Eye
-        {
+        // (An eye or a flower drawn out is shown as it's made: all its
+        // parts.)
+        if let Gesture::Figuring { from, to } = self.work.gesture {
             let (even, middle) = (self.work.straight, self.work.from_middle);
-            let eye = eye_drawn(from, to, even, middle, &self.work.set);
-            objects = eye.made().parts.into_iter().map(|(_, object)| object).collect();
+            if tool == Tool::Eye {
+                let eye = eye_drawn(from, to, even, middle, &self.work.set);
+                objects = eye.made().parts.into_iter().map(|(_, object)| object).collect();
+            } else if tool == Tool::Flower {
+                let flower = flower_drawn(from, to, even, middle, &self.work.set);
+                objects = flower.made().parts.into_iter().map(|(_, object)| object).collect();
+            }
         }
         self.work.sketch = objects.iter().map(document::flat).collect();
         self.work.preview = sewn_together(document, objects);

@@ -2,8 +2,9 @@
 //! as, and made again whenever that changes.
 //!
 //! A smart object is a group (see [`super::arrange`]) that keeps what
-//! it's made of ([`Smart`], on [`ObjectGroup::smart`]): an eye, so far
-//! (see [`super::eye`]). Its members are objects like any other, each
+//! it's made of ([`Smart`], on [`ObjectGroup::smart`]): an eye (see
+//! [`super::eye`]) or a flower (see [`super::flower`]). Its members are
+//! objects like any other, each
 //! a fill, a satin or a running stitch in its own thread, so they're
 //! sewn, shown, checked, ordered and written to a machine file as any
 //! are; and what it's set as is the authority over them.
@@ -37,6 +38,7 @@ use serde::{Deserialize, Serialize};
 use super::arrange::GroupId;
 use super::design::{Design, Object, ObjectId};
 use super::eye::{Eye, EyePart};
+use super::flower::{self, Flower};
 use crate::geom::{Path, Transform};
 
 /// The version of what a smart object keeps of itself.
@@ -47,6 +49,7 @@ pub const SMART_VERSION: u32 = 1;
 #[serde(rename_all = "snake_case")]
 pub enum SmartKind {
     Eye(Eye),
+    Flower(Flower),
 }
 
 /// A part of a smart object, and the member that's that part.
@@ -68,6 +71,9 @@ pub struct Smart {
     pub parts: Vec<SmartPart>,
     /// What a member is named when its part is first made, by part, in
     /// the language the person works in: none, the part's English name.
+    /// (A part that's numbered, a flower's petal, is named by what it's
+    /// a part of, numbered: "petal" named "Pétala", "petal-3" is
+    /// "Pétala 3".)
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub names: BTreeMap<String, String>,
 }
@@ -77,19 +83,13 @@ fn smart_version() -> u32 {
 }
 
 impl SmartKind {
-    /// Its parts, in the order they're sewn, each named by its key, and
-    /// the keys of those asked for and not made at its size.
-    pub fn made(&self) -> (Vec<(&'static str, Object)>, Vec<&'static str>) {
+    /// Its parts, in the order they're sewn, each named by its key.
+    pub fn made(&self) -> Vec<(String, Object)> {
         match self {
-            SmartKind::Eye(eye) => {
-                let made = eye.made();
-                let parts = made
-                    .parts
-                    .into_iter()
-                    .map(|(part, object)| (part.key(), object))
-                    .collect();
-                (parts, made.left_out.into_iter().map(|part| part.key()).collect())
-            }
+            SmartKind::Eye(eye) => (eye.made().parts.into_iter())
+                .map(|(part, object)| (part.key().to_string(), object))
+                .collect(),
+            SmartKind::Flower(flower) => flower.made().parts,
         }
     }
 
@@ -97,6 +97,7 @@ impl SmartKind {
     pub fn transformed(&self, by: Transform) -> SmartKind {
         match self {
             SmartKind::Eye(eye) => SmartKind::Eye(eye.transformed(by)),
+            SmartKind::Flower(flower) => SmartKind::Flower(flower.transformed(by)),
         }
     }
 
@@ -104,13 +105,38 @@ impl SmartKind {
     pub fn part_name(&self, part: &str) -> String {
         match self {
             SmartKind::Eye(_) => EyePart::of(part).map_or_else(|| part.to_string(), |part| part.name().to_string()),
+            SmartKind::Flower(_) => flower::part_name(part),
         }
     }
 
     pub fn eye(&self) -> Option<&Eye> {
         match self {
             SmartKind::Eye(eye) => Some(eye),
+            SmartKind::Flower(_) => None,
         }
+    }
+
+    pub fn flower(&self) -> Option<&Flower> {
+        match self {
+            SmartKind::Flower(flower) => Some(flower),
+            SmartKind::Eye(_) => None,
+        }
+    }
+}
+
+/// What a part is named when it's first made: as `names` says, by its
+/// key, or by what it's a part of, numbered as it is ("petal-3", where
+/// "petal" is named "Pétala": "Pétala 3"); else in English.
+fn named(of: &SmartKind, names: &BTreeMap<String, String>, part: &str) -> String {
+    if let Some(name) = names.get(part) {
+        return name.clone();
+    }
+    let numbered = part
+        .rsplit_once('-')
+        .filter(|(_, number)| !number.is_empty() && number.chars().all(|c| c.is_ascii_digit()));
+    match numbered.and_then(|(base, number)| Some((names.get(base)?, number))) {
+        Some((name, number)) => format!("{name} {number}"),
+        None => of.part_name(part),
     }
 }
 
@@ -120,18 +146,15 @@ impl Design {
     /// `names` says (by part), or in English. None, where nothing of it
     /// can be made.
     pub fn add_smart(&mut self, of: SmartKind, name: &str, names: BTreeMap<String, String>) -> Option<GroupId> {
-        let (made, _) = of.made();
+        let made = of.made();
         if made.is_empty() {
             return None;
         }
         let mut parts = Vec::new();
         for (part, mut object) in made {
-            object.name = names.get(part).cloned().unwrap_or_else(|| of.part_name(part));
+            object.name = named(&of, &names, &part);
             let id = self.add(object);
-            parts.push(SmartPart {
-                part: part.to_string(),
-                id,
-            });
+            parts.push(SmartPart { part, id });
         }
         let ids: Vec<ObjectId> = parts.iter().map(|part| part.id).collect();
         // (Of one object, as of more: it's still the eye's group.)
@@ -235,10 +258,10 @@ impl Design {
             let id = smart.parts.iter().find(|kept| kept.part == part)?.id;
             was.iter().find(|object| object.id == id)
         };
-        let (made, _) = smart.of.made();
+        let made = smart.of.made();
         let mut parts = Vec::new();
         for (k, (part, mut object)) in made.into_iter().enumerate() {
-            match old(part) {
+            match old(&part) {
                 Some(was) => {
                     object.id = was.id;
                     object.name.clone_from(&was.name);
@@ -251,15 +274,12 @@ impl Design {
                 }
                 None => {
                     object.id = ObjectId(self.fresh_id());
-                    object.name = (smart.names.get(part).cloned()).unwrap_or_else(|| smart.of.part_name(part));
+                    object.name = named(&smart.of, &smart.names, &part);
                 }
             }
             object.group = Some(group);
             object.layer = layer;
-            parts.push(SmartPart {
-                part: part.to_string(),
-                id: object.id,
-            });
+            parts.push(SmartPart { part, id: object.id });
             self.objects.insert((at + k).min(self.objects.len()), object);
         }
         if let Some(smart) = self.group_info_mut(group).and_then(|info| info.smart.as_mut()) {
@@ -608,5 +628,74 @@ mod tests {
         assert_eq!(eye_of(&other, new).at, pt(5.0, 15.0));
         assert_eq!(eye_of(&other, eye).at, pt(0.0, 0.0));
         let _ = EyePart::Iris;
+    }
+
+    fn flower_of(d: &Design, group: GroupId) -> Flower {
+        d.smart(group)
+            .and_then(|smart| smart.of.flower())
+            .cloned()
+            .expect("a flower")
+    }
+
+    #[test]
+    fn a_flower_is_a_group_of_its_parts_each_petal_numbered_and_made_again_as_its_set() {
+        use crate::model::FlowerStyle;
+        let mut d = Design::new("flowers");
+        let names = BTreeMap::from([
+            ("petal".to_string(), "Pétala".to_string()),
+            ("center".to_string(), "Miolo".to_string()),
+        ]);
+        let five = Flower::in_box(FlowerStyle::ForgetMeNot, pt(0.0, 0.0), 10.0, 10.0);
+        let group = d.add_smart(SmartKind::Flower(five.clone()), "Flower", names).unwrap();
+        assert_eq!(
+            parts(&d, group),
+            ["petal-1", "petal-2", "petal-3", "petal-4", "petal-5", "center"]
+        );
+        let members = d.smart_members(group);
+        let named: Vec<&str> = members.iter().map(|id| d.object(*id).unwrap().name.as_str()).collect();
+        assert_eq!(
+            named,
+            ["Pétala 1", "Pétala 2", "Pétala 3", "Pétala 4", "Pétala 5", "Miolo"]
+        );
+        // (In English where nothing's said.)
+        let mut plain = Design::new("");
+        let other = plain
+            .add_smart(SmartKind::Flower(five.clone()), "Flower", BTreeMap::new())
+            .unwrap();
+        let first = plain.smart_members(other)[0];
+        assert_eq!(plain.object(first).unwrap().name, "Petal 1");
+
+        // Three petals: the first three are the members they were, the
+        // center too; the other two are gone.
+        let three = Flower {
+            petals: 3,
+            ..five.clone()
+        };
+        change(&mut d, |d| {
+            assert!(d.set_smart(group, SmartKind::Flower(three.clone())))
+        });
+        assert_eq!(parts(&d, group), ["petal-1", "petal-2", "petal-3", "center"]);
+        let now = d.smart_members(group);
+        assert_eq!(now[..3], members[..3]);
+        assert_eq!(now[3], members[5]);
+        // Six: new ones, named as a petal is.
+        let six = Flower { petals: 6, ..five };
+        change(&mut d, |d| assert!(d.set_smart(group, SmartKind::Flower(six.clone()))));
+        let now = d.smart_members(group);
+        assert_eq!(now.len(), 7);
+        assert_eq!(d.object(now[5]).unwrap().name, "Pétala 6");
+        // Moved, it's made again there.
+        change(&mut d, |d| d.transform_group(group, Transform::translate(pt(5.0, 0.0))));
+        assert_eq!(flower_of(&d, group).at, pt(5.0, 0.0));
+        assert_eq!(d.smart_members(group), now);
+        // Kept in the design's file, as it's set.
+        let svg = crate::io::design_to_svg(&d);
+        let options = crate::io::SvgOptions::default();
+        let (read, _) = crate::io::design_from_svg(svg.as_bytes(), "flowers", &options).unwrap();
+        assert_eq!(read.smart(group), d.smart(group));
+        assert_eq!(read.smart_members(group), now);
+        // A petal changed by itself: an ordinary group.
+        change(&mut d, |d| d.object_mut(now[0]).unwrap().thread = Color::rgb(0, 0, 200));
+        assert!(d.smart(group).is_none());
     }
 }
