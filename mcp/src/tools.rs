@@ -192,7 +192,7 @@ fn first() -> Vec<Tool> {
         Tool {
             name: "import_design",
             title: "Make a design of a drawing or a machine's file",
-            description: "Makes a design of a file that isn't one: an SVG drawing becomes a design made of its shapes (a wide stroke a satin, a thin one a running stitch, a filled shape a fill); a machine's file (dst, exp, pes, pec, jef, vp3, pen) becomes its stitches, to move, recolor and reorder. The file it's made from is left as it is.".into(),
+            description: "Makes a design of a file that isn't one: an SVG drawing becomes a design made of its shapes (a wide stroke a satin, a thin one a running stitch, a filled shape a fill); a machine's file (dst, exp, pes, pec, jef, vp3, pen, zhs) becomes its stitches, to move, recolor and reorder. The file it's made from is left as it is.".into(),
             arguments: json!({
                 "from": {"type": "string", "description": "The drawing or machine's file to make it of."},
                 "design": {"type": "string", "description": "Where to keep the design: a path ending in .svg."},
@@ -734,7 +734,7 @@ grouped: `stitch` is passed over.",
         Tool {
             name: "open_design",
             title: "Open a file as a design",
-            description: "Opens a file in the app, as a design of its own beside the others: a Broidy design (SVG), an SVG drawing (made a design of its shapes) or a machine's file (dst, exp, pes, pec, jef, vp3, pen: its stitches, to move, recolor and reorder). One that's open already isn't opened twice. Its answer says what the design goes by.".into(),
+            description: "Opens a file in the app, as a design of its own beside the others: a Broidy design (SVG), an SVG drawing (made a design of its shapes) or a machine's file (dst, exp, pes, pec, jef, vp3, pen, zhs: its stitches, to move, recolor and reorder). One that's open already isn't opened twice. Its answer says what the design goes by.".into(),
             arguments: json!({
                 "path": {"type": "string", "description": "The file to open."},
             }),

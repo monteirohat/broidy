@@ -171,7 +171,7 @@ mod tests {
     fn its_every_kind_of_file_and_only_those() {
         let kinds = kinds();
         for kind in [
-            "svg", "pes", "pec", "dst", "exp", "jef", "vp3", "pen", "cse", "png", "jpg", "gif",
+            "svg", "pes", "pec", "dst", "exp", "jef", "vp3", "pen", "cse", "zhs", "png", "jpg", "gif",
         ] {
             assert!(kinds.contains(&kind), "{kind}");
         }

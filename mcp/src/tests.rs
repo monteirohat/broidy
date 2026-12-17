@@ -1167,6 +1167,56 @@ fn a_design_is_made_of_a_drawing_or_a_machines_file_and_they_stay_as_they_are() 
 }
 
 #[test]
+fn a_zeng_hsing_machines_file_is_made_a_design_of_its_stitches_in_its_threads() {
+    // A ZHS as the engine reads one: where its stitches start and where
+    // its threads are listed said 15 bytes in; the threads (how many,
+    // each one's red, green and blue, then the words naming them); and
+    // three bytes a record, what it is and its move (y up) woven through
+    // the other two, x's even bits in the first, y's in the second.
+    let mut zhs = vec![0u8; 0x20];
+    zhs.extend([2, 0xC8, 0x10, 0x2E, 0x2B, 0x6C, 0xC4, 0, 0]);
+    let records = [
+        (0x01, -50, 0),
+        (0x02, 0, 0),
+        (0x02, 50, 0),
+        (0x02, 50, 0),
+        (0x04, 1, 0),
+        (0x01, -50, -40),
+        (0x02, 0, 0),
+        (0x02, 0, 40),
+        (0x80, 0, 0),
+    ];
+    let stitches = zhs.len() as u32;
+    for (kind, dx, dy) in records {
+        let (x, y) = (dx as i8 as u8, dy as i8 as u8);
+        zhs.extend([kind, x & 0x55 | y & 0xAA, y & 0x55 | x & 0xAA]);
+    }
+    zhs[0x0F..0x13].copy_from_slice(&stitches.to_le_bytes());
+    zhs[0x13..0x17].copy_from_slice(&0x20u32.to_le_bytes());
+    let mut agent = Agent::new("zhs");
+    let from = agent.path("badge.zhs");
+    std::fs::write(&from, &zhs).expect("the machine's file");
+    let made = agent.said(
+        "import_design",
+        json!({"from": from, "design": agent.path("badge.svg")}),
+    );
+    assert_eq!(made["threads"], json!(["#c8102e", "#2b6cc4"]), "{made}");
+    assert_eq!(made["objects"].as_array().map(Vec::len), Some(2), "{made}");
+    assert_eq!(made["objects"][0]["kind"], "manual");
+    assert_eq!(made["name"], "badge");
+    assert_eq!(std::fs::read(&from).expect("the machine's file"), zhs);
+    // One cut short is said to be, and what a design is made of: every
+    // machine's file it's made of, a ZHS among them.
+    let torn = agent.path("torn.zhs");
+    std::fs::write(&torn, &zhs[..zhs.len() - 2]).expect("the machine's file");
+    let why = agent
+        .call("import_design", json!({"from": torn, "design": agent.path("torn.svg")}))
+        .expect_err("it can't be read");
+    assert!(why.contains("cut short"), "{why}");
+    assert!(why.ends_with("dst, exp, pes, pec, jef, vp3, pen, cse, zhs."), "{why}");
+}
+
+#[test]
 fn a_drawing_made_with_ink_stitch_is_made_the_design_the_app_opens_it_as() {
     // The badge the engine's tests open (written by hand), made a design
     // by an agent: each shape sewn as the file says, and what's left out

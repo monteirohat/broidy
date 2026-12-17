@@ -78,14 +78,17 @@ pub fn design_from_plan_in(plan: &StitchPlan, hoops: &[Hoop]) -> Design {
 
 /// The extensions of the files [`open_machine_file`] reads, lower case,
 /// without the dot: for an app to offer them, and to pick them out of a
-/// folder.
+/// folder. The formats written first, then those only read.
 pub fn machine_file_extensions() -> Vec<&'static str> {
-    Format::ALL.into_iter().map(Format::extension).chain(["cse"]).collect()
+    (Format::ALL.into_iter().map(Format::extension))
+        .chain(["cse", "zhs"])
+        .collect()
 }
 
 /// Opens a machine file as a design. The format is told by the file's
-/// extension: a machine format's, or `cse` (see [`read_cse`], which
-/// also says what was lost in the reading).
+/// extension: a machine format's, `cse` (see [`read_cse`], which also
+/// says what was lost in the reading), or `zhs`, a Zeng Hsing machine's
+/// (see [`formats::read_zhs`]), which are read and not written.
 pub fn open_machine_file(bytes: &[u8], extension: &str) -> Result<Design, ReadError> {
     open_machine_file_with(bytes, extension, Beside::default())
 }
@@ -108,8 +111,13 @@ pub struct Beside<'a> {
 /// Opens a machine file as a design ([`open_machine_file`]), with
 /// what's known of it beside its own bytes.
 pub fn open_machine_file_with(bytes: &[u8], extension: &str, beside: Beside) -> Result<Design, ReadError> {
-    if extension.trim_start_matches('.').eq_ignore_ascii_case("cse") {
+    let ending = extension.trim_start_matches('.');
+    if ending.eq_ignore_ascii_case("cse") {
         return Ok(design_from_plan_in(&read_cse(bytes)?.0, beside.hoops));
+    }
+    // (In the threads it lists, each the spool it names.)
+    if ending.eq_ignore_ascii_case("zhs") {
+        return Ok(design_from_plan_in(&formats::read_zhs(bytes)?, beside.hoops));
     }
     let format = Format::from_extension(extension).ok_or(ReadError::NotThisFormat)?;
     let mut stream = formats::read_stream(bytes, format)?;
@@ -639,15 +647,98 @@ mod tests {
     fn every_extension_offered_is_one_that_opens() {
         let offered = machine_file_extensions();
         assert!(offered.contains(&"pes") && offered.contains(&"cse") && !offered.contains(&"svg"));
+        // A Zeng Hsing machine's file among them, after the ones written.
+        assert_eq!(offered.last(), Some(&"zhs"));
         let first = plan(&sample());
         for extension in offered {
             let Some(format) = Format::from_extension(extension) else {
-                assert_eq!(extension, "cse");
+                assert!(["cse", "zhs"].contains(&extension), "{extension}");
                 continue;
             };
             let bytes = formats::write(&first, format, Lock::NONE).unwrap();
             assert!(open_machine_file(&bytes, extension).is_ok(), "{extension}");
         }
+        // (Opened, and never written: none of the formats Export and
+        // Send to Machine write, or a machine is said to read.)
+        assert_eq!(Format::from_extension("zhs"), None);
+        assert!(open_machine_file(&zhs_file(), "zhs").is_ok());
+    }
+
+    /// A ZHS of three stretches in two threads, the second listed by
+    /// name, 22 mm across and 6 down: a move without sewing between the
+    /// first two, and a change of thread.
+    fn zhs_file() -> Vec<u8> {
+        use crate::formats::testing::zhs::{CHANGE, END, MOVE, STITCH, file, record};
+        file(
+            &[Color::rgb(200, 0, 0), Color::BLACK],
+            "&$&#&#&%&$Isacord&#Black&#0020&%",
+            &[
+                record(MOVE, -100, 30),
+                record(STITCH, 0, 0),
+                record(STITCH, 50, 0),
+                record(STITCH, 50, 0),
+                record(MOVE, 60, 0),
+                record(STITCH, 0, 0),
+                record(STITCH, 40, 0),
+                record(CHANGE, 1, 0),
+                record(MOVE, -100, -60),
+                record(STITCH, 0, 0),
+                record(STITCH, 60, 0),
+                record(STITCH, 60, 0),
+                record(END, 0, 0),
+            ],
+        )
+    }
+
+    #[test]
+    fn a_zhs_opens_as_a_design_in_the_threads_it_lists() {
+        use crate::model::Spool;
+        let bytes = zhs_file();
+        let design = open_machine_file(&bytes, "zhs").unwrap();
+        // Whatever the case of its name's ending.
+        assert_eq!(open_machine_file(&bytes, ".ZHS").unwrap(), design);
+        // Each stretch an object of its needle points, the thread cut
+        // after it, in the file's threads and the spool it names.
+        assert!(
+            design
+                .objects
+                .iter()
+                .all(|o| o.stitch == Stitch::Manual && o.trim_after)
+        );
+        let threads: Vec<(Color, Option<Spool>)> =
+            (design.objects.iter()).map(|o| (o.thread, o.spool.clone())).collect();
+        let black = Spool {
+            chart: "Isacord".into(),
+            number: "0020".into(),
+            name: "Black".into(),
+        };
+        let red = Color::rgb(200, 0, 0);
+        assert_eq!(threads, [(red, None), (red, None), (Color::BLACK, Some(black))]);
+        // Its stitches where the file has them, its middle the hoop's.
+        let sewn = plan(&design);
+        assert_eq!((sewn.stats().color_changes, sewn.stats().stops), (1, 0));
+        assert!(sewn.bounds().center().distance(Point::new(0.0, 0.0)) < 1e-9);
+        assert!((sewn.bounds().width() - 22.0).abs() < 1e-9 && (sewn.bounds().height() - 6.0).abs() < 1e-9);
+        let runs: Vec<(Point, usize)> = sewn.runs().map(|run| (run.points[0], run.points.len())).collect();
+        let starts = [(pt(-11.0, -3.0), 3), (pt(5.0, -3.0), 2), (pt(-1.0, 3.0), 3)];
+        assert_eq!(runs.len(), starts.len());
+        for ((at, points), (start, count)) in runs.into_iter().zip(starts) {
+            assert!(at.distance(start) < 1e-9 && points == count, "{at:?} {points}");
+        }
+        // In the smallest of the usual hoops that holds it, or of the
+        // machine's it's opened for.
+        assert_eq!(design.hoop, Hoop::new(70.0, 70.0));
+        let hoops = [Hoop::new(120.0, 180.0), Hoop::new(50.0, 70.0)];
+        let beside = Beside {
+            hoops: &hoops,
+            ..Beside::default()
+        };
+        assert_eq!(open_machine_file_with(&bytes, "zhs", beside).unwrap().hoop, hoops[1]);
+        // One cut short is said to be.
+        assert_eq!(
+            open_machine_file(&bytes[..bytes.len() - 1], "zhs"),
+            Err(ReadError::Truncated)
+        );
     }
 
     #[test]

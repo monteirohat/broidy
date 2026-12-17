@@ -2234,6 +2234,121 @@ fn the_gallery_shows_a_folders_embroidery_and_opens_the_one_chosen() {
     std::fs::remove_dir_all(folder).unwrap();
 }
 
+/// A Zeng Hsing machine's ZHS, laid out as the engine reads one: where
+/// its stitches start and where its threads are listed said 15 bytes
+/// in; the threads (how many, each one's red, green and blue, then the
+/// words that name them); and three bytes a record, what it is and its
+/// move (y up, 62 at most either way) woven through the other two, x's
+/// even bits in the first and its odd ones in the second, y's the other
+/// way round.
+fn zhs(colors: &[Color], names: &str, records: &[(u8, i8, i8)]) -> Vec<u8> {
+    let mut file = vec![0u8; 0x20];
+    let threads = file.len() as u32;
+    file.push(colors.len() as u8);
+    for color in colors {
+        file.extend([color.r, color.g, color.b]);
+    }
+    file.extend((names.len() as u16).to_le_bytes());
+    file.extend(names.as_bytes());
+    let stitches = file.len() as u32;
+    for &(kind, dx, dy) in records {
+        let (x, y) = (dx as u8, dy as u8);
+        file.extend([kind, x & 0x55 | y & 0xAA, y & 0x55 | x & 0xAA]);
+    }
+    file[0x0F..0x13].copy_from_slice(&stitches.to_le_bytes());
+    file[0x13..0x17].copy_from_slice(&threads.to_le_bytes());
+    file
+}
+
+const ZHS_RED: Color = Color::rgb(0xC8, 0x10, 0x2E);
+const ZHS_BLUE: Color = Color::rgb(0x2B, 0x6C, 0xC4);
+
+/// A badge as a Zeng Hsing machine's file: a red square 30 mm across,
+/// then a blue line across it, each thread named.
+fn zhs_badge() -> Vec<u8> {
+    const MOVE: u8 = 0x01;
+    const STITCH: u8 = 0x02;
+    const CHANGE: u8 = 0x04;
+    const END: u8 = 0x80;
+    let mut records = vec![(MOVE, -50, 50); 3];
+    records.push((STITCH, 0, 0));
+    for (dx, dy) in [(25, 0), (0, -25), (-25, 0), (0, 25)] {
+        records.extend([(STITCH, dx, dy); 12]);
+    }
+    records.extend([(CHANGE, 1, 0), (MOVE, 30, -30), (STITCH, 0, 0)]);
+    records.extend([(STITCH, 20, -20); 12]);
+    records.push((END, 0, 0));
+    zhs(
+        &[ZHS_RED, ZHS_BLUE],
+        "&$Madeira Polyneon&#Red&#1147&%&$&#Blue&#&%",
+        &records,
+    )
+}
+
+#[test]
+fn a_zeng_hsing_machines_file_is_among_the_designs_and_opens_in_its_threads() {
+    use broidy_engine::model::Spool;
+    let folder = folder("zhs");
+    let badge = folder.join("Badge.zhs");
+    std::fs::write(&badge, zhs_badge()).unwrap();
+    // The badge open in the work area: in the threads the file lists,
+    // each the spool it names, centred in the smallest hoop that holds it.
+    fn opened(harness: &mut Harness<'_, App>) {
+        let document = app(harness).document();
+        assert_eq!(document.title(), "Badge");
+        let threads: Vec<(Color, Option<Spool>)> = (document.design.objects.iter())
+            .map(|object| (object.thread, object.spool.clone()))
+            .collect();
+        let red = Spool {
+            chart: "Madeira Polyneon".into(),
+            number: "1147".into(),
+            name: "Red".into(),
+        };
+        let blue = Spool {
+            name: "Blue".into(),
+            ..Spool::default()
+        };
+        assert_eq!(threads, [(ZHS_RED, Some(red)), (ZHS_BLUE, Some(blue))]);
+        assert!(document.stats.stitches >= 62, "{}", document.stats.stitches);
+        assert_eq!((document.design.hoop.width, document.design.hoop.height), (70.0, 70.0));
+    }
+
+    // In the gallery, among the folder's embroidery, with the bar saying
+    // it's a kind the app opens; chosen, and opened.
+    let mut harness = harness(egui::Theme::Light, MenuBar::InWindow);
+    harness.run_steps(2);
+    let ctx = harness.ctx.clone();
+    app(&mut harness).settings.gallery_folder = Some(folder.clone());
+    app(&mut harness).run(Command::Gallery, &ctx);
+    settle(&mut harness);
+    assert_eq!(app(&mut harness).gallery_mut().unwrap().count(), 7);
+    harness.get_by_label("Opens: SVG, DST, EXP, PES, PEC, JEF, VP3, PEN, CSE, ZHS");
+    harness.get_by_label("Badge.zhs").click();
+    settle(&mut harness);
+    assert_eq!(app(&mut harness).gallery_mut().unwrap().chosen(), Some(badge.as_path()));
+    keep(&mut harness, "gallery-zhs");
+    harness.key_press(egui::Key::Enter);
+    harness.run_steps(3);
+    until(&mut harness, "the file to open", |harness| {
+        app(harness).opening().is_empty() && !app(harness).in_gallery()
+    });
+    opened(&mut harness);
+    keep(&mut harness, "zhs-opened");
+
+    // On the start screen, as the design last opened: its card says what
+    // kind of file it is, and a click opens it.
+    let mut settings = Settings::default();
+    settings.recent = vec![badge.clone()];
+    let mut harness = harness_at_home(egui::Theme::Dark, MenuBar::InWindow, settings);
+    settle(&mut harness);
+    harness.get_by_label("Badge, 70 × 70 mm, ZHS · now, Last opened");
+    keep(&mut harness, "home-zhs-dark");
+    open_by_card(&mut harness, "Badge");
+    assert_eq!(app(&mut harness).tab_names(), ["Badge"]);
+    opened(&mut harness);
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
 #[test]
 fn the_gallery_is_left_with_escape_and_an_empty_folder_says_so() {
     let folder = folder("empty");
@@ -20316,7 +20431,7 @@ fn a_picture_opened_from_the_gallery_is_set_in_a_window_and_placed_as_a_photo_in
     let button = egui::accesskit::Role::Button;
     assert_eq!(app(&mut harness).gallery_mut().unwrap().count(), 6);
     harness.get_by_label("6 files");
-    harness.get_by_label("Opens: SVG, DST, EXP, PES, PEC, JEF, VP3, PEN, CSE");
+    harness.get_by_label("Opens: SVG, DST, EXP, PES, PEC, JEF, VP3, PEN, CSE, ZHS");
     harness.get_by_label("Rose.pes");
     assert_eq!(harness.query_all_by_label("Portrait.bmp").count(), 0);
     let rail = ["Embroidery", "Pictures", "All"].map(|name| harness.get_by_role_and_label(button, name).rect());
@@ -20332,7 +20447,7 @@ fn a_picture_opened_from_the_gallery_is_set_in_a_window_and_placed_as_a_photo_in
     harness.run_steps(3);
     assert_eq!(app(&mut harness).gallery_mut().unwrap().count(), 7);
     harness.get_by_label(
-        "Opens: SVG, DST, EXP, PES, PEC, JEF, VP3, PEN, CSE · Pictures, as a photo or shapes: PNG, JPG, BMP, GIF",
+        "Opens: SVG, DST, EXP, PES, PEC, JEF, VP3, PEN, CSE, ZHS · Pictures, as a photo or shapes: PNG, JPG, BMP, GIF",
     );
     harness.get_by_label("7 files");
     harness.get_by_label("Rose.pes");

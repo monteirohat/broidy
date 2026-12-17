@@ -1298,17 +1298,17 @@ mod tests {
         let (embroidery, pictures) = kinds();
         assert_eq!(
             embroidery,
-            ["SVG", "DST", "EXP", "PES", "PEC", "JEF", "VP3", "PEN", "CSE"]
+            ["SVG", "DST", "EXP", "PES", "PEC", "JEF", "VP3", "PEN", "CSE", "ZHS"]
         );
         assert_eq!(pictures, ["PNG", "JPG", "BMP", "GIF"]);
         assert_eq!(
             words().gallery_opens(&embroidery, &pictures),
-            "Opens: SVG, DST, EXP, PES, PEC, JEF, VP3, PEN, CSE · Pictures, as a photo or shapes: PNG, JPG, BMP, GIF"
+            "Opens: SVG, DST, EXP, PES, PEC, JEF, VP3, PEN, CSE, ZHS · Pictures, as a photo or shapes: PNG, JPG, BMP, GIF"
         );
         // (Either alone, where the other's aren't shown.)
         assert_eq!(
             words().gallery_opens(&embroidery, &[]),
-            "Opens: SVG, DST, EXP, PES, PEC, JEF, VP3, PEN, CSE"
+            "Opens: SVG, DST, EXP, PES, PEC, JEF, VP3, PEN, CSE, ZHS"
         );
         assert_eq!(
             words().gallery_opens(&[], &pictures),

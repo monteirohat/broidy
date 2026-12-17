@@ -36,4 +36,8 @@
     <comment>Coloreel embroidery design</comment>
     <glob pattern="*.cse"/>
   </mime-type>
+  <mime-type type="application/x-embroidery-zhs">
+    <comment>Zeng Hsing embroidery design</comment>
+    <glob pattern="*.zhs"/>
+  </mime-type>
 </mime-info>

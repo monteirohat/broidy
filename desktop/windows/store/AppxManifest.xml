@@ -69,6 +69,7 @@
               <uap:FileType>.vp3</uap:FileType>
               <uap:FileType>.pen</uap:FileType>
               <uap:FileType>.cse</uap:FileType>
+              <uap:FileType>.zhs</uap:FileType>
               <uap:FileType>.svg</uap:FileType>
               <uap:FileType>.png</uap:FileType>
               <uap:FileType>.jpg</uap:FileType>

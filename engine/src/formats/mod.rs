@@ -18,10 +18,12 @@ mod pen;
 mod pes;
 mod stream;
 mod vp3;
+mod zhs;
 
 pub use kept::{read_plan, write_plan};
 pub use palettes::{JEF_NUMBERS, JEF_THREADS, PEC_THREADS};
 pub use stream::{Command, Op, STAND_INS, Stream, UNITS_PER_MM};
+pub use zhs::read as read_zhs;
 
 use crate::model::Lock;
 use crate::plan::StitchPlan;
@@ -296,6 +298,10 @@ pub(crate) mod testing {
     use super::*;
     use crate::geom::{Path, Rect, pt};
     use crate::model::{Color, Design, FillStitch, Object, RunStitch, SatinStitch, Stitch};
+
+    /// A ZHS's records and the file of them, made as the reader reads
+    /// them (the engine writes none).
+    pub(crate) use super::zhs::testing as zhs;
 
     /// A small design with everything a format has to carry: three
     /// threads, a cut within one, a stop, moves longer than any format

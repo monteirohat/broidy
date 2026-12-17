@@ -3,7 +3,7 @@
 //! into it.
 
 use crate::geom::{Point, pt};
-use crate::model::{Color, Lock, LockStyle, ObjectId};
+use crate::model::{Color, Lock, LockStyle, ObjectId, Spool};
 use crate::plan::{ColorBlock, Run, Span, StitchPlan};
 use crate::stitch::Layer;
 
@@ -169,6 +169,13 @@ impl Stream {
     /// Any move without sewing ends a run, cut or not: a plan has no
     /// way to say the thread was carried.
     pub fn to_plan(&self) -> StitchPlan {
+        self.to_plan_spooled(&[])
+    }
+
+    /// The commands as a plan ([`Stream::to_plan`]), each thread
+    /// (counting color changes, from 0) the spool `spools` has for it,
+    /// where it has one.
+    pub(crate) fn to_plan_spooled(&self, spools: &[Option<Spool>]) -> StitchPlan {
         let color = |i: usize| self.colors.get(i).copied().unwrap_or(STAND_INS[i % STAND_INS.len()]);
         let mut blocks: Vec<ColorBlock> = Vec::new();
         // Which thread (counting color changes) the last block is in.
@@ -182,7 +189,7 @@ impl Stream {
                     let stop_before = blocks.last().is_some_and(|b| b.color == color(thread));
                     blocks.push(ColorBlock {
                         color: color(thread),
-                        spool: None,
+                        spool: spools.get(thread).cloned().flatten(),
                         stop_before,
                         stop_asked: stop_before,
                         runs: Vec::new(),

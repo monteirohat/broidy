@@ -281,7 +281,8 @@ let file = formats::write(&stitches, Format::Pes, design.settings.lock);
   lines (run), straight, on an arc or along a path.
 - **Machine files**: DST, EXP (with BERNINA's INF), PES, PEC, JEF, VP3
   and PEN, written and opened again as designs; a Coloreel unit's CSE
-  opened too.
+  opened too, and a ZHS, the file of the machines Zeng Hsing makes (the
+  Necchi Logica NCH01AX's), in the threads it lists.
 - **Threads**: the charts of six makers, and the nearest thread to a
   color.
 - **Checks**: what's likely to go wrong when it's sewn: a design bigger

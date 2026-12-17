@@ -1600,8 +1600,9 @@ impl Session {
         } else {
             let mut design = io::open_machine_file(&bytes, &extension(&from)).map_err(|e| {
                 format!(
-                    "{} couldn't be read: {e}. A design is made of an SVG drawing, or of a machine's file: dst, exp, pes, pec, jef, vp3, pen.",
-                    from.display()
+                    "{} couldn't be read: {e}. A design is made of an SVG drawing, or of a machine's file: {}.",
+                    from.display(),
+                    io::machine_file_extensions().join(", ")
                 )
             })?;
             design.name = stem(&file);

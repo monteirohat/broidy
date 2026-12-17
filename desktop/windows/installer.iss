@@ -96,6 +96,8 @@ Root: HKA; Subkey: "Software\Classes\.pen\OpenWithProgids"; ValueType: string; V
 Root: HKA; Subkey: "Software\Classes\Applications\Broidy.exe\SupportedTypes"; ValueType: string; ValueName: ".pen"; ValueData: ""
 Root: HKA; Subkey: "Software\Classes\.cse\OpenWithProgids"; ValueType: string; ValueName: "Broidy.File"; ValueData: ""; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\Applications\Broidy.exe\SupportedTypes"; ValueType: string; ValueName: ".cse"; ValueData: ""
+Root: HKA; Subkey: "Software\Classes\.zhs\OpenWithProgids"; ValueType: string; ValueName: "Broidy.File"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\Applications\Broidy.exe\SupportedTypes"; ValueType: string; ValueName: ".zhs"; ValueData: ""
 Root: HKA; Subkey: "Software\Classes\.svg\OpenWithProgids"; ValueType: string; ValueName: "Broidy.File"; ValueData: ""; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\Applications\Broidy.exe\SupportedTypes"; ValueType: string; ValueName: ".svg"; ValueData: ""
 Root: HKA; Subkey: "Software\Classes\.png\OpenWithProgids"; ValueType: string; ValueName: "Broidy.File"; ValueData: ""; Flags: uninsdeletevalue

@@ -1963,16 +1963,10 @@ impl App {
                 (self.gallery, self.at_home) = (None, false);
             }
             Command::Open => {
-                let said = words();
-                let machine = io::machine_file_extensions();
-                // (All it opens first, a picture among them: that one
-                // is set to be sewn as a photo or made shapes.)
-                let every = crate::opened::kinds();
-                let mut dialog = rfd::FileDialog::new()
-                    .add_filter(said.embroidery_files, &every)
-                    .add_filter(said.designs, &[DESIGN_EXTENSION])
-                    .add_filter(said.machine_files, &machine)
-                    .add_filter(said.pictures, &raster::FILE_EXTENSIONS);
+                let mut dialog = rfd::FileDialog::new();
+                for (name, kinds) in open_filters() {
+                    dialog = dialog.add_filter(name, &kinds);
+                }
                 if let Some(folder) = &self.document().folder {
                     dialog = dialog.set_directory(folder);
                 }
@@ -4572,6 +4566,20 @@ enum Answer {
     Cancel,
 }
 
+/// The kinds of file Open's dialog offers, each a filter by its name:
+/// all it opens first, a picture among them (that one is set to be sewn
+/// as a photo or made shapes), then designs, machines' files and
+/// pictures.
+pub fn open_filters() -> [(&'static str, Vec<&'static str>); 4] {
+    let said = words();
+    [
+        (said.embroidery_files, crate::opened::kinds()),
+        (said.designs, vec![DESIGN_EXTENSION]),
+        (said.machine_files, io::machine_file_extensions()),
+        (said.pictures, raster::FILE_EXTENSIONS.to_vec()),
+    ]
+}
+
 /// Asks for a folder with the system's own dialog, which starts in
 /// `at`. None: none was chosen.
 fn folder_asked(at: Option<&Path>) -> Option<PathBuf> {
@@ -4868,5 +4876,29 @@ mod tests {
     #[test]
     fn a_file_is_named_without_its_folders() {
         assert_eq!(name_of(Path::new("/designs/roses/red rose.pes")), "red rose.pes");
+    }
+
+    #[test]
+    fn open_offers_a_zeng_hsing_machines_file_with_the_others() {
+        let filters = open_filters();
+        let names: Vec<&str> = filters.iter().map(|(name, _)| *name).collect();
+        assert_eq!(
+            names,
+            [
+                "Embroidery files and pictures",
+                "Broidy designs",
+                "Machine files",
+                "Pictures"
+            ]
+        );
+        // A ZHS among all it opens and among the machines' files, after
+        // a Coloreel unit's CSE; not a design, nor a picture.
+        for (name, kinds) in [&filters[0], &filters[2]] {
+            assert!(kinds.contains(&"pes") && kinds.contains(&"cse"), "{name}");
+            assert!(kinds.contains(&"zhs"), "{name}: {kinds:?}");
+        }
+        assert_eq!(filters[2].1.last(), Some(&"zhs"));
+        assert_eq!(filters[1].1, ["svg"]);
+        assert!(!filters[3].1.contains(&"zhs"));
     }
 }
