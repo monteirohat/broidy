@@ -4010,6 +4010,36 @@ couldn't be written) the tab stays. Don't save closes it as it is. Cancel
 leaves it open. Enter saves; Escape, or a press outside, cancels. While
 something waits for an answer, the keys aren't the cloth's.
 
+Quitting the app asks the same, since 0.3.16 (asked by the user for that
+version; until then, what wasn't saved was lost as the app closed). The
+window's close button, the window closed by the system on Windows
+and Linux, and on the Mac Quit Broidy (⌘Q) at the foot of the Broidy
+menu each keep the app open while a design's changes aren't saved. (That
+Quit is the app's own item, with the system's name and key: the
+system's would end the app there and then. It asks the window to close,
+as its close button does.) The designs are asked about one after
+another, in the order of their tabs, each shown as it's asked about,
+with the same question, words and capsules, not one question naming
+them all: so a design with no file is asked where to save it while it's
+the one showing. Save writes it to its file (asking where, the first
+time) and goes on to the next; Don't save lets its changes go and goes
+on; after the last, the app closes. Cancel keeps the app open with every
+design as it was, the ones whose changes were let go too, their tabs
+open; so does a design that isn't saved (no file given, or it couldn't
+be written), as it keeps a tab. Asked again, it begins again from the
+first. With nothing that isn't saved it closes at once, nothing asked;
+what was changed and gone back over, or what's being placed or typed
+and so is a change, are as they are for a tab. The question comes over
+any window that's up (Export, Print Template, Settings, Browse Fonts,
+the Extensions window…), which stays as it was under it: Enter, Escape
+and a press outside are the question's, not the window's. A tab's own
+question that's up as the app's quit goes on as the quitting's, its
+design asked about first. The window down in the Dock or the taskbar is
+brought back up for the question to be seen. A newer version being
+started (Update) closes this one without asking: Update downloads
+nothing while a design's changes aren't saved ("Versions and updates",
+below).
+
 ### Start screen (iPad)
 
 - **One bar across the top**, a bar with corners (not a pill), full width.
@@ -5574,8 +5604,11 @@ Not there yet, and set out part by part after this:
   width), their settings remembered between runs, going on with a pen
   line that's already drawn, and the keys that take a tool (but for the
   Hand's, H);
-- asking before the app is quit with designs that aren't saved: it's
-  asked for a tab that's closed (§7), not yet for the window;
+- asking before the app is quit with designs that aren't saved, on the
+  Mac, from the Dock's Quit or as the Mac logs out, restarts or shuts
+  down: those end the app with nothing asked. Its own Quit (⌘Q), the
+  window's close button, and the window closed on Windows and Linux ask
+  first (§7, since 0.3.16);
 - of the layers' panel: Add (a photo, a file), and a reference picture
   stretched one way, or picked by a band drawn over the cloth;
 - of the panels: a line between two at a side to give one more of it

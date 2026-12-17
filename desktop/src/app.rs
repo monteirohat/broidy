@@ -157,6 +157,10 @@ pub enum Command {
     ManageExtensions,
     /// Shows that window at the extensions there are to download.
     GetExtensions,
+    /// Quits the app: its window is asked to close, as its close button
+    /// asks it, and the designs whose changes aren't saved are asked
+    /// about first.
+    Quit,
 }
 
 const NEW: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::N);
@@ -586,8 +590,14 @@ pub struct App {
     agent_work: Option<AgentWork>,
     calls_seen: usize,
     /// The tab being closed with changes that aren't saved, while it's
-    /// asked whether to save them.
+    /// asked whether to save them; or, while the app's being quit, the
+    /// one being asked about.
     leaving: Option<usize>,
+    /// While the app's being quit, and the designs with changes that
+    /// aren't saved are asked about one after another: the tabs (by
+    /// what tells each from the rest) whose changes were let go, Don't
+    /// save answered. None: it isn't being quit.
+    quitting: Option<Vec<u64>>,
     /// The color of one's own being asked for, while it is.
     new_color: Option<NewColor>,
     /// The gallery of shapes, while one is being chosen in it.
@@ -707,6 +717,7 @@ impl App {
             agent_work: None,
             calls_seen: 0,
             leaving: None,
+            quitting: None,
             new_color: None,
             shape_gallery: None,
             shapes_for_pattern: false,
@@ -1559,6 +1570,61 @@ impl App {
         }
     }
 
+    /// Heeds the window being asked to close, which is the app quit: by
+    /// its close button, by the system (the window closed, on Windows
+    /// and Linux) or by the Mac's Quit, which asks it so. With designs
+    /// whose changes aren't saved it's kept open, and they're asked
+    /// about one after another, each shown as it's asked about, as a
+    /// tab closed is (the one being asked about already, first); with
+    /// none, it closes. Whatever window is open stays as it was, the
+    /// question over it. (Heard before each drawing, and while nothing
+    /// is drawn, the window down in the Dock or the taskbar: it's
+    /// brought back up then, for the question to be seen.)
+    pub fn heed_close(&mut self, ctx: &egui::Context) {
+        // (Closed for the newer version, which has been started.)
+        if !ctx.input(|input| input.viewport().close_requested()) || self.restarting.is_some() {
+            return;
+        }
+        let let_go = self.quitting.take().unwrap_or_default();
+        // (What's being placed or typed is a change too, as it is for a
+        // tab closed.)
+        for tab in 0..self.tabs.len() {
+            self.finish_work(tab);
+        }
+        let Some(tab) = self.leaving.or_else(|| self.unsaved_left(&let_go)) else {
+            return;
+        };
+        ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+        if ctx.input(|input| input.viewport().minimized == Some(true)) {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
+        }
+        self.quitting = Some(let_go);
+        self.show_tab(tab);
+        self.leaving = Some(tab);
+    }
+
+    /// The first tab whose changes aren't saved, of those whose changes
+    /// weren't let go.
+    fn unsaved_left(&self, let_go: &[u64]) -> Option<usize> {
+        (self.tabs.iter()).position(|tab| tab.document.unsaved() && !let_go.contains(&tab.id))
+    }
+
+    /// Goes on quitting the app, where it's being quit: the next design
+    /// whose changes aren't saved is shown and asked about; with none
+    /// left, the window's asked to close again, and closes.
+    fn quit_on(&mut self, ctx: &egui::Context) {
+        let Some(let_go) = &self.quitting else {
+            return;
+        };
+        match self.unsaved_left(let_go) {
+            Some(tab) => {
+                self.show_tab(tab);
+                self.leaving = Some(tab);
+            }
+            None => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
+        }
+    }
+
     /// The name of the design it's being asked whether to save, while
     /// it's asked.
     pub fn asking_to_save(&self) -> Option<String> {
@@ -2072,6 +2138,7 @@ impl App {
             Command::AddExtension => self.add_extension(),
             Command::ManageExtensions => self.extensions.manage(),
             Command::GetExtensions => self.extensions.get(),
+            Command::Quit => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
         }
     }
 
@@ -2575,6 +2642,10 @@ impl App {
         if self.at_work() {
             self.bar(ui, &mut commands);
         }
+        // Whether to save a design's changes, as its tab's closed or the
+        // app's quit, is asked over any window that's up: its keys are
+        // its own, not the window's.
+        self.ask(&ctx);
         // What's being told is answered first: its keys aren't the
         // gallery's while it's up.
         self.choose_shape(&ctx);
@@ -2586,7 +2657,6 @@ impl App {
         self.tell(&ctx);
         self.tend_extensions(&ctx, true);
         self.await_files(&ctx);
-        self.ask(&ctx);
         self.ask_color(&ctx);
         self.ask_fabric_color(&ctx);
         self.ask_photo(&ctx);
@@ -4610,12 +4680,18 @@ impl App {
     /// Asks whether to save the changes of the tab being closed, until
     /// it's answered: saved and closed, closed as it is, or left open.
     /// One that couldn't be saved, or wasn't given a file, is left open.
+    /// While the app's being quit, the same of each design in turn:
+    /// saved, or its changes let go, and on to the next, the tabs left
+    /// open until the app closes after the last; Cancel, or one that
+    /// isn't saved, keeps the app open, every design as it was.
     fn ask(&mut self, ctx: &egui::Context) {
         let Some(tab) = self.leaving else {
             return;
         };
         let Some(name) = self.asking_to_save() else {
             self.leaving = None;
+            // (Its tab was closed under it.)
+            self.quit_on(ctx);
             return;
         };
         let colors = theme::palette(ctx);
@@ -4653,7 +4729,9 @@ impl App {
                     }
                 });
             });
-        let pressed = |key: Key| ctx.input_mut(|input| input.consume_key(Modifiers::NONE, key));
+        // (Its keys while it's over the rest: what's told over it has
+        // its own.)
+        let pressed = |key: Key| shown.is_top_modal && ctx.input_mut(|input| input.consume_key(Modifiers::NONE, key));
         if pressed(Key::Enter) {
             answer = Some(Answer::Save);
         } else if pressed(Key::Escape) || shown.should_close() {
@@ -4663,16 +4741,25 @@ impl App {
             return;
         };
         self.leaving = None;
+        let quitting = self.quitting.is_some();
         match answer {
             Answer::Save => {
                 self.show_tab(tab);
-                if self.save_showing() {
+                if !self.save_showing() {
+                    self.quitting = None;
+                } else if !quitting {
                     self.drop_tab(tab);
                 }
             }
-            Answer::DontSave => self.drop_tab(tab),
-            Answer::Cancel => {}
+            // (Quitting, it's left as it is until the app closes: should
+            // it be kept open after all, it's as it was.)
+            Answer::DontSave => match &mut self.quitting {
+                Some(let_go) => let_go.push(self.tabs[tab].id),
+                None => self.drop_tab(tab),
+            },
+            Answer::Cancel => self.quitting = None,
         }
+        self.quit_on(ctx);
     }
 }
 
@@ -4706,10 +4793,12 @@ fn sentence(of: &str) -> String {
 
 impl eframe::App for App {
     /// (Run before each drawing, and with nothing drawn while the
-    /// window is hidden or covered: an agent is answered then too.)
+    /// window is hidden or covered: an agent is answered then too, and
+    /// the window asked to close is heeded.)
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.answer_agents();
         self.tend_extensions(ctx, false);
+        self.heed_close(ctx);
     }
 
     fn ui(&mut self, ui: &mut Ui, frame: &mut eframe::Frame) {

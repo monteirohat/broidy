@@ -82,6 +82,14 @@ struct Window {
 }
 
 impl eframe::App for Window {
+    /// (Before each drawing, and while nothing's drawn: the window down
+    /// in the Dock or the taskbar, or covered.) The window asked to
+    /// close, the app quit, with designs whose changes aren't saved is
+    /// kept open, and they're asked about.
+    fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.app.heed_close(ctx);
+    }
+
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         // The language was set otherwise: the menu bar, which says
         // things once, is put up again to say them in it.

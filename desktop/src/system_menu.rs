@@ -74,6 +74,10 @@ impl SystemMenu {
         let item = |id: &str, name: &str, keys: Option<Accelerator>| MenuItem::with_id(id, name, true, keys);
         let line = PredefinedMenuItem::separator;
 
+        // (Quit is the app's own, with the system's name and key: the
+        // system's would end the app there and then. It asks the window
+        // to close, as its close button does, for the designs whose
+        // changes aren't saved to be asked about first.)
         let own = Submenu::with_items(
             "Broidy",
             true,
@@ -91,7 +95,7 @@ impl SystemMenu {
                 &PredefinedMenuItem::hide_others(Some(said.hide_others)),
                 &PredefinedMenuItem::show_all(Some(said.show_all)),
                 &line(),
-                &PredefinedMenuItem::quit(Some(said.quit)),
+                &item("quit", said.quit, key(CMD_OR_CTRL, Code::KeyQ)),
             ],
         )
         .ok()?;
@@ -377,6 +381,7 @@ impl SystemMenu {
                 "check-for-updates" => Some(Command::CheckForUpdates),
                 "whats-new" => Some(Command::WhatsNew),
                 "contact-support" => Some(Command::ContactSupport),
+                "quit" => Some(Command::Quit),
                 "extensions-folder" => Some(Command::ExtensionsFolder),
                 "extensions-get" => Some(Command::GetExtensions),
                 "extensions-add" => Some(Command::AddExtension),

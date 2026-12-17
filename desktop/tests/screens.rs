@@ -5198,6 +5198,222 @@ fn a_tab_with_changes_that_arent_saved_asks_before_its_closed() {
     std::fs::remove_dir_all(folder).unwrap();
 }
 
+/// The window asked to close, as the system asks it: its close button,
+/// the window closed on Windows and Linux, or the app's own Quit. True
+/// if the app kept it open (it cancelled the close).
+fn asked_to_close(harness: &mut Harness<'_, App>) -> bool {
+    let root = harness.input_mut().viewports.entry(egui::ViewportId::ROOT).or_default();
+    root.events.push(egui::ViewportEvent::Close);
+    harness.step();
+    let kept = asks(harness, &egui::ViewportCommand::CancelClose);
+    harness.run_steps(2);
+    kept
+}
+
+/// Whether the app asked this of its window in the last frame drawn.
+fn asks(harness: &Harness<'_, App>, command: &egui::ViewportCommand) -> bool {
+    (harness.output().viewport_output.values()).any(|output| output.commands.contains(command))
+}
+
+/// Clicks a button, and whether the app asked for its window to be
+/// closed as it was clicked. (The click's frames are drawn in one step,
+/// the last the one it's let go in.)
+fn click_closes(harness: &mut Harness<'_, App>, label: &str) -> bool {
+    harness.get_by_label(label).click();
+    harness.step();
+    let closes = asks(harness, &egui::ViewportCommand::Close);
+    harness.run_steps(2);
+    closes
+}
+
+/// Whether the app asks for its window to be closed in any of the next
+/// so many frames.
+fn closes_within(harness: &mut Harness<'_, App>, frames: usize) -> bool {
+    let mut closes = false;
+    for _ in 0..frames {
+        harness.step();
+        closes |= asks(harness, &egui::ViewportCommand::Close);
+    }
+    closes
+}
+
+/// A key pressed alone, in a frame of its own (and let go after): what
+/// the app asks of its window as it's pressed is in that frame's.
+fn press_alone(harness: &mut Harness<'_, App>, key: egui::Key) {
+    let event = |pressed| egui::Event::Key {
+        key,
+        physical_key: None,
+        pressed,
+        repeat: false,
+        modifiers: egui::Modifiers::NONE,
+    };
+    harness.event(event(true));
+    harness.step();
+    harness.event(event(false));
+}
+
+#[test]
+fn quitting_with_a_design_whose_changes_arent_saved_asks_first() {
+    let mut harness = at_work(Tool::Run);
+    // With nothing that isn't saved, the window closes at once: nothing
+    // is asked.
+    assert!(!asked_to_close(&mut harness));
+    assert_eq!(app(&mut harness).asking_to_save(), None);
+
+    // With a change, it's kept open, and the design is asked about as
+    // a tab closed is.
+    stroke(&mut harness, &wave(-20.0));
+    assert!(asked_to_close(&mut harness));
+    assert_eq!(app(&mut harness).asking_to_save().as_deref(), Some("Untitled"));
+    harness.get_by_label("Save the changes to “Untitled”?");
+    keep(&mut harness, "quitting");
+    // Asked to close again while it's asked: kept open still, the same
+    // question up.
+    assert!(asked_to_close(&mut harness));
+    assert_eq!(app(&mut harness).asking_to_save().as_deref(), Some("Untitled"));
+
+    // Cancel keeps the app open, everything as it was.
+    harness.get_by_label("Cancel").click();
+    assert!(!closes_within(&mut harness, 4));
+    assert_eq!(app(&mut harness).asking_to_save(), None);
+    assert_eq!(app(&mut harness).tab_names(), ["Untitled"]);
+    assert_eq!(objects(&mut harness).len(), 1);
+    assert!(app(&mut harness).document().unsaved());
+    // So does Escape.
+    assert!(asked_to_close(&mut harness));
+    harness.key_press(egui::Key::Escape);
+    assert!(!closes_within(&mut harness, 4));
+    assert_eq!(app(&mut harness).asking_to_save(), None);
+    assert_eq!(objects(&mut harness).len(), 1);
+
+    // Don't save goes on: with nothing else to ask about, the app asks
+    // for its window to be closed, and that it isn't kept open.
+    assert!(asked_to_close(&mut harness));
+    assert!(click_closes(&mut harness, "Don't save"));
+    assert!(!asked_to_close(&mut harness));
+
+    // A window down in the Dock or the taskbar is brought back up, for
+    // the question to be seen.
+    let root = harness.input_mut().viewports.entry(egui::ViewportId::ROOT).or_default();
+    root.minimized = Some(true);
+    let root = harness.input_mut().viewports.entry(egui::ViewportId::ROOT).or_default();
+    root.events.push(egui::ViewportEvent::Close);
+    harness.step();
+    assert!(asks(&harness, &egui::ViewportCommand::CancelClose));
+    assert!(asks(&harness, &egui::ViewportCommand::Minimized(false)));
+}
+
+#[test]
+fn quit_asks_for_the_window_to_be_closed_as_its_close_button_does() {
+    // (The Mac's Quit Broidy and its key, ⌘Q: the system's own item
+    // would end the app there and then, nothing asked.)
+    let mut harness = at_work(Tool::Run);
+    stroke(&mut harness, &wave(-20.0));
+    let ctx = harness.ctx.clone();
+    app(&mut harness).run(Command::Quit, &ctx);
+    harness.step();
+    assert!(asks(&harness, &egui::ViewportCommand::Close));
+    // Asked so, the window is kept open, and the design asked about.
+    assert!(asked_to_close(&mut harness));
+    harness.get_by_label("Save the changes to “Untitled”?");
+}
+
+#[test]
+fn quitting_asks_over_a_window_thats_open() {
+    for window in [Command::Export, Command::PrintTemplate, Command::Settings] {
+        let mut harness = at_work(Tool::Run);
+        stroke(&mut harness, &wave(-20.0));
+        let ctx = harness.ctx.clone();
+        app(&mut harness).run(window.clone(), &ctx);
+        harness.run_steps(4);
+        let open = |harness: &mut Harness<'_, App>| match window {
+            Command::Export => app(harness).exporting().is_some(),
+            Command::PrintTemplate => app(harness).print_template().is_some(),
+            _ => app(harness).settings_shown().is_some(),
+        };
+        assert!(open(&mut harness), "{window:?}");
+
+        // The window doesn't swallow it: the app's kept open, and the
+        // question is over the window.
+        assert!(asked_to_close(&mut harness), "{window:?}");
+        harness.run_steps(2);
+        assert_eq!(app(&mut harness).asking_to_save().as_deref(), Some("Untitled"));
+        harness.get_by_label("Save the changes to “Untitled”?");
+        if window == Command::Export {
+            keep(&mut harness, "quitting-over-export");
+        }
+        // Escape is the question's: it's put away, the window left open
+        // under it as it was.
+        harness.key_press(egui::Key::Escape);
+        assert!(!closes_within(&mut harness, 4), "{window:?}");
+        assert_eq!(app(&mut harness).asking_to_save(), None, "{window:?}");
+        assert!(open(&mut harness), "{window:?}");
+
+        // Don't save, clicked over the window, lets the app close.
+        assert!(asked_to_close(&mut harness), "{window:?}");
+        harness.run_steps(2);
+        assert!(click_closes(&mut harness, "Don't save"), "{window:?}");
+        assert!(!asked_to_close(&mut harness), "{window:?}");
+    }
+}
+
+#[test]
+fn quitting_asks_about_each_design_that_isnt_saved_in_turn() {
+    let folder = folder("quitting");
+    let mut harness = at_work(Tool::Run);
+    // One with a file of its own, changed since it was saved; and a new
+    // one, changed, after it.
+    stroke(&mut harness, &wave(-20.0));
+    let file = folder.join("Mine.svg");
+    assert!(app(&mut harness).save(&file));
+    stroke(&mut harness, &wave(10.0));
+    let ctx = harness.ctx.clone();
+    app(&mut harness).run(Command::New, &ctx);
+    harness.run_steps(3);
+    stroke(&mut harness, &wave(-20.0));
+    let names = app(&mut harness).tab_names();
+    assert_eq!(names[0], "Mine");
+    let other = names[1].clone();
+    assert_eq!(app(&mut harness).current_tab(), 1);
+
+    // The first is shown, and asked about.
+    assert!(asked_to_close(&mut harness));
+    assert_eq!(app(&mut harness).asking_to_save().as_deref(), Some("Mine"));
+    assert_eq!(app(&mut harness).current_tab(), 0);
+    // Don't save goes on to the next, shown in its turn: the app isn't
+    // closed while there's one to ask about.
+    assert!(!click_closes(&mut harness, "Don't save"));
+    assert_eq!(app(&mut harness).asking_to_save().as_deref(), Some(other.as_str()));
+    assert_eq!(app(&mut harness).current_tab(), 1);
+    // Cancel there keeps the app open with everything as it was: the
+    // first's changes, let go, are there still, and both are open.
+    harness.get_by_label("Cancel").click();
+    assert!(!closes_within(&mut harness, 4));
+    assert_eq!(app(&mut harness).asking_to_save(), None);
+    assert_eq!(app(&mut harness).tab_names(), names);
+    app(&mut harness).show_tab(0);
+    harness.run_steps(2);
+    assert_eq!(objects(&mut harness).len(), 2);
+    assert!(app(&mut harness).document().unsaved());
+
+    // Asked again, from the first again: Save (Enter) writes it to its
+    // file, and goes on to the next.
+    assert!(asked_to_close(&mut harness));
+    assert_eq!(app(&mut harness).asking_to_save().as_deref(), Some("Mine"));
+    press_alone(&mut harness, egui::Key::Enter);
+    assert!(!asks(&harness, &egui::ViewportCommand::Close));
+    harness.run_steps(2);
+    let (saved, _) = io::design_from_svg(&std::fs::read(&file).unwrap(), "Mine", &io::SvgOptions::default()).unwrap();
+    assert_eq!(saved.objects.len(), 2);
+    assert_eq!(app(&mut harness).asking_to_save().as_deref(), Some(other.as_str()));
+    // The last let go, the app asks for its window to be closed, and it
+    // closes: the one saved isn't asked about again.
+    assert!(click_closes(&mut harness, "Don't save"));
+    assert!(!asked_to_close(&mut harness));
+    assert_eq!(app(&mut harness).asking_to_save(), None);
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
 #[test]
 fn a_line_drawn_with_shift_held_keeps_to_the_angles() {
     let mut harness = at_work(Tool::Line);
