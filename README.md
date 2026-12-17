@@ -152,7 +152,9 @@ across as the stitches lie, and its ends. Thread
 carried from one part of a satin to the next is hidden under a part still
 to be sewn, or cut: none lies over what's sewn already. A bar the stem
 meets in its middle is sewn in two halves from there, as by hand, so a
-letter like an I is one length of thread with no cut.
+letter like an I is one length of thread with no cut; and columns that
+branch are sewn as one walk over them all, out under each and back over
+it in satin, so an H, an E, a K or an X is one length of thread too.
 What you move or resize is taken into line with the
 other objects, with a line showing where their sides or middles meet. Cut,
 Copy and Paste work on what's picked, within a design and from one to

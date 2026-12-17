@@ -13073,6 +13073,67 @@ fn set_order_puts_the_parts_of_whats_picked_in_the_order_theyre_clicked() {
     let _ = std::fs::remove_dir_all(&folder);
 }
 
+/// A letter whose satin columns branch, an H, is sewn as one length of
+/// thread (since 0.3.16): the player marks no cut in it, where it
+/// marked two. With its parts put in an order by hand, each is sewn
+/// whole, as it was, and the cuts that takes are marked again.
+#[test]
+fn an_h_in_satin_is_sewn_with_no_cut_and_the_player_marks_none() {
+    let folder = programs("satin-h");
+    let fonts = broidy_desktop::document::fonts();
+    let mut letter = broidy_engine::text::object(Lettering::new("H", "Graduate", 30.0), fonts, Color::rgb(0, 0, 120))
+        .expect("the H set");
+    letter.stitch = Stitch::Satin(SatinStitch::auto());
+    let mut design = Design::new("H");
+    design.add(letter);
+    let file = folder.join("H.svg");
+    std::fs::write(&file, io::design_to_svg(&design)).unwrap();
+    let mut harness = at_work(Tool::Select);
+    open_now(&mut harness, &file);
+    harness.run_steps(2);
+    let id = objects(&mut harness)[0].id;
+    // Its seven columns are its parts, and not a cut among them.
+    assert_eq!(app(&mut harness).document().parts_of(id).len(), 7);
+    assert_eq!(app(&mut harness).document().stats.trims, 0);
+    view_button(&harness, "Player").click();
+    harness.run_steps(2);
+    look_row(&harness, "Trims").click();
+    harness.run_steps(2);
+    assert!(ringed(&look_row(&harness, "Trims")));
+    assert_eq!(harness.query_all_by_label("Trim").count(), 0);
+    keep(&mut harness, "satin-h-player");
+    view_button(&harness, "Player").click();
+    harness.run_steps(2);
+
+    // Its parts in an order said by hand: each sewn whole, one after
+    // another, the thread cut where it can't be carried out of sight.
+    let parts: Vec<Point> = (app(&mut harness).document().parts_of(id).iter())
+        .map(|part| part.at)
+        .collect();
+    let mut design = app(&mut harness).document().design.clone();
+    design.object_mut(id).unwrap().order = parts.iter().rev().copied().collect();
+    let file = folder.join("H in order.svg");
+    std::fs::write(&file, io::design_to_svg(&design)).unwrap();
+    open_now(&mut harness, &file);
+    harness.run_steps(2);
+    let id = objects(&mut harness)[0].id;
+    let now: Vec<Point> = (app(&mut harness).document().parts_of(id).iter())
+        .map(|part| part.at)
+        .collect();
+    assert_eq!(now, parts.iter().rev().copied().collect::<Vec<_>>());
+    let trims = app(&mut harness).document().stats.trims;
+    assert!(trims > 0);
+    view_button(&harness, "Player").click();
+    harness.run_steps(2);
+    if !ringed(&look_row(&harness, "Trims")) {
+        look_row(&harness, "Trims").click();
+        harness.run_steps(2);
+    }
+    assert_eq!(harness.query_all_by_label("Trim").count(), trims);
+    keep(&mut harness, "satin-h-in-order-player");
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
 /// Opens the Stitch panel's Start or End menu from its box, scrolled
 /// to: gives what the box says it's set to, after its name.
 fn sewing(harness: &mut Harness<'_, App>, which: &str) -> String {

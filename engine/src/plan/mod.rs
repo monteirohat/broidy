@@ -16,6 +16,7 @@
 //!    ([`Settings::sew_over_fill`]), sewn over a fill that's there
 //!    already.
 
+mod branch;
 pub mod order;
 mod pick;
 mod sew;
@@ -449,27 +450,48 @@ impl Builder {
             let parted = left.iter().filter(|piece| shows(piece)).count() > 1;
             // What each of them will cover once it's sewn.
             let mut lids: Vec<Option<Lid>> = left.iter().map(|piece| lid(piece).filter(|_| satin)).collect();
+            // A satin's columns that meet one another, each lot of them
+            // sewn as one walk over them, with no cut (see `branch`):
+            // not where an order of its parts is said by hand, which is
+            // kept, each part sewn whole.
+            let mut branches: Vec<branch::Branches> = if satin && said.is_none() && named.iter().all(Option::is_none) {
+                branch::find(&left)
+            } else {
+                Vec::new()
+            };
+            // Each piece's place in the group as it was, which the lots
+            // know their columns by.
+            let mut origin: Vec<usize> = (0..left.len()).collect();
             let mut kept_lid: Option<Lid> = None;
             // Where the object is to end, the piece that can end
             // nearest there is kept for last and sewn towards it: of
-            // those named, only the last of them can be.
+            // those named, only the last of them can be. Where that's
+            // one of a lot of columns that meet, the lot is sewn last.
             let mut kept: Option<(Piece, Vec<Point>)> = None;
+            let mut last_lot: Option<Vec<usize>> = None;
             if let Some(end) = object.end
                 && Some(g) == last_group
             {
                 let last = named.iter().flatten().max().copied();
                 let may: Vec<bool> = named.iter().map(|place| place.is_none() || *place == last).collect();
                 let (index, points) = ending_nearest(&left, end, &may);
-                named.remove(index);
-                kept_lid = lids.remove(index);
-                kept = Some((left.remove(index), points));
+                if let Some(lot) = branches.iter().find(|lot| lot.pieces.contains(&origin[index])) {
+                    last_lot = Some(lot.pieces.clone());
+                } else {
+                    named.remove(index);
+                    origin.remove(index);
+                    kept_lid = lids.remove(index);
+                    kept = Some((left.remove(index), points));
+                }
             }
             while !left.is_empty() || kept.is_some() {
                 // (Each point's layer, of a column sewn in stretches.)
                 let mut layers: Option<Vec<Layer>> = None;
-                let (piece, points, lid) = if left.is_empty() {
+                // What's sewn next: a piece, or a lot of columns as
+                // one walk, pass by pass.
+                let passes: Vec<branch::Sewing> = if left.is_empty() {
                     let (piece, points) = kept.take().unwrap();
-                    (piece, points, kept_lid.take())
+                    self.one(object, parted, piece, points, kept_lid.take(), None)
                 } else {
                     // The first piece of all starts where it's asked to.
                     let from = if sewn_any {
@@ -478,7 +500,15 @@ impl Builder {
                         object.start.or(self.cursor)
                     };
                     let next = named.iter().flatten().min().copied();
-                    let may: Vec<bool> = named.iter().map(|place| place.is_none() || *place == next).collect();
+                    let mut may: Vec<bool> = named.iter().map(|place| place.is_none() || *place == next).collect();
+                    // (The lot to end with waits for all the rest.)
+                    if let Some(last) = &last_lot
+                        && origin.iter().any(|piece| !last.contains(piece))
+                    {
+                        for (may, piece) in may.iter_mut().zip(&origin) {
+                            *may &= !last.contains(piece);
+                        }
+                    }
                     let (mut index, mut points) = nearest(&left, from, &may);
                     // A satin's columns lie side by side, and one over
                     // another's end: thread carried over one that's
@@ -587,103 +617,176 @@ impl Builder {
                             }
                         }
                     }
-                    named.remove(index);
-                    (left.remove(index), points, lids.remove(index))
-                };
-                if parted && shows(&piece) {
-                    self.part(object, &piece);
-                }
-                let underlay = piece.underlay.min(points.len());
-                let layers = layers.unwrap_or_else(|| {
-                    let layer = |i: usize| if i < underlay { Layer::Underlay } else { Layer::Top };
-                    (0..points.len()).map(layer).collect()
-                });
-                // What thread carried to it would lie on in sight, and
-                // under: nothing known of an object that isn't a satin.
-                let coming: Vec<&Lid> = (lids.iter().flatten()).chain(&kept_lid).chain(&lid).collect();
-                let sewn_so_far: Vec<&Lid> = done.iter().collect();
-                let seen = satin.then_some((&sewn_so_far[..], &coming[..]));
-                let way = match (self.cursor, sewn_any, said) {
-                    // What the group says of the thread between its
-                    // pieces is done, and no way looked for.
-                    (Some(_), true, Some(Joins::Cut)) => {
-                        self.cut_next = true;
-                        None
-                    }
-                    (Some(from), true, Some(Joins::Close)) => {
-                        self.cut_next = from.distance(points[0]) > HOP.max(self.connect);
-                        None
-                    }
-                    (Some(from), true, Some(Joins::Carried(reach))) => {
-                        if from.distance(points[0]) <= reach {
-                            self.carry_next = Some(Carry::Jump);
-                        } else {
-                            self.cut_next = true;
+                    if let Some(lot) = branches.iter().position(|lot| lot.pieces.contains(&origin[index])) {
+                        // One of a lot of columns that meet: all of
+                        // them, as one walk.
+                        let lot = branches.remove(lot);
+                        let mut its: Vec<(usize, Piece)> = Vec::new();
+                        for k in (0..left.len()).rev() {
+                            if lot.pieces.contains(&origin[k]) {
+                                named.remove(k);
+                                lids.remove(k);
+                                its.push((origin.remove(k), left.remove(k)));
+                            }
                         }
-                        None
+                        // Entered where the needle is, where that's on
+                        // it, or else where the piece chosen begins;
+                        // left nearest where what's sewn after it
+                        // begins, or where the object is to end.
+                        let enter = from.filter(|at| lot.touches(*at)).unwrap_or(points[0]);
+                        let after = (lot.nearest(
+                            (left.iter())
+                                .flat_map(starts)
+                                .chain(kept.as_ref().map(|(_, points)| points[0])),
+                        ))
+                        .or(object.end.filter(|_| Some(g) == last_group));
+                        let passes = lot.sewn(enter, after, after);
+                        for k in lot.in_order(&passes) {
+                            if let Some((_, piece)) = its.iter().find(|(origin, _)| *origin == k)
+                                && parted
+                                && shows(piece)
+                            {
+                                self.part(object, piece);
+                            }
+                        }
+                        passes
+                    } else {
+                        named.remove(index);
+                        origin.remove(index);
+                        let (piece, lid) = (left.remove(index), lids.remove(index));
+                        self.one(object, parted, piece, points, lid, layers)
                     }
-                    // Within the object, look for a way out of sight.
-                    (Some(from), true, None) if !self.breaks(thread) && from.distance(points[0]) > HOP => {
-                        hidden(&mut cloth, (from, points[0]), seen)
-                    }
-                    _ => None,
                 };
-                // From one letter to another the thread does as the
-                // lettering says, where it says: the most that's asked
-                // of the letters it passes.
-                let between = (self.cursor.filter(|_| sewn_any).into_iter())
-                    .flat_map(|from| {
-                        let to = points[0];
-                        (gates.iter())
-                            .filter(move |(foot, head, _)| {
-                                crate::geom::segment_intersection(from, to, *foot, *head).is_some()
-                            })
-                            .map(|(.., how)| *how)
+                // What each pass will cover once it's sewn.
+                let mut ahead: Vec<Option<Lid>> = Vec::with_capacity(passes.len());
+                let passes: Vec<(Vec<Point>, Vec<Layer>)> = (passes.into_iter())
+                    .map(|pass| {
+                        ahead.push(pass.lid);
+                        (pass.points, pass.layers)
                     })
-                    .min_by_key(|how| match how {
-                        Link::Trim => 0,
-                        Link::Jump => 1,
-                        Link::Run => 2,
+                    .collect();
+                for (k, (points, layers)) in passes.into_iter().enumerate() {
+                    // What thread carried to it would lie on in sight, and
+                    // under: nothing known of an object that isn't a satin.
+                    let coming: Vec<&Lid> = (lids.iter().flatten())
+                        .chain(&kept_lid)
+                        .chain(ahead[k..].iter().flatten())
+                        .collect();
+                    let sewn_so_far: Vec<&Lid> = done.iter().collect();
+                    let seen = satin.then_some((&sewn_so_far[..], &coming[..]));
+                    let way = match (self.cursor, sewn_any, said) {
+                        // What the group says of the thread between its
+                        // pieces is done, and no way looked for.
+                        (Some(_), true, Some(Joins::Cut)) => {
+                            self.cut_next = true;
+                            None
+                        }
+                        (Some(from), true, Some(Joins::Close)) => {
+                            self.cut_next = from.distance(points[0]) > HOP.max(self.connect);
+                            None
+                        }
+                        (Some(from), true, Some(Joins::Carried(reach))) => {
+                            if from.distance(points[0]) <= reach {
+                                self.carry_next = Some(Carry::Jump);
+                            } else {
+                                self.cut_next = true;
+                            }
+                            None
+                        }
+                        // Within the object, look for a way out of sight.
+                        (Some(from), true, None) if !self.breaks(thread) && from.distance(points[0]) > HOP => {
+                            hidden(&mut cloth, (from, points[0]), seen)
+                        }
+                        _ => None,
+                    };
+                    // From one letter to another the thread does as the
+                    // lettering says, where it says: the most that's asked
+                    // of the letters it passes.
+                    let between = (self.cursor.filter(|_| sewn_any).into_iter())
+                        .flat_map(|from| {
+                            let to = points[0];
+                            (gates.iter())
+                                .filter(move |(foot, head, _)| {
+                                    crate::geom::segment_intersection(from, to, *foot, *head).is_some()
+                                })
+                                .map(|(.., how)| *how)
+                        })
+                        .min_by_key(|how| match how {
+                            Link::Trim => 0,
+                            Link::Jump => 1,
+                            Link::Run => 2,
+                        });
+                    let way = match between {
+                        Some(Link::Trim) => {
+                            self.cut_next = true;
+                            None
+                        }
+                        Some(Link::Jump) => {
+                            self.carry_next = Some(Carry::Jump);
+                            None
+                        }
+                        Some(Link::Run) => {
+                            self.carry_next = Some(Carry::Run);
+                            None
+                        }
+                        None => way,
+                    };
+                    // No way out of sight, and nothing said: over a fill
+                    // that's there already, where that's asked for and
+                    // there is one all the way. (A gap short enough to sew
+                    // straight across is sewn so.)
+                    let way = way.or_else(|| {
+                        let from = self
+                            .cursor
+                            .filter(|_| sewn_any && self.over_fill && between.is_none() && said.is_none())?;
+                        if self.breaks(thread) || from.distance(points[0]) <= HOP.max(self.connect) {
+                            return None;
+                        }
+                        laid.get_or_insert_with(|| self.laid(object, sewn.ground.as_ref()))
+                            .as_ref()
+                            .and_then(|laid| laid.route(from, points[0]))
+                            .filter(|way| {
+                                seen.is_none_or(|(sewn, coming)| !shows_on(from, way, points[0], sewn, coming))
+                            })
                     });
-                let way = match between {
-                    Some(Link::Trim) => {
-                        self.cut_next = true;
-                        None
-                    }
-                    Some(Link::Jump) => {
-                        self.carry_next = Some(Carry::Jump);
-                        None
-                    }
-                    Some(Link::Run) => {
-                        self.carry_next = Some(Carry::Run);
-                        None
-                    }
-                    None => way,
-                };
-                // No way out of sight, and nothing said: over a fill
-                // that's there already, where that's asked for and
-                // there is one all the way. (A gap short enough to sew
-                // straight across is sewn so.)
-                let way = way.or_else(|| {
-                    let from = self
-                        .cursor
-                        .filter(|_| sewn_any && self.over_fill && between.is_none() && said.is_none())?;
-                    if self.breaks(thread) || from.distance(points[0]) <= HOP.max(self.connect) {
-                        return None;
-                    }
-                    laid.get_or_insert_with(|| self.laid(object, sewn.ground.as_ref()))
-                        .as_ref()
-                        .and_then(|laid| laid.route(from, points[0]))
-                        .filter(|way| seen.is_none_or(|(sewn, coming)| !shows_on(from, way, points[0], sewn, coming)))
-                });
-                drop(coming);
-                drop(sewn_so_far);
-                self.piece(object, thread, &points, &layers, way);
-                done.extend(lid);
-                sewn_any = true;
+                    drop(coming);
+                    drop(sewn_so_far);
+                    self.piece(object, thread, &points, &layers, way);
+                    done.extend(ahead[k].take());
+                    sewn_any = true;
+                }
             }
         }
         self.after(object);
+    }
+
+    /// One piece to be sewn, its `points` as they're to be, said to be
+    /// one of the object's parts where it's `parted`: as one pass, each
+    /// point in its layer (`layers`, or its underlay's then its top's).
+    fn one(
+        &mut self,
+        object: &Object,
+        parted: bool,
+        piece: Piece,
+        points: Vec<Point>,
+        lid: Option<Lid>,
+        layers: Option<Vec<Layer>>,
+    ) -> Vec<branch::Sewing> {
+        if parted && shows(&piece) {
+            self.part(object, &piece);
+        }
+        let underlay = piece.underlay.min(points.len());
+        let layers = layers.unwrap_or_else(|| {
+            let layer = |i: usize| if i < underlay { Layer::Underlay } else { Layer::Top };
+            (0..points.len()).map(layer).collect()
+        });
+        vec![branch::Sewing {
+            points,
+            layers,
+            lid,
+            // (Of no lot of columns.)
+            column: 0,
+        }]
     }
 
     /// An object sewn with the stitches set for it by hand: every run
@@ -942,13 +1045,16 @@ const NEAR_TRIES: usize = 4;
 const IN_SIGHT: f64 = HOP;
 
 fn lid(piece: &Piece) -> Option<Lid> {
-    shows(piece).then(|| {
-        let line = top_of(piece).to_vec();
-        Lid {
-            bounds: polyline::bounds(&line).inflated(UNDER),
-            line,
-        }
-    })
+    shows(piece).then(|| lid_of(top_of(piece).to_vec()))
+}
+
+/// What thread that shows covers once it's sewn (`line`, its needle
+/// points).
+fn lid_of(line: Vec<Point>) -> Lid {
+    Lid {
+        bounds: polyline::bounds(&line).inflated(UNDER),
+        line,
+    }
 }
 
 /// Whether thread carried from `from` by `way` to `to` would show: more
@@ -1081,6 +1187,18 @@ fn meetings<'a>(
         ways.push((leave, leave, toward));
     }
     ways
+}
+
+/// The places a piece can be begun at: its start, its far end where it
+/// can be sewn from there, and any of a loop's points.
+fn starts(piece: &Piece) -> Vec<Point> {
+    let first = piece.points.first().copied();
+    match &piece.ends {
+        Ends::Fixed => first.into_iter().collect(),
+        Ends::Reversible => first.into_iter().chain(piece.points.last().copied()).collect(),
+        Ends::Flipped(other) => first.into_iter().chain(other.first().copied()).collect(),
+        Ends::Ring => piece.points.clone(),
+    }
 }
 
 /// A piece's points sewn the other way than `points` has them: None of
@@ -3445,8 +3563,9 @@ mod tests {
             assert!(cuts(&sewn) <= 2, "{order:?}: {}", cuts(&sewn));
         }
         // A letter of seven parts, and words: none in sight there
-        // either (of the H there were 58 mm).
-        for (text, most) in [("H", 4), ("BROIDY", 10)] {
+        // either (of the H there were 58 mm). (No cut within a letter:
+        // see the test of columns that branch.)
+        for (text, most) in [("H", 0), ("BROIDY", 5)] {
             let sewn = plan(&set(text).0);
             assert!(carried_in_sight(&sewn) < 1.5, "{text}: {}", carried_in_sight(&sewn));
             assert!(cuts(&sewn) <= most, "{text}: {}", cuts(&sewn));
@@ -3491,10 +3610,11 @@ mod tests {
             let now = sewn.stitch_count() as f64;
             assert!((now / before - 1.0).abs() < 0.15, "{order:?}: {before} then {now}");
         }
-        // A letter with four bars at the ends of two stems: two cuts
-        // (there were four).
+        // A letter with four bars at the ends of two stems: no cut
+        // (there were four, and then two: see the test of columns that
+        // branch).
         let sewn = plan(&set("H").0);
-        assert!(cuts(&sewn) <= 2, "{}", cuts(&sewn));
+        assert_eq!(cuts(&sewn), 0);
         assert!(carried_in_sight(&sewn) < 1.5, "{}", carried_in_sight(&sewn));
         // And every part of the letter is covered as it was: the top
         // stitches reach as far as they did every way.
@@ -3504,6 +3624,296 @@ mod tests {
         let area = d.object(id).unwrap().bounds();
         assert!((reach(&whole).min.x - area.min.x).abs() < 1.0 && (reach(&whole).max.x - area.max.x).abs() < 1.0);
         assert!((reach(&whole).min.y - area.min.y).abs() < 1.0 && (reach(&whole).max.y - area.max.y).abs() < 1.0);
+    }
+
+    /// Words in Graduate, of a `size`, sewn in satin as lettering is
+    /// at first.
+    fn in_satin(text: &str, size: f64) -> (Design, ObjectId) {
+        let fonts = crate::text::testing::fonts();
+        let words = crate::model::Lettering::new(text, "Graduate", size);
+        let mut letters = crate::text::object(words, &fonts, RED).unwrap();
+        letters.stitch = Stitch::Satin(SatinStitch::auto());
+        let mut d = Design::new("t");
+        let id = d.add(letters);
+        (d, id)
+    }
+
+    /// What the checks find wrong with a plan's stitches themselves:
+    /// thread in sight, lengths of thread too short to hold, stitches
+    /// too short, too long or knotted.
+    fn stitch_issues(d: &Design, sewn: &StitchPlan) -> Vec<crate::checks::Problem> {
+        use crate::checks::Problem;
+        (crate::checks::check(d, sewn).into_iter())
+            .map(|issue| issue.problem)
+            .filter(|problem| {
+                matches!(
+                    problem,
+                    Problem::TravelShows { .. }
+                        | Problem::ShortRun { .. }
+                        | Problem::ShortStitch { .. }
+                        | Problem::LongStitch { .. }
+                        | Problem::Knot { .. }
+                        | Problem::TinyStitches { .. }
+                )
+            })
+            .collect()
+    }
+
+    /// The places of an object's shape that no top stitch of a plan
+    /// lies on or beside, looked at every half millimetre half a
+    /// millimetre in from its edge: cloth that shows where it was to be
+    /// covered.
+    fn bare(d: &Design, id: ObjectId, sewn: &StitchPlan) -> Vec<Point> {
+        let area = d.object(id).unwrap().area().offset(-0.5);
+        let mut top: Vec<(Point, Point)> = Vec::new();
+        for run in sewn.runs() {
+            let layer = |i: usize| run.span_at(i).map_or(Layer::Top, |span| span.layer);
+            for i in 1..run.points.len() {
+                if layer(i - 1) == Layer::Top && layer(i) == Layer::Top {
+                    top.push((run.points[i - 1], run.points[i]));
+                }
+            }
+        }
+        let bounds = area.bounds();
+        let mut bare = Vec::new();
+        let (across, down) = ((bounds.width() / 0.5) as usize, (bounds.height() / 0.5) as usize);
+        for (i, j) in (0..=across).flat_map(|i| (0..=down).map(move |j| (i, j))) {
+            let at = bounds.min + pt(i as f64 * 0.5, j as f64 * 0.5);
+            if area.contains(at)
+                && !(top.iter()).any(|(from, to)| crate::geom::distance_to_segment(at, *from, *to).0 < 0.45)
+            {
+                bare.push(at);
+            }
+        }
+        bare
+    }
+
+    #[test]
+    fn columns_that_branch_are_sewn_with_no_cut() {
+        // An H in satin: two stems, a bar between them and a bar across
+        // each end of each stem, seven columns. Sewn a column at a time
+        // its thread was cut twice, two of the bars at the ends of the
+        // stems being dead ends: now a column is entered where the walk
+        // comes to it, part of it sewn, and gone back to, and the thread
+        // isn't cut at all. So of an E, an F, a K, an X and a T, large
+        // and small: none of the thread in sight on what's sewn,
+        // nothing the checks find of the stitches, and all of each
+        // letter covered.
+        for size in [30.0, 11.4] {
+            for text in ["H", "E", "F", "K", "X", "T"] {
+                let said = format!("{text} at {size}");
+                let (d, id) = in_satin(text, size);
+                let (sewn, parts) = planned(&d);
+                assert_eq!(cuts(&sewn), 0, "{said}");
+                assert!(carried_in_sight(&sewn) < 1.0, "{said}: {}", carried_in_sight(&sewn));
+                assert_eq!(stitch_issues(&d, &sewn), [], "{said}");
+                assert_eq!(bare(&d, id, &sewn), [], "{said}");
+                if text == "H" {
+                    assert_eq!(parts.len(), 7, "{said}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_shape_of_columns_that_branch_is_sewn_with_no_cut() {
+        // Drawn by hand and sewn in satin: an H with a bar across each
+        // end of its stems, and a comb, a bar with three teeth.
+        let serifs = [
+            (0.0, 0.0),
+            (9.0, 0.0),
+            (9.0, 3.0),
+            (6.0, 3.0),
+            (6.0, 10.5),
+            (16.0, 10.5),
+            (16.0, 3.0),
+            (13.0, 3.0),
+            (13.0, 0.0),
+            (22.0, 0.0),
+            (22.0, 3.0),
+            (19.0, 3.0),
+            (19.0, 21.0),
+            (22.0, 21.0),
+            (22.0, 24.0),
+            (13.0, 24.0),
+            (13.0, 21.0),
+            (16.0, 21.0),
+            (16.0, 13.5),
+            (6.0, 13.5),
+            (6.0, 21.0),
+            (9.0, 21.0),
+            (9.0, 24.0),
+            (0.0, 24.0),
+            (0.0, 21.0),
+            (3.0, 21.0),
+            (3.0, 3.0),
+            (0.0, 3.0),
+        ];
+        let comb = [
+            (0.0, 0.0),
+            (30.0, 0.0),
+            (30.0, 3.0),
+            (25.5, 3.0),
+            (25.5, 15.0),
+            (22.5, 15.0),
+            (22.5, 3.0),
+            (16.5, 3.0),
+            (16.5, 15.0),
+            (13.5, 15.0),
+            (13.5, 3.0),
+            (7.5, 3.0),
+            (7.5, 15.0),
+            (4.5, 15.0),
+            (4.5, 3.0),
+            (0.0, 3.0),
+        ];
+        for (name, outline, columns) in [("H", &serifs[..], 7), ("comb", &comb[..], 4)] {
+            let outline: Vec<Point> = outline.iter().map(|(x, y)| pt(*x, *y)).collect();
+            let mut d = Design::new("t");
+            let id = d.add(Object::new(
+                Path::polyline(&outline, true),
+                Stitch::Satin(SatinStitch::auto()),
+                RED,
+            ));
+            let (sewn, parts) = planned(&d);
+            assert_eq!(parts.len(), columns, "{name}");
+            assert_eq!(cuts(&sewn), 0, "{name}");
+            assert!(carried_in_sight(&sewn) < 1.0, "{name}: {}", carried_in_sight(&sewn));
+            assert_eq!(stitch_issues(&d, &sewn), [], "{name}");
+            assert_eq!(bare(&d, id, &sewn), [], "{name}");
+        }
+    }
+
+    #[test]
+    fn columns_that_branch_start_and_end_where_theyre_asked() {
+        // An H in satin told where to start, where to end, or both, at
+        // two of its corners: its walk begins and ends there, with no
+        // cut and nothing in sight.
+        let (mut d, id) = in_satin("H", 30.0);
+        let area = d.object(id).unwrap().bounds();
+        let corners = [
+            area.min,
+            pt(area.max.x, area.min.y),
+            area.max,
+            pt(area.min.x, area.max.y),
+        ];
+        for (k, corner) in corners.iter().enumerate() {
+            let other = corners[(k + 2) % 4];
+            for (start, end) in [
+                (Some(*corner), None),
+                (None, Some(*corner)),
+                (Some(*corner), Some(other)),
+            ] {
+                let said = format!("from {start:?} to {end:?}");
+                let o = d.object_mut(id).unwrap();
+                (o.start, o.end) = (start, end);
+                let sewn = plan(&d);
+                let points: Vec<Point> = sewn.steps().map(|step| step.point).collect();
+                let (first, last) = (points[0], points[points.len() - 1]);
+                if let Some(start) = start {
+                    assert!(first.distance(start) < 4.0, "{said}: begun at {first:?}");
+                }
+                if let Some(end) = end {
+                    assert!(last.distance(end) < 4.0, "{said}: ended at {last:?}");
+                }
+                assert_eq!(cuts(&sewn), 0, "{said}");
+                assert!(carried_in_sight(&sewn) < 1.0, "{said}: {}", carried_in_sight(&sewn));
+                assert_eq!(stitch_issues(&d, &sewn), [], "{said}");
+            }
+        }
+    }
+
+    #[test]
+    fn columns_that_branch_keep_the_order_said_by_hand() {
+        // An H whose parts are put in an order with Set Order: each is
+        // sewn, all of it, before the next, in that order, as it was,
+        // and not as one walk over them all, which goes back and forth
+        // between them.
+        let (mut d, id) = in_satin("H", 30.0);
+        let parts: Vec<Point> = planned(&d).1.iter().map(|part| part.at).collect();
+        assert_eq!(parts.len(), 7);
+        for asked in [parts.clone(), parts.iter().rev().copied().collect()] {
+            d.object_mut(id).unwrap().order = asked.clone();
+            let (sewn, parts) = planned(&d);
+            assert_eq!(parts.iter().map(|part| part.at).collect::<Vec<_>>(), asked);
+            assert!(carried_in_sight(&sewn) < 1.5, "{}", carried_in_sight(&sewn));
+            // Whose each needle point of the top is, where it's plainly
+            // one part's and not where two meet: one after another.
+            let mut whose: Vec<usize> = Vec::new();
+            for step in sewn.steps().filter(|step| step.layer == Layer::Top) {
+                let mut far: Vec<(usize, f64)> = parts
+                    .iter()
+                    .enumerate()
+                    .map(|(k, part)| (k, part.far(step.point)))
+                    .collect();
+                far.sort_by(|a, b| a.1.total_cmp(&b.1));
+                if far[1].1 - far[0].1 > 1.0 && whose.last() != Some(&far[0].0) {
+                    whose.push(far[0].0);
+                }
+            }
+            assert_eq!(whose, (0..7).collect::<Vec<_>>(), "{asked:?}");
+        }
+    }
+
+    #[test]
+    fn capitals_in_satin_are_each_sewn_with_no_cut() {
+        // The capitals of the satin font, large and small, each by
+        // itself: sewn a column at a time, 13 cuts in all at 30 mm (in
+        // A, E, F, H, K, M, N, W, X and Y) and 12 at 11.4 mm, and 3.2
+        // mm of thread in sight at 30 mm (in A, M, R and W) and 0.5 at
+        // 11.4 (in Y). Now none, and none in sight.
+        for size in [30.0, 11.4] {
+            let (mut cut, mut seen) = (0, 0.0);
+            for letter in 'A'..='Z' {
+                let (d, _) = in_satin(&letter.to_string(), size);
+                let sewn = plan(&d);
+                cut += cuts(&sewn);
+                seen += carried_in_sight(&sewn);
+            }
+            assert_eq!(cut, 0, "at {size}");
+            assert!(seen < 0.5, "at {size}: {seen}");
+        }
+    }
+
+    #[test]
+    fn columns_that_only_meet_end_to_end_are_sewn_one_after_another_as_they_were() {
+        // A line in satin with mitred corners is a column for each leg,
+        // the legs meeting end to end along the mitres. They don't
+        // branch: each is sewn whole, its underlay then its top, one
+        // after another, with no cut, as they were; and not all out
+        // under them and back over them, which ends where it began.
+        let mut d = Design::new("t");
+        d.add(Object::new(
+            Path::polyline(&[pt(0.0, 0.0), pt(0.0, 30.0), pt(30.0, 30.0), pt(30.0, 60.0)], false),
+            Stitch::Satin(SatinStitch {
+                corners: crate::model::SatinCorners::Mitred,
+                ..SatinStitch::of_width(6.0)
+            }),
+            RED,
+        ));
+        let (sewn, parts) = planned(&d);
+        assert_eq!((parts.len(), cuts(&sewn)), (3, 0));
+        let steps: Vec<Step> = sewn.steps().collect();
+        let tops = (steps.windows(2))
+            .filter(|two| two[0].layer != Layer::Top && two[1].layer == Layer::Top)
+            .count();
+        assert_eq!(tops, 3);
+        let (first, last) = (steps[0].point, steps[steps.len() - 1].point);
+        assert!(first.distance(last) > 20.0, "from {first:?} to {last:?}");
+    }
+
+    #[test]
+    fn words_in_satin_are_cut_only_between_their_letters() {
+        // Each letter one length of thread, the thread cut only from one
+        // to the next, as they're apart.
+        for text in ["HEFTKX", "BROIDY"] {
+            let (d, id) = in_satin(text, 30.0);
+            let sewn = plan(&d);
+            assert_eq!(cuts(&sewn), text.len() - 1, "{text}");
+            assert!(carried_in_sight(&sewn) < 1.0, "{text}: {}", carried_in_sight(&sewn));
+            assert_eq!(stitch_issues(&d, &sewn), [], "{text}");
+            assert_eq!(bare(&d, id, &sewn), [], "{text}");
+        }
     }
 
     fn o_ended(d: &mut Design, id: ObjectId, end: Point) {

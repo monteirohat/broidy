@@ -461,6 +461,42 @@ straight edge between them about as long as the stroke is wide. Each
 side is then ended at its own corner, and the stitches turn evenly
 into the cut.
 
+## A satin's columns that branch
+
+Thread carried from one of a satin's columns to the next is kept out of
+sight on columns sewn already (`plan::Lid`, what a column's top covers;
+no more than 1 mm may show), and where it can't be, it's cut. Columns
+that meet one another (since 0.3.16) are sewn as one walk instead,
+by `plan::branch`, so an H, an E or a K takes no cut. `branch::find`
+takes the open columns in plain satin with straight stitches (a
+`Piece`'s `column`: its `Rails` and `SatinParams`) whose middle at an
+end lies within 0.25 mm of another; where it meets the other is a
+place, and each column is cut at its places (those nearer each other
+than 2 mm made one, and one near an end that end; two columns each
+with an end on the other meet at the end of one) into stretches. The
+places and stretches are a graph, kept only where it branches (more
+than two stretches meet at a place: columns that only meet end to end,
+an L's, a V's or a line's legs at its mitred corners, are sewn one
+after another as before), and `Branches::sewn` walks it from
+the place nearest where the needle comes in, a tree of it found
+breadth first: down each stretch with its underlay alone
+(`satin::underlay_alone`, with a walk down its middle first where its
+own passes would leave the needle at the end it began), on to all
+that lies beyond, and back in satin (`satin::top_alone`); a stretch
+to a place reached another way out and back, one back to where it
+began whole where that takes no walk, and those on the way to where
+it's to leave (the place nearest where the next piece begins, or the
+object's end) once each, whole, last at each place. Of what's beyond
+a place, the stretch going on along the column it was come to by is
+sewn last, so the two tops meet. A stretch's top is squared across
+only at its column's own ends. Each pass ends on the side nearer the
+next (`satin::end_toward`) and is brought back along its last stitch
+towards it. The planner takes a lot's columns from the group when the
+first of them comes up, sews the passes one after another, each with
+what it'll cover for the way to the next, and names the parts in the
+order their tops are first sewn. Not walked: a group whose parts are
+put in an order (`Object::order`).
+
 ## Lettering and SVG
 
 The engine holds no fonts: an app adds font files to a `Fonts` and

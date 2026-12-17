@@ -318,6 +318,20 @@ impl Rails {
         })
     }
 
+    /// The place half way across the column, `at` along it (see
+    /// [`Rails::span`]).
+    pub fn middle_at(&self, at: f64) -> Point {
+        Column::new(self).at(at).middle()
+    }
+
+    /// The column's middle, a point every half millimetre or so along
+    /// it, each with half the column's width there.
+    pub fn middle_line(&self) -> Vec<(Point, f64)> {
+        (Column::new(self).pairs(CENTERLINE_STEP, false).iter())
+            .map(|across| (across.middle(), across.width() / 2.0))
+            .collect()
+    }
+
     /// Where along the column (see [`Rails::span`]) a place is nearest,
     /// and how far off the column it is: nothing, between its sides.
     pub fn along(&self, p: Point) -> (f64, f64) {
@@ -1066,8 +1080,37 @@ pub fn satin(rails: &Rails, p: &SatinParams, from_end: bool) -> SatinStitches {
             underlay: 0,
         };
     }
-    // Each pass leaves the needle at one end of the column or the other,
-    // and the next one starts from there.
+    let (mut points, at_end) = passes(&col, rails, p, from_end);
+    let under = points.len();
+    points.extend(top_from(&col, rails, p, at_end, [true; 2]));
+    if under == 0 {
+        return SatinStitches { points, underlay: 0 };
+    }
+    // Across a wide column an underlay's stitches are as long as the
+    // top's: sewn in even parts, none longer than a stitch may be; and
+    // so is the one from the last of the underlay over to where the
+    // top begins.
+    let most = underlay_longest(p);
+    let mut sewn: Vec<Point> = Vec::with_capacity(points.len());
+    let mut underlay = under;
+    for (i, &to) in points.iter().enumerate() {
+        match sewn.last().copied() {
+            Some(from) if i <= under => {
+                let parts = (from.distance(to) / most - 1e-9).ceil().max(1.0) as usize;
+                sewn.extend((1..=parts).map(|j| from.lerp(to, j as f64 / parts as f64)));
+                underlay += parts - 1;
+            }
+            _ => sewn.push(to),
+        }
+    }
+    SatinStitches { points: sewn, underlay }
+}
+
+/// A column's underlay, its passes one after another, begun at its far
+/// end where `from_end`: the needle points, and whether the last pass
+/// leaves the needle at the far end. Each pass leaves it at one end of
+/// the column or the other, and the next one starts from there.
+fn passes(col: &Column, rails: &Rails, p: &SatinParams, from_end: bool) -> (Vec<Point>, bool) {
     let mut at_end = from_end;
     let mut points: Vec<Point> = Vec::new();
     if p.underlay.center {
@@ -1089,40 +1132,107 @@ pub fn satin(rails: &Rails, p: &SatinParams, from_end: bool) -> SatinStitches {
         at_end = !at_end || rails.closed;
     }
     points.dedup_by(|b, a| a.distance(*b) < 1e-9);
-    let under = points.len();
+    (points, at_end)
+}
+
+/// A column's top, begun at its far end where `backward`; `square`:
+/// whether it's squared across at its start and at its far end.
+fn top_from(col: &Column, rails: &Rails, p: &SatinParams, backward: bool, square: [bool; 2]) -> Vec<Point> {
     if p.even {
-        points.extend(top(&Column::spaced(rails, true), rails.closed, p, at_end));
+        top(&Column::spaced(rails, true), rails.closed, p, backward, square)
     } else {
-        points.extend(top(&col, rails.closed, p, at_end));
+        top(col, rails.closed, p, backward, square)
     }
-    if under == 0 {
-        return SatinStitches { points, underlay: 0 };
-    }
-    // Across a wide column an underlay's stitches are as long as the
-    // top's: sewn in even parts, none longer than a stitch may be; and
-    // so is the one from the last of the underlay over to where the
-    // top begins.
-    let most = match (p.underlay_longest > 0.0, p.split > 0.0) {
+}
+
+/// The longest an underlay's stitch is sewn as one, mm.
+fn underlay_longest(p: &SatinParams) -> f64 {
+    match (p.underlay_longest > 0.0, p.split > 0.0) {
         (true, _) => p.underlay_longest,
         (false, true) => p.split,
         (false, false) => LONGEST,
-    };
-    let mut sewn: Vec<Point> = Vec::with_capacity(points.len());
-    let mut underlay = under;
-    for (i, &to) in points.iter().enumerate() {
-        match sewn.last().copied() {
-            Some(from) if i <= under => {
-                let parts = (from.distance(to) / most - 1e-9).ceil().max(1.0) as usize;
-                sewn.extend((1..=parts).map(|j| from.lerp(to, j as f64 / parts as f64)));
-                underlay += parts - 1;
-            }
-            _ => sewn.push(to),
-        }
     }
-    SatinStitches { points: sewn, underlay }
 }
 
-fn top(col: &Column, closed: bool, p: &SatinParams, backward: bool) -> Vec<Point> {
+/// Whether an open column's underlay, begun at one end, ends at the
+/// other: then its top, sewn after it, comes back to where it began.
+pub fn underlay_crosses(p: &SatinParams) -> bool {
+    (usize::from(p.underlay.center) + usize::from(p.underlay.zigzag)) % 2 == 1
+}
+
+/// The underlay of an open column (a stretch of one) sewn by itself, as
+/// it is where the needle goes on to other columns before its top is
+/// sewn: begun at its start, or at its far end (`backward`), and
+/// leaving the needle at the other end (`across`) or back where it
+/// began. It's the column's own passes, and a walk down its middle
+/// first where those alone would leave the needle at the other end than
+/// asked; the walk is underlay where the column has a line down its
+/// middle, and thread carried under what's still to be sewn where it
+/// hasn't. Each needle point with its layer.
+pub fn underlay_alone(rails: &Rails, p: &SatinParams, backward: bool, across: bool) -> Vec<(Point, Layer)> {
+    let col = Column::new(rails);
+    if col.length < 1e-9 || rails.closed {
+        return Vec::new();
+    }
+    let walked = if p.underlay.center {
+        Layer::Underlay
+    } else {
+        Layer::Travel
+    };
+    let mut sewn: Vec<(Point, Layer)> = Vec::new();
+    let mut from_end = backward;
+    if underlay_crosses(p) != across {
+        sewn.extend((col.pairs(UNDERLAY_LENGTH, backward).iter()).map(|x| (x.middle(), walked)));
+        from_end = !backward;
+    }
+    let (points, _) = passes(&col, rails, p, from_end);
+    // (Sewn in parts where a stitch of it is longer than may be.)
+    let most = underlay_longest(p);
+    for to in points {
+        if let Some(&(from, _)) = sewn.last() {
+            let parts = (from.distance(to) / most - 1e-9).ceil().max(1.0) as usize;
+            sewn.extend((1..parts).map(|j| (from.lerp(to, j as f64 / parts as f64), Layer::Underlay)));
+        }
+        sewn.push((to, Layer::Underlay));
+    }
+    sewn.dedup_by(|b, a| a.0.distance(b.0) < 1e-9);
+    sewn
+}
+
+/// The top of an open column (a stretch of one) sewn by itself, from
+/// its start to its far end, or from its far end back (`backward`).
+/// `ends`: whether its start and its far end are the column's own ends,
+/// squared across so they're full; where one isn't, the top of the
+/// stretch beyond it goes on from there, and the two meet as the top's
+/// stitches do along a column, with no stitch across between them.
+pub fn top_alone(rails: &Rails, p: &SatinParams, backward: bool, ends: [bool; 2]) -> Vec<Point> {
+    let col = Column::new(rails);
+    if col.length < 1e-9 || rails.closed {
+        return Vec::new();
+    }
+    top_from(&col, rails, p, backward, ends)
+}
+
+/// A satin's last stitch made to end on the side of its column nearer
+/// `toward`, where the needle goes on to: one stitch more across, back
+/// to the side it came from, where that's nearer. Not where the last
+/// stitches are parts of one split (no more than `most` long, or any
+/// length, of 0), nor where the last isn't the top's.
+pub fn end_toward(sewn: &mut Vec<(Point, Layer)>, toward: Point, most: f64) {
+    let Some(&(last, Layer::Top)) = sewn.last() else { return };
+    let other = (sewn.iter().rev().skip(1).take(3))
+        .filter(|(_, layer)| *layer == Layer::Top)
+        .map(|(point, _)| *point)
+        .max_by(|a, b| a.distance(last).total_cmp(&b.distance(last)));
+    if let Some(other) = other
+        && (most <= 0.0 || other.distance(last) <= most)
+        && toward.distance(other) + 0.3 < toward.distance(last)
+    {
+        sewn.push((other, Layer::Top));
+    }
+}
+
+fn top(col: &Column, closed: bool, p: &SatinParams, backward: bool, square: [bool; 2]) -> Vec<Point> {
     let spacing = match p.style {
         SatinStyle::Satin | SatinStyle::SStitch => p.spacing,
         SatinStyle::Zigzag => p.spacing * 3.0,
@@ -1180,7 +1290,14 @@ fn top(col: &Column, closed: bool, p: &SatinParams, backward: bool) -> Vec<Point
         out.push(out[0]);
     } else {
         // Square across at each end, so the column's ends are full.
-        out.push(place(0, true, 0));
+        let (first, last) = if backward {
+            (square[1], square[0])
+        } else {
+            (square[0], square[1])
+        };
+        if first {
+            out.push(place(0, true, 0));
+        }
         out.push(place(0, false, 0));
         for k in 1..=n {
             // (Open, the first rail has the odd points: a point on the
@@ -1188,7 +1305,9 @@ fn top(col: &Column, closed: bool, p: &SatinParams, backward: bool) -> Vec<Point
             let at = if p.square { (k + k % 2).min(n) } else { k };
             out.push(place(at, k % 2 == 1, k.div_ceil(2)));
         }
-        out.push(place(n, n.is_multiple_of(2), 0));
+        if last {
+            out.push(place(n, n.is_multiple_of(2), 0));
+        }
     }
     out.dedup_by(|b, a| a.at.distance(b.at) < 1e-9);
     let out: Vec<Point> = match p.pattern {

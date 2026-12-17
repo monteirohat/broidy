@@ -2675,12 +2675,54 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
         stitches straight across is sewn so: not a loop, a figure,
         stitches that lean, nor a satin in several threads side by
         side. An I, an L, a T and a B then take no cut at all, where
-        an I took one; an H takes two (it took four): each part is
-        still sewn whole, so of the four bars at the ends of its
-        stems two are dead ends. An order said by hand is kept: only
-        where each part is entered and left, and the cuts, are the
-        plan's. Fills, lines and what isn't a satin are carried as
-        they were.
+        an I took one; an H took two (it took four), each part still
+        sewn whole, so that of the four bars at the ends of its stems
+        two were dead ends: since 0.3.16 it takes none (next). An
+        order said by hand is kept: only where each part is entered
+        and left, and the cuts, are the plan's. Fills, lines and what
+        isn't a satin are carried as they were.
+      - **Columns that branch are sewn as one length of thread**
+        (since 0.3.16), as they are by hand: the user's item 22 for
+        that version, an H with no cut. Where a satin's columns
+        meet, a column's end on another, part way along it or at one
+        of its ends, the places where they meet and the stretches of
+        each column between those places are a map, and the columns
+        are sewn as one walk over it from where the needle comes in:
+        down each stretch with its underlay alone to all that lies
+        beyond it, and back up it in satin once that's sewn, so that
+        thread is only ever carried under satin still to be sewn.
+        Where a stretch's underlay wouldn't take the needle to its
+        far end, a walk down its middle does first (underlay where
+        the column has a line down its middle, carried thread where it
+        hasn't). A stretch to a place reached another way is sewn out
+        and back; one that comes back to where it began (a small Q's
+        ring, open where its tail crosses it) whole where that takes
+        no walk. Where the needle is to leave the columns elsewhere
+        than where it came in (the next part, or the End Point), the
+        stretches on the way there are sewn once each, whole, after
+        all that branches off before them; with nothing after, it
+        leaves where that walks least.
+        The stretches of one column meet with no stitch across
+        between them, as its stitches meet along it, and only its own
+        ends are squared; two columns that run into each other, each
+        one's end on the other (a K's arm and its serif), meet at the
+        end of one, which isn't cut there. Each pass ends on the side
+        of its column nearer where the next begins, and is brought
+        back along its last stitch towards there, so the thread to the
+        next is short. Of the capitals of the satin font, each by
+        itself, an A, E, F, H, K, M, N, W, X and Y took 13 cuts at 30
+        mm and 12 at 11.4 mm, with 3.2 mm of thread in sight at 30
+        mm: now none, and none in sight; a word is cut only between
+        its letters. Small letters take a few more stitches (6% at
+        11.4 mm: walks under columns too narrow for underlay). The
+        Start and End Points are kept, and a part's number in Set
+        Order is where its top is first sewn. Not so, each part sewn
+        whole as before: columns that only meet end to end and don't
+        branch (an L, a V, a line's legs at its mitred corners), a
+        satin whose parts were put in an order with Set Order, and
+        what isn't an open column in plain satin with its stitches
+        straight across, in one thread (a loop, a figure, stitches
+        that lean, several threads side by side).
       - (`crate::order` over the engine's `plan::planned`, which says
         each object's parts with the plan, and `Object::order`. An
         agent has both: `get_object`'s `parts` and `update_object`'s
