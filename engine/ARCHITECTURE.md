@@ -51,11 +51,11 @@ moved, turned or resized (`smart`), the first of them an `Eye` (`eye`) and a `Fl
 | `text`    | `Fonts` (the font files an app hands over, those of a folder, and the computer's own) and lettering: words set in a font as an outline, and set again when they change; carets, letters a font lacks, and a design made for each of a list of names (`names`) |
 | `stitch`  | One generator per kind: `running`, `satin`, `fill`, `contour`, `blanket`, `cross`, `applique`, `meander`, `motif`, `tartan`, `sashiko`, `border`, `photo` (`flash`, `reef`); `columns` finds the satin columns of a filled shape |
 | `plan`    | `plan(&Design) -> StitchPlan`: resolves settings against the cloth, removes fill under fill, orders and joins pieces, hides travel under an object's own stitches, cuts where it can't (or, where the design asks, sews over a fill that's there), splits into threads and stops. `plan::order` is the order a design is sewn in (`sewing`: as listed, its threads grouped, or as a cap is), and betters the order its objects are listed in |
-| `formats` | `Stream` (stitch, jump, trim, color change, end, in 0.1 mm), and DST, EXP, PES, PEC, JEF, VP3 and PEN written from it and read back to it; Zeng Hsing's ZHS read, not written (`read_zhs`); `inf`, the thread list that goes beside an EXP; `mend`, a machine file's faults found and put right; a plan kept whole as a file (`write_plan`) |
+| `formats` | `Stream` (stitch, jump, trim, color change, end, in 0.1 mm), and DST, EXP, PES, PEC, JEF, VP3 and PEN written from it and read back to it; Zeng Hsing's ZHS read, not written (`read_zhs`); a file cut short read as far as it goes, and said to be (`Stream::cut_short`); `inf`, the thread list that goes beside an EXP; `mend`, a machine file's faults found and put right; a plan kept whole as a file (`write_plan`) |
 | `threads` | Makers' thread charts, twenty-four of them (`Chart`: Brother's and Janome's from the machine formats; Isacord Polyester, Sulky Rayon, Robison-Anton Rayon and Madeira Polyneon; and eighteen lines read from the tables in `threads/library/`, a thread a line): the nearest thread to a color, by how different the eye finds them (CIEDE2000). Madeira's has the numbers its card shows in a color another number has too, each a step off the other; its threads' names, and Isacord's, are the library's. `read_palette` reads a color table of someone's own from a GIMP palette (`.gpl`): its name, and each color with what it's called and, where the file says, its number |
 | `machines` | The machines a design can be made for (`Machine`: maker, name, its hoops' sewing fields, the file it reads, its shortest stitch, how a file reaches it): `all`, `find`, `brands`, and `Design::set_machine` |
 | `checks`  | `check(&Design, &StitchPlan) -> Vec<Issue>`: what's wrong with a design or may sew badly (see "What's checked"), and `density_map`, the thread on each square millimetre |
-| `io`      | A machine file opened as a design of manual stitches (Coloreel's CSE and Zeng Hsing's ZHS too); an SVG drawing brought in as objects (`svg`), one made with Ink/Stitch as its settings say (`inkstitch`); SVG pictures of a design and of a plan; the printable `worksheet` and `proof`; everything at once as a `bundle`, and `zip` |
+| `io`      | A machine file opened as a design of manual stitches (Coloreel's CSE and Zeng Hsing's ZHS too), with whether it was cut short (`Opened`); an SVG drawing brought in as objects (`svg`), one made with Ink/Stitch as its settings say (`inkstitch`); SVG pictures of a design and of a plan; the printable `worksheet` and `proof`; everything at once as a `bundle`, and `zip` |
 | `shapes`  | The ready shapes (`ready`, 119 of them in 11 groups), each and each group named in the nine languages the apps speak (English and Portuguese with the shapes, the rest in `said`; `title_in` gives a name in a language, in English where it has none), the shapes found in a drawing or a picture (`in_drawing`, `in_picture`), and the catalog of them all to download (`catalog`), where a shape may be an `Emblem`: a line sewn as a line with circles and words on arcs within it (its `Part`s), as a round badge is, which `Emblem::objects` makes the objects of, the words set as the app says and centred over the top of their circle or round its bottom |
 | `designs` | The catalog of designs to download, the `designs` folder of the repository: its index (`Catalog`, read as an app takes it with `Catalog::read` and checked with `problems`), and what's said of a design before it's downloaded, worked out from its file (`facts_of_design`: the hoop, the size of what's sewn, the stitches and the threads) |
 | `extensions` | Extensions, the programs a desktop app runs on a design through its MCP server, as far as the engine has to do with them (it starts nothing): what one says of itself in its `extension.json` (`Manifest`, read and checked with `Manifest::read`; the button it may have in an app's window is its `Button`, at a `Place`), and the catalog of the ones there are to download, the `extensions` folder of the repository: its index (`Catalog`, read as an app takes it with `Catalog::read` and checked with `problems`), an entry of it written from an extension's folder (`CatalogExtension::of`), and what an extension and its files may be named (`good_id`, `good_file`) |
@@ -991,7 +991,36 @@ of them. It's opened as any machine file is (`io::open_machine_file`,
 since 0.3.16) and isn't a `Format`, so nothing that lists what's
 written (Export, Send to Machine, a machine's file) has it. There's no
 cut in it that's known: a move ends a stretch of stitches, as in a DST.
-A file that stops before its end record is cut short.
+A file that stops before its end record is cut short (see below).
+
+**A file cut short.** A machine file that stops before it should (a
+download that didn't finish, a stick pulled out while it was written)
+is read as far as it goes, since 0.3.16: every whole record before it
+stops, and nothing for what's missing. A stitch or a change of thread
+the file stops in the middle of is left out, as is a block's header;
+the threads are those it got to. `Stream::cut_short` says so, and
+`io::open_machine_file` hands it on as `Opened::cut_short` beside the
+design, for the app to say (the desktop's notice, Send to Machine's
+list, an agent's `left_out`). What "before it should" is, each format
+says: a DST, a JEF, a PEC (and so a PES), a PEN and a ZHS have an end
+mark, and a file without it is cut short; a VP3's blocks say how long
+they are, and one longer than what's left is cut short; an EXP has no
+end, and is known to be cut short only where it stops part way through
+a record. A PEC's pictures come after its end, and a file cut there has
+every stitch: it's whole. One that stops before anything in it can be
+placed (in its header, its list of threads, or before its second
+stitch) is refused as `Truncated`, as is a PES cut before its PEC
+block, the first part being read for nothing but where that block is,
+and a CSE whose archive is cut (its list of files is at its end; one
+whose DST inside is cut short is read as that DST is). What isn't the
+format, another's file renamed or anything else, is still refused and
+not read as a few stitches: a DST is told by its header's "LA:", a PEN
+by the marks only a PEN's records have (the end may be on its last
+move, as Respira's encoder puts it), a ZHS without its end only where
+each of its records is of a kind a ZHS has; an EXP, which has nothing
+to tell it by, reads anything as stitches, as it always has.
+`formats::testing` cuts each format's file at every byte and checks
+what's read is the needle points before the cut, never more.
 
 **Pages.** The `worksheet` is for a paper size (`Paper`: A4 or Letter)
 and says who the piece is for (`Job`: client, order, date, notes).

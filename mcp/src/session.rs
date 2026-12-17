@@ -1629,15 +1629,19 @@ impl Session {
             };
             io::design_from_svg(&bytes, &stem(&file), &options).map_err(|e| format!("{}: {e}", from.display()))?
         } else {
-            let mut design = io::open_machine_file(&bytes, &extension(&from)).map_err(|e| {
+            let opened = io::open_machine_file(&bytes, &extension(&from)).map_err(|e| {
                 format!(
                     "{} couldn't be read: {e}. A design is made of an SVG drawing, or of a machine's file: {}.",
                     from.display(),
                     io::machine_file_extensions().join(", ")
                 )
             })?;
+            let mut design = opened.design;
             design.name = stem(&file);
-            (design, Vec::new())
+            // One that ends before it should is made of the stitches it
+            // has, as the app opens it, and that's said.
+            let notes = (opened.cut_short).then(|| "The file ends early: stitches may be missing.".to_string());
+            (design, notes.into_iter().collect())
         };
         self.keep(file, design)?;
         let mut design = self.design(args)?;

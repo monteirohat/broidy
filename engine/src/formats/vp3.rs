@@ -5,6 +5,11 @@
 //! and its stitches. Numbers are big-endian. Places are in thousandths
 //! of a millimetre with y up; the stitches themselves are moves in
 //! tenths, y down, a byte each way, with 0x80 opening a longer one.
+//!
+//! A file that stops before the end of a thread's block, or with fewer
+//! threads' blocks than it says it has, is cut short: read up to its
+//! last whole stitch, a thread whose block stops before its stitches
+//! left out. One cut in its header is refused.
 
 use super::stream::{Command, Op, Stream, moved};
 use super::{Bytes, ReadError};
@@ -165,6 +170,47 @@ fn skip_text(r: &mut Bytes) -> Result<(), ReadError> {
     r.skip(len)
 }
 
+/// A thread's block, read up to its stitches.
+struct Thread {
+    /// Where the block says it ends, and where its stitches do: in the
+    /// file, or past its end where it's cut short.
+    end: usize,
+    stop: usize,
+    /// Where the thread starts, thousandths from the design's middle
+    /// (y up).
+    starts: (i32, i32),
+    color: Color,
+}
+
+fn thread(r: &mut Bytes) -> Result<Thread, ReadError> {
+    r.skip(3)?;
+    let len = r.u32_be()? as usize;
+    let end = r.at.saturating_add(len);
+    let starts = (r.i32_be()?, r.i32_be()?);
+    // The thread: its shades (the first is shown), then three texts.
+    let shades = r.u8()? as usize;
+    r.skip(1)?;
+    let rgb = r.take(3)?;
+    let color = Color::rgb(rgb[0], rgb[1], rgb[2]);
+    r.skip(shades.saturating_sub(1) * 6 + 5)?;
+    for _ in 0..3 {
+        skip_text(r)?;
+    }
+    r.skip(8 + 3)?;
+    let stitches = r.u32_be()? as usize;
+    let stop =
+        r.at.checked_add(stitches)
+            .filter(|&e| e <= end)
+            .ok_or(ReadError::Malformed("a block longer than its file"))?;
+    r.skip(3)?;
+    Ok(Thread {
+        end,
+        stop,
+        starts,
+        color,
+    })
+}
+
 pub fn read(bytes: &[u8]) -> Result<Stream, ReadError> {
     if !bytes.starts_with(b"%vsm%") {
         return Err(ReadError::NotThisFormat);
@@ -194,36 +240,30 @@ pub fn read(bytes: &[u8]) -> Result<Stream, ReadError> {
     // whose middle is between two tenths the threads to the left of
     // the middle went a tenth from those to its right.)
     let mut first: Option<(i64, i64)> = None;
+    // A thread's block the file stops in is read as far as it goes; one
+    // it stops in before the thread's stitches isn't there, nor a change
+    // to it.
+    let mut cut_short = false;
     for k in 0..count {
-        r.skip(3)?;
-        let len = r.u32_be()? as usize;
-        let end =
-            r.at.checked_add(len)
-                .filter(|&e| e <= bytes.len())
-                .ok_or(ReadError::Truncated)?;
+        let thread = match thread(&mut r) {
+            Ok(thread) => thread,
+            Err(ReadError::Truncated) => {
+                cut_short = true;
+                break;
+            }
+            Err(why) => return Err(why),
+        };
         let starts = (
-            i64::from(cx) + i64::from(r.i32_be()?),
-            i64::from(cy) - i64::from(r.i32_be()?),
+            i64::from(cx) + i64::from(thread.starts.0),
+            i64::from(cy) - i64::from(thread.starts.1),
         );
         let from = *first.get_or_insert(starts);
         let x = units(from.0).wrapping_add(units(starts.0 - from.0));
         let y = units(from.1).wrapping_add(units(starts.1 - from.1));
-        // The thread: its shades (the first is shown), then three texts.
-        let shades = r.u8()? as usize;
-        r.skip(1)?;
-        let rgb = r.take(3)?;
-        colors.push(Color::rgb(rgb[0], rgb[1], rgb[2]));
-        r.skip(shades.saturating_sub(1) * 6 + 5)?;
-        for _ in 0..3 {
-            skip_text(&mut r)?;
-        }
-        r.skip(8 + 3)?;
-        let stitches = r.u32_be()? as usize;
-        let stop =
-            r.at.checked_add(stitches)
-                .filter(|&e| e <= end)
-                .ok_or(ReadError::Malformed("a block longer than its file"))?;
-        r.skip(3)?;
+        colors.push(thread.color);
+        // (Whole stitches: one the file stops in the middle of is left
+        // out.)
+        let stop = thread.stop.min(bytes.len());
         if k > 0 {
             commands.push(Command {
                 op: Op::ColorChange,
@@ -266,18 +306,23 @@ pub fn read(bytes: &[u8]) -> Result<Stream, ReadError> {
                 _ => {}
             }
         }
-        r.seek(end)?;
+        if thread.end > bytes.len() {
+            cut_short = true;
+            break;
+        }
+        r.seek(thread.end)?;
     }
-    if !commands.is_empty() {
+    if commands.is_empty() {
+        colors.clear();
+    } else if !cut_short {
         let (x, y) = commands.last().map_or((0, 0), |c| (c.x, c.y));
         commands.push(Command { op: Op::End, x, y });
-    } else {
-        colors.clear();
     }
     Ok(Stream {
         name: String::new(),
         commands,
         colors,
+        cut_short,
     })
 }
 
@@ -332,6 +377,7 @@ mod tests {
                 at(Op::End, 110, 100),
             ],
             colors: vec![Color::rgb(200, 0, 0), Color::BLACK],
+            cut_short: false,
         };
         let bytes = write(&stream);
         // Where each stitch is from the first.
@@ -357,6 +403,98 @@ mod tests {
             moved[place..place + 4].copy_from_slice(&(was + by).to_be_bytes());
         }
         assert_eq!(apart(&read(&moved).unwrap()), apart(&plain));
+    }
+
+    /// Where each thread's block starts in a file this engine wrote, and
+    /// where its stitches do.
+    fn blocks(bytes: &[u8]) -> Vec<(usize, usize)> {
+        let u32at = |at: usize| u32::from_be_bytes(bytes[at..at + 4].try_into().unwrap()) as usize;
+        let (mut blocks, mut at) = (Vec::new(), 226);
+        while at < bytes.len() {
+            assert_eq!(bytes[at..at + 3], [0, 5, 0]);
+            let stitches = at + bytes[at..].windows(3).position(|w| w == [0x0A, 0xF6, 0x00]).unwrap() + 3;
+            blocks.push((at, stitches));
+            at += 7 + u32at(at + 3);
+        }
+        blocks
+    }
+
+    /// How many stitches a thread's records from `from` to `to` say,
+    /// whole: two bytes a short one, six a long one (with two more that
+    /// close it), two a cut.
+    fn stitches_in(bytes: &[u8], from: usize, to: usize) -> usize {
+        let (mut stitches, mut at) = (0, from);
+        while at + 1 < to {
+            let long = match bytes[at..at + 2] {
+                [0x80, 0x01] => 6,
+                [0x80, _] => 2,
+                _ => {
+                    stitches += 1;
+                    2
+                }
+            };
+            if long == 6 && at + 6 <= to {
+                stitches += 1;
+            }
+            at += long;
+        }
+        stitches
+    }
+
+    #[test]
+    fn one_cut_short_opens_with_every_whole_stitch_before_the_cut_and_says_so() {
+        use crate::formats::testing::points;
+        let bytes = write(&round_trip(Format::Vp3).0);
+        let whole = read(&bytes).unwrap();
+        assert!(!whole.cut_short);
+        let all = points(&whole);
+        let blocks = blocks(&bytes);
+        assert_eq!(blocks.len(), 4);
+        // Cut in the second thread's stitches, between two and in one
+        // (a long one among them): the first thread's, and the second's
+        // up to the cut.
+        let (second, from) = blocks[1];
+        let (_, first) = blocks[0];
+        let long = from + bytes[from..].windows(2).position(|w| w == [0x80, 0x01]).unwrap();
+        for cut in (from..from + 40).chain(long..long + 8) {
+            let read = read(&bytes[..cut]).unwrap();
+            assert!(read.cut_short, "cut at {cut}");
+            let has = stitches_in(&bytes, first, second) + stitches_in(&bytes, from, cut);
+            assert_eq!(points(&read), all[..has], "cut at {cut}");
+            assert_eq!(read.count(Op::ColorChange), 1, "cut at {cut}");
+            assert_eq!(read.colors, whole.colors[..2], "cut at {cut}");
+        }
+        // Cut in a thread's block before its stitches, or between two
+        // threads' blocks: that thread isn't there, nor a change to it.
+        let (third, _) = blocks[2];
+        for cut in [third, third + 3, third + 20, blocks[2].1 - 1] {
+            let read = read(&bytes[..cut]).unwrap();
+            assert!(read.cut_short, "cut at {cut}");
+            let has = stitches_in(&bytes, first, second) + stitches_in(&bytes, from, third);
+            assert_eq!(points(&read), all[..has], "cut at {cut}");
+            assert_eq!((read.count(Op::ColorChange), read.colors.len()), (1, 2), "cut at {cut}");
+        }
+        // Cut at its last byte: every stitch, and it's said.
+        let last = read(&bytes[..bytes.len() - 1]).unwrap();
+        assert!(last.cut_short && points(&last) == all);
+        // Cut in its header, or before anything's sewn: refused.
+        for cut in [5, 40, 100, 200, 225, 226, blocks[0].1, blocks[0].1 + 2] {
+            let read = crate::formats::read_stream(&bytes[..cut], Format::Vp3);
+            assert_eq!(read.err(), Some(ReadError::Truncated), "cut at {cut}");
+        }
+        // A thread's stitches said to be longer than its block is a
+        // damaged file, whole or cut short.
+        let mut longer = bytes.clone();
+        let said = from - 7;
+        longer[said..said + 4].copy_from_slice(&100_000u32.to_be_bytes());
+        for cut in [longer.len(), from + 10] {
+            let got = read(&longer[..cut]).err();
+            assert_eq!(
+                got,
+                Some(ReadError::Malformed("a block longer than its file")),
+                "cut at {cut}"
+            );
+        }
     }
 
     #[test]

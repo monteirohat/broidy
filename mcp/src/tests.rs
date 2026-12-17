@@ -1306,15 +1306,60 @@ fn a_zeng_hsing_machines_file_is_made_a_design_of_its_stitches_in_its_threads() 
     assert_eq!(made["objects"][0]["kind"], "manual");
     assert_eq!(made["name"], "badge");
     assert_eq!(std::fs::read(&from).expect("the machine's file"), zhs);
-    // One cut short is said to be, and what a design is made of: every
-    // machine's file it's made of, a ZHS among them.
+    // One cut short in its end is made a design of every stitch it has,
+    // and that it ends early is said.
     let torn = agent.path("torn.zhs");
     std::fs::write(&torn, &zhs[..zhs.len() - 2]).expect("the machine's file");
+    let made = agent.said("import_design", json!({"from": torn, "design": agent.path("torn.svg")}));
+    assert_eq!(made["objects"].as_array().map(Vec::len), Some(2), "{made}");
+    assert_eq!(
+        made["left_out"],
+        json!(["The file ends early: stitches may be missing."])
+    );
+    // One cut short before anything can be placed can't be read: it's
+    // said to be, and what a design is made of, every machine's file it's
+    // made of, a ZHS among them.
+    let torn = agent.path("torn-early.zhs");
+    std::fs::write(&torn, &zhs[..0x20]).expect("the machine's file");
     let why = agent
-        .call("import_design", json!({"from": torn, "design": agent.path("torn.svg")}))
+        .call(
+            "import_design",
+            json!({"from": torn, "design": agent.path("torn-early.svg")}),
+        )
         .expect_err("it can't be read");
     assert!(why.contains("cut short"), "{why}");
     assert!(why.ends_with("dst, exp, pes, pec, jef, vp3, pen, cse, zhs."), "{why}");
+}
+
+#[test]
+fn a_machines_file_cut_short_is_made_a_design_of_what_it_has_and_that_is_said() {
+    // A design's stitches, as a DST, its last stitches and its end gone:
+    // a download that stopped part way.
+    let mut agent = Agent::new("cut-short");
+    agent.patch();
+    agent.said("export", json!({"path": agent.path("leaf.dst")}));
+    let whole = std::fs::read(agent.path("leaf.dst")).expect("the machine's file");
+    let from = agent.path("cut.dst");
+    std::fs::write(&from, &whole[..whole.len() - 30]).expect("the machine's file");
+    let mut other = Agent::new("cut-short-made");
+    let all = other.said(
+        "import_design",
+        json!({"from": agent.path("leaf.dst"), "design": other.path("whole.svg")}),
+    );
+    assert!(all.get("left_out").is_none(), "{all}");
+    let made = other.said("import_design", json!({"from": from, "design": other.path("cut.svg")}));
+    assert_eq!(
+        made["left_out"],
+        json!(["The file ends early: stitches may be missing."]),
+        "{made}"
+    );
+    let (has, had) = (made["stitches"].as_u64(), all["stitches"].as_u64());
+    assert!(has > Some(0) && has < had, "{has:?} of {had:?}");
+    // The file it's made from is left as it is.
+    assert_eq!(
+        std::fs::read(&from).expect("the machine's file"),
+        whole[..whole.len() - 30]
+    );
 }
 
 #[test]

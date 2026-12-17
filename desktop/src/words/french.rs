@@ -1072,6 +1072,7 @@ pub(super) const WORDS: Words = Words {
     slow_to_come: "Le fichier tarde à arriver : il est peut-être conservé ailleurs et en route vers cet ordinateur.",
     couldnt_save: "Impossible d'enregistrer",
     opened_with_notes: "Ouvert, avec des éléments laissés de côté",
+    file_ends_early: "Le fichier se termine trop tôt : des points peuvent manquer.",
     font_missing: "Une police est manquante",
     font_missing_line: "« {font} » n'est pas sur cet ordinateur. Le texte composé avec elle est brodé tel qu'il a été enregistré ; pour le modifier, choisissez d'abord une autre police.",
     font_not_here: "Cette police n'est pas sur cet ordinateur. Choisissez-en une autre pour modifier le texte.",

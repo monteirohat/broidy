@@ -50,7 +50,7 @@ Anywhere a server is set up as a command (Claude Desktop, and others):
 |------|--------------|
 | `new_design` | starts an empty design: its file, hoop and cloth |
 | `new_swatch` | starts a design that's a swatch for a cloth: what comes out differently from cloth to cloth, to sew and measure |
-| `import_design` | makes a design of an SVG drawing, or of a machine's file (dst, exp, pes, pec, jef, vp3, pen, zhs) |
+| `import_design` | makes a design of an SVG drawing, or of a machine's file (dst, exp, pes, pec, jef, vp3, pen, zhs); one that ends early is made of the stitches it has, and `left_out` says so |
 | `get_design` | the design in brief: hoop, cloth, threads, each object with its bounds and stitches, the pictures laid to draw over |
 | `set_design` | its name, hoop, cloth, machine and settings |
 | `list_machines` | the machines a design can be made for, by maker: each one's hoops, file and shortest stitch |

@@ -5,6 +5,20 @@
 //! jump, cut, change thread, end). A writer turns a stream into bytes; a
 //! reader turns bytes into a stream. What differs between formats is
 //! only how far one command can move, and how the bytes spell it.
+//!
+//! A file that ends before it should (a download that stopped part way,
+//! a stick pulled out while it was written) is read as far as it goes:
+//! every whole record before it stops, never part of one, and said to
+//! be cut short ([`Stream::cut_short`]). What tells each format's file
+//! cut short is its own: a DST, a JEF, a PEC (and the PEC block of a
+//! PES), a PEN and a ZHS end with a record that says so, which it hasn't;
+//! a VP3 says how long each thread's block is, and is shorter, or has
+//! fewer threads than it says; an EXP has no end, and stops in the
+//! middle of a record. One cut before anything could be placed (in its
+//! header or its list of threads, or before two needle points) is
+//! refused as cut short ([`ReadError::Truncated`]), and what isn't the
+//! format's file at all isn't taken for one cut short: see each
+//! reader for how it's told.
 
 mod dst;
 mod exp;
@@ -24,6 +38,7 @@ pub use kept::{read_plan, write_plan};
 pub use palettes::{JEF_NUMBERS, JEF_THREADS, PEC_THREADS};
 pub use stream::{Command, Op, STAND_INS, Stream, UNITS_PER_MM};
 pub use zhs::read as read_zhs;
+pub(crate) use zhs::stream as zhs_stream;
 
 use crate::model::Lock;
 use crate::plan::StitchPlan;
@@ -146,7 +161,9 @@ impl std::error::Error for WriteError {}
 pub enum ReadError {
     /// It doesn't start the way this format's files do.
     NotThisFormat,
-    /// It ends before it should.
+    /// It ends before anything in it can be placed: in its header, its
+    /// list of threads, or before it has two needle points. (One that
+    /// ends later is read as far as it goes: see [`Stream::cut_short`].)
     Truncated,
     /// It says something this format doesn't allow.
     Malformed(&'static str),
@@ -192,9 +209,10 @@ pub fn write_stream(stream: &Stream, format: Format) -> Result<Vec<u8>, WriteErr
     })
 }
 
-/// A machine file's commands.
+/// A machine file's commands: as far as it goes, where it's cut short
+/// ([`Stream::cut_short`]).
 pub fn read_stream(bytes: &[u8], format: Format) -> Result<Stream, ReadError> {
-    match format {
+    let stream = match format {
         Format::Dst => dst::read(bytes),
         Format::Exp => exp::read(bytes),
         Format::Pes => pes::read(bytes),
@@ -202,10 +220,22 @@ pub fn read_stream(bytes: &[u8], format: Format) -> Result<Stream, ReadError> {
         Format::Jef => jef::read(bytes),
         Format::Vp3 => vp3::read(bytes),
         Format::Pen => pen::read(bytes),
+    }?;
+    something_to_sew(stream)
+}
+
+/// A stream read from a file, where it's whole or has something to sew
+/// before it was cut short; one cut before it had is refused as cut
+/// short, nothing in it placed.
+pub(crate) fn something_to_sew(stream: Stream) -> Result<Stream, ReadError> {
+    if stream.cut_short && stream.to_plan().is_empty() {
+        return Err(ReadError::Truncated);
     }
+    Ok(stream)
 }
 
 /// A machine file as a plan: its needle points, in runs and blocks.
+/// (Whether it was cut short is [`read_stream`]'s to say.)
 pub fn read(bytes: &[u8], format: Format) -> Result<StitchPlan, ReadError> {
     read_stream(bytes, format).map(|s| s.to_plan())
 }
@@ -341,6 +371,21 @@ pub(crate) mod testing {
             Color::BLACK,
         ));
         crate::plan::plan(&d)
+    }
+
+    /// The needle points a stream puts down, in order.
+    pub fn points(stream: &Stream) -> Vec<(i32, i32)> {
+        (stream.commands.iter())
+            .filter(|c| c.op == Op::Stitch)
+            .map(|c| (c.x, c.y))
+            .collect()
+    }
+
+    /// Bytes of no format, the same every time.
+    pub fn junk(len: usize) -> Vec<u8> {
+        (0..len as u32)
+            .map(|i| (i.wrapping_mul(2654435761) >> 13) as u8)
+            .collect()
     }
 
     /// Writes the sample in `format`, reads it back, and checks that
@@ -482,6 +527,67 @@ pub(crate) mod testing {
         let mut pec = write(&sample(), Format::Pec, Lock::default()).unwrap();
         pec.splice(540..540, [0x87, 0xFF, 0x00].repeat(6));
         assert_eq!(read_stream(&pec, Format::Pec).err(), far);
+    }
+
+    #[test]
+    fn a_file_cut_short_anywhere_opens_with_the_needle_points_before_the_cut_and_says_so() {
+        for format in Format::ALL {
+            let bytes = write(&sample(), format, Lock::default()).unwrap();
+            let whole = read_stream(&bytes, format).unwrap();
+            assert!(!whole.cut_short, "{format:?}");
+            let all = points(&whole);
+            // The most needle points a cut before this one was read with.
+            let mut most = 0;
+            for cut in 0..bytes.len() {
+                match read_stream(&bytes[..cut], format) {
+                    Ok(read) => {
+                        let has = points(&read);
+                        // The whole file's, as far as they go: none
+                        // made up, and none fewer for a later cut.
+                        assert!(all.starts_with(&has), "{format:?} cut at {cut}");
+                        assert!(has.len() >= most, "{format:?} cut at {cut}: {} of {most}", has.len());
+                        most = has.len();
+                        // And said to be cut short: but of an EXP cut
+                        // between two records, which has no end to
+                        // miss, of a Brother file cut after its
+                        // stitches' end, in the pictures after them,
+                        // and of nothing at all, which is a PEN's
+                        // empty design.
+                        let unseen = format == Format::Exp || has.len() == all.len() || cut == 0;
+                        assert!(read.cut_short || unseen, "{format:?} cut at {cut}");
+                    }
+                    // Refused, before anything could be placed.
+                    Err(why) => {
+                        assert!(
+                            matches!(why, ReadError::Truncated | ReadError::NotThisFormat),
+                            "{format:?} cut at {cut}: {why}"
+                        );
+                        assert!(most < 2, "{format:?} cut at {cut}: {why}, after {most} needle points");
+                    }
+                }
+            }
+            assert!(most + 1 >= all.len(), "{format:?}: {most} of {}", all.len());
+        }
+    }
+
+    #[test]
+    fn what_isnt_a_formats_file_isnt_read_as_one_whole_or_cut_short() {
+        for format in Format::ALL {
+            // (An EXP has no header and no end: any bytes are some EXP's.)
+            if format == Format::Exp {
+                continue;
+            }
+            for other in Format::ALL.into_iter().filter(|&other| other != format) {
+                let bytes = write(&sample(), other, Lock::default()).unwrap();
+                for cut in [bytes.len(), bytes.len() * 2 / 3, bytes.len() / 3] {
+                    let read = read_stream(&bytes[..cut], format);
+                    assert!(read.is_err(), "{other:?} cut at {cut} read as {format:?}");
+                }
+            }
+            for len in [7, 100, 600, 2000] {
+                assert!(read_stream(&junk(len), format).is_err(), "{format:?}: {len}");
+            }
+        }
     }
 
     #[test]

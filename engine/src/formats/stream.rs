@@ -42,6 +42,12 @@ pub struct Stream {
     /// The thread sewn up to each color change, and after the last: one
     /// more than there are changes (none for an empty design).
     pub colors: Vec<Color>,
+    /// The file it was read from ends before it should (a download that
+    /// stopped part way, a stick pulled out while it was written): the
+    /// commands are those of every whole record before it stops, and
+    /// the design may have gone on past them. Of a stream to be
+    /// written, false, and nothing is made of it.
+    pub cut_short: bool,
 }
 
 /// Machine units to the millimetre.
@@ -159,6 +165,7 @@ impl Stream {
             name: plan.name.clone(),
             commands: out.commands,
             colors,
+            cut_short: false,
         }
     }
 

@@ -333,8 +333,9 @@ pub fn read_as(file: &Path, bytes: std::io::Result<Vec<u8>>) -> Result<(Design, 
 
 /// What was read of a file ([`read_as`]), as a design for a machine
 /// with these hoops: a machine file is in the smallest of them that
-/// holds it (none, or none that does: of the usual sizes). A design of
-/// Broidy's own and a drawing have their own.
+/// holds it (none, or none that does: of the usual sizes), and one cut
+/// short is read as far as it goes, with a note that it ends early. A
+/// design of Broidy's own and a drawing have their own.
 pub fn read_for(
     file: &Path,
     bytes: std::io::Result<Vec<u8>>,
@@ -350,9 +351,13 @@ pub fn read_for(
                 threads: threads.as_deref(),
                 hoops,
             };
-            let mut design = io::open_machine_file_with(&bytes, &extension(file), beside).map_err(|e| e.to_string())?;
+            let opened = io::open_machine_file_with(&bytes, &extension(file), beside).map_err(|e| e.to_string())?;
+            let mut design = opened.design;
             design.name = name;
-            Ok((design, kind, Vec::new()))
+            // One that ends before it should is opened as far as it goes,
+            // and that's said: nothing's made up for what's missing.
+            let notes = (opened.cut_short).then(|| crate::words::words().file_ends_early.to_string());
+            Ok((design, kind, notes.into_iter().collect()))
         }
         Kind::Design | Kind::Drawing => {
             let kind = if io::is_design_svg(&bytes) {
@@ -3863,6 +3868,29 @@ mod tests {
         assert_eq!(document.folder.as_deref(), Some(folder.as_path()));
         assert_eq!(document.stats.stitches, sewn.stitch_count());
         assert_eq!(document.colors().len(), 2);
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn a_machine_file_cut_short_opens_with_what_it_has_and_says_so() {
+        let folder = folder("cut-short");
+        let sewn = plan::plan(&sample());
+        let whole = formats::write(&sewn, Format::Dst, Lock::NONE).unwrap();
+        // A download that stopped part way: the end of its stitches gone
+        // (its last ten records, of three bytes each).
+        let file = folder.join("Leaf.dst");
+        std::fs::write(&file, &whole[..whole.len() - 30]).unwrap();
+        let (document, notes) = Document::open(&file).unwrap();
+        assert_eq!(notes, [crate::words::words().file_ends_early]);
+        assert!(document.stats.stitches > 0 && document.stats.stitches < sewn.stitch_count());
+        // Nothing to be said of a whole one.
+        std::fs::write(&file, &whole).unwrap();
+        let (document, notes) = Document::open(&file).unwrap();
+        assert!(notes.is_empty(), "{notes:?}");
+        assert_eq!(document.stats.stitches, sewn.stitch_count());
+        // One that ends before anything can be placed is still refused.
+        std::fs::write(&file, &whole[..100]).unwrap();
+        assert!(Document::open(&file).is_err());
         std::fs::remove_dir_all(folder).unwrap();
     }
 

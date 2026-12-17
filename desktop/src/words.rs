@@ -1121,6 +1121,9 @@ pub struct Words {
     pub slow_to_come: &'static str,
     pub couldnt_save: &'static str,
     pub opened_with_notes: &'static str,
+    /// A machine file opened that ends before it should: a line of
+    /// the notice, and what Send to Machine says of it in its list.
+    pub file_ends_early: &'static str,
     /// A design opened whose lettering names a font the computer
     /// hasn't: the notice's title, its line for each font ({font}),
     /// and what the Lettering panel says under the font's box.
@@ -2255,6 +2258,7 @@ const ENGLISH: Words = Words {
     slow_to_come: "The file is slow to come: it may be kept somewhere else, and on its way to this computer.",
     couldnt_save: "Couldn't save",
     opened_with_notes: "Opened, with something left out",
+    file_ends_early: "The file ends early: stitches may be missing.",
     font_missing: "A font is missing",
     font_missing_line: "“{font}” isn't on this computer. The lettering set in it sews as it was saved; to change it, choose another font for it first.",
     font_not_here: "This font isn't on this computer. Choose another to change the lettering.",
@@ -3357,6 +3361,7 @@ const PORTUGUESE: Words = Words {
     slow_to_come: "O arquivo está demorando a chegar: pode estar guardado em outro lugar e a caminho deste computador.",
     couldnt_save: "Não foi possível salvar",
     opened_with_notes: "Aberto, com algo deixado de fora",
+    file_ends_early: "O arquivo termina antes do fim: podem faltar pontos.",
     font_missing: "Falta uma fonte",
     font_missing_line: "“{font}” não está neste computador. O texto feito com ela é bordado como foi salvo; para alterá-lo, escolha antes outra fonte para ele.",
     font_not_here: "Esta fonte não está neste computador. Escolha outra para alterar o texto.",

@@ -1044,6 +1044,7 @@ pub(super) const WORDS: Words = Words {
     slow_to_come: "Il file tarda ad arrivare: forse è conservato altrove ed è in arrivo su questo computer.",
     couldnt_save: "Impossibile salvare",
     opened_with_notes: "Aperto, con qualcosa tralasciato",
+    file_ends_early: "Il file finisce troppo presto: potrebbero mancare dei punti.",
     font_missing: "Manca un font",
     font_missing_line: "«{font}» non è su questo computer. Il testo composto con esso viene ricamato com'è stato salvato; per modificarlo, scegli prima un altro font.",
     font_not_here: "Questo font non è su questo computer. Scegline un altro per modificare il testo.",

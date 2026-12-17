@@ -5,6 +5,11 @@
 //! chart), a short block of sizes, the stitches, then small pictures of
 //! the design for the machine's screen. A move is one byte when it's
 //! short and two when it's long or isn't sewn; y is down.
+//!
+//! The stitches end with 0xFF: a file without it is cut short, read up
+//! to its last whole record (a change of thread cut is none). One cut
+//! after it, in the pictures, has every stitch and is read as whole.
+//! One cut in its header is refused.
 
 use super::palettes::{PEC_THREADS, places};
 use super::stream::{Command, Op, Stream, moved};
@@ -233,8 +238,11 @@ pub fn read_block(bytes: &[u8], listed: &[Color]) -> Result<Stream, ReadError> {
             ended = true;
             break;
         }
+        // (A record the file stops in the middle of is left out.)
         if first == 0xFE && bytes.get(r.at + 1) == Some(&0xB0) {
-            r.skip(3)?;
+            if r.skip(3).is_err() {
+                break;
+            }
             commands.push(Command {
                 op: Op::ColorChange,
                 x,
@@ -243,8 +251,9 @@ pub fn read_block(bytes: &[u8], listed: &[Color]) -> Result<Stream, ReadError> {
             moving = false;
             continue;
         }
-        let (dx, fx) = read_value(&mut r)?;
-        let (dy, fy) = read_value(&mut r)?;
+        let Ok(((dx, fx), (dy, fy))) = read_value(&mut r).and_then(|x| Ok((x, read_value(&mut r)?))) else {
+            break;
+        };
         x = moved(x, dx)?;
         y = moved(y, dy)?;
         let flags = fx | fy;
@@ -270,7 +279,12 @@ pub fn read_block(bytes: &[u8], listed: &[Color]) -> Result<Stream, ReadError> {
     // The header counts threads, the stitches change them: where the two
     // disagree, the stitches are what's sewn.
     colors.truncate(commands.iter().filter(|c| c.op == Op::ColorChange).count() + 1);
-    Ok(Stream { name, commands, colors })
+    Ok(Stream {
+        name,
+        commands,
+        colors,
+        cut_short: !ended,
+    })
 }
 
 #[cfg(test)]
@@ -329,6 +343,85 @@ mod tests {
             read.count(Op::Trim),
             written.count(Op::Trim) - written.count(Op::ColorChange) - 1
         );
+    }
+
+    /// Where each record of a PEC file's stitches starts, up to its end
+    /// mark's: a change of thread three bytes, any other move two values
+    /// of a byte or two.
+    fn starts(file: &[u8]) -> Vec<usize> {
+        let value = |at: usize| if file[at] & 0x80 != 0 { 2 } else { 1 };
+        let (mut starts, mut at) = (Vec::new(), 8 + STITCHES_AT);
+        while file[at] != 0xFF {
+            starts.push(at);
+            at += match file[at..at + 2] {
+                [0xFE, 0xB0] => 3,
+                _ => value(at) + value(at + value(at)),
+            };
+        }
+        starts.push(at);
+        starts
+    }
+
+    #[test]
+    fn one_cut_short_opens_with_every_whole_record_before_the_cut_and_says_so() {
+        let bytes = write_file(&round_trip(Format::Pec).0);
+        let whole = read_file(&bytes).unwrap();
+        assert!(!whole.cut_short);
+        let starts = starts(&bytes);
+        // What a file that stopped at a record should read as: the same
+        // records, without the end the file would have had.
+        let ended = |at: usize| {
+            let mut file = bytes[..at].to_vec();
+            file.push(0xFF);
+            let mut ended = read_file(&file).unwrap();
+            assert_eq!(ended.commands.pop().map(|c| c.op), Some(Op::End));
+            ended
+        };
+        let half = &starts[starts.len() / 2..];
+        let short = *half.iter().find(|&&at| bytes[at] & 0x80 == 0).unwrap();
+        let long = *half
+            .iter()
+            .find(|&&at| bytes[at] & 0x80 != 0 && bytes[at] != 0xFE)
+            .unwrap();
+        let change = *starts.iter().find(|&&at| bytes[at..at + 2] == [0xFE, 0xB0]).unwrap();
+        let end = *starts.last().unwrap();
+        for (k, &at) in starts.iter().enumerate() {
+            if ![short, long, change, end].contains(&at) {
+                continue;
+            }
+            let ended = ended(at);
+            let next = starts.get(k + 1).copied().unwrap_or(end + 1);
+            for cut in at..next {
+                let read = read_file(&bytes[..cut]).unwrap();
+                assert!(read.cut_short, "cut at {cut}");
+                assert_eq!(read.commands, ended.commands, "cut at {cut}");
+                assert_eq!(read.name, "Sample");
+            }
+        }
+        // A change of thread cut is none, and the threads the header
+        // lists are as many as are sewn.
+        let read = read_file(&bytes[..change + 2]).unwrap();
+        assert_eq!((read.count(Op::ColorChange), read.colors.len()), (0, 1));
+        // Cut after its end, in the pictures: every stitch is there, and
+        // nothing of the design is missing.
+        for cut in [end + 1, bytes.len() - 1] {
+            let read = read_file(&bytes[..cut]).unwrap();
+            assert!(!read.cut_short && read.commands == whole.commands, "cut at {cut}");
+        }
+        // Cut in its header, or before anything's sewn: refused.
+        for cut in [
+            4,
+            8 + 3,
+            8 + 30,
+            8 + 49,
+            8 + 300,
+            8 + STITCHES_AT - 1,
+            8 + STITCHES_AT,
+            starts[1],
+        ] {
+            let read = crate::formats::read_stream(&bytes[..cut], Format::Pec);
+            assert_eq!(read.err(), Some(ReadError::Truncated), "cut at {cut}");
+        }
     }
 
     #[test]

@@ -261,6 +261,8 @@ pub fn mend(stream: &Stream, what: &Mend, lock: Lock, max_step: i32) -> (Stream,
         name: stream.name.clone(),
         commands: out.commands,
         colors,
+        // (Mended, it's as much as was read.)
+        cut_short: stream.cut_short,
     };
     (mended, found)
 }
@@ -276,6 +278,7 @@ mod tests {
             name: "t".into(),
             commands: commands.iter().map(|&(op, x, y)| Command { op, x, y }).collect(),
             colors: colors.to_vec(),
+            cut_short: false,
         }
     }
 

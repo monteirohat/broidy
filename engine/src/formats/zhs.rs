@@ -19,6 +19,10 @@
 //! other kind carries its move on into the next. There's no cut: a move
 //! ends a stretch of stitches, as a DST's do. Tenths of a millimetre.
 //!
+//! A file that stops before its end record is cut short, and read up to
+//! its last whole record: so long as each of those is of a kind a ZHS
+//! has, since nothing else tells a ZHS from another format's file.
+//!
 //! The layout is as pyembroidery's reader has it
 //! (<https://github.com/EmbroidePy/pyembroidery>, MIT, Copyright (c)
 //! 2018 Tatarize), where it's learned from.
@@ -36,6 +40,9 @@ const STITCH: u8 = 0x02;
 const CHANGE: u8 = 0x04;
 const CHECKSUM: u8 = 0x10;
 const END: u8 = 0x80;
+/// The kinds of record a ZHS has: those above, and one whose move is
+/// carried on into the next (seen in files, not known for what).
+const KNOWN: [u8; 6] = [MOVE, STITCH, CHANGE, CHECKSUM, END, 0x41];
 
 /// A move's two bytes as the move, (x, y) with y up.
 fn unwoven(first: u8, second: u8) -> (i32, i32) {
@@ -89,7 +96,7 @@ fn threads(file: &mut Bytes) -> Result<(Vec<Color>, Vec<Option<Spool>>), ReadErr
 
 /// A ZHS file's commands, and the spool the file names each of its
 /// threads as (counting changes of thread, from 0), where it names one.
-fn stream(bytes: &[u8]) -> Result<(Stream, Vec<Option<Spool>>), ReadError> {
+pub(crate) fn stream(bytes: &[u8]) -> Result<(Stream, Vec<Option<Spool>>), ReadError> {
     let mut file = Bytes::new(bytes);
     file.seek(PLACES)?;
     let stitches = file.u32_le()? as usize;
@@ -101,12 +108,16 @@ fn stream(bytes: &[u8]) -> Result<(Stream, Vec<Option<Spool>>), ReadError> {
     let (mut x, mut y) = (0i32, 0i32);
     // The move of records of a kind not known, carried on to the next.
     let (mut dx, mut dy) = (0i32, 0i32);
-    // (A file that stops before its end record is cut short.)
-    loop {
-        let record = file.take(3)?;
+    // Whether its end record was read, and whether every record before
+    // it was of a kind a ZHS has.
+    let (mut ended, mut known) = (false, true);
+    // (A file that stops before its end record is cut short: the part of
+    // a record it stops in is left out.)
+    while let Ok(record) = file.take(3) {
         if record[0] == CHECKSUM {
             continue;
         }
+        known &= KNOWN.contains(&record[0]);
         let (by_x, by_y) = unwoven(record[1], record[2]);
         (dx, dy) = (dx.saturating_add(by_x), dy.saturating_add(by_y));
         let op = match record[0] {
@@ -123,8 +134,15 @@ fn stream(bytes: &[u8]) -> Result<(Stream, Vec<Option<Spool>>), ReadError> {
         (dx, dy) = (0, 0);
         commands.push(Command { op, x, y });
         if op == Op::End {
+            ended = true;
             break;
         }
+    }
+    // With no end and records of kinds a ZHS hasn't, it's no ZHS cut
+    // short: it's another format's file (a ZHS has nothing to tell it
+    // by but its records).
+    if !ended && !known {
+        return Err(ReadError::NotThisFormat);
     }
     // A color to each thread sewn: the list's, as far as it goes.
     let sewn = commands.iter().any(|c| c.op == Op::Stitch);
@@ -133,11 +151,12 @@ fn stream(bytes: &[u8]) -> Result<(Stream, Vec<Option<Spool>>), ReadError> {
         .filter(|_| sewn)
         .map(|k| listed.get(k).copied().unwrap_or(STAND_INS[k % STAND_INS.len()]))
         .collect();
-    let stream = Stream {
+    let stream = super::something_to_sew(Stream {
         name: String::new(),
         commands,
         colors,
-    };
+        cut_short: !ended,
+    })?;
     Ok((stream, spools))
 }
 
@@ -442,7 +461,73 @@ mod tests {
     }
 
     #[test]
-    fn a_file_cut_short_or_damaged_is_refused_not_crashed_on() {
+    fn a_file_cut_short_opens_with_every_whole_record_before_the_cut_and_says_so() {
+        let records = [
+            record(MOVE, 10, 0),
+            record(STITCH, 0, 0),
+            record(STITCH, 20, 0),
+            record(CHECKSUM, 0, 0),
+            record(CHANGE, 1, 0),
+            record(MOVE, 0, 10),
+            record(STITCH, 0, 0),
+            record(0x41, 5, 0),
+            record(STITCH, 20, 0),
+            record(END, 0, 0),
+        ];
+        let whole = file(&[RED, BLUE], "&$Madeira&#Red&#1147&%", &records);
+        let start = whole.len() - records.len() * 3;
+        let (all, named) = stream(&whole).unwrap();
+        assert!(!all.cut_short);
+        // What a file that stopped after its first `k` records should
+        // read as: the same records, without the end it would have had.
+        let ended = |k: usize| {
+            let mut file = whole[..start + 3 * k].to_vec();
+            file.extend(record(END, 0, 0));
+            let (mut ended, _) = stream(&file).unwrap();
+            assert_eq!(ended.commands.pop().map(|c| c.op), Some(Op::End));
+            ended
+        };
+        // Between two records and in the middle of one, the checksum, the
+        // change of thread and the record of a kind not known among them:
+        // the one cut is left out, and every one before it is there.
+        for k in 3..records.len() {
+            let ended = ended(k);
+            for cut in start + 3 * k..start + 3 * k + 3 {
+                let (read, spools) = stream(&whole[..cut]).unwrap();
+                assert!(read.cut_short, "cut at {cut}");
+                assert_eq!(read.commands, ended.commands, "cut at {cut}");
+                assert_eq!(read.colors, all.colors[..read.colors.len()], "cut at {cut}");
+                assert_eq!(spools, named, "cut at {cut}");
+            }
+        }
+        // A change of thread cut is none: the first thread alone.
+        let (first, _) = stream(&whole[..start + 3 * 4 + 1]).unwrap();
+        assert_eq!(
+            (first.count(Op::ColorChange), first.colors.as_slice()),
+            (0, [RED].as_slice())
+        );
+        // Cut before anything's sewn (in its header, its list of threads,
+        // or before its second stitch): refused as cut short.
+        for cut in 0..start + 3 * 3 {
+            assert_eq!(read(&whole[..cut]).err(), Some(ReadError::Truncated), "cut at {cut}");
+        }
+        // Without its end, a file is taken for a ZHS cut short only where
+        // each of its records is of a kind a ZHS has: one of any other is
+        // another format's. With its end, it's passed over as before.
+        let others = [
+            record(STITCH, 0, 0),
+            record(STITCH, 20, 0),
+            record(0x07, 5, 5),
+            record(STITCH, 20, 0),
+        ];
+        let other = file(&[RED], "", &others);
+        assert_eq!(read(&other).err(), Some(ReadError::NotThisFormat));
+        let other = file(&[RED], "", &[others.as_slice(), &[record(END, 0, 0)]].concat());
+        assert_eq!(read_plan(&other).stitch_count(), 3);
+    }
+
+    #[test]
+    fn a_file_damaged_is_refused_not_crashed_on() {
         let records = [
             record(MOVE, 10, 0),
             record(STITCH, 0, 0),
@@ -453,10 +538,6 @@ mod tests {
         ];
         let whole = file(&[RED, BLUE], "&$Madeira&#Red&#1147&%", &records);
         assert!(read(&whole).is_ok());
-        // Cut anywhere before its end record: it's said to be cut short.
-        for cut in 0..whole.len() {
-            assert_eq!(read(&whole[..cut]).err(), Some(ReadError::Truncated), "cut at {cut}");
-        }
         // Where its stitches or threads are said to be past its end.
         for at in [0x0F, 0x13] {
             for far in [whole.len() as u32 + 1, u32::MAX] {
@@ -491,10 +572,13 @@ mod tests {
         for len in [0, 1, 7, 15, 19, 23, 100, 600, 3000] {
             let _ = read(&junk[..len]);
         }
-        // A file of another format, named as a ZHS, isn't read as one.
+        // A file of another format, named as a ZHS, isn't read as one,
+        // whole or cut short.
         for format in Format::ALL {
             let bytes = write(&sample(), format, Lock::default()).unwrap();
-            assert!(read(&bytes).is_err(), "{format:?}");
+            for cut in [bytes.len(), bytes.len() * 2 / 3, bytes.len() / 3] {
+                assert!(read(&bytes[..cut]).is_err(), "{format:?} cut at {cut}");
+            }
         }
     }
 }

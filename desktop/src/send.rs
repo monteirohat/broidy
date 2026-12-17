@@ -92,6 +92,9 @@ pub struct Sewn {
     /// The machine's file it was read from, where it was one: that's
     /// what's sent, where it's the kind of file asked for.
     as_read: Option<(Format, Vec<u8>)>,
+    /// The file it was read from ends before it should: stitches may
+    /// be missing.
+    ends_early: bool,
 }
 
 impl Sewn {
@@ -108,6 +111,7 @@ impl Sewn {
             },
             stitches,
             as_read: None,
+            ends_early: false,
         }
     }
 
@@ -116,9 +120,13 @@ impl Sewn {
         let bytes = std::fs::read(file).map_err(|why| why.to_string())?;
         let ending = file.extension().map(|ending| ending.to_string_lossy().into_owned());
         let as_read = (ending.as_deref().and_then(Format::from_extension)).map(|format| (format, bytes.clone()));
-        let (document, _) = Document::open_as(file, Ok(bytes))?;
+        let (document, notes) = Document::open_as(file, Ok(bytes))?;
+        let ends_early = notes.iter().any(|note| note == words().file_ends_early);
         Ok(Sewn {
-            as_read,
+            // One that ends early is written anew from what was read, to
+            // end as a machine's file does; not sent cut short.
+            as_read: as_read.filter(|_| !ends_early),
+            ends_early,
             ..Sewn::of(&document)
         })
     }
@@ -1142,7 +1150,8 @@ fn no_drive(ui: &mut Ui, wide: f32) {
 }
 
 /// A design in the list: its name; under it how large it is and how
-/// many stitches, or why it wasn't read or sent; at its right what
+/// many stitches (and that its file ends early, where it does), or why
+/// it wasn't read or sent; at its right what
 /// it's doing or where it went, and the cross that takes it off the
 /// list (`can_remove`: while nothing's being sent). True when that's
 /// pressed. `fields`: the sizes it may be for where it's sent, where
@@ -1182,6 +1191,13 @@ fn design_row(ui: &mut Ui, row: &Row, fields: &[(f64, f64)], unit: Unit, can_rem
             }
         }
     };
+    // A file that ends early says so after that, as a warning: it's sent
+    // as far as it goes.
+    let ends_early = !trouble && matches!(&row.what, What::Ready(sewn) if sewn.ends_early);
+    let about = match ends_early {
+        true => format!("{about} · {}", said.file_ends_early),
+        false => about,
+    };
     let state = match &row.state {
         State::Sending => said.send.sending.to_string(),
         State::Sent(named) if named.is_empty() => said.send.sent.to_string(),
@@ -1215,13 +1231,17 @@ fn design_row(ui: &mut Ui, row: &Row, fields: &[(f64, f64)], unit: Unit, can_rem
         );
         ui.painter()
             .galley(pos2(rect.left() + 4.0, rect.center().y - 17.0), name, colors.text);
-        let ink = if trouble { colors.error } else { colors.text_secondary };
+        let ink = match (trouble, ends_early) {
+            (true, _) => colors.error,
+            (_, true) => colors.warning,
+            _ => colors.text_secondary,
+        };
         let under = widgets::fitted(ui, &about, theme::regular(11.5), ink, room);
         ui.painter()
             .galley(pos2(rect.left() + 4.0, rect.center().y + 1.0), under, ink);
     }
     // (All of what's under its name, where it's cut short.)
-    if trouble {
+    if trouble || ends_early {
         response.on_hover_text(&about);
     }
     let within = egui::UiBuilder::new()
@@ -1276,6 +1296,33 @@ mod tests {
             empty.written(Format::Pes, "Empty.pes"),
             Err(words().nothing_drawn.to_string())
         );
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn a_machines_file_cut_short_is_said_to_be_and_sent_written_anew() {
+        let document = line("Leaf", 40.0);
+        let lock = document.design.settings.lock;
+        let dst = formats::write(&document.plan, Format::Dst, lock).unwrap();
+        let folder = std::env::temp_dir().join(format!("broidy-send-cut-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let file = folder.join("Leaf.dst");
+        // Its stitches stop part way (its last ten records gone, of three
+        // bytes each): no end, which a machine looks for.
+        let cut = &dst[..dst.len() - 30];
+        std::fs::write(&file, cut).unwrap();
+        let read = Sewn::read(&file).unwrap();
+        assert!(read.ends_early);
+        assert!(read.stitches > 0);
+        // What goes to the machine is what was read, written whole, not
+        // the file cut short.
+        let sent = read.written(Format::Dst, "Leaf.dst").unwrap();
+        assert_ne!(sent, cut);
+        let again = io::open_machine_file(&sent, "dst").unwrap();
+        assert!(!again.cut_short);
+        // Nothing's said of a whole one.
+        std::fs::write(&file, &dst).unwrap();
+        assert!(!Sewn::read(&file).unwrap().ends_early);
         std::fs::remove_dir_all(folder).unwrap();
     }
 

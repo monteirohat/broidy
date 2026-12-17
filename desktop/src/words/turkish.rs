@@ -1033,6 +1033,7 @@ pub(super) const WORDS: Words = Words {
     slow_to_come: "Dosyanın gelmesi uzun sürüyor: başka bir yerde saklanıyor ve bu bilgisayara geliyor olabilir.",
     couldnt_save: "Kaydedilemedi:",
     opened_with_notes: "Açıldı, ancak bazı şeyler dışarıda kaldı",
+    file_ends_early: "Dosya erken bitiyor: bazı dikişler eksik olabilir.",
     font_missing: "Bir yazı tipi eksik",
     font_missing_line: "“{font}” bu bilgisayarda yok. Onunla yazılan yazı kaydedildiği gibi işlenir; değiştirmek için önce ona başka bir yazı tipi seçin.",
     font_not_here: "Bu yazı tipi bu bilgisayarda yok. Yazıyı değiştirmek için başka birini seçin.",

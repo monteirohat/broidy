@@ -5,6 +5,10 @@
 //! places in Janome's chart, then two bytes a stitch: signed moves, y
 //! up. 0x80 starts the other commands. There's no cut command: as in
 //! DST, three jumps in a row are a cut.
+//!
+//! The stitches end with 0x80 0x10: a file without it is cut short,
+//! read up to its last whole record. One cut in its header or its list
+//! of threads is refused.
 
 use super::palettes::{JEF_THREADS, places};
 use super::stream::{Command, Op, Stream, moved};
@@ -135,6 +139,8 @@ pub fn read(bytes: &[u8]) -> Result<Stream, ReadError> {
     let mut commands: Vec<Command> = Vec::new();
     let (mut x, mut y) = (0i32, 0i32);
     let mut jumps = 0;
+    let mut ended = false;
+    // (Whole records: one the file stops in the middle of is left out.)
     while r.left() >= 2 {
         let (a, b) = (r.u8()?, r.u8()?);
         if a != 0x80 {
@@ -146,6 +152,7 @@ pub fn read(bytes: &[u8]) -> Result<Stream, ReadError> {
         }
         if b == 0x10 {
             commands.push(Command { op: Op::End, x, y });
+            ended = true;
             break;
         }
         if r.left() < 2 {
@@ -177,6 +184,7 @@ pub fn read(bytes: &[u8]) -> Result<Stream, ReadError> {
         name: String::new(),
         commands,
         colors,
+        cut_short: !ended,
     })
 }
 
@@ -223,6 +231,7 @@ mod tests {
                 cmd(Op::End, 25, 0),
             ],
             colors: vec![Color::BLACK],
+            cut_short: false,
         };
         let bytes = write(&stream);
         let body = &bytes[0x74 + 8..];
@@ -233,6 +242,57 @@ mod tests {
         let back = read(&bytes).unwrap();
         assert_eq!(back.count(Op::Trim), 1);
         assert_eq!(back.commands.last().map(|c| (c.op, c.x, c.y)), Some((Op::End, 25, 0)));
+    }
+
+    #[test]
+    fn one_cut_short_opens_with_every_whole_record_before_the_cut_and_says_so() {
+        let bytes = write(&round_trip(Format::Jef).0);
+        let whole = read(&bytes).unwrap();
+        assert!(!whole.cut_short);
+        let start = i32::from_le_bytes(bytes[..4].try_into().unwrap()) as usize;
+        // Where each record starts, two bytes a stitch and four any other,
+        // up to the end's.
+        let (mut starts, mut at) = (Vec::new(), start);
+        while bytes[at..at + 2] != [0x80, 0x10] {
+            starts.push(at);
+            at += if bytes[at] == 0x80 { 4 } else { 2 };
+        }
+        starts.push(at);
+        // What a file that stopped at a record should read as: the same
+        // records, without the end the file would have had.
+        let ended = |at: usize| {
+            let mut file = bytes[..at].to_vec();
+            file.extend([0x80, 0x10]);
+            let mut ended = read(&file).unwrap();
+            assert_eq!(ended.commands.pop().map(|c| c.op), Some(Op::End));
+            ended
+        };
+        let half = &starts[starts.len() / 2..];
+        let stitch = *half.iter().find(|&&at| bytes[at] != 0x80).unwrap();
+        let jump = *half.iter().find(|&&at| bytes[at..at + 2] == [0x80, 0x02]).unwrap();
+        let change = *starts.iter().find(|&&at| bytes[at..at + 2] == [0x80, 0x01]).unwrap();
+        let end = *starts.last().unwrap();
+        for at in [stitch, jump, change, end] {
+            let ended = ended(at);
+            let long = if bytes[at] == 0x80 && at != end { 4 } else { 2 };
+            for cut in at..at + long {
+                let read = read(&bytes[..cut]).unwrap();
+                assert!(read.cut_short, "cut at {cut}");
+                assert_eq!(read.commands, ended.commands, "cut at {cut}");
+                assert_eq!(read.colors, whole.colors, "cut at {cut}");
+            }
+        }
+        // A change of thread cut is none.
+        assert_eq!(read(&bytes[..change + 2]).unwrap().count(Op::ColorChange), 0);
+        // Cut before its end: every stitch, and it's said.
+        let read_all = read(&bytes[..end]).unwrap();
+        assert_eq!(read_all.count(Op::Stitch), whole.count(Op::Stitch));
+        // Cut in its header or its list of threads, or before anything's
+        // sewn: refused.
+        for cut in [3, 8, 0x18, THREADS_AT, start - 1, start, start + 2] {
+            let read = crate::formats::read_stream(&bytes[..cut], Format::Jef);
+            assert_eq!(read.err(), Some(ReadError::Truncated), "cut at {cut}");
+        }
     }
 
     #[test]

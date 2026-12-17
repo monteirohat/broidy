@@ -2349,6 +2349,120 @@ fn a_zeng_hsing_machines_file_is_among_the_designs_and_opens_in_its_threads() {
     std::fs::remove_dir_all(folder).unwrap();
 }
 
+/// The folder of a test of a machine file cut short, and the file: the
+/// folder's Marigold as a DST stopped half way through its stitches, a
+/// download that didn't finish, with no end.
+fn cut_short_dst(test: &str) -> (PathBuf, PathBuf) {
+    let folder = folder(test);
+    let whole = std::fs::read(folder.join("Marigold.dst")).unwrap();
+    let file = folder.join("Cut.dst");
+    std::fs::write(&file, &whole[..512 + (whole.len() - 512) / 2]).unwrap();
+    (folder, file)
+}
+
+/// What Send to Machine's Add Files… is answered with, in the test of a
+/// file cut short.
+fn cut_short_files(_: Option<&Path>) -> Vec<PathBuf> {
+    let folder = std::env::temp_dir().join(format!("broidy-screens-send-cut-short-{}", std::process::id()));
+    vec![folder.join("Cut.dst")]
+}
+
+#[test]
+fn a_machine_file_cut_short_opens_with_the_stitches_it_has_and_says_it_ends_early() {
+    use serde_json::json;
+    let (folder, cut) = cut_short_dst("cut-short");
+    let whole = std::fs::read(folder.join("Marigold.dst")).unwrap();
+    let all = plan::plan(&io::open_machine_file(&whole, "dst").unwrap().design).stitch_count();
+    // Chosen in the gallery, where it's among the folder's embroidery
+    // with its picture, and opened: in a tab of its own with the
+    // stitches it has, and the notice says it ends early.
+    for (theme, name) in [(egui::Theme::Light, ""), (egui::Theme::Dark, "-dark")] {
+        let mut harness = harness(theme, MenuBar::InWindow);
+        harness.run_steps(2);
+        let ctx = harness.ctx.clone();
+        app(&mut harness).settings.gallery_folder = Some(folder.clone());
+        app(&mut harness).run(Command::Gallery, &ctx);
+        settle(&mut harness);
+        assert_eq!(app(&mut harness).gallery_mut().unwrap().count(), 7);
+        harness.get_by_label("Cut.dst").click();
+        settle(&mut harness);
+        assert_eq!(app(&mut harness).gallery_mut().unwrap().chosen(), Some(cut.as_path()));
+        keep(&mut harness, &format!("gallery-cut-short{name}"));
+        harness.key_press(egui::Key::Enter);
+        harness.run_steps(3);
+        until(&mut harness, "the file to open", |harness| {
+            app(harness).opening().is_empty() && !app(harness).in_gallery()
+        });
+        let (title, lines) = app(&mut harness).notice().expect("it's said");
+        assert_eq!(title, "Opened, with something left out");
+        assert_eq!(lines, ["The file ends early: stitches may be missing."]);
+        let document = app(&mut harness).document();
+        assert_eq!(document.title(), "Cut");
+        let has = document.stats.stitches;
+        assert!(has > all / 3 && has < all, "{has} of {all}");
+        keep(&mut harness, &format!("cut-short-opened{name}"));
+        // Answered, it's the design as it was read, to go on with.
+        harness.get_by_label("OK").click();
+        harness.run_steps(3);
+        assert_eq!(app(&mut harness).notice(), None);
+        assert_eq!(app(&mut harness).document().stats.stitches, has);
+    }
+
+    // Opened by an agent, in a tab beside the one showing: its answer
+    // says it too (to the agent that asked, as what's left out is).
+    let mut harness = at_work(Tool::Select);
+    harness.get_by_label("MCP Server: Stopped").click();
+    harness.run_steps(3);
+    app(&mut harness).agents.listen_at(0);
+    server_switch(&harness).click();
+    harness.run_steps(3);
+    let address = app(&mut harness).agents.address().expect("its address");
+    let opened = called(&mut harness, &address, "open_design", json!({"path": cut}));
+    harness.run_steps(2);
+    assert_eq!(
+        opened["left_out"],
+        json!(["The file ends early: stitches may be missing."])
+    );
+    assert_eq!(app(&mut harness).tab_names(), ["Untitled", "Cut"]);
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
+#[test]
+fn a_machine_file_cut_short_added_to_send_to_machine_says_it_ends_early() {
+    let (folder, _) = cut_short_dst("send-cut-short");
+    let marigold = folder.join("Marigold.dst");
+    for (theme, name) in [(egui::Theme::Light, ""), (egui::Theme::Dark, "-dark")] {
+        // Sent from the start screen, Marigold picked there, and the
+        // file cut short added to the list.
+        let mut settings = Settings::default();
+        settings.recent = vec![marigold.clone()];
+        let mut harness = harness_at_home(theme, MenuBar::InWindow, settings);
+        settle(&mut harness);
+        let machine = broidy_desktop::wifi::Pretend::new("192.168.0.23", "NV880E");
+        let drives = broidy_desktop::drives::Folders::default();
+        sends_with(&mut harness, &machine, &drives, cut_short_files);
+        assert_eq!(picked_file(&mut harness), Some(marigold.clone()));
+        harness.get_by_label("Send").click();
+        harness.run_steps(3);
+        sent(&mut harness);
+        harness.get_by_label("Add").click();
+        harness.run_steps(4);
+        harness.get_by_label("Add Files…").click();
+        harness.run_steps(3);
+        sent(&mut harness);
+        // Read, and to be sent as far as it goes: how large and how many
+        // stitches, then that it ends early.
+        let said = said_of(&harness, "Cut");
+        assert!(
+            said.contains("stitches · The file ends early: stitches may be missing."),
+            "{said}"
+        );
+        assert!(!said_of(&harness, "Marigold").contains("ends early"));
+        keep(&mut harness, &format!("send-cut-short{name}"));
+    }
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
 #[test]
 fn the_gallery_is_left_with_escape_and_an_empty_folder_says_so() {
     let folder = folder("empty");

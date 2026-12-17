@@ -7,6 +7,11 @@
 //! this engine needs to read one. From version 5 on, the first part also
 //! lists the threads in the colors the design was made in, where the PEC
 //! block can only give the nearest of Brother's 64.
+//!
+//! A file cut short in the PEC block's stitches is read as far as they
+//! go, as a PEC is. One cut before them (in the first part, which this
+//! engine reads only for its threads, or in the block's header) has
+//! nothing that can be placed, and is refused.
 
 use super::palettes::{PEC_THREADS, places};
 use super::pec;
@@ -456,6 +461,7 @@ mod tests {
             name: "Test".into(),
             commands,
             colors: colors.to_vec(),
+            cut_short: false,
         }
     }
 
@@ -475,6 +481,32 @@ mod tests {
         let (red, blue) = (Color::rgb(0xc0, 0x10, 0x10), Color::rgb(0x10, 0x10, 0xc0));
         let bytes = version_6(&sewn_in(&[red, blue, red]), &[red, blue]);
         assert_eq!(read(&bytes).unwrap().colors, [red, blue, red]);
+    }
+
+    #[test]
+    fn one_cut_short_in_its_stitches_opens_as_far_as_they_go_and_one_cut_before_them_is_refused() {
+        let written = round_trip(Format::Pes).0;
+        let bytes = write(&written).unwrap();
+        let whole = read(&bytes).unwrap();
+        assert!(!whole.cut_short);
+        // Its PEC block is a PEC file's, after the file's own 8 bytes.
+        let pec_at = u32::from_le_bytes(bytes[8..12].try_into().unwrap()) as usize;
+        let pec = pec::write_file(&written);
+        assert_eq!(bytes[pec_at..], pec[8..]);
+        // Cut in the block's stitches, it reads as the PEC file cut there.
+        let stitches = 532 + u32::from_le_bytes([pec[8 + 514], pec[8 + 515], pec[8 + 516], 0]) as usize - 20;
+        for at in [533, 600, (532 + stitches) / 2, stitches - 1] {
+            let cut = read(&bytes[..pec_at + at]).unwrap();
+            assert!(cut.cut_short, "cut at {at}");
+            assert_eq!(cut, pec::read_file(&pec[..8 + at]).unwrap(), "cut at {at}");
+        }
+        // Cut before them: in the part Brother's software keeps, which
+        // this engine reads only for its threads, or in the block's
+        // header, nothing can be placed.
+        for cut in [10, 30, pec_at / 2, pec_at, pec_at + 100, pec_at + 532] {
+            let read = crate::formats::read_stream(&bytes[..cut], Format::Pes);
+            assert_eq!(read.err(), Some(ReadError::Truncated), "cut at {cut}");
+        }
     }
 
     #[test]

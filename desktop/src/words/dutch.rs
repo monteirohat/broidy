@@ -1042,6 +1042,7 @@ pub(super) const WORDS: Words = Words {
     slow_to_come: "Het bestand laat op zich wachten: misschien wordt het ergens anders bewaard en is het onderweg naar deze computer.",
     couldnt_save: "Fout bij opslaan van",
     opened_with_notes: "Geopend, maar niet alles is overgenomen",
+    file_ends_early: "Het bestand houdt te vroeg op: er kunnen steken ontbreken.",
     font_missing: "Er ontbreekt een lettertype",
     font_missing_line: "‘{font}’ staat niet op deze computer. De tekst die ermee is gezet wordt geborduurd zoals hij is bewaard; kies er eerst een ander lettertype voor om hem te wijzigen.",
     font_not_here: "Dit lettertype staat niet op deze computer. Kies een ander om de tekst te wijzigen.",

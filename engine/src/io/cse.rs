@@ -213,7 +213,18 @@ fn stretches(xml: &str, swatches: &HashMap<String, Swatch>, more: &mut bool) -> 
 /// Stitches are numbered through the whole DST, each of its records
 /// one; but the specification's own samples start every thread again
 /// from nothing, and a file written that way is counted that way.
+///
+/// (Whether its stitches end before they should is
+/// [`crate::io::open_machine_file`]'s to say.)
 pub fn read_cse(bytes: &[u8]) -> Result<(StitchPlan, Vec<String>), ReadError> {
+    read(bytes).map(|(stream, notes)| (stream.to_plan(), notes))
+}
+
+/// A CSE file's stitches as commands ([`read_cse`]), said to be cut
+/// short where its DST is (see [`Stream::cut_short`]). An archive is
+/// read by the list of its files at its end: one cut short anywhere
+/// has none, and isn't read.
+pub(super) fn read(bytes: &[u8]) -> Result<(Stream, Vec<String>), ReadError> {
     let files = unzip(bytes)?;
     let manifest = filed(&files, "Manifest.xml").ok_or(ReadError::Malformed("no manifest: not a Coloreel design"))?;
     let manifest = text(&manifest.bytes);
@@ -253,6 +264,7 @@ pub fn read_cse(bytes: &[u8]) -> Result<(StitchPlan, Vec<String>), ReadError> {
         name: sewn.name.clone(),
         commands: Vec::with_capacity(sewn.commands.len()),
         colors: Vec::new(),
+        cut_short: sewn.cut_short,
     };
     // Which thread of the DST, which of its records, and which of the
     // thread's own; the color on, and whether the last thing was a
@@ -323,7 +335,7 @@ pub fn read_cse(bytes: &[u8]) -> Result<(StitchPlan, Vec<String>), ReadError> {
     if unsaid > 0 {
         notes.push("Some of its thread has no color given: it's shown in a color to tell it by.".to_string());
     }
-    Ok((out.to_plan(), notes))
+    Ok((out, notes))
 }
 
 #[cfg(test)]
@@ -392,6 +404,7 @@ mod tests {
             name: "posy".into(),
             commands,
             colors: Vec::new(),
+            cut_short: false,
         };
         write_stream(&stream, Format::Dst).unwrap()
     }

@@ -5,6 +5,10 @@
 //! with two bits that tell a jump or a color change from a stitch. Y is
 //! up. There are no thread colors and no cut command: a cut is said by
 //! three jumps in a row.
+//!
+//! The header starts by naming the design ("LA:"): a file that doesn't
+//! isn't a DST, whatever its name. The last record is the end's: a file
+//! without it is cut short, read up to its last whole record.
 
 use super::stream::{Command, Op, Stream, moved};
 use super::{ReadError, plain_name};
@@ -117,12 +121,13 @@ pub fn write(stream: &Stream) -> Vec<u8> {
 }
 
 pub fn read(bytes: &[u8]) -> Result<Stream, ReadError> {
+    // (Nothing else tells one: another format's file, or rubbish, would
+    // read as a few stitches, and as cut short.)
+    if !bytes.starts_with(b"LA:") {
+        return Err(ReadError::NotThisFormat);
+    }
     if bytes.len() < HEADER {
-        return Err(if bytes.starts_with(b"LA:") {
-            ReadError::Truncated
-        } else {
-            ReadError::NotThisFormat
-        });
+        return Err(ReadError::Truncated);
     }
     let header = String::from_utf8_lossy(&bytes[..HEADER]);
     let name = header
@@ -134,11 +139,14 @@ pub fn read(bytes: &[u8]) -> Result<Stream, ReadError> {
     let (mut x, mut y) = (0i32, 0i32);
     // How many jumps there have been since the last stitch.
     let mut jumps = 0;
+    let mut ended = false;
+    // (Whole records: part of one after the last is left out.)
     for rec in bytes[HEADER..].as_chunks::<3>().0 {
         let b = [rec[0], rec[1], rec[2]];
         let (dx, dy) = unrecord(b);
         if b[2] & 0xF3 == 0xF3 {
             commands.push(Command { op: Op::End, x, y });
+            ended = true;
             break;
         }
         x = moved(x, dx)?;
@@ -162,14 +170,19 @@ pub fn read(bytes: &[u8]) -> Result<Stream, ReadError> {
         }
     }
     let colors = Vec::new();
-    Ok(Stream { name, commands, colors })
+    Ok(Stream {
+        name,
+        commands,
+        colors,
+        cut_short: !ended,
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::formats::Format;
     use crate::formats::testing::round_trip;
+    use crate::formats::{Format, read_stream};
 
     #[test]
     fn every_move_it_can_say_reads_back() {
@@ -219,5 +232,77 @@ mod tests {
         // A cut is told by its three jumps, so a long move after a thread change reads as one too.
         assert!(read.count(Op::Trim) >= written.count(Op::Trim));
         assert_eq!(read.count(Op::Stitch), written.count(Op::Stitch));
+    }
+
+    /// The sample as a DST, and where its record numbered `k` starts.
+    fn sample_dst() -> Vec<u8> {
+        write(&round_trip(Format::Dst).0)
+    }
+
+    fn record_at(k: usize) -> usize {
+        HEADER + 3 * k
+    }
+
+    #[test]
+    fn one_cut_short_opens_with_every_whole_record_before_the_cut_and_says_so() {
+        let bytes = sample_dst();
+        let whole = read_stream(&bytes, Format::Dst).unwrap();
+        let records = (bytes.len() - HEADER) / 3;
+        // What a file that stopped after record `k` should read as: the
+        // same records, without the end the file would have had.
+        let ended = |k: usize| {
+            let mut file = bytes[..record_at(k)].to_vec();
+            file.extend([0, 0, 0xF3]);
+            let mut ended = read(&file).unwrap();
+            assert_eq!(ended.commands.pop().map(|c| c.op), Some(Op::End));
+            ended
+        };
+        // (The first change of thread.)
+        let change = (0..records).find(|&k| bytes[record_at(k) + 2] & 0xF3 == 0xC3).unwrap();
+        for k in [records / 4, records / 2, change, records - 1] {
+            let ended = ended(k);
+            // Between two records, and in the middle of one: the one cut
+            // is left out, and every one before it is there.
+            for cut in record_at(k)..record_at(k) + 3 {
+                let read = read_stream(&bytes[..cut], Format::Dst).unwrap();
+                assert!(read.cut_short, "cut at {cut}");
+                assert_eq!(read.commands, ended.commands, "cut at {cut}");
+                assert_eq!(read.name, "Sample");
+            }
+        }
+        // A change of thread cut is none: the first thread alone.
+        let read = read_stream(&bytes[..record_at(change) + 2], Format::Dst).unwrap();
+        assert_eq!(read.count(Op::ColorChange), 0);
+        assert!(read.count(Op::Stitch) > 100);
+        // Cut before its end record: every stitch, and it's said.
+        let read = read_stream(&bytes[..bytes.len() - 3], Format::Dst).unwrap();
+        assert_eq!(read.count(Op::Stitch), whole.count(Op::Stitch));
+        assert!(read.cut_short && !whole.cut_short);
+        // Cut in its header, or before anything's sewn: refused.
+        for cut in [3, 100, HEADER - 1, HEADER, record_at(1)] {
+            let read = read_stream(&bytes[..cut], Format::Dst);
+            assert_eq!(read.err(), Some(ReadError::Truncated), "cut at {cut}");
+        }
+    }
+
+    #[test]
+    fn what_doesnt_start_as_a_dst_does_isnt_read_as_one() {
+        use crate::formats::testing::{junk, sample};
+        use crate::model::Lock;
+        // Other formats' files, whole and cut short, though as long as a
+        // DST's header and with what reads as a DST's end in them.
+        for format in Format::ALL.into_iter().filter(|&format| format != Format::Dst) {
+            let bytes = crate::formats::write(&sample(), format, Lock::default()).unwrap();
+            for cut in [bytes.len(), bytes.len() * 2 / 3] {
+                assert_eq!(read(&bytes[..cut]).err(), Some(ReadError::NotThisFormat), "{format:?}");
+            }
+        }
+        for len in [600, 2000] {
+            assert_eq!(read(&junk(len)).err(), Some(ReadError::NotThisFormat), "{len}");
+        }
+        // A DST's own stitches, after a header that isn't one.
+        let mut headless = sample_dst();
+        headless[..3].copy_from_slice(b"   ");
+        assert_eq!(read(&headless).err(), Some(ReadError::NotThisFormat));
     }
 }

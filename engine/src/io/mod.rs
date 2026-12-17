@@ -89,8 +89,26 @@ pub fn machine_file_extensions() -> Vec<&'static str> {
 /// extension: a machine format's, `cse` (see [`read_cse`], which also
 /// says what was lost in the reading), or `zhs`, a Zeng Hsing machine's
 /// (see [`formats::read_zhs`]), which are read and not written.
-pub fn open_machine_file(bytes: &[u8], extension: &str) -> Result<Design, ReadError> {
+///
+/// A file that ends before it should opens with every stitch that
+/// could be read, and says so ([`Opened::cut_short`]); one cut before
+/// anything could be placed is refused as cut short
+/// ([`ReadError::Truncated`]), as is what isn't the format's file at
+/// all (see each format's reader for how it's told).
+pub fn open_machine_file(bytes: &[u8], extension: &str) -> Result<Opened, ReadError> {
     open_machine_file_with(bytes, extension, Beside::default())
+}
+
+/// A machine file opened as a design ([`open_machine_file`]), with
+/// what's to be said of its reading.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Opened {
+    pub design: Design,
+    /// The file ends before it should (a download that stopped part
+    /// way, a stick pulled out while it was written, a file damaged at
+    /// its end): the design is every stitch read before it stops, and
+    /// what came after is missing. Nothing is made up in its place.
+    pub cut_short: bool,
 }
 
 /// What a machine file is opened with, beyond what it holds itself.
@@ -110,14 +128,20 @@ pub struct Beside<'a> {
 
 /// Opens a machine file as a design ([`open_machine_file`]), with
 /// what's known of it beside its own bytes.
-pub fn open_machine_file_with(bytes: &[u8], extension: &str, beside: Beside) -> Result<Design, ReadError> {
+pub fn open_machine_file_with(bytes: &[u8], extension: &str, beside: Beside) -> Result<Opened, ReadError> {
+    let opened = |plan: &StitchPlan, cut_short: bool| Opened {
+        design: design_from_plan_in(plan, beside.hoops),
+        cut_short,
+    };
     let ending = extension.trim_start_matches('.');
     if ending.eq_ignore_ascii_case("cse") {
-        return Ok(design_from_plan_in(&read_cse(bytes)?.0, beside.hoops));
+        let (stream, _) = cse::read(bytes)?;
+        return Ok(opened(&stream.to_plan(), stream.cut_short));
     }
     // (In the threads it lists, each the spool it names.)
     if ending.eq_ignore_ascii_case("zhs") {
-        return Ok(design_from_plan_in(&formats::read_zhs(bytes)?, beside.hoops));
+        let (stream, spools) = formats::zhs_stream(bytes)?;
+        return Ok(opened(&stream.to_plan_spooled(&spools), stream.cut_short));
     }
     let format = Format::from_extension(extension).ok_or(ReadError::NotThisFormat)?;
     let mut stream = formats::read_stream(bytes, format)?;
@@ -140,7 +164,7 @@ pub fn open_machine_file_with(bytes: &[u8], extension: &str, beside: Beside) -> 
     for (block, spool) in plan.blocks.iter_mut().zip(spools) {
         block.spool = spool;
     }
-    Ok(design_from_plan_in(&plan, beside.hoops))
+    Ok(opened(&plan, stream.cut_short))
 }
 
 /// The spool a thread list names its thread number `k` (from 0) as: its
@@ -484,7 +508,9 @@ mod tests {
         let first = plan(&sample());
         for format in Format::ALL {
             let bytes = formats::write(&first, format, Lock::NONE).unwrap();
-            let design = open_machine_file(&bytes, format.extension()).unwrap();
+            let opened = open_machine_file(&bytes, format.extension()).unwrap();
+            assert!(!opened.cut_short, "{format:?}");
+            let design = opened.design;
             assert!(design.objects.iter().all(|o| o.stitch == Stitch::Manual));
             let again = plan(&design);
             // The same blocks, runs and needle points, moved to the hoop's middle.
@@ -528,7 +554,7 @@ mod tests {
                 threads: Some(&list),
                 ..Beside::default()
             };
-            open_machine_file_with(&exp, "exp", beside).unwrap()
+            open_machine_file_with(&exp, "exp", beside).unwrap().design
         };
         // The thread the list names is that spool, chart, number and
         // name; the one it only counts ("Color 3", of no chart) is a
@@ -554,7 +580,7 @@ mod tests {
             ("", "", "Pink Rose")
         );
         // By itself, no spools.
-        let alone = open_machine_file(&exp, "exp").unwrap();
+        let alone = open_machine_file(&exp, "exp").unwrap().design;
         assert!(alone.objects.iter().all(|object| object.spool.is_none()));
     }
 
@@ -579,7 +605,7 @@ mod tests {
         assert_eq!(parts, [Color::rgb(200, 0, 0), Color::rgb(200, 0, 0), Color::BLACK]);
         let own = vec![parts[0], parts[2]];
         // By itself it's in the stand-ins, a color to a part.
-        let alone = open_machine_file(&exp, "exp").unwrap();
+        let alone = open_machine_file(&exp, "exp").unwrap().design;
         assert_eq!(threads(&alone).len(), 3);
         // With its list, in the threads it was sewn in; and sewn the same.
         let with = |list: &[u8], extension: &str, file: &[u8]| {
@@ -587,7 +613,7 @@ mod tests {
                 threads: Some(list),
                 ..Beside::default()
             };
-            open_machine_file_with(file, extension, beside).unwrap()
+            open_machine_file_with(file, extension, beside).unwrap().design
         };
         let listed = with(&list, "EXP", &exp);
         assert_eq!(threads(&listed), own);
@@ -605,7 +631,10 @@ mod tests {
         // A file that names its threads keeps them, whatever's beside it.
         let pes = formats::write(&first, Format::Pes, Lock::NONE).unwrap();
         let other = inf::write(&inf::list(&[Color::rgb(1, 2, 3), Color::rgb(4, 5, 6)], None));
-        assert_eq!(with(&other, "pes", &pes), open_machine_file(&pes, "pes").unwrap());
+        assert_eq!(
+            with(&other, "pes", &pes),
+            open_machine_file(&pes, "pes").unwrap().design
+        );
     }
 
     #[test]
@@ -614,14 +643,14 @@ mod tests {
         // by itself.
         let first = plan(&sample());
         let pes = formats::write(&first, Format::Pes, Lock::NONE).unwrap();
-        let alone = open_machine_file(&pes, "pes").unwrap();
+        let alone = open_machine_file(&pes, "pes").unwrap().design;
         assert_eq!(alone.hoop, Hoop::new(70.0, 70.0));
         let in_hoops = |hoops: &[Hoop]| {
             let beside = Beside {
                 hoops,
                 ..Beside::default()
             };
-            open_machine_file_with(&pes, "pes", beside).unwrap()
+            open_machine_file_with(&pes, "pes", beside).unwrap().design
         };
         // For a machine, in the smallest of its hoops that holds it,
         // in whatever order they're given (the usual one is first).
@@ -694,9 +723,11 @@ mod tests {
     fn a_zhs_opens_as_a_design_in_the_threads_it_lists() {
         use crate::model::Spool;
         let bytes = zhs_file();
-        let design = open_machine_file(&bytes, "zhs").unwrap();
+        let opened = open_machine_file(&bytes, "zhs").unwrap();
+        assert!(!opened.cut_short);
+        let design = opened.design;
         // Whatever the case of its name's ending.
-        assert_eq!(open_machine_file(&bytes, ".ZHS").unwrap(), design);
+        assert_eq!(open_machine_file(&bytes, ".ZHS").unwrap().design, design);
         // Each stretch an object of its needle points, the thread cut
         // after it, in the file's threads and the spool it names.
         assert!(
@@ -733,12 +764,68 @@ mod tests {
             hoops: &hoops,
             ..Beside::default()
         };
-        assert_eq!(open_machine_file_with(&bytes, "zhs", beside).unwrap().hoop, hoops[1]);
-        // One cut short is said to be.
         assert_eq!(
-            open_machine_file(&bytes[..bytes.len() - 1], "zhs"),
+            open_machine_file_with(&bytes, "zhs", beside).unwrap().design.hoop,
+            hoops[1]
+        );
+        // One cut short opens with every stitch it has, and says so: cut
+        // in its end record, all of them; cut in its change of thread,
+        // the first thread's two stretches.
+        let cut = open_machine_file(&bytes[..bytes.len() - 1], "zhs").unwrap();
+        assert!(cut.cut_short);
+        assert_eq!(plan(&cut.design).stitch_count(), sewn.stitch_count());
+        let change = bytes.len() - 6 * 3 + 1;
+        let cut = open_machine_file(&bytes[..change], "zhs").unwrap();
+        assert!(cut.cut_short);
+        assert_eq!(cut.design.objects.len(), 2);
+        assert!(cut.design.objects.iter().all(|o| o.thread == red));
+        // One cut before its stitches is refused, as it was.
+        let header = bytes.len() - 13 * 3;
+        assert_eq!(
+            open_machine_file(&bytes[..header - 1], "zhs"),
             Err(ReadError::Truncated)
         );
+    }
+
+    #[test]
+    fn a_machine_file_cut_short_opens_with_what_it_has_and_says_so() {
+        let first = plan(&sample());
+        for format in Format::ALL {
+            let bytes = formats::write(&first, format, Lock::NONE).unwrap();
+            // Cut two thirds of the way: the design has the stitches
+            // before the cut, as many as there are, and no more. (At an
+            // odd byte: an EXP, which has no end to miss, is known to be
+            // cut short only part way through a record, each of which is
+            // two bytes or four.)
+            let whole = open_machine_file(&bytes, format.extension()).unwrap();
+            let cut = open_machine_file(&bytes[..(bytes.len() * 2 / 3) | 1], format.extension());
+            let cut = cut.unwrap_or_else(|why| panic!("{format:?}: {why}"));
+            assert!(cut.cut_short && !whole.cut_short, "{format:?}");
+            let (has, had) = (plan(&cut.design).stitch_count(), plan(&whole.design).stitch_count());
+            assert!(has > 0 && has < had, "{format:?}: {has} of {had}");
+            // Saved and opened again, it's what was read.
+            let again = formats::write(&plan(&cut.design), format, Lock::NONE).unwrap();
+            let again = open_machine_file(&again, format.extension()).unwrap();
+            assert!(!again.cut_short, "{format:?}");
+            assert_eq!(plan(&again.design).stitch_count(), has, "{format:?}");
+        }
+        // A CSE whose stitches stop short: its archive is whole, its DST
+        // isn't.
+        let dst = formats::write(&first, Format::Dst, Lock::NONE).unwrap();
+        let file = |name: &str, bytes: &[u8]| zip::Filed {
+            name: name.into(),
+            bytes: bytes.to_vec(),
+        };
+        let manifest = b"<EmbroideryManifest><StitchData>needle.dst</StitchData></EmbroideryManifest>";
+        let cse = |dst: &[u8]| zip::zip(&[file("Manifest.xml", manifest), file("needle.dst", dst)]);
+        let whole = open_machine_file(&cse(&dst), "cse").unwrap();
+        let cut = open_machine_file(&cse(&dst[..dst.len() / 2]), "cse").unwrap();
+        assert!(cut.cut_short && !whole.cut_short);
+        assert!(plan(&cut.design).stitch_count() < plan(&whole.design).stitch_count());
+        // A CSE cut short itself has lost the list of its files, at its
+        // end: nothing can be found in it.
+        let archive = cse(&dst);
+        assert!(open_machine_file(&archive[..archive.len() - 10], "cse").is_err());
     }
 
     #[test]
