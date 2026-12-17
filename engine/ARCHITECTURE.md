@@ -816,7 +816,9 @@ is a style at a size with its own threads and settings, and a palette
 its head's, from one petal's tip to the one across; a stem and leaves go
 out from it. As the eye's, it's set in its own frame (`Flower::frame`),
 the head's middle at the origin and its stem going down, and worked out
-in millimetres there:
+in millimetres there, the points of its petals, leaves and center put on
+a 2048th of a millimetre (`grained`) so that every system, whatever the
+last place of its sines, makes the same parts of them:
 
 1. **Where the petals are.** Round the middle, the first straight up,
    each from its root (as far in as `petal_length` says) out to the

@@ -1140,7 +1140,8 @@ struct Blade {
 impl Blade {
     /// From `root`, `long` the way `way` goes, `wide` at its widest and
     /// `root_share` of that at its root, shaped as `shape`; a notch
-    /// `notch` of its length deep cut into its tip.
+    /// `notch` of its length deep cut into its tip. Its points, and where
+    /// it grows from and which way, on the grain (see [`grained`]).
     fn new(root: Point, way: Point, long: f64, wide: f64, root_share: f64, shape: Shape, notch: f64) -> Blade {
         let across = way.perp();
         // (Closer together toward its tip, where its sides turn.)
@@ -1150,7 +1151,7 @@ impl Blade {
                 let t = (std::f64::consts::FRAC_PI_2 * k as f64 / count as f64).sin();
                 let middle = root + way * (t * long);
                 let half = wide / 2.0 * shape.swell(t, root_share);
-                (middle + across * half, middle - across * half)
+                (grained(middle + across * half), grained(middle - across * half))
             })
             .collect();
         let mut ring: Vec<Point> = sections.iter().map(|section| section.0).collect();
@@ -1160,20 +1161,45 @@ impl Blade {
         if notched {
             let (tip, deep) = (root + way * long, notch * long);
             let v = vec![
-                tip - way * deep,
-                tip + way * deep + across * (wide * 0.3),
-                tip + way * deep - across * (wide * 0.3),
+                grained(tip - way * deep),
+                grained(tip + way * deep + across * (wide * 0.3)),
+                grained(tip + way * deep - across * (wide * 0.3)),
             ];
             area = area.difference(&Area::from_rings(&[v], FillRule::NonZero));
         }
         Blade {
-            root,
-            way,
+            root: grained(root),
+            way: grained(way),
             sections,
             area,
             notched,
         }
     }
+}
+
+/// What a millimetre is cut into where a flower's petals, its leaves
+/// and its center are worked out (see [`grained`]).
+const GRAIN: f64 = 2048.0;
+
+/// A point put on the nearest 2048th of a millimetre: half a micrometre,
+/// near enough, far finer than a thread or a machine's step (a 2048th,
+/// so it's put there exactly).
+///
+/// The sines and powers a flower is worked out from don't come out the
+/// same to the last place on every system. Where the petals are joined,
+/// cut back and the gaps between them closed up, that last place can
+/// keep a point along a straight edge or drop it, and move a corner a
+/// few ten-thousandths of a millimetre: nothing to see, but the curves
+/// fitted round a petal then go through other points and are cut in
+/// other places, and their handles reach as much as half a millimetre
+/// further one way or another. On the grain, every system starts from
+/// the same points; and the joining, cutting and growing are done in
+/// whole numbers, so what's worked out from them comes out the same
+/// too. (A point would come out on another grain only where its sine
+/// fell within the last place of halfway between two, once in many
+/// million flowers.)
+fn grained(p: Point) -> Point {
+    pt((p.x * GRAIN).round() / GRAIN, (p.y * GRAIN).round() / GRAIN)
 }
 
 /// A part too small to be sewn as a fill and too narrow for satin, a
@@ -1492,12 +1518,13 @@ fn outline_sewn(blade: &Blade, over: Option<&Area>, thread: &Strand, toward: Poi
     Some(sewn(Path::polyline(&longest, false), from, to))
 }
 
-/// What an ellipse about `at` covers.
+/// What an ellipse about `at` covers, its points on the grain (see
+/// [`grained`]).
 fn oval(at: Point, (a, b): (f64, f64)) -> Area {
     let ring: Vec<Point> = (0..96)
         .map(|i| {
             let t = std::f64::consts::TAU * f64::from(i) / 96.0;
-            pt(at.x + a * t.cos(), at.y + b * t.sin())
+            grained(pt(at.x + a * t.cos(), at.y + b * t.sin()))
         })
         .collect();
     Area::from_rings(&[ring], FillRule::NonZero)
@@ -2313,6 +2340,69 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn a_flower_made_a_last_digit_larger_or_smaller_is_the_same_flower() {
+        // The sines and powers a flower is worked out from don't come out
+        // the same to the last place on every system: a flower made a
+        // few last digits larger stands in for that here, each style at
+        // each of the sampler's sizes, and the 35 mm forget-me-not from
+        // one to forty last digits larger and smaller (on Linux and
+        // Windows its petals reached up to half a millimetre further
+        // than on the Mac). Each has the same parts as the flower it is,
+        // each sewn the same way and reaching as far, handles and all, to
+        // a fiftieth of a millimetre. (Larger, not smaller: a flower a hair
+        // under 8 mm across is rightly made with the least detail, and a
+        // wildflower or a cherry blossom a hair under 5 mm has a center
+        // too small to sew, as its size says alike everywhere.)
+        const LARGER: [i32; 5] = [1, 4, 9, 23, 37];
+        let same = |style: FlowerStyle, across: f64, offs: &[i32]| -> Vec<String> {
+            let made = flower(style, across).made();
+            let mut off: Vec<String> = Vec::new();
+            for &k in offs {
+                let wobbled = flower(style, across * (1.0 + f64::from(k) * 1e-15)).made();
+                let at = format!("{style:?} {across} mm, {k} last digits off");
+                if wobbled.keys() != made.keys() || wobbled.left_out != made.left_out {
+                    off.push(format!("{at}: {:?}, and {:?}", made.keys(), wobbled.keys()));
+                    continue;
+                }
+                for ((key, one), (_, other)) in made.parts.iter().zip(&wobbled.parts) {
+                    let (a, b) = (one.path.bounds(), other.path.bounds());
+                    if kind(one) != kind(other) || a.min.distance(b.min) >= 0.02 || a.max.distance(b.max) >= 0.02 {
+                        off.push(format!(
+                            "{at}: {key} a {} from {:?} to {:?}, and a {} from {:?} to {:?}",
+                            kind(one),
+                            a.min,
+                            a.max,
+                            kind(other),
+                            b.min,
+                            b.max
+                        ));
+                    }
+                }
+            }
+            off
+        };
+        // (A style to a thread, and the forget-me-not's forty either way
+        // in one of its own.)
+        let off: Vec<String> = std::thread::scope(|scope| {
+            let either_way: Vec<i32> = (-40..=40).filter(|k| *k != 0).collect();
+            let mut each = vec![scope.spawn(move || same(FlowerStyle::ForgetMeNot, 35.0, &either_way))];
+            for style in FlowerStyle::ALL {
+                each.push(scope.spawn(move || {
+                    let sizes = [5.0, 8.0, 12.0, 18.0, 25.0, 35.0];
+                    sizes
+                        .into_iter()
+                        .flat_map(|across| same(style, across, &LARGER))
+                        .collect()
+                }));
+            }
+            (each.into_iter())
+                .flat_map(|flowers| flowers.join().expect("the flowers made"))
+                .collect()
+        });
+        assert!(off.is_empty(), "{} parts not the same:\n{}", off.len(), off.join("\n"));
     }
 
     #[test]
