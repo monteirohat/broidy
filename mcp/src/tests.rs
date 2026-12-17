@@ -233,6 +233,24 @@ fn every_tool_says_what_its_for_and_what_its_called_with() {
 }
 
 #[test]
+fn the_preview_says_how_wide_its_thread_is_drawn() {
+    // As wide as it lies on the cloth, as the person sees it in the
+    // app: what shows between the rows is cloth they see too.
+    let mut agent = Agent::new("preview-said");
+    let tools = agent.ask("tools/list", json!({}));
+    let preview = (tools["result"]["tools"].as_array().expect("the tools").iter())
+        .find(|tool| tool["name"] == "preview")
+        .expect("preview");
+    let wide = format!("{} mm wide", broidy_engine::plan::THREAD_WIDTH);
+    assert!(
+        preview["description"]
+            .as_str()
+            .is_some_and(|said| said.contains(&wide) && said.contains("as the person sees it")),
+        "{preview}"
+    );
+}
+
+#[test]
 fn where_a_design_is_heavy_with_thread_is_shown_and_said() {
     use resvg::tiny_skia::Pixmap;
     let mut agent = Agent::new("heavy");

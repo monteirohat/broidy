@@ -536,7 +536,10 @@ mod tests {
             .and_then(|rest| rest.split("Q\n").next())
             .unwrap();
         assert_eq!(picture.matches("S\n").count(), runs);
-        assert!(picture.contains("0.3 w 1 J 1 j"), "{picture}");
+        // (Each thread as wide as it lies on the cloth, as the HTML's
+        // picture and the app's work area have it.)
+        let wide = format!("{} w 1 J 1 j", num(crate::plan::THREAD_WIDTH));
+        assert!(picture.contains(&wide), "{picture}");
         assert!(page.contains("0.929 0.090 0.122 RG"), "{page}");
         // A row for every stop of the machine: a box to tick, its
         // color, and what it's called.

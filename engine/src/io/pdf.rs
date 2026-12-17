@@ -288,14 +288,16 @@ impl Pdf {
         self.drawn().push_str(&said);
     }
 
-    /// A plan's stitches, each thread in its color and thread-thin: the
-    /// place `from` of the cloth is at `at` on the page, and a
-    /// millimetre of cloth is `scale` of the page's.
+    /// A plan's stitches, each thread in its color and as wide as it
+    /// lies on the cloth ([`crate::plan::THREAD_WIDTH`]): the place
+    /// `from` of the cloth is at `at` on the page, and a millimetre of
+    /// cloth is `scale` of the page's.
     pub(crate) fn stitches(&mut self, plan: &StitchPlan, from: Point, at: (f64, f64), scale: f64) {
         let mut said = format!(
-            "q {s} 0 0 {s} {} {} cm 0.3 w 1 J 1 j\n",
+            "q {s} 0 0 {s} {} {} cm {} w 1 J 1 j\n",
             num(at.0 - from.x * scale),
             num(at.1 - from.y * scale),
+            num(crate::plan::THREAD_WIDTH),
             s = format!("{scale:.4}"),
         );
         for block in &plan.blocks {

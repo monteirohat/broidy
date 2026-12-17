@@ -305,8 +305,13 @@ fn picture(ui: &mut Ui, document: &Document, sheet: Option<&Result<Sheet, NoShee
     };
     let painter = ui.painter_at(page);
     let at = |p: Point| -> Pos2 { page.min + vec2(p.x as f32, p.y as f32) * scale };
-    // The design: its stitches, in their threads or in grey.
-    let thread = if sheet.color { 0.35 } else { 0.6 };
+    // The design: its stitches, in their threads as wide as the sheet
+    // prints them, as they lie; or in grey, the silhouette's own width.
+    let thread = if sheet.color {
+        broidy_engine::plan::THREAD_WIDTH as f32
+    } else {
+        0.6
+    };
     let thread = (thread * scale).max(0.75);
     for block in &document.plan.blocks {
         let ink = match sheet.color {

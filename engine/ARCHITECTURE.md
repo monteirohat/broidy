@@ -977,6 +977,18 @@ reader has (Helvetica, nothing kept in the file, so a letter western
 Europe's alphabets haven't is a question mark), boxes, lines and
 stitches, each page packed, and the same pages always the same bytes.
 
+**Thread as wide as it lies.** Every picture of a plan's stitches draws
+each thread `plan::THREAD_WIDTH` wide (0.4 mm), how wide a thread lies
+on the cloth: `io::plan_to_svg`, the worksheet's and the proof's
+picture, the PDF's, and the placement template's in color. The desktop
+app's work area and its pictures of a design draw thread that wide
+too, and so does the picture an agent is shown (`preview` in the MCP
+server, drawn from `plan_to_svg`), so the cloth an agent sees between a
+fill's rows is the cloth the person sees there (since 0.3.16: the
+pictures drew it 0.3 mm wide before, and showed more cloth). The
+template's silhouette in black and white is its own: each stitch taken
+0.6 mm wide, a grey shape that reads as one.
+
 **Everything at once.** `io::bundle` makes a design's files together:
 its machine file in each maker's format (the thread list beside the
 EXP), the pages (the worksheet as a PDF too), a picture, optionally

@@ -44,9 +44,9 @@ const LIST: f32 = 388.0;
 /// there is round the words, whatever their size.
 const BESIDE: f32 = 16.0;
 const ROUND: f32 = 14.0;
-/// How wide the pen is that draws a font of single lines, mm: about a
-/// running stitch's thread.
-const THREAD: f64 = 0.4;
+/// How wide the pen is that draws a font of single lines, mm: a running
+/// stitch's thread, as wide as it lies on the cloth.
+const THREAD: f64 = broidy_engine::plan::THREAD_WIDTH;
 /// The squares on the picture's cloth, mm.
 const SQUARE: f64 = 10.0;
 /// The cloth with no color of its own, as the work area has it.

@@ -206,7 +206,9 @@ fn escape(text: &str) -> String {
 }
 
 /// A picture of a plan's stitches: each run a line in its thread's
-/// color, thread-thin, on a page the size of the hoop.
+/// color, as wide as a thread lies on the cloth
+/// ([`crate::plan::THREAD_WIDTH`], as the app's work area draws it), on
+/// a page the size of the hoop.
 pub fn plan_to_svg(plan: &StitchPlan, hoop: Hoop) -> String {
     plan_picture(plan, hoop.rect())
 }
@@ -218,8 +220,9 @@ fn plan_picture(plan: &StitchPlan, view: Rect) -> String {
     for block in &plan.blocks {
         let _ = writeln!(
             out,
-            r#"<g fill="none" stroke="{}" stroke-width="0.3" stroke-linecap="round" stroke-linejoin="round">"#,
-            block.color.to_hex()
+            r#"<g fill="none" stroke="{}" stroke-width="{}" stroke-linecap="round" stroke-linejoin="round">"#,
+            block.color.to_hex(),
+            num(crate::plan::THREAD_WIDTH),
         );
         for run in &block.runs {
             let mut d = String::new();
@@ -677,5 +680,21 @@ mod tests {
         assert_eq!(sewn.matches("<g ").count(), 3);
         assert_eq!(sewn.matches("<path").count(), plan(&d).runs().count());
         assert!(sewn.trim_end().ends_with("</svg>"));
+    }
+
+    #[test]
+    fn a_picture_of_the_stitches_draws_each_thread_as_wide_as_it_lies() {
+        // Every thread's line as wide as the app's work area draws it,
+        // and no other width anywhere: the cloth seen between the rows
+        // is the cloth the person sees there.
+        let d = sample();
+        let sewn = plan_to_svg(&plan(&d), d.hoop);
+        let wide = format!(r#"stroke-width="{}""#, num(crate::plan::THREAD_WIDTH));
+        assert_eq!(sewn.matches(&wide).count(), 3, "{sewn}");
+        assert_eq!(sewn.matches("stroke-width=").count(), 3, "{sewn}");
+        // (The worksheet's and the proof's picture is the same.)
+        let page = worksheet(&plan(&d), d.hoop, &Worksheet::default());
+        assert!(page.contains(&wide), "{page}");
+        assert!(!page.contains(r#"stroke-width="0.3""#), "{page}");
     }
 }

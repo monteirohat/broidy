@@ -4713,7 +4713,14 @@ above it.
     pattern of lines, a photo's frame) is its outline as a line 1.5
     wide.
   - **Thread:** each stitch a line of thread 0.4 mm wide with a lighter shine
-    along it. Or, with Realistic thread on, twisted two-ply yarn, darker
+    along it. That width is the engine's, the one there is
+    (`plan::THREAD_WIDTH`): the design's pictures (the home's and the
+    gallery's cards, a smart object's tiles, the exported PNG) draw
+    thread as wide, and since 0.3.16 so do the picture an agent is
+    shown (`preview`, which drew it 0.3 mm wide and showed more cloth
+    between a fill's rows than the person sees), the SVG picture
+    written with a design's files, and the worksheet's, the proof's and
+    the placement template's. Or, with Realistic thread on, twisted two-ply yarn, darker
     where it goes into the cloth (the shader in
     `broidy-app/Broidy/Canvas/YarnShader.swift`, and the desktop's in
     `desktop/src/yarn.wgsl`). On the desktop the yarn is the thread's own

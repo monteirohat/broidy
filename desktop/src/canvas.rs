@@ -48,8 +48,9 @@ pub const STOPS: [f32; 18] = [
 const RULER: f32 = 22.0;
 /// The room left round the hoop when it's fitted to the view.
 const ROOM: f32 = 36.0;
-/// How wide a thread lies, mm.
-const THREAD: f32 = 0.4;
+/// How wide a thread lies, mm: the engine's width, which every picture
+/// of the stitches draws it as, the one an agent is shown among them.
+const THREAD: f32 = broidy_engine::plan::THREAD_WIDTH as f32;
 /// How wide the line through the needle points is, and the edge of a
 /// shape shown flat.
 const THIN: f32 = 1.0;
@@ -1285,6 +1286,14 @@ mod tests {
             view: Rect::from_min_size(pos2(0.0, 0.0), vec2(800.0, 600.0)),
             ..Canvas::default()
         }
+    }
+
+    #[test]
+    fn the_thread_is_as_wide_as_the_engine_says_it_lies() {
+        // The one width of a thread, the engine's, which the picture an
+        // agent is shown draws its thread at too.
+        assert_eq!(THREAD, broidy_engine::plan::THREAD_WIDTH as f32);
+        assert_eq!(THREAD, 0.4);
     }
 
     #[test]

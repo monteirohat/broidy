@@ -233,11 +233,13 @@ pub(crate) fn drawn(
 }
 
 /// Draws thread over what a picture has: the place `middle`, in mm, is
-/// in its middle, and a millimetre is `scale` pixels.
+/// in its middle, and a millimetre is `scale` pixels. Each thread is as
+/// wide as it lies on the cloth ([`plan::THREAD_WIDTH`]), and never
+/// thinner than a picture this small shows.
 pub(crate) fn draw(pixmap: &mut tiny_skia::Pixmap, threads: &[Thread], middle: (f32, f32), scale: f32) {
     let half = (pixmap.width() as f32 / 2.0, pixmap.height() as f32 / 2.0);
     let stroke = tiny_skia::Stroke {
-        width: (0.4 * scale).max(1.25),
+        width: (plan::THREAD_WIDTH as f32 * scale).max(1.25),
         line_cap: tiny_skia::LineCap::Round,
         line_join: tiny_skia::LineJoin::Round,
         ..tiny_skia::Stroke::default()
@@ -1141,6 +1143,26 @@ mod tests {
 </g>
 </svg>
 "##;
+
+    #[test]
+    fn a_picture_draws_the_thread_as_wide_as_it_lies_on_the_cloth() {
+        // A thread across a picture of ten pixels to the millimetre: as
+        // many pixels wide as the engine says a thread is, as the work
+        // area and the picture an agent is shown draw it.
+        let thread = Thread {
+            color: Color::BLACK,
+            points: vec![[-20.0, 0.0], [20.0, 0.0]],
+            bounds: broidy_engine::geom::Rect::new(pt(-20.0, 0.0), pt(20.0, 0.0)),
+            object: None,
+            first: 0,
+        };
+        let image = drawn(&[thread], (0.0, 0.0), 10.0, (100, 100)).expect("a picture");
+        let hidden: f64 = (0..100)
+            .map(|y| f64::from(image.pixels[y * 100 + 50].a()) / 255.0)
+            .sum();
+        let wide = plan::THREAD_WIDTH * 10.0;
+        assert!((hidden - wide).abs() < 0.25, "{hidden} pixels, not {wide}");
+    }
 
     #[test]
     fn the_files_the_app_opens_are_found_in_a_folder_and_by_name() {

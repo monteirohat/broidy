@@ -111,6 +111,15 @@ pub struct StitchPlan {
     pub notes: Vec<Note>,
 }
 
+/// How wide a thread lies on the cloth, mm: what every picture of a
+/// plan's stitches draws each of them as, so that what's seen between
+/// the rows is the cloth that shows there. The app's work area draws
+/// its thread this wide, and so does the picture an agent is shown
+/// (since 0.3.16; it was 0.3 there, more cloth showing than the person
+/// saw), the picture written with a design's files, the worksheet's,
+/// the proof's and the placement template's in color.
+pub const THREAD_WIDTH: f64 = 0.4;
+
 /// A gap this short, mm, is always sewn straight across: a cut there
 /// would leave more of a mark than the stitch does.
 pub const HOP: f64 = 1.0;

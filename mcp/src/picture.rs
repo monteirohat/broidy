@@ -205,4 +205,40 @@ mod tests {
         }
         assert_eq!(base64(&[0xfb, 0xff, 0xfe]), "+//+");
     }
+
+    #[test]
+    fn the_thread_is_as_wide_in_the_picture_as_it_lies_on_the_cloth() {
+        use broidy_engine::plan::{ColorBlock, Run, THREAD_WIDTH};
+        // A black thread across the middle of a 100 mm hoop, in a
+        // picture of ten pixels to the millimetre.
+        let across: Vec<Point> = (-10..=10).map(|k| Point::new(2.0 * f64::from(k), 0.0)).collect();
+        let plan = StitchPlan {
+            blocks: vec![ColorBlock {
+                color: Color::BLACK,
+                spool: None,
+                stop_before: false,
+                stop_asked: false,
+                runs: vec![Run {
+                    points: across,
+                    ..Run::default()
+                }],
+            }],
+            ..StitchPlan::default()
+        };
+        let hoop = Hoop::new(100.0, 100.0);
+        let png = png(&plan, hoop, hoop.rect(), 1000, CLOTH).expect("a picture");
+        let picture = tiny_skia::Pixmap::decode_png(&png).expect("a PNG");
+        // How much of the cloth the thread hides, down a column through
+        // it (a pixel half hidden where it's drawn half over it): as many
+        // pixels as the thread is wide, which is what the app's work
+        // area draws it as.
+        let hidden: f64 = (450..550)
+            .map(|y| {
+                let pixel = picture.pixel(500, y).expect("in the picture");
+                1.0 - f64::from(pixel.red()) / f64::from(CLOTH.r)
+            })
+            .sum();
+        let wide = THREAD_WIDTH * 10.0;
+        assert!((hidden - wide).abs() < 0.25, "{hidden} pixels, not {wide}");
+    }
 }

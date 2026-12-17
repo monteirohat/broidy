@@ -601,7 +601,10 @@ grouped: `stitch` is passed over.",
         Tool {
             name: "preview",
             title: "Picture of the stitches",
-            description: "A picture of the design as it's sewn: every stitch in its thread's color, the hoop's edge in dashes. The whole hoop, or a part of it seen closer. With `references`, the pictures laid on the design to draw over are under the stitches: the way to look at a picture the person gave, and to see how what's sewn sits on it.".into(),
+            description: format!(
+                "A picture of the design as it's sewn: every stitch a line in its thread's color {} mm wide, as wide as thread lies on the cloth and as the person sees it in the app (what shows between a fill's rows is cloth they see too), the hoop's edge in dashes. The whole hoop, or a part of it seen closer. With `references`, the pictures laid on the design to draw over are under the stitches: the way to look at a picture the person gave, and to see how what's sewn sits on it.",
+                broidy_engine::plan::THREAD_WIDTH
+            ),
             arguments: json!({
                 "around": ids("Show these objects, close up."),
                 "group": group(),
