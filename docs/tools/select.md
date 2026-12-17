@@ -34,7 +34,9 @@ it.
   one at a time (since 0.3.15) or several together, picked with Shift or
   a band and dragged or moved with the arrow keys (since 0.3.16).
 - **Delete** (or Backspace) takes out what's picked; **Escape** lets go
-  of it.
+  of it. Where a join of a satin is picked (a click on its line or an
+  end), Delete takes away that join instead, and the object stays (since
+  0.3.16); Escape lets go of the join first.
 
 ## The bar under the cloth
 
@@ -45,7 +47,8 @@ the left:
   Inverted or Chamfer, as far back as its slider says, seen as it's set.
 - **Sides and Points** (since 0.3.15) sets how many sides a polygon has,
   and how many points a star has and how far in its notches are, after
-  they're drawn.
+  they're drawn. Its **Polygon | Star** rail (since 0.3.16) makes a
+  polygon a star, as many points as it had sides, and a star a polygon.
 - **Copy**, 5 mm down and to the right; **Center in hoop**, **Center
   horizontally in hoop** and **Center vertically in hoop**; **Group** and
   **Ungroup**.

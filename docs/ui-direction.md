@@ -3075,7 +3075,12 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
     words (Undo brings them back); of several picked, each that has
     more than one column is split and the rest are left as they
     are. A column made so is reshaped by the nodes of both its sides
-    (§ Nodes), since 0.3.12; until then it had none to move.
+    (§ Nodes), since 0.3.12; until then it had none to move. Since
+    0.3.16 (item 21 of its list) it cuts at the joins set by hand
+    (§ Where a satin's columns meet): each column between two joins,
+    as the satin is sewn with them moved, put in or taken away, is an
+    object, lettering's at its letters' joins; before, the columns
+    were found again as if no join had been set.
   - **Fracture**, **Flatten**: Fracture makes every part the shapes'
     outlines cut each other into a shape of its own, the topmost's
     that covers it; Flatten leaves each less what's hidden under the
@@ -3096,7 +3101,8 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
     Escape, the row again, a click anywhere else or another row
     pressed shuts it, as one change. Escape shuts it alone: what's
     picked stays picked. It waits, saying it wants a regular polygon
-    or a star picked, where nothing picked is one.
+    or a star picked, where nothing picked is one. The popover's rail
+    Polygon | Star at its head (since 0.3.16) is there too.
   - **A row** is 30 tall, the panel's width, with corners of 7: its
     icon, 17, 6 in from its left, and 10 after it its name (13). The
     quiet fill under the pointer, the pressed fill while it's pressed,
@@ -3560,6 +3566,25 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
       Star tools' bars. With several picked, each row says the first's
       and sets them all; what isn't a polygon or a star among them
       stays as it is.
+    - **Polygon | Star** (since 0.3.16; item 21 of its list, the user,
+      2026-12-17: "Coloque outro agente para fazer o item 21."), a rail
+      at the popover's head as wide as the rows under it, in the look
+      of the app's other rails: what's picked, Polygon or Star, chosen
+      (neither, with some of each picked). Star chosen makes each
+      polygon picked a star of as many points as it had sides, its
+      inner radius 50% (the Star tool's), and the rows are then a
+      star's, Points and Inner radius; Polygon chosen makes each star a
+      polygon of as many sides as it had points (20 at most, as the
+      Sides row has them), its notches gone, and the row is Sides.
+      Either way it's made again as the rows make it (the same middle,
+      as large, a corner where its first point was, going round the
+      same way, as round, its stitch its own still), and the rows then
+      set what it's been made; what was set on the rows before is
+      carried over (sides set become as many points, points as many
+      sides). Chosen back, it's as it was. All of it is one change once
+      the popover shuts, as the rows are. Agents have it too:
+      `update_object` with `points` (or `inner`) on a polygon makes it
+      a star, and with `sides` on a star a polygon.
     - What's set is seen on the cloth as it's set, sewn, each time
       from the outlines as they were when the popover opened: made
       again about the same middle, as large (its corners, a star's
@@ -3573,7 +3598,6 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
     - The Path panel has it too, as a row of its own, and agents have
       it (§ Agents: `sides`, `points` and `inner` to `update_object`),
       since 0.3.15, the user asking for both the same day.
-    - Offered, not built: a polygon made a star and a star a polygon.
   - What's locked stays as it is: with nothing picked but what's locked,
     everything but Copy is at 35%.
 - **Nodes**, the tool under Select in the tools' bar (N), shows the
@@ -3653,6 +3677,21 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
     are, so a side moved makes it wider or narrower there. (In the
     engine, `Object::node_lines` says how many of an object's lines
     have nodes, and `nodes_of` and `set_nodes_of` take which.)
+  - **A satin's joins** (since 0.3.16; item 21 of its list, the user,
+    2026-12-17: "Coloque outro agente para fazer o item 21."): where a
+    shape's satin columns meet (§ Where a satin's columns meet) shows
+    with its nodes, over the outline through them and under the nodes,
+    and is dragged, clicked to be picked, put in, taken away (Delete on
+    the join picked) and reset as with the arrow in hand. Where a
+    join's end and a node are both under the pointer, the nearer is
+    taken, the node where they're as near (within a point on the
+    screen): an end on a node, as one found is where the columns meet
+    at a corner of the outline, leaves the node to be dragged as ever,
+    drawn over it; an end clear of the nodes is taken even with a node
+    within reach. A handle of the node picked comes before either, and
+    a join's line before the stretch of outline under it. A join
+    pressed lets go of the nodes picked; Delete takes away the join
+    picked, or with none picked the node picked as above.
   - Lettering, a photo, what's locked or hidden, and more than one
     object picked have no nodes to show: they keep the frame. (A
     shape sewn in satin, its columns found in it, has its outline's,
@@ -4580,7 +4619,8 @@ above it.
     **join**, shows on the cloth with the arrow in hand and that one
     object picked (lettering in satin too, since the user asked for
     its joins the same day; not what's hidden or locked; not one smaller on the screen than the
-    corner balls ask, nor while its stitches are open or nodes show):
+    corner balls ask, nor while its stitches are open), and with Nodes
+    in hand too, its nodes showing or not (since 0.3.16, below):
     a thin violet line across it (`theme::JOIN`, #A15CFF, 1 wide, told
     from the cloth's blue of what's picked, the same in both looks)
     from a point of its outline to another, dashed (5 and 3) while
@@ -4646,10 +4686,47 @@ above it.
       that's gone takes its joins with it, as one now another letter
       in its place does (a link between letters is kept the same
       way). Reset Joins takes them all away.
-    - Offered, not built: the joins with Nodes in hand, the way the
-      stitches go in each part drawn across it, Split into Columns
-      cutting at the joins set by hand, Delete Join by the Delete key
-      over a join.
+    - **A join picked, and taken away by the Delete key** (since
+      0.3.16; item 21 of its list, the user, 2026-12-17: "Coloque outro
+      agente para fazer o item 21."). A click on a join, its line or a
+      diamond (as near as for a drag), picks it, and so does a drag of
+      it: its diamonds are then solid violet, 12 across, edged in white
+      1.5 wide, as the node picked is solid. The object stays picked.
+      Delete (or Backspace) then takes the join away where it's set by
+      hand, exactly as Delete Join over it does, one change to go back
+      over, and the object stays; over one found, it does nothing, as
+      Delete Join waits over one (it's where the columns meet by
+      themselves), and the object stays too. Just after a join went,
+      the key pressed again or held takes nothing more until the
+      pointer's pressed. Escape lets go of the join picked before it
+      lets go of what's picked; a press anywhere else lets go of it
+      too, and so does another object picked. With no join picked,
+      Delete takes away what's picked as it did.
+    - **The joins with Nodes in hand** (since 0.3.16, the same item).
+      With Nodes in hand and a satin (or lettering in satin) picked,
+      its joins show as with the arrow, over the outline through its
+      nodes and under the nodes themselves, and are dragged, picked,
+      put in and taken away as with the arrow. A press takes, in
+      order: a handle of the node picked; then a join's end, where it's
+      nearer the pointer than the nearest node by more than a point on
+      the screen; then a node; then a join's line; then a stretch of
+      the outline. So a join's end that lies on a node (as one found
+      does, where the columns meet at a corner of the outline) leaves
+      the node to be dragged as before, the node being drawn over it,
+      and a join's end that's clear of the nodes is taken, even where a
+      node is within reach; a join's line between two nodes is taken
+      before the stretch of outline under it, which is pressed away
+      from the join. A join pressed lets go of the node picked. The
+      pointer is a hand over a join, closed while one's held.
+    - **Split into Columns cuts at the joins set by hand** (since
+      0.3.16, the same item; before, it cut where the columns are
+      found, whatever the joins). Each column between two joins, as
+      the satin is sewn with them moved, put in or taken away, is an
+      object; lettering the same, with its letters' joins. The columns
+      are each sewn between their two sides, with no joins of their
+      own.
+    - Offered, not built: the way the stitches go in each part drawn
+      across it.
   - **The menu over the cloth** (since 0.3.15; the user, 2026-12-16:
     a menu at the mouse's right button over an object, to choose the
     stitch and to cut, copy and paste): a click of the secondary

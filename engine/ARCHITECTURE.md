@@ -310,7 +310,8 @@ drawn again in curves (`Object::reshaped`).
 - `Design::narrow_to_satin` draws a shape in where it's wider than satin
   sews, about the middle of its strokes; `Design::break_into_columns`
   makes each stroke found in a shape a satin between two sides of its
-  own; `Design::break_apart` makes an appliqué's three steps three
+  own, the shape cut first at the joins set by hand
+  (`columns::columns_joined`), as it's sewn; `Design::break_apart` makes an appliqué's three steps three
   objects.
 
 ## Outlines put right

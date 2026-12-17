@@ -1355,6 +1355,14 @@ impl App {
         tab.canvas.joins_shown(&tab.document, self.tools.in_hand())
     }
 
+    /// The join picked by a click on it, or a drag of it, of those that
+    /// show (see [`App::satin_joins_shown`]): its place among them. None,
+    /// with none picked.
+    pub fn satin_join_picked(&self) -> Option<usize> {
+        let tab = &self.tabs[self.current];
+        (tab.canvas.join_picked(&tab.document, self.tools.in_hand())).map(|(_, _, which)| which)
+    }
+
     /// The balls in the corners of what's picked, on the cloth of the
     /// design that's showing: where each is, and the radius its corner
     /// is rounded by (none, of a sharp one).

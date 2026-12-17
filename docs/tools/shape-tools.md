@@ -59,7 +59,8 @@ to the points by 5 (50% to begin with).
 
 A polygon's sides and a star's points and inner radius can be changed
 after it's drawn: pick it with [Select](select.md) and use **Sides and
-Points** in the selection's bar (or the Path panel).
+Points** in the selection's bar (or the Path panel). Its **Polygon |
+Star** rail makes a polygon a star and a star a polygon (since 0.3.16).
 
 ## On the cloth
 

@@ -22,7 +22,17 @@ pub struct RegularTo {
     /// How far out a star's notches are, as a share of how far out its
     /// points are.
     pub inner: Option<f64>,
+    /// Each made a star (true) or a polygon (false), whichever it was:
+    /// a polygon's corners a star's points, with its notches half way
+    /// out unless `inner` says, and a star's points a polygon's corners,
+    /// as many of either unless `points` or `sides` says. None: each
+    /// stays what it is.
+    pub star: Option<bool>,
 }
+
+/// How far out the notches of a star made of a polygon are, as a share
+/// of how far out its points are: as the Star tool draws one.
+pub const USUAL_STAR_INNER: f64 = 0.5;
 
 /// What a design is cleared of (see [`Design::clean_up`]). Millimetres.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -224,25 +234,34 @@ impl Design {
     /// Makes the regular polygons and stars among `ids` again as `to`
     /// has them: the polygons with so many sides, the stars with so
     /// many points and their notches so far out, each about its own
-    /// middle, as large, turned the same way and its corners as round.
-    /// What isn't one stays as it is. Which of them changed.
+    /// middle, as large, turned the same way and its corners as round;
+    /// and, where it says, each made a star or a polygon, whichever it
+    /// was (see [`RegularTo::star`]). What isn't one stays as it is.
+    /// Which of them changed.
     pub fn reshape_regular(&mut self, ids: &[ObjectId], to: RegularTo) -> Vec<ObjectId> {
         if ids.is_empty() {
             return Vec::new();
         }
         self.redraw(ids, |object| {
             let known = object.path.regular()?;
-            let made = match known.inner {
-                None => known.with_count(to.sides?),
-                Some(_) => {
-                    let pointed = to.points.map_or(known, |points| known.with_count(points));
+            let made = match to.star.unwrap_or(known.inner.is_some()) {
+                false => {
+                    let cornered = known.polygon();
+                    to.sides.map_or(cornered, |sides| cornered.with_count(sides))
+                }
+                true => {
+                    let starred = known.starred(USUAL_STAR_INNER);
+                    let pointed = to.points.map_or(starred, |points| starred.with_count(points));
                     to.inner.map_or(pointed, |share| pointed.with_inner_share(share))
                 }
             };
             // (As it is already, to within what a figure is kept to: no
             // change, the outline not made again for nothing.)
             let share = |regular: Regular| regular.inner_share().unwrap_or(0.0);
-            (made.count != known.count || (share(made) - share(known)).abs() > 1e-6).then(|| made.path())
+            let same = made.count == known.count
+                && made.inner.is_some() == known.inner.is_some()
+                && (share(made) - share(known)).abs() <= 1e-6;
+            (!same).then(|| made.path())
         })
     }
 
@@ -506,6 +525,112 @@ mod tests {
         };
         assert_eq!(design.reshape_regular(&all, to), vec![]);
         assert_eq!(design.regulars(&all).len(), 1);
+    }
+
+    #[test]
+    fn a_polygon_is_made_a_star_and_a_star_a_polygon() {
+        let mut design = Design::new("shapes");
+        let pentagon = Path::regular_polygon(pt(5.0, -3.0), 10.0, 5);
+        let id = design.add(fill(pentagon.clone()));
+        let blob = design.add(fill(Path::circle(pt(-25.0, 20.0), 6.0)));
+        let was = design.object(id).unwrap().path.regular().unwrap();
+        let now = |design: &Design| design.object(id).unwrap().path.regular().unwrap();
+        let near = |a: f64, b: f64| (a - b).abs() < 1e-6;
+        // As large, about the same middle, turned the same way and going
+        // round the same way, its first corner (a star's first point)
+        // where the first was.
+        let kept = |design: &Design| {
+            let is = now(design);
+            assert!(
+                is.center.distance(was.center) < 1e-6 && near(is.radius, was.radius),
+                "{is:?}"
+            );
+            assert!(near(is.turn, was.turn) && is.forward == was.forward, "{is:?}");
+            let first = design.object(id).unwrap().path.subpaths[0].start;
+            assert!(first.distance(pentagon.subpaths[0].start) < 1e-6, "{first:?}");
+        };
+
+        // Made a star: its corners its points, five of them, its notches
+        // half way out, as the Star tool draws one. One change, of the
+        // polygon alone: the circle stays as it is.
+        let to = RegularTo {
+            star: Some(true),
+            ..RegularTo::default()
+        };
+        assert_eq!(design.reshape_regular(&[id, blob], to), vec![id]);
+        let star = now(&design);
+        assert_eq!(star.count, 5);
+        assert!(near(star.inner_share().unwrap(), 0.5), "{star:?}");
+        kept(&design);
+        // A star already: nothing to change.
+        assert_eq!(design.reshape_regular(&[id], to), vec![]);
+        // Sewn, nothing's said of it but where it lies in the hoop.
+        let sewn = crate::plan::plan(&design);
+        let issues = crate::checks::check(&design, &sewn);
+        assert!(
+            (issues.iter()).all(|issue| matches!(issue.problem, crate::checks::Problem::OffCenter { .. })),
+            "{issues:?}"
+        );
+
+        // And back: a polygon of five sides, the outline it was.
+        let to = RegularTo {
+            star: Some(false),
+            ..RegularTo::default()
+        };
+        assert_eq!(design.reshape_regular(&[id], to), vec![id]);
+        let polygon = now(&design);
+        assert_eq!((polygon.count, polygon.inner), (5, None));
+        kept(&design);
+        let outline = &design.object(id).unwrap().path.subpaths[0];
+        assert_eq!(outline.segments.len(), pentagon.subpaths[0].segments.len());
+        assert!(
+            (outline.segments.iter().zip(&pentagon.subpaths[0].segments))
+                .all(|(a, b)| a.end().distance(b.end()) < 1e-6)
+        );
+
+        // Made a star with its points and notches asked for: eight, a
+        // quarter of the way out; and a polygon with its sides asked
+        // for, as many as it had points, or other.
+        let to = RegularTo {
+            star: Some(true),
+            points: Some(8),
+            inner: Some(0.25),
+            ..RegularTo::default()
+        };
+        assert_eq!(design.reshape_regular(&[id], to), vec![id]);
+        let star = now(&design);
+        assert_eq!(star.count, 8);
+        assert!(near(star.inner.unwrap(), 2.5), "{star:?}");
+        kept(&design);
+        let to = RegularTo {
+            star: Some(false),
+            sides: Some(3),
+            ..RegularTo::default()
+        };
+        assert_eq!(design.reshape_regular(&[id], to), vec![id]);
+        assert_eq!((now(&design).count, now(&design).inner), (3, None));
+        kept(&design);
+        let to = RegularTo {
+            star: Some(false),
+            ..RegularTo::default()
+        };
+        assert_eq!(design.reshape_regular(&[id], to), vec![]);
+
+        // Its corners rounded, they're as round made a star.
+        let round = design.add(fill(Path::regular_polygon(pt(40.0, 0.0), 12.0, 6).rounded_to(1.5)));
+        let to = RegularTo {
+            star: Some(true),
+            ..RegularTo::default()
+        };
+        assert_eq!(design.reshape_regular(&[round], to), vec![round]);
+        let star = design
+            .object(round)
+            .unwrap()
+            .path
+            .regular()
+            .expect("a star, its corners round");
+        assert_eq!(star.count, 6);
+        assert!((star.rounded - 1.5).abs() < 1e-3, "{star:?}");
     }
 
     #[test]

@@ -2,12 +2,15 @@
 //! popover the bar under the cloth opens with its Sides and Points
 //! button, and the Path panel with its row of that name.
 //!
-//! A slider each, as the tools that draw them have, for those there
-//! are among what's picked: Sides for the polygons, Points and Inner
-//! radius for the stars (the first of each says what they're set to).
-//! What's set is seen on the cloth as it's set; it's one change to go
-//! back over, once the popover is shut: by its button pressed again,
-//! Escape, a click away from it, or something else picked.
+//! At its head a rail, Polygon | Star (since 0.3.16): what's picked
+//! made a polygon or a star, whichever it was, a polygon's corners a
+//! star's points and the other way about. Under it a slider each, as the
+//! tools that draw them have, for those there are among what's picked:
+//! Sides for the polygons, Points and Inner radius for the stars (the
+//! first of each says what they're set to). What's set is seen on the
+//! cloth as it's set; it's one change to go back over, once the popover
+//! is shut: by its button pressed again, Escape, a click away from it,
+//! or something else picked.
 
 use crate::document::Document;
 use crate::theme::{self, MEDIUM};
@@ -15,7 +18,7 @@ use crate::tools;
 use crate::widgets;
 use crate::words::words;
 use broidy_engine::geom::Regular;
-use broidy_engine::model::{ObjectId, RegularTo};
+use broidy_engine::model::{ObjectId, RegularTo, USUAL_STAR_INNER};
 use eframe::egui::{self, Align2, Margin, Response, Sense, Ui, vec2};
 
 /// The slider, and the room what it's set to is said in.
@@ -107,9 +110,19 @@ impl SidesPopover {
         if self.sided != RegularTo::default() && !document.trying() {
             self.sided = RegularTo::default();
         }
+        // The first polygon and the first star among them (as they were
+        // when it opened: what's tried out is made from them), each as
+        // it's made where it's been made a polygon or a star here.
         let first =
-            |star: bool| (regulars.iter().map(|(_, regular)| regular)).find(|regular| regular.inner.is_some() == star);
-        let (polygon, star) = (first(false), first(true));
+            |star: bool| (regulars.iter().map(|(_, regular)| *regular)).find(|regular| regular.inner.is_some() == star);
+        let (polygon, star) = match self.sided.star {
+            None => (first(false), first(true)),
+            Some(false) => ((first(false).or(first(true))).map(Regular::polygon), None),
+            Some(true) => (
+                None,
+                (first(true).or(first(false))).map(|one| one.starred(USUAL_STAR_INNER)),
+            ),
+        };
         let mut open = true;
         let frame = egui::Frame::popup(&ctx.global_style())
             .inner_margin(Margin::same(16))
@@ -123,19 +136,48 @@ impl SidesPopover {
             .frame(frame)
             .show(|ui| {
                 ui.spacing_mut().item_spacing = vec2(0.0, 8.0);
-                let names = [
-                    (polygon.is_some(), said.sides),
-                    (star.is_some(), said.star_points),
-                    (star.is_some(), said.star_inner),
-                ];
-                // The names in one column, as wide as the widest.
+                // The names in one column, as wide as the widest of them
+                // all, so it's as wide whichever it's made.
                 let font = theme::regular(13.0);
-                let wide = (names.iter().filter(|(shown, _)| *shown))
-                    .map(|(_, name)| {
+                let wide = [said.sides, said.star_points, said.star_inner]
+                    .iter()
+                    .map(|name| {
                         let laid = (ui.painter()).layout_no_wrap(name.to_string(), font.clone(), colors.text_secondary);
                         laid.size().x
                     })
                     .fold(0.0, f32::max);
+                // At its head, what they are: Polygon or Star (neither,
+                // of some of each). Chosen, each picked is made that, a
+                // polygon's corners a star's points and the other way
+                // about, as many of them; and where how many was set
+                // here, as many points as sides were set, or sides as
+                // points.
+                let mut chosen = match (polygon, star) {
+                    (Some(_), None) => 0,
+                    (None, Some(_)) => 1,
+                    _ => usize::MAX,
+                };
+                let across = wide + 12.0 + SIDES_SLIDER + 12.0 + SIDES_SET;
+                let mut changed = false;
+                if widgets::segmented(ui, "sides-kind", &[said.polygon, said.star], &mut chosen, across) {
+                    let made_star = chosen == 1;
+                    self.sided.star = Some(made_star);
+                    if made_star {
+                        let (least, most) = tools::STAR_POINTS;
+                        if let Some(sides) = self.sided.sides {
+                            self.sided.points = Some(sides.clamp(least, most));
+                        }
+                    } else {
+                        // (A star of more points than a polygon has sides
+                        // has as many as it can.)
+                        let (least, most) = tools::POLYGON_SIDES;
+                        let points = (self.sided.points).or(star.map(|star| star.count).filter(|count| *count > most));
+                        if let Some(points) = points {
+                            self.sided.sides = Some(points.clamp(least, most));
+                        }
+                    }
+                    changed = true;
+                }
                 let row =
                     |ui: &mut Ui, name: &str, value: &mut f64, (least, most): (f64, f64), step: f64, set: &str| {
                         ui.horizontal(|ui| {
@@ -158,7 +200,6 @@ impl SidesPopover {
                         })
                         .inner
                     };
-                let mut changed = false;
                 if let Some(polygon) = polygon {
                     let (least, most) = tools::POLYGON_SIDES;
                     let sides = self.sided.sides.unwrap_or(polygon.count).clamp(least, most);

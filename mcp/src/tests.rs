@@ -1076,8 +1076,8 @@ fn a_polygons_sides_and_a_stars_points_are_set_after_theyre_drawn() {
     )["objects"][0]["id"]
         .clone();
     for (id, asked) in [
-        (&polygon, json!({"points": 5})),
-        (&star, json!({"sides": 5})),
+        (&polygon, json!({"sides": 5, "points": 5})),
+        (&star, json!({"sides": 5, "inner": 4})),
         (&polygon, json!({"sides": 2})),
         (&star, json!({"points": 31})),
         (&star, json!({"inner": 13})),
@@ -1090,6 +1090,42 @@ fn a_polygons_sides_and_a_stars_points_are_set_after_theyre_drawn() {
     assert!(agent.said("get_object", json!({"id": rect})).get("regular").is_none());
     assert_eq!(regular(&mut agent, &polygon)["sides"], 8);
     assert_eq!(regular(&mut agent, &star)["points"], 7);
+}
+
+#[test]
+fn a_polygon_is_made_a_star_and_a_star_a_polygon_by_an_agent() {
+    let mut agent = Agent::new("polygon-star");
+    agent.start("shapes.svg", json!({}));
+    let near = |said: &Value, want: f64| said.as_f64().is_some_and(|v| (v - want).abs() < 0.01);
+    let added = agent.said(
+        "add_shape",
+        json!({"shape": {"kind": "regular_polygon", "center": [0, 0], "radius": 10, "sides": 6},
+               "stitch": {"kind": "fill"}, "thread": "#000000"}),
+    );
+    let id = added["objects"][0]["id"].clone();
+    let regular = |agent: &mut Agent| agent.said("get_object", json!({"id": id}))["regular"].clone();
+
+    // A polygon given points is a star of them, as large: its notches
+    // half way out, or as far out as it's asked.
+    agent.said("update_object", json!({"id": id, "points": 6}));
+    let said = regular(&mut agent);
+    assert!(
+        said["points"] == 6 && near(&said["outer"], 10.0) && near(&said["inner"], 5.0),
+        "{said}"
+    );
+    // A star given sides, a polygon of them, as large.
+    agent.said("update_object", json!({"id": id, "sides": 5}));
+    let said = regular(&mut agent);
+    assert!(said["sides"] == 5 && near(&said["radius"], 10.0), "{said}");
+    assert!(said.get("points").is_none(), "{said}");
+    // Its notches alone asked of a polygon: a star of as many points as
+    // it has sides.
+    agent.said("update_object", json!({"id": id, "inner": 3}));
+    let said = regular(&mut agent);
+    assert!(
+        said["points"] == 5 && near(&said["outer"], 10.0) && near(&said["inner"], 3.0),
+        "{said}"
+    );
 }
 
 #[test]

@@ -26,6 +26,11 @@ their handles, and the stretches between them.
   take it away (down to two nodes of a line, three of a shape).
 - **Delete** (or Backspace) takes away the node picked; with no node
   picked, the object.
+- **A satin's joins** (since 0.3.16), where its columns meet, show with
+  its nodes and are dragged, picked and deleted as with
+  [Select](select.md). Where a join's end lies on a node, the node is
+  taken; an end clear of the nodes is taken even with a node close by.
+  With a join picked, Delete takes away the join.
 - **Several nodes at once** (since 0.3.14): Shift and a click picks
   another node besides those that are, or lets one go; a band drawn from
   bare cloth picks the nodes it goes round. One of several picked,

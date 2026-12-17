@@ -11880,6 +11880,243 @@ fn a_join_is_put_in_and_taken_away_over_the_cloth_and_lettering_has_its_own() {
     keep(&mut harness, "join-lettering");
 }
 
+/// Keeps a picture of the screen in the light look and in the dark, the
+/// second named with "-dark" after it, where a folder for them is named.
+fn keep_light_and_dark(harness: &mut Harness<'_, App>, name: &str) {
+    if std::env::var_os("BROIDY_SCREENS").is_none() {
+        return;
+    }
+    keep(harness, name);
+    harness.ctx.set_theme(egui::Theme::Dark);
+    harness.run_steps(3);
+    keep(harness, &format!("{name}-dark"));
+    harness.ctx.set_theme(egui::Theme::Light);
+    harness.run_steps(3);
+}
+
+#[test]
+fn a_join_picked_is_taken_away_by_the_delete_key() {
+    let (folder, file) = satin_t("joins-delete");
+    let mut harness = at_work(Tool::Select);
+    for over in [Panel::Layers, Panel::Sequence] {
+        app(&mut harness).settings.collapses(over.name(), true);
+    }
+    open_now(&mut harness, &file);
+    app(&mut harness).tools.take(Tool::Select);
+    harness.run_steps(2);
+    let id = objects(&mut harness)[0].id;
+    let kept = |harness: &mut Harness<'_, App>| match sewn(harness, id) {
+        Stitch::Satin(satin) => satin.joins_at(),
+        _ => Vec::new(),
+    };
+    let changes = |harness: &mut Harness<'_, App>| app(harness).document().changes();
+    let picked_join = |harness: &mut Harness<'_, App>| {
+        let which = app(harness).satin_join_picked()?;
+        let (_, shown) = app(harness).satin_joins_shown()?;
+        Some(shown[which])
+    };
+    let key = |harness: &mut Harness<'_, App>, key: egui::Key| {
+        harness.key_press(key);
+        harness.run_steps(3);
+    };
+    let near = |a: Point, b: Point| a.distance(b) < 0.3;
+    click_at(&mut harness, 0.0, 10.0);
+    assert_eq!(picked(&mut harness), [id]);
+    // A join put in across the stem, set by hand.
+    let stem = app(&mut harness).on_screen(pt(0.0, 15.0));
+    right_click(&mut harness, stem);
+    on_menu(&harness, "Add Join").expect("Add Join").click();
+    harness.run_steps(3);
+    let set = kept(&mut harness);
+    assert_eq!(set.len(), 1, "{set:?}");
+    assert_eq!(picked_join(&mut harness), None);
+
+    // Clicked on its line, it's picked, its diamonds solid: the T is
+    // picked still, and nothing's changed.
+    let before = changes(&mut harness);
+    click_at(&mut harness, 0.0, 15.0);
+    let held = picked_join(&mut harness).expect("the join picked");
+    assert!(held.1 && near(held.0.0.lerp(held.0.1, 0.5), pt(0.0, 15.0)), "{held:?}");
+    assert_eq!((picked(&mut harness), changes(&mut harness)), (vec![id], before));
+    keep_light_and_dark(&mut harness, "join-picked");
+    // Delete takes it away, not the T, which stays picked with the join
+    // found where its stem meets its bar. One change.
+    key(&mut harness, egui::Key::Delete);
+    assert!(kept(&mut harness).is_empty());
+    assert_eq!(objects(&mut harness).len(), 1);
+    assert_eq!(picked(&mut harness), [id]);
+    assert_eq!(changes(&mut harness), before + 1);
+    assert_eq!(picked_join(&mut harness), None);
+    let (_, shown) = app(&mut harness).satin_joins_shown().expect("its joins");
+    assert!(shown.len() == 1 && !shown[0].1, "{shown:?}");
+    keep(&mut harness, "join-deleted");
+    // Pressed again straight after, or held, it takes nothing more.
+    key(&mut harness, egui::Key::Delete);
+    assert_eq!((objects(&mut harness).len(), changes(&mut harness)), (1, before + 1));
+    // Undo brings it back.
+    undo(&mut harness);
+    assert_eq!(kept(&mut harness), set);
+    // Backspace does as Delete does.
+    click_at(&mut harness, 0.0, 15.0);
+    assert!(picked_join(&mut harness).is_some());
+    key(&mut harness, egui::Key::Backspace);
+    assert!(kept(&mut harness).is_empty());
+    assert_eq!(objects(&mut harness).len(), 1);
+    undo(&mut harness);
+    assert_eq!(kept(&mut harness), set);
+
+    // The one found where the stem meets the bar is picked too, but it's
+    // where the strokes meet by themselves: Delete takes nothing away,
+    // the T neither, as Delete Join waits over it.
+    let before = changes(&mut harness);
+    click_at(&mut harness, 0.0, -19.0);
+    let found = picked_join(&mut harness).expect("the join found, picked");
+    assert!(
+        !found.1 && near(found.0.0.lerp(found.0.1, 0.5), pt(0.0, -19.0)),
+        "{found:?}"
+    );
+    key(&mut harness, egui::Key::Delete);
+    assert_eq!(kept(&mut harness), set);
+    assert_eq!((objects(&mut harness).len(), changes(&mut harness)), (1, before));
+    assert!(picked_join(&mut harness).is_some());
+    // Escape lets go of the join, the T picked still; then Delete takes
+    // the T out, as ever.
+    key(&mut harness, egui::Key::Escape);
+    assert_eq!(picked_join(&mut harness), None);
+    assert_eq!(picked(&mut harness), [id]);
+    key(&mut harness, egui::Key::Delete);
+    assert!(objects(&mut harness).is_empty());
+    undo(&mut harness);
+    assert_eq!(objects(&mut harness).len(), 1);
+
+    // A join dragged is the one picked as it's let go, where it went; and
+    // a press anywhere else lets go of it.
+    click_at(&mut harness, 0.0, 10.0);
+    let (from, to) = (
+        app(&mut harness).on_screen(pt(0.0, 15.0)),
+        app(&mut harness).on_screen(pt(0.0, 20.0)),
+    );
+    pull(&mut harness, from, to);
+    let moved = picked_join(&mut harness).expect("the join dragged, picked");
+    assert!(
+        moved.1 && near(moved.0.0.lerp(moved.0.1, 0.5), pt(0.0, 20.0)),
+        "{moved:?}"
+    );
+    click_at(&mut harness, 0.0, 5.0);
+    assert_eq!(picked_join(&mut harness), None);
+    assert_eq!(picked(&mut harness), [id]);
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
+#[test]
+fn with_nodes_in_hand_a_satins_joins_are_dragged_and_its_nodes_too() {
+    let (folder, file) = satin_t("joins-nodes");
+    let mut harness = at_work(Tool::Nodes);
+    for over in [Panel::Layers, Panel::Sequence] {
+        app(&mut harness).settings.collapses(over.name(), true);
+    }
+    open_now(&mut harness, &file);
+    app(&mut harness).tools.take(Tool::Nodes);
+    harness.run_steps(2);
+    let id = objects(&mut harness)[0].id;
+    let kept = |harness: &mut Harness<'_, App>| match sewn(harness, id) {
+        Stitch::Satin(satin) => satin.joins_at(),
+        _ => Vec::new(),
+    };
+    let outline = |harness: &mut Harness<'_, App>| objects(harness)[0].path.clone();
+    let near = |a: Point, b: Point| a.distance(b) < 0.3;
+    let on = |harness: &mut Harness<'_, App>, x: f64, y: f64| app(harness).on_screen(pt(x, y));
+
+    // Picked with Nodes in hand: its nodes, and where its columns meet,
+    // as the arrow shows them, the join found where the stem meets the
+    // bar, its ends on two of the nodes.
+    click_at(&mut harness, 0.0, 10.0);
+    assert_eq!(picked(&mut harness), [id]);
+    let nodes = objects(&mut harness)[0].nodes().expect("its nodes");
+    assert_eq!(nodes.points.len(), 8);
+    let (whose, shown) = app(&mut harness)
+        .satin_joins_shown()
+        .expect("its joins, with Nodes in hand");
+    assert_eq!((whose, shown.len(), shown[0].1), (id, 1, false));
+    let ((a, b), _) = shown[0];
+    for end in [a, b] {
+        assert!(nodes.points.iter().any(|node| near(node.at, end)), "{end:?}");
+    }
+    // One put in across the stem with the menu over it, as with the arrow.
+    let stem = on(&mut harness, 0.0, 15.0);
+    right_click(&mut harness, stem);
+    on_menu(&harness, "Add Join")
+        .expect("Add Join, with Nodes in hand")
+        .click();
+    harness.run_steps(3);
+    let set = kept(&mut harness);
+    assert_eq!(set.len(), 1, "{set:?}");
+    keep_light_and_dark(&mut harness, "nodes-joins");
+
+    // Its left end, on the stem's side between two nodes, dragged down
+    // it: the end goes along the outline, set by hand, and the outline's
+    // as it was (no stretch of it bent). The T picked still, the join
+    // picked.
+    let was = outline(&mut harness);
+    let left = if set[0].0.x < set[0].1.x { set[0].0 } else { set[0].1 };
+    assert!(near(left, pt(-3.0, 15.0)), "{set:?}");
+    let (from, to) = (on(&mut harness, -3.0, 15.0), on(&mut harness, -4.0, 20.0));
+    press(&mut harness, from);
+    for share in [0.5, 1.0] {
+        harness.hover_at(from + (to - from) * share);
+        harness.run_steps(1);
+    }
+    keep(&mut harness, "nodes-join-dragged");
+    harness.drop_at(to);
+    harness.run_steps(3);
+    let moved = kept(&mut harness);
+    assert_eq!(moved.len(), 1, "{moved:?}");
+    let ends = [moved[0].0, moved[0].1];
+    assert!(ends.iter().any(|end| near(*end, pt(-3.0, 20.0))), "{moved:?}");
+    assert!(ends.iter().any(|end| near(*end, pt(3.0, 15.0))), "{moved:?}");
+    assert_eq!(outline(&mut harness), was);
+    assert_eq!(picked(&mut harness), [id]);
+    assert!(app(&mut harness).satin_join_picked().is_some());
+    keep(&mut harness, "nodes-join-set");
+
+    // A node away from the joins is dragged as ever: the stem's foot, its
+    // left corner. The outline's reshaped there, the join as it was, and
+    // the join's let go of.
+    let (from, to) = (on(&mut harness, -3.0, 25.0), on(&mut harness, -5.0, 27.0));
+    pull(&mut harness, from, to);
+    let reshaped = objects(&mut harness)[0].nodes().unwrap();
+    assert!(
+        reshaped.points.iter().any(|node| near(node.at, pt(-5.0, 27.0))),
+        "{reshaped:?}"
+    );
+    assert!(!reshaped.points.iter().any(|node| near(node.at, pt(-3.0, 25.0))));
+    assert_eq!(kept(&mut harness), moved);
+    assert_eq!(app(&mut harness).satin_join_picked(), None);
+    let footed = outline(&mut harness);
+
+    // Where a join's end is on a node (the one found where the stem meets
+    // the bar), the press is the node's, drawn over it: the corner moves,
+    // and the join's found again where the outline now is.
+    let (from, to) = (on(&mut harness, 3.0, -19.0), on(&mut harness, 4.0, -17.0));
+    pull(&mut harness, from, to);
+    let reshaped = objects(&mut harness)[0].nodes().unwrap();
+    assert!(
+        reshaped.points.iter().any(|node| near(node.at, pt(4.0, -17.0))),
+        "{reshaped:?}"
+    );
+    assert_eq!(kept(&mut harness), moved);
+    keep(&mut harness, "nodes-node-over-join");
+
+    // Each is one change to go back over: the corner, the foot, the join.
+    undo(&mut harness);
+    assert_eq!((outline(&mut harness), kept(&mut harness)), (footed, moved.clone()));
+    undo(&mut harness);
+    assert_eq!((outline(&mut harness), kept(&mut harness)), (was.clone(), moved));
+    undo(&mut harness);
+    assert_eq!((outline(&mut harness), kept(&mut harness)), (was, set));
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
 #[test]
 fn the_stitch_panel_sews_whats_picked_as_the_kind_pressed() {
     // It stands under the layers and the sequence, down the right: with
@@ -15839,6 +16076,72 @@ fn the_path_panel_splits_a_satin_into_its_columns() {
     assert!(split.iter().all(|object| column(object) || object.lettering.is_none()));
     undo(&mut harness);
     assert_eq!(objects(&mut harness).len(), letters);
+}
+
+#[test]
+fn split_into_columns_cuts_a_satin_where_its_join_was_moved() {
+    use broidy_engine::model::{SatinColumn, Stitch};
+    // The T in satin columns found in it, picked.
+    let (folder, file) = satin_t("joins-split");
+    let mut harness = at_work(Tool::Select);
+    for over in [Panel::Layers, Panel::Sequence] {
+        app(&mut harness).settings.collapses(over.name(), true);
+    }
+    app(&mut harness).settings.closes_panel(Panel::Path.name(), false);
+    open_now(&mut harness, &file);
+    app(&mut harness).tools.take(Tool::Select);
+    harness.run_steps(2);
+    let t = objects(&mut harness)[0].clone();
+    click_at(&mut harness, 0.0, 10.0);
+    assert_eq!(picked(&mut harness), [t.id]);
+    let near = |a: f64, b: f64| (a - b).abs() < 0.7;
+
+    // Where the stem meets the bar dragged 8 mm down the stem, by the
+    // middle of its line: set by hand there.
+    let (from, to) = (
+        app(&mut harness).on_screen(pt(0.0, -19.0)),
+        app(&mut harness).on_screen(pt(0.0, -11.0)),
+    );
+    pull(&mut harness, from, to);
+    let set = match sewn(&mut harness, t.id) {
+        Stitch::Satin(satin) => satin.joins_at(),
+        _ => Vec::new(),
+    };
+    assert!(
+        matches!(&set[..], [(a, b)] if near(a.y, -11.0) && near(b.y, -11.0)),
+        "{set:?}"
+    );
+    keep(&mut harness, "split-columns-join-moved");
+
+    // Split into Columns: it's cut where the join is, as it's sewn. The
+    // bar; under it a short stem down to the join (the part over the
+    // join is a T of its own); and the stem from the join to its foot.
+    in_path(&harness, "Split into Columns").scroll_to_me();
+    harness.run_steps(3);
+    in_path(&harness, "Split into Columns").click();
+    harness.run_steps(3);
+    let made = objects(&mut harness);
+    assert_eq!(made.len(), 3);
+    assert!((made.iter()).all(|object| matches!(&object.stitch, Stitch::Satin(satin) if satin.column == SatinColumn::Rails && satin.joins.is_empty())));
+    let mut stem: Vec<(f64, f64)> = (made.iter())
+        .map(|object| object.covered().unwrap().bounds())
+        .filter(|round| round.width() < 7.0)
+        .map(|round| (round.min.y, round.max.y))
+        .collect();
+    stem.sort_by(|a, b| a.0.total_cmp(&b.0));
+    assert!(
+        matches!(&stem[..], [(a, b), (c, d)] if near(*a, -19.0) && near(*b, -11.0) && near(*c, -11.0) && near(*d, 25.0)),
+        "{stem:?}"
+    );
+    assert_eq!(picked(&mut harness).len(), 3);
+    assert!(app(&mut harness).document().plan.notes.is_empty());
+    keep(&mut harness, "split-columns-at-join");
+    // One change: Undo, the T with its join.
+    undo(&mut harness);
+    let back = objects(&mut harness);
+    assert_eq!(back.len(), 1);
+    assert!(matches!(&back[0].stitch, Stitch::Satin(satin) if satin.joins_at() == set));
+    std::fs::remove_dir_all(folder).unwrap();
 }
 
 #[test]
@@ -26332,6 +26635,143 @@ fn a_polygons_sides_and_a_stars_points_are_set_after_theyre_drawn() {
     // a circle still, and no polygon.)
     shape(&mut harness, "circle");
     assert!(harness.get_by_label("Sides and Points").accesskit_node().is_disabled());
+}
+
+/// A choice of the rail at the head of Sides and Points, by its name:
+/// told from a tool of the same name by being the nearest to the
+/// popover's first slider.
+fn sides_kind<'a>(harness: &'a Harness<'_, App>, name: &'a str) -> egui_kittest::Node<'a> {
+    let first = (harness.query_all_by_role(egui::accesskit::Role::Slider))
+        .find(|node| {
+            (node.accesskit_node().label())
+                .is_some_and(|label| ["Sides:", "Points:"].iter().any(|name| label.starts_with(name)))
+        })
+        .expect("the popover's sliders")
+        .rect();
+    (harness.query_all_by_label(name))
+        .filter(|node| node.accesskit_node().toggled().is_some())
+        .min_by(|a, b| {
+            let far = |node: &egui_kittest::Node<'_>| node.rect().center().distance(first.center());
+            far(a).total_cmp(&far(b))
+        })
+        .filter(|node| node.rect().bottom() <= first.top() && node.rect().center().distance(first.center()) < 200.0)
+        .unwrap_or_else(|| panic!("{name}, at the head of Sides and Points"))
+}
+
+#[test]
+fn sides_and_points_make_a_polygon_a_star_and_a_star_a_polygon() {
+    const NONE: egui::Modifiers = egui::Modifiers::NONE;
+    let mut harness = at_work(Tool::Polygon);
+    draw_out(&mut harness, (10.0, 5.0), (30.0, 5.0), NONE);
+    let hexagon = objects(&mut harness)[0].id;
+    app(&mut harness).tools.take(Tool::Select);
+    harness.run_steps(2);
+    let known = |harness: &mut Harness<'_, App>| objects(harness)[0].path.regular().unwrap();
+    let sliders = |harness: &Harness<'_, App>| -> Vec<String> {
+        (harness.query_all_by_role(egui::accesskit::Role::Slider))
+            .filter_map(|node| node.accesskit_node().label())
+            .map(|label| label.split(':').next().unwrap_or_default().to_string())
+            .filter(|name| ["Sides", "Points", "Inner radius"].contains(&name.as_str()))
+            .collect()
+    };
+    let chosen = |harness: &Harness<'_, App>, name: &str| {
+        (sides_kind(harness, name).accesskit_node().toggled()).map(|on| on == egui::accesskit::Toggled::True)
+    };
+    let was = known(&mut harness);
+
+    // Pressed, at its head: Polygon | Star, the hexagon a polygon, over
+    // its Sides as before.
+    click_at(&mut harness, 10.0, 5.0);
+    assert_eq!(picked(&mut harness), [hexagon]);
+    harness.get_by_label("Sides and Points").click();
+    harness.run_steps(3);
+    assert_eq!(
+        (chosen(&harness, "Polygon"), chosen(&harness, "Star")),
+        (Some(true), Some(false))
+    );
+    assert_eq!(sliders(&harness), ["Sides"]);
+    let (rail, sides) = (sides_kind(&harness, "Star").rect(), slider(&harness, "Sides").rect());
+    assert!(rail.bottom() <= sides.top(), "{rail:?} {sides:?}");
+    keep_light_and_dark(&mut harness, "sides-points-polygon");
+
+    // Star: the hexagon's a star of six points, its corners its points,
+    // as large, about the same middle, the first where its first corner
+    // was, its notches half way out. Seen as it's chosen, not yet a
+    // change; the rows are the star's.
+    sides_kind(&harness, "Star").click();
+    harness.run_steps(3);
+    let star = known(&mut harness);
+    assert_eq!(
+        (star.count, star.inner_share().map(|share| (share * 100.0).round())),
+        (6, Some(50.0))
+    );
+    assert!(star.center.distance(was.center) < 1e-6 && (star.radius - was.radius).abs() < 1e-6);
+    assert!((star.turn - was.turn).abs() < 1e-6, "{star:?}");
+    assert!(app(&mut harness).document().trying());
+    assert_eq!(
+        (chosen(&harness, "Polygon"), chosen(&harness, "Star")),
+        (Some(false), Some(true))
+    );
+    assert_eq!(sliders(&harness), ["Points", "Inner radius"]);
+    assert_eq!(
+        (set_to(&harness, "Points"), set_to(&harness, "Inner radius")),
+        ("6".into(), "50%".into())
+    );
+    keep_light_and_dark(&mut harness, "sides-points-star");
+
+    // Three points, then Polygon: a triangle, as many sides as it was
+    // given points.
+    let rail = slider(&harness, "Points").rect();
+    let at = egui::pos2(rail.left(), rail.center().y);
+    press(&mut harness, at);
+    harness.drop_at(at);
+    harness.run_steps(2);
+    assert_eq!(known(&mut harness).count, 3);
+    sides_kind(&harness, "Polygon").click();
+    harness.run_steps(3);
+    let triangle = known(&mut harness);
+    assert_eq!((triangle.count, triangle.inner), (3, None));
+    assert!((triangle.radius - was.radius).abs() < 1e-6);
+    assert_eq!(sliders(&harness), ["Sides"]);
+    assert_eq!(set_to(&harness, "Sides"), "3");
+    // Escape shuts it: all that was chosen and set, one change, which
+    // Undo goes back over whole.
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(3);
+    assert!(sliders(&harness).is_empty());
+    assert!(!app(&mut harness).document().trying());
+    assert_eq!(known(&mut harness).count, 3);
+    undo(&mut harness);
+    assert_eq!((known(&mut harness).count, known(&mut harness).inner), (6, None));
+
+    // Made a star and shut: a star, sewn and said nothing of, which is
+    // made a polygon again the same way.
+    harness.get_by_label("Sides and Points").click();
+    harness.run_steps(3);
+    sides_kind(&harness, "Star").click();
+    harness.run_steps(3);
+    harness.get_by_label("Sides and Points").click();
+    harness.run_steps(3);
+    assert!(known(&mut harness).inner.is_some());
+    assert!(app(&mut harness).document().plan.notes.is_empty());
+    harness.get_by_label("Sides and Points").click();
+    harness.run_steps(3);
+    assert_eq!(
+        (chosen(&harness, "Polygon"), chosen(&harness, "Star")),
+        (Some(false), Some(true))
+    );
+    sides_kind(&harness, "Polygon").click();
+    harness.run_steps(3);
+    harness.get_by_label("Sides and Points").click();
+    harness.run_steps(3);
+    let again = known(&mut harness);
+    assert_eq!((again.count, again.inner), (6, None));
+    // Each a change: Undo, the star; again, the hexagon it was.
+    undo(&mut harness);
+    let star = known(&mut harness);
+    assert_eq!((star.count, star.inner.is_some()), (6, true));
+    undo(&mut harness);
+    assert_eq!((known(&mut harness).count, known(&mut harness).inner), (6, None));
 }
 
 /// The catalog of designs as the repository keeps it, read from its

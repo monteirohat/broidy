@@ -58,7 +58,7 @@ Anywhere a server is set up as a command (Claude Desktop, and others):
 | `add_text` | lettering: level, round an arc or along a line |
 | `add_photo` | a picture (PNG, JPEG, BMP, GIF) sewn from its light and dark, in rows or in one wandering line |
 | `get_object` | everything about one object; for a regular polygon or a star, known by its outline, what it is (`regular`: its `sides` and `radius`, or its `points`, `outer` and `inner`, in mm) |
-| `update_object` | its stitch, thread, outline, words, where its sewing starts and ends (`start`, `end`: taken to the nearest place on its outline, or null for the plan's), what the thread does round it, and a polygon's sides or a star's points and inner radius set again (`sides` 3 to 20; `points` 3 to 30, `inner` in mm), the outline made again about its middle |
+| `update_object` | its stitch, thread, outline, words, where its sewing starts and ends (`start`, `end`: taken to the nearest place on its outline, or null for the plan's), what the thread does round it, and a polygon's sides or a star's points and inner radius set again (`sides` 3 to 20; `points` 3 to 30, `inner` in mm), the outline made again about its middle; a polygon given `points` or `inner` is made a star (its inner radius half its outer where `inner` isn't given), and a star given `sides` a polygon (`sides` with `points` or `inner` is refused) |
 | `transform_objects` | moves, turns, resizes |
 | `remove_objects`, `duplicate_objects`, `reorder_objects`, `arrange_objects` | what they say |
 | `add_layer`, `update_layer`, `remove_layer`, `move_to_layer` | layers: what's sewn before what, hidden or locked together |

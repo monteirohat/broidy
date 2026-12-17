@@ -897,7 +897,9 @@ const INNER: (f64, f64) = (0.1, 0.9);
 /// Sets the sides of a regular polygon, or the points of a star and how
 /// far out its notches are, mm, as asked (`sides`, `points`, `inner`):
 /// it's made again about its middle, as large, turned the same way and
-/// its corners as round. Nothing asked, nothing done.
+/// its corners as round. A polygon given a star's (`points`, `inner`)
+/// is made a star, its corners its points, and a star given `sides` a
+/// polygon. Nothing asked, nothing done.
 fn regular_asked(design: &mut Design, id: ObjectId, args: &Args) -> Result<(), String> {
     let (sides, points, inner) = (
         args::number(args, "sides")?,
@@ -920,18 +922,22 @@ fn regular_asked(design: &mut Design, id: ObjectId, args: &Args) -> Result<(), S
         true => Ok(asked as usize),
         false => Err(format!("`{what}` is a whole number from {least} to {most}.")),
     };
-    let to = match regular.inner {
-        None if points.is_some() || inner.is_some() => {
-            return Err("It's a polygon: it has `sides`. A star has `points` and `inner`.".into());
+    // (A polygon's sides, or a star's points and notches: either, which
+    // it's made if it isn't.)
+    let to = match sides {
+        Some(_) if points.is_some() || inner.is_some() => {
+            return Err(
+                "A polygon has `sides`, a star `points` and `inner`: one or the other, which it's made if it \
+                 isn't."
+                    .into(),
+            );
         }
-        None => RegularTo {
-            sides: sides.map(|asked| whole(asked, SIDES, "sides")).transpose()?,
+        Some(asked) => RegularTo {
+            sides: Some(whole(asked, SIDES, "sides")?),
+            star: Some(false),
             ..RegularTo::default()
         },
-        Some(_) if sides.is_some() => {
-            return Err("It's a star: it has `points` and `inner`. A polygon has `sides`.".into());
-        }
-        Some(_) => {
+        None => {
             let (least, most) = (regular.radius * INNER.0, regular.radius * INNER.1);
             let inner = (inner.map(|asked| match (least..=most).contains(&asked) {
                 true => Ok(asked / regular.radius),
@@ -945,6 +951,7 @@ fn regular_asked(design: &mut Design, id: ObjectId, args: &Args) -> Result<(), S
             RegularTo {
                 points: points.map(|asked| whole(asked, POINTS, "points")).transpose()?,
                 inner,
+                star: Some(true),
                 ..RegularTo::default()
             }
         }

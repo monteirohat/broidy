@@ -86,10 +86,13 @@ mirrored, and the copies follow the one they're of when it's changed.
 A shape that's picked has a ball in each of its corners: drag one in and
 the corners round, drag it back out and they're sharp again.
 A polygon's sides and a star's points are set after it's drawn too, in
-the bar under the cloth or the Path panel. Where the satin columns found
-in a shape or in lettering meet shows as a line across it: drag it, or
+the bar under the cloth or the Path panel, where a polygon is made a star
+and a star a polygon. Where the satin columns found
+in a shape or in lettering meet shows as a line across it, with the
+arrow or with Nodes in hand: drag it, or
 either end along the outline, to change where one column ends and the
-next begins, and add one or delete one with a right-click; a letter
+next begins, add one with a right-click, and click one to pick it and
+delete it with the Delete key or the right-click menu; a letter
 keeps its own when the words are typed again.
 What's picked is turned about a point you put with a click, with the
 Rotate tool: how far is said beside the pointer as you drag, Shift keeps
@@ -140,7 +143,8 @@ lettering its letters, each a shape of its own in a group, to reshape by
 its nodes as any other, and **Restore Lettering** makes a letter of one
 again. Where the parts of a letter in satin meet, **Set Order** lets you
 click them in the order they're sewn, so you choose which lies on top,
-and **Split into Columns** makes each of them an object of its own, to
+and **Split into Columns** makes each of them an object of its own, cut
+where you've set the joins, to
 cut the thread after and sew as you would by hand, piece by piece, and to
 reshape by the nodes of its two sides. Lettering in satin picked with
 the arrow shows the path of its satin: each column's two sides, lines

@@ -1105,6 +1105,15 @@ pub(crate) struct Work {
     /// whether they're set by hand: see [`JoinsSeen`]. (Found where none are set, they're worked
     /// out from its shape: not done again every time it's drawn.)
     joins_seen: std::cell::RefCell<Option<JoinsSeen>>,
+    /// The join of the satin picked that's picked itself, by a click on
+    /// it or a drag of it: whose, and its two ends as it was let go.
+    /// It's picked while it's one of those that show, until the pointer
+    /// is pressed anywhere else or Escape lets go of it. (Delete takes
+    /// it away, in place of the object.)
+    join_picked: Option<(ObjectId, model::Join)>,
+    /// Delete took a join away, and the pointer hasn't been pressed
+    /// since: pressed again, or held, it takes nothing more.
+    unjoined: bool,
     /// Alt (Option) is held: a rectangle and an ellipse are drawn out
     /// from their middle; and what the Rotate tool turns, let go of so,
     /// is a copy.
@@ -1529,10 +1538,23 @@ const JOIN_REACH: f32 = 8.0;
 const JOIN_LINE_REACH: f32 = 5.0;
 const JOIN_DASH: (f32, f32) = (5.0, 3.0);
 
+/// With the nodes showing, a press within reach of a node and of a
+/// join's end takes the end only where it's nearer than the node by more
+/// than this, on the screen: where they're as near (an end on a node, as
+/// where a T's stem meets its bar), it's the node, drawn over the end.
+const NODE_OVER_JOIN: f32 = 1.0;
+/// How wide a join's diamond is while the join is picked.
+const JOIN_PICKED: f32 = 12.0;
+
 /// The joins of the satin picked, as they were last found (see
 /// [`Work::joins_seen`]): whose, of what outline and stitch, whether it
 /// was free to change, and they, each with whether it's set by hand.
 type JoinsSeen = (ObjectId, Path, Stitch, bool, Option<Vec<(model::Join, bool)>>);
+
+/// A join of the satin picked that a press takes or that's picked:
+/// whose, the joins that show (each with whether it's set by hand), and
+/// which of them it is.
+type JoinOf = (ObjectId, Vec<(model::Join, bool)>, usize);
 
 /// How far right of the pointer and over it the radius is said while
 /// a corner's ball is held (and how far what's picked is turned, with
@@ -2091,14 +2113,16 @@ impl Canvas {
             Tool::Select | Tool::Nodes if matches!(self.work.gesture, Gesture::Bracketing { .. }) => {
                 CursorIcon::Grabbing
             }
+            Tool::Select | Tool::Nodes if matches!(self.work.gesture, Gesture::Joining { .. }) => CursorIcon::Grabbing,
+            // (With the nodes showing, a join's end before the node under
+            // it where the end is nearer, and its line before the outline.)
+            Tool::Nodes if self.join_among_nodes(document, tool, at).is_some() => CursorIcon::Grab,
             Tool::Select | Tool::Nodes if self.hold_at(at).is_some() || self.other_line_at(at).is_some() => {
                 CursorIcon::PointingHand
             }
             Tool::Select | Tool::Nodes if self.bracket_at(at, document).is_some() => CursorIcon::Grab,
-            Tool::Select if matches!(self.work.gesture, Gesture::Cornering { .. } | Gesture::Joining { .. }) => {
-                CursorIcon::Grabbing
-            }
-            Tool::Select
+            Tool::Select if matches!(self.work.gesture, Gesture::Cornering { .. }) => CursorIcon::Grabbing,
+            Tool::Select | Tool::Nodes
                 if (self.joins_shown(document, tool)).is_some_and(|(_, joins)| self.join_at(&joins, at).is_some()) =>
             {
                 CursorIcon::Grab
@@ -2224,6 +2248,7 @@ impl Canvas {
         }
         if pressing {
             self.work.unnoded = false;
+            self.work.unjoined = false;
         }
         // (A field that's being typed in has the keys, and so do the
         // words typed onto the cloth: Escape is theirs to be given up by.)
@@ -2270,21 +2295,40 @@ impl Canvas {
         if tool.picks() {
             self.nudge(ui, document);
         }
+        // A join of the satin picked that's picked itself is taken away
+        // where it's set by hand, as Delete Join over it does, and the
+        // object stays; one found, where the columns meet by themselves,
+        // stays too. (Just after a join went, the key pressed again or
+        // held takes nothing more, till the pointer's pressed.)
         // While the nodes of what's picked show, the node picked is
         // taken away, while that leaves a line (or, of a shape, a shape),
         // as it is clicked twice, and the object stays, whatever's left
         // of it; with none picked, the object is, as the selection's
-        // Delete takes it. (Just after a node went, the key pressed again
-        // or held takes nothing more, till the pointer's pressed.)
+        // Delete takes it. (Just after a node went, the same.)
         if away {
-            match self.work.shown.as_ref().map(|shown| shown.picked) {
-                Some(Some(_)) => {
-                    self.unnode(document);
-                    self.work.unnoded = true;
+            if let Some((id, joins, which)) = self.join_picked(document, tool) {
+                if joins[which].1 {
+                    let set: Vec<model::Join> = (joins.iter().enumerate())
+                        .filter(|(other, (_, by_hand))| *other != which && *by_hand)
+                        .map(|(_, (join, _))| *join)
+                        .collect();
+                    document.change(|design| {
+                        joins_set(design, id, &set);
+                        Some(())
+                    });
+                    self.work.join_picked = None;
+                    self.work.unjoined = true;
                 }
-                Some(None) if self.work.unnoded => {}
-                _ => {
-                    document.delete_selection();
+            } else if !self.work.unjoined {
+                match self.work.shown.as_ref().map(|shown| shown.picked) {
+                    Some(Some(_)) => {
+                        self.unnode(document);
+                        self.work.unnoded = true;
+                    }
+                    Some(None) if self.work.unnoded => {}
+                    _ => {
+                        document.delete_selection();
+                    }
                 }
             }
         }
@@ -2295,11 +2339,15 @@ impl Canvas {
         } else if pressed(Modifiers::COMMAND, Key::G) {
             document.group_picked(words().a_group);
         }
-        // Escape takes what was measured off the cloth, before it lets
-        // go of what's picked.
+        // Escape takes what was measured off the cloth, and lets go of
+        // the join picked, before it lets go of what's picked.
         if self.work.measured.is_some() && pressed(Modifiers::NONE, Key::Escape) {
             self.work.measured = None;
             self.work.gesture = Gesture::None;
+            return;
+        }
+        if self.join_picked(document, tool).is_some() && pressed(Modifiers::NONE, Key::Escape) {
+            self.work.join_picked = None;
             return;
         }
         if document.has_picked() && pressed(Modifiers::NONE, Key::Escape) {
@@ -2344,6 +2392,8 @@ impl Canvas {
 
     fn press(&mut self, at: Pos2, tool: Tool, thread: Color, document: &mut Document) {
         self.work.last = at;
+        // (A join is picked by the press that holds it, let go of.)
+        self.work.join_picked = None;
         // A press among the words being typed puts the caret there;
         // anywhere else on the cloth ends the typing: what's typed is kept.
         if self.work.typing.is_some() {
@@ -2480,6 +2530,29 @@ impl Canvas {
             return Gesture::Marking {
                 marker,
                 pressed: at,
+                to: p,
+                dragged: false,
+            };
+        }
+        // With the nodes of what's picked showing, where the columns of
+        // the satin meet: a join's end nearer the pointer than a node
+        // (on one, as near, it's the node's), or the join away from them,
+        // before the outline's stretches. The join's picked, and the
+        // nodes are let go of.
+        if tool == Tool::Nodes
+            && let Some(((id, joins, which), part)) = self.join_among_nodes(document, tool, at)
+        {
+            if let Some(shown) = &mut self.work.shown {
+                shown.picked = None;
+                shown.also.clear();
+            }
+            return Gesture::Joining {
+                id,
+                joins,
+                which,
+                part,
+                pressed: at,
+                from: p,
                 to: p,
                 dragged: false,
             };
@@ -3033,16 +3106,26 @@ impl Canvas {
                     document.settle();
                 }
             }
-            gesture @ Gesture::Joining { id, dragged, .. } => {
+            gesture @ Gesture::Joining { id, dragged, which, .. } => {
                 // However far it was dragged, it's one change; and the
                 // one moved is set by hand where it's been taken, with
                 // those that were (the others are found again between
                 // them). Clicked and not dragged, nothing's changed.
-                if dragged {
-                    let moved = by_hand(&self.joins_moved_by(&gesture, document));
-                    document.try_out(|design| joins_set(design, id, &moved));
-                    document.settle();
-                }
+                // Either way it's the join picked, where it's let go.
+                let held = match dragged {
+                    true => {
+                        let joins = self.joins_moved_by(&gesture, document);
+                        let moved = by_hand(&joins);
+                        document.try_out(|design| joins_set(design, id, &moved));
+                        document.settle();
+                        joins.get(which).map(|(join, _)| *join)
+                    }
+                    false => match &gesture {
+                        Gesture::Joining { joins, .. } => joins.get(which).map(|(join, _)| *join),
+                        _ => None,
+                    },
+                };
+                self.work.join_picked = held.map(|join| (id, join));
             }
             Gesture::Moving { from, to } => {
                 if from.distance(to) > LEAST_MOVE {
@@ -4150,7 +4233,8 @@ impl Canvas {
     /// held, one object picked that has them, large enough on the
     /// screen to have them, its stitches not open: whose they are, and
     /// each join's two ends with whether it's set by hand. While one's
-    /// dragged, as they are with it where it's been taken.
+    /// dragged, as they are with it where it's been taken. With Nodes in
+    /// hand too (since 0.3.16), its nodes showing or not.
     pub(crate) fn joins_shown(&self, document: &Document, tool: Tool) -> Option<(ObjectId, Vec<(model::Join, bool)>)> {
         if let Gesture::Joining { id, joins, dragged, .. } = &self.work.gesture {
             return Some(match dragged {
@@ -4158,8 +4242,10 @@ impl Canvas {
                 false => (*id, joins.clone()),
             });
         }
-        let at_rest = self.work.gesture == Gesture::None && self.work.shown.is_none() && self.work.typing.is_none();
-        if tool != Tool::Select || !at_rest || self.sets_stitches().is_some() {
+        let nodes = tool == Tool::Nodes;
+        let at_rest =
+            self.work.gesture == Gesture::None && (nodes || self.work.shown.is_none()) && self.work.typing.is_none();
+        if !matches!(tool, Tool::Select | Tool::Nodes) || !at_rest || self.sets_stitches().is_some() {
             return None;
         }
         let [id] = document.selection() else {
@@ -4208,6 +4294,48 @@ impl Canvas {
             .filter(|(_, far)| *far <= JOIN_LINE_REACH)
             .min_by(|one, other| one.1.total_cmp(&other.1))
             .map(|(which, _)| (which, JoinPart::Whole))
+    }
+
+    /// The join a press at `at` takes with the nodes of what's picked
+    /// showing (see [`Canvas::joins_shown`]): whose, the joins that show,
+    /// which and what of it. An end nearer the pointer than any node by
+    /// more than [`NODE_OVER_JOIN`] (where it's as near, an end on a
+    /// node, the node's taken, drawn over it), or the join's line away
+    /// from the nodes; before a stretch of the outline. None, where a
+    /// handle of the node picked is under the pointer, or with no nodes
+    /// showing.
+    pub(crate) fn join_among_nodes(&self, document: &Document, tool: Tool, at: Pos2) -> Option<(JoinOf, JoinPart)> {
+        let shown = self.work.shown.as_ref()?;
+        let (id, joins) = self.joins_shown(document, tool)?;
+        let (which, part) = self.join_at(&joins, at)?;
+        match self.hold_at(at) {
+            Some(Hold::Handle(..)) => return None,
+            Some(Hold::Node(index)) => {
+                let JoinPart::End(end) = part else {
+                    return None;
+                };
+                let ((a, b), _) = joins[which];
+                let to_end = self.spot(if end == 0 { a } else { b }).distance(at);
+                let to_node = self.spot(shown.nodes.points.get(index)?.at).distance(at);
+                if to_end + NODE_OVER_JOIN >= to_node {
+                    return None;
+                }
+            }
+            Some(Hold::Stretch(..)) | None => {}
+        }
+        Some(((id, joins, which), part))
+    }
+
+    /// The join picked (see [`Work::join_picked`]), where it's one of
+    /// those that show: whose, the joins that show (each with whether
+    /// it's set by hand), and which of them it is.
+    pub(crate) fn join_picked(&self, document: &Document, tool: Tool) -> Option<JoinOf> {
+        let (whose, (a, b)) = self.work.join_picked?;
+        let (id, joins) = self.joins_shown(document, tool).filter(|(id, _)| *id == whose)?;
+        let same = |p: Point, q: Point| p.distance(q) < 1e-6;
+        let which =
+            (joins.iter()).position(|((c, d), _)| (same(a, *c) && same(b, *d)) || (same(a, *d) && same(b, *c)))?;
+        Some((id, joins, which))
     }
 
     /// The joins as they are with the one held where it's been taken.
@@ -4288,6 +4416,45 @@ impl Canvas {
             .map(|id| (*id, document.own_line(*id)))
             .filter(|(_, own)| !own.lines.is_empty())
             .collect()
+    }
+
+    /// Where the columns of the satin picked meet: a thin violet line
+    /// across it, dashed while they're as they're found, a diamond at
+    /// each end, white with a violet ring; the join picked has its
+    /// diamonds solid violet, larger, edged in white, as the node picked
+    /// is solid in a color of its own.
+    fn joins_overlay(&self, painter: &Painter, document: &Document, tool: Tool) {
+        let Some((_, joins)) = self.joins_shown(document, tool) else {
+            return;
+        };
+        let picked = self.join_picked(document, tool).map(|(_, _, which)| which);
+        let thin = Stroke::new(1.0, theme::JOIN);
+        let ring = Stroke::new(1.5, theme::JOIN);
+        let edge = Stroke::new(1.5, Color32::WHITE);
+        let room = painter.clip_rect();
+        for (which, ((a, b), by_hand)) in joins.iter().enumerate() {
+            let (a, b) = (self.spot(*a), self.spot(*b));
+            match *by_hand {
+                true => {
+                    painter.line_segment([a, b], thin);
+                }
+                false => dashes(painter, &[a, b], false, room, thin, JOIN_DASH.0, JOIN_DASH.1),
+            }
+            let (wide, fill, stroke) = match picked == Some(which) {
+                true => (JOIN_PICKED, theme::JOIN, edge),
+                false => (JOIN_DIAMOND, Color32::WHITE, ring),
+            };
+            for end in [a, b] {
+                let half = wide / 2.0;
+                let corners = vec![
+                    end - vec2(0.0, half),
+                    end + vec2(half, 0.0),
+                    end + vec2(0.0, half),
+                    end - vec2(half, 0.0),
+                ];
+                painter.add(Shape::convex_polygon(corners, fill, stroke));
+            }
+        }
     }
 
     /// Draws what the tool in hand shows over the cloth: the frame
@@ -4420,6 +4587,10 @@ impl Canvas {
                 let points: Vec<Pos2> = flat.points.iter().map(|p| spot(*p)).collect();
                 stretches(painter, &points, flat.closed, line);
             }
+            // (Where the satin's columns meet, over the outline and under
+            // the nodes: a node on a join's end is over it, as it's
+            // pressed before it.)
+            self.joins_overlay(painter, document, tool);
             for node in shown.others.iter().flat_map(|(_, _, nodes)| &nodes.points) {
                 let edge = Stroke::new(1.5, accent);
                 if node.is_smooth() {
@@ -4501,32 +4672,10 @@ impl Canvas {
                 drawn.push(at);
             }
         }
-        // Where the columns of the satin picked meet: a thin violet line
-        // across it, dashed while they're as they're found, a diamond
-        // at each end, white with a violet ring.
-        if let Some((_, joins)) = self.joins_shown(document, tool) {
-            let thin = Stroke::new(1.0, theme::JOIN);
-            let ring = Stroke::new(1.5, theme::JOIN);
-            let room = painter.clip_rect();
-            for ((a, b), by_hand) in &joins {
-                let (a, b) = (self.spot(*a), self.spot(*b));
-                match *by_hand {
-                    true => {
-                        painter.line_segment([a, b], thin);
-                    }
-                    false => dashes(painter, &[a, b], false, room, thin, JOIN_DASH.0, JOIN_DASH.1),
-                }
-                for end in [a, b] {
-                    let half = JOIN_DIAMOND / 2.0;
-                    let corners = vec![
-                        end - vec2(0.0, half),
-                        end + vec2(half, 0.0),
-                        end + vec2(0.0, half),
-                        end - vec2(half, 0.0),
-                    ];
-                    painter.add(Shape::convex_polygon(corners, paper, ring));
-                }
-            }
+        // Where the columns of the satin picked meet, over the rest; but
+        // under the nodes, where they show (drawn before them).
+        if self.work.shown.is_none() {
+            self.joins_overlay(painter, document, tool);
         }
         if let (Some(radius), Gesture::Cornering { to, .. }) = (self.cornering(), &self.work.gesture) {
             said_beside(painter, self.spot(*to), words().setting(radius, 1, unit));

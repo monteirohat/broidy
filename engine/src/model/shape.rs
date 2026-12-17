@@ -13,7 +13,7 @@ use super::stitch::{FillStitch, RunStitch, SatinColumn, SatinStitch, SatinStyle,
 use crate::geom::{
     Area, FLATTEN_TOLERANCE, FillRule, Fit, Path, Point, Polygon, Rect, Subpath, polyline, segment_intersection,
 };
-use crate::stitch::columns::columns;
+use crate::stitch::columns::{columns, columns_joined};
 
 /// How shapes are made into others. The shape in front is the one sewn
 /// last, and the one at the back the one sewn first.
@@ -1134,20 +1134,23 @@ impl Design {
 
     /// The strokes found in an object that can be broken into satin
     /// columns, each one's two sides: a shape's, or lettering's, sewn
-    /// and not locked. None, of what's sewn along a line, of a photo,
-    /// and of a satin that's one column already (along its line, or
-    /// between its two sides).
+    /// and not locked; of a satin whose joins are set by hand, those of
+    /// each part it's cut into at them, as it's sewn (see
+    /// [`crate::stitch::columns::columns_joined`]). None, of what's sewn
+    /// along a line, of a photo, and of a satin that's one column
+    /// already (along its line, or between its two sides).
     fn strokes(&self, id: ObjectId) -> Option<(&Object, Vec<crate::stitch::satin::Rails>)> {
         let object = self.object(id)?;
         if !self.is_sewn(object) || self.is_locked(object) {
             return None;
         }
-        match &object.stitch {
+        let joins = match &object.stitch {
             Stitch::Photo(_) => return None,
             Stitch::Satin(satin) if satin.column != SatinColumn::Auto => return None,
-            _ => {}
-        }
-        let found = columns(&object.covered()?);
+            Stitch::Satin(satin) => satin.joins_at(),
+            _ => Vec::new(),
+        };
+        let found = columns_joined(&object.covered()?, &joins);
         (!found.rails.is_empty()).then_some((object, found.rails))
     }
 
@@ -1160,17 +1163,21 @@ impl Design {
     /// Breaks a shape, or lettering, into the satin columns it's sewn
     /// as: each stroke found in it becomes an object, a satin between
     /// its two sides, to be put in order, cut after, started and ended
-    /// and sewn in a thread of its own. They're in a group by the
-    /// object's name, each by that name and its number, the first of
-    /// them the object there was, and in the order its parts were asked
-    /// for (see [`Object::order`]) where they were. Lettering is no
-    /// longer its words. None, of what has no strokes to find (see
-    /// [`Design::columns_in`]).
+    /// and sewn in a thread of its own. Where its joins are set by hand
+    /// (a letter's too), it's cut at them, each column between two of
+    /// them one of these, running on over them as it's sewn. They're in
+    /// a group by the object's name, each by that name and its number,
+    /// the first of them the object there was, and in the order its
+    /// parts were asked for (see [`Object::order`]) where they were.
+    /// Lettering is no longer its words. None, of what has no strokes
+    /// to find (see [`Design::columns_in`]).
     pub fn break_into_columns(&mut self, id: ObjectId) -> Option<Vec<ObjectId>> {
         let (object, rails) = self.strokes(id)?;
         let stitch = match &object.stitch {
+            // (Each one column: it has no joins of its own.)
             Stitch::Satin(satin) => SatinStitch {
                 column: SatinColumn::Rails,
+                joins: Vec::new(),
                 ..satin.clone()
             },
             _ => SatinStitch::between_rails(),
@@ -2099,6 +2106,150 @@ mod tests {
             assert_eq!(d.columns_in(id), 0);
             assert!(d.break_into_columns(id).is_none());
         }
+    }
+
+    #[test]
+    fn a_satin_is_broken_into_columns_at_its_joins_set_by_hand() {
+        // A T, 3 mm strokes: a bar across the top, a stem down its
+        // middle.
+        let t = Path::polyline(
+            &[
+                pt(0.0, 0.0),
+                pt(24.0, 0.0),
+                pt(24.0, 3.0),
+                pt(13.5, 3.0),
+                pt(13.5, 25.0),
+                pt(10.5, 25.0),
+                pt(10.5, 3.0),
+                pt(0.0, 3.0),
+            ],
+            true,
+        );
+        let satin = SatinStitch {
+            column: SatinColumn::Auto,
+            spacing: Some(0.5),
+            ..SatinStitch::of_width(0.0)
+        };
+        let made = |joins: &[(Point, Point)]| {
+            let mut d = Design::new("t");
+            let id = d.add(Object::new(t.clone(), Stitch::Satin(satin.clone()), NAVY));
+            d.set_satin_joins(id, joins);
+            (d, id)
+        };
+        // How far down each column of the stem goes, from its top to
+        // its foot, of the columns no wider than the stem.
+        let stem = |d: &Design, ids: &[ObjectId]| -> Vec<(f64, f64)> {
+            let mut spans: Vec<(f64, f64)> = (ids.iter())
+                .map(|id| d.object(*id).unwrap().covered().unwrap().bounds())
+                .filter(|round| round.width() < 4.0)
+                .map(|round| (round.min.y, round.max.y))
+                .collect();
+            spans.sort_by(|a, b| a.0.total_cmp(&b.0));
+            spans
+        };
+        // (A column runs on a little over where it meets the next, so no
+        // cloth shows between them: into a bar that it butts against
+        // 0.6 mm, over a join set by hand 0.3 mm.)
+        let near = |a: f64, b: f64| (a - b).abs() < 0.7;
+        // Each column a satin between its two sides with no joins of
+        // its own, the whole sewn as it was before it was split, and
+        // nothing more said of it (what's said of where it lies in the
+        // hoop, said as it was).
+        let said = |d: &Design, sewn: &crate::plan::StitchPlan| -> Vec<_> {
+            (crate::checks::check(d, sewn).iter())
+                .map(|issue| (issue.severity, std::mem::discriminant(&issue.problem)))
+                .collect()
+        };
+        let sewn_as_before = |d: &mut Design, id: ObjectId| -> Vec<ObjectId> {
+            let before = plan(d).stitch_count();
+            let issues = said(d, &plan(d));
+            let columns = d.break_into_columns(id).unwrap();
+            for id in &columns {
+                assert!(
+                    matches!(&d.object(*id).unwrap().stitch, Stitch::Satin(s) if s.column == SatinColumn::Rails && s.joins.is_empty())
+                );
+            }
+            let sewn = plan(d);
+            assert!(sewn.notes.is_empty(), "{:?}", sewn.notes);
+            let after = sewn.stitch_count() as f64;
+            assert!((after / before as f64 - 1.0).abs() < 0.15, "{before} then {after}");
+            assert_eq!(said(d, &sewn), issues);
+            columns
+        };
+
+        // As it's found: the bar and the stem.
+        let (mut d, id) = made(&[]);
+        assert_eq!(d.columns_in(id), 2);
+        let columns = sewn_as_before(&mut d, id);
+        assert_eq!(columns.len(), 2);
+        let spans = stem(&d, &columns);
+        assert!(
+            matches!(&spans[..], [(top, foot)] if near(*top, 3.0) && near(*foot, 25.0)),
+            "{spans:?}"
+        );
+
+        // Where the stem meets the bar moved down it by hand, to 12 mm:
+        // the part over it a T of its own, its bar and a short stem to
+        // the join, and the stem under it from the join, as it's sewn.
+        let low = (pt(10.5, 12.0), pt(13.5, 12.0));
+        let (mut d, id) = made(&[low]);
+        assert_eq!(d.columns_in(id), 3);
+        let columns = sewn_as_before(&mut d, id);
+        assert_eq!(columns.len(), 3);
+        let spans = stem(&d, &columns);
+        assert!(
+            matches!(&spans[..], [(a, b), (c, e)] if near(*a, 3.0) && near(*b, 12.0) && near(*c, 12.0) && near(*e, 25.0)),
+            "{spans:?}"
+        );
+
+        // One more put in, further down: the stem in three.
+        let (d, id) = made(&[low]);
+        let put = d.join_across(id, pt(12.0, 19.0)).unwrap();
+        let (mut d, id) = made(&[low, put]);
+        let columns = sewn_as_before(&mut d, id);
+        assert_eq!(columns.len(), 4);
+        let spans = stem(&d, &columns);
+        assert!(
+            matches!(&spans[..], [(_, b), (c, e), (f, _)] if near(*b, 12.0) && near(*c, 12.0) && near(*e, 19.0) && near(*f, 19.0)),
+            "{spans:?}"
+        );
+
+        // The first of the two taken away: the stem cut at the one left
+        // alone, and none of it ends where the other was.
+        let (mut d, id) = made(&[put]);
+        let columns = sewn_as_before(&mut d, id);
+        assert_eq!(columns.len(), 3);
+        let spans = stem(&d, &columns);
+        assert!(
+            matches!(&spans[..], [(a, b), (c, e)] if near(*a, 3.0) && near(*b, 19.0) && near(*c, 19.0) && near(*e, 25.0)),
+            "{spans:?}"
+        );
+
+        // Lettering in satin: an I, its stem cut across its middle by
+        // hand, kept with the letter. Its columns are cut there too.
+        let fonts = crate::text::testing::fonts();
+        let mut letter = crate::text::object(Lettering::new("I", "Graduate", 30.0), &fonts, NAVY).unwrap();
+        letter.stitch = Stitch::Satin(SatinStitch {
+            spacing: Some(0.5),
+            ..SatinStitch::auto()
+        });
+        let mut d = Design::new("i");
+        let id = d.add(letter);
+        assert_eq!(d.columns_in(id), 3);
+        let middle = d.object(id).unwrap().bounds().center();
+        let across = d.join_across(id, middle).unwrap();
+        assert!(d.set_satin_joins(id, &[across]));
+        crate::text::keep_joins(d.object_mut(id).unwrap(), &fonts).unwrap();
+        assert_eq!(d.object(id).unwrap().lettering.as_ref().unwrap().joins.len(), 1);
+        assert_eq!(d.columns_in(id), 4);
+        let columns = sewn_as_before(&mut d, id);
+        assert_eq!(columns.len(), 4);
+        // Two of them end at its middle, one over it and one under it.
+        let ends = (columns.iter())
+            .map(|id| d.object(*id).unwrap().covered().unwrap().bounds())
+            .filter(|round| near(round.max.y, middle.y) || near(round.min.y, middle.y))
+            .count();
+        assert_eq!(ends, 2);
     }
 
     #[test]

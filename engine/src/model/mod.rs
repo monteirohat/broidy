@@ -62,7 +62,7 @@ pub use pen::{Brush, PenPoint};
 pub use place::{AlignBy, AlignTo, Distribute};
 pub use reference::{Reference, ReferenceId};
 pub use resew::{FlowPreset, FlowUsual, MeanderUsual, PatternRun, row_angle};
-pub use reshape::{CleanUp, Cleaned, RegularTo};
+pub use reshape::{CleanUp, Cleaned, RegularTo, USUAL_STAR_INNER};
 pub use scissors::Snip;
 pub use sett::Sett;
 pub use shape::{Built, Pathfinder, Region};

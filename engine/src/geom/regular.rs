@@ -71,6 +71,22 @@ impl Regular {
         }
     }
 
+    /// The polygon of a star's points: a corner where each point is, as
+    /// far out, the first where its first is. A polygon is as it is.
+    pub fn polygon(self) -> Regular {
+        Regular { inner: None, ..self }
+    }
+
+    /// The star of a polygon's corners: a point where each corner is, as
+    /// far out, the first where its first is, and its notches `share` of
+    /// the way out to them. A star is as it is.
+    pub fn starred(self, share: f64) -> Regular {
+        Regular {
+            inner: Some(self.inner.unwrap_or(self.radius * share.clamp(0.01, 0.99))),
+            ..self
+        }
+    }
+
     /// Where its corners are, in the order they're drawn: a star's
     /// points and notches by turns, a point first.
     fn corners(&self) -> Vec<Point> {
