@@ -16,6 +16,7 @@
 
 <p align="center">
   <a href="https://github.com/monteirohat/broidy/releases/latest">Download the latest version</a> ·
+  <a href="docs/tools/README.md">Documentation</a> ·
   nine languages · free, no account ·
   <a href="LICENSE">MIT License</a>
 </p>
@@ -209,6 +210,7 @@ Dutch, Polish, Brazilian Portuguese and Turkish), in light and in dark.
 
 | | |
 |---|---|
+| [The tools](docs/tools/README.md) | Every tool in the tools' bar: what it does, how it's used and what its bar sets, with pictures. |
 | [An AI assistant in Broidy](docs/ai-assistant.md) | Setting up an assistant and asking it for a design. |
 | [Art drawn by an AI assistant](docs/drawing-art.md) | Asking for a piece of art in one of nine styles, what happens while it's drawn, and the guides themselves. |
 | [Extensions for Broidy](docs/extensions.md) | Installing, managing and running extensions, and everything one can say and is told. |

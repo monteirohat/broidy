@@ -1,0 +1,81 @@
+# <img src="images/icons/select.png" width="32" alt=""> Select
+
+**Key: V** · the first place in the tools' bar
+
+The arrow. It picks what's on the cloth, moves it, resizes it and turns
+it, and with something picked a bar under the cloth has what's done to
+it.
+
+![A heart is clicked and picked, dragged level with the star (a red line says they're in line), made larger by a corner of its frame and turned by the knob over it](images/select.gif)
+
+## How it's used
+
+- **A click** on thread picks the object it belongs to (the one on top),
+  with all it's grouped with. With no thread there, it picks the
+  reference picture under it, if there is one that isn't locked or
+  hidden.
+- **Dragged**, what's picked moves. As it comes near another object it's
+  taken into line with it: its left, middle or right, or its top, middle
+  or bottom, to the other's, and a thin red line shows where they meet.
+  Hold **Command** (Ctrl on Windows and Linux) to move it freely.
+- **A press on nothing** lets go of what's picked; dragged from there it
+  draws a band, and the objects it reaches are picked.
+- **Shift** keeps what's picked: a click adds an object, or lets one go
+  that was picked, and a band picks what it reaches besides.
+- **The frame** round what's picked has handles: a corner resizes it
+  whole, the middle of a side stretches it one way, and the knob over it
+  turns it. Resized, it's lined up with the other objects too.
+- **The arrow keys** move what's picked a tenth of a millimetre, a whole
+  millimetre with Shift, and on while the key is held.
+- **Two clicks on lettering** type its words again where they are, as the
+  Type tool does: Enter, or a click elsewhere, keeps them; Escape leaves
+  them as they were.
+- **Two clicks on any other object** show its needle points, to be moved
+  one at a time (since 0.3.15).
+- **Delete** (or Backspace) takes out what's picked; **Escape** lets go
+  of it.
+
+## The bar under the cloth
+
+With something picked, the selection's bar shows under the cloth. From
+the left:
+
+- **Round Corners** takes the corners off the outlines picked: Round,
+  Inverted or Chamfer, as far back as its slider says, seen as it's set.
+- **Sides and Points** (since 0.3.15) sets how many sides a polygon has,
+  and how many points a star has and how far in its notches are, after
+  they're drawn.
+- **Copy**, 5 mm down and to the right; **Center in hoop**, **Center
+  horizontally in hoop** and **Center vertically in hoop**; **Group** and
+  **Ungroup**.
+- **Flip horizontal** and **Flip vertical**.
+- **Turn left** and **Turn right**, a quarter each, and the angle: how
+  far it's been turned since it was drawn. Pressed, it opens a slider to
+  turn it by.
+- **Delete**, in red.
+
+Each is one change to undo. A button that can't do anything for what's
+picked waits, faded.
+
+## On the cloth
+
+- The frame: a thin line round what's picked, square handles at its
+  corners, round ones at the middles of its sides, and the knob over it.
+- Each object picked shows its own outline, dashed, with small squares at
+  its points.
+- A shape with corners has a ball in each corner: dragged in, the corners
+  round; dragged back out, they're sharp again.
+- Lettering in satin shows how its satin goes: each column's two sides,
+  lines across as the stitches lie, and its ends.
+
+![The heart picked, turned 34°, with its frame, its handles and the knob; the selection's bar under it](images/select.png)
+
+## Good to know
+
+- What's locked is never moved, resized or turned; with only locked
+  things picked, everything in the bar but Copy waits.
+- A right-click on an object opens a menu to change its stitch and to
+  cut, copy and paste.
+- Space held turns any tool into the [Hand](hand.md) for as long as
+  it's held.
+- To reshape an outline by its points, use [Nodes](nodes.md).

@@ -106,3 +106,7 @@ egui_kittest = { version = "0.37", features = ["eframe", "snapshot", "wgpu"] }
 # The window's own clipboard, as the app is built with it: for the test
 # that a field pastes what was copied in another program.
 egui-winit = { version = "0.37", default-features = false }
+# The pictures of the tools' documentation (tests/docs.rs), cut out of
+# the screens and written as PNG: the version egui_kittest draws them
+# with, nothing more.
+image = { version = "0.25", default-features = false, features = ["png"] }
