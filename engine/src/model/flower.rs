@@ -916,23 +916,12 @@ impl Flower {
         // A fill reaches over a sliver of cloth between it and the next
         // petal, as narrow as a gap that looks a mistake.
         let filled = || {
-            let gap = crate::checks::GAP;
             let slivers = beside.map(|(next, center)| {
-                let others = match center {
+                let all = blade.area.union(&match center {
                     Some(center) => next.union(center),
                     None => next.clone(),
-                };
-                let all = blade.area.union(&others);
-                let closed = all.offset(gap / 2.0).offset(-gap / 2.0).difference(&all);
-                // (Those between it and the next petal: the next's
-                // other side is the one after's.)
-                let touches = |piece: &Area, other: &Area| !piece.offset(0.05).intersection(other).is_empty();
-                let between = (closed.polygons.iter())
-                    .map(|piece| Area {
-                        polygons: vec![piece.clone()],
-                    })
-                    .filter(|piece| touches(piece, &blade.area) && touches(piece, next))
-                    .fold(Area::empty(), |kept, piece| kept.union(&piece));
+                });
+                let between = slivers(&blade.area, next, center);
                 // Reaching under what's round it as far as it's cut
                 // back to.
                 let reach = (between.offset(self.margin.max(0.1))).intersection(&all.union(&between));
@@ -1339,6 +1328,38 @@ fn without_scraps(area: Area) -> Area {
             .filter(|piece| piece.area() >= SCRAP)
             .collect(),
     }
+}
+
+/// How far in from its edges a sliver is wider than two edges touching
+/// (twice this, a tenth of a millimetre), and as much of it as there
+/// has to be that far in to be a sliver at all.
+const SLIVER_IN: f64 = 0.05;
+const SLIVER_LEAST: f64 = 0.01;
+
+/// The slivers of cloth between a petal and the next one round (and
+/// the center, where there's one) too narrow to show cleanly: what of
+/// the gaps between them closes up when they're grown by half a gap
+/// and shrunk again, of what touches both the petal and the next (the
+/// next's other side is the one after's). Closing them up leaves
+/// threads along the edges no wider than drawing them twice, whose
+/// touching both is the last place of a sine, not the same on every
+/// system: only what's wider than a tenth of a millimetre somewhere is
+/// a sliver.
+fn slivers(petal: &Area, next: &Area, center: Option<&Area>) -> Area {
+    let gap = crate::checks::GAP;
+    let all = petal.union(&match center {
+        Some(center) => next.union(center),
+        None => next.clone(),
+    });
+    let closed = all.offset(gap / 2.0).offset(-gap / 2.0).difference(&all);
+    let touches = |piece: &Area, other: &Area| !piece.offset(0.05).intersection(other).is_empty();
+    (closed.polygons.iter())
+        .map(|piece| Area {
+            polygons: vec![piece.clone()],
+        })
+        .filter(|piece| piece.offset(-SLIVER_IN).area() >= SLIVER_LEAST)
+        .filter(|piece| touches(piece, petal) && touches(piece, next))
+        .fold(Area::empty(), |kept, piece| kept.union(&piece))
 }
 
 /// A satin across a blade, between its two sides, from its root to its
@@ -2257,6 +2278,41 @@ mod tests {
         }
         let neutral = FlowerPalette::MinimalistNeutral.on(&daisy);
         assert_eq!(neutral.petal_thread, neutral.leaf_thread);
+    }
+
+    #[test]
+    fn a_sliver_filled_between_two_petals_is_one_wider_than_two_edges_touching() {
+        // Closing the gaps between petals leaves threads along their
+        // edges no wider than drawing them twice: whether one of them
+        // touches both petals is the last place of a sine, which isn't
+        // the same on every system, and one that does would widen the
+        // petal. Only a sliver wider than edges that touch is one.
+        for (style, across) in [
+            (FlowerStyle::ForgetMeNot, 35.0),
+            (FlowerStyle::CherryBlossom, 25.0),
+            (FlowerStyle::Daisy, 35.0),
+        ] {
+            let flower = flower(style, across);
+            let mut made = FlowerMade::default();
+            let petals = flower.petals_made(flower.level(), &mut made);
+            let radii = (flower.center_size * across / 2.0, flower.center_size * across / 2.0);
+            let center = oval(Point::ZERO, radii);
+            for (i, petal) in petals.iter().enumerate() {
+                let next = &petals[(i + 1) % petals.len()];
+                let found = slivers(&petal.area, &next.area, Some(&center));
+                for piece in &found.polygons {
+                    let piece = Area {
+                        polygons: vec![piece.clone()],
+                    };
+                    assert!(
+                        piece.offset(-0.05).area() >= 0.01,
+                        "{style:?} petal {}: a sliver of {} mm² nowhere wider than 0.1 mm",
+                        i + 1,
+                        piece.area()
+                    );
+                }
+            }
+        }
     }
 
     #[test]
