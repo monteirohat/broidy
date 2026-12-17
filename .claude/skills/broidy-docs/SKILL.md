@@ -214,6 +214,12 @@ cargo clippy --offline --workspace --all-targets -- -D warnings
 cargo test --offline --workspace
 ```
 
+In a worktree under `.claude/worktrees/`, `cargo fmt` stops at once: cargo
+takes a vendored crate there for one outside the main checkout's
+workspace. Check the generator's file with rustfmt itself instead:
+`rustfmt --check --edition 2024 desktop/tests/docs.rs` (drop `--check` to
+format it).
+
 Read the pages over once, in order, as someone new to the app would.
 
 ## 6. Commit and push
