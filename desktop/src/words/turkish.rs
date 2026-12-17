@@ -534,6 +534,7 @@ pub(super) const WORDS: Words = Words {
     sides_and_points: "Kenar ve Uç",
     corner_radius: "Köşe yarıçapı",
     corner_kinds: ["Yuvarlak", "Ters", "Pah"],
+    one_corner: "Tek köşe",
     copy: "Kopyala",
     center_in_hoop: "Kasnakta ortala",
     center_across_hoop: "Kasnakta yatay ortala",

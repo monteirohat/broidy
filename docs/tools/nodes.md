@@ -43,9 +43,15 @@ Each drag, however far, is one change to undo.
 
 ## The bar under the cloth
 
-While nodes show: **Split**, alone. It makes the node picked a corner,
-its handles left where they are; it waits while the node is a corner
-already.
+While nodes show: **Split** and **Round Corners**.
+
+- **Split** makes the node picked a corner, its handles left where they
+  are; it waits while the node is a corner already.
+- **Round Corners** (since 0.3.16) takes off the corners whose nodes are
+  picked, and no others: Round, Inverted or Chamfer, as far back as its
+  slider says, as Select's does. Two picked at the ends of one side
+  share it half each; one beside a corner that isn't picked has that
+  side to its end. With no node picked, it takes off every corner.
 
 ## On the cloth
 

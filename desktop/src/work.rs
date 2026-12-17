@@ -317,11 +317,13 @@ enum Gesture {
     /// Pressed, with nothing to do until it's let go.
     Pressing,
     /// Rounding the corners of what's picked by a ball in one of them:
-    /// the corner as it was when the ball was pressed, whose corners
-    /// are rounded, where it was pressed on the screen and where the
-    /// pointer is on the cloth.
+    /// the corner as it was when the ball was pressed, and whose it is;
+    /// whose corners are rounded; where it was pressed on the screen and
+    /// where the pointer is on the cloth. With Option (Alt) held as it's
+    /// dragged, that corner alone is rounded.
     Cornering {
         corner: CornerAt,
+        of: ObjectId,
         whose: Vec<ObjectId>,
         pressed: Pos2,
         to: Point,
@@ -1115,8 +1117,9 @@ pub(crate) struct Work {
     /// since: pressed again, or held, it takes nothing more.
     unjoined: bool,
     /// Alt (Option) is held: a rectangle and an ellipse are drawn out
-    /// from their middle; and what the Rotate tool turns, let go of so,
-    /// is a copy.
+    /// from their middle; what the Rotate tool turns, let go of so, is
+    /// a copy; and a ball in a corner dragged so rounds that corner
+    /// alone.
     from_middle: bool,
     /// How many more sides, or points, the up and down arrows asked a
     /// polygon or a star being drawn out to have, until the app takes
@@ -1901,16 +1904,21 @@ impl Canvas {
         }
         if let Gesture::Cornering {
             corner,
+            of,
             whose,
             to,
             dragged: true,
             ..
         } = &self.work.gesture
         {
-            // The corners as round as the ball is far in; and how round
-            // the one whose ball it is has come to be.
+            // The corners as round as the ball is far in, or with Option
+            // (Alt) held that one alone; and how round the one whose
+            // ball it is has come to be.
             let (at, radius) = (corner.at, self.radius_by(corner, *to));
-            document.round_by_hand(whose, radius);
+            match self.work.from_middle {
+                true => document.round_one_by_hand(*of, at, radius),
+                false => document.round_by_hand(whose, radius),
+            }
             self.work.cornered = (document.corners().iter())
                 .find(|(_, other)| other.at.distance(at) < 1e-3)
                 .map(|(_, other)| other.radius);
@@ -2646,9 +2654,10 @@ impl Canvas {
             };
         }
         // A ball in a corner of what's picked: the corners are rounded
-        // by it, all of them, of every object that has a ball.
+        // by it, all of them, of every object that has a ball (with
+        // Option held as it's dragged, its own alone).
         let balls = self.corner_balls(document, tool);
-        if let Some((_, corner, _)) = (balls.iter())
+        if let Some((of, corner, _)) = (balls.iter())
             .map(|ball| (ball, self.spot(ball.2).distance(at)))
             .filter(|(_, far)| *far <= CORNER_REACH)
             .min_by(|a, b| a.1.total_cmp(&b.1))
@@ -2658,6 +2667,7 @@ impl Canvas {
             whose.dedup();
             return Gesture::Cornering {
                 corner: *corner,
+                of: *of,
                 whose,
                 pressed: at,
                 to: p,
@@ -3094,15 +3104,21 @@ impl Canvas {
             }
             Gesture::Cornering {
                 corner,
+                of,
                 whose,
                 to,
                 dragged,
                 ..
             } => {
-                // However far it was dragged, it's one change. (Clicked
+                // However far it was dragged, it's one change: of that
+                // corner alone, let go with Option (Alt) held. (Clicked
                 // and not dragged, nothing's changed.)
                 if dragged {
-                    document.round_by_hand(&whose, self.radius_by(&corner, to));
+                    let radius = self.radius_by(&corner, to);
+                    match self.work.from_middle {
+                        true => document.round_one_by_hand(of, corner.at, radius),
+                        false => document.round_by_hand(&whose, radius),
+                    }
                     document.settle();
                 }
             }
@@ -3778,6 +3794,25 @@ impl Canvas {
         })
     }
 
+    /// The corners Round Corners in the Nodes tool's bar takes off:
+    /// where those of the nodes picked that are corners of the outline
+    /// are; none, with no node picked, and it takes every corner off.
+    /// None, where nodes are picked and none of them is a corner: it has
+    /// nothing to take off.
+    pub(crate) fn corners_picked(&self, document: &Document) -> Option<Vec<Point>> {
+        let picked = self.nodes_picked();
+        let Some(shown) = self.work.shown.as_ref().filter(|_| !picked.is_empty()) else {
+            return Some(Vec::new());
+        };
+        let corners = document.design.object(shown.object)?.path.corner_points();
+        let at: Vec<Point> = (picked.iter())
+            .filter_map(|&index| shown.nodes.points.get(index))
+            .map(|node| node.at)
+            .filter(|at| corners.iter().any(|corner| corner.distance(*at) < 1e-6))
+            .collect();
+        (!at.is_empty()).then_some(at)
+    }
+
     pub(crate) fn can_split_node(&self) -> bool {
         (self.work.shown.as_ref())
             .and_then(|shown| shown.nodes.points.get(shown.picked?))
@@ -4399,6 +4434,19 @@ impl Canvas {
         }
     }
 
+    /// What's said beside the pointer while a ball is dragged: the
+    /// radius its corner has come to, and, with Option (Alt) held, that
+    /// it's that corner alone ("4 mm · One corner").
+    pub(crate) fn corner_said(&self, unit: Unit) -> Option<String> {
+        let radius = self.cornering()?;
+        let said = words();
+        let radius = said.setting(radius, 1, unit);
+        Some(match self.work.from_middle {
+            true => format!("{radius} · {}", said.one_corner),
+            false => radius,
+        })
+    }
+
     /// The objects picked whose own line is shown dashed on the cloth,
     /// with the points it goes through: each with that line.
     /// With the arrow in hand, every object picked that isn't hidden,
@@ -4677,8 +4725,8 @@ impl Canvas {
         if self.work.shown.is_none() {
             self.joins_overlay(painter, document, tool);
         }
-        if let (Some(radius), Gesture::Cornering { to, .. }) = (self.cornering(), &self.work.gesture) {
-            said_beside(painter, self.spot(*to), words().setting(radius, 1, unit));
+        if let (Some(said), Gesture::Cornering { to, .. }) = (self.corner_said(unit), &self.work.gesture) {
+            said_beside(painter, self.spot(*to), said);
         }
 
         if matches!(self.work.gesture, Gesture::None | Gesture::Bracketing { .. })

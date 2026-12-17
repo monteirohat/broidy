@@ -537,6 +537,7 @@ pub(super) const WORDS: Words = Words {
     sides_and_points: "Zijden en punten",
     corner_radius: "Hoekstraal",
     corner_kinds: ["Rond", "Omgekeerd", "Schuin"],
+    one_corner: "Eén hoek",
     copy: "Kopiëren",
     center_in_hoop: "Centreren in borduurraam",
     center_across_hoop: "Horizontaal centreren in borduurraam",

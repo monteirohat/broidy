@@ -1379,6 +1379,13 @@ impl App {
         self.tabs[self.current].canvas.cornering()
     }
 
+    /// What's said beside the pointer while a ball in a corner is
+    /// dragged: the radius, and whether that corner is rounded alone.
+    /// None, with none held.
+    pub fn corner_said(&self) -> Option<String> {
+        self.tabs[self.current].canvas.corner_said(self.settings.unit)
+    }
+
     /// Whether the nodes of the outline of the object picked show on
     /// the cloth of the tab that's showing.
     pub fn shows_nodes(&self) -> bool {

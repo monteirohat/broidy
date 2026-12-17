@@ -9178,14 +9178,17 @@ fn nodes_is_a_tool_of_its_own_in_the_tools_bar() {
     assert!(harness.query_by_label("Split").is_none());
 
     // Taken by its key: what's picked stays picked, and the bar under
-    // the cloth is the tool's own, Split waiting for a node to split.
+    // the cloth is the tool's own, Split waiting for a node to split,
+    // and Round Corners after it (since 0.3.16), for every corner with
+    // no node picked.
     harness.key_press(egui::Key::N);
     harness.run_steps(2);
     assert_eq!(app(&mut harness).tools.in_hand(), Tool::Nodes);
     assert!(lit(&harness, "Nodes") && !lit(&harness, "Select"));
     assert_eq!(picked(&mut harness), [id]);
-    assert!(!can(&harness, "Split"));
-    for name in ["Copy", "Round Corners", "Turn left", "Delete"] {
+    assert!(!can(&harness, "Split") && can(&harness, "Round Corners"));
+    assert!(place(&harness, "Split").right() <= place(&harness, "Round Corners").left());
+    for name in ["Copy", "Sides and Points", "Turn left", "Delete"] {
         assert!(harness.query_by_label(name).is_none(), "{name}");
     }
     keep(&mut harness, "nodes-tool");
@@ -19432,6 +19435,326 @@ fn the_balls_in_the_corners_of_whats_picked_round_them_as_theyre_dragged() {
     app(&mut harness).tools.take(Tool::Pen);
     hover(&mut harness, away);
     assert!(app(&mut harness).corner_balls().is_empty());
+    let _ = std::fs::remove_dir_all(folder);
+}
+
+/// How round each corner of an object is, by where its lines meet: a
+/// sharp one none.
+fn corner_radii(harness: &mut Harness<'_, App>, id: ObjectId) -> Vec<(Point, f64)> {
+    let all = objects(harness);
+    let object = all.iter().find(|object| object.id == id).expect("the object");
+    (object.path.corners_at().iter())
+        .map(|corner| (corner.at, corner.radius))
+        .collect()
+}
+
+/// How round the corner of an object at a point is.
+fn radius_at(harness: &mut Harness<'_, App>, id: ObjectId, at: Point) -> f64 {
+    let known = corner_radii(harness, id);
+    (known.iter())
+        .find(|(there, _)| there.distance(at) < 1e-6)
+        .unwrap_or_else(|| panic!("no corner at {at:?}: {known:?}"))
+        .1
+}
+
+#[test]
+fn a_ball_dragged_with_option_rounds_its_corner_alone() {
+    const ALT: egui::Modifiers = egui::Modifiers::ALT;
+    const NONE: egui::Modifiers = egui::Modifiers::NONE;
+    for (theme, look) in [(egui::Theme::Light, ""), (egui::Theme::Dark, "-dark")] {
+        // Two boxes: one from (-40, -30) to (-20, -10), one from (10, 6)
+        // to (34, 22); both picked.
+        let (mut harness, boxes, folder) = two_boxes_in(theme, "corner-alone", 0.25);
+        let area = |harness: &mut Harness<'_, App>, which: usize| objects(harness)[which].area().area();
+        let hover = |harness: &mut Harness<'_, App>, p: Point| {
+            let at = app(harness).on_screen(p);
+            harness.hover_at(at);
+            harness.run_steps(2);
+            at
+        };
+        let away = pt(0.0, -42.0);
+        click_at(&mut harness, -30.0, -20.0);
+        let second = app(&mut harness).on_screen(pt(22.0, 14.0));
+        click_with(&mut harness, second, egui::Modifiers::SHIFT);
+        assert_eq!(picked(&mut harness), boxes);
+        hover(&mut harness, away);
+        assert_eq!(app(&mut harness).corner_balls().len(), 8);
+        let ball = |harness: &mut Harness<'_, App>, corner: Point| {
+            (app(harness).corner_balls().into_iter())
+                .min_by(|a, b| a.0.distance(corner).total_cmp(&b.0.distance(corner)))
+                .unwrap()
+                .0
+        };
+        let (a, b, c, d) = (pt(-40.0, -30.0), pt(-20.0, -30.0), pt(-20.0, -10.0), pt(-40.0, -10.0));
+        let first = boxes[0];
+        let lost = |r: f64| (4.0 - std::f64::consts::PI) * r * r / 4.0;
+
+        // Its ball pressed with Option (Alt) held, and dragged 4 mm each
+        // way in: that corner alone is round by 4 mm, said beside the
+        // pointer with "One corner"; the box's other three are sharp, and
+        // the other box is as it was.
+        let held = ball(&mut harness, a);
+        let at = hover(&mut harness, held);
+        hold_keys(&mut harness, ALT);
+        press(&mut harness, at);
+        hover(&mut harness, held + pt(2.0, 2.0));
+        let to = hover(&mut harness, held + pt(4.0, 4.0));
+        let said = app(&mut harness).cornering().expect("a ball held");
+        assert!((said - 4.0).abs() < 0.2, "{said}");
+        let capsule = app(&mut harness).corner_said().expect("said beside the pointer");
+        assert!(
+            capsule.ends_with(" · One corner") && capsule.contains(" mm"),
+            "{capsule}"
+        );
+        assert!(
+            (area(&mut harness, 0) - (400.0 - lost(said))).abs() < 0.3,
+            "{}",
+            area(&mut harness, 0)
+        );
+        assert!((area(&mut harness, 1) - 384.0).abs() < 1e-6);
+        for sharp in [b, c, d] {
+            assert_eq!(radius_at(&mut harness, first, sharp), 0.0);
+        }
+        keep(&mut harness, &format!("corner-alone-held{look}"));
+        harness.drop_at(to);
+        harness.run_steps(2);
+        hold_keys(&mut harness, NONE);
+        assert_eq!(app(&mut harness).cornering(), None);
+        assert_eq!(app(&mut harness).corner_said(), None);
+        assert!((radius_at(&mut harness, first, a) - said).abs() < 1e-6);
+        // One change to go back over.
+        undo(&mut harness);
+        assert!((area(&mut harness, 0) - 400.0).abs() < 1e-6);
+        harness.key_press_modifiers(UNDO | egui::Modifiers::SHIFT, egui::Key::Z);
+        harness.run_steps(2);
+        assert!((radius_at(&mut harness, first, a) - said).abs() < 1e-6);
+
+        // Its ball further in, the others where they were; another corner
+        // rounded alone, less: each corner its own radius.
+        hover(&mut harness, away);
+        let balls = app(&mut harness).corner_balls();
+        assert_eq!(balls.len(), 8);
+        assert_eq!(balls.iter().filter(|(_, radius)| *radius > 0.0).count(), 1, "{balls:?}");
+        let held = ball(&mut harness, c);
+        let at = hover(&mut harness, held);
+        hold_keys(&mut harness, ALT);
+        press(&mut harness, at);
+        hover(&mut harness, held - pt(1.0, 1.0));
+        let to = hover(&mut harness, held - pt(2.0, 2.0));
+        harness.drop_at(to);
+        harness.run_steps(2);
+        hold_keys(&mut harness, NONE);
+        let other = radius_at(&mut harness, first, c);
+        assert!((other - 2.0).abs() < 0.2, "{other}");
+        assert!((radius_at(&mut harness, first, a) - said).abs() < 1e-6);
+        assert!(radius_at(&mut harness, first, b) == 0.0 && radius_at(&mut harness, first, d) == 0.0);
+        hover(&mut harness, away);
+        keep(&mut harness, &format!("corner-alone{look}"));
+        // The one rounded alone, dragged alone again out past its corner:
+        // sharp again, the other as round as it was.
+        let held = ball(&mut harness, a);
+        let at = hover(&mut harness, held);
+        hold_keys(&mut harness, ALT);
+        press(&mut harness, at);
+        hover(&mut harness, a);
+        let to = hover(&mut harness, a - pt(3.0, 3.0));
+        harness.drop_at(to);
+        harness.run_steps(2);
+        hold_keys(&mut harness, NONE);
+        assert_eq!(radius_at(&mut harness, first, a), 0.0);
+        assert!((radius_at(&mut harness, first, c) - other).abs() < 1e-6);
+        undo(&mut harness);
+        assert!((radius_at(&mut harness, first, a) - said).abs() < 1e-6);
+
+        // Dragged without the key, as before: every corner of both boxes
+        // round to the one radius, those rounded alone too.
+        hover(&mut harness, away);
+        let held = ball(&mut harness, b);
+        let at = hover(&mut harness, held);
+        press(&mut harness, at);
+        hover(&mut harness, held + pt(-1.0, 1.0));
+        let to = hover(&mut harness, held + pt(-3.0, 3.0));
+        let all = app(&mut harness).cornering().expect("a ball held");
+        assert!(
+            app(&mut harness)
+                .corner_said()
+                .is_some_and(|said| !said.contains("One corner"))
+        );
+        harness.drop_at(to);
+        harness.run_steps(2);
+        for id in boxes.clone() {
+            let radii = corner_radii(&mut harness, id);
+            assert!(
+                radii.len() == 4 && radii.iter().all(|(_, radius)| (radius - all).abs() < 1e-6),
+                "{radii:?}"
+            );
+        }
+        undo(&mut harness);
+        assert!((radius_at(&mut harness, first, a) - said).abs() < 1e-6);
+        assert!((radius_at(&mut harness, first, c) - other).abs() < 1e-6);
+
+        // The key's held or not as it's dragged: let go of, all of them;
+        // pressed again, the one alone; let go with it held, one change
+        // of that one alone.
+        hover(&mut harness, away);
+        let held = ball(&mut harness, b);
+        let at = hover(&mut harness, held);
+        press(&mut harness, at);
+        let to = hover(&mut harness, held + pt(-3.0, 3.0));
+        assert!(radius_at(&mut harness, first, d) > 0.0 && (area(&mut harness, 1) - 384.0).abs() > 1.0);
+        hold_keys(&mut harness, ALT);
+        assert_eq!(radius_at(&mut harness, first, d), 0.0);
+        assert!((radius_at(&mut harness, first, a) - said).abs() < 1e-6);
+        assert!((area(&mut harness, 1) - 384.0).abs() < 1e-6);
+        assert!(radius_at(&mut harness, first, b) > 2.0);
+        harness.drop_at(to);
+        harness.run_steps(2);
+        hold_keys(&mut harness, NONE);
+        let three = radius_at(&mut harness, first, b);
+        assert!(three > 2.0 && radius_at(&mut harness, first, d) == 0.0, "{three}");
+        undo(&mut harness);
+        assert_eq!(radius_at(&mut harness, first, b), 0.0);
+        assert!((radius_at(&mut harness, first, a) - said).abs() < 1e-6);
+        let _ = std::fs::remove_dir_all(folder);
+    }
+}
+
+#[test]
+fn round_corners_in_the_nodes_bar_takes_off_the_corners_picked() {
+    // Two boxes: one from (-40, -30) to (-20, -10), one from (10, 6)
+    // to (34, 22). With Nodes in hand, the first picked.
+    let (mut harness, boxes, folder) = two_boxes("nodes-corners");
+    app(&mut harness).tools.take(Tool::Nodes);
+    harness.run_steps(2);
+    click_at(&mut harness, -30.0, -20.0);
+    harness.run_steps(2);
+    assert_eq!(picked(&mut harness), [boxes[0]]);
+    assert!(app(&mut harness).shows_nodes() && app(&mut harness).nodes_picked().is_empty());
+    let first = boxes[0];
+    let (a, b, c, d) = (pt(-40.0, -30.0), pt(-20.0, -30.0), pt(-20.0, -10.0), pt(-40.0, -10.0));
+    let sliders = |harness: &Harness<'_, App>| {
+        (harness.query_all_by_role(egui::accesskit::Role::Slider))
+            .filter(|node| (node.accesskit_node().label()).is_some_and(|label| label.starts_with("Corner radius")))
+            .count()
+    };
+    // Drags the radius's slider from its start to so far along it.
+    let set = |harness: &mut Harness<'_, App>, share: f32| {
+        let rail = slider(harness, "Corner radius").rect();
+        let at = |share: f32| egui::pos2(rail.left() + rail.width() * share, rail.center().y);
+        press(harness, at(0.0));
+        for step in [0.5, 1.0] {
+            harness.hover_at(at(share * step));
+            harness.run_steps(1);
+        }
+        harness.drop_at(at(share));
+        harness.run_steps(2);
+    };
+    let shut = |harness: &mut Harness<'_, App>| {
+        harness.key_press(egui::Key::Escape);
+        harness.run_steps(3);
+        assert_eq!(sliders(harness), 0);
+    };
+
+    // The tool's bar: Split, then Round Corners.
+    let (split, round) = (
+        harness.get_by_label("Split").rect(),
+        harness.get_by_label("Round Corners").rect(),
+    );
+    assert!(split.right() <= round.left() && (split.center().y - round.center().y).abs() < 1.0);
+    // With no node picked, it takes every corner off, as the arrow's
+    // does: half the side each, at most.
+    harness.get_by_label("Round Corners").click();
+    harness.run_steps(3);
+    assert_eq!(sliders(&harness), 1);
+    assert_eq!(set_to(&harness, "Corner radius"), "0 mm");
+    set(&mut harness, 0.5);
+    for corner in [a, b, c, d] {
+        let radius = radius_at(&mut harness, first, corner);
+        assert!((radius - 5.0).abs() < 0.3, "{corner:?} {radius}");
+    }
+    shut(&mut harness);
+    undo(&mut harness);
+    assert!(
+        corner_radii(&mut harness, first)
+            .iter()
+            .all(|(_, radius)| *radius == 0.0)
+    );
+
+    // Two corners' nodes picked, the top two: those alone come off,
+    // sharing the side between them, half each at most.
+    click_at(&mut harness, a.x, a.y);
+    let second = app(&mut harness).on_screen(b);
+    click_with(&mut harness, second, egui::Modifiers::SHIFT);
+    assert_eq!(app(&mut harness).nodes_picked().len(), 2);
+    keep_light_and_dark(&mut harness, "nodes-round-corners-picked");
+    harness.get_by_label("Round Corners").click();
+    harness.run_steps(3);
+    assert_eq!(set_to(&harness, "Corner radius"), "0 mm");
+    // (All the way, the top is half a disc.)
+    set(&mut harness, 1.0);
+    let half = 400.0 - 2.0 * (100.0 - 25.0 * std::f64::consts::PI);
+    let area = objects(&mut harness)[0].area().area();
+    assert!((area - half).abs() < 0.5, "{area} {half}");
+    set(&mut harness, 0.8);
+    for corner in [a, b] {
+        let radius = radius_at(&mut harness, first, corner);
+        assert!((radius - 8.0).abs() < 0.3, "{corner:?} {radius}");
+    }
+    assert!(radius_at(&mut harness, first, c) == 0.0 && radius_at(&mut harness, first, d) == 0.0);
+    keep_light_and_dark(&mut harness, "nodes-round-corners");
+    // Another way, those two cut across.
+    harness.get_by_label("Chamfer").click();
+    harness.run_steps(3);
+    let cut = objects(&mut harness)[0].path.clone();
+    assert!(
+        cut.subpaths[0]
+            .segments
+            .iter()
+            .all(|piece| matches!(piece, Segment::Line(_)))
+    );
+    let left = cut.corner_points();
+    let has = |left: &[Point], p: Point| left.iter().any(|there| there.distance(p) < 1e-6);
+    assert!(
+        has(&left, c) && has(&left, d) && !has(&left, a) && !has(&left, b),
+        "{left:?}"
+    );
+    harness.get_by_label("Round").click();
+    harness.run_steps(3);
+    // Shut, it's one change, which Undo goes back over whole, with
+    // nothing more to go back over; the other box was never touched.
+    shut(&mut harness);
+    assert!((radius_at(&mut harness, first, a) - 8.0).abs() < 0.3);
+    assert!(!app(&mut harness).document().trying() && app(&mut harness).document().can_undo());
+    undo(&mut harness);
+    assert!(
+        corner_radii(&mut harness, first)
+            .iter()
+            .all(|(_, radius)| *radius == 0.0)
+    );
+    assert!(
+        corner_radii(&mut harness, boxes[1])
+            .iter()
+            .all(|(_, radius)| *radius == 0.0)
+    );
+    assert!(!app(&mut harness).document().can_undo());
+
+    // One alone: it has its sides whole, the box a quarter of a disc at
+    // most, its other three corners where they were.
+    click_at(&mut harness, d.x, d.y);
+    assert_eq!(app(&mut harness).nodes_picked().len(), 1);
+    harness.get_by_label("Round Corners").click();
+    harness.run_steps(3);
+    set(&mut harness, 1.0);
+    let area = objects(&mut harness)[0].area().area();
+    assert!((area - std::f64::consts::PI * 100.0).abs() < 0.5, "{area}");
+    let left = objects(&mut harness)[0].path.corner_points();
+    assert!(
+        has(&left, a) && has(&left, b) && has(&left, c) && !has(&left, d),
+        "{left:?}"
+    );
+    shut(&mut harness);
+    undo(&mut harness);
+    assert!((objects(&mut harness)[0].area().area() - 400.0).abs() < 1e-6);
     let _ = std::fs::remove_dir_all(folder);
 }
 

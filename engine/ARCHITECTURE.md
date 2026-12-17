@@ -319,7 +319,15 @@ drawn again in curves (`Object::reshaped`).
 `Subpath::cornered` takes corners off a line (`Corner`: rounded, bitten
 out, cut straight), each as far as the lines either side have length
 for; `Subpath::corner_reach` says the largest radius any of its corners
-can be taken off by, past which a larger one changes nothing. `Path::distorted` pulls a path out of shape (`Distort`: free
+can be taken off by, past which a larger one changes nothing.
+`Path::cornered_at` and `Path::corner_reach_at` do the same for the
+corners at some points alone (`Path::corner_points` says where a path's
+corners are, along each of its lines): two of them at the ends of one
+line share it half each, and one beside a corner that isn't taken off
+has that line to its end. `Path::rounded_to` rounds every corner by
+hand, those rounded already too (known again by `Path::corners_at`),
+and `Path::rounded_one` one corner alone, the others as round as they
+were. `Path::distorted` pulls a path out of shape (`Distort`: free
 distort, pucker and bloat, roughen, tweak, twist, zigzag); what goes by
 chance takes a seed, and goes the same way from the same one.
 `Subpath::smoothed` draws a stretch of a line again in fewer curves and
@@ -327,7 +335,9 @@ chance takes a seed, and goes the same way from the same one.
 
 `model::reshape` does these to objects: `Design::round_corners` (and
 `corner_reach`, how far it's worth asking of it for some objects: what
-a slider for it goes to), `distort` (each in its own box, or all as one drawing), `smooth` (where
+a slider for it goes to), `round_corners_at` and `corner_reach_at` (of
+the corners at some points alone), `round_by_hand` and
+`round_one_by_hand` (a corner's ball dragged, all or one), `distort` (each in its own box, or all as one drawing), `smooth` (where
 a tool was drawn along), `join`, and `clean_up`, which clears a design
 of points on their own, of specks too small to sew and of points its
 outlines don't need. Lettering and photos keep their outlines.

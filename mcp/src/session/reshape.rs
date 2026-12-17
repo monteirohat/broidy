@@ -78,6 +78,77 @@ pub(super) fn places(args: &Args, key: &str) -> Result<Option<Vec<Point>>, Strin
     }
 }
 
+/// A corner asked of `round_corners`: by its number along each outline,
+/// or by a place, the corner nearest it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum CornerAsked {
+    Number(usize),
+    Near(Point),
+}
+
+/// The corners `round_corners` is asked to take off alone: none, where
+/// it isn't said, and every corner is.
+fn corners_asked(args: &Args) -> Result<Vec<CornerAsked>, String> {
+    let wrong = "`corners` is a list of the corners to take off: each a place, [x, y] (the corner nearest it), or a whole number (each object's corner of that number along its outline, from 0)";
+    match args.get("corners") {
+        None | Some(Value::Null) => Ok(Vec::new()),
+        Some(Value::Array(list)) => (list.iter())
+            .map(|one| match one {
+                Value::Number(n) => n
+                    .as_u64()
+                    .map(|n| CornerAsked::Number(n as usize))
+                    .ok_or(wrong.to_string()),
+                _ => args::point_of(one, "corners")
+                    .map(CornerAsked::Near)
+                    .map_err(|_| wrong.to_string()),
+            })
+            .collect(),
+        Some(_) => Err(wrong.into()),
+    }
+}
+
+/// Where the corners asked for are, of each of `ids` that has corners
+/// to take off: a number, each one's corner of that number, where it
+/// has one; a place, the corner of all of theirs nearest it.
+fn corners_found(
+    design: &Design,
+    ids: &[ObjectId],
+    kind: Corner,
+    asked: &[CornerAsked],
+) -> Result<Vec<(ObjectId, Vec<Point>)>, String> {
+    let mut theirs: Vec<(ObjectId, Vec<Point>, Vec<Point>)> = (ids.iter())
+        .filter(|id| design.corner_reach(&[**id], kind).is_some())
+        .filter_map(|id| Some((*id, design.object(*id)?.path.corner_points(), Vec::new())))
+        .collect();
+    for one in asked {
+        match *one {
+            CornerAsked::Number(n) => {
+                let most = theirs.iter().map(|(_, points, _)| points.len()).max().unwrap_or(0);
+                if n >= most {
+                    return Err(format!(
+                        "None of them has a corner {n}: they're counted from 0 along each outline, from its start, and the most any of them has is {most}."
+                    ));
+                }
+                for (_, points, at) in &mut theirs {
+                    at.extend(points.get(n));
+                }
+            }
+            CornerAsked::Near(p) => {
+                let nearest = (theirs.iter().enumerate())
+                    .flat_map(|(which, (_, points, _))| points.iter().map(move |corner| (which, *corner)))
+                    .min_by(|a, b| a.1.distance(p).total_cmp(&b.1.distance(p)));
+                if let Some((which, corner)) = nearest {
+                    theirs[which].2.push(corner);
+                }
+            }
+        }
+    }
+    Ok((theirs.into_iter())
+        .filter(|(_, _, at)| !at.is_empty())
+        .map(|(id, _, at)| (id, at))
+        .collect())
+}
+
 /// A way of pulling outlines out of shape, as it's asked for.
 fn distortion(asked: &Value) -> Result<Distort, String> {
     let wrong = "`how` is a kind and its settings: {\"kind\": \"twist\", \"angle\": 45}";
@@ -353,8 +424,18 @@ impl Session {
             Some(asked) => one_of(asked, "kind", &kinds)?,
             None => Corner::Round,
         };
+        let asked = corners_asked(args)?;
         let changed = self.change(args, |design| {
-            let changed = design.round_corners(&ids, radius, kind);
+            let changed = match asked.is_empty() {
+                true => design.round_corners(&ids, radius, kind),
+                false => {
+                    let mut changed = Vec::new();
+                    for (id, at) in corners_found(design, &ids, kind, &asked)? {
+                        changed.extend(design.round_corners_at(&[id], radius, kind, &at));
+                    }
+                    changed
+                }
+            };
             if changed.is_empty() {
                 return Err("None of them has a corner to take off. (Lettering and photos keep their outlines, and so does what's hidden or locked.)".to_string());
             }

@@ -12,7 +12,7 @@ use crate::tools::Tool;
 use crate::unit::Unit;
 use crate::widgets;
 use crate::words::words;
-use broidy_engine::geom::Corner;
+use broidy_engine::geom::{Corner, Point};
 use broidy_engine::model::ObjectId;
 use eframe::egui::{self, Align2, CornerRadius, Margin, Rect, Response, Role, Sense, Ui, Vec2, WidgetInfo, pos2, vec2};
 
@@ -51,6 +51,11 @@ pub(crate) struct SelectionBar {
     /// What was picked as that began: with anything else picked, it's
     /// over.
     rounding_of: Vec<ObjectId>,
+    /// Which corners: where those picked with Nodes in hand were as it
+    /// began; none, and it's every corner.
+    rounding_at: Vec<Point>,
+    /// It was begun in the Nodes tool's bar, not the arrow's.
+    rounding_nodes: bool,
     /// The sides of the polygons picked and the points of the stars,
     /// where they're being set.
     sides: SidesPopover,
@@ -75,17 +80,60 @@ fn degrees(angle: f64) -> String {
     format!("{}°", angle.round() as i64)
 }
 
-/// The Nodes tool's bar. Split: a point the outline goes smoothly
-/// through (a ball), made a corner (a square), its handles each their
-/// own way; it waits while no such node is picked.
-fn nodes_buttons(ui: &mut Ui, canvas: &mut Canvas) {
-    let can = canvas.can_split_node();
-    if widgets::icon_button_when(ui, Icon::Split, words().split, BUTTON, can).clicked() {
-        canvas.split_node();
-    }
-}
-
 impl SelectionBar {
+    /// The Nodes tool's bar. Split: a point the outline goes smoothly
+    /// through (a ball), made a corner (a square), its handles each
+    /// their own way; it waits while no such node is picked. Round
+    /// Corners: the corners whose nodes are picked taken off, and no
+    /// others; with no node picked, every corner, as the arrow's bar
+    /// has it. It waits where no node picked is a corner.
+    fn nodes_buttons(&mut self, ui: &mut Ui, canvas: &mut Canvas, document: &mut Document, unit: Unit) {
+        let can = canvas.can_split_node();
+        if widgets::icon_button_when(ui, Icon::Split, words().split, BUTTON, can).clicked() {
+            canvas.split_node();
+        }
+        // (While it's open, the corners it was opened on: taken off, the
+        // nodes picked are others.)
+        let at = match self.rounding {
+            true => Some(self.rounding_at.clone()),
+            false => canvas.corners_picked(document),
+        };
+        self.round_corners(ui, document, unit, at, true);
+    }
+
+    /// Round Corners, and what's open of it: of the corners at `at`
+    /// alone, or of all, with none said. It waits where nothing picked
+    /// has one there (`at` none: nothing at all) to take off.
+    fn round_corners(&mut self, ui: &mut Ui, document: &mut Document, unit: Unit, at: Option<Vec<Point>>, nodes: bool) {
+        let cornered = (at.as_ref()).is_some_and(|at| document.corner_reach_at(Corner::Round, at).is_some());
+        let round = widgets::icon_button_chosen_when(
+            ui,
+            Icon::RoundCorners,
+            words().round_corners,
+            BUTTON,
+            self.rounding,
+            cornered,
+        );
+        if round.clicked() {
+            if self.rounding {
+                self.shut_corners(document);
+            } else {
+                self.shut_angle(document);
+                self.sides.shut(document);
+                self.rounding = true;
+                self.radius = 0.0;
+                self.rounding_of = document.selection().to_vec();
+                self.rounding_at = at.unwrap_or_default();
+                self.rounding_nodes = nodes;
+            }
+        }
+        if self.rounding && cornered && self.rounding_of == document.selection() {
+            self.corners(&round, document, unit);
+        } else {
+            self.shut_corners(document);
+        }
+    }
+
     /// Shows the bar over the foot of the work area (`view`), and does
     /// what's asked for in it to what's picked.
     pub(crate) fn show(
@@ -101,9 +149,13 @@ impl SelectionBar {
             self.shut(document);
             return;
         }
+        // (What was open of the other tool's bar isn't any more.)
         if tool == Tool::Nodes {
-            // (What was open of the arrow's bar isn't any more.)
-            self.shut(document);
+            self.shut_angle(document);
+            self.sides.shut(document);
+        }
+        if self.rounding && self.rounding_nodes != (tool == Tool::Nodes) {
+            self.shut_corners(document);
         }
         let colors = theme::palette(ctx);
         let frame = settings_bar::frame(colors).inner_margin(Margin::symmetric(10, 6));
@@ -117,7 +169,7 @@ impl SelectionBar {
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = 4.0;
                         if tool == Tool::Nodes {
-                            nodes_buttons(ui, canvas);
+                            self.nodes_buttons(ui, canvas, document, unit);
                         } else {
                             self.buttons(ui, document, unit);
                         }
@@ -161,6 +213,7 @@ impl SelectionBar {
         }
         self.radius = 0.0;
         self.rounding_of.clear();
+        self.rounding_at.clear();
     }
 
     fn buttons(&mut self, ui: &mut Ui, document: &mut Document, unit: Unit) {
@@ -171,33 +224,10 @@ impl SelectionBar {
             widgets::rule(ui, 22.0);
             ui.add_space(2.0);
         };
-        // The corners of what's picked, taken off: it waits where
-        // nothing picked has one (a circle, lettering, what's locked).
-        let cornered = document.corner_reach(Corner::Round).is_some();
-        let round = widgets::icon_button_chosen_when(
-            ui,
-            Icon::RoundCorners,
-            said.round_corners,
-            BUTTON,
-            self.rounding,
-            cornered,
-        );
-        if round.clicked() {
-            if self.rounding {
-                self.shut_corners(document);
-            } else {
-                self.shut_angle(document);
-                self.sides.shut(document);
-                self.rounding = true;
-                self.radius = 0.0;
-                self.rounding_of = document.selection().to_vec();
-            }
-        }
-        if self.rounding && cornered && self.rounding_of == document.selection() {
-            self.corners(&round, document, unit);
-        } else {
-            self.shut_corners(document);
-        }
+        // The corners of what's picked, taken off: every one. It waits
+        // where nothing picked has one (a circle, lettering, what's
+        // locked).
+        self.round_corners(ui, document, unit, Some(Vec::new()), false);
         // A polygon's sides and a star's points, set after it's drawn:
         // it waits where nothing picked is either (what's had a point
         // moved or been stretched one way is an outline and no more).
@@ -374,8 +404,9 @@ impl SelectionBar {
                 let across = ENDS + SLIDER + ENDS;
                 // As far as any corner can go this way, to the tenth
                 // of a millimetre over it.
+                let at = &self.rounding_at;
                 let most = |kind: Corner| {
-                    let reach = document.corner_reach(kind).unwrap_or(0.0);
+                    let reach = document.corner_reach_at(kind, at).unwrap_or(0.0);
                     ((reach * 10.0 - 1e-6).ceil() / 10.0).max(0.1)
                 };
                 let mut radius = self.radius.min(most(self.corner));
@@ -419,7 +450,7 @@ impl SelectionBar {
                 }
                 if changed {
                     self.radius = radius;
-                    document.round_selection_to(self.radius, self.corner);
+                    document.round_selection_at(self.radius, self.corner, &self.rounding_at);
                 }
             });
         let away = shown.is_some_and(|shown| shown.response.clicked_elsewhere()) && !button.clicked();

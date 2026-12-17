@@ -202,10 +202,18 @@ impl Design {
     /// [`Subpath::cornered`]): every corner of every one. Which of them
     /// changed.
     pub fn round_corners(&mut self, ids: &[ObjectId], radius: f64, kind: Corner) -> Vec<ObjectId> {
+        self.round_corners_at(ids, radius, kind, &[])
+    }
+
+    /// Takes the corners at `at` off the outlines of `ids` (see
+    /// [`Path::cornered_at`]), and none of their others: of each, those
+    /// it has at any of them. None said: every corner of every one, as
+    /// [`Design::round_corners`]. Which of them changed.
+    pub fn round_corners_at(&mut self, ids: &[ObjectId], radius: f64, kind: Corner, at: &[Point]) -> Vec<ObjectId> {
         if ids.is_empty() {
             return Vec::new();
         }
-        self.redraw(ids, |object| Some(object.path.cornered(radius, kind)))
+        self.redraw(ids, |object| Some(object.path.cornered_at(radius, kind, at)))
     }
 
     /// Rounds every corner of the outlines of `ids` to `radius`, mm, as
@@ -217,6 +225,15 @@ impl Design {
             return Vec::new();
         }
         self.redraw(ids, |object| Some(object.path.rounded_to(radius)))
+    }
+
+    /// Rounds the one corner of the outline of `id` at `at` to
+    /// `radius`, mm, as it's done by hand (see [`Path::rounded_one`]):
+    /// its other corners as they are, each as round as it was. Whether
+    /// it changed: not where it has no corner there, nor of lettering,
+    /// a photo, what's hidden or locked.
+    pub fn round_one_by_hand(&mut self, id: ObjectId, at: Point, radius: f64) -> bool {
+        !(self.redraw(&[id], |object| Some(object.path.rounded_one(at, radius)))).is_empty()
     }
 
     /// The regular polygons and stars among `ids`, each as its outline
@@ -302,15 +319,27 @@ impl Design {
     /// to take off: lettering, photos, what's hidden or locked, and
     /// outlines that run smoothly all the way.
     pub fn corner_reach(&self, ids: &[ObjectId], kind: Corner) -> Option<f64> {
+        self.corner_reach_at(ids, kind, &[])
+    }
+
+    /// The largest radius, mm, worth asking of
+    /// [`Design::round_corners_at`] for the corners at `at` of `ids`'
+    /// outlines (see [`Path::corner_reach_at`]): no further than the
+    /// longer side of the box round its object (a corner taken off
+    /// alone may have the whole of its two sides). None said: of every
+    /// corner, as [`Design::corner_reach`]. None, where none of them
+    /// has a corner at any of them to take off.
+    pub fn corner_reach_at(&self, ids: &[ObjectId], kind: Corner, at: &[Point]) -> Option<f64> {
         if ids.is_empty() {
             return None;
         }
+        let share = if at.is_empty() { 2.0 } else { 1.0 };
         (self.redrawable(ids).iter())
             .filter_map(|&id| self.object(id))
             .filter_map(|object| {
                 let within = object.bounds();
-                let most = within.width().max(within.height()) / 2.0;
-                object.path.corner_reach(kind).map(|reach| reach.min(most))
+                let most = within.width().max(within.height()) / share;
+                object.path.corner_reach_at(kind, at).map(|reach| reach.min(most))
             })
             .filter(|reach| *reach > 0.0)
             .max_by(f64::total_cmp)
@@ -732,6 +761,57 @@ mod tests {
         let disc = d.add(fill(Path::circle(pt(0.0, 50.0), 5.0)));
         assert!(d.round_corners(&[disc], 4.0, Corner::Round).is_empty());
         assert!(d.round_corners(&[], 4.0, Corner::Round).is_empty());
+    }
+
+    #[test]
+    fn the_corners_asked_for_come_off_and_one_is_rounded_by_hand_alone() {
+        let mut d = Design::new("one corner");
+        let a = d.add(fill(square(0.0, 20.0)));
+        let b = d.add(fill(square(30.0, 20.0)));
+        let mut locked = fill(square(60.0, 20.0));
+        locked.locked = true;
+        let locked = d.add(locked);
+        let corners = |d: &Design, id: ObjectId| {
+            (d.corners_at(&[id], 64).into_iter())
+                .map(|(_, corner)| (corner.at, corner.radius))
+                .collect::<Vec<_>>()
+        };
+        // How far the corner at (0, 0) alone can come off: the square's
+        // side, whole, no further than the box round it; with every
+        // corner, half a side, as before. One that's none of theirs, or
+        // what's locked: none.
+        let corner = pt(0.0, 0.0);
+        assert!((d.corner_reach_at(&[a, b], Corner::Round, &[corner]).unwrap() - 20.0).abs() < 1e-6);
+        assert!((d.corner_reach_at(&[a, b], Corner::Round, &[]).unwrap() - 10.0).abs() < 1e-6);
+        assert_eq!(d.corner_reach_at(&[a, b], Corner::Round, &[pt(5.0, 5.0)]), None);
+        assert_eq!(d.corner_reach_at(&[locked], Corner::Round, &[pt(60.0, 0.0)]), None);
+        // Taken off: that corner of the first, and nothing of the second,
+        // which has no corner there.
+        assert_eq!(d.round_corners_at(&[a, b], 4.0, Corner::Chamfer, &[corner]), vec![a]);
+        assert!((d.object(a).unwrap().area().area() - 392.0).abs() < 1e-6);
+        assert_eq!(d.object(b).unwrap().path, square(30.0, 20.0));
+        // A corner of each, at once.
+        let both = [pt(20.0, 20.0), pt(50.0, 20.0), pt(80.0, 20.0)];
+        assert_eq!(
+            d.round_corners_at(&[a, b, locked], 4.0, Corner::Chamfer, &both),
+            vec![a, b]
+        );
+        assert!((d.object(b).unwrap().area().area() - 392.0).abs() < 1e-6);
+        assert_eq!(d.object(locked).unwrap().path, square(60.0, 20.0));
+
+        // By hand, one corner of the second alone: round, the rest sharp.
+        assert!(d.round_one_by_hand(b, pt(30.0, 0.0), 5.0));
+        // (Three corners sharp still, and the two of the cut across.)
+        let known = corners(&d, b);
+        assert_eq!(known.len(), 5, "{known:?}");
+        for (at, radius) in known {
+            let wanted = if at.distance(pt(30.0, 0.0)) < 1e-6 { 5.0 } else { 0.0 };
+            assert!((radius - wanted).abs() < 1e-6, "{at:?} {radius}");
+        }
+        // Not where there's no corner, nor of what's locked.
+        assert!(!d.round_one_by_hand(b, pt(40.0, 10.0), 5.0));
+        assert!(!d.round_one_by_hand(locked, pt(60.0, 0.0), 5.0));
+        assert_eq!(d.object(locked).unwrap().path, square(60.0, 20.0));
     }
 
     #[test]

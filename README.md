@@ -84,7 +84,10 @@ shapes, and lettering: straight, round an arc or along a line you drew.
 What's drawn is repeated in a row, round a circle, as a kaleidoscope or
 mirrored, and the copies follow the one they're of when it's changed.
 A shape that's picked has a ball in each of its corners: drag one in and
-the corners round, drag it back out and they're sharp again.
+the corners round, drag it back out and they're sharp again; with Option
+(Alt) held, that corner alone rounds, each corner keeping its own radius,
+and the corners whose nodes are picked with Nodes are taken off alone,
+rounded, bitten out or cut across.
 A polygon's sides and a star's points are set after it's drawn too, in
 the bar under the cloth or the Path panel, where a polygon is made a star
 and a star a polygon. Where the satin columns found

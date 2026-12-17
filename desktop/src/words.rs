@@ -654,6 +654,9 @@ pub struct Words {
     pub sides_and_points: &'static str,
     pub corner_radius: &'static str,
     pub corner_kinds: [&'static str; 3],
+    /// Beside the radius said while a corner's ball is dragged with
+    /// Option (Alt) held: that corner alone is rounded.
+    pub one_corner: &'static str,
     pub copy: &'static str,
     pub center_in_hoop: &'static str,
     pub center_across_hoop: &'static str,
@@ -1759,6 +1762,7 @@ const ENGLISH: Words = Words {
     sides_and_points: "Sides and Points",
     corner_radius: "Corner radius",
     corner_kinds: ["Round", "Inverted", "Chamfer"],
+    one_corner: "One corner",
     copy: "Copy",
     center_in_hoop: "Center in hoop",
     center_across_hoop: "Center horizontally in hoop",
@@ -2856,6 +2860,7 @@ const PORTUGUESE: Words = Words {
     sides_and_points: "Lados e pontas",
     corner_radius: "Raio do canto",
     corner_kinds: ["Redondo", "Invertido", "Chanfro"],
+    one_corner: "Um canto",
     copy: "Copiar",
     center_in_hoop: "Centralizar no bastidor",
     center_across_hoop: "Centralizar na horizontal no bastidor",

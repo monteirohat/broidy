@@ -45,6 +45,8 @@ the left:
 
 - **Round Corners** takes the corners off the outlines picked: Round,
   Inverted or Chamfer, as far back as its slider says, seen as it's set.
+  To take off some corners alone, pick their nodes with
+  [Nodes](nodes.md), whose bar has it too.
 - **Sides and Points** (since 0.3.15) sets how many sides a polygon has,
   and how many points a star has and how far in its notches are, after
   they're drawn. Its **Polygon | Star** rail (since 0.3.16) makes a
@@ -68,7 +70,10 @@ picked waits, faded.
 - Each object picked shows its own outline, dashed, with small squares at
   its points.
 - A shape with corners has a ball in each corner: dragged in, the corners
-  round; dragged back out, they're sharp again.
+  round; dragged back out, they're sharp again. With **Option** held (Alt
+  on Windows and Linux) as it's dragged, that corner alone rounds, and
+  the radius beside the pointer says "One corner"; the others keep their
+  own radii (since 0.3.16). Dragged without it, all round to one again.
 - Lettering in satin shows how its satin goes: each column's two sides,
   lines across as the stitches lie, and its ends.
 

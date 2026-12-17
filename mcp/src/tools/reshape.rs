@@ -118,13 +118,14 @@ pub(super) fn tools() -> Vec<Tool> {
         Tool {
             name: "round_corners",
             title: "Take the corners off",
-            description: "Takes every corner off the objects' outlines: rounded to `radius`, or as near it as the lines either side are long enough for. Lettering and photos keep their outlines.".into(),
+            description: "Takes the corners off the objects' outlines: every corner, or with `corners` those alone, the others staying as they are. Each rounded to `radius`, or as near it as the lines either side are long enough for: two corners taken off at the ends of one line share it half each, and one taken off beside a corner that isn't has that line to its end. Lettering and photos keep their outlines.".into(),
             arguments: json!({
                 "ids": ids(WHICH),
                 "group": group(),
                 "layer": layer(),
                 "radius": {"type": "number", "description": "How far back from each corner, mm."},
                 "kind": {"type": "string", "enum": ["round", "inverted", "chamfer"], "description": "round (an arc that runs smoothly into the lines, where it isn't said), inverted (a bite out of the corner) or chamfer (a straight line across)."},
+                "corners": {"type": "array", "items": {"anyOf": [{"type": "integer", "minimum": 0}, {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2}]}, "description": "Only these corners, where it's said: each a place, [x, y] mm, the corner nearest it of all the objects' (where its two lines meet), or a whole number, each object's corner of that number along its outline, counted from 0 at the outline's start (get_object with `outline`; a rectangle's are its top left, top right, bottom right and bottom left). Every corner, where it isn't said."},
             }),
             needed: &["radius"],
             design: true,

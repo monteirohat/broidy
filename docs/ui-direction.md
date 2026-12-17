@@ -3576,6 +3576,18 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
       what was set is one change to go back over; with nothing set,
       there's none. Opened again, it starts from 0, the way last
       chosen: the corners already off are part of the outline now.
+    - **Some corners alone** (since 0.3.16; item 25 of its list, the
+      user, 2026-12-17: "coloque outro agente para fazer o 25."): the
+      Nodes tool's bar has Round Corners too (below), which takes off
+      the corners whose nodes are picked and no others, in the same
+      popover. Two of them at the ends of one side share it half each,
+      as all do; one beside a corner that isn't taken off has that side
+      to its end, so one corner alone of a square goes as far as a
+      quarter of a disc, and the slider as far as the longer side of
+      the box round its object (half of it, all being taken off). The
+      engine's `round_corners_at` (and `Path::cornered_at`), with no
+      corner said, is every corner; agents have it as `round_corners`'
+      `corners` (§ Agents).
   - **Sides and Points** (since 0.3.15; the user, 2026-12-16, of the
     list of what another program has: "Faca o item 1, 2 e 3."; Broidy's
     own icon, a five-sided polygon with a star in it,
@@ -3646,8 +3658,25 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
   points the outline of the one object picked goes through, in place of
   the frame (§8), to reshape it by, for as long as it's in hand. While
   they show, the bar under the cloth is the tool's own, in the
-  selection's bar's place and its look: **Split**, alone. With nothing
-  picked, or what's picked having no nodes to show, there's no bar.
+  selection's bar's place and its look: **Split**, and after it
+  **Round Corners** (since 0.3.16). With nothing picked, or what's
+  picked having no nodes to show, there's no bar.
+  - **Round Corners** there is the selection's bar's (its icon, name and
+    popover: the radius, its slider and Round | Inverted | Chamfer, seen
+    on the cloth as it's set, one change once it shuts), but of the
+    corners whose nodes are picked alone: as the popover opens, the
+    picked nodes that are corners of the outline (square nodes where
+    the outline turns) are what's taken off, and the other corners stay
+    as they are. With no node picked, it's every corner, as the
+    selection's bar has it. It waits (35%) where nodes are picked and
+    none of them is a corner, or there's no corner to take off. Taken
+    off, those corners are nodes no more (a round's two ends are), so
+    none is picked after it. Taking the arrow in hand shuts it, as
+    taking Nodes shuts the arrow's popovers. (Since 0.3.16, item 25 of
+    its list, the user, 2026-12-17: "coloque outro agente para fazer o
+    25."; the Nodes tool's bar, where a node's own buttons are, rather
+    than the selection's, since with the arrow in hand no nodes are
+    picked.)
   - A node dragged goes where it's taken, its handles with it. The node
     pressed is the one picked: it shows its two handles, a line either
     side of it with a ball at its end.
@@ -4625,6 +4654,29 @@ above it.
       sharing it half each, as Round Corners does; all the way, a
       square is all but a disc. Let go, it's one change; clicked and
       not dragged, nothing's changed.
+    - **With Option held, its corner alone** (Alt on Windows and
+      Linux; since 0.3.16, item 25 of its list, the user, 2026-12-17:
+      "coloque outro agente para fazer o 25."): that ball's corner
+      rounds by itself, of its own object, and every other corner of
+      what's picked stays as round as it was, so each corner has its
+      own radius from then on. The capsule says so after the radius,
+      "4 mm · One corner" (the word in each language, `one_corner`).
+      Option is the key the app already gives to a second way of what
+      a drag does (a shape drawn from its middle, a copy turned by the
+      Rotate tool), as other drawing programs give it to a corner
+      handle; Shift was taken by picking more, and Command by moving
+      freely. It's heard as it's dragged, as the Rotate tool's copy is:
+      let go of, every corner rounds to the one radius; pressed again,
+      that corner alone; let go of the ball with it held, that corner
+      alone is the one change. Such a corner goes as far as its sides
+      let it: up to a sharp corner beside it all but a sliver (two
+      thousandths of the side, for that one to be known still), up to
+      where the round of one rounded beside it begins, all but a
+      sliver of the line between (the engine's `Path::rounded_one` and
+      `Design::round_one_by_hand`). Rounded so, it keeps its ball, as
+      any rounded corner does, and is dragged alone again, with Option,
+      or with all, without it: then every corner of what's picked
+      rounds to the one radius, those rounded alone too, as before.
     - **Rounded corners keep their balls**, further in, at the middle
       of their round and 13 past it: dragged in for more, out for
       less, and back out past where a sharp corner's ball is, sharp
@@ -4652,7 +4704,10 @@ above it.
       the corners that are sharp, by a radius and in one of three
       ways, and doesn't open on the radius the round ones have.
       Rounded the Inverted or the Chamfer way, a corner isn't known
-      again. One corner alone isn't rounded by its ball: all are.
+      again. One corner alone is rounded by its ball with Option held
+      (above, since 0.3.16); without it, all are. Some corners alone
+      are taken off the Inverted or the Chamfer way with Nodes (picked
+      there, then its bar's Round Corners).
   - **Where a satin's columns meet** (since 0.3.15; the user,
     2026-12-16, of the list of what another program has: "Faca o item
     1, 2 e 3."). A shape sewn in satin columns found in it (a T, a

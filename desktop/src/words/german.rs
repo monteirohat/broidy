@@ -552,6 +552,7 @@ pub(super) const WORDS: Words = Words {
     sides_and_points: "Seiten und Zacken",
     corner_radius: "Eckenradius",
     corner_kinds: ["Rund", "Umgekehrt", "Fase"],
+    one_corner: "Eine Ecke",
     copy: "Kopieren",
     center_in_hoop: "Im Stickrahmen zentrieren",
     center_across_hoop: "Im Stickrahmen horizontal zentrieren",

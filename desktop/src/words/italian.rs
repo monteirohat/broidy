@@ -533,6 +533,7 @@ pub(super) const WORDS: Words = Words {
     sides_and_points: "Lati e punte",
     corner_radius: "Raggio angolo",
     corner_kinds: ["Arrotondato", "Invertito", "Smusso"],
+    one_corner: "Un angolo",
     copy: "Copia",
     center_in_hoop: "Centra nel telaio",
     center_across_hoop: "Centra orizzontalmente nel telaio",

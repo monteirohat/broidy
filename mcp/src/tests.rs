@@ -2777,6 +2777,89 @@ fn shapes_are_made_of_shapes() {
 }
 
 #[test]
+fn the_corners_asked_for_alone_are_taken_off() {
+    use broidy_engine::geom::{Path, Point, pt};
+    let mut agent = Agent::new("one-corner");
+    agent.start("one-corner.svg", json!({}));
+    // A square from (-10, -10) to (10, 10), and another from (20, -10)
+    // to (40, 10).
+    let square = agent.square([0.0, 0.0], 20.0);
+    let other = agent.square([30.0, 0.0], 20.0);
+    let outline = |agent: &mut Agent, id: u64| {
+        let object = agent.said("get_object", json!({"id": id, "outline": true}));
+        Path::from_svg(object["path"].as_str().expect("its outline")).expect("an outline")
+    };
+    // Each corner of it where it is, and how round: sharp ones none.
+    let corners = |agent: &mut Agent, id: u64| -> Vec<(Point, f64)> {
+        let near = |v: f64| (v * 1e3).round() / 1e3;
+        let mut known: Vec<(Point, f64)> = (outline(agent, id).corners_at().iter())
+            .map(|corner| (pt(near(corner.at.x), near(corner.at.y)), near(corner.radius)))
+            .collect();
+        known.sort_by(|a, b| (a.0.x, a.0.y).partial_cmp(&(b.0.x, b.0.y)).unwrap());
+        known
+    };
+    let sharp = |at: [f64; 2]| (pt(at[0], at[1]), 0.0);
+
+    // The corner nearest a point: (10, -10)'s, round by 4 mm; the other
+    // three sharp, and the other square, which has none nearer, as it was.
+    let rounded = agent.said(
+        "round_corners",
+        json!({"ids": [square, other], "radius": 4, "corners": [[9, -8]]}),
+    );
+    assert_eq!(rounded["objects"].as_array().map(Vec::len), Some(1), "{rounded}");
+    assert_eq!(
+        corners(&mut agent, square),
+        vec![
+            sharp([-10.0, -10.0]),
+            sharp([-10.0, 10.0]),
+            (pt(10.0, -10.0), 4.0),
+            sharp([10.0, 10.0])
+        ]
+    );
+    assert_eq!(corners(&mut agent, other).iter().filter(|(_, r)| *r > 0.0).count(), 0);
+    agent.said("undo", json!({}));
+
+    // By number along the outline, from its start: the first of each,
+    // cut straight across, both squares.
+    let first = outline(&mut agent, square).corner_points()[0];
+    agent.said(
+        "round_corners",
+        json!({"ids": [square, other], "radius": 3, "kind": "chamfer", "corners": [0]}),
+    );
+    let cut = outline(&mut agent, square).corner_points();
+    assert_eq!(cut.len(), 5, "{cut:?}");
+    assert!(!cut.contains(&first));
+    assert_eq!(outline(&mut agent, other).corner_points().len(), 5);
+    agent.said("undo", json!({}));
+
+    // Two at once, a point and a number; the rest of it as it was.
+    agent.said(
+        "round_corners",
+        json!({"ids": [square], "radius": 2, "kind": "inverted", "corners": [[-10, 10], 1]}),
+    );
+    assert_eq!(outline(&mut agent, square).corner_points().len(), 2 + 2 * 2);
+    agent.said("undo", json!({}));
+
+    // A number that isn't one of its corners, or what isn't a corner at
+    // all, is said.
+    agent.refused(
+        "round_corners",
+        json!({"ids": [square], "radius": 2, "corners": [4]}),
+        "corner 4",
+    );
+    agent.refused(
+        "round_corners",
+        json!({"ids": [square], "radius": 2, "corners": ["top"]}),
+        "`corners`",
+    );
+    agent.refused(
+        "round_corners",
+        json!({"ids": [square], "radius": 2, "corners": [[1, 2, 3]]}),
+        "`corners`",
+    );
+}
+
+#[test]
 fn outlines_are_put_right() {
     let mut agent = Agent::new("put-right");
     agent.start("outlines.svg", json!({}));

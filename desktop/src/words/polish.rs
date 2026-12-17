@@ -536,6 +536,7 @@ pub(super) const WORDS: Words = Words {
     sides_and_points: "Boki i ramiona",
     corner_radius: "Promień rogu",
     corner_kinds: ["Zaokrąglony", "Odwrócony", "Ścięty"],
+    one_corner: "Jeden róg",
     copy: "Kopiuj",
     center_in_hoop: "Wyśrodkuj w tamborku",
     center_across_hoop: "Wyśrodkuj w poziomie w tamborku",

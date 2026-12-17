@@ -525,6 +525,7 @@ pub(super) const WORDS: Words = Words {
     sides_and_points: "Lados y puntas",
     corner_radius: "Radio de esquina",
     corner_kinds: ["Redondeada", "Invertida", "Chaflán"],
+    one_corner: "Una esquina",
     copy: "Copiar",
     center_in_hoop: "Centrar en el bastidor",
     center_across_hoop: "Centrar horizontalmente en el bastidor",

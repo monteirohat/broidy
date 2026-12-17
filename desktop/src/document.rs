@@ -2182,8 +2182,18 @@ impl Document {
     /// anything began to be tried out. None, where nothing picked has
     /// a corner to take off.
     pub fn corner_reach(&self, kind: Corner) -> Option<f64> {
+        self.corner_reach_at(kind, &[])
+    }
+
+    /// How far the corners of what's picked at `at` can be taken off,
+    /// mm, taken off together and no others (see
+    /// [`Design::corner_reach_at`]): of the outlines as they were before
+    /// anything began to be tried out. None said: of every corner, as
+    /// [`Document::corner_reach`]. None, where nothing picked has a
+    /// corner there to take off.
+    pub fn corner_reach_at(&self, kind: Corner, at: &[Point]) -> Option<f64> {
         let design = self.trying.as_ref().unwrap_or(&self.design);
-        design.corner_reach(&self.selection, kind)
+        design.corner_reach_at(&self.selection, kind, at)
     }
 
     /// The corners of what's picked that are rounded by hand, sharp
@@ -2201,6 +2211,15 @@ impl Document {
     pub fn round_by_hand(&mut self, ids: &[ObjectId], radius: f64) {
         self.try_out(|design| {
             design.round_by_hand(ids, radius);
+        });
+    }
+
+    /// Rounds the one corner of `id` at `at` to `radius`, mm, by hand,
+    /// its others as they are (see [`Design::round_one_by_hand`]). Tried
+    /// out as [`Document::round_by_hand`] is: one change once settled.
+    pub fn round_one_by_hand(&mut self, id: ObjectId, at: Point, radius: f64) {
+        self.try_out(|design| {
+            design.round_one_by_hand(id, at, radius);
         });
     }
 
@@ -2230,9 +2249,17 @@ impl Document {
     /// the outlines as they were before the first, it's one change
     /// once it's settled ([`Document::settle`]).
     pub fn round_selection_to(&mut self, radius: f64, kind: Corner) {
+        self.round_selection_at(radius, kind, &[]);
+    }
+
+    /// Takes the corners of what's picked at `at` off, and no others
+    /// (see [`Design::round_corners_at`]); none said, every one, as
+    /// [`Document::round_selection_to`]. Tried out as that is: one
+    /// change once it's settled.
+    pub fn round_selection_at(&mut self, radius: f64, kind: Corner, at: &[Point]) {
         let picked = self.selection.clone();
         self.try_out(|design| {
-            design.round_corners(&picked, radius, kind);
+            design.round_corners_at(&picked, radius, kind, at);
         });
     }
 

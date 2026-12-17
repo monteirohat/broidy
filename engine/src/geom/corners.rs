@@ -35,6 +35,9 @@ const ALONG: f64 = 1e-4;
 /// are rounded by hand: a sliver, for a corner rounded all the way to
 /// be known for one still (see [`Path::rounded_to`]).
 const SLIVER: f64 = 0.002;
+/// How near a point is to a corner, mm, to be taken for it: a corner
+/// asked for by where it is.
+const AT: f64 = 1e-4;
 
 /// How far along each of a segment's chords ends, by its length.
 pub(super) fn measured(segment: &Segment, from: Point) -> [f64; CHORDS + 1] {
@@ -100,13 +103,36 @@ impl Subpath {
             .collect()
     }
 
+    /// Which of the subpath's corners (as [`Subpath::corners`] numbers
+    /// them) are at any of `at`.
+    fn corners_among(&self, at: &[Point]) -> Vec<usize> {
+        let segments = self.round();
+        (self.corners().into_iter())
+            .filter(|&i| {
+                let corner = self.from(&segments, i);
+                at.iter().any(|p| p.distance(corner) <= AT)
+            })
+            .collect()
+    }
+
     /// The largest radius, mm, any of the subpath's corners can be
     /// taken off by (see [`Subpath::cornered`]): past it, a larger one
     /// changes nothing more. None, with no corner.
     pub fn corner_reach(&self, kind: Corner) -> Option<f64> {
+        self.corner_reach_of(kind, &[])
+    }
+
+    /// [`Subpath::corner_reach`] of the corners in `only` (as
+    /// [`Subpath::corners`] numbers them; empty, all of them) taken off
+    /// together and no others, as [`Subpath::cornered`] takes them: a
+    /// line between one of them and a corner that isn't is the one's to
+    /// its end.
+    fn corner_reach_of(&self, kind: Corner, only: &[usize]) -> Option<f64> {
         let segments = self.round();
         let n = segments.len();
-        let corners = self.corners();
+        let corners: Vec<usize> = (self.corners().into_iter())
+            .filter(|i| only.is_empty() || only.contains(i))
+            .collect();
         if corners.is_empty() || n < 2 {
             return None;
         }
@@ -348,8 +374,26 @@ impl Subpath {
     /// between two straight lines that runs smoothly into both taken
     /// out, and the lines met where they cross.
     pub fn sharpened(&self) -> Subpath {
+        self.sharpened_where(|_| true)
+    }
+
+    /// The subpath with the corner at `at` rounded by `radius`, mm, by
+    /// hand, and its others as they are (see [`Path::rounded_one`]).
+    fn rounded_one(&self, at: Point, radius: f64) -> Subpath {
+        let sharp = self.sharpened_where(|corner| corner.at.distance(at) <= AT);
+        let only = sharp.corners_among(&[at]);
+        if only.is_empty() || radius.is_nan() || radius <= 0.0 {
+            return sharp;
+        }
+        sharp.cornered_keeping(radius, Corner::Round, &only, SLIVER)
+    }
+
+    /// [`Subpath::sharpened`], of the rounded corners `which` says alone.
+    fn sharpened_where(&self, which: impl Fn(&CornerAt) -> bool) -> Subpath {
         let segments = self.round();
-        let rounds = self.rounds(&segments);
+        let rounds: Vec<(usize, CornerAt)> = (self.rounds(&segments).into_iter())
+            .filter(|(_, corner)| which(corner))
+            .collect();
         if rounds.is_empty() {
             return self.clone();
         }
@@ -420,11 +464,61 @@ impl Path {
         }
     }
 
+    /// The path with the one corner at `at` rounded by `radius`, mm, as
+    /// corners are by hand (see [`Path::rounded_to`]), and its others as
+    /// they are, each as round as it was: a sharp corner there, or a
+    /// rounded one whose lines would meet there, more or less round than
+    /// it was, and with none, sharp again. As near the radius as the
+    /// lines either side have the length for: up to a corner beside it
+    /// that's sharp, all but a sliver, which stays for that one to be a
+    /// corner still; up to where the round of one beside it that's
+    /// rounded begins, all but a sliver of the line between. A point
+    /// that's none of its corners leaves it as it is.
+    pub fn rounded_one(&self, at: Point, radius: f64) -> Path {
+        Path {
+            subpaths: self.subpaths.iter().map(|s| s.rounded_one(at, radius)).collect(),
+        }
+    }
+
     /// The path with every corner of every one of its lines taken off
     /// (see [`Subpath::cornered`]).
     pub fn cornered(&self, radius: f64, kind: Corner) -> Path {
         Path {
             subpaths: self.subpaths.iter().map(|s| s.cornered(radius, kind, &[])).collect(),
+        }
+    }
+
+    /// Where the sharp corners of all its lines are: each line's along
+    /// it from its start, one line after another (see
+    /// [`Subpath::corners`]).
+    pub fn corner_points(&self) -> Vec<Point> {
+        (self.subpaths.iter())
+            .flat_map(|subpath| {
+                let segments = subpath.round();
+                (subpath.corners().into_iter())
+                    .map(|i| subpath.from(&segments, i))
+                    .collect::<Vec<Point>>()
+            })
+            .collect()
+    }
+
+    /// The path with the corners at `at` taken off (see
+    /// [`Subpath::cornered`]), and its others as they are: two of them
+    /// at the ends of one line share it half each, as all do, and a line
+    /// between one of them and a corner that isn't is the one's to its
+    /// end. None said: every corner, as [`Path::cornered`] has it. A
+    /// point that's none of its corners takes nothing off.
+    pub fn cornered_at(&self, radius: f64, kind: Corner, at: &[Point]) -> Path {
+        if at.is_empty() {
+            return self.cornered(radius, kind);
+        }
+        Path {
+            subpaths: (self.subpaths.iter())
+                .map(|subpath| match subpath.corners_among(at) {
+                    only if only.is_empty() => subpath.clone(),
+                    only => subpath.cornered(radius, kind, &only),
+                })
+                .collect(),
         }
     }
 
@@ -434,6 +528,23 @@ impl Path {
     pub fn corner_reach(&self, kind: Corner) -> Option<f64> {
         (self.subpaths.iter())
             .filter_map(|subpath| subpath.corner_reach(kind))
+            .max_by(f64::total_cmp)
+    }
+
+    /// The largest radius, mm, any of the corners at `at` can be taken
+    /// off by, taken off together and no others (see
+    /// [`Path::cornered_at`]). None said: of every corner, as
+    /// [`Path::corner_reach`] has it. None, where none of its corners
+    /// is at any of them.
+    pub fn corner_reach_at(&self, kind: Corner, at: &[Point]) -> Option<f64> {
+        if at.is_empty() {
+            return self.corner_reach(kind);
+        }
+        (self.subpaths.iter())
+            .filter_map(|subpath| match subpath.corners_among(at) {
+                only if only.is_empty() => None,
+                only => subpath.corner_reach_of(kind, &only),
+            })
             .max_by(f64::total_cmp)
     }
 }
@@ -612,6 +723,196 @@ mod tests {
         assert_eq!(one.start, pt(0.0, 0.0));
         let path = Path { subpaths: vec![one] };
         assert!((area(&path) - 392.0).abs() < 1e-6);
+    }
+
+    /// The corners of a path as they're known, each where it is and
+    /// how round: sharp ones none.
+    fn radii(path: &Path) -> Vec<(Point, f64)> {
+        path.corners_at()
+            .iter()
+            .map(|corner| (corner.at, corner.radius))
+            .collect()
+    }
+
+    /// How round the corner at `at` is, of those known.
+    fn radius_at(path: &Path, at: Point) -> f64 {
+        let known = radii(path);
+        let (_, radius) = (known.iter())
+            .find(|(there, _)| there.distance(at) < 1e-6)
+            .unwrap_or_else(|| panic!("no corner at {at:?}: {known:?}"));
+        *radius
+    }
+
+    #[test]
+    fn one_corner_of_a_square_is_rounded_alone_and_the_other_three_stay_sharp() {
+        let square = square();
+        let (a, b, c, d) = (pt(0.0, 0.0), pt(20.0, 0.0), pt(20.0, 20.0), pt(0.0, 20.0));
+        // Its corners, where they are along it from its start.
+        assert_eq!(square.corner_points(), vec![a, b, c, d]);
+        // By hand: the one at (20, 0) round by 4 mm, the rest as sharp as
+        // they were, and the square less what that one corner loses.
+        let one = square.rounded_one(b, 4.0);
+        assert!((radius_at(&one, b) - 4.0).abs() < 1e-6, "{:?}", radii(&one));
+        for sharp in [a, c, d] {
+            assert_eq!(radius_at(&one, sharp), 0.0);
+        }
+        let quarter = std::f64::consts::PI * 4.0;
+        assert!((area(&one) - (400.0 - (16.0 - quarter))).abs() < 0.02, "{}", area(&one));
+        // Rounded alone again, more or less, or sharp, that corner alone.
+        let more = one.rounded_one(b, 7.0);
+        assert!((radius_at(&more, b) - 7.0).abs() < 1e-6 && radius_at(&more, d) == 0.0);
+        assert!((area(&one.rounded_one(b, 0.0)) - 400.0).abs() < 1e-6);
+        assert_eq!(one.rounded_one(b, 0.0).corners_at().len(), 4);
+        // Another rounded alone beside it, each its own radius.
+        let two = one.rounded_one(c, 2.5);
+        assert!((radius_at(&two, b) - 4.0).abs() < 1e-6 && (radius_at(&two, c) - 2.5).abs() < 1e-6);
+        assert!(radius_at(&two, a) == 0.0 && radius_at(&two, d) == 0.0);
+        // Rounded all to one after it, as the balls do without the key:
+        // all four the same.
+        let all = two.rounded_to(3.0);
+        assert!(
+            radii(&all).iter().all(|(_, radius)| (radius - 3.0).abs() < 1e-6),
+            "{:?}",
+            radii(&all)
+        );
+        // A point that's no corner of it changes nothing.
+        assert_eq!(square.rounded_one(pt(10.0, 0.0), 4.0), square);
+        assert_eq!(square.rounded_one(pt(10.0, 10.0), 4.0), square);
+    }
+
+    #[test]
+    fn a_corner_rounded_alone_goes_as_far_as_its_neighbours_leave_it() {
+        let square = square();
+        let (a, b, c, d) = (pt(0.0, 0.0), pt(20.0, 0.0), pt(20.0, 20.0), pt(0.0, 20.0));
+        // Its neighbours sharp, it has their sides whole but a sliver
+        // each, which they keep to be corners still: a quarter disc.
+        let alone = square.rounded_one(a, 100.0);
+        let most = radius_at(&alone, a);
+        assert!(most > 19.9 && most < 20.0, "{most}");
+        assert_eq!(alone.corners_at().len(), 4);
+        for sharp in [b, c, d] {
+            assert_eq!(radius_at(&alone, sharp), 0.0);
+        }
+        // Beside one rounded already, it goes no further than where that
+        // one's round begins, and that one is as round as it was.
+        let beside = square.rounded_one(b, 5.0).rounded_one(a, 100.0);
+        let most = radius_at(&beside, a);
+        assert!(most > 14.9 && most < 15.0, "{most}");
+        assert!((radius_at(&beside, b) - 5.0).abs() < 1e-6);
+        assert_eq!(radius_at(&beside, d), 0.0);
+        // Taken off with the bar's way (no sliver kept), alone, it has the
+        // whole of its sides; with the one beside it, half each.
+        assert!((square.corner_reach_at(Corner::Round, &[a]).unwrap() - 20.0).abs() < 1e-6);
+        assert!((square.corner_reach_at(Corner::Round, &[a, b]).unwrap() - 10.0).abs() < 1e-6);
+        assert!((square.corner_reach_at(Corner::Round, &[a, c]).unwrap() - 20.0).abs() < 1e-6);
+        assert!((square.corner_reach_at(Corner::Round, &[]).unwrap() - 10.0).abs() < 1e-6);
+        // (None of its corners asked for: none to take off.)
+        assert_eq!(square.corner_reach_at(Corner::Round, &[pt(10.0, 0.0)]), None);
+    }
+
+    #[test]
+    fn one_corner_is_rounded_bitten_or_cut_and_no_other() {
+        let square = square();
+        let b = pt(20.0, 0.0);
+        let r = 4.0;
+        let quarter = std::f64::consts::PI * r * r / 4.0;
+        // What the one corner loses: the square about it less a quarter
+        // disc, the quarter disc itself, or half the square.
+        for (kind, lost) in [
+            (Corner::Round, r * r - quarter),
+            (Corner::Inverted, quarter),
+            (Corner::Chamfer, r * r / 2.0),
+        ] {
+            let one = square.cornered_at(r, kind, &[b]);
+            assert!((400.0 - area(&one) - lost).abs() < 0.02, "{kind:?} {}", area(&one));
+            // The other three are where they were, as sharp.
+            let left: Vec<Point> = one.corner_points();
+            for sharp in [pt(0.0, 0.0), pt(20.0, 20.0), pt(0.0, 20.0)] {
+                assert!(left.contains(&sharp), "{kind:?} {left:?}");
+            }
+            assert!(!left.contains(&b), "{kind:?} {left:?}");
+        }
+        // Two of them, opposite: the square less two.
+        let two = square.cornered_at(r, Corner::Chamfer, &[pt(0.0, 0.0), pt(20.0, 20.0)]);
+        assert!((area(&two) - (400.0 - r * r)).abs() < 1e-6, "{}", area(&two));
+        assert_eq!(two.corner_points().len(), 6);
+        // None said: every one, as `cornered` has it.
+        assert_eq!(
+            square.cornered_at(r, Corner::Round, &[]),
+            square.cornered(r, Corner::Round)
+        );
+        // A point that's none of its corners: nothing taken off.
+        assert_eq!(square.cornered_at(r, Corner::Round, &[pt(10.0, 10.0)]), square);
+    }
+
+    #[test]
+    fn a_corner_of_an_open_line_is_rounded_alone_and_its_ends_are_none() {
+        // A zigzag: (0, 0) to (10, 0) to (10, 10) to (20, 10).
+        let line = Path {
+            subpaths: vec![
+                Subpath::polyline(&[pt(0.0, 0.0), pt(10.0, 0.0), pt(10.0, 10.0), pt(20.0, 10.0)], false).unwrap(),
+            ],
+        };
+        let (first, second) = (pt(10.0, 0.0), pt(10.0, 10.0));
+        assert_eq!(line.corner_points(), vec![first, second]);
+        let one = line.rounded_one(second, 3.0);
+        assert!((radius_at(&one, second) - 3.0).abs() < 1e-6);
+        assert_eq!(radius_at(&one, first), 0.0);
+        let sub = &one.subpaths[0];
+        assert_eq!((sub.start, sub.end()), (pt(0.0, 0.0), pt(20.0, 10.0)));
+        // Its ends aren't corners: nothing to round there.
+        assert_eq!(line.rounded_one(pt(0.0, 0.0), 3.0), line);
+        assert_eq!(line.cornered_at(3.0, Corner::Round, &[pt(20.0, 10.0)]), line);
+        // With the bar's way, the one alone; the other as it was.
+        let cut = line.cornered_at(3.0, Corner::Chamfer, &[first]);
+        assert_eq!(cut.corner_points().len(), 3);
+        assert!(cut.corner_points().contains(&second));
+    }
+
+    #[test]
+    fn a_corner_between_curves_is_rounded_alone() {
+        // A lens: two arcs, from (0, 0) to (20, 0) over the top and back
+        // under it, meeting in a point at each end.
+        let arc = |from: Point, to: Point, bulge: f64| {
+            let middle = from.lerp(to, 0.5) + pt(0.0, bulge);
+            Segment::Quad(middle, to)
+        };
+        let lens = Path {
+            subpaths: vec![Subpath {
+                start: pt(0.0, 0.0),
+                segments: vec![
+                    arc(pt(0.0, 0.0), pt(20.0, 0.0), -10.0),
+                    arc(pt(20.0, 0.0), pt(0.0, 0.0), 10.0),
+                ],
+                closed: true,
+            }],
+        };
+        let (left, right) = (pt(0.0, 0.0), pt(20.0, 0.0));
+        assert_eq!(lens.corner_points(), vec![left, right]);
+        let before = area(&lens);
+        // By hand: the right point rounded, the left as sharp; the lens a
+        // little less.
+        let one = lens.rounded_one(right, 2.0);
+        assert_eq!(one.corner_points(), vec![left]);
+        assert!(
+            area(&one) < before - 0.1 && area(&one) > before - 10.0,
+            "{} {before}",
+            area(&one)
+        );
+        // With the bar's way, each way, the same: one point alone, the
+        // other where it was (bitten out or cut across, the corners at
+        // the ends of the bite or the cut are new ones).
+        for kind in [Corner::Round, Corner::Inverted, Corner::Chamfer] {
+            let cut = lens.cornered_at(2.0, kind, &[left]);
+            let points = cut.corner_points();
+            assert!(
+                points.contains(&right) && !points.contains(&left),
+                "{kind:?} {points:?}"
+            );
+            let made = if kind == Corner::Round { 0 } else { 2 };
+            assert_eq!(points.len(), 1 + made, "{kind:?} {points:?}");
+            assert!(area(&cut) < before - 0.1, "{kind:?}");
+        }
     }
 
     #[test]
