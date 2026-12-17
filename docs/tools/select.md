@@ -31,7 +31,8 @@ it.
   Type tool does: Enter, or a click elsewhere, keeps them; Escape leaves
   them as they were.
 - **Two clicks on any other object** show its needle points, to be moved
-  one at a time (since 0.3.15).
+  one at a time (since 0.3.15) or several together, picked with Shift or
+  a band and dragged or moved with the arrow keys (since 0.3.16).
 - **Delete** (or Backspace) takes out what's picked; **Escape** lets go
   of it.
 

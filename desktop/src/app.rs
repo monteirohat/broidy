@@ -1363,6 +1363,14 @@ impl App {
         self.tabs[self.current].canvas.stitches_shown()
     }
 
+    /// Where the needle points picked are, mm from the hoop's middle,
+    /// while an object's stitches are set by hand on the cloth of the
+    /// tab that's showing: the one last pressed first. None, with none
+    /// picked.
+    pub fn needle_points_picked(&self) -> Vec<Point> {
+        self.tabs[self.current].canvas.stitches_picked()
+    }
+
     /// The objects whose own line the cloth shows dashed, in the design
     /// that's showing: each with how many lines its path is of and how
     /// many points it goes through.

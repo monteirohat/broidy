@@ -554,11 +554,12 @@ fn threads(ui: &mut Ui, document: &Document) -> Option<MenuAsk> {
 }
 
 /// The rows of a needle point's menu, while an object's stitches are
-/// set by hand: a point more before the one picked and after it, and
-/// that one taken out, which wait with none picked (and the last, of a
-/// length of thread's last two); then under a line Underlay, checked
-/// while what's under the stitching on top shows, and Done. `shows`:
-/// see [`Canvas::stitch_menu_shows`]. Gives what was chosen.
+/// set by hand: a point more before the one picked and after it, which
+/// wait with none picked or several, and those picked taken out, which
+/// waits with none that can go (a length of thread keeps its last two);
+/// then under a line Underlay, checked while what's under the stitching
+/// on top shows, and Done. `shows`: see [`Canvas::stitch_menu_shows`].
+/// Gives what was chosen.
 fn stitch_rows(ui: &mut Ui, (picked, takes, under): (bool, bool, bool)) -> Option<MenuAsked> {
     let said = words();
     let mut chosen = None;

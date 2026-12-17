@@ -117,8 +117,9 @@ the eye it's made again to suit its size, from 5 mm to 35 mm and more;
 a sampler of every style at six sizes is in `docs/samples`.
 Every object has its stitch, with that stitch's own settings, and its
 thread, from the charts of the makers. Click an object twice and its
-needle points show, to be moved one at a time where a stitch lands
-badly. A photo can be sewn from its light
+needle points show, to be moved where a stitch lands badly, one at a
+time or several together, picked with Shift or a band and dragged or
+moved with the arrow keys. A photo can be sewn from its light
 and dark; a picture can be laid under the design to draw over, or traced
 into shapes, cropped first to the part you want, its grain smoothed out
 and its colors' hue, saturation and brightness adjusted; or into lines,

@@ -1040,7 +1040,7 @@ impl Written {
 pub const NUDGE: (f64, f64) = (0.1, 1.0);
 
 /// The arrow keys, and which way each moves what's picked.
-const ARROWS: [(Key, f64, f64); 4] = [
+pub(crate) const ARROWS: [(Key, f64, f64); 4] = [
     (Key::ArrowLeft, -1.0, 0.0),
     (Key::ArrowRight, 1.0, 0.0),
     (Key::ArrowUp, 0.0, -1.0),

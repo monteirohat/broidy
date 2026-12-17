@@ -7916,10 +7916,20 @@ fn two_clicks_on_an_object_show_its_needle_points_to_move_with_the_rest_gone_dar
     harness.key_press_modifiers(UNDO | egui::Modifiers::SHIFT, egui::Key::Z);
     harness.run_steps(3);
     assert_eq!(objects(&mut harness)[0].own_stitches(), Some(&own));
-    // Delete takes nothing away while the stitches show.
+    // (The point moved is picked still, as it's gone back over and made
+    // again: since 0.3.16 the points picked stay so where there are as
+    // many as there were.) Delete takes it out, and never the object,
+    // while the stitches show.
+    assert_eq!(app(&mut harness).needle_points_picked(), [differ[0].1]);
     harness.key_press(egui::Key::Delete);
     harness.run_steps(2);
     assert_eq!(objects(&mut harness).len(), 2);
+    let fewer = objects(&mut harness)[0]
+        .own_stitches()
+        .expect("stitches set by hand")
+        .count();
+    assert_eq!(fewer, own.count() - 1);
+    undo(&mut harness);
     assert_eq!(objects(&mut harness)[0].own_stitches(), Some(&own));
 
     // Escape puts the stitches away: the arrow is in hand again, the
@@ -8344,6 +8354,348 @@ fn a_right_click_on_a_needle_point_has_a_menu_to_put_one_in_take_it_out_and_show
     harness.run_steps(3);
     assert!(on_menu(&harness, "Done").is_none());
     assert!(app(&mut harness).stitches_shown().is_some());
+    let _ = std::fs::remove_dir_all(folder);
+}
+
+/// The needle points an object is sewn with, in the order they're
+/// sewn: each with whether it's of the stitching on top.
+fn needle_points(harness: &mut Harness<'_, App>, id: ObjectId) -> Vec<(Point, bool)> {
+    let runs = plan::stitches_of(&app(harness).document().design, id).expect("its stitches");
+    (runs.iter().flat_map(|run| run.sewn()))
+        .map(|(at, layer)| (at, layer == broidy_engine::stitch::Layer::Top))
+        .collect()
+}
+
+/// Whether two sets of points are the same, each in the other within a
+/// hundredth of a millimetre, whatever their order.
+fn same_points(one: &[Point], other: &[Point]) -> bool {
+    let within = |these: &[Point], those: &[Point]| these.iter().all(|p| those.iter().any(|q| q.distance(*p) < 0.01));
+    one.len() == other.len() && within(one, other) && within(other, one)
+}
+
+#[test]
+fn several_needle_points_are_picked_with_shift_or_a_band_and_go_together() {
+    // Two boxes: one from (-40, -30) to (-20, -10), one from (10, 6)
+    // to (34, 22). The first has its stitches opened to set by hand.
+    let (mut harness, boxes, folder) = two_boxes_stepping("stitches-several", 1.0 / 30.0);
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(22);
+    click_twice_by_hand_at(&mut harness, -30.0, -20.0);
+    harness.run_steps(2);
+    let shown = |harness: &mut Harness<'_, App>| app(harness).stitches_shown().expect("its needle points show").1;
+    let chosen = |harness: &mut Harness<'_, App>| app(harness).needle_points_picked();
+    let changes = |harness: &mut Harness<'_, App>| app(harness).document().changes();
+    let all = |harness: &mut Harness<'_, App>| -> Vec<Point> {
+        (needle_points(harness, boxes[0]).into_iter())
+            .map(|(at, _)| at)
+            .collect()
+    };
+    let shift = |harness: &mut Harness<'_, App>, held: bool| {
+        let keys = if held {
+            egui::Modifiers::SHIFT
+        } else {
+            egui::Modifiers::NONE
+        };
+        harness.event(egui::Event::ModifiersChanged(keys));
+        harness.run_steps(1);
+    };
+    let click = |harness: &mut Harness<'_, App>, at: Point| click_at(harness, at.x, at.y);
+    let can = |harness: &Harness<'_, App>, name: &str| {
+        let row = on_menu(harness, name).unwrap_or_else(|| panic!("{name}, in the menu"));
+        !row.accesskit_node().is_disabled()
+    };
+    let (planned, before) = (all(&mut harness), changes(&mut harness));
+    let at_first = shown(&mut harness);
+    // Three needle points that show, well apart on the screen.
+    let middle = pt(-30.0, -20.0);
+    let mut near = shown(&mut harness);
+    near.sort_by(|a, b| a.distance(middle).total_cmp(&b.distance(middle)));
+    let mut three: Vec<(Point, egui::Pos2)> = Vec::new();
+    for at in near {
+        let on = app(&mut harness).on_screen(at);
+        if three.iter().all(|(_, other)| (*other - on).length() > 30.0) {
+            three.push((at, on));
+        }
+    }
+    let three: Vec<Point> = three.into_iter().take(3).map(|(at, _)| at).collect();
+    assert_eq!(three.len(), 3);
+
+    // A needle point clicked is picked, alone; with Shift held each one
+    // clicked is picked besides those that are, and one that's picked
+    // is let go. Nothing of the design changes.
+    click(&mut harness, three[0]);
+    assert_eq!(chosen(&mut harness), [three[0]]);
+    click(&mut harness, three[1]);
+    assert_eq!(chosen(&mut harness), [three[1]]);
+    shift(&mut harness, true);
+    click(&mut harness, three[0]);
+    click(&mut harness, three[2]);
+    assert!(same_points(&chosen(&mut harness), &three), "{:?}", chosen(&mut harness));
+    click(&mut harness, three[0]);
+    assert!(same_points(&chosen(&mut harness), &[three[1], three[2]]));
+    click(&mut harness, three[0]);
+    assert!(same_points(&chosen(&mut harness), &three));
+    shift(&mut harness, false);
+    assert_eq!((all(&mut harness), changes(&mut harness)), (planned.clone(), before));
+    assert_eq!(app(&mut harness).tools.in_hand(), Tool::Nodes);
+    assert!(app(&mut harness).stitches_shown().is_some());
+    keep(&mut harness, "stitches-several");
+    // Clicked without Shift, one of them is picked alone.
+    click(&mut harness, three[1]);
+    assert_eq!(chosen(&mut harness), [three[1]]);
+
+    // A band drawn from the bare cloth beside the box picks the needle
+    // points of the stitching on top within it, in place of those that
+    // were; with Shift held, another picks those within it besides.
+    // The stitches stay open, and nothing of the design changes.
+    let inside = |harness: &mut Harness<'_, App>, round: Rect| -> Vec<Point> {
+        (needle_points(harness, boxes[0]).into_iter())
+            .filter(|(at, top)| *top && round.contains(*at))
+            .map(|(at, _)| at)
+            .collect()
+    };
+    let corner = Rect::new(pt(-45.0, -35.0), pt(-30.73, -20.61));
+    let foot = Rect::new(pt(-45.0, -14.63), pt(-35.71, -5.0));
+    stroke(&mut harness, &[(-45.0, -35.0), (-38.0, -28.0), (-30.73, -20.61)]);
+    let first = inside(&mut harness, corner);
+    assert!(first.len() > 3, "{}", first.len());
+    assert!(same_points(&chosen(&mut harness), &first), "{:?}", chosen(&mut harness));
+    // (Those that show are those that showed with none picked, and the
+    // one picked last: those picked look picked where they show.)
+    let (now_shown, last) = (shown(&mut harness), chosen(&mut harness)[0]);
+    assert!(at_first.iter().all(|at| now_shown.contains(at)));
+    assert!(now_shown.iter().all(|at| at_first.contains(at) || *at == last));
+    assert!(now_shown.iter().filter(|at| first.contains(at)).count() > 3);
+    shift(&mut harness, true);
+    let band: Vec<egui::Pos2> = [pt(-45.0, -5.0), pt(-40.0, -10.0), pt(-35.71, -14.63)]
+        .iter()
+        .map(|at| app(&mut harness).on_screen(*at))
+        .collect();
+    press(&mut harness, band[0]);
+    for at in &band[1..] {
+        harness.hover_at(*at);
+        harness.run_steps(1);
+    }
+    harness.set_render_cursor(false);
+    keep(&mut harness, "stitches-band-drawn");
+    harness.drop_at(band[2]);
+    harness.run_steps(2);
+    shift(&mut harness, false);
+    let both: Vec<Point> = first.iter().copied().chain(inside(&mut harness, foot)).collect();
+    assert!(both.len() > first.len() + 3, "{} {}", both.len(), first.len());
+    assert!(same_points(&chosen(&mut harness), &both));
+    assert!(app(&mut harness).stitches_shown().is_some());
+    assert_eq!((all(&mut harness), changes(&mut harness)), (planned.clone(), before));
+    keep(&mut harness, "stitches-band");
+    harness.ctx.set_theme(egui::Theme::Dark);
+    harness.run_steps(3);
+    keep(&mut harness, "stitches-band-dark");
+    harness.ctx.set_theme(egui::Theme::Light);
+    harness.run_steps(3);
+
+    // One of them dragged takes them all as far, the design sewn so as
+    // they go; let go, it's one change. The others stay where they were,
+    // and those moved are picked still.
+    let going: Vec<bool> = (needle_points(&mut harness, boxes[0]).iter())
+        .map(|(at, top)| *top && (corner.contains(*at) || foot.contains(*at)))
+        .collect();
+    // (One that shows: of points near one another, those picked show as
+    // the others do, but for the one picked last.)
+    let showing = shown(&mut harness);
+    let held = (first.iter().copied())
+        .filter(|at| showing.iter().any(|other| other.distance(*at) < 1e-9))
+        .min_by(|a, b| a.distance(pt(-35.0, -25.0)).total_cmp(&b.distance(pt(-35.0, -25.0))))
+        .unwrap();
+    let by = pt(3.0, 2.0);
+    let (from, onto) = (
+        app(&mut harness).on_screen(held),
+        app(&mut harness).on_screen(held + by),
+    );
+    press(&mut harness, from);
+    for share in [0.5, 1.0] {
+        harness.hover_at(from + (onto - from) * share);
+        harness.run_steps(1);
+    }
+    assert!(objects(&mut harness)[0].own_stitches().is_some());
+    keep(&mut harness, "stitches-several-held");
+    harness.drop_at(onto);
+    harness.run_steps(3);
+    let now = all(&mut harness);
+    assert_eq!(now.len(), planned.len());
+    for ((was, is), going) in planned.iter().zip(&now).zip(&going) {
+        let moved = if *going { by } else { pt(0.0, 0.0) };
+        assert!((*is - *was - moved).length() < 0.01, "{was:?} {is:?} {going}");
+    }
+    let there: Vec<Point> = both.iter().map(|at| *at + by).collect();
+    assert!(same_points(&chosen(&mut harness), &there));
+    assert_eq!(app(&mut harness).tools.in_hand(), Tool::Nodes);
+    // They're kept with the box in the design's file: written and read
+    // back, it's sewn with them still.
+    let design = app(&mut harness).document().design.clone();
+    let (read, _) =
+        io::design_from_svg(io::design_to_svg(&design).as_bytes(), "Boxes", &Default::default()).expect("a design");
+    let back: Vec<Point> = (plan::stitches_of(&read, read.objects[0].id).unwrap().iter())
+        .flat_map(|run| run.points.iter().copied())
+        .collect();
+    assert!(read.objects[0].own_stitches().is_some());
+    assert!(back.len() == now.len() && back.iter().zip(&now).all(|(a, b)| a.distance(*b) < 0.01));
+    // Gone back over once, they're all where they were, and picked
+    // still.
+    undo(&mut harness);
+    assert_eq!(all(&mut harness), planned);
+    assert!(objects(&mut harness)[0].stitches.is_none());
+    assert!(same_points(&chosen(&mut harness), &both));
+
+    // Delete takes all of them out, one change: the rest are as they
+    // were, none is picked, and the box stays.
+    let count = changes(&mut harness);
+    harness.key_press(egui::Key::Delete);
+    harness.run_steps(3);
+    let rest: Vec<Point> = (planned.iter().zip(&going))
+        .filter(|(_, going)| !**going)
+        .map(|(at, _)| *at)
+        .collect();
+    assert_eq!(all(&mut harness), rest);
+    assert_eq!(changes(&mut harness), count + 1);
+    assert!(chosen(&mut harness).is_empty());
+    assert_eq!(objects(&mut harness).len(), 2);
+    undo(&mut harness);
+    assert_eq!(all(&mut harness), planned);
+
+    // A click of the secondary button on one of several picked keeps
+    // them all picked: Add Point Before and After wait, there being no
+    // one point to put one beside, and Delete Point takes them all out,
+    // one change.
+    stroke(&mut harness, &[(-45.0, -35.0), (-38.0, -28.0), (-30.73, -20.61)]);
+    assert!(same_points(&chosen(&mut harness), &first));
+    right_click(&mut harness, from);
+    assert!(same_points(&chosen(&mut harness), &first));
+    assert!(!can(&harness, "Add Point Before") && !can(&harness, "Add Point After"));
+    assert!(can(&harness, "Delete Point"));
+    harness.set_render_cursor(false);
+    keep(&mut harness, "stitches-several-menu");
+    let count = changes(&mut harness);
+    on_menu(&harness, "Delete Point").unwrap().click();
+    harness.run_steps(3);
+    assert_eq!(all(&mut harness).len(), planned.len() - first.len());
+    assert!(
+        all(&mut harness)
+            .iter()
+            .all(|at| first.iter().all(|gone| gone.distance(*at) > 1e-9))
+    );
+    assert_eq!(changes(&mut harness), count + 1);
+    assert!(chosen(&mut harness).is_empty());
+    undo(&mut harness);
+    assert_eq!(all(&mut harness), planned);
+    // On one that isn't picked, it's that one alone that is, as ever.
+    stroke(&mut harness, &[(-45.0, -35.0), (-38.0, -28.0), (-30.73, -20.61)]);
+    let other = (shown(&mut harness).into_iter())
+        .filter(|at| !corner.inflated(2.0).contains(*at))
+        .min_by(|a, b| a.distance(middle).total_cmp(&b.distance(middle)))
+        .unwrap();
+    let on_other = app(&mut harness).on_screen(other);
+    right_click(&mut harness, on_other);
+    assert_eq!(chosen(&mut harness), [other]);
+    assert!(can(&harness, "Add Point Before") && can(&harness, "Add Point After"));
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(3);
+    assert!(app(&mut harness).stitches_shown().is_some());
+    let _ = std::fs::remove_dir_all(folder);
+}
+
+#[test]
+fn the_arrow_keys_move_the_needle_points_picked_a_tenth_of_a_millimetre_or_one_with_shift() {
+    let (mut harness, boxes, folder) = two_boxes_stepping("stitches-arrows", 1.0 / 30.0);
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(22);
+    click_twice_by_hand_at(&mut harness, -30.0, -20.0);
+    harness.run_steps(2);
+    let all = |harness: &mut Harness<'_, App>| -> Vec<Point> {
+        (needle_points(harness, boxes[0]).into_iter())
+            .map(|(at, _)| at)
+            .collect()
+    };
+    let (planned, path) = (all(&mut harness), objects(&mut harness)[0].path.clone());
+    // A band over the box's top left corner picks the needle points
+    // there.
+    let corner = Rect::new(pt(-45.0, -35.0), pt(-30.73, -20.61));
+    stroke(&mut harness, &[(-45.0, -35.0), (-38.0, -28.0), (-30.73, -20.61)]);
+    let going: Vec<bool> = (needle_points(&mut harness, boxes[0]).iter())
+        .map(|(at, top)| *top && corner.contains(*at))
+        .collect();
+    let picked = going.iter().filter(|going| **going).count();
+    assert!(picked > 3, "{picked}");
+    assert_eq!(app(&mut harness).needle_points_picked().len(), picked);
+    // Those picked are so far from where they were, the others where
+    // they were; and they're picked still.
+    let moved = |harness: &mut Harness<'_, App>, x: f64, y: f64| {
+        let now = all(harness);
+        assert_eq!(now.len(), planned.len());
+        for ((was, is), going) in planned.iter().zip(&now).zip(&going) {
+            let by = if *going { pt(x, y) } else { pt(0.0, 0.0) };
+            assert!((*is - *was - by).length() < 1e-6, "{was:?} {is:?} for {x} {y}");
+        }
+        assert_eq!(app(harness).needle_points_picked().len(), picked);
+    };
+
+    // Each press a tenth of a millimetre, that way; with Shift, a
+    // millimetre. The box itself stays where it is, its stitches open
+    // with Nodes in hand.
+    for key in [egui::Key::ArrowRight, egui::Key::ArrowRight, egui::Key::ArrowUp] {
+        harness.key_press(key);
+        harness.run_steps(2);
+    }
+    moved(&mut harness, 0.2, -0.1);
+    harness.key_press_modifiers(egui::Modifiers::SHIFT, egui::Key::ArrowLeft);
+    harness.run_steps(2);
+    harness.key_press_modifiers(egui::Modifiers::SHIFT, egui::Key::ArrowDown);
+    harness.run_steps(2);
+    moved(&mut harness, -0.8, 0.9);
+    assert_eq!(objects(&mut harness)[0].path, path);
+    assert!(app(&mut harness).stitches_shown().is_some());
+    assert_eq!(app(&mut harness).tools.in_hand(), Tool::Nodes);
+    keep(&mut harness, "stitches-arrows");
+
+    // Each press is one change: going back over the last takes back
+    // that press alone.
+    undo(&mut harness);
+    moved(&mut harness, -0.8, -0.1);
+
+    // Held, they go on, a step each time the key repeats; and all they
+    // went while it was held is one change, kept as it's let go.
+    harness.key_down(egui::Key::ArrowRight);
+    harness.run_steps(1);
+    for _ in 0..4 {
+        harness.event(egui::Event::Key {
+            key: egui::Key::ArrowRight,
+            physical_key: None,
+            pressed: true,
+            repeat: true,
+            modifiers: egui::Modifiers::NONE,
+        });
+        harness.run_steps(1);
+    }
+    moved(&mut harness, -0.3, -0.1);
+    harness.key_up(egui::Key::ArrowRight);
+    harness.run_steps(2);
+    moved(&mut harness, -0.3, -0.1);
+    undo(&mut harness);
+    moved(&mut harness, -0.8, -0.1);
+    // (Gone back over to the start, they're where the engine put them.)
+    for _ in 0..4 {
+        undo(&mut harness);
+    }
+    assert_eq!(all(&mut harness), planned);
+
+    // With none picked (a band round none of them) the keys move
+    // nothing, neither a needle point nor the box.
+    stroke(&mut harness, &[(30.0, -40.0), (35.0, -35.0), (40.0, -30.0)]);
+    assert!(app(&mut harness).needle_points_picked().is_empty());
+    assert!(app(&mut harness).stitches_shown().is_some());
+    harness.key_press(egui::Key::ArrowLeft);
+    harness.run_steps(2);
+    assert_eq!(all(&mut harness), planned);
+    assert_eq!(objects(&mut harness)[0].path, path);
     let _ = std::fs::remove_dir_all(folder);
 }
 
