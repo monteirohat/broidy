@@ -1181,6 +1181,9 @@ pub struct Words {
     pub send: crate::send_words::SendWords,
     /// What the Print Template window says.
     pub template: crate::template_words::TemplateWords,
+    /// What the Picture window says of a picture's subject, found to
+    /// remove its background.
+    pub subject: crate::subject_words::SubjectWords,
     /// What's said of the Eye Generator.
     pub eye: crate::eye_words::EyeWords,
     /// What's said of the Flower Generator.
@@ -2277,6 +2280,7 @@ const ENGLISH: Words = Words {
     extensions: crate::extension_words::ENGLISH,
     send: crate::send_words::ENGLISH,
     template: crate::template_words::ENGLISH,
+    subject: crate::subject_words::ENGLISH,
     eye: crate::eye_words::ENGLISH,
     flower: crate::flower_words::ENGLISH,
     settings: crate::settings_words::ENGLISH,
@@ -3365,6 +3369,7 @@ const PORTUGUESE: Words = Words {
     extensions: crate::extension_words::PORTUGUESE,
     send: crate::send_words::PORTUGUESE,
     template: crate::template_words::PORTUGUESE,
+    subject: crate::subject_words::PORTUGUESE,
     eye: crate::eye_words::PORTUGUESE,
     flower: crate::flower_words::PORTUGUESE,
     settings: crate::settings_words::PORTUGUESE,

@@ -44,7 +44,7 @@ of the ones below.
 | Layer     | What it holds                                                                 |
 |-----------|-------------------------------------------------------------------------------|
 | `geom`    | `Point`, `Transform`, `Rect`, `Path` (lines and Béziers, SVG path data in and out), polyline tools (measure, resample, offset, simplify), `Area` (polygons with holes: union, difference, intersection, offset, stroke, scanline spans) |
-| `raster`  | `Raster` (PNG, JPEG, BMP and GIF read into pixels, EXIF orientation applied; the last two by readers of the engine's own), `Picture` (a picture as stitches read it), `Tone` (how dark, at the size it's sewn), `Mask` (which of it is the subject) |
+| `raster`  | `Raster` (PNG, JPEG, BMP and GIF read into pixels, EXIF orientation applied; the last two by readers of the engine's own), `Picture` (a picture as stitches read it), `Tone` (how dark, at the size it's sewn), `Mask` (which of it is the subject), `Matte` (a segmentation model's answer, how much of each place is the subject: read between its cells, cleaned for sewing, and a picture cut out by it, see Photo), `model_input` (a picture as such a model is given it), and a picture resized, fitted within a size and written as a PNG |
 | `model`   | `Design` (with who made it, its notes, and the `View` it's shown in), `Object`, `Stitch` and each kind's settings, `Color` and the `Spool` a thread is, `Fabric` and its presets, `Hoop`, `Lock`, `Settings`, `Image`, `Lettering`, layers and groups (`arrange`); smart objects, groups made
 from what they're set as and made again when that changes or they're
 moved, turned or resized (`smart`), the first of them an `Eye` (`eye`) and a `Flower` (`flower`); a line drawn by hand made into an object (`pen`), the `Eraser`, a `Measure` from one place to another, a whole design made simpler (`Simplify`) and the swatch for a cloth; pictures laid on the page to draw over (`Reference`), and a picture made shapes to fill and lines to sew (`trace`); the changes made to a design, to go back over and make again (`History`), where the changes since a `mark` can be made one (`join_since`: what a program does to a design in many steps is one to go back over) or let go as if they hadn't been made (`forget_since`) |
@@ -933,6 +933,20 @@ what's inside.
 - **Background removal**: `PhotoStitch::background` leaves bare what's
   see-through in the picture or, when nothing is, the plain surround its
   edges are in. Each separate piece of the subject is its own line.
+- **The subject cut out** (since 0.3.16): where a picture's ground isn't
+  plain, an app finds its subject with a segmentation model (or the
+  system's own way) and the engine does the rest, with no file read and
+  nothing downloaded (`raster::matte`): `model_input` makes the picture
+  what the model is given (square, each color less its mean and over
+  its deviation), `Matte::from_logits` makes its answer a matte read
+  between its cells at any size, `Matte::cleaned` evens its edge out
+  for sewing (a majority of each place's neighbours, specks and
+  pinholes dropped) and `Raster::cut_out` leaves all but the subject
+  see-through. The cut-out is the photo's picture (as a PNG,
+  `Raster::png`), so the background removal above leaves it bare; and
+  it's what `model::trace` makes shapes of, with `Trace::ground` on,
+  since what isn't the subject is see-through already. Running the
+  model is the app's (the desktop's `subject`, with tract).
 
 An `Image` reads its file once, on first use, and a copy of the design
 shares what was read. Tones for the last few sizes and the last Reef
@@ -1129,6 +1143,9 @@ people's work). What's made of them for sewing is the engine's own:
 3. **Ground**: the thread most of the picture's edge is, where it
    reaches the edge, is left as cloth unless `Trace::ground` asks for
    it, whatever its color. The same color shut inside a shape is sewn.
+   What's see-through is nothing to sew, so a picture cut out to its
+   subject (see Photo) is traced with the ground asked for: its subject
+   is kept whole, even where it reaches the edge.
    The ground left as cloth isn't one of `Trace::threads`: where there
    was none to leave, or its color is sewn inside a shape, the nearest
    two threads are made one again.

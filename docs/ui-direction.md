@@ -3988,8 +3988,9 @@ gallery, the start screen or the work area, whichever it was opened from:
   while the other is tried:
   - **As a photo:** Style and the rest as the Stitch panel has them for a
     photo (Flash or Reef and that style's rows, Contrast, Fabric, Remove
-    background and its Tolerance), and the style's note. Each style
-    keeps what was set of it while the other is tried.
+    background and, by its edge's color, its Tolerance; see Method
+    below), and the style's note. Each style keeps what was set of it
+    while the other is tried.
   - **As shapes** (the engine's `model::trace`): **Colors**, the most
     threads they're sewn in, from 2 to 16, 6 to begin with (the
     background left bare isn't one of them); **Smallest shape**, how
@@ -4015,9 +4016,46 @@ gallery, the start screen or the work area, whichever it was opened from:
     -100% to 100% (brighter goes toward white, darker toward black), all
     of them 0 to begin with; and a note of what's made of it. (A photo
     has its own Contrast, and none of these.)
+  - **Method**, since 0.3.16, under Remove background while it's on, for
+    a photo and for shapes alike: a rail of two, **Edge color |
+    Subject**. Edge color is the background as it was found before, the
+    color round the picture's edge (a photo's with its Tolerance under
+    it). Subject leaves all but the picture's subject as cloth, however
+    many colors its ground is in: the subject (a person, a pet, a thing)
+    is found once for the part of the picture that's kept, off to one
+    side, while "Finding the subject…" stands under the rail, and again
+    once another part is kept (when the frame's let go, not as it's
+    dragged); whichever way the picture is then sewn, that part's cut
+    out to it first, all else see-through, before it's made shapes or
+    sewn as a photo, and shapes' Hue, Saturation and Brightness are
+    tried on the cut-out without finding it again; the subject's edge is evened
+    out for sewing (a speck of it on its own dropped, a pinhole in it
+    filled). On a Mac from macOS 14 on it's the Mac's own Vision that
+    finds it, with nothing to download. Elsewhere (Windows, Linux, a Mac
+    before 14) it's found by BiRefNet, a model its authors release under
+    the MIT License, which isn't shipped with the app: chosen the first
+    time, it's said what that takes, "Finding the subject takes
+    BiRefNet, a model of 224 MB, downloaded once from
+    github.com/ZhengPeng7/BiRefNet.", with **Download**, the accent
+    capsule. Pressed, "Downloading: 12.4 of 224 MB" and a track filling
+    in the accent, with **Cancel**, which stops it and takes away what
+    came. It's downloaded from the authors' own release, that one file,
+    into the app's own folder (a `models` folder beside its designs and
+    extensions), and kept only where it's that file to the byte (its
+    size and SHA-256 are pinned in the app); what isn't is said in red,
+    "What was downloaded isn't the model it should be, so it wasn't
+    kept.", with Download again, as is one that couldn't be downloaded
+    ("The model couldn't be downloaded."). It's checked again each time
+    before it's used, and one that has changed is taken away and asked
+    for again. A subject that couldn't be found is said in red, with
+    **Try again**. Place is off till the subject is found; a picture
+    with no subject in it has nothing to sew, and says so.
 - **Cancel** and **Place**, the accent capsule, at the bottom right.
   Escape, or a press outside, cancels; Enter places. Place is off while
-  there's nothing to sew.
+  there's nothing to sew, and while a subject asked for is still to
+  find. A photo placed with its background removed by its subject has
+  the picture cut out to it as its picture (a PNG, all but the subject
+  see-through), which isn't sewn.
 - **Placed**, it's a design of its own, called as the file is, in a tab
   in the work area. A photo is in the middle of the hoop, picked, for
   the Stitch panel to set it otherwise; one set for dark fabric has its

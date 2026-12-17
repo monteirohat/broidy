@@ -53,6 +53,10 @@ trash = "5"
 # What's on the clipboard that isn't text: a drawing copied in another
 # program.
 clipboard-rs = { version = "0.3", default-features = false, features = ["wayland"] }
+# A picture's subject found by a segmentation model in ONNX, downloaded
+# at the person's asking (desktop/src/subject.rs): run in Rust alone, so
+# there's no library of the system's or anyone's to ship with the app.
+tract-onnx = "0.23"
 
 # The Mac's own menu bar.
 [target.'cfg(target_os = "macos")'.dependencies]
@@ -66,8 +70,12 @@ objc2-foundation = { version = "0.3", default-features = false, features = [
     "std",
     "NSAppleEventDescriptor",
     "NSAppleEventManager",
+    "NSArray",
     "NSData",
+    "NSDictionary",
+    "NSError",
     "NSGeometry",
+    "NSIndexSet",
     "NSNotification",
     "NSString",
     "NSURL",
@@ -93,6 +101,24 @@ objc2-core-graphics = { version = "0.3", default-features = false, features = [
     "CGDataProvider",
     "CGPDFDocument",
     "CGPDFPage",
+] }
+# A picture's subject found by the Mac's own Vision, from macOS 14 on
+# (desktop/src/subject.rs): nothing to download there.
+objc2-vision = { version = "0.3", default-features = false, features = [
+    "std",
+    "objc2-core-video",
+    "VNGenerateForegroundInstanceMaskRequest",
+    "VNObservation",
+    "VNRequest",
+    "VNRequestHandler",
+] }
+objc2-core-video = { version = "0.3", default-features = false, features = [
+    "std",
+    "CVBase",
+    "CVBuffer",
+    "CVImageBuffer",
+    "CVPixelBuffer",
+    "CVReturn",
 ] }
 
 # A template's sheet handed to the program that prints PDF files

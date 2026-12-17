@@ -1070,6 +1070,7 @@ pub(super) const WORDS: Words = Words {
     extensions: crate::extension_words::TURKISH,
     send: crate::send_words::TURKISH,
     template: crate::template_words::TURKISH,
+    subject: crate::subject_words::TURKISH,
     eye: crate::eye_words::TURKISH,
     flower: crate::flower_words::TURKISH,
     settings: SETTINGS,

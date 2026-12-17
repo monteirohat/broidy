@@ -118,7 +118,11 @@ needle points show, to be moved one at a time where a stitch lands
 badly. A photo can be sewn from its light
 and dark; a picture can be laid under the design to draw over, or traced
 into shapes, cropped first to the part you want, its grain smoothed out
-and its colors' hue, saturation and brightness adjusted.
+and its colors' hue, saturation and brightness adjusted. Either way its
+background can be left as cloth: the color round its edge, or all but
+its subject, however busy the ground behind it, found by the Mac's own
+Vision (macOS 14 and later) or elsewhere by the BiRefNet model,
+downloaded once (224 MB) the first time it's asked for.
 
 The list of fonts says each font's name in the font itself, and **Browse
 Fonts** tries your words out in one, at their true size against the hoop,
@@ -348,7 +352,12 @@ The engine is Broidy's own code, and stands on other people's work:
 machine file layouts and thread charts from open projects, published
 stitch methods, and open fonts. A picture's outlines are found by
 [VectorCraft](https://github.com/storytold/vectorcraft)'s Image Trace,
-whose code is in `vendor/`, under the MIT License. The list of machines, eighteen
+whose code is in `vendor/`, under the MIT License. A picture's subject is
+found, where the Mac's Vision can't, by
+[BiRefNet](https://github.com/ZhengPeng7/BiRefNet) (Zheng Peng and
+others, MIT License), its authors' own model file, downloaded when it's
+asked for and not shipped with the app, run by
+[tract](https://github.com/sonos/tract). The list of machines, eighteen
 makers' lines of thread, part of Isacord's and Madeira's thread charts and part of what the app says, in English and in its other languages, are from [ZigZag](https://github.com/simpsoka/zigzag),
 under the Apache License 2.0. [CREDITS.md](CREDITS.md) says whose, what
 was taken or learned from each, and under what license.

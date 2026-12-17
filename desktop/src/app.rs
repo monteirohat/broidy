@@ -31,6 +31,7 @@ use crate::settings::{Appearance, Dock, Settings};
 use crate::settings_window::{self, Section, SettingsWindow};
 use crate::shape_picker::{self, ShapeGallery};
 use crate::shapes::{self, Source};
+use crate::subject;
 use crate::theme::{self, MEDIUM, SEMIBOLD};
 use crate::thread_picker::{Answered, NewColor};
 use crate::threads;
@@ -649,6 +650,9 @@ pub struct App {
     /// A picture's file opened, being set to be sewn as a photo or made
     /// shapes.
     photo: Option<photo::Converter>,
+    /// How a picture's subject is found there, for its background to be
+    /// removed: the system's way, or a model downloaded.
+    pub subjects: subject::Means,
     /// The weaves a design is previewed on, as pictures.
     fabrics: Fabrics,
     /// The window can draw thread as yarn.
@@ -688,6 +692,7 @@ impl App {
         ctx.options_mut(|options| options.input_options.max_double_click_delay = 0.5);
         let mut settings = settings;
         let agents = Agents::new(ctx, &mut settings);
+        let subjects = subject::Means::of(&settings);
         let mut app = App {
             tabs: Vec::new(),
             current: 0,
@@ -743,6 +748,7 @@ impl App {
             gantt: Gantt::default(),
             fabric_color: None,
             photo: None,
+            subjects,
             fabrics: Fabrics::default(),
             yarn: false,
             player_shows: Shows::default(),
@@ -2417,7 +2423,7 @@ impl App {
     /// sewn as a photo or made shapes (see [`photo::Converter`]).
     pub fn open(&mut self, file: &Path) {
         if photo::is_picture(file) {
-            self.photo = Some(photo::Converter::of(file));
+            self.photo = Some(photo::Converter::of(file, self.subjects.clone()));
             return;
         }
         if let Some(open) = self

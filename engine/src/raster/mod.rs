@@ -8,10 +8,12 @@ mod adjust;
 mod bmp;
 mod edges;
 mod gif;
+mod matte;
 mod picture;
 mod recent;
 
 pub(crate) use edges::edges;
+pub use matte::{Matte, model_input};
 pub use picture::{Mask, Picture, Tone, Toned};
 pub(crate) use recent::Recent;
 

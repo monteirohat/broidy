@@ -20638,6 +20638,366 @@ fn a_picture_is_made_shapes_in_the_window_and_placed_as_shapes_in_a_design_of_it
     std::fs::remove_dir_all(folder).unwrap();
 }
 
+use broidy_desktop::install::{self, Progress};
+use broidy_desktop::subject::{self, Lost, Means};
+use broidy_engine::raster::{Matte, Raster};
+
+/// A picture's file (a BMP), 240 by 160, whose ground isn't one color:
+/// a red disc 100 across in the middle, on squares of a dark grey and
+/// a light one, 20 a side.
+fn busy_bmp() -> Vec<u8> {
+    let (across, down) = (240u32, 160u32);
+    let row = (across as usize * 3).div_ceil(4) * 4;
+    let mut file = b"BM".to_vec();
+    file.extend_from_slice(&((54 + row * down as usize) as u32).to_le_bytes());
+    file.extend_from_slice(&[0; 4]);
+    file.extend_from_slice(&54u32.to_le_bytes());
+    file.extend_from_slice(&40u32.to_le_bytes());
+    file.extend_from_slice(&(across as i32).to_le_bytes());
+    file.extend_from_slice(&(down as i32).to_le_bytes());
+    file.extend_from_slice(&1u16.to_le_bytes());
+    file.extend_from_slice(&24u16.to_le_bytes());
+    file.extend_from_slice(&[0; 24]);
+    // (Its rows from the bottom one up, each color blue first.)
+    for y in (0..down).rev() {
+        for x in 0..across {
+            let color = if (x as f32 + 0.5 - 120.0).hypot(y as f32 + 0.5 - 80.0) <= 50.0 {
+                [35, 40, 200]
+            } else if (x / 20 + y / 20) % 2 == 0 {
+                [80, 70, 70]
+            } else {
+                [170, 180, 180]
+            };
+            file.extend_from_slice(&color);
+        }
+        file.resize(file.len() + row - across as usize * 3, 0);
+    }
+    file
+}
+
+/// The model the subject's found with in the tests: two megabytes,
+/// pinned by their check sum, from nowhere that's reached.
+const TINY: subject::Model = subject::Model {
+    name: "Tiny",
+    file: "tiny.onnx",
+    url: "https://example.invalid/tiny.onnx",
+    from: "example.invalid",
+    size: 2_000_000,
+    sha256: "541ab7b45c9c3021d281d7d18978b35c54dce9d0a356b5a665f4f787cbe4a2fb",
+    ..subject::BIREFNET
+};
+
+fn tiny() -> Vec<u8> {
+    vec![b'm'; 2_000_000]
+}
+
+/// Tiny run on a picture: its subject is what's red, as a model would
+/// find the disc. (Given anything but Tiny itself, it finds nothing.)
+fn reds(_: &subject::Model, bytes: &[u8], picture: &Raster) -> Result<Matte, String> {
+    if bytes != tiny() {
+        return Err("not the model".into());
+    }
+    let red = (picture.rgba().as_chunks::<4>().0.iter()).map(|pixel| if pixel[0] > pixel[1] + 60 { 1.0 } else { 0.0 });
+    Ok(Matte::from_values(picture.width() as usize, picture.height() as usize, red.collect()).unwrap())
+}
+
+/// No system's own way of finding a subject, as on Windows and Linux.
+fn no_system(_: &Raster) -> Option<Matte> {
+    None
+}
+
+/// The tests' means of finding the subject: Tiny, kept in `folder`'s
+/// models, downloaded by `fetch`.
+fn tiny_means(folder: &Path, fetch: subject::Fetch) -> Means {
+    Means {
+        folder: Some(folder.join("models")),
+        model: TINY,
+        system: no_system,
+        fetch,
+        run: reds,
+    }
+}
+
+/// How far a photo's stitches go from its middle, mm.
+fn reach(design: &Design) -> f64 {
+    let sewn = plan::plan(design);
+    (sewn.runs().flat_map(|run| &run.points)).fold(0.0, |far, point| point.length().max(far))
+}
+
+/// The Picture window's own Cancel among two: the topmost, the one
+/// under a setting, not the window's.
+fn upper<'a>(harness: &'a Harness<'_, App>, label: &'a str) -> egui_kittest::Node<'a> {
+    (harness.query_all_by_role_and_label(egui::accesskit::Role::Button, label))
+        .min_by(|a, b| a.rect().top().total_cmp(&b.rect().top()))
+        .unwrap_or_else(|| panic!("{label}"))
+}
+
+#[test]
+fn a_photos_background_is_removed_as_all_but_its_subject_once_the_model_is_downloaded() {
+    /// Tiny downloaded: the first time given up as it comes, the second
+    /// what comes isn't Tiny, and then it is.
+    fn in_turn(_: &subject::Model, into: &Path, progress: &Progress) -> Result<String, Lost> {
+        static TURN: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let poured = |bytes: &[u8]| install::pour(&mut &bytes[..], into, progress).map_err(|_| Lost::Unreached);
+        match TURN.fetch_add(1, std::sync::atomic::Ordering::SeqCst) {
+            0 => {
+                poured(&tiny()[..800_000])?;
+                for _ in 0..3000 {
+                    if progress.stop.load(std::sync::atomic::Ordering::Relaxed) {
+                        return Err(Lost::Stopped);
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(10));
+                }
+                Err(Lost::Unreached)
+            }
+            1 => poured(b"not the model"),
+            _ => poured(&tiny()),
+        }
+    }
+    let folder = folder("subject-photo");
+    let busy = folder.join("Busy.bmp");
+    std::fs::write(&busy, busy_bmp()).unwrap();
+    let mut harness = harness(egui::Theme::Light, MenuBar::InWindow);
+    harness.run_steps(2);
+    app(&mut harness).subjects = tiny_means(&folder, in_turn);
+    open_now(&mut harness, &busy);
+    let whole = photo_sewn(&mut harness);
+    harness.get_by_label_contains("stitches · 80 × 53.3 mm");
+    // With its background kept there's no way of finding it to choose.
+    for name in ["Edge color", "Subject"] {
+        assert_eq!(harness.query_all_by_label(name).count(), 0, "{name}");
+    }
+
+    // Removed, it's found by the color round its edge, as it was, with
+    // its tolerance; or as all but its subject.
+    harness.get_by_label("Remove background").click();
+    // (The color round its edge can't tell its ground from its subject:
+    // little of it, if any, is left bare.)
+    let edge = photo_sewn(&mut harness);
+    assert!(edge <= whole, "{edge} of {whole}");
+    for name in ["Edge color", "Subject"] {
+        harness.get_by_role_and_label(egui::accesskit::Role::Button, name);
+    }
+    slider(&harness, "Tolerance");
+    keep(&mut harness, "photo-window-edge-color");
+
+    // The subject asked for, where the model it's found with isn't
+    // there: what it is, how large, from where, to download; and
+    // nothing to place till it's found.
+    harness
+        .get_by_role_and_label(egui::accesskit::Role::Button, "Subject")
+        .click();
+    until(&mut harness, "the model to be asked for", |harness| {
+        harness.query_all_by_label("Download").count() == 1
+    });
+    harness.get_by_label("Finding the subject takes Tiny, a model of 2 MB, downloaded once from example.invalid.");
+    assert_eq!(harness.query_all_by_label("Tolerance").count(), 0);
+    assert!(harness.get_by_label("Place").accesskit_node().is_disabled());
+    assert_eq!(app(&mut harness).photo_stitches(), None);
+    keep(&mut harness, "photo-window-subject-download");
+
+    // Downloading: how far it is, which can be given up, and then it's
+    // asked for again.
+    harness.get_by_label("Download").click();
+    until(&mut harness, "some of it to come", |harness| {
+        harness.query_all_by_label("Downloading: 0.8 of 2 MB").count() == 1
+    });
+    assert_eq!(harness.query_all_by_label("Cancel").count(), 2);
+    keep(&mut harness, "photo-window-subject-downloading");
+    upper(&harness, "Cancel").click();
+    until(&mut harness, "the model to be asked for again", |harness| {
+        harness.query_all_by_label("Download").count() == 1
+    });
+    // What comes that isn't the model is said, and isn't kept.
+    harness.get_by_label("Download").click();
+    until(&mut harness, "what came to be refused", |harness| {
+        (harness.query_all_by_label("What was downloaded isn't the model it should be, so it wasn't kept.")).count()
+            == 1
+    });
+    harness.get_by_label("Download");
+    keep(&mut harness, "photo-window-subject-refused");
+    // Downloaded, the subject's found with it, and all else is bare.
+    harness.get_by_label("Download").click();
+    until(&mut harness, "the subject to be found", |harness| {
+        app(harness).photo_stitches().is_some()
+    });
+    let subject = photo_sewn(&mut harness);
+    assert!(
+        subject > 200 && subject < edge,
+        "{subject} by its subject, {edge} by its edge's color"
+    );
+    assert_eq!(harness.query_all_by_label("Download").count(), 0);
+    assert!(!harness.get_by_label("Place").accesskit_node().is_disabled());
+    let models = folder.join("models");
+    assert_eq!(std::fs::read(models.join("tiny.onnx")).unwrap(), tiny());
+    assert_eq!(std::fs::read_dir(&models).unwrap().count(), 1);
+    keep(&mut harness, "photo-window-subject");
+    // By its edge's color again, it's as it was; and by its subject, it
+    // isn't found again.
+    harness
+        .get_by_role_and_label(egui::accesskit::Role::Button, "Edge color")
+        .click();
+    assert_eq!(photo_sewn(&mut harness), edge);
+    harness
+        .get_by_role_and_label(egui::accesskit::Role::Button, "Subject")
+        .click();
+    assert_eq!(photo_sewn(&mut harness), subject);
+
+    // Placed, the photo's picture is the subject alone, the rest of it
+    // see-through, which isn't sewn: the disc, 16.7 mm from its middle
+    // to its edge, and nothing past it.
+    harness.get_by_label("Place").click();
+    harness.run_steps(4);
+    assert!(!app(&mut harness).setting_photo());
+    let (object, photo) = photo_placed(&mut harness);
+    assert!(photo.background.is_some());
+    let bounds = object.bounds();
+    assert!((bounds.width() - 80.0).abs() < 0.01, "{bounds:?}");
+    let document = app(&mut harness).document();
+    assert_eq!(document.stats.stitches, subject);
+    let image = document.design.image(photo.image).expect("its picture");
+    let picture = Raster::decode(image.data()).unwrap();
+    assert_eq!((picture.width(), picture.height()), (240, 160));
+    assert_eq!((picture.pixel(5, 5)[3], picture.pixel(230, 150)[3]), (0, 0));
+    assert_eq!(picture.pixel(120, 80), [200, 40, 35, 255]);
+    let far = reach(&document.design);
+    assert!(far < 16.7 + 1.0, "{far}");
+    settle(&mut harness);
+    keep(&mut harness, "photo-placed-subject");
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
+#[test]
+fn a_pictures_shapes_are_its_subject_alone_where_its_background_is_removed_as_all_but_that() {
+    /// Nothing's downloaded: the model's there already.
+    fn never(_: &subject::Model, _: &Path, _: &Progress) -> Result<String, Lost> {
+        panic!("nothing's downloaded");
+    }
+    let folder = folder("subject-shapes");
+    let busy = folder.join("Busy.bmp");
+    std::fs::write(&busy, busy_bmp()).unwrap();
+    std::fs::create_dir_all(folder.join("models")).unwrap();
+    std::fs::write(folder.join("models/tiny.onnx"), tiny()).unwrap();
+    let mut harness = harness(egui::Theme::Dark, MenuBar::Systems);
+    harness.run_steps(2);
+    app(&mut harness).subjects = tiny_means(&folder, never);
+    open_now(&mut harness, &busy);
+    photo_sewn(&mut harness);
+
+    // As shapes the background's removed, by the color round its edge:
+    // the squares of the other grey are shapes too.
+    as_shapes(&harness).click();
+    let edge = photo_sewn(&mut harness);
+    keep(&mut harness, "picture-window-shapes-edge-color");
+    for name in ["Edge color", "Subject"] {
+        harness.get_by_role_and_label(egui::accesskit::Role::Button, name);
+    }
+    // (Shapes have no tolerance to set.)
+    assert_eq!(harness.query_all_by_label("Tolerance").count(), 0);
+    // With the background kept there's no way of finding it to choose.
+    harness.get_by_label("Remove background").click();
+    photo_sewn(&mut harness);
+    assert_eq!(harness.query_all_by_label("Edge color").count(), 0);
+    harness.get_by_label("Remove background").click();
+    assert_eq!(photo_sewn(&mut harness), edge);
+
+    // By its subject, the model being there, it's found straight away:
+    // the disc alone, in its red.
+    harness
+        .get_by_role_and_label(egui::accesskit::Role::Button, "Subject")
+        .click();
+    let subject = photo_sewn(&mut harness);
+    assert!(
+        subject > 200 && subject < edge,
+        "{subject} by its subject, {edge} by its edge's color"
+    );
+    harness.get_by_label_contains("· 1 color");
+    assert_eq!(harness.query_all_by_label("Download").count(), 0);
+    keep(&mut harness, "picture-window-shapes-subject");
+    harness.get_by_label("Place").click();
+    harness.run_steps(4);
+    let placed = objects(&mut harness);
+    assert_eq!(
+        placed.len(),
+        1,
+        "{:?}",
+        placed.iter().map(|o| o.thread).collect::<Vec<_>>()
+    );
+    assert!(
+        placed[0].thread.r > 150 && placed[0].thread.b < 90,
+        "{:?}",
+        placed[0].thread
+    );
+    let bounds = placed[0].bounds();
+    assert!(
+        (bounds.width() - 33.3).abs() < 1.0 && (bounds.height() - 33.3).abs() < 1.0,
+        "{bounds:?}"
+    );
+    assert!(reach(&app(&mut harness).document().design) < 16.7 + 1.0);
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
+/// Tiny run on a picture: its subject is the middle half of it each
+/// way, whatever's there, as a model finds what's in the middle of what
+/// it's given. (Given anything but Tiny itself, it finds nothing.)
+fn middles(_: &subject::Model, bytes: &[u8], picture: &Raster) -> Result<Matte, String> {
+    if bytes != tiny() {
+        return Err("not the model".into());
+    }
+    let (across, down) = (picture.width() as usize, picture.height() as usize);
+    let within = |at: usize, of: usize| 4 * at >= of && 4 * at < 3 * of;
+    let middle =
+        (0..across * down).map(|k| f32::from(u8::from(within(k % across, across) && within(k / across, down))));
+    Ok(Matte::from_values(across, down, middle.collect()).unwrap())
+}
+
+#[test]
+fn the_subject_is_found_in_the_part_of_the_picture_thats_kept_and_found_again_when_its_cropped_otherwise() {
+    /// Nothing's downloaded: the model's there already.
+    fn never(_: &subject::Model, _: &Path, _: &Progress) -> Result<String, Lost> {
+        panic!("nothing's downloaded");
+    }
+    let folder = folder("subject-crop");
+    let busy = folder.join("Busy.bmp");
+    std::fs::write(&busy, busy_bmp()).unwrap();
+    std::fs::create_dir_all(folder.join("models")).unwrap();
+    std::fs::write(folder.join("models/tiny.onnx"), tiny()).unwrap();
+    let mut harness = harness(egui::Theme::Light, MenuBar::Systems);
+    harness.run_steps(2);
+    app(&mut harness).subjects = Means {
+        run: middles,
+        ..tiny_means(&folder, never)
+    };
+    open_now(&mut harness, &busy);
+    photo_sewn(&mut harness);
+    as_shapes(&harness).click();
+    photo_sewn(&mut harness);
+    let button = egui::accesskit::Role::Button;
+    harness.get_by_role_and_label(button, "Subject").click();
+    photo_sewn(&mut harness);
+
+    // Its left half kept: the subject is the middle of that half, not
+    // what's left in it of the middle of all of it.
+    harness.get_by_role_and_label(button, "Original").click();
+    harness.run_steps(2);
+    let at = original_at(&harness, 240.0, 160.0);
+    pull(&mut harness, of_picture(at, 1.0, 0.5), of_picture(at, 0.5, 0.5));
+    assert_eq!(cropped_to(&harness), "120 × 160 px");
+    photo_sewn(&mut harness);
+    keep(&mut harness, "picture-subject-cropped");
+    harness.get_by_label("Place").click();
+    harness.run_steps(4);
+    let placed = objects(&mut harness);
+    assert!(!placed.is_empty());
+    let bounds = (placed.iter().skip(1)).fold(placed[0].bounds(), |all, object| all.union(object.bounds()));
+    let middle = bounds.center();
+    assert!(
+        middle.x.abs() < 2.0 && middle.y.abs() < 2.0,
+        "the subject about {middle:?}, in {bounds:?}, not about the middle of the part kept"
+    );
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
 #[test]
 fn a_photo_is_set_as_reef_in_the_window_and_back_to_flash_in_the_stitch_panel() {
     let folder = folder("reef");

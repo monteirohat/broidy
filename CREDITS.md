@@ -198,6 +198,41 @@ are in the [README](README.md#thanks) and in the app's About window.
 > OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 > SOFTWARE.
 
+### BiRefNet
+
+<https://github.com/ZhengPeng7/BiRefNet>, MIT License, Copyright (c) 2024 ZhengPeng. Bilateral Reference for High-Resolution Dichotomous Image Segmentation, by Peng Zheng, Dehong Gao, Deng-Ping Fan, Li Liu, Jorma Laaksonen, Wanli Ouyang and Nicu Sebe (CAAI Artificial Intelligence Research, 2024).
+
+- The model a picture's subject is found with, for Remove background to
+  leave all else of it as cloth, where the Mac's own Vision can't (on
+  Windows and Linux, and on a Mac before macOS 14): its authors' own
+  file, `BiRefNet-general-bb_swin_v1_tiny-epoch_232.onnx` from their
+  release `v1` (the general model on the Swin Tiny backbone, in ONNX,
+  224,005,088 bytes). It isn't in this repository and isn't shipped with
+  the app: it's downloaded from that release only when it's asked for,
+  into the app's own folder, and kept only where its SHA-256 is the one
+  pinned in `desktop/src/subject.rs`. What the picture is made before
+  it's given to the model, and what's made of its answer, is Broidy's
+  own code (`engine/src/raster/matte.rs`, `desktop/src/subject.rs`); it's
+  run by `tract` (see Libraries).
+
+> Permission is hereby granted, free of charge, to any person obtaining a copy
+> of this software and associated documentation files (the "Software"), to deal
+> in the Software without restriction, including without limitation the rights
+> to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+> copies of the Software, and to permit persons to whom the Software is
+> furnished to do so, subject to the following conditions:
+>
+> The above copyright notice and this permission notice shall be included in all
+> copies or substantial portions of the Software.
+>
+> THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+> IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+> FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+> AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+> LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+> OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+> SOFTWARE.
+
 ## Published methods
 
 - **Chordal axis transform** (L. Prasad, 1997): how the strokes of a
@@ -235,7 +270,11 @@ VectorCraft's tracer is built with), `resvg` (in `mcp` and `desktop`),
 `clipboard-rs` (which reads a drawing copied in another program off the
 clipboard), `ureq` (which reads the catalog of shapes and downloads a
 newer version of the app), `sha2` (which checks what was downloaded
-against the release) and, for its tests, `egui_kittest`; and what they in turn depend on, among them `tiny-skia`
+against the release), `tract-onnx` (which runs BiRefNet, in Rust alone)
+and, on the Mac, `objc2-vision` and `objc2-core-video` (which ask the
+Mac's Vision for a picture's subject) and, for its tests, `egui_kittest`; and what they in turn depend on, among them, under `tract-onnx`,
+`prost`, `prost-derive`, `minijinja` and `borsh-derive` (Apache License
+2.0), and `tiny-skia`
 (BSD 3-Clause License), which `resvg` draws with, and, under `ureq`,
 `rustls` with `aws-lc-rs` (ISC and Apache 2.0 Licenses, with parts under
 the MIT and BSD 3-Clause Licenses), `rustls-webpki` and `untrusted` (ISC

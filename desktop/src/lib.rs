@@ -44,6 +44,8 @@
 //! | `send_words`    | what that window says                                     |
 //! | [`template`]    | the Print Template window: a sheet to place the hoop by   |
 //! | `template_words` | what that window says                                    |
+//! | [`subject`]     | a picture's subject found: Vision, or a model downloaded  |
+//! | `subject_words` | what the Picture window says of it                        |
 //! | `eye_panel`     | an eye picked, set in the Stitch panel; made with its tool |
 //! | `eye_words`     | what the Eye Generator says                               |
 //! | `flower_panel`  | a flower picked, set in the Stitch panel; made with its tool |
@@ -121,6 +123,8 @@ mod smart_panel;
 mod smart_picker;
 mod smart_pictures;
 pub mod stitch;
+pub mod subject;
+mod subject_words;
 #[cfg(target_os = "macos")]
 pub mod system_menu;
 pub mod template;

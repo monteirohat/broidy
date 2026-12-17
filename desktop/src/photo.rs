@@ -13,10 +13,12 @@
 
 use crate::document;
 use crate::gallery;
+use crate::install::Progress;
 use crate::references;
 use crate::stitch::{
     FLASH_SPACINGS, PHOTO_STYLES, beside, degrees, note, percent, pick_row, reef_line, slider_row, titled, toggle_row,
 };
+use crate::subject::{Lost, Means};
 use crate::theme::{self, BOLD, MEDIUM};
 use crate::unit::Unit;
 use crate::widgets;
@@ -36,7 +38,9 @@ use std::borrow::Cow;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
+use std::time::Duration;
 
 /// How wide the picture's side of the window is, how tall the picture
 /// in it, and how wide the side of what there is to set.
@@ -74,6 +78,10 @@ const LEAST_PIXELS: f64 = 8.0;
 /// light one).
 const LIGHT_CLOTH: Color32 = theme::hex(0xFBF9F4);
 const DARK_CLOTH: Color = Color::rgb(0x1c, 0x1c, 0x1f);
+/// No more pixels a side than this are kept of the picture cut out to
+/// its subject, to sew as a photo: more than a photo is looked at (a
+/// million cells at most), and a file of a few megabytes in its design.
+const CUT_PHOTO: u32 = 1536;
 
 /// Whether a file is a picture, by its name: one of the kinds the
 /// engine reads.
@@ -301,6 +309,21 @@ struct Asked {
     hue: f64,
     saturation: f64,
     brightness: f64,
+    /// Its background, where it's removed (as a photo or as shapes), is
+    /// all but its subject, not the color round its edge.
+    subject: bool,
+}
+
+impl Asked {
+    /// Its background is removed, and found as all but its subject.
+    fn by_subject(&self) -> bool {
+        self.subject
+            && if self.shapes {
+                self.bare
+            } else {
+                self.background.is_some()
+            }
+    }
 }
 
 /// A picture's file as it was read: a new design with the photo in it,
@@ -352,6 +375,61 @@ struct Sewn {
     shapes: Option<Shapes>,
 }
 
+/// The part of the picture that's kept cut out to its subject, all
+/// else see-through: which part it was found in, the part as it's made
+/// shapes, and a design of the photo with it as its picture, where any
+/// of it is background.
+struct Cut {
+    crop: Crop,
+    picture: Arc<Raster>,
+    photo: Option<(Design, ObjectId)>,
+}
+
+/// The picture's subject, as far as it's been found: once for the part
+/// of it that's kept, whichever way it's then sewn, and again when
+/// another part is kept.
+enum Subject {
+    /// Not asked for yet.
+    Unasked,
+    /// Being found, off to one side.
+    Finding(Receiver<Result<Cut, Lost>>),
+    /// The model it's found with is to be downloaded first, which is
+    /// asked; with why it wasn't there to use, where it was tried.
+    Wanted(Option<Lost>),
+    /// The model being downloaded, off to one side, and the subject then
+    /// found with it.
+    Downloading {
+        progress: Arc<Progress>,
+        coming: Receiver<Result<Cut, Lost>>,
+    },
+    Found(Arc<Cut>),
+    /// It couldn't be found, and why.
+    Failed(Lost),
+}
+
+/// Finds the subject of the part of a picture that's kept and cuts it
+/// out (see [`Cut`]): the photo that wide, in a design called `name`.
+fn cut(means: &Means, picture: &Raster, crop: Crop, name: &str, width: f64) -> Result<Cut, Lost> {
+    let part = part(picture, crop);
+    let matte = means.find(&part)?.cleaned();
+    let picture = part.cut_out(&matte);
+    // (All of it the subject, a photo has no background to leave.)
+    let photo = match matte.share() < 1.0 {
+        true => {
+            let mut design = Design::new(name);
+            let file = picture.fitted(CUT_PHOTO).png();
+            let photo = (design.add_photo(name, file, width)).map_err(|why| Lost::Failed(why.to_string()))?;
+            Some((design, photo))
+        }
+        false => None,
+    };
+    Ok(Cut {
+        crop,
+        picture: Arc::new(picture),
+        photo,
+    })
+}
+
 /// What's kept once the file is read.
 struct Ready {
     design: Design,
@@ -367,6 +445,9 @@ struct Ready {
     /// A press on the picture itself being dragged, to crop it.
     held: Option<Held>,
     asked: Asked,
+    /// How its subject is found, and as far as it has been.
+    means: Means,
+    subject: Subject,
     /// How tolerant the background's removal was when it was last on,
     /// and how wide a line could be when what's thin was last sewn.
     tolerance: f64,
@@ -382,6 +463,8 @@ struct Ready {
 /// The window, and what it keeps while it's open.
 pub(crate) struct Converter {
     file: PathBuf,
+    /// How the picture's subject is found, where it's asked for.
+    means: Means,
     /// The file being read, off to one side.
     reading: Option<Receiver<Result<Read, String>>>,
     ready: Option<Ready>,
@@ -439,7 +522,9 @@ fn shapes(picture: &Raster, name: &str, aspect: f64, asked: &Asked) -> Shapes {
     let how = Trace {
         threads: asked.threads,
         smallest: asked.smallest * asked.smallest,
-        ground: !asked.bare,
+        // (Of a picture cut out to its subject, nothing's ground: what
+        // isn't the subject is see-through already.)
+        ground: !asked.bare || asked.subject,
         lines: asked.lines.unwrap_or(0.0),
         smoothing: asked.smoothing,
         ..Trace::default()
@@ -521,7 +606,7 @@ fn set(design: &mut Design, photo: ObjectId, aspect: f64, asked: &Asked) {
 }
 
 impl Ready {
-    fn of(ctx: &egui::Context, read: Read) -> Ready {
+    fn of(ctx: &egui::Context, read: Read, means: Means) -> Ready {
         let (width, _) = match read.design.object(read.photo) {
             Some(object) => {
                 let bounds = object.bounds();
@@ -561,7 +646,10 @@ impl Ready {
                 hue: 0.0,
                 saturation: 0.0,
                 brightness: 0.0,
+                subject: false,
             },
+            means,
+            subject: Subject::Unasked,
             tolerance: PhotoStitch::BACKGROUND_TOLERANCE,
             line: how.lines,
             sewn: None,
@@ -591,23 +679,38 @@ impl Ready {
         self.asked.width = self.asked.width.clamp(least, most.max(least));
     }
 
-    /// The photo's design as it's asked for: the one the file was read
-    /// into, where all of the picture is kept; else one of its own of the
-    /// part, made where it hasn't been. None, of a part that can't be
-    /// made one.
+    /// The photo's design as it's been made, not yet set: where its
+    /// background is removed by its subject, the one whose picture is
+    /// cut out to it; else the one the file was read into, where all of
+    /// the picture is kept, or the part's, where that's been made. None,
+    /// where it's still to make.
+    fn photo_made(&self) -> Option<Photo> {
+        if self.asked.by_subject()
+            && let Some(photo) = self.found().and_then(|cut| cut.photo.as_ref())
+        {
+            return Some(photo.clone());
+        }
+        match (self.asked.crop == Crop::WHOLE, &self.cropped) {
+            (true, _) => Some((self.design.clone(), self.photo)),
+            (false, Some((made, photo))) if *made == self.asked.crop => Some(photo.clone()),
+            _ => None,
+        }
+    }
+
+    /// The photo's design as it's asked for (see [`Ready::photo_made`]),
+    /// the part's made where it hasn't been. None, while its subject is
+    /// still to find, or of a part that can't be made one.
     fn photo_design(&mut self) -> Option<Photo> {
+        if self.waits_for_subject() {
+            return None;
+        }
+        if let Some(photo) = self.photo_made() {
+            return Some(photo);
+        }
         let crop = self.asked.crop;
-        if crop == Crop::WHOLE {
-            return Some((self.design.clone(), self.photo));
-        }
-        match &self.cropped {
-            Some((made, photo)) if *made == crop => Some(photo.clone()),
-            _ => {
-                let photo = cropped_photo(&self.picture, &self.design.name, crop)?;
-                self.cropped = Some((crop, photo.clone()));
-                Some(photo)
-            }
-        }
+        let photo = cropped_photo(&self.picture, &self.design.name, crop)?;
+        self.cropped = Some((crop, photo.clone()));
+        Some(photo)
     }
 
     /// Has the picture sewn again (and, as shapes, made them again)
@@ -637,20 +740,24 @@ impl Ready {
                 Err(TryRecvError::Disconnected) => self.sewing = None,
             }
         }
+        self.look_for_subject(ctx);
         let wanted = (self.asked, pixels);
         let sewn = self.sewn.as_ref().is_some_and(|sewn| sewn.of == wanted);
         if sewn || self.sewing.is_some() {
             return;
         }
-        let (asked, aspect, name) = (self.asked, self.aspect(), self.design.name.clone());
+        // (With its subject still to find, what was last sewn stands.)
+        if self.waits_for_subject() {
+            return;
+        }
+        let (asked, aspect, name) = (self.photo_asked(), self.aspect(), self.design.name.clone());
+        // (Made shapes: the part of the picture kept, or that part cut
+        // out to its subject. A photo's design: the one read, the
+        // part's or the subject's, where that's been made; else it's
+        // made there of the part.)
+        let (traced, kept) = self.traced().unwrap_or((self.picture.clone(), asked.crop));
         let picture = self.picture.clone();
-        // (A photo's design: the one read, or the part's, where that's
-        // been made; else it's made there.)
-        let photo = match (asked.crop == Crop::WHOLE, &self.cropped) {
-            (true, _) => Some((self.design.clone(), self.photo)),
-            (false, Some((made, photo))) if *made == asked.crop => Some(photo.clone()),
-            _ => None,
-        };
+        let photo = self.photo_made();
         let (width, height) = (asked.width, asked.width * aspect);
         let (sent, sewing) = mpsc::channel();
         let ctx = ctx.clone();
@@ -658,7 +765,7 @@ impl Ready {
             let scale = ctx.pixels_per_point();
             let told = move || {
                 let (design, made, cropped) = if asked.shapes {
-                    let (design, made) = shapes(&picture, &name, aspect, &asked);
+                    let (design, made) = shapes(&traced, &name, aspect, &Asked { crop: kept, ..asked });
                     (design, Some(made), None)
                 } else {
                     let (photo, cropped) = match photo {
@@ -708,14 +815,192 @@ impl Ready {
         });
         self.sewing = Some((wanted, sewing));
     }
+
+    /// The picture as it's made shapes, and the part of it that's kept:
+    /// cut out to its subject, where its background is left by its
+    /// subject. None, while that's still to find.
+    fn traced(&self) -> Option<(Arc<Raster>, Crop)> {
+        if !self.asked.by_subject() {
+            return Some((self.picture.clone(), self.asked.crop));
+        }
+        // (Cut out, it's all of the part already.)
+        self.found().map(|cut| (cut.picture.clone(), Crop::WHOLE))
+    }
+
+    /// The subject of the part of the picture that's kept now, where
+    /// it's been found.
+    fn found(&self) -> Option<&Cut> {
+        match &self.subject {
+            Subject::Found(cut) if cut.crop == self.asked.crop => Some(cut),
+            _ => None,
+        }
+    }
+
+    /// How the photo's set: as it's asked for, but with no background
+    /// to remove where all of the picture is its subject.
+    fn photo_asked(&self) -> Asked {
+        match self.found() {
+            Some(cut) if self.asked.by_subject() && cut.photo.is_none() => Asked {
+                background: None,
+                ..self.asked
+            },
+            _ => self.asked,
+        }
+    }
+
+    /// Whether its background is to be removed by its subject, which
+    /// isn't found yet: nothing's placed till it is.
+    fn waits_for_subject(&self) -> bool {
+        self.asked.by_subject() && self.found().is_none()
+    }
+
+    /// Finds the subject once it's first asked for, off to one side, and
+    /// again once another part of the picture is kept (when its frame's
+    /// let go, not as it's dragged); and takes in what's come of finding
+    /// it or of the model's download.
+    fn look_for_subject(&mut self, ctx: &egui::Context) {
+        let held = self.held.is_some();
+        if matches!(&self.subject, Subject::Found(cut) if cut.crop != self.asked.crop) && !held {
+            self.subject = Subject::Unasked;
+        }
+        let came = match &self.subject {
+            Subject::Unasked if self.asked.by_subject() && !held => {
+                let coming = self.finding(ctx, false, Arc::new(Progress::default()));
+                self.subject = Subject::Finding(coming);
+                return;
+            }
+            Subject::Finding(coming) | Subject::Downloading { coming, .. } => match coming.try_recv() {
+                Ok(came) => came,
+                Err(TryRecvError::Empty) => {
+                    if matches!(self.subject, Subject::Downloading { .. }) {
+                        // (How far it is, as it comes.)
+                        ctx.request_repaint_after(Duration::from_millis(100));
+                    }
+                    return;
+                }
+                Err(TryRecvError::Disconnected) => Err(Lost::Failed(String::new())),
+            },
+            _ => return,
+        };
+        self.subject = match came {
+            Ok(cut) => Subject::Found(Arc::new(cut)),
+            Err(Lost::NoModel) | Err(Lost::Stopped) => Subject::Wanted(None),
+            Err(why @ (Lost::Damaged | Lost::Unreached)) => Subject::Wanted(Some(why)),
+            Err(why) => Subject::Failed(why),
+        };
+    }
+
+    /// Finds the picture's subject off to one side, having downloaded
+    /// the model first where `download` asks: what comes of it.
+    fn finding(&self, ctx: &egui::Context, download: bool, progress: Arc<Progress>) -> Receiver<Result<Cut, Lost>> {
+        let (means, picture, ctx) = (self.means.clone(), self.picture.clone(), ctx.clone());
+        let (crop, name, width) = (self.asked.crop, self.design.name.clone(), self.asked.width);
+        let (sent, coming) = mpsc::channel();
+        std::thread::spawn(move || {
+            let found = || {
+                if download {
+                    means.download(&progress)?;
+                }
+                cut(&means, &picture, crop, &name, width)
+            };
+            // (What trips the model up finds nothing, and says so.)
+            let found = catch_unwind(AssertUnwindSafe(found)).unwrap_or(Err(Lost::Failed(String::new())));
+            if sent.send(found).is_ok() {
+                ctx.request_repaint();
+            }
+        });
+        coming
+    }
+
+    /// What's said of the subject under the choice of it, and what's
+    /// done of it there: that it's being found; that the model it's
+    /// found with is to be downloaded (which, from where, how large),
+    /// with Download; how far that is, with Cancel; or that it couldn't
+    /// be found, with Try again.
+    fn subject_rows(&mut self, ui: &mut Ui) {
+        let said = words();
+        let colors = theme::palette(ui.ctx());
+        let model = self.means.model;
+        let why = |lost: &Lost| match lost {
+            Lost::Unreached => said.subject.unreached.to_string(),
+            Lost::Damaged => said.subject.damaged.to_string(),
+            Lost::Unkept(why) => said.subject.unkept(why),
+            _ => said.subject.failed.to_string(),
+        };
+        let mut asked = None;
+        ui.add_space(2.0);
+        match &self.subject {
+            Subject::Found(_) => {}
+            Subject::Unasked | Subject::Finding(_) => note(ui, said.subject.finding),
+            Subject::Wanted(lost) => {
+                if let Some(lost) = lost {
+                    told(ui, &why(lost), colors.error);
+                    ui.add_space(4.0);
+                }
+                let size = said.figure((model.size as f64 / 1_000_000.0).round(), 0);
+                note(ui, &said.subject.needs_model(model.name, &size, model.from));
+                ui.add_space(8.0);
+                if widgets::capsule(ui, said.download, true, true).clicked() {
+                    asked = Some(true);
+                }
+            }
+            Subject::Downloading { progress, .. } => {
+                let come = progress.come.load(Ordering::Relaxed);
+                note(ui, &said.downloading(come, model.size));
+                // How far along: a track, filled in the accent.
+                ui.add_space(6.0);
+                let (track, _) = ui.allocate_exact_size(vec2(ui.available_width(), 6.0), Sense::hover());
+                ui.painter().rect_filled(track, 3.0, colors.divider);
+                let mut filled = track;
+                filled.set_width(track.width() * (come.min(model.size) as f32 / model.size.max(1) as f32));
+                ui.painter().rect_filled(filled, 3.0, colors.accent);
+                ui.add_space(8.0);
+                if widgets::capsule(ui, said.cancel, false, true).clicked() {
+                    asked = Some(false);
+                }
+            }
+            Subject::Failed(lost) => {
+                told(ui, &why(lost), colors.error);
+                ui.add_space(8.0);
+                if widgets::capsule(ui, said.try_again, false, true).clicked() {
+                    self.subject = Subject::Unasked;
+                }
+            }
+        }
+        match (asked, &self.subject) {
+            // (Download: the model, then the subject with it.)
+            (Some(true), _) => {
+                let progress = Arc::new(Progress::default());
+                let coming = self.finding(ui.ctx(), true, progress.clone());
+                self.subject = Subject::Downloading { progress, coming };
+            }
+            // (Given up: what's downloading stops at its next piece, and
+            // takes away what it wrote.)
+            (Some(false), Subject::Downloading { progress, .. }) => {
+                progress.stop.store(true, Ordering::Relaxed);
+                self.subject = Subject::Wanted(None);
+            }
+            _ => {}
+        }
+        ui.add_space(4.0);
+    }
+}
+
+/// Words said under a setting, in a color of their own (red, of what's
+/// gone wrong), on as many lines as they take.
+fn told(ui: &mut Ui, text: &str, color: Color32) {
+    let words = egui::RichText::new(text).font(theme::regular(11.5)).color(color);
+    ui.add(egui::Label::new(words).wrap().selectable(false));
 }
 
 impl Converter {
-    /// The window for a picture's file. (The file is read once the
-    /// window is first shown.)
-    pub(crate) fn of(file: &Path) -> Converter {
+    /// The window for a picture's file, its subject found by `means`
+    /// where that's asked for. (The file is read once the window is
+    /// first shown.)
+    pub(crate) fn of(file: &Path, means: Means) -> Converter {
         Converter {
             file: file.to_path_buf(),
+            means,
             reading: None,
             ready: None,
         }
@@ -755,7 +1040,7 @@ impl Converter {
         };
         match reading.try_recv() {
             Ok(Ok(read)) => {
-                self.ready = Some(Ready::of(ctx, read));
+                self.ready = Some(Ready::of(ctx, read, self.means.clone()));
                 None
             }
             Ok(Err(why)) => Some(Answer::Refused(why)),
@@ -781,7 +1066,8 @@ impl Converter {
         let stitches = (self.ready.as_ref())
             .and_then(|ready| ready.sewn.as_ref())
             .map(|sewn| sewn.stitches);
-        let can_place = self.ready.is_some() && stitches != Some(0);
+        // (Nor while its subject, asked for, is still to find.)
+        let can_place = (self.ready.as_ref()).is_some_and(|ready| !ready.waits_for_subject()) && stitches != Some(0);
         let name = self.file.file_name().map(|name| name.to_string_lossy().into_owned());
         let mut answer = None;
         let shown = egui::Modal::new(egui::Id::unique("photo"))
@@ -842,17 +1128,27 @@ impl Converter {
                 let shown = (ready.sewn.as_mut())
                     .filter(|sewn| sewn.of.0 == ready.asked)
                     .and_then(|sewn| sewn.shapes.take());
-                let (design, made) =
-                    shown.unwrap_or_else(|| shapes(&ready.picture, &ready.design.name, ready.aspect(), &ready.asked));
+                let (design, made) = match shown {
+                    Some(shown) => shown,
+                    None => {
+                        let (traced, kept) = ready.traced()?;
+                        let asked = Asked {
+                            crop: kept,
+                            ..ready.asked
+                        };
+                        shapes(&traced, &ready.design.name, ready.aspect(), &asked)
+                    }
+                };
                 // (With nothing to sew there's nothing to place: the
                 // window stays, and says so.)
                 (!made.is_empty()).then(|| Answer::Place(Box::new(design), made))
             }
             (true, Some(ready)) => {
                 // (As it's set now, whatever was last sewn for its
-                // picture: the part of it that's kept.)
+                // picture: the part of it that's kept, or its subject.)
+                let asked = ready.photo_asked();
                 let (mut design, photo) = ready.photo_design()?;
-                set(&mut design, photo, ready.aspect(), &ready.asked);
+                set(&mut design, photo, ready.aspect(), &asked);
                 Some(Answer::Place(Box::new(design), vec![photo]))
             }
             _ => Some(Answer::Cancel),
@@ -986,6 +1282,18 @@ impl Ready {
             if let Some(bare) = toggle_row(ui, said.remove_background, "", asked.bare) {
                 asked.bare = bare;
             }
+            // (How the background's found: by the color round its edge,
+            // or as all but its subject.)
+            if asked.bare {
+                let methods = [said.subject.edge_color, said.subject.subject];
+                if let Some(method) = pick_row(ui, said.subject.method, &methods, usize::from(asked.subject)) {
+                    asked.subject = method == 1;
+                }
+            }
+            if asked.by_subject() {
+                self.subject_rows(ui);
+            }
+            let asked = &mut self.asked;
             // The picture's colors adjusted before it's made shapes, to
             // tell those that are near apart.
             if let Some(hue) = slider_row(ui, said.hue, asked.hue, -180.0..=180.0, 1.0, &degrees(asked.hue)) {
@@ -1044,12 +1352,24 @@ impl Ready {
         if let Some(bare) = toggle_row(ui, said.remove_background, "", asked.background.is_some()) {
             asked.background = bare.then_some(self.tolerance);
         }
-        if let Some(tolerance) = asked.background {
+        // (Found by the color round its edge, it's as tolerant as it's
+        // set; as all but its subject, it's what the subject isn't.)
+        if asked.background.is_some() {
+            let methods = [said.subject.edge_color, said.subject.subject];
+            if let Some(method) = pick_row(ui, said.subject.method, &methods, usize::from(asked.subject)) {
+                asked.subject = method == 1;
+            }
+        }
+        let by_edge = !asked.subject;
+        if let Some(tolerance) = asked.background.filter(|_| by_edge) {
             let share = tolerance * 100.0;
             if let Some(share) = slider_row(ui, said.tolerance, share, 0.0..=100.0, 1.0, &percent(share)) {
                 asked.background = Some(share / 100.0);
                 self.tolerance = share / 100.0;
             }
+        }
+        if self.asked.by_subject() {
+            self.subject_rows(ui);
         }
         ui.add_space(4.0);
         note(
@@ -1269,6 +1589,7 @@ mod tests {
             hue: 0.0,
             saturation: 0.0,
             brightness: 0.0,
+            subject: false,
         };
         set(&mut design, photo, aspect, &asked);
         let object = design.object(photo).unwrap();
@@ -1369,6 +1690,7 @@ mod tests {
             hue: 0.0,
             saturation: 0.0,
             brightness: 0.0,
+            subject: false,
         }
     }
 
