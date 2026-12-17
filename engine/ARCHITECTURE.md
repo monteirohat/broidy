@@ -55,7 +55,7 @@ moved, turned or resized (`smart`), the first of them an `Eye` (`eye`) and a `Fl
 | `threads` | Makers' thread charts, twenty-four of them (`Chart`: Brother's and Janome's from the machine formats; Isacord Polyester, Sulky Rayon, Robison-Anton Rayon and Madeira Polyneon; and eighteen lines read from the tables in `threads/library/`, a thread a line): the nearest thread to a color, by how different the eye finds them (CIEDE2000). Madeira's has the numbers its card shows in a color another number has too, each a step off the other; its threads' names, and Isacord's, are the library's. `read_palette` reads a color table of someone's own from a GIMP palette (`.gpl`): its name, and each color with what it's called and, where the file says, its number |
 | `machines` | The machines a design can be made for (`Machine`: maker, name, its hoops' sewing fields, the file it reads, its shortest stitch, how a file reaches it): `all`, `find`, `brands`, and `Design::set_machine` |
 | `checks`  | `check(&Design, &StitchPlan) -> Vec<Issue>`: what's wrong with a design or may sew badly (see "What's checked"), and `density_map`, the thread on each square millimetre |
-| `io`      | A machine file opened as a design of manual stitches (Coloreel's CSE and Zeng Hsing's ZHS too), with whether it was cut short (`Opened`); an SVG drawing brought in as objects (`svg`), one made with Ink/Stitch as its settings say (`inkstitch`); SVG pictures of a design and of a plan; the printable `worksheet` and `proof`; everything at once as a `bundle`, and `zip` |
+| `io`      | A machine file opened as a design of manual stitches (Coloreel's CSE and Zeng Hsing's ZHS too), with whether it was cut short (`Opened`), and with what's beside it (`Beside`: an EXP's thread list, found where `thread_lists_beside` says, and the machine's hoops); an SVG drawing brought in as objects (`svg`), one made with Ink/Stitch as its settings say (`inkstitch`); SVG pictures of a design and of a plan; the printable `worksheet` and `proof`; everything at once as a `bundle`, and `zip` |
 | `shapes`  | The ready shapes (`ready`, 119 of them in 11 groups), each and each group named in the nine languages the apps speak (English and Portuguese with the shapes, the rest in `said`; `title_in` gives a name in a language, in English where it has none), the shapes found in a drawing or a picture (`in_drawing`, `in_picture`), and the catalog of them all to download (`catalog`), where a shape may be an `Emblem`: a line sewn as a line with circles and words on arcs within it (its `Part`s), as a round badge is, which `Emblem::objects` makes the objects of, the words set as the app says and centred over the top of their circle or round its bottom |
 | `designs` | The catalog of designs to download, the `designs` folder of the repository: its index (`Catalog`, read as an app takes it with `Catalog::read` and checked with `problems`), and what's said of a design before it's downloaded, worked out from its file (`facts_of_design`: the hoop, the size of what's sewn, the stitches and the threads) |
 | `extensions` | Extensions, the programs a desktop app runs on a design through its MCP server, as far as the engine has to do with them (it starts nothing): what one says of itself in its `extension.json` (`Manifest`, read and checked with `Manifest::read`; the button it may have in an app's window is its `Button`, at a `Place`), and the catalog of the ones there are to download, the `extensions` folder of the repository: its index (`Catalog`, read as an app takes it with `Catalog::read` and checked with `problems`), an entry of it written from an extension's folder (`CatalogExtension::of`), and what an extension and its files may be named (`good_id`, `good_file`) |
@@ -1002,6 +1002,20 @@ coming back to where it's been). A stop for the thread that's already
 on is counted, and taken out only when asked: it may be an appliqué's
 pause. `mend::faults` counts all of that with nothing changed. A file
 the engine wrote has nothing to mend, and comes back as it was.
+
+**An EXP's thread list.** An EXP says nothing of its threads: a BERNINA
+reads them from the `.inf` of its name beside it (`formats::inf`), which
+Export writes with every EXP. `io::open_machine_file_with` takes it as
+`Beside::threads`: each part of the EXP in the list's color, in order,
+and the spool the list names it as; a part it doesn't list is in the
+stand-ins, and so is all of it where the list can't be read. The engine
+reads no file: `io::thread_lists_beside` says where the list may be
+(`Name.inf` as Export writes it, then in the capitals a machine's stick
+has, `Name.INF` and `Name.Inf`; beside any other file, nowhere), and the
+app reads the first of them there is. The desktop does wherever a
+machine file opens, an agent's `open_design` among them, and the MCP
+server's `import_design` does too (since 0.3.16), so an EXP comes in in
+the same threads either way.
 
 **The plan as a file.** `formats::write_plan` keeps a `StitchPlan`
 whole (every point as planned, whose stitches they are, which are

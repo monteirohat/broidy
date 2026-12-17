@@ -314,14 +314,12 @@ pub fn read(file: &Path) -> Result<(Design, Kind, Vec<String>), Refusal> {
 
 /// The thread list kept beside a machine file, as its file has it: of
 /// an EXP, which names no threads, the `.inf` of its name (Export
-/// writes one beside every EXP). None, of any other file, and where
+/// writes one beside every EXP), as it's written or in the capitals a
+/// machine's stick has (looked for where the engine says, as an agent's
+/// `import_design` looks for it). None, of any other file, and where
 /// there's no list.
 fn thread_list(file: &Path) -> Option<Vec<u8>> {
-    if extension(file) != "exp" {
-        return None;
-    }
-    // (As it's written, or in the capitals a machine's stick has.)
-    (["inf", "INF", "Inf"].iter()).find_map(|ending| std::fs::read(file.with_extension(ending)).ok())
+    (io::thread_lists_beside(file).iter()).find_map(|list| std::fs::read(list).ok())
 }
 
 /// What was read of a file, as a design: the file's bytes, or why

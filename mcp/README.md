@@ -50,7 +50,7 @@ Anywhere a server is set up as a command (Claude Desktop, and others):
 |------|--------------|
 | `new_design` | starts an empty design: its file, hoop and cloth |
 | `new_swatch` | starts a design that's a swatch for a cloth: what comes out differently from cloth to cloth, to sew and measure |
-| `import_design` | makes a design of an SVG drawing, or of a machine's file (dst, exp, pes, pec, jef, vp3, pen, zhs); one that ends early is made of the stitches it has, and `left_out` says so |
+| `import_design` | makes a design of an SVG drawing, or of a machine's file (dst, exp, pes, pec, jef, vp3, pen, zhs) in the threads it names; an EXP, which names none, is in the colors and spools of the `.inf` of its name beside it (what `export` writes with one, or in capitals, `.INF`), as the desktop app opens it, and in stand-in colors without one, or one that can't be read (since 0.3.16; before, always in stand-ins); one that ends early is made of the stitches it has, and `left_out` says so |
 | `get_design` | the design in brief: hoop, cloth, threads, each object with its bounds and stitches, the pictures laid to draw over |
 | `set_design` | its name, hoop, cloth, machine and settings |
 | `list_machines` | the machines a design can be made for, by maker: each one's hoops, file and shortest stitch |
@@ -127,7 +127,7 @@ says with `Host::holds`:
 |---------|-------------|-------------------|
 | (none) | keeps only what it has a place for: objects with their outlines, stitches and threads, in a hoop | the forty-six that need nothing more: drawing, lettering, changing, moving, the sewing order, checking, previewing, where the thread is heavy, threads, fonts, shapes, undo; and every tool that makes objects of objects or reads them: shapes combined, cut and built, borders, outlines, corners, words made shapes and adjusted, the whole design made simpler, fitted and repeated, fills aimed and motifs, the eraser, the scissors, what the thread does after an object, needle points read, and measuring |
 | `whole` | keeps a design as the engine has it | the whole of `set_design`, `new_swatch`, `list_machines`, `redo` (`Host::redo`), `set_stitches` (needle points kept as they're set), and the pictures laid to draw over (`remove_reference`, `trace_reference`) |
-| `files` | is on a computer whose files an agent can name | `export`, `add_photo`, `add_reference` (with `whole`), and `open_design` and `save_design` (`Host::open`, `Host::save`) in place of `import_design` |
+| `files` | is on a computer whose files an agent can name | `export`, `add_photo`, `add_reference` (with `whole`), and `open_design` and `save_design` (`Host::open`, `Host::save`) in place of `import_design` (the desktop app's `open_design` opens an EXP in the threads of the `.inf` beside it, looked for where `io::thread_lists_beside` says, as `import_design` does) |
 | `arranged` | shows layers and groups | the tools for layers and groups, and `group` and `layer` wherever objects are named |
 | `picks` | has objects picked on its screen | `get_selection` and `select_objects` (`Host::picked`, `Host::pick`) |
 

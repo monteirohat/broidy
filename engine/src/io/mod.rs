@@ -126,6 +126,23 @@ pub struct Beside<'a> {
     pub hoops: &'a [Hoop],
 }
 
+/// Where the thread list kept beside a machine file may be, in the
+/// order to look for it: an EXP's `.inf` of its name ([`Beside::threads`]),
+/// as Export writes it, then in the capitals a machine's stick has.
+/// Nowhere, beside any other file, which names its threads itself or
+/// names none. The engine reads no files: the app reads the first of
+/// these there is and hands it over, so that wherever an EXP is opened
+/// (by File › Open, by an agent) it's looked for the same way.
+pub fn thread_lists_beside(file: &std::path::Path) -> Vec<std::path::PathBuf> {
+    let ending = file.extension().and_then(|ending| ending.to_str());
+    if !ending.is_some_and(|ending| ending.eq_ignore_ascii_case(Format::Exp.extension())) {
+        return Vec::new();
+    }
+    (["inf", "INF", "Inf"].into_iter())
+        .map(|ending| file.with_extension(ending))
+        .collect()
+}
+
 /// Opens a machine file as a design ([`open_machine_file`]), with
 /// what's known of it beside its own bytes.
 pub fn open_machine_file_with(bytes: &[u8], extension: &str, beside: Beside) -> Result<Opened, ReadError> {
@@ -635,6 +652,30 @@ mod tests {
             with(&other, "pes", &pes),
             open_machine_file(&pes, "pes").unwrap().design
         );
+    }
+
+    #[test]
+    fn an_exps_thread_list_is_looked_for_beside_it_under_its_name() {
+        use std::path::{Path as File, PathBuf};
+        let beside = |file: &str| thread_lists_beside(File::new(file));
+        // As Export writes it, then in the capitals a machine's stick
+        // has; and of an EXP in capitals too.
+        assert_eq!(
+            beside("/stick/Leaf.exp"),
+            ["/stick/Leaf.inf", "/stick/Leaf.INF", "/stick/Leaf.Inf"].map(PathBuf::from)
+        );
+        assert_eq!(
+            beside("LEAF.EXP"),
+            ["LEAF.inf", "LEAF.INF", "LEAF.Inf"].map(PathBuf::from)
+        );
+        // (Its name kept whole, dots and all.)
+        assert_eq!(beside("a.b c.Exp")[0], PathBuf::from("a.b c.inf"));
+        // Any other file names its threads, or none: nothing's looked for.
+        for file in [
+            "Leaf.dst", "Leaf.pes", "Leaf.zhs", "Leaf.cse", "Leaf.svg", "Leaf.inf", "Leaf", "exp", ".exp",
+        ] {
+            assert!(beside(file).is_empty(), "{file}");
+        }
     }
 
     #[test]

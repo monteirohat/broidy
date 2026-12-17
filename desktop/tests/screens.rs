@@ -2428,6 +2428,105 @@ fn a_machine_file_cut_short_opens_with_the_stitches_it_has_and_says_it_ends_earl
 }
 
 #[test]
+fn an_exp_an_agent_opens_is_in_the_threads_of_the_list_beside_it() {
+    use broidy_engine::model::{Lock, Spool};
+    use serde_json::json;
+    // An EXP, which names no threads, and the .inf of its name that
+    // Export writes beside it: the petals a chart's spool, the rest
+    // plain colors.
+    let folder = std::env::temp_dir().join(format!("broidy-screens-agent-exp-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&folder);
+    std::fs::create_dir_all(&folder).unwrap();
+    let mut sewn = plan::plan(&flower("Leaf", Color::rgb(0xC8, 0x10, 0x2E)));
+    let rose = Spool {
+        chart: "Madeira Polyneon".into(),
+        number: "1990".into(),
+        name: "Pink Rose".into(),
+    };
+    sewn.blocks[0].spool = Some(rose.clone());
+    let exp = formats::write(&sewn, Format::Exp, Lock::NONE).unwrap();
+    let list = formats::inf::write(&formats::inf::threads(&sewn, None));
+    let own = json!(["#c8102e", "#f6c324", "#2e8b57"]);
+    for (name, ending) in [("Leaf.exp", "inf"), ("STICK.EXP", "INF")] {
+        let file = folder.join(name);
+        std::fs::write(&file, &exp).unwrap();
+        std::fs::write(file.with_extension(ending), &list).unwrap();
+    }
+    std::fs::write(folder.join("Alone.exp"), &exp).unwrap();
+    std::fs::write(folder.join("Torn.exp"), &exp).unwrap();
+    std::fs::write(folder.join("Torn.inf"), "not a list").unwrap();
+
+    let mut harness = at_work(Tool::Select);
+    harness.get_by_label("MCP Server: Stopped").click();
+    harness.run_steps(3);
+    app(&mut harness).agents.listen_at(0);
+    server_switch(&harness).click();
+    harness.run_steps(3);
+    let address = app(&mut harness).agents.address().expect("its address");
+    let spools = |opened: &serde_json::Value| -> Vec<(serde_json::Value, serde_json::Value)> {
+        let mut spools = Vec::new();
+        for object in opened["objects"].as_array().into_iter().flatten() {
+            let spool = (object["thread"].clone(), object["spool"].clone());
+            if !spools.contains(&spool) {
+                spools.push(spool);
+            }
+        }
+        spools
+    };
+    // Opened by an agent in the app, as File › Open opens it: in its
+    // threads, each the spool the list says, whether the list is as
+    // Export writes it or in a machine's capitals; nothing's said.
+    for name in ["Leaf.exp", "STICK.EXP"] {
+        let opened = called(
+            &mut harness,
+            &address,
+            "open_design",
+            json!({"path": folder.join(name)}),
+        );
+        harness.run_steps(2);
+        assert_eq!(opened["threads"], own, "{name}: {opened}");
+        assert_eq!(
+            spools(&opened),
+            [
+                (json!("#c8102e"), json!(rose.label())),
+                (json!("#f6c324"), serde_json::Value::Null),
+                (json!("#2e8b57"), serde_json::Value::Null),
+            ],
+            "{name}: {opened}"
+        );
+        assert!(opened.get("left_out").is_none(), "{name}: {opened}");
+    }
+    // With no list, or one that can't be read, in stand-ins, and no
+    // spools, as before; nothing's said of that either.
+    let alone = called(
+        &mut harness,
+        &address,
+        "open_design",
+        json!({"path": folder.join("Alone.exp")}),
+    );
+    harness.run_steps(2);
+    assert_eq!(alone["threads"].as_array().map(Vec::len), Some(3), "{alone}");
+    assert_ne!(alone["threads"], own, "{alone}");
+    let torn = called(
+        &mut harness,
+        &address,
+        "open_design",
+        json!({"path": folder.join("Torn.exp")}),
+    );
+    harness.run_steps(2);
+    assert_eq!(torn["threads"], alone["threads"], "{torn}");
+    for opened in [&alone, &torn] {
+        assert!(spools(opened).iter().all(|(_, spool)| spool.is_null()), "{opened}");
+        assert!(opened.get("left_out").is_none(), "{opened}");
+    }
+    assert_eq!(
+        app(&mut harness).tab_names(),
+        ["Untitled", "Leaf", "STICK", "Alone", "Torn"]
+    );
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
+#[test]
 fn a_machine_file_cut_short_added_to_send_to_machine_says_it_ends_early() {
     let (folder, _) = cut_short_dst("send-cut-short");
     let marigold = folder.join("Marigold.dst");

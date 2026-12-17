@@ -425,7 +425,9 @@ pub trait Host: Send {
         Err("Nothing's picked here.".into())
     }
     /// Opens a file as a design of its own: what it goes by, and what
-    /// of the file was left out in the reading.
+    /// of the file was left out in the reading. (An EXP in the threads
+    /// of the list beside it, where [`io::thread_lists_beside`] says, as
+    /// `import_design` makes a design of one.)
     fn open(&self, _file: &FilePath) -> Result<(String, Vec<String>), String> {
         Err("No files are opened here.".into())
     }
@@ -1629,7 +1631,15 @@ impl Session {
             };
             io::design_from_svg(&bytes, &stem(&file), &options).map_err(|e| format!("{}: {e}", from.display()))?
         } else {
-            let opened = io::open_machine_file(&bytes, &extension(&from)).map_err(|e| {
+            // An EXP names no threads: they're in the .inf of its name
+            // beside it, read where the app reads it; without one, or
+            // one that can't be read, it's in stand-ins, as in the app.
+            let threads = (io::thread_lists_beside(&from).iter()).find_map(|list| std::fs::read(list).ok());
+            let beside = io::Beside {
+                threads: threads.as_deref(),
+                ..io::Beside::default()
+            };
+            let opened = io::open_machine_file_with(&bytes, &extension(&from), beside).map_err(|e| {
                 format!(
                     "{} couldn't be read: {e}. A design is made of an SVG drawing, or of a machine's file: {}.",
                     from.display(),

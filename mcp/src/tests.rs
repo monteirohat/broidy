@@ -1363,6 +1363,112 @@ fn a_machines_file_cut_short_is_made_a_design_of_what_it_has_and_that_is_said() 
 }
 
 #[test]
+fn an_exp_is_made_a_design_in_the_threads_of_the_list_beside_it() {
+    // An EXP names no threads: export writes them in the .inf of its
+    // name beside it, a plain color and a chart's spool.
+    let mut agent = Agent::new("exp-inf");
+    agent.patch();
+    let added = agent.said(
+        "add_shape",
+        json!({
+            "shape": {"kind": "rect", "width": 30, "height": 10, "center": [0, 25]},
+            "stitch": {"kind": "fill"},
+            "thread": {"chart": "madeira", "near": "#2b6cc4"},
+        }),
+    );
+    let (color, spool) = (&added["objects"][0]["thread"], &added["objects"][0]["spool"]);
+    assert!(spool.is_string(), "{added}");
+    let own = json!(["#c8102e", color]);
+    let written = agent.said("export", json!({"path": agent.path("leaf.exp")}));
+    assert_eq!(
+        written["written"],
+        json!([agent.path("leaf.exp"), agent.path("leaf.inf")])
+    );
+    let (exp, list) = (
+        std::fs::read(agent.path("leaf.exp")).expect("the machine's file"),
+        std::fs::read(agent.path("leaf.inf")).expect("its thread list"),
+    );
+    // Each thread of a design made of a machine's file, with the spool
+    // it is where it's one, once.
+    let threads = |made: &Value| {
+        let mut threads: Vec<(Value, Value)> = Vec::new();
+        for object in made["objects"].as_array().into_iter().flatten() {
+            let thread = (object["thread"].clone(), object["spool"].clone());
+            if !threads.contains(&thread) {
+                threads.push(thread);
+            }
+        }
+        threads
+    };
+    let sewn = vec![(json!("#c8102e"), Value::Null), (color.clone(), spool.clone())];
+
+    // Made a design again, by another agent: in those threads, each the
+    // spool it was, as the app opens it; nothing's said, and the files
+    // are left as they are.
+    let mut other = Agent::new("exp-inf-made");
+    let made = other.said(
+        "import_design",
+        json!({"from": agent.path("leaf.exp"), "design": other.path("leaf.svg")}),
+    );
+    assert_eq!(made["threads"], own, "{made}");
+    assert_eq!(threads(&made), sewn, "{made}");
+    assert!(made.get("left_out").is_none(), "{made}");
+    assert_eq!(std::fs::read(agent.path("leaf.exp")).expect("the machine's file"), exp);
+    assert_eq!(std::fs::read(agent.path("leaf.inf")).expect("its thread list"), list);
+
+    // The list in the capitals a machine's stick has, the file too.
+    for (name, ending) in [("STICK", "INF"), ("Card", "Inf")] {
+        std::fs::write(other.path(&format!("{name}.EXP")), &exp).expect("the machine's file");
+        std::fs::write(other.path(&format!("{name}.{ending}")), &list).expect("its thread list");
+        let made = other.said(
+            "import_design",
+            json!({"from": other.path(&format!("{name}.EXP")), "design": other.path(&format!("{name}.svg"))}),
+        );
+        assert_eq!(made["threads"], own, "{name}.{ending}: {made}");
+        assert_eq!(threads(&made), sewn, "{name}.{ending}: {made}");
+    }
+
+    // With no list beside it, it's in stand-in colors, and no spools,
+    // as before; nothing's said of it, as the app says nothing.
+    let alone = other.path("alone.exp");
+    std::fs::write(&alone, &exp).expect("the machine's file");
+    let made = other.said(
+        "import_design",
+        json!({"from": alone, "design": other.path("alone.svg")}),
+    );
+    let stand_ins = made["threads"].clone();
+    assert_eq!(stand_ins.as_array().map(Vec::len), Some(2), "{made}");
+    assert_ne!(stand_ins, own, "{made}");
+    assert!(threads(&made).iter().all(|(_, spool)| spool.is_null()), "{made}");
+    assert!(made.get("left_out").is_none(), "{made}");
+
+    // A list that can't be read is as none.
+    std::fs::write(other.path("alone.inf"), "not a list").expect("a list that isn't one");
+    let made = other.said(
+        "import_design",
+        json!({"from": alone, "design": other.path("alone-again.svg")}),
+    );
+    assert_eq!(made["threads"], stand_ins, "{made}");
+    assert!(threads(&made).iter().all(|(_, spool)| spool.is_null()), "{made}");
+    assert!(made.get("left_out").is_none(), "{made}");
+    // Nor is a list beside any other file read: a DST's threads are its
+    // own stand-ins whatever's beside it.
+    agent.said("export", json!({"path": agent.path("leaf.dst")}));
+    let dst = agent.said(
+        "import_design",
+        json!({"from": agent.path("leaf.dst"), "design": agent.path("from-dst.svg")}),
+    );
+    std::fs::copy(agent.path("leaf.dst"), agent.path("from.dst")).expect("a DST");
+    std::fs::write(agent.path("from.inf"), &list).expect("a list beside it");
+    let beside = agent.said(
+        "import_design",
+        json!({"from": agent.path("from.dst"), "design": agent.path("from-dst-beside.svg")}),
+    );
+    assert_eq!(beside["threads"], dst["threads"], "{beside}");
+    assert_ne!(beside["threads"], own, "{beside}");
+}
+
+#[test]
 fn a_drawing_made_with_ink_stitch_is_made_the_design_the_app_opens_it_as() {
     // The badge the engine's tests open (written by hand), made a design
     // by an agent: each shape sewn as the file says, and what's left out
