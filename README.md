@@ -162,7 +162,11 @@ PEN, for the machines of the makers it knows, each with its hoops (a file
 opens in the smallest hoop of your machine that holds it, and an EXP in
 the colors and the threads' names of the list beside it); a
 production worksheet to print; and its own file, which is an SVG any
-drawing program opens. **Export Sizes** hands a design over in several
+drawing program opens. An SVG made with Ink/Stitch, the embroidery
+extension for Inkscape, opens sewn as Ink/Stitch's settings in it say:
+its running stitches, satin columns and fills with their underlay, the
+thread cut and the machine stopped where its commands say, and what has
+nothing like it here sewn with the nearest stitch there is, and said. **Export Sizes** hands a design over in several
 sizes at once: for each hoop you choose, the design as large as goes in
 it, its stitches worked out again for that size, all in one zip.
 

@@ -1149,6 +1149,55 @@ fn a_design_is_made_of_a_drawing_or_a_machines_file_and_they_stay_as_they_are() 
 }
 
 #[test]
+fn a_drawing_made_with_ink_stitch_is_made_the_design_the_app_opens_it_as() {
+    // The badge the engine's tests open (written by hand), made a design
+    // by an agent: each shape sewn as the file says, and what's left out
+    // said, as File › Open has it in the app.
+    let mut agent = Agent::new("inkstitch");
+    let badge = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../engine/tests/inkstitch/badge.svg");
+    let bytes = std::fs::read(badge).expect("the badge");
+    let (from, kept) = (agent.path("badge.svg"), agent.path("badge-sewn.svg"));
+    std::fs::write(&from, &bytes).expect("the drawing");
+    let made = agent.said("import_design", json!({"from": from, "design": kept}));
+    let left_out: Vec<&str> = (made["left_out"].as_array().into_iter().flatten())
+        .filter_map(Value::as_str)
+        .collect();
+    assert!(
+        left_out.len() == 1 && left_out[0].contains("Dot") && left_out[0].contains("circular fill"),
+        "{made}"
+    );
+    let read = |bytes: &[u8]| {
+        let (design, _) =
+            broidy_engine::io::design_from_svg(bytes, "badge-sewn", &Default::default()).expect("it's read");
+        design
+    };
+    let (opened, as_kept) = (read(&bytes), read(&std::fs::read(&kept).expect("the design")));
+    let sewn_as = |design: &Design| {
+        (design.objects.iter())
+            .map(|o| {
+                (
+                    o.name.clone(),
+                    o.stitch.clone(),
+                    o.thread,
+                    o.trim_after,
+                    o.stop_after,
+                    o.hidden,
+                )
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(sewn_as(&as_kept), sewn_as(&opened));
+    assert_eq!(as_kept.hoop, opened.hoop);
+    for (kept, opened) in as_kept.objects.iter().zip(&opened.objects) {
+        match (kept.start, opened.start) {
+            (Some(kept), Some(opened)) => assert!(kept.distance(opened) < 1e-3, "{}", kept.distance(opened)),
+            (None, None) => {}
+            other => panic!("{other:?}"),
+        }
+    }
+}
+
+#[test]
 fn threads_and_ready_shapes_are_found() {
     let mut agent = Agent::new("found");
     let nearest = agent.said("find_thread", json!({"color": "#ff0000"}));

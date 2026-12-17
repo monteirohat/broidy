@@ -1,0 +1,96 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<!-- A round badge as Ink/Stitch keeps one, written by hand for Broidy's
+     tests: a filled disc under a satin ring between two rails with rungs
+     across them, a star filled in rings, a running stitch in beans, a dot
+     filled in Ink/Stitch's circular fill, and the commands that trim the
+     thread, stop the machine and say where the star starts. -->
+<svg
+   xmlns="http://www.w3.org/2000/svg"
+   xmlns:xlink="http://www.w3.org/1999/xlink"
+   xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
+   xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
+   xmlns:inkstitch="http://inkstitch.org/namespace"
+   width="80mm"
+   height="80mm"
+   viewBox="0 0 80 80"
+   version="1.1"
+   id="svg1">
+  <sodipodi:namedview id="namedview1" inkscape:document-units="mm" />
+  <metadata id="metadata1">
+    <inkstitch:inkstitch_svg_version>3</inkstitch:inkstitch_svg_version>
+  </metadata>
+  <defs id="defs1">
+    <symbol id="inkstitch_trim">
+      <path d="M -4,-4 4,4 M -4,4 4,-4" style="fill:none;stroke:#000000;stroke-width:1" />
+    </symbol>
+    <symbol id="inkstitch_stop">
+      <circle r="4" style="fill:#000000" />
+    </symbol>
+    <symbol id="inkstitch_starting_point">
+      <circle r="3" style="fill:#00b000" />
+    </symbol>
+  </defs>
+  <g inkscape:groupmode="layer" id="layer1" inkscape:label="Badge">
+    <circle
+       id="circle1"
+       inkscape:label="Background"
+       cx="40" cy="40" r="31"
+       style="fill:#1b4f72;stroke:none"
+       inkstitch:angle="45"
+       inkstitch:row_spacing_mm="0.3"
+       inkstitch:max_stitch_length_mm="3.5"
+       inkstitch:fill_underlay_row_spacing_mm="1.2" />
+    <g id="command_group1" inkscape:label="Ink/Stitch Command: Trim thread after sewing this object">
+      <path id="command_connector1" d="M 75,5 60,20" inkscape:connector-type="polyline"
+         inkscape:connection-start="#command_use1" inkscape:connection-end="#circle1"
+         style="fill:none;stroke:#000000;stroke-width:1;stroke-opacity:0.5" />
+      <use id="command_use1" xlink:href="#inkstitch_trim" x="75" y="5" width="100%" height="100%" />
+    </g>
+    <path
+       id="path1"
+       inkscape:label="Border"
+       d="M 74,40 A 34,34 0 0 1 40,74 34,34 0 0 1 6,40 34,34 0 0 1 40,6 34,34 0 0 1 74,40 Z
+          M 70,40 A 30,30 0 0 1 40,70 30,30 0 0 1 10,40 30,30 0 0 1 40,10 30,30 0 0 1 70,40 Z
+          M 40,5.5 V 11 M 74.5,40 H 69 M 40,74.5 V 69 M 5.5,40 H 11"
+       style="fill:none;stroke:#f4d03f;stroke-width:0.26"
+       inkstitch:satin_column="true"
+       inkstitch:zigzag_spacing_mm="0.4"
+       inkstitch:pull_compensation_mm="0.2"
+       inkstitch:contour_underlay="true"
+       inkstitch:zigzag_underlay="true" />
+    <g id="command_group2" inkscape:label="Ink/Stitch Command: Stop (pause machine) after sewing this object">
+      <path id="command_connector2" d="M 40,1 40,6" inkscape:connector-type="polyline"
+         inkscape:connection-start="#path1" inkscape:connection-end="#command_use2"
+         style="fill:none;stroke:#000000;stroke-width:1;stroke-opacity:0.5" />
+      <use id="command_use2" xlink:href="#inkstitch_stop" x="40" y="1" width="100%" height="100%" />
+    </g>
+    <path
+       id="path2"
+       inkscape:label="Star"
+       d="M 40,22 44.7,33.5 57,34.4 47.6,42.4 50.6,54.6 40,48 29.4,54.6 32.4,42.4 23,34.4 35.3,33.5 Z"
+       style="fill:#ffffff;stroke:none"
+       inkstitch:fill_method="contour_fill"
+       inkstitch:contour_strategy="1"
+       inkstitch:row_spacing_mm="0.4"
+       inkstitch:fill_underlay="false" />
+    <g id="command_group3" inkscape:label="Ink/Stitch Command: Starting position" style="display:none">
+      <path id="command_connector3" d="M 40,22 40,38" style="display:none"
+         inkscape:connection-start="#command_use3" inkscape:connection-end="#path2" />
+      <use id="command_use3" xlink:href="#inkstitch_starting_point" x="40" y="22" width="100%" height="100%" />
+    </g>
+    <path
+       id="path3"
+       inkscape:label="Swirl"
+       d="M 26,60 C 32,56 36,64 40,60 C 44,56 48,64 54,60"
+       style="fill:none;stroke:#ffffff;stroke-width:0.5"
+       inkstitch:running_stitch_length_mm="2"
+       inkstitch:bean_stitch_repeats="1" />
+    <circle
+       id="circle2"
+       inkscape:label="Dot"
+       cx="40" cy="17" r="2.5"
+       style="fill:#f4d03f"
+       inkstitch:fill_method="circular_fill"
+       inkstitch:fill_underlay="false" />
+  </g>
+</svg>

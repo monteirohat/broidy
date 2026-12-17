@@ -5,6 +5,7 @@
 
 mod bundle;
 mod cse;
+mod inkstitch;
 mod names;
 mod pdf;
 pub mod sizes;

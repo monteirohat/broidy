@@ -28120,6 +28120,55 @@ fn the_flow_run_sampler_opens_in_the_app_with_every_swatch_sewn() {
 }
 
 #[test]
+fn a_badge_made_with_ink_stitch_opens_sewn_as_its_file_says_with_whats_left_out_said() {
+    // A drawing made with Ink/Stitch, the embroidery extension for
+    // Inkscape (written by hand for the engine's tests): opened from its
+    // file, each shape is sewn as the file says, the thread is cut and the
+    // machine stopped where its commands say, and the one thing there's
+    // nothing like here is said as it opens.
+    let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("../engine/tests/inkstitch/badge.svg");
+    let mut harness = at_work(Tool::Select);
+    app(&mut harness).open(&file);
+    until(&mut harness, "the badge to open", |harness| {
+        app(harness).opening().is_empty() && app(harness).document().design.objects.len() == 5
+    });
+    harness.run_steps(3);
+    let badge = objects(&mut harness);
+    let kinds: Vec<(&str, &str)> = (badge.iter())
+        .map(|object| (object.name.as_str(), object.stitch.kind()))
+        .collect();
+    assert_eq!(
+        kinds,
+        [
+            ("Background", "fill"),
+            ("Border", "satin"),
+            ("Star", "contour"),
+            ("Swirl", "run"),
+            ("Dot", "contour")
+        ]
+    );
+    assert!(badge[0].trim_after && badge[1].stop_after);
+    assert!(badge[2].start.is_some());
+    let sewn = app(&mut harness).document().plan.object_stitches();
+    for object in &badge {
+        assert!(
+            sewn.get(&object.id).is_some_and(|stitches| *stitches > 10),
+            "{}",
+            object.name
+        );
+    }
+    let (title, lines) = app(&mut harness).notice().expect("it's said");
+    assert_eq!(title, "Opened, with something left out");
+    assert!(
+        lines.len() == 1 && lines[0].contains("Dot") && lines[0].contains("circular fill"),
+        "{lines:?}"
+    );
+    let hoop = app(&mut harness).document().design.hoop;
+    assert_eq!((hoop.width, hoop.height), (70.0, 70.0));
+    keep(&mut harness, "inkstitch-badge");
+}
+
+#[test]
 fn the_flower_sampler_opens_in_the_app_with_each_flower_a_flower_still() {
     // The design kept in docs/samples to sew on a machine: opened from
     // its file, it's thirty flowers, a row of each style from 5 to 35 mm

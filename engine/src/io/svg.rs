@@ -9,7 +9,9 @@
 //!
 //! A shape's name can say how it's sewn instead (see `names`), and a
 //! drawing that's a design saved by [`crate::io::design_to_svg`] is read
-//! back as that design.
+//! back as that design. A drawing made with Ink/Stitch, the embroidery
+//! extension for Inkscape, is read as its own settings and commands say
+//! it's sewn (see `inkstitch`).
 
 use super::names::{Part, Said};
 use crate::geom::{FillRule, Point, Rect, Transform};
@@ -17,7 +19,7 @@ use crate::model::{Color, Design, FillStitch, Object, ObjectId, RunStitch, Satin
 use crate::text::Fonts;
 
 /// A CSS pixel, mm: what an SVG's lengths are measured in once resolved.
-const PIXEL: f64 = 25.4 / 96.0;
+pub(super) const PIXEL: f64 = 25.4 / 96.0;
 
 /// Where a drawing is put in the hoop.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -112,6 +114,21 @@ pub fn import_svg(data: &[u8], options: &SvgOptions) -> Result<Imported, SvgErro
         Some(sized) => parse(sized)?,
         None => document,
     };
+    // A drawing made with Ink/Stitch is read as it says it's sewn (one
+    // saved here, however it was made, is the design it was).
+    let saved = hoop_of(document.root_element()).is_some() && document.root_element().has_attribute(super::KEPT);
+    let inkstitch = match saved {
+        true => None,
+        false => super::inkstitch::prepare(sized.as_deref().unwrap_or(text), &document),
+    };
+    let (prepared, inkstitch) = match inkstitch {
+        Some((prepared, file)) => (prepared, Some(file)),
+        None => (None, None),
+    };
+    let document = match &prepared {
+        Some(prepared) => parse(prepared)?,
+        None => document,
+    };
     let reading = usvg::Options {
         fontdb: options.fonts.database(),
         ..usvg::Options::default()
@@ -157,8 +174,12 @@ pub fn import_svg(data: &[u8], options: &SvgOptions) -> Result<Imported, SvgErro
         notes: Vec::new(),
         pictures: 0,
         set: 0,
+        inkstitch,
     };
     reader.group(tree.root(), &Said::default(), false);
+    if let Some(inkstitch) = reader.inkstitch.take() {
+        inkstitch.finish(&mut reader.objects, &mut reader.notes);
+    }
     let mut notes = std::mem::take(&mut reader.notes);
     if reader.pictures > 0 {
         notes.push(format!(
@@ -229,6 +250,9 @@ pub fn import_svg(data: &[u8], options: &SvgOptions) -> Result<Imported, SvgErro
             object.end = object.end.map(|p| placed.apply(p));
             for at in &mut object.order {
                 *at = placed.apply(*at);
+            }
+            if let Stitch::Fill(fill) = &mut object.stitch {
+                fill.guide = fill.guide.take().map(|guide| guide.transformed(placed));
             }
         }
     }
@@ -502,6 +526,9 @@ struct Reader<'a> {
     /// Pictures passed over, and pieces of text set in a font.
     pictures: usize,
     set: usize,
+    /// What's learned of a drawing made with Ink/Stitch, read as it says
+    /// it's sewn.
+    inkstitch: Option<super::inkstitch::File>,
 }
 
 impl Reader<'_> {
@@ -509,7 +536,15 @@ impl Reader<'_> {
     /// `shown`: it's a saved design's own picture, shown over its photo.
     fn group(&mut self, group: &usvg::Group, said: &Said, shown: bool) {
         let shown = shown || self.kept.contains_key(group.id());
-        let said = said.within(&Said::of(group.id()));
+        // (In a drawing made with Ink/Stitch, names are only names.)
+        let (said, cloned) = match &mut self.inkstitch {
+            Some(inkstitch) => match inkstitch.enter(group) {
+                super::inkstitch::Enter::Skip => return,
+                super::inkstitch::Enter::Clone => (said.clone(), true),
+                super::inkstitch::Enter::Read => (said.clone(), false),
+            },
+            None => (said.within(&Said::of(group.id())), false),
+        };
         for node in group.children() {
             match node {
                 usvg::Node::Group(inner) => self.group(inner, &said, shown),
@@ -520,16 +555,29 @@ impl Reader<'_> {
                 usvg::Node::Image(_) => self.pictures += 1,
                 usvg::Node::Text(text) => {
                     let before = self.objects.len();
-                    self.group(text.flattened(), &said.within(&Said::of(text.id())), shown);
+                    let said = match self.inkstitch {
+                        Some(_) => said.clone(),
+                        None => said.within(&Said::of(text.id())),
+                    };
+                    self.group(text.flattened(), &said, shown);
                     if self.objects.len() > before {
                         self.set += 1;
                     }
                 }
             }
         }
+        if let (true, Some(inkstitch)) = (cloned, &mut self.inkstitch) {
+            inkstitch.leave();
+        }
     }
 
     fn path(&mut self, path: &usvg::Path, said: &Said) {
+        if let Some(inkstitch) = &mut self.inkstitch {
+            let at = self.objects.len();
+            let made = inkstitch.path(path, self.placed, at);
+            self.objects.extend(made.into_iter().map(|object| (None, object)));
+            return;
+        }
         // (What a saved design hides is in it still.)
         let kept = self.kept.get(path.id());
         if !path.is_visible() && kept.is_none() {
@@ -607,7 +655,7 @@ impl Reader<'_> {
 
 /// The thread for a paint: its color, or of a paint that's more than one
 /// (a gradient), the one it starts with.
-fn color(paint: &usvg::Paint) -> Color {
+pub(super) fn color(paint: &usvg::Paint) -> Color {
     let of = |c: usvg::Color| Color::rgb(c.red, c.green, c.blue);
     match paint {
         usvg::Paint::Color(c) => of(*c),

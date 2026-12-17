@@ -55,7 +55,7 @@ moved, turned or resized (`smart`), the first of them an `Eye` (`eye`) and a `Fl
 | `threads` | Makers' thread charts, twenty-four of them (`Chart`: Brother's and Janome's from the machine formats; Isacord Polyester, Sulky Rayon, Robison-Anton Rayon and Madeira Polyneon; and eighteen lines read from the tables in `threads/library/`, a thread a line): the nearest thread to a color, by how different the eye finds them (CIEDE2000). Madeira's has the numbers its card shows in a color another number has too, each a step off the other; its threads' names, and Isacord's, are the library's. `read_palette` reads a color table of someone's own from a GIMP palette (`.gpl`): its name, and each color with what it's called and, where the file says, its number |
 | `machines` | The machines a design can be made for (`Machine`: maker, name, its hoops' sewing fields, the file it reads, its shortest stitch, how a file reaches it): `all`, `find`, `brands`, and `Design::set_machine` |
 | `checks`  | `check(&Design, &StitchPlan) -> Vec<Issue>`: what's wrong with a design or may sew badly (see "What's checked"), and `density_map`, the thread on each square millimetre |
-| `io`      | A machine file opened as a design of manual stitches (Coloreel's CSE too); an SVG drawing brought in as objects (`svg`); SVG pictures of a design and of a plan; the printable `worksheet` and `proof`; everything at once as a `bundle`, and `zip` |
+| `io`      | A machine file opened as a design of manual stitches (Coloreel's CSE too); an SVG drawing brought in as objects (`svg`), one made with Ink/Stitch as its settings say (`inkstitch`); SVG pictures of a design and of a plan; the printable `worksheet` and `proof`; everything at once as a `bundle`, and `zip` |
 | `shapes`  | The ready shapes (`ready`, 119 of them in 11 groups), each and each group named in the nine languages the apps speak (English and Portuguese with the shapes, the rest in `said`; `title_in` gives a name in a language, in English where it has none), the shapes found in a drawing or a picture (`in_drawing`, `in_picture`), and the catalog of them all to download (`catalog`), where a shape may be an `Emblem`: a line sewn as a line with circles and words on arcs within it (its `Part`s), as a round badge is, which `Emblem::objects` makes the objects of, the words set as the app says and centred over the top of their circle or round its bottom |
 | `designs` | The catalog of designs to download, the `designs` folder of the repository: its index (`Catalog`, read as an app takes it with `Catalog::read` and checked with `problems`), and what's said of a design before it's downloaded, worked out from its file (`facts_of_design`: the hoop, the size of what's sewn, the stitches and the threads) |
 | `extensions` | Extensions, the programs a desktop app runs on a design through its MCP server, as far as the engine has to do with them (it starts nothing): what one says of itself in its `extension.json` (`Manifest`, read and checked with `Manifest::read`; the button it may have in an app's window is its `Button`, at a `Place`), and the catalog of the ones there are to download, the `extensions` folder of the repository: its index (`Catalog`, read as an app takes it with `Catalog::read` and checked with `problems`), an entry of it written from an extension's folder (`CatalogExtension::of`), and what an extension and its files may be named (`good_id`, `good_file`) |
@@ -593,6 +593,32 @@ that's filled too. A drawing named so in Illustrator (whose escapes are
 read) or Inkscape comes in sewn as it says: kinds and their main
 settings, threads, the sewing order, cuts, stops and carried thread,
 start and end places, a fill's guide and a motif's figure.
+
+A drawing made with Ink/Stitch, the embroidery extension for Inkscape
+(`io::inkstitch`, as of 0.3.16), is read by Ink/Stitch's rules and not
+by how its shapes look. It's told by Ink/Stitch's namespace (or the
+`embroider_` attributes of its first versions, or its commands'
+symbols); a design saved here is never taken for one. Before `usvg`
+reads it, its text is changed where that's needed to tell its parts
+apart once read: whatever has no id is given one, the markers on its
+guide lines are taken off, the commands' symbols are shown where
+they're hidden, and a small square is put at the symbol of each
+command that says where sewing starts or ends, to find the place by.
+Each shape's settings (attributes in Ink/Stitch's namespace) are
+mapped to the nearest stitch here: a running stitch (length, repeats,
+bean repeats), a zigzag along a line (a centerline satin with no
+underlay), a satin column (its rails told from its rungs by what
+crosses what, as Ink/Stitch tells them; two rails with as many points
+have a rung at each point), a fill by its method (rows, rings or a
+spiral, a guide line, crosses, Broidy's own meander), its angle the
+other way round, its underlay and its settings in millimetres. Its
+commands (trim, stop, start and end) are set on the objects their
+shapes are made into; what's ignored is hidden; a clone is what it's
+of, its rows turned with it. Each setting that isn't read, unless it's
+as Ink/Stitch has it when it isn't said or isn't of how that shape is
+sewn, is said in a note naming the shapes and the setting. What's read
+is the file format's own: no code of Ink/Stitch's is in it, and what
+it's sewn as is this engine's.
 
 A design's own file is such a drawing (`io::design_to_svg`): each
 object's outline on a page that's the hoop, named for how it's sewn.

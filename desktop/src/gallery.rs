@@ -1319,6 +1319,26 @@ mod tests {
     }
 
     #[test]
+    fn a_drawing_made_with_ink_stitch_shows_the_stitches_its_file_says() {
+        // The badge the engine's tests open (written by hand): its
+        // picture is of what it's sewn as when it's opened, as its
+        // Ink/Stitch settings say.
+        let folder = folder("inkstitch");
+        let file = folder.join("badge.svg");
+        let badge = Path::new(env!("CARGO_MANIFEST_DIR")).join("../engine/tests/inkstitch/badge.svg");
+        std::fs::copy(badge, &file).unwrap();
+        let (_, details) = picture(&file).unwrap();
+        let (design, _, notes) = document::read(&file).unwrap();
+        assert_eq!(notes.len(), 1, "{notes:?}");
+        assert!(design.objects.iter().any(|object| object.stitch.kind() == "contour"));
+        assert_eq!(details.stitches, plan::plan(&design).stitch_count());
+        assert!((details.width - 68.4).abs() < 1.0, "{details:?}");
+        let gallery = Gallery::new(&egui::Context::default(), Some(&folder));
+        assert_eq!((gallery.filter(), gallery.count()), (Filter::Embroidery, 1));
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
     fn a_design_with_nothing_sewn_has_an_empty_picture() {
         let folder = folder("empty");
         let file = folder.join("empty.svg");
