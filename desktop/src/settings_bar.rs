@@ -67,6 +67,7 @@ pub(crate) fn has(tool: Tool) -> bool {
             | Tool::Brush
             | Tool::Eraser
             | Tool::Repeat
+            | Tool::Rotate
             | Tool::Eye
             | Tool::Flower
     )
@@ -83,6 +84,42 @@ pub(crate) struct Repeating {
 
 /// A button of the Repeat tool's bar, across.
 const REPEAT_BUTTON: f32 = 30.0;
+
+/// What the Rotate tool's bar is told: whether there's something picked
+/// it can turn, about its point; and, while what's picked is dragged
+/// round, how far it's turned.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct Rotating {
+    pub can: bool,
+    pub turning: Option<f64>,
+}
+
+/// What's asked for in the bar, to be done to what's picked: the
+/// reflection one of the Repeat tool's buttons makes; or, of the Rotate
+/// tool's, what's picked turned by its angle about its point, or a copy
+/// of it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Asked {
+    Mirror(Mirror),
+    Turn { copy: bool },
+}
+
+/// The field the Rotate tool's angle is typed in: how wide and how tall
+/// (the Transform panel's angle's).
+const ANGLE_FIELD: Vec2 = vec2(72.0, 26.0);
+
+/// The Rotate tool's angle while it's being typed in, from one frame to
+/// the next.
+#[derive(Clone, Default)]
+struct AngleTyped {
+    /// What the field has in it.
+    text: String,
+    /// It's being typed in: what's there is the person's, not the angle.
+    typing: bool,
+    /// All of it is to be selected, once the button that chose the field
+    /// is let go.
+    select: bool,
+}
 
 /// How wide a length a measure reads is, and its angle, for the bar
 /// not to move as it's dragged out.
@@ -110,7 +147,9 @@ pub(crate) fn frame(colors: &Palette) -> egui::Frame {
 /// With the measure tool in hand it's what was `measured` that it
 /// says, once something is: nothing's set there. With the Repeat tool
 /// it's told what's `repeating`, and gives the reflection one of its
-/// buttons asked for, of what's picked.
+/// buttons asked for, of what's picked; with the Rotate tool, what's
+/// `rotating`, and gives the turn asked for.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn show(
     ctx: &egui::Context,
     view: Rect,
@@ -119,7 +158,8 @@ pub(crate) fn show(
     unit: Unit,
     measured: Option<Measure>,
     repeating: Repeating,
-) -> Option<Mirror> {
+    rotating: Rotating,
+) -> Option<Asked> {
     let measured = measured.filter(|_| tool == Tool::Measure);
     if !(has(tool) || measured.is_some()) || !view.is_positive() {
         return None;
@@ -149,7 +189,8 @@ pub(crate) fn show(
                 }
                 rows.row(ui, "settings", BETWEEN, |ui| match (measured, tool) {
                     (Some(measure), _) => readings(ui, &measure, unit),
-                    (None, Tool::Repeat) => asked = repeat(ui, set, unit, repeating),
+                    (None, Tool::Repeat) => asked = repeat(ui, set, unit, repeating).map(Asked::Mirror),
+                    (None, Tool::Rotate) => asked = rotate(ui, set, rotating),
                     (None, _) => settings(ui, tool, set, unit),
                 });
                 if matches!(tool, Tool::Eye | Tool::Flower) {
@@ -285,6 +326,133 @@ fn repeat(ui: &mut Ui, set: &mut ToolSettings, unit: Unit, repeating: Repeating)
         }
     }
     asked
+}
+
+/// The Rotate tool's bar: Angle, and the field it's typed in, which
+/// says what it is (while what's picked is dragged round, how far it's
+/// turned); Enter there turns what's picked so far about the tool's
+/// point. Then Copy, which turns a copy of it so far, and waits where
+/// there's nothing to turn or the angle is none. Gives the turn asked
+/// for.
+fn rotate(ui: &mut Ui, set: &mut ToolSettings, rotating: Rotating) -> Option<Asked> {
+    let said = words();
+    let colors = theme::palette(ui.ctx());
+    let mut asked = None;
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 10.0;
+        ui.label(
+            egui::RichText::new(said.angle)
+                .font(theme::regular(13.0))
+                .color(colors.text_secondary),
+        );
+        if angle_field(ui, set, rotating) {
+            asked = Some(Asked::Turn { copy: false });
+        }
+    });
+    widgets::rule(ui, 22.0);
+    let can = rotating.can && set.rotate_angle.abs() > 1e-9;
+    let copy = widgets::capsule(ui, said.copy, false, can).on_hover_text(said.rotate_copy_hint);
+    if copy.clicked() {
+        asked = Some(Asked::Turn { copy: true });
+    }
+    asked
+}
+
+/// The field the Rotate tool's angle is typed in, in the look of the
+/// Transform panel's. What's typed is the angle once the keys leave it,
+/// where it's an angle (past a half turn, the same turn the other way);
+/// Escape gives it up. True, where it was left with Enter: what's picked
+/// is to be turned so far.
+fn angle_field(ui: &mut Ui, set: &mut ToolSettings, rotating: Rotating) -> bool {
+    let colors = theme::palette(ui.ctx());
+    let said = words();
+    let id = egui::Id::unique("rotate-tool-angle");
+    let mut typed: AngleTyped = ui.ctx().data(|data| data.get_temp(id)).unwrap_or_default();
+    if !typed.typing {
+        typed.text = crate::turn::said(rotating.turning.unwrap_or(set.rotate_angle));
+    }
+    let (at, _) = ui.allocate_exact_size(ANGLE_FIELD, Sense::hover());
+    let keyed = ui.memory(|memory| memory.has_focus(id));
+    let corners = CornerRadius::same(7);
+    ui.painter().rect_filled(at, corners, colors.field);
+    let edge = match keyed {
+        true => Stroke::new(1.5, colors.accent),
+        false => Stroke::new(1.0, colors.divider),
+    };
+    ui.painter().rect_stroke(at, corners, edge, StrokeKind::Inside);
+    let room = at.shrink2(vec2(8.0, 0.0));
+    let within = egui::UiBuilder::new()
+        .max_rect(room)
+        .layout(egui::Layout::left_to_right(egui::Align::Center));
+    // (A child of its own, for the field not to move where the next thing goes.)
+    let mut inside = ui.new_child(within);
+    inside.spacing_mut().interact_size.y = room.height();
+    let output = egui::TextEdit::singleline(&mut typed.text)
+        .id(id)
+        .font(theme::font(12.5, MEDIUM))
+        .text_color(colors.text)
+        .frame(egui::Frame::NONE)
+        .margin(Margin::ZERO)
+        .desired_width(room.width())
+        .min_size(room.size())
+        .align(Align2::LEFT_CENTER)
+        // (Escape is the field's to hear, not egui's, which would let go
+        // of the field as the frame begins: the cloth, drawn before the
+        // bar, would then find no field typed in, and hear it as well.)
+        .event_filter(egui::EventFilter {
+            escape: true,
+            horizontal_arrows: true,
+            vertical_arrows: true,
+            ..Default::default()
+        })
+        .show(&mut inside);
+    let response = output.response.response.clone();
+    response.widget_info(|| {
+        // (Told by its name, as what it's the field of.)
+        let mut told = WidgetInfo::text_edit(true, &typed.text, &typed.text, "");
+        told.label = Some(said.angle.to_string());
+        told
+    });
+    let response = response.on_hover_text(said.rotate_angle_hint);
+    if response.gained_focus() {
+        typed.typing = true;
+        typed.select = true;
+    }
+    if typed.select && !ui.input(|input| input.pointer.any_down()) {
+        // What's typed takes the place of what's there.
+        let mut state = output.state;
+        let all = egui::text_selection::CCursorRange::select_all_str(&typed.text);
+        state.cursor.set_char_range(Some(all));
+        state.store(ui.ctx(), id);
+        typed.select = false;
+        ui.ctx().request_repaint();
+    }
+    let mut entered = false;
+    let escaped =
+        response.has_focus() && ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
+    if escaped {
+        // Escape gives up what's typed, and lets go of the field. (The
+        // cloth doesn't hear it: what's picked stays picked.)
+        response.surrender_focus();
+        typed.typing = false;
+        typed.select = false;
+        ui.ctx().request_repaint();
+    } else if response.lost_focus() {
+        let enter = ui.input(|input| input.key_pressed(egui::Key::Enter));
+        if let Some(degrees) = crate::turn::turn_typed(&typed.text).filter(|_| typed.typing) {
+            set.rotate_angle = degrees;
+            entered = enter;
+        }
+        typed.typing = false;
+        typed.select = false;
+        ui.ctx().request_repaint();
+    } else if typed.typing && !response.has_focus() {
+        // (The keys went while it wasn't shown: nothing's typed in it.)
+        typed.typing = false;
+        typed.select = false;
+    }
+    ui.ctx().data_mut(|data| data.insert_temp(id, typed));
+    entered
 }
 
 /// The rows of the bar, each in the middle of the widest: as far in as

@@ -440,6 +440,11 @@ pub struct ToolSettings {
     pub repeat_turned: bool,
     /// Reflected: how far what's picked is from its reflection.
     pub mirror_apart: f64,
+    /// How far the Rotate tool's bar turns what's picked, or a copy of
+    /// it, degrees the way a clock's hands go (the other way less than
+    /// none), from −180 to 180: what's typed there, or how far the last
+    /// drag of the tool turned what was picked.
+    pub rotate_angle: f64,
     /// How many sides a polygon drawn next has, how many points a
     /// star, and how far in the notches between a star's points are,
     /// as a part of how far out its points are.
@@ -498,6 +503,7 @@ impl Default for ToolSettings {
             repeat_count: 8,
             repeat_turned: true,
             mirror_apart: 4.0,
+            rotate_angle: 45.0,
             polygon_sides: 6,
             star_points: 5,
             star_inner: 0.5,

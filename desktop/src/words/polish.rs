@@ -372,6 +372,8 @@ pub(super) const WORDS: Words = Words {
     mirror_both: "Odbij w obu kierunkach",
     repeat_pick: "Kliknij to, co ma zostać powtórzone",
     distance: "Odległość",
+    rotate_angle_hint: "O ile Enter obraca zaznaczenie wokół punktu: zgodnie z ruchem wskazówek zegara, a ze znakiem minus w przeciwną stronę",
+    rotate_copy_hint: "Obraca kopię zaznaczenia o ten kąt wokół punktu i ją zaznacza",
     tools_in_two_columns: "Pokaż narzędzia w dwóch kolumnach",
     tools_in_one_column: "Pokaż narzędzia w jednej kolumnie",
     thread_color: "Kolor nici",

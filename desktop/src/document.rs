@@ -2052,23 +2052,42 @@ impl Document {
     /// right over the one it's of, as far aside, and called the same.
     pub fn copy_selection(&mut self) -> bool {
         let (picked, pictures) = (self.selection.clone(), self.picked_references.clone());
-        self.copy_both(&picked, &pictures)
+        self.copy_both(&picked, &pictures, Self::aside())
+    }
+
+    /// Makes another of each object picked and of each picture, as
+    /// [`Document::copy_selection`] does, but laid where `by` takes the
+    /// one it's of, in place of a little aside: one change, and the
+    /// copies are what's picked. (The Rotate tool's copy, turned about
+    /// its point.)
+    pub fn copy_selection_by(&mut self, by: Transform) -> bool {
+        let (picked, pictures) = (self.selection.clone(), self.picked_references.clone());
+        self.copy_both(&picked, &pictures, by)
     }
 
     /// Makes another of each of these objects, as [`Document::copy_selection`]
     /// does of the ones picked: one change, and the copies are what's
     /// picked.
     pub fn copy(&mut self, picked: &[ObjectId]) -> bool {
-        self.copy_both(picked, &[])
+        self.copy_both(picked, &[], Self::aside())
+    }
+
+    /// Where a copy is laid from the one it's of: a little down and to
+    /// the right.
+    fn aside() -> Transform {
+        Transform::translate(pt(COPY_ASIDE, COPY_ASIDE))
     }
 
     /// Makes another of each of these objects and of each of these
-    /// pictures to draw over: one change, and the copies are what's
-    /// picked.
-    fn copy_both(&mut self, picked: &[ObjectId], pictures: &[ReferenceId]) -> bool {
+    /// pictures to draw over, laid where `by` takes the one it's of: one
+    /// change, and the copies are what's picked.
+    fn copy_both(&mut self, picked: &[ObjectId], pictures: &[ReferenceId], by: Transform) -> bool {
         let change = |design: &mut Design| {
-            let copies = design.copies(picked, pt(COPY_ASIDE, COPY_ASIDE));
+            let copies = design.copies(picked, Point::ZERO);
             for &id in &copies {
+                if let Some(copy) = design.object_mut(id) {
+                    copy.transform(by);
+                }
                 let Some(stitch) = (design.object(id))
                     .filter(|object| object.lettering.is_none())
                     .map(|object| object.stitch.clone())
@@ -2080,7 +2099,12 @@ impl Document {
                     copy.name = name;
                 }
             }
-            let laid = design.reference_copies(pictures, pt(COPY_ASIDE, COPY_ASIDE));
+            let laid = design.reference_copies(pictures, Point::ZERO);
+            for &id in &laid {
+                if let Some(copy) = design.reference_mut(id) {
+                    copy.transform(by);
+                }
+            }
             (!copies.is_empty() || !laid.is_empty()).then_some((copies, laid))
         };
         // (Pictures alone aren't sewn: the stitches are left as they are.)
@@ -2694,7 +2718,7 @@ impl Document {
     /// does of one that's picked: one change, and the copy is what's
     /// picked.
     pub fn copy_reference(&mut self, id: ReferenceId) -> bool {
-        self.copy_both(&[], &[id])
+        self.copy_both(&[], &[id], Self::aside())
     }
 
     /// Lays a reference picture at another place among the reference

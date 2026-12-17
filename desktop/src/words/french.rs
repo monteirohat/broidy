@@ -397,6 +397,8 @@ pub(super) const WORDS: Words = Words {
     mirror_both: "Miroir dans les deux sens",
     repeat_pick: "Cliquez sur ce qu'il faut répéter",
     distance: "Distance",
+    rotate_angle_hint: "De combien Entrée fait tourner la sélection autour du point\u{a0}: dans le sens des aiguilles d'une montre, ou dans l'autre sens avec un signe moins",
+    rotate_copy_hint: "Fait tourner une copie de la sélection de cet angle autour du point, et la sélectionne",
     tools_in_two_columns: "Afficher les outils sur deux colonnes",
     tools_in_one_column: "Afficher les outils sur une colonne",
     thread_color: "Couleur du fil",

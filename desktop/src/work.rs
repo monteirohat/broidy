@@ -8,6 +8,7 @@ use crate::icons::{self, Icon};
 use crate::lettering::{self, Next, OnCloth, Room};
 use crate::theme::{self, MEDIUM, Palette, faded};
 use crate::tools::{POLYGON_SIDES, RepeatWay, STAR_POINTS, Tool, ToolSettings, Tools};
+use crate::turn::LetGo;
 use crate::unit::Unit;
 use crate::widgets;
 use crate::words::words;
@@ -363,6 +364,8 @@ enum Gesture {
         from: Point,
         to: Point,
         dragged: bool,
+        /// Shift is held: it's turned in eighths of a turn.
+        stepped: bool,
     },
 }
 
@@ -618,8 +621,9 @@ impl Gesture {
                 from,
                 to,
                 dragged: true,
+                stepped,
                 ..
-            } => crate::turn::turned(*about, *from, *to),
+            } => crate::turn::turned(*about, *from, *to, *stepped),
             _ => None,
         }
     }
@@ -1102,7 +1106,8 @@ pub(crate) struct Work {
     /// out from its shape: not done again every time it's drawn.)
     joins_seen: std::cell::RefCell<Option<JoinsSeen>>,
     /// Alt (Option) is held: a rectangle and an ellipse are drawn out
-    /// from their middle.
+    /// from their middle; and what the Rotate tool turns, let go of so,
+    /// is a copy.
     from_middle: bool,
     /// How many more sides, or points, the up and down arrows asked a
     /// polygon or a star being drawn out to have, until the app takes
@@ -1187,6 +1192,30 @@ impl Work {
             } => Some((about, from, to)),
             _ => None,
         }
+    }
+
+    /// How far what's picked is being turned with the Rotate tool,
+    /// degrees the way a clock's hands go, from −180 to 180: in eighths
+    /// of a turn with Shift held. None while it isn't, or while the
+    /// pointer's on the point.
+    pub(crate) fn turned_by(&self) -> Option<f64> {
+        match self.gesture {
+            Gesture::Turning {
+                about,
+                from,
+                to,
+                dragged: true,
+                stepped,
+                ..
+            } => crate::turn::turned_degrees(about, from, to, stepped),
+            _ => None,
+        }
+    }
+
+    /// Whether what the Rotate tool is turning is to be a copy: it's
+    /// being dragged with Option (Alt) held.
+    pub(crate) fn turns_a_copy(&self) -> bool {
+        self.turning().is_some() && self.from_middle
     }
 
     /// The object not to show: the lettering whose words are being typed
@@ -1506,8 +1535,41 @@ const JOIN_DASH: (f32, f32) = (5.0, 3.0);
 type JoinsSeen = (ObjectId, Path, Stitch, bool, Option<Vec<(model::Join, bool)>>);
 
 /// How far right of the pointer and over it the radius is said while
-/// a corner's ball is held.
+/// a corner's ball is held (and how far what's picked is turned, with
+/// the Rotate tool).
 const CORNER_SAID: (f32, f32) = (14.0, 10.0);
+
+/// A figure beside the pointer, right of it and under it, on a white
+/// plate with a hairline round it: the shape tool's own, or the plus
+/// that says the Rotate tool turns a copy.
+pub(crate) fn badge_beside(painter: &Painter, pointer: Pos2, icon: Icon) {
+    let plate = egui::Rect::from_min_size(pointer + vec2(BADGE_AT.0, BADGE_AT.1), Vec2::splat(BADGE));
+    painter.rect(
+        plate,
+        4.0,
+        Color32::WHITE,
+        Stroke::new(1.0, Color32::from_black_alpha(40)),
+        StrokeKind::Outside,
+    );
+    let figure = egui::Rect::from_center_size(plate.center(), Vec2::splat(BADGE_FIGURE));
+    icons::paint(painter, icon, figure, Color32::from_gray(24));
+}
+
+/// What's said beside the pointer as something's dragged: in a capsule
+/// in the cloth's blue up and right of it, white, 12 medium.
+pub(crate) fn said_beside(painter: &Painter, pointer: Pos2, said: String) {
+    let colors = theme::palette(painter.ctx());
+    let words = painter.layout_no_wrap(said, theme::font(12.0, MEDIUM), colors.on_accent);
+    let capsule = words.size() + vec2(16.0, 6.0);
+    let middle = pointer + vec2(CORNER_SAID.0 + capsule.x / 2.0, -CORNER_SAID.1 - capsule.y / 2.0);
+    painter.rect_filled(
+        egui::Rect::from_center_size(middle, capsule),
+        capsule.y / 2.0,
+        theme::ON_CLOTH,
+    );
+    painter.galley(middle - words.size() / 2.0, words, colors.on_accent);
+}
+
 /// How thick the line of the frame round what's picked is.
 const FRAME_LINE: f32 = 1.0;
 /// The own line of an object picked with the arrow: how thick it's
@@ -2376,6 +2438,7 @@ impl Canvas {
                     from: p,
                     to: p,
                     dragged: false,
+                    stepped: self.work.straight,
                 },
                 None => Gesture::None,
             },
@@ -2795,14 +2858,16 @@ impl Canvas {
                 *to = p;
             }
             // What's turned about a point goes round it as the pointer
-            // does, from where the pointer was when it began to. (Begun
-            // on the point itself, that's where it has first gone to.)
+            // does, from where the pointer was when it began to (begun
+            // on the point itself, that's where it has first gone to):
+            // with Shift held, in eighths of a turn from there.
             Gesture::Turning {
                 pressed,
                 about,
                 from,
                 to,
                 dragged,
+                stepped,
             } => {
                 if !*dragged && (at - *pressed).length() >= DRAGGED {
                     *dragged = true;
@@ -2811,6 +2876,7 @@ impl Canvas {
                     }
                 }
                 *to = p;
+                *stepped = straight;
             }
             Gesture::Aiming | Gesture::Pressing | Gesture::Measuring | Gesture::None => {}
         }
@@ -2857,13 +2923,25 @@ impl Canvas {
                     document.select(&[]);
                 }
             }
+            // (Dragged, a copy is what's turned where Option is held as
+            // it's let go.)
             Gesture::Turning {
                 about,
                 from,
                 to,
                 dragged,
+                stepped,
                 ..
-            } => self.turn_let_go(about, from, to, dragged, document),
+            } => {
+                let let_go = match dragged {
+                    true => LetGo::Dragged {
+                        degrees: crate::turn::turned_degrees(about, from, to, stepped),
+                        copy: self.work.from_middle,
+                    },
+                    false => LetGo::Clicked(to),
+                };
+                self.turn_let_go(about, let_go, document);
+            }
             Gesture::Drawing { pen } => {
                 self.work.forget_preview();
                 if let Some(mut object) = drawn(tool, &pen, thread, &self.work.set) {
@@ -4451,12 +4529,7 @@ impl Canvas {
             }
         }
         if let (Some(radius), Gesture::Cornering { to, .. }) = (self.cornering(), &self.work.gesture) {
-            let said = words().setting(radius, 1, unit);
-            let words = painter.layout_no_wrap(said, theme::font(12.0, MEDIUM), colors.on_accent);
-            let capsule = words.size() + vec2(16.0, 6.0);
-            let middle = self.spot(*to) + vec2(CORNER_SAID.0 + capsule.x / 2.0, -CORNER_SAID.1 - capsule.y / 2.0);
-            painter.rect_filled(egui::Rect::from_center_size(middle, capsule), capsule.y / 2.0, accent);
-            painter.galley(middle - words.size() / 2.0, words, colors.on_accent);
+            said_beside(painter, self.spot(*to), words().setting(radius, 1, unit));
         }
 
         if matches!(self.work.gesture, Gesture::None | Gesture::Bracketing { .. })
@@ -4611,16 +4684,7 @@ impl Canvas {
         }
         // The shape tool's own figure beside the pointer, on a plate.
         if let Some(at) = self.work.pointing.filter(|_| tool.shapes()) {
-            let plate = egui::Rect::from_min_size(at + vec2(BADGE_AT.0, BADGE_AT.1), Vec2::splat(BADGE));
-            painter.rect(
-                plate,
-                4.0,
-                Color32::WHITE,
-                Stroke::new(1.0, Color32::from_black_alpha(40)),
-                StrokeKind::Outside,
-            );
-            let figure = egui::Rect::from_center_size(plate.center(), Vec2::splat(BADGE_FIGURE));
-            icons::paint(painter, tool.icon(), figure, Color32::from_gray(24));
+            badge_beside(painter, at, tool.icon());
         }
 
         if let Gesture::Banding { from, to, .. } = &self.work.gesture {

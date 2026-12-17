@@ -92,9 +92,12 @@ either end along the outline, to change where one column ends and the
 next begins, and add one or delete one with a right-click; a letter
 keeps its own when the words are typed again.
 What's picked is turned about a point you put with a click, with the
-Rotate tool. A right-click on an object brings up a menu to change its
-stitch; to cut, copy, paste, duplicate and delete it; to group, lock and
-hide it; to bring it to the front or send it to the back; and to sew it
+Rotate tool: how far is said beside the pointer as you drag, Shift keeps
+it to steps of 45°, and Option (Alt) held as you let go turns a copy and
+leaves what was picked where it was. Its bar under the cloth turns it by
+an angle you type, with Enter, or turns a copy by it, with Copy.
+A right-click on an object brings up a menu to change its stitch; to
+cut, copy, paste, duplicate and delete it; to group, lock and hide it; to bring it to the front or send it to the back; and to sew it
 in another of the design's threads. Paste from that menu puts what's
 pasted where you right-clicked.
 The **Eye Generator**, the first of the **Smart Objects** in the tools'

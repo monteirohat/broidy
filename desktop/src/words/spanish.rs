@@ -376,6 +376,8 @@ pub(super) const WORDS: Words = Words {
     mirror_both: "Reflejar en ambos sentidos",
     repeat_pick: "Haz clic en lo que quieres repetir",
     distance: "Distancia",
+    rotate_angle_hint: "Cuánto gira Enter lo seleccionado alrededor del punto: en el sentido de las agujas del reloj, o en el contrario con un signo menos",
+    rotate_copy_hint: "Gira una copia de lo seleccionado ese ángulo alrededor del punto y la selecciona",
     tools_in_two_columns: "Mostrar las herramientas en dos columnas",
     tools_in_one_column: "Mostrar las herramientas en una columna",
     thread_color: "Color del hilo",

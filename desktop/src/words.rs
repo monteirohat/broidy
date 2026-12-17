@@ -480,6 +480,9 @@ pub struct Words {
     pub mirror_both: &'static str,
     pub repeat_pick: &'static str,
     pub distance: &'static str,
+    /// The Rotate tool's bar: what its angle is, and what Copy does.
+    pub rotate_angle_hint: &'static str,
+    pub rotate_copy_hint: &'static str,
     /// What the arrows over the tools do.
     pub tools_in_two_columns: &'static str,
     pub tools_in_one_column: &'static str,
@@ -1594,6 +1597,8 @@ const ENGLISH: Words = Words {
     mirror_both: "Mirror both ways",
     repeat_pick: "Click what to repeat",
     distance: "Distance",
+    rotate_angle_hint: "How far Enter turns what's picked about the point: the way a clock's hands go, or the other way with a minus",
+    rotate_copy_hint: "Turns a copy of what's picked by the angle about the point, and picks it",
     tools_in_two_columns: "Show the tools in two columns",
     tools_in_one_column: "Show the tools in one column",
     thread_color: "Thread color",
@@ -2666,6 +2671,8 @@ const PORTUGUESE: Words = Words {
     mirror_both: "Espelhar nos dois sentidos",
     repeat_pick: "Clique no que repetir",
     distance: "Distância",
+    rotate_angle_hint: "Quanto o Enter gira o que está selecionado em torno do ponto: no sentido horário, ou no outro com um sinal de menos",
+    rotate_copy_hint: "Gira uma cópia do que está selecionado pelo ângulo em torno do ponto, e a seleciona",
     tools_in_two_columns: "Mostrar as ferramentas em duas colunas",
     tools_in_one_column: "Mostrar as ferramentas em uma coluna",
     thread_color: "Cor da linha",

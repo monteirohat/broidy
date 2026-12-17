@@ -116,7 +116,7 @@ impl Spot {
 
 /// A number as it was typed, with a comma or a point in it, and what
 /// was typed after it.
-fn number_typed(typed: &str) -> Option<(f64, &str)> {
+pub(crate) fn number_typed(typed: &str) -> Option<(f64, &str)> {
     let typed = typed.trim();
     let figure = |c: char| c.is_ascii_digit() || matches!(c, '.' | ',' | '+' | '-' | '−');
     let end = typed.find(|c: char| !figure(c)).unwrap_or(typed.len());

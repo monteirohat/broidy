@@ -370,6 +370,8 @@ pub(super) const WORDS: Words = Words {
     mirror_both: "İki yönde yansıt",
     repeat_pick: "Tekrarlanacak olana tıklayın",
     distance: "Uzaklık",
+    rotate_angle_hint: "Enter'ın seçileni nokta etrafında ne kadar döndüreceği: saat yönünde, eksi işaretiyle ters yönde",
+    rotate_copy_hint: "Seçilenin bir kopyasını nokta etrafında bu açı kadar döndürür ve onu seçer",
     tools_in_two_columns: "Araçları iki sütunda göster",
     tools_in_one_column: "Araçları tek sütunda göster",
     thread_color: "İplik rengi",

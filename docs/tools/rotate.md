@@ -17,22 +17,44 @@ Turns what's picked about a point of the cloth that's put with a click.
 - **Pressed anywhere and dragged**, what's picked goes round the point as
   the pointer does, as far round as the pointer has gone, either way and
   any number of times. Let go, it's one change.
-- The point stays where it was put while the same things are picked;
-  something else picked has its own middle again.
+- **Shift** held while it's dragged keeps the turn to steps of 45° from
+  where it began; pressed or let go part way, it takes effect at once.
+- **Option (Alt)** held as it's let go turns a copy: what was picked
+  stays where it was, and a copy of it, made as Duplicate makes one, is
+  turned and picked. One change. While Option is held, a small plus is
+  beside the pointer.
+- The point stays where it was put while the same things are picked (a
+  copy turned has it too); something else picked has its own middle
+  again.
 - Escape lets go of what's picked.
 
 ## On the cloth
 
-While it's turned, a dashed line goes from the point to the pointer, and
-what's picked is shown sewn as it turns, with its frame.
+While it's turned, a dashed line goes from the point to the pointer,
+what's picked is shown sewn as it turns, with its frame, and how far
+it's turned is said beside the pointer, in degrees: the way a clock's
+hands go, or the other way with a minus, as the Transform panel says it.
 
 ![The heart part way round the point, with the dashed line to the pointer](images/rotate.png)
 
+## Its bar
+
+Under the cloth (since 0.3.16):
+
+- **Angle**: how far to turn, from −180° to 180° (45° to begin with).
+  Type an angle and press **Enter**: what's picked is turned that far
+  about the point, one change. Enter again turns it as far again. Escape
+  gives up what was typed. While what's picked is dragged round, the
+  field says how far, and keeps that angle after.
+- **Copy**: turns a copy of what's picked by the angle about the point,
+  and picks the copy; pressed again, a copy of the copy goes as far again
+  round, so a few presses make a ring. It waits while nothing that can be
+  turned is picked, or the angle is 0°.
+
 ## Good to know
 
-- It has nothing to set, and no bar under the cloth. No angle is shown
-  beside the pointer, and Shift doesn't keep it to steps: to turn by an
-  exact angle, use the angle in the selection's bar, or the Transform
-  panel.
-- What's locked isn't turned.
+- What's locked isn't turned (a copy of it, made with Option or Copy, is
+  free and is turned).
 - The point isn't kept in the design's file.
+- The angle is the app's while it's open, and is 45° again when it's
+  opened next.

@@ -373,6 +373,8 @@ pub(super) const WORDS: Words = Words {
     mirror_both: "In beide richtingen spiegelen",
     repeat_pick: "Klik op wat herhaald moet worden",
     distance: "Afstand",
+    rotate_angle_hint: "Hoe ver Enter de selectie om het punt draait: met de klok mee, of tegen de klok in met een minteken",
+    rotate_copy_hint: "Draait een kopie van de selectie over deze hoek om het punt en selecteert die",
     tools_in_two_columns: "Gereedschappen in twee kolommen tonen",
     tools_in_one_column: "Gereedschappen in één kolom tonen",
     thread_color: "Garenkleur",

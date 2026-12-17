@@ -1045,12 +1045,24 @@ impl App {
         tab.canvas.turn_point(&tab.document, self.tools.in_hand())
     }
 
-    /// How far round, in degrees the way a clock's hands go, the
-    /// Rotate tool has what's picked while it's held and dragged.
+    /// How far round, in degrees the way a clock's hands go (the other
+    /// way with a minus, to a half turn), the Rotate tool has what's
+    /// picked while it's held and dragged: in eighths of a turn with
+    /// Shift held.
     pub fn turning(&self) -> Option<f64> {
-        let (about, from, to) = self.tabs[self.current].canvas.work.turning()?;
-        let by = (to - about).angle() - (from - about).angle();
-        Some(by.to_degrees().rem_euclid(360.0))
+        self.tabs[self.current].canvas.work.turned_by()
+    }
+
+    /// What's said beside the pointer while the Rotate tool turns
+    /// what's picked, on the cloth of the tab that's showing: how far.
+    pub fn turn_said(&self) -> Option<String> {
+        self.tabs[self.current].canvas.turn_said()
+    }
+
+    /// Whether the plus is beside the pointer while the Rotate tool
+    /// turns what's picked, Option (Alt) held: a copy is what's turned.
+    pub fn turns_a_copy(&self) -> bool {
+        self.tabs[self.current].canvas.turns_a_copy()
     }
 
     /// The shape tool whose figure is shown beside the pointer over
@@ -2968,6 +2980,11 @@ impl App {
             if tab.canvas.point_put() {
                 self.panels.stitch.marking = None;
             }
+            // How far a drag of the Rotate tool turned what was picked:
+            // its bar's angle from then on.
+            if let Some(degrees) = tab.canvas.turned_by_hand() {
+                self.tools.set.rotate_angle = degrees;
+            }
             // The sides, or points, the arrows asked for while a polygon
             // or a star was drawn out: the next is drawn with as many.
             let more = tab.canvas.more_sides();
@@ -3081,6 +3098,10 @@ impl App {
                     picked: !tab.document.selection().is_empty(),
                     going: tab.canvas.repeat_said(&tab.document),
                 };
+                let rotating = crate::settings_bar::Rotating {
+                    can: tab.canvas.turn_point(&tab.document, tool).is_some(),
+                    turning: tab.canvas.work.turned_by(),
+                };
                 // What's picked being objects with their reflections,
                 // the Repeat tool's Distance is how far apart they are,
                 // and moves the reflections where it's set: one change,
@@ -3092,7 +3113,7 @@ impl App {
                     self.tools.set.mirror_apart = apart;
                 }
                 let set = &mut self.tools.set;
-                let mirror = crate::settings_bar::show(&ctx, view, tool, set, unit, measured, repeating);
+                let asked = crate::settings_bar::show(&ctx, view, tool, set, unit, measured, repeating, rotating);
                 if let Some((_, apart)) = reflected
                     && (self.tools.set.mirror_apart - apart).abs() > 1e-6
                 {
@@ -3101,9 +3122,18 @@ impl App {
                     self.reflecting = false;
                     tab.document.settle();
                 }
-                if let Some(way) = mirror {
-                    let apart = self.tools.set.mirror_apart;
-                    tab.canvas.repeat_mirrored(way, apart, &mut tab.document);
+                match asked {
+                    Some(crate::settings_bar::Asked::Mirror(way)) => {
+                        let apart = self.tools.set.mirror_apart;
+                        tab.canvas.repeat_mirrored(way, apart, &mut tab.document);
+                    }
+                    // What's picked, or a copy of it, turned by the
+                    // Rotate tool's angle about its point.
+                    Some(crate::settings_bar::Asked::Turn { copy }) => {
+                        let degrees = self.tools.set.rotate_angle;
+                        tab.canvas.turn_by(degrees, copy, &mut tab.document);
+                    }
+                    None => {}
                 }
                 if tab.canvas.work.is_typing() {
                     // (While its words are typed, lettering isn't

@@ -7297,6 +7297,503 @@ fn the_rotate_tool_turns_whats_picked_about_a_point_thats_put_with_a_click() {
     let _ = std::fs::remove_dir_all(folder);
 }
 
+/// Presses on the cloth at the first of some places (mm from the hoop's
+/// middle) and goes through the rest, a step at each, without letting
+/// go.
+fn hold_through(harness: &mut Harness<'_, App>, places: &[(f64, f64)]) {
+    let at = |harness: &mut Harness<'_, App>, (x, y): (f64, f64)| app(harness).on_screen(pt(x, y));
+    let first = at(harness, places[0]);
+    press(harness, first);
+    for place in &places[1..] {
+        let to = at(harness, *place);
+        harness.hover_at(to);
+        harness.run_steps(1);
+    }
+}
+
+/// A place so far round from the right of a point, degrees the way a
+/// clock's hands go, and so far out: mm from the hoop's middle.
+fn round_from(about: (f64, f64), degrees: f64, far: f64) -> (f64, f64) {
+    let turned = degrees.to_radians();
+    (about.0 + far * turned.cos(), about.1 + far * turned.sin())
+}
+
+/// A turn as it's said beside the pointer, or in the Rotate tool's
+/// bar: degrees.
+fn degrees_said(said: &str) -> f64 {
+    (said.strip_suffix('°'))
+        .and_then(|figure| figure.replace(',', ".").parse().ok())
+        .unwrap_or_else(|| panic!("an angle: {said}"))
+}
+
+/// Holds Shift, Option (Alt), or neither, and lets the app hear it.
+fn hold_keys(harness: &mut Harness<'_, App>, held: egui::Modifiers) {
+    harness.event(egui::Event::ModifiersChanged(held));
+    harness.run_steps(1);
+}
+
+#[test]
+fn the_rotate_tool_says_how_far_its_turned_beside_the_pointer_and_shift_keeps_it_to_eighths() {
+    for (theme, look) in [(egui::Theme::Light, ""), (egui::Theme::Dark, "-dark")] {
+        // Two boxes: one from (-40, -30) to (-20, -10), one from (10, 6)
+        // to (34, 22). The first picked, and its point put at the middle
+        // of its foot.
+        let (mut harness, boxes, folder) = two_boxes_in(theme, "rotate-said", 0.25);
+        harness.key_press(egui::Key::Escape);
+        harness.run_steps(2);
+        app(&mut harness).tools.take(Tool::Rotate);
+        harness.run_steps(2);
+        click_at(&mut harness, -30.0, -20.0);
+        click_at(&mut harness, -30.0, -10.0);
+        assert_eq!(picked(&mut harness), [boxes[0]]);
+        let about = (-30.0, -10.0);
+        let changes = |harness: &mut Harness<'_, App>| app(harness).document().changes();
+        let said = |harness: &mut Harness<'_, App>| app(harness).turn_said();
+        let before = changes(&mut harness);
+        // Nothing's said before it's pressed, nor after a click.
+        assert_eq!(said(&mut harness), None);
+
+        // Held and dragged a little over an eighth of the way round:
+        // how far, beside the pointer, in degrees to a tenth, as the
+        // Transform panel says it. No plus there: it isn't a copy.
+        let start = round_from(about, 0.0, 20.0);
+        hold_through(
+            &mut harness,
+            &[start, round_from(about, 30.0, 20.0), round_from(about, 55.0, 20.0)],
+        );
+        let shown = said(&mut harness).expect("how far, beside the pointer");
+        assert!((degrees_said(&shown) - 55.0).abs() < 0.5, "{shown}");
+        assert!((app(&mut harness).turning().unwrap() - 55.0).abs() < 0.5);
+        assert!(!app(&mut harness).turns_a_copy());
+        keep(&mut harness, &format!("rotate-said{look}"));
+
+        // Shift pressed while it's held: an eighth of the way round, at
+        // once, without the pointer moving; let go of, as far as the
+        // pointer is again.
+        hold_keys(&mut harness, egui::Modifiers::SHIFT);
+        assert_eq!(said(&mut harness).as_deref(), Some("45°"));
+        assert_eq!(app(&mut harness).turning(), Some(45.0));
+        keep(&mut harness, &format!("rotate-stepped{look}"));
+        hold_keys(&mut harness, egui::Modifiers::NONE);
+        assert!((degrees_said(&said(&mut harness).unwrap()) - 55.0).abs() < 0.5);
+        // With Shift held, the nearest eighth from where it began: a
+        // quarter, a half, and back the other way with a minus.
+        hold_keys(&mut harness, egui::Modifiers::SHIFT);
+        for (round, step) in [(100.0, "90°"), (-170.0, "180°"), (-100.0, "-90°"), (10.0, "0°")] {
+            let to = round_from(about, round, 20.0);
+            let at = app(&mut harness).on_screen(pt(to.0, to.1));
+            harness.hover_at(at);
+            harness.run_steps(1);
+            assert_eq!(said(&mut harness).as_deref(), Some(step), "{round}");
+        }
+        let to = round_from(about, -100.0, 20.0);
+        let at = app(&mut harness).on_screen(pt(to.0, to.1));
+        harness.hover_at(at);
+        harness.run_steps(1);
+        // Let go with Shift held, it's turned that far exactly: a
+        // quarter the other way, about the point; one change. Nothing's
+        // said beside the pointer any more.
+        harness.drop_at(at);
+        harness.run_steps(3);
+        hold_keys(&mut harness, egui::Modifiers::NONE);
+        assert_eq!(said(&mut harness), None);
+        assert_eq!(app(&mut harness).turning(), None);
+        assert_eq!(changes(&mut harness), before + 1);
+        let angle = app(&mut harness).document().selection_angle().unwrap();
+        assert!((angle + 90.0).abs() < 1e-6, "{angle}");
+        let middle = objects(&mut harness)[0].path.tight_bounds().center();
+        assert!(middle.distance(pt(-40.0, -10.0)) < 0.2, "{middle:?}");
+        let _ = std::fs::remove_dir_all(folder);
+    }
+}
+
+#[test]
+fn the_rotate_tool_turns_a_copy_with_option_held_and_leaves_whats_picked_where_it_was() {
+    for (theme, look) in [(egui::Theme::Light, ""), (egui::Theme::Dark, "-dark")] {
+        // The two boxes picked together and grouped, with Select; then
+        // turned with Option held, a quarter of the way round about the
+        // middle of the first one's foot.
+        let (mut harness, boxes, folder) = two_boxes_in(theme, "rotate-copy", 0.25);
+        harness.key_press(egui::Key::Escape);
+        harness.run_steps(2);
+        // (What's picked, in any order.)
+        let both = |harness: &mut Harness<'_, App>| {
+            let mut picked = picked(harness);
+            picked.sort();
+            picked
+        };
+        let pick_both = |harness: &mut Harness<'_, App>| {
+            click_at(harness, -30.0, -20.0);
+            let second = app(harness).on_screen(pt(22.0, 14.0));
+            click_with(harness, second, egui::Modifiers::SHIFT);
+        };
+        pick_both(&mut harness);
+        assert_eq!(both(&mut harness), boxes);
+        harness.key_press_modifiers(UNDO, egui::Key::G);
+        harness.run_steps(3);
+        let grouped = objects(&mut harness);
+        assert!(grouped[0].group.is_some() && grouped[0].group == grouped[1].group);
+        app(&mut harness).tools.take(Tool::Rotate);
+        harness.run_steps(2);
+        click_at(&mut harness, -30.0, -10.0);
+        assert_eq!(both(&mut harness), boxes);
+        let about = (-30.0, -10.0);
+        let changes = |harness: &mut Harness<'_, App>| app(harness).document().changes();
+        let before = changes(&mut harness);
+        let middles = |harness: &mut Harness<'_, App>| -> Vec<Point> {
+            (objects(harness).iter())
+                .map(|object| object.path.tight_bounds().center())
+                .collect()
+        };
+        let was = middles(&mut harness);
+
+        // Option held while it's dragged: a plus beside the pointer says
+        // a copy is what's turned; let go of, it isn't there.
+        let start = round_from(about, 0.0, 20.0);
+        let quarter = round_from(about, 90.0, 20.0);
+        hold_through(&mut harness, &[start, round_from(about, 45.0, 20.0), quarter]);
+        assert!(!app(&mut harness).turns_a_copy());
+        hold_keys(&mut harness, egui::Modifiers::ALT);
+        assert!(app(&mut harness).turns_a_copy());
+        keep(&mut harness, &format!("rotate-copy-held{look}"));
+        hold_keys(&mut harness, egui::Modifiers::NONE);
+        assert!(!app(&mut harness).turns_a_copy());
+        hold_keys(&mut harness, egui::Modifiers::ALT);
+        // Held as it's let go: the boxes are where they were, and a copy
+        // of each is turned a quarter round the point and picked, out of
+        // any group as Duplicate makes it; one change, the point where
+        // it was.
+        let at = app(&mut harness).on_screen(pt(quarter.0, quarter.1));
+        harness.drop_at(at);
+        harness.run_steps(3);
+        hold_keys(&mut harness, egui::Modifiers::NONE);
+        assert!(!app(&mut harness).turns_a_copy());
+        assert_eq!(changes(&mut harness), before + 1);
+        let all = objects(&mut harness);
+        assert_eq!(all.len(), 4);
+        let now = middles(&mut harness);
+        let kept: Vec<Point> = (boxes.iter())
+            .map(|id| now[all.iter().position(|object| object.id == *id).unwrap()])
+            .collect();
+        assert!(
+            kept.iter().zip(&was).all(|(now, was)| now.distance(*was) < 1e-6),
+            "{kept:?}"
+        );
+        let copies: Vec<&Object> = all.iter().filter(|object| !boxes.contains(&object.id)).collect();
+        assert_eq!(
+            picked(&mut harness),
+            copies.iter().map(|copy| copy.id).collect::<Vec<_>>()
+        );
+        // (A quarter round (-30, -10): the first's middle from (-30, -20)
+        // to (-20, -10), the second's from (22, 14) to (-54, 42).)
+        let turned: Vec<Point> = copies.iter().map(|copy| copy.path.tight_bounds().center()).collect();
+        assert!(turned[0].distance(pt(-20.0, -10.0)) < 0.2, "{turned:?}");
+        assert!(turned[1].distance(pt(-54.0, 42.0)) < 0.2, "{turned:?}");
+        let made = |copy: &Object| {
+            (
+                copy.group,
+                copy.locked,
+                copy.hidden,
+                copy.name.clone(),
+                copy.copy_of.map(|of| of.of),
+            )
+        };
+        let option_made: Vec<_> = copies.iter().map(|copy| made(copy)).collect();
+        assert!(option_made.iter().all(|(group, ..)| group.is_none()), "{option_made:?}");
+        let point = app(&mut harness).rotate_point().expect("the point, the copies'");
+        assert!(point.distance(pt(about.0, about.1)) < 0.05, "{point:?}");
+        keep(&mut harness, &format!("rotate-copy-turned{look}"));
+        // Gone back over, it's as it was: one change.
+        undo(&mut harness);
+        assert_eq!(objects(&mut harness).len(), 2);
+        assert_eq!(middles(&mut harness), was);
+
+        // Made as Duplicate makes copies of the same: the right-click
+        // menu's Duplicate, from here on alike but for where they are.
+        app(&mut harness).tools.take(Tool::Select);
+        harness.run_steps(2);
+        harness.key_press(egui::Key::Escape);
+        harness.run_steps(2);
+        click_at(&mut harness, -30.0, -20.0);
+        assert_eq!(both(&mut harness), boxes);
+        let over = app(&mut harness).on_screen(pt(-30.0, -20.0));
+        right_click(&mut harness, over);
+        on_menu(&harness, "Duplicate").expect("Duplicate").click();
+        harness.run_steps(3);
+        let duplicated: Vec<_> = (objects(&mut harness).iter())
+            .filter(|object| !boxes.contains(&object.id))
+            .map(made)
+            .collect();
+        assert_eq!(duplicated, option_made);
+        undo(&mut harness);
+        assert_eq!(objects(&mut harness).len(), 2);
+
+        // With the second box locked (and the group gone back over), its
+        // copy is made as Duplicate makes one of what's locked: free, and
+        // turned with the rest; the box stays where it is.
+        undo(&mut harness);
+        assert!(objects(&mut harness).iter().all(|object| object.group.is_none()));
+        harness.key_press(egui::Key::Escape);
+        harness.run_steps(2);
+        pick_both(&mut harness);
+        assert_eq!(both(&mut harness), boxes);
+        let name = objects(&mut harness)[1].name.clone();
+        (harness.query_all_by_label(&format!("Lock {name}")))
+            .next()
+            .expect("a lock")
+            .click();
+        harness.run_steps(2);
+        let locked: Vec<bool> = objects(&mut harness).iter().map(|object| object.locked).collect();
+        assert_eq!(locked.iter().filter(|locked| **locked).count(), 1, "{locked:?}");
+        assert_eq!(both(&mut harness), boxes);
+        app(&mut harness).tools.take(Tool::Rotate);
+        harness.run_steps(2);
+        click_at(&mut harness, -30.0, -10.0);
+        hold_through(&mut harness, &[start, round_from(about, 45.0, 20.0), quarter]);
+        hold_keys(&mut harness, egui::Modifiers::ALT);
+        let at = app(&mut harness).on_screen(pt(quarter.0, quarter.1));
+        harness.drop_at(at);
+        harness.run_steps(3);
+        hold_keys(&mut harness, egui::Modifiers::NONE);
+        let all = objects(&mut harness);
+        assert_eq!(all.len(), 4);
+        let copies: Vec<&Object> = all.iter().filter(|object| !boxes.contains(&object.id)).collect();
+        assert!(copies.iter().all(|copy| !copy.locked && copy.group.is_none()));
+        let turned: Vec<Point> = copies.iter().map(|copy| copy.path.tight_bounds().center()).collect();
+        assert!(turned[0].distance(pt(-20.0, -10.0)) < 0.2, "{turned:?}");
+        assert!(turned[1].distance(pt(-54.0, 42.0)) < 0.2, "{turned:?}");
+        let boxes_now = middles(&mut harness);
+        for id in &boxes {
+            let at = all.iter().position(|object| object.id == *id).unwrap();
+            assert!(boxes_now[at].distance(was[boxes.iter().position(|b| b == id).unwrap()]) < 1e-6);
+        }
+        let _ = std::fs::remove_dir_all(folder);
+        if !look.is_empty() {
+            continue;
+        }
+
+        // A copy that follows what it's a copy of (the Repeat tool's),
+        // turned with Option held, is one more that follows it, as
+        // Duplicate makes one.
+        let mut harness = at_work(Tool::Fill);
+        for over in [Panel::Sequence, Panel::Stitch] {
+            app(&mut harness).settings.collapses(over.name(), true);
+        }
+        let own = a_box_to_repeat(&mut harness);
+        stroke(&mut harness, &[(0.0, 0.0), (5.0, 0.0), (22.0, 0.0)]);
+        let row = objects(&mut harness);
+        assert_eq!(row.len(), 3);
+        app(&mut harness).tools.take(Tool::Select);
+        harness.run_steps(3);
+        pick_in_layers(&mut harness, &row[0].name, 1);
+        assert_eq!(picked(&mut harness), [row[1].id]);
+        app(&mut harness).tools.take(Tool::Rotate);
+        harness.run_steps(2);
+        let middle = row[1].path.tight_bounds().center();
+        let about = (middle.x, middle.y);
+        hold_through(
+            &mut harness,
+            &[
+                round_from(about, 0.0, 15.0),
+                round_from(about, 45.0, 15.0),
+                round_from(about, 90.0, 15.0),
+            ],
+        );
+        hold_keys(&mut harness, egui::Modifiers::ALT);
+        let end = round_from(about, 90.0, 15.0);
+        let at = app(&mut harness).on_screen(pt(end.0, end.1));
+        harness.drop_at(at);
+        harness.run_steps(3);
+        hold_keys(&mut harness, egui::Modifiers::NONE);
+        let all = objects(&mut harness);
+        assert_eq!(all.len(), 4);
+        let copy = (all.iter())
+            .find(|object| !row.iter().any(|was| was.id == object.id))
+            .expect("the copy");
+        assert_eq!(copy.copy_of.map(|of| of.of), Some(own));
+        assert_eq!(picked(&mut harness), [copy.id]);
+    }
+}
+
+/// The Rotate tool's angle, in its bar under the cloth: not the
+/// Transform panel's field of the same name. None, where there's none.
+fn rotates_angle<'a>(harness: &'a Harness<'_, App>) -> Option<egui_kittest::Node<'a>> {
+    let panels = harness.ctx.content_rect().right() - panels::WIDE;
+    (harness.query_all_by_role(egui::accesskit::Role::TextInput)).find(|node| {
+        let rect = node.rect();
+        node.accesskit_node().label().as_deref() == Some("Angle")
+            && rect.left() > tools::WIDE_IN_TWO
+            && rect.right() < panels
+    })
+}
+
+/// Something of the Rotate tool's bar, under the cloth, by its name.
+fn in_rotates_bar<'a>(harness: &'a Harness<'_, App>, name: &'a str) -> egui_kittest::Node<'a> {
+    let angle = rotates_angle(harness).expect("the Rotate tool's angle").rect();
+    (harness.query_all_by_label(name))
+        .find(|node| (node.rect().center().y - angle.center().y).abs() < 4.0)
+        .unwrap_or_else(|| panic!("{name} in the Rotate tool's bar"))
+}
+
+/// What the Rotate tool's angle says.
+fn rotates_angle_says(harness: &Harness<'_, App>) -> String {
+    let field = rotates_angle(harness).expect("the Rotate tool's angle");
+    field.accesskit_node().value().unwrap_or_default()
+}
+
+/// Types in the Rotate tool's angle, in place of what's there, and a
+/// key after it.
+fn type_angle(harness: &mut Harness<'_, App>, typed: &str, then: egui::Key) {
+    rotates_angle(harness).expect("the Rotate tool's angle").click();
+    harness.run_steps(3);
+    if !typed.is_empty() {
+        harness.event(egui::Event::Text(typed.into()));
+        harness.run_steps(2);
+    }
+    harness.key_press(then);
+    harness.run_steps(3);
+}
+
+#[test]
+fn the_rotate_tools_bar_turns_whats_picked_by_an_angle_typed_about_its_point_or_a_copy_of_it() {
+    let (mut harness, boxes, folder) = two_boxes("rotate-bar");
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(2);
+    let changes = |harness: &mut Harness<'_, App>| app(harness).document().changes();
+    let middle = |harness: &mut Harness<'_, App>, at: usize| objects(harness)[at].path.tight_bounds().center();
+
+    // With Select in hand there's no angle under the cloth, nor with
+    // Repeat; with Rotate there is, an eighth of a turn to begin with,
+    // and Copy beside it, which waits while nothing's picked.
+    assert!(rotates_angle(&harness).is_none());
+    app(&mut harness).tools.take(Tool::Repeat);
+    harness.run_steps(3);
+    assert!(rotates_angle(&harness).is_none());
+    app(&mut harness).tools.take(Tool::Rotate);
+    harness.run_steps(3);
+    assert_eq!(rotates_angle_says(&harness), "45°");
+    let copy = in_rotates_bar(&harness, "Copy");
+    assert!(copy.accesskit_node().is_disabled());
+    assert!(copy.rect().left() > rotates_angle(&harness).unwrap().rect().right());
+    // Typed with nothing picked, it's the angle from then on, and
+    // nothing's turned.
+    let before = changes(&mut harness);
+    type_angle(&mut harness, "30", egui::Key::Enter);
+    assert_eq!(rotates_angle_says(&harness), "30°");
+    assert_eq!(changes(&mut harness), before);
+
+    // The first box picked and its point put at the middle of its foot:
+    // an angle typed, and Enter, turns it that far about the point, one
+    // change; the point stays where it is, and so does the box picked.
+    click_at(&mut harness, -30.0, -20.0);
+    click_at(&mut harness, -30.0, -10.0);
+    assert_eq!(picked(&mut harness), [boxes[0]]);
+    assert!(!in_rotates_bar(&harness, "Copy").accesskit_node().is_disabled());
+    type_angle(&mut harness, "90", egui::Key::Enter);
+    assert_eq!(changes(&mut harness), before + 1);
+    assert_eq!(rotates_angle_says(&harness), "90°");
+    assert!(
+        middle(&mut harness, 0).distance(pt(-20.0, -10.0)) < 0.2,
+        "{:?}",
+        middle(&mut harness, 0)
+    );
+    assert!(middle(&mut harness, 1).distance(pt(22.0, 14.0)) < 1e-6);
+    assert_eq!(picked(&mut harness), [boxes[0]]);
+    let point = app(&mut harness).rotate_point().unwrap();
+    assert!(point.distance(pt(-30.0, -10.0)) < 0.05, "{point:?}");
+    keep(&mut harness, "rotate-bar-typed");
+    // Enter again, nothing typed: as far again.
+    type_angle(&mut harness, "", egui::Key::Enter);
+    assert_eq!(changes(&mut harness), before + 2);
+    assert!(
+        middle(&mut harness, 0).distance(pt(-30.0, 0.0)) < 0.2,
+        "{:?}",
+        middle(&mut harness, 0)
+    );
+    undo(&mut harness);
+    assert!(middle(&mut harness, 0).distance(pt(-20.0, -10.0)) < 0.2);
+
+    // Copy: a copy of it turned that far again about the point, and
+    // picked, the box where it was; one change, gone back over as one.
+    let now = changes(&mut harness);
+    in_rotates_bar(&harness, "Copy").click();
+    harness.run_steps(3);
+    assert_eq!(changes(&mut harness), now + 1);
+    let all = objects(&mut harness);
+    assert_eq!(all.len(), 3);
+    assert!(middle(&mut harness, 0).distance(pt(-20.0, -10.0)) < 0.2);
+    let copy = all.iter().find(|object| !boxes.contains(&object.id)).expect("the copy");
+    assert!(
+        copy.path.tight_bounds().center().distance(pt(-30.0, 0.0)) < 0.2,
+        "{copy:?}"
+    );
+    assert_eq!(picked(&mut harness), [copy.id]);
+    let point = app(&mut harness).rotate_point().unwrap();
+    assert!(point.distance(pt(-30.0, -10.0)) < 0.05, "{point:?}");
+    keep(&mut harness, "rotate-bar-copy");
+    // Again: another, of the copy, as far again round.
+    in_rotates_bar(&harness, "Copy").click();
+    harness.run_steps(3);
+    assert_eq!(objects(&mut harness).len(), 4);
+    undo(&mut harness);
+    undo(&mut harness);
+    assert_eq!(objects(&mut harness).len(), 2);
+
+    // The same turn the other way: what's past a half turn is the turn
+    // the other way, with a minus, and so it's said.
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(2);
+    click_at(&mut harness, -20.0, -10.0);
+    assert_eq!(picked(&mut harness), [boxes[0]]);
+    click_at(&mut harness, -30.0, -10.0);
+    type_angle(&mut harness, "270", egui::Key::Enter);
+    assert_eq!(rotates_angle_says(&harness), "-90°");
+    assert!(
+        middle(&mut harness, 0).distance(pt(-30.0, -20.0)) < 0.2,
+        "{:?}",
+        middle(&mut harness, 0)
+    );
+    // Escape gives up what's typed: nothing's turned, and what's picked
+    // stays picked. What isn't an angle is nothing to turn by.
+    let now = changes(&mut harness);
+    type_angle(&mut harness, "30", egui::Key::Escape);
+    assert_eq!(rotates_angle_says(&harness), "-90°");
+    type_angle(&mut harness, "far", egui::Key::Enter);
+    assert_eq!(rotates_angle_says(&harness), "-90°");
+    assert_eq!((changes(&mut harness), picked(&mut harness)), (now, vec![boxes[0]]));
+
+    // Turned by a drag, it says how far as it's dragged, and that's its
+    // angle after: an eighth of a turn, with Shift.
+    let about = (-30.0, -10.0);
+    hold_through(
+        &mut harness,
+        &[
+            round_from(about, 0.0, 20.0),
+            round_from(about, 20.0, 20.0),
+            round_from(about, 40.0, 20.0),
+        ],
+    );
+    assert!((degrees_said(&rotates_angle_says(&harness)) - 40.0).abs() < 0.5);
+    hold_keys(&mut harness, egui::Modifiers::SHIFT);
+    assert_eq!(rotates_angle_says(&harness), "45°");
+    let end = round_from(about, 40.0, 20.0);
+    let at = app(&mut harness).on_screen(pt(end.0, end.1));
+    harness.drop_at(at);
+    harness.run_steps(3);
+    hold_keys(&mut harness, egui::Modifiers::NONE);
+    assert_eq!(rotates_angle_says(&harness), "45°");
+    assert_eq!(changes(&mut harness), now + 1);
+
+    // With another tool in hand, it isn't there; back, it's as it was.
+    app(&mut harness).tools.take(Tool::Select);
+    harness.run_steps(3);
+    assert!(rotates_angle(&harness).is_none());
+    app(&mut harness).tools.take(Tool::Rotate);
+    harness.run_steps(3);
+    assert_eq!(rotates_angle_says(&harness), "45°");
+    let _ = std::fs::remove_dir_all(folder);
+}
+
 #[test]
 fn two_clicks_on_an_object_show_its_needle_points_to_move_with_the_rest_gone_dark() {
     // Two boxes: one from (-40, -30) to (-20, -10), one from (10, 6)
@@ -16088,6 +16585,11 @@ fn two_boxes<'a>(tag: &str) -> (Harness<'a, App>, Vec<ObjectId>, std::path::Path
 
 /// The same, in a harness whose every step is so many seconds long.
 fn two_boxes_stepping<'a>(tag: &str, step: f32) -> (Harness<'a, App>, Vec<ObjectId>, std::path::PathBuf) {
+    two_boxes_in(egui::Theme::Light, tag, step)
+}
+
+/// The same, in the light look or the dark.
+fn two_boxes_in<'a>(theme: egui::Theme, tag: &str, step: f32) -> (Harness<'a, App>, Vec<ObjectId>, std::path::PathBuf) {
     let folder = std::env::temp_dir().join(format!("broidy-screens-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&folder);
     std::fs::create_dir_all(&folder).unwrap();
@@ -16107,7 +16609,7 @@ fn two_boxes_stepping<'a>(tag: &str, step: f32) -> (Harness<'a, App>, Vec<Object
     }
     let file = folder.join("Boxes.svg");
     std::fs::write(&file, io::design_to_svg(&design)).unwrap();
-    let mut harness = harness_stepping(egui::Theme::Light, MenuBar::Systems, step);
+    let mut harness = harness_stepping(theme, MenuBar::Systems, step);
     harness.run_steps(3);
     open_now(&mut harness, &file);
     app(&mut harness).tools.take(Tool::Select);
