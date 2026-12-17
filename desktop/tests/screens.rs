@@ -29623,10 +29623,19 @@ fn a_right_click_on_the_cloth_opens_a_menu_for_whats_under_the_pointer() {
         let row = on_menu(&harness, name).unwrap_or_else(|| panic!("{name}, in the menu"));
         assert!(!row.accesskit_node().is_disabled(), "{name}");
     }
-    // The menu is where the pointer was.
+    // The menu is where the pointer was: at its right, and down from it
+    // where all of it fits under it, or else as far up as it takes to be
+    // all in the window. (Since 0.3.16 it's taller than the room under
+    // the pointer here.)
     let fill = on_menu(&harness, "Fill").unwrap().rect();
     assert!(fill.left() >= first.x - 1.0 && fill.left() < first.x + 40.0, "{fill:?}");
-    assert!(fill.top() >= first.y && fill.top() < first.y + 40.0, "{fill:?}");
+    let foot = dab_on_menu(&harness, "Thread color").expect("the menu's foot").rect();
+    let window = harness.ctx.content_rect();
+    assert!(
+        (fill.top() >= first.y && fill.top() < first.y + 40.0)
+            || (foot.bottom() <= window.bottom() && foot.bottom() > window.bottom() - 30.0),
+        "{fill:?} {foot:?}"
+    );
 
     // The stitches there are, the Stitch panel's twelve, are in the
     // menu itself, a row each one under another in the order of the
@@ -29718,7 +29727,9 @@ fn a_right_click_on_the_cloth_opens_a_menu_for_whats_under_the_pointer() {
     harness.key_press(egui::Key::Escape);
     harness.run_steps(3);
     assert!(on_menu(&harness, "Cut").is_none());
-    click_at(&mut harness, -30.0, 30.0);
+    // (Where the cut box was: since 0.3.16 what's pasted is where the
+    // menu was opened.)
+    click_at(&mut harness, -30.0, -20.0);
     click_at(&mut harness, 22.0, 14.0);
     assert_eq!(picked(&mut harness), [ids[1]]);
     right_click(&mut harness, at);
@@ -29771,6 +29782,408 @@ fn a_right_click_on_the_cloth_opens_a_menu_for_whats_under_the_pointer() {
     dark.set_render_cursor(false);
     keep(&mut dark, "cloth-menu-dark");
     let _ = std::fs::remove_dir_all(folder);
+}
+
+/// A design of boxes of fill, each in its thread, opened from a file of
+/// its own, with the arrow in hand; with them, in the order they're
+/// sewn, and the folder the file's in.
+fn boxes<'a>(tag: &str, boxes: &[(Rect, Color)]) -> (Harness<'a, App>, Vec<ObjectId>, std::path::PathBuf) {
+    let folder = std::env::temp_dir().join(format!("broidy-screens-{tag}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&folder);
+    std::fs::create_dir_all(&folder).unwrap();
+    let mut design = Design::new("Boxes");
+    for (box_, thread) in boxes {
+        design.add(Object::new(
+            Outline::rect(*box_),
+            Stitch::Fill(FillStitch::default()),
+            *thread,
+        ));
+    }
+    let file = folder.join("Boxes.svg");
+    std::fs::write(&file, io::design_to_svg(&design)).unwrap();
+    let mut harness = harness(egui::Theme::Light, MenuBar::Systems);
+    harness.run_steps(3);
+    open_now(&mut harness, &file);
+    app(&mut harness).tools.take(Tool::Select);
+    harness.run_steps(2);
+    let ids: Vec<ObjectId> = objects(&mut harness).iter().map(|object| object.id).collect();
+    (harness, ids, folder)
+}
+
+/// Where an object's stitches are, in the middle, on the screen.
+fn middle_of(harness: &mut Harness<'_, App>, id: ObjectId) -> egui::Pos2 {
+    let at = app(harness).document().plan.extent_of(&[id]).center();
+    app(harness).on_screen(at)
+}
+
+/// Opens the menu over the cloth there and chooses what's called so in
+/// it: a row, or one of the order's buttons. The menu's gone after.
+fn choose_on_menu(harness: &mut Harness<'_, App>, at: egui::Pos2, name: &str) {
+    right_click(harness, at);
+    match on_menu(harness, name) {
+        Some(row) => row.click(),
+        None => harness.get_by_label(name).click(),
+    }
+    harness.run_steps(3);
+    assert!(on_menu(harness, "Paste").is_none(), "{name}: the menu's gone");
+}
+
+/// Two places a twentieth of a millimetre apart at most.
+fn within_a_hair(one: Point, other: Point) -> bool {
+    one.distance(other) < 0.05
+}
+
+/// The box round these objects' outlines, mm.
+fn outlines_of(harness: &mut Harness<'_, App>, ids: &[ObjectId]) -> Rect {
+    (objects(harness).iter())
+        .filter(|object| ids.contains(&object.id))
+        .fold(Rect::EMPTY, |all, object| all.union(object.bounds()))
+}
+
+#[test]
+fn the_menu_over_an_object_deletes_duplicates_groups_locks_and_hides_whats_picked() {
+    let (mut harness, ids, folder) = two_boxes("cloth-menu-more");
+    let (first, second) = (middle_of(&mut harness, ids[0]), middle_of(&mut harness, ids[1]));
+    let before = objects(&mut harness);
+
+    // Under Cut, Copy and Paste: Duplicate and Delete; under a line,
+    // Group, Lock and Hide.
+    right_click(&mut harness, first);
+    let rows = ["Cut", "Copy", "Paste", "Duplicate", "Delete", "Group", "Lock", "Hide"];
+    let tops: Vec<f32> = (rows.iter())
+        .map(|name| {
+            (on_menu(&harness, name).unwrap_or_else(|| panic!("{name}, in the menu")))
+                .rect()
+                .top()
+        })
+        .collect();
+    assert!(tops.windows(2).all(|pair| pair[1] >= pair[0] + 26.0), "{tops:?}");
+    assert!(tops[5] > tops[4] + 28.0, "a line between Delete and Group: {tops:?}");
+    // (One object is no group to make: Group waits, as the Edit
+    // menu's does. The rest are there to choose.)
+    assert!(on_menu(&harness, "Group").unwrap().accesskit_node().is_disabled());
+    assert!(on_menu(&harness, "Ungroup").is_none());
+    for name in ["Duplicate", "Delete", "Lock", "Hide"] {
+        assert!(
+            !on_menu(&harness, name).unwrap().accesskit_node().is_disabled(),
+            "{name}"
+        );
+    }
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(3);
+
+    // Delete takes what's picked out of the design, as the Delete key
+    // does: one change to go back over.
+    choose_on_menu(&mut harness, first, "Delete");
+    assert_eq!(objects(&mut harness).len(), 1);
+    assert_eq!(objects(&mut harness)[0].id, ids[1]);
+    undo(&mut harness);
+    assert_eq!(objects(&mut harness), before);
+
+    // Duplicate makes another of it, as the bar under the cloth does:
+    // sewn right after it, a little down and to the right, and picked.
+    choose_on_menu(&mut harness, first, "Duplicate");
+    let now = objects(&mut harness);
+    assert_eq!(now.len(), 3);
+    assert_eq!((now[0].id, now[2].id), (ids[0], ids[1]));
+    assert_eq!(picked(&mut harness), [now[1].id]);
+    let (was, copy) = (before[0].bounds(), now[1].bounds());
+    assert!(
+        within_a_hair(copy.min, was.min + pt(5.0, 5.0)) && within_a_hair(copy.max, was.max + pt(5.0, 5.0)),
+        "{copy:?}"
+    );
+    undo(&mut harness);
+    assert_eq!(objects(&mut harness), before);
+
+    // Lock locks it where it is, as its lock in the Layers panel does;
+    // Hide takes it off the cloth, as its eye does. One change each.
+    choose_on_menu(&mut harness, first, "Lock");
+    assert!(objects(&mut harness)[0].locked && !objects(&mut harness)[1].locked);
+    // (Locked, it's left out by a click on the cloth: the menu there
+    // isn't its, and so has no Unlock.)
+    right_click(&mut harness, first);
+    assert!(on_menu(&harness, "Cut").is_none() && on_menu(&harness, "Unlock").is_none());
+    assert!(on_menu(&harness, "Paste").is_some());
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(3);
+    undo(&mut harness);
+    assert_eq!(objects(&mut harness), before);
+    choose_on_menu(&mut harness, first, "Hide");
+    assert!(objects(&mut harness)[0].hidden && !objects(&mut harness)[1].hidden);
+    undo(&mut harness);
+    assert_eq!(objects(&mut harness), before);
+
+    // Over one of the two picked: Group makes one group of them, as
+    // the Edit menu's does. One change.
+    click_at(&mut harness, -30.0, -20.0);
+    click_with(&mut harness, second, egui::Modifiers::SHIFT);
+    assert_eq!(picked(&mut harness).len(), 2);
+    choose_on_menu(&mut harness, second, "Group");
+    let design = app(&mut harness).document().design.clone();
+    assert_eq!(design.groups.len(), 1);
+    let group = design.groups[0].id;
+    assert_eq!(design.group_objects(group), ids);
+    // Over a group, it's Ungroup in Group's place, which lets them go.
+    click_at(&mut harness, -30.0, 30.0);
+    right_click(&mut harness, first);
+    assert_eq!(picked(&mut harness), ids);
+    assert!(on_menu(&harness, "Group").is_none());
+    assert!(!on_menu(&harness, "Ungroup").unwrap().accesskit_node().is_disabled());
+    on_menu(&harness, "Ungroup").unwrap().click();
+    harness.run_steps(3);
+    assert!(app(&mut harness).document().design.groups.is_empty());
+    undo(&mut harness);
+    assert_eq!(app(&mut harness).document().design.groups.len(), 1);
+    undo(&mut harness);
+    assert_eq!(objects(&mut harness), before);
+    assert!(app(&mut harness).document().design.groups.is_empty());
+    let _ = std::fs::remove_dir_all(folder);
+}
+
+#[test]
+fn the_menu_over_an_object_brings_it_to_the_front_or_sends_it_to_the_back() {
+    let (blue, red, green) = (
+        Color::rgb(0x2B, 0x6C, 0xC4),
+        Color::rgb(0xC8, 0x10, 0x2E),
+        Color::rgb(0x2E, 0x8B, 0x57),
+    );
+    let (mut harness, ids, folder) = boxes(
+        "cloth-menu-order",
+        &[
+            (Rect::new(pt(-40.0, -30.0), pt(-20.0, -10.0)), blue),
+            (Rect::new(pt(10.0, 6.0), pt(34.0, 22.0)), red),
+            (Rect::new(pt(-10.0, 25.0), pt(10.0, 40.0)), green),
+        ],
+    );
+    let (a, b, c) = (ids[0], ids[1], ids[2]);
+    let order =
+        |harness: &mut Harness<'_, App>| -> Vec<ObjectId> { objects(harness).iter().map(|object| object.id).collect() };
+    let ways = ["Bring to Front", "Bring Forward", "Send Backward", "Send to Back"];
+
+    // The order: four buttons in a row under a line, one beside another.
+    let at_a = middle_of(&mut harness, a);
+    right_click(&mut harness, at_a);
+    let buttons: Vec<egui::Rect> = ways.iter().map(|name| harness.get_by_label(name).rect()).collect();
+    let hide = on_menu(&harness, "Hide").unwrap().rect();
+    assert!(
+        buttons.iter().all(|button| button.top() > hide.bottom() + 2.0),
+        "{buttons:?}"
+    );
+    assert!(
+        buttons
+            .windows(2)
+            .all(|two| two[1].left() > two[0].right() - 0.5 && two[1].top() == two[0].top()),
+        "{buttons:?}"
+    );
+    // (The first sewn is at the back: it can't be sent further back.)
+    let waits = |harness: &Harness<'_, App>, name: &str| harness.get_by_label(name).accesskit_node().is_disabled();
+    assert_eq!(ways.map(|name| waits(&harness, name)), [false, false, true, true]);
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(3);
+
+    // Bring Forward has it sewn after the next; Bring to Front, last,
+    // in front of them all. One change each.
+    choose_on_menu(&mut harness, at_a, "Bring Forward");
+    assert_eq!(order(&mut harness), [b, a, c]);
+    assert_eq!(picked(&mut harness), [a]);
+    undo(&mut harness);
+    assert_eq!(order(&mut harness), [a, b, c]);
+    choose_on_menu(&mut harness, at_a, "Bring to Front");
+    assert_eq!(order(&mut harness), [b, c, a]);
+    undo(&mut harness);
+    assert_eq!(order(&mut harness), [a, b, c]);
+
+    // The last sewn, in front: Send Backward, before the one before
+    // it; Send to Back, first.
+    let at_c = middle_of(&mut harness, c);
+    right_click(&mut harness, at_c);
+    assert_eq!(ways.map(|name| waits(&harness, name)), [true, true, false, false]);
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(3);
+    choose_on_menu(&mut harness, at_c, "Send Backward");
+    assert_eq!(order(&mut harness), [a, c, b]);
+    undo(&mut harness);
+    choose_on_menu(&mut harness, at_c, "Send to Back");
+    assert_eq!(order(&mut harness), [c, a, b]);
+    undo(&mut harness);
+    assert_eq!(order(&mut harness), [a, b, c]);
+
+    // A group's objects are passed together: brought forward past a
+    // group, it's sewn after all of the group.
+    let at_b = middle_of(&mut harness, b);
+    click_with(&mut harness, at_b, egui::Modifiers::NONE);
+    click_with(&mut harness, at_c, egui::Modifiers::SHIFT);
+    let ctx = harness.ctx.clone();
+    app(&mut harness).run(Command::Group, &ctx);
+    harness.run_steps(2);
+    choose_on_menu(&mut harness, at_a, "Bring Forward");
+    assert_eq!(order(&mut harness), [b, c, a]);
+    undo(&mut harness);
+    assert_eq!(order(&mut harness), [a, b, c]);
+    let _ = std::fs::remove_dir_all(folder);
+}
+
+/// A button of the menu over the cloth under its rows, by its name: a
+/// thread's dab by what the thread's called, or Thread color. (The
+/// tools' bar has a Thread color of its own.)
+fn dab_on_menu<'a>(harness: &'a Harness<'_, App>, title: &'a str) -> Option<egui_kittest::Node<'a>> {
+    let under = on_menu(harness, "Hide")?.rect();
+    (harness.query_all_by_label(title)).find(|node| {
+        let rect = node.rect();
+        rect.width() < 32.0 && rect.height() < 32.0 && rect.top() > under.bottom() && rect.left() >= under.left()
+    })
+}
+
+#[test]
+fn the_menu_over_an_object_sews_it_in_another_of_the_designs_threads() {
+    let (mut harness, ids, folder) = two_boxes("cloth-menu-thread");
+    let (blue, red) = (Color::rgb(0x2B, 0x6C, 0xC4), Color::rgb(0xC8, 0x10, 0x2E));
+    let first = middle_of(&mut harness, ids[0]);
+
+    // Under a line, at the menu's foot: the design's own threads, in
+    // the order they're first sewn, the one of what's picked ringed.
+    right_click(&mut harness, first);
+    let (dab_blue, dab_red) = (
+        dab_on_menu(&harness, "Blue").expect("blue, in the menu"),
+        dab_on_menu(&harness, "Red").expect("red, in the menu"),
+    );
+    assert!(dab_red.rect().left() > dab_blue.rect().right() - 0.5);
+    let on = |node: &egui_kittest::Node<'_>| node.accesskit_node().toggled() == Some(egui::accesskit::Toggled::True);
+    assert!(on(&dab_blue) && !on(&dab_red));
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(3);
+
+    // One clicked sews what's picked in it, as a thread chosen from the
+    // tools' bar does: one change, and the thread in hand from then on.
+    right_click(&mut harness, first);
+    dab_on_menu(&harness, "Red").unwrap().click();
+    harness.run_steps(3);
+    assert!(on_menu(&harness, "Paste").is_none());
+    assert_eq!(
+        (objects(&mut harness)[0].thread, objects(&mut harness)[1].thread),
+        (red, red)
+    );
+    assert_eq!(app(&mut harness).tools.thread(), red);
+    undo(&mut harness);
+    assert_eq!(objects(&mut harness)[0].thread, blue);
+
+    // Beside them, Thread Color opens the threads to choose from, as the
+    // tools' bar's thread does; one chosen there sews what's picked in it.
+    right_click(&mut harness, first);
+    dab_on_menu(&harness, "Thread color")
+        .expect("Thread color, in the menu")
+        .click();
+    // (Asked for after the tools' bar is drawn, it's shown from the next
+    // drawing on: a step more than from its own button.)
+    harness.run_steps(4);
+    assert!(on_menu(&harness, "Paste").is_none());
+    assert!(app(&mut harness).tools.choosing_thread());
+    harness.get_by_label("Green").click();
+    harness.run_steps(3);
+    assert_eq!(objects(&mut harness)[0].thread, Color::rgb(0x2E, 0x8B, 0x57));
+    assert_eq!(objects(&mut harness)[1].thread, red);
+    let _ = std::fs::remove_dir_all(folder);
+}
+
+#[test]
+fn paste_from_the_menu_over_the_cloth_puts_whats_pasted_where_it_was_asked_for() {
+    let (mut harness, ids, folder) = two_boxes("cloth-menu-paste");
+    let first = middle_of(&mut harness, ids[0]);
+    let new_ones = |harness: &mut Harness<'_, App>| -> Vec<ObjectId> {
+        (objects(harness).iter())
+            .map(|object| object.id)
+            .filter(|id| !ids.contains(id))
+            .collect()
+    };
+    choose_on_menu(&mut harness, first, "Copy");
+
+    // Over the cloth where nothing is: what's pasted has its middle
+    // where the menu was opened. One change.
+    let empty = app(&mut harness).on_screen(pt(-30.0, 30.0));
+    choose_on_menu(&mut harness, empty, "Paste");
+    let pasted = new_ones(&mut harness);
+    assert_eq!(pasted.len(), 1);
+    assert_eq!(picked(&mut harness), pasted);
+    let round = outlines_of(&mut harness, &pasted);
+    assert!(within_a_hair(round.center(), pt(-30.0, 30.0)), "{round:?}");
+    assert!((round.width() - 20.0).abs() < 0.01 && (round.height() - 20.0).abs() < 0.01);
+    undo(&mut harness);
+    assert!(new_ones(&mut harness).is_empty());
+
+    // Over an object, the same: its middle where the menu was opened.
+    let on_red = app(&mut harness).on_screen(pt(26.0, 18.0));
+    choose_on_menu(&mut harness, on_red, "Paste");
+    let pasted = new_ones(&mut harness);
+    assert_eq!(pasted.len(), 1);
+    let round = outlines_of(&mut harness, &pasted);
+    assert!(within_a_hair(round.center(), pt(26.0, 18.0)), "{round:?}");
+    undo(&mut harness);
+
+    // The Edit menu's Paste puts it where it did: where it was copied
+    // from, beside what it would lie exactly over.
+    let ctx = harness.ctx.clone();
+    app(&mut harness).run(Command::Paste, &ctx);
+    harness.run_steps(2);
+    let pasted = new_ones(&mut harness);
+    let round = outlines_of(&mut harness, &pasted);
+    assert!(within_a_hair(round.center(), pt(-25.0, -15.0)), "{round:?}");
+    undo(&mut harness);
+    assert!(new_ones(&mut harness).is_empty());
+
+    // A drawing copied in another program too: the middle of all it
+    // brings at the point.
+    app(&mut harness).clipboard = Clipboard::Handed(Some(COPIED_IN_INKSCAPE.to_vec()));
+    let there = app(&mut harness).on_screen(pt(15.0, -30.0));
+    choose_on_menu(&mut harness, there, "Paste");
+    let pasted = new_ones(&mut harness);
+    assert_eq!(pasted.len(), 4);
+    assert_eq!(picked(&mut harness), pasted);
+    let round = outlines_of(&mut harness, &pasted);
+    assert!(within_a_hair(round.center(), pt(15.0, -30.0)), "{round:?}");
+    let _ = std::fs::remove_dir_all(folder);
+}
+
+#[test]
+fn the_menu_over_an_object_is_in_the_window_wherever_it_is_opened() {
+    let (blue, red) = (Color::rgb(0x2B, 0x6C, 0xC4), Color::rgb(0xC8, 0x10, 0x2E));
+    for (theme, name) in [
+        (egui::Theme::Light, "cloth-menu-low"),
+        (egui::Theme::Dark, "cloth-menu-low-dark"),
+    ] {
+        let (mut harness, ids, folder) = boxes(
+            name,
+            &[
+                (Rect::new(pt(-40.0, -46.0), pt(-20.0, -36.0)), blue),
+                (Rect::new(pt(-10.0, 38.0), pt(10.0, 48.0)), red),
+            ],
+        );
+        if theme == egui::Theme::Dark {
+            harness.ctx.set_theme(theme);
+            harness.run_steps(3);
+        }
+        let window = harness.ctx.content_rect();
+        for id in ids {
+            // High on the cloth and low on it, all of it's in the
+            // window: the stitches at its head, the threads at its foot.
+            let at = middle_of(&mut harness, id);
+            right_click(&mut harness, at);
+            let fill = on_menu(&harness, "Fill").expect("the stitches").rect();
+            let foot = dab_on_menu(&harness, "Thread color")
+                .expect("Thread color, in the menu")
+                .rect();
+            assert!(
+                fill.top() >= window.top() && foot.bottom() <= window.bottom(),
+                "{fill:?} {foot:?}"
+            );
+            // (Beside the pointer, at its right.)
+            assert!((fill.left() - at.x).abs() < 12.0, "{fill:?} {at:?}");
+            harness.set_render_cursor(false);
+            keep(&mut harness, &format!("{name}-{}", id.0));
+            harness.key_press(egui::Key::Escape);
+            harness.run_steps(3);
+        }
+        let _ = std::fs::remove_dir_all(folder);
+    }
 }
 
 /// The eye a part is of, in the design: its group, and what it's set as.

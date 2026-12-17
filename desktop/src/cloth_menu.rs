@@ -16,6 +16,21 @@
 //! Done. Over the cloth where nothing is,
 //! it's Paste alone, and what's picked stays as it is.
 //!
+//! Since 0.3.16, under Paste over an object: Duplicate, as the bar under
+//! the cloth makes a copy, and Delete, as the Delete key takes what's
+//! picked out; under a line, Group (or, where what's picked is a group,
+//! Ungroup) as the Edit menu has it, and Lock and Hide, as a layer's
+//! lock and eye in the Layers panel; under a line, the order it's sewn
+//! in as it lies on the cloth, a row of four buttons (Bring to Front,
+//! Bring Forward, Send Backward, Send to Back); and under a line, the
+//! design's own threads, a dab each, the one what's picked is sewn in
+//! ringed, one clicked sewing what's picked in it as a thread chosen in
+//! the tools' bar does, with Thread color at their right opening the
+//! threads to choose from there. Paste from the menu, over an object or
+//! the cloth alone, puts the middle of what's pasted where the menu was
+//! opened. Locked and hidden objects aren't picked by a click on the
+//! cloth, so the menu is never theirs, and has no Unlock or Show.
+//!
 //! It comes up whatever tool is in hand, but not while the tool is in
 //! the middle of something: a line being placed, words being typed, a
 //! point or a path waited for. On a Mac a click with Control held is
@@ -25,30 +40,55 @@
 use crate::app::{COPY, CUT, PASTE};
 use crate::by_hand::MenuAsked;
 use crate::canvas::Canvas;
-use crate::document::Document;
+use crate::document::{Document, Stack};
+use crate::icons::Icon;
+use crate::selection_bar::{GROUP, UNGROUP};
 use crate::stitch;
+use crate::thread_picker;
+use crate::threads::Thread;
 use crate::tools::Tool;
 use crate::widgets;
 use crate::widgets::RowPicture;
 use crate::words::words;
 use crate::work::joins_set;
-use broidy_engine::model::{Join, ObjectId};
+use broidy_engine::geom::Point;
+use broidy_engine::model::{Color, Join, ObjectId, Spool};
 use eframe::egui::os::OperatingSystem;
-use eframe::egui::{self, Color32, Key, Modifiers, Painter, PointerButton, Rect, Response, Stroke, Ui, vec2};
+use eframe::egui::{
+    self, Color32, Key, Modifiers, Painter, PointerButton, Rect, Response, Role, Sense, Stroke, Ui, Vec2, WidgetInfo,
+    pos2, vec2,
+};
 
-/// How wide the menu is, and a needle point's.
+/// How wide the menu is over the cloth alone, and over an object or a
+/// needle point.
 const WIDE: f32 = 200.0;
-const STITCHES_WIDE: f32 = 230.0;
+const OBJECT_WIDE: f32 = 230.0;
 /// How thick the lines of a stitch's picture are in its row.
 const PICTURE_LINE: f32 = 1.2;
+/// The order's buttons, and the threads' row: how tall it is, a dab's
+/// place across in it, and how many rows of dabs there are at most.
+const BUTTON: f32 = 28.0;
+const DAB_ROW: f32 = 28.0;
+const DAB: f32 = 26.0;
+const DAB_ROWS: usize = 2;
 
 /// What was chosen in the menu that's the app's to do: the Edit menu's
-/// commands of the same names.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// commands of the same names, and the thread chosen.
+#[derive(Clone, Debug, PartialEq)]
 pub enum MenuAsk {
     Cut,
     Copy,
-    Paste,
+    /// Paste, the middle of what's pasted where the menu was opened, mm
+    /// from the hoop's middle.
+    Paste(Point),
+    Group,
+    Ungroup,
+    /// What's picked sewn in this thread, as one chosen in the tools'
+    /// bar is.
+    Thread(Thread),
+    /// The threads to choose from, opened as the tools' bar's thread
+    /// opens them.
+    Threads,
 }
 
 /// The joins of the satin a menu was opened over, where they show: whose
@@ -97,6 +137,9 @@ pub(crate) struct ClothMenu {
     asked: Option<MenuAsk>,
     /// The joins of the satin it was opened over, where they show.
     joins: Option<JoinsThere>,
+    /// Where on the cloth it was opened, mm from the hoop's middle:
+    /// where Paste puts what's pasted.
+    at: Point,
 }
 
 /// Whether the primary button went down with Control held, on a Mac,
@@ -156,7 +199,8 @@ impl Canvas {
         let at = ui.input(|input| input.pointer.interact_pos());
         let mut open = (was_open && !free).then_some(egui::SetOpenCommand::Bool(false));
         if asked && let Some(at) = at.filter(|at| self.view.contains(*at)) {
-            match document.object_at(self.place(at), self.pick_reach()) {
+            self.menu.at = self.place(at);
+            match document.object_at(self.menu.at, self.pick_reach()) {
                 // (With an object's stitches being set by hand it's
                 // the needle points' menu, for the one that's there.)
                 _ if self.sets_stitches().is_some() => {
@@ -181,9 +225,9 @@ impl Canvas {
                 .flatten();
             open = Some(egui::SetOpenCommand::Bool(true));
         }
-        let over = self.menu.over;
+        let (over, put_at) = (self.menu.over, self.menu.at);
         let of_stitches = self.stitch_menu_shows();
-        let wide = if over == Over::Stitches { STITCHES_WIDE } else { WIDE };
+        let wide = if over == Over::Cloth { WIDE } else { OBJECT_WIDE };
         let (mut chosen, mut of_points, mut of_joins) = (None, None, None);
         let joins = (self.menu.joins.as_ref()).map(|there| {
             let under = there.under.filter(|k| there.shown[*k].1);
@@ -198,7 +242,7 @@ impl Canvas {
                 ui.spacing_mut().item_spacing.y = 0.0;
                 match over {
                     Over::Stitches => of_points = stitch_rows(ui, of_stitches),
-                    _ => (chosen, of_joins) = rows(ui, document, over == Over::Object, joins),
+                    _ => (chosen, of_joins) = rows(ui, document, over == Over::Object, joins, put_at),
                 }
             });
         if let Some(asked) = of_points {
@@ -207,7 +251,9 @@ impl Canvas {
         if let Some(asked) = of_joins {
             self.join_asked(asked, document);
         }
-        self.menu.asked = chosen.or(self.menu.asked);
+        if chosen.is_some() {
+            self.menu.asked = chosen;
+        }
         self.menu.open = egui::Popup::is_id_open(ui.ctx(), id);
     }
 }
@@ -270,41 +316,54 @@ fn sign(plus: bool) -> impl Fn(&Painter, Rect, Color32) {
     }
 }
 
+/// A line across the menu, between its parts.
+fn line(ui: &mut Ui) {
+    ui.add_space(3.0);
+    ui.separator();
+    ui.add_space(3.0);
+}
+
+/// A row of the menu that's the name of what it does, with the keys
+/// that do it too at its right: its name in line with the stitches'
+/// over an object (`pictured`). It waits where it `can`'t be chosen.
+/// Whether it was chosen, the menu closed then.
+fn row(ui: &mut Ui, name: &str, keys: Option<&egui::KeyboardShortcut>, can: bool, pictured: bool) -> bool {
+    let keys = keys.map(|keys| ui.ctx().format_shortcut(keys));
+    let row = ui.add_enabled_ui(can, |ui| match pictured {
+        true => widgets::menu_row_pictured(ui, name, keys.as_deref(), None, None),
+        false => widgets::menu_row(ui, name, keys.as_deref(), None),
+    });
+    let chosen = row.inner.clicked();
+    if chosen {
+        ui.close();
+    }
+    chosen
+}
+
 /// The menu's rows: over an object, the stitches and under a line Cut,
-/// Copy and Paste; over a satin whose joins show, Add Join and Delete
-/// Join between them, as `joins` says they can be had; over the cloth
-/// alone, Paste. Gives what was chosen that's the app's to do, and what
-/// was of the joins.
+/// Copy, Paste, Duplicate and Delete; over a satin whose joins show, Add
+/// Join and Delete Join between them, as `joins` says they can be had;
+/// then Group (or Ungroup), Lock and Hide, the order, and the threads,
+/// a line before each. Over the cloth alone, Paste. Paste puts what's
+/// pasted `at` the place the menu was opened. Gives what was chosen
+/// that's the app's to do, and what was of the joins.
 fn rows(
     ui: &mut Ui,
     document: &mut Document,
     over_object: bool,
     joins: Option<(bool, bool)>,
+    at: Point,
 ) -> (Option<MenuAsk>, Option<JoinAsk>) {
     let said = words();
     let mut chosen = None;
-    let mut row = |ui: &mut Ui, name: &str, keys: &egui::KeyboardShortcut, can: bool, ask: MenuAsk| {
-        let keys = ui.ctx().format_shortcut(keys);
-        let row = ui.add_enabled_ui(can, |ui| {
-            // (Its name in line with the stitches' over an object.)
-            match over_object {
-                true => widgets::menu_row_pictured(ui, name, Some(&keys), None, None),
-                false => widgets::menu_row(ui, name, Some(&keys), None),
-            }
-        });
-        if row.inner.clicked() {
-            chosen = Some(ask);
-            ui.close();
-        }
-    };
     if !over_object {
-        row(ui, said.paste, &PASTE, true, MenuAsk::Paste);
+        if row(ui, said.paste, Some(&PASTE), true, false) {
+            chosen = Some(MenuAsk::Paste(at));
+        }
         return (chosen, None);
     }
     stitches(ui, document);
-    ui.add_space(3.0);
-    ui.separator();
-    ui.add_space(3.0);
+    line(ui);
     let mut of_joins = None;
     if let Some((can_add, can_delete)) = joins {
         let (plus, minus) = (sign(true), sign(false));
@@ -320,17 +379,178 @@ fn rows(
                 ui.close();
             }
         }
-        ui.add_space(3.0);
-        ui.separator();
-        ui.add_space(3.0);
+        line(ui);
     }
     // (As the Edit menu has them: the first two wait for something
     // picked.)
     let picked = !document.selection().is_empty();
-    row(ui, said.cut, &CUT, picked, MenuAsk::Cut);
-    row(ui, said.copy, &COPY, picked, MenuAsk::Copy);
-    row(ui, said.paste, &PASTE, true, MenuAsk::Paste);
+    for (name, keys, can, ask) in [
+        (said.cut, &CUT, picked, MenuAsk::Cut),
+        (said.copy, &COPY, picked, MenuAsk::Copy),
+        (said.paste, &PASTE, true, MenuAsk::Paste(at)),
+    ] {
+        if row(ui, name, Some(keys), can, true) {
+            chosen = Some(ask);
+        }
+    }
+    // A copy of what's picked, as the bar under the cloth makes one, and
+    // what's picked taken out, as the Delete key takes it, which waits
+    // where it's all locked as that bar's Delete does. (Its key is the
+    // one a needle point's Delete has.)
+    if row(ui, said.settings.duplicate, None, picked, true) {
+        document.copy_selection();
+    }
+    let delete = egui::KeyboardShortcut::new(Modifiers::NONE, Key::Backspace);
+    if row(ui, said.delete, Some(&delete), document.can_change_selection(), true) {
+        document.delete_selection();
+    }
+    line(ui);
+    // What's picked made one group, as the Edit menu does; or, where it's
+    // a group with none to make, let out of it.
+    if document.can_ungroup() && !document.can_group() {
+        if row(ui, said.ungroup, Some(&UNGROUP), true, true) {
+            chosen = Some(MenuAsk::Ungroup);
+        }
+    } else if row(ui, said.group, Some(&GROUP), document.can_group(), true) {
+        chosen = Some(MenuAsk::Group);
+    }
+    // Locked and taken off the cloth, as a layer's lock and eye do. (The
+    // Layers panel's words for them, which some languages say before a
+    // layer's name with a colon after.)
+    let bare = |said: &'static str| said.trim_end_matches(':');
+    if row(ui, bare(said.lock_layer), None, document.can_lock_picked(), true) {
+        document.lock_picked();
+    }
+    if row(ui, bare(said.hide_layer), None, document.can_hide_picked(), true) {
+        document.hide_picked();
+    }
+    line(ui);
+    order(ui, document);
+    line(ui);
+    if let Some(asked) = threads(ui, document) {
+        chosen = Some(asked);
+    }
     (chosen, of_joins)
+}
+
+/// The order what's picked is sewn in, as it lies on the cloth, where
+/// what's sewn last is in front: a row of four buttons, the first in
+/// line with the stitches' pictures, each named to hover for. Each sews
+/// what's picked so (see [`Document::restack`]), one change, and waits
+/// where nothing would move for it.
+fn order(ui: &mut Ui, document: &mut Document) {
+    let said = words();
+    let mut chosen = None;
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 4.0;
+        ui.add_space(5.0);
+        for (icon, name, way) in [
+            (Icon::BringToFront, said.bring_to_front, Stack::ToFront),
+            (Icon::BringForward, said.bring_forward, Stack::Forward),
+            (Icon::SendBackward, said.send_backward, Stack::Backward),
+            (Icon::SendToBack, said.send_to_back, Stack::ToBack),
+        ] {
+            if widgets::icon_button_when(ui, icon, name, BUTTON, document.can_restack(way)).clicked() {
+                chosen = Some(way);
+            }
+        }
+    });
+    if let Some(way) = chosen {
+        document.restack(way);
+        ui.close();
+    }
+}
+
+/// The threads the design is sewn in, in the order they're first sewn
+/// (as the Sequence panel's bars have them): each its color and the
+/// spool it is, where the design says one.
+fn sewn_in(document: &Document) -> Vec<(Color, Option<Spool>)> {
+    let mut threads: Vec<(Color, Option<Spool>)> = Vec::new();
+    for block in document.plan.blocks.iter().filter(|block| !block.runs.is_empty()) {
+        let thread = (block.color, block.spool.clone());
+        if !threads.contains(&thread) {
+            threads.push(thread);
+        }
+    }
+    threads
+}
+
+/// The thread a color and a spool are, to choose: the spool the design
+/// says, or the one its color is known as.
+fn thread_of((color, spool): &(Color, Option<Spool>)) -> Thread {
+    match spool {
+        Some(spool) => Thread {
+            chart: spool.chart.clone(),
+            code: spool.number.clone(),
+            name: spool.name.clone(),
+            color: *color,
+        },
+        None => Thread::of(*color),
+    }
+}
+
+/// The design's own threads, a dab each (as the threads to choose from
+/// have them) in the order they're first sewn, as many as `DAB_ROWS`
+/// rows hold, the one of what's picked among them and ringed; and at
+/// the first row's right end, Thread color, which opens the threads to
+/// choose from as the tools' bar's thread does. A dab clicked sews
+/// what's picked in its thread. They wait where what's picked is all
+/// locked, as rethreading leaves what's locked. Gives what was chosen.
+fn threads(ui: &mut Ui, document: &Document) -> Option<MenuAsk> {
+    let said = words();
+    // The thread of what's picked: the first of it that isn't locked.
+    let design = &document.design;
+    let in_use = (document.selection().iter())
+        .filter_map(|id| design.object(*id))
+        .find(|object| !design.is_locked(object))
+        .map(|object| (object.thread, object.spool.clone()));
+    let can = in_use.is_some();
+    let across = ((ui.available_width() - 5.0 - BUTTON - 4.0) / DAB).floor().max(1.0) as usize;
+    let most = across * DAB_ROWS;
+    let mut shown = sewn_in(document);
+    if shown.len() > most {
+        let theirs = in_use
+            .as_ref()
+            .and_then(|in_use| shown.iter().position(|thread| thread == in_use));
+        let kept = theirs.filter(|at| *at >= most).map(|at| shown[at].clone());
+        shown.truncate(if kept.is_some() { most - 1 } else { most });
+        shown.extend(kept);
+    }
+    let rows = shown.len().div_ceil(across).max(1);
+    let mut chosen = None;
+    ui.add_enabled_ui(can, |ui| {
+        let (room, _) = ui.allocate_exact_size(vec2(ui.available_width(), rows as f32 * DAB_ROW), Sense::hover());
+        let sense = if can { Sense::click() } else { Sense::hover() };
+        for (at, thread) in shown.iter().enumerate() {
+            let (row, column) = (at / across, at % across);
+            let middle = pos2(
+                room.left() + 5.0 + DAB * (column as f32 + 0.5),
+                room.top() + DAB_ROW * (row as f32 + 0.5),
+            );
+            let rect = Rect::from_center_size(middle, Vec2::splat(DAB));
+            let response = ui.interact(rect, ui.scope_id().with(("menu-thread", at)), sense);
+            let on = in_use.as_ref() == Some(thread);
+            let thread = thread_of(thread);
+            let title = thread.title();
+            response.widget_info(|| WidgetInfo::selected(Role::Button, can, on, &title));
+            thread_picker::dab(ui, middle, 9.0, thread.color, on, &response);
+            if response.clicked() {
+                chosen = Some(MenuAsk::Thread(thread));
+            }
+            response.on_hover_text(title);
+        }
+        let button = Rect::from_min_size(pos2(room.right() - BUTTON - 2.0, room.top()), Vec2::splat(BUTTON));
+        let more = ui.put(button, |ui: &mut Ui| {
+            widgets::icon_button_when(ui, Icon::Colors, said.thread_color, BUTTON, can)
+        });
+        if more.clicked() {
+            chosen = Some(MenuAsk::Threads);
+        }
+    });
+    if chosen.is_some() {
+        ui.close();
+    }
+    chosen
 }
 
 /// The rows of a needle point's menu, while an object's stitches are

@@ -133,6 +133,13 @@ pub enum Icon {
     /// What's picked made one group, and let out of its groups.
     Group,
     Ungroup,
+    /// What's picked sewn last, in front of all the rest; after the
+    /// next; before the one before; and first, at the back (the menu
+    /// over the cloth).
+    BringToFront,
+    BringForward,
+    SendBackward,
+    SendToBack,
     /// The Agent panel and its button; the chats there were; the guide
     /// to setting an agent up; and what stops one at work.
     Assistant,
@@ -339,6 +346,10 @@ impl Icon {
             Icon::MirrorBoth => include_str!("../assets/icons/mirror-both.svg"),
             Icon::Group => include_str!("../assets/icons/group.svg"),
             Icon::Ungroup => include_str!("../assets/icons/ungroup.svg"),
+            Icon::BringToFront => include_str!("../assets/icons/order-to-front.svg"),
+            Icon::BringForward => include_str!("../assets/icons/order-forward.svg"),
+            Icon::SendBackward => include_str!("../assets/icons/order-backward.svg"),
+            Icon::SendToBack => include_str!("../assets/icons/order-to-back.svg"),
             Icon::Assistant => include_str!("../assets/icons/sparkles.svg"),
             Icon::History => include_str!("../assets/icons/history.svg"),
             Icon::Guide => include_str!("../assets/icons/book-open.svg"),
@@ -698,6 +709,10 @@ mod tests {
             Icon::MirrorBoth,
             Icon::Group,
             Icon::Ungroup,
+            Icon::BringToFront,
+            Icon::BringForward,
+            Icon::SendBackward,
+            Icon::SendToBack,
             Icon::Assistant,
             Icon::History,
             Icon::Guide,

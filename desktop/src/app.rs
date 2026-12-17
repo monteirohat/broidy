@@ -89,6 +89,10 @@ pub enum Command {
     /// was copied or cut of a design here, or a drawing copied in
     /// another program.
     Paste,
+    /// Pastes as Paste does, the middle of what's pasted at this place
+    /// on the cloth, mm from the hoop's middle: the menu over the
+    /// cloth's Paste, where it was opened.
+    PasteAt(Point),
     /// Makes one group of what's picked in the design that's showing.
     Group,
     /// Lets what's picked there out of its groups.
@@ -1247,8 +1251,9 @@ impl App {
     /// with the arrow in hand for what came, all of it picked: what was
     /// copied or cut of a design here, as it was; or a drawing copied
     /// in another program, of which it says what was left out. Or says
-    /// that there was nothing to paste, or why it couldn't be.
-    fn paste(&mut self) {
+    /// that there was nothing to paste, or why it couldn't be. With a
+    /// place on the cloth (`at`, mm), the middle of what came is there.
+    fn paste(&mut self, at: Option<Point>) {
         let said = words();
         let Some(drawing) = self.clipboard.drawing() else {
             self.notice = Some(Notice {
@@ -1257,7 +1262,7 @@ impl App {
             });
             return;
         };
-        match self.tabs[self.current].document.paste(&drawing) {
+        match self.tabs[self.current].document.paste_at(&drawing, at) {
             Ok(notes) => {
                 self.tools.take(Tool::Select);
                 if !notes.is_empty() {
@@ -2041,8 +2046,9 @@ impl App {
             }
             Command::Undo | Command::Redo => {}
             // (Into the design that's showing.)
-            Command::Paste if self.edits(ctx) => self.paste(),
-            Command::Paste => {}
+            Command::Paste if self.edits(ctx) => self.paste(None),
+            Command::PasteAt(at) if self.edits(ctx) => self.paste(Some(at)),
+            Command::Paste | Command::PasteAt(_) => {}
             // (Of what's picked there.)
             Command::Copy if self.edits(ctx) => self.copy(false),
             Command::Cut if self.edits(ctx) => self.copy(true),
@@ -2939,11 +2945,19 @@ impl App {
                 lettering.path_picked();
             }
             // What was chosen in the menu over the cloth that the Edit
-            // menu has too: done as it's done from there.
+            // menu has too: done as it's done from there. (Paste, where
+            // the menu was opened.) A thread chosen there is as one
+            // chosen in the tools' bar, and Thread color opens the
+            // threads to choose from there.
+            let mut threaded = None;
             match tab.canvas.menu_asked() {
                 Some(MenuAsk::Cut) => commands.push(Command::Cut),
                 Some(MenuAsk::Copy) => commands.push(Command::Copy),
-                Some(MenuAsk::Paste) => commands.push(Command::Paste),
+                Some(MenuAsk::Paste(at)) => commands.push(Command::PasteAt(at)),
+                Some(MenuAsk::Group) => commands.push(Command::Group),
+                Some(MenuAsk::Ungroup) => commands.push(Command::Ungroup),
+                Some(MenuAsk::Thread(thread)) => threaded = Some(Asked::Thread(thread)),
+                Some(MenuAsk::Threads) => self.tools.choose_thread(&mut self.settings),
                 None => {}
             }
             // An object's stitches opened to be set by hand have Nodes
@@ -3098,6 +3112,9 @@ impl App {
                 } else {
                     (self.selection_bar).show(&ctx, view, tool, &mut tab.canvas, &mut tab.document, unit);
                 }
+            }
+            if let Some(asked) = threaded {
+                self.give(asked);
             }
             self.list_issues(&ctx);
         }

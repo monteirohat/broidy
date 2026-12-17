@@ -441,7 +441,8 @@ fn chart_list(ui: &mut Ui, settings: &Settings, within: &mut bool) -> Option<Str
 }
 
 /// A round dab of a thread's color, ringed when it's the one in use.
-fn dab(ui: &Ui, middle: Pos2, radius: f32, color: Color, in_use: bool, response: &Response) {
+/// (The menu over the cloth's threads are dabs too.)
+pub(crate) fn dab(ui: &Ui, middle: Pos2, radius: f32, color: Color, in_use: bool, response: &Response) {
     let colors = theme::palette(ui.ctx());
     let painter = ui.painter();
     painter.circle_filled(middle, radius, Color32::from_rgb(color.r, color.g, color.b));

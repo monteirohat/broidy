@@ -1477,6 +1477,79 @@ impl Document {
         .is_some()
     }
 
+    /// Locks what's picked where it is, each object as its lock in the
+    /// Layers panel locks it: one change. False, with it all locked
+    /// already.
+    pub fn lock_picked(&mut self) -> bool {
+        self.switch_on_picked(|object| &mut object.locked)
+    }
+
+    /// Takes what's picked off the cloth, each object as its eye in the
+    /// Layers panel does: one change. It stays in the design, and isn't
+    /// sewn while it's off. False, with it all off already.
+    pub fn hide_picked(&mut self) -> bool {
+        self.switch_on_picked(|object| &mut object.hidden)
+    }
+
+    /// Whether something picked isn't locked, to lock.
+    pub fn can_lock_picked(&self) -> bool {
+        self.any_picked(|object| !object.locked)
+    }
+
+    /// Whether something picked is on the cloth, to take off.
+    pub fn can_hide_picked(&self) -> bool {
+        self.any_picked(|object| !object.hidden)
+    }
+
+    /// Whether one of the objects picked is so.
+    fn any_picked(&self, is: impl Fn(&Object) -> bool) -> bool {
+        (self.selection.iter()).filter_map(|id| self.design.object(*id)).any(is)
+    }
+
+    /// Turns one of the switches each object picked has (its lock, its
+    /// eye's) on: one change, where it was off of one of them.
+    fn switch_on_picked(&mut self, switch: fn(&mut Object) -> &mut bool) -> bool {
+        let picked = self.selection.clone();
+        self.change(|design| {
+            let mut changed = false;
+            for id in &picked {
+                if let Some(on) = design.object_mut(*id).map(switch).filter(|on| !**on) {
+                    (*on, changed) = (true, true);
+                }
+            }
+            changed.then_some(())
+        })
+        .is_some()
+    }
+
+    /// Sews what's picked elsewhere in the order, as it lies on the
+    /// cloth, where what's sewn last is in front (see [`Stack`]): one
+    /// change. Each object stays among its folder's, and what's picked
+    /// keeps its own order. A step forward or back passes the next that
+    /// isn't picked, or the one before: with the rest of its group, of
+    /// one that isn't what's picked's own. False, where it's all where
+    /// it would go already, or the order isn't the person's to change
+    /// (sewn as a cap is).
+    pub fn restack(&mut self, way: Stack) -> bool {
+        if !self.can_restack(way) {
+            return false;
+        }
+        let picked = self.selection.clone();
+        self.change(|design| {
+            let order = restacked(design, &picked, way);
+            design.set_order(&order).then_some(())
+        })
+        .is_some()
+    }
+
+    /// Whether what's picked would be sewn elsewhere going that way.
+    pub fn can_restack(&self, way: Stack) -> bool {
+        let now = self.design.objects.iter().map(|object| object.id);
+        self.design.settings.order_by_hand()
+            && !self.selection.is_empty()
+            && !restacked(&self.design, &self.selection, way).into_iter().eq(now)
+    }
+
     /// The object a click at a place on the cloth picks, with `reach`
     /// mm to spare: the one in front of those with thread there.
     pub fn object_at(&self, at: Point, reach: f64) -> Option<ObjectId> {
@@ -2450,11 +2523,20 @@ impl Document {
     /// they were, or beside what they'd lie exactly over; all of them
     /// picked. One change. False, of a design with nothing in it.
     pub fn paste_copied(&mut self, copied: &Design) -> bool {
+        self.paste_copied_at(copied, None)
+    }
+
+    /// Pastes what was copied of a design as [`Document::paste_copied`]
+    /// does; with `at`, the middle of what's pasted there.
+    fn paste_copied_at(&mut self, copied: &Design, at: Option<Point>) -> bool {
         // (A copy is sewn in the spool what it's a copy of is, not in
         // the one in hand.)
         let in_hand = self.in_hand.take();
         let pasted = self.change(|design| {
             let ids = design.paste(copied);
+            if let Some(at) = at {
+                put_middle_at(design, &ids, at);
+            }
             (!ids.is_empty()).then_some(ids)
         });
         self.in_hand = in_hand;
@@ -2478,6 +2560,14 @@ impl Document {
     /// change. Gives what of the drawing was left out; or, with nothing
     /// changed, why none of it could be pasted.
     pub fn paste(&mut self, drawing: &[u8]) -> Result<Vec<String>, Refusal> {
+        self.paste_at(drawing, None)
+    }
+
+    /// Pastes what's on the clipboard as [`Document::paste`] does; with
+    /// `at`, a place on the cloth (mm from the hoop's middle), the middle
+    /// of the box round all that's pasted is there, in the same change:
+    /// the menu over the cloth's Paste, where it was opened.
+    pub fn paste_at(&mut self, drawing: &[u8], at: Option<Point>) -> Result<Vec<String>, Refusal> {
         let options = SvgOptions {
             fonts: fonts().clone(),
             ..SvgOptions::default()
@@ -2486,13 +2576,16 @@ impl Document {
         // objects are pasted as they are.
         if io::is_design_svg(drawing)
             && let Ok((copied, _)) = io::design_from_svg(drawing, "", &options)
-            && self.paste_copied(&copied)
+            && self.paste_copied_at(&copied, at)
         {
             return Ok(Vec::new());
         }
         let mut refused = Refusal::new();
         let pasted = self.change(|design| match io::add_svg(design, drawing, &options) {
             Ok((ids, notes)) => {
+                if let Some(at) = at {
+                    put_middle_at(design, &ids, at);
+                }
                 for &id in &ids {
                     let unnamed = design.object(id).filter(|object| object.name.is_empty());
                     let Some(stitch) = unnamed.map(|object| object.stitch.clone()) else {
@@ -2962,6 +3055,94 @@ fn resequenced(design: &mut Design, id: ObjectId, to: usize) -> Option<()> {
     };
     design.object_mut(id)?.layer = folder;
     (design.reorder(id, to) && (order(design) != before || folder != was)).then_some(())
+}
+
+/// Which way what's picked goes in the order it's sewn in, as it lies
+/// on the cloth: what's sewn last is in front.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Stack {
+    /// Sewn last, in front of all the rest.
+    ToFront,
+    /// Sewn after the next.
+    Forward,
+    /// Sewn before the one before.
+    Backward,
+    /// Sewn first, at the back.
+    ToBack,
+}
+
+/// The order the objects would be sewn in with `picked` gone `way` (see
+/// [`Document::restack`]).
+fn restacked(design: &Design, picked: &[ObjectId], way: Stack) -> Vec<ObjectId> {
+    let mut order: Vec<ObjectId> = design.objects.iter().map(|object| object.id).collect();
+    // (Which folder each is in, as the design keeps them: none first.)
+    let folder = |id: ObjectId| {
+        let layer = design.object(id).and_then(|object| object.layer);
+        layer.and_then(|layer| design.layers.iter().position(|folder| folder.id == layer))
+    };
+    let is = |id: ObjectId| picked.contains(&id);
+    // What one passes along with `other`, beside it: the rest of the
+    // group `other` is in, where that isn't the group `id` is in.
+    let with = |id: ObjectId, other: ObjectId, more: ObjectId| {
+        let group = design
+            .outermost_group(other)
+            .filter(|group| design.outermost_group(id) != Some(*group));
+        !is(more) && folder(more) == folder(other) && group.is_some() && design.outermost_group(more) == group
+    };
+    match way {
+        Stack::ToFront => order.sort_by_key(|id| (folder(*id), is(*id))),
+        Stack::ToBack => order.sort_by_key(|id| (folder(*id), !is(*id))),
+        // (The one in front first, so what's picked keeps its order.)
+        Stack::Forward => {
+            for at in (0..order.len()).rev() {
+                let id = order[at];
+                let Some(&next) = order.get(at + 1) else {
+                    continue;
+                };
+                if !is(id) || is(next) || folder(next) != folder(id) {
+                    continue;
+                }
+                let mut last = at + 1;
+                while order.get(last + 1).is_some_and(|more| with(id, next, *more)) {
+                    last += 1;
+                }
+                order.remove(at);
+                order.insert(last, id);
+            }
+        }
+        Stack::Backward => {
+            for at in 1..order.len() {
+                let (id, before) = (order[at], order[at - 1]);
+                if !is(id) || is(before) || folder(before) != folder(id) {
+                    continue;
+                }
+                let mut first = at - 1;
+                while first > 0 && with(id, before, order[first - 1]) {
+                    first -= 1;
+                }
+                order.remove(at);
+                order.insert(first, id);
+            }
+        }
+    }
+    order
+}
+
+/// Moves objects together so that the middle of the box round their
+/// outlines is at `at`, mm from the hoop's middle.
+fn put_middle_at(design: &mut Design, ids: &[ObjectId], at: Point) {
+    let round = (ids.iter())
+        .filter_map(|id| design.object(*id))
+        .fold(Rect::EMPTY, |all, object| all.union(object.bounds()));
+    if round.is_empty() {
+        return;
+    }
+    let by = Transform::translate(at - round.center());
+    for id in ids {
+        if let Some(object) = design.object_mut(*id) {
+            object.transform(by);
+        }
+    }
 }
 
 /// How short and how long a hoop's side can be, mm.

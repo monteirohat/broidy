@@ -4517,17 +4517,28 @@ above it.
       stitches go in each part drawn across it, Split into Columns
       cutting at the joins set by hand, Delete Join by the Delete key
       over a join.
- the user, 2026-12-16:
+  - **The menu over the cloth** (since 0.3.15; the user, 2026-12-16:
     a menu at the mouse's right button over an object, to choose the
     stitch and to cut, copy and paste): a click of the secondary
     button on the cloth brings up a menu where the pointer is, in the
     look of the app's other menus (rows 26 high, a row's keys at its
-    right in the secondary ink), 200 wide.
+    right in the secondary ink), 200 wide; over an object 230, as over
+    a needle point, for its threads (since 0.3.16).
     - **Over an object it's that object's.** One that isn't picked is
       picked first, with all it's grouped with, as a click with Select
       picks it (alone, with Nodes in hand); over one of several picked
       they all stay picked. The menu acts on what's picked: the
-      stitches, and under a line **Cut**, **Copy** and **Paste**.
+      stitches, and under a line **Cut**, **Copy** and **Paste**. Since
+      0.3.16 (item 18 of its list, the user, 2026-12-17: "Coloque outro
+      agente para fazer 18.") there's more under them, one level still
+      with lines between, each row the app's own command and one change
+      to go back over: **Duplicate** and **Delete**; under a line
+      **Group** (**Ungroup** in its place where what's picked is a
+      group), **Lock** and **Hide**; under a line the order, a row of
+      four buttons; and under a line the design's threads. It's
+      taller than the room under the pointer now and then, and is
+      moved up as far as it takes to be all in the window, as the
+      app's menus are.
     - **The stitches are in the menu itself**, a row each, the Stitch
       panel's twelve in the order of its tiles: Fill, Satin, Run,
       Contour, Blanket, Appliqué, Meander, Cross-stitch, Tartan,
@@ -4549,8 +4560,53 @@ above it.
       with the same keys shown at their right as that menu shows them.
       Paste doesn't wait for something on the clipboard, as the Edit
       menu's doesn't: with nothing to paste it says so.
+    - **Duplicate and Delete** (since 0.3.16), under Paste:
+      Duplicate is the copy the bar under the cloth makes, another of
+      each object picked, sewn right after the one it's of, a little
+      down and to the right, and the copies picked; Delete takes
+      what's picked out, as the Delete key and that bar's bin do, what's
+      locked staying, and waits, grey, where all that's picked is
+      locked. Delete shows Backspace at its right, as a needle point's
+      Delete Point does (the Edit menu has no Delete).
+    - **Group, Lock and Hide** (since 0.3.16): Group is the Edit
+      menu's, with its key, and waits where there's nothing to group;
+      where what's picked is in a group and there's nothing to group,
+      Ungroup is in its place, with its key. Lock and Hide do to every
+      object picked what a layer's lock and eye do in the Layers panel:
+      one change. There's no Unlock or Show: a click on the cloth never
+      picks what's locked, and what's hidden isn't on the cloth to be
+      clicked, so the menu is never over either; they're unlocked and
+      shown in the Layers panel.
+    - **The order** (since 0.3.16): a row of four buttons, as the
+      bars' are (28, an icon each of Broidy's own, a bar and an arrow:
+      to the top, up, down, to the bottom, its name when the pointer
+      is over it), Bring to Front, Bring Forward, Send Backward, Send
+      to Back, and not four rows, for all the menu to fit in a window
+      760 high. In front is sewn last, as the Layers panel
+      lists it at the top: to the front, sewn after all the rest; a
+      step forward, after the next that isn't picked (with the rest of
+      its group, where that's a group); and back the same way. Each
+      object stays among its folder's, and what's picked keeps its own
+      order. A button waits, grey, where what's picked is already
+      there, or where the order isn't the person's to change (sewn as
+      a cap is).
+    - **The threads** (since 0.3.16), at the foot: the design's own
+      threads, in the order they're first sewn, a dab each as in the
+      threads' popover (18 across, a place 26 wide), two rows of them
+      at most, keeping the one in use; the one of what's picked is
+      ringed. One clicked sews what's picked in it, exactly as a thread
+      chosen from the tools' bar does: one change, and the thread in
+      hand from then on, the latest of the threads used lately. At the
+      row's right **Thread color** (the palette's icon) opens that same
+      popover, from the tools' bar's thread, for any thread. They wait
+      where all that's picked is locked.
     - **Over the cloth where nothing is, it's Paste alone**, and
       what's picked stays as it is.
+    - **Paste from this menu puts what's pasted where the menu was
+      opened** (since 0.3.16), over an object and over the cloth alone:
+      its middle (of the box round all of it) at the point that was
+      right-clicked, in the same one change. The Edit menu's Paste and
+      the keys put it where they did.
     - It comes up whatever tool is in hand, but not while the tool is
       in the middle of something: a line being placed, words being
       typed, a path waited for by lettering, a point of the object
@@ -4567,10 +4623,8 @@ above it.
       closes the menu. A press on the cloth
       outside it, of either button, closes it and does no more, as a
       system's menu is dismissed: it neither picks nor draws.
-    - Not there, and offered: Delete, Duplicate, Group and Ungroup,
-      Lock and Hide, the order it's sewn in, the thread, and a menu
-      over a picture laid on the cloth (over one there's Paste alone,
-      a picture not being an object).
+    - Not there, and offered: a menu over a picture laid on the cloth
+      (over one there's Paste alone, a picture not being an object).
   - **Stitches set by hand** (since 0.3.15; the user, 2026-12-16, with
     a picture of it elsewhere: two clicks on an object, the cloth a
     little dark, the object standing out, Nodes lit in the tools' bar,

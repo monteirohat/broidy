@@ -692,6 +692,12 @@ impl Tools {
         self.picker.is_open()
     }
 
+    /// Opens the threads to choose from beside the thread's button, as
+    /// a press on it does: for Thread color in the menu over the cloth.
+    pub fn choose_thread(&mut self, settings: &mut Settings) {
+        self.picker.open(settings);
+    }
+
     /// The thread of a color `picked`, as far as it's known which it
     /// is: the one a new stroke is sewn in, or one chosen lately, of
     /// that color; else the app's own of that color, or the color alone.

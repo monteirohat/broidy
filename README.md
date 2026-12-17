@@ -93,7 +93,10 @@ next begins, and add one or delete one with a right-click; a letter
 keeps its own when the words are typed again.
 What's picked is turned about a point you put with a click, with the
 Rotate tool. A right-click on an object brings up a menu to change its
-stitch and to cut, copy and paste.
+stitch; to cut, copy, paste, duplicate and delete it; to group, lock and
+hide it; to bring it to the front or send it to the back; and to sew it
+in another of the design's threads. Paste from that menu puts what's
+pasted where you right-clicked.
 The **Eye Generator**, the first of the **Smart Objects** in the tools'
 bar, draws an eye for a toy, an animal or a character: cute, animal,
 cartoon or sleeping, or one of ten presets from a tiny teddy bear's to a
