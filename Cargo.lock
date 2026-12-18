@@ -551,7 +551,7 @@ dependencies = [
 
 [[package]]
 name = "broidy-desktop"
-version = "0.3.15"
+version = "0.3.16"
 dependencies = [
  "broidy-engine",
  "broidy-mcp",
@@ -582,7 +582,7 @@ dependencies = [
 
 [[package]]
 name = "broidy-engine"
-version = "0.3.15"
+version = "0.3.16"
 dependencies = [
  "i_overlay",
  "i_triangle",
@@ -599,7 +599,7 @@ dependencies = [
 
 [[package]]
 name = "broidy-mcp"
-version = "0.3.15"
+version = "0.3.16"
 dependencies = [
  "broidy-engine",
  "resvg",
@@ -971,7 +971,7 @@ dependencies = [
 
 [[package]]
 name = "designs"
-version = "0.3.15"
+version = "0.3.16"
 dependencies = [
  "broidy-engine",
 ]
@@ -1363,7 +1363,7 @@ dependencies = [
 
 [[package]]
 name = "extensions"
-version = "0.3.15"
+version = "0.3.16"
 dependencies = [
  "broidy-engine",
 ]
@@ -2209,7 +2209,7 @@ checksum = "d4a5ff6bcca6c4867b1c4fd4ef63e4db7436ef363e0ad7531d1558856bae64f4"
 
 [[package]]
 name = "linefont"
-version = "0.3.15"
+version = "0.3.16"
 dependencies = [
  "broidy-engine",
  "roxmltree",
@@ -3781,7 +3781,7 @@ dependencies = [
 
 [[package]]
 name = "shapes"
-version = "0.3.15"
+version = "0.3.16"
 dependencies = [
  "broidy-engine",
 ]
