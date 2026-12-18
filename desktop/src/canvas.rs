@@ -70,7 +70,8 @@ const JUMP_DASH: (f32, f32) = (5.0, 4.0);
 /// isn't the accent's (what's picked has that) nor the player's red.
 const AREA: Color32 = theme::hex(0xD6249F);
 /// What shows an agent at work on the design: a violet of its own.
-const AGENT: Color32 = theme::hex(0x7C4DFF);
+/// (The comments put on the cloth for it are in it too.)
+pub(crate) const AGENT: Color32 = theme::hex(0x7C4DFF);
 /// How far out from what it's changed its line goes round.
 const AGENT_OUT: f32 = 6.0;
 /// How long the band of light takes to pass across, in seconds; and
@@ -211,6 +212,9 @@ pub struct Canvas {
     standing: Option<Standing>,
     /// The density heatmap of the design, as it was last drawn.
     pub(crate) heat: crate::heat::Heat,
+    /// Annotate: the comments put on the cloth for the agent, and the
+    /// one being written.
+    pub(crate) notes: crate::annotate::Noting,
 }
 
 impl Default for Canvas {
@@ -232,6 +236,7 @@ impl Default for Canvas {
             spun: None,
             standing: None,
             heat: crate::heat::Heat::default(),
+            notes: crate::annotate::Noting::default(),
         }
     }
 }
@@ -473,7 +478,9 @@ impl Canvas {
             self.middle = Vec2::ZERO;
             self.fit = false;
         }
-        self.listen(ui, &response, tools.in_hand() == Tool::Hand, played.is_some());
+        // (While Annotate is on, a drag marks a box, whatever's in hand.)
+        let hand = tools.in_hand() == Tool::Hand && !self.noting();
+        self.listen(ui, &response, hand, played.is_some());
         // Never so far that the hoop is lost from view.
         let reach = (hoop + view.size() / self.scale()) / 2.0 - Vec2::splat(24.0 / self.scale());
         self.middle = self.middle.clamp(-reach.max(Vec2::ZERO), reach.max(Vec2::ZERO));
@@ -555,6 +562,8 @@ impl Canvas {
             self.ruled_lines(&painter, document, colors, unit);
             let hover = response.hover_pos().filter(|at| view.contains(*at));
             self.overlay(&painter, document, tools, colors, hover, unit);
+            // The comments put on the cloth for the agent, over it all.
+            self.notes(ui, &painter, moved);
         }
         // Its legend, with the thread there is under the pointer.
         if heat {
@@ -572,6 +581,7 @@ impl Canvas {
         }
         if played.is_none() {
             self.pieces(ui, document, tools);
+            self.note_field(ui);
         }
     }
 

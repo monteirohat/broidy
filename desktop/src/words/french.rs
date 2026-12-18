@@ -1349,6 +1349,16 @@ const ASSISTANT: AssistantWords = AssistantWords {
         "Corrige ces {n} problèmes",
         "Corrige ces {n} problèmes",
     ],
+    ask_agent: "Demander à l'agent…",
+    annotate: "Annoter",
+    annotate_tip: "Cliquez sur le tissu pour épingler un commentaire pour l'agent, ou faites glisser pour marquer une zone. Les commentaires partent avec votre prochain message.",
+    comment: "Commentaire",
+    comment_hint: "Que faut-il changer ici\u{a0}?",
+    comment_tip: "Entrée pour le garder · Échap pour l'abandonner",
+    comment_named: "Commentaire {n}\u{a0}: {text}",
+    remove_comment: "Retirer le commentaire {n}",
+    comments: ["commentaire", "commentaires", "commentaires"],
+    comments_on: "{comments} sur le tissu",
 };
 
 const SETTINGS: SettingsWords = SettingsWords {

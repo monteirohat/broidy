@@ -147,6 +147,8 @@ pub enum Icon {
     Guide,
     Stop,
     Requests,
+    /// Annotate, beside Send: a comment pinned on the cloth.
+    Annotate,
     FlipHorizontal,
     FlipVertical,
     TurnLeft,
@@ -355,6 +357,7 @@ impl Icon {
             Icon::Guide => include_str!("../assets/icons/book-open.svg"),
             Icon::Stop => include_str!("../assets/icons/square.svg"),
             Icon::Requests => include_str!("../assets/icons/square-slash.svg"),
+            Icon::Annotate => include_str!("../assets/icons/annotate.svg"),
             // (Lucide names the two by the line they're turned over
             // across; here it's by which way what's picked goes: left to
             // right is the one with a shape either side of an upright line.)
@@ -718,6 +721,7 @@ mod tests {
             Icon::Guide,
             Icon::Stop,
             Icon::Requests,
+            Icon::Annotate,
             Icon::FlipHorizontal,
             Icon::FlipVertical,
             Icon::TurnLeft,

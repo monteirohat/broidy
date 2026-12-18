@@ -58,6 +58,9 @@ const REQUEST: f32 = 40.0;
 /// the message is named over the message in a row this tall.
 const BAR: f32 = 30.0;
 const CHIP: f32 = 22.0;
+/// The comments on the cloth that wait are listed over the message in
+/// as many rows as this, in sight: the rest are a scroll away.
+const NOTED_ROWS: usize = 3;
 
 /// Where an agent comes among those there are, for what's kept of each.
 fn place(agent: Agent) -> usize {
@@ -502,6 +505,11 @@ pub enum Wanted {
     /// These pictures laid on the design that's showing, for the agent
     /// to look at and draw over: answered with [`AssistantPanel::laid`].
     Lay(Vec<PathBuf>),
+    /// So many of the comments on the cloth that waited went with the
+    /// message just sent: the first so many, numbered as they were.
+    CommentsSent(usize),
+    /// A comment on the cloth that waits taken away, by its number.
+    Uncomment(usize),
 }
 
 /// A picture attached to a message, laid on a design: the design, by
@@ -567,6 +575,16 @@ pub struct AssistantPanel {
     /// The panel was drawn, this time round; and the time before.
     seen: bool,
     in_sight: bool,
+    /// Annotate is on: a click on the cloth puts a comment there for
+    /// the agent. It's on while the chat is in sight, and was drawn the
+    /// time before (`chatting`).
+    annotating: bool,
+    chatting: bool,
+    /// The comments on the cloth that wait for the next message, each
+    /// by its number and what it says; and what the agent is to be told
+    /// of them with it. The app says, at each drawing.
+    comments: Vec<(usize, String)>,
+    comments_told: String,
 }
 
 impl AssistantPanel {
@@ -617,6 +635,23 @@ impl AssistantPanel {
     /// The field is to have the keys, the next time it's drawn.
     pub fn focus(&mut self) {
         self.focus = true;
+    }
+
+    /// Whether Annotate is on.
+    pub fn annotating(&self) -> bool {
+        self.annotating
+    }
+
+    /// Turns Annotate on or off.
+    pub fn annotates(&mut self, on: bool) {
+        self.annotating = on;
+    }
+
+    /// The comments on the cloth that wait for the next message, each
+    /// by its number and what it says, to list over the field; and what
+    /// the agent's to be told of them when it's sent.
+    pub fn comments_are(&mut self, listed: Vec<(usize, String)>, told: String) {
+        (self.comments, self.comments_told) = (listed, told);
     }
 
     /// The agents' programs are looked for in these folders alone, and
@@ -698,6 +733,11 @@ impl AssistantPanel {
     /// Called at each drawing, whether or not the panel is in sight.
     pub fn tend(&mut self, ctx: &egui::Context, settings: &mut Settings) {
         self.in_sight = std::mem::take(&mut self.seen);
+        // (The chat out of sight, Annotate is off: the panel closed,
+        // folded or put away, on Setup, the clean view.)
+        if !std::mem::take(&mut self.chatting) {
+            self.annotating = false;
+        }
         if let Some(found) = self.finding.as_ref().and_then(|finding| finding.try_recv().ok()) {
             (self.found, self.finding) = (Some(found), None);
             if let Some(agent) = self.agent(settings) {
@@ -953,8 +993,19 @@ impl AssistantPanel {
         self.draft.clear();
         // (A request by its name is shown as it was written, and asked
         // of the agent in full.)
-        let asked = words().assistant.asked(&text);
+        let mut asked = words().assistant.asked(&text);
+        // The comments on the cloth that wait go with it: the agent is
+        // told each, and the chat says how many went. They're faded on
+        // the cloth until the agent's done, and Annotate is off.
+        let comments = std::mem::take(&mut self.comments).len();
+        asked.push_str(&std::mem::take(&mut self.comments_told));
         self.say(text, asked);
+        if comments > 0 {
+            let went = words().assistant.comments_went(comments);
+            self.chat.lines.push(Line::Info(went));
+            self.wanted.push(Wanted::CommentsSent(comments));
+            self.annotating = false;
+        }
         (self.to_lay, self.asked_to_lay) = (std::mem::take(&mut self.attached), false);
         self.begin(ctx, settings);
     }
@@ -1674,10 +1725,14 @@ impl AssistantPanel {
         let said = &words().assistant;
         let ctx = ui.ctx().clone();
         let room = ui.max_rect();
+        self.chatting = true;
         let line = 18.0;
         let field_tall = self.field_tall.clamp(line, 5.0 * line);
-        // (Two to a row, for each to keep its name and its button.)
-        let chips_tall = self.attached.len().div_ceil(2) as f32 * (CHIP + 6.0);
+        // (Two to a row, for each to keep its name and its button: the
+        // comments on the cloth that wait, as many rows of them as there
+        // are room for in sight, then the pictures.)
+        let noted_tall = self.comments.len().div_ceil(2).min(NOTED_ROWS) as f32 * (CHIP + 6.0);
+        let chips_tall = noted_tall + self.attached.len().div_ceil(2) as f32 * (CHIP + 6.0);
         let foot_tall = ROOM + chips_tall + field_tall + 8.0 + BAR + 10.0;
         let (over, foot) = room.split_top_bottom_at_y(room.bottom() - foot_tall);
         // Between them, what there is to ask for by a name: listed by
@@ -1781,10 +1836,19 @@ impl AssistantPanel {
         let adds = Rect::from_center_size(pos2(bar.left() + 14.0, bar.center().y), Vec2::splat(28.0));
         let lists = adds.translate(vec2(30.0, 0.0));
         let ring = Rect::from_center_size(pos2(lists.right() + 6.0 + 10.0, bar.center().y), Vec2::splat(20.0));
+        // (Annotate, just before Send.)
+        let annotate = Rect::from_center_size(pos2(button.left() - 4.0 - 14.0, bar.center().y), Vec2::splat(28.0));
+        if !self.comments.is_empty() {
+            let noted = Rect::from_min_size(
+                pos2(foot.left() + ROOM + 2.0, foot.top() + ROOM),
+                vec2(foot.width() - 2.0 * ROOM - 4.0, noted_tall - 6.0),
+            );
+            self.noted(ui, noted);
+        }
         if !self.attached.is_empty() {
             let chips = Rect::from_min_size(
-                pos2(foot.left() + ROOM + 2.0, foot.top() + ROOM),
-                vec2(foot.width() - 2.0 * ROOM - 4.0, chips_tall - 6.0),
+                pos2(foot.left() + ROOM + 2.0, foot.top() + ROOM + noted_tall),
+                vec2(foot.width() - 2.0 * ROOM - 4.0, chips_tall - noted_tall - 6.0),
             );
             self.chips(ui, chips);
         }
@@ -1878,7 +1942,19 @@ impl AssistantPanel {
             self.ring(ui, ring, tokens, of);
         }
         let from = if used.is_some() { ring.right() } else { lists.right() };
-        self.model_and_effort(ui, agent, from + 8.0, button.left() - 8.0, bar.center().y, settings);
+        self.model_and_effort(ui, agent, from + 8.0, annotate.left() - 8.0, bar.center().y, settings);
+        // Annotate: on, a click on the cloth puts a comment there for
+        // the agent, and a drag marks a box.
+        let noting = egui::UiBuilder::new()
+            .max_rect(annotate)
+            .layout(Layout::left_to_right(Align::Center));
+        let mut at = ui.new_child(noting);
+        let pressed = widgets::icon_button_chosen(&mut at, Icon::Annotate, said.annotate, 28.0, self.annotating);
+        let on = self.annotating;
+        pressed.widget_info(|| WidgetInfo::selected(Role::Button, true, on, said.annotate));
+        if pressed.on_hover_text(said.annotate_tip).clicked() {
+            self.annotating = !self.annotating;
+        }
 
         let listing = egui::UiBuilder::new()
             .max_rect(lists)
@@ -1974,6 +2050,72 @@ impl AssistantPanel {
         }
         if let Some(place) = off {
             self.attached.remove(place);
+            self.focus = true;
+        }
+    }
+
+    /// The comments on the cloth that wait for the message being
+    /// written, each in a capsule: its number as on the cloth, what it
+    /// says (whole, when it's hovered), and a button that takes it
+    /// away. Two to a row, as many rows in sight as there's room for,
+    /// the rest a scroll away.
+    fn noted(&mut self, ui: &mut Ui, room: Rect) {
+        let colors = theme::palette(ui.ctx());
+        let said = &words().assistant;
+        let most = (room.width() - 6.0) / 2.0;
+        let within = egui::UiBuilder::new()
+            .max_rect(room)
+            .layout(Layout::top_down(Align::Min));
+        let mut inside = ui.new_child(within);
+        inside.set_clip_rect(room.expand(1.0).intersect(ui.clip_rect()));
+        let mut off = None;
+        egui::ScrollArea::vertical()
+            .id_salt("assistant-comments")
+            .max_height(room.height())
+            .auto_shrink([false, true])
+            .show(&mut inside, |ui| {
+                ui.spacing_mut().item_spacing = vec2(0.0, 6.0);
+                for two in self.comments.chunks(2) {
+                    let (row, _) = ui.allocate_exact_size(vec2(room.width(), CHIP), Sense::hover());
+                    for (place, (number, text)) in two.iter().enumerate() {
+                        let figures = number.to_string();
+                        let shown = widgets::fitted(
+                            ui,
+                            text,
+                            theme::regular(12.0),
+                            colors.text,
+                            most - 3.0 - 16.0 - 6.0 - 4.0 - 18.0 - 3.0,
+                        );
+                        let corner = row.min + vec2(place as f32 * (most + 6.0), 0.0);
+                        let wide = 3.0 + 16.0 + 6.0 + shown.size().x + 4.0 + 18.0 + 3.0;
+                        let chip = Rect::from_min_size(corner, vec2(wide, CHIP));
+                        let corners = CornerRadius::same((CHIP / 2.0) as u8);
+                        ui.painter().rect_filled(chip, corners, colors.quiet_fill());
+                        let disc = pos2(chip.left() + 3.0 + 8.0, chip.center().y);
+                        ui.painter().circle_filled(disc, 8.0, crate::canvas::AGENT);
+                        let font = theme::font(10.0, theme::BOLD);
+                        widgets::words_at(ui, disc, Align2::CENTER_CENTER, &figures, font, Color32::WHITE);
+                        let at = pos2(disc.x + 8.0 + 6.0, chip.center().y - shown.size().y / 2.0);
+                        ui.painter().galley(at, shown, colors.text);
+                        let id = egui::Id::unique(("assistant-comment", *number));
+                        let _ = ui.interact(chip, id, Sense::hover()).on_hover_text(text);
+                        let cross =
+                            Rect::from_center_size(pos2(chip.right() - 3.0 - 9.0, chip.center().y), Vec2::splat(18.0));
+                        let within = egui::UiBuilder::new()
+                            .max_rect(cross)
+                            .layout(Layout::left_to_right(Align::Center));
+                        let mut button = ui.new_child(within);
+                        let take_off = said.uncomment(*number);
+                        if widgets::icon_button(&mut button, Icon::Close, &take_off, 18.0).clicked() {
+                            off = Some(*number);
+                        }
+                    }
+                }
+            });
+        if let Some(number) = off {
+            self.wanted.push(Wanted::Uncomment(number));
+            self.comments.retain(|(each, _)| *each != number);
+            self.comments_told.clear();
             self.focus = true;
         }
     }

@@ -1313,6 +1313,16 @@ const ASSISTANT: AssistantWords = AssistantWords {
         "Corrige estos {n} problemas",
         "Corrige estos {n} problemas",
     ],
+    ask_agent: "Preguntar al agente…",
+    annotate: "Anotar",
+    annotate_tip: "Haz clic en la tela para fijar un comentario para el agente, o arrastra para marcar una zona. Los comentarios van con tu próximo mensaje.",
+    comment: "Comentario",
+    comment_hint: "¿Qué debería cambiar aquí?",
+    comment_tip: "Enter lo guarda · Esc lo descarta",
+    comment_named: "Comentario {n}: {text}",
+    remove_comment: "Quitar el comentario {n}",
+    comments: ["comentario", "comentarios", "comentarios"],
+    comments_on: "{comments} en la tela",
 };
 
 const SETTINGS: SettingsWords = SettingsWords {

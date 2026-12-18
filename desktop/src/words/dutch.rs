@@ -1319,6 +1319,16 @@ const ASSISTANT: AssistantWords = AssistantWords {
         "Los deze {n} problemen op",
         "Los deze {n} problemen op",
     ],
+    ask_agent: "Agent vragen…",
+    annotate: "Annoteren",
+    annotate_tip: "Klik op de stof om een opmerking voor de agent vast te prikken, of sleep om een gebied te markeren. Opmerkingen gaan mee met je volgende bericht.",
+    comment: "Opmerking",
+    comment_hint: "Wat moet hier veranderen?",
+    comment_tip: "Enter bewaart hem · Esc gooit hem weg",
+    comment_named: "Opmerking {n}: {text}",
+    remove_comment: "Opmerking {n} verwijderen",
+    comments: ["opmerking", "opmerkingen", "opmerkingen"],
+    comments_on: "{comments} op de stof",
 };
 
 const SETTINGS: SettingsWords = SettingsWords {

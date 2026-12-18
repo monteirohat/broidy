@@ -26694,6 +26694,428 @@ echo '{"type":"result","subtype":"success","is_error":false,"num_turns":1,"durat
     let _ = std::fs::remove_dir_all(designs);
 }
 
+/// A program that stands for Claude Code: it says it's signed in, keeps
+/// what it was asked beside itself, and answers once there's a file
+/// called `go` beside it. In a folder of the test's own.
+#[cfg(unix)]
+fn claude_that_waits(name: &str) -> PathBuf {
+    use std::os::unix::fs::PermissionsExt as _;
+    let folder = programs(name);
+    let program = folder.join("claude");
+    let script = r##"#!/bin/sh
+if [ "$1" = "auth" ]; then echo '{"loggedIn": true}'; exit 0; fi
+here=$(dirname "$0")
+cat > "$here/asked"
+echo '{"type":"system","subtype":"init","session_id":"s-1"}'
+while [ ! -e "$here/go" ]; do sleep 0.02; done
+echo '{"type":"assistant","message":{"content":[{"type":"text","text":"Done as you said."}]}}'
+echo '{"type":"result","subtype":"success","is_error":false,"num_turns":1,"duration_ms":400,"result":"","session_id":"s-1"}'
+"##;
+    std::fs::write(&program, script).unwrap();
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    folder
+}
+
+/// The Agent panel shown, talking to the stand-in in `folder`, the
+/// app's server on a spare port.
+#[cfg(unix)]
+fn on_claude(harness: &mut Harness<'_, App>, folder: &Path) {
+    app(harness).panels.assistant.look_in(&[folder.to_path_buf()]);
+    app(harness).agents.listen_at(0);
+    harness.run_steps(2);
+    if !app(harness).panel_shown(Panel::Assistant) {
+        harness.get_by_label("Agent").click();
+        harness.run_steps(3);
+    }
+    harness.get_by_label("Use Claude Code").click();
+    harness.run_steps(3);
+    harness.get_by_label("Choose Agent: Claude Code");
+}
+
+/// A row of a menu that's open, called so: the menus' rows are wider
+/// than any button of the bars.
+fn menu_row<'a>(harness: &'a Harness<'_, App>, name: &'a str) -> egui_kittest::Node<'a> {
+    (harness.query_all_by_label(name))
+        .find(|node| node.rect().width() > 150.0)
+        .unwrap_or_else(|| panic!("{name} in the menu"))
+}
+
+#[cfg(unix)]
+#[test]
+fn command_k_brings_the_agent_panel_with_the_keys_in_its_field() {
+    let ask = |harness: &mut Harness<'_, App>| {
+        harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::K);
+        harness.run_steps(3);
+    };
+    let in_field = |harness: &Harness<'_, App>| harness.get_by_label("Prompt").accesskit_node().is_focused();
+    // With no agent set up, it shows the panel, which shows its Setup.
+    let none = programs("ask-agent-none");
+    let mut harness = harness(egui::Theme::Dark, MenuBar::InWindow);
+    harness.run_steps(3);
+    app(&mut harness).panels.assistant.look_in(std::slice::from_ref(&none));
+    assert!(!app(&mut harness).panel_shown(Panel::Assistant));
+    ask(&mut harness);
+    assert!(app(&mut harness).panel_shown(Panel::Assistant));
+    harness.get_by_label("Set up an AI assistant");
+    keep(&mut harness, "ask-agent-setup-dark");
+
+    // With one set up and the panel closed: the panel's shown, its
+    // field has the keys, and what's typed is written there at once.
+    let folder = claude_that_waits("ask-agent");
+    on_claude(&mut harness, &folder);
+    let ctx = harness.ctx.clone();
+    app(&mut harness).run(Command::Panel(Panel::Assistant), &ctx);
+    harness.run_steps(3);
+    assert!(!app(&mut harness).panel_shown(Panel::Assistant));
+    ask(&mut harness);
+    assert!(app(&mut harness).panel_shown(Panel::Assistant));
+    assert!(in_field(&harness));
+    harness.get_by_label("Prompt").type_text("A star");
+    harness.run_steps(2);
+    assert_eq!(app(&mut harness).panels.assistant.draft(), "A star");
+    keep(&mut harness, "ask-agent-dark");
+    harness.ctx.set_theme(egui::Theme::Light);
+    harness.run_steps(3);
+    keep(&mut harness, "ask-agent");
+
+    // Shown, with the keys elsewhere: they're its field's again. And
+    // folded, it's opened out.
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(2);
+    assert!(!in_field(&harness));
+    ask(&mut harness);
+    assert!(in_field(&harness));
+    assert_eq!(app(&mut harness).panels.assistant.draft(), "A star");
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(2);
+    app(&mut harness).settings.collapses("assistant", true);
+    harness.run_steps(3);
+    assert!(harness.query_by_label("Prompt").is_none());
+    ask(&mut harness);
+    assert!(!app(&mut harness).settings.is_collapsed("assistant"));
+    assert!(in_field(&harness));
+
+    // The View menu has it, at its foot under a line after the panels:
+    // chosen, it does as the keys do.
+    app(&mut harness).run(Command::Panel(Panel::Assistant), &ctx);
+    harness.run_steps(3);
+    harness.get_by_label("View").click();
+    harness.run_steps(2);
+    let (agent, asks) = (
+        menu_row(&harness, "Agent").rect(),
+        menu_row(&harness, "Ask Agent…").rect(),
+    );
+    assert!(asks.top() > agent.bottom() + 4.0, "a line between: {agent:?} {asks:?}");
+    assert!(!menu_row(&harness, "Ask Agent…").accesskit_node().is_disabled());
+    keep(&mut harness, "ask-agent-menu");
+    menu_row(&harness, "Ask Agent…").click();
+    harness.run_steps(3);
+    assert!(app(&mut harness).panel_shown(Panel::Assistant));
+    assert!(in_field(&harness));
+
+    // With the AI features off, neither does anything: they're turned
+    // on again from View › Agent alone, as they were.
+    app(&mut harness).settings.turns_ai(true);
+    harness.run_steps(3);
+    ask(&mut harness);
+    assert!(app(&mut harness).settings.ai_off);
+    assert!(!app(&mut harness).panel_shown(Panel::Assistant));
+    harness.get_by_label("View").click();
+    harness.run_steps(2);
+    assert!(menu_row(&harness, "Ask Agent…").accesskit_node().is_disabled());
+    let _ = std::fs::remove_dir_all(none);
+    let _ = std::fs::remove_dir_all(folder);
+}
+
+#[cfg(unix)]
+#[test]
+fn annotate_pins_comments_on_the_cloth_that_go_where_their_objects_go() {
+    use broidy_desktop::annotate::Mark;
+    let folder = claude_that_waits("annotate");
+    let mut harness = at_work(Tool::Select);
+    let circle = shape(&mut harness, "circle");
+    let round = objects(&mut harness)[0].path.tight_bounds();
+    on_claude(&mut harness, &folder);
+    let annotating = |harness: &Harness<'_, App>| ringed(&harness.get_by_label("Annotate"));
+    let near = |one: Point, other: Point| one.distance(other) < 0.2;
+
+    // In the bar under the field, beside Send: Annotate, off.
+    let (button, send) = (
+        harness.get_by_label("Annotate").rect(),
+        harness.get_by_label("Send").rect(),
+    );
+    assert!(
+        button.right() <= send.left() && send.left() - button.right() < 12.0,
+        "{button:?} {send:?}"
+    );
+    assert!((button.center().y - send.center().y).abs() < 1.0);
+    assert!(!annotating(&harness));
+    harness.get_by_label("Annotate").click();
+    harness.run_steps(3);
+    assert!(annotating(&harness));
+    keep_light_and_dark(&mut harness, "annotate-on");
+
+    // On, a click on the cloth pins a comment there: a field opens by
+    // it with the keys, and Return keeps what's written. What's picked
+    // stays picked.
+    click_at(&mut harness, 5.0, 5.0);
+    harness.run_steps(2);
+    assert!(harness.get_by_label("Comment").accesskit_node().is_focused());
+    harness.get_by_label("Comment").type_text("Make it red");
+    harness.run_steps(2);
+    keep_light_and_dark(&mut harness, "annotate-field");
+    harness.key_press(egui::Key::Enter);
+    harness.run_steps(3);
+    assert!(harness.query_by_label("Comment").is_none());
+    assert_eq!(picked(&mut harness), [circle]);
+    let comments = app(&mut harness).comments().to_vec();
+    assert_eq!(comments.len(), 1);
+    assert_eq!(comments[0].text, "Make it red");
+    assert!(
+        matches!(comments[0].mark, Mark::Pin(at) if near(at, pt(5.0, 5.0))),
+        "{:?}",
+        comments[0].mark
+    );
+    // (On the circle: it's that object's.)
+    assert_eq!(comments[0].object(), Some(circle));
+    // Its marker has its number, and its point where it was clicked;
+    // and it's listed over the panel's field, to take away.
+    let tip = |harness: &mut Harness<'_, App>, name: &str| harness.get_by_label(name).rect().center_bottom();
+    let at = app(&mut harness).on_screen(pt(5.0, 5.0));
+    assert!((tip(&mut harness, "Comment 1: Make it red") - at).length() < 3.0);
+    harness.get_by_label("Remove comment 1");
+
+    // A drag draws a box: off the circle, on no object.
+    let (from, to) = (
+        pt(round.min.x - 18.0, round.min.y - 12.0),
+        pt(round.min.x - 4.0, round.min.y - 4.0),
+    );
+    let screen = |harness: &mut Harness<'_, App>, at: Point| app(harness).on_screen(at);
+    let (pressed, let_go) = (screen(&mut harness, from), screen(&mut harness, to));
+    pull(&mut harness, pressed, let_go);
+    harness.run_steps(2);
+    harness.get_by_label("Comment").type_text("Denser here");
+    harness.run_steps(2);
+    harness.key_press(egui::Key::Enter);
+    harness.run_steps(3);
+    let comments = app(&mut harness).comments().to_vec();
+    assert_eq!(comments.len(), 2);
+    let Mark::Area(area) = comments[1].mark else {
+        panic!("a box: {:?}", comments[1].mark);
+    };
+    assert!(near(area.min, from) && near(area.max, to), "{area:?}");
+    assert_eq!(comments[1].object(), None);
+    harness.get_by_label("Comment 2: Denser here");
+    keep_light_and_dark(&mut harness, "annotate-markers");
+
+    // Escape drops what's being written, and Annotate stays on.
+    click_at(&mut harness, -5.0, 0.0);
+    harness.get_by_label("Comment").type_text("Never mind");
+    harness.run_steps(2);
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(3);
+    assert_eq!(app(&mut harness).comments().len(), 2);
+    assert!(harness.query_by_label("Comment").is_none());
+    assert!(annotating(&harness));
+    // A click elsewhere while one's written keeps it, and begins another.
+    click_at(&mut harness, -5.0, 0.0);
+    harness.get_by_label("Comment").type_text("Smaller");
+    harness.run_steps(2);
+    click_at(&mut harness, 0.0, -5.0);
+    assert_eq!(app(&mut harness).comments().len(), 3);
+    harness.get_by_label("Comment 3: Smaller");
+    assert!(harness.get_by_label("Comment").accesskit_node().is_focused());
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(3);
+    assert_eq!(app(&mut harness).comments().len(), 3);
+
+    // Escape with nothing written puts Annotate off: the arrow's again.
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(3);
+    assert!(!annotating(&harness));
+
+    // The circle moved 10 mm to the right: its comments go with it, as
+    // it goes and once it's let go; the box on nothing stays.
+    let boxed = harness.get_by_label("Comment 2: Denser here").rect();
+    let (from, to) = (screen(&mut harness, pt(0.0, 0.0)), screen(&mut harness, pt(10.0, 0.0)));
+    press(&mut harness, from);
+    harness.hover_at(to);
+    harness.run_steps(1);
+    let at = screen(&mut harness, pt(15.0, 5.0));
+    assert!((tip(&mut harness, "Comment 1: Make it red") - at).length() < 3.0);
+    harness.drop_at(to);
+    harness.run_steps(3);
+    assert!((objects(&mut harness)[0].path.tight_bounds().min.x - round.min.x - 10.0).abs() < 0.01);
+    assert!((tip(&mut harness, "Comment 1: Make it red") - at).length() < 3.0);
+    assert_eq!(harness.get_by_label("Comment 2: Denser here").rect(), boxed);
+    let design = app(&mut harness).document().design.clone();
+    assert!(
+        matches!(app(&mut harness).comments()[0].now(&design).0, Mark::Pin(at) if near(at, pt(15.0, 5.0))),
+        "{:?}",
+        app(&mut harness).comments()[0].now(&design)
+    );
+    keep_light_and_dark(&mut harness, "annotate-moved");
+    // Undone, the circle's back where it was, and its comment with it.
+    let ctx = harness.ctx.clone();
+    app(&mut harness).run(Command::Undo, &ctx);
+    harness.run_steps(3);
+    assert!((objects(&mut harness)[0].path.tight_bounds().min.x - round.min.x).abs() < 0.01);
+    let at = screen(&mut harness, pt(5.0, 5.0));
+    assert!((tip(&mut harness, "Comment 1: Make it red") - at).length() < 3.0);
+
+    // Taken away from the panel: the rest are numbered again.
+    harness.get_by_label("Remove comment 1").click();
+    harness.run_steps(3);
+    let left: Vec<String> = (app(&mut harness).comments().iter())
+        .map(|comment| comment.text.clone())
+        .collect();
+    assert_eq!(left, ["Denser here", "Smaller"]);
+    assert!(harness.query_by_label("Comment 1: Make it red").is_none());
+    harness.get_by_label("Comment 1: Denser here");
+    harness.get_by_label("Comment 2: Smaller");
+
+    // Another tool taken puts Annotate off; so does the panel closed.
+    harness.get_by_label("Annotate").click();
+    harness.run_steps(3);
+    assert!(annotating(&harness));
+    app(&mut harness).tools.take(Tool::Run);
+    harness.run_steps(3);
+    assert!(!annotating(&harness));
+    harness.get_by_label("Annotate").click();
+    harness.run_steps(3);
+    harness.get_by_label("Agent").click();
+    harness.run_steps(3);
+    harness.get_by_label("Agent").click();
+    harness.run_steps(3);
+    assert!(!annotating(&harness));
+    // (The comments wait, for the next message.)
+    assert_eq!(app(&mut harness).comments().len(), 2);
+    let _ = std::fs::remove_dir_all(folder);
+}
+
+#[cfg(unix)]
+#[test]
+fn comments_go_with_the_next_message_and_fade_until_the_agent_is_done() {
+    use broidy_desktop::assistant::Line;
+    let folder = claude_that_waits("annotate-send");
+    let mut harness = at_work(Tool::Select);
+    let circle = shape(&mut harness, "circle");
+    let (name, round) = {
+        let circle = &objects(&mut harness)[0];
+        (circle.name.clone(), circle.path.tight_bounds())
+    };
+    on_claude(&mut harness, &folder);
+    harness.get_by_label("Annotate").click();
+    harness.run_steps(3);
+    click_at(&mut harness, 5.0, 5.0);
+    harness.get_by_label("Comment").type_text("Make it red");
+    harness.run_steps(2);
+    harness.key_press(egui::Key::Enter);
+    harness.run_steps(3);
+    let (from, to) = (
+        app(&mut harness).on_screen(pt(round.min.x - 20.0, round.min.y - 10.0)),
+        app(&mut harness).on_screen(pt(round.min.x - 10.0, round.min.y - 5.0)),
+    );
+    pull(&mut harness, from, to);
+    harness.get_by_label("Comment").type_text("Denser here");
+    harness.run_steps(2);
+    harness.key_press(egui::Key::Enter);
+    harness.run_steps(3);
+
+    // Sent with what's written: the chat says how many went with it,
+    // and the agent is told each, with where it is and what it's on.
+    harness.get_by_label("Prompt").click();
+    harness.run_steps(2);
+    harness.get_by_label("Prompt").type_text("Please");
+    harness.run_steps(2);
+    harness.get_by_label("Send").click();
+    harness.run_steps(3);
+    for _ in 0..500 {
+        harness.run_steps(1);
+        let asked = std::fs::read_to_string(folder.join("asked")).unwrap_or_default();
+        if !asked.is_empty() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    let asked = std::fs::read_to_string(folder.join("asked")).unwrap();
+    assert!(asked.starts_with("Please\n\n["), "{asked}");
+    assert!(asked.contains("millimetres from the middle of the hoop"), "{asked}");
+    assert!(
+        asked.contains("1. \"Make it red\": at (5.0, 5.0) in the design design-"),
+        "{asked}"
+    );
+    assert!(
+        asked.contains(&format!(
+            "on the object {} (\"{name}\"), number 1 in the sewing order.",
+            circle.0
+        )),
+        "{asked}"
+    );
+    let corner = |at: f64| format!("{at:.1}");
+    let boxed = format!(
+        "2. \"Denser here\": the box from ({}, {}) to ({}, {}), 10.0 mm wide and 5.0 mm tall",
+        corner(round.min.x - 20.0),
+        corner(round.min.y - 10.0),
+        corner(round.min.x - 10.0),
+        corner(round.min.y - 5.0)
+    );
+    assert!(asked.contains(&boxed), "{asked}");
+    assert!(asked.contains("on no object."), "{asked}");
+    let lines = app(&mut harness).panels.assistant.lines().to_vec();
+    assert_eq!(
+        lines[..2],
+        [Line::You("Please".into()), Line::Info("2 comments on the cloth".into())]
+    );
+    harness.get_by_label("Please");
+    harness.get_by_label("2 comments on the cloth");
+
+    // While the agent's at work, they're on the cloth still, faded, and
+    // no longer over the field; Annotate is off.
+    assert!(harness.query_by_label("Remove comment 1").is_none());
+    harness.get_by_label("Comment 1: Make it red");
+    harness.get_by_label("Comment 2: Denser here");
+    assert!(
+        app(&mut harness)
+            .comments()
+            .iter()
+            .all(|comment| comment.sent.is_some())
+    );
+    assert!(!ringed(&harness.get_by_label("Annotate")));
+    keep_light_and_dark(&mut harness, "annotate-sent");
+    // One put now waits for the next message, numbered for it.
+    harness.get_by_label("Annotate").click();
+    harness.run_steps(3);
+    click_at(&mut harness, -5.0, 0.0);
+    harness.get_by_label("Comment").type_text("Later");
+    harness.run_steps(2);
+    harness.key_press(egui::Key::Enter);
+    harness.run_steps(3);
+    harness.get_by_label("Comment 1: Later");
+    harness.get_by_label("Remove comment 1");
+
+    // Once it's done, those that went are gone; the one that waits stays.
+    std::fs::write(folder.join("go"), "").unwrap();
+    for _ in 0..2000 {
+        harness.run_steps(1);
+        if !app(&mut harness).panels.assistant.glance().0 {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    harness.run_steps(3);
+    assert_eq!(
+        app(&mut harness).panels.assistant.lines()[2],
+        Line::Said("Done as you said.".into())
+    );
+    assert!(harness.query_by_label("Comment 1: Make it red").is_none());
+    assert!(harness.query_by_label("Comment 2: Denser here").is_none());
+    harness.get_by_label("Comment 1: Later");
+    assert_eq!(app(&mut harness).comments().len(), 1);
+    keep_light_and_dark(&mut harness, "annotate-after");
+    let _ = std::fs::remove_dir_all(folder);
+}
+
 /// Whether the button called so at a place can be pressed.
 #[cfg(unix)]
 fn can_at(harness: &Harness<'_, App>, name: &str, at: egui::Rect) -> bool {

@@ -54,6 +54,9 @@ pub struct SystemMenu {
     gantt: CheckMenuItem,
     /// The panels in the View menu, each with a check while it's shown.
     panels: Vec<(Panel, CheckMenuItem)>,
+    /// Under them, the Agent panel to write in: it waits while the AI
+    /// features are off.
+    ask_agent: MenuItem,
     /// The Extensions menu: the extensions it lists now (what each goes
     /// by, what it's called, whether it can be gone by), the item of
     /// each, and the one that shows their folder.
@@ -219,6 +222,8 @@ impl SystemMenu {
             view.append(&shown).ok()?;
             panels.push((panel, shown));
         }
+        let ask_agent = item("ask-agent", said.assistant.ask_agent, key(CMD_OR_CTRL, Code::KeyK));
+        view.append_items(&[&line(), &ask_agent]).ok()?;
         // About the app: what it is (as the app's own menu has it),
         // what's new in this version and, under a line, a message to
         // the people who make it.
@@ -276,6 +281,7 @@ impl SystemMenu {
             density,
             gantt,
             panels,
+            ask_agent,
             extensions,
             extended: Vec::new(),
             extension_items: Vec::new(),
@@ -388,6 +394,7 @@ impl SystemMenu {
                 "sewing-area" => Some(Command::SewingArea),
                 "density-heatmap" => Some(Command::DensityHeatmap),
                 "gantt" => Some(Command::Gantt),
+                "ask-agent" => Some(Command::AskAgent),
                 "about" | "about-in-help" => Some(Command::About),
                 "settings" => Some(Command::Settings),
                 "check-for-updates" => Some(Command::CheckForUpdates),
@@ -480,6 +487,15 @@ impl SystemMenu {
             if item.is_checked() != *shown {
                 item.set_checked(*shown);
             }
+        }
+    }
+
+    /// Has the View menu offer Ask Agent… while the Agent panel can be
+    /// brought: in the work area, the AI features on. (Its key does
+    /// nothing while it waits.)
+    pub fn asks(&self, can: bool) {
+        if self.ask_agent.is_enabled() != can {
+            self.ask_agent.set_enabled(can);
         }
     }
 }

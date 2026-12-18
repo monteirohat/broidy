@@ -229,7 +229,7 @@ never used for the interface).
   | Lettering | Align Left / Center / Right `text.alignleft` / `text.aligncenter` / `text.alignright` (Lucide `text-align-start` / `text-align-center` / `text-align-end`) · Previous / next pair `chevron.left` / `chevron.right` (Lucide the same) · the font's box `chevron.up.chevron.down` (on the desktop, Lucide `chevron-down`) · the font in use `checkmark` (Lucide `check`) |
   | Transform (the desktop's alone) | Keep proportions: Lucide `link-2`, and `unlink-2` while it's off · Fit to hoop `expand` · Unite `squares-unite` · Minus Front `squares-subtract` · Intersect `squares-intersect` · Exclude `squares-exclude` · Merge `merge` · Crop `crop` · Minus Back: `squares-subtract` turned half round, made from it · Broidy's own, drawn in the same lines as two squares with round corners, one over the other: Divide (both whole), Trim (the one in front whole, and what's left of the other a little apart from it), Outline (both in dashes) · Flip, Center, Turn and Copy as in Selection |
   | Path (the desktop's alone) | The panel: Lucide `vector-square` · Union, Difference, Intersection and Exclusion: `squares-unite`, `squares-subtract`, `squares-intersect`, `squares-exclude`, as Transform has them · Division `slice` · Cut Path `scissors-line-dashed` · Combine `combine` · Break Apart `component` · Split Path `square-split-horizontal` · Split into Columns: Broidy's own, a letter's three columns, apart · Fracture and Flatten: Broidy's own Divide and Trim, as Transform has them · Create Outlines: Broidy's own, a letter that's its outline · Restore Lettering: the Type tool's `type` |
-  | Agent (the desktop's alone) | Agent `sparkles` (in the tools' bar, and where the chat is empty) · Chat History: Lucide `history` · New Chat `plus` · Send `arrow-up` · Stop `square` · Attach a Picture `plus` · What You Can Ask For `square-slash` · the model and effort's arrow `chevron-down` · the guide `book-open` |
+  | Agent (the desktop's alone) | Agent `sparkles` (in the tools' bar, and where the chat is empty) · Chat History: Lucide `history` · New Chat `plus` · Send `arrow-up` · Stop `square` · Attach a Picture `plus` · What You Can Ask For `square-slash` · Annotate (since 0.3.16), Broidy's own `annotate`: a speech bubble with a pin in it · the model and effort's arrow `chevron-down` · the guide `book-open` |
   | Settings (the desktop's alone) | Settings, on the start screen: Lucide `settings` · in the window's list of parts: General `sliders-horizontal` · Appearance `palette` · Agent `sparkles` · Machines `spool` · on a machine's line: Duplicate `copy` · Delete `trash-2`, in the error color · on a hoop's line: Move Up `arrow-up` · Remove Hoop `x` |
   | Panels (the desktop's alone) | Hide / show the panels down the side: Lucide `panel-right-close` / `panel-right-open`, or `panel-left-close` / `panel-left-open` where they're docked at the left · Clean view `scan` · Pin `pin` while the panel floats, and while it's docked Broidy's own filled pin, made from it (the same drawing, its body filled) · Layers `layers` and Sequence `list-ordered` (each in its panel's head, and in the bar of icons) · List in Sewing Order `arrow-down-0-1` · Gantt Chart `chart-gantt` (in the Sequence panel's head, and in the chart's own) · Fit the whole sewing `maximize-2` (in the Gantt chart's head while its time is zoomed, since 0.3.16) · Add `plus` · how strongly a reference picture shows `blend` · Panel options `menu` · the handle a row of the sequence is dragged by `grip-vertical` · after an object: left to the plan `circle-dashed`, a cut `scissors`, and drawn in lines of 1.7: an arc with a dot at each end (carried over), three dashes (sewn along), a square of 10 with corners of 2 (a stop) · in the Stitch panel's Start and End, the same, and a ring of 6.5 (in lines of 1.5) with a triangle in it, where sewing starts, or a square, where it ends · after a letter of a text, in the Layers panel: the same cut, arc and dashes, and `circle-dashed` where it's left to Broidy · Fold / open a panel, the arrow in its head: Lucide `chevron-down` while it's open, `chevron-right` while it's folded |
   | Player | Previous/next color `backward.end.fill` / `forward.end.fill` (Lucide `skip-back` / `skip-forward`) · Previous/next stitch `minus` / `plus` (Lucide the same) · Play `play.fill` / `pause.fill` (Lucide `play` / `pause`) · Speed `tortoise.fill` / `hare.fill` (Lucide `turtle` / `rabbit`) · Jump stitches as in Look · Trims `scissors` (Lucide `scissors`) · Stops `pause.circle` (Lucide `circle-pause`) · Color changes `paintpalette` (Lucide `palette`) · Close `xmark` (Lucide `x`) · on the desktop alone, Back to start (Lucide `rotate-ccw`) and Hide panels (the clean view's `scan`) · over the timeline: a cut `scissors`, a stop `pause.fill` (Lucide `pause`), another thread `drop.fill` (Lucide `droplet`) |
@@ -607,7 +607,19 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
     is open, whether or not it's turned on in its window; the plug says
     it runs. It's a panel as the others are (below), closed until its
     button or View › Agent shows it, and floating until it's docked:
-    at the lower left of the work area, beside its button. Floating,
+    at the lower left of the work area, beside its button. **Ask
+    Agent…** (since 0.3.16), at the foot of the View menu under a line
+    of its own, and its keys, ⌘K (Ctrl+K on Windows and Linux), show it
+    wherever it is with the keys in its field, to write in at once:
+    shown where it's closed, opened out where it's folded, taken out
+    beside its icon where the panels are put away, the clean view
+    left; where it's shown already, its field has the keys again; with
+    no agent set up, it's on its Setup. As the menus' other keys are,
+    they're heard while a field has the keys too (in that field,
+    Ctrl+K no longer deletes to the line's end). They wait on the start
+    screen, in the gallery, under a window that waits for an answer,
+    and while the AI features are off: View › Agent turns those on
+    again, not Ask Agent…. Floating,
     it's made wider and narrower by its sides, as it's made taller by
     its foot's lower edge: the pointer over the last 4 of its left or
     its right is the arrows that say so, and that side dragged takes
@@ -672,10 +684,50 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
     - **The bar**, under the field (30 tall): at its left Attach a
       Picture (`plus`, 28 × 28) and What You Can Ask For
       (`square-slash`, 28 × 28), then the conversation's size once the
-      agent has said it; at its right the model and the effort, and
-      last a round button 30 across: Send (`arrow-up`), in the accent
-      once there's something to send; while the agent works it's Stop
-      (`square`), which stops it and says "Stopped." in the chat.
+      agent has said it; at its right the model and the effort,
+      Annotate (28 × 28, since 0.3.16), and last a round button 30
+      across: Send (`arrow-up`), in the accent once there's something
+      to send; while the agent works it's Stop (`square`), which stops
+      it and says "Stopped." in the chat.
+    - **Annotate** (since 0.3.16), just before Send: a speech bubble
+      with a pin in it, Broidy's own (`annotate.svg`, drawn as Lucide's
+      are), lit while it's on. On, a click on the cloth pins a comment
+      there and a drag marks a box, whatever tool is in hand (the
+      pointer is a crosshair; Space still drags the cloth); a small
+      field opens beside it with the keys, "What should change here?"
+      where nothing's written: Enter keeps it, Escape drops it, and a
+      press elsewhere on the cloth keeps what's written and begins the
+      next. What's picked stays picked. A comment on an object (the one
+      sewn last within reach of the pin, or of the box's middle) is that
+      object's, and goes where it goes, moved, turned or resized, as
+      it's dragged too; and back with Undo. On the cloth each is a
+      small marker in the agent's violet (`#7C4DFF`): a round head 18
+      across on a point, its number in it (white, 10.5 bold), the point
+      where it was put; a box is a line of 1 round what it marks, with a
+      faint wash of the violet and the marker at its top left corner.
+      No casing, no halo. Hovered, a marker says what its comment says.
+      They're over the stitches and the arrow's lines, and not shown
+      while the player is open. Those that wait are listed over the
+      field, two to a row and three rows in sight (the rest scrolled
+      to), each a capsule like an attached picture's with the number
+      on a violet disc, what it says, and a cross that takes it away
+      (the rest are numbered again). Annotate goes off with Escape (with
+      nothing being written), another tool taken, the player opened,
+      the panel closed, folded or put away, or a message sent; the
+      comments stay. They go with the next message sent: the chat says
+      "2 comments on the cloth" under it (12, secondary), and the agent
+      is told, in English after what's written, each by its number:
+      what it says, where it is in mm from the middle of the hoop (a
+      box by its corners and how wide and tall it is), which design,
+      and the object it's on by its id, its number in the sewing order
+      and its name, or that it's on none. Sent, they're faded on the
+      cloth and no longer listed while the agent works on that message,
+      and gone once it's done (or stopped): what they asked is in the
+      chat by then, and the cloth is clean. Those put while it works
+      wait for the next message, numbered for it. A comment whose
+      object is taken away stays where it was, on no object. They're
+      the app's while it's open, not kept with the design's file, and
+      Turn Off AI Features drops them.
     - **Attach a Picture** asks for pictures of the computer's files
       (PNG, JPEG, BMP, GIF; four to a message at most, each once).
       Those attached are named over the field, two to a row: each a
@@ -839,7 +891,10 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
     the cloth's: not while words are typed onto it or into a field, nor
     while something waits for an answer; and with Ctrl, Alt or ⌘ held a
     letter is a command's (Ctrl+P, ⌘P on a Mac, prints the worksheet,
-    since 0.3.16, and doesn't take the Pen). The shapes' key opens the shapes beside
+    since 0.3.16, and doesn't take the Pen; Ctrl+K, ⌘K, is Ask Agent…,
+    since 0.3.16, and doesn't take the Ellipse). While Annotate is on
+    (the Agent panel, since 0.3.16) a tool's key still takes its tool,
+    which puts Annotate off. The shapes' key opens the shapes beside
     their button, as a press on it does, and pressed again shuts them.
   - **Eyedropper** has the last place, under Measure's, a place of
     its own: a click with it on thread takes that thread, for what's
@@ -5596,6 +5651,8 @@ The View menu, after that:
 | Gantt Chart | | With a check while the Gantt chart is shown under the cloth: chosen, it's shown; chosen again, it's closed (§7). The app remembers. The Sequence panel's head has the same |
 | *(a line)* | | |
 | Layers, Sequence, Stitch… | | Every panel there is (Layers, Sequence, Stitch, Lettering, Transform, Path, Document, Agent), in that order, with a check before those that are shown: chosen, one that's shown is closed, and one that's closed is shown (§7). Agent, the last, chosen while the AI features are off, turns them on again |
+| *(a line)* | | |
+| Ask Agent… | Ctrl+K | The Agent panel shown wherever it is, with the keys in its field to write in (since 0.3.16; §7, the Agent panel): opened out where it's folded, taken out where the panels are put away; where it's shown already, its field has the keys again; with no agent set up, it's on its Setup. Heard while a field has the keys too, as the menus' other keys are. It waits on the start screen, in the gallery, under a window that waits for an answer, and while the AI features are off |
 
 Those eight between the lines are all that the eye in the foot turns
 on and off (§7), in its order and named as it names them, in a menu's

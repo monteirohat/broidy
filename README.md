@@ -237,7 +237,12 @@ want, and an assistant you have (Codex, Claude Code or Antigravity) works
 on the design in front of you through Broidy's
 [MCP server](mcp/README.md), a step at a time, while you watch.
 [docs/ai-assistant.md](docs/ai-assistant.md) takes you from nothing
-installed to your first request.
+installed to your first request. View › **Ask Agent…** (⌘K, Ctrl+K)
+brings the panel with its field ready to write in. **Annotate**, beside
+Send, puts comments on the cloth: click to pin one, or drag to mark an
+area, and say what should change there. A comment on an object moves
+with it, and the comments go with your next message, the assistant told
+where each is and what it's on.
 Ask it for art in a style ("a sitting cat in flat design", "a kawaii
 puppy") and it draws the whole piece for embroidery, by a guide to each of
 nine styles: [Art drawn by an AI assistant](docs/drawing-art.md).

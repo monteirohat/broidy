@@ -202,9 +202,43 @@ pub struct AssistantWords {
     pub fix_all_with: &'static str,
     pub fix_all: &'static str,
     pub fix_these_issues: crate::words::Counted,
+    /// The View menu's command that brings the panel to write in.
+    pub ask_agent: &'static str,
+    /// The button beside Send that puts comments on the cloth for the
+    /// agent, and what it does; the field a comment is written in: its
+    /// name, what it shows while it's empty, and how what's written is
+    /// kept or dropped; a comment's marker as it's named for screen
+    /// readers ({n}: its number, {text}: what it says); the button that
+    /// takes one away ({n}); comments, counted; and what the chat says
+    /// of those that went with a message ({comments}: so many of them).
+    pub annotate: &'static str,
+    pub annotate_tip: &'static str,
+    pub comment: &'static str,
+    pub comment_hint: &'static str,
+    pub comment_tip: &'static str,
+    pub comment_named: &'static str,
+    pub remove_comment: &'static str,
+    pub comments: crate::words::Counted,
+    pub comments_on: &'static str,
 }
 
 impl AssistantWords {
+    /// "2 comments on the cloth".
+    pub fn comments_went(&self, n: usize) -> String {
+        let counted = format!("{n} {}", self.counting.said(n as u64, self.comments));
+        self.comments_on.replace("{comments}", &counted)
+    }
+
+    /// "Comment 2: Make it red".
+    pub fn comment_called(&self, n: usize, text: &str) -> String {
+        (self.comment_named.replace("{n}", &n.to_string())).replace("{text}", text)
+    }
+
+    /// "Remove comment 2".
+    pub fn uncomment(&self, n: usize) -> String {
+        self.remove_comment.replace("{n}", &n.to_string())
+    }
+
     /// The requests whose names begin with what's `typed` after the
     /// slash, whatever its letters' case: all of them, with nothing.
     pub fn asks_from(&self, typed: &str) -> Vec<Request> {
@@ -450,6 +484,16 @@ pub const ENGLISH: AssistantWords = AssistantWords {
     fix_all_with: "Fix All with {agent}",
     fix_all: "Fix All",
     fix_these_issues: ["Fix this issue", "Fix these {n} issues", "Fix these {n} issues"],
+    ask_agent: "Ask Agent…",
+    annotate: "Annotate",
+    annotate_tip: "Click the cloth to pin a comment for the agent, or drag to mark an area. Comments go with your next message.",
+    comment: "Comment",
+    comment_hint: "What should change here?",
+    comment_tip: "Enter keeps it · Esc drops it",
+    comment_named: "Comment {n}: {text}",
+    remove_comment: "Remove comment {n}",
+    comments: ["comment", "comments", "comments"],
+    comments_on: "{comments} on the cloth",
 };
 
 pub const PORTUGUESE: AssistantWords = AssistantWords {
@@ -643,4 +687,14 @@ pub const PORTUGUESE: AssistantWords = AssistantWords {
         "Corrija estes {n} problemas",
         "Corrija estes {n} problemas",
     ],
+    ask_agent: "Perguntar ao agente…",
+    annotate: "Anotar",
+    annotate_tip: "Clique no tecido para fixar um comentário para o agente, ou arraste para marcar uma área. Os comentários vão com a sua próxima mensagem.",
+    comment: "Comentário",
+    comment_hint: "O que deve mudar aqui?",
+    comment_tip: "Enter guarda · Esc descarta",
+    comment_named: "Comentário {n}: {text}",
+    remove_comment: "Remover o comentário {n}",
+    comments: ["comentário", "comentários", "comentários"],
+    comments_on: "{comments} no tecido",
 };

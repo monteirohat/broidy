@@ -4155,6 +4155,10 @@ mod tests {
                 if n > 1 {
                     has(said.assistant.fix_these(n), &n.to_string());
                 }
+                has(said.assistant.comments_went(n), &n.to_string());
+                has(said.assistant.uncomment(n), &n.to_string());
+                has(said.assistant.comment_called(n, "Make it red"), "Make it red");
+                has(said.assistant.comment_called(n, "Make it red"), &n.to_string());
             }
             has(said.assistant.fix_all_with.replace("{agent}", "Codex"), "Codex");
             whole(said.assistant.fix_all.to_string());

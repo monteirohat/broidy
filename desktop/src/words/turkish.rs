@@ -1306,6 +1306,16 @@ const ASSISTANT: AssistantWords = AssistantWords {
     fix_all_with: "Tümünü {agent} ile düzelt",
     fix_all: "Tümünü düzelt",
     fix_these_issues: ["Bu sorunu düzelt", "Bu {n} sorunu düzelt", "Bu {n} sorunu düzelt"],
+    ask_agent: "Ajana Sor…",
+    annotate: "Not Ekle",
+    annotate_tip: "Ajan için yorum iğnelemek üzere kumaşa tıklayın ya da bir alanı işaretlemek için sürükleyin. Yorumlar bir sonraki mesajınızla gider.",
+    comment: "Yorum",
+    comment_hint: "Burada ne değişmeli?",
+    comment_tip: "Enter saklar · Esc vazgeçer",
+    comment_named: "Yorum {n}: {text}",
+    remove_comment: "{n}. yorumu kaldır",
+    comments: ["yorum", "yorum", "yorum"],
+    comments_on: "Kumaşta {comments}",
 };
 
 const SETTINGS: SettingsWords = SettingsWords {

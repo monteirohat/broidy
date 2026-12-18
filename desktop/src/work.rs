@@ -1757,6 +1757,14 @@ impl Canvas {
             self.put_down(document, thread);
             self.work.tool = Some(tool);
         }
+        // While Annotate is on, the pointer puts comments on the cloth
+        // for the agent, whatever tool is in hand, and does nothing else.
+        if self.noting() {
+            self.work.shown = None;
+            self.note(ui, response, document);
+            self.work.changes = document.changes();
+            return;
+        }
         // With an object's stitches being set by hand, the pointer and
         // the keys are its needle points', and nothing else's; another
         // tool taken in hand puts them away.

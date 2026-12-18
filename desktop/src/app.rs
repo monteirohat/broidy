@@ -2,6 +2,7 @@
 //! gallery, and what each command does.
 
 use crate::agents::{self, Agents};
+use crate::annotate;
 use crate::assistant::{Laid, Wanted};
 use crate::canvas::{self, Canvas, ClothView, NATURAL_CLOTH, Played, Seen};
 use crate::clipboard::Clipboard;
@@ -118,6 +119,8 @@ pub enum Command {
     ActualSize,
     /// Shows a panel, or closes it.
     Panel(Panel),
+    /// The Agent panel shown, its field with the keys for a message.
+    AskAgent,
     /// Rules the grid on the cloth of the design that's showing, or
     /// takes it off.
     Grid,
@@ -193,6 +196,8 @@ pub(crate) const PASTE: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMM
 /// And Cut and Copy, which come the same way.
 pub(crate) const CUT: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::X);
 pub(crate) const COPY: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::C);
+/// The View menu's Ask Agent…: the Agent panel, to write in.
+const ASK_AGENT: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::K);
 
 /// The zoom while it's being typed.
 #[derive(Default)]
@@ -696,6 +701,13 @@ pub struct App {
     listing_issues: bool,
     /// In that list, the ignored ones are shown after the rest.
     showing_ignored: bool,
+    /// The comments put on the cloth for the agent, of every design
+    /// open, in the order they were put: those that went with the
+    /// message the agent is at work on first, then those waiting.
+    comments: Vec<annotate::Comment>,
+    /// The tool that was in hand as Annotate was turned on: another
+    /// taken turns it off.
+    annotating_with: Option<Tool>,
 }
 
 impl App {
@@ -781,6 +793,8 @@ impl App {
             showing_ignored: false,
             clean: false,
             clean_for_player: false,
+            comments: Vec::new(),
+            annotating_with: None,
         };
         // (As the computer is, the window is already: what it's in
         // says which that is.)
@@ -892,6 +906,7 @@ impl App {
     /// the tools' bar.
     fn turn_ai_off(&mut self) {
         self.panels.assistant.stop_all();
+        self.comments.clear();
         self.settings.closes_panel(Panel::Assistant.name(), true);
         self.agents.turn(false, &mut self.settings);
         self.settings.turns_ai(true);
@@ -1160,6 +1175,20 @@ impl App {
         (self.clean, self.clean_for_player) = (false, false);
     }
 
+    /// Ask Agent…: the Agent panel shown wherever it is (opened out
+    /// where it's folded, taken out where the panels are put away, the
+    /// clean view left), its field with the keys for a message. With no
+    /// agent set up, the panel shows how one is.
+    fn ask_agent(&mut self, ctx: &egui::Context) {
+        if !self.can_ask_agent(ctx) {
+            return;
+        }
+        self.panels.bring(Panel::Assistant, &mut self.settings);
+        (self.clean, self.clean_for_player) = (false, false);
+        self.panels.assistant.focus();
+        ctx.request_repaint();
+    }
+
     /// Has the Agent panel know how the MCP server is, takes what the
     /// agent at work has done since the last drawing, and does what the
     /// panel asks of the app.
@@ -1174,6 +1203,44 @@ impl App {
         };
         self.panels.assistant.tend(ctx, &mut self.settings);
         self.give_assistant(ctx);
+        self.tend_comments();
+    }
+
+    /// The comments on the cloth: those that went with a message are
+    /// gone once the agent's done with it, and those of a design that's
+    /// closed with it. The Agent panel is told those that wait, to list
+    /// them, and what the agent is to be told of them with the next.
+    fn tend_comments(&mut self) {
+        if !self.panels.assistant.glance().0 {
+            self.comments.retain(|comment| comment.sent.is_none());
+        }
+        // (A design that's no longer showing leaves off: what was being
+        // written on it is kept.)
+        for (at, tab) in self.tabs.iter_mut().enumerate() {
+            if at != self.current && tab.canvas.noting() {
+                tab.canvas.set_noting(false, 0, Vec::new());
+                for made in tab.canvas.noted() {
+                    let design = &tab.document.design;
+                    (self.comments).push(annotate::Comment::new(made.text, tab.id, made.mark, made.on, design));
+                }
+            }
+        }
+        let tabs = &self.tabs;
+        (self.comments).retain(|comment| tabs.iter().any(|tab| tab.id == comment.tab));
+        let waiting = annotate::waiting(&self.comments);
+        let designs: Vec<annotate::Where> = (self.tabs.iter())
+            .map(|tab| annotate::Where {
+                tab: tab.id,
+                goes_by: tab.goes_by(),
+                title: tab.document.title(),
+                design: &tab.document.design,
+            })
+            .collect();
+        let told = annotate::told(&waiting, &designs);
+        let listed = (waiting.iter())
+            .map(|(number, comment)| (*number, comment.text.clone()))
+            .collect();
+        self.panels.assistant.comments_are(listed, told);
     }
 
     /// Does what the Agent panel asks of the app.
@@ -1223,6 +1290,27 @@ impl App {
                         title: said.assistant.off_title.to_string(),
                         lines: vec![said.assistant.off_about.to_string()],
                     });
+                }
+                // The first so many comments that waited went with the
+                // message just sent, numbered as they were: faded on
+                // the cloth until the agent's done.
+                Wanted::CommentsSent(sent) => {
+                    let waiting = (self.comments.iter_mut()).filter(|comment| comment.sent.is_none());
+                    for (number, comment) in waiting.take(sent).enumerate() {
+                        comment.sent = Some(number + 1);
+                    }
+                    ctx.request_repaint();
+                }
+                // One that waits taken away, by its number.
+                Wanted::Uncomment(number) => {
+                    let at = (self.comments.iter().enumerate())
+                        .filter(|(_, comment)| comment.sent.is_none())
+                        .nth(number.saturating_sub(1))
+                        .map(|(at, _)| at);
+                    if let Some(at) = at {
+                        self.comments.remove(at);
+                    }
+                    ctx.request_repaint();
                 }
             }
         }
@@ -1464,6 +1552,20 @@ impl App {
     /// sewing order over them.
     pub fn sewing_order_shown(&self) -> bool {
         self.settings.look.sewing_order
+    }
+
+    /// The comments put on the cloth for the agent, of every design
+    /// open: those that went with the message it's at work on, then
+    /// those that wait for the next.
+    pub fn comments(&self) -> &[annotate::Comment] {
+        &self.comments
+    }
+
+    /// Whether View › Ask Agent… (and its keys) has the Agent panel to
+    /// bring: in the work area, with nothing waiting for an answer over
+    /// it, and the AI features on (View › Agent turns them on again).
+    pub fn can_ask_agent(&self, ctx: &egui::Context) -> bool {
+        self.edits(ctx) && !self.settings.ai_off
     }
 
     pub fn panels_shown(&self) -> [bool; Panel::ALL.len()] {
@@ -2144,6 +2246,7 @@ impl App {
             // shown where and as it was, and to be seen: out of the
             // clean view, if that was on.
             Command::Panel(panel) => self.toggle_panel(panel),
+            Command::AskAgent => self.ask_agent(ctx),
             Command::Rulers => {
                 let shown = self.rulers_shown();
                 self.settings.shows_rulers(!shown);
@@ -2680,6 +2783,7 @@ impl App {
                 (&EXPORT, Command::Export),
                 (&PRINT, Command::PrintWorksheet),
                 (&FULL_SCREEN, Command::FullScreen),
+                (&ASK_AGENT, Command::AskAgent),
             ] {
                 if pressed(shortcut) {
                     commands.push(command);
@@ -2949,6 +3053,28 @@ impl App {
             };
             self.selection_bar.hear(&ctx, &mut tab.document);
             self.panels.path.hear(&ctx, &mut tab.document);
+            // Annotate, from the Agent panel: Escape puts it off (with
+            // nothing being written: that Escape drops the comment), and
+            // so do another tool taken and the player. The cloth is told
+            // whether it's on, and the comments on its design; the
+            // others' leave off.
+            let assistant = &mut self.panels.assistant;
+            let mut noting = assistant.annotating();
+            if noting
+                && !typing
+                && !elsewhere
+                && !tab.canvas.writing_note()
+                && ctx.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Escape))
+            {
+                noting = false;
+            }
+            let in_hand = tools.in_hand();
+            noting &= tab.player.is_none() && self.annotating_with.is_none_or(|was| was == in_hand);
+            self.annotating_with = noting.then_some(in_hand);
+            assistant.annotates(noting);
+            let shown = annotate::shown(&self.comments, tab.id, &tab.document.design);
+            let next = annotate::waiting(&self.comments).len() + 1;
+            tab.canvas.set_noting(noting, next, shown);
             // (Escape puts the fill angle tool down, before the cloth
             // hears it: there, it lets go of what's picked.)
             let aiming = &mut self.panels.stitch.aiming;
@@ -3009,6 +3135,12 @@ impl App {
                 .show(ui, |ui| tab.canvas.show(ui, &mut tab.document, tools, unit, seen));
             if tab.canvas.path_clicked() {
                 lettering.path_picked();
+            }
+            // The comments kept on the cloth, for the next message.
+            for made in tab.canvas.noted() {
+                let design = &tab.document.design;
+                (self.comments).push(annotate::Comment::new(made.text, tab.id, made.mark, made.on, design));
+                ctx.request_repaint();
             }
             // What was chosen in the menu over the cloth that the Edit
             // menu has too: done as it's done from there. (Paste, where
@@ -3647,6 +3779,18 @@ impl App {
                             if widgets::menu_row(ui, panel.title(), None, Some(shown)).clicked() {
                                 commands.push(Command::Panel(panel));
                             }
+                        }
+                        // Under a line of its own, the Agent panel to
+                        // write in, with its keys: it waits while the
+                        // AI features are off.
+                        line(ui);
+                        let keys = ui.ctx().format_shortcut(&ASK_AGENT);
+                        let can = self.can_ask_agent(ui.ctx());
+                        let row = ui.add_enabled_ui(can, |ui| {
+                            widgets::menu_row(ui, said.assistant.ask_agent, Some(&keys), None)
+                        });
+                        if row.inner.clicked() {
+                            commands.push(Command::AskAgent);
                         }
                     });
                     // The extensions there are, each to run on the
