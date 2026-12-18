@@ -281,3 +281,11 @@ Down say where it looks.
   shown the same way.
 - Copied and pasted, it's an eye still. It's kept in the design's file,
   with the group.
+- A sampler to sew on a machine (since 0.3.17), in a hoop of 200 ×
+  300 mm, is in
+  [`docs/samples/eye-sampler.svg`](../samples/eye-sampler.svg): every
+  style at 3.5, 6, 10, 14 and 18 mm the smaller way (one at each level
+  of detail), every preset as it comes, a cartoon's iris in each
+  pattern with its inner ring at 20 mm, the two new pupils at 18 mm,
+  and each expression at full intensity with an eyebrow at 12 mm, its
+  threads grouped.

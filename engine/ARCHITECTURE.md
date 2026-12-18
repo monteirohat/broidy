@@ -1147,6 +1147,20 @@ was (`engine/tests/eye_0_3_15.rs`, against a file written by 0.3.15).
   (a stitch alone at a corner of the white or of an iris a lid
   narrows, a hair over the density, two lights a little under 1 mm
   apart).
+- **The eye sampler** (since 0.3.17, item 51): `engine/tests/eye_sampler.rs`
+  keeps `docs/samples/eye-sampler.svg`, 65 eyes in a hoop of 200 by
+  300 mm (160 by 260 doesn't hold them): every style at 3.5, 6, 10, 14
+  and 18 mm the smaller way, one at each `EyeDetail`; every preset as
+  it comes; a cartoon's iris in each pattern but Solid with its inner
+  ring at 20 mm and its two new pupils at 18; and each expression but
+  Neutral at full intensity with an eyebrow at 12 mm; each where it is
+  and as large on a 1024th of a millimetre (the file's numbers are then
+  read back to the last place), its threads grouped
+  (`Settings::group_threads`: eye after eye it would change thread 259
+  times, more than `MOST_THREADS`). Read back, each eye is the one
+  written, each part within 0.02 mm of where it's made now and each
+  eye's stitches within 3% of `STITCHES`, sewing with nothing to tell
+  of; `BROIDY_SAMPLES=write` writes it anew.
 - **The lashes under it** (`lower_lashes`, of Cartoon, Realistic and
   Anime: `EyeStyle::lower_lashes`) grow from the lower lid toward the
   outer corner, before the lower lid's line, in the line's thread, a
