@@ -23,17 +23,17 @@ use crate::tools::Asked;
 use crate::widgets;
 use crate::words::words;
 use broidy_engine::model::{
-    Color, Design, FLOWER_LEAST, FLOWER_MOST, Flower, FlowerDetail, FlowerLeft, FlowerMode, FlowerPalette, FlowerPart,
-    FlowerPreset, FlowerStyle, GroupId, LEAVES_MOST, LeafProfile, PETALS, PetalDirection, PetalProfile, SmartKind,
-    Strand,
+    CENTER_AWAY, CENTER_SIZES, Color, Design, FLOWER_LEAST, FLOWER_MOST, Flower, FlowerDetail, FlowerLeft, FlowerMode,
+    FlowerPalette, FlowerPart, FlowerPreset, FlowerStyle, GroupId, LEAVES_MOST, LeafProfile, PETAL_LENGTHS, PETALS,
+    PetalDirection, PetalProfile, STEM_LENGTHS, SmartKind, Strand,
 };
 use eframe::egui::{self, Ui};
 use std::collections::BTreeMap;
 
-/// What a stem's length is set between here, mm, its width, and a
-/// leaf's length; the most a seed is. A slider dragged past its end
-/// keeps a value that's there already.
-const STEM_LENGTHS: (f64, f64) = (2.0, 100.0);
+/// What a stem's width is set between here, mm, and a leaf's length;
+/// the most a seed is. A slider dragged past its end keeps a value
+/// that's there already. (A stem's length, the petals' and the center's
+/// size are the engine's, which its handles on the cloth are held to.)
 const STEM_WIDTHS: (f64, f64) = (0.2, 5.0);
 const LEAF_LENGTHS: (f64, f64) = (1.0, 40.0);
 const SEEDS: f64 = 999.0;
@@ -208,8 +208,9 @@ impl FlowerPanel {
                     ..flower.clone()
                 }));
             }
+            let (shortest, longest) = PETAL_LENGTHS;
             let shares = [
-                (said.length, flower.petal_length, 20.0..=100.0, 0),
+                (said.length, flower.petal_length, shortest * 100.0..=longest * 100.0, 0),
                 (said.width, flower.petal_width, 20.0..=200.0, 1),
                 (theirs.root_width, flower.root_width, 5.0..=100.0, 2),
             ];
@@ -246,7 +247,9 @@ impl FlowerPanel {
             }
         }
 
-        // The center: its thread and how large; and the line round it.
+        // The center: its thread, how large and how far off the head's
+        // middle (since 0.3.16: across and down, a share of the head's
+        // half width and height); and the line round it.
         let (shown, on) = self.section(ui, "center", part(FlowerPart::Center), Some(flower.center));
         if let Some(center) = on {
             wanted = Some(Wanted::Made(Flower {
@@ -256,12 +259,30 @@ impl FlowerPanel {
         }
         if shown && flower.center {
             self.color_row(ui, settings, flower, Strands::Center, coloring, &mut wanted);
+            let (smallest, largest) = CENTER_SIZES;
             let now = flower.center_size * 100.0;
-            if let Some(now) = slider_row(ui, said.size, now, 5.0..=80.0, 1.0, &percent(now)) {
+            let sizes = smallest * 100.0..=largest * 100.0;
+            if let Some(now) = slider_row(ui, said.size, now, sizes, 1.0, &percent(now)) {
                 wanted = Some(Wanted::Tried(Flower {
                     center_size: now / 100.0,
                     ..flower.clone()
                 }));
+            }
+            let away = CENTER_AWAY * 100.0;
+            let offsets = [
+                (theirs.offset_across, flower.center_offset.x),
+                (theirs.offset_down, flower.center_offset.y),
+            ];
+            for (which, (title, share)) in offsets.into_iter().enumerate() {
+                let now = share * 100.0;
+                let row = ui.push_id(("center-offset", which), |ui| {
+                    slider_row(ui, title, now, -away..=away, 1.0, &percent(now))
+                });
+                if let Some(now) = row.inner {
+                    let mut new = flower.clone();
+                    *[&mut new.center_offset.x, &mut new.center_offset.y][which] = now / 100.0;
+                    wanted = Some(Wanted::Tried(new));
+                }
             }
         }
         if flower.center {

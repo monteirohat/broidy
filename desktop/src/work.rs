@@ -28,6 +28,8 @@ use eframe::egui::{
 };
 use std::rc::Rc;
 
+mod flower_handles;
+
 // On the screen, in points.
 /// How near an object's thread a click picks it.
 const PICK: f32 = 6.0;
@@ -342,6 +344,9 @@ enum Gesture {
         to: Point,
         dragged: bool,
     },
+    /// Setting the flower picked by one of its handles on the cloth
+    /// (since 0.3.16): see [`flower_handles`].
+    Flowering(Box<flower_handles::Held>),
     /// Moving where the columns of the satin picked meet: whose they
     /// are, the joins as they were when it was pressed, each with
     /// whether it was set by hand, which of them is held and what of
@@ -1186,6 +1191,8 @@ pub(crate) struct Work {
     nib: Option<Pos2>,
     /// While a ball in a corner is dragged: the radius its corner has.
     cornered: Option<f64>,
+    /// The handle of the flower picked the pointer's over.
+    flower_hover: Option<broidy_engine::model::FlowerHandle>,
     /// The joins of the satin picked as they were last found, with
     /// whether they're set by hand: see [`JoinsSeen`]. (Found where none are set, they're worked
     /// out from its shape: not done again every time it's drawn.)
@@ -1883,6 +1890,7 @@ impl Canvas {
                     | Gesture::Reshaping { .. }
                     | Gesture::Bracketing { .. }
                     | Gesture::Marking { .. }
+                    | Gesture::Flowering(_)
             )
         {
             // The design was changed under what the arrow holds of it
@@ -2052,6 +2060,8 @@ impl Canvas {
                 design.set_smart(group, SmartKind::Eye(looking));
             });
         }
+        // The flower picked as its handle held sets it.
+        self.flower_try(ui, document);
         if let Gesture::Bracketing {
             bracket,
             room,
@@ -2083,6 +2093,7 @@ impl Canvas {
         }
 
         let hover = response.hover_pos().filter(|at| self.view.contains(*at));
+        self.flower_hover(hover, document, tool);
         self.work.aim = match (tool, hover) {
             (Tool::Scissors, Some(at)) => {
                 (document.design).snip_at(self.place(at), self.mm(SNIP), document.selection())
@@ -2237,6 +2248,9 @@ impl Canvas {
             && (self.work.written.as_ref()).is_some_and(|written| written.holds(self.place(at), self.typing_room()))
         {
             return CursorIcon::Text;
+        }
+        if let Some(icon) = self.flower_cursor(at, document, tool) {
+            return icon;
         }
         match tool {
             Tool::Select | Tool::Nodes if matches!(self.work.gesture, Gesture::Marking { .. }) => CursorIcon::Grabbing,
@@ -2755,6 +2769,11 @@ impl Canvas {
                 dragged: false,
             };
         }
+        // A handle of the flower picked, where it's nearer than one of
+        // the frame's.
+        if let Some(held) = self.flower_press(at, p, document, tool) {
+            return held;
+        }
         // (They show in place of the frame: it has no handles then.)
         if self.work.shown.is_none()
             && let Some(frame) = document.extent()
@@ -3093,6 +3112,7 @@ impl Canvas {
                 *dragged |= (at - *pressed).length() >= DRAGGED;
                 *to = p;
             }
+            Gesture::Flowering(held) => held.drag(at, p),
             // What's turned about a point goes round it as the pointer
             // does, from where the pointer was when it began to (begun
             // on the point itself, that's where it has first gone to):
@@ -3469,6 +3489,7 @@ impl Canvas {
                     document.settle();
                 }
             }
+            Gesture::Flowering(held) => self.flower_let_go(&held, document),
             Gesture::Aiming => {
                 let snip = (document.design).snip_at(p, self.mm(SNIP), document.selection());
                 if let Some(snip) = snip
@@ -4991,6 +5012,7 @@ impl Canvas {
         if let (Some(said), Gesture::Cornering { to, .. }) = (self.corner_said(unit), &self.work.gesture) {
             said_beside(painter, self.spot(*to), said);
         }
+        self.flower_overlay(painter, document, tool, hover, unit);
 
         if matches!(self.work.gesture, Gesture::None | Gesture::Bracketing { .. })
             && let Some(brackets) = self.brackets(document)

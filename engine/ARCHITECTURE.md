@@ -1035,6 +1035,32 @@ Then the whole is flipped, turned and moved to where the flower is
 `docs/samples/flower-sampler.svg`, every style at six sizes from 5 to
 35 mm, sewing with nothing to tell of.
 
+Since 0.3.16 the center can be off the head's middle
+(`Flower::center_offset`, across and down as a share of the head's half
+width and half height, each held to ±`CENTER_AWAY`, a half): the center
+and its border are made there, the petals still round the head's
+middle. It's kept in a file only where it isn't nothing, so a flower of
+0.3.15 is kept as it was, byte for byte, and a style or a preset sets it
+back. And a flower has **handles** (`FlowerHandle`), the places on the
+cloth the desktop drags to set it, each one thing and nothing else:
+`Head` (on the head's edge up and right of its middle: its size about
+its middle, as it's proportioned, between `FLOWER_LEAST` and
+`FLOWER_MOST`), `Petal` (where the first petal begins, along it:
+`petal_length`, within `PETAL_LENGTHS`), `CenterSize` (on the center's
+edge across its middle from there: `center_size`, within
+`CENTER_SIZES`), `CenterAt` (the center's middle: `center_offset`),
+`StemEnd` (the stem's foot, along the line under the head:
+`stem_length`, within `STEM_LENGTHS`) and `StemCurve` (half way down the
+stem, across it: `stem_curve`, −1 to 1). The stem's only with a stem
+and the center's only with a center. `Flower::handles` says where each
+is on the cloth, in the order they're given room where they'd crowd
+each other (`FlowerHandle::ALL`, from the outside in);
+`Flower::handle_reach` the line each goes along (the center's place, the
+corners of the box it's held in); and `Flower::handled` the flower with
+a handle taken to a place, as far as it's gone along its line, held to
+its range. The ranges are the Stitch panel's: the engine's constants
+are what both hold to.
+
 ## Thread sewn over a fill
 
 From one piece of an object to the next the planner sews straight

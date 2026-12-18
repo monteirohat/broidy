@@ -62,6 +62,15 @@ pub const FLOWER_MOST: f64 = 150.0;
 pub const PETALS: (u32, u32) = (3, 48);
 /// The most leaves on a stem.
 pub const LEAVES_MOST: u32 = 8;
+/// What a petal's length is set between by hand, in the Stitch panel and
+/// by its handle on the cloth (since 0.3.16), as [`Flower::petal_length`]
+/// keeps it; the center's size; how far its middle is from the head's,
+/// each way, at most, as a share of the way to the head's edge; and a
+/// stem's length, mm (a flower resized whole may have one up to 150).
+pub const PETAL_LENGTHS: (f64, f64) = (0.2, 1.0);
+pub const CENTER_SIZES: (f64, f64) = (0.05, 0.8);
+pub const CENTER_AWAY: f64 = 0.5;
+pub const STEM_LENGTHS: (f64, f64) = (2.0, 100.0);
 /// The widest a petal is sewn as satin where Satin is asked for, mm:
 /// its stitches longer than 7 mm are sewn in two (see
 /// [`SatinStitch::split`]).
@@ -84,6 +93,9 @@ const NOTCH_LEAST: f64 = 0.5;
 /// its border is a satin, not a line three times over.
 const BORDER_LEAST: f64 = 3.0;
 const BORDER_SATIN_FROM: f64 = 8.0;
+/// How far a stem bowed all the way bows its curve's middle point aside,
+/// as a share of its length.
+const STEM_BOW: f64 = 0.35;
 /// How far a leaf leans out from its stem, degrees.
 const LEAF_LEAN: f64 = 50.0;
 /// How wide a leaf is at its root, as a share of its widest.
@@ -415,6 +427,13 @@ pub struct Flower {
     /// head (across both ways), and its thread.
     pub center: bool,
     pub center_size: f64,
+    /// Where the center's middle is (since 0.3.16): from the head's, as a
+    /// share of the way to the head's edge, across and down; none, in the
+    /// middle. At most [`CENTER_AWAY`] each way. (Kept in a file only
+    /// where it's off the middle: a flower set as one of 0.3.15 is kept
+    /// as it was.)
+    #[serde(skip_serializing_if = "in_the_middle")]
+    pub center_offset: Point,
     pub center_thread: Strand,
     /// A line round the center, and its thread.
     pub border: bool,
@@ -481,6 +500,11 @@ impl Shape {
     }
 }
 
+/// Whether a center's middle is the head's.
+fn in_the_middle(offset: &Point) -> bool {
+    *offset == Point::ZERO
+}
+
 /// A thread of a color, as `0xRRGGBB`.
 fn thread(rgb: u32) -> Strand {
     Strand::of(Color::rgb((rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8))
@@ -514,6 +538,7 @@ impl Flower {
             petal_thread: thread(0xFFFFFF),
             center: true,
             center_size: 0.25,
+            center_offset: Point::ZERO,
             center_thread: thread(0xE8B92F),
             border: false,
             border_thread: thread(0xB9851A),
@@ -551,6 +576,8 @@ impl Flower {
         flower.petal_turn = 0.0;
         flower.direction = PetalDirection::Across;
         flower.notch = 0.0;
+        // (Its center in the middle, as every style has it.)
+        flower.center_offset = Point::ZERO;
         let petals = |flower: &mut Flower, count: u32, profile: PetalProfile, length: f64, width: f64, root: f64| {
             (flower.petals, flower.profile) = (count, profile);
             (flower.petal_length, flower.petal_width, flower.root_width) = (length, width, root);
@@ -616,13 +643,17 @@ impl Flower {
         flower.height = within(flower.height, FLOWER_LEAST, FLOWER_MOST, usual);
         flower.turn = within(flower.turn, -360.0, 360.0, 0.0);
         flower.petals = flower.petals.clamp(PETALS.0, PETALS.1);
-        flower.petal_length = within(flower.petal_length, 0.2, 1.0, 0.8);
+        let (shortest, longest) = PETAL_LENGTHS;
+        flower.petal_length = within(flower.petal_length, shortest, longest, 0.8);
         flower.petal_width = within(flower.petal_width, 0.2, 2.0, 0.8);
         flower.root_width = within(flower.root_width, 0.05, 1.0, 0.35);
         flower.notch = within(flower.notch, 0.0, 0.5, 0.0);
         flower.petal_turn = within(flower.petal_turn, -360.0, 360.0, 0.0);
         flower.variation = within(flower.variation, 0.0, 1.0, 0.0);
-        flower.center_size = within(flower.center_size, 0.05, 0.8, 0.25);
+        let (smallest, largest) = CENTER_SIZES;
+        flower.center_size = within(flower.center_size, smallest, largest, 0.25);
+        let away = |share: f64| within(share, -CENTER_AWAY, CENTER_AWAY, 0.0);
+        flower.center_offset = pt(away(flower.center_offset.x), away(flower.center_offset.y));
         flower.stem_length = within(flower.stem_length, 2.0, 150.0, 25.0);
         flower.stem_width = within(flower.stem_width, 0.2, 5.0, 0.8);
         flower.stem_curve = within(flower.stem_curve, -1.0, 1.0, 0.0);
@@ -694,10 +725,11 @@ impl Flower {
         let (a, b) = (self.width / 2.0, self.height / 2.0);
         let petals = self.petals_made(level, made);
         // The center, where it's large enough to sew; its border, where
-        // it's large enough to have one.
+        // it's large enough to have one. (Where it's moved to.)
         let radii = (self.center_size * a, self.center_size * b);
         let across = 2.0 * radii.0.min(radii.1);
-        let center = (self.center && across >= FEATURE).then(|| oval(Point::ZERO, radii));
+        let middle = self.center_middle();
+        let center = (self.center && across >= FEATURE).then(|| oval(middle, radii));
         if self.center && center.is_none() {
             made.leave_out(FlowerLeft::Part(FlowerPart::Center));
         }
@@ -788,7 +820,7 @@ impl Flower {
         }
         // 5. Its border.
         if bordered {
-            let edge = Path::ellipse(Point::ZERO, radii.0, radii.1);
+            let edge = Path::ellipse(middle, radii.0, radii.1);
             let object = stroke(edge, border_wide, &self.border_thread);
             made.parts.push((FlowerPart::Border.key().to_string(), object));
         }
@@ -798,30 +830,16 @@ impl Flower {
     /// own frame: the first straight up, and the rest round the way a
     /// clock's hands go.
     fn petals_made(&self, level: FlowerDetail, made: &mut FlowerMade) -> Vec<Blade> {
-        use std::f64::consts::{FRAC_PI_2, TAU};
+        use std::f64::consts::TAU;
         let (a, b) = (self.width / 2.0, self.height / 2.0);
         let minimal = level == FlowerDetail::Minimal;
-        let varied = if minimal { 0.0 } else { self.variation };
+        let varied = self.varied(level);
         if minimal && self.variation > 0.0 {
             made.leave_out(FlowerLeft::Variation);
         }
         let shape = self.profile.outline();
-        // As many as there's room round the head for, at their widest,
-        // each with as much room as a petal is sewn in with this much
-        // detail. (However narrow they're asked to be: a petal too
-        // narrow for satin is a line.)
-        let least = match level {
-            FlowerDetail::Minimal => 1.6,
-            FlowerDetail::Detailed => 0.9,
-            _ => 1.2,
-        };
         let reach = a.min(b);
-        let widest = reach * (1.0 - self.petal_length * (1.0 - shape.widest));
-        let room = TAU * widest;
-        let mut count = self.petals.min((room / least).floor().max(f64::from(PETALS.0)) as u32);
-        if minimal {
-            count = count.min(MINIMAL_PETALS);
-        }
+        let count = self.petal_count(level);
         if count < self.petals {
             made.leave_out(FlowerLeft::Petals(count));
         }
@@ -839,15 +857,10 @@ impl Flower {
         let step = TAU / f64::from(count);
         (0..count)
             .map(|k| {
-                let [turned, shorter, wider] = [0, 1, 2].map(|which| noise(self.seed, k, which));
-                let angle = -FRAC_PI_2
-                    + self.petal_turn.to_radians()
-                    + step * f64::from(k)
-                    + varied * 0.3 * step * (2.0 * turned - 1.0);
-                let way = Point::from_angle(angle);
+                let (way, edge) = self.petal_way(k, count, varied);
+                let [shorter, wider] = [1, 2].map(|which| noise(self.seed, k, which));
                 // From as far in as its length says out to the head's
                 // edge (a little short of it, varied).
-                let edge = 1.0 / ((way.x / a).powi(2) + (way.y / b).powi(2)).sqrt();
                 let from = edge * (1.0 - self.petal_length);
                 let tip = edge * (1.0 - varied * 0.2 * shorter);
                 let long = (tip - from).max(0.1);
@@ -856,6 +869,79 @@ impl Flower {
                 Blade::new(way * from, way, long, wide, self.root_width, shape, notch)
             })
             .collect()
+    }
+
+    /// How much its petals vary with this much detail: not at all, with
+    /// the least.
+    fn varied(&self, level: FlowerDetail) -> f64 {
+        match level {
+            FlowerDetail::Minimal => 0.0,
+            _ => self.variation,
+        }
+    }
+
+    /// How many petals it's made with at this much detail: as many as
+    /// there's room round the head for, at their widest, each with as much
+    /// room as a petal is sewn in with this much detail. (However narrow
+    /// they're asked to be: a petal too narrow for satin is a line.)
+    fn petal_count(&self, level: FlowerDetail) -> u32 {
+        use std::f64::consts::TAU;
+        let shape = self.profile.outline();
+        let least = match level {
+            FlowerDetail::Minimal => 1.6,
+            FlowerDetail::Detailed => 0.9,
+            _ => 1.2,
+        };
+        let reach = (self.width / 2.0).min(self.height / 2.0);
+        let widest = reach * (1.0 - self.petal_length * (1.0 - shape.widest));
+        let room = TAU * widest;
+        let count = self.petals.min((room / least).floor().max(f64::from(PETALS.0)) as u32);
+        match level {
+            FlowerDetail::Minimal => count.min(MINIMAL_PETALS),
+            _ => count,
+        }
+    }
+
+    /// Which way the `k`th of `count` petals goes from the head's middle,
+    /// in its own frame, `varied` as much as it is; and how far the head's
+    /// edge is that way.
+    fn petal_way(&self, k: u32, count: u32, varied: f64) -> (Point, f64) {
+        use std::f64::consts::{FRAC_PI_2, TAU};
+        let (a, b) = (self.width / 2.0, self.height / 2.0);
+        let step = TAU / f64::from(count);
+        let turned = noise(self.seed, k, 0);
+        let angle = -FRAC_PI_2
+            + self.petal_turn.to_radians()
+            + step * f64::from(k)
+            + varied * 0.3 * step * (2.0 * turned - 1.0);
+        let way = Point::from_angle(angle);
+        let edge = 1.0 / ((way.x / a).powi(2) + (way.y / b).powi(2)).sqrt();
+        (way, edge)
+    }
+
+    /// The first petal it's made with, as [`Flower::petal_way`] says it.
+    fn first_petal(&self) -> (Point, f64) {
+        let level = self.level();
+        self.petal_way(0, self.petal_count(level), self.varied(level))
+    }
+
+    /// Where the center's middle is, in its own frame.
+    fn center_middle(&self) -> Point {
+        let (a, b) = (self.width / 2.0, self.height / 2.0);
+        pt(self.center_offset.x * a, self.center_offset.y * b)
+    }
+
+    /// Half way down the stem from the head's edge, in its own frame: how
+    /// far down that is, and how far its middle line is to the right
+    /// there where it bows all the way (it's as far as it bows). The stem
+    /// is a curve from its foot through `bow` to the head's middle (see
+    /// [`Flower::stem_line`]): `t` of the way along it, it's `(1 - t)` of
+    /// the way down to its foot, and `2t(1 - t)` of `bow` across.
+    fn stem_middle(&self) -> (f64, f64) {
+        let (b, long) = (self.height / 2.0, self.stem_length);
+        let down = b + long / 2.0;
+        let t = 1.0 - down / (b + long);
+        (down, 2.0 * t * (1.0 - t) * STEM_BOW * long)
     }
 
     /// A petal or a leaf sewn as the mode asks and its size allows, in
@@ -1028,7 +1114,7 @@ impl Flower {
     fn stem_line(&self, head: &Area) -> Option<Vec<Point>> {
         let b = self.height / 2.0;
         let foot = pt(0.0, b + self.stem_length);
-        let bow = pt(self.stem_curve * self.stem_length * 0.35, foot.y / 2.0);
+        let bow = pt(self.stem_curve * self.stem_length * STEM_BOW, foot.y / 2.0);
         let on = |t: f64| foot.lerp(bow, t).lerp(bow.lerp(Point::ZERO, t), t);
         let steps = (foot.y / 0.5).ceil().clamp(16.0, 400.0) as usize;
         let under = self.optimize.then(|| match self.margin > 0.0 {
@@ -1120,6 +1206,196 @@ impl Flower {
             }
             chosen => chosen,
         }
+    }
+}
+
+/// The handles a flower has on the cloth while it's picked (since 0.3.16,
+/// the user's specification: "Canvas handles may include head size,
+/// centre radius/position, stem endpoint, stem curve and petal length"):
+/// each sets one thing the flower is set as, and nothing else, as far as
+/// it's taken, within what the Stitch panel sets it between.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum FlowerHandle {
+    /// On the head's edge, up and right of its middle: how large the
+    /// head is, about its middle, as it's proportioned.
+    Head,
+    /// Where the first petal begins, along it: how long the petals are,
+    /// how far in from the head's edge they begin. (Their tips are the
+    /// head's edge, which [`FlowerHandle::Head`] sets.)
+    Petal,
+    /// On the center's edge, across its middle from where the first petal
+    /// begins: how large the center is.
+    CenterSize,
+    /// The center's middle: where it is in the head.
+    CenterAt,
+    /// The stem's foot, along the line down from the head: how long the
+    /// stem is.
+    StemEnd,
+    /// Half way down the stem from the head's edge, across it: how far it
+    /// bows, and which way.
+    StemCurve,
+}
+
+impl FlowerHandle {
+    pub const ALL: [FlowerHandle; 6] = [
+        FlowerHandle::Head,
+        FlowerHandle::StemEnd,
+        FlowerHandle::StemCurve,
+        FlowerHandle::Petal,
+        FlowerHandle::CenterSize,
+        FlowerHandle::CenterAt,
+    ];
+}
+
+impl Flower {
+    /// Its handles on the cloth, each where it is: those of a stem with
+    /// one, and of a center with one. In the order they're given room
+    /// where they'd crowd each other, from the outside in: the head's, the
+    /// stem's, the petals', the center's size and where it is.
+    pub fn handles(&self) -> Vec<(FlowerHandle, Point)> {
+        let flower = self.sound();
+        let frame = flower.frame();
+        (FlowerHandle::ALL.into_iter())
+            .filter(|handle| flower.has(*handle))
+            .map(|handle| (handle, frame.apply(flower.handle_here(handle))))
+            .collect()
+    }
+
+    /// Where a handle can be taken on the cloth: the line it goes along,
+    /// from where it sets the least to where it sets the most; the
+    /// center's middle, the four corners of the box it's held in.
+    /// Nothing, of a handle it hasn't.
+    pub fn handle_reach(&self, handle: FlowerHandle) -> Vec<Point> {
+        let flower = self.sound();
+        if !flower.has(handle) {
+            return Vec::new();
+        }
+        let (a, b) = (flower.width / 2.0, flower.height / 2.0);
+        let own = match handle {
+            FlowerHandle::Head => {
+                let (least, most) = flower.head_scales();
+                let here = flower.handle_here(handle);
+                vec![here * least, here * most]
+            }
+            FlowerHandle::Petal => {
+                let (way, edge) = flower.first_petal();
+                let (shortest, longest) = PETAL_LENGTHS;
+                vec![way * (edge * (1.0 - shortest)), way * (edge * (1.0 - longest))]
+            }
+            FlowerHandle::CenterSize => {
+                let ((way, edge), middle) = (flower.first_petal(), flower.center_middle());
+                let (smallest, largest) = CENTER_SIZES;
+                vec![middle - way * (edge * smallest), middle - way * (edge * largest)]
+            }
+            FlowerHandle::CenterAt => {
+                let (x, y) = (a * CENTER_AWAY, b * CENTER_AWAY);
+                vec![pt(-x, -y), pt(x, -y), pt(x, y), pt(-x, y)]
+            }
+            FlowerHandle::StemEnd => {
+                let (shortest, longest) = STEM_LENGTHS;
+                vec![pt(0.0, b + shortest), pt(0.0, b + longest)]
+            }
+            FlowerHandle::StemCurve => {
+                let (down, bow) = flower.stem_middle();
+                vec![pt(-bow, down), pt(bow, down)]
+            }
+        };
+        let frame = flower.frame();
+        own.into_iter().map(|p| frame.apply(p)).collect()
+    }
+
+    /// The flower with a handle taken to `to` on the cloth: what the
+    /// handle sets, set as far as it's gone along its line (the center's
+    /// middle, where it's taken), within what the Stitch panel sets it
+    /// between; all else as it is. As it is, for a handle it hasn't or a
+    /// place that's none.
+    pub fn handled(&self, handle: FlowerHandle, to: Point) -> Flower {
+        let flower = self.sound();
+        let here = flower.frame().inverse().map(|back| back.apply(to));
+        let Some(to) = here.filter(|to| to.is_finite() && flower.has(handle)) else {
+            return self.clone();
+        };
+        let (a, b) = (flower.width / 2.0, flower.height / 2.0);
+        let mut set = flower.clone();
+        match handle {
+            FlowerHandle::Head => {
+                let here = flower.handle_here(handle);
+                let (least, most) = flower.head_scales();
+                let times = (to.dot(here) / here.length_squared()).clamp(least, most);
+                // (Clamped again: the one way that's at its end there
+                // exactly, not a last place past it.)
+                set.width = (flower.width * times).clamp(FLOWER_LEAST, FLOWER_MOST);
+                set.height = (flower.height * times).clamp(FLOWER_LEAST, FLOWER_MOST);
+            }
+            FlowerHandle::Petal => {
+                let (way, edge) = flower.first_petal();
+                let (shortest, longest) = PETAL_LENGTHS;
+                set.petal_length = (1.0 - to.dot(way) / edge).clamp(shortest, longest);
+            }
+            FlowerHandle::CenterSize => {
+                let (way, edge) = flower.first_petal();
+                let (smallest, largest) = CENTER_SIZES;
+                set.center_size = ((flower.center_middle() - to).dot(way) / edge).clamp(smallest, largest);
+            }
+            FlowerHandle::CenterAt => {
+                let away = |share: f64| share.clamp(-CENTER_AWAY, CENTER_AWAY);
+                set.center_offset = pt(away(to.x / a), away(to.y / b));
+            }
+            FlowerHandle::StemEnd => {
+                let (shortest, longest) = STEM_LENGTHS;
+                set.stem_length = (to.y - b).clamp(shortest, longest);
+            }
+            FlowerHandle::StemCurve => {
+                let (_, bow) = flower.stem_middle();
+                if bow > 1e-9 {
+                    set.stem_curve = (to.x / bow).clamp(-1.0, 1.0);
+                }
+            }
+        }
+        set.sound()
+    }
+
+    /// Whether it has a handle: the stem's, with a stem; the center's,
+    /// with a center.
+    fn has(&self, handle: FlowerHandle) -> bool {
+        match handle {
+            FlowerHandle::StemEnd | FlowerHandle::StemCurve => self.stem,
+            FlowerHandle::CenterSize | FlowerHandle::CenterAt => self.center,
+            FlowerHandle::Head | FlowerHandle::Petal => true,
+        }
+    }
+
+    /// Where a handle is, in its own frame.
+    fn handle_here(&self, handle: FlowerHandle) -> Point {
+        let (a, b) = (self.width / 2.0, self.height / 2.0);
+        match handle {
+            FlowerHandle::Head => pt(a, -b) * std::f64::consts::FRAC_1_SQRT_2,
+            FlowerHandle::Petal => {
+                let (way, edge) = self.first_petal();
+                way * (edge * (1.0 - self.petal_length))
+            }
+            FlowerHandle::CenterSize => {
+                let (way, edge) = self.first_petal();
+                self.center_middle() - way * (edge * self.center_size)
+            }
+            FlowerHandle::CenterAt => self.center_middle(),
+            FlowerHandle::StemEnd => pt(0.0, b + self.stem_length),
+            FlowerHandle::StemCurve => {
+                let (down, bow) = self.stem_middle();
+                pt(bow * self.stem_curve, down)
+            }
+        }
+    }
+
+    /// How much smaller and larger the head can be made, as it's
+    /// proportioned: until one way or the other is as small, or as large,
+    /// as a head can be.
+    fn head_scales(&self) -> (f64, f64) {
+        let (wide, tall) = (self.width, self.height);
+        (
+            (FLOWER_LEAST / wide).max(FLOWER_LEAST / tall),
+            (FLOWER_MOST / wide).min(FLOWER_MOST / tall),
+        )
     }
 }
 
@@ -2437,5 +2713,334 @@ mod tests {
                 "{style:?}: {issues:?}"
             );
         }
+    }
+
+    /// Where a flower's handle is on the cloth.
+    fn handle(flower: &Flower, which: FlowerHandle) -> Point {
+        (flower.handles().into_iter())
+            .find_map(|(handle, at)| (handle == which).then_some(at))
+            .unwrap_or_else(|| panic!("a handle for {which:?}"))
+    }
+
+    fn handles(flower: &Flower) -> Vec<FlowerHandle> {
+        flower.handles().into_iter().map(|(handle, _)| handle).collect()
+    }
+
+    /// The flower with what's given of `now` and all else of `was`: what
+    /// a handle should have changed, and nothing more.
+    fn only(was: &Flower, now: &Flower, set: impl Fn(&mut Flower, &Flower)) {
+        let mut expected = was.clone();
+        set(&mut expected, now);
+        assert_eq!(*now, expected);
+    }
+
+    #[test]
+    fn a_flowers_handles_are_on_what_each_sets_and_only_where_it_has_it() {
+        use std::f64::consts::FRAC_1_SQRT_2;
+        let mut daisy = flower(FlowerStyle::Daisy, 18.0);
+        daisy.variation = 0.0;
+        // With no stem: the head's, the petals', the center's size and
+        // where it is; in the order they make room for each other.
+        assert_eq!(
+            handles(&daisy),
+            [
+                FlowerHandle::Head,
+                FlowerHandle::Petal,
+                FlowerHandle::CenterSize,
+                FlowerHandle::CenterAt
+            ]
+        );
+        // The head's on its edge, up and right of its middle.
+        let head = handle(&daisy, FlowerHandle::Head);
+        assert!(head.distance(AT + pt(9.0, -9.0) * FRAC_1_SQRT_2) < 1e-9, "{head:?}");
+        // The petals' where the first begins, straight up, as far in
+        // from the edge as their length says.
+        let petal = handle(&daisy, FlowerHandle::Petal);
+        let root = AT + pt(0.0, -9.0 * (1.0 - daisy.petal_length));
+        assert!(petal.distance(root) < 1e-9, "{petal:?} {root:?}");
+        // The center's size on its edge across from it, and where it is
+        // its middle.
+        let size = handle(&daisy, FlowerHandle::CenterSize);
+        assert!(size.distance(AT + pt(0.0, 9.0 * daisy.center_size)) < 1e-9, "{size:?}");
+        assert!(handle(&daisy, FlowerHandle::CenterAt).distance(AT) < 1e-9);
+
+        // Varied, it's the first petal made that the petals' handle is
+        // on, where it begins; and the center's across from it still.
+        let varied = Flower {
+            variation: 0.6,
+            seed: 7,
+            ..daisy.clone()
+        };
+        let first = varied.petals_made(varied.level(), &mut FlowerMade::default())[0].root;
+        let first = varied.frame().apply(first);
+        let petal = handle(&varied, FlowerHandle::Petal);
+        assert!(petal.distance(first) < 1e-3, "{petal:?} {first:?}");
+        assert!(petal.x != AT.x);
+        let size = handle(&varied, FlowerHandle::CenterSize);
+        let (up, down) = ((petal - AT).normalized(), (size - AT).normalized());
+        assert!((up.dot(down) + 1.0).abs() < 1e-9, "{up:?} {down:?}");
+
+        // With a stem: its end, at its foot, and its curve, half way
+        // down it, on it.
+        let mut stemmed = daisy.clone();
+        (stemmed.stem, stemmed.leaves) = (true, true);
+        assert_eq!(
+            handles(&stemmed),
+            [
+                FlowerHandle::Head,
+                FlowerHandle::StemEnd,
+                FlowerHandle::StemCurve,
+                FlowerHandle::Petal,
+                FlowerHandle::CenterSize,
+                FlowerHandle::CenterAt
+            ]
+        );
+        let made = stemmed.made();
+        let stem = made.part("stem").unwrap();
+        let end = handle(&stemmed, FlowerHandle::StemEnd);
+        assert!(end.distance(AT + pt(0.0, 9.0 + 25.0)) < 1e-9, "{end:?}");
+        assert!((stem.path.bounds().max.y - end.y).abs() < 0.05);
+        let curve = handle(&stemmed, FlowerHandle::StemCurve);
+        assert!((curve.y - (AT.y + 9.0 + 12.5)).abs() < 1e-9, "{curve:?}");
+        assert!(covered(stem).contains(curve), "{curve:?}");
+        assert!(curve.x > AT.x + 0.1, "bowed right: {curve:?}");
+
+        // No center: none of its handles.
+        let bare = Flower {
+            center: false,
+            ..stemmed.clone()
+        };
+        assert_eq!(
+            handles(&bare),
+            [
+                FlowerHandle::Head,
+                FlowerHandle::StemEnd,
+                FlowerHandle::StemCurve,
+                FlowerHandle::Petal
+            ]
+        );
+
+        // Turned and turned over, they go with it.
+        let by = Transform::rotate(40f64.to_radians())
+            .then(Transform::scale(-1.0, 1.0))
+            .about(AT);
+        let there = stemmed.transformed(by);
+        for ((which, was), (other, now)) in stemmed.handles().into_iter().zip(there.handles()) {
+            assert_eq!(which, other);
+            assert!(
+                by.apply(was).distance(now) < 1e-6,
+                "{which:?}: {:?} {now:?}",
+                by.apply(was)
+            );
+        }
+    }
+
+    #[test]
+    fn each_handle_taken_elsewhere_sets_what_it_sets_and_nothing_else() {
+        let mut daisy = flower(FlowerStyle::Daisy, 18.0);
+        (daisy.stem, daisy.leaves) = (true, true);
+        // (Turned, so it's along its own lines that they go.)
+        let turn = Transform::rotate(30f64.to_radians());
+        let flower = daisy.transformed(turn.about(AT));
+        let way = |from: Point, to: Point| (to - from).normalized();
+
+        // The head, out half as far again from its middle: half as large
+        // again, each way, about its middle; its stem as long.
+        let head = handle(&flower, FlowerHandle::Head);
+        let to = AT + (head - AT) * 1.5;
+        let larger = flower.handled(FlowerHandle::Head, to);
+        assert!((larger.width - 27.0).abs() < 1e-9 && (larger.height - 27.0).abs() < 1e-9);
+        only(&flower, &larger, |f, now| (f.width, f.height) = (now.width, now.height));
+        assert!(handle(&larger, FlowerHandle::Head).distance(to) < 1e-9);
+        // (Taken aside of its line, as far as it's gone along it.)
+        let aside = flower.handled(FlowerHandle::Head, to + way(AT, head).perp() * 2.0);
+        assert!((aside.width - 27.0).abs() < 1e-9);
+        // Not as wide as tall: as it's proportioned.
+        let oval = Flower {
+            height: 9.0,
+            ..flower.clone()
+        };
+        let head = handle(&oval, FlowerHandle::Head);
+        let half = oval.handled(FlowerHandle::Head, AT + (head - AT) * 0.5);
+        assert!((half.width - 9.0).abs() < 1e-9 && (half.height - 4.5).abs() < 1e-9);
+
+        // The petals', a millimetre in toward the middle: they begin a
+        // ninth of the way further in; the head as large.
+        let petal = handle(&flower, FlowerHandle::Petal);
+        let to = petal + way(petal, AT) * 1.0;
+        let longer = flower.handled(FlowerHandle::Petal, to);
+        assert!((longer.petal_length - (flower.petal_length + 1.0 / 9.0)).abs() < 1e-9);
+        only(&flower, &longer, |f, now| f.petal_length = now.petal_length);
+        assert!(handle(&longer, FlowerHandle::Petal).distance(to) < 1e-6);
+
+        // The center's size, 0.9 mm out: a tenth of the head larger.
+        let size = handle(&flower, FlowerHandle::CenterSize);
+        let to = size + way(AT, size) * 0.9;
+        let wider = flower.handled(FlowerHandle::CenterSize, to);
+        assert!((wider.center_size - (flower.center_size + 0.1)).abs() < 1e-9);
+        only(&flower, &wider, |f, now| f.center_size = now.center_size);
+        assert!(handle(&wider, FlowerHandle::CenterSize).distance(to) < 1e-6);
+
+        // Where the center is: it's made there, its size's handle with it.
+        let to = AT + turn.apply_vector(pt(1.8, -0.9));
+        let moved = flower.handled(FlowerHandle::CenterAt, to);
+        assert!(
+            moved.center_offset.distance(pt(0.2, -0.1)) < 1e-9,
+            "{:?}",
+            moved.center_offset
+        );
+        only(&flower, &moved, |f, now| f.center_offset = now.center_offset);
+        assert!(handle(&moved, FlowerHandle::CenterAt).distance(to) < 1e-9);
+        let made = middle(&covered(moved.made().part("center").unwrap()));
+        assert!(made.distance(to) < 0.05, "{made:?} {to:?}");
+        let size = handle(&moved, FlowerHandle::CenterSize) - handle(&flower, FlowerHandle::CenterSize);
+        assert!(size.distance(to - AT) < 1e-9);
+
+        // The stem's end, 5 mm further: 5 mm longer, its foot there.
+        let end = handle(&flower, FlowerHandle::StemEnd);
+        let to = end + way(AT, end) * 5.0;
+        let long = flower.handled(FlowerHandle::StemEnd, to);
+        assert!((long.stem_length - 30.0).abs() < 1e-9);
+        only(&flower, &long, |f, now| f.stem_length = now.stem_length);
+        assert!(handle(&long, FlowerHandle::StemEnd).distance(to) < 1e-9);
+
+        // Its curve, half a millimetre across: it bows as far, its handle
+        // there, on it.
+        let curve = handle(&flower, FlowerHandle::StemCurve);
+        let to = curve + way(AT, end).perp() * 0.5;
+        let bowed = flower.handled(FlowerHandle::StemCurve, to);
+        assert!(bowed.stem_curve != flower.stem_curve);
+        only(&flower, &bowed, |f, now| f.stem_curve = now.stem_curve);
+        assert!(handle(&bowed, FlowerHandle::StemCurve).distance(to) < 1e-6);
+        let stem = covered(bowed.made().part("stem").unwrap());
+        assert!(stem.contains(to));
+
+        // Each the same, taken there again.
+        for (which, at) in flower.handles() {
+            let to = at + pt(0.7, 0.4);
+            assert_eq!(flower.handled(which, to), flower.handled(which, to), "{which:?}");
+        }
+    }
+
+    #[test]
+    fn a_handle_taken_too_far_is_held_to_what_the_panel_allows() {
+        let mut daisy = flower(FlowerStyle::Daisy, 18.0);
+        (daisy.stem, daisy.height) = (true, 9.0);
+        let head = |by: f64| {
+            let at = handle(&daisy, FlowerHandle::Head);
+            daisy.handled(FlowerHandle::Head, AT + (at - AT) * by)
+        };
+        // The head from 3 to 150 mm, the larger way as far as the one and
+        // the smaller as far as the other, as it's proportioned.
+        let large = head(100.0);
+        assert_eq!(large.width, FLOWER_MOST);
+        assert!((large.height - 75.0).abs() < 1e-9, "{}", large.height);
+        for small in [head(0.01), head(-1.0)] {
+            assert_eq!(small.height, FLOWER_LEAST);
+            assert!((small.width - 6.0).abs() < 1e-9, "{}", small.width);
+        }
+        // The petals from the middle to a fifth of the way in.
+        let petal = handle(&daisy, FlowerHandle::Petal);
+        let most = daisy.handled(FlowerHandle::Petal, AT + (AT - petal));
+        assert_eq!(most.petal_length, PETAL_LENGTHS.1);
+        let least = daisy.handled(FlowerHandle::Petal, AT + (petal - AT) * 50.0);
+        assert_eq!(least.petal_length, PETAL_LENGTHS.0);
+        // The center from 5 to 80% of the head.
+        let size = handle(&daisy, FlowerHandle::CenterSize);
+        assert_eq!(daisy.handled(FlowerHandle::CenterSize, AT).center_size, CENTER_SIZES.0);
+        let big = daisy.handled(FlowerHandle::CenterSize, AT + (size - AT) * 50.0);
+        assert_eq!(big.center_size, CENTER_SIZES.1);
+        // Where it is, half the way to the head's edge at most, each way.
+        let off = daisy.handled(FlowerHandle::CenterAt, AT + pt(-40.0, 30.0));
+        assert_eq!(off.center_offset, pt(-CENTER_AWAY, CENTER_AWAY));
+        // The stem from 2 to 100 mm: the panel's, not the 150 a flower
+        // resized whole may have.
+        let up = daisy.handled(FlowerHandle::StemEnd, AT);
+        assert_eq!(up.stem_length, STEM_LENGTHS.0);
+        let down = daisy.handled(FlowerHandle::StemEnd, AT + pt(0.0, 500.0));
+        assert_eq!(down.stem_length, STEM_LENGTHS.1);
+        // Its curve, all the way either way at most.
+        let curve = handle(&daisy, FlowerHandle::StemCurve);
+        assert_eq!(
+            daisy.handled(FlowerHandle::StemCurve, curve + pt(50.0, 0.0)).stem_curve,
+            1.0
+        );
+        assert_eq!(
+            daisy.handled(FlowerHandle::StemCurve, curve - pt(50.0, 0.0)).stem_curve,
+            -1.0
+        );
+        // Nowhere at all, nothing's changed.
+        for (which, _) in daisy.handles() {
+            let nowhere = pt(f64::NAN, 2.0);
+            assert_eq!(daisy.handled(which, nowhere), daisy, "{which:?}");
+        }
+        // Where each can go: along its line, from where it sets the least
+        // to where it sets the most; the center's middle within its box.
+        // Taken past an end, it stays there.
+        for (which, _) in daisy.handles() {
+            let reach = daisy.handle_reach(which);
+            let ends = match which {
+                FlowerHandle::CenterAt => 4,
+                _ => 2,
+            };
+            assert_eq!(reach.len(), ends, "{which:?}");
+            let at = |to: Point| handle(&daisy.handled(which, to), which);
+            for (end, from) in [(reach[0], reach[1]), (reach[1], reach[0])] {
+                assert!(at(end).distance(end) < 1e-6, "{which:?}: {:?} {end:?}", at(end));
+                let past = end + (end - from) * 3.0;
+                assert!(at(past).distance(end) < 1e-6, "{which:?}: {:?} {end:?}", at(past));
+            }
+        }
+        assert!((daisy.handle_reach(FlowerHandle::StemEnd)[1].y - (AT.y + 4.5 + 100.0)).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_center_moved_off_the_middle_is_made_there_kept_and_set_back_by_a_style() {
+        let mut sunflower = flower(FlowerStyle::Sunflower, 30.0);
+        sunflower.center_offset = pt(0.2, -0.1);
+        // Made there, with its border round it.
+        let made = sunflower.made();
+        let there = AT + pt(3.0, -1.5);
+        let center = middle(&covered(made.part("center").unwrap()));
+        assert!(center.distance(there) < 0.05, "{center:?}");
+        let border = made.part("border").unwrap().path.bounds().center();
+        assert!(border.distance(there) < 0.05, "{border:?}");
+        // Sewn with nothing to tell of.
+        let design = design(made);
+        let sewn = plan::plan(&design);
+        assert!(sewn.notes.is_empty(), "{:?}", sewn.notes);
+        let issues: Vec<checks::Issue> = (checks::check(&design, &sewn).into_iter())
+            .filter(|issue| {
+                !matches!(
+                    issue.problem,
+                    checks::Problem::OffCenter { .. } | checks::Problem::OutsideHoop
+                )
+            })
+            .collect();
+        assert!(issues.is_empty(), "{issues:?}");
+        // Kept where it's off the middle; in the middle, nothing's said
+        // of it, and read with nothing said, it's in the middle.
+        let kept = serde_json::to_string(&sunflower).unwrap();
+        assert!(kept.contains("center_offset"), "{kept}");
+        assert_eq!(serde_json::from_str::<Flower>(&kept).unwrap(), sunflower);
+        let plain = serde_json::to_string(&flower(FlowerStyle::Sunflower, 30.0)).unwrap();
+        assert!(!plain.contains("center_offset"), "{plain}");
+        let bare: Flower = serde_json::from_str(r#"{"style":"daisy"}"#).unwrap();
+        assert_eq!(bare.center_offset, Point::ZERO);
+        // Held to half the way to the edge, each way.
+        let wild = Flower {
+            center_offset: pt(3.0, f64::NAN),
+            ..sunflower.clone()
+        };
+        assert_eq!(wild.sound().center_offset, pt(CENTER_AWAY, 0.0));
+        // A style, or a preset, has its center in the middle.
+        assert_eq!(sunflower.styled(FlowerStyle::Daisy).center_offset, Point::ZERO);
+        assert_eq!(FlowerPreset::Sunflower.on(&sunflower).center_offset, Point::ZERO);
+        // Moved, turned and resized whole, it's where it was in the head.
+        let by = Transform::rotate(90f64.to_radians()).about(AT);
+        let turned = sunflower.transformed(by);
+        assert_eq!(turned.center_offset, sunflower.center_offset);
+        let center = middle(&covered(turned.made().part("center").unwrap()));
+        assert!(center.distance(by.apply(there)) < 0.05, "{center:?}");
     }
 }

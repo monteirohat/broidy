@@ -53,7 +53,8 @@ again whenever it's set otherwise or resized.
 A flower picked is set in the Stitch panel, in sections that fold:
 General (style, preset, width, height, rotation, flips), Petals (count,
 shape: Round, Oval, Pointed or Notched, length, width, root width,
-notch), Center, Border, Stem (its curve and taper), Leaves, Appearance
+notch), Center (its size, and since 0.3.16 its Offset X and Offset Y off
+the head's middle), Border, Stem (its curve and taper), Leaves, Appearance
 (how each part is sewn: Auto, Outline, Satin or Fill, a fill's rows
 along or across, and its threads, or one of five palettes: Soft Nursery,
 Classic Wildflower, Lavender Garden, Vintage Botanical, Minimalist
@@ -63,6 +64,35 @@ at its size is said there. **Convert to Editable Paths** leaves the
 flower as its parts, an ordinary group.
 
 <img src="images/flower-generator-panel.png" width="300" alt="A flower picked, set in the Stitch panel">
+
+## Its handles on the cloth
+
+Since 0.3.16, a flower picked with **Select**, all of it and nothing
+else, has small handles on the cloth, once its head is about 36 points
+across on the screen. Each sets one thing:
+
+- **Head size**, a square on the head's edge, up and right: dragged out
+  or in, the head is larger or smaller about its middle.
+- **Petal length**, a diamond where the top petal begins: in toward the
+  middle, longer petals; out, shorter. (A petal reaches the head's edge,
+  so it's where it begins that moves.)
+- **Center size**, a diamond on the center's edge, under its middle, and
+  **Center position**, a sight in its middle that goes anywhere within
+  half the head's half width and height (with a center).
+- **Stem length**, a diamond at the stem's foot, and **Stem curve**, a
+  diamond half way down it, going across it (with a stem).
+
+Over one, the pointer says which way it goes and a capsule what it
+sets. Dragged, the flower is made again as it goes, that handle alone
+showing with the line it goes along dashed, the capsule saying what
+it's set to ("Head size · 30 × 30 mm") and the Stitch panel following;
+it stops where the panel's slider would. Let go, it's one change to
+undo, and it's a flower still. Of handles too near to tell apart, the
+ones further out show, the center's as you zoom in. A press anywhere
+else on the flower moves it, as before.
+
+(The pictures on this page are of 0.3.15, before the handles; they'll
+be taken again with the tools' pages after the next release.)
 
 ## It's a smart object
 

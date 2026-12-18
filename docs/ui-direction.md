@@ -1793,7 +1793,12 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
     - **Center**, **Border** (only with a center) and **Stem**, each
       with a switch at the right of its head that leaves the part out
       and puts it back: its Color (a dab of the thread that opens the
-      threads, as the eye's); the center's Size, 5 to 80% of the head;
+      threads, as the eye's); the center's Size, 5 to 80% of the head,
+      and (since 0.3.16, the user's item 10, from their specification's
+      Centre Offset X / Y) Offset X and Offset Y, −50 to 50% each, how
+      far its middle is from the head's, a share of the head's half
+      width and half height (right and down are more; 0% to begin with,
+      and set back to 0% by a style or a preset chosen);
       the stem's Length, 2 to 100 mm, Width, 0.2 to 5 mm, Curve, −100 to
       100% (bowed left or right), and Taper, 0 to 100% (how much
       narrower at its foot). **Leaves** (only with a stem), with its
@@ -1828,7 +1833,11 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
       change one by one, and it's no longer a flower to set here."
     A slider is tried out as it's dragged, the flower made again as it
     goes, and is one change when it's let go; a switch, a choice or a
-    thread is one change; the flower stays picked whole. **Each petal is
+    thread is one change; the flower stays picked whole. (Since 0.3.16 a
+    flower picked has handles on the cloth too, that set its head's
+    size, its petals' length, its center's size and place, and its
+    stem's length and curve: see **A flower's handles** in §8; the rows
+    here follow them as they're dragged.) **Each petal is
     an object of its own** (the user's choice, 2026-12-17): Petal 1,
     Petal 2 and so on round the head from the top, the way a clock's
     hands go, each begun and ended at its root so the thread runs on to
@@ -4948,6 +4957,63 @@ above it.
     36 across the smaller way on the screen, with another tool in hand,
     while nodes show, words are typed or stitches are open to set by
     hand, nor while what's picked is moved or resized.
+  - **A flower's handles** (since 0.3.16; item 10 of the user's list for
+    it, "Flower: handles on the cloth.", from their specification of the
+    Flower Generator: "Canvas handles may include head size, centre
+    radius/position, stem endpoint, stem curve and petal length ... Do
+    not expose every internal geometry point simultaneously."): with
+    Select in hand and one flower picked whole, nothing else with it,
+    its head at least 36 across the smaller way on the screen (as an
+    eye must be for its own handle), it has **small handles on the
+    cloth**, each setting one thing it's made as:
+    - **Head size**, a square on the head's edge up and right of its
+      middle (as the frame's corners resize): dragged out or in, the
+      head is larger or smaller about its middle, as it's proportioned
+      (the panel's Width and Height together, 3 to 150 mm);
+    - **Petal length**, a diamond where the first petal (the top one)
+      begins, going along it: in toward the middle, longer petals; out,
+      shorter (Length, 20 to 100%). It's at the petal's root, not its
+      tip: a flower's petals reach the head's edge, which Head size
+      sets, and their Length is how far in from it they begin;
+    - **Center size**, a diamond on the center's edge across its middle
+      from the petal's, going along that line (Size, 5 to 80%), and
+      **Center position**, in the center's middle, the sight an eye has
+      where it looks (a ring 14 across, a dot and four ticks): it goes
+      anywhere within half the head's half width and height of the
+      head's middle (Offset X and Offset Y, −50 to 50%) — only with a
+      center;
+    - **Stem length**, a diamond at the stem's foot, going up and down
+      the line under the head (Length, 2 to 100 mm), and **Stem curve**,
+      a diamond half way down the stem, going across it (Curve, −100 to
+      100%) — only with a stem. The stem's foot is near the middle of
+      the frame's foot, whose handle is 8 under it: a press is taken by
+      whichever of the two is nearer.
+    Each is white, 9 across, edged in a line 1 wide in the cloth's blue
+    (the pale one over a thread near it: the petals' for the head's and
+    the petal's, the center's for its two, the stem's for its two) with
+    a dot of 3 in it at the point it's at, as a ball in a corner is; the
+    sight is its lines alone, as an eye's. Nothing round them. Of two
+    nearer than 16 on the screen, the one further out shows (the head's,
+    the stem's, the petal's, then the center's size and place), so the
+    center's show as the flower's shown larger. Over one, within 8, the
+    pointer says which way it goes (resizing along its line, level,
+    upright or slanting; the center's place an open hand) and a capsule
+    up and right of it what it sets ("Petal length"); a press takes it
+    before the frame's handles where it's nearer, and before a ball in a
+    corner. **Dragged**, the flower is made again as it goes, from the
+    flower as it was pressed, as far as the handle's been taken along
+    its line and held to what the Stitch panel sets it between; that
+    handle alone shows, the line it goes along dashed (4 and 3; the
+    center's place, the box it's held in), and the capsule says what
+    it's set to ("Head size · 30 × 30 mm", "Center position · 10%,
+    −7%"); the panel's rows follow it. Let go, it's one change; clicked
+    and not dragged, nothing's changed. It's a flower still, all of it
+    picked: it's set as the panel sets it, never part by part, so it's
+    never made an ordinary group by a handle. A press anywhere else on
+    it moves it as before, and the frame resizes and turns it. Not
+    there with another tool in hand, while it's moved, resized or
+    turned, while nodes show, words are typed or stitches are set by
+    hand.
   - **Where a satin's columns meet** (since 0.3.15; the user,
     2026-12-16, of the list of what another program has: "Faca o item
     1, 2 e 3."). A shape sewn in satin columns found in it (a T, a

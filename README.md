@@ -124,7 +124,11 @@ border, stem and leaves, how they're sewn and in what threads (or one of
 five palettes) set in the Stitch panel. Each petal is a layer of its own,
 the thread running on from one to the next under the center, and like
 the eye it's made again to suit its size, from 5 mm to 35 mm and more;
-a sampler of every style at six sizes is in `docs/samples`.
+a sampler of every style at six sizes is in `docs/samples`. Picked, a
+flower has small handles on the cloth to drag: its head's size, how long
+its petals are, its center's size and where it sits, and its stem's
+length and curve, the Stitch panel following as you drag and a flower
+still when you let go.
 Every object has its stitch, with that stitch's own settings, and its
 thread, from the charts of the makers. Click an object twice and its
 needle points show, to be moved where a stitch lands badly, one at a

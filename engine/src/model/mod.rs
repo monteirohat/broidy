@@ -50,8 +50,9 @@ pub use erase::Eraser;
 pub use eye::{EYE_LEAST, EYE_MOST, Eye, EyeDetail, EyeMade, EyePart, EyePreset, EyeStyle, IrisShading, Strand};
 pub use fabric::{Fabric, FabricPreset};
 pub use flower::{
-    FLOWER_LEAST, FLOWER_MOST, Flower, FlowerDetail, FlowerLeft, FlowerMade, FlowerMode, FlowerPalette, FlowerPart,
-    FlowerPreset, FlowerStyle, LEAVES_MOST, LeafProfile, PETALS, PetalDirection, PetalProfile,
+    CENTER_AWAY, CENTER_SIZES, FLOWER_LEAST, FLOWER_MOST, Flower, FlowerDetail, FlowerHandle, FlowerLeft, FlowerMade,
+    FlowerMode, FlowerPalette, FlowerPart, FlowerPreset, FlowerStyle, LEAVES_MOST, LeafProfile, PETAL_LENGTHS, PETALS,
+    PetalDirection, PetalProfile, STEM_LENGTHS,
 };
 pub use history::History;
 pub use image::{Image, ImageId};

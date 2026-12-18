@@ -1497,6 +1497,23 @@ impl App {
         self.tabs[self.current].canvas.corner_said(self.settings.unit)
     }
 
+    /// The handles of the flower picked that show on the cloth of the
+    /// design that's showing (since 0.3.16): which each is, and where it
+    /// is, mm from the hoop's middle. None, with no flower picked, or one
+    /// too small on the screen for them.
+    pub fn flower_handles(&self) -> Vec<(broidy_engine::model::FlowerHandle, Point)> {
+        let tab = &self.tabs[self.current];
+        tab.canvas.flower_handles(&tab.document, self.tools.in_hand())
+    }
+
+    /// What's said beside the pointer over a handle of the flower picked,
+    /// or while one's dragged: what it sets, and, dragged, what to. None,
+    /// over none.
+    pub fn flower_handle_said(&self) -> Option<String> {
+        let tab = &self.tabs[self.current];
+        (tab.canvas).flower_said(&tab.document, self.tools.in_hand(), self.settings.unit)
+    }
+
     /// Whether the nodes of the outline of the object picked show on
     /// the cloth of the tab that's showing.
     pub fn shows_nodes(&self) -> bool {

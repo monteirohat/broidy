@@ -37104,3 +37104,470 @@ fn a_flower_picked_is_set_in_the_stitch_panel_and_made_again_as_its_set() {
     dark.run_steps(2);
     keep(&mut dark, "flower-panel-dark");
 }
+
+/// Where a handle of the flower picked is on the cloth, where it shows.
+fn flower_handle(harness: &mut Harness<'_, App>, which: broidy_engine::model::FlowerHandle) -> Point {
+    (app(harness).flower_handles().into_iter())
+        .find_map(|(handle, at)| (handle == which).then_some(at))
+        .unwrap_or_else(|| panic!("a handle for {which:?} on the flower picked"))
+}
+
+/// What the sliders of the Stitch panel called so are set to, in the
+/// order they're in.
+fn sliders_set(harness: &Harness<'_, App>, name: &str) -> Vec<f64> {
+    let called = format!("{name}: ");
+    (harness.query_all_by_role(egui::accesskit::Role::Slider))
+        .filter(|node| (node.accesskit_node().label()).is_some_and(|label| label.starts_with(&called)))
+        .filter_map(|node| node.accesskit_node().numeric_value())
+        .collect()
+}
+
+/// How many points of the screen a millimetre of the cloth is.
+fn points_a_mm(harness: &mut Harness<'_, App>) -> f32 {
+    (app(harness).on_screen(pt(1.0, 0.0)) - app(harness).on_screen(pt(0.0, 0.0))).x
+}
+
+/// A daisy drawn out 24 mm across, its middle 14 mm over the hoop's,
+/// with its stem switched on in the Stitch panel; picked, with Select in
+/// hand. Its group.
+fn daisy_with_a_stem(harness: &mut Harness<'_, App>) -> broidy_engine::model::GroupId {
+    use broidy_engine::model::FlowerStyle;
+    for over in [Panel::Layers, Panel::Sequence] {
+        app(harness).settings.collapses(over.name(), true);
+    }
+    app(harness).tools.take(Tool::Flower);
+    app(harness).tools.set.flower_style = FlowerStyle::Daisy;
+    harness.run_steps(2);
+    stroke(harness, &[(-12.0, -26.0), (0.0, -14.0), (12.0, -2.0)]);
+    let first = objects(harness)[0].id;
+    let (group, _) = flower_of(harness, first);
+    press_rightmost(harness, "Stem");
+    app(harness).tools.take(Tool::Select);
+    harness.run_steps(2);
+    group
+}
+
+/// A handle of the flower picked, dragged to a place on the cloth: held
+/// half way and there, kept as a picture there (`seen`), with `held`
+/// asked of it while it's held; and let go. The flower as it was, as it
+/// was held there, and as it's let go.
+fn drag_flower_handle(
+    harness: &mut Harness<'_, App>,
+    group: broidy_engine::model::GroupId,
+    which: broidy_engine::model::FlowerHandle,
+    to: Point,
+    seen: &str,
+    held: impl FnOnce(&mut Harness<'_, App>),
+) -> [broidy_engine::model::Flower; 3] {
+    let before = flower_set(harness, group);
+    let at = flower_handle(harness, which);
+    let (from, there) = (app(harness).on_screen(at), app(harness).on_screen(to));
+    press(harness, from);
+    harness.hover_at(from + (there - from) * 0.5);
+    harness.run_steps(1);
+    harness.hover_at(there);
+    harness.run_steps(1);
+    // (A frame more, as the window asks for where it's moved: the panel,
+    // drawn before the cloth, catches up.)
+    harness.run_steps(1);
+    let during = flower_set(harness, group);
+    held(harness);
+    keep(harness, seen);
+    harness.drop_at(there);
+    harness.run_steps(2);
+    [before, during, flower_set(harness, group)]
+}
+
+#[test]
+fn a_flower_picked_has_handles_on_the_cloth_that_set_it_as_theyre_dragged() {
+    use broidy_engine::model::{Flower, FlowerHandle};
+    let mut harness = at_work(Tool::Select);
+    let group = daisy_with_a_stem(&mut harness);
+    // Still a flower, all of it picked and nothing else.
+    let whole = |harness: &mut Harness<'_, App>| {
+        let members = app(harness).document().design.smart_members(group);
+        assert!(!members.is_empty() && app(harness).document().design.smart(group).is_some());
+        assert_eq!(picked(harness), members);
+    };
+    whole(&mut harness);
+    let flower = flower_set(&mut harness, group);
+    // Picked, it has handles on the cloth: the head's and the stem's
+    // at least, at the size it's shown; each where the flower says.
+    let shown = app(&mut harness).flower_handles();
+    let kinds: Vec<FlowerHandle> = shown.iter().map(|(which, _)| *which).collect();
+    for which in [FlowerHandle::Head, FlowerHandle::StemEnd, FlowerHandle::StemCurve] {
+        assert!(kinds.contains(&which), "{which:?} in {kinds:?}");
+    }
+    for (which, at) in &shown {
+        let there = (flower.handles().into_iter())
+            .find(|(other, _)| other == which)
+            .unwrap()
+            .1;
+        assert!(at.distance(there) < 1e-6, "{which:?}");
+    }
+    keep(&mut harness, "flower-handles");
+
+    // Too small on the screen for them, under 36 points across: none.
+    let ctx = harness.ctx.clone();
+    while 24.0 * points_a_mm(&mut harness) >= 36.0 {
+        app(&mut harness).run(Command::ZoomOut, &ctx);
+        harness.run_steps(2);
+    }
+    assert!(app(&mut harness).flower_handles().is_empty());
+    keep(&mut harness, "flower-handles-small");
+    // Nearer, all six, none crowding another on the screen.
+    for _ in 0..12 {
+        if app(&mut harness).flower_handles().len() == 6 {
+            break;
+        }
+        app(&mut harness).run(Command::ZoomIn, &ctx);
+        harness.run_steps(2);
+    }
+    let shown = app(&mut harness).flower_handles();
+    let kinds: Vec<FlowerHandle> = shown.iter().map(|(which, _)| *which).collect();
+    assert_eq!(
+        kinds,
+        [
+            FlowerHandle::Head,
+            FlowerHandle::StemEnd,
+            FlowerHandle::StemCurve,
+            FlowerHandle::Petal,
+            FlowerHandle::CenterSize,
+            FlowerHandle::CenterAt
+        ]
+    );
+    let spots: Vec<egui::Pos2> = shown.iter().map(|(_, at)| app(&mut harness).on_screen(*at)).collect();
+    for (k, one) in spots.iter().enumerate() {
+        for other in &spots[k + 1..] {
+            assert!(one.distance(*other) >= 14.0, "{one:?} {other:?}");
+        }
+    }
+    keep(&mut harness, "flower-handles-all");
+
+    // Over each, the pointer says which way it goes, and a tip what it
+    // sets.
+    let cursor = |harness: &Harness<'_, App>| harness.output().platform_output.cursor_icon;
+    for (which, icon, said) in [
+        (FlowerHandle::Head, egui::CursorIcon::ResizeNeSw, "Head size"),
+        (FlowerHandle::StemEnd, egui::CursorIcon::ResizeVertical, "Stem length"),
+        (
+            FlowerHandle::StemCurve,
+            egui::CursorIcon::ResizeHorizontal,
+            "Stem curve",
+        ),
+        (FlowerHandle::Petal, egui::CursorIcon::ResizeVertical, "Petal length"),
+        (
+            FlowerHandle::CenterSize,
+            egui::CursorIcon::ResizeVertical,
+            "Center size",
+        ),
+        (FlowerHandle::CenterAt, egui::CursorIcon::Grab, "Center position"),
+    ] {
+        let at = flower_handle(&mut harness, which);
+        let at = app(&mut harness).on_screen(at);
+        harness.hover_at(at);
+        harness.run_steps(2);
+        assert_eq!(cursor(&harness), icon, "{which:?}");
+        assert_eq!(app(&mut harness).flower_handle_said().as_deref(), Some(said));
+    }
+    keep(&mut harness, "flower-handle-tip");
+    harness.hover_at(egui::pos2(5.0, 300.0));
+    harness.run_steps(2);
+    assert_eq!(app(&mut harness).flower_handle_said(), None);
+
+    // Each handle dragged sets what it sets, made again as it goes, the
+    // Stitch panel saying so while it's held; let go, the flower is as
+    // the engine sets it where it was let go, one change to go back over,
+    // and a flower still, all of it picked.
+    let near = |one: f64, other: f64| (one - other).abs() < 0.02;
+    let undone = |harness: &mut Harness<'_, App>, [before, _, after]: &[Flower; 3]| {
+        harness.key_press_modifiers(UNDO, egui::Key::Z);
+        harness.run_steps(2);
+        assert_eq!(flower_set(harness, group), *before);
+        whole(harness);
+        harness.key_press_modifiers(UNDO | egui::Modifiers::SHIFT, egui::Key::Z);
+        harness.run_steps(2);
+        assert_eq!(flower_set(harness, group), *after);
+        whole(harness);
+    };
+
+    // The head, out a quarter as far again: a quarter larger, about its
+    // middle; the stem as long.
+    let at = flower_handle(&mut harness, FlowerHandle::Head);
+    let to = flower.at + (at - flower.at) * 1.25;
+    let dragged = drag_flower_handle(&mut harness, group, FlowerHandle::Head, to, "flower-handle-head", |h| {
+        let now = flower_set(h, group);
+        assert!(now.width > flower.width + 2.0, "{}", now.width);
+        assert!(
+            near(sliders_set(h, "Width")[0], now.width),
+            "{:?}",
+            sliders_set(h, "Width")
+        );
+        assert!(near(sliders_set(h, "Height")[0], now.height));
+        let said = app(h).flower_handle_said().unwrap_or_default();
+        assert!(said.starts_with("Head size · "), "{said}");
+        assert_eq!(cursor(h), egui::CursorIcon::ResizeNeSw);
+        whole(h);
+    });
+    let [before, during, after] = &dragged;
+    let expected = before.handled(FlowerHandle::Head, to);
+    assert!(near(after.width, expected.width) && near(after.height, expected.height));
+    assert!(near(after.width, 30.0), "{}", after.width);
+    assert_eq!((after.at, after.stem_length), (before.at, before.stem_length));
+    assert!(near(during.width, after.width));
+    whole(&mut harness);
+    undone(&mut harness, &dragged);
+
+    // The petals, a millimetre in toward the middle: longer.
+    let flower = flower_set(&mut harness, group);
+    let at = flower_handle(&mut harness, FlowerHandle::Petal);
+    let to = at + (flower.at - at).normalized();
+    let dragged = drag_flower_handle(
+        &mut harness,
+        group,
+        FlowerHandle::Petal,
+        to,
+        "flower-handle-petal",
+        |h| {
+            let now = flower_set(h, group);
+            assert!(near(sliders_set(h, "Length")[0], now.petal_length * 100.0));
+            whole(h);
+        },
+    );
+    let [before, _, after] = &dragged;
+    let expected = before.handled(FlowerHandle::Petal, to);
+    assert!(after.petal_length > before.petal_length + 0.05);
+    assert!(near(after.petal_length, expected.petal_length));
+    assert_eq!(
+        Flower {
+            petal_length: after.petal_length,
+            ..before.clone()
+        },
+        *after
+    );
+    undone(&mut harness, &dragged);
+
+    // The center's size, out 0.8 mm: larger.
+    let at = flower_handle(&mut harness, FlowerHandle::CenterSize);
+    let to = at + (at - flower.at).normalized() * 0.8;
+    let dragged = drag_flower_handle(
+        &mut harness,
+        group,
+        FlowerHandle::CenterSize,
+        to,
+        "flower-handle-center-size",
+        |h| {
+            let now = flower_set(h, group);
+            assert!(near(sliders_set(h, "Size")[0], now.center_size * 100.0));
+            whole(h);
+        },
+    );
+    let [before, _, after] = &dragged;
+    assert!(after.center_size > before.center_size + 0.03);
+    assert!(near(
+        after.center_size,
+        before.handled(FlowerHandle::CenterSize, to).center_size
+    ));
+    assert_eq!(
+        Flower {
+            center_size: after.center_size,
+            ..before.clone()
+        },
+        *after
+    );
+    undone(&mut harness, &dragged);
+
+    // Where the center is: taken up and right, it's there, the panel's
+    // Offset X and Y saying how far.
+    let to = flower.at + pt(1.5, -1.0);
+    let dragged = drag_flower_handle(
+        &mut harness,
+        group,
+        FlowerHandle::CenterAt,
+        to,
+        "flower-handle-center-at",
+        |h| {
+            let now = flower_set(h, group);
+            assert!(near(sliders_set(h, "Offset X")[0], now.center_offset.x * 100.0));
+            assert!(near(sliders_set(h, "Offset Y")[0], now.center_offset.y * 100.0));
+            assert_eq!(cursor(h), egui::CursorIcon::Grabbing);
+            whole(h);
+        },
+    );
+    let [before, _, after] = &dragged;
+    // (A share of the head's half width and height, as it is: 30 mm
+    // across since its handle was dragged, and that made again.)
+    let (a, b) = (before.width / 2.0, before.height / 2.0);
+    assert!(
+        after.center_offset.distance(pt(1.5 / a, -1.0 / b)) < 0.005,
+        "{:?}",
+        after.center_offset
+    );
+    assert_eq!(
+        Flower {
+            center_offset: after.center_offset,
+            ..before.clone()
+        },
+        *after
+    );
+    let center = (objects(&mut harness).into_iter())
+        .find(|object| object.name == "Center")
+        .unwrap();
+    assert!(center.path.tight_bounds().center().distance(to) < 0.05);
+    undone(&mut harness, &dragged);
+
+    // The stem's end, 5 mm up: shorter.
+    let at = flower_handle(&mut harness, FlowerHandle::StemEnd);
+    let to = at + pt(0.0, -5.0);
+    let dragged = drag_flower_handle(
+        &mut harness,
+        group,
+        FlowerHandle::StemEnd,
+        to,
+        "flower-handle-stem-end",
+        |h| {
+            let now = flower_set(h, group);
+            assert!(near(sliders_set(h, "Length")[1], now.stem_length));
+            whole(h);
+        },
+    );
+    let [before, _, after] = &dragged;
+    assert!(
+        near(after.stem_length, before.stem_length - 5.0),
+        "{}",
+        after.stem_length
+    );
+    assert_eq!(
+        Flower {
+            stem_length: after.stem_length,
+            ..before.clone()
+        },
+        *after
+    );
+    undone(&mut harness, &dragged);
+
+    // Its curve, 1.5 mm to the left: bowed the other way.
+    let at = flower_handle(&mut harness, FlowerHandle::StemCurve);
+    let to = at + pt(-1.5, 0.0);
+    let dragged = drag_flower_handle(
+        &mut harness,
+        group,
+        FlowerHandle::StemCurve,
+        to,
+        "flower-handle-stem-curve",
+        |h| {
+            let now = flower_set(h, group);
+            assert!(near(sliders_set(h, "Curve")[0], now.stem_curve * 100.0));
+            whole(h);
+        },
+    );
+    let [before, _, after] = &dragged;
+    assert!(after.stem_curve < before.stem_curve - 0.2, "{}", after.stem_curve);
+    assert!(near(
+        after.stem_curve,
+        before.handled(FlowerHandle::StemCurve, to).stem_curve
+    ));
+    assert_eq!(
+        Flower {
+            stem_curve: after.stem_curve,
+            ..before.clone()
+        },
+        *after
+    );
+    undone(&mut harness, &dragged);
+
+    // Taken past where the panel goes: held there.
+    let at = flower_handle(&mut harness, FlowerHandle::CenterSize);
+    let dragged = drag_flower_handle(
+        &mut harness,
+        group,
+        FlowerHandle::CenterSize,
+        at + (at - flower.at) * 40.0,
+        "flower-handle-center-size-most",
+        |_| {},
+    );
+    assert_eq!(dragged[2].center_size, broidy_engine::model::CENTER_SIZES.1);
+    harness.key_press_modifiers(UNDO, egui::Key::Z);
+    harness.run_steps(2);
+
+    // A press on the flower away from its handles moves it, as it moves
+    // anything picked: made again there, a flower still.
+    let flower = flower_set(&mut harness, group);
+    let aside = app(&mut harness).on_screen(flower.at + pt(-10.0, 0.0));
+    pull(&mut harness, aside, aside + egui::vec2(30.0, 0.0));
+    let moved = flower_set(&mut harness, group);
+    assert!(moved.at.x > flower.at.x + 1.0, "{:?}", moved.at);
+    assert_eq!(
+        Flower {
+            at: moved.at,
+            ..flower.clone()
+        },
+        moved
+    );
+    whole(&mut harness);
+    // And the frame's knob above it turns it, a quarter turn: a flower
+    // still, its handles turned with it, where it says they are, the
+    // stem's foot off to a side.
+    let round = app(&mut harness).document().extent().unwrap();
+    let (min, max) = (
+        app(&mut harness).on_screen(round.min),
+        app(&mut harness).on_screen(round.max),
+    );
+    let shown = egui::Rect::from_min_max(min, max).expand(8.0);
+    let knob = egui::pos2(shown.center().x, shown.top() - 24.0);
+    let far = shown.center().y - knob.y;
+    pull(&mut harness, knob, shown.center() + egui::vec2(far, 0.0));
+    let turned = flower_set(&mut harness, group);
+    assert!((turned.turn.abs() - 90.0).abs() < 1.0, "{}", turned.turn);
+    whole(&mut harness);
+    let shown = app(&mut harness).flower_handles();
+    assert!(!shown.is_empty());
+    for (which, at) in &shown {
+        let there = (turned.handles().into_iter())
+            .find(|(other, _)| other == which)
+            .unwrap()
+            .1;
+        assert!(at.distance(there) < 1e-6, "{which:?}");
+    }
+    let stem = flower_handle(&mut harness, FlowerHandle::StemEnd);
+    assert!((stem.x - turned.at.x).abs() > turned.stem_length, "{stem:?}");
+    keep(&mut harness, "flower-handles-turned");
+    harness.key_press_modifiers(UNDO, egui::Key::Z);
+    harness.run_steps(2);
+    assert_eq!(flower_set(&mut harness, group), moved);
+
+    // In the dark look, where the person works: its handles, and each
+    // dragged.
+    drop(harness);
+    let mut dark = harness_stepping(egui::Theme::Dark, MenuBar::Systems, 0.25);
+    dark.run_steps(3);
+    let group = daisy_with_a_stem(&mut dark);
+    let ctx = dark.ctx.clone();
+    for _ in 0..12 {
+        if app(&mut dark).flower_handles().len() == 6 {
+            break;
+        }
+        app(&mut dark).run(Command::ZoomIn, &ctx);
+        dark.run_steps(2);
+    }
+    assert_eq!(app(&mut dark).flower_handles().len(), 6);
+    keep(&mut dark, "flower-handles-dark");
+    let flower = flower_set(&mut dark, group);
+    let shown = app(&mut dark).flower_handles();
+    for (which, at) in shown {
+        let to = match which {
+            FlowerHandle::Head => flower.at + (at - flower.at) * 1.2,
+            FlowerHandle::Petal => at + (flower.at - at).normalized(),
+            FlowerHandle::CenterSize => at + (at - flower.at).normalized() * 0.8,
+            FlowerHandle::CenterAt => at + pt(1.5, -1.0),
+            FlowerHandle::StemEnd => at + pt(0.0, -5.0),
+            FlowerHandle::StemCurve => at + pt(-1.5, 0.0),
+        };
+        let seen = format!("flower-handle-{which:?}-dark").to_lowercase();
+        let [before, _, after] = drag_flower_handle(&mut dark, group, which, to, &seen, |_| {});
+        assert_ne!(before, after, "{which:?}");
+        dark.key_press_modifiers(UNDO, egui::Key::Z);
+        dark.run_steps(2);
+        assert_eq!(flower_set(&mut dark, group), before);
+    }
+}
