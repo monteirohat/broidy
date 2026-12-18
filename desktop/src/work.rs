@@ -4524,6 +4524,19 @@ impl Canvas {
         Some((group, eye, handle))
     }
 
+    /// What's said beside the pointer while the handle of the eye picked
+    /// is dragged (since 0.3.16): where it looks, as the Stitch panel's
+    /// Look across and Look down say it ("Look across 25% · Look down
+    /// -7%"), of the eye as it's made on the cloth. None over the
+    /// handle, pressed on it and not dragged, or let go.
+    pub(crate) fn gaze_said(&self, document: &Document, tool: Tool) -> Option<String> {
+        if !matches!(self.work.gesture, Gesture::Gazing { dragged: true, .. }) {
+            return None;
+        }
+        let (_, eye, _) = self.gaze_handle(document, tool)?;
+        Some(crate::eye_panel::where_it_looks(eye.look))
+    }
+
     /// The handle of the eye picked, where a press at `at` on the
     /// screen takes it.
     fn gaze_at(&self, at: Pos2, document: &Document, tool: Tool) -> Option<(GroupId, Eye, Point)> {
@@ -4991,7 +5004,8 @@ impl Canvas {
         // a ring with a dot in it and four ticks out from it, its lines
         // 1 wide, in the cloth's blue (the pale one over a thread near
         // it). While it's dragged, the line round where it can look,
-        // dashed.
+        // dashed, and where it looks in a capsule beside the pointer
+        // (drawn with the corner's, over the rest).
         if let Some((_, eye, handle)) = self.gaze_handle(document, tool) {
             let under = if eye.iris {
                 eye.iris_thread.color
@@ -5018,6 +5032,9 @@ impl Canvas {
             self.joins_overlay(painter, document, tool);
         }
         if let (Some(said), Gesture::Cornering { to, .. }) = (self.corner_said(unit), &self.work.gesture) {
+            said_beside(painter, self.spot(*to), said);
+        }
+        if let (Some(said), Gesture::Gazing { to, .. }) = (self.gaze_said(document, tool), &self.work.gesture) {
             said_beside(painter, self.spot(*to), said);
         }
         self.flower_overlay(painter, document, tool, hover, unit);

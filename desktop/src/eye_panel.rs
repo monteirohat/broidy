@@ -27,7 +27,7 @@ use crate::theme::{self, MEDIUM};
 use crate::tools::Asked;
 use crate::widgets;
 use crate::words::words;
-use broidy_engine::geom::pt;
+use broidy_engine::geom::{Point, pt};
 use broidy_engine::model::{
     Color, Design, Eye, EyePart, EyePreset, EyeStyle, GroupId, IrisShading, ObjectId, SmartKind, Strand,
 };
@@ -581,13 +581,34 @@ impl Look {
     }
 }
 
+/// How far the eye looks one way, `share` of the way to that side, as
+/// its field says it: in whole percent, with a minus to the left and up.
+fn look_shown(share: f64) -> String {
+    percent(share * 100.0)
+}
+
+/// Where an eye looks, as it's said beside the pointer while its handle
+/// on the cloth is dragged (since 0.3.16): the names of the two rows
+/// that set it here, each with what its field says ("Look across 25% ·
+/// Look down -7%").
+pub(crate) fn where_it_looks(look: Point) -> String {
+    let theirs = &words().eye;
+    format!(
+        "{} {} · {} {}",
+        theirs.look_across,
+        look_shown(look.x),
+        theirs.look_down,
+        look_shown(look.y)
+    )
+}
+
 /// Where the eye looks one way, `share` of the way to that side: its
 /// name with what it's at in a field at its right, to type in, over a
 /// slider. Gives where it's asked to look, slid or typed (Enter, or the
 /// keys leaving the field with something else in it; Escape leaves it).
 fn look_row(ui: &mut Ui, title: &str, share: f64, typed: &mut Typed) -> Option<Look> {
     let colors = theme::palette(ui.ctx());
-    let shown = percent(share * 100.0);
+    let shown = look_shown(share);
     let (line, _) = ui.allocate_exact_size(vec2(ui.available_width(), LOOK_FIELD.y + 2.0), Sense::hover());
     if ui.is_rect_visible(line) {
         let name = theme::regular(12.5);

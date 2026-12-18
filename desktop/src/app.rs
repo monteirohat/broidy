@@ -1482,6 +1482,15 @@ impl App {
         (tab.canvas.gaze_handle(&tab.document, self.tools.in_hand())).map(|(_, _, handle)| handle)
     }
 
+    /// What's said beside the pointer while the handle an eye picked is
+    /// made to look by is dragged (since 0.3.16): where it looks, as the
+    /// Stitch panel's Look across and Look down say it. None, but while
+    /// it's dragged.
+    pub fn gaze_said(&self) -> Option<String> {
+        let tab = &self.tabs[self.current];
+        tab.canvas.gaze_said(&tab.document, self.tools.in_hand())
+    }
+
     /// The balls in the corners of what's picked, on the cloth of the
     /// design that's showing: where each is, and the radius its corner
     /// is rounded by (none, of a sharp one).

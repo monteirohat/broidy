@@ -5015,6 +5015,19 @@ above it.
     of it, all of it picked still; past where it can go, it goes on
     that way as far as the opening lets it, and the line round where it
     can go shows while it's held, dashed (4 and 3) in the same blue.
+    **Where it looks is said beside the pointer** as it's dragged
+    (since 0.3.16; item 50 of the user's list for it, "The look's
+    percentage shown beside the pointer while the pupil is dragged."):
+    "Look across 25% · Look down -7%", the Stitch panel's names for its
+    two fields with what each says, in whole percent with a minus to
+    the left and up, as the fields write it, in the capsule a corner's
+    radius and the Rotate tool's angle are said in (white, 12 medium, on
+    the cloth's blue, its foot's left 14 right of the pointer and 10
+    over it, light and dark), going with the pointer. It's of the eye
+    as it's made on the cloth, so with the pointer moved the fields,
+    drawn before the cloth, say the same a frame after (the frame the
+    window asks for). Nothing's said with the pointer over the handle,
+    pressed on it and not dragged, or once it's let go.
     Let go, however far it went, it's one change; clicked and not
     dragged, nothing's changed. Where it looks is kept with the eye
     (its Look across and Look down, the panel's fields and sliders

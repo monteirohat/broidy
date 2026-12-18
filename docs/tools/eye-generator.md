@@ -107,8 +107,10 @@ Since 0.3.16. With Select in hand and one eye picked, at least 36 points
 across on the screen, a small sight is drawn on its pupil, in a line 1
 wide. Dragged, the eye looks where it's dragged, made again as it goes,
 the line round where it can look dashed while it's dragged; it doesn't
-look out of its opening. Let go, it's one change, undone at once. The
-panel's Across and Down say where it looks.
+look out of its opening. Beside the pointer, as it's dragged, a capsule
+says where it looks as the panel does: "Look across 25% · Look down
+-7%". Let go, it's one change, undone at once. The panel's Across and
+Down say where it looks.
 
 <img src="images/eye-generator-panel.png" width="300" alt="An eye picked, set in the Stitch panel">
 

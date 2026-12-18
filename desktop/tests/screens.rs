@@ -37121,6 +37121,110 @@ fn an_eye_picked_looks_where_its_handle_is_dragged_and_the_panel_says_where_type
 }
 
 #[test]
+fn an_eyes_handle_dragged_says_beside_the_pointer_where_it_looks_as_the_panel_does() {
+    for theme in [egui::Theme::Light, egui::Theme::Dark] {
+        let mut harness = harness(theme, MenuBar::Systems);
+        harness.run_steps(3);
+        let (group, eye) = cartoon_eye(&mut harness);
+        app(&mut harness).tools.take(Tool::Select);
+        // (Nearer, to see it by.)
+        let ctx = harness.ctx.clone();
+        for _ in 0..3 {
+            app(&mut harness).run(Command::ZoomIn, &ctx);
+        }
+        harness.run_steps(2);
+        let handle = app(&mut harness).gaze_handle().expect("a handle on the eye picked");
+        assert!(handle.distance(eye.gaze().unwrap()) < 1e-6);
+        let percent = |share: f64| format!("{}%", (share * 100.0).round() as i64);
+        let looks = |eye: &broidy_engine::model::Eye| {
+            format!(
+                "Look across {} · Look down {}",
+                percent(eye.look.x),
+                percent(eye.look.y)
+            )
+        };
+        // (What the Stitch panel's Look across and Look down say.)
+        let fields = |harness: &Harness<'_, App>| {
+            format!(
+                "Look across {} · Look down {}",
+                field_says(harness, "Look across"),
+                field_says(harness, "Look down")
+            )
+        };
+        // Nothing's said with the pointer over the handle, nor with it
+        // pressed and not dragged.
+        let from = app(&mut harness).on_screen(handle);
+        harness.hover_at(from);
+        harness.run_steps(2);
+        assert_eq!(app(&mut harness).gaze_said(), None);
+        press(&mut harness, from);
+        assert_eq!(app(&mut harness).gaze_said(), None);
+        harness.hover_at(from + egui::vec2(2.0, 1.0));
+        harness.run_steps(2);
+        assert_eq!(app(&mut harness).gaze_said(), None);
+        // Dragged, where it looks is said beside the pointer as it goes,
+        // in whole percent as the panel says it: at once as the eye on
+        // the cloth looks, and the panel's two fields, drawn before the
+        // cloth, saying the same a frame after (as the window asks for).
+        // Up and right; down and left; far up and left, past where it can
+        // look (held to the line round it); and back where it began.
+        let mut to = from;
+        for (by, seen) in [
+            (pt(3.0, 2.0), "right-down"),
+            (pt(-2.5, 1.5), "left-down"),
+            (pt(-12.0, -10.0), "held"),
+            (pt(0.0, 0.0), "back"),
+        ] {
+            to = app(&mut harness).on_screen(handle + by);
+            harness.hover_at(to);
+            harness.run_steps(1);
+            let looking = eye_set(&mut harness, group);
+            assert_eq!(app(&mut harness).gaze_said(), Some(looks(&looking)), "{seen}");
+            harness.run_steps(1);
+            assert_eq!(eye_set(&mut harness, group), looking, "{seen}");
+            let panel = fields(&harness);
+            assert_eq!(app(&mut harness).gaze_said(), Some(panel), "{seen}");
+            let said = app(&mut harness).gaze_said().unwrap();
+            match seen {
+                "right-down" => {
+                    assert!(looking.look.x > 0.1 && looking.look.y > 0.1, "{said}");
+                    assert!(!said.contains('-'), "{said}");
+                }
+                "left-down" => {
+                    assert!(looking.look.x < -0.1 && looking.look.y > 0.1, "{said}");
+                    assert!(said.starts_with("Look across -"), "{said}");
+                }
+                "held" => {
+                    assert!(looking.look.length() <= 1.0 + 1e-9, "{:?}", looking.look);
+                    assert!(said.contains("Look across -") && said.contains("Look down -"), "{said}");
+                }
+                _ => assert_eq!(said, "Look across 0% · Look down 0%"),
+            }
+            let dark = if theme == egui::Theme::Dark { "-dark" } else { "" };
+            keep(&mut harness, &format!("eye-gaze-said-{seen}{dark}"));
+        }
+        // Let go, nothing's said; nor over the handle after.
+        harness.drop_at(to);
+        harness.run_steps(2);
+        assert_eq!(app(&mut harness).gaze_said(), None);
+        let handle = app(&mut harness).gaze_handle().unwrap();
+        let over = app(&mut harness).on_screen(handle);
+        harness.hover_at(over);
+        harness.run_steps(2);
+        assert_eq!(app(&mut harness).gaze_said(), None);
+        // Nor while what's picked is moved, a press on the eye away from
+        // its handle.
+        let aside = app(&mut harness).on_screen(eye.at + pt(-8.0, 0.0));
+        press(&mut harness, aside);
+        harness.hover_at(aside + egui::vec2(30.0, 0.0));
+        harness.run_steps(2);
+        assert_eq!(app(&mut harness).gaze_said(), None);
+        harness.drop_at(aside + egui::vec2(30.0, 0.0));
+        harness.run_steps(2);
+    }
+}
+
+#[test]
 fn the_eyes_since_0_3_16_are_sewn_on_the_cloth_each_an_eye_still() {
     use broidy_engine::model::smart::SmartKind;
     use broidy_engine::model::{Eye, EyePreset, EyeStyle, Hoop, IrisShading};
