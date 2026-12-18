@@ -604,6 +604,7 @@ pub(super) const WORDS: Words = Words {
     create_outlines: "Vectoriser",
     restore_lettering: "Rétablir le texte",
     a_group: "Groupe",
+    a_design: "Dessin",
     new_folder: "Nouveau dossier",
     a_folder: "Dossier",
     move_to_folder: "Déplacer vers le dossier",

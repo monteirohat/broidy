@@ -577,6 +577,7 @@ pub(super) const WORDS: Words = Words {
     create_outlines: "Anahat Oluştur",
     restore_lettering: "Yazıyı Geri Yükle",
     a_group: "Grup",
+    a_design: "Tasarım",
     new_folder: "Yeni Klasör",
     a_folder: "Klasör",
     move_to_folder: "Klasöre Taşı",

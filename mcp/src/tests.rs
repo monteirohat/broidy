@@ -1576,6 +1576,62 @@ fn a_machines_file_cut_short_is_made_a_design_of_what_it_has_and_that_is_said() 
 }
 
 #[test]
+fn a_vp3_of_several_designs_is_made_a_design_with_each_a_group_of_its_own() {
+    // A patch exported as a VP3, and a file of it twice, the second 60 mm
+    // right of the first, as the software of a machine that sews several
+    // designs from one file writes it (export writes one): the second
+    // design's block after the first's, the file saying it has two.
+    let mut agent = Agent::new("vp3-designs");
+    agent.patch();
+    agent.said("export", json!({"path": agent.path("patch.vp3")}));
+    let one = std::fs::read(agent.path("patch.vp3")).expect("the machine's file");
+    // A design's block starts 98 bytes in, and runs to the end; its
+    // middle, in thousandths of a millimetre, is said 7 bytes into it.
+    assert_eq!(one[98..101], [0, 3, 0]);
+    let mut second = one[98..].to_vec();
+    let x = i32::from_be_bytes(second[7..11].try_into().expect("four bytes")) + 60_000;
+    second[7..11].copy_from_slice(&x.to_be_bytes());
+    let mut two = one.clone();
+    two.extend(second);
+    // The file's own block, from 71 bytes in, runs to its end; how many
+    // designs it has is said 97 bytes in.
+    let length = (two.len() - 71) as u32;
+    two[67..71].copy_from_slice(&length.to_be_bytes());
+    two[97] = 2;
+    std::fs::write(agent.path("pair.vp3"), &two).expect("the machine's file");
+
+    // Made a design by another agent: both designs, each a group of its
+    // own by its number in the file, every object in one; nothing's
+    // said, and the file is left as it is.
+    let mut other = Agent::new("vp3-designs-made");
+    let alone = other.said(
+        "import_design",
+        json!({"from": agent.path("patch.vp3"), "design": other.path("alone.svg")}),
+    );
+    assert!(alone.get("groups").is_none(), "{alone}");
+    let made = other.said(
+        "import_design",
+        json!({"from": agent.path("pair.vp3"), "design": other.path("pair.svg")}),
+    );
+    assert!(made.get("left_out").is_none(), "{made}");
+    assert_eq!(
+        made["stitches"].as_u64(),
+        alone["stitches"].as_u64().map(|stitches| 2 * stitches),
+        "{made}"
+    );
+    let groups = made["groups"].as_array().cloned().unwrap_or_default();
+    let names: Vec<&str> = groups.iter().filter_map(|group| group["name"].as_str()).collect();
+    assert_eq!(names, ["Design 1", "Design 2"], "{made}");
+    let each = alone["objects"].as_array().map(Vec::len);
+    for group in &groups {
+        assert_eq!(group["objects"].as_array().map(Vec::len), each, "{made}");
+    }
+    let objects = made["objects"].as_array().cloned().unwrap_or_default();
+    assert!(objects.iter().all(|object| object["group"].is_u64()), "{made}");
+    assert_eq!(std::fs::read(agent.path("pair.vp3")).expect("the machine's file"), two);
+}
+
+#[test]
 fn an_exp_is_made_a_design_in_the_threads_of_the_list_beside_it() {
     // An EXP names no threads: export writes them in the .inf of its
     // name beside it, a plain color and a chart's spool.

@@ -183,8 +183,16 @@ impl Stream {
     /// (counting color changes, from 0) the spool `spools` has for it,
     /// where it has one.
     pub(crate) fn to_plan_spooled(&self, spools: &[Option<Spool>]) -> StitchPlan {
+        self.to_plan_threaded(spools).0
+    }
+
+    /// The commands as a plan ([`Stream::to_plan_spooled`]), with the
+    /// thread (counting color changes, from 0) each of its blocks is
+    /// sewn in.
+    pub(crate) fn to_plan_threaded(&self, spools: &[Option<Spool>]) -> (StitchPlan, Vec<usize>) {
         let color = |i: usize| self.colors.get(i).copied().unwrap_or(STAND_INS[i % STAND_INS.len()]);
         let mut blocks: Vec<ColorBlock> = Vec::new();
+        let mut threads: Vec<usize> = Vec::new();
         // Which thread (counting color changes) the last block is in.
         let mut last_thread: Option<usize> = None;
         let mut thread = 0;
@@ -201,6 +209,7 @@ impl Stream {
                         stop_asked: stop_before,
                         runs: Vec::new(),
                     });
+                    threads.push(thread);
                     last_thread = Some(thread);
                 }
                 let spans = vec![Span {
@@ -228,11 +237,12 @@ impl Stream {
             }
         }
         close(&mut run, thread);
-        StitchPlan {
+        let plan = StitchPlan {
             name: self.name.clone(),
             blocks,
             notes: Vec::new(),
-        }
+        };
+        (plan, threads)
     }
 
     fn box_of(&self, counts: impl Fn(Op) -> bool) -> (i32, i32, i32, i32) {

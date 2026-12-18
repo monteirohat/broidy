@@ -713,6 +713,10 @@ pub struct Words {
     pub create_outlines: &'static str,
     pub restore_lettering: &'static str,
     pub a_group: &'static str,
+    /// What each design of a machine file that holds several (a VP3
+    /// can) is called with its number: a group of its own in the
+    /// layers, "Design 2".
+    pub a_design: &'static str,
     pub new_folder: &'static str,
     pub a_folder: &'static str,
     pub move_to_folder: &'static str,
@@ -1805,6 +1809,7 @@ const ENGLISH: Words = Words {
     create_outlines: "Create Outlines",
     restore_lettering: "Restore Lettering",
     a_group: "Group",
+    a_design: "Design",
     new_folder: "New Folder",
     a_folder: "Folder",
     move_to_folder: "Move to Folder",
@@ -2903,6 +2908,7 @@ const PORTUGUESE: Words = Words {
     create_outlines: "Criar contornos",
     restore_lettering: "Restaurar texto",
     a_group: "Grupo",
+    a_design: "Desenho",
     new_folder: "Nova pasta",
     a_folder: "Pasta",
     move_to_folder: "Mover para a pasta",

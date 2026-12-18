@@ -2349,6 +2349,126 @@ fn a_zeng_hsing_machines_file_is_among_the_designs_and_opens_in_its_threads() {
     std::fs::remove_dir_all(folder).unwrap();
 }
 
+/// A VP3 of two flowers, the second 70 mm right of the first, as the
+/// software of a machine that sews several designs from one file writes
+/// it (the engine writes one design to a file): the second design's
+/// block after the first's, the file saying it has two.
+fn two_designs(first: &Design, second: &Design) -> Vec<u8> {
+    let vp3 = |design: &Design| formats::write(&plan::plan(design), Format::Vp3, design.settings.lock).unwrap();
+    let (mut file, other) = (vp3(first), vp3(second));
+    // A design's block starts 98 bytes in, and runs to the end.
+    assert_eq!((&file[98..101], &other[98..101]), (&[0, 3, 0][..], &[0, 3, 0][..]));
+    let mut block = other[98..].to_vec();
+    // Its middle, in thousandths of a millimetre, 7 bytes into it.
+    let x = i32::from_be_bytes(block[7..11].try_into().unwrap()) + 70_000;
+    block[7..11].copy_from_slice(&x.to_be_bytes());
+    file.extend(block);
+    // The file's own block, from 71 bytes in, runs to its end; how many
+    // designs it has is said 97 bytes in.
+    let length = (file.len() - 71) as u32;
+    file[67..71].copy_from_slice(&length.to_be_bytes());
+    file[97] = 2;
+    file
+}
+
+#[test]
+fn a_vp3_of_two_designs_opens_with_both_each_a_group_to_pick_and_move_apart() {
+    let folder = std::env::temp_dir().join(format!("broidy-screens-vp3-designs-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&folder);
+    std::fs::create_dir_all(&folder).unwrap();
+    let (red, purple) = (Color::rgb(0xC8, 0x10, 0x2E), Color::rgb(0x7A, 0x3E, 0x9D));
+    let (rose, violet) = (flower("Rose", red), flower("Violet", purple));
+    let file = folder.join("Pair.vp3");
+    std::fs::write(&file, two_designs(&rose, &violet)).unwrap();
+    // Each flower's stitches, as a file of it alone opens.
+    let alone = |design: &Design| {
+        let bytes = formats::write(&plan::plan(design), Format::Vp3, design.settings.lock).unwrap();
+        plan::plan(&io::open_machine_file(&bytes, "vp3").unwrap().design).stitch_count()
+    };
+    let both = alone(&rose) + alone(&violet);
+    let (yellow, green) = (Color::rgb(0xF6, 0xC3, 0x24), Color::rgb(0x2E, 0x8B, 0x57));
+    for (theme, name) in [(egui::Theme::Light, ""), (egui::Theme::Dark, "-dark")] {
+        let mut harness = harness(theme, MenuBar::InWindow);
+        harness.run_steps(2);
+        open_now(&mut harness, &file);
+        // Both designs, side by side as the file has them, in a tab of
+        // their own; nothing's said, nothing being left out.
+        assert_eq!(app(&mut harness).notice(), None);
+        let document = app(&mut harness).document();
+        assert_eq!(document.title(), "Pair");
+        assert_eq!(document.stats.stitches, both);
+        let design = document.design.clone();
+        // Each a group of its own, by its number in the file, in its
+        // flower's threads.
+        let groups: Vec<(String, Vec<Color>)> = (design.groups.iter())
+            .map(|group| {
+                let ids = design.group_objects(group.id);
+                let mut threads: Vec<Color> = Vec::new();
+                for object in design.objects.iter().filter(|object| ids.contains(&object.id)) {
+                    if threads.last() != Some(&object.thread) {
+                        threads.push(object.thread);
+                    }
+                }
+                (group.name.clone(), threads)
+            })
+            .collect();
+        assert_eq!(
+            groups,
+            [
+                ("Design 1".to_string(), vec![red, yellow, green]),
+                ("Design 2".to_string(), vec![purple, yellow, green]),
+            ]
+        );
+        // The second 70 mm right of the first.
+        let middle = |group: usize, thread: Color| -> Point {
+            let ids = design.group_objects(design.groups[group].id);
+            let object = (design.objects.iter())
+                .find(|object| ids.contains(&object.id) && object.thread == thread)
+                .unwrap();
+            object.path.tight_bounds().center()
+        };
+        let (first, second) = (middle(0, yellow), middle(1, yellow));
+        assert!((second - first).distance(pt(70.0, 0.0)) < 0.2, "{first:?} {second:?}");
+        // A row each in the layers, the second (sewn last) on top: folded,
+        // the first's row is under it.
+        harness.get_by_label("Design 1");
+        harness.get_by_label("Design 2");
+        keep(&mut harness, &format!("vp3-two-designs{name}"));
+        harness.get_by_label("Fold Design 2").click();
+        harness.run_steps(2);
+        let (first_row, second_row) = (
+            harness.get_by_label("Design 1").rect(),
+            harness.get_by_label("Design 2").rect(),
+        );
+        assert!(second_row.bottom() <= first_row.top() + 1.0, "{second_row} {first_row}");
+        keep(&mut harness, &format!("vp3-two-designs-layers{name}"));
+
+        // A click on the second's middle picks it whole, and it's moved
+        // alone, the first where it was.
+        app(&mut harness).tools.take(Tool::Select);
+        harness.run_steps(1);
+        let before = objects(&mut harness);
+        click_at(&mut harness, second.x, second.y);
+        assert_eq!(picked(&mut harness), design.group_objects(design.groups[1].id));
+        stroke(
+            &mut harness,
+            &[
+                (second.x, second.y),
+                (second.x, second.y + 3.0),
+                (second.x, second.y + 5.0),
+            ],
+        );
+        let after = objects(&mut harness);
+        for (was, is) in before.iter().zip(&after) {
+            let down = is.path.tight_bounds().min.y - was.path.tight_bounds().min.y;
+            let moved = design.outermost_group(was.id) == Some(design.groups[1].id);
+            assert!((down - if moved { 5.0 } else { 0.0 }).abs() < 0.01, "{down}");
+        }
+        keep(&mut harness, &format!("vp3-two-designs-moved{name}"));
+    }
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
 /// The folder of a test of a machine file cut short, and the file: the
 /// folder's Marigold as a DST stopped half way through its stitches, a
 /// download that didn't finish, with no end.

@@ -322,6 +322,17 @@ fn thread_list(file: &Path) -> Option<Vec<u8>> {
     (io::thread_lists_beside(file).iter()).find_map(|list| std::fs::read(list).ok())
 }
 
+/// Calls the groups a machine file's designs are in (`groups`, in the
+/// file's order) by `word`, the word for a design, and each one's
+/// number: "Design 2" in English, "Desenho 2" in Portuguese.
+fn designs_called(design: &mut Design, groups: &[GroupId], word: &str) {
+    for (k, group) in groups.iter().enumerate() {
+        if let Some(info) = design.group_info_mut(*group) {
+            info.name = format!("{word} {}", k + 1);
+        }
+    }
+}
+
 /// What was read of a file, as a design: the file's bytes, or why
 /// there are none. (Reading them is what a file can be slow at, and
 /// can be done apart: see `App::open`.)
@@ -352,6 +363,9 @@ pub fn read_for(
             let opened = io::open_machine_file_with(&bytes, &extension(file), beside).map_err(|e| e.to_string())?;
             let mut design = opened.design;
             design.name = name;
+            // A file of several designs (a VP3 can hold them) has each in
+            // a group of its own, called in the app's words.
+            designs_called(&mut design, &opened.designs, crate::words::words().a_design);
             // One that ends before it should is opened as far as it goes,
             // and that's said: nothing's made up for what's missing.
             let notes = (opened.cut_short).then(|| crate::words::words().file_ends_early.to_string());
@@ -3893,6 +3907,57 @@ mod tests {
         assert_eq!(document.folder.as_deref(), Some(folder.as_path()));
         assert_eq!(document.stats.stitches, sewn.stitch_count());
         assert_eq!(document.colors().len(), 2);
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    /// A VP3 of the sample twice, the second 80 mm right of the first,
+    /// as the software of a machine that sews several designs from one
+    /// file writes it (the engine writes one design to a file): the
+    /// second design's block after the first's, the file saying it has
+    /// two.
+    fn two_designs() -> Vec<u8> {
+        let one = formats::write(&plan::plan(&sample()), Format::Vp3, Lock::NONE).unwrap();
+        // The design's block starts 98 bytes in, and runs to the end.
+        assert_eq!(one[98..101], [0, 3, 0]);
+        let mut second = one[98..].to_vec();
+        // Its middle, in thousandths of a millimetre, 7 bytes into it.
+        let x = i32::from_be_bytes(second[7..11].try_into().unwrap()) + 80_000;
+        second[7..11].copy_from_slice(&x.to_be_bytes());
+        let mut file = one;
+        file.extend(second);
+        // The file's own block, from 71 bytes in, runs to its end; how
+        // many designs it has is said 97 bytes in.
+        let length = (file.len() - 71) as u32;
+        file[67..71].copy_from_slice(&length.to_be_bytes());
+        file[97] = 2;
+        file
+    }
+
+    #[test]
+    fn a_machine_file_of_several_designs_opens_with_each_a_group_called_in_the_apps_words() {
+        let folder = folder("designs");
+        let file = folder.join("Pair.vp3");
+        std::fs::write(&file, two_designs()).unwrap();
+        let (document, notes) = Document::open(&file).unwrap();
+        assert!(notes.is_empty(), "{notes:?}");
+        assert_eq!(document.title(), "Pair");
+        // Both designs' stitches, in their threads.
+        let sewn = plan::plan(&sample());
+        assert_eq!(document.stats.stitches, 2 * sewn.stitch_count());
+        assert_eq!(document.colors().len(), 2);
+        // Each a group of its own, called by the app's word for a design
+        // and its number; in another language, by that language's.
+        let names = |design: &Design| -> Vec<String> { design.groups.iter().map(|group| group.name.clone()).collect() };
+        let word = crate::words::words().a_design;
+        assert_eq!(names(&document.design), [format!("{word} 1"), format!("{word} 2")]);
+        let mut design = document.design.clone();
+        let groups: Vec<GroupId> = design.groups.iter().map(|group| group.id).collect();
+        designs_called(
+            &mut design,
+            &groups,
+            crate::words::Language::Portuguese.words().a_design,
+        );
+        assert_eq!(names(&design), ["Desenho 1", "Desenho 2"]);
         std::fs::remove_dir_all(folder).unwrap();
     }
 

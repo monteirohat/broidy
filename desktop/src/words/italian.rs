@@ -576,6 +576,7 @@ pub(super) const WORDS: Words = Words {
     create_outlines: "Crea contorno",
     restore_lettering: "Ripristina testo",
     a_group: "Gruppo",
+    a_design: "Disegno",
     new_folder: "Nuova cartella",
     a_folder: "Cartella",
     move_to_folder: "Sposta nella cartella",

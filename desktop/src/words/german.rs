@@ -595,6 +595,7 @@ pub(super) const WORDS: Words = Words {
     create_outlines: "In Pfade umwandeln",
     restore_lettering: "Text wiederherstellen",
     a_group: "Gruppe",
+    a_design: "Stickmuster",
     new_folder: "Neuer Ordner",
     a_folder: "Ordner",
     move_to_folder: "In Ordner verschieben",

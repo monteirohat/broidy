@@ -224,6 +224,15 @@ pub fn read_stream(bytes: &[u8], format: Format) -> Result<Stream, ReadError> {
     something_to_sew(stream)
 }
 
+/// A VP3's commands ([`read_stream`]), with how many of its threads
+/// each design in it has, in the file's order: a VP3 can hold several
+/// designs, each with its own middle and threads, all of them read one
+/// after another.
+pub(crate) fn read_vp3(bytes: &[u8]) -> Result<(Stream, Vec<usize>), ReadError> {
+    let (stream, designs) = vp3::read_designs(bytes)?;
+    Ok((something_to_sew(stream)?, designs))
+}
+
 /// A stream read from a file, where it's whole or has something to sew
 /// before it was cut short; one cut before it had is refused as cut
 /// short, nothing in it placed.
@@ -332,6 +341,10 @@ pub(crate) mod testing {
     /// A ZHS's records and the file of them, made as the reader reads
     /// them (the engine writes none).
     pub(crate) use super::zhs::testing as zhs;
+
+    /// VP3s of several designs, made as the reader reads them (the
+    /// engine writes one to a file).
+    pub(crate) use super::vp3::testing as vp3;
 
     /// A small design with everything a format has to carry: three
     /// threads, a cut within one, a stop, moves longer than any format

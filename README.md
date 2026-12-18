@@ -186,8 +186,10 @@ slow as you like, with the jumps, trims, stops and color changes marked.
 
 **It opens and writes machines' files.** DST, EXP, PES, PEC, JEF, VP3 and
 PEN, for the machines of the makers it knows, each with its hoops (a file
-opens in the smallest hoop of your machine that holds it, and an EXP in
-the colors and the threads' names of the list beside it); a
+opens in the smallest hoop of your machine that holds it, an EXP in
+the colors and the threads' names of the list beside it, and a VP3
+that holds several designs with every one of them where the file puts
+it, each a group of its own to move apart); a
 production worksheet to print; and its own file, which is an SVG any
 drawing program opens. An SVG made with Ink/Stitch, the embroidery
 extension for Inkscape, opens sewn as Ink/Stitch's settings in it say:
@@ -317,7 +319,8 @@ let file = formats::write(&stitches, Format::Pes, design.settings.lock);
   opened too, and a ZHS, the file of the machines Zeng Hsing makes (the
   Necchi Logica NCH01AX's), in the threads it lists. One that ends early
   (a download that stopped part way) opens with the stitches it has, and
-  says so.
+  says so. A VP3 of several designs opens with all of them, each where
+  the file puts it and a group of its own.
 - **Threads**: the charts of six makers, and the nearest thread to a
   color.
 - **Checks**: what's likely to go wrong when it's sewn: a design bigger

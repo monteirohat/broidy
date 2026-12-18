@@ -22,7 +22,7 @@ pub use worksheet::{Job, Paper, Worksheet, proof, worksheet, worksheet_pdf};
 
 use crate::formats::{self, Format, ReadError};
 use crate::geom::{Path, Point, Rect};
-use crate::model::{Color, Design, Hoop, Object, Stitch};
+use crate::model::{Color, Design, GroupId, Hoop, Object, ObjectId, Stitch};
 use crate::plan::StitchPlan;
 use std::fmt::Write as _;
 
@@ -40,7 +40,14 @@ pub fn design_from_plan(plan: &StitchPlan) -> Design {
 /// these hoops: in the smallest of them that holds it, and where none
 /// does, or there's none, in the smallest of the usual ones.
 pub fn design_from_plan_in(plan: &StitchPlan, hoops: &[Hoop]) -> Design {
+    made_of(plan, hoops).0
+}
+
+/// A stitch plan as a design ([`design_from_plan_in`]), with the
+/// objects each of its blocks' runs became, block by block.
+fn made_of(plan: &StitchPlan, hoops: &[Hoop]) -> (Design, Vec<Vec<ObjectId>>) {
     let mut design = Design::new(plan.name.clone());
+    let mut made = Vec::with_capacity(plan.blocks.len());
     let bounds = plan.bounds();
     let center = bounds.center();
     // Ties are in the file already; a design reads as it's sewn.
@@ -57,6 +64,7 @@ pub fn design_from_plan_in(plan: &StitchPlan, hoops: &[Hoop]) -> Design {
         .copied()
         .unwrap_or(Hoop::new(bounds.width().ceil(), bounds.height().ceil()));
     for (b, block) in plan.blocks.iter().enumerate() {
+        let mut ids = Vec::with_capacity(block.runs.len());
         for run in &block.runs {
             let points: Vec<Point> = run.points.iter().map(|&p| p - center).collect();
             let mut object = Object::new(Path::polyline(&points, false), Stitch::Manual, block.color);
@@ -64,8 +72,9 @@ pub fn design_from_plan_in(plan: &StitchPlan, hoops: &[Hoop]) -> Design {
             object.spool = block.spool.clone();
             // The file cut the thread here, wherever the next run starts.
             object.trim_after = true;
-            design.add(object);
+            ids.push(design.add(object));
         }
+        made.push(ids);
         // A stop that isn't a change of thread has to be said.
         if plan.blocks.get(b + 1).is_some_and(|next| next.stop_before)
             && let Some(object) = design.objects.last_mut()
@@ -73,7 +82,42 @@ pub fn design_from_plan_in(plan: &StitchPlan, hoops: &[Hoop]) -> Design {
             object.stop_after = true;
         }
     }
-    design
+    (design, made)
+}
+
+/// What each design of a file that holds several (a VP3 can) is called:
+/// the word, then its number among those with stitches, in the file's
+/// order.
+pub const DESIGN_WORD: &str = "Design";
+
+/// The plan of a file that holds several designs as a design
+/// ([`made_of`]), each of the file's designs in a group of its own
+/// called [`DESIGN_WORD`] and its number, so each can be picked and
+/// moved apart from the others; and the groups, in order. `threads`:
+/// the thread each block of `plan` is sewn in; `designs`: how many
+/// threads each of the file's designs has, in order. No groups, where
+/// fewer than two of its designs have stitches: the design is as a file
+/// of one opens.
+fn grouped(plan: &StitchPlan, hoops: &[Hoop], threads: &[usize], designs: &[usize]) -> (Design, Vec<GroupId>) {
+    let (mut design, made) = made_of(plan, hoops);
+    // Which of the file's designs each thread is of.
+    let of: Vec<usize> = (designs.iter().enumerate())
+        .flat_map(|(k, &threads)| std::iter::repeat_n(k, threads))
+        .collect();
+    let mut members: Vec<Vec<ObjectId>> = vec![Vec::new(); designs.len()];
+    for (ids, thread) in made.into_iter().zip(threads) {
+        if let Some(&k) = of.get(*thread) {
+            members[k].extend(ids);
+        }
+    }
+    members.retain(|ids| !ids.is_empty());
+    if members.len() < 2 {
+        return (design, Vec::new());
+    }
+    let groups = (members.iter().enumerate())
+        .filter_map(|(k, ids)| design.group(ids, format!("{DESIGN_WORD} {}", k + 1)))
+        .collect();
+    (design, groups)
 }
 
 /// The extensions of the files [`open_machine_file`] reads, lower case,
@@ -109,6 +153,11 @@ pub struct Opened {
     /// its end): the design is every stitch read before it stops, and
     /// what came after is missing. Nothing is made up in its place.
     pub cut_short: bool,
+    /// The groups the file's designs are in, in the file's order, where
+    /// it holds more than one with stitches (a VP3 can): each called
+    /// [`DESIGN_WORD`] and its number, for an app to call in its own
+    /// language. None, of a file of one design, which has no group.
+    pub designs: Vec<GroupId>,
 }
 
 /// What a machine file is opened with, beyond what it holds itself.
@@ -149,6 +198,7 @@ pub fn open_machine_file_with(bytes: &[u8], extension: &str, beside: Beside) -> 
     let opened = |plan: &StitchPlan, cut_short: bool| Opened {
         design: design_from_plan_in(plan, beside.hoops),
         cut_short,
+        designs: Vec::new(),
     };
     let ending = extension.trim_start_matches('.');
     if ending.eq_ignore_ascii_case("cse") {
@@ -161,6 +211,18 @@ pub fn open_machine_file_with(bytes: &[u8], extension: &str, beside: Beside) -> 
         return Ok(opened(&stream.to_plan_spooled(&spools), stream.cut_short));
     }
     let format = Format::from_extension(extension).ok_or(ReadError::NotThisFormat)?;
+    // A VP3 can hold several designs, each where its middle puts it:
+    // every one is read, each in a group of its own.
+    if format == Format::Vp3 {
+        let (stream, designs) = formats::read_vp3(bytes)?;
+        let (plan, threads) = stream.to_plan_threaded(&[]);
+        let (design, designs) = grouped(&plan, beside.hoops, &threads, &designs);
+        return Ok(Opened {
+            design,
+            cut_short: stream.cut_short,
+            designs,
+        });
+    }
     let mut stream = formats::read_stream(bytes, format)?;
     // An EXP's parts in the threads its list has for them, as far as
     // it has: one that's sewn in the thread before it is a stop.
@@ -825,6 +887,106 @@ mod tests {
         assert_eq!(
             open_machine_file(&bytes[..header - 1], "zhs"),
             Err(ReadError::Truncated)
+        );
+    }
+
+    /// Each thread an object of a design sews in, once each, in order.
+    fn threads_of(design: &Design, ids: &[ObjectId]) -> Vec<Color> {
+        let mut threads: Vec<Color> = Vec::new();
+        for object in design.objects.iter().filter(|object| ids.contains(&object.id)) {
+            if threads.last() != Some(&object.thread) {
+                threads.push(object.thread);
+            }
+        }
+        threads
+    }
+
+    #[test]
+    fn a_vp3_of_several_designs_opens_with_each_a_group_of_its_own() {
+        use crate::formats::testing::vp3::{FIRST, THREADS, design, file, three};
+        let [red, blue, green, gold, plum] = THREADS;
+        let bytes = file(&three());
+        let opened = open_machine_file(&bytes, "vp3").unwrap();
+        assert!(!opened.cut_short);
+        let design_of = opened.design;
+        // Every design's stitches, where the file has them, the middle
+        // of them all the hoop's, which holds them all.
+        let read = formats::read(&bytes, Format::Vp3).unwrap();
+        let again = plan(&design_of);
+        assert_eq!(again.stitch_count(), read.stitch_count());
+        assert_eq!(again.blocks.len(), 5);
+        let shift = read.bounds().center();
+        assert_eq!(read.runs().count(), again.runs().count());
+        for (a, b) in read.runs().zip(again.runs()) {
+            assert_eq!(a.points.len(), b.points.len());
+            for (p, q) in a.points.iter().zip(&b.points) {
+                assert!((*p - shift).distance(*q) < 1e-9, "{p:?} {q:?}");
+            }
+        }
+        assert!(design_of.hoop.width >= again.bounds().width() && design_of.hoop.height >= again.bounds().height());
+        // Each design a group of its own, by its number in the file, in
+        // its own threads; to be picked and moved apart from the others.
+        let groups: Vec<(String, Vec<Color>)> = (design_of.groups.iter())
+            .map(|group| {
+                let ids = design_of.group_objects(group.id);
+                (group.name.clone(), threads_of(&design_of, &ids))
+            })
+            .collect();
+        assert_eq!(
+            groups,
+            [
+                ("Design 1".to_string(), vec![red, blue]),
+                ("Design 2".to_string(), vec![green, gold]),
+                ("Design 3".to_string(), vec![plum]),
+            ]
+        );
+        assert!(design_of.objects.iter().all(|object| object.group.is_some()));
+        // (The second's first stitch where its middle, 40 mm left of the
+        // first's and 25 up, puts it: 3 mm right of that middle, where
+        // the first's is 1 mm left of its own and 1 up.)
+        let first_stitch = |k: usize| {
+            let ids = design_of.group_objects(design_of.groups[k].id);
+            let first = design_of.objects.iter().find(|object| object.id == ids[0]).unwrap();
+            first.path.subpaths[0].start
+        };
+        assert!((first_stitch(1) - first_stitch(0)).distance(pt(-36.0, -24.0)) < 1e-9);
+
+        // A file of one design: no group, as it opened before.
+        let one = file(&three()[..1]);
+        let alone = open_machine_file(&one, "vp3").unwrap().design;
+        assert!(alone.groups.is_empty());
+        assert_eq!(alone, design_from_plan(&formats::read(&one, Format::Vp3).unwrap()));
+
+        // Cut short in its second design: the first whole and what's
+        // whole of the second, each a group of its own, and it's said.
+        let two = file(&three()[..2]);
+        let second_at = FIRST + design(&three()[0]).len();
+        let green_at = second_at
+            + (two[second_at..].windows(3))
+                .position(|w| w == [0x0A, 0xF6, 0x00])
+                .unwrap();
+        // (Two of its first thread's three stitches.)
+        let cut = open_machine_file(&two[..green_at + 3 + 4], "vp3").unwrap();
+        assert!(cut.cut_short);
+        assert_eq!(
+            cut.designs,
+            (cut.design.groups.iter()).map(|group| group.id).collect::<Vec<_>>()
+        );
+        let names: Vec<&str> = cut.design.groups.iter().map(|group| group.name.as_str()).collect();
+        assert_eq!(names, ["Design 1", "Design 2"]);
+        let second = cut.design.group_objects(cut.design.groups[1].id);
+        assert_eq!(threads_of(&cut.design, &second), [green]);
+        assert_eq!(plan(&cut.design).stitch_count(), plan(&alone).stitch_count() + 2);
+        // Cut before the second has a stitch: the first alone, as a file
+        // of one.
+        let cut = open_machine_file(&two[..FIRST + design(&three()[0]).len() + 20], "vp3").unwrap();
+        assert!(cut.cut_short && cut.design.groups.is_empty());
+        assert_eq!(
+            threads_of(
+                &cut.design,
+                &cut.design.objects.iter().map(|o| o.id).collect::<Vec<_>>()
+            ),
+            [red, blue]
         );
     }
 

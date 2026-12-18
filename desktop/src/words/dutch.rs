@@ -580,6 +580,7 @@ pub(super) const WORDS: Words = Words {
     create_outlines: "Lettercontouren maken",
     restore_lettering: "Tekst herstellen",
     a_group: "Groep",
+    a_design: "Ontwerp",
     new_folder: "Nieuwe map",
     a_folder: "Map",
     move_to_folder: "Naar map verplaatsen",

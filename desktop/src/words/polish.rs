@@ -579,6 +579,7 @@ pub(super) const WORDS: Words = Words {
     create_outlines: "Zamień na krzywe",
     restore_lettering: "Przywróć napis",
     a_group: "Grupa",
+    a_design: "Projekt",
     new_folder: "Nowy folder",
     a_folder: "Folder",
     move_to_folder: "Przenieś do folderu",
