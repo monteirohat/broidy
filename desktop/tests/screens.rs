@@ -3689,8 +3689,8 @@ fn the_pointer_with_the_pen_in_hand_is_a_pen_and_no_cross() {
     assert_ne!(cursor(&harness), egui::CursorIcon::None);
     harness.key_press(egui::Key::Escape);
     harness.run_steps(2);
-    // Another tool that places points keeps the cross.
-    app(&mut harness).tools.take(Tool::Curvature);
+    // A tool that draws but places no points keeps the cross.
+    app(&mut harness).tools.take(Tool::Line);
     over(&mut harness, 10.0, 10.0);
     assert_eq!(cursor(&harness), egui::CursorIcon::Crosshair);
     assert!(!app(&mut harness).pen_pointer());
@@ -3780,8 +3780,8 @@ fn the_pen_shows_what_its_point_is_in_line_with_and_places_it_there() {
         "{third:?}"
     );
 
-    // Another tool that places points is in line with nothing.
-    app(&mut harness).tools.take(Tool::Curvature);
+    // A tool that draws but places no points is in line with nothing.
+    app(&mut harness).tools.take(Tool::Line);
     hover(&mut harness, 0.0, -9.7);
     assert!(app(&mut harness).in_line().is_empty());
     let _ = std::fs::remove_dir_all(folder);
@@ -3986,6 +3986,353 @@ fn the_curvature_tool_draws_a_curve_through_its_points() {
     assert!(matches!(made[1].stitch, Stitch::Run(_)) && !line.closed);
     assert!(line.segments.iter().all(|s| matches!(s, Segment::Line(_))));
     assert!(line.end().distance(pt(25.0, 30.0)) < 0.3);
+}
+
+/// Hovers the pointer over the cloth at a place, mm from the hoop's middle.
+fn hover_at(harness: &mut Harness<'_, App>, x: f64, y: f64) {
+    let at = app(harness).on_screen(pt(x, y));
+    harness.hover_at(at);
+    harness.run_steps(2);
+}
+
+/// The points that make a stretch of a line: its end, after the
+/// handles it's bent by.
+fn segment_points(segment: Segment) -> Vec<Point> {
+    match segment {
+        Segment::Line(to) => vec![to],
+        Segment::Quad(c, to) => vec![c, to],
+        Segment::Cubic(a, b, to) => vec![a, b, to],
+    }
+}
+
+/// Two stretches the same, to a twentieth of a millimetre.
+fn alike(a: Segment, b: Segment) -> bool {
+    let (a, b) = (segment_points(a), segment_points(b));
+    a.len() == b.len() && a.iter().zip(&b).all(|(p, q)| p.distance(*q) < 0.05)
+}
+
+/// The curve the Curvature tool draws through some places, mm, and a
+/// column's sides too.
+fn curve_through(places: &[(f64, f64)], closed: bool) -> broidy_engine::geom::Subpath {
+    let anchors: Vec<broidy_engine::geom::Anchor> = (places.iter())
+        .map(|(x, y)| broidy_engine::geom::Anchor {
+            at: pt(*x, *y),
+            corner: false,
+        })
+        .collect();
+    broidy_engine::geom::Subpath::through(&anchors, closed).expect("a curve")
+}
+
+#[test]
+fn the_curvature_tool_shows_the_curve_a_press_would_add_before_its_pressed() {
+    let mut harness = at_work(Tool::Curvature);
+    let onward = |harness: &mut Harness<'_, App>| {
+        let path = app(harness).pen_onward()?;
+        assert_eq!(path.subpaths.len(), 1, "{path:?}");
+        assert!(!path.subpaths[0].closed);
+        Some(path.subpaths[0].clone())
+    };
+    let near = |a: Point, b: Point| a.distance(b) < 0.05;
+    // With nothing placed there's nothing to go on from.
+    hover_at(&mut harness, 10.0, 5.0);
+    assert_eq!(onward(&mut harness), None);
+    // A point placed: with the pointer still on it, a press would make
+    // it a corner and place none.
+    click_at(&mut harness, -25.0, -20.0);
+    hover_at(&mut harness, -25.0, -20.0);
+    assert_eq!(onward(&mut harness), None);
+    // Elsewhere: from the point to the pointer, straight, as the curve
+    // through two points is.
+    hover_at(&mut harness, 0.0, -30.0);
+    let to_come = onward(&mut harness).expect("the stretch to come");
+    assert!(near(to_come.start, pt(-25.0, -20.0)), "{to_come:?}");
+    let [Segment::Line(to)] = to_come.segments[..] else {
+        panic!("straight from the one point: {to_come:?}");
+    };
+    assert!(near(to, pt(0.0, -30.0)), "{to:?}");
+    assert!(objects(&mut harness).is_empty());
+    click_at(&mut harness, 0.0, -30.0);
+    // A third: the curve as it would be with a point at the pointer,
+    // the stretch from the point placed last to the pointer, and the
+    // one before it, which that point bends, as it would be bent.
+    hover_at(&mut harness, 25.0, -20.0);
+    let to_come = onward(&mut harness).expect("the stretch to come");
+    let would_be = curve_through(&[(-25.0, -20.0), (0.0, -30.0), (25.0, -20.0)], false);
+    assert!(near(to_come.start, pt(-25.0, -20.0)), "{to_come:?}");
+    assert_eq!(to_come.segments.len(), 2, "{to_come:?}");
+    assert!(alike(to_come.segments[0], would_be.segments[0]), "{to_come:?}");
+    assert!(alike(to_come.segments[1], would_be.segments[1]), "{to_come:?}");
+    // (Bent: it's straight as it's placed now.)
+    assert!(matches!(to_come.segments[0], Segment::Cubic(..)), "{to_come:?}");
+    assert!(objects(&mut harness).is_empty());
+    keep_light_and_dark(&mut harness, "curvature-onward");
+    click_at(&mut harness, 25.0, -20.0);
+    // Over the first point, where a press closes the line, it goes to
+    // that point itself, round as the closed curve is, with the
+    // stretches closing it bends on either side.
+    hover_at(&mut harness, -24.7, -20.2);
+    let to_come = onward(&mut harness).expect("the stretch to come");
+    let closed = curve_through(&[(-25.0, -20.0), (0.0, -30.0), (25.0, -20.0)], true);
+    assert!(near(to_come.start, pt(0.0, -30.0)), "{to_come:?}");
+    assert_eq!(to_come.segments.len(), 3, "{to_come:?}");
+    for (i, at) in [1, 2, 0].into_iter().enumerate() {
+        assert!(alike(to_come.segments[i], closed.segments[at]), "{i}: {to_come:?}");
+    }
+    assert!(
+        to_come.segments[1].end().distance(pt(-25.0, -20.0)) < 0.05,
+        "{to_come:?}"
+    );
+    keep_light_and_dark(&mut harness, "curvature-closing");
+    // On a point between, where a press makes it a corner: none.
+    hover_at(&mut harness, 0.0, -30.0);
+    assert_eq!(onward(&mut harness), None);
+    // Not while the button's down, a point being placed or moved.
+    hover_at(&mut harness, -5.0, 20.0);
+    let at = app(&mut harness).on_screen(pt(-5.0, 20.0));
+    press(&mut harness, at);
+    assert_eq!(onward(&mut harness), None);
+    harness.drop_at(at);
+    harness.run_steps(2);
+    // Finished, there's nothing to go on from.
+    hover_at(&mut harness, 10.0, 30.0);
+    assert!(onward(&mut harness).is_some());
+    harness.key_press(egui::Key::Enter);
+    harness.run_steps(2);
+    assert_eq!(objects(&mut harness).len(), 1);
+    assert_eq!(onward(&mut harness), None);
+}
+
+#[test]
+fn the_satin_column_shows_the_pair_a_press_would_make_before_its_pressed() {
+    let mut harness = at_work(Tool::SatinColumn);
+    // Each line to come: where it starts and ends, and its stretches.
+    let onward = |harness: &mut Harness<'_, App>| {
+        let path = app(harness).pen_onward()?;
+        assert!(path.subpaths.iter().all(|line| !line.closed), "{path:?}");
+        Some(path.subpaths)
+    };
+    let near = |a: Point, b: Point| a.distance(b) < 0.05;
+    let from_to = |lines: &[broidy_engine::geom::Subpath], from: Point, to: Point| {
+        (lines.iter())
+            .find(|line| near(line.start, from) && near(line.end(), to))
+            .cloned()
+    };
+    // With nothing placed there's nothing to go on from.
+    hover_at(&mut harness, -25.0, 3.0);
+    assert_eq!(onward(&mut harness), None);
+    // A point placed: the rung its pair would have, to the pointer.
+    click_at(&mut harness, -25.0, -3.0);
+    hover_at(&mut harness, -25.0, -3.0);
+    assert_eq!(onward(&mut harness), None);
+    hover_at(&mut harness, -25.0, 3.0);
+    let lines = onward(&mut harness).expect("the rung to come");
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert!(near(lines[0].start, pt(-25.0, -3.0)), "{lines:?}");
+    assert!(
+        matches!(lines[0].segments[..], [Segment::Line(to)] if near(to, pt(-25.0, 3.0))),
+        "{lines:?}"
+    );
+    click_at(&mut harness, -25.0, 3.0);
+    // The first point of the next pair: the side it's nearer, on to it.
+    hover_at(&mut harness, 0.0, -5.0);
+    let lines = onward(&mut harness).expect("the side to come");
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert!(from_to(&lines, pt(-25.0, -3.0), pt(0.0, -5.0)).is_some(), "{lines:?}");
+    hover_at(&mut harness, 0.0, 5.0);
+    let lines = onward(&mut harness).expect("the side to come");
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert!(from_to(&lines, pt(-25.0, 3.0), pt(0.0, 5.0)).is_some(), "{lines:?}");
+    // Its partner: each side on to the pair and the rung across it, the
+    // pair turned about as the press would turn it, placed the other
+    // way round from the one before.
+    click_at(&mut harness, 0.0, 5.0);
+    hover_at(&mut harness, 0.0, -5.0);
+    let lines = onward(&mut harness).expect("the pair to come");
+    assert_eq!(lines.len(), 3, "{lines:?}");
+    assert!(from_to(&lines, pt(-25.0, -3.0), pt(0.0, -5.0)).is_some(), "{lines:?}");
+    assert!(from_to(&lines, pt(-25.0, 3.0), pt(0.0, 5.0)).is_some(), "{lines:?}");
+    assert!(from_to(&lines, pt(0.0, 5.0), pt(0.0, -5.0)).is_some(), "{lines:?}");
+    assert!(objects(&mut harness).is_empty());
+    keep_light_and_dark(&mut harness, "column-onward");
+    click_at(&mut harness, 0.0, -5.0);
+    // On two pairs, a side placed on bends the stretch before it as the
+    // curve through its points does: that too, as it would be bent.
+    hover_at(&mut harness, 25.0, -3.0);
+    let lines = onward(&mut harness).expect("the side to come");
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    let side = from_to(&lines, pt(-25.0, -3.0), pt(25.0, -3.0)).expect("the side, bent");
+    let would_be = curve_through(&[(-25.0, -3.0), (0.0, -5.0), (25.0, -3.0)], false);
+    assert_eq!(side.segments.len(), 2, "{side:?}");
+    assert!(alike(side.segments[0], would_be.segments[0]) && alike(side.segments[1], would_be.segments[1]));
+    click_at(&mut harness, 25.0, -3.0);
+    hover_at(&mut harness, 25.0, 3.0);
+    let lines = onward(&mut harness).expect("the pair to come");
+    assert_eq!(lines.len(), 3, "{lines:?}");
+    let other = from_to(&lines, pt(-25.0, 3.0), pt(25.0, 3.0)).expect("the other side, bent");
+    let would_be = curve_through(&[(-25.0, 3.0), (0.0, 5.0), (25.0, 3.0)], false);
+    assert!(alike(other.segments[0], would_be.segments[0]) && alike(other.segments[1], would_be.segments[1]));
+    assert!(from_to(&lines, pt(-25.0, -3.0), pt(25.0, -3.0)).is_some(), "{lines:?}");
+    assert!(from_to(&lines, pt(25.0, -3.0), pt(25.0, 3.0)).is_some(), "{lines:?}");
+    keep_light_and_dark(&mut harness, "column-onward-bent");
+    // On a point placed, where a press moves it: none.
+    hover_at(&mut harness, 0.0, 5.0);
+    assert_eq!(onward(&mut harness), None);
+    // Not while the button's down.
+    let at = app(&mut harness).on_screen(pt(25.0, 3.0));
+    press(&mut harness, at);
+    assert_eq!(onward(&mut harness), None);
+    harness.drop_at(at);
+    harness.run_steps(2);
+    // Finished, there's nothing to go on from.
+    hover_at(&mut harness, 40.0, 0.0);
+    assert!(onward(&mut harness).is_some());
+    harness.key_press(egui::Key::Enter);
+    harness.run_steps(2);
+    assert_eq!(objects(&mut harness).len(), 1);
+    assert_eq!(onward(&mut harness), None);
+}
+
+#[test]
+fn the_pointer_with_curvature_or_satin_column_in_hand_is_the_pen_and_no_cross() {
+    for (tool, name) in [
+        (Tool::Curvature, "curvature-pointer"),
+        (Tool::SatinColumn, "column-pointer"),
+    ] {
+        let mut harness = at_work(tool);
+        let cursor = |harness: &Harness<'_, App>| harness.output().platform_output.cursor_icon;
+        // Over the cloth the pointer is the pen the app draws, its tip
+        // where the pointer is, as the Pen's: the system's isn't shown.
+        hover_at(&mut harness, 10.0, 10.0);
+        assert_eq!(cursor(&harness), egui::CursorIcon::None, "{tool:?}");
+        assert!(app(&mut harness).pen_pointer(), "{tool:?}");
+        // While points are placed too, on one of them and off.
+        click_at(&mut harness, 10.0, 10.0);
+        hover_at(&mut harness, 10.0, 10.0);
+        assert_eq!(cursor(&harness), egui::CursorIcon::None, "{tool:?}");
+        assert!(app(&mut harness).pen_pointer(), "{tool:?}");
+        hover_at(&mut harness, 30.0, -5.0);
+        assert_eq!(cursor(&harness), egui::CursorIcon::None, "{tool:?}");
+        assert!(app(&mut harness).pen_pointer(), "{tool:?}");
+        // (The picture without the arrow the tests' window draws for a
+        // pointer, which the pen is under.)
+        harness.set_render_cursor(false);
+        harness.run_steps(1);
+        keep_light_and_dark(&mut harness, name);
+        harness.set_render_cursor(true);
+        // Off the cloth, over the tools' bar, it's the pointer alone.
+        let off = harness.get_by_label(tool.name()).rect().center();
+        harness.hover_at(off);
+        harness.run_steps(2);
+        assert!(!app(&mut harness).pen_pointer(), "{tool:?}");
+        assert_ne!(cursor(&harness), egui::CursorIcon::None, "{tool:?}");
+        harness.key_press(egui::Key::Escape);
+        harness.run_steps(2);
+        // A tool that draws but places no points keeps the cross.
+        app(&mut harness).tools.take(Tool::Line);
+        hover_at(&mut harness, 10.0, 10.0);
+        assert_eq!(cursor(&harness), egui::CursorIcon::Crosshair);
+        assert!(!app(&mut harness).pen_pointer());
+    }
+}
+
+#[test]
+fn curvature_and_satin_column_show_what_their_point_is_in_line_with_and_place_it_there() {
+    for (tool, name) in [
+        (Tool::Curvature, "curvature-in-line"),
+        (Tool::SatinColumn, "column-in-line"),
+    ] {
+        // Two boxes: one from (-40, -30) to (-20, -10), one from (10, 6)
+        // to (34, 22).
+        let (mut harness, _, folder) = two_boxes(name);
+        app(&mut harness).tools.take(tool);
+        harness.run_steps(2);
+        let held = |harness: &mut Harness<'_, App>, keys: egui::Modifiers| {
+            harness.event(egui::Event::ModifiersChanged(keys));
+            harness.run_steps(2);
+        };
+        let near = |a: Point, b: Point| a.distance(b) < 0.02;
+        // Level with nothing, nor upright with anything: no line.
+        hover_at(&mut harness, 0.0, -40.0);
+        assert!(app(&mut harness).in_line().is_empty(), "{tool:?}");
+        // Before its first point, all but level with a corner of the
+        // first box: a line from that corner to where the point would be.
+        hover_at(&mut harness, 0.0, -9.7);
+        let lines = app(&mut harness).in_line();
+        assert_eq!(lines.len(), 1, "{tool:?} {lines:?}");
+        assert!(
+            near(lines[0].0, pt(-20.0, -10.0)) && near(lines[0].1, pt(0.0, -10.0)),
+            "{tool:?} {lines:?}"
+        );
+        // Pressed, the point is there; the pointer on it is in line with
+        // nothing, a press there placing none.
+        click_at(&mut harness, 0.0, -9.7);
+        hover_at(&mut harness, 0.0, -9.7);
+        assert!(app(&mut harness).in_line().is_empty(), "{tool:?}");
+        // The next, upright with the middle of the second box and level
+        // with the first's: a line each way, and the line to come ends
+        // where the point would be.
+        hover_at(&mut harness, 22.3, -20.3);
+        let lines = app(&mut harness).in_line();
+        assert_eq!(lines.len(), 2, "{tool:?} {lines:?}");
+        assert!(lines.iter().all(|line| near(line.1, pt(22.0, -20.0))), "{lines:?}");
+        assert!(lines.iter().any(|line| near(line.0, pt(22.0, 14.0))), "{lines:?}");
+        assert!(lines.iter().any(|line| near(line.0, pt(-30.0, -20.0))), "{lines:?}");
+        let to_come = |harness: &mut Harness<'_, App>| {
+            let path = app(harness).pen_onward().expect("the line to come");
+            (path.subpaths[0].start, path.subpaths[0].end())
+        };
+        let (from, to) = to_come(&mut harness);
+        assert!(
+            near(from, pt(0.0, -10.0)) && near(to, pt(22.0, -20.0)),
+            "{tool:?} {from:?} {to:?}"
+        );
+        keep_light_and_dark(&mut harness, name);
+        // With Command held the point is where the pointer is, in line
+        // with nothing.
+        held(&mut harness, egui::Modifiers::COMMAND);
+        assert!(app(&mut harness).in_line().is_empty(), "{tool:?}");
+        assert!(to_come(&mut harness).1.distance(pt(22.3, -20.3)) < 0.1, "{tool:?}");
+        // With Shift held, which keeps nothing to the angles with these
+        // tools, it's in line as without it.
+        held(&mut harness, egui::Modifiers::SHIFT);
+        assert_eq!(app(&mut harness).in_line().len(), 2, "{tool:?}");
+        held(&mut harness, egui::Modifiers::NONE);
+        assert_eq!(app(&mut harness).in_line().len(), 2, "{tool:?}");
+        // Pressed, it's placed there exactly.
+        click_at(&mut harness, 22.3, -20.3);
+        // The rest pressed with Command held, where they're pressed.
+        held(&mut harness, egui::Modifiers::COMMAND);
+        let rest: &[(f64, f64)] = match tool {
+            Tool::SatinColumn => &[(3.3, 37.7), (25.1, 33.9)],
+            _ => &[(-9.0, 5.8)],
+        };
+        for (x, y) in rest {
+            click_at(&mut harness, *x, *y);
+        }
+        held(&mut harness, egui::Modifiers::NONE);
+        harness.key_press(egui::Key::Enter);
+        harness.run_steps(2);
+        let made = objects(&mut harness);
+        assert_eq!(made.len(), 3, "{tool:?}");
+        let lines = &made[2].path.subpaths;
+        if tool == Tool::SatinColumn {
+            // A side through the first of each pair, the other through
+            // the second.
+            assert!(near(lines[0].start, pt(0.0, -10.0)), "{:?}", lines[0].start);
+            assert!(near(lines[1].start, pt(22.0, -20.0)), "{:?}", lines[1].start);
+            assert!(lines[0].end().distance(pt(3.3, 37.7)) < 0.1, "{:?}", lines[0].end());
+        } else {
+            let line = &lines[0];
+            let (second, third) = (line.segments[0].end(), line.segments[1].end());
+            assert!(near(line.start, pt(0.0, -10.0)), "{:?}", line.start);
+            assert!(near(second, pt(22.0, -20.0)), "{second:?}");
+            assert!(
+                third.distance(pt(-9.0, 5.8)) < 0.1 && (third.y - 6.0).abs() > 0.1,
+                "{third:?}"
+            );
+        }
+        let _ = std::fs::remove_dir_all(folder);
+    }
 }
 
 #[test]

@@ -24,6 +24,20 @@ it.
 
 ![The column after three pairs, with the Finish capsule over it](images/satin-column.png)
 
+## On the cloth
+
+- **The pair to come**: a dashed line shows what the next press would
+  make. With one point of a pair placed, the rung across the pair to the
+  pointer, and each side carried on to the pair, turned about as the
+  press would turn it. With every pair whole, the side the pointer is
+  nearer, from its last point to the pointer. A side bent by the new
+  point is dashed as it would be, beside the side placed.
+- **In line**: the point a press would place is taken into line with the
+  points of the other objects and their middles, with the same red lines,
+  crosses and "align" tag as the [Pen](pen.md) shows. Not with Command
+  (Ctrl) held.
+- The pointer is a pen, as the Pen's, its tip where the point would go.
+
 ## Good to know
 
 - It has nothing to set, and no bar under the cloth: the column is sewn

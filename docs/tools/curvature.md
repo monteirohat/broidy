@@ -23,8 +23,22 @@ own, as a fill.
 
 ![Five points placed and the curve through them](images/curvature.png)
 
+## On the cloth
+
+- **The curve to come**: a dashed line from the point placed last to
+  the pointer, the curve a press there would add. A new point bends the
+  stretch into the last one too, so that's dashed as it would be, beside
+  the line placed, which stays as it is until the press. Near the first
+  point, where a press would close the shape, it goes round to the first
+  point.
+- **In line**: the point a press would place is taken into line with the
+  points of the other objects and their middles, with the same red lines,
+  crosses and "align" tag as the [Pen](pen.md) shows. Not with Command
+  (Ctrl) held.
+- The pointer is a pen, as the Pen's, its tip where the point would go.
+
 ## Good to know
 
 - It has no bar under the cloth.
-- The pointer is the crosshair; the point placed last is solid.
+- The point placed last is solid.
 - Its points are moved afterwards with [Nodes](nodes.md).

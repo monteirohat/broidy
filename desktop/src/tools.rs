@@ -345,6 +345,12 @@ impl Tool {
         matches!(self, Tool::Rectangle | Tool::Ellipse | Tool::Polygon | Tool::Star)
     }
 
+    /// Whether it places points one by one, a press at a time: the Pen,
+    /// Curvature and Satin Column.
+    pub fn places_points(self) -> bool {
+        matches!(self, Tool::Pen | Tool::Curvature | Tool::SatinColumn)
+    }
+
     /// Whether words are typed onto the cloth with it: where they're
     /// clicked for, or along the line that's clicked.
     pub fn types(self) -> bool {

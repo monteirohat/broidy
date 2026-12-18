@@ -3465,9 +3465,9 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
   | Polygon (since 0.3.14) | A polygon of equal sides drawn out from its middle: the press is the middle and the pointer a corner, so dragging round turns it and dragging out grows it. With Shift held it stands upright, a corner straight up, and is as far out as the pointer is from the middle. As many sides as its bar says (6 to start with; 3 to 20); ↑ and ↓ pressed while it's drawn give it a side more and a side less, there and in the bar. A fill, as a rectangle is. |
   | Star (since 0.3.14) | A star drawn out from its middle, as the Polygon: the pointer is one of its points, Shift stands it upright. As many points as its bar says (5 to start with; 3 to 30), ↑ and ↓ a point more and a point less while it's drawn; the corners between the points are as far in as the bar's Inner radius says, a part of the way out to the points (50% to start with; 10 to 90%). A fill, as a rectangle is. |
   | Border | A click on an object sews a border round it, and picks the border, named as a new object of its stitch is ("Border 1", "Border 2"). It goes round the outside of the object's stitches: as far past its outline as a fill's rows or a satin's stitches are carried for the pull on the design's cloth (0.2 mm round a fill on woven cloth), its corners as sharp as the outline's. |
-  | Satin Column | Points placed side to side, a pair at a time, a rung drawn across each pair; the column is sewn between the two sides. |
+  | Satin Column | Points placed side to side, a pair at a time, a rung drawn across each pair; the column is sewn between the two sides. Before each press a dashed line shows what it would make of the column, the pointer is the Pen's pen, and the point is taken into line with what's on the cloth (since 0.3.16; see Points). |
   | Pen | A click places a corner; pulled as it's placed, a smooth point with its handles. A press on the first point closes the shape; on the last, ends the line. With Shift held a point keeps to the angles from the one before it, and its handles to the angles from it, as a line does. Finished, the line stays picked, and while nothing's being placed the open line picked alone (not locked, not lettering) shows its points, as the iPad app's resting points: a press on its last point, or its first, takes it up again, and the points placed next go on from that end (from the first, the line is turned round). Finished, it's the same object, longer, one change; closed round room of its own, a running stitch is a fill, as a line placed and closed is, and named for it. Ctrl+Z or Delete taking back a point it had lets it go, as it was. |
-  | Curvature | A click places a point and the curve runs through them all. A click on a point makes it a corner or smooth again; a drag moves it; a click on the first closes the shape. |
+  | Curvature | A click places a point and the curve runs through them all. A click on a point makes it a corner or smooth again; a drag moves it; a click on the first closes the shape. Before each press a dashed line shows the curve it would add, the pointer is the Pen's pen, and the point is taken into line with what's on the cloth (since 0.3.16; see Points). |
   | Blob Brush | Paints a fill 4 mm wide, one shape with the fills of its thread it runs onto. A ring round the pointer shows how much it covers. With Alt (Option) held it's an eyedropper, as the Brush is. |
   | Brush | Drawn by hand with the button down, sewn as it's drawn in the style its bar is set to, 4 mm wide to begin with: a new object each stroke, a satin or a running stitch, set and reshaped afterwards as any other. A ring round the pointer shows how wide it is. A tap leaves one figure, with a style that stamps them, and nothing with another. Grass stands to the left of the way the stroke goes: up, of one drawn left to right. With Alt (Option) held, and nothing being drawn, the pointer is an eyedropper (Lucide `pipette`, 22 px, its tip where the pointer is, near black with a white edge round it, in place of the system's pointer and the ring): a click takes the thread in front there, of whatever object, locked too, the spool the design says it is with it, for what's drawn from now on, the latest of the threads used lately; nothing's drawn, and what's picked stays as it is. On the cloth alone it takes nothing. Let go of Alt, it's the brush again. |
   | Eraser | Rubs out 3 mm wide, from what's picked or, with nothing picked, from everything. **A satin column sewn between two sides** (drawn with Satin Column, or made by Split into Columns) is rubbed across too (since 0.3.16; item 44 of its list, the user, 2026-12-18: "coloque outro agente para fazer o 44"; until then it was left as it was): where the eraser goes right across it, from one side to the other, at any slant, the stretch it went over goes from both sides at once, every stitch across there that it touched, and what's either side is a column of its own, sewn between its own two sides as the column was, in its thread and stitch, with its name, in its place in the sewing order, the thread trimmed after the last as it was after the column. A rung (a line drawn across the two) goes with the piece it crosses, sewn as it was; one within 0.1 mm of where the stretch went, or in it, goes. A graze of one side, a bite into it, a dab narrower than the column, or a rub along it that doesn't come out of it, leaves the column as it was: nothing is narrowed, a side alone never cut. Rubbed along from end to end it goes whole, as a line does; a stretch left shorter than the eraser keeps (0.1 mm at least) goes too. A ring (a column between two closed sides) rubbed across once is opened there, one column; twice, two. It's one change to go back over, with whatever else the stroke rubbed. A shape sewn in satin columns found in it, rubbed into pieces as before, keeps each join set by hand with the piece its middle is in, an end bitten off taken in to the piece's edge and one rubbed out gone with what's rubbed; those found are found again in each piece. Lettering in satin stays as it is, as all lettering does. |
@@ -3560,9 +3560,10 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
     circle's, whose corner isn't where the pointer is. With Command
     held (Ctrl) nothing is taken into line and nothing says so. No line
     while Space is held for the hand, nor off the cloth. (Of the
-    other drawing tools the Pen has it, for each point it places, see
-    Points; the rest have none: a running stitch or a satin drawn by
-    hand begins where it's pressed.)
+    other drawing tools the Pen has it, for each point it places, and
+    since 0.3.16 Curvature and Satin Column, see Points; the rest have
+    none: a running stitch or a satin drawn by hand begins where it's
+    pressed.)
   - **The shape tool beside the pointer** (since 0.3.14). With one of
     the four in hand the pointer over the cloth is the crosshair, as
     the other drawing tools', with the tool's own figure beside it: a
@@ -4785,8 +4786,8 @@ above it.
   - **The cloth's blue** (since 0.3.14, asked in the same message: "um
     azul mais forte"): what's drawn over the cloth for what's picked
     and by the tools (the frame, its handles and knob, the own line,
-    the nodes and their outline, the points being placed and the pen's
-    stretch to come, the band, lettering's brackets and satin path, a
+    the nodes and their outline, the points being placed and the line
+    to come of the Pen, Curvature and Satin Column, the band, lettering's brackets and satin path, a
     shape's own line, Set Order's numbers, the measure, the Rotate
     tool's target and its line to the pointer) is in one
     strong blue, #0F74FF (`theme::ON_CLOTH`), the same in light and
@@ -5353,7 +5354,7 @@ above it.
     hasn't it.
 - **Dragging out a selection:** a solid accent line with the accent at 10%
   inside.
-- **Points** (Nodes, Pen, Curvature):
+- **Points** (Nodes, Pen, Curvature, Satin Column):
   - Corners are white squares, smooth points white circles, with an accent
     edge.
   - A picked point is a little larger.
@@ -5370,7 +5371,7 @@ above it.
     design. Not there before a first point, with the pointer on the
     point placed last (a press there ends the line) or off the cloth,
     with the button down, nor once the line is finished. Curvature
-    and Satin Column haven't it.
+    and Satin Column have theirs since 0.3.16 (below).
   - **The pen's pointer** (since 0.3.14, asked by the user
     2026-12-16: "o icone dela nao pode ser a cruz e sim a caneta"):
     with the Pen in hand the pointer over the cloth is a pen and no
@@ -5378,7 +5379,8 @@ above it.
     pointer is, dark (#181818) with a white edge of 1 round it, to be
     seen on any thread. The app draws it, as it does the eyedropper,
     the system's pointer not showing there; off the cloth it's the
-    system's own. Curvature and Satin Column keep the crosshair.
+    system's own. Curvature and Satin Column have it too since 0.3.16
+    (below).
   - **The pen in line** (since 0.3.14, asked the same day with a
     picture of it elsewhere: "tem que aparecer as linhas vermelhas de
     alinhamento, como e feito quando eu desenho com retangulos"): the
@@ -5396,8 +5398,60 @@ above it.
     the point being where it's pressed; not where the press places
     no point (on the first point, the last, or an end of the line
     picked), nor while a point is pulled. The line's own points
-    aren't among what it's in line with. Curvature, Satin Column and
-    Line haven't it.
+    aren't among what it's in line with. Curvature and Satin Column
+    have it too since 0.3.16 (below); Line hasn't.
+  - **Curvature's curve to come** (since 0.3.16, the user's item 55:
+    "A ferramenta Curvature, falta a linha tracejada de acompanhamento
+    para o proximo ponto, como foi feito na pen tool."): while a line
+    is being placed with Curvature, the Pen's dashed line (1, the
+    accent, 5/4) shows what a press where the pointer is would make of
+    it: the curve as it would be with a point there, from the point
+    placed last to the pointer, and joined to it before, the stretch
+    into the point placed last as the new point would bend it (a point
+    placed after the last gives the last its handles, so the stretch
+    into it bends too; it's left out where it wouldn't change, the
+    last point being a corner). The line placed stays as it's shown,
+    solid: what's solid is what's there, what's dashed is what the
+    press would make, the two apart where it would bend. Where the
+    pointer is near enough to the first point for a press to close
+    the line (three points or more), it goes to the first point
+    itself, round as the closed curve would be, with the stretches on
+    either side of it that closing bends. It's under the points,
+    follows the pointer, and is nothing in the design. Not there
+    before a first point, with the pointer on a point placed (a press
+    there makes it a corner or smooth again, or moves it), off the
+    cloth, with the button down, nor once the line is finished.
+  - **The satin column's pair to come** (since 0.3.16, the user's item
+    56): with Satin Column in hand the same dashed line shows what the
+    next press would make of the column. With one point of a pair
+    placed, the rung across the pair, from that point to the pointer,
+    and from the second pair on, each side on from the pair before to
+    the pair's two points, the pair turned about as the press would
+    turn it where it's placed the other way round from the one before:
+    the whole of the piece of column the press would make. With every
+    pair whole, the side the pointer is nearer, from its last point to
+    the pointer: the side the point most likely goes on, which its
+    partner settles (the rung isn't there yet, there being no partner
+    to cross to). A side is the curve through its points, as the tool
+    draws it, so a side going on from two pairs or more bends the
+    stretch before it, and that's dashed with it, as Curvature's is.
+    Not there before a first point, on a point placed (a press there
+    moves it), off the cloth, with the button down, nor once the
+    column is finished.
+  - **Their pointer** (since 0.3.16, the user's item 57): with
+    Curvature or Satin Column in hand the pointer over the cloth is the
+    Pen's pen and no crosshair, drawn the same, and off the cloth it's
+    the system's own.
+  - **Their points in line** (since 0.3.16, the user's item 58): the
+    point a press of Curvature or Satin Column would place is taken
+    into line as the Pen's is, with the same lines, crosses and "align"
+    tag, for the first point and every one after; the line to come
+    ends where the point would be, and pressed, the point is there
+    exactly. Not with Command held, the point being where it's pressed;
+    not on a point placed, where the press places none, nor while a
+    point is moved. Shift keeps nothing to the angles with these
+    tools, and with it held the point is in line as without it. The
+    points placed aren't among what it's in line with.
   - On the desktop, an object's nodes are on its outline drawn in the
     accent at 1.5: a corner a square 8, a smooth node a ball 9 across,
     white with an edge of 1.5 in the accent; the node picked larger (10,

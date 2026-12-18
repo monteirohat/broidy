@@ -664,6 +664,76 @@ impl Knot {
     }
 }
 
+/// The stretches of the line through `points` (as Curvature draws it,
+/// and a column's sides) that a point placed after its last would add
+/// or bend, as they'd be: the stretch from its last point to `next`, and
+/// before it the one into its last point, which the point after it
+/// gives handles to, where that changes it (not where the last is a
+/// corner). One line, from where they begin. None, of none placed.
+fn curve_to_come(points: &[Anchor], next: Anchor) -> Option<Subpath> {
+    let n = points.len();
+    let with: Vec<Anchor> = points.iter().copied().chain([next]).collect();
+    let after = Subpath::through(&with, false)?;
+    // (Through one point there's no line yet, so nothing to bend.)
+    let bent = Subpath::through(points, false).is_some_and(|now| now.segments[n - 2] != after.segments[n - 2]);
+    let from = if bent { n - 2 } else { n - 1 };
+    Some(Subpath {
+        start: points[from].at,
+        segments: after.segments[from..].to_vec(),
+        closed: false,
+    })
+}
+
+/// The stretches of the line through `points` that closing it would
+/// add or bend, as they'd be: the stretch from its last point back to
+/// its first, with the one into its last before it and the one out of
+/// its first after it, where closing changes them. One line, from where
+/// they begin. None, of fewer than three.
+fn curve_closing(points: &[Anchor]) -> Option<Subpath> {
+    let n = points.len();
+    let (now, after) = (Subpath::through(points, false)?, Subpath::through(points, true)?);
+    let bent = |i: usize| now.segments[i] != after.segments[i];
+    let from = if bent(n - 2) { n - 2 } else { n - 1 };
+    let mut segments = after.segments[from..].to_vec();
+    if bent(0) {
+        segments.push(after.segments[0]);
+    }
+    Some(Subpath {
+        start: points[from].at,
+        segments,
+        closed: false,
+    })
+}
+
+/// What a press placing `next` would make of a column being placed
+/// (`points`, pair by pair), as it would be. With a point placed that
+/// has none across from it yet: the pair's rung, from that point to
+/// `next`, and each side on from the pair before to its point of the
+/// pair, the pair turned about as the press would turn it. With every
+/// pair whole: the side `next` is nearer, on from its last point to it,
+/// the side it most likely goes on (its partner settles which). Each
+/// side as [`curve_to_come`] has it. None, of none placed.
+fn column_to_come(points: &[Anchor], next: Anchor) -> Option<Path> {
+    let pairs = Placing::pairs(points);
+    let side = |k: usize| -> Vec<Anchor> { pairs.iter().map(|pair| pair[k]).collect() };
+    let mut subpaths = Vec::new();
+    if let Some(waiting) = points.last().filter(|_| points.len() % 2 == 1) {
+        let pair = match pairs.last() {
+            Some(before) => column::onward(before, [*waiting, next]),
+            None => [*waiting, next],
+        };
+        for (k, end) in pair.into_iter().enumerate() {
+            subpaths.extend(curve_to_come(&side(k), end));
+        }
+        subpaths.extend(Path::line(waiting.at, next.at).subpaths);
+    } else {
+        let last = pairs.last()?;
+        let k = usize::from(last[1].at.distance(next.at) < last[0].at.distance(next.at));
+        subpaths.extend(curve_to_come(&side(k), next));
+    }
+    Some(Path { subpaths })
+}
+
 /// A line the pen has taken up again, to go on with: the object it
 /// is, and how many points it had, fewer than which it's let go of.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -1108,11 +1178,11 @@ pub(crate) struct Work {
     marks: Option<Marks>,
     in_line: Vec<(Point, Point)>,
     pointing: Option<Pos2>,
-    /// With the pen in hand and a line being placed: the stretch a
-    /// press where the pointer is would add to it.
+    /// With the Pen, Curvature or Satin Column in hand and points being
+    /// placed: what a press where the pointer is would add to them.
     onward: Option<Path>,
-    /// With the pen in hand: where the pointer is over the cloth, drawn
-    /// there as a pen.
+    /// With one of the three in hand: where the pointer is over the
+    /// cloth, drawn there as a pen.
     nib: Option<Pos2>,
     /// While a ball in a corner is dragged: the radius its corner has.
     cornered: Option<f64>,
@@ -1630,8 +1700,9 @@ const FRAME_LINE: f32 = 1.0;
 const OWN_LINE: (f32, f32, f32) = (1.0, 6.0, 4.0);
 const OWN_POINT: f32 = 5.0;
 const OWN_POINT_APART: f32 = 7.0;
-/// The stretch the pen would add, before it's pressed: how thick its
-/// line is, and its dashes and the gaps between them.
+/// What the Pen, Curvature or Satin Column would add, before it's
+/// pressed: how thick its line is, and its dashes and the gaps between
+/// them.
 const PEN_ONWARD: (f32, f32, f32) = (1.0, 5.0, 4.0);
 /// A satin's path, where it's shown over lettering: how wide a column's
 /// sides are drawn and the lines across it, and the dashes and gaps of
@@ -2037,19 +2108,19 @@ impl Canvas {
         if let Some(at) = hover.filter(|_| !space) {
             let cursor = self.cursor(tool, at, document);
             ui.ctx().set_cursor_icon(cursor);
-            self.work.nib = (tool == Tool::Pen && cursor == CursorIcon::None).then_some(at);
+            self.work.nib = (tool.places_points() && cursor == CursorIcon::None).then_some(at);
         }
         // With a shape tool in hand: its figure beside the pointer, and
         // before anything's drawn, what the pointer is in line with
         // (unless Command is held).
         self.work.pointing = hover.filter(|_| tool.shapes() && !space);
-        // With the pen in hand and the button up: the point a press
-        // where the pointer is would place, taken into line the same,
-        // and the stretch to it from the point placed last.
+        // With the Pen, Curvature or Satin Column in hand and the button
+        // up: the point a press where the pointer is would place, taken
+        // into line the same, and what it would add to what's placed.
         let free = self.work.gesture == Gesture::None;
-        let pen = (hover.filter(|_| tool == Tool::Pen && free && !space)).map(|at| self.place(at));
-        let point = pen.and_then(|p| self.pen_point(p, document));
-        self.work.onward = pen.and_then(|p| self.stretch_to_come(p, point.as_ref().map(|(at, _)| *at)));
+        let pressed = (hover.filter(|_| tool.places_points() && free && !space)).map(|at| self.place(at));
+        let point = pressed.and_then(|p| self.point_to_place(tool, p, document));
+        self.work.onward = pressed.and_then(|p| self.stretch_to_come(p, point.as_ref().map(|(at, _)| *at)));
         if !matches!(self.work.gesture, Gesture::Figuring { .. }) {
             self.work.marks = None;
             self.work.in_line = match self.work.pointing {
@@ -2232,8 +2303,9 @@ impl Canvas {
             Tool::Rotate if !document.has_picked() => CursorIcon::Default,
             Tool::Type | Tool::TypeOnPath => CursorIcon::Text,
             Tool::Border => CursorIcon::PointingHand,
-            // (The pen is drawn over the cloth in its place.)
-            Tool::Pen => CursorIcon::None,
+            // (The pen is drawn over the cloth in its place, for each
+            // tool that places points.)
+            Tool::Pen | Tool::Curvature | Tool::SatinColumn => CursorIcon::None,
             _ => CursorIcon::Crosshair,
         }
     }
@@ -2825,9 +2897,10 @@ impl Canvas {
                 };
             }
         }
-        // (A point of the pen's is placed where it's taken to be: in
-        // line with what it's level or upright with.)
-        let taken = (tool == Tool::Pen).then(|| self.pen_point(p, document)).flatten();
+        // (A point is placed where it's taken to be: in line with what
+        // it's level or upright with.)
+        let taken = self.point_to_place(tool, p, document);
+        let at_taken = taken.map_or(p, |(at, _)| at);
         let placing = self.work.placing.get_or_insert_with(|| Placing::with(tool));
         let near = placing.near(p, reach);
         let on = |index: usize, made: bool, ends: bool| Gesture::Placed {
@@ -2847,7 +2920,7 @@ impl Canvas {
                 Some(i) if i + 1 == knots.len() => on(i, false, true),
                 _ => {
                     knots.push(Knot {
-                        at: taken.map_or(p, |(at, _)| at),
+                        at: at_taken,
                         reaches: None,
                         leaves: None,
                     });
@@ -2857,14 +2930,20 @@ impl Canvas {
             Placing::Curve { points, .. } => match near {
                 Some(i) => on(i, false, false),
                 None => {
-                    points.push(Anchor { at: p, corner: false });
+                    points.push(Anchor {
+                        at: at_taken,
+                        corner: false,
+                    });
                     on(points.len() - 1, true, false)
                 }
             },
             Placing::Column { points } => match near {
                 Some(i) => on(i, false, false),
                 None => {
-                    points.push(Anchor { at: p, corner: false });
+                    points.push(Anchor {
+                        at: at_taken,
+                        corner: false,
+                    });
                     let n = points.len();
                     let mut index = n - 1;
                     // A pair placed the other way round from the one
@@ -3784,25 +3863,30 @@ impl Canvas {
         (self.work.aim.as_ref()).map(|snip| (snip.object, snip.at, snip.across.map(|across| across.ends)))
     }
 
-    /// The stretch a press where the pointer is would add to the line
-    /// the pen is placing, as it's shown before the press.
+    /// What a press where the pointer is would add to the points the
+    /// Pen, Curvature or Satin Column is placing, as it's shown before
+    /// the press.
     pub(crate) fn onward(&self) -> Option<Path> {
         self.work.onward.clone()
     }
 
-    /// Where a press of the pen at a place would put a new point, and
-    /// the lines that say what the point is in line with there, each
-    /// from a point of another object to it. With Shift held it's kept
-    /// to the angles from the point before, and taken nowhere else;
-    /// with Command held it's where it's pressed. None, where the press
-    /// places no point: on the first point of the line being placed,
-    /// which closes it, on its last, which ends it, or on an end of the
-    /// line picked, which takes that up again.
-    fn pen_point(&self, p: Point, document: &Document) -> Option<(Point, Vec<(Point, Point)>)> {
+    /// Where a press of the Pen, Curvature or Satin Column at a place
+    /// would put a new point, and the lines that say what the point is
+    /// in line with there, each from a point of another object to it.
+    /// With Shift held the pen's is kept to the angles from the point
+    /// before, and taken nowhere else (Shift keeps nothing to the angles
+    /// with the other two); with Command held it's where it's pressed.
+    /// None, where the press places no point: the pen's on the first
+    /// point of the line being placed, which closes it, on its last,
+    /// which ends it, or on an end of the line picked, which takes that
+    /// up again; the others' on any point placed, which the press makes
+    /// a corner or smooth again, moves, or closes the line on.
+    fn point_to_place(&self, tool: Tool, p: Point, document: &Document) -> Option<(Point, Vec<(Point, Point)>)> {
         let reach = self.mm(NEAR_POINT);
         match &self.work.placing {
             None => {
-                if let Some((_, knots)) = going_on_with(document)
+                if tool == Tool::Pen
+                    && let Some((_, knots)) = going_on_with(document)
                     && [knots[0].at, knots[knots.len() - 1].at]
                         .iter()
                         .any(|end| end.distance(p) <= reach)
@@ -3820,6 +3904,11 @@ impl Canvas {
                     return Some((p.kept_to_angles(before.at, KEPT_ANGLES), Vec::new()));
                 }
             }
+            Some(placing @ (Placing::Curve { closed: false, .. } | Placing::Column { .. })) => {
+                if placing.near(p, reach).is_some() {
+                    return None;
+                }
+            }
             Some(_) => return None,
         }
         if self.work.only_slides {
@@ -3829,38 +3918,58 @@ impl Canvas {
         Some(marks.take(p, self.mm(LINED_REACH)))
     }
 
-    /// The stretch a press at a place would add to the line the pen is
-    /// placing, from the point placed last: to the point the press
-    /// would place (`taken`), or to the first point, where the press
-    /// would close the line; a curve where the point it's from, or the
-    /// first, has a handle. None on the point placed last, where a
-    /// press ends the line.
+    /// What a press at a place would add to the points being placed, as
+    /// it would be (`taken`: the point the press would place, where it
+    /// places one). The pen's: the stretch from the point placed last to
+    /// that point, or to the first point, where the press would close
+    /// the line; a curve where the point it's from, or the first, has a
+    /// handle. Curvature's: the curve as it would be with that point, or
+    /// closed (see [`curve_to_come`] and [`curve_closing`]). A column's:
+    /// see [`column_to_come`]. None where the press adds nothing: on the
+    /// pen's point placed last, which ends the line, and on any point
+    /// of the others'.
     fn stretch_to_come(&self, p: Point, taken: Option<Point>) -> Option<Path> {
         let placing = self.work.placing.as_ref()?;
-        let Placing::Pen { knots, closed: false } = placing else {
-            return None;
-        };
-        let last = knots.last()?;
-        let next = match (taken, placing.near(p, self.mm(NEAR_POINT))) {
-            (Some(at), _) => Knot {
-                at,
-                reaches: None,
-                leaves: None,
+        let near = placing.near(p, self.mm(NEAR_POINT));
+        let line = match placing {
+            Placing::Pen { knots, closed: false } => {
+                let last = knots.last()?;
+                let next = match (taken, near) {
+                    (Some(at), _) => Knot {
+                        at,
+                        reaches: None,
+                        leaves: None,
+                    },
+                    (None, Some(0)) if knots.len() >= 2 => knots[0],
+                    (None, _) => return None,
+                };
+                Subpath {
+                    start: last.at,
+                    segments: vec![last.to(&next)],
+                    closed: false,
+                }
+            }
+            Placing::Curve { points, closed: false } => match (taken, near) {
+                (Some(at), _) => curve_to_come(points, Anchor { at, corner: false })?,
+                (None, Some(0)) if points.len() >= 3 => curve_closing(points)?,
+                (None, _) => return None,
             },
-            (None, Some(0)) if knots.len() >= 2 => knots[0],
-            (None, _) => return None,
+            Placing::Column { points } => {
+                return column_to_come(
+                    points,
+                    Anchor {
+                        at: taken?,
+                        corner: false,
+                    },
+                );
+            }
+            _ => return None,
         };
-        Some(Path {
-            subpaths: vec![Subpath {
-                start: last.at,
-                segments: vec![last.to(&next)],
-                closed: false,
-            }],
-        })
+        Some(Path { subpaths: vec![line] })
     }
 
-    /// Whether the pointer is drawn as a pen: with the Pen in hand, over
-    /// the cloth.
+    /// Whether the pointer is drawn as a pen: with the Pen, Curvature or
+    /// Satin Column in hand, over the cloth.
     pub(crate) fn pen_pointer(&self) -> bool {
         self.work.nib.is_some()
     }
@@ -5073,7 +5182,8 @@ impl Canvas {
                     stretches(painter, &points, flat.closed, line);
                 }
             }
-            // Where the line would go on to, were it pressed here.
+            // Where the line would go on to, were it pressed here (and a
+            // stretch placed that the press would bend, as it would be).
             if let Some(path) = &self.work.onward {
                 for flat in path.flatten(FLATTEN_TOLERANCE) {
                     let points: Vec<Pos2> = flat.points.iter().map(|p| self.spot(*p)).collect();
@@ -5441,9 +5551,9 @@ fn eyedropper(painter: &Painter, at: Pos2) {
     icons::paint(painter, Icon::Eyedropper, room, Color32::from_gray(24));
 }
 
-/// The pen the pointer is, with the Pen in hand: its tip where the
-/// pointer is, dark with a light edge round it, to be seen on any
-/// thread.
+/// The pen the pointer is, with the Pen, Curvature or Satin Column in
+/// hand: its tip where the pointer is, dark with a light edge round it,
+/// to be seen on any thread.
 fn pen_nib(painter: &Painter, at: Pos2) {
     const SIDE: f32 = 22.0;
     // (Its tip is at the top left of its drawing, 1.92 of 24 each way.)
@@ -5716,6 +5826,33 @@ mod tests {
         assert!(points[3].corner);
         assert!(placing.take_back() && placing.take_back() && placing.take_back());
         assert!(!placing.take_back());
+    }
+
+    #[test]
+    fn whats_to_come_leaves_out_a_stretch_the_press_wouldnt_bend() {
+        let at = |x: f64, y: f64, corner: bool| Anchor { at: pt(x, y), corner };
+        let next = at(20.0, 0.0, false);
+        // The last point a corner: the new point gives it no handles, so
+        // the stretch into it stays as it is, and only the new one comes.
+        let cornered = [at(-20.0, 0.0, false), at(0.0, -10.0, true)];
+        let to_come = curve_to_come(&cornered, next).unwrap();
+        assert_eq!((to_come.start, to_come.segments.len()), (pt(0.0, -10.0), 1));
+        // Smooth, it's bent: both come, from the point before.
+        let smooth = [at(-20.0, 0.0, false), at(0.0, -10.0, false)];
+        let to_come = curve_to_come(&smooth, next).unwrap();
+        assert_eq!((to_come.start, to_come.segments.len()), (pt(-20.0, 0.0), 2));
+        // Closed where every point's a corner, the line back is all.
+        let corners = [at(-20.0, 0.0, true), at(0.0, -10.0, true), at(20.0, 0.0, true)];
+        let closing = curve_closing(&corners).unwrap();
+        assert_eq!(closing.start, pt(20.0, 0.0));
+        assert_eq!(closing.segments, [Segment::Line(pt(-20.0, 0.0))]);
+        assert!(curve_closing(&smooth).is_none());
+        // A column with nothing placed has nothing to come; with one
+        // point, the rung alone.
+        assert!(column_to_come(&[], next).is_none());
+        let rung = column_to_come(&[at(0.0, -3.0, false)], at(0.0, 3.0, false)).unwrap();
+        assert_eq!(rung.subpaths.len(), 1);
+        assert_eq!(rung.subpaths[0].segments, [Segment::Line(pt(0.0, 3.0))]);
     }
 
     #[test]

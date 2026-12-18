@@ -1073,16 +1073,18 @@ impl App {
         self.tabs[self.current].canvas.scissors_shown()
     }
 
-    /// The stretch a press where the pointer is would add to the line
-    /// the pen is placing, shown on the cloth of the tab that's showing
-    /// before it's pressed: none, with nothing placed yet, the pointer
-    /// on the point placed last or off the cloth, or another tool.
+    /// What a press where the pointer is would add to the points the
+    /// Pen, Curvature or Satin Column is placing, shown on the cloth of
+    /// the tab that's showing before it's pressed: none, with nothing
+    /// placed yet, the pointer where a press places no point (bar the
+    /// first, where it closes a line) or off the cloth, or another tool.
     pub fn pen_onward(&self) -> Option<broidy_engine::geom::Path> {
         self.tabs[self.current].canvas.onward()
     }
 
     /// Whether the pointer is drawn as a pen, its tip where the pointer
-    /// is: with the Pen in hand over the cloth of the tab that's showing.
+    /// is: with the Pen, Curvature or Satin Column in hand over the
+    /// cloth of the tab that's showing.
     pub fn pen_pointer(&self) -> bool {
         self.tabs[self.current].canvas.pen_pointer()
     }
